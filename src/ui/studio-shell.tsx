@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
-import { Activity, ArrowUpRight, Building2, Check, CheckCircle2, ChevronRight, Circle, ClipboardCheck, Database, FlaskConical, Inbox, LayoutGrid, ListTodo, LockKeyhole, Pause, Pin, Play, Rocket, Save, Server, SlidersHorizontal, Sparkles, Settings, Terminal, Users, Volume2, VolumeX, Wallet, X } from 'lucide-react';
+import { Activity, ArrowUpRight, Check, CheckCircle2, ChevronRight, Circle, ClipboardCheck, Database, FlaskConical, Inbox, LayoutGrid, ListTodo, LockKeyhole, Pause, Pin, Play, Rocket, Save, Server, SlidersHorizontal, Sparkles, Settings, Users, Wallet, X } from 'lucide-react';
 import { CONTENT } from '../content/catalog';
 import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
 import type { DevelopmentTrainingOrder } from '../contracts/development-plans';

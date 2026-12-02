@@ -1,4 +1,3 @@
-import { historicalContent, loadHistoricalSnapshot, upgradeHistoricalState } from './fixtures/historical-rules';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,28 +13,13 @@ import { getBatchView } from '../src/modules/batch-inference';
 import { getComputePools } from '../src/modules/compute-pools';
 import { getComputeCostView } from '../src/modules/compute-costs';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { loadEarned } from './fixtures/earned';
 
 type RecordedCommand = { week: number; id: string; payload: CommandPayload };
-const previous = JSON.parse(readFileSync(join(__dirname, 'fixtures/wave15-expected.json'), 'utf8')) as {
-  sourceCommit: string; sourceTree: string; sourceContent: string; commands: RecordedCommand[];
-  naturalProgression: { finalWeek: number; finalHash: string };
-};
+// Where the starting company came from: the published release it was earned in.
+const previous = { sourceCommit: "3132248a7e1142a1783d9d352a9bdc889a16c92f", sourceTree: "701d3995ab33b619811c4cb76d6ae1f3e5e1575c" };
 function earnedCompany(): GameState {
-  const imported = loadHistoricalSnapshot(readFileSync(join(__dirname, 'fixtures/wave15-snapshot.json'), 'utf8'));
-  assert.ok(imported.ok); let state = imported.state;
-  while (state.week < 535) {
-    for (const command of previous.commands.filter(item => item.week === state.week)) {
-      const queued = submitCommand(state, command.payload, historicalContent(state), command.id);
-      assert.ok(queued.accepted, queued.reason?.message); state = queued.state;
-    }
-    const due = state.queuedCommands.filter(command => command.companyId === state.playerCompanyId);
-    const next = advanceWeek(state, historicalContent(state)); assert.ok(next.accepted, next.reason?.message); state = next.state;
-    for (const command of due) assert.equal(state.commandReceipts[command.id]?.status, 'accepted', command.id);
-  }
-  // The published checksum was 9a5b6de8. A replay no longer saves a random stream per
-  // evaluated case, so this pins the replayed state's own fingerprint instead.
-  assert.equal(canonicalStateHash({ ...state, contentVersion: previous.sourceContent, buildVersion: previous.sourceContent }), '2d4040a5');
-  return upgradeHistoricalState(state);
+  return loadEarned('wave16-progression');
 }
 
 test('W16-N01: an earned company compares paid cloud and owned placement, then reduces rent and fulfills its final archive claim with real GPU work', () => {

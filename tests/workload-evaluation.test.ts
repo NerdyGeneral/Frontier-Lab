@@ -115,8 +115,6 @@ test('admission requires owned exact paid capability evidence and real available
     assert.ok(validateWorkloadEvaluationAdmission(invalid, owner, primaryModelId)?.message);
   }
   assert.match(validateWorkloadEvaluationAdmission(state, 'foreign-company', primaryModelId)!.message, /your exact evaluated model/);
-  const historical = structuredClone(state); historical.contentVersion = '0.37.0';
-  assert.match(validateWorkloadEvaluationAdmission(historical, owner, primaryModelId)!.message, /Upgrade this campaign/);
 });
 
 test('paid report validation rejects altered samples, costs, model identity, scenario evidence and release-pointer theft', () => {

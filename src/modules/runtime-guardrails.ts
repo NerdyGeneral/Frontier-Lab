@@ -1,4 +1,3 @@
-import { usesWorkPointProfiles } from './workforce';
 import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariffs';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES } from '../content/wave2-market';
@@ -233,7 +232,7 @@ export function quoteRuntimeGuardrail(state: Readonly<GameState>, command: GameC
   const p = command.payload;
   if (p.kind === 'install_runtime_guardrail') {
     const rule = PROFILES[p.profile];
-    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${rule.name} runtime guardrails: 2 development CUw and ${usesWorkPointProfiles(state) ? '40 Design points, at most 1 CUw and 20 Design points per week' : '2 ML staff-weeks, at most 1 of each per week'}, including the fixed paired audit. Keep both source routes and ${formatUnits(rule.memoryMU)} MU of checker memory resident. Existing protection continues during replacement; the new profile activates at the boundary after paid work finishes. Each checked request then adds ${(rule.workPerRequestCUw / 1_000_000_000).toFixed(5)} CUw without adding customer tokens. Model, route or feature changes make this binding stale.` };
+    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${rule.name} runtime guardrails: 2 development CUw and ${'40 Design points, at most 1 CUw and 20 Design points per week'}, including the fixed paired audit. Keep both source routes and ${formatUnits(rule.memoryMU)} MU of checker memory resident. Existing protection continues during replacement; the new profile activates at the boundary after paid work finishes. Each checked request then adds ${(rule.workPerRequestCUw / 1_000_000_000).toFixed(5)} CUw without adding customer tokens. Model, route or feature changes make this binding stale.` };
   }
   return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'Change the latest completed checker next week. Enabled checks consume serving compute and may refuse otherwise useful allowed requests. This does not change model weights, customer token rates, or the model’s commercial admission evidence.' };
 }
@@ -250,7 +249,7 @@ export function applyRuntimeGuardrail(state: Readonly<GameState>, command: GameC
       requiredWork: RULES.requiredWork, completedWork: 0, physicalWork: 0, memoryMU: runtimeGuardrailRolloutMemory(state, binding, p.profile),
       requiredStaff: RULES.requiredStaff, completedStaff: 0, workReceipts: {}, latestGrant: null,
       staffGrantCount: 0, firstStaffWeek: null, latestStaffGrant: null, audit: null,
-      lastBottleneck: usesWorkPointProfiles(state) ? 'Installation needs development compute with the full model workspace and Design points. Each meter can advance independently.' : 'Assign development compute with the full captured resident workspace and ML staff; each meter can progress independently.' };
+      lastBottleneck: 'Installation needs development compute with the full model workspace and Design points. Each meter can advance independently.' };
     message = `${PROFILES[p.profile].name} runtime guardrail rollout started. The fixed paired audit is included in its paid work; any previous matching checker continues until replacement activation.`;
   } else if (p.kind === 'set_runtime_guardrail_enabled') {
     const current = currentRuntimeGuardrail(state, p.productId)!; products.runtimeGuardrails![current.id].enabled = p.enabled;
@@ -311,9 +310,9 @@ export function advanceRuntimeGuardrails(state: Readonly<GameState>, products: P
       item.firstStaffWeek ??= context.week; item.staffGrantCount += 1; item.completedStaff = checkedAdd(item.completedStaff, staff);
     }
     const needsCompute = item.completedWork < item.requiredWork, needsStaff = item.completedStaff < item.requiredStaff;
-    item.lastBottleneck = needsCompute && needsStaff ? (usesWorkPointProfiles(state) ? 'Needs development compute with all captured resident models and Design points; at most 1 CUw and 20 Design points each week.' : 'Needs development compute with all captured resident models and ML staff; at most 1 CUw and 1 staff-week each week.')
+    item.lastBottleneck = needsCompute && needsStaff ? ('Needs development compute with all captured resident models and Design points; at most 1 CUw and 20 Design points each week.')
       : needsCompute ? 'ML work finished; provide development compute and the full resident workspace.'
-        : needsStaff ? (usesWorkPointProfiles(state) ? 'GPU work finished; generate Design points, up to 20 each week.' : 'GPU work finished; assign ML staff, up to 1 staff-week each week.') : '';
+        : needsStaff ? ('GPU work finished; generate Design points, up to 20 each week.') : '';
   }
 }
 

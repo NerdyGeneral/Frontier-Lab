@@ -57,14 +57,6 @@ test('a first agent order is visible in the retained empty Jobs view', () => {
   assert.match(html, /No active jobs/);
 });
 
-test('historical commission rules do not promise unsupported acquisition bonuses', () => {
-  const game = fixture();
-  game.contentVersion = AI_SYSTEMS_CONTENT_VERSION;
-  const html = renderToStaticMarkup(<SystemsBriefsPanel game={game} canAct={false} onQueue={noAction} view="relationships" />);
-  assert.match(html, /original commission rules/);
-  assert.doesNotMatch(html, /12%|25%/);
-});
-
 test('an expired explicit client offer cannot silently accept a different client', () => {
   const offers = getSystemsBriefOffers(fixture());
   assert.ok(offers.length > 1);

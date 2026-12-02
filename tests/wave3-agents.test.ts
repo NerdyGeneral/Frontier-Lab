@@ -368,28 +368,3 @@ test('W19: sandbox permission and budget limits halt work without inventing test
   }
 });
 
-test('W19: a Wave 17 snapshot preserves its paid state, gains an announced market calendar and cannot claim coding work', () => {
-  const previous = { ...CONTENT, version: '0.18.0', buildVersion: '0.18.0' };
-  const initial = scenario(undefined, undefined, previous);
-  const snapshot = serializeState(initial, previous);
-  const result = deserializeState(snapshot);
-  assert.ok(result.ok);
-  assert.equal(result.migratedFrom, 18);
-  assert.deepEqual({ ...result.state, contentVersion: previous.version, buildVersion: previous.buildVersion }, {
-    ...initial, slices: { ...initial.slices, markets: { ...initial.slices.markets, opportunityCalendar: { startedWeek: initial.week, sequenceVersion: 2 as const } } },
-  });
-  const configuration = codingConfig();
-  const codingEra = { ...CONTENT, version: '0.19.0', buildVersion: '0.19.0' };
-  const codingState = scenario(undefined, undefined, codingEra);
-  const queued = submitCommand(codingState, { kind: 'start_agent_job', orderId: CODING_AGENT_ORDER.id + '@0', modelId: CONTENT.seedModel.id, ...configuration }, codingEra);
-  assert.ok(queued.accepted, queued.reason?.message);
-  const tick = advanceWeek(queued.state, codingEra); assert.ok(tick.accepted, tick.reason?.message);
-  const accepted = tick.state;
-  const forged = { ...structuredClone(accepted), contentVersion: previous.version, buildVersion: previous.buildVersion };
-  // Isolate the coding-work guard from the independently tested calendar-version guard.
-  delete forged.slices.markets.opportunityCalendar;
-  const result2 = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: forged.schemaVersion,
-    contentVersion: previous.version, checksum: canonicalStateHash(forged), state: forged }));
-  assert.ok(!result2.ok);
-  assert.match(result2.error, /unavailable/);
-});

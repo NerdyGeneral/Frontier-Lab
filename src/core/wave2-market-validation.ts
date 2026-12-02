@@ -10,7 +10,6 @@ import { assertEvidenceCheckUsage } from '../modules/retrieval-evidence';
 import { assertRuntimeGuardrailUsage } from './wave12-guardrails-validation';
 import { commercialOrganizationCount, retrievalDocumentBonus } from '../modules/business';
 import { assertCanaryUsage } from './wave27-canary-validation';
-import { hasConnectedCompanyRules } from './connected-company-version';
 import { assertProductWorkloadReceipt, workloadErrorBps, activePortfolio, productRetirementObligationReason } from '../modules/product-workloads';
 import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT } from '../content/product-workloads';
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
@@ -28,7 +27,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     if (product.workload) { assertProductWorkloadReceipt(product.workload, state); check(product.workload.selectedWeek >= product.createdWeek, 'Customer workload predates its offer.'); }
     if (product.retiredWeek !== undefined) {
       checkedInteger(product.retiredWeek);
-      check(hasConnectedCompanyRules(state.contentVersion) && product.retiredWeek >= product.createdWeek && product.retiredWeek <= state.week && product.status === 'paused'
+      check(product.retiredWeek >= product.createdWeek && product.retiredWeek <= state.week && product.status === 'paused'
         && !markets.cohorts.some(cohort => cohort.productId === product.id) && !markets.trials.some(trial => trial.productId === product.id), 'A retired offer still serves customers or has an invalid retirement date.');
       check(!productRetirementObligationReason(state, product.id), 'A retired offer abandoned a paid customer commitment or unfinished installation.');
     }
@@ -46,7 +45,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     if (!deployment.scenarioStart) check(deployment.requiredStaff === content.firstSale.deploymentStaff, 'Deployment rollout staff requirement was changed.');
     if (deployment.status === 'ready') check(state.scheduled.some(item => item.kind === 'model_release' && item.targetId === deployment.modelId && item.companyId === deployment.companyId && item.dueWeek === deployment.readyWeek), 'A ready deployment has no matching future release boundary.');
   }
-  if (hasConnectedCompanyRules(state.contentVersion)) for (const companyId of Object.keys(company.companies)) {
+  for (const companyId of Object.keys(company.companies)) {
     const live = activePortfolio(state, companyId);
     check(live.length <= PRODUCT_PORTFOLIO_LIMIT && ['basic-chat', 'developer-api', 'business-docs'].every(kind => live.filter(product => product.kind === kind).length <= PRODUCT_KIND_LIMIT), 'Public offers exceed the shared company portfolio limit.');
     check(new Set(live.map(product => product.name.toLowerCase())).size === live.length, 'Live product offers have duplicate names.');
@@ -59,7 +58,7 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
     const product = products.offers[usage.productId], contract = products.contracts[product.contractId];
     const currentModel = models.versions[products.deployments[product.deploymentId].modelId];
     if (usage.workload || product.workload && usage.week === state.week) {
-      check(product.workload && hasConnectedCompanyRules(state.contentVersion), 'Customer workload usage has no accepted offer promise.');
+      check(product.workload, 'Customer workload usage has no accepted offer promise.');
       const measured = productWorkloadMeasure(state, product);
       if (usage.week === state.week) check(same(usage.workload, measured), 'Customer workload metrics changed after service.');
       if (usage.workload) {

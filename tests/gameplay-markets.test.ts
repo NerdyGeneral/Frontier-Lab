@@ -37,21 +37,6 @@ test('new seeded schedules vary, keep every market in each cycle and expose only
   assert.ok(sequences.size > 3, 'Campaign seeds must produce materially different future sequences.');
 });
 
-test('a published 0.35 calendar and in-progress rival plan survive import without adopting new tactics or shuffling', () => {
-  const oldContent = { ...CONTENT, version: '0.35.0', buildVersion: '0.35.0' };
-  const original = createInitialState(oldContent, 'release');
-  const rival = original.slices.markets.rivals['rival-swift'];
-  rival.campaign = createRivalCampaign(original, rival, oldContent);
-  const calendar = structuredClone(original.slices.markets.opportunityCalendar), campaign = structuredClone(rival.campaign);
-  assert.equal(calendar!.sequenceVersion, undefined); assert.equal(campaign.tactics, undefined);
-  const imported = deserializeState(serializeState(original, oldContent)); assert.ok(imported.ok, imported.ok ? undefined : imported.error);
-  assert.deepEqual(imported.state.slices.markets.opportunityCalendar, calendar);
-  assert.deepEqual(imported.state.slices.markets.rivals['rival-swift'].campaign, campaign);
-  assert.deepEqual(Array.from({ length: 8 }, (_, i) => marketOpportunityAt(imported.state, i)!.id), [...MARKET_OPPORTUNITIES, ...MARKET_OPPORTUNITIES].map(item => item.id));
-  const next = step(imported.state);
-  assert.equal(next.slices.markets.rivals['rival-swift'].campaign!.tactics, undefined, 'An ongoing historical plan keeps its old policy until its announced review.');
-});
-
 test('new rival tactics remain ordinary affordable proposals and their frozen choices cannot be forged', () => {
   const seen = new Set<string>(), owners = createDefaultModules(CONTENT);
   for (let i = 0; i < 8; i++) {
@@ -76,38 +61,3 @@ test('new rival tactics remain ordinary affordable proposals and their frozen ch
   ]) { const forged = structuredClone(valid); mutate(forged); assert.ok(validateState(forged).length); }
 });
 
-test('a historical 0.37 efficiency rival researches, builds, tests and releases a paid compressed candidate through ordinary weeks and reload', () => {
-  const seed = Array.from({ length: 300 }, (_, i) => 'paid-efficiency-' + i).find(value =>
-    rivalTacticFor(value, 'rival-swift', 1, 'efficient') === 'efficiency' && rivalTacticFor(value, 'rival-swift', 17, 'efficient') === 'efficiency');
-  assert.ok(seed);
-  // The current rival follows the paid local-system route, covered by rival-systems.test.ts.
-  // Keep the previous compression strategy replayable under its actual historical content.
-  const content = { ...CONTENT, version: '0.37.0', buildVersion: '0.37.0', opening: { ...CONTENT.opening, seed } };
-  let state = createInitialState(content, 'release');
-  let queued = submitCommand(state, { kind: 'allocate_compute', serving: 0, development: 0, research: 0 }, content); assert.ok(queued.accepted, queued.reason?.message); state = step(queued.state, content);
-  queued = submitCommand(state, { kind: 'set_cloud_capacity', cu: 0 }, content); assert.ok(queued.accepted, queued.reason?.message); state = step(queued.state, content);
-  const original = structuredClone(state.slices.models.versions['rival-swift-model-1']);
-  const observed: { kind: string; companyId: string }[] = [];
-  let restored: GameState | null = null;
-  for (let i = 0; i < 40; i++) {
-    observed.push(...state.queuedCommands.filter(command => command.companyId === 'rival-swift').map(command => ({ kind: command.payload.kind, companyId: command.companyId })));
-    if (state.week === 12) restored = reload(state, content);
-    state = step(state, content);
-    if (restored) { restored = step(restored, content); assert.equal(serializeState(restored, content), serializeState(state, content)); }
-    const live = state.slices.products.offers['rival-swift-product'];
-    const id = live.publicModelId ?? state.slices.products.deployments[live.deploymentId].modelId;
-    if (state.slices.models.versions[id].runtimeVariant?.kind === 'compression') break;
-  }
-  const live = state.slices.products.offers['rival-swift-product'];
-  const model = state.slices.models.versions[live.publicModelId ?? state.slices.products.deployments[live.deploymentId].modelId];
-  assert.equal(model.runtimeVariant?.kind, 'compression', JSON.stringify({ week: state.week, campaign: state.slices.markets.rivals['rival-swift'].campaign, observed }));
-  assert.ok(model.evaluationReportId);
-  const application = state.slices.models.applicationRuns[model.runtimeVariant.applicationId];
-  assert.equal(application.status, 'complete'); assert.equal(application.completedWork, application.requiredWork); assert.ok(application.physicalWork > 0);
-  const research = Object.values(state.slices.research.projects).find(project => project.companyId === 'rival-swift' && project.researchId === 'R7')!;
-  assert.equal(research.status, 'complete'); assert.equal(research.completedWork, research.requiredWork);
-  assert.ok(state.slices.company.postedFacts[research.id + ':fee'], 'Compression research paid its ordinary setup fee.');
-  for (const kind of ['start_research', 'create_model_variant', 'evaluate_model', 'upgrade_product']) assert.ok(observed.some(action => action.kind === kind), kind + ' must be a real queued command.');
-  assert.deepEqual(state.slices.models.versions[original.id], original, 'The old release is not retroactively rewritten.');
-  assert.equal(state.slices.company.companies['rival-swift'].arrearsCents, 0);
-});

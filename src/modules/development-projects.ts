@@ -5,7 +5,6 @@ import { developmentObjectiveChallenge } from '../contracts/development-objectiv
 import type { GameCommand, GameContent, GameState, TrainingRun, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { canonicalStateHash } from '../core/canonical';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { mulDiv } from '../core/math';
 import { getWeeklyBaseCost } from '../core/selectors';
 import { getAvailableRoleCapacity } from './workforce';
@@ -60,7 +59,6 @@ export function pinDevelopmentGoal(state: Readonly<GameState>, goal: Development
 }
 export function developmentObjectiveIssue(state: Readonly<GameState>, spec: DevelopmentPlanSpec, content: GameContent): string | undefined {
   if (!spec.objective) return;
-  if (!hasConnectedCompanyRules(state.contentVersion)) return 'Upgrade this campaign before binding a development objective.';
   if (spec.objective.kind === 'renewable-brief' && !isCanonicalSystemsBriefTerms(state, spec.objective.terms)) return 'The pinned customer requirements do not match this campaign’s offered terms.';
   const challenge = developmentObjectiveChallenge(spec.objective);
   if (challenge) {
@@ -73,7 +71,6 @@ export function developmentObjectiveIssue(state: Readonly<GameState>, spec: Deve
 /** A cap on ordinary requests, never a grant. The existing resource allocator
  * still handles physical hardware, memory, supervision and competing work. */
 export function limitDevelopmentRequests(state: Readonly<GameState>, requests: WorkRequest[]): WorkRequest[] {
-  if (!hasConnectedCompanyRules(state.contentVersion)) return requests;
   const byJob = new Map<string, DevelopmentPlan>();
   for (const plan of Object.values(state.slices.models.developmentPlans ?? {})) {
     // Cancellation ends the plan's ownership. Its unfinished paid jobs can be

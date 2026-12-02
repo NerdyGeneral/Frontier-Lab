@@ -1,5 +1,5 @@
 {
-  "//": "Engine suites that take more than about 8 seconds each. Everything else, minus history, is the fast group. History = file names matching compat|migrat|upgrade.",
+  "//": "Engine suites that take more than about 8 seconds each. Everything else is the fast group.",
   "slow": [
     "ai-systems",
     "ai-systems-progression",

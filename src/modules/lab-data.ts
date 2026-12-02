@@ -3,7 +3,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CommandQuote, DataPacket, DomainResult, GameCommand, GameContent, GameState, PreparationJob, Rejection } from '../contracts/types';
 import { DATA_CATALOG } from '../content/wave2-lab';
 import { canonicalStateHash } from '../core/canonical';
-import { formatUnits, toUnits } from '../core/math';
+import { toUnits } from '../core/math';
 import { hasResearch } from './research';
 import { packetOwnedBy, packetSources } from './lab-planner';
 import { createDeduplicationReceipt, dataProcessingProfile, deduplicationRollout } from './data-quality';

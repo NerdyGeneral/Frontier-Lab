@@ -60,21 +60,6 @@ const compressed = JSON.parse(raw037);
 const originalEnvelope = JSON.parse(gunzipSync(Buffer.from(compressed.payload, 'base64')).toString());
 const original: GameState = originalEnvelope.state;
 
-test('authentic 0.37 paid campaign upgrades by metadata only and stays deterministic after reload', () => {
-  assert.equal(original.contentVersion, '0.37.0');
-  assert.equal(originalEnvelope.checksum, canonicalStateHash(original));
-  const restored = deserializeState(raw037); assert.ok(restored.ok, restored.ok ? undefined : restored.error);
-  assert.equal(restored.migratedFrom, 37);
-  assert.deepEqual(restored.state, { ...original, contentVersion: CONTENT.version, buildVersion: CONTENT.buildVersion });
-  assert.equal(containsConnectedCompanyFeatures(restored.state), false);
-  const second = deserializeState(serializeState(restored.state)); assert.ok(second.ok);
-  const next = advanceWeek(restored.state), replay = advanceWeek(second.state);
-  assert.ok(next.accepted, next.reason?.message); assert.ok(replay.accepted, replay.reason?.message);
-  assert.deepEqual(next.state, replay.state);
-  assert.deepEqual(validateState(next.state), []);
-  assert.deepEqual(next.state.slices.models.versions, original.slices.models.versions);
-});
-
 test('new company records cannot enter through a historical content header', () => {
   const mutations: Array<(game: GameState) => void> = [
     game => { game.slices.models.developmentPlanArchive = {}; },
@@ -91,17 +76,3 @@ test('new company records cannot enter through a historical content header', () 
   }
 });
 
-test('first upgraded browser write archives the exact 0.37 bytes before replacing the primary', t => {
-  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  const values = new Map<string, string>([['frontier-lab.wave0.snapshot', raw037]]);
-  const localStorage = { getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage } });
-  t.after(() => { if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else Reflect.deleteProperty(globalThis, 'window'); });
-  const loaded = readBrowserSnapshotWithBytes();
-  assert.equal(loaded.kind, 'loaded'); if (loaded.kind !== 'loaded') return;
-  assert.equal(loaded.migratedFrom, 37);
-  const written = writeBrowserSnapshotWithBytes(loaded.state); assert.ok(written.ok, written.ok ? undefined : written.error);
-  assert.equal(readBrowserRecovery('content037')?.text, raw037);
-  assert.equal(readBrowserSnapshotWithBytes().kind, 'loaded');
-});

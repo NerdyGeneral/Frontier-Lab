@@ -1,7 +1,3 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from '../core/model-customization-version';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { AdvancedScores } from '../contracts/advanced-skills';
 import { advancedTrainingOutcome } from './advanced-skills';
@@ -18,7 +14,6 @@ import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, mulDiv } from '../core/math';
 import { finiteOutcome } from './lab-math';
 import { customizationBehaviorOutcome } from './model-customization';
-import { STRATEGY_CONTENT_VERSION } from '../core/strategy-version';
 import { hasResearch } from './research';
 import { SPARSE_DESIGN } from '../content/wave4-research';
 import { hasCapabilityEvaluation, inheritedModelRights, modelWorkBps } from './model-runtime';
@@ -324,7 +319,7 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
     // New custom plans use the same audited-synthetic boundary as ordinary
     // training. Historical commands and already-paid design receipts keep their
     // original behavior; this guard is admission-only, never a saved-run rewrite.
-    if ([STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion)) {
+    {
       const syntheticReason = validateSyntheticTraining(state, companyId, options); if (syntheticReason) return syntheticReason;
     }
     const invalid = validateCustomTrainingOptions(state, companyId, options, content); if (invalid) return invalid;

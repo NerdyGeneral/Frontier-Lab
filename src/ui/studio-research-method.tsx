@@ -6,7 +6,7 @@ import { ArrowRight, BookOpen, Check, Clock3, Cpu, GitBranch, LockKeyhole, Users
 import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
 import { formatMoney, formatUnits } from '../core/math';
 import { reservedCash } from '../core/selectors';
-import { ActionControl, ROLE_LABELS } from './components';
+import { ActionControl } from './components';
 import { researchApplicationLink } from './guide-links';
 import { WorkspaceTabs, WorkspacePager } from './workspace-views';
 import { getStudioResearchApplication, getStudioResearchCapacity, getStudioResearchReadiness, getStudioResearchTreeNodes } from './studio-research-tree';

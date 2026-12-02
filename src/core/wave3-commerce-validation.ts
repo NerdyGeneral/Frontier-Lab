@@ -1,21 +1,12 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from './connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from './ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from './gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from './model-customization-version';
-import { STRATEGY_CONTENT_VERSION } from './strategy-version';
 import { FAMILY_SERVING_MULTIPLIER } from '../modules/model-design';
 import { aiSystemSessionMemory } from '../modules/ai-systems';
 import { assertProductWorkloadReceipt, getProductWorkloadMeasure, workloadPrivatePrice, workloadErrorBps } from '../modules/product-workloads';
-import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
-import { CAMPUS_CONTENT_VERSION } from '../content/wave28';
 import { modelWorkBps } from '../modules/model-runtime';
 import type { CommercialContract, RetrievalEvidence } from '../contracts/wave3-commerce';
 import type { GameContent, GameState } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { BUSINESS_BY_ID, BUSINESS_CUSTOMERS, COMMERCE_RULES as RULES } from '../content/wave3-commerce';
 import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
-import { STUDIO_RELEASE_CONTENT_VERSION } from '../content/wave27';
 import { businessCredits, commercialWorkloadProofId, getModelCommerceRights, modelHasCommercialEvaluation, outsideBusinessOrganizations, retrievalEvidence } from '../modules/business';
 import { canonicalStateHash } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
@@ -35,7 +26,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
   record(products.retrievalInstalls, 'Retrieval installations'); record(products.commercialContracts, 'Commercial contracts');
   check(Array.isArray(products.commercialInvoices) && products.commercialInvoices.length <= RULES.invoiceHistoryLimit, 'Commercial invoice history is missing or unbounded.');
   check(Object.keys(products.retrievalInstalls).length <= Object.keys(products.offers).length, 'Retrieval indexes outnumber their products.');
-  check(Object.keys(products.commercialContracts).length <= BUSINESS_CUSTOMERS.length + ([STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) ? 1 : 0), 'The finite customer board was expanded.');
+  check(Object.keys(products.commercialContracts).length <= BUSINESS_CUSTOMERS.length + (1), 'The finite customer board was expanded.');
   const past = (week: number) => { checkedInteger(week); check(week <= state.week, 'Commercial activity comes from a future week.'); };
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Commercial record has an unknown company.');
   const evidence = (snapshot: RetrievalEvidence, companyId: string) => {
@@ -78,7 +69,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
   for (const [key, contract] of Object.entries(products.commercialContracts)) {
     record(contract, 'Commercial contract');
     const customer = BUSINESS_BY_ID[contract.customerId];
-    if (contract.customerId === PRIVATE_APPLIANCE_BUYER.id) check([STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && products.privateApplianceOrders?.[PRIVATE_APPLIANCE_BUYER.id]?.contractId === key, 'Cedar Records requires its paid, qualified appliance order.');
+    if (contract.customerId === PRIVATE_APPLIANCE_BUYER.id) check(products.privateApplianceOrders?.[PRIVATE_APPLIANCE_BUYER.id]?.contractId === key, 'Cedar Records requires its paid, qualified appliance order.');
     check(customer && key === 'business:' + customer.id && contract.id === key && customer.kinds.includes(contract.contractKind), 'Commercial contract has an unknown, duplicate or incompatible customer.');
     ownCompany(contract.companyId); id(contract.modelId); id(contract.setupFactId); note(contract.lastBottleneck); past(contract.signedWeek);
     const model = models.versions[contract.modelId], hosted = contract.contractKind === 'private-hosted';

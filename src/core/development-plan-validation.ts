@@ -3,7 +3,6 @@ import type { DevelopmentPlanSpec } from '../contracts/development-plans';
 import { DEVELOPMENT_ACTIVE_LIMIT, DEVELOPMENT_PLAN_LIMIT } from '../contracts/development-plans';
 import { developmentObjectiveChallenge, isDevelopmentProjectObjective } from '../contracts/development-objectives';
 import { canonicalStateHash } from './canonical';
-import { hasConnectedCompanyRules } from './connected-company-version';
 import { assertCommandShape } from './command-shape';
 import { CONTENT } from '../content/catalog';
 import { TRAINING_RECIPES } from '../content/wave2-lab';
@@ -69,7 +68,6 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
     const authorization = state.commandReceipts[planId.slice('development-'.length)];
     if (authorization?.status !== 'accepted' || authorization.week !== createdWeek) fail('plan has no accepted authorization at its creation boundary.');
     if (!['running', 'paused', 'blocked', 'review', 'cancelled'].includes(status) || !['prepare', 'train', 'evaluate', 'challenge', 'review'].includes(stage)) fail('invalid stage or status.');
-    if ((plan.objective || plan.leadStaffId !== undefined || plan.capacityShareBps !== undefined || stage === 'challenge' || challengeReportId) && !hasConnectedCompanyRules(state.contentVersion)) fail('connected project fields require the current campaign rules.');
     if (!['review', 'cancelled'].includes(status)) {
       active++; capacity += developmentCapacityShare(plan);
       const lead = developmentLeadId(plan); if (leads.has(lead)) fail('a lead owns more than one unfinished project.'); leads.add(lead);
@@ -160,7 +158,7 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
     if ((status === 'blocked' || status === 'cancelled') && decisionWeek === undefined) fail('stopped plan has no decision boundary.');
     if (status === 'cancelled' && steps.some(step => step.issuedWeek > decisionWeek!)) fail('cancelled plan issued another stage.');
   }
-  if (active > (hasConnectedCompanyRules(state.contentVersion) ? DEVELOPMENT_ACTIVE_LIMIT : 1) || capacity > 10000) fail('unfinished projects exceed lead or capacity limits.');
+  if (active > (DEVELOPMENT_ACTIVE_LIMIT) || capacity > 10000) fail('unfinished projects exceed lead or capacity limits.');
   assertDevelopmentArchive(state, commandIds);
 }
 
@@ -169,7 +167,7 @@ function assertDevelopmentArchive(state: GameState, stageIds: Set<string>) {
   const proofPrefix = `development-archive:${state.playerCompanyId}:`;
   const posted = Object.keys(state.slices.company.postedFacts).filter(key => key.startsWith(proofPrefix));
   if (archive === undefined) { if (posted.length) fail('archived history is missing.'); return; }
-  if (!hasConnectedCompanyRules(state.contentVersion) || !archive || typeof archive !== 'object' || Array.isArray(archive)) fail('invalid compact project archive.');
+  if (!archive || typeof archive !== 'object' || Array.isArray(archive)) fail('invalid compact project archive.');
   const expected = new Set<string>();
   for (const [key, item] of Object.entries(archive)) {
     keys(item, ['id', 'companyId', 'name', 'createdWeek', 'endedWeek', 'archivedWeek', 'status', 'feeSpentCents', 'stageCommandIds'], ['objective', 'leadStaffId', 'capacityShareBps', 'modelId', 'reportId', 'challengeReportId']);

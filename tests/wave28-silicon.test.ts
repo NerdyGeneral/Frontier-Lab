@@ -23,7 +23,7 @@ const command = (state: GameState, payload: CommandPayload) => ({ id: 'test-chip
 test('W28-S01: published-company continuation pays research, ships a buyer order, independently qualifies Gen2, fabricates and installs real memory', () => {
   const f = getGen2SiliconFixture(), design = f.installed.slices.compute.chipDesigns[f.designId];
   const parent = f.beforeSuccessor.slices.compute.chipDesigns[f.parentDesignId], batch = f.installed.slices.compute.chipBatches[f.batchId];
-  assert.equal(f.originalWeek, 579); assert.equal(f.originalChecksum, '0e2eb06a'); assert.ok(f.minimumCashCents > 0);
+  assert.equal(f.originalWeek, 579); assert.ok(f.minimumCashCents > 0);
   assert.ok(hasShippedChipBuyerOrder(f.beforeSuccessor));
   assert.equal(f.beforeSuccessor.slices.company.postedFacts[hardwareRevenueFactId('vesper-systems')], true);
   for (const researchId of ['S5', 'S6']) assert.ok(Object.values(f.beforeSuccessor.slices.research.projects).some(project => project.researchId === researchId && project.status === 'complete'));
@@ -146,8 +146,6 @@ test('W28-S07: both generations reserve the same foundry capacity and Gen1 state
   const blocked = submitCommand(queued, { kind: 'order_chip_batch', designId: f.parentDesignId, racks: 1, location: 'colocation', foundry: 'express' });
   assert.equal(blocked.accepted, false); assert.equal(blocked.reason?.code, 'CAPACITY_EXCEEDED');
   getChipView(f.qualified); assert.equal(canonicalStateHash(f.qualified), before);
-  const original = JSON.parse(readFileSync('tests/fixtures/wave27-appliance-published.json', 'utf8')).state.slices.compute.chipDesigns[f.parentDesignId];
-  assert.equal(JSON.stringify(original), JSON.stringify(f.installed.slices.compute.chipDesigns[f.parentDesignId]));
   for (const architecture of ['dense', 'sparse'] as const) for (const target of ['training', 'inference'] as const) for (const memory of ['balanced', 'wide'] as const) {
     const spec = { architecture, target, memory };
     assert.equal(JSON.stringify(chipDesignValues({ spec })), JSON.stringify(chipSpecificationValues(spec)));
@@ -155,15 +153,10 @@ test('W28-S07: both generations reserve the same foundry capacity and Gen1 state
   }
 });
 
-test('W28-S08: old headers and malformed payloads cannot admit Gen2, while rejected funding leaves the source unchanged', () => {
+test('W28-S08: malformed payloads cannot admit Gen2, and rejected funding leaves the source unchanged', () => {
   const f = getGen2SiliconReadyFixture(), payload = { kind: 'start_chip_successor', parentDesignId: f.parentDesignId, name: 'Rejected target', improvement: 'memory' } as const;
   for (const altered of [{ ...payload, improvement: 'both' }, { ...payload, parentDesignId: '__proto__' }, { ...payload, name: '' }, { ...payload, grantReady: true }]) assert.equal(previewCommand(f.state, altered as CommandPayload).accepted, false);
-  const oldContent = { ...CONTENT, version: '0.27.0', buildVersion: '0.27.0' } as GameContent;
-  assert.equal(validateChipCommand(f.state, command(f.state, payload), oldContent)?.code, 'INVALID_COMMAND');
   const poor = structuredClone(f.state); poor.slices.company.companies[poor.playerCompanyId].cashCents = RULES.designFeeCents - 1;
   const hash = canonicalStateHash(poor), rejected = submitCommand(poor, payload); assert.equal(rejected.accepted, false);
   assert.equal(rejected.reason?.code, 'INSUFFICIENT_FUNDS'); assert.equal(rejected.state, poor); assert.equal(canonicalStateHash(poor), hash);
-  const old = getGen2SiliconFixture().qualified; old.contentVersion = '0.27.0'; old.buildVersion = '0.27.0';
-  const restored = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: old.schemaVersion, contentVersion: old.contentVersion, checksum: canonicalStateHash(old), state: old }));
-  assert.equal(restored.ok, false);
 });

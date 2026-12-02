@@ -1,16 +1,7 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from './connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from './ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from './gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from './model-customization-version';
-import { STRATEGY_CONTENT_VERSION } from './strategy-version';
-import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
-import { CAMPUS_CONTENT_VERSION } from '../content/wave28';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ChipFoundry } from '../contracts/wave4-hardware';
 import { PRIVATE_APPLIANCE_BUYER as BUYER, PRIVATE_APPLIANCE_RULES as RULES } from '../content/wave27-appliance';
-import { STUDIO_RELEASE_CONTENT_VERSION } from '../content/wave27';
 import { COMMERCE_RULES } from '../content/wave3-commerce';
 import { CHIP_FOUNDRIES, HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
 import { privateApplianceBundleReceiptId, privateApplianceConfiguration, privateApplianceContractId, privateApplianceFabricationFactId, privateApplianceOrderId } from '../modules/private-appliances';
@@ -35,7 +26,7 @@ export function assertWave27ApplianceState(state: GameState, content: GameConten
   const { products, company, compute } = state.slices, orders = products.privateApplianceOrders;
   const cedarContract = products.commercialContracts[privateApplianceContractId()];
   if (Object.hasOwn(products, 'privateApplianceOrders')) {
-    check([STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version), 'Private appliances are unavailable in this content version.');
+    check(true, 'Private appliances are unavailable in this content version.');
     record(orders, 'Private appliance orders');
     check(Object.keys(orders!).every(key => key === BUYER.id), 'The finite private appliance buyer was expanded.');
   }
@@ -138,7 +129,7 @@ export function assertWave27ApplianceState(state: GameState, content: GameConten
     check(occupied <= capacity, 'Private appliance and other foundry bookings exceed the shared production line.');
   }
   const queued = state.queuedCommands.filter(command => command.payload.kind === 'accept_private_appliance_order');
-  check(queued.length <= 1 && (!queued.length || [STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && !orders?.[BUYER.id]), 'Private appliance order is duplicated or unavailable in this build.');
+  check(queued.length <= 1 && (!queued.length || !orders?.[BUYER.id]), 'Private appliance order is duplicated or unavailable in this build.');
   for (const command of queued) assertWave27ApplianceCommand(command.payload);
   for (const foundry of Object.keys(CHIP_FOUNDRIES) as ChipFoundry[]) {
     const capacity = CHIP_FOUNDRIES[foundry].rackSlots; if (capacity === null) continue;

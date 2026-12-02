@@ -57,17 +57,6 @@ function inBrowser<T>(storage: Storage, run: () => T): T {
   } catch (error) { restore(); throw error; }
 }
 
-test('small saves retain exact bytes and compressed historical saves follow the same migration checks', () => {
-  const state = createInitialState(), ordinary = JSON.stringify(envelope(state), null, 2);
-  assert.equal(serializeState(state), ordinary);
-  const packed = serializeState(state, CONTENT, { compress: true });
-  assert.equal(JSON.parse(packed).format, 'frontier-lab-compressed');
-  assert.deepEqual(load(packed), state);
-  assert.equal(serializeState(load(packed), CONTENT, { compress: true }), packed);
-  const old = fixture('wave0-snapshot.json'), original = deserializeState(old), compressed = deserializeState(JSON.stringify(wrap(old)));
-  assert.deepEqual(compressed, original, 'Compression must not skip historical checksum, migration, or domain validation.');
-});
-
 test('ordinary evaluations can cross the old save ceiling and preserve every report on export and browser reload', () => {
   let state = load(fixture('polish-035-active-published.json'));
   const originalReports = Object.keys(state.slices.models.reports).length;
@@ -166,23 +155,6 @@ test('capacity preflight and the writer share both finite bounds and leave the p
   });
 });
 
-test('a mature import fits the modeled 5 MiB browser quota without losing its migration or previous-run archives', () => {
-  const storage = new QuotaStorage(); storage.quota = 5 * 1024 * 1024;
-  const historical = fixture('wave14-snapshot.json'); storage.setItem(PRIMARY, historical);
-  inBrowser(storage, () => {
-    const upgraded = load(historical); assert.equal(writeBrowserSnapshotWithBytes(upgraded).ok, true);
-    const previous = storage.getItem(PRIMARY)!;
-    const incoming = load(fixture('polish-035-active-published.json'));
-    const result = writeBrowserSnapshotWithBytes(incoming, { replace: true }); assert.ok(result.ok, result.ok ? '' : result.error);
-    assert.equal(JSON.parse(result.savedBytes).format, 'frontier-lab-compressed');
-    assert.deepEqual(load(result.savedBytes), incoming);
-    assert.equal(readBrowserRecovery('wave14')?.text, historical);
-    assert.equal(readBrowserRecovery('previous')?.text, previous);
-    assert.ok(storage.usedBytes <= storage.quota);
-    assert.equal(writeBrowserSnapshotWithBytes(incoming).ok, true, 'A retry must not repeat the old quota dead end.');
-  });
-});
-
 test('primary quota pressure losslessly compacts existing recovery copies while leaving unrelated storage alone', () => {
   const storage = new QuotaStorage(), original = 'Exact original recovery\r\n研究 🧪\n'.repeat(20000);
   storage.values.set(PRIMARY, serializeState(createInitialState())); storage.values.set(ORIGINAL, original);
@@ -195,18 +167,6 @@ test('primary quota pressure losslessly compacts existing recovery copies while 
     assert.equal(storage.getItem('unrelated-app'), 'untouched');
     assert.equal(storage.getItem(PRIMARY), result.savedBytes);
     assert.ok(storage.usedBytes <= storage.quota);
-  });
-});
-
-test('archive quota pressure can compact older copies before preserving a new original and never evicts evidence', () => {
-  const storage = new QuotaStorage(), historical = fixture('wave14-snapshot.json'), older = 'Older exact copy\r\n'.repeat(40000);
-  storage.values.set(PRIMARY, historical); storage.values.set(ORIGINAL, older); storage.quota = storage.usedBytes + 16;
-  inBrowser(storage, () => {
-    const result = writeBrowserSnapshotWithBytes(load(historical)); assert.ok(result.ok, result.ok ? '' : result.error);
-    assert.equal(readBrowserRecovery('wave0')?.text, older);
-    assert.equal(readBrowserRecovery('wave14')?.text, historical);
-    assert.ok(storage.getItem(ORIGINAL)!.startsWith(RECOVERY_ARCHIVE_PREFIX));
-    assert.equal(readBrowserSnapshotWithBytes().kind, 'loaded');
   });
 });
 

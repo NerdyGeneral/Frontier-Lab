@@ -11,16 +11,13 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const temporary = mkdtempSync(join(tmpdir(), 'frontier-lab-wave0-'));
 const targets = ['src/contracts', 'src/core', 'src/content', 'src/modules', 'src/persistence', 'tests/fixtures'];
 const availableTests = readdirSync(join(root, 'tests')).filter(name => name.endsWith('.test.ts')).sort();
-// Groups: default = every engine suite except history; --group=fast leaves out the
-// slow list in scripts/test-groups.json; --group=history runs only the old-save
-// compatibility and migration suites; --group=all runs everything.
-const HISTORY_SUITE = /compat|migrat|upgrade/i;
+// Groups: default = every engine suite; --group=fast leaves out the slow list in
+// scripts/test-groups.json.
 const slowSuites = new Set(JSON.parse(readFileSync(join(root, 'scripts/test-groups.json'), 'utf8')).slow.map(name => name + '.test.ts'));
 const groupArgument = process.argv.slice(2).find(argument => argument.startsWith('--group='));
 const group = groupArgument ? groupArgument.slice('--group='.length) : 'engine';
-if (!['engine', 'fast', 'history', 'all'].includes(group)) throw new Error('Unknown test group: ' + group);
-const groupTests = availableTests.filter(name => group === 'all' ? true : group === 'history' ? HISTORY_SUITE.test(name)
-  : !HISTORY_SUITE.test(name) && (group === 'engine' || !slowSuites.has(name)));
+if (!['engine', 'fast', 'all'].includes(group)) throw new Error('Unknown test group: ' + group);
+const groupTests = availableTests.filter(name => group !== 'fast' || !slowSuites.has(name));
 const requestedTests = process.argv.slice(2).filter(argument => !argument.startsWith('--')).map(name => name.endsWith('.test.ts') ? name : name + '.test.ts');
 for (const name of requestedTests) if (!availableTests.includes(name)) throw new Error('Unknown acceptance suite: ' + name);
 const tests = (requestedTests.length ? [...new Set(requestedTests)] : groupTests).map(name => 'tests/' + name);

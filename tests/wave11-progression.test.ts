@@ -1,4 +1,3 @@
-import { historicalContent, loadHistoricalSnapshot, upgradeHistoricalState } from './fixtures/historical-rules';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,25 +16,12 @@ import { policyHoldoutReport, policyReleaseRejection } from '../src/modules/poli
 import { requestMeter } from '../src/modules/product-models';
 import { getReviewableFeedbackStudy } from '../src/modules/feedback';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { loadEarned } from './fixtures/earned';
 
 test('W11-N01: earned company buys policy pairs, compares paid refusal strategies, tests and releases an exact candidate', () => {
-  const raw = readFileSync(join(__dirname, 'fixtures/wave10-snapshot.json'), 'utf8'), imported = loadHistoricalSnapshot(raw);
-  assert.ok(imported.ok);
-  const previous = JSON.parse(readFileSync(join(__dirname, 'fixtures/wave10-expected.json'), 'utf8')) as {
-    sourceCommit: string; sourceContent: string; commands: { week: number; id: string; payload: CommandPayload }[];
-  };
-  let earned = imported.state;
-  while (earned.week < 408) {
-    for (const command of previous.commands.filter(item => item.week === earned.week)) {
-      const result = submitCommand(earned, command.payload, historicalContent(earned), command.id);
-      assert.ok(result.accepted, result.reason?.message); earned = result.state;
-    }
-    const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
-  }
-  // The published checksum was 282813c5. A replay no longer saves a random stream per
-  // evaluated case, so this pins the replayed state's own fingerprint instead.
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.11.0', buildVersion: '0.11.0' }), '7ab023e9');
-  earned = upgradeHistoricalState(earned);
+  // Where the starting company came from: the published release it was earned in.
+  const previous = { sourceCommit: "63dac0612733705f3ffdfef9d847c16996ba7378" };
+  const earned = loadEarned('wave11-progression');
   const run = new NaturalBusinessCampaign(earned, 'wave11-natural'), owner = run.state.playerCompanyId;
   const product = run.offers().find(item => item.kind === 'developer-api')!, productId = product.id;
   const sourceModelId = run.state.slices.products.deployments[product.deploymentId].modelId;

@@ -1,4 +1,3 @@
-import { historicalContent, loadHistoricalSnapshot, upgradeHistoricalState } from './fixtures/historical-rules';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,24 +14,12 @@ import { assuranceQualificationMatches, getAssuranceView } from '../src/modules/
 import { activeRuntimeGuardrail } from '../src/modules/runtime-guardrails';
 import { releaseModelFingerprint } from '../src/modules/release-rehearsals';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { loadEarned } from './fixtures/earned';
 
 test('W13-N01: an earned company serves two different audit-qualified buyers, pays tenant costs, restores qualification and finishes fixed terms', () => {
-  const imported = loadHistoricalSnapshot(readFileSync(join(__dirname, 'fixtures/wave12-snapshot.json'), 'utf8'));
-  assert.ok(imported.ok);
-  const previous = JSON.parse(readFileSync(join(__dirname, 'fixtures/wave12-expected.json'), 'utf8')) as {
-    sourceCommit: string; commands: { week: number; id: string; payload: CommandPayload }[];
-  };
-  let earned: GameState = imported.state;
-  while (earned.week < 449) {
-    for (const command of previous.commands.filter(item => item.week === earned.week)) {
-      const queued = submitCommand(earned, command.payload, historicalContent(earned), command.id);
-      assert.ok(queued.accepted, queued.reason?.message); earned = queued.state;
-    }
-    const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
-  }
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.13.0', buildVersion: '0.13.0' }), 'd2bbbbe0');
-  assert.equal(earned.slices.products.assuranceContracts, undefined);
-  earned = upgradeHistoricalState(earned);
+  // Where the starting company came from: the published release it was earned in.
+  const previous = { sourceCommit: "aeb403c6ed2982840030076ebd2da96d4e1dc0ed" };
+  const earned = loadEarned('wave13-progression');
   const run = new NaturalBusinessCampaign(earned, 'wave13-natural');
   const productId = 'product:natural-business-command-67', originalProduct = earned.slices.products.offers[productId];
   const modelId = earned.slices.products.deployments[originalProduct.deploymentId].modelId;

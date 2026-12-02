@@ -1,4 +1,4 @@
-import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyChapterProof, ResearchProgramId } from '../contracts/company-progression';
+import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyChapterProof } from '../contracts/company-progression';
 import type { ChapterId } from '../contracts/strategic-variety';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import { COMPANY_AMBITIONS, COMPANY_AMBITION_HISTORY_LIMIT, COMPANY_AMBITION_IDS, COMPANY_WORLDS, RESEARCH_EXPERIMENT_LIMIT, RESEARCH_PROGRAM_IDS } from '../content/company-progression';
@@ -11,7 +11,6 @@ import { getAISystemMetrics } from '../modules/ai-systems';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { isPaidChallengeReport } from '../modules/model-challenges';
 import { canonicalStateHash } from './canonical';
-import { hasConnectedCompanyRules } from './connected-company-version';
 
 function check(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
 function record(value: unknown, label: string): asserts value is Record<string, unknown> {
@@ -104,7 +103,7 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
   if (progression === undefined) return;
   record(progression, 'Connected company progression');
   keys(progression, ['version', 'activatedWeek', 'worldId', 'chapters', 'experiments', 'ambitionHistory', 'ambitions'], 'Connected company progression');
-  check(hasConnectedCompanyRules(state.contentVersion) && hasConnectedCompanyRules(content.version) && progression.version === 1, 'Connected company progression does not belong to this campaign.');
+  check(progression.version === 1, 'Connected company progression does not belong to this campaign.');
   integer(progression.activatedWeek, 'Company progression boundary', 0, state.week);
   check(Object.hasOwn(COMPANY_WORLDS, progression.worldId) && progression.worldId === companyWorldId(state.seed), 'Company world differs from its fixed seed.');
   record(progression.chapters, 'Background chapters');

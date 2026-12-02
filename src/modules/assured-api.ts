@@ -1,4 +1,3 @@
-import { usesWorkPointProfiles } from './workforce';
 import { formatWorkPoints } from './workforce-points';
 import { facilityTariffBinding } from './facility-tariffs';
 import { CONTENT } from '../content/catalog';
@@ -101,7 +100,7 @@ function newContract(state: Readonly<GameState>, command: GameCommand): Assuranc
     weeklyRequests: buyer.weeklyRequests, weeklyPriceCents: buyer.weeklyPriceCents, supportStaffPerWeek: buyer.supportStaffPerWeek, slaBps: RULES.slaBps,
     qualifications: [qualificationFor(state, p.productId, 1, command.id)], termWeeksServed: 0, termServiceBpsTotal: 0,
     lifetimeBilledCents: 0, lifetimeCreditsCents: 0, lastUsage: null,
-    lastBottleneck: usesWorkPointProfiles(state) ? 'The paid integration needs Business points. The eight-week term begins after onboarding finishes.' : 'Assign commercial staff to the paid integration; the eight-week term begins at the boundary after onboarding finishes.' };
+    lastBottleneck: 'The paid integration needs Business points. The eight-week term begins after onboarding finishes.' };
 }
 
 export function assuranceServingRequest(contract: AssuranceContract): WorkRequest {
@@ -197,7 +196,7 @@ export function quoteAssuranceCommand(state: Readonly<GameState>, command: GameC
     summary: 'Cancel this commitment next week. Its integration expense is not refunded; future serving, support and retainers stop. The buyer returns at the following weekly boundary, with all earned invoices retained.' };
   const contract = newContract(state, command), buyer = ASSURANCE_BY_ID[contract.buyerId], meter = currentAssuranceQualification(contract).meter;
   return { upfrontCostCents: RULES.setupFeeCents, weeklyCostDeltaCents: 0,
-    summary: `${buyer.name}: pay ${formatMoney(RULES.setupFeeCents)} integration and deliver ${usesWorkPointProfiles(state) ? '20 Business points, at most 20 per week' : '1 commercial staff-week, at most 1 per week'}. The following boundary begins eight weeks of ${contract.weeklyRequests.toLocaleString('en-US')} benign requests and ${formatMoney(contract.weeklyPriceCents)}/week, with ${usesWorkPointProfiles(state) ? `${formatWorkPoints(contract.supportStaffPerWeek)} Business points per week` : `${formatUnits(contract.supportStaffPerWeek)} commercial FTE`}. Each week reserves ${formatUnits(contract.weeklyRequests * meter.workPerRequestCUw)} CUw plus 10% headroom and ${formatUnits(meter.reservedMemoryMU)} separate MU. Bill the delivered fraction after proportional credits; no extra SLA fine. The exact paid audit must remain accepted and the API active. Source or checker changes suspend this tenant until explicit requalification; the calendar continues. This finite audit is not a general safety guarantee.` };
+    summary: `${buyer.name}: pay ${formatMoney(RULES.setupFeeCents)} integration and deliver ${'20 Business points, at most 20 per week'}. The following boundary begins eight weeks of ${contract.weeklyRequests.toLocaleString('en-US')} benign requests and ${formatMoney(contract.weeklyPriceCents)}/week, with ${`${formatWorkPoints(contract.supportStaffPerWeek)} Business points per week`}. Each week reserves ${formatUnits(contract.weeklyRequests * meter.workPerRequestCUw)} CUw plus 10% headroom and ${formatUnits(meter.reservedMemoryMU)} separate MU. Bill the delivered fraction after proportional credits; no extra SLA fine. The exact paid audit must remain accepted and the API active. Source or checker changes suspend this tenant until explicit requalification; the calendar continues. This finite audit is not a general safety guarantee.` };
 }
 
 export function applyAssuranceCommand(state: Readonly<GameState>, command: GameCommand): DomainResult {
@@ -265,7 +264,7 @@ export function advanceAssurance(state: Readonly<GameState>, products: ProductsS
         contract.latestOnboardingGrant = { week: ctx.week, remainingBefore: remaining, grantedStaff: granted };
         contract.completedOnboardingStaff = checkedAdd(contract.completedOnboardingStaff, granted);
       }
-      contract.lastBottleneck = contract.completedOnboardingStaff === contract.requiredOnboardingStaff ? '' : usesWorkPointProfiles(state) ? 'Generate Business points for the integration, up to 20 each week.' : 'Assign productive commercial staff to the integration, up to one staff-week per week.';
+      contract.lastBottleneck = contract.completedOnboardingStaff === contract.requiredOnboardingStaff ? '' : 'Generate Business points for the integration, up to 20 each week.';
       continue;
     }
     if (contract.status !== 'active' || contract.termEndsWeek === null || contract.termEndsWeek <= ctx.week || contract.lastUsage?.week === ctx.week) continue;

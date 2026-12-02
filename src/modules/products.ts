@@ -1,9 +1,9 @@
 import { emptySessionHistory, SESSION_MEMORY_PER_TOKEN, SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality } from './consumer-sessions';
 import { BATCH_COMMANDS, validateBatchCommand, quoteBatchCommand, applyBatchCommand, commitBatch, batchRequests, advanceBatch, resolveBatch, settleBatch } from './batch-inference';
 import { ASSURANCE_COMMANDS, validateAssuranceCommand, quoteAssuranceCommand, applyAssuranceCommand, assuranceCommit, assuranceTermBoundary, assuranceRequests, advanceAssurance, resolveAssurance, settleAssurance } from './assured-api';
-import { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel } from './product-models';
+import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel } from './product-models';
 export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentForProduct, behaviorMeter } from './product-models';
-import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentDefinition, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
+import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { policyReleaseRejection } from './policy-holdouts';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -24,7 +24,6 @@ import { CANARY_COMMANDS, validateCanaryCommand, quoteCanaryCommand, applyCanary
 import { executeCanaryUsage, getCanaryTrafficPlan } from './canary-traffic';
 import { PRODUCT_STRATEGY_COMMANDS, applyProductStrategy, quoteProductStrategy, validateProductStrategy } from './product-strategy';
 import { resolveProductRouting } from './calibrated-routing';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT, PRODUCT_WORKLOADS } from '../content/product-workloads';
 import { activePortfolio, blendWorkloadMeasures, createProductWorkloadReceipt, getProductWorkloadMeasure, isProductWorkloadId, productPortfolioShapeRejection, productRetirementObligationReason, validProductName, workloadErrorBps } from './product-workloads';
 import { operationsSuspended } from '../core/cash-crisis';
@@ -164,7 +163,6 @@ export function createProductsModule(content: GameContent): DomainModule {
       if ('productId' in p && state.slices.products.offers[p.productId]?.retiredWeek !== undefined) return { code: 'NOT_READY', message: 'This offer is retired. Its historical customers and invoices remain in the archive; create a new offer to serve new customers.' };
       if (p.kind === 'configure_product_offer' || p.kind === 'retire_product') {
         const malformed = productPortfolioShapeRejection(p); if (malformed) return malformed;
-        if (!hasConnectedCompanyRules(state.contentVersion)) return { code: 'NOT_READY', message: 'Upgrade this campaign to manage a product portfolio.' };
         const offer = state.slices.products.offers[p.productId];
         if (!offer || offer.companyId !== command.companyId || offer.status === 'deploying') return { code: 'NOT_READY', message: 'Choose an owned, fully deployed offer.' };
         if (state.queuedCommands.some(other => other.id !== command.id && 'productId' in other.payload && other.payload.productId === p.productId
@@ -197,10 +195,7 @@ export function createProductsModule(content: GameContent): DomainModule {
         if (p.kind === 'deploy_product') {
           const existing = activePortfolio(state, command.companyId);
           const queued = state.queuedCommands.filter(other => other.id !== command.id && other.companyId === command.companyId && other.payload.kind === 'deploy_product');
-          if (!hasConnectedCompanyRules(state.contentVersion)) {
-            if (p.workload !== undefined || p.name !== undefined) return { code: 'NOT_READY', message: 'Upgrade this campaign to choose an offer name and customer workload.' };
-            if (existing.some(o => o.kind === kind)) return { code: 'ALREADY_ACTIVE', message: 'This company already has this product. Adjust its terms or replace its model.' };
-          } else {
+          {
             if (p.workload !== undefined && !isProductWorkloadId(p.workload) || p.name !== undefined && !validProductName(p.name)) return { code: 'INVALID_COMMAND', message: 'Choose a recognized workload and an offer name of 1–48 characters.' };
             if (existing.length + queued.length >= PRODUCT_PORTFOLIO_LIMIT || existing.filter(o => o.kind === kind).length + queued.filter(other => other.payload.kind === 'deploy_product' && (other.payload.productKind ?? 'basic-chat') === kind).length >= PRODUCT_KIND_LIMIT) return { code: 'CAPACITY_EXCEEDED', message: 'A company can operate four public offers, with at most two of each kind. Paused offers still count; retire an empty offer to open a slot.' };
             if (p.name && (existing.some(o => o.name.toLowerCase() === p.name!.trim().toLowerCase()) || queued.some(other => other.payload.kind === 'deploy_product' && other.payload.name?.trim().toLowerCase() === p.name!.trim().toLowerCase()))) return { code: 'ALREADY_ACTIVE', message: 'Choose a different name for this offer.' };
@@ -265,7 +260,7 @@ export function createProductsModule(content: GameContent): DomainModule {
           let name = p.name?.trim() ?? names[kind], suffix = 1;
           if (!p.name) while (Object.values(products.offers).some(offer => offer.companyId === command.companyId && offer.retiredWeek === undefined && offer.name.toLowerCase() === name.toLowerCase())) name = names[kind] + ' ' + ++suffix;
           products.offers[id] = { id, companyId: command.companyId, name, kind, features: p.features ?? { ...DEFAULT_FEATURES }, deploymentId, contractId, status: 'deploying', createdWeek: state.week,
-            ...(hasConnectedCompanyRules(state.contentVersion) ? { workload: createProductWorkloadReceipt(p.workload ?? 'general', state.week) } : {}) };
+            ...({ workload: createProductWorkloadReceipt(p.workload ?? 'general', state.week) }) };
           products.contracts[contractId] = { id: contractId, companyId: command.companyId, productId: id, weeklyPriceCents: p.priceCents, allowance: p.allowance, creditBps: 10000, effectiveWeek: state.week };
         }
         products.deployments[deploymentId] = { id: deploymentId, companyId: command.companyId, productId: id, modelId: p.modelId, status: 'building', startedWeek: state.week, requiredStaff: content.firstSale.deploymentStaff, completedStaff: 0, readyWeek: null, lastBottleneck: 'Waiting for ML staff.' };

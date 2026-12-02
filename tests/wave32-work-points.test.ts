@@ -272,32 +272,6 @@ test('W32-P12: point-based planning previews stay pure and match the actual chan
   assert.equal(company(after).cashCents, preview.proposed!.cashCents);
 });
 
-test('W32-P13: authentic 0.28 progress and queued assignments migrate without changing any saved economic field', () => {
-  const oldContent: GameContent = { ...CONTENT, version: CAMPUS_CONTENT_VERSION, buildVersion: '0.31.1' };
-  let old = createPlayerOnlyState(oldContent);
-  old = queue(old, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, 'points-legacy-prep', oldContent);
-  old = queue(old, { kind: 'hire_staff', role: 'ml' }, 'points-legacy-ml', oldContent);
-  old = step(old, oldContent);
-  old = queue(old, { kind: 'set_staff_allocation', staffId: 'staff:points-legacy-ml', fte: U / 2 }, 'points-legacy-half', oldContent);
-  old = queue(old, { kind: 'assign_founder', allocations: founderAllocation('research') }, 'points-legacy-founder', oldContent);
-  const text = serializeState(old, oldContent), before = structuredClone(old), loaded = deserializeState(text);
-  if (!loaded.ok) throw new Error(loaded.error);
-  assert.equal(loaded.migratedFrom, 29);
-  assert.deepEqual(loaded.state, { ...before, contentVersion: CONTENT.version, buildVersion: CONTENT.buildVersion,
-    slices: { ...before.slices, markets: { ...before.slices.markets, opportunityCalendar: { startedWeek: before.week, sequenceVersion: 2 as const } } } });
-  assert.deepEqual(old, before);
-  assert.equal(loaded.state.slices.data.preparationJobs['preparation-points-legacy-prep'].completedStaff, U);
-  const week2 = step(loaded.state), week3 = step(week2);
-  assert.equal(week2.slices.data.preparationJobs['preparation-points-legacy-prep'].completedStaff, U);
-  assert.equal(week3.slices.data.preparationJobs['preparation-points-legacy-prep'].completedStaff, U + U / 8,
-    'Only the newly ready half-time engineer’s 2.5 Data points add work after migration');
-  assert.equal(week3.slices.company.staff['staff:points-legacy-ml'].assignedFte, U / 2);
-  assert.equal(week3.commandReceipts['points-legacy-half'].status, 'accepted');
-  const restored = deserializeState(serializeState(week3)); if (!restored.ok) throw new Error(restored.error);
-  assert.equal(restored.migratedFrom, undefined);
-  assert.deepEqual(restored.state, week3);
-});
-
 test('W32-P14: save/reload preserves future point grants and progress without replaying work or recruitment', () => {
   let uninterrupted = startPreparation(readyEmployee('data'));
   const serialized = serializeState(uninterrupted), loaded = deserializeState(serialized);
@@ -315,10 +289,8 @@ test('W32-P14: save/reload preserves future point grants and progress without re
 
 test('W32-P15: a real mature company preserves paid history and continues deterministically with the new matrix', () => {
   const text = readFileSync(join(FIXTURES, 'wave27-appliance-published.json'), 'utf8');
-  const original = JSON.parse(text).state as GameState, imported = deserializeState(text);
+  const imported = deserializeState(text);
   if (!imported.ok) throw new Error(imported.error);
-  assert.deepEqual(imported.state, { ...original, contentVersion: CONTENT.version, buildVersion: CONTENT.buildVersion,
-    slices: { ...original.slices, markets: { ...original.slices.markets, opportunityCalendar: { startedWeek: original.week, sequenceVersion: 2 as const } } } });
   assert.deepEqual(validateState(imported.state), []);
   const worker = Object.values(imported.state.slices.company.staff).find(item => item.companyId === imported.state.playerCompanyId && item.role === 'hardware');
   assert.ok(worker, 'The mature paid fixture must contain an actual hardware specialist');
@@ -334,60 +306,9 @@ test('W32-P15: a real mature company preserves paid history and continues determ
     assert.deepEqual(validateState(direct), []);
   }
   assert.equal(direct.slices.company.staff[worker.id].assignedFte, U / 2);
-  assert.equal(direct.slices.company.staff['staff:points-mature-hire'].readyWeek, original.week + 3);
+  assert.equal(direct.slices.company.staff['staff:points-mature-hire'].readyWeek, imported.state.week + 3);
   assert.equal(direct.commandReceipts['points-mature-half'].status, 'accepted');
   assert.equal(direct.commandReceipts['points-mature-hire'].status, 'accepted');
-});
-
-test('W32-P16: the first point-version save archives exact 0.28 bytes and write failures preserve the old company', () => {
-  const oldContent: GameContent = { ...CONTENT, version: CAMPUS_CONTENT_VERSION, buildVersion: '0.31.1' };
-  const original = serializeState(createPlayerOnlyState(oldContent), oldContent) + '\n';
-  const primary = 'frontier-lab.wave0.snapshot', archive = 'frontier-lab.content028.original';
-  class MemoryStorage implements Storage {
-    values = new Map<string, string>([[primary, original]]);
-    writes: string[] = [];
-    failKey: string | null = null;
-    get length() { return this.values.size; }
-    getItem(key: string) { return this.values.get(key) ?? null; }
-    setItem(key: string, value: string) {
-      if (key === this.failKey) throw new Error('Storage is unavailable');
-      this.writes.push(key); this.values.set(key, value);
-    }
-    removeItem(key: string) { this.values.delete(key); }
-    clear() { this.values.clear(); }
-    key(index: number) { return [...this.values.keys()][index] ?? null; }
-  }
-  function browser(storage: MemoryStorage, operation: () => void) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } });
-    try { operation(); } finally {
-      if (previous) Object.defineProperty(globalThis, 'window', previous);
-      else Reflect.deleteProperty(globalThis, 'window');
-    }
-  }
-  const storage = new MemoryStorage();
-  browser(storage, () => {
-    const loaded = readBrowserSnapshot(); assert.equal(loaded.kind, 'loaded');
-    if (loaded.kind !== 'loaded') return;
-    assert.equal(loaded.migratedFrom, 29);
-    assert.deepEqual(storage.writes, []);
-    assert.equal(writeBrowserSnapshot(loaded.state).ok, true);
-    assert.deepEqual(storage.writes, [archive, primary]);
-    assert.deepEqual(readBrowserRecovery('content028'), { text: original, filename: 'frontier-lab-content028-original.json' });
-    assert.equal(writeBrowserSnapshot(loaded.state).ok, true);
-    assert.equal(storage.getItem(archive), original);
-    assert.equal(storage.writes.filter(key => key === archive).length, 1);
-  });
-  for (const failKey of [archive, primary]) {
-    const blocked = new MemoryStorage(); blocked.failKey = failKey;
-    browser(blocked, () => {
-      const loaded = readBrowserSnapshot(); assert.equal(loaded.kind, 'loaded');
-      if (loaded.kind !== 'loaded') return;
-      assert.equal(writeBrowserSnapshot(loaded.state).ok, false);
-      assert.equal(blocked.getItem(primary), original);
-      assert.equal(blocked.getItem(archive), failKey === archive ? null : original);
-    });
-  }
 });
 
 test('W32-P17: two paid Design specialists can meet foundation Research admission through secondary output', () => {

@@ -2,7 +2,7 @@
 
 import { formatWorkPoints } from '../modules/workforce-points';
 import { memo, useMemo, useState } from 'react';
-import { ArrowUpRight, Cpu, Layers3, MemoryStick, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import type { ChipFoundry, ChipSpecification, ChipSuccessorImprovement, FastFabricProject } from '../contracts/wave4-hardware';
 import { CONTENT } from '../content/catalog';
 import { CHIP_FOUNDRIES, chipProductionTerms } from '../content/silicon-market';

@@ -15,7 +15,7 @@ export interface PrivateApplianceReadyFixture {
   state: GameState; modelId: string; designId: string; foundry: ChipFoundry;
   payload: Wave27ApplianceCommand;
   commands: NaturalBusinessCampaign['commands']; milestones: NaturalBusinessCampaign['milestones'];
-  inheritedQueuedCommands: GameState['queuedCommands']; originalWeek: number; originalChecksum: string; minimumCashCents: number;
+  inheritedQueuedCommands: GameState['queuedCommands']; originalWeek: number; minimumCashCents: number;
 }
 export type PrivateApplianceStage = 'beforeOrder' | 'ordered' | 'shipped' | 'ready' | 'accepted' | 'served';
 export interface PrivateApplianceFixture extends Omit<PrivateApplianceReadyFixture, 'state'> {
@@ -61,7 +61,7 @@ export function getPrivateApplianceReadyFixture(): PrivateApplianceReadyFixture 
     assert.ok(foundry, 'No ordinary foundry route can meet Cedar Records’ fixed configuration.');
     const payload: Wave27ApplianceCommand = { kind: 'accept_private_appliance_order', buyerId: PRIVATE_APPLIANCE_BUYER.id, modelId: model.id, designId, foundry };
     readyCache = { state: run.state, modelId: model.id, designId, foundry, payload, commands: run.commands, milestones: run.milestones,
-      inheritedQueuedCommands, originalWeek, originalChecksum: JSON.parse(raw).checksum, minimumCashCents: run.minimumCashCents };
+      inheritedQueuedCommands, originalWeek, minimumCashCents: run.minimumCashCents };
   }
   return structuredClone(readyCache);
 }

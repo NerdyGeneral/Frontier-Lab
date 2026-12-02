@@ -153,23 +153,6 @@ test('same-byte replacement still backs up planning data before a new workspace 
   });
 });
 
-test('historical and corrupt engine-only recovery remain compatible and preserve original bytes', async () => {
-  await inBrowser(storage => {
-    const raw = readFileSync(join(__dirname, 'fixtures', 'connected-037-paid-published.json'), 'utf8');
-    const old = deserializeState(raw); assert.ok(old.ok);
-    storage.setItem(PRIMARY, raw); storage.setItem(MODEL_WORKSPACE_KEY, sidecar(raw, old.state.playerCompanyId));
-    assert.ok(writeBrowserSnapshotWithBytes(createInitialState(), { replace: true }).ok);
-    assert.equal(readBrowserRecovery('content037')?.text, raw);
-    const backup = readBrowserRecovery('previous')!;
-    assert.deepEqual(JSON.parse(backup.text).snapshot, JSON.parse(raw));
-    const restored = deserializePortableSave(backup.text); assert.ok(restored.ok); assert.equal(restored.migratedFrom, 37);
-    assert.deepEqual(restored.state, old.state); assert.deepEqual(restored.workspace, workspace());
-    storage.setItem(PRIMARY, '{unreadable original\r\n');
-    assert.ok(writeBrowserSnapshotWithBytes(createInitialState(), { replace: true }).ok);
-    assert.equal(readBrowserRecovery('previous')?.text, '{unreadable original\r\n');
-  });
-});
-
 test('recovery compression accepts portable-size text without relaxing its finite expansion bound', () => {
   const large = 'Portable recovery text\r\n'.repeat(100_000);
   assert.ok(large.length > 2_000_000 && large.length <= MAX_PORTABLE_SAVE_BYTES);

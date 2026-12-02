@@ -1,5 +1,4 @@
 import type { GameContent, GameState, LedgerFact } from '../contracts/types';
-import { CONNECTED_COMPANY_CONTENT_VERSION } from './connected-company-version';
 import { checkedInteger } from './math';
 import { LICENSE_WEEKS, licenseRoyalty, rackSalePrice, rivalLicenseFactIds, rivalRackFactIds } from '../modules/rival-deals';
 
@@ -7,10 +6,10 @@ const check = (condition: unknown, message: string) => { if (!condition) throw n
 
 export function assertRivalDealsState(state: GameState, content: GameContent) {
   const { company, compute, markets, research } = state.slices;
-  const supported = content.version === CONNECTED_COMPANY_CONTENT_VERSION;
+  
   const sales = compute.rivalRackSales, licenses = research.rivalLicenses;
   for (const deals of [sales, licenses]) if (deals !== undefined) {
-    check(supported && deals !== null && typeof deals === 'object' && !Array.isArray(deals), 'Rival deal records are invalid for this build.');
+    check(deals !== null && typeof deals === 'object' && !Array.isArray(deals), 'Rival deal records are invalid for this build.');
   }
   const seenCommands = new Set<string>();
   const admission = (commandId: string, week: number) => {

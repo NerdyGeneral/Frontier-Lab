@@ -1,7 +1,6 @@
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { aiSystemSessionMemory } from './ai-systems';
 import { canonicalStateHash } from '../core/canonical';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { createProductWorkloadReceipt, getProductWorkloadMeasure, isProductWorkloadId, productWorkloadExplanation, workloadErrorBps, workloadPrivatePrice } from './product-workloads';
 import { CONTENT } from '../content/catalog';
 import { assuranceCapacityRequests, assuranceQueuedCapacityRequests, assuranceOrganizationCount } from './assured-api';
@@ -165,7 +164,7 @@ export function validateBusinessCommand(state: Readonly<GameState>, command: Gam
     return;
   }
   if (p.kind !== 'sign_business_contract') return rejection('INVALID_COMMAND', 'This is not a business commitment action.');
-  if (p.workload !== undefined && (!hasConnectedCompanyRules(state.contentVersion) || !isProductWorkloadId(p.workload))) return rejection('INVALID_COMMAND', 'Choose an available customer workload for this campaign.');
+  if (p.workload !== undefined && (!isProductWorkloadId(p.workload))) return rejection('INVALID_COMMAND', 'Choose an available customer workload for this campaign.');
   if (p.customerId === PRIVATE_APPLIANCE_BUYER.id) return rejection('INVALID_COMMAND', 'Cedar Records requires its qualified private appliance order; a standalone license cannot replace the hardware package.');
   if (!completed.includes('R12')) return rejection('NOT_READY', 'Complete R12 Enterprise Commitments before signing a private deployment or a weight license.');
   const customer = BUSINESS_BY_ID[p.customerId];

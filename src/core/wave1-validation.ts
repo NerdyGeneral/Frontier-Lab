@@ -1,14 +1,7 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from './connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from './ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from './gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from './model-customization-version';
 import { CHALLENGE_SKILLS } from '../content/model-challenges';
 import { isModelChallengeSuite } from '../modules/model-challenges';
-import { STRATEGY_CONTENT_VERSION } from './strategy-version';
-import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
 import { CAMPAIGN_ORIGINS, originStaffId } from '../content/campaign-origins';
 import { careerLevel, MAX_SPECIALIST_WEEKLY_EXPERIENCE, MAX_WEEKLY_EXPERIENCE, TEAM_SPECIALTY_WEEKS } from '../modules/staff-careers';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { EVALUATION_SUITES, TRAINING_RECIPES } from '../content/wave2-lab';
 import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -51,10 +44,10 @@ export function assertWave1State(state: GameState, content: GameContent): void {
     else check(value.completedWeek === undefined, 'Unfinished project has a completion week.');
   };
   const meter = (completed: number, required: number) => { checkedInteger(completed); checkedInteger(required); check(required > 0 && completed <= required, 'Project work is outside its required range.'); };
-  check(!Object.hasOwn(company, 'passiveWorkforce') || (company.passiveWorkforce === true && [WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)), 'These workforce campaign rules do not belong to this build.');
+  check(!Object.hasOwn(company, 'passiveWorkforce') || (company.passiveWorkforce === true), 'These workforce campaign rules do not belong to this build.');
   const origin = state.slices.campaign.origin;
   if (origin !== undefined) {
-    check(Object.hasOwn(CAMPAIGN_ORIGINS, origin) && state.slices.campaign.rules === 'release' && [WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version), 'Campaign origin is invalid.');
+    check(Object.hasOwn(CAMPAIGN_ORIGINS, origin) && state.slices.campaign.rules === 'release', 'Campaign origin is invalid.');
     // The saved seed drives replay; the content default is only one possible
     // opening. New labs also use randomized or caller-supplied base seeds.
     // Retain the origin suffix and the same base-seed bounds as validateContent.

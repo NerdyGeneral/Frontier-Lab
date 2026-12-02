@@ -4,7 +4,6 @@ import { useState } from 'react';
 import type { GameState, ProductKind, ProductOffer } from '../contracts/types';
 import { PRODUCT_WORKLOAD_IDS, type ProductWorkloadId } from '../contracts/product-workloads';
 import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT, PRODUCT_WORKLOADS } from '../content/product-workloads';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { formatUnits } from '../core/math';
 import { activePortfolio, createProductWorkloadReceipt, getProductWorkloadMeasure, productWorkloadExplanation } from '../modules/product-workloads';
 import { getProductDemandAccess } from '../modules/markets';
@@ -13,7 +12,6 @@ import { ActionControl, Metric, Metrics } from './components';
 import type { PanelProps } from './panels';
 
 export function ProductPortfolioPicker({ game, kind, value, onChange }: { game: GameState; kind: ProductKind; value: string; onChange: (value: string) => void }) {
-  if (!hasConnectedCompanyRules(game.contentVersion)) return null;
   const products = Object.values(game.slices.products.offers).filter(product => product.companyId === game.playerCompanyId && product.kind === kind);
   const live = activePortfolio(game, game.playerCompanyId);
   const full = live.length >= PRODUCT_PORTFOLIO_LIMIT || live.filter(product => product.kind === kind).length >= PRODUCT_KIND_LIMIT;
@@ -29,7 +27,6 @@ export function ProductPortfolioPicker({ game, kind, value, onChange }: { game: 
 export function ProductWorkloadPicker({ game, value, onChange, modelId, product, id, disabled = false }: {
   game: GameState; value: ProductWorkloadId; onChange: (id: ProductWorkloadId) => void; modelId?: string; product?: ProductOffer; id: string; disabled?: boolean;
 }) {
-  if (!hasConnectedCompanyRules(game.contentVersion)) return null;
   const model = modelId ? game.slices.models.versions[modelId] : undefined;
   const proposed = createProductWorkloadReceipt(value, game.week + 1);
   const measured = product ? productWorkloadMeasure(game, { ...product, workload: proposed }) : model ? getProductWorkloadMeasure(model, proposed) : undefined;
@@ -52,7 +49,7 @@ export function ProductWorkloadPicker({ game, value, onChange, modelId, product,
 export function ProductWorkloadControls(props: PanelProps & { product: ProductOffer }) {
   const { game, canAct, onQueue, product } = props;
   const [name, setName] = useState(product.name), [workload, setWorkload] = useState<ProductWorkloadId>(product.workload?.id ?? 'general');
-  if (!hasConnectedCompanyRules(game.contentVersion) || product.retiredWeek !== undefined) return null;
+  if (product.retiredWeek !== undefined) return null;
   const modelId = game.slices.products.deployments[product.deploymentId].modelId;
   const measured = productWorkloadMeasure(game, product);
   const access = getProductDemandAccess(game, product);
@@ -68,7 +65,7 @@ export function ProductWorkloadControls(props: PanelProps & { product: ProductOf
 }
 
 export function RetireProductControl({ game, canAct, onQueue, product }: PanelProps & { product: ProductOffer }) {
-  if (!hasConnectedCompanyRules(game.contentVersion) || product.retiredWeek !== undefined || product.status !== 'paused') return null;
+  if (product.retiredWeek !== undefined || product.status !== 'paused') return null;
   return <div><p className="small-note">Once existing customers and trials have left, retirement frees this offer’s portfolio slot and keeps its invoice history. Shared infrastructure bills continue.</p>
     <ActionControl game={game} payload={{ kind: 'retire_product', productId: product.id }} label="Retire empty offer" canAct={canAct} onQueue={onQueue} compact />
   </div>;

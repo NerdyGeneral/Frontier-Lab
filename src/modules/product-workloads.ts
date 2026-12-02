@@ -3,7 +3,6 @@ import { PRODUCT_WORKLOAD_IDS, type ProductWorkloadId, type ProductWorkloadRecei
 import { PRODUCT_WORKLOADS } from '../content/product-workloads';
 import { getAISystemMetrics } from './ai-systems';
 import { mulDiv } from '../core/math';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 
 const clamp = (value: number, min = 0, max = 10000) => Math.max(min, Math.min(max, Math.round(value)));
 export const isProductWorkloadId = (value: unknown): value is ProductWorkloadId => typeof value === 'string' && (PRODUCT_WORKLOAD_IDS as readonly string[]).includes(value);
@@ -77,7 +76,7 @@ export function productWorkloadExplanation(measure?: ProductWorkloadUsage): stri
 }
 export function assertProductWorkloadReceipt(value: unknown, state: Pick<GameState, 'week' | 'contentVersion'>): asserts value is ProductWorkloadReceipt {
   const p = value as ProductWorkloadReceipt;
-  if (!hasConnectedCompanyRules(state.contentVersion) || !p || typeof p !== 'object' || Array.isArray(p)
+  if (!p || typeof p !== 'object' || Array.isArray(p)
     || Object.keys(p).sort().join() !== 'id,selectedWeek,version' || p.version !== 1 || !isProductWorkloadId(p.id)
     || !Number.isSafeInteger(p.selectedWeek) || p.selectedWeek < 0 || p.selectedWeek > state.week) throw new Error('Invalid versioned customer workload.');
 }

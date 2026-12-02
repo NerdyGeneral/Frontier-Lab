@@ -18,7 +18,6 @@ export interface SyntheticReadyFixture {
   milestones: NaturalBusinessCampaign['milestones'];
   inheritedQueuedCommands: GameState['queuedCommands'];
   originalWeek: number;
-  originalChecksum: string;
   minimumCashCents: number;
 }
 
@@ -85,7 +84,7 @@ export function getSyntheticReadyFixture(): SyntheticReadyFixture {
     assert.ok(view.canGenerate && view.canReview && view.canTrain, 'Both paid synthetic methods must be available.');
     readyFixture = { state: run.state, teacherModelId: teacher.id, sourcePacketId: source.id, domain: 'documents',
       commands: run.commands, milestones: run.milestones, inheritedQueuedCommands,
-      originalWeek, originalChecksum: JSON.parse(raw).checksum, minimumCashCents: run.minimumCashCents };
+      originalWeek, minimumCashCents: run.minimumCashCents };
   }
   return structuredClone(readyFixture);
 }
@@ -138,7 +137,7 @@ export function getSyntheticFixture(onStage?: (stage: SyntheticStage, state: Gam
     completedFixture = { ...stages, teacherModelId: ready.teacherModelId, sourcePacketId: ready.sourcePacketId, domain: ready.domain,
       jobId, packetId, modelId, trainingRunId, capabilityReportId: capabilityReport.id, independentReportId: independentReport.id,
       commands: [...ready.commands, ...run.commands], milestones: [...ready.milestones, ...run.milestones],
-      inheritedQueuedCommands: ready.inheritedQueuedCommands, originalWeek: ready.originalWeek, originalChecksum: ready.originalChecksum,
+      inheritedQueuedCommands: ready.inheritedQueuedCommands, originalWeek: ready.originalWeek,
       minimumCashCents: Math.min(ready.minimumCashCents, run.minimumCashCents) };
   }
   return structuredClone(completedFixture);

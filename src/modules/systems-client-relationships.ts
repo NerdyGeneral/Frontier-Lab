@@ -2,7 +2,6 @@ import type { GameState } from '../contracts/types';
 import type { SystemsBriefId, SystemsBriefOrder, SystemsClientTier } from '../contracts/systems-briefs';
 import type { ProductWorkloadId } from '../contracts/product-workloads';
 import { SYSTEMS_BRIEFS } from '../content/systems-briefs';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 
 export const SYSTEMS_CLIENT_WORKLOAD: Record<SystemsBriefId, ProductWorkloadId> = {
   'efficient-experts': 'responsive', 'bounded-memory': 'local', 'continuity-desk': 'continuity', 'verified-analysis': 'verified',
@@ -32,10 +31,10 @@ export function getSystemsClientRelationships(state: Readonly<GameState>, before
     return { briefId: def.id, client, tier: count >= 2 ? 'partner' : count ? 'repeat' : 'pilot', completedCount: count,
       deliveredWeeks: completed.reduce((sum, order) => sum + order.terms.qualifyingWeeks, 0),
       priorOrderIds: completed.slice(-2).map(order => order.id), workload: SYSTEMS_CLIENT_WORKLOAD[def.id],
-      acquisitionBonusBps: hasConnectedCompanyRules(state.contentVersion) ? count >= 2 ? 2500 : count ? 1200 : 0 : 0 };
+      acquisitionBonusBps: count >= 2 ? 2500 : count ? 1200 : 0 };
   });
 }
 export function clientRelationshipAcquisitionBps(state: Readonly<GameState>, companyId: string, workload?: ProductWorkloadId): number {
-  if (companyId !== state.playerCompanyId || !workload || !hasConnectedCompanyRules(state.contentVersion)) return 10000;
+  if (companyId !== state.playerCompanyId || !workload) return 10000;
   return 10000 + Math.max(0, ...getSystemsClientRelationships(state).filter(relationship => relationship.workload === workload).map(relationship => relationship.acquisitionBonusBps));
 }

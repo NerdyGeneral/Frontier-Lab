@@ -3,14 +3,13 @@ import { DEVELOPMENT_PLAN_COMMANDS } from '../contracts/development-plans';
 import { applyDevelopmentCommand, quoteDevelopmentCommand, validateDevelopmentCommand, limitDevelopmentRequests } from './development-plans';
 import { formatWorkPoints } from './workforce-points';
 import { trainingEvidenceFingerprint } from './replay-curriculum';
-import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, Rejection, TrainingRun, WorkRequest } from '../contracts/types';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { DATA_COMMANDS, applyDataCommand, quoteDataCommand, validateDataCommand } from './lab-data';
 import { SYNTHETIC_COMMANDS, advanceSyntheticJobs, applySyntheticCommand, commitSyntheticJobs, quoteSyntheticCommand, resolveSyntheticJobs, syntheticRequests, validateSyntheticCommand } from './synthetic-data';
 import { BASIC_SUITE, createEvaluationReport, evaluationSuite } from './lab-evaluation';
 import { createWorkloadEvaluationAdmission, isWorkloadEvaluationSuite, validateWorkloadEvaluationAdmission } from './workload-evaluation';
-import { BASE_BEHAVIOR, DOMAINS, buildTrainingPlan, corpusFromPackets, expectedTrainingOutcome, getTrainingPreview, trainingImprovementRejection, validateTrainingOptions } from './lab-planner';
+import { buildTrainingPlan, corpusFromPackets, expectedTrainingOutcome, getTrainingPreview, trainingImprovementRejection, validateTrainingOptions } from './lab-planner';
 import { hasResearch } from './research';
 import { MODEL_APPLICATION_COMMANDS, advanceModelApplications, applyModelApplication, modelApplicationRequests, quoteModelApplication, resolveModelApplications, trainingSupervision, validateModelApplication } from './applied-research';
 import { modelExecutionHints } from './model-runtime';
@@ -47,9 +46,7 @@ function newRun(state: Readonly<GameState>, command: GameCommand, content: GameC
     status: 'running', checkpointWork: 0, checkpointModelId: null, checkpointModelIds: [],
     anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps,
     evidence: planned.evidence, plan: planned.plan, preparationCompleted: 0, checkpointOverheadCompleted: 0, ...(planned.plan.teacher ? { teacherWorkCompleted: 0, teacherPhysicalWork: 0 } : {}),
-    lastProgress: 0, lastBottleneck: usesWorkPointProfiles(state)
-      ? planned.plan.preparationRequired ? 'Generate Research points for foundation design before training begins.' : 'Waiting for development compute and Design points.'
-      : planned.plan.preparationRequired ? 'Assign research staff for foundation design before training begins.' : 'Waiting for development compute and ML coverage.',
+    lastProgress: 0, lastBottleneck: planned.plan.preparationRequired ? 'Generate Research points for foundation design before training begins.' : 'Waiting for development compute and Design points.',
   };
 }
 function validateLabCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
@@ -147,7 +144,7 @@ function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResul
     if (job.status !== 'running') continue;
     const progress = Math.min(job.requiredStaff - job.completedStaff, staffGranted(ctx, job.id, 'data'));
     job.completedStaff = checkedAdd(job.completedStaff, progress); job.lastProgress = progress;
-    job.lastBottleneck = progress ? '' : usesWorkPointProfiles(state) ? 'No Data points available. Higher-priority work uses the available team output. A data engineer adds 30 Data points per week after onboarding.' : 'No data staff available. Assign the founder to data or hire a data engineer.';
+    job.lastBottleneck = progress ? '' : 'No Data points available. Higher-priority work uses the available team output. A data engineer adds 30 Data points per week after onboarding.';
   }
   for (const run of Object.values(models.trainingRuns)) {
     if (run.status !== 'running') continue;
@@ -155,7 +152,7 @@ function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResul
     if (preparation > 0) {
       const staff = Math.min(preparation, staffGranted(ctx, run.id, 'research'));
       run.preparationCompleted = checkedAdd(run.preparationCompleted ?? 0, staff); run.lastProgress = staff;
-      run.lastBottleneck = staff ? '' : usesWorkPointProfiles(state) ? 'Generate Research points to finish foundation design before training begins.' : 'Assign research staff to finish foundation design before training begins.';
+      run.lastBottleneck = staff ? '' : 'Generate Research points to finish foundation design before training begins.';
       if ((computeGranted(ctx, run.id)?.hardwareEffectiveCUw ?? 0) > 0) throw new Error('Foundation compute cannot precede design preparation.');
       continue;
     }
@@ -169,7 +166,7 @@ function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResul
     const grant = computeGranted(ctx, run.id), work = grant?.hardwareEffectiveCUw ?? 0;
     if (work > 0 && (!grant || grant.memoryMU < run.requiredMemory)) throw new Error('Training compute was granted without its complete workspace.');
     applyTrainingWork(run, work); run.physicalWork = checkedAdd(run.physicalWork, grant?.physicalCUw ?? 0); run.lastProgress = work;
-    run.lastBottleneck = work ? '' : grantReason(state, run.companyId, run.id) || (state.slices.compute.fleets[run.companyId].allocation.development === 0 ? 'No development compute allocated.' : usesWorkPointProfiles(state) ? 'Waiting for Design points, development capacity, or training memory.' : 'Waiting for ML coverage, development capacity, or training memory.');
+    run.lastBottleneck = work ? '' : grantReason(state, run.companyId, run.id) || (state.slices.compute.fleets[run.companyId].allocation.development === 0 ? 'No development compute allocated.' : 'Waiting for Design points, development capacity, or training memory.');
   }
   for (const run of Object.values(models.evaluationRuns)) {
     if (run.status !== 'running') continue;
@@ -180,7 +177,7 @@ function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResul
     run.completedWork = checkedAdd(run.completedWork, work); run.completedStaff = checkedAdd(run.completedStaff, staff); run.lastProgress = work;
     const reasons: string[] = [];
     if (run.completedWork < run.requiredWork && !work) reasons.push(grantReason(state, run.companyId, run.id) || 'Waiting for development compute and model memory.');
-    if (run.completedStaff < run.requiredStaff && !staff) reasons.push(usesWorkPointProfiles(state) ? 'Generate Research points to finish the held-out review.' : 'Assign research staff to finish the held-out review.');
+    if (run.completedStaff < run.requiredStaff && !staff) reasons.push('Generate Research points to finish the held-out review.');
     run.lastBottleneck = reasons.join(' ');
   }
   return { updates: { data, models } };
@@ -272,16 +269,14 @@ export function createLabModule(content: GameContent): DomainModule {
       if ((DATA_COMMANDS as readonly string[]).includes(p.kind)) return quoteDataCommand(state, command, content);
       if (p.kind === 'start_training') {
         const preview = getTrainingPreview(state, command.companyId, p, content);
-        if (!usesWorkPointProfiles(state)) return { upfrontCostCents: preview.feeCents, weeklyCostDeltaCents: 0, summary: `${preview.recipeName}: ${formatUnits(preview.workCUw)} useful development CUw${preview.checkpointOverheadWork ? ` + ${formatUnits(preview.checkpointOverheadWork)} checkpoint CUw` : ''}, ${formatUnits(preview.memoryMU)} MU workspace${preview.preparationStaff ? ` after ${formatUnits(preview.preparationStaff)} research staff-weeks` : ''}. Targets and evidence are frozen at admission; rent and payroll continue.` };
         return { upfrontCostCents: preview.feeCents, weeklyCostDeltaCents: 0, summary: `${preview.recipeName}: ${formatUnits(preview.workCUw)} development CUw of training work${preview.checkpointOverheadWork ? ` + ${formatUnits(preview.checkpointOverheadWork)} checkpoint CUw` : ''}, ${formatUnits(preview.memoryMU)} MU of memory${preview.preparationStaff ? ` after ${formatWorkPoints(preview.preparationStaff)} Research points` : ''}. Your choices and skill targets are set when training starts. GPU rental and salaries continue.` };
       }
       if (p.kind === 'evaluate_model') {
         const suite = evaluationSuite(p.suiteId)!;
-        if (!usesWorkPointProfiles(state)) return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${suite.name}: ${suite.cases} held-out cases, ${formatUnits(suite.workCUw)} development CUw and ${formatUnits(suite.researchStaff)} research staff-weeks. This creates evidence, not trained gains.` };
         return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${suite.name}: ${suite.cases} test cases, ${formatUnits(suite.workCUw)} development CUw and ${formatWorkPoints(suite.researchStaff)} Research points. Testing measures this model; it does not improve it.` };
       }
       return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.kind === 'set_job_paused' && p.paused
-        ? usesWorkPointProfiles(state) ? 'Pause next week and keep completed progress and checkpoints. GPU rental and salaries continue.' : 'Pause next week and preserve all completed work and checkpoints. Rent and payroll continue.'
+        ? 'Pause next week and keep completed progress and checkpoints. GPU rental and salaries continue.'
         : 'Resume this project next week with its saved progress.' };
     },
     applyCommand(state, command) {
@@ -343,5 +338,4 @@ export function createLabModule(content: GameContent): DomainModule {
     },
   };
 }
-import { usesWorkPointProfiles } from './workforce';
 import { operationsSuspended } from '../core/cash-crisis';

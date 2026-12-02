@@ -1,15 +1,12 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
 
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { OPTIONAL_BRIEF_IDS, type CustomerBrief } from '../contracts/customer-briefs';
 import { formatMoney } from '../core/math';
 import { briefTargetText, getBriefModelProgress } from '../modules/customer-briefs';
 import { getSpecialistBriefCandidate, isSpecialistBrief } from '../modules/specialist-briefs';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
 import { SystemsBriefsPanel } from './systems-briefs-panel';
 import { ActionControl, Section } from './components';
 import type { PanelProps } from './panels';
@@ -40,8 +37,7 @@ export function CustomerBriefsPanel(props: PanelProps) {
   const systemsActive = activeSystemsBrief(game);
   const closed = Object.values(records).filter(b => b.status !== 'active').sort((a, b) => b.finishedWeek! - a.finishedWeek!);
   const earned = game.slices.company.companies[game.playerCompanyId].earnedRevenueCents > 0;
-  const offers = OPTIONAL_BRIEF_IDS.filter(id => records[id]?.status !== 'completed'
-    && (!isSpecialistBrief(id) || [GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(game.contentVersion)));
+  const offers = OPTIONAL_BRIEF_IDS.filter(id => records[id]?.status !== 'completed');
   const chosenOffer = offers.find(id => id === selectedOffer) ?? offers[0];
   const shownHistoryPage = Math.min(historyPage, Math.max(0, Math.ceil(closed.length / 6) - 1));
   function activeCard(brief: CustomerBrief) {

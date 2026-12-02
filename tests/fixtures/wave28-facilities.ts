@@ -9,7 +9,7 @@ import { facilitySpecializationResearchReady, getFacilitySpecializationAtWeek } 
 import { NaturalBusinessCampaign } from './wave5-business';
 
 export interface FacilityReadyFixture {
-  state: GameState; facilityId: string; originalWeek: number; originalChecksum: string;
+  state: GameState; facilityId: string; originalWeek: number;
   commands: NaturalBusinessCampaign['commands']; milestones: NaturalBusinessCampaign['milestones']; minimumCashCents: number;
 }
 export type FacilityFixtureStage = 'beforeRetrofit' | 'building' | 'ready' | 'servingActive' | 'switching' | 'trainingReady' | 'trainingActive';
@@ -58,7 +58,7 @@ export function getFacilityReadyFixture(): FacilityReadyFixture {
     run.founder('infrastructure'); run.step(); run.discover('S5'); run.mark('Paid Facility specialization available');
     assert.equal(facilitySpecializationResearchReady(run.state), true);
     assert.equal(run.state.slices.compute.facilitySpecializations, undefined, 'Research alone must not install a free site profile.');
-    readyCache = { state: run.state, facilityId: site.id, originalWeek: loaded.state.week, originalChecksum: JSON.parse(raw).checksum,
+    readyCache = { state: run.state, facilityId: site.id, originalWeek: loaded.state.week,
       commands: run.commands, milestones: run.milestones, minimumCashCents: run.minimumCashCents };
   }
   return structuredClone(readyCache);

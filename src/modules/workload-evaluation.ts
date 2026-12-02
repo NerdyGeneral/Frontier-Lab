@@ -3,7 +3,6 @@ import type { WorkloadEvaluationAdmission, WorkloadEvaluationReceipt, WorkloadSl
 import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { WORKLOAD_EVALUATION_RULES as RULES, WORKLOAD_EVALUATION_SUITE, WORKLOAD_SLICES } from '../content/workload-evaluation';
 import { canonicalStateHash } from '../core/canonical';
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
 import { mulDiv } from '../core/math';
 import { advancedScores } from './advanced-skills';
 import { BASE_BEHAVIOR } from './lab-planner';
@@ -94,7 +93,6 @@ function paidDiscoveryAvailable(state: Readonly<GameState>, companyId: string, b
 
 export function validateWorkloadEvaluationAdmission(state: Readonly<GameState>, companyId: string, modelId: string, boundaryWeek = state.week + 1): Rejection | undefined {
   const reject = (message: string): Rejection => ({ code: 'NOT_READY', message });
-  if (state.contentVersion !== CONNECTED_COMPANY_CONTENT_VERSION) return reject('Upgrade this campaign before running workload-slice evaluations.');
   const model = state.slices.models.versions[modelId];
   if (!model || model.companyId !== companyId || model.status === 'checkpoint') return reject('Choose your exact evaluated model for workload-slice testing.');
   if (!paidDiscoveryAvailable(state, companyId, boundaryWeek)) return reject('Complete paid Workload-slice evaluation research (R1B) and wait for it to become available.');
@@ -120,7 +118,6 @@ export function createWorkloadEvaluationReceipt(model: ModelVersion, admission: 
  * Evidence has no arbitrary age expiry: staleness means changed intrinsic inputs
  * or a different protocol, not the passage of an otherwise unchanged week. */
 export function workloadReportRejection(state: Readonly<GameState>, reportId: string, companyId: string, atWeek = state.week): string | null {
-  if (state.contentVersion !== CONNECTED_COMPANY_CONTENT_VERSION) return 'Workload-slice evidence is unavailable under this campaign’s historical rules.';
   const report = state.slices.models.reports[reportId];
   if (!report) return 'The selected workload-slice report is unavailable. Choose an exact saved report.';
   if (report.companyId !== companyId) return 'The selected workload-slice report belongs to another company.';

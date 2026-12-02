@@ -56,59 +56,6 @@ function restored(state: GameState) {
   assert.equal(canonicalStateHash(result.state), canonicalStateHash(state)); return result.state;
 }
 
-test('W26-S01: old companies migrate with synthetic support without grants, clock changes or new synthetic records', () => {
-  assert.equal(CONTENT.research.length, 68);
-  assert.deepEqual(CONTENT.research.filter(item => ['S1', 'S2'].includes(item.id)).map(item => ({ id: item.id, requires: item.requires, fee: item.feeCents, role: item.role, staff: item.staffWeeks, work: item.workCUw })), [
-    { id: 'S1', requires: ['R2A', 'R10A'], fee: 600000, role: 'data', staff: 3, work: 6000000000 },
-    { id: 'S2', requires: ['S1', 'R4C'], fee: 900000, role: 'ml', staff: 5, work: 12000000000 },
-  ]);
-  for (const file of ['wave0-snapshot.json', 'wave1-inflight-snapshot.json', 'wave16-snapshot.json', 'wave24-browser.json']) {
-    const raw = readFileSync(join(FIXTURES, file), 'utf8'), original = JSON.parse(raw).state;
-    const result = deserializeState(raw); if (!result.ok) throw new Error(`${file}: ${result.error}`);
-    assert.equal(result.state.contentVersion, CONTENT.version);
-    assert.equal(result.state.week, original.week);
-    assert.equal(result.state.slices.company.companies[result.state.playerCompanyId].cashCents, original.slices.company.companies[original.playerCompanyId].cashCents);
-    assert.equal(result.state.slices.data.syntheticJobs, undefined);
-    if (original.contentVersion === '0.23.0') {
-      const normalized = structuredClone(result.state);
-      normalized.contentVersion = original.contentVersion; normalized.buildVersion = original.buildVersion;
-      assert.deepEqual(normalized, { ...original, slices: { ...original.slices, markets: { ...original.slices.markets, opportunityCalendar: { startedWeek: original.week, sequenceVersion: 2 as const } } } },
-        'Every existing slice and queued command survives; the announced market calendar starts at the saved week.');
-      assert.equal(result.migratedFrom, 24);
-    }
-    assert.equal(getSyntheticView(result.state).jobs.length, 0);
-    assert.deepEqual(validateState(result.state), []);
-    const restored = deserializeState(serializeState(result.state)); if (!restored.ok) throw new Error(restored.error);
-    assert.equal(canonicalStateHash(restored.state), canonicalStateHash(result.state));
-  }
-  assert.equal(getSyntheticView(createInitialState()).canGenerate, false);
-  assert.equal(RULES.candidateUnits, 100);
-});
-
-test('W26-S02: the first content upgrade exposes untouched original bytes and never overwrites on archive failure', () => {
-  const original = readFileSync(join(FIXTURES, 'wave24-browser.json'), 'utf8') + '\n';
-  const storage = new MemoryStorage(); storage.seed(PRIMARY, original);
-  inBrowser(storage, () => {
-    const loaded = readBrowserSnapshot(); if (loaded.kind !== 'loaded') throw new Error('Expected a migrated 0.23 company.');
-    assert.equal(loaded.migratedFrom, 24); assert.deepEqual(storage.writes, []);
-    assert.deepEqual(writeBrowserSnapshot(loaded.state), { ok: true });
-    assert.deepEqual(storage.writes, [ORIGINAL_023, PRIMARY]);
-    assert.deepEqual(readBrowserRecovery('content023'), { text: original, filename: 'frontier-lab-content023-original.json' });
-    assert.deepEqual(browserRecoveryOptions().map(option => option.kind), ['content023']);
-    assert.deepEqual(writeBrowserSnapshot(loaded.state), { ok: true });
-    assert.equal(storage.getItem(ORIGINAL_023), original);
-    assert.deepEqual(storage.writes, [ORIGINAL_023, PRIMARY, PRIMARY]);
-  });
-  const blocked = new MemoryStorage(); blocked.seed(PRIMARY, original); blocked.failWriteKey = ORIGINAL_023;
-  inBrowser(blocked, () => {
-    const loaded = readBrowserSnapshot(); if (loaded.kind !== 'loaded') throw new Error('Expected a migrated 0.23 company.');
-    assert.equal(writeBrowserSnapshot(loaded.state).ok, false);
-    assert.equal(blocked.getItem(PRIMARY), original); assert.equal(blocked.getItem(ORIGINAL_023), null);
-    assert.deepEqual(blocked.writes, []);
-    assert.equal(readBrowserRecovery('stored')?.text, original);
-  });
-});
-
 test('W26-S03: paid method, teacher qualification, licensed sources and pure previews control generation admission', () => {
   const fixture = getSyntheticReadyFixture(), state = fixture.state, owner = state.playerCompanyId;
   const options = { teacherModelId: fixture.teacherModelId, sourcePacketId: fixture.sourcePacketId, domain: fixture.domain };

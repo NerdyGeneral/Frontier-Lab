@@ -298,9 +298,6 @@ test('W4-H09: payback uses explicit utilization and fixed operating costs; low u
   assert.equal(busy.entryAndProductionCents - feesAndProduction, 260_000);
   // Five Operations points / 30 per week × $350, rounded down to cents, plus $160 rack rent.
   assert.equal(busy.ownedFixedAndStaffCentsPerWeek, 21_833);
-  const historical = chipPaybackForecast({ ...state, contentVersion: '0.28.0' }, candidate, 1, 'colocation', 7500);
-  assert.equal(historical.entryAndProductionCents - feesAndProduction, 390_000, 'Historical rules keep their original one-unit weekly output.');
-  assert.equal(historical.ownedFixedAndStaffCentsPerWeek, 24_750);
   assert.ok(busy.weeklySavingsCents > 0); assert.ok(busy.simplePaybackWeeks! > 0);
   assert.ok(busy.assumptions.some(item => /Actual employees receive their full weekly salary; secondary points are not credited/.test(item)));
   assert.ok(busy.assumptions.some(item => /Excludes onboarding, research fees, cloud rent for simulations, installation pay, and costs while waiting for delivery/.test(item)));
@@ -375,15 +372,9 @@ test('W22-F01: alternate foundries freeze price, delivery and useful output on r
 });
 
 test('W23-S01: qualified orders compete with internal fabrication, then pay once on direct shipment', () => {
-  const previous = { ...CONTENT, version: '0.22.0', buildVersion: '0.22.0' };
-  const legacyState = qualified(initial(previous));
-  const migrated = deserializeState(serializeState(legacyState, previous));
-  assert.ok(migrated.ok);
-  assert.equal(migrated.migratedFrom, 22);
-  assert.deepEqual(migrated.state.slices, { ...legacyState.slices, markets: { ...legacyState.slices.markets, opportunityCalendar: { startedWeek: legacyState.week, sequenceVersion: 2 as const } } });
-  let state = migrated.state;
+  let state = qualified(initial());
   const designId = design(state).id, buyerId = 'relay-edge';
-  if (process.env.SILICON_PREVIEW_SAVE) writeFileSync(process.env.SILICON_PREVIEW_SAVE, serializeState(legacyState, previous));
+  if (process.env.SILICON_PREVIEW_SAVE) writeFileSync(process.env.SILICON_PREVIEW_SAVE, serializeState(state));
   const payload = { kind: 'accept_hardware_order', buyerId, designId, foundry: 'express' } as const;
   const late = submitCommand(state, { ...payload, foundry: 'standard' });
   assert.equal(late.accepted, false);
@@ -401,9 +392,6 @@ test('W23-S01: qualified orders compete with internal fabrication, then pay once
   const premature = structuredClone(state);
   premature.slices.compute.hardwareSales![buyerId]!.shippedWeek = premature.week;
   assert.throws(() => assertWave4HardwareState(premature, CONTENT), /premature/);
-  const invalidDowngrade = { ...structuredClone(state), contentVersion: previous.version, buildVersion: previous.buildVersion };
-  delete invalidDowngrade.slices.markets.opportunityCalendar;
-  assert.throws(() => serializeState(invalidDowngrade, previous), /unavailable/);
   const saved = deserializeState(serializeState(state));
   assert.ok(saved.ok);
   state = saved.state;

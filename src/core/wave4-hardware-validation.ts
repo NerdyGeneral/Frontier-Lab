@@ -1,20 +1,10 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from './connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from './ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from './gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from './model-customization-version';
-import { STRATEGY_CONTENT_VERSION } from './strategy-version';
-import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import type { ChipDesign, ChipSpecification, ChipStageGrantProof, ChipWorkMeters } from '../contracts/wave4-hardware';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import type { ChipFoundry, HardwareBuyerId } from '../contracts/wave4-hardware';
-import { CHIP_FOUNDRIES, HARDWARE_BUYERS, SILICON_CONTENT_VERSION, chipProductionTerms, hardwareBuyerFit, isChipFoundry } from '../content/silicon-market';
+import { CHIP_FOUNDRIES, HARDWARE_BUYERS, chipProductionTerms, hardwareBuyerFit, isChipFoundry } from '../content/silicon-market';
 import { hardwareCostFactId, hardwareRevenueFactId } from '../modules/hardware-sales';
 import { CHIP_RULES, chipDesignValues, chipPrototypeValues, chipSpecificationKey } from '../content/wave4-hardware';
-import { SYNTHETIC_CONTENT_VERSION } from '../content/wave26-synthetic';
-import { STUDIO_RELEASE_CONTENT_VERSION } from '../content/wave27';
-import { CAMPUS_CONTENT_VERSION } from '../content/wave28';
 import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { chipDesignId, chipGrantReceiptKey, chipParentFingerprint, chipSuccessorId, hasShippedChipBuyerOrder, qualifiedChipYieldBps } from '../modules/chips';
 import { GENERAL_CLOUD_POOL, getHistoricalPoolTrainingMultiplier, getRackHardware } from '../modules/compute-pools';
@@ -191,7 +181,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
     check(design.id === key && companyIds.has(design.companyId), 'Chip identity or ownership is invalid.');
     if (Object.hasOwn(design, 'successor')) {
       const successor = design.successor!; record(successor, 'Successor lineage');
-      check([CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && Object.keys(successor).sort().join() === 'generation,improvement,parentDesignId,parentFingerprint'
+      check(Object.keys(successor).sort().join() === 'generation,improvement,parentDesignId,parentFingerprint'
         && successor.generation === 2 && ['memory', 'throughput'].includes(successor.improvement), 'Successor metadata is invalid or unavailable in this build.');
       id(successor.parentDesignId, 'Parent design');
       check(typeof successor.parentFingerprint === 'string' && /^[a-f0-9]{8}$/.test(successor.parentFingerprint), 'Parent design fingerprint is invalid.');
@@ -245,15 +235,14 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
     const active = design.status === 'designing' ? design.design : design.status === 'prototyping' ? design.prototypeRun : null;
     if (design.paused) check(active && active.readyWeek === null, 'Only unfinished design or prototype work may be paused.');
   }
-  if (![CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) check(!state.queuedCommands.some(command => command.payload.kind === 'start_chip_successor'), 'Successor commands are unavailable in this build.');
-  const currentSilicon = [SILICON_CONTENT_VERSION, SYNTHETIC_CONTENT_VERSION, STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version);
+  
   const foundryBookings: { foundry: ChipFoundry; start: number; end: number; racks: number }[] = [];
   const producedRacks = new Set<string>();
   for (const [key, batch] of Object.entries(compute.chipBatches)) {
     record(batch, 'Chip production batch'); id(key, 'Chip batch ID');
     check(batch.id === key && companyIds.has(batch.companyId) && key.startsWith('chip-batch-'), 'Chip batch identity is invalid.');
     const design = compute.chipDesigns[batch.designId]; check(design?.companyId === batch.companyId && design.status === 'validated', 'Production has no qualified owned specification.');
-    check(!Object.hasOwn(batch, 'foundry') || (currentSilicon && isChipFoundry(batch.foundry)), 'Production foundry is invalid for this build.');
+    check(!Object.hasOwn(batch, 'foundry') || (isChipFoundry(batch.foundry)), 'Production foundry is invalid for this build.');
     const terms = chipProductionTerms(design!, batch.racks, content.infrastructure.rackCU, batch.foundry);
     check([1, 2, 4].includes(batch.racks) && Array.isArray(batch.rackIds) && batch.rackIds.length === batch.racks, 'Production batch size is invalid.');
     check(batch.location === 'colocation' || compute.facilities[batch.location]?.companyId === batch.companyId, 'Chip batch location is missing or foreign.');
@@ -280,7 +269,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
   }
   for (const rack of Object.values(compute.racks)) if (rack.chipDesignId !== undefined) check(producedRacks.has(rack.id), 'Custom rack has no production receipt.');
   if (Object.hasOwn(compute, 'hardwareSales')) {
-    check(currentSilicon, 'Hardware sales are unavailable in this build.');
+    check(true, 'Hardware sales are unavailable in this build.');
     record(compute.hardwareSales, 'Hardware sales');
     for (const [key, sale] of Object.entries(compute.hardwareSales!)) {
       const buyerId = key as HardwareBuyerId;
@@ -315,8 +304,6 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
     const active = foundryBookings.filter(other => other.foundry === booking.foundry && other.start <= booking.start && booking.start < other.end);
     check(active.reduce((sum, other) => sum + other.racks, 0) <= CHIP_FOUNDRIES[booking.foundry].rackSlots!, 'Foundry bookings exceed the line’s capacity.');
   }
-  if (!currentSilicon) check(!state.queuedCommands.some(command => command.payload.kind === 'accept_hardware_order'
-    || (command.payload.kind === 'order_chip_batch' && Object.hasOwn(command.payload, 'foundry'))), 'Silicon expansion commands are unavailable in this build.');
   const fabricLocations = new Set<string>();
   for (const [key, fabric] of Object.entries(compute.fabricProjects)) {
     record(fabric, 'Fast fabric'); id(key, 'Fabric ID');

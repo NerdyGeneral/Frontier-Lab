@@ -35,7 +35,7 @@ test('new custom designs cannot bypass a genuine synthetic packet’s teacher an
   assert.equal(canonicalStateHash(game), original, 'Rejected commands must leave paid evidence and saved models intact.');
 });
 
-test('the genuine audited packet still admits its ordinary fixed curriculum; historical custom admission stays unchanged', () => {
+test('the genuine audited packet still admits its ordinary fixed curriculum', () => {
   const fixture = getSyntheticFixture(), game = fixture.accepted;
   const payload: Extract<CommandPayload, { kind: 'start_training' }> = { kind: 'start_training',
     baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: SYNTHETIC_RULES.recipeId };
@@ -43,13 +43,4 @@ test('the genuine audited packet still admits its ordinary fixed curriculum; his
   assert.equal(preview.accepted, true, preview.reason?.message);
   const submitted = submitCommand(game, payload, CONTENT);
   assert.equal(submitted.accepted, true, submitted.reason?.message);
-  const options = { ...payload, recipeId: 'custom-model-adaptation', modelDesign: {
-    ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Historical custom admission',
-    dataMix: { conversation: 0, documents: 100, coding: 0, tools: 0, reasoning: 0, longContext: 0, multimodal: 0 },
-  } };
-  // A focused version-gate assertion, not a fabricated historical save. The
-  // existing paid receipt validators are intentionally untouched by this fix.
-  const historicalReadView = { ...game, contentVersion: '0.33.0' };
-  assert.equal(validateTrainingOptions(historicalReadView, game.playerCompanyId, options,
-    { ...CONTENT, version: '0.33.0', buildVersion: '0.33.1' }), undefined);
 });

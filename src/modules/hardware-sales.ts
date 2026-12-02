@@ -1,16 +1,6 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from '../core/model-customization-version';
-import { STRATEGY_CONTENT_VERSION } from '../core/strategy-version';
-import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
 import type { ChipFoundry, HardwareBuyerId } from '../contracts/wave4-hardware';
 import type { CommandQuote, ComputeSlice, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection } from '../contracts/types';
-import { CHIP_FOUNDRIES, HARDWARE_BUYERS, SILICON_CONTENT_VERSION, chipProductionTerms, hardwareBuyerFit, isChipFoundry } from '../content/silicon-market';
-import { SYNTHETIC_CONTENT_VERSION } from '../content/wave26-synthetic';
-import { STUDIO_RELEASE_CONTENT_VERSION } from '../content/wave27';
-import { CAMPUS_CONTENT_VERSION } from '../content/wave28';
+import { CHIP_FOUNDRIES, HARDWARE_BUYERS, chipProductionTerms, hardwareBuyerFit, isChipFoundry } from '../content/silicon-market';
 import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
 import { formatMoney, formatUnits } from '../core/math';
 
@@ -36,7 +26,7 @@ export function availableFoundrySlots(state: Readonly<GameState>, foundry: ChipF
 
 export function validateHardwareSale(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const payload = command.payload;
-  if (![SILICON_CONTENT_VERSION, SYNTHETIC_CONTENT_VERSION, STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) || payload.kind !== 'accept_hardware_order' || !Object.hasOwn(HARDWARE_BUYERS, payload.buyerId) || !isChipFoundry(payload.foundry)) return { code: 'INVALID_COMMAND', message: 'Choose a listed hardware buyer and foundry.' };
+  if (payload.kind !== 'accept_hardware_order' || !Object.hasOwn(HARDWARE_BUYERS, payload.buyerId) || !isChipFoundry(payload.foundry)) return { code: 'INVALID_COMMAND', message: 'Choose a listed hardware buyer and foundry.' };
   if (command.companyId !== state.playerCompanyId) return { code: 'NOT_READY', message: 'This order is offered to the player’s lab.' };
   const design = state.slices.compute.chipDesigns[payload.designId], buyer = HARDWARE_BUYERS[payload.buyerId];
   if (design?.companyId !== command.companyId || design.status !== 'validated') return { code: 'NOT_READY', message: 'Choose an owned, prototype-qualified chip design.' };

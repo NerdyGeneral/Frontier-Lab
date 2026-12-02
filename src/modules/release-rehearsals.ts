@@ -173,7 +173,7 @@ export function quoteReleaseRehearsalCommand(state: Readonly<GameState>, command
     const product = state.slices.products.offers[p.productId], features = product.features ?? DEFAULT_FEATURES;
     const source = state.slices.models.versions[state.slices.products.deployments[product.deploymentId].modelId], candidate = state.slices.models.versions[p.candidateModelId];
     const work = (model: ModelVersion) => requestMeter(model, features).work * RULES.cases * RULES.exchangesPerCase;
-    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `Compare 10,000 standard exchanges per model: ${formatUnits(work(source))} source + ${formatUnits(work(candidate))} candidate development CUw and ${usesWorkPointProfiles(state) ? '20 Design points' : '1 ML staff-week'}. Each arm needs its own resident model and session memory. Existing customers continue; actual hardware work uses the ordinary compute bill. Results become available at the following weekly boundary.` };
+    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `Compare 10,000 standard exchanges per model: ${formatUnits(work(source))} source + ${formatUnits(work(candidate))} candidate development CUw and ${'20 Design points'}. Each arm needs its own resident model and session memory. Existing customers continue; actual hardware work uses the ordinary compute bill. Results become available at the following weekly boundary.` };
   }
   return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.kind === 'set_release_rehearsal_paused' && p.paused
     ? 'Pause both comparison arms and review work next week; paid progress remains.' : 'Resume the remaining comparison and review work next week.' };
@@ -296,5 +296,4 @@ export function commitReleaseRehearsals(state: Readonly<GameState>, context: Mod
 export function rehearsalTariffEstimateCents(arm: ReleaseRehearsalArm): number {
   return Number(Object.values(arm.workReceipts).reduce((sum, receipt) => sum + BigInt(receipt.physicalCUw) * BigInt(receipt.rateCentsPerCUw), BigInt(0)) / BigInt(1_000_000_000));
 }
-import { usesWorkPointProfiles } from './workforce';
 import { operationsSuspended } from '../core/cash-crisis';

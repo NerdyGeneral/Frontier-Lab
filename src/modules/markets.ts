@@ -16,7 +16,6 @@ import { EVIDENCE_LINKS } from '../content/wave6-evidence';
 import { evidenceGoodForTrust, evidenceWithheldBps } from './retrieval-evidence';
 import { audienceAcquisitionBps } from './product-strategy';
 import { marketOpportunityDemandMultiplierBps } from './market-opportunities';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { workloadAcquisitionBps, workloadChurnReliefBps, workloadErrorToleranceBps } from './product-workloads';
 import { clientRelationshipAcquisitionBps } from './systems-client-relationships';
 import { getCompanyWorld } from './company-progression';
@@ -45,7 +44,7 @@ export function offerEligible(state: Readonly<GameState>, product: ProductOffer,
   return true;
 }
 export function getProductDemandAccess(state: Readonly<GameState>, product: ProductOffer) {
-  if (!product.workload || !hasConnectedCompanyRules(state.contentVersion)) return { relationshipBps: 10000, researchBps: 10000, worldBps: 10000, originBps: 10000, totalBps: 10000 };
+  if (!product.workload) return { relationshipBps: 10000, researchBps: 10000, worldBps: 10000, originBps: 10000, totalBps: 10000 };
   const workload = product.workload.id;
   const program = workload === 'responsive' || workload === 'local' ? 'efficient-systems' : workload === 'continuity' ? 'persistent-systems' : workload === 'verified' ? 'verified-systems' : null;
   const relationshipBps = clientRelationshipAcquisitionBps(state, product.companyId, workload);
@@ -224,7 +223,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
           const granted = ctx.resources.staffGrants.find(g => g.requestId === 'acquire-company:' + p.companyId)?.grants.find(g => g.role === 'commercial')?.staffWeeks ?? 0;
           const activeCount = offers.filter(o => o.companyId === p.companyId && o.status === 'active').length || 1;
           const commercial = Math.floor(granted / activeCount), c = carry(market, p.companyId, 'reach:' + p.kind);
-          const sameKind = hasConnectedCompanyRules(state.contentVersion) ? offers.filter(o => o.companyId === p.companyId && o.kind === p.kind && o.status === 'active').length || 1 : 1;
+          const sameKind = offers.filter(o => o.companyId === p.companyId && o.kind === p.kind && o.status === 'active').length || 1;
           const base = Math.floor((p.kind === 'basic-chat' ? 20 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 4) / sameKind);
           const perFte = p.kind === 'basic-chat' ? 15 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 2;
           const numerator = base + mulDiv(commercial, perFte, RESOURCE_SCALE) + c.reach;
@@ -263,7 +262,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
           const available = outside(segment), numerator = available * shoppingBps + (market.shopperCarry[segment.id] ?? 0);
           let shoppers = Math.floor(numerator / 10000); market.shopperCarry[segment.id] = numerator % 10000;
           const eligible = offers.filter(p => offerEligible(state, p, segment, content)).map(p => ({ p, weight: shortlistWeight(state, market, p, segment, content) }));
-          if (hasConnectedCompanyRules(state.contentVersion)) {
+          {
             // One company earns one competitive share. Its offers split that
             // share; cloning the same product cannot manufacture new shoppers.
             const groups = new Map<string, { total: number; best: number }>();

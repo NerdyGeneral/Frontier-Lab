@@ -1,26 +1,14 @@
 import { assertRivalDealsState } from './rival-deals-validation';
 import { validateCompanyProgressionState } from './company-progression-validation';
-import { CONNECTED_COMPANY_CONTENT_VERSION, containsConnectedCompanyFeatures } from './connected-company-version';
-import { containsEvidenceResearchFeatures } from './evidence-research-version';
 import { assertWorkloadEvaluationState } from './workload-evaluation-validation';
 import { assertCalibratedRoutingState } from './calibrated-routing-validation';
 import { assertSystemsBriefsState } from './systems-brief-validation';
-import { AI_SYSTEMS_CONTENT_VERSION, containsAISystemsFeatures } from './ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION, containsGameplayPolishFeatures } from './gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION, containsModelCustomizationFeatures } from './model-customization-version';
 import { validateStrategicVarietyState } from './strategic-variety-validation';
 import { assertModelChallengesState } from './model-challenges-validation';
 import { assertMarketDynamicsState } from './market-dynamics-validation';
-import { STRATEGY_CONTENT_VERSION, containsStrategyFeatures } from './strategy-version';
 import { assertDevelopmentPlansState } from './development-plan-validation';
-import { containsModelDesignFeatures } from './model-design-version';
-import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
 import { assertAdvancedSkillsState } from './advanced-skills-validation';
 import { assertModelResearchState } from './model-research-validation';
-import { DESIGN_RESEARCH_IDS, DESIGN_RECIPES } from '../content/model-designs';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
-import { CAMPUS_CONTENT_VERSION } from '../content/wave28';
-import { containsCampusFeatures } from './wave28-version';
 import type { GameContent, GameState, Rejection } from '../contracts/types';
 import { PHASES, SCHEMA_VERSION } from '../contracts/types';
 import { assertCommandShape } from './command-shape';
@@ -45,10 +33,6 @@ import { assertRuntimeGuardrails } from './wave12-guardrails-validation';
 import { assertAssuranceState } from './wave13-assurance-validation';
 import { assertBatchState } from './wave14-batch-validation';
 import { STUDIO_PLAN_CONFLICT_KINDS } from '../contracts/wave25-studio';
-import { SYNTHETIC_CONTENT_VERSION } from '../content/wave26-synthetic';
-import { STUDIO_RELEASE_CONTENT_VERSION } from '../content/wave27';
-import { containsSyntheticFeatures } from './wave26-version';
-import { containsStudioReleaseFeatures } from './wave27-version';
 import { assertWave26SyntheticState } from './wave26-synthetic-validation';
 import { assertWave27CanaryState } from './wave27-canary-validation';
 import { assertWave27ApplianceState } from './wave27-appliance-validation';
@@ -91,28 +75,6 @@ export function assertQueuedCommand(command: GameState['queuedCommands'][number]
 export function validateState(state: GameState, content: GameContent): Rejection[] {
   try {
     record(state, 'State'); assertSerializableStateValue(state);
-    if (content.version !== CONNECTED_COMPANY_CONTENT_VERSION && containsEvidenceResearchFeatures(state)) fail('Workload evaluation and calibrated routing were unavailable in this historical build.');
-    if (content.version !== CONNECTED_COMPANY_CONTENT_VERSION && containsConnectedCompanyFeatures(state)) fail('Connected Company records were unavailable in this historical build.');
-    if (![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsAISystemsFeatures(state)) fail('AI Systems records were unavailable in this historical build.');
-    if (![GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsGameplayPolishFeatures(state)) fail('Specialist commissions and varied campaign schedules were unavailable in this historical build.');
-    if (![MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsModelCustomizationFeatures(state)) fail('Model customization and its research were unavailable in this historical build.');
-    if (![STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsStrategyFeatures(state)) fail('Development plans and strategy evidence were unavailable in this historical build.');
-    if (![MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsModelDesignFeatures(state)) fail('Custom model designs, advanced skills and architecture iterations were unavailable in this historical build.');
-    if (![WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) {
-      const designedRecipe = (id?: string) => DESIGN_RECIPES.some(recipe => recipe.id === id);
-      const usesDesignResearch = (id: string) => DESIGN_RESEARCH_IDS.includes(id);
-      const research = state.slices.research;
-      if (research.completed?.some(usesDesignResearch) || Object.values(research.completedByCompany ?? {}).some(ids => ids.some(usesDesignResearch))
-        || Object.values(research.projects ?? {}).some(project => usesDesignResearch(project.researchId))
-        || Object.values(state.slices.models.trainingRuns ?? {}).some(run => run.plan?.workspace !== undefined || run.plan?.parentScores !== undefined || designedRecipe(run.recipeId))
-        || state.queuedCommands.some(({payload}) => (payload.kind === 'start_research' && usesDesignResearch(payload.researchId))
-          || (payload.kind === 'start_training' && (payload.workspace !== undefined || payload.continueFromParent !== undefined || designedRecipe(payload.recipeId))))) {
-        fail('These model design discoveries and workspaces were unavailable in this historical build.');
-      }
-    }
-    if (![CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsCampusFeatures(state)) fail('Campus profiles and successor silicon were unavailable in this historical build.');
-    if (![SYNTHETIC_CONTENT_VERSION, STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsSyntheticFeatures(state)) fail('Synthetic methods and receipts were unavailable in this historical build.');
-    if (![STUDIO_RELEASE_CONTENT_VERSION, CAMPUS_CONTENT_VERSION, WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsStudioReleaseFeatures(state)) fail('Release telemetry and private appliances were unavailable in this historical build.');
     if (state.schemaVersion !== SCHEMA_VERSION || state.contentVersion !== content.version) return [{ code: 'INVALID_VERSION', message: 'This snapshot uses an unsupported schema or content version.' }];
     integer(state.week, 'Week'); integer(state.revision, 'Revision'); integer(state.nextId, 'ID counter');
     if (state.nextId < 1 || state.week > 1000000) fail('Week or ID counter is outside supported limits.');

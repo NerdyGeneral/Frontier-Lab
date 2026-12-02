@@ -1,6 +1,3 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameState, ModelVersion, Rejection } from '../contracts/types';
 import type { CapabilityScores } from '../contracts/wave2-lab';
@@ -8,7 +5,6 @@ import type { AdvancedScores } from '../contracts/advanced-skills';
 import type { DesignDomain, ModelDesignSpec, ModelFamily } from '../contracts/model-design';
 import type { ModelCustomizationReceipt } from '../contracts/model-customization';
 import type { AISystemMetrics, AISystemReceipt } from '../contracts/ai-systems';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from '../core/model-customization-version';
 import { mulDiv } from '../core/math';
 import { customizationHardwareMatches, customizationShapeRejection, customizationUnavailableReason, getCustomizationEffects, getCustomizationResearchIds } from './model-customization';
 import { getModelFamilyGate, getModelResearchFocus, getModelResearchLevel, modelResearchBonusBps } from './model-research';
@@ -60,12 +56,10 @@ export function modelDesignShapeRejection(spec: unknown): Rejection | undefined 
 function knownAt(state: Readonly<GameState>, companyId: string, id: string, atWeek: number): boolean {
   return (state.slices.research.completedByCompany[companyId] ?? []).includes(id)
     && (Object.values(state.slices.research.projects).some(p => p.companyId === companyId && p.researchId === id && p.status === 'complete' && p.availableWeek! <= atWeek)
-      || state.contentVersion === CONNECTED_COMPANY_CONTENT_VERSION && RIVAL_STARTS.some(rival => 'rival-' + rival.id === companyId && rival.research.includes(id)));
+      || RIVAL_STARTS.some(rival => 'rival-' + rival.id === companyId && rival.research.includes(id)));
 }
 export function modelDesignRejection(state: Readonly<GameState>, companyId: string, baseModelId: string, spec: ModelDesignSpec, atWeek = state.week): Rejection | undefined {
   const shape = modelDesignShapeRejection(spec); if (shape) return shape;
-  if (spec.customization && ![MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion)) return { code: 'INVALID_COMMAND', message: 'These model customization choices require the current model-design version.' };
-  if (spec.system && ![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion)) return { code: 'INVALID_COMMAND', message: 'AI systems require the current AI Systems version.' };
   const base = state.slices.models.versions[baseModelId];
   if (!base || base.companyId !== companyId || base.runtimeVariant) return { code: 'NOT_READY', message: 'Choose an owned trainable model as the starting point.' };
   if (spec.mode === 'adaptation') {

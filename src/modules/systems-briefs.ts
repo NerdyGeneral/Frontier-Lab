@@ -1,4 +1,3 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION, hasConnectedCompanyRules } from '../core/connected-company-version';
 import type { SystemsBriefId, SystemsBriefOrder, SystemsBriefTerms } from '../contracts/systems-briefs';
 import type { DomainResult, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -6,7 +5,6 @@ import { SYSTEMS_BRIEFS, SYSTEMS_BRIEF_ACCEPT_WEEKS, SYSTEMS_BRIEF_ORDER_LIMIT, 
 import { CONTENT } from '../content/catalog';
 import { canonicalStateHash } from '../core/canonical';
 import { formatMoney, formatUnits } from '../core/math';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
 import { getSystemsModelMeasures, isPaidChallengeReport, modelChallengeFingerprint } from './model-challenges';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { policyReleaseRejection } from './policy-holdouts';
@@ -46,7 +44,6 @@ export function createSystemsBriefTerms(seed: string, briefId: SystemsBriefId, w
  * its price, customer, challenge or delivery commitment during development. */
 export function createConnectedSystemsBriefTerms(state: Readonly<GameState>, briefId: SystemsBriefId, windowIndex: number): SystemsBriefTerms {
   const terms = createSystemsBriefTerms(state.seed, briefId, windowIndex);
-  if (!hasConnectedCompanyRules(state.contentVersion)) return terms;
   const relationship = getSystemsClientRelationships(state, terms.opensWeek).find(item => item.briefId === briefId)!;
   const level = relationship.tier === 'partner' ? 2 : relationship.tier === 'repeat' ? 1 : 0;
   return { ...terms, version: 2, client: relationship.client ?? terms.client,
@@ -61,7 +58,7 @@ export function isCanonicalSystemsBriefTerms(state: Readonly<GameState>, terms: 
   try {
     if (!terms || !systemsBriefDefinition(terms.briefId) || !Number.isSafeInteger(terms.windowIndex) || terms.windowIndex < 0 || terms.windowIndex > 100000) return false;
     const expected = terms.version === 1 ? createSystemsBriefTerms(state.seed, terms.briefId, terms.windowIndex)
-      : terms.version === 2 && hasConnectedCompanyRules(state.contentVersion) ? createConnectedSystemsBriefTerms(state, terms.briefId, terms.windowIndex) : null;
+      : terms.version === 2 ? createConnectedSystemsBriefTerms(state, terms.briefId, terms.windowIndex) : null;
     return !!expected && canonicalStateHash(terms) === canonicalStateHash(expected);
   } catch { return false; }
 }
@@ -72,8 +69,7 @@ export function snapshotSystemsBriefOffer(state: Readonly<GameState>, offerId: s
 }
 
 export function systemsBriefOfferAvailability(state: Readonly<GameState>, terms: SystemsBriefTerms, modelId?: string, atWeek = state.week + 1): string | null {
-  if (![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion)) return 'Upgrade this campaign to open systems commissions.';
-  if (!isCanonicalSystemsBriefTerms(state, terms) || hasConnectedCompanyRules(state.contentVersion) && terms.version !== 2) return 'The saved offer terms are no longer offered. Review the current customer offer explicitly.';
+  if (!isCanonicalSystemsBriefTerms(state, terms) || terms.version !== 2) return 'The saved offer terms are no longer offered. Review the current customer offer explicitly.';
   if (atWeek < terms.opensWeek || atWeek > terms.acceptUntilWeek) return 'The saved offer acceptance window has closed. Choose a new offer; this plan keeps its original goal.';
   const orders = getSystemsBriefOrders(state);
   if (orders.length >= SYSTEMS_BRIEF_ORDER_LIMIT) return 'This campaign has filled its systems commission archive.';
@@ -148,8 +144,7 @@ export function getSystemsBriefOffers(state: Readonly<GameState>): SystemsBriefO
     const terms = createConnectedSystemsBriefTerms(state, def.id, windowIndex);
     const model = Object.values(state.slices.models.versions).filter(candidate => !modelRejection(state, candidate.id, terms, state.week, CONTENT))
       .sort((a, b) => getSystemsModelMeasures(a).servingCUwPer1000 - getSystemsModelMeasures(b).servingCUwPer1000 || a.residentMU - b.residentMU || a.id.localeCompare(b.id))[0];
-    const missing = ![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion) ? 'Upgrade this campaign to open systems commissions.'
-      : state.slices.company.companies[state.playerCompanyId].earnedRevenueCents <= 0 ? 'Make your first customer sale to receive commissions.'
+    const missing = state.slices.company.companies[state.playerCompanyId].earnedRevenueCents <= 0 ? 'Make your first customer sale to receive commissions.'
       : orders.length >= SYSTEMS_BRIEF_ORDER_LIMIT ? 'This campaign has filled its systems commission archive.'
       : taken ? 'You have chosen a commission for this window. New offers arrive next window.'
       : active || scheduled ? 'Finish the active or scheduled customer commission first.'
@@ -165,12 +160,11 @@ export function validateSystemsBriefCommand(state: Readonly<GameState>, command:
   const reject = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
   if (payload.kind !== 'accept_systems_brief' || command.companyId !== state.playerCompanyId
     || !['kind,modelId,offerId', 'kind,modelId,offerId,terms'].includes(Object.keys(payload).sort().join())) return reject('Choose a systems commission and its delivery model.', 'INVALID_COMMAND');
-  if (![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion)) return reject('Upgrade this campaign to open systems commissions.');
   const week = command.issuedForWeek, windowIndex = Math.floor((week - 1) / SYSTEMS_BRIEF_WINDOW_WEEKS);
   const terms = payload.terms ?? SYSTEMS_BRIEFS.map(def => createConnectedSystemsBriefTerms(state, def.id, windowIndex)).find(offer => offer.id === payload.offerId);
   if (!terms || week < terms.opensWeek || week > terms.acceptUntilWeek) return reject('That offer is no longer accepting commissions. Choose a current offer.');
   if (terms.id !== payload.offerId || terms.windowIndex !== windowIndex || !isCanonicalSystemsBriefTerms(state, terms)
-    || hasConnectedCompanyRules(state.contentVersion) && terms.version !== 2) return reject('The pinned customer terms do not match this offer. Review a current offer explicitly.', 'INVALID_COMMAND');
+    || terms.version !== 2) return reject('The pinned customer terms do not match this offer. Review a current offer explicitly.', 'INVALID_COMMAND');
   const orders = getSystemsBriefOrders(state);
   if (orders.length >= SYSTEMS_BRIEF_ORDER_LIMIT) return reject('This campaign has filled its systems commission archive.');
   if (orders.some(order => order.terms.windowIndex === windowIndex)) return reject('Choose only one systems commission per market window.', 'ALREADY_ACTIVE');

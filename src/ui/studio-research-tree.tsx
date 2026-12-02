@@ -3,7 +3,7 @@
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import { ArrowDown, ArrowRight, Check, CheckCheck, ChevronRight, Clock3, Compass, Cpu, Database, FlaskConical, Focus, GitBranch, Layers3, List, LockKeyhole, Network, Pause, Play, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCheck, ChevronRight, Clock3, Compass, Cpu, Database, FlaskConical, Focus, GitBranch, Layers3, List, LockKeyhole, Network, Pause, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { CommandPayload, ComputePool, GameState, ResearchDefinition, ResearchViewItem, RoleAllocation } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
@@ -14,7 +14,7 @@ import { hasCapabilityEvaluation } from '../modules/model-runtime';
 import { createResearchModule, getResearchView } from '../modules/research';
 import { getAvailableRoleCapacity, STAFF_ROLES } from '../modules/workforce';
 import { RivalResearchLicenseControl } from './rival-deal-controls';
-import { ActionControl, isQueued, ROLE_LABELS } from './components';
+import { ActionControl, isQueued } from './components';
 import { getUiCommandPreview } from './command-preview';
 import { DESIGN_RECIPES, TRAINING_WORKSPACES } from '../content/model-designs';
 import { CUSTOMIZATION_RESEARCH, CUSTOMIZATION_RESEARCH_GROUPS, CUSTOMIZATION_RESEARCH_IDS, isCustomizationResearch } from '../content/model-customization-research';

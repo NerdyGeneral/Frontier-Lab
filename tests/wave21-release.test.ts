@@ -100,24 +100,3 @@ test('W20-R01: rivals use ordinary commands, finite buyers and the same quoted t
   assert.deepEqual(validateState(state), []);
 });
 
-test('W21-R04: previous content migrates without changing its campaign rules or company', () => {
-  const prior = { ...CONTENT, version: '0.21.0', buildVersion: '0.21.0' };
-  const classic = createInitialState(prior);
-  const resumed = deserializeState(serializeState(classic, prior));
-  assert.ok(resumed.ok);
-  assert.equal(resumed.migratedFrom, 19);
-  assert.deepEqual(resumed.state.slices, { ...classic.slices, markets: { ...classic.slices.markets, opportunityCalendar: { startedWeek: classic.week, sequenceVersion: 2 as const } } });
-  const release = createInitialState(CONTENT, 'release');
-  assert.ok(deserializeState(serializeState(release)).ok);
-  const historicalReleaseContent = { ...CONTENT, version: '0.36.0', buildVersion: '0.36.0' };
-  const historicalRelease = createInitialState(historicalReleaseContent, 'release');
-  assert.deepEqual(validateState(historicalRelease, historicalReleaseContent), [], 'Isolate the older feature gates without removing current progression proof.');
-  const invalidDowngrade = { ...structuredClone(historicalRelease), contentVersion: prior.version, buildVersion: prior.buildVersion };
-  assert.throws(() => serializeState(invalidDowngrade, prior), /varied campaign schedules were unavailable/);
-  delete invalidDowngrade.slices.markets.opportunityCalendar!.sequenceVersion;
-  assert.throws(() => serializeState(invalidDowngrade, prior), /strategy evidence were unavailable/);
-  delete invalidDowngrade.slices.markets.opportunityCalendar;
-  assert.throws(() => serializeState(invalidDowngrade, prior), /workforce/i);
-  delete invalidDowngrade.slices.company.passiveWorkforce;
-  assert.throws(() => serializeState(invalidDowngrade, prior), /campaign rules/);
-});

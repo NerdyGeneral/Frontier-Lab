@@ -1,4 +1,3 @@
-import { historicalContent, loadHistoricalSnapshot, upgradeHistoricalState } from './fixtures/historical-rules';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,26 +13,12 @@ import { getTrainingPreview } from '../src/modules/lab-planner';
 import { getComputeCostView } from '../src/modules/compute-costs';
 import { inheritedModelRights } from '../src/modules/model-runtime';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { loadEarned } from './fixtures/earned';
 
 test('W17-N01: an earned company prepares separate data, compares three paid designs, preserves two skills, and evaluates its exact candidates', () => {
-  const oracle = JSON.parse(readFileSync(join(__dirname, 'fixtures/wave16-expected.json'), 'utf8')) as {
-    sourceCommit: string; sourceContent: string; finalWeek: number; finalChecksum: string;
-    commands: { week: number; id: string; payload: CommandPayload }[];
-  };
-  const imported = loadHistoricalSnapshot(readFileSync(join(__dirname, 'fixtures/wave16-snapshot.json'), 'utf8'));
-  assert.ok(imported.ok);
-  let earned: GameState = imported.state;
-  while (earned.week < oracle.finalWeek) {
-    for (const command of oracle.commands.filter(item => item.week === earned.week)) {
-      const queued = submitCommand(earned, command.payload, historicalContent(earned), command.id);
-      assert.ok(queued.accepted, queued.reason?.message); earned = queued.state;
-    }
-    const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
-  }
-  // The published checksum was 48f10a80. A replay no longer saves a random stream per
-  // evaluated case, so this pins the replayed state's own fingerprint instead.
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: oracle.sourceContent, buildVersion: oracle.sourceContent }), 'c16af971');
-  earned = upgradeHistoricalState(earned);
+  // Where the starting company came from: the published release it was earned in.
+  const oracle = { finalChecksum: "48f10a80", sourceCommit: "1ab56a80d4501ba214eb778a2ab20a38a6dc5547" };
+  const earned = loadEarned('wave17-progression');
   const run = new NaturalBusinessCampaign(earned, 'wave17-natural'), companyId = earned.playerCompanyId;
   const baseModelId = 'model-wave15-natural-command-9', originalBase = structuredClone(earned.slices.models.versions[baseModelId]);
   assert.ok(run.research.includes('R4C'));

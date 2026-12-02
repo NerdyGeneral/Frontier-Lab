@@ -94,21 +94,3 @@ test('W18-S03: returning traffic pays for its own guarded requests and trial req
   assert.match(validateState(forged)[0].message, /Retained sessions/);
 });
 
-test('W18-S04: previous releases migrate without enabling sessions and future session records cannot hide in old saves', () => {
-  const { run, product } = scenario();
-  const previous = { ...CONTENT, version: '0.20.0', buildVersion: '0.20.0' };
-  const state = scenario(previous).run.state;
-  const loaded = deserializeState(serializeState(state, previous));
-  assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
-  assert.equal(loaded.migratedFrom, 20);
-  assert.deepEqual(loaded.state.slices, { ...state.slices, markets: { ...state.slices.markets, opportunityCalendar: { startedWeek: state.week, sequenceVersion: 2 as const } } });
-  assert.equal(previewCommand(run.state, { kind: 'set_consumer_sessions', productId: 'missing', profile: 'brief' }).accepted, false);
-  assert.equal(previewCommand(run.state, { kind: 'set_consumer_sessions', productId: product.id, profile: 'invalid' as ConsumerSessionProfile }).accepted, false);
-  run.queue({ kind: 'set_consumer_sessions', productId: product.id, profile: 'brief' });
-  const disguised = { ...structuredClone(run.state), contentVersion: previous.version, buildVersion: previous.buildVersion };
-  // Keep this negative test about session evidence, rather than the newer calendar guard.
-  delete disguised.slices.markets.opportunityCalendar;
-  const result = deserializeState(serializeState(disguised, previous));
-  assert.ok(!result.ok);
-  assert.match(result.error, /unavailable/);
-});

@@ -1,7 +1,6 @@
 import type { RivalRackSale, RivalResearchLicense } from '../contracts/rival-deals';
 import type { ResearchSlice } from '../contracts/wave2-lab';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, HardwareRack, LedgerFact, ModuleContext, Rejection } from '../contracts/types';
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getWeeklyBaseCost } from '../core/selectors';
 import { getRackCapacity } from './compute-pools';
@@ -24,7 +23,7 @@ function buyerBudget(state: Readonly<GameState>, buyerId: string, content: GameC
 }
 
 function checkPlayer(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
-  if (content.version !== CONNECTED_COMPANY_CONTENT_VERSION || command.companyId !== state.playerCompanyId) {
+  if (command.companyId !== state.playerCompanyId) {
     return { code: 'NOT_READY', message: 'Rival deals are available to the player’s lab in the current campaign.' };
   }
   if (operationsSuspended(state, command.companyId)) return { code: 'ARREARS', message: 'Settle the lab’s unpaid bills before making another deal.' };

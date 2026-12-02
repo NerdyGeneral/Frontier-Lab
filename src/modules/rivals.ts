@@ -1,5 +1,3 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
 import type { CommandPayload, DomainModule, DomainResult, GameContent, GameState, ModelVersion, ModuleContext, ProductOffer } from '../contracts/types';
 import type { RivalCampaign, RivalCampaignKind } from '../contracts/market-dynamics';
 import type { RivalState } from '../contracts/wave2-market';
@@ -7,7 +5,6 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { RIVAL_CAMPAIGN_RULES, RIVAL_TACTIC_RULES } from '../content/market-dynamics';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
 import { getWeeklyBaseCost } from '../core/selectors';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
@@ -139,8 +136,7 @@ export function createRivalCampaign(state: Readonly<GameState>, rival: RivalStat
   const offer = Object.values(state.slices.products.offers).find(product => product.companyId === rival.companyId && product.status === 'active');
   const demand = offer ? productDemand(state, offer, content, week) : null;
   const targetSegment = campaignSegment(kind, rival.style);
-  const tactics = [GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion)
-    ? { version: 1 as const, focus: rivalTacticFor(state.seed, rival.companyId, week, rival.style) } : undefined;
+  const tactics = { version: 1 as const, focus: rivalTacticFor(state.seed, rival.companyId, week, rival.style) };
   const systemFocus = rivalSystemsFocus(state, rival.style);
   return { id: `rival-campaign:${rival.companyId}:${week}`, kind, startedWeek: week,
     ...(tactics ? { tactics } : {}),

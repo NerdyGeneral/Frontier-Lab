@@ -1,8 +1,3 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from './connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from './ai-systems-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from './gameplay-polish-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from './model-customization-version';
-import { STRATEGY_CONTENT_VERSION } from './strategy-version';
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
 import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION } from '../contracts/types';
@@ -50,7 +45,7 @@ export function createInitialState(content: GameContent = CONTENT, rules: Campai
   initializeWave2Fields(state, content);
   initializeOrigin(state, origin);
   initializeCompanyProgression(state);
-  if ([STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) initializeMarketOpportunities(state);
+  initializeMarketOpportunities(state);
   const invalid = validateState(state, content); if (invalid.length) throw new EngineError('INVALID_CONTENT', invalid[0].message);
   return rules === 'release' ? withPassiveWorkforce(state) : state;
 }

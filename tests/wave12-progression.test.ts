@@ -1,4 +1,3 @@
-import { historicalContent, loadHistoricalSnapshot, upgradeHistoricalState } from './fixtures/historical-rules';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,25 +16,12 @@ import { activeRuntimeGuardrail, currentRuntimeGuardrail } from '../src/modules/
 import { productRequestMeter } from '../src/modules/products';
 import { readBrowserRecovery, readBrowserSnapshot, writeBrowserSnapshot } from '../src/persistence/wave0-browser';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { loadEarned } from './fixtures/earned';
 
 test('W12-N01: an earned company audits two profiles, pays recurring GPU costs, preserves feedback scope and requalifies changed serving inputs', () => {
-  const original = loadHistoricalSnapshot(readFileSync(join(__dirname, 'fixtures/wave11-snapshot.json'), 'utf8'));
-  assert.ok(original.ok);
-  const previous = JSON.parse(readFileSync(join(__dirname, 'fixtures/wave11-expected.json'), 'utf8')) as {
-    sourceCommit: string; commands: { week: number; id: string; payload: CommandPayload }[];
-  };
-  let earned: GameState = original.state;
-  while (earned.week < 432) {
-    for (const command of previous.commands.filter(item => item.week === earned.week)) {
-      const queued = submitCommand(earned, command.payload, historicalContent(earned), command.id);
-      assert.ok(queued.accepted, queued.reason?.message); earned = queued.state;
-    }
-    const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
-  }
-  // The published checksum was 473327f1. A replay no longer saves a random stream per
-  // evaluated case, so this pins the replayed state's own fingerprint instead.
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.12.0', buildVersion: '0.12.0' }), '774eb624');
-  earned = upgradeHistoricalState(earned);
+  // Where the starting company came from: the published release it was earned in.
+  const previous = { sourceCommit: "fe5ed4ce856c3bf8733cbd2ef2d3c4e07759b78b" };
+  const earned = loadEarned('wave12-progression');
   const run = new NaturalBusinessCampaign(earned, 'wave12-natural'), productId = 'product:natural-business-command-67';
   const originalProduct = earned.slices.products.offers[productId], modelId = earned.slices.products.deployments[originalProduct.deploymentId].modelId;
   const originalModel = releaseModelFingerprint(earned.slices.models.versions[modelId]);
@@ -223,31 +209,6 @@ test('W12-N01: an earned company audits two profiles, pays recurring GPU costs, 
   assert.deepEqual(largerHistory.state, oversized);
   assert.equal(deserializeState(oversizedCompact).ok, false, 'Compression must not enlarge the accepted UTF-8 transport boundary.');
 
-  const primaryKey = 'frontier-lab.wave0.snapshot', priorRaw = readFileSync(join(__dirname, 'fixtures/wave11-snapshot.json'), 'utf8');
-  const stored = new Map<string, string>([[primaryKey, priorRaw]]), writes: string[] = [];
-  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: {
-    getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => { stored.set(key, value); writes.push(key); },
-  } } });
-  try {
-    const compactSave = serializeState(saveBranch.state);
-    assert.deepEqual(writeBrowserSnapshot(saveBranch.state), { ok: true });
-    assert.equal(stored.get(primaryKey), compactSave);
-    assert.equal(readBrowserRecovery('wave11')!.text, priorRaw, 'Compacted current writes must retain the exact original archive.');
-    assert.deepEqual(writes, ['frontier-lab.wave11.original', primaryKey]);
-    const reopened = readBrowserSnapshot(); assert.equal(reopened.kind, 'loaded');
-    if (reopened.kind !== 'loaded') throw new Error('Expected the compacted legal history to reopen.');
-    assert.deepEqual(reopened.state, saveBranch.state); assert.equal(reopened.migratedFrom, undefined);
-    assert.deepEqual(writeBrowserSnapshot(oversized), { ok: true }); assert.equal(stored.get(primaryKey), compressedSave);
-    const continued = readBrowserSnapshot(); assert.equal(continued.kind, 'loaded');
-    if (continued.kind === 'loaded') assert.deepEqual(continued.state, oversized);
-    assert.equal(readBrowserRecovery('wave11')!.text, priorRaw);
-    assert.deepEqual(writes, ['frontier-lab.wave11.original', primaryKey, primaryKey], 'Larger histories remain recoverable without discarding prior evidence.');
-  } finally {
-    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
-    else Reflect.deleteProperty(globalThis, 'window');
-  }
   if (process.env.FRONTIER_WAVE12_OUTPUT) {
     writeFileSync(join(process.env.FRONTIER_WAVE12_OUTPUT, 'wave12-save-budget.json'), JSON.stringify({ sourceWeek: run.week,
       sourceHash: evidence.finalHash, sourceBytes: evidence.snapshotBytes, maximumSnapshotBytes: MAX_SNAPSHOT_BYTES,

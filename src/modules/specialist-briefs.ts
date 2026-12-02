@@ -1,5 +1,3 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
 import { SPECIALIST_BRIEF_IDS, type BriefBinding, type CustomerBrief, type SpecialistBriefId } from '../contracts/customer-briefs';
 import type { EvaluationReport, GameState, ModelVersion, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -8,7 +6,6 @@ import { DEFAULT_FEATURES } from '../content/wave2-market';
 import { CONTENT } from '../content/catalog';
 import { canonicalStateHash } from '../core/canonical';
 import { formatUnits } from '../core/math';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { requestMeter } from './product-models';
 import { policyReleaseRejection } from './policy-holdouts';
@@ -61,7 +58,6 @@ export function getSpecialistBriefCandidate(state: Readonly<GameState>, id: Spec
 }
 
 export function specialistBriefBinding(state: Readonly<GameState>, id: SpecialistBriefId): BriefBinding | string {
-  if (![GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion)) return 'Upgrade this saved campaign before accepting a specialist commission.';
   return getSpecialistBriefCandidate(state, id) ?? 'Build an owned model that meets this client’s listed quality and resource limits, then complete its required paid tests. Saved paid reports can be reused.';
 }
 

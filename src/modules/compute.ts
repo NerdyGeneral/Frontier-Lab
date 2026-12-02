@@ -1,6 +1,6 @@
 import { operationsSuspended } from '../core/cash-crisis';
 import { WORK_POINT_LABELS } from './workforce-points';
-import { usesPassiveWorkforce, usesWorkPointProfiles } from './workforce';
+import { usesPassiveWorkforce } from './workforce';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { Allocation, ComputePool, DomainModule, GameContent, GameState, LedgerFact, Rejection, ResourceGrant, WorkRequest } from '../contracts/types';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
@@ -229,8 +229,7 @@ export function createComputeModule(content: GameContent): DomainModule {
         } else if (!selected && request.memoryMU > 0) {
           reason = request.category === 'serving' ? `Memory full: this request needs ${formatUnits(request.memoryMU)} MU in one compatible pool.` : `Allocate ${request.category} compute to continue this job.`;
         } else if (selected && selected.effective < request.normalizedWorkCUw) {
-          reason = supervisedLimit < request.normalizedWorkCUw && selected.effective === supervisedLimit ? (usesWorkPointProfiles(state)
-            ? `${WORK_POINT_LABELS[request.supervision!.role]} points limit supervised progress.` : 'Assigned ML supervision limits training progress.')
+          reason = supervisedLimit < request.normalizedWorkCUw && selected.effective === supervisedLimit ? (`${WORK_POINT_LABELS[request.supervision!.role]} points limit supervised progress.`)
             : selected.budget.pool.specialization && workCapacity(selected.budget, request) < Math.min(category[request.category], selected.budget.capacity)
               ? 'The active facility profile limits this workload’s shared physical allocation, including headroom.'
             : request.category === 'serving' ? 'Serving capacity and its headroom limit fulfillment.'

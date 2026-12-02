@@ -75,8 +75,6 @@ test('renewable offers are stable, visible before eligibility, and reject malfor
   assert.notEqual(createSystemsBriefTerms(game.seed, 'continuity-desk', 17).id, createSystemsBriefTerms(game.seed, 'continuity-desk', 18).id);
   assert.throws(() => assertCommandShape({ kind: 'accept_systems_brief', offerId: offers[0].id, modelId: CONTENT.seedModel.id, feeCents: 0 } as never));
   assert.equal(previewCommand(game, { kind: 'accept_systems_brief', offerId: offers[0].id, modelId: CONTENT.seedModel.id }).accepted, false);
-  const old = { ...game, contentVersion: '0.36.0' };
-  assert.match(validateModelChallengeAdmission(old, old.playerCompanyId, CONTENT.seedModel.id, 'systems-cost-1')!.message, /Upgrade/);
 });
 
 let paidModelState: GameState | undefined;

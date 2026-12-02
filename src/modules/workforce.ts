@@ -1,13 +1,6 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION } from '../core/model-customization-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
-import { STRATEGY_CONTENT_VERSION } from '../core/strategy-version';
-import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { GameContent, GameState, RoleAllocation, StaffRole, WorkRequest } from '../contracts/types';
 import { checkedAdd } from '../core/math';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
 import { careerOutput, careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { getEmployeeWorkOutput } from './workforce-points';
 
@@ -16,7 +9,7 @@ export const QUARTER_FTE = RESOURCE_SCALE / 4;
 
 /** Historical replays retain their original one-role staff output and wording. */
 export function usesWorkPointProfiles(state: Pick<GameState, 'contentVersion'>): boolean {
-  return [WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion);
+  return true;
 }
 
 export function emptyRoleAllocation(): RoleAllocation {
@@ -26,7 +19,7 @@ export function emptyRoleAllocation(): RoleAllocation {
 /** Enable the current player rules when starting or opening a playable campaign.
  * Legacy snapshots can still be validated and replayed under their original rules. */
 export function withPassiveWorkforce(state: GameState): GameState {
-  if (!usesWorkPointProfiles(state) || state.slices.company.passiveWorkforce) return state;
+  if (state.slices.company.passiveWorkforce) return state;
   const company = state.slices.company;
   const staff = Object.fromEntries(Object.entries(company.staff).map(([id, member]) => [
     id, member.companyId === state.playerCompanyId ? { ...member, assignedFte: RESOURCE_SCALE } : member,
@@ -53,10 +46,10 @@ function getEmployees(state: Readonly<GameState>, companyId: string, week: numbe
     if (member.companyId !== companyId) continue;
     if (member.readyWeek > week) { onboarding++; continue; }
     ready++;
-    if (usesWorkPointProfiles(state)) {
+    {
       const output = passive ? careerOutput(member, member.career?.experience, getEmployeeTeamSpecialty(state, member)) : getEmployeeWorkOutput(member, week);
       for (const role of STAFF_ROLES) capacity[role] = checkedAdd(capacity[role], output[role]);
-    } else capacity[member.role] = checkedAdd(capacity[member.role], member.assignedFte);
+    }
   }
   return { capacity, ready, onboarding };
 }

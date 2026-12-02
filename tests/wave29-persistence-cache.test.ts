@@ -149,33 +149,6 @@ test('W29-P05: failed primary writes do not prime proposed bytes and cache hits 
   });
 });
 
-test('W29-P06: cached migrated reads retain archive-before-primary ordering through archive failures and never prime an unsuccessful proposal', t => {
-  const parsed = observeSnapshotParses(t);
-  for (const installElsewhere of [false, true]) {
-    const storage = new MemoryStorage(); storage.seed(PRIMARY, legacyRaw);
-    inBrowser(storage, () => {
-      const loaded = readBrowserSnapshot(); if (loaded.kind !== 'loaded') throw new Error('Expected migrated original.');
-      assert.equal(loaded.migratedFrom, 1);
-      const proposed = serializeState(loaded.state), before = parsed(proposed);
-      storage.failWriteKey = ORIGINAL;
-      assert.equal(writeBrowserSnapshot(loaded.state).ok, false);
-      assert.equal(storage.getItem(PRIMARY), legacyRaw); assert.equal(storage.getItem(ORIGINAL), null); assert.deepEqual(storage.writes, []);
-      storage.failWriteKey = null;
-      if (installElsewhere) storage.seed(PRIMARY, proposed);
-      assert.deepEqual(writeBrowserSnapshot(loaded.state), { ok: true });
-      if (installElsewhere) {
-        assert.equal(parsed(proposed), before + 1, 'Archive failure must not prime proposed current bytes.');
-        assert.deepEqual(storage.writes, [PRIMARY]);
-      } else {
-        assert.deepEqual(storage.writes, [ORIGINAL, PRIMARY]); assert.equal(readBrowserRecovery('wave0')?.text, legacyRaw);
-        assert.equal(parsed(proposed), before);
-      }
-      assert.deepEqual(writeBrowserSnapshot(loaded.state), { ok: true });
-      assert.equal(storage.getItem(PRIMARY), proposed);
-    });
-  }
-});
-
 test('W29-P07: cache hits preserve replacement confirmation, failed backups and quota-compressed exact recovery without evicting other saves', t => {
   const storage = new MemoryStorage(), original = createInitialState(), next = structuredClone(original);
   next.slices.company.companies[next.playerCompanyId].name = 'Confirmed replacement';

@@ -32,7 +32,6 @@ import { AssuredApiPanel } from './assured-api-panel';
 import { BatchInferencePanel } from './batch-inference-panel';
 import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions, useStudioTaskMode } from './studio-interaction-context';
 import { StudioDecisionLayout } from './studio-decision-layout';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import type { ProductWorkloadId } from '../contracts/product-workloads';
 import { ProductPortfolioPicker, ProductWorkloadControls, ProductWorkloadPicker, RetireProductControl } from './product-workload-controls';
 import { ProductControlSectionsProvider } from './product-control-section';
@@ -92,7 +91,7 @@ function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps & { kind
   const payload: CommandPayload | null = cents === null || limit === null ? null : current
     ? { kind: 'set_product_terms', productId: current.product.id, priceCents: cents, allowance: limit }
     : model && !problem ? { kind: 'deploy_product', productKind: kind, modelId: model.id, priceCents: cents, allowance: limit, features: { ...DEFAULT_FEATURES },
-      ...(hasConnectedCompanyRules(game.contentVersion) ? { workload, ...(offerName.trim() ? { name: offerName.trim() } : {}) } : {}) } : null;
+      ...({ workload, ...(offerName.trim() ? { name: offerName.trim() } : {}) }) } : null;
   return <div className="product-terms">
     <StudioDecisionLayout focused={focusedLaunch} className="studio-launch-task" summaryLabel="Launch cost and requirements" summary={<>
     {!current && !isApi && model && <div className="studio-journey-callout">
@@ -108,7 +107,7 @@ function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps & { kind
     </>}>
     {problem && <p className="bottleneck" role="status">{problem}</p>}
     {!current && <label className="line-control wide-select" htmlFor={kind + '-deploy-model'}>{isApi ? 'Model' : problem ? 'Choose a model to launch' : 'Launch model'}<select id={kind + '-deploy-model'} value={problem ? '' : model?.id ?? ''} onChange={event => chooseModel(event.target.value)} disabled={!canAct || !candidates.length}>{(!model || problem) && <option value="">{candidates.length ? 'Choose a tested model' : 'Evaluate a model first'}</option>}{candidates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-    {!current && hasConnectedCompanyRules(game.contentVersion) && <><label className="line-control" htmlFor={kind + '-offer-name'}>Offer name<input id={kind + '-offer-name'} maxLength={48} value={offerName} placeholder={productName(kind)} onChange={event => setOfferName(event.target.value)} disabled={!canAct} /></label>
+    {!current && <><label className="line-control" htmlFor={kind + '-offer-name'}>Offer name<input id={kind + '-offer-name'} maxLength={48} value={offerName} placeholder={productName(kind)} onChange={event => setOfferName(event.target.value)} disabled={!canAct} /></label>
       <ProductWorkloadPicker game={game} value={workload} onChange={setWorkload} modelId={model?.id} id={kind + '-new-workload'} disabled={!canAct} /></>}
     <label className="line-control" htmlFor={kind + '-price'}>{isApi ? 'Reference bill / 600 requests' : 'Price / account / week'}<span className="unit-input"><span>$</span><input id={kind + '-price'} type="number" inputMode="decimal" min="1" max={isApi ? 1000 : 100} step="0.25" value={price} onChange={event => setPrice(event.target.value)} disabled={!canAct} /></span></label>
     <label className="line-control" htmlFor={kind + '-allowance'}>{isApi ? 'Request limit / account / week' : 'Exchanges / account / week'}<input id={kind + '-allowance'} type="number" inputMode="numeric" min="25" max={isApi ? 5000 : 500} step="25" value={allowance} onChange={event => setAllowance(event.target.value)} disabled={!canAct} /></label>
@@ -402,7 +401,7 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
         <ProductSettingsChoices id={workspaceId} value={settingsArea} onChange={setSettingsArea} isApi={isApi} />
         <div className="product-settings-view product-paired-settings product-settings-commercial" id={workspaceId + '-settings-price'} role="region" aria-labelledby={workspaceId + '-settings-choice-price'} hidden={settingsArea !== 'price'} tabIndex={0}>
           <section className="product-management-card product-settings-price"><h3>Price and allowance</h3><TermsForm key={product.id + '-terms'} {...props} current={current} /><div className="product-offer-retirement"><RetireProductControl {...props} product={product} /></div></section>
-          <div className="product-management-card product-settings-offer"><ProductWorkloadControls key={product.id + '-workload-controls'} {...props} product={product} />{!hasConnectedCompanyRules(game.contentVersion) && <p className="small-note">This campaign retains its original offer identity and workload rules. Price, audience and response options remain available.</p>}</div>
+          <div className="product-management-card product-settings-offer"><ProductWorkloadControls key={product.id + '-workload-controls'} {...props} product={product} /></div>
         </div>
         <div className="product-settings-view product-settings-audience" id={workspaceId + '-settings-audience'} role="region" aria-labelledby={workspaceId + '-settings-choice-audience'} hidden={settingsArea !== 'audience'} tabIndex={0}>
           {product.status !== 'deploying' ? <div className="product-management-card"><ProductStrategyControls {...props} productId={product.id} key={product.id + '-strategy'} onOpenServingEfficiency={() => { setWorkspaceSection('model'); setModelArea('efficiency'); }} /></div> : <p className="small-note">Audience choices become available when this offer finishes deployment.</p>}

@@ -5,7 +5,7 @@ import { ProductControlSection } from './product-control-section';
 import { formatWorkPoints, workUnitsToPoints, WORK_POINTS_PER_UNIT } from '../modules/workforce-points';
 import { useEffect, useState } from 'react';
 import type { CommandPayload } from '../contracts/types';
-import type { AppliedResearchView, ModelApplicationRun, ModelVariantKind, ProductEfficiencyInstall, SystemRollout, SystemRolloutKind } from '../contracts/wave4-research';
+import type { AppliedResearchView, ModelApplicationRun, ModelVariantKind, ProductEfficiencyInstall, SystemRollout } from '../contracts/wave4-research';
 import { CONTENT } from '../content/catalog';
 import { ASSISTANCE, PREFIX_CACHE, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { formatUnits } from '../core/index';

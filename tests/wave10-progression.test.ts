@@ -1,4 +1,3 @@
-import { historicalContent, loadHistoricalSnapshot, upgradeHistoricalState } from './fixtures/historical-rules';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,25 +15,12 @@ import { feedbackReviewWorkId } from '../src/modules/feedback-review';
 import { inheritedModelRights } from '../src/modules/model-runtime';
 import { getQualifiedReleaseRehearsal } from '../src/modules/release-rehearsals';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { loadEarned } from './fixtures/earned';
 
 test('W10-N01: paid API usage becomes reviewed evidence, a calibrated candidate, and an explicitly prepared release', () => {
-  const raw = readFileSync(join(__dirname, 'fixtures/wave9-snapshot.json'), 'utf8'), imported = loadHistoricalSnapshot(raw);
-  assert.ok(imported.ok);
-  const previous = JSON.parse(readFileSync(join(__dirname, 'fixtures/wave9-expected.json'), 'utf8')) as {
-    sourceCommit: string; sourceContent: string; commands: { week: number; id: string; payload: CommandPayload }[];
-  };
-  // Complete the real published company's already-paid release and rollback.
-  // No assets, staff, research, cases or cash are inserted into this fixture.
-  let earned = imported.state;
-  while (earned.week < 389) {
-    for (const command of previous.commands.filter(item => item.week === earned.week)) {
-      const result = submitCommand(earned, command.payload, historicalContent(earned), command.id);
-      assert.ok(result.accepted, result.reason?.message); earned = result.state;
-    }
-    const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
-  }
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: previous.sourceContent, buildVersion: previous.sourceContent }), '4dff9002');
-  earned = upgradeHistoricalState(earned);
+  // Where the starting company came from: the published release it was earned in.
+  const previous = { sourceCommit: "de0cb0a0c4b2b3ca8fb1cc9534b528f86fd85b6e" };
+  const earned = loadEarned('wave10-progression');
   const run = new NaturalBusinessCampaign(earned, 'wave10-natural'), owner = run.state.playerCompanyId;
   const product = run.offers().find(item => item.kind === 'developer-api')!, productId = product.id;
   const sourceModelId = run.state.slices.products.deployments[product.deploymentId].modelId;

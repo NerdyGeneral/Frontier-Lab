@@ -1,9 +1,8 @@
-import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
+import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
 import type { DevelopmentPlan, DevelopmentPlanArchive, DevelopmentPlanSpec, DevelopmentPlanStep } from '../contracts/development-plans';
 import { DEVELOPMENT_PLAN_LIMIT, DEVELOPMENT_PLAN_RETAINED } from '../contracts/development-plans';
 import { developmentObjectiveChallenge } from '../contracts/development-objectives';
 import { canonicalStateHash } from '../core/canonical';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { checkedAdd, formatMoney } from '../core/math';
 import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from '../core/selectors';
 import { evaluationSuite } from './lab-evaluation';
@@ -44,7 +43,7 @@ export function developmentStageAdmission(state: Readonly<GameState>, command: G
   const plan = developmentPlanForCommand(state, command.id);
   if (!plan) return;
   if (plan.status !== 'running') return reject('The development plan is stopped. Its unstarted stage was not charged.', 'NOT_READY');
-  if (hasConnectedCompanyRules(state.contentVersion)) {
+  {
     const responsibility = developmentResponsibilityIssue(state, plan, plan.companyId);
     if (responsibility) return reject(responsibility, 'NOT_READY');
   }
@@ -70,16 +69,10 @@ export function developmentStageAdmission(state: Readonly<GameState>, command: G
 export function validateDevelopmentCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const p = command.payload;
   if (p.kind === 'start_development_plan') {
-    const plans = Object.values(state.slices.models.developmentPlans ?? {});
     if (command.companyId !== state.playerCompanyId) return reject('Delegated plans are available for your lab.');
-    if (hasConnectedCompanyRules(state.contentVersion)) {
+    {
       const responsibility = developmentPortfolioIssue(state, p, command); if (responsibility) return reject(responsibility, 'NOT_READY');
       const objective = developmentObjectiveIssue(state, p, content); if (objective) return reject(objective, 'NOT_READY');
-    } else {
-      if (p.objective || p.leadStaffId !== undefined || p.capacityShareBps !== undefined) return reject('Upgrade this campaign before assigning project objectives and team responsibility.');
-      if (plans.length >= DEVELOPMENT_PLAN_LIMIT) return reject('This historical campaign has reached its saved plan limit. Upgrade the campaign to archive finished plans.');
-      if (plans.some(plan => plan.companyId === command.companyId && !['review', 'cancelled'].includes(plan.status))
-      || state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && other.payload.kind === p.kind)) return reject('Finish or stop the current development plan before starting another.', 'ALREADY_ACTIVE');
     }
     // The command's fixed boundary keeps the same advertised window at submission and commit.
     if (p.deadlineWeek < command.issuedForWeek + 2 || p.deadlineWeek > command.issuedForWeek + 519) return reject('Choose a deadline 3 to 520 weeks from now.');
@@ -106,12 +99,12 @@ export function validateDevelopmentCommand(state: Readonly<GameState>, command: 
     const unchangedDeadline = p.resume === false && p.deadlineWeek === plan.deadlineWeek;
     if (!unchangedDeadline && (p.deadlineWeek < command.issuedForWeek + 1 || p.deadlineWeek > command.issuedForWeek + 519)) return reject('Choose a future deadline within 520 weeks.');
     if (p.feeBudgetCents < developmentFeeSpent(state, plan)) return reject('The revised fee budget must cover fees already paid.');
-    if (hasConnectedCompanyRules(state.contentVersion)) {
+    {
       const issue = developmentPortfolioIssue(state, { ...plan, ...p }, command, plan.id); if (issue) return reject(issue, 'NOT_READY');
-    } else if (p.leadStaffId !== undefined || p.capacityShareBps !== undefined) return reject('Upgrade this campaign before changing project responsibility.');
+    }
   }
   if (p.kind === 'set_development_plan_paused' && !p.paused && plan.deadlineWeek < command.issuedForWeek) return reject('Extend the deadline before resuming the plan.', 'NOT_READY');
-  if (p.kind === 'set_development_plan_paused' && !p.paused && hasConnectedCompanyRules(state.contentVersion)) {
+  if (p.kind === 'set_development_plan_paused' && !p.paused) {
     const issue = developmentResponsibilityIssue(state, plan, command.companyId); if (issue) return reject(issue, 'NOT_READY');
   }
 }
@@ -137,7 +130,7 @@ export function applyDevelopmentCommand(state: Readonly<GameState>, command: Gam
   models.developmentPlans ??= {};
   const p = command.payload;
   if (p.kind === 'start_development_plan') {
-    if (hasConnectedCompanyRules(state.contentVersion) && Object.keys(models.developmentPlans).length >= DEVELOPMENT_PLAN_LIMIT) {
+    if (Object.keys(models.developmentPlans).length >= DEVELOPMENT_PLAN_LIMIT) {
       const settled = Object.values(models.developmentPlans).filter(plan => ['review', 'cancelled'].includes(plan.status)
         && !plan.steps.some(step => next.queuedCommands.some(queued => queued.id === step.commandId)))
         .sort((a, b) => a.createdWeek - b.createdWeek || a.id.localeCompare(b.id));
@@ -204,7 +197,7 @@ export function advanceDevelopmentPlans(state: GameState, content: GameContent, 
         : 'Evaluation is ready. Review the evidence, then release the model or choose an improvement.';
       announce(`${plan.name}: ${plan.message}`); continue;
     }
-    if (hasConnectedCompanyRules(state.contentVersion)) { const issue = developmentResponsibilityIssue(state, plan, plan.companyId); if (issue) { block(issue); continue; } }
+    { const issue = developmentResponsibilityIssue(state, plan, plan.companyId); if (issue) { block(issue); continue; } }
     if (state.week >= plan.deadlineWeek) { block('The deadline has arrived. Extend it to continue from saved progress.'); continue; }
     if (state.slices.company.companies[plan.companyId].cashCents - reservedCash(state, plan.companyId) - getWeeklyBaseCost(state, content, plan.companyId) < plan.cashReserveCents) {
       block('Known weekly bills would threaten the cash reserve. Review the plan limits or operating costs.'); continue;

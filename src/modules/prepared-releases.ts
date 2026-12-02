@@ -113,8 +113,8 @@ export function validatePreparedRelease(state: Readonly<GameState>, command: Gam
 
 export function quotePreparedRelease(state: Readonly<GameState>, command: GameCommand): CommandQuote {
   const payload = command.payload;
-  const summary = payload.kind === 'start_prepared_release' ? `Prepare a release bundle with 2 development CUw and ${usesWorkPointProfiles(state) ? '40 Design points' : '2 ML staff-weeks'} while the current product keeps serving. This reserves no future serving capacity.`
-    : payload.kind === 'start_release_rollback' ? `Prepare the retained source with 1 development CUw and ${usesWorkPointProfiles(state) ? '20 Design points' : '1 ML staff-week'}. Its original six-week rollback deadline stays fixed.`
+  const summary = payload.kind === 'start_prepared_release' ? `Prepare a release bundle with 2 development CUw and ${'40 Design points'} while the current product keeps serving. This reserves no future serving capacity.`
+    : payload.kind === 'start_release_rollback' ? `Prepare the retained source with 1 development CUw and ${'20 Design points'}. Its original six-week rollback deadline stays fixed.`
       : payload.kind === 'promote_prepared_release' ? `Queue handover for Week ${Math.max(state.week, command.issuedForWeek) + 1}. The current model keeps serving until that boundary; normal serving capacity and billing still apply.`
         : payload.kind === 'discard_prepared_release' ? 'Discard this preparation and unlock product changes. Already spent staff and compute are retained in its history.'
           : payload.kind === 'set_prepared_release_paused' && payload.paused ? 'Pause paid preparation; keep the current serving model and all completed work.' : 'Resume paid preparation using the next available ML and development grants.';
@@ -249,5 +249,4 @@ export function getPreparedReleaseView(state: GameState, productId: string, cont
   return { releases, current, work: current ? workFor(current) : null, candidates, retained,
     researched: (state.slices.research.completedByCompany[state.playerCompanyId] ?? []).includes(RULES.requiredResearch) };
 }
-import { usesWorkPointProfiles } from './workforce';
 import { operationsSuspended } from '../core/cash-crisis';

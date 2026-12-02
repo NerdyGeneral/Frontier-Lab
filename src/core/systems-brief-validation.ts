@@ -1,10 +1,8 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from './connected-company-version';
 import type { GameState } from '../contracts/types';
 import { SYSTEMS_BRIEF_IDS, type SystemsBriefOrder } from '../contracts/systems-briefs';
 import { SYSTEMS_BRIEF_ORDER_LIMIT } from '../content/systems-briefs';
 import { CONTENT } from '../content/catalog';
 import { canonicalStateHash } from './canonical';
-import { AI_SYSTEMS_CONTENT_VERSION } from './ai-systems-version';
 import { isCanonicalSystemsBriefTerms, systemsBriefPaymentId, systemsBriefProofId, systemsBriefReport, systemsBriefRequirements } from '../modules/systems-briefs';
 import { modelChallengeFingerprint } from '../modules/model-challenges';
 import { inheritedModelRights } from '../modules/model-runtime';
@@ -20,7 +18,7 @@ export function assertSystemsBriefsState(state: GameState): void {
   const posted = Object.keys(state.slices.company.postedFacts).filter(id => id.startsWith(paymentPrefix));
   const proofs = Object.keys(state.slices.company.postedFacts).filter(id => id.startsWith(proofPrefix));
   if (orders === undefined) { check(posted.length === 0 && proofs.length === 0, 'Systems commission payments or work proofs have no order history.'); return; }
-  check([AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion) && orders && typeof orders === 'object' && !Array.isArray(orders)
+  check(orders && typeof orders === 'object' && !Array.isArray(orders)
     && Object.keys(orders).length <= SYSTEMS_BRIEF_ORDER_LIMIT, 'Invalid systems commission archive.');
   const windows = new Set<number>();
   let active = Object.values(state.slices.campaign.customerBriefs ?? {}).filter(order => order.status === 'active').length;

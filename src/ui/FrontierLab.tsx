@@ -11,11 +11,7 @@ import type { CampaignOrigin } from '../contracts/wave4-campaign';
 import { CampaignOriginPicker } from './campaign-origin-picker';
 import { CONTENT } from '../content/catalog';
 import type { CommandPayload, DiagnosticResult, GameState } from '../contracts/types';
-import {
-  advanceWeek, BrowserClock, canonicalStateHash, createInitialState,
-  deserializeState, formatMoney, getGameView, runDiagnostics,
-  submitCommand, SnapshotTooLargeError, assertSnapshotCapacity, withdrawQueuedCommand,
-} from '../core/index';
+import { advanceWeek, BrowserClock, canonicalStateHash, createInitialState, formatMoney, getGameView, runDiagnostics, submitCommand, SnapshotTooLargeError, assertSnapshotCapacity, withdrawQueuedCommand } from '../core/index';
 import {
   browserRecoveryOptions, openBrowserSession, readBrowserRecovery,
   readBrowserSnapshotWithBytes, writeBrowserSnapshotWithBytes, RecoveryArchiveError,

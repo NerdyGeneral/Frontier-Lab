@@ -158,7 +158,7 @@ export function quoteBatchCommand(state: Readonly<GameState>, command: GameComma
   const chosenPool = batchPlacementAtWeek(job);
   const placementNote = chosenPool === 'auto' ? '' : ` Selected pool: ${getComputePools(state, command.companyId, content).find(pool => pool.id === chosenPool)?.name ?? chosenPool}. If unavailable, the job waits; no automatic fallback is used.`;
   return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
-    summary: `${job.terms.name}: ${job.terms.requests.toLocaleString('en-US')} benign requests, ${formatUnits(job.requiredWork)} effective CUw and ${formatUnits(job.meter.memoryMU)} separate MU. Begin at acceptance and finish within ${job.terms.windowWeeks} calendar weeks, at most ${formatUnits(job.weeklyWorkCapCUw)} CUw/week with ${usesWorkPointProfiles(state) ? '5 Business points per week' : '0.25 commercial FTE'}; short staffing limits execution. Ordinary workloads run first. The ${formatMoney(job.quotedCents)} quote bills once on completion, deadline or cancellation, using only completed requests at fixed token rates; the unfinished quote is credited. No latency headroom, live API configuration, or public token bill is reused.${placementNote}` };
+    summary: `${job.terms.name}: ${job.terms.requests.toLocaleString('en-US')} benign requests, ${formatUnits(job.requiredWork)} effective CUw and ${formatUnits(job.meter.memoryMU)} separate MU. Begin at acceptance and finish within ${job.terms.windowWeeks} calendar weeks, at most ${formatUnits(job.weeklyWorkCapCUw)} CUw/week with ${'5 Business points per week'}; short staffing limits execution. Ordinary workloads run first. The ${formatMoney(job.quotedCents)} quote bills once on completion, deadline or cancellation, using only completed requests at fixed token rates; the unfinished quote is credited. No latency headroom, live API configuration, or public token bill is reused.${placementNote}` };
 }
 
 export function applyBatchCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent = CONTENT): DomainResult {
@@ -363,5 +363,4 @@ export function getBatchView(state: Readonly<GameState>, companyId = state.playe
     requestedWeeklyCapCUw: active.reduce((sum, job) => checkedAdd(sum, Math.min(job.weeklyWorkCapCUw, job.requiredWork - job.completedWork)), 0),
     maximumCommercialStaff: active.length * RULES.commercialStaffPerWeek };
 }
-import { usesWorkPointProfiles } from './workforce';
 import { operationsSuspended } from '../core/cash-crisis';

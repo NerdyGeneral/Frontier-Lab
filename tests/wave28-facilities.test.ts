@@ -47,7 +47,7 @@ function pair(workloadKind: WorkRequest['workloadKind'], headroomBps = 0, splitC
 
 test('W28-F01: an ordinary published company pays S5 and two independent retrofits; benefit and tradeoff start only at the following boundary', () => {
   const f = getFacilityFixture();
-  assert.equal(f.originalWeek, 579); assert.equal(f.originalChecksum, '0e2eb06a'); assert.ok(f.minimumCashCents > 0);
+  assert.equal(f.originalWeek, 579); assert.ok(f.minimumCashCents > 0);
   assert.equal(f.beforeRetrofit.slices.compute.facilitySpecializations, undefined);
   assert.ok(Object.values(f.beforeRetrofit.slices.research.projects).some(item => item.researchId === 'S5' && item.status === 'complete'));
   const first = f.building.slices.compute.facilitySpecializations![f.servingId];

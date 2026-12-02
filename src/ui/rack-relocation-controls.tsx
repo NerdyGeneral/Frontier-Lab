@@ -3,7 +3,7 @@
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useState } from 'react';
 import { RACK_RELOCATION_RULES as RULES } from '../content/wave8-relocation';
-import { formatMoney, formatUnits } from '../core/math';
+import { formatMoney } from '../core/math';
 import { getRackRelocationView } from '../modules/rack-relocation';
 import { ActionControl, Metric, Metrics } from './components';
 import type { PanelProps } from './panels';

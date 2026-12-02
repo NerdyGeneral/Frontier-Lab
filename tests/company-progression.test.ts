@@ -140,7 +140,7 @@ test('chapter continuity follows qualifying company outcomes across model change
   assert.equal(campaign.progression!.chapters['efficient-portfolio']!.progress[2].modelId, proof.modelId);
 });
 
-test('visible seed conditions and lasting origin advantages change paid experiment terms without changing old models', () => {
+test('visible seed conditions and lasting origin advantages change paid experiment terms', () => {
   const worlds = new Set<string>();
   for (let seed = 0; seed < 20; seed++) {
     const state = createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed: 'connected-world-' + seed } }, 'release');
@@ -155,7 +155,4 @@ test('visible seed conditions and lasting origin advantages change paid experime
   const g = createResearchExperimentTerms(garage, 'efficient-systems', 1), u = createResearchExperimentTerms(university, 'efficient-systems', 1), c = createResearchExperimentTerms(consultancy, 'efficient-systems', 1);
   assert.ok(g.feeCents < u.feeCents && u.feeCents === c.feeCents);
   assert.ok(u.requiredStaff < g.requiredStaff && g.requiredStaff === c.requiredStaff);
-  const historicalContent = { ...CONTENT, version: '0.37.0' }, historical = createInitialState(historicalContent, 'classic');
-  assert.equal(historical.slices.campaign.progression, undefined);
-  assert.equal(previewCommand(historical, { kind: 'start_research_experiment', programId: 'efficient-systems', modelId: CONTENT.seedModel.id }, historicalContent).accepted, false);
 });

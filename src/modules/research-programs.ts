@@ -1,4 +1,4 @@
-import type { ResearchExperiment, ResearchExperimentTerms, ResearchProgramId } from '../contracts/company-progression';
+import type { ResearchExperimentTerms, ResearchProgramId } from '../contracts/company-progression';
 import type { CommandQuote, DomainResult, GameCommand, GameState, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { RESEARCH_EXPERIMENT_LIMIT, RESEARCH_PROGRAMS, RESEARCH_PROGRAM_IDS, RESEARCH_PROGRAM_STAGES } from '../content/company-progression';

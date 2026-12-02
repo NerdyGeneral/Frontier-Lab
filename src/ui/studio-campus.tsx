@@ -3,7 +3,7 @@
 import { formatWorkPoints } from '../modules/workforce-points';
 import { memo, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowUpRight, Building2, CheckCircle2, Cpu, Gauge, Layers3, Leaf, MapPin, Server, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, Building2, Cpu, Gauge, Layers3, Leaf, MapPin, Server, TriangleAlert } from 'lucide-react';
 import type { CommandPayload, GameState } from '../contracts/types';
 import type { FacilityProfile, FacilitySpecialization, FacilitySpecializationPoolView, FacilitySpecializationSiteView } from '../contracts/wave28-facilities';
 import { CONTENT } from '../content/catalog';

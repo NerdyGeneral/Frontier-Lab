@@ -12,7 +12,6 @@ import { DevelopForGoalButton } from './development-workspace';
 import { useStudioTaskActions } from './studio-interaction-context';
 import { getSystemsClientRelationships } from '../modules/systems-client-relationships';
 import { PRODUCT_WORKLOADS } from '../content/product-workloads';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { WorkspacePager } from './workspace-views';
 
 export type BriefWorkspaceView = 'offers' | 'active' | 'relationships' | 'history';
@@ -37,14 +36,14 @@ export function SystemsBriefsPanel({ game, canAct, onQueue, view = 'offers' }: {
   const shownHistoryPage = Math.min(historyPage, Math.max(0, Math.ceil(history.length / 6) - 1));
   const request = active ? systemsBriefWorkRequest(game, active) : null;
   return <section className="systems-briefs" aria-label="Renewable customer briefs">
-    {view === 'offers' && <header className="systems-section-heading"><RefreshCw size={20} aria-hidden="true" /><div><h3>Renewable customer briefs</h3><p>New offers every {SYSTEMS_BRIEF_WINDOW_WEEKS} weeks. Choose one commission per window. {hasConnectedCompanyRules(game.contentVersion) ? 'A successful pilot earns repeat work, then larger partner commitments and lasting access to matching public customers.' : 'Deliver two consecutive service weeks. Different customers reward different operating designs.'}</p></div></header>}
-    {view === 'relationships' && !hasConnectedCompanyRules(game.contentVersion) && <p className="small-note">This campaign uses the original commission rules. Earned customer access applies to campaigns using Connected Company rules.</p>}
-    {view === 'relationships' && hasConnectedCompanyRules(game.contentVersion) && <section aria-label="Client relationships"><h4>Client relationships and earned access</h4><div className="systems-offer-grid">{relationships.map(relationship => <article className="systems-offer-card" key={relationship.briefId}>
+    {view === 'offers' && <header className="systems-section-heading"><RefreshCw size={20} aria-hidden="true" /><div><h3>Renewable customer briefs</h3><p>New offers every {SYSTEMS_BRIEF_WINDOW_WEEKS} weeks. Choose one commission per window. {'A successful pilot earns repeat work, then larger partner commitments and lasting access to matching public customers.'}</p></div></header>}
+    
+    {view === 'relationships' && <section aria-label="Client relationships"><h4>Client relationships and earned access</h4><div className="systems-offer-grid">{relationships.map(relationship => <article className="systems-offer-card" key={relationship.briefId}>
       <strong>{relationship.client ?? SYSTEMS_BRIEFS.find(def => def.id === relationship.briefId)!.title}</strong><p>{relationship.tier === 'pilot' ? 'Pilot opportunity' : relationship.tier === 'repeat' ? 'Repeat client' : 'Partner client'} · {relationship.completedCount} paid deliveries</p>
       <p className="small-note">{relationship.acquisitionBonusBps ? `+${relationship.acquisitionBonusBps / 100}% acquisition weight for your ${PRODUCT_WORKLOADS[relationship.workload].name.toLowerCase()} offers. This remains earned after the commission ends.` : 'Complete the pilot for 12% more acquisition weight. Deliver again to earn 25% partner access.'}</p>
     </article>)}</div></section>}
     {view === 'offers' && <><p className="systems-window"><CalendarDays size={16} aria-hidden="true" />Accept by Week {offers[0]?.acceptUntilWeek ?? '—'} · next offers Week {offers[0]?.nextOpensWeek ?? '—'}.</p>
-    {hasConnectedCompanyRules(game.contentVersion) && <p className="small-note">Each offer keeps the client, price and requirements announced when its window opened. Successful delivery improves future offers; a saved development goal keeps the exact offer you selected.</p>}
+    {<p className="small-note">Each offer keeps the client, price and requirements announced when its window opened. Successful delivery improves future offers; a saved development goal keeps the exact offer you selected.</p>}
     </>}
     {view === 'active' && !active && <p className="small-note">No active renewable commission. Choose a client under Available work.</p>}
     {view === 'active' && active && <article className="systems-active-order" aria-label="Active systems commission">

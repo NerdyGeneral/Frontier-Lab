@@ -1,8 +1,5 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { isEvidenceResearch } from '../core/evidence-research-version';
-import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
-import { AI_SYSTEMS_CONTENT_VERSION, isAISystemsResearch } from '../core/ai-systems-version';
-import { MODEL_CUSTOMIZATION_CONTENT_VERSION, isModelCustomizationResearch } from '../core/model-customization-version';
+import { isAISystemsResearch } from '../core/ai-systems-version';
+import { isModelCustomizationResearch } from '../core/model-customization-version';
 import { MODEL_RESEARCH_COMMANDS, validateModelResearch, quoteModelResearch, applyModelResearch, modelResearchRequests, advanceModelResearch, resolveModelResearch, commitModelResearch } from './model-research';
 import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
 import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
@@ -28,7 +25,6 @@ export function hasResearch(state: Readonly<GameState>, companyId: string, resea
   return completedFor(state, companyId).includes(researchId);
 }
 export function researchEvidenceGate(state: Readonly<GameState>, companyId: string, researchId: string, content: GameContent = CONTENT): string | null {
-  if (isEvidenceResearch(researchId) && content.version !== CONNECTED_COMPANY_CONTENT_VERSION) return 'Upgrade this campaign before researching workload evidence and calibrated routing.';
   const models = Object.values(state.slices.models.versions).filter(model => model.companyId === companyId);
   if (researchId === 'R13') {
     const students = models.filter(model => model.family === 'compact' && model.architecture === 'dense' && !model.runtimeVariant);
@@ -77,9 +73,6 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
   if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return validateModelResearch(state, command);
   if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return validateSystemApplication(state, command);
   if (p.kind === 'start_research') {
-    if (isEvidenceResearch(p.researchId) && content.version !== CONNECTED_COMPANY_CONTENT_VERSION) return { code: 'NOT_READY', message: 'Workload evidence research is unavailable in this historical build.' };
-    if (isModelCustomizationResearch(p.researchId) && ![MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) return { code: 'NOT_READY', message: 'This model design discovery is unavailable in this historical build.' };
-    if (isAISystemsResearch(p.researchId) && ![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) return { code: 'NOT_READY', message: 'AI systems research is unavailable in this historical build.' };
     if (operationsSuspended(state, company.id)) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
     const definition = content.research.find(item => item.id === p.researchId);
     if (!definition || !implemented.has(definition.id)) return { code: 'NOT_READY', message: 'This discovery is not available yet.' };

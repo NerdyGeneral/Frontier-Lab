@@ -1,9 +1,7 @@
 import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../core/ai-systems-version';
 import { AI_SYSTEM_RESEARCH } from './ai-systems';
 import { DESIGN_RESEARCH } from './model-designs';
 import { CUSTOMIZATION_RESEARCH } from './model-customization-research';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from './wave29';
 import { INFRASTRUCTURE_CONTENT } from './wave2-infrastructure';
 import type { GameContent } from '../contracts/types';
 

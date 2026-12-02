@@ -15,7 +15,7 @@ export type CanaryFixtureKind = 'regression' | 'qualifying' | 'api';
 export interface CanaryReadyFixture {
   state: GameState; productId: string; sourceModelId: string; candidateModelId: string; releaseId: string;
   options: CanaryOptions; commands: NaturalBusinessCampaign['commands']; milestones: NaturalBusinessCampaign['milestones'];
-  inheritedQueuedCommands: GameState['queuedCommands']; originalWeek: number; originalChecksum: string; minimumCashCents: number;
+  inheritedQueuedCommands: GameState['queuedCommands']; originalWeek: number; minimumCashCents: number;
 }
 export type CanaryFixtureStage = 'beforeCanary' | 'scheduled' | 'observed' | 'restored';
 export interface CanaryFixture extends Omit<CanaryReadyFixture, 'state'> {
@@ -40,7 +40,7 @@ function baseFixture(): NonNullable<typeof baseCache> {
     run.queue({ kind: 'allocate_compute', serving, development: 8 * U, research: 8 * U }); run.founder('research'); run.step();
     run.discover('S3'); run.mark('Paid Release telemetry available');
     baseCache = { state: run.state, commands: run.commands, milestones: run.milestones, inheritedQueuedCommands,
-      originalWeek, originalChecksum: JSON.parse(raw).checksum, minimumCashCents: run.minimumCashCents };
+      originalWeek, minimumCashCents: run.minimumCashCents };
   }
   return structuredClone(baseCache);
 }

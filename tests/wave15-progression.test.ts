@@ -1,4 +1,3 @@
-import { historicalContent, loadHistoricalSnapshot, upgradeHistoricalState } from './fixtures/historical-rules';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,26 +14,12 @@ import { getTrainingPreview } from '../src/modules/lab-planner';
 import { releaseModelFingerprint } from '../src/modules/release-rehearsals';
 import { inheritedModelRights } from '../src/modules/model-runtime';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { loadEarned } from './fixtures/earned';
 
 test('W15-N01: an earned company pays to retain coding during document adaptation, then sells both kinds of batch work', () => {
-  const imported = loadHistoricalSnapshot(readFileSync(join(__dirname, 'fixtures/wave14-snapshot.json'), 'utf8'));
-  assert.ok(imported.ok);
-  const previous = JSON.parse(readFileSync(join(__dirname, 'fixtures/wave14-expected.json'), 'utf8')) as {
-    sourceCommit: string; commands: { week: number; id: string; payload: CommandPayload }[];
-  };
-  let earned: GameState = imported.state;
-  while (earned.week < 500) {
-    for (const command of previous.commands.filter(item => item.week === earned.week)) {
-      const queued = submitCommand(earned, command.payload, historicalContent(earned), command.id);
-      assert.ok(queued.accepted, queued.reason?.message); earned = queued.state;
-    }
-    const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
-  }
-  // The published checksum was 38350449. A replay no longer saves a random stream per
-  // evaluated case, so this pins the replayed state's own fingerprint instead.
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.15.0', buildVersion: '0.15.0' }), 'ab1cd313');
-  assert.ok(!Object.values(earned.slices.models.trainingRuns).some(item => item.plan?.replay));
-  earned = upgradeHistoricalState(earned);
+  // Where the starting company came from: the published release it was earned in.
+  const previous = { sourceCommit: "bfef7d414b23b271b37f5a136b8cc0a376647b1f" };
+  const earned = loadEarned('wave15-progression');
   const run = new NaturalBusinessCampaign(earned, 'wave15-natural');
   const productId = 'product:natural-business-command-67', originalProduct = earned.slices.products.offers[productId];
   const publicModelId = earned.slices.products.deployments[originalProduct.deploymentId].modelId;

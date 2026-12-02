@@ -9,7 +9,6 @@ import { EVALUATION_SUITES, TRAINING_PROFILES, TRAINING_RECIPES } from '../conte
 import { developmentFeeSpent, developmentPreviewState, developmentQuote, developmentFeasibility, developmentLeadOptions, developmentLeadName, developmentCapacityShare, unfinishedDevelopmentPlans, pinDevelopmentGoal } from '../modules/development-plans';
 import { developmentObjectiveChallenge } from '../contracts/development-objectives';
 import { DEVELOPMENT_ACTIVE_LIMIT } from '../contracts/development-plans';
-import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { DevelopmentProjectResult } from './development-project-result';
 import { getModelDesignForBase, getModelDesignForecast, getAISystemForecastModel } from '../modules/model-design';
 import { packetOwnedBy } from '../modules/lab-planner';
@@ -38,13 +37,13 @@ export function DevelopmentPlanLimitEditor({ plan, game, canAct, onQueue }: Prop
   const [budget, setBudget] = useState(String(plan.feeBudgetCents / 100));
   const [reserve, setReserve] = useState(String(plan.cashReserveCents / 100));
   const [deadline, setDeadline] = useState(String(plan.deadlineWeek));
-  const connected = hasConnectedCompanyRules(game.contentVersion);
+  
   const [leadStaffId, setLeadStaffId] = useState(plan.leadStaffId ?? 'founder');
   const [capacityShareBps, setCapacityShareBps] = useState(developmentCapacityShare(plan));
   const feeBudgetCents = parseFixed(budget, 2), cashReserveCents = parseFixed(reserve, 2), deadlineWeek = Number(deadline);
   const revised: CommandPayload | null = feeBudgetCents !== null && cashReserveCents !== null && Number.isSafeInteger(deadlineWeek)
-    ? { kind: 'revise_development_plan', planId: plan.id, feeBudgetCents, cashReserveCents, deadlineWeek, resume: false, ...(connected ? { leadStaffId, capacityShareBps } : {}) } : null;
-  return <div className="development-limit-editor"><div className="form-grid"><label>Project-fee budget ($)<input inputMode="decimal" value={budget} disabled={!canAct} onChange={e => setBudget(e.target.value)} /></label><label>Cash reserve ($)<input inputMode="decimal" value={reserve} disabled={!canAct} onChange={e => setReserve(e.target.value)} /></label><label>Deadline week<input type="number" min={Math.min(plan.deadlineWeek, game.week + 2)} max={game.week + 520} value={deadline} disabled={!canAct} onChange={e => setDeadline(e.target.value)} /></label></div>{connected && <ProjectResponsibility game={game} canAct={canAct} leadStaffId={leadStaffId} capacityShareBps={capacityShareBps} onLead={setLeadStaffId} onShare={setCapacityShareBps} />}<p className="small-note">{plan.status === 'running' ? 'Saving limits keeps this plan running.' : 'Saving limits keeps this plan stopped. Resume it separately when you are ready.'}</p><ActionControl game={game} payload={revised} label="Save limits" canAct={canAct} onQueue={onQueue} /></div>;
+    ? { kind: 'revise_development_plan', planId: plan.id, feeBudgetCents, cashReserveCents, deadlineWeek, resume: false, ...({ leadStaffId, capacityShareBps }) } : null;
+  return <div className="development-limit-editor"><div className="form-grid"><label>Project-fee budget ($)<input inputMode="decimal" value={budget} disabled={!canAct} onChange={e => setBudget(e.target.value)} /></label><label>Cash reserve ($)<input inputMode="decimal" value={reserve} disabled={!canAct} onChange={e => setReserve(e.target.value)} /></label><label>Deadline week<input type="number" min={Math.min(plan.deadlineWeek, game.week + 2)} max={game.week + 520} value={deadline} disabled={!canAct} onChange={e => setDeadline(e.target.value)} /></label></div>{<ProjectResponsibility game={game} canAct={canAct} leadStaffId={leadStaffId} capacityShareBps={capacityShareBps} onLead={setLeadStaffId} onShare={setCapacityShareBps} />}<p className="small-note">{plan.status === 'running' ? 'Saving limits keeps this plan running.' : 'Saving limits keeps this plan stopped. Resume it separately when you are ready.'}</p><ActionControl game={game} payload={revised} label="Save limits" canAct={canAct} onQueue={onQueue} /></div>;
 }
 
 function PlanCard({ plan, game, canAct, onQueue, onRun, paused, decisionRunActive, renderStages }: Props & { plan: DevelopmentPlan }) {
@@ -187,7 +186,7 @@ export function DevelopmentPlansPanel(props: Props) {
   const [workspacePage, setWorkspacePage] = useState<'plan' | 'queue' | 'history'>(() => unfinishedDevelopmentPlans(game).length ? 'queue' : Object.values(game.slices.models.developmentPlans ?? {}).some(plan => plan.companyId === owner && plan.status === 'review') ? 'history' : 'plan');
   const [leadStaffId, setLeadStaffId] = useState('founder');
   const [capacityShareBps, setCapacityShareBps] = useState(10000);
-  const connected = hasConnectedCompanyRules(game.contentVersion);
+  
   if (workspace?.ready && restoredDraftEpoch !== workspace.epoch) {
     const saved = workspace.delegated;
     if (saved) {
@@ -213,18 +212,18 @@ export function DevelopmentPlansPanel(props: Props) {
   };
   if (draftReady && selection && selection.intentId !== appliedIntent) { loadBlueprint(selection.blueprint, selection.project); setWorkspacePage('plan'); setAppliedIntent(selection.intentId); }
   const savedDraftText = JSON.stringify({ name, baseId, selected, method, profile, teacherId, teacherDomain, design, suiteId,
-    budget, reserve, duration, importedTraining, ...(connected ? { leadStaffId, capacityShareBps } : {}) } satisfies DelegatedTrainingDraft);
+    budget, reserve, duration, importedTraining, ...({ leadStaffId, capacityShareBps }) } satisfies DelegatedTrainingDraft);
   useEffect(() => {
     if (workspace?.ready && restoredDraftEpoch === workspace.epoch) workspace.setDraft('delegated', JSON.parse(savedDraftText) as DelegatedTrainingDraft);
   }, [savedDraftText, workspace?.ready, workspace?.epoch, workspace?.setDraft, restoredDraftEpoch]);
   const active = unfinishedDevelopmentPlans(game);
-  const objective = connected ? pinDevelopmentGoal(game, workspace?.developmentGoal) : undefined;
+  const objective = pinDevelopmentGoal(game, workspace?.developmentGoal);
   const objectiveChallenge = developmentObjectiveChallenge(objective);
   useEffect(() => { if (objectiveChallenge && !isCapabilitySuite(suiteId)) setSuiteId('basic-conversation-1'); }, [objectiveChallenge, suiteId]);
   const feeBudgetCents = parseFixed(budget, 2), cashReserveCents = parseFixed(reserve, 2), weeks = Number(duration);
   const training = importedTraining ?? buildDevelopmentTrainingOrder({ base, packetIds: selected, method, profile, design, teacherModelId: teacherId, teacherDomain });
   const spec: DevelopmentPlanSpec | null = training && feeBudgetCents !== null && cashReserveCents !== null && Number.isSafeInteger(weeks)
-    ? { name, training, suiteId, feeBudgetCents, cashReserveCents, deadlineWeek: game.week + weeks, ...(objective ? { objective } : {}), ...(connected ? { leadStaffId, capacityShareBps } : {}) } : null;
+    ? { name, training, suiteId, feeBudgetCents, cashReserveCents, deadlineWeek: game.week + weeks, ...(objective ? { objective } : {}), ...({ leadStaffId, capacityShareBps }) } : null;
   const preview = useMemo(() => { try { return spec ? developmentQuote(game, spec, CONTENT) : null; } catch { return null; } }, [active, game, spec]);
   const prepared = useMemo(() => method === 'custom' && spec ? developmentPreviewState(game, spec) : game, [active, method, game, spec]);
   const feasibility = useMemo(() => { try { return spec ? developmentFeasibility(game, spec, CONTENT) : null; } catch { return null; } }, [game, spec]);
@@ -236,7 +235,7 @@ export function DevelopmentPlansPanel(props: Props) {
   const evaluationResearch = suggestedSuite?.requiredResearch && !hasResearch(game, owner, suggestedSuite.requiredResearch)
     ? CONTENT.research.find(node => node.id === suggestedSuite.requiredResearch) : undefined;
   const editCurrentTraining = draftReady && actions?.editTraining && training ? () => actions.editTraining?.({ id: 'delegated-design', name, training, suiteId }, {
-    name, suiteId, budget, reserve, duration, ...(connected ? { leadStaffId, capacityShareBps } : {}), objective: workspace?.developmentGoal ?? null,
+    name, suiteId, budget, reserve, duration, ...({ leadStaffId, capacityShareBps }), objective: workspace?.developmentGoal ?? null,
   }) : undefined;
   const queuedPlan = game.queuedCommands.some(command => command.companyId === owner && command.payload.kind === 'start_development_plan');
   const importedSummary = importedTraining && <section className="development-imported-design" aria-label="Training design from workbench">
@@ -281,8 +280,8 @@ export function DevelopmentPlansPanel(props: Props) {
           : <div className="development-guided-design"><h3>{recipe?.name || 'Choose a training method'}</h3><p>{recipe?.description}</p><p className="small-note">The selected method uses the starting model and sources in this project. Setup holds its training approach; Forecast shows the expected resources and target.</p>{editCurrentTraining && <button type="button" onClick={editCurrentTraining}>Edit training in the workbench</button>}</div> },
         { id: 'limits', label: 'Limits & test', content: <>
           <div className="form-grid"><label>Final evaluation<select value={suiteId} disabled={!canAct} onChange={e => setSuiteId(e.target.value as EvaluationSuiteId)}>{EVALUATION_SUITES.filter(s => ['basic-conversation-1', 'expanded-capabilities-1', 'advanced-capabilities-1', 'behavior-cases-1'].includes(s.id)).map(s => <option key={s.id} value={s.id} disabled={!!objectiveChallenge && !isCapabilitySuite(s.id) || !!s.requiredResearch && !hasResearch(game, owner, s.requiredResearch)}>{s.name}{objectiveChallenge && !isCapabilitySuite(s.id) ? ' · separate diagnostic after the project' : ''}{s.requiredResearch && !hasResearch(game, owner, s.requiredResearch) ? ' · requires ' + (CONTENT.research.find(node => node.id === s.requiredResearch)?.name ?? s.requiredResearch) : ''}</option>)}</select></label><label>Finish within (weeks)<input type="number" min="3" max="520" value={duration} disabled={!canAct} onChange={e => setDuration(e.target.value)} /></label><label>Project-fee budget ($)<input inputMode="decimal" value={budget} disabled={!canAct} onChange={e => setBudget(e.target.value)} /></label><label>Keep cash reserve ($)<input inputMode="decimal" value={reserve} disabled={!canAct} onChange={e => setReserve(e.target.value)} /></label></div>
-          {connected && <ProjectResponsibility game={game} canAct={canAct} leadStaffId={leadStaffId} capacityShareBps={capacityShareBps} onLead={setLeadStaffId} onShare={setCapacityShareBps} />}
-          {connected && active.length > 0 && active.length < DEVELOPMENT_ACTIVE_LIMIT && <button type="button" disabled={!canAct} onClick={() => { const availableLead = developmentLeadOptions(game).find(lead => !active.some(plan => (plan.leadStaffId ?? 'founder') === lead.id)); setLeadStaffId(availableLead?.id ?? 'founder'); setCapacityShareBps(Math.max(1000, 10000 - active.reduce((sum, plan) => sum + developmentCapacityShare(plan), 0))); }}>Use an available lead and share</button>}
+          {<ProjectResponsibility game={game} canAct={canAct} leadStaffId={leadStaffId} capacityShareBps={capacityShareBps} onLead={setLeadStaffId} onShare={setCapacityShareBps} />}
+          {active.length > 0 && active.length < DEVELOPMENT_ACTIVE_LIMIT && <button type="button" disabled={!canAct} onClick={() => { const availableLead = developmentLeadOptions(game).find(lead => !active.some(plan => (plan.leadStaffId ?? 'founder') === lead.id)); setLeadStaffId(availableLead?.id ?? 'founder'); setCapacityShareBps(Math.max(1000, 10000 - active.reduce((sum, plan) => sum + developmentCapacityShare(plan), 0))); }}>Use an available lead and share</button>}
           {evaluationAdvice && (!objectiveChallenge || isCapabilitySuite(evaluationAdvice.suiteId)) && <div className="development-evaluation-advice"><p><strong>Recommended: {suggestedSuite?.name}.</strong> {evaluationAdvice.reason}</p>
             {evaluationResearch && <p>Unlock {evaluationResearch.name} to use this test. {actions?.openResearch && <button type="button" className="training-text-action" onClick={() => actions.openResearch?.(evaluationResearch.id)}>View research</button>}</p>}
             {suiteId !== evaluationAdvice.suiteId && <button type="button" disabled={!canAct || !!evaluationResearch} onClick={() => setSuiteId(evaluationAdvice.suiteId)}>Use {suggestedSuite?.name}</button>}

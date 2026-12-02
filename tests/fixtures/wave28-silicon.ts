@@ -10,7 +10,7 @@ import { chipSuccessorId, getChipView, hasShippedChipBuyerOrder } from '../../sr
 import { NaturalBusinessCampaign } from './wave5-business';
 
 export interface Gen2SiliconReadyFixture {
-  state: GameState; parentDesignId: string; modelId: string; originalWeek: number; originalChecksum: string;
+  state: GameState; parentDesignId: string; modelId: string; originalWeek: number;
   commands: NaturalBusinessCampaign['commands']; milestones: NaturalBusinessCampaign['milestones']; minimumCashCents: number;
 }
 export type Gen2SiliconStage = 'beforeSuccessor' | 'designing' | 'designReady' | 'prototyping' | 'qualified' | 'ordered' | 'delivered' | 'installing' | 'installed';
@@ -53,7 +53,7 @@ export function getGen2SiliconReadyFixture(): Gen2SiliconReadyFixture {
     const parentChoice = getChipView(run.state).successor.parents.find(item => item.id === parent.id);
     assert.ok(parentChoice?.eligible, parentChoice?.reasons.join(' ') ?? 'Parent is missing from the Gen2 selector.');
     readyCache = { state: run.state, parentDesignId: parent.id, modelId: parent.prototypeRun.modelId,
-      originalWeek: loaded.state.week, originalChecksum: JSON.parse(raw).checksum,
+      originalWeek: loaded.state.week,
       commands: run.commands, milestones: run.milestones, minimumCashCents: run.minimumCashCents };
   }
   return structuredClone(readyCache);
