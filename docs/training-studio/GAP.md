@@ -235,7 +235,7 @@ Option tables below are from the engine dump (`designOptions` with no and with a
 | SO21 pin | FO22 | = | |
 | SO22 apply budget | FO16 | = | |
 | SO23–SO24 constitution | — | C | 1.4 charter |
-| SO25 checkpoint branch | — | B | OPTIONS.md #7 |
+| SO25 checkpoint branch | custom adaptation from the saved 50% checkpoint | B | training from a checkpoint already works; the Standalone's remaining-work price is the new rule (OPTIONS.md #7) |
 | SO26 pause | FO23 | = | |
 
 ### Counts
