@@ -19,11 +19,9 @@ import type { StudioJourneyAction, StudioJourneyFocus } from '../core/studio-jou
 import { getGameSectionVisibility } from './guide-links';
 import { getGameView } from '../core/selectors';
 import { actionCostLabel, commandLabel, isQueued } from './components';
-import { StudioPlanner } from './studio-planner';
-import { DevelopmentPlanList, developmentPlanCounts } from './development-plans-panel';
-import { ResearchProgramsWorkspace } from './research-programs-workspace';
+import { DevelopmentPlanList, ResearchProgramsWorkspace, StudioCampus, StudioPlanner, StudioReleaseDesk, StudioResearchTree, usePanelPrefetch } from './lazy-panels';
+import { developmentPlanCounts } from './development-plan-counts';
 import type { ResearchProgramsSelection } from './research-programs-workspace';
-import { StudioResearchTree } from './studio-research-tree';
 import { useStudioDesktopLayout } from './studio-desktop-layout';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { createResearchTrainingSelection } from './research-training-intent';
@@ -32,8 +30,6 @@ import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash 
 import { StudioNavigation, StudioResearchNavigation, StudioWorkspaceHeader, StudioCapacityNavigation, StudioLockedWorkbench, getStudioPanelLock } from './studio-navigation';
 import { StudioMenuDirectory } from './studio-menu-directory';
 import type { StudioMenuTarget } from '../core/studio-menu-catalog';
-import { StudioReleaseDesk } from './studio-release-desk';
-import { StudioCampus } from './studio-campus';
 import { StudioWorkbenchPanel, StudioWorkbenchProvider } from './studio-workbench-context';
 import type { StudioWorkbenchVisibility } from './studio-workbench-context';
 import type { StudioPlanDraft } from '../contracts/wave25-studio';
@@ -125,6 +121,7 @@ function Status({ status }: { status: StudioStatus }) {
 
 /** The scene owns only presentation preferences. All commands, forms and saves remain in FrontierLab. */
 export function StudioShell({ game, paused, speed, canAct, isController, notice, saveMessage, forceSaveOpen, busyMessage, errorMessage, saveKind, onToggleRunning, onStep, onSpeed, plannerEpoch, onPause, onQueue, onApplyPlan, onSubmitTask, results, children, decisionControls, decisionRunActive = false, onRunToDecision, oldSaveNotice, onWithdraw }: StudioShellProps) {
+  usePanelPrefetch();
   const studio = useMemo(() => getStudioView(game, CONTENT), [game]);
   const resultEntries = useMemo(() => selectStudioResults(game), [game]);
   const resultAttention = useMemo(() => {
