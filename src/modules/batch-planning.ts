@@ -112,8 +112,8 @@ function forecastJob(state: Readonly<GameState>, options: BatchPlacementForecast
 function frozenRequests(state: GameState, modules: readonly DomainModule[], content: GameContent): { state: GameState; ordinary: WorkRequest[] } {
   let local = state;
   const resources = emptyResources();
-  for (const module of modules) {
-    const reserve = module.handlers.reserve;
+  for (const domainModule of modules) {
+    const reserve = domainModule.handlers.reserve;
     if (!reserve) continue;
     const result = reserve(freezeDeep(local), context(state.week + 1, content, resources));
     if (result.updates) local = { ...local, slices: { ...local.slices, ...result.updates } };

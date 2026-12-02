@@ -557,7 +557,7 @@ export function MarketPanel({ game }: PanelProps) {
       <div className="market-workspace-columns">
         <section className="market-workspace-card"><h3>How trust changes</h3><p className="small-note">Trust changes once per company per week on the 0–100 scale. Adding products does not multiply the weekly gain.</p>
           <Metrics><Metric label="Good paid-service week">+{(TRUST_PACING.goodWeekBps / 100).toFixed(2)} points</Metric><Metric label="All paid models reduce confident errors">+{(TRUST_PACING.calibratedGoodWeekBps / 100).toFixed(2)} points</Metric><Metric label="Poor paid-service week">−{(TRUST_PACING.poorWeekLossBps / 100).toFixed(2)} points</Metric></Metrics>
-          <p className="small-note">Gains require actual paid service that meets fulfillment and reliability checks. The larger gain requires reduced confident-error tendency on every paid product's model. Check delivered service and <a href="#models">model behavior</a>.</p>
+          <p className="small-note">Gains require actual paid service that meets fulfillment and reliability checks. The larger gain requires reduced confident-error tendency on every paid product’s model. Check delivered service and <a href="#models">model behavior</a>.</p>
           <p className="small-note">An active document evidence checker also needs source support for at least {EVIDENCE_LINKS.trustSupportFloorBps / 100}% of completed requests. Withheld answers add customer friction.</p>
         </section>
         <section className="market-workspace-card"><h3>Campaign conditions</h3><CompanyWorldPanel game={game} /><p className="small-note">The market remains finite. A buying window changes the shopping rate among available customers; it does not add customers or guarantee sales.</p></section>

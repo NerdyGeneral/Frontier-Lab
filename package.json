@@ -11,7 +11,11 @@
     "build": "node scripts/run-framework.mjs build",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "test": "node scripts/test-wave0.mjs",
+    "test": "npm run test:engine && npm run test:ui",
+    "test:engine": "node scripts/test-wave0.mjs",
+    "test:ui": "node --import tsx --test tests/*.test.tsx src/ui/*.test.tsx",
+    "test:fast": "node scripts/test-wave0.mjs --group=fast && npm run test:ui",
+    "test:history": "node scripts/test-wave0.mjs --group=history",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

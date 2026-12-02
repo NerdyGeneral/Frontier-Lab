@@ -62,7 +62,7 @@ const trainingRun = (state: GameState) => {
 const finish = (state: GameState) => until(state, game => plan(game).status === 'review');
 
 test('connected plan performs paid preparation, training and evaluation once, then stops for review across reload', () => {
-  let game = initial(), chosen = spec(game); game = start(game, chosen);
+  let game = initial(); const chosen = spec(game); game = start(game, chosen);
   assert.equal(game.commandReceipts.pipeline.status, 'accepted'); assert.equal(plan(game).steps.length, 1);
   assert.equal(plan(game).steps[0].payload.kind, 'prepare_data');
   const restored = reload(game), finished = finish(game), replayed = finish(restored);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CONTENT } from '../src/content/catalog';
 import type { GameState } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
@@ -9,7 +10,9 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 import { containsEvidenceResearchFeatures } from '../src/core/evidence-research-version';
 
 // A published, paid Week 771 campaign captured before either new discovery.
-const published = readFileSync(new URL('./fixtures/connected-037-paid-published.json', import.meta.url), 'utf8');
+// The engine runner transpiles suites to CommonJS, where import.meta is unavailable.
+const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
+const published = readFileSync(join(directory, 'connected-037-paid-published.json'), 'utf8');
 
 function restoredCampaign(): GameState {
   const restored = deserializeState(published);

@@ -123,7 +123,7 @@ test('all seven challenges remain selectable with one exact action and bounded r
 
 test('flat synthetic, comparison and challenge tabs identify real retained panels', () => {
   const game = fixture();
-  for (const node of [<SyntheticDataPanel game={game} canAct onQueue={noAction} />, <ModelCorpusComparison game={game} />, <ModelChallengesPanel game={game} canAct onQueue={noAction} />]) {
+  for (const node of [<SyntheticDataPanel key="synthetic" game={game} canAct onQueue={noAction} />, <ModelCorpusComparison key="compare" game={game} />, <ModelChallengesPanel key="challenges" game={game} canAct onQueue={noAction} />]) {
     const html = renderToStaticMarkup(node); assert.doesNotMatch(html, /<details\b|<summary\b/);
     for (const [, target] of html.matchAll(/aria-controls="([^"]+)"/g)) assert.ok(html.includes('id="' + target + '"'), 'Tab must control an existing retained panel: ' + target);
   }

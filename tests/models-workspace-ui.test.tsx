@@ -152,7 +152,7 @@ test('report case pages are bounded and retained per exact report across result 
   const game = fixture(), ui = retainedUi(game), [report, other] = reports(game).filter(item => item.suiteId === 'expanded-capabilities-1');
   const render = (selected = report) => ui.render('model-evaluation-report', 'ModelEvaluationReport', 'report', { report: selected, model: game.slices.models.versions[selected.modelId], basicChatEligible: true });
   let body = render(); invoke(tabs(body, 'Evaluation report views').props.onChange, 'cases'); body = render();
-  let pager = find(body, element => name(element) === 'WorkspacePager'); assert.equal(pager.props.count, 100); assert.equal(pager.props.size, 10);
+  const pager = find(body, element => name(element) === 'WorkspacePager'); assert.equal(pager.props.count, 100); assert.equal(pager.props.size, 10);
   assert.equal(elements(body).filter(element => element.type === 'li').length, 10);
   invoke(pager.props.onChange, 9); body = render();
   assert.equal(find(body, element => element.type === 'ol').props.start, 91);

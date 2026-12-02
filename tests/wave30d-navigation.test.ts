@@ -106,7 +106,7 @@ test('30D-N06 missing methods and project identities cannot silently target anot
     assert.equal(target.ok, false);
     if (!target.ok) assert.match(target.reason, /unavailable. Choose a discovery from Research/);
   }
-  let session = studioTaskReducer(createStudioTaskSession(), { type: 'open', task: 'train-model', returnTo: home });
+  const session = studioTaskReducer(createStudioTaskSession(), { type: 'open', task: 'train-model', returnTo: home });
   assert.equal(studioTaskReducer(session, { type: 'open', task: 'train-model', intent: { kind: 'research-method', researchId: 'R1' }, returnTo: home }), session,
     'An exact research target cannot be consumed by a training form');
 });

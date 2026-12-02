@@ -115,7 +115,7 @@ test('operating payoffs stay beside all seven learned skills and use earned evid
   const reading = (body: unknown) => find(body, element => element.props.className === 'model-design-operating-reading');
   const benefit = (body: unknown, metric: string) => find(reading(body), element => element.props['data-operating-benefit'] === metric);
   const reference = (body: unknown) => elements(find(body, element => element.props['data-skill'] === 'reasoning')).find(element => element.type === 'td')!.props.children;
-  let body = render(), first = expected();
+  let body = render(); const first = expected();
   assert.equal(elements(body).filter(element => element.type === 'tr' && element.props['data-skill']).length, 7);
   assert.equal(benefit(body, 'verifiedCompletionBps').props.children, displayScore(first.metrics.verifiedCompletionBps) + '%');
   const initialReference = reference(body);
@@ -127,7 +127,7 @@ test('operating payoffs stay beside all seven learned skills and use earned evid
   assert.equal(benefit(body, 'verifiedCompletionBps').props.children, displayScore(morePasses.metrics.verifiedCompletionBps) + '%');
   assert.equal(reference(body), initialReference, 'Changing passes never turns the previous draft into the comparison reference.');
   assert.ok(elements(body).some(element => element.type === 'th' && element.props.children === 'vs Reference'));
-  let markup = renderToStaticMarkup(reading(body));
+  const markup = renderToStaticMarkup(reading(body));
   assert.match(markup, /Change is vs the saved model, not the last edit/);
   assert.ok(markup.includes(morePasses.metrics.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })));
   assert.match(markup, /500 input tokens and 100 output tokens/);

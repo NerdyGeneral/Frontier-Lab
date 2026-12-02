@@ -85,7 +85,7 @@ function settle(input: GameState, requested: WorkRequest[], extraFacts: LedgerFa
 }
 
 test('W8-C01: cost accounting needs discovery, both paid rollout meters, and next-boundary activation', () => {
-  let state = fixture(); state.slices.research.systemRollouts = {}; state.slices.research.completedByCompany[state.playerCompanyId] = [];
+  const state = fixture(); state.slices.research.systemRollouts = {}; state.slices.research.completedByCompany[state.playerCompanyId] = [];
   const command: GameCommand = { id: 'install-costs', companyId: state.playerCompanyId, issuedForWeek: 11, payload: { kind: 'start_system_rollout', method: 'cost-accounting' } };
   assert.ok(validateSystemApplication(state, command));
   state.slices.research.completedByCompany[state.playerCompanyId] = ['R12A'];

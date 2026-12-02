@@ -49,9 +49,11 @@ test('compact sections expose selected choices and keep every locked foundation 
       assert.ok(attributes.includes('Requires ' + CONTENT.research.find(item => item.id === option.requiredResearch)!.name));
     }
   }
-  assert.doesNotMatch(html, /role="dialog"|hidden=""/);
-  for (const label of ['Learning &amp; responses', 'Size, attention, context &amp; precision', 'Training mix']) assert.ok(html.includes(label));
-  assert.match(html, /model-design-section-disclosure" open=""/);
+  // The designer is a set of tabs: every choice is in the markup, one tab is selected, and nothing opens a dialog.
+  assert.doesNotMatch(html, /role="dialog"/);
+  const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim());
+  for (const label of ['Learning', 'Architecture', 'Data mix', 'Budget']) assert.ok(tabs.includes(label), label);
+  assert.equal((html.match(/role="tab"[^>]*aria-selected="true"/g) ?? []).length, 1);
   for (const purpose of MODEL_DESIGN_PURPOSES) assert.ok(html.includes(purpose.name));
   assert.equal(canonicalStateHash(game), before);
 });
@@ -69,7 +71,7 @@ test('adaptation displays inherited hardware while leaving paid focus and respon
   for (const field of ['objective', 'behavior'] as const) for (const option of MODEL_CUSTOMIZATION_OPTIONS[field])
     assert.doesNotMatch(buttonFor(html, option.name)[1], /\bdisabled=/);
   assert.match(html, /model-design-inherited-profile/);
-  assert.match(html, /Choose Build a new foundation above to change the hardware/);
+  assert.match(html, /Start a new foundation to change size, attention, context capacity, or precision/);
 });
 
 test('rebasing a draft preserves its name, budget, data priorities and editable profile without mutating either input', () => {
@@ -130,7 +132,8 @@ test('every research application opens the matching custom choice without droppi
     </StudioTrainingSelectionProvider>);
     assert.match(html, /class="model-designer"/);
     assert.match(buttonFor(html, option.name)[1], /aria-pressed="true"/);
-    assert.doesNotMatch(html, /id="training-recipe"/);
+    // The guided method editor stays in the markup but is hidden and disabled while a custom design is open.
+    assert.match(html, /<fieldset class="training-guided-editor" disabled="" hidden="">/);
   }
 });
 
@@ -156,7 +159,9 @@ test('a selected model profile stays visible in evaluation and version history r
   </StudioModelSelectionProvider></StudioTaskModeProvider>);
   const profileIndex = html.indexOf('aria-label="Model profile for Saved specialized model"');
   assert.ok(profileIndex >= 0);
-  assert.ok(profileIndex < html.indexOf('<summary>Model details and training history</summary>'));
+  // History is its own tab now; the profile must be a tab of the same view, not nested inside it.
+  assert.match(html, /role="tab"[^>]*>(?:<[^>]+>)*Model profile/);
+  assert.doesNotMatch(html, /<summary>Model details and training history<\/summary>/);
   for (const field of MODEL_CUSTOMIZATION_KEYS) {
     const label = MODEL_CUSTOMIZATION_OPTIONS[field].find(option => option.value === model.modelDesign!.spec.customization![field])!.name;
     assert.ok(html.includes(label), label);

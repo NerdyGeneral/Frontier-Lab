@@ -39,10 +39,12 @@ test('portable import rejects changed checksums, extra workspace authority, and 
   const clean = JSON.parse(serializePortableSave(game, workspace));
   const changed = structuredClone(clean); changed.workspace.blueprints[0].name = 'Tampered';
   assert.equal(deserializePortableSave(JSON.stringify(changed)).ok, false);
+  // Loosely typed on purpose: these mutations forge fields a real save could never hold.
+  type PortableSaveDraft = { workspace: { queuedCommands: unknown[]; blueprints: { training: { profile: string } }[] } };
   for (const mutation of [
-    (value: any) => { value.workspace.queuedCommands = [{ kind: 'start_training' }]; },
-    (value: any) => { value.workspace.blueprints[0].training.profile = 'free'; },
-    (value: any) => { value.workspace.blueprints.push(...Array(13).fill(value.workspace.blueprints[0])); },
+    (value: PortableSaveDraft) => { value.workspace.queuedCommands = [{ kind: 'start_training' }]; },
+    (value: PortableSaveDraft) => { value.workspace.blueprints[0].training.profile = 'free'; },
+    (value: PortableSaveDraft) => { value.workspace.blueprints.push(...Array(13).fill(value.workspace.blueprints[0])); },
   ]) {
     const bad = structuredClone(clean); mutation(bad);
     bad.checksum = canonicalStateHash({ snapshot: bad.snapshot, workspace: bad.workspace });

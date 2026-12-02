@@ -60,7 +60,7 @@ test('W7-N01: ordinary funded progression links adapters, trained planners, inde
     tools: [...order.readTools, order.actionTool], maxSteps: 24, maxRetries: 2, workBudget: 32 * U });
   run.step();
   const rootJobId = Object.values(run.state.slices.agents.jobs).find(job => job.companyId === run.state.playerCompanyId && job.orderId === order.id)!.id;
-  let root = () => run.state.slices.agents.jobs[rootJobId];
+  const root = () => run.state.slices.agents.jobs[rootJobId];
   for (let i = 0; i < 24 && !root().actionApplied && !isAgentTerminal(root()); i++) {
     if (root().status === 'awaiting-approval') run.queue({ kind: 'review_agent_job', jobId: rootJobId, decision: 'approve' });
     run.step();

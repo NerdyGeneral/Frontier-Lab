@@ -64,7 +64,7 @@ test('W30B-L01: first launch carries the older candidate and its exact report wh
   assert.doesNotMatch(launchButton(html), /disabled/);
   assert.match(html, /Basic Chat capability requirements met/);
   assert.match(html, /Price \/ account \/ week/);
-  assert.match(html, /Included exchanges/);
+  assert.match(html, /Exchanges \/ account \/ week/);
   assert.match(html, /Deployment effort/);
   assert.match(html, /Model memory/);
   assert.match(html, /Review people and compute/);

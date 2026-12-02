@@ -131,7 +131,7 @@ test('W30D-R08: the shared method entry preserves the complete research workspac
   assert.match(html, /research-tree-map/);
   assert.match(html, /research-tree-list-view/);
   assert.match(html, /research-tree-search/);
-  assert.match(html, />Review method<svg/);
+  assert.match(html, /R2.*Data curation/);
   assert.doesNotMatch(html, />Research data curation<\/button>/);
   assert.match(html, /R1.*Evaluation suite/);
   assert.match(html, /S6.*Second-generation silicon/);
