@@ -10,6 +10,7 @@ import { DataPanel } from '../src/ui/lab-panels';
 import { DataCatalog } from '../src/ui/data-catalog';
 import { SelectedPacket } from '../src/ui/data-workspace';
 import { getAvailableRoleCapacity } from '../src/modules/workforce';
+import { withManualStaffing } from './fixtures/player-only';
 import { getUiCommandPreview } from '../src/ui/command-preview';
 import { StudioDataSelectionProvider, StudioTaskActionsProvider } from '../src/ui/studio-interaction-context';
 
@@ -52,7 +53,7 @@ test('W31-D01: the selected dataset retains its exact authoritative quote and on
 });
 
 test('W31-D02: missing data time explains the wait while keeping the engine scheduling decision', () => {
-  const game = createInitialState();
+  const game = withManualStaffing(createInitialState());
   game.slices.company.founderAssignments[game.playerCompanyId].data = 0;
   const before = canonicalStateHash(game), html = render(game);
   assert.match(html, /Waiting for Data points/);
@@ -133,7 +134,7 @@ test('W31-D06: read-only and unaffordable preparations retain their authoritativ
 });
 
 test('W31-D07: a real stalled preparation describes the wait and keeps its recorded work', () => {
-  const opening = createInitialState();
+  const opening = withManualStaffing(createInitialState());
   opening.slices.company.founderAssignments[opening.playerCompanyId].data = 0;
   const queued = submitCommand(opening, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'desktop-stalled');
   assert.equal(queued.accepted, true, queued.reason?.message);
