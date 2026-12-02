@@ -73,7 +73,7 @@ test('W29-E02: a paid Studio transaction keeps its exact quote, one recruitment 
   assert.equal(serializeState(source), encoded);
 });
 
-test('W29-E03: later handlers see replaced slices, commands, receipts, events and random draws from the same tick', () => {
+test('W29-E03: later handlers see replaced slices, commands, receipts and events from the same tick', () => {
   const source = opening(), queued = queue(source, { kind: 'rename_company', name: 'Queued lab' });
   const originalHash = canonicalStateHash(queued.state), owner = source.playerCompanyId;
   const defaults = createDefaultModules(CONTENT), company = defaults.find(module => module.id === 'company')!;
@@ -97,8 +97,8 @@ test('W29-E03: later handlers see replaced slices, commands, receipts, events an
       assert.ok(firstRead && emitted);
       assert.equal(snapshot.slices.company.companies[owner].name, 'Before queued command');
       assert.equal(firstRead.slices.company.companies[owner].name, source.slices.company.companies[owner].name);
-      assert.equal(snapshot.random['company:same-tick'].draws, 1);
-      assert.equal(firstRead.random['company:same-tick'], undefined);
+      // Module draws are one-shot and are never saved into the state.
+      assert.deepEqual(snapshot.random, firstRead.random);
       assert.equal(snapshot.queuedCommands.some(command => command.id === queued.id), true);
       assert.equal(snapshot.commandReceipts[queued.id], undefined);
       assert.equal(snapshot.journal.at(-1)?.message, 'Observe the committed slice.');
@@ -124,7 +124,7 @@ test('W29-E03: later handlers see replaced slices, commands, receipts, events an
   const result = step(queued.state, modules);
   assert.equal(commitObserved, true); assert.equal(reserveObserved, true);
   assert.equal(result.slices.company.companies[owner].name, 'Queued lab');
-  assert.equal(result.random['company:same-tick'].draws, 1);
+  assert.deepEqual(result.random, {}, 'one-shot draws are not saved');
   assert.equal(canonicalStateHash(queued.state), originalHash);
 });
 
@@ -180,9 +180,14 @@ test('W29-E06: a single authoritative commit quote still detects a mismatched ch
     const quote = owner.quoteCommand!(snapshot, command, content); quotes++;
     return { ...quote, upfrontCostCents: quote.upfrontCostCents + 1 };
   } };
-  const result = advanceWeek(queued.state, CONTENT, defaults.map(module => module === owner ? mismatched : module));
-  assert.equal(result.accepted, false); assert.equal(result.reason?.code, 'INVALID_FACT');
-  assert.equal(quotes, 1); assert.strictEqual(result.state, queued.state);
+  // The mismatch is still detected from one quote; it now cancels that command alone
+  // (nothing charged, nobody hired) instead of stopping the week.
+  const result = advanceWeek(queued.state, CONTENT, defaults.map(module => module === owner ? mismatched : module)), baseline = step(opening());
+  assert.equal(result.accepted, true); assert.equal(quotes, 1);
+  assert.equal(result.state.commandReceipts[queued.id].reason?.code, 'COMMAND_FAILED');
+  assert.match(result.state.commandReceipts[queued.id].reason!.message, /does not match its validated quote/);
+  assert.equal(result.state.slices.company.companies[result.state.playerCompanyId].cashCents, baseline.slices.company.companies[baseline.playerCompanyId].cashCents);
+  assert.deepEqual(Object.keys(result.state.slices.company.staff), Object.keys(baseline.slices.company.staff));
   assert.equal(serializeState(queued.state), before);
 });
 

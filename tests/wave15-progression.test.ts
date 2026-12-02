@@ -30,7 +30,9 @@ test('W15-N01: an earned company pays to retain coding during document adaptatio
     }
     const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
   }
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.15.0', buildVersion: '0.15.0' }), '38350449');
+  // The published checksum was 38350449. A replay no longer saves a random stream per
+  // evaluated case, so this pins the replayed state's own fingerprint instead.
+  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.15.0', buildVersion: '0.15.0' }), 'ab1cd313');
   assert.ok(!Object.values(earned.slices.models.trainingRuns).some(item => item.plan?.replay));
   earned = upgradeHistoricalState(earned);
   const run = new NaturalBusinessCampaign(earned, 'wave15-natural');

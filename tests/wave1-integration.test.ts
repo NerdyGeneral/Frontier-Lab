@@ -120,8 +120,14 @@ test('W1-I07: action fees must match the validated quote and a corrupt module ca
   const modules = createDefaultModules(CONTENT).map(module => module.id !== 'company' ? module : { ...module, applyCommand: (...args: Parameters<NonNullable<typeof module.applyCommand>>) => {
     const result = module.applyCommand!(...args); result.facts![0].amountCents += 1; return result;
   } });
-  const r = advanceWeek(s, CONTENT, modules);
-  assert.equal(r.accepted, false); assert.equal(r.reason?.code, 'INVALID_FACT'); assert.equal(canonicalStateHash(r.state), canonicalStateHash(s));
+  // The mismatched command is cancelled on its own; the week settles without it.
+  const r = advanceWeek(s, CONTENT, modules), baseline = advanceWeek(createInitialState());
+  assert.equal(r.accepted, true); assert.equal(baseline.accepted, true);
+  const receipt = Object.values(r.state.commandReceipts).find(item => item.status === 'rejected');
+  assert.equal(receipt?.reason?.code, 'COMMAND_FAILED'); assert.match(receipt!.reason!.message, /does not match its validated quote/);
+  assert.equal(company(r.state).cashCents, company(baseline.state).cashCents, 'the corrupt command must not charge anything');
+  assert.deepEqual(Object.keys(r.state.slices.company.staff), Object.keys(baseline.state.slices.company.staff), 'nobody is hired by the cancelled command');
+  assert.deepEqual(validateState(r.state), []);
 });
 
 test('W1-I08: forecast and invalid imported references cannot mutate the live company', () => {

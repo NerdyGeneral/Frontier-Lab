@@ -32,7 +32,9 @@ test('W11-N01: earned company buys policy pairs, compares paid refusal strategie
     }
     const next = advanceWeek(earned, historicalContent(earned)); assert.ok(next.accepted, next.reason?.message); earned = next.state;
   }
-  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.11.0', buildVersion: '0.11.0' }), '282813c5');
+  // The published checksum was 282813c5. A replay no longer saves a random stream per
+  // evaluated case, so this pins the replayed state's own fingerprint instead.
+  assert.equal(canonicalStateHash({ ...earned, contentVersion: '0.11.0', buildVersion: '0.11.0' }), '7ab023e9');
   earned = upgradeHistoricalState(earned);
   const run = new NaturalBusinessCampaign(earned, 'wave11-natural'), owner = run.state.playerCompanyId;
   const product = run.offers().find(item => item.kind === 'developer-api')!, productId = product.id;
