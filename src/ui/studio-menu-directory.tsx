@@ -8,6 +8,12 @@ import type { StudioCanonicalScreen } from '../core/studio-navigation';
 import type { GameSectionVisibility } from './guide-links';
 import { getStudioPanelLock } from './studio-navigation';
 
+/** Lets the shell prefetch a destination's panel code on hover or focus. */
+function prefetchData(target: StudioMenuTarget) {
+  return target.kind === 'panel' ? { 'data-prefetch-panel': target.panel }
+    : target.kind === 'screen' ? { 'data-prefetch-destination': target.screen } : { 'data-prefetch-task': target.task };
+}
+
 export interface StudioMenuDirectoryProps {
   sections: GameSectionVisibility;
   /** Open this group on entry; searches and explicit filters expose every match. */
@@ -56,7 +62,7 @@ export function StudioMenuDirectory({ sections, currentWorkspace, disabled = fal
       const headingId = id + '-group-' + group.id;
       const featureList = <ul className="studio-menu-list">{matches.map(entry => {
           const lock = entry.panel ? getStudioPanelLock(entry.panel, sections) : null;
-          return <li key={entry.id} data-menu-feature={entry.id}><button type="button" className="studio-menu-item" disabled={disabled}
+          return <li key={entry.id} data-menu-feature={entry.id}><button type="button" className="studio-menu-item" disabled={disabled} {...prefetchData(entry.target)}
             data-locked={lock ? 'true' : undefined} title={lock ?? undefined} aria-description={lock ?? undefined} onClick={() => onNavigate(entry.target)}>
             <span><span className="studio-menu-item-heading"><strong>{entry.label}</strong>
               {lock && <span className="studio-menu-lock"><LockKeyhole size={13} aria-hidden="true" />Locked</span>}</span>
@@ -65,7 +71,7 @@ export function StudioMenuDirectory({ sections, currentWorkspace, disabled = fal
           </button>
             {entry.actions.length > 0 && <div className="studio-menu-item-actions" role="group" aria-label={entry.label + ' shortcuts'}>{entry.actions.map(action => {
               const actionLock = action.panel ? getStudioPanelLock(action.panel, sections) : null;
-              return <button type="button" key={action.id} className="studio-menu-shortcut" data-menu-action={action.id}
+              return <button type="button" key={action.id} className="studio-menu-shortcut" data-menu-action={action.id} {...prefetchData(action.target)}
                 disabled={disabled} data-locked={actionLock ? 'true' : undefined} title={actionLock ?? action.description}
                 aria-description={actionLock ?? action.description} onClick={() => onNavigate(action.target)}>
                 <span>{action.label}{actionLock && <span className="studio-menu-lock"><LockKeyhole size={12} aria-hidden="true" />Locked</span>}</span>

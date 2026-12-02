@@ -19,25 +19,18 @@ import {
 import type { RecoveryKind, RecoveryOption, SessionMode } from '../persistence/wave0-browser';
 import { afterBrowserPaint, BrowserTaskGate } from '../persistence/browser-task';
 import { commandLabel, Metric, Metrics, Section } from './components';
-import { BusinessPanel, ComputePanel, DataPanel, DeveloperApiPanel, InfrastructurePanel, LabPanel, MarketPanel, ModelsPanel, PeoplePanel, ProductPanel, ResearchPanel } from './panels';
-import { AgentsPanel } from './agent-panels';
-import { DevelopmentPlansPanel } from './development-plans-panel';
-import { ModelChallengesPanel } from './model-challenges-panel';
-import { CustomerBriefsPanel } from './customer-briefs-panel';
-import { BusinessCommitmentsPanel } from './business-panels';
-import { CampaignPanel } from './campaign-panel';
+// Workspace panels load on first use; see lazy-panels.tsx.
+import {
+  AgentsPanel, AppliedResearchPanel, BusinessCommitmentsPanel, BusinessPanel, CampaignPanel, CapacityForecastPanel, ChipsPanel, ComputeCostsPanel, ComputePanel, CustomerBriefsPanel, DevelopmentPlansPanel,
+  DataPanel, DeveloperApiPanel, InfrastructurePanel, LabPanel, MarketPanel, ModelChallengesPanel, ModelCorpusComparison, ModelsPanel, PeoplePanel, ProductPanel, ResearchPanel, SyntheticDataPanel,
+} from './lazy-panels';
 import { JournalPanel } from './journal-panel';
 import { CashCrisisBanner } from './cash-crisis';
 import { isBankrupt } from '../core/cash-crisis';
-import { AppliedResearchPanel } from './applied-research-panel';
-import { ChipsPanel } from './chips-panel';
-import { CapacityForecastPanel } from './capacity-forecast-panel';
-import { ComputeCostsPanel } from './compute-costs-panel';
 import { getCampaignView } from '../modules/campaign';
 import { getGameSectionVisibility, milestoneLink } from './guide-links';
 import { CompanyNavigation, PlayerGuide } from './player-guide';
 import { StudioShell } from './studio-shell';
-import { SyntheticDataPanel, ModelCorpusComparison } from './synthetic-data-panel';
 import { submitStudioPlan } from '../core/studio-planning';
 import type { StudioPlanDraft } from '../contracts/wave25-studio';
 import type { SnapshotResult } from '../core/snapshot';

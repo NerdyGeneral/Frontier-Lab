@@ -16,7 +16,7 @@ export function StudioNavigation({ screen, disabled, projectCount, onSelect }: {
   return <nav className="studio-nav" aria-label="Studio navigation">
     {STUDIO_DESTINATIONS.map(destination => {
       const Icon = ICONS[destination.id];
-      return <button type="button" key={destination.id}
+      return <button type="button" key={destination.id} data-prefetch-destination={destination.id}
         disabled={disabled} aria-current={current === destination.id ? 'page' : undefined} title={destination.description} aria-description={destination.description} onClick={() => onSelect(destination.id)}>
         <Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{destination.label}</span>
         {destination.id === 'projects' && projectCount > 0 && <small>{projectCount}</small>}
@@ -61,7 +61,7 @@ export function StudioCapacityNavigation({ panel, sections, disabled, onSelect }
   return <nav className="studio-capacity-navigation" aria-label="Capacity views">
     {views.map(view => {
       const reason = getStudioPanelLock(view.id, sections);
-      return <button key={view.id} type="button" aria-current={panel === view.id ? 'page' : undefined}
+      return <button key={view.id} type="button" data-prefetch-panel={view.id} aria-current={panel === view.id ? 'page' : undefined}
         disabled={disabled} title={reason ?? undefined} aria-description={reason ?? undefined}
         onClick={() => onSelect(view.id)}>{view.label}{reason && <><LockKeyhole size={13} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}</button>;
     })}
@@ -103,7 +103,7 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, sections, dis
         const active = item.id === panel || panel === null && item.id === projectTab
           || item.id === 'capacity' && isCapacityPanel(panel)
           || item.id === 'work' && panel === 'development-plans';
-        return <button type="button" key={item.id} aria-pressed={active} disabled={disabled} title={locked ?? undefined} aria-description={locked ?? undefined} data-locked={locked ? 'true' : undefined} onClick={() => onSelect(item.id)}>
+        return <button type="button" key={item.id} data-prefetch-panel={item.id === 'work' || item.id === 'plan' ? undefined : item.id} aria-pressed={active} disabled={disabled} title={locked ?? undefined} aria-description={locked ?? undefined} data-locked={locked ? 'true' : undefined} onClick={() => onSelect(item.id)}>
           {item.label}{locked && <><LockKeyhole size={12} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
         </button>;
       })}
@@ -135,7 +135,7 @@ export function StudioResearchNavigation({ panel, activeTask, sections, disabled
         const active = item.id === 'programs' ? architecture || panel === 'research-programs'
           : item.id === 'pathways' ? (panel === null || panel === 'research') && !architecture : panel === item.panel && !architecture;
         const lock = item.panel ? getStudioPanelLock(item.panel, sections) : null;
-        return <button type="button" key={item.id} aria-pressed={active} disabled={disabled} title={lock ?? undefined}
+        return <button type="button" key={item.id} data-prefetch-panel={item.panel ?? 'research-tree'} aria-pressed={active} disabled={disabled} title={lock ?? undefined}
           aria-description={lock ?? undefined} data-locked={lock ? 'true' : undefined} onClick={() => onNavigate(item.target)}>
           {item.label}{lock && <><LockKeyhole size={12} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
         </button>;

@@ -1,0 +1,7 @@
+/* Placeholder and failure notice for workspace panels whose code loads on first use
+   (src/ui/lazy-panels.tsx). The box reserves a panel-sized area so the workspace
+   does not collapse and jump while a panel's chunk arrives. */
+.lazy-panel-status { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; min-height: min(420px, 60vh); height: 100%; padding: 25px 20px; border: 1px dashed var(--fl-line); border-radius: 12px; background: var(--fl-raised); color: var(--fl-muted); font: 500 14px/1.6 var(--fl-font); }
+.lazy-panel-status p { margin: 0; max-width: 68ch; color: var(--fl-text); }
+.lazy-panel-error { border-style: solid; border-color: var(--fl-danger-line); background: var(--fl-danger-tint); }
+.lazy-panel-error button:focus-visible { outline: 3px solid var(--fl-accent); outline-offset: 3px; }
