@@ -12,7 +12,8 @@ import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { getTrainingPreview, type TrainingOptions } from '../src/modules/lab-planner';
 import { getMarketView } from '../src/modules/markets';
 import { getDatasetContributions, getDesignChoiceContributions, getRivalBenchmarks, getSkillLimits, getTrainingCurve, getTrainingRunChecks,
-  getTrainingRunProgress, getTrainingValue } from '../src/modules/training-insights';
+  getTrainingRunProgress, getTrainingTime, getTrainingValue } from '../src/modules/training-insights';
+import { getComputePools } from '../src/modules/compute-pools';
 
 function queue(game: GameState, payload: CommandPayload, id?: string): GameState {
   const result = submitCommand(game, payload, CONTENT, id); assert.ok(result.accepted, result.reason?.message); return result.state;
@@ -72,6 +73,8 @@ test('the training curve and run progress equal the checkpoint and finished mode
   const done = getTrainingRunProgress(running, runId)!;
   assert.equal(done.stage, 'complete'); assert.equal(done.weeksLeft, 0); assert.equal(done.nextCheckpoint, null);
   assert.deepEqual(done.now.skills, skillsOf(finished));
+  assert.deepEqual(done.curve.points.find(point => point.atBps === 5000)!.minimum, skillsOf(checkpoint), 'the run curve marks the saved checkpoint scores');
+  assert.deepEqual(done.curve.points.at(-1)!.minimum, skillsOf(finished));
 });
 
 test('a guided method curve matches its saved checkpoint as well', () => {
@@ -145,5 +148,9 @@ test('training value and run checks are plain arithmetic on the plan', () => {
   assert.equal(getTrainingValue({ conversation: 10 }, { conversation: 10 }, 100, U).feePerPointCents, null);
   const game = createInitialState(CONTENT);
   const checks = getTrainingRunChecks(game, game.playerCompanyId, { requiredMemory: 1000 * U, feeCents: 10 ** 12, preparationStaff: 0, fixedResult: false });
+  const time = getTrainingTime(game, game.playerCompanyId, 24 * U), development = game.slices.compute.fleets[game.playerCompanyId].allocation.development;
+  assert.equal(time.weeksNow, development ? Math.ceil(24 * U / development) : null);
+  assert.equal(time.totalCU, getComputePools(game).reduce((sum, pool) => sum + pool.capacityCU, 0));
+  assert.equal(time.weeksAllCompute, Math.ceil(24 * U / time.totalCU));
   assert.deepEqual(checks.map(check => [check.id, check.status]), [['admission', 'ok'], ['compute', game.slices.compute.fleets[game.playerCompanyId].allocation.development ? 'ok' : 'warning'], ['memory', 'warning'], ['cash', 'blocked'], ['result', 'warning']]);
 });

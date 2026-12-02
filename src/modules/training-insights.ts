@@ -9,6 +9,7 @@ import { mulDiv } from '../core/math';
 import { buildTrainingPlan, DOMAINS, expectedTrainingOutcome, type TrainingOptions } from './lab-planner';
 import { DESIGN_DOMAINS, getAISystemForecastModel, getModelDesignForecast } from './model-design';
 import { getAISystemMetrics } from './ai-systems';
+import { getComputePools } from './compute-pools';
 
 /**
  * Read-only explanations of a training plan. Every number here comes from the same
@@ -111,12 +112,15 @@ export function getSkillLimits(state: Readonly<GameState>, companyId: string, op
     const ceilingBps = core ? plan.ceilings[key] : plan.advanced!.ceilings[advancedKey];
     const startBps = start[domain] ?? 0, expectedBps = expected[domain] ?? 0;
     const trained = mix ? mix[domain] > 0 : targetBps !== startBps;
+    // The largest of three gaps names the limit: examples still missing, data quality,
+    // and the room between the plan's target and the design ceiling. With no matching
+    // examples the quality is unknown, so missing examples come first.
     const coverageGap = (fullCoverage[domain] ?? 0) - expectedBps, qualityGap = (complete[domain] ?? 0) - (fullCoverage[domain] ?? 0);
-    // With no matching examples the quality is unknown, so missing examples come first.
+    const targetGap = Math.max(0, ceilingBps - (complete[domain] ?? 0));
     const limit: SkillLimit = !trained ? 'not-trained'
-      : relevant === 0 || (coverageGap > 0 && coverageGap >= qualityGap) ? 'coverage'
-        : qualityGap > 0 ? 'quality'
-          : targetBps >= ceilingBps ? 'ceiling' : 'target';
+      : relevant === 0 || (coverageGap > 0 && coverageGap >= qualityGap && coverageGap >= targetGap) ? 'coverage'
+        : qualityGap > 0 && qualityGap >= targetGap ? 'quality'
+          : targetGap > 0 ? 'target' : 'ceiling';
     return { domain, startBps, expectedBps, fullCoverageBps: fullCoverage[domain] ?? 0, completeDataBps: complete[domain] ?? 0, targetBps, ceilingBps,
       coverageBps: Math.min(10000, mulDiv(relevant, 10000, required)), qualityBps, relevantUnits: relevant, requiredUnits: required, trained, limit };
   });
@@ -231,7 +235,9 @@ export interface TrainingRunProgress {
   final: { skills: SkillScores; reliabilityBps: number };
   start: { skills: SkillScores; reliabilityBps: number };
   domains: DesignDomain[];
-  nextCheckpoint: { atBps: number; work: number; weeks: number | null } | null;
+  /** The run's own scores at each share of its work, with its saved checkpoints marked. */
+  curve: TrainingCurve;
+  nextCheckpoint:{ atBps: number; work: number; weeks: number | null } | null;
   savedCheckpoints: number;
   setupFeeCents: number | null;
   weeksRunning: number;
@@ -253,7 +259,14 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
   const next = checkpoints.find(point => point.work > run.completedWork) ?? null;
   const fact = state.slices.company.ledger.find(entry => entry.sourceId === run.id && entry.id === run.id + ':setup');
   const domains: DesignDomain[] = run.plan?.advanced ? [...CORE, ...ADVANCED] : [...CORE];
-  return { runId, status: run.status, stage, completedWork: run.completedWork, requiredWork: run.requiredWork,
+  // The saved run already holds its own drawn result, so the curve has no range.
+  const marks = [...new Set([0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, ...checkpoints.map(point => point.atBps)])].sort((a, b) => a - b);
+  const saved = new Set(checkpoints.map(point => point.atBps));
+  const curve: TrainingCurve = { domains, requiredWork: run.requiredWork, points: marks.map(atBps => {
+    const work = atBps === 10000 ? run.requiredWork : mulDiv(run.requiredWork, atBps, 10000, 'ceil'), scores = scoresAt(run, work, content);
+    return { atBps, work, checkpoint: saved.has(atBps), minimum: scores.skills, maximum: scores.skills, reliability: { minimum: scores.reliabilityBps, maximum: scores.reliabilityBps } };
+  }) };
+  return { runId, curve, status: run.status, stage, completedWork: run.completedWork, requiredWork: run.requiredWork,
     progressBps: run.requiredWork ? Math.min(10000, mulDiv(run.completedWork, 10000, run.requiredWork)) : 0, preparation,
     lastWeekWork: pace, weeksLeft, finishWeek: weeksLeft === null ? null : run.status === 'complete' ? run.completedWeek ?? state.week : state.week + weeksLeft,
     now: scoresAt(run, run.completedWork, content), final: scoresAt(run, run.requiredWork, content), start: scoresAt(run, 0, content), domains,
@@ -262,7 +275,19 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
     weeksRunning: Math.max(0, (run.completedWeek ?? state.week) - run.startedWeek) };
 }
 
-export type RunCheckId = 'admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result';
+export interface TrainingTime { allocatedCU: number; totalCU: number; weeksNow: number | null; weeksAllCompute: number | null }
+
+/** Nominal GPU weeks for a run: at the current development share, and if every CU
+ * the lab has were assigned to development. Staff, hardware and other jobs can
+ * slow either figure. */
+export function getTrainingTime(state: Readonly<GameState>, companyId: string, work: number): TrainingTime {
+  const allocatedCU = state.slices.compute.fleets[companyId]?.allocation.development ?? 0;
+  const totalCU = getComputePools(state, companyId).reduce((sum, pool) => sum + pool.capacityCU, 0);
+  const weeks = (cu: number) => cu > 0 ? Math.max(1, Math.ceil(work / cu)) : null;
+  return { allocatedCU, totalCU, weeksNow: weeks(allocatedCU), weeksAllCompute: weeks(totalCU) };
+}
+
+export type RunCheckId ='admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result';
 export interface RunCheck { id: RunCheckId; status: 'ok' | 'warning' | 'blocked'; label: string }
 
 /** Plain checks of what could hold a planned run back: everything is read from the
@@ -273,12 +298,13 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   const fleet = state.slices.compute.fleets[companyId];
   const company = state.slices.company.companies[companyId];
   const development = fleet?.allocation.development ?? 0;
+  const largestPool = Math.max(0, ...getComputePools(state, companyId).map(pool => pool.memoryMU));
   const checks: RunCheck[] = [];
   checks.push(input.reason ? { id: 'admission', status: 'blocked', label: input.reason.message } : { id: 'admission', status: 'ok', label: 'The plan meets every requirement to start.' });
   checks.push(development > 0 ? { id: 'compute', status: 'ok', label: `${development / U} CU of development compute is assigned.` }
     : { id: 'compute', status: 'warning', label: 'No development compute is assigned. The run will wait until you assign some.' });
-  checks.push(fleet && fleet.memoryMU >= input.requiredMemory ? { id: 'memory', status: 'ok', label: `Training needs ${input.requiredMemory / U} MU; the lab has ${fleet.memoryMU / U} MU in total.` }
-    : { id: 'memory', status: 'warning', label: `Training needs ${input.requiredMemory / U} MU, more than the lab's ${(fleet?.memoryMU ?? 0) / U} MU in total.` });
+  checks.push(largestPool >= input.requiredMemory ? { id: 'memory', status: 'ok', label: `Training needs ${input.requiredMemory / U} MU; your largest connected GPU pool has ${largestPool / U} MU.` }
+    : { id: 'memory', status: 'warning', label: `Training needs ${input.requiredMemory / U} MU, more than your largest connected GPU pool (${largestPool / U} MU).` });
   if (input.preparationStaff > 0) checks.push({ id: 'staff', status: 'ok', label: 'Architecture design uses Research points before GPU training starts.' });
   checks.push((company?.cashCents ?? 0) >= input.feeCents ? { id: 'cash', status: 'ok', label: 'Cash covers the setup fee.' }
     : { id: 'cash', status: 'blocked', label: 'Cash does not cover the setup fee.' });
