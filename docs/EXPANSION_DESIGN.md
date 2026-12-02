@@ -200,8 +200,8 @@ Notes:
   Act II goals. They stop being endings and become the three ways into Act III.
 - Machine War is no longer only a start-of-campaign scenario. A containment failure in Act IV or V
   can trigger it, and it can still be chosen as a scenario at the start.
-- A cash crisis (the recovery window planned in the foundation work) can happen in any act and uses
-  the same rules.
+- A cash crisis (the four-week recovery window from the foundation work) can happen in any act and
+  uses the same rules.
 
 ---
 
@@ -343,8 +343,8 @@ lives in the interface, and what already exists.
 - **Gate:** an equity round needs a published report; a loan needs positive margin.
 - **Writes back:** the training budget; covenants that limit risk-taking.
 - **Where:** Company → Finance.
-- **Exists:** ledger only. The emergency loan planned with the cash-crisis recovery window is the
-  seed of this system.
+- **Exists:** the ledger, and the emergency loan that comes with the cash-crisis recovery window,
+  which is the seed of this system.
 
 ### 7.3 Public trust and incidents (Act II)
 - **Decides:** monitoring level, support spend, how to respond to an incident.
@@ -468,8 +468,8 @@ cash crisis and recover or fail. Two consequences:
 - **Deals matter more.** Selling racks, licensing research and, later, supplying chips or energy to a
   rival strengthens a competitor under the same rules that constrain the player.
 
-The planned cash-crisis recovery window leaves rivals on their current behaviour (withdraw
-permanently when bills go unpaid). Bringing them under the same window is part of release 1.1.
+The cash-crisis recovery window leaves rivals on their earlier behaviour (withdraw permanently when
+bills go unpaid). Bringing them under the same window is part of release 1.1.
 
 ---
 
@@ -492,9 +492,9 @@ Also needed, in order:
 5. **A balance table per system in `src/content/`**, with tests that assert relationships.
 
 What the foundation work provides so far: commands that fail are isolated; queued changes can be
-withdrawn; one-shot seeded draws, with the week in the key for weekly randomness; and a late-game
-week less than half as slow as before. Still to come from the foundation plan: the cash-crisis
-recovery window, the 1.0 fresh start that removes historical rule branches, and save-size limits.
+withdrawn; a cash crisis is recoverable; one-shot seeded draws, with the week in the key for weekly
+randomness; and a late-game week less than half as slow as before. Still to come from the
+foundation plan: the 1.0 fresh start that removes historical rule branches, and save-size limits.
 
 ---
 
