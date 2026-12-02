@@ -1,0 +1,19 @@
+# Documentation
+
+Current documents:
+
+| Document | What it is for |
+| --- | --- |
+| [../README.md](../README.md) | What the game is, how to run and test it, the repository layout |
+| [../START_HERE.md](../START_HERE.md) | How the engine works, with file pointers, and the invariants you must not break |
+| [ADDING_A_SYSTEM.md](ADDING_A_SYSTEM.md) | Step-by-step checklist for adding a game system, and the house rules |
+| [EXPANSION_DESIGN.md](EXPANSION_DESIGN.md) | The roadmap: model slots, evidence gates, write-back, the six acts and the release order |
+| [expansion-design.html](expansion-design.html) | Visual companion to the expansion design (open in a browser) |
+| [PLAYER_COPY.md](PLAYER_COPY.md) | How to word player-facing text: labels, help, reviews, blocked states |
+
+Other folders:
+
+| Folder | Contents |
+| --- | --- |
+| [archive/](archive/README.md) | Documents from before 1.0 (wave handoffs, release notes, QA and debug reports), kept for reference only |
+| `evidence/`, `images/`, `screenshots/`, `releases/` | Logs, test outputs and screenshots that the archived documents cite |
