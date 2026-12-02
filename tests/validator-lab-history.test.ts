@@ -13,7 +13,7 @@ import { deserializeState } from '../src/core/snapshot';
 import { mulDiv } from '../src/core/math';
 import { canonicalStateHash } from '../src/core/canonical';
 import { migrateState, type StateMigration } from '../src/core/migrations';
-import { ALPHA_3_BACKFILLS } from '../src/core/migrations-alpha3';
+import { ALPHA_4_BACKFILLS } from '../src/core/migrations-alpha4';
 import { backfillAlpha3Lab } from '../src/core/migrations-alpha3-lab';
 import { assertWave2LabState } from '../src/core/wave2-lab-validation';
 import { assertWave26SyntheticState } from '../src/core/wave26-synthetic-validation';
@@ -200,7 +200,7 @@ test('a synthetic job keeps the supervision rate and staff cap it was admitted w
 });
 
 test('the alpha.3 lab backfill fills plans, fees, revisions and synthetic terms from the save itself', () => {
-  assert.ok(ALPHA_3_BACKFILLS.includes(backfillAlpha3Lab));
+  assert.ok(ALPHA_4_BACKFILLS.includes(backfillAlpha3Lab));
   for (const name of SAVES) {
     const current = load(name), stripped = structuredClone(current);
     for (const run of Object.values(stripped.slices.models.trainingRuns)) if (run.plan) {

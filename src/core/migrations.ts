@@ -1,6 +1,6 @@
 import type { GameState } from '../contracts/types';
 import { modelIdentityFingerprintV1 } from './model-identity';
-import { ALPHA_3_BACKFILLS } from './migrations-alpha3';
+import { ALPHA_4_BACKFILLS } from './migrations-alpha4';
 
 /** One step that upgrades a save from content version `from` to content version `to`.
  * `migrate` is pure: it returns a new state and never changes its argument. It fills each
@@ -37,11 +37,17 @@ export const MIGRATIONS: readonly StateMigration[] = [
     },
   },
   {
+    // Released as a playable build with no new saved fields, so this step only re-stamps.
     from: '1.0.0-alpha.2', to: '1.0.0-alpha.3',
+    summary: 'No change to saved records.',
+    migrate: state => structuredClone(state),
+  },
+  {
+    from: '1.0.0-alpha.3', to: '1.0.0-alpha.4',
     summary: 'Store on each record what validators used to recompute from current content.',
     migrate: state => {
       const next = structuredClone(state);
-      for (const backfill of ALPHA_3_BACKFILLS) backfill(next);
+      for (const backfill of ALPHA_4_BACKFILLS) backfill(next);
       return next;
     },
   },

@@ -191,3 +191,12 @@ test('retired ids resolve history without being part of today\'s tables', () => 
     assert.ok(validateState(unknown).some(error => /Research reference is unknown/.test(error.message)));
   } finally { list.pop(); }
 });
+
+test('every released version has an unbroken path to the current one', () => {
+  // alpha.3 was given to players with the same saved shape as alpha.2, so its step only re-stamps;
+  // the fields the validator batches added arrive in the step after it.
+  assert.equal(migrationPath('1.0.0-alpha.3', CONTENT.version)?.length, 1);
+  assert.equal(migrationPath('1.0.0-alpha.2', CONTENT.version)?.length, 2);
+  assert.equal(migrationPath('1.0.0-alpha.1', CONTENT.version)?.length, 3);
+  assert.equal(migrationPath('0.38.0', CONTENT.version), null);
+});
