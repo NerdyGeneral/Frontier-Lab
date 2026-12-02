@@ -58,8 +58,14 @@ export interface CampaignBotOptions {
 export interface RecordSize { path: string; size: number }
 export interface WeekSample {
   week: number;
-  /** Median wall time of advanceWeek over the weeks since the previous sample. */
+  /**
+   * Median CPU time (user + system) of advanceWeek over the weeks since the
+   * previous sample. CPU time, unlike wall time, barely moves when other
+   * processes compete for the machine.
+   */
   tickMs: number;
+  /** Median wall time of advanceWeek over the same weeks, for reports. */
+  wallTickMs: number;
   /** Length of the text serializeState returns. */
   saveChars: number;
   /** gzip-compressed length of that text (what a compressed store would hold). */
@@ -87,8 +93,10 @@ export interface BotRun {
   stopped?: { week: number; reason: string };
   bankruptWeek?: number;
   samples: WeekSample[];
-  /** Wall time of every advanceWeek call, in order. */
+  /** CPU time (user + system) of every advanceWeek call, in order. */
   tickMs: number[];
+  /** Wall time of every advanceWeek call, in order. */
+  wallTickMs: number[];
   systems: Record<string, SystemStats>;
   /** Commands that applied, by kind: which parts of the game the bot reached. */
   appliedByKind: Record<string, number>;
@@ -324,12 +332,13 @@ export class CampaignBot {
 
   /** Rent enough cloud for live products plus development and research budgets. */
   private manageCapacity(lean = false) {
-    let work = 0, memory = 0;
+    let work = 0, memory = 0, paidWork = 0;
     for (const offer of this.offers()) {
       if (offer.status === 'paused') continue;
       try {
         const demand = productDemand(this.state, offer, CONTENT, this.week + 1);
         work += Math.ceil((demand.paidWork + demand.trialWork) * 1.15) + 50 * demand.meter.work;
+        paidWork += Math.ceil(demand.paidWork * 1.1);
         memory += demand.memory + 30 * demand.meter.sessionMemory;
       } catch { /* a product without a model yet */ }
     }
@@ -347,17 +356,23 @@ export class CampaignBot {
     const owned = this.fleet.ownedCU;
     let wantCloud = Math.min(CONTENT.firstSale.maxCloudCU, Math.max(2 * U, Math.ceil(Math.max(0, serving + development + research - owned) / U) * U, Math.ceil(memory / (2 * U)) * U));
     // Never rent more serving than about 60% of revenue pays for: past that, extra customers cost more than they bring.
+    // Paying customers are always served in full, though: a business customer left
+    // under-served for two weeks cancels outright, and one week's lumpy revenue must
+    // not cut the service the rest of that revenue depends on.
+    const paidServing = Math.ceil(paidWork / U) * U;
     if (this.established()) {
       const servingBudgetCU = Math.max(4, Math.floor(0.6 * this.weeklyRevenue() / CONTENT.opening.rentCentsPerCUWeek));
       const trainingMemoryCU = Math.ceil(this.mine(this.state.slices.models.trainingRuns).filter(run => run.status === 'running').reduce((sum, run) => sum + run.requiredMemory, 0) / (2 * U));
-      wantCloud = Math.min(wantCloud, Math.max(2 * U, (servingBudgetCU + trainingMemoryCU) * U + development + research - owned));
+      wantCloud = Math.min(wantCloud, Math.max(2 * U, Math.max(servingBudgetCU * U, paidServing) + trainingMemoryCU * U + development + research - owned));
     }
     const pendingCloud = this.queued('set_cloud_capacity').length > 0;
     if (!pendingCloud && wantCloud !== this.fleet.cloudCU && (wantCloud > this.fleet.cloudCU || wantCloud < this.fleet.cloudCU - 2 * U)) {
       this.attempt('compute', { kind: 'set_cloud_capacity', cu: wantCloud }, 'essential');
     }
     const available = Math.min(this.fleet.cloudCU, wantCloud) + owned;
-    const dev = Math.min(development, available), res = Math.min(research, Math.max(0, available - dev));
+    // Serving for paying customers comes first; development and research share what is left.
+    const servingFirst = Math.min(available, paidServing);
+    const dev = Math.min(development, available - servingFirst), res = Math.min(research, Math.max(0, available - servingFirst - dev));
     const allocation = { serving: Math.max(0, available - dev - res), development: dev, research: res };
     const current = this.fleet.allocation;
     if (!this.queued('allocate_compute').length && (current.serving !== allocation.serving || current.development !== allocation.development || current.research !== allocation.research)) {
@@ -709,7 +724,8 @@ export class CampaignBot {
       if (!contract) continue;
       const priceCents = Math.ceil(contract.weeklyPriceCents * 1.15 / 100) * 100;
       // Never more than double the launch price: past that, customers leave faster than margins grow.
-      if (priceCents > 2 * DEFAULT_PRICES[offer.kind].priceCents) continue;
+      // Business customers renew well only up to a quarter above the going rate.
+      if (priceCents > (offer.kind === 'business-docs' ? 1.25 : 2) * DEFAULT_PRICES[offer.kind].priceCents) continue;
       moves.push({ kind: 'set_product_terms', productId: offer.id, priceCents, allowance: contract.allowance });
     }
     return moves;
@@ -783,15 +799,17 @@ export class CampaignBot {
   }
 
   play(weeks: number): BotRun {
-    const tickMs: number[] = [], samples: WeekSample[] = [];
+    const tickMs: number[] = [], wallTickMs: number[] = [], samples: WeekSample[] = [];
     let stopped: BotRun['stopped'];
     if (this.week === 0) this.opening();
     const target = this.week + weeks;
     while (this.week < target) {
       if (this.week > 0) this.decide();
-      const started = performance.now();
+      const started = performance.now(), cpuStarted = process.cpuUsage();
       const result = advanceWeek(this.state, CONTENT, undefined, this.options.recover === undefined ? {} : { recover: this.options.recover });
-      tickMs.push(performance.now() - started);
+      const cpu = process.cpuUsage(cpuStarted);
+      wallTickMs.push(performance.now() - started);
+      tickMs.push((cpu.user + cpu.system) / 1000);
       if (!result.accepted) { stopped = { week: this.week + 1, reason: result.reason?.message ?? 'The week could not finish.' }; break; }
       if (result.recovered) this.recoveredWeeks++;
       this.state = result.state;
@@ -800,16 +818,17 @@ export class CampaignBot {
       this.minimumCashCents = Math.min(this.minimumCashCents, this.company.cashCents);
       this.losingStreak = this.company.lastWeek.revenueCents < this.company.lastWeek.operatingExpenseCents && this.launched() ? this.losingStreak + 1 : 0;
       if (this.week % this.options.sampleEvery === 0) {
-        const sample = this.sample(tickMs.slice(-this.options.sampleEvery));
+        const sample = this.sample(tickMs.slice(-this.options.sampleEvery), wallTickMs.slice(-this.options.sampleEvery));
         samples.push(sample);
         this.options.onSample?.(sample, this);
       }
       if (this.company.bankruptWeek !== undefined) { stopped = { week: this.week, reason: 'bankrupt' }; break; }
     }
-    return { state: this.state, weeksPlayed: this.week, stopped, bankruptWeek: this.company.bankruptWeek, samples, tickMs, systems: structuredClone(this.systems), appliedByKind: { ...this.appliedByKind }, rejections: { ...this.rejections }, crises: this.crises, loans: this.loans, recoveredWeeks: this.recoveredWeeks, minimumCashCents: this.minimumCashCents };
+    return { state: this.state, weeksPlayed: this.week, stopped, bankruptWeek: this.company.bankruptWeek, samples, tickMs, wallTickMs, systems: structuredClone(this.systems), appliedByKind: { ...this.appliedByKind }, rejections: { ...this.rejections }, crises: this.crises, loans: this.loans, recoveredWeeks: this.recoveredWeeks, minimumCashCents: this.minimumCashCents };
   }
 
-  sample(window: readonly number[]): WeekSample {
+  /** `window` holds CPU times of recent ticks, `wallWindow` their wall times. */
+  sample(window: readonly number[], wallWindow: readonly number[] = window): WeekSample {
     const state = this.state;
     let saveChars = 0, saveGzipBytes = 0;
     if (!this.options.skipSaveSize) {
@@ -823,7 +842,7 @@ export class CampaignBot {
     }
     const { records, patterns } = measureRecords(state, this.options.topRecords, 4 * this.options.topRecords);
     return {
-      week: state.week, tickMs: median(window), saveChars, saveGzipBytes,
+      week: state.week, tickMs: median(window), wallTickMs: median(wallWindow), saveChars, saveGzipBytes,
       cashCents: this.company.cashCents, revenueCents: this.company.lastWeek.revenueCents, expenseCents: this.company.lastWeek.operatingExpenseCents,
       staff: this.staff().length, computeCU: (this.fleet.cloudCU + this.fleet.ownedCU) / U, activeProducts: this.offers().length,
       counts: {

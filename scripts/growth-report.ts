@@ -16,7 +16,7 @@ const dollars = (cents: number) => '$' + Math.round(cents / 100).toLocaleString(
 
 const bot = new CampaignBot({
   sampleEvery,
-  onSample: sample => process.stderr.write(`week ${sample.week}: tick ${sample.tickMs.toFixed(0)} ms, save ${kb(sample.saveChars)} KB (${kb(sample.saveGzipBytes)} KB gzipped), cash ${dollars(sample.cashCents)}\n`),
+  onSample: sample => process.stderr.write(`week ${sample.week}: tick ${sample.tickMs.toFixed(0)} ms CPU (${sample.wallTickMs.toFixed(0)} ms wall), save ${kb(sample.saveChars)} KB (${kb(sample.saveGzipBytes)} KB gzipped), cash ${dollars(sample.cashCents)}\n`),
 });
 const started = performance.now();
 const run = bot.play(weeks);
@@ -70,11 +70,11 @@ function report(run: BotRun, seconds: number): string {
   out.push(run.stopped ? `Stopped early at week ${run.stopped.week}: ${run.stopped.reason}.` : 'The company stayed solvent for the whole run.');
   out.push(`Cash crises: ${run.crises}, emergency loans: ${run.loans}, weeks finished by recovery: ${run.recoveredWeeks}, lowest cash: ${dollars(run.minimumCashCents)}.`, '');
   out.push('## Over time', '');
-  out.push('| Week | Tick ms (median) | Save KB raw | Save KB gzipped | Cash | Revenue/wk | Staff | Products | Receipts | Journal | Ledger | Reports | Models | Queued | Three largest records |');
-  out.push('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|');
+  out.push('| Week | Tick CPU ms (median) | Tick wall ms (median) | Save KB raw | Save KB gzipped | Cash | Revenue/wk | Staff | Products | Receipts | Journal | Ledger | Reports | Models | Queued | Three largest records |');
+  out.push('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|');
   for (const s of samples) {
     const top = s.largestRecords.slice(0, 3).map(r => `\`${r.path}\` ${r.size}`).join(', ');
-    out.push(`| ${s.week} | ${s.tickMs.toFixed(0)} | ${kb(s.saveChars)} | ${kb(s.saveGzipBytes)} | ${dollars(s.cashCents)} | ${dollars(s.revenueCents)} | ${s.staff} | ${s.activeProducts} | ${s.counts.commandReceipts} | ${s.counts.journal} | ${s.counts.ledger} | ${s.counts.reports} | ${s.counts.modelVersions} | ${s.counts.queuedCommands} | ${top} |`);
+    out.push(`| ${s.week} | ${s.tickMs.toFixed(0)} | ${s.wallTickMs.toFixed(0)} | ${kb(s.saveChars)} | ${kb(s.saveGzipBytes)} | ${dollars(s.cashCents)} | ${dollars(s.revenueCents)} | ${s.staff} | ${s.activeProducts} | ${s.counts.commandReceipts} | ${s.counts.journal} | ${s.counts.ledger} | ${s.counts.reports} | ${s.counts.modelVersions} | ${s.counts.queuedCommands} | ${top} |`);
   }
   const last = samples.at(-1);
   if (last) {

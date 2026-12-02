@@ -21,8 +21,14 @@ export const RECORD_SIZE_BUDGET = 5_000;
 // late windows up to 290 ms, on a shared machine). Asserted at 280 ms (about 25%
 // headroom), times a multiple for a busy machine; lower both toward the target as
 // ticks get cheaper.
+//
+// Ticks are measured in CPU time (user + system), not wall time, so other processes
+// on the machine barely move the number. Over 150 weeks on four cores the median was
+// 73 ms CPU / 70 ms wall with the machine nearly idle, and 96 ms CPU / 216 ms wall
+// with six busy processes competing: wall time tripled, CPU time rose about 30%
+// (shared caches and clocks). The multiple covers that remaining rise.
 export const MEDIAN_TICK_BUDGET_MS = 280;
-export const BUSY_MACHINE_MULTIPLE = 2;
+export const BUSY_MACHINE_MULTIPLE = 1.5;
 
 export interface BudgetRun { run: BotRun; invalidWeeks: number[] }
 
@@ -57,7 +63,7 @@ export function assertCampaignBudgets({ run, invalidWeeks }: BudgetRun, weeks: n
   }
   // Timing: the median of the sample windows' medians, so one slow window on a busy machine does not fail the run.
   const tick = median(run.samples.map(sample => sample.tickMs));
-  assert.ok(tick <= MEDIAN_TICK_BUDGET_MS * BUSY_MACHINE_MULTIPLE, `Median weekly tick ${tick.toFixed(0)} ms exceeds ${MEDIAN_TICK_BUDGET_MS} ms × ${BUSY_MACHINE_MULTIPLE}.`);
+  assert.ok(tick <= MEDIAN_TICK_BUDGET_MS * BUSY_MACHINE_MULTIPLE, `Median weekly tick ${tick.toFixed(0)} ms of CPU time exceeds ${MEDIAN_TICK_BUDGET_MS} ms × ${BUSY_MACHINE_MULTIPLE}.`);
 }
 
 /** A save/load round trip reproduces the state exactly, and the next week is identical from both. */
