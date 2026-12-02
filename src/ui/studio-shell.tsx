@@ -51,6 +51,7 @@ import { selectStudioAttention, selectStudioResults } from '../core/studio-resul
 import type { StudioAttention, StudioResultTarget } from '../core/studio-results';
 import { StudioResultsPanel } from './studio-results';
 import type { StudioResultsInbox } from './use-studio-results';
+import { TrainingRunProgressView } from './training-insight-views';
 
 type Screen = StudioScreen;
 type ViewMode = 'studio' | 'classic';
@@ -1233,6 +1234,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
           </> : inspectedProject ? <StudioInspector title={inspectedProject.title} status={<Status status={inspectedProject.status} />} description={inspectedProject.bottleneck || inspectedProject.detail} onClose={closePanel} actions={<><button type="button" className="studio-surface-button" onClick={() => inspectedProject.targetIntent ? openNavigationIntent(inspectedProject.targetIntent) : inspectedProject.targetTask ? openNamedTask(inspectedProject.targetTask) : openPanel(inspectedProject.targetPanel)}>Open project menu<ArrowUpRight size={15} /></button><button type="button" className="studio-surface-button" onClick={openPlanner}>Review people and compute</button>{inspectedProject.status !== 'complete' && <><button type="button" className="studio-surface-button" onClick={() => hireStaff(undefined, inspectedProject.bottleneck || inspectedProject.detail)}>Review hiring</button><button type="button" className="studio-surface-button" onClick={() => assignStaff(undefined, inspectedProject.bottleneck || inspectedProject.detail)}>View team output</button></>}</>}>
             <progress value={inspectedProject.progressBps} max={10000} aria-label={inspectedProject.title + ' progress'} />
+            {inspectedProject.kind === 'training' && game.slices.models.trainingRuns[inspectedProject.id] && <TrainingRunProgressView game={game} runId={inspectedProject.id} showBar={false} />}
             {resultIntent && <StudioResultCard title={inspectedProject.kind === 'training' ? 'Model ready' : 'Test complete'} identity={inspectedProject.title} summary={inspectedProject.kind === 'training' ? 'Your trained model is ready to inspect. Test it before choosing where to launch.' : 'See this model and its test results.'} action={{ label: inspectedProject.kind === 'training' ? 'View this model' : 'View this report', onClick: () => openEntity(resultIntent) }} />}
             {resultIntent?.kind === 'training-result' && <button type="button" className="studio-surface-button studio-surface-primary" onClick={() => openEntity(resultIntent, true)} disabled={busy}>Test this model<ArrowUpRight size={15} /></button>}
             {finishedModelId && !trainingBaseUnavailableReason(game, finishedModelId) && <button type="button" className="studio-surface-button" onClick={() => continueTraining(finishedModelId)} disabled={busy}>Continue training this version</button>}

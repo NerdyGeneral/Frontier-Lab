@@ -5,6 +5,7 @@ import type { GameState } from '../contracts/types';
 import { getAISystemMetrics } from '../modules/ai-systems';
 import { getAISystemForecastModel } from '../modules/model-design';
 import { formatMoney, formatUnits } from '../core/math';
+import { SkillBars, SkillViewSwitch } from './model-development-charts';
 import { DESIGN_SKILL_NAMES, forecastSkill, getDesignCandidateForecast, humanizeDesignRequirement, type ModelDesignCandidate } from './model-design-insights';
 
 const score = (value: number) => (value / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -14,7 +15,7 @@ export function ModelDesignComparison({ game, saved, current, canAct, onRestore,
   game: GameState; saved: ModelDesignCandidate; current: ModelDesignCandidate; canAct: boolean;
   onRestore: () => void; onClear: () => void;
 }) {
-  const id = useId(), [view, setView] = useState('skills');
+  const id = useId(), [view, setView] = useState('skills'), [display, setDisplay] = useState<'bars' | 'table'>('bars');
   const pinned = useMemo(() => getDesignCandidateForecast(game, saved), [game, saved]);
   const edited = useMemo(() => getDesignCandidateForecast(game, current), [game, current]);
   const sameInputs = saved.baseModelId === current.baseModelId && [...saved.packetIds].sort().join('|') === [...current.packetIds].sort().join('|');
@@ -53,7 +54,10 @@ export function ModelDesignComparison({ game, saved, current, canAct, onRestore,
       </div>
       <p>Current lab conditions, with each candidate’s original starting model and datasets.</p>
       {views.map(item => <div className="model-design-comparison-page table-scroll" key={item.id} hidden={view !== item.id}>
-        <table><caption className="visually-hidden">{item.label} · saved candidate and current design</caption><thead><tr><th scope="col">Measure</th><th scope="col">Saved</th><th scope="col">Current</th><th scope="col">Change</th></tr></thead><tbody>{item.rows.map(row => {
+        {item.id === 'skills' && ready && <><div className="model-design-skill-display"><span>Skills · 0–100</span><SkillViewSwitch value={display} onChange={setDisplay} /></div>
+          <div hidden={display !== 'bars'}><SkillBars baselineLabel="Saved" resultLabel="Current" label="Saved candidate and current design skills, on a 0–100 scale"
+            rows={skills.map(skill => ({ id: skill.id, label: skill.name, currentBps: skill.saved ?? 0, minBps: skill.current ?? 0, maxBps: skill.current ?? 0 }))} /></div></>}
+        <table hidden={item.id === 'skills' && ready && display !== 'table'}><caption className="visually-hidden">{item.label} · saved candidate and current design</caption><thead><tr><th scope="col">Measure</th><th scope="col">Saved</th><th scope="col">Current</th><th scope="col">Change</th></tr></thead><tbody>{item.rows.map(row => {
           const differentReference = row.id === 'serving' && !sameFamily;
           const delta = differentReference || row.saved === null || row.current === null ? null : row.current - row.saved;
           return <tr key={row.id} data-change={delta === null || delta === 0 ? 'flat' : (delta > 0) !== row.lower ? 'gain' : 'loss'}>

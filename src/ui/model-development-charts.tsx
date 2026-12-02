@@ -62,13 +62,13 @@ function barTone(row: SkillBarRow) {
 /** Skills on a shared 0–100 scale, one bar each. With `pending` there is no forecast
  * yet, so each bar shows the starting score alone. Every number is also written out
  * beside its bar, so the chart never depends on colour or on reading a length. */
-export function SkillBars({ rows, baselineLabel = 'Start', pending = false, label }: {
-  rows: readonly SkillBarRow[]; baselineLabel?: string; pending?: boolean; label: string;
+export function SkillBars({ rows, baselineLabel = 'Start', resultLabel = 'Expected', pending = false, label }: {
+  rows: readonly SkillBarRow[]; baselineLabel?: string; resultLabel?: string; pending?: boolean; label: string;
 }) {
   return <div className="mdc-bars" data-pending={pending || undefined}>
     {!pending && <p className="mdc-bars-key" aria-hidden="true">
       <span><i className="mdc-bars-key-start" />{baselineLabel}</span>
-      <span><i className="mdc-bars-key-expected" />Expected</span>
+      <span><i className="mdc-bars-key-expected" />{resultLabel}</span>
       {rows.some(row => row.minBps !== row.maxBps) && <span><i className="mdc-bars-key-range" />Possible range</span>}
     </p>}
     <ul className="mdc-bars-list" aria-label={label}>{rows.map(row => {
@@ -77,7 +77,7 @@ export function SkillBars({ rows, baselineLabel = 'Start', pending = false, labe
       const change = low === 0 && high === 0 ? 'No change' : changeRange(low, high);
       const style = { '--start': percent(row.currentBps), '--low': percent(pending ? row.currentBps : row.minBps), '--high': percent(pending ? row.currentBps : row.maxBps) } as CSSProperties;
       const summary = pending ? row.label + ': ' + score(row.currentBps) + ' out of 100'
-        : row.label + ': ' + baselineLabel.toLowerCase() + ' ' + score(row.currentBps) + ', expected ' + expected + ' (' + (change === 'No change' ? 'no change' : change) + ')';
+        : row.label + ': ' + baselineLabel.toLowerCase() + ' ' + score(row.currentBps) + ', ' + resultLabel.toLowerCase() + ' ' + expected + ' (' + (change === 'No change' ? 'no change' : change) + ')';
       return <li key={row.id} className="mdc-bar-row" data-bar-skill={row.id} data-change={pending ? undefined : barTone(row)} title={summary}>
         <span className="mdc-bar-name">{row.label}{row.lowerIsBetter && <small>Lower is better</small>}</span>
         <span className="mdc-bar-track" style={style} aria-hidden="true">
@@ -86,7 +86,7 @@ export function SkillBars({ rows, baselineLabel = 'Start', pending = false, labe
         <span className="mdc-bar-values">
           {pending ? <strong>{score(row.currentBps)}<span className="visually-hidden"> out of 100</span></strong> : <>
             <span className="visually-hidden">{baselineLabel} </span>{score(row.currentBps)}
-            <span className="mdc-score-arrow" aria-hidden="true">→</span><span className="visually-hidden">, expected </span><strong>{expected}</strong>
+            <span className="mdc-score-arrow" aria-hidden="true">→</span><span className="visually-hidden">, {resultLabel.toLowerCase()} </span><strong>{expected}</strong>
           </>}
         </span>
         {!pending && <span className="mdc-bar-change"><span className="visually-hidden">Change </span>{change}</span>}
@@ -100,6 +100,67 @@ export function SkillViewSwitch({ value, onChange }: { value: 'bars' | 'table'; 
   return <div className="mdc-view-switch" role="group" aria-label="Show skills as">
     <button type="button" aria-pressed={value === 'bars'} onClick={() => onChange('bars')}>Bars</button>
     <button type="button" aria-pressed={value === 'table'} onClick={() => onChange('table')}>Table</button>
+  </div>;
+}
+
+/** One row of a score bar chart that is not a before/after forecast: the bar is a
+ * score, the paler end is what could still be reached, and the tick is a reference
+ * such as a rival's score. `values` and `change` carry the same numbers as text. */
+export interface ScoreBarRow {
+  id: string; label: string; note?: string; title: string;
+  valueBps: number; reachBps?: number; markBps?: number;
+  values: ReactNode; change?: string; tone?: 'gain' | 'loss' | 'flat' | 'mixed';
+}
+
+/** Scores on the shared 0–100 scale with the SkillBars layout and key. Status
+ * colour is used only on the written change, never as the only signal. */
+export function ScoreBars({ rows, label, legend }: {
+  rows: readonly ScoreBarRow[]; label: string; legend?: { value?: string; reach?: string; mark?: string };
+}) {
+  const reach = rows.some(row => (row.reachBps ?? row.valueBps) > row.valueBps), mark = rows.some(row => row.markBps !== undefined);
+  return <div className="mdc-bars mdc-score-bars">
+    {legend && <p className="mdc-bars-key" aria-hidden="true">
+      {legend.mark && mark && <span><i className="mdc-bars-key-start" />{legend.mark}</span>}
+      {legend.value && <span><i className="mdc-bars-key-expected" />{legend.value}</span>}
+      {legend.reach && reach && <span><i className="mdc-bars-key-range" />{legend.reach}</span>}
+    </p>}
+    <ul className="mdc-bars-list" aria-label={label}>{rows.map(row => {
+      const high = Math.max(row.valueBps, row.reachBps ?? row.valueBps);
+      const style = { '--start': percent(row.markBps ?? 0), '--low': percent(row.valueBps), '--high': percent(high) } as CSSProperties;
+      return <li key={row.id} className="mdc-bar-row" data-bar-skill={row.id} data-change={row.tone} title={row.title}>
+        <span className="mdc-bar-name">{row.label}{row.note && <small>{row.note}</small>}</span>
+        <span className="mdc-bar-track" style={style} aria-hidden="true">
+          <i className="mdc-bar-fill" /><i className="mdc-bar-range" />{row.markBps !== undefined && <i className="mdc-bar-start" />}
+        </span>
+        <span className="mdc-bar-values">{row.values}</span>
+        <span className="mdc-bar-change">{row.change ?? ''}</span>
+      </li>;
+    })}</ul>
+  </div>;
+}
+
+export interface CurvePoint { atBps: number; minBps: number; maxBps: number; checkpoint: boolean; label: string }
+
+/** One score across the share of training work completed, 0–100 on both axes.
+ * Saved checkpoints are the larger dots; `nowBps` marks the current progress. */
+export function ProgressCurve({ points, label, nowBps }: { points: readonly CurvePoint[]; label: string; nowBps?: number }) {
+  const x = (bps: number) => bps / 100, y = (bps: number) => 100 - bps / SCORE_SCALE;
+  const low = points.map(point => x(point.atBps) + ',' + y(point.minBps)).join(' ');
+  const high = points.map(point => x(point.atBps) + ',' + y(point.maxBps)).join(' ');
+  const range = points.some(point => point.maxBps !== point.minBps);
+  return <div className="mdc-history-graph mdc-curve" role="img" aria-label={label}>
+    <div className="mdc-axis-y" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
+    <div className="mdc-history-grid">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false" aria-hidden="true">
+        {range && <polygon points={high + ' ' + [...points].reverse().map(point => x(point.atBps) + ',' + y(point.minBps)).join(' ')} className="mdc-history-fill" />}
+        <polyline points={low} className="mdc-history-stroke" vectorEffect="non-scaling-stroke" />
+        {range && <polyline points={high} className="mdc-curve-high" vectorEffect="non-scaling-stroke" />}
+        {nowBps !== undefined && <line x1={x(nowBps)} x2={x(nowBps)} y1="0" y2="100" className="mdc-curve-now" vectorEffect="non-scaling-stroke" />}
+      </svg>
+      {points.filter(point => point.checkpoint).map(point => <span key={point.atBps} className="mdc-history-point mdc-curve-checkpoint" title={point.label}
+        style={{ left: x(point.atBps) + '%', top: y(point.minBps) + '%' }} />)}
+    </div>
+    <div className="mdc-axis-x" aria-hidden="true"><span>0% of work</span><span>100%</span></div>
   </div>;
 }
 
