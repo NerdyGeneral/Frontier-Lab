@@ -36,7 +36,8 @@ function fixture(cloudCU = 4): GameState {
 function rack(state: GameState, hardwareId = 'general', id = 'cost-rack', parked = false) {
   state.slices.compute.racks[id] = { id, companyId: state.playerCompanyId, hardwareId, location: 'colocation', status: parked ? 'parked' : 'installed',
     orderedWeek: 0, arrivalWeek: 6, installationStartedWeek: 6, completedInstallStaff: U, readyWeek: 8, installedWeek: 8,
-    purchaseCents: 8 * CONTENT.hardware.find(item => item.id === hardwareId)!.purchaseCentsPerCU, lastBottleneck: '' };
+    purchaseCents: 8 * CONTENT.hardware.find(item => item.id === hardwareId)!.purchaseCentsPerCU, lastBottleneck: '',
+    usableCU: 8 * U, memoryMU: 8 * CONTENT.hardware.find(item => item.id === hardwareId)!.memoryMUPerCU, requiredInstallStaff: U };
   state.slices.compute.fleets[state.playerCompanyId].ownedCU += 8 * U;
 }
 
@@ -220,7 +221,7 @@ test('W8-C08: retained history survives relocation and rent changes, remains bou
   const old = canonicalStateHash(outcome.report!), oldLocation = outcome.report!.pools.find(pool => pool.ownership === 'owned')!.location;
   const siteId = 'cost-site';
   state.slices.compute.facilities[siteId] = { id: siteId, companyId: state.playerCompanyId, name: 'Owned test site', status: 'active', paused: false,
-    stageIndex: CONTENT.infrastructure.stages.length - 1, startedWeek: 0, readyWeek: 9, lastBottleneck: '', stages: [] };
+    stageIndex: CONTENT.infrastructure.stages.length - 1, startedWeek: 0, readyWeek: 9, lastBottleneck: '', stages: [], slotsCU: CONTENT.infrastructure.siteSlotsCU };
   state.slices.compute.racks['cost-rack'].location = siteId;
   state.slices.compute.fleets[state.playerCompanyId].cloudCU = 0;
   state.slices.compute.fleets[state.playerCompanyId].allocation.serving = 8 * U;

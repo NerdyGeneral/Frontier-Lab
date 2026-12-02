@@ -1,7 +1,7 @@
 import { formatWorkPoints, getStaffPointProfile } from './workforce-points';
 import { isCapabilitySuite } from './evaluation-classification';
 import { CONTENT } from '../content/catalog';
-import { committedRackSlots } from './rack-relocation';
+import { committedRackSlotsCU } from './rack-relocation';
 import { CHIP_FOUNDRIES, chipProductionTerms, isChipFoundry } from '../content/silicon-market';
 import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { availableFoundrySlots, hardwareRevenueFactId } from './hardware-sales';
@@ -13,7 +13,7 @@ import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getCompatibleComputePools, getComputePools, getPoolMultiplierBps, getSiteOperatingStaff, hasFastFabric, usesCrossRackTraining } from './compute-pools';
 import { getRegionalSiteTerms } from '../content/facility-regions';
-import { paidPolicyCapabilityBaseline, policyModelFingerprint } from './policy-holdouts';
+import { paidPolicyCapabilityBaseline } from './policy-holdouts';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { syncInfrastructureFleets } from './infrastructure';
 
@@ -89,14 +89,13 @@ function locationReason(state: Readonly<GameState>, companyId: string, location:
     : reject('NOT_READY', 'Choose colocation or one of your own data-center sites.');
 }
 
-function rackCommitments(state: Readonly<GameState>, command: GameCommand, location?: string): number {
-  if (location) return committedRackSlots(state, command.companyId, location, command.id);
-  let count = Object.values(state.slices.compute.racks).filter(rack => rack.companyId === command.companyId && (!location || rack.location === location)).length;
+function rackCommitments(state: Readonly<GameState>, command: GameCommand): number {
+  let count = Object.values(state.slices.compute.racks).filter(rack => rack.companyId === command.companyId).length;
   for (const item of state.queuedCommands) {
     if (item.id === command.id || item.companyId !== command.companyId) continue;
     const p = item.payload;
-    if (p.kind === 'order_rack' && (!location || p.location === location)) count++;
-    if (p.kind === 'order_chip_batch' && (!location || p.location === location)) count += p.racks;
+    if (p.kind === 'order_rack') count++;
+    if (p.kind === 'order_chip_batch') count += p.racks;
   }
   return count;
 }
@@ -158,7 +157,8 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
     }
     const location = locationReason(state, command.companyId, p.location); if (location) return location;
     if (rackCommitments(state, command) + p.racks > content.infrastructure.maxRacksPerCompany) return reject('CAPACITY_EXCEEDED', 'This batch would exceed the company rack limit, including incoming orders.');
-    if (p.location !== 'colocation' && (rackCommitments(state, command, p.location) + p.racks) * content.infrastructure.rackCU > content.infrastructure.siteSlotsCU) return reject('CAPACITY_EXCEEDED', 'This data center’s rack space is full or reserved for incoming orders. Lower chip yield reduces usable compute, but each rack still needs the same space.');
+    if (p.location !== 'colocation' && committedRackSlotsCU(state, command.companyId, p.location, content, command.id) + p.racks * content.infrastructure.rackCU
+      > state.slices.compute.facilities[p.location].slotsCU) return reject('CAPACITY_EXCEEDED', 'This data center’s rack space is full or reserved for incoming orders. Lower chip yield reduces usable compute, but each rack still needs the same space.');
     const batches = records(state.slices.compute.chipBatches).filter(item => item.companyId === command.companyId).length;
     const queued = state.queuedCommands.filter(item => item.companyId === command.companyId && item.id !== command.id && item.payload.kind === 'order_chip_batch').length;
     if (batches + queued >= CHIP_RULES.maxBatchesPerCompany) return reject('CAPACITY_EXCEEDED', 'This company has reached its production-order limit.');
@@ -247,7 +247,7 @@ export function applyChipCommand(state: Readonly<GameState>, command: GameComman
     const report = prototypeReport(state, design, model.id, command.companyId)!, values = chipPrototypeValues(design);
     const payment = `chip-prototype-fee:${design.id}`;
     design.prototypeRun = { ...meter(state.week, values.workCUw, values.hardwareStaff, values.mlStaff),
-      ...(design.successor ? { grantProof: emptyChipGrantProof(), modelFingerprint: policyModelFingerprint(model) } : {}),
+      ...(design.successor ? { grantProof: emptyChipGrantProof(), modelFingerprint: model.identityFingerprint } : {}),
       modelId: model.id, reportId: report.id, modelArchitecture: model.architecture, modelFamily: model.family,
       modelMemoryMU: model.residentMU, feeCents: values.feeCents, paymentId: payment };
     design.status = 'prototyping'; design.paused = false;
@@ -268,7 +268,8 @@ export function applyChipCommand(state: Readonly<GameState>, command: GameComman
       compute.racks[rackId] = { id: rackId, companyId: command.companyId, hardwareId: design.id, location: p.location, status: 'ordered',
         orderedWeek: state.week, arrivalWeek, installationStartedWeek: null, completedInstallStaff: 0, readyWeek: null, installedWeek: null,
         purchaseCents: purchaseCents / p.racks, lastBottleneck: 'Custom production is pending; uninstalled hardware supplies no capacity.',
-        chipDesignId: design.id, chipBatchId: id, usableCU: rackCU };
+        usableCU: rackCU, memoryMU: mulDiv(rackCU, v.memoryMUPerCU, U), requiredInstallStaff: content.infrastructure.installationStaffWeeks,
+        chipDesignId: design.id, chipBatchId: id };
       schedule.push({ id: `chip-delivery:${command.id}:${index + 1}`, companyId: command.companyId, dueWeek: arrivalWeek,
         kind: 'equipment_delivery', targetId: rackId, quantityCU: rackCU, memoryMU: mulDiv(rackCU, v.memoryMUPerCU, U) });
     }

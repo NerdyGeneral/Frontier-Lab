@@ -239,7 +239,7 @@ test('W7-A06: the same frozen base is loaded again in another physical pool', ()
   // A bounded allocator fixture supplies one ordinary installed general rack.
   state.slices.compute.racks['adapter-test-rack'] = { id: 'adapter-test-rack', companyId: id, hardwareId: 'general', location: 'colocation',
     status: 'installed', orderedWeek: 1, arrivalWeek: 2, installationStartedWeek: 2, completedInstallStaff: U,
-    readyWeek: 3, installedWeek: 3, purchaseCents: 0, lastBottleneck: '' };
+    readyWeek: 3, installedWeek: 3, purchaseCents: 0, lastBottleneck: '', usableCU: 8 * U, memoryMU: 16 * U, requiredInstallStaff: U };
   fleet(state).ownedCU = 8 * U;
   const operationId = infrastructureOperationsId(id);
   const operation: WorkRequest = { id: operationId, companyId: id, taskId: 'operations', category: 'development', normalizedWorkCUw: 0, memoryMU: 0,

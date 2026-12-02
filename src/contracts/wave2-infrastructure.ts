@@ -28,13 +28,21 @@ export interface HardwareRack {
   installedWeek: number | null;
   purchaseCents: number;
   lastBottleneck: string;
-  /** Custom production still occupies one eight-slot rack; yield limits useful CU. */
+  /** Capacity and installation work fixed at purchase. A later change to the rack or hardware
+   * tables applies only to racks bought after it. Custom production still occupies one full
+   * rack footprint; its yield limits useful CU. */
+  usableCU: number;
+  memoryMU: number;
+  requiredInstallStaff: number;
   chipDesignId?: string;
   chipBatchId?: string;
-  usableCU?: number;
 }
 
 export interface FacilityStageProgress {
+  /** Price, elapsed weeks and staff work fixed when the site was reserved. */
+  costCents: number;
+  requiredWeeks: number;
+  requiredStaff: number;
   paidCents: number;
   paymentId: string | null;
   startedWeek: number | null;
@@ -52,6 +60,8 @@ export interface FacilityProject {
   paused: boolean;
   stageIndex: number;
   stages: FacilityStageProgress[];
+  /** Rack space bought with the site, in CU of rack footprint. */
+  slotsCU: number;
   startedWeek: number;
   readyWeek: number | null;
   lastBottleneck: string;

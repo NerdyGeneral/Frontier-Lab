@@ -1,9 +1,10 @@
-import { FACILITY_SPECIALIZATION_RULES as RULES, FACILITY_PROFILES, facilityProfileDefinition } from '../content/wave28-facilities';
+import { FACILITY_SPECIALIZATION_RULES as RULES, FACILITY_PROFILES } from '../content/wave28-facilities';
+import { isKnownOrRetired } from '../content/retired-ids';
 import type { ComputePool, GameContent, GameState } from '../contracts/types';
-import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { FacilitySpecialization } from '../contracts/wave28-facilities';
 import { facilityPoolSpecialization, facilitySpecializationCommandShapeReason, facilitySpecializationResearchReady, facilitySpecializationWorkId, getFacilitySpecializationAtWeek } from '../modules/facility-specialization';
-import { getPoolMultiplierBps, getPoolWorkCapacityCU, getRackHardware, poolSupportsWorkload, usesCrossRackTraining } from '../modules/compute-pools';
+import { getPoolMultiplierBps, getPoolWorkCapacityCU, poolSupportsWorkload } from '../modules/compute-pools';
+import { MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -12,6 +13,20 @@ const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160
   && !/[\u0000-\u001f\u007f]/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value), 'Facility specialization identity is invalid.'); }
+
+/** Hard limits no content version goes below, so lowering a table value never breaks a save. */
+const MAX_SITES_PER_COMPANY = 4, MAX_HISTORY_PER_SITE = 12;
+const effectFields = ['crossRackTrainingBps', 'servingCapacityBps', 'servingVariableCostBps', 'trainingCapacityBps'].join();
+
+/** The profile effects a project stored when it was bought: shape and bounds only. */
+function assertProfileEffects(effects: FacilitySpecialization['effects']): void {
+  record(effects, 'Facility profile effects');
+  check(Object.keys(effects).sort().join() === effectFields, 'Facility profile effects contain unknown or missing fields.');
+  for (const value of Object.values(effects)) checkedInteger(value);
+  check(effects.trainingCapacityBps > 0 && effects.trainingCapacityBps <= 10000 && effects.servingCapacityBps > 0 && effects.servingCapacityBps <= 10000
+    && effects.crossRackTrainingBps > 0 && effects.crossRackTrainingBps <= MAX_WORK_MULTIPLIER_BPS && effects.servingVariableCostBps <= MAX_WORK_MULTIPLIER_BPS,
+  'Facility profile effects are outside their limits.');
+}
 
 export function assertWave28FacilityCommand(payload: unknown): void {
   const reason = facilitySpecializationCommandShapeReason(payload); if (reason) throw new Error(reason);
@@ -27,26 +42,21 @@ export function assertFacilityPoolSpecialization(state: GameState, pool: Compute
     'A historical compute pool changed or removed its exact paid facility profile effects.');
 }
 
-function assertWorkPool(state: GameState, pool: ComputePool, project: FacilitySpecialization, week: number, content: GameContent): void {
+/** The pool snapshot a grant saved is history: its conversions and memory are checked for shape,
+ * bounds and location, not against today's hardware table. */
+function assertWorkPool(state: GameState, pool: ComputePool, project: FacilitySpecialization, week: number): void {
   record(pool, 'Specialization qualification pool'); id(pool.id); id(pool.hardwareId); id(pool.location);
   check(pool.companyId === project.companyId && ['cloud', 'owned'].includes(pool.ownership), 'Qualification used a foreign compute pool.');
-  let hardware = content.hardware.find(item => item.id === pool.hardwareId);
-  if (!hardware) {
-    const rack = Object.values(state.slices.compute.racks).find(item => item.companyId === project.companyId && item.hardwareId === pool.hardwareId);
-    if (rack) hardware = getRackHardware(state, rack, content);
-  }
-  check(hardware, 'Qualification pool has no authored or paid qualified hardware.');
   for (const value of [pool.nominalCU, pool.capacityCU, pool.memoryMU, pool.rackCount, pool.singleRackCU, pool.singleRackMemoryMU,
     pool.trainingBps, pool.servingBps, pool.variableCentsPerCUw, pool.staffCoverageBps, pool.powerCoverageBps, pool.coolingCoverageBps]) checkedInteger(value);
   check(pool.capacityCU <= pool.nominalCU && pool.singleRackCU <= pool.capacityCU && pool.singleRackMemoryMU <= pool.memoryMU
     && [pool.staffCoverageBps, pool.powerCoverageBps, pool.coolingCoverageBps].every(value => value <= 10000), 'Qualification pool exceeded its physical envelope.');
+  check(pool.trainingBps <= MAX_WORK_MULTIPLIER_BPS && pool.servingBps <= MAX_WORK_MULTIPLIER_BPS && (pool.trainingBps > 0 || pool.servingBps > 0),
+    'Qualification changed its owned hardware, location or conversion.');
   if (pool.ownership === 'cloud') check(pool.id === 'general-cloud' && pool.location === 'cloud' && pool.hardwareId === 'general'
-    && pool.trainingBps === 10000 && pool.servingBps === 10000 && pool.variableCentsPerCUw === 0
-    && pool.memoryMU === mulDiv(pool.capacityCU, hardware.memoryMUPerCU, U), 'Qualification changed the general cloud hardware.');
+    && pool.trainingBps === 10000 && pool.servingBps === 10000 && pool.variableCentsPerCUw === 0, 'Qualification changed the general cloud hardware.');
   else check(pool.id === `owned:${pool.location}:${pool.hardwareId}`
-    && (pool.location === 'colocation' || state.slices.compute.facilities[pool.location]?.companyId === project.companyId)
-    && pool.trainingBps === Math.round(hardware.trainingMultiplier * 10000) && pool.servingBps === Math.round(hardware.servingMultiplier * 10000)
-    && pool.variableCentsPerCUw === hardware.variableCentsPerCUw && pool.memoryMU === mulDiv(pool.capacityCU, hardware.memoryMUPerCU, U),
+    && (pool.location === 'colocation' || state.slices.compute.facilities[pool.location]?.companyId === project.companyId),
   'Qualification changed its owned hardware, location or conversion.');
   assertFacilityPoolSpecialization(state, pool, week);
 }
@@ -57,9 +67,10 @@ export function assertWave28FacilityState(state: GameState, content: GameContent
   const saved = state.slices.compute.facilitySpecializations; if (saved === undefined) return;
   record(saved, 'Facility specializations');
   const projects = Object.values(saved), sites = new Map<string, FacilitySpecialization[]>(), payments = new Set<string>();
-  check(projects.length <= Object.keys(state.slices.company.companies).length * content.infrastructure.maxFacilitiesPerCompany * RULES.maximumHistoryPerSite,
+  const historyLimit = Math.max(RULES.maximumHistoryPerSite, MAX_HISTORY_PER_SITE);
+  check(projects.length <= Object.keys(state.slices.company.companies).length * Math.max(content.infrastructure.maxFacilitiesPerCompany, MAX_SITES_PER_COMPANY) * historyLimit,
     'Facility specialization history exceeds its supported bound.');
-  const fields = ['id', 'companyId', 'facilityId', 'profile', 'startCommandId', 'paymentId', 'purchaseCents', 'previousProfileId', 'status', 'paused',
+  const fields = ['id', 'companyId', 'facilityId', 'profile', 'startCommandId', 'paymentId', 'purchaseCents', 'effects', 'previousProfileId', 'status', 'paused',
     'startedWeek', 'requiredWeeks', 'elapsedWeeks', 'requiredStaff', 'completedStaff', 'requiredWork', 'completedWork', 'physicalWork', 'requiredMemory',
     'completedWeek', 'readyWeek', 'activatedWeek', 'retiredWeek', 'grants', 'lastProgress', 'lastBottleneck'].sort().join();
   const grantFields = ['week', 'elapsed', 'requestedWork', 'requestedStaff', 'grantedWork', 'physicalWork', 'grantedStaff', 'requiredMemory', 'grantedMemory', 'pool'].sort().join();
@@ -70,15 +81,15 @@ export function assertWave28FacilityState(state: GameState, content: GameContent
     check(project.id === key && key === 'facility-specialization:' + project.startCommandId && site?.companyId === project.companyId && site.status === 'active'
       && site.readyWeek !== null && site.readyWeek <= project.startedWeek && command?.status === 'accepted' && command.week === project.startedWeek,
     'Facility specialization has no accepted command or commissioned owned site.');
-    check(FACILITY_PROFILES.some(item => item.profile === project.profile) && ['building', 'ready', 'active', 'retired'].includes(project.status)
+    check(['serving', 'training'].includes(project.profile) && isKnownOrRetired('profiles', project.profile, FACILITY_PROFILES.map(item => item.profile))
+      && ['building', 'ready', 'active', 'retired'].includes(project.status)
       && typeof project.paused === 'boolean', 'Facility profile or project status is invalid.');
-    const definition = facilityProfileDefinition(project.profile);
     for (const value of [project.purchaseCents, project.startedWeek, project.requiredWeeks, project.elapsedWeeks, project.requiredStaff, project.completedStaff,
       project.requiredWork, project.completedWork, project.physicalWork, project.requiredMemory, project.lastProgress]) checkedInteger(value);
     check(project.startedWeek <= state.week && facilitySpecializationResearchReady(state, project.companyId, project.startedWeek), 'Facility specialization preceded paid S5 availability.');
-    check(project.purchaseCents === definition.purchaseCents && project.requiredWeeks === definition.requiredWeeks && project.requiredStaff === definition.requiredStaff
-      && project.requiredWork === definition.requiredWork && project.requiredMemory === definition.requiredMemory,
-    'Facility specialization changed its authored price, elapsed time, staff or GPU work.');
+    // Price, requirements and effects are the project's own stored terms.
+    check(project.purchaseCents > 0 && project.requiredWeeks > 0, 'Facility specialization price or elapsed time is invalid.');
+    assertProfileEffects(project.effects);
     check(project.paymentId === 'facility-specialization-capital:' + project.startCommandId && !payments.has(project.paymentId)
       && state.slices.company.postedFacts[project.paymentId] === true, 'Facility specialization omitted or duplicated its settled capital payment.');
     payments.add(project.paymentId);
@@ -103,12 +114,13 @@ export function assertWave28FacilityState(state: GameState, content: GameContent
       if (receipt.elapsed) elapsed++;
       if (receipt.grantedWork > 0) {
         check(receipt.pool && receipt.grantedMemory === receipt.requiredMemory, 'Specialization GPU qualification lacks its full connected workspace.');
-        assertWorkPool(state, receipt.pool, project, receipt.week, content);
+        assertWorkPool(state, receipt.pool, project, receipt.week);
         const request = { category: 'development' as const, workloadKind: 'general' as const };
         check(poolSupportsWorkload(receipt.pool, request) && receipt.physicalWork <= getPoolWorkCapacityCU(receipt.pool, request)
           && receipt.requiredMemory <= receipt.pool.memoryMU, 'Specialization qualification exceeds compatible actual pool capacity.');
-        const multiplier = getPoolMultiplierBps(receipt.pool, 'development', usesCrossRackTraining(receipt.pool, 'development', receipt.physicalWork, receipt.requiredMemory), content, 'general');
-        check(receipt.grantedWork === Math.min(receipt.requestedWork, mulDiv(receipt.physicalWork, multiplier, 10000)), 'Specialization qualification invented useful GPU work.');
+        // A cross-rack penalty can only lower the saved pool's own conversion, so that conversion bounds the useful work.
+        const multiplier = getPoolMultiplierBps(receipt.pool, 'development', false, content, 'general');
+        check(receipt.grantedWork <= Math.min(receipt.requestedWork, mulDiv(receipt.physicalWork, multiplier, 10000)), 'Specialization qualification invented useful GPU work.');
       } else check(receipt.pool === null && receipt.physicalWork === 0 && receipt.grantedMemory === 0, 'Unexecuted specialization work retained a fictitious resource grant.');
       const cost = state.slices.compute.costReports?.[project.companyId]?.find(item => item.week === receipt.week);
       if (cost) {
@@ -148,7 +160,7 @@ export function assertWave28FacilityState(state: GameState, content: GameContent
     const list = sites.get(project.facilityId) ?? []; list.push(project); sites.set(project.facilityId, list);
   }
   for (const history of sites.values()) {
-    check(history.length <= RULES.maximumHistoryPerSite && history.filter(project => project.status === 'active').length <= 1
+    check(history.length <= historyLimit && history.filter(project => project.status === 'active').length <= 1
       && history.filter(project => ['building', 'ready'].includes(project.status)).length <= 1, 'A site has overlapping active or pending profiles.');
     for (const project of history) {
       const predecessors = history.filter(other => other.id !== project.id && other.activatedWeek !== null && other.activatedWeek <= project.startedWeek

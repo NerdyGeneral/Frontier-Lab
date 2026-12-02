@@ -223,22 +223,22 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
     projects.push({ id: rack.id, title: `${content.hardware.find(item => item.id === rack.hardwareId)?.name ?? 'Custom'} rack`, kind: 'rack',
       status: installed ? 'complete' : rack.status === 'installing' && rack.readyWeek === null
         ? jobStatus('running', rack.completedInstallStaff, rack.lastBottleneck) : 'waiting',
-      progressBps: installed ? 10000 : delivered ? percent(rack.completedInstallStaff, content.infrastructure.installationStaffWeeks) : 0,
+      progressBps: installed ? 10000 : delivered ? percent(rack.completedInstallStaff, rack.requiredInstallStaff) : 0,
       detail: !delivered ? `Delivery in Week ${rack.arrivalWeek} · no usable capacity yet`
         : rack.readyWeek !== null && !installed ? `Installation complete · activates in Week ${rack.readyWeek}`
           : rack.status === 'inventory' ? 'Delivered · installation required'
             : installed ? (rack.status === 'parked' ? 'Parked · upkeep continues' : 'Installed')
-              : `${formatWorkPoints(rack.completedInstallStaff)} / ${formatWorkPoints(content.infrastructure.installationStaffWeeks)} Operations points`,
+              : `${formatWorkPoints(rack.completedInstallStaff)} / ${formatWorkPoints(rack.requiredInstallStaff)} Operations points`,
       bottleneck: rack.lastBottleneck, targetPanel: 'infrastructure', stationId: 'compute', startedWeek: rack.orderedWeek });
   }
   for (const facility of mine(state.slices.compute.facilities)) {
     const definition = content.infrastructure.stages[facility.stageIndex], stage = facility.stages[facility.stageIndex];
     const complete = facility.status === 'active', commissioning = facility.status === 'commissioning';
-    const stageProgress = stage && definition ? Math.min(percent(stage.elapsedWeeks, definition.elapsedWeeks), percent(stage.completedStaff, definition.staffWeeks)) : 0;
+    const stageProgress = stage ? Math.min(percent(stage.elapsedWeeks, stage.requiredWeeks), percent(stage.completedStaff, stage.requiredStaff)) : 0;
     projects.push({ id: facility.id, title: facility.name, kind: 'facility',
       status: complete ? 'complete' : commissioning || facility.paused ? 'waiting'
         : !stage?.paidCents || facility.lastBottleneck ? 'blocked' : 'working',
-      progressBps: complete || commissioning ? 10000 : Math.min(10000, Math.floor((facility.stageIndex * 10000 + stageProgress) / content.infrastructure.stages.length)),
+      progressBps: complete || commissioning ? 10000 : Math.min(10000, Math.floor((facility.stageIndex * 10000 + stageProgress) / Math.max(1, facility.stages.length))),
       detail: complete ? 'Data center ready' : commissioning ? `Ready in Week ${facility.readyWeek}` : definition?.name ?? 'Construction',
       bottleneck: facility.lastBottleneck, targetPanel: 'infrastructure', stationId: 'compute', startedWeek: facility.startedWeek });
   }

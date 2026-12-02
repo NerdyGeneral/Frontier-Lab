@@ -10,7 +10,7 @@ export function availableFoundrySlots(state: Readonly<GameState>, foundry: ChipF
   const internal = Object.values(state.slices.compute.chipBatches).filter(batch => batch.foundry === foundry && batch.status === 'fabricating')
     .reduce((sum, batch) => sum + batch.racks, 0);
   const external = Object.values(state.slices.compute.hardwareSales ?? {}).filter(sale => sale.foundry === foundry && sale.shippedWeek === null)
-    .reduce((sum, sale) => sum + HARDWARE_BUYERS[sale.buyerId].racks, 0);
+    .reduce((sum, sale) => sum + sale.racks, 0);
   const appliances = Object.values(state.slices.products.privateApplianceOrders ?? {}).filter(order => order.configuration.foundry === foundry && order.shippedWeek === null)
     .reduce((sum, order) => sum + order.configuration.racks, 0);
   let queued = 0;
@@ -57,8 +57,10 @@ export function applyHardwareSale(state: Readonly<GameState>, command: GameComma
   const buyer = HARDWARE_BUYERS[payload.buyerId], design = state.slices.compute.chipDesigns[payload.designId], compute = structuredClone(state.slices.compute);
   const terms = chipProductionTerms(design, buyer.racks, content.infrastructure.rackCU, payload.foundry);
   const arrivalWeek = state.week + terms.leadWeeks;
+  // The order keeps its terms: later changes to the buyer, foundry or chip tables do not reprice it.
   (compute.hardwareSales ??= {})[payload.buyerId] = { buyerId: payload.buyerId, companyId: command.companyId,
-    designId: design.id, foundry: payload.foundry, orderedWeek: state.week, arrivalWeek, shippedWeek: null };
+    designId: design.id, foundry: payload.foundry, orderedWeek: state.week, arrivalWeek, shippedWeek: null,
+    racks: buyer.racks, leadWeeks: terms.leadWeeks, priceCents: buyer.priceCents, costCents: terms.costCents };
   return { updates: { compute },
     facts: [{ id: hardwareCostFactId(payload.buyerId), sourceId: orderId(payload.buyerId), companyId: command.companyId,
       kind: 'expense', category: 'operating', amountCents: terms.costCents, week: state.week, label: buyer.name + ' hardware fabrication' }],
@@ -69,11 +71,11 @@ export function commitHardwareSales(compute: ComputeSlice, week: number): { fact
   const facts: LedgerFact[] = [], messages: NonNullable<DomainResult['messages']> = [];
   for (const sale of Object.values(compute.hardwareSales ?? {})) {
     if (sale.shippedWeek !== null || sale.arrivalWeek !== week) continue;
-    const buyer = HARDWARE_BUYERS[sale.buyerId];
+    const name = Object.hasOwn(HARDWARE_BUYERS, sale.buyerId) ? HARDWARE_BUYERS[sale.buyerId].name : 'The buyer';
     sale.shippedWeek = week;
     facts.push({ id: hardwareRevenueFactId(sale.buyerId), sourceId: orderId(sale.buyerId), companyId: sale.companyId,
-      kind: 'receipt', category: 'revenue', amountCents: buyer.priceCents, week, label: buyer.name + ' hardware shipment' });
-    messages.push({ companyId: sale.companyId, category: 'market', message: `${buyer.name} received its accelerators and paid ${formatMoney(buyer.priceCents)}.` });
+      kind: 'receipt', category: 'revenue', amountCents: sale.priceCents, week, label: name + ' hardware shipment' });
+    messages.push({ companyId: sale.companyId, category: 'market', message: `${name} received its accelerators and paid ${formatMoney(sale.priceCents)}.` });
   }
   return { facts, messages };
 }

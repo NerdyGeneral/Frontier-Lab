@@ -58,7 +58,8 @@ function rack(state: GameState, id = 'forecast-rack', status: 'installed' | 'ord
   state.slices.compute.racks[id] = { id, companyId: state.playerCompanyId, hardwareId: 'general', location: 'colocation', status,
     orderedWeek: 0, arrivalWeek: status === 'installed' ? 6 : 11, installationStartedWeek: status === 'installed' ? 6 : null,
     completedInstallStaff: status === 'installed' ? U : 0, readyWeek: status === 'installed' ? 8 : null, installedWeek: status === 'installed' ? 8 : null,
-    purchaseCents: 8 * CONTENT.hardware[0].purchaseCentsPerCU, lastBottleneck: '' };
+    purchaseCents: 8 * CONTENT.hardware[0].purchaseCentsPerCU, lastBottleneck: '',
+    usableCU: 8 * U, memoryMU: 8 * CONTENT.hardware[0].memoryMUPerCU, requiredInstallStaff: U };
   if (status === 'installed') state.slices.compute.fleets[state.playerCompanyId].ownedCU += 8 * U;
 }
 

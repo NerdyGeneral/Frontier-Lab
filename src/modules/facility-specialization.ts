@@ -4,7 +4,7 @@ import { CHIP_RULES } from '../content/wave4-hardware';
 import { FACILITY_PROFILES, FACILITY_SPECIALIZATION_RULES as RULES, facilityProfileDefinition } from '../content/wave28-facilities';
 import type { CommandQuote, ComputePool, ComputeSlice, DomainResult, GameCommand, GameContent, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { FacilityPoolSpecialization, FacilitySpecialization, FacilitySpecializationPoolView, FacilitySpecializationView, Wave28FacilityCommand } from '../contracts/wave28-facilities';
+import type { FacilityPoolSpecialization, FacilityProfileEffects, FacilitySpecialization, FacilitySpecializationPoolView, FacilitySpecializationView, Wave28FacilityCommand } from '../contracts/wave28-facilities';
 import { freezeDeep } from '../core/canonical';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
@@ -31,12 +31,16 @@ export function getFacilitySpecializationAtWeek(state: Readonly<GameState>, faci
     && project.activatedWeek <= week && (project.retiredWeek === null || week < project.retiredWeek)) ?? null;
 }
 
-export function facilityPoolSpecialization(project: Pick<FacilitySpecialization, 'id' | 'profile' | 'activatedWeek'>): FacilityPoolSpecialization {
-  if (project.activatedWeek === null) throw new Error('An unfinished profile cannot change a compute pool.');
-  const definition = facilityProfileDefinition(project.profile);
-  return { id: project.id, profile: project.profile, activatedWeek: project.activatedWeek,
-    trainingCapacityBps: definition.trainingCapacityBps, servingCapacityBps: definition.servingCapacityBps,
+/** The four effect numbers of a profile definition, as a project stores them when bought. */
+export function facilityProfileEffects(definition: FacilityProfileEffects): FacilityProfileEffects {
+  return { trainingCapacityBps: definition.trainingCapacityBps, servingCapacityBps: definition.servingCapacityBps,
     crossRackTrainingBps: definition.crossRackTrainingBps, servingVariableCostBps: definition.servingVariableCostBps };
+}
+
+/** A pool's profile effects are the ones stored on the paid project, not today's profile table. */
+export function facilityPoolSpecialization(project: Pick<FacilitySpecialization, 'id' | 'profile' | 'activatedWeek' | 'effects'>): FacilityPoolSpecialization {
+  if (project.activatedWeek === null) throw new Error('An unfinished profile cannot change a compute pool.');
+  return { id: project.id, profile: project.profile, activatedWeek: project.activatedWeek, ...facilityProfileEffects(project.effects) };
 }
 
 export function facilitySpecializationCommandShapeReason(payload: unknown): string | null {
@@ -93,7 +97,7 @@ export function applyFacilitySpecializationCommand(state: Readonly<GameState>, c
   const definition = facilityProfileDefinition(p.profile), id = 'facility-specialization:' + command.id, paymentId = 'facility-specialization-capital:' + command.id;
   compute.facilitySpecializations ??= {};
   compute.facilitySpecializations[id] = { id, companyId: command.companyId, facilityId: p.facilityId, profile: p.profile,
-    startCommandId: command.id, paymentId, purchaseCents: definition.purchaseCents,
+    startCommandId: command.id, paymentId, purchaseCents: definition.purchaseCents, effects: facilityProfileEffects(definition),
     previousProfileId: getFacilitySpecializationAtWeek(state, p.facilityId)?.id ?? null,
     status: 'building', paused: false, startedWeek: state.week, requiredWeeks: definition.requiredWeeks, elapsedWeeks: 0,
     requiredStaff: definition.requiredStaff, completedStaff: 0, requiredWork: definition.requiredWork, completedWork: 0, physicalWork: 0,
@@ -210,7 +214,7 @@ export function getFacilitySpecializationView(state: Readonly<GameState>, conten
         pools: sitePools.map(pool => poolView(pool, content)), choices: FACILITY_PROFILES.map(definition => {
           const payload: Extract<Wave28FacilityCommand, { kind: 'start_facility_specialization' }> = { kind: 'start_facility_specialization', facilityId: site.id, profile: definition.profile };
           const reason = validateFacilitySpecializationCommand(state, { id: 'facility-profile-preview', companyId: owner, issuedForWeek: state.week + 1, payload });
-          const specialization = facilityPoolSpecialization({ id: 'proposed-profile', profile: definition.profile, activatedWeek: state.week + 1 });
+          const specialization = facilityPoolSpecialization({ id: 'proposed-profile', profile: definition.profile, activatedWeek: state.week + 1, effects: facilityProfileEffects(definition) });
           return { profile: definition.profile, eligible: !reason, reason: reason?.message ?? null, payload,
             proposedPools: sitePools.map(pool => poolView({ ...pool, specialization }, content)) };
         }) };

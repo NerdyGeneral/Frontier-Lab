@@ -1,9 +1,9 @@
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { GameContent, GameState } from '../contracts/types';
-import { getComputePools, getInfrastructureOperatingStaff, getInstalledOwnedCU, getRackCapacity, getRackHardware, infrastructureOperationsId } from '../modules/compute-pools';
-import { checkedInteger, mulDiv } from './math';
+import { getInstalledOwnedCU, getRackFootprintCU, getRackHardware } from '../modules/compute-pools';
+import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { inboundRackRelocations } from '../modules/rack-relocation';
-import { getRegionalConstructionStages, isFacilityRegion } from '../content/facility-regions';
+import { isFacilityRegion } from '../content/facility-regions';
 
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
@@ -13,7 +13,15 @@ function identifier(value: unknown, label: string): void {
 }
 function note(value: unknown): void { check(typeof value === 'string' && value.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(value), 'Infrastructure explanation is invalid.'); }
 
-/** Authored costs, paid-stage provenance and independent construction/delivery meters. */
+/** Hard limits on what any content version may allow (content validation caps the live
+ * tables at these), so lowering a table value never invalidates a save. */
+const MAX_RACKS_PER_COMPANY = 64, MAX_SITES_PER_COMPANY = 4, MAX_CONSTRUCTION_STAGES = 16;
+/** Cloud memory per reserved CU in this version. The fleet bound uses the larger of this and
+ * today's table, so a later cut does not invalidate the memory a save already recorded. */
+const CLOUD_MEMORY_PER_CU_FLOOR = 2 * RESOURCE_SCALE;
+
+/** Stored costs and requirements, paid-stage provenance and independent construction/delivery meters.
+ * Each site and rack keeps what it was bought with; nothing here is compared with today's tables. */
 export function assertWave2InfrastructureState(state: GameState, content: GameContent): void {
   const { compute, company } = state.slices, c = content.infrastructure;
   record(compute.racks, 'Hardware racks'); record(compute.facilities, 'Facility projects');
@@ -36,22 +44,24 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
       check(Object.values(compute.facilities).some(previous => previous.id !== id && previous.companyId === site.companyId
         && previous.status === 'active' && previous.readyWeek !== null && previous.readyWeek <= site.startedWeek), 'Regional expansion requires an earlier commissioned site.');
     }
-    const stages = getRegionalConstructionStages(c, site.region);
     check(['building', 'commissioning', 'active'].includes(site.status) && typeof site.paused === 'boolean', 'Facility status is invalid.');
     past(site.startedWeek, 'Facility start'); checkedInteger(site.stageIndex, 'Facility stage'); note(site.lastBottleneck);
-    check(site.stageIndex <= stages.length && Array.isArray(site.stages) && site.stages.length === stages.length, 'Facility stage sequence is invalid.');
-    for (let index = 0; index < stages.length; index++) {
-      const stage = site.stages[index], definition = stages[index]; record(stage, 'Facility stage');
-      for (const amount of [stage.paidCents, stage.elapsedWeeks, stage.completedStaff]) checkedInteger(amount, 'Facility stage meter');
-      check(stage.elapsedWeeks <= definition.elapsedWeeks && stage.completedStaff <= definition.staffWeeks, 'Facility stage progress exceeds its authored requirement.');
+    checkedInteger(site.slotsCU, 'Facility rack space'); check(site.slotsCU > 0, 'Facility rack space is invalid.');
+    check(Array.isArray(site.stages) && site.stages.length > 0 && site.stages.length <= MAX_CONSTRUCTION_STAGES && site.stageIndex <= site.stages.length, 'Facility stage sequence is invalid.');
+    for (let index = 0; index < site.stages.length; index++) {
+      const stage = site.stages[index]; record(stage, 'Facility stage');
+      for (const amount of [stage.costCents, stage.requiredWeeks, stage.requiredStaff, stage.paidCents, stage.elapsedWeeks, stage.completedStaff]) checkedInteger(amount, 'Facility stage meter');
+      check(stage.costCents > 0 && stage.requiredWeeks > 0, 'Facility stage requirements are invalid.');
+      const definition = { elapsedWeeks: stage.requiredWeeks, staffWeeks: stage.requiredStaff };
+      check(stage.elapsedWeeks <= definition.elapsedWeeks && stage.completedStaff <= definition.staffWeeks, 'Facility stage progress exceeds its stored requirement.');
       if (stage.paidCents === 0) {
         check(stage.paymentId === null && stage.startedWeek === null && stage.elapsedWeeks === 0 && stage.completedStaff === 0 && stage.completedWeek === null,
           'An unfunded stage cannot advance or contain a payment.');
         check(index >= site.stageIndex, 'An earlier facility stage is unfunded.');
         continue;
       }
-      check(stage.paidCents === definition.costCents && stage.paymentId !== null, 'Facility stage payment differs from its authored cost.');
-      payment(stage.paymentId!, site.companyId, site.id, definition.costCents);
+      check(stage.paidCents === stage.costCents && stage.paymentId !== null, 'Facility stage payment differs from its stored cost.');
+      payment(stage.paymentId!, site.companyId, site.id, stage.costCents);
       check(stage.startedWeek !== null, 'Funded facility stage has no start boundary.'); past(stage.startedWeek!, 'Stage start');
       check(index <= site.stageIndex, 'A later construction stage began before its predecessor.');
       check(stage.elapsedWeeks <= state.week - stage.startedWeek! + 1, 'Construction received more elapsed weeks than have passed.');
@@ -64,30 +74,38 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
       } else check(stage.completedWeek === null, 'The current construction stage already has a completion boundary.');
     }
     if (site.status === 'building') {
-      check(site.stageIndex < stages.length && site.readyWeek === null, 'An unfinished facility has a commissioning boundary.');
+      check(site.stageIndex < site.stages.length && site.readyWeek === null, 'An unfinished facility has a commissioning boundary.');
     } else {
-      check(site.stageIndex === stages.length && !site.paused && site.readyWeek !== null, 'Completed facility has an invalid construction state.');
+      check(site.stageIndex === site.stages.length && !site.paused && site.readyWeek !== null, 'Completed facility has an invalid construction state.');
       const finished = site.stages.at(-1)!.completedWeek!;
       check(site.readyWeek === finished + 1, 'Facility commissioning must follow acceptance at the next boundary.');
       if (site.status === 'commissioning') check(site.readyWeek === state.week + 1, 'Facility commissioning is overdue or too distant.');
       else past(site.readyWeek!, 'Site commissioning');
     }
-    const slots = (Object.values(compute.racks).filter(rack => rack.location === site.id).length + inboundRackRelocations(state, site.companyId, site.id)) * c.rackCU;
-    check(slots <= c.siteSlotsCU, 'Facility accelerator slots are oversold by installed or incoming racks.');
+    // Each rack fills the footprint it was bought with; the site holds the space it was built with.
+    let slots = 0;
+    for (const rack of Object.values(compute.racks)) if (rack.location === site.id) slots = checkedAdd(slots, getRackFootprintCU(state, rack));
+    for (const project of inboundRackRelocations(state, site.companyId, site.id)) {
+      const rack = compute.racks[project.rackId]; if (rack) slots = checkedAdd(slots, getRackFootprintCU(state, rack));
+    }
+    check(slots <= site.slotsCU, 'Facility accelerator slots are oversold by installed or incoming racks.');
   }
   for (const [id, rack] of Object.entries(compute.racks)) {
     record(rack, 'Hardware rack'); identifier(id, 'Rack ID'); check(rack.id === id && companyIds.has(rack.companyId), 'Rack identity or ownership is invalid.');
     check(['ordered', 'inventory', 'installing', 'installed', 'parked'].includes(rack.status), 'Rack status is invalid.');
     const custom = rack.chipDesignId !== undefined;
+    for (const amount of [rack.usableCU, rack.memoryMU, rack.requiredInstallStaff]) checkedInteger(amount, 'Rack capacity or installation requirement');
+    check(rack.usableCU > 0, 'Rack capacity is invalid.');
     if (!custom) {
-      check(['general', 'memory-rich', 'training'].includes(rack.hardwareId), 'Rack hardware class is not executable.');
-      check(rack.chipBatchId === undefined && rack.usableCU === undefined, 'A standard rack cannot declare custom capacity or production evidence.');
+      check(content.hardware.some(item => item.id === rack.hardwareId), 'Rack hardware class is not executable.');
+      check(rack.chipBatchId === undefined, 'A standard rack cannot declare custom production evidence.');
     } else {
-      check(!!rack.chipBatchId && rack.usableCU !== undefined, 'Custom hardware is missing its production batch or qualified capacity.');
-      checkedInteger(rack.usableCU!, 'Custom usable capacity');
-      check(rack.usableCU! > 0 && rack.usableCU! <= c.rackCU, 'Custom capacity exceeds the purchased rack footprint.');
+      check(!!rack.chipBatchId, 'Custom hardware is missing its production batch.');
+      // The design must still be owned and qualified; its tables are not re-read for capacity.
+      getRackHardware(state, rack, content);
+      check(rack.usableCU <= getRackFootprintCU(state, rack), 'Custom capacity exceeds the purchased rack footprint.');
     }
-    const hardware = getRackHardware(state, rack, content), rackCU = getRackCapacity(rack, content);
+    const rackCU = rack.usableCU;
     check(rack.location === 'colocation' || compute.facilities[rack.location]?.companyId === rack.companyId, 'Rack placement refers to a missing or foreign site.');
     past(rack.orderedWeek, 'Rack order'); checkedInteger(rack.arrivalWeek, 'Rack arrival'); checkedInteger(rack.completedInstallStaff, 'Installation work');
     checkedInteger(rack.purchaseCents, 'Rack purchase'); note(rack.lastBottleneck);
@@ -97,10 +115,10 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
       check(batch?.orderedWeek === rack.orderedWeek && batch.arrivalWeek === rack.arrivalWeek
         && rack.purchaseCents === batch.purchaseCents / batch.racks, 'Custom rack delivery or purchase differs from its production batch.');
     } else {
-      check(rack.arrivalWeek === rack.orderedWeek + c.deliveryWeeks, 'Rack delivery does not match its lead time.');
-      check(rack.purchaseCents === mulDiv(c.rackCU, hardware!.purchaseCentsPerCU, RESOURCE_SCALE), 'Rack purchase price differs from its authored class.');
+      check(rack.arrivalWeek > rack.orderedWeek, 'Rack delivery does not follow its order.');
+      check(rack.purchaseCents > 0, 'Rack purchase price is invalid.');
     }
-    check(rack.completedInstallStaff <= c.installationStaffWeeks, 'Rack installation work exceeds its requirement.');
+    check(rack.completedInstallStaff <= rack.requiredInstallStaff, 'Rack installation work exceeds its requirement.');
     check(id.startsWith('rack-'), 'Hardware rack is missing its purchase command identity.');
     if (!custom) payment(`capital:${id.slice(5)}`, compute.rivalRackSales?.[id]?.sellerId ?? rack.companyId, id, rack.purchaseCents);
     const fleet = compute.fleets[rack.companyId], deliveries = state.scheduled.filter(item => item.kind === 'equipment_delivery' && item.targetId === id);
@@ -108,11 +126,11 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
       check(rack.arrivalWeek > state.week && deliveries.length === 1 && !fleet.deliveredEquipmentIds.includes(id) && !fleet.inventory[id], 'Ordered rack has an invalid delivery state.');
       const delivery = deliveries[0];
       check(delivery.companyId === rack.companyId && delivery.dueWeek === rack.arrivalWeek && delivery.quantityCU === rackCU
-        && delivery.memoryMU === mulDiv(rackCU, hardware!.memoryMUPerCU, RESOURCE_SCALE), 'Rack delivery quantities do not match the purchased class.');
+        && delivery.memoryMU === rack.memoryMU, 'Rack delivery quantities do not match the purchased rack.');
     } else check(rack.arrivalWeek <= state.week && fleet.deliveredEquipmentIds.includes(id) && deliveries.length === 0, 'Delivered rack has missing or repeated delivery evidence.');
     if (rack.status === 'inventory') {
       const stock = fleet.inventory[id];
-      check(stock && stock.cu === rackCU && stock.memoryMU === mulDiv(rackCU, hardware!.memoryMUPerCU, RESOURCE_SCALE)
+      check(stock && stock.cu === rackCU && stock.memoryMU === rack.memoryMU
         && stock.arrivedWeek === rack.arrivalWeek, 'Delivered rack inventory does not match its hardware.');
     } else check(!fleet.inventory[id], 'A rack cannot be installed and counted as loose inventory.');
     if (rack.status === 'ordered' || rack.status === 'inventory') {
@@ -122,11 +140,11 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
       check(rack.installationStartedWeek! > rack.arrivalWeek, 'Installation cannot start before delivered inventory is available to plan.');
       if (rack.status === 'installing') {
         check(rack.installedWeek === null, 'An unfinished installation has an installed date.');
-        if (rack.readyWeek === null) check(rack.completedInstallStaff < c.installationStaffWeeks, 'Finished installation has no next-boundary activation.');
-        else check(rack.completedInstallStaff === c.installationStaffWeeks && rack.readyWeek === state.week + 1
+        if (rack.readyWeek === null) check(rack.completedInstallStaff < rack.requiredInstallStaff, 'Finished installation has no next-boundary activation.');
+        else check(rack.completedInstallStaff === rack.requiredInstallStaff && rack.readyWeek === state.week + 1
           && rack.readyWeek > rack.installationStartedWeek!, 'Installation activation boundary is invalid.');
       } else {
-        check(rack.completedInstallStaff === c.installationStaffWeeks && rack.readyWeek !== null && rack.installedWeek === rack.readyWeek,
+        check(rack.completedInstallStaff === rack.requiredInstallStaff && rack.readyWeek !== null && rack.installedWeek === rack.readyWeek,
           'Installed rack does not have complete installation evidence.');
         past(rack.installedWeek!, 'Rack installation'); check(rack.installedWeek! > rack.installationStartedWeek!, 'A rack became usable in its installation week.');
       }
@@ -134,15 +152,20 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
   }
   for (const companyId of companyIds) {
     const racks = Object.values(compute.racks).filter(rack => rack.companyId === companyId), sites = Object.values(compute.facilities).filter(site => site.companyId === companyId);
-    check(racks.length <= c.maxRacksPerCompany && sites.length <= c.maxFacilitiesPerCompany, 'Company infrastructure exceeds its supported collection limits.');
+    check(racks.length <= Math.max(c.maxRacksPerCompany, MAX_RACKS_PER_COMPANY) && sites.length <= Math.max(c.maxFacilitiesPerCompany, MAX_SITES_PER_COMPANY),
+      'Company infrastructure exceeds its supported collection limits.');
     const fleet = compute.fleets[companyId]; checkedInteger(fleet.variableCostCarry, 'Variable cost carry');
     check(fleet.variableCostCarry < RESOURCE_SCALE, 'Owned GPU cost carry exceeds its denominator.');
+    // Installed racks keep the capacity they were bought with.
     check(fleet.ownedCU === getInstalledOwnedCU(state, companyId, content), 'Owned fleet capacity does not reconcile with installed racks.');
-    const required = getInfrastructureOperatingStaff(state, companyId, content);
-    // Stored diagnostics may describe the just-settled week before an insolvency.
-    // The resource boundary separately validates actual current staff coverage.
-    const pools = getComputePools(state, companyId, content, [{ requestId: infrastructureOperationsId(companyId), grants: [{ role: 'infrastructure', staffWeeks: required }] }]);
-    const maximumMemory = pools.reduce((sum, pool) => sum + pool.memoryMU, 0);
+    // Memory can never exceed the stored memory of installed, nonparked racks at commissioned
+    // locations plus the reserved cloud; staff, power and cooling can only lower it.
+    const cloudPerCU = Math.max(content.hardware.find(item => item.id === 'general')?.memoryMUPerCU ?? 0, CLOUD_MEMORY_PER_CU_FLOOR);
+    let maximumMemory = mulDiv(fleet.cloudCU, cloudPerCU, RESOURCE_SCALE);
+    for (const rack of racks) {
+      const site = rack.location === 'colocation' ? undefined : compute.facilities[rack.location];
+      if (rack.status === 'installed' && (rack.location === 'colocation' || site?.status === 'active')) maximumMemory = checkedAdd(maximumMemory, rack.memoryMU);
+    }
     check(fleet.memoryMU <= maximumMemory, 'Fleet memory exceeds commissioned, nonparked hardware and cloud memory.');
   }
 }

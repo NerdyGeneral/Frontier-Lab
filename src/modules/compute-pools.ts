@@ -24,8 +24,18 @@ export function getResourceCoverage(available: number, demand: number): number {
   return demand ? Math.min(RESOURCE_SCALE, mulDiv(available, RESOURCE_SCALE, demand)) : RESOURCE_SCALE;
 }
 
-export function getRackCapacity(rack: HardwareRack, content: GameContent = CONTENT): number {
-  return rack.usableCU ?? content.infrastructure.rackCU;
+/** The useful capacity the rack was bought with. A later change to the rack or hardware
+ * tables applies only to racks bought after it. */
+export function getRackCapacity(rack: HardwareRack, _content?: GameContent): number {
+  return rack.usableCU;
+}
+
+/** The rack space a rack occupies at a site, fixed at purchase. A standard rack fills its
+ * whole capacity; a custom rack fills the footprint its production batch attempted, even
+ * when its yield gives fewer useful CU. */
+export function getRackFootprintCU(state: Readonly<GameState>, rack: HardwareRack): number {
+  const batch = rack.chipBatchId ? state.slices.compute.chipBatches?.[rack.chipBatchId] : undefined;
+  return batch && batch.racks > 0 ? Math.floor(batch.attemptedCU / batch.racks) : rack.usableCU;
 }
 
 /** Custom profiles are derived from the paid, qualified design rather than editable rack stats. */
@@ -158,18 +168,22 @@ export function getComputePools(
       : { powerCoverage: RESOURCE_SCALE, coolingCoverage: RESOURCE_SCALE };
     const siteCoverage = Math.min(envelope.powerCoverage, envelope.coolingCoverage);
     const availability = commissioned ? mulDiv(siteCoverage, staffCoverage, RESOURCE_SCALE) : 0;
-    const liveCU = live.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack, content)), 0);
-    const largestRackCU = Math.max(0, ...live.map(rack => getRackCapacity(rack, content)));
+    // Capacity and memory come from what each rack was bought with, not today's tables.
+    const liveCU = live.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack)), 0);
+    const liveMemoryMU = live.reduce((sum, rack) => checkedAdd(sum, rack.memoryMU), 0);
+    const largestRackCU = Math.max(0, ...live.map(rack => getRackCapacity(rack)));
     const capacityCU = mulDiv(liveCU, availability, RESOURCE_SCALE);
-    const memoryMU = mulDiv(capacityCU, hardware.memoryMUPerCU, RESOURCE_SCALE);
+    const memoryMU = liveCU ? mulDiv(capacityCU, liveMemoryMU, liveCU) : 0;
+    const singleRackMemoryMU = Math.max(0, ...live.map(rack => rack.usableCU
+      ? mulDiv(mulDiv(rack.usableCU, availability, RESOURCE_SCALE), rack.memoryMU, rack.usableCU) : 0));
     const bottleneck = !commissioned ? 'Waiting for site commissioning.'
       : !liveRacks ? 'All racks in this pool are parked; installed upkeep continues.'
         : bindingLimitMessage(staffCoverage, envelope.powerCoverage, envelope.coolingCoverage, capacityCU);
     pools.push({
       id, companyId, name: `${hardware.name} · ${site?.name ?? 'Colocation'}`, ownership: 'owned', location: first.location, hardwareId: first.hardwareId,
-      nominalCU: racks.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack, content)), 0), capacityCU, memoryMU, rackCount: liveRacks,
+      nominalCU: racks.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack)), 0), capacityCU, memoryMU, rackCount: liveRacks,
       singleRackCU: liveRacks ? mulDiv(largestRackCU, availability, RESOURCE_SCALE) : 0,
-      singleRackMemoryMU: liveRacks ? mulDiv(mulDiv(largestRackCU, availability, RESOURCE_SCALE), hardware.memoryMUPerCU, RESOURCE_SCALE) : 0,
+      singleRackMemoryMU: liveRacks ? singleRackMemoryMU : 0,
       trainingBps: Math.round(hardware.trainingMultiplier * 10_000), servingBps: Math.round(hardware.servingMultiplier * 10_000),
       variableCentsPerCUw: hardware.variableCentsPerCUw,
       staffCoverageBps: mulDiv(staffCoverage, 10_000, RESOURCE_SCALE),

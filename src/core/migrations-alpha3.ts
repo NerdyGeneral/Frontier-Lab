@@ -1,4 +1,5 @@
 import type { GameState } from '../contracts/types';
+import { backfillAlpha3Infrastructure } from './migrations-alpha3-infrastructure';
 
 /** What the 1.0.0-alpha.2 to 1.0.0-alpha.3 step fills in. Version alpha.3 stores, on each
  * record, values that validators used to recompute from today's content tables (see
@@ -7,4 +8,5 @@ import type { GameState } from '../contracts/types';
  * alpha.2 formulas. Order: by batch letter. A function must be safe to run on a state
  * that holds none of the records it cares about. */
 export const ALPHA_3_BACKFILLS: readonly ((state: GameState) => void)[] = [
+  backfillAlpha3Infrastructure,
 ];
