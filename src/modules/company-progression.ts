@@ -4,7 +4,6 @@ import type { CampaignCriterion, GameContent, GameState, ModelVersion } from '..
 import { CONTENT } from '../content/catalog';
 import { COMPANY_AMBITIONS, COMPANY_AMBITION_HISTORY_LIMIT, COMPANY_AMBITION_IDS, RESEARCH_PROGRAM_IDS } from '../content/company-progression';
 import { CHAPTERS } from '../content/strategic-variety';
-import { HARDWARE_BUYERS, chipProductionTerms } from '../content/silicon-market';
 import { canonicalEqual } from '../core/canonical';
 import { formatMoney, mulDiv } from '../core/math';
 import { getWeeklyBaseCost } from '../core/selectors';
@@ -139,8 +138,8 @@ export function captureCompanyAmbitionWeek(state: Readonly<GameState>, content: 
   for (const sale of Object.values(state.slices.compute.hardwareSales ?? {})) if (sale.companyId === owner && sale.shippedWeek !== null && sale.shippedWeek <= state.week
     && state.slices.company.postedFacts[hardwareRevenueFactId(sale.buyerId)] && state.slices.company.postedFacts[hardwareCostFactId(sale.buyerId)]) {
     hardwareDeliveries++;
-    hardwareRevenueCents += HARDWARE_BUYERS[sale.buyerId].priceCents;
-    hardwareCostCents += chipProductionTerms(state.slices.compute.chipDesigns[sale.designId], HARDWARE_BUYERS[sale.buyerId].racks, content.infrastructure.rackCU, sale.foundry).costCents;
+    hardwareRevenueCents += sale.priceCents;
+    hardwareCostCents += sale.costCents;
   }
   for (const order of Object.values(state.slices.products.privateApplianceOrders ?? {})) if (order.companyId === owner && order.settledWeek !== null && order.settledWeek <= state.week
     && state.slices.company.postedFacts[order.bundleReceiptId] && state.slices.company.postedFacts[order.fabricationFactId]) {
