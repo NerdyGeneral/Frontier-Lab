@@ -324,12 +324,13 @@ export class CampaignBot {
 
   /** Rent enough cloud for live products plus development and research budgets. */
   private manageCapacity(lean = false) {
-    let work = 0, memory = 0;
+    let work = 0, memory = 0, paidWork = 0;
     for (const offer of this.offers()) {
       if (offer.status === 'paused') continue;
       try {
         const demand = productDemand(this.state, offer, CONTENT, this.week + 1);
         work += Math.ceil((demand.paidWork + demand.trialWork) * 1.15) + 50 * demand.meter.work;
+        paidWork += Math.ceil(demand.paidWork * 1.1);
         memory += demand.memory + 30 * demand.meter.sessionMemory;
       } catch { /* a product without a model yet */ }
     }
@@ -347,17 +348,23 @@ export class CampaignBot {
     const owned = this.fleet.ownedCU;
     let wantCloud = Math.min(CONTENT.firstSale.maxCloudCU, Math.max(2 * U, Math.ceil(Math.max(0, serving + development + research - owned) / U) * U, Math.ceil(memory / (2 * U)) * U));
     // Never rent more serving than about 60% of revenue pays for: past that, extra customers cost more than they bring.
+    // Paying customers are always served in full, though: a business customer left
+    // under-served for two weeks cancels outright, and one week's lumpy revenue must
+    // not cut the service the rest of that revenue depends on.
+    const paidServing = Math.ceil(paidWork / U) * U;
     if (this.established()) {
       const servingBudgetCU = Math.max(4, Math.floor(0.6 * this.weeklyRevenue() / CONTENT.opening.rentCentsPerCUWeek));
       const trainingMemoryCU = Math.ceil(this.mine(this.state.slices.models.trainingRuns).filter(run => run.status === 'running').reduce((sum, run) => sum + run.requiredMemory, 0) / (2 * U));
-      wantCloud = Math.min(wantCloud, Math.max(2 * U, (servingBudgetCU + trainingMemoryCU) * U + development + research - owned));
+      wantCloud = Math.min(wantCloud, Math.max(2 * U, Math.max(servingBudgetCU * U, paidServing) + trainingMemoryCU * U + development + research - owned));
     }
     const pendingCloud = this.queued('set_cloud_capacity').length > 0;
     if (!pendingCloud && wantCloud !== this.fleet.cloudCU && (wantCloud > this.fleet.cloudCU || wantCloud < this.fleet.cloudCU - 2 * U)) {
       this.attempt('compute', { kind: 'set_cloud_capacity', cu: wantCloud }, 'essential');
     }
     const available = Math.min(this.fleet.cloudCU, wantCloud) + owned;
-    const dev = Math.min(development, available), res = Math.min(research, Math.max(0, available - dev));
+    // Serving for paying customers comes first; development and research share what is left.
+    const servingFirst = Math.min(available, paidServing);
+    const dev = Math.min(development, available - servingFirst), res = Math.min(research, Math.max(0, available - servingFirst - dev));
     const allocation = { serving: Math.max(0, available - dev - res), development: dev, research: res };
     const current = this.fleet.allocation;
     if (!this.queued('allocate_compute').length && (current.serving !== allocation.serving || current.development !== allocation.development || current.research !== allocation.research)) {
@@ -709,7 +716,8 @@ export class CampaignBot {
       if (!contract) continue;
       const priceCents = Math.ceil(contract.weeklyPriceCents * 1.15 / 100) * 100;
       // Never more than double the launch price: past that, customers leave faster than margins grow.
-      if (priceCents > 2 * DEFAULT_PRICES[offer.kind].priceCents) continue;
+      // Business customers renew well only up to a quarter above the going rate.
+      if (priceCents > (offer.kind === 'business-docs' ? 1.25 : 2) * DEFAULT_PRICES[offer.kind].priceCents) continue;
       moves.push({ kind: 'set_product_terms', productId: offer.id, priceCents, allowance: contract.allowance });
     }
     return moves;
