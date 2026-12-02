@@ -4,6 +4,9 @@ export type RackRelocationCommand =
   | { kind: 'set_rack_relocation_paused'; relocationId: string; paused: boolean };
 
 export interface RackRelocationStage {
+  /** Elapsed weeks and staff work fixed when the move was paid for. */
+  requiredWeeks: number;
+  requiredStaff: number;
   startedWeek: number | null;
   elapsedWeeks: number;
   completedStaff: number;

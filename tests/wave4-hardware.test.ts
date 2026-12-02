@@ -12,6 +12,7 @@ import { advanceWeek, previewCommand, submitCommand, validateState } from '../sr
 import { canonicalStateHash } from '../src/core/canonical';
 import { seedRivals } from '../src/core/wave2-state';
 import { deserializeState, serializeState } from '../src/core/snapshot';
+import { migrateState } from '../src/core/migrations';
 import { collectResourceResult } from '../src/core/resources';
 import { assertWave4HardwareState } from '../src/core/wave4-hardware-validation';
 import { createCompanyModule } from '../src/modules/company';
@@ -262,7 +263,9 @@ test('W4-H06: eight distinct real customer-serving weeks establish feasibility; 
 test('W4-H07: qualified yield, fabrication payment, inventory capacity and prototype evidence reject checksum-independent tampering', () => {
   const state = installed(); assert.doesNotThrow(() => assertWave4HardwareState(state, CONTENT));
   const mutations: ((copy: GameState) => void)[] = [
-    copy => { design(copy).qualifiedYieldBps = design(copy).qualifiedYieldBps === 10000 ? 8750 : 10000; },
+    // The measured yield is history (see W4-H07b); only a yield outside 1..10000 is rejected.
+    copy => { design(copy).qualifiedYieldBps = 10001; },
+    copy => { design(copy).qualifiedYieldBps = 0; },
     copy => { design(copy).prototypeRun!.completedHardwareStaff = 0; },
     copy => { design(copy).prototypeRun!.modelMemoryMU += U; },
     copy => { copy.slices.compute.chipBatches['chip-batch-production'].purchaseCents = 0; },
@@ -273,6 +276,16 @@ test('W4-H07: qualified yield, fabrication payment, inventory capacity and proto
   for (const mutate of mutations) { const copy = structuredClone(state); mutate(copy); assert.throws(() => assertWave4HardwareState(copy, CONTENT)); }
   const duplicate = structuredClone(state); duplicate.slices.compute.chipDesigns['another-design'] = structuredClone(design(state)); duplicate.slices.compute.chipDesigns['another-design'].id = 'another-design';
   assert.throws(() => assertWave4HardwareState(duplicate, CONTENT));
+});
+
+test('W4-H07b: a design keeps the yield its prototype measured, whatever the yield formula gives today', () => {
+  // The validator no longer re-rolls the qualification yield, so a later change to the
+  // yield formula or its seed inputs cannot invalidate a qualified design.
+  const state = installed(), measured = design(state).qualifiedYieldBps!;
+  const other = structuredClone(state); design(other).qualifiedYieldBps = measured === 10000 ? 8750 : 10000;
+  assert.doesNotThrow(() => assertWave4HardwareState(other, CONTENT), 'a different in-bounds measured yield is history');
+  // The batch that was already produced keeps its own stored yield and capacity.
+  assert.deepEqual(other.slices.compute.chipBatches['chip-batch-production'], state.slices.compute.chipBatches['chip-batch-production']);
 });
 
 test('W4-H08: save/reload preserves production lead time and hardware availability; repeated stepping stays deterministic', () => {
@@ -407,6 +420,37 @@ test('W23-S01: qualified orders compete with internal fabrication, then pay once
   const missing = structuredClone(state);
   delete missing.slices.compute.hardwareSales![buyerId];
   assert.throws(() => assertWave4HardwareState(missing, CONTENT), /matching order/);
+});
+
+test('W23-S01b: an accepted hardware order keeps its terms when the buyer, foundry or chip tables change, and an alpha.2 order is backfilled with them', () => {
+  let state = qualified(initial());
+  const buyerId = 'relay-edge', buyer = HARDWARE_BUYERS[buyerId];
+  state = step(queue(state, { kind: 'accept_hardware_order', buyerId, designId: design(state).id, foundry: 'express' }));
+  const sale = state.slices.compute.hardwareSales![buyerId]!;
+  const terms = chipProductionTerms(design(state), buyer.racks, CONTENT.infrastructure.rackCU, 'express');
+  assert.deepEqual([sale.racks, sale.leadWeeks, sale.priceCents, sale.costCents], [buyer.racks, terms.leadWeeks, buyer.priceCents, terms.costCents]);
+  assert.equal(state.slices.company.ledger.find(fact => fact.id === hardwareCostFactId(buyerId))?.amountCents, sale.costCents);
+
+  // An alpha.2 order stored none of these; the upgrade fills them with what alpha.2 charged and paid.
+  const old = structuredClone(state) as GameState;
+  for (const key of ['racks', 'leadWeeks', 'priceCents', 'costCents']) delete (old.slices.compute.hardwareSales![buyerId] as unknown as Record<string, unknown>)[key];
+  old.contentVersion = '1.0.0-alpha.2';
+  const upgraded = migrateState(old, CONTENT.version, CONTENT.buildVersion);
+  assert.ok(upgraded.ok); assert.deepEqual(upgraded.state.slices.compute.hardwareSales, state.slices.compute.hardwareSales);
+
+  // A later price change does not reach the accepted order: it still validates and pays the stored price.
+  const buyers = HARDWARE_BUYERS as unknown as Record<string, { priceCents: number; racks: number; leadWeeks: number }>;
+  const saved = { ...buyers[buyerId] };
+  try {
+    buyers[buyerId].priceCents += 500_000; buyers[buyerId].racks = 4; buyers[buyerId].leadWeeks = 1;
+    assert.doesNotThrow(() => assertWave4HardwareState(state, CONTENT));
+    while (state.week < sale.arrivalWeek) state = step(state);
+    assert.equal(company(state).lastWeek.revenueCents, saved.priceCents);
+    assert.equal(state.slices.company.ledger.find(fact => fact.id === hardwareRevenueFactId(buyerId))?.amountCents, saved.priceCents);
+  } finally { Object.assign(buyers[buyerId], saved); }
+  // The stored price must still equal what the ledger received.
+  const forged = structuredClone(state); forged.slices.compute.hardwareSales![buyerId]!.priceCents += 1;
+  assert.throws(() => assertWave4HardwareState(forged, CONTENT), /buyer’s offer/);
 });
 
 test('W23-S02: memory-heavy inference and training buyers accept different qualified designs', () => {

@@ -1,4 +1,4 @@
-import { FACILITY_RETROFITS, FACILITY_RETROFIT_RULES, facilityRetrofitDefinition } from '../content/wave8-retrofits';
+import { FACILITY_RETROFITS, FACILITY_RETROFIT_RULES } from '../content/wave8-retrofits';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import { facilityRetrofitResearchReady } from '../modules/facility-retrofits';
 import { checkedInteger } from './math';
@@ -9,6 +9,9 @@ function identifier(value: unknown, label: string): void {
     && !['__proto__', 'prototype', 'constructor'].includes(value), `${label} is invalid.`);
 }
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
+
+/** Hard limits no content version goes below: four sites per company, two extension types per site. */
+const MAX_SITES_PER_COMPANY = 4, MAX_TYPES_PER_SITE = 2;
 
 export function assertFacilityRetrofitCommand(payload: CommandPayload): void {
   if (payload.kind === 'start_facility_retrofit') {
@@ -26,14 +29,17 @@ export function assertWave8RetrofitsState(state: GameState, content: GameContent
   if (compute.facilityRetrofits === undefined) return;
   record(compute.facilityRetrofits, 'Facility retrofits');
   const entries = Object.entries(compute.facilityRetrofits), pairs = new Set<string>(), payments = new Set<string>();
-  check(entries.length <= Object.keys(company.companies).length * content.infrastructure.maxFacilitiesPerCompany * FACILITY_RETROFIT_RULES.maxTypesPerFacility,
+  check(entries.length <= Object.keys(company.companies).length * Math.max(content.infrastructure.maxFacilitiesPerCompany, MAX_SITES_PER_COMPANY)
+    * Math.max(FACILITY_RETROFIT_RULES.maxTypesPerFacility, MAX_TYPES_PER_SITE),
     'Facility retrofit collection exceeds the supported site and type limits.');
   const past = (value: number, label: string): void => { checkedInteger(value, label); check(value <= state.week, `${label} is in the future.`); };
   for (const [key, project] of entries) {
     record(project, 'Facility retrofit'); identifier(key, 'Facility retrofit ID'); identifier(project.companyId, 'Facility retrofit owner'); identifier(project.facilityId, 'Facility retrofit site');
     check(project.id === key && key.startsWith('facility-retrofit-') && Object.hasOwn(company.companies, project.companyId), 'Facility retrofit identity or ownership is invalid.');
+    // The live envelope effect is still read from the kind's definition, so the kind must exist.
+    // The project's price and requirements are its own stored terms.
     check(FACILITY_RETROFITS.some(item => item.kind === project.kind), 'Facility retrofit type is not authored.');
-    const d = facilityRetrofitDefinition(project.kind), site = compute.facilities[project.facilityId];
+    const site = compute.facilities[project.facilityId];
     check(site?.companyId === project.companyId && site.status === 'active' && site.readyWeek !== null, 'Facility retrofit needs an operational owned site.');
     const pair = `${project.companyId}:${project.facilityId}:${project.kind}`;
     check(!pairs.has(pair), 'A site cannot receive the same extension more than once.'); pairs.add(pair);
@@ -42,8 +48,7 @@ export function assertWave8RetrofitsState(state: GameState, content: GameContent
     check(site!.readyWeek! <= project.startedWeek, 'Facility retrofit started before site commissioning.');
     check(facilityRetrofitResearchReady(state, project.companyId, project.startedWeek), 'Facility retrofit started before Enterprise operations research was available.');
     for (const n of [project.requiredWeeks, project.elapsedWeeks, project.requiredStaff, project.completedStaff, project.purchaseCents]) checkedInteger(n, 'Facility retrofit quantity');
-    check(project.requiredWeeks === d.requiredWeeks && project.requiredStaff === d.requiredStaff && project.purchaseCents === d.purchaseCents,
-      'Facility retrofit requirements or price changed from its authored project.');
+    check(project.requiredWeeks > 0 && project.purchaseCents > 0, 'Facility retrofit requirements or price are invalid.');
     check(project.elapsedWeeks <= project.requiredWeeks && project.elapsedWeeks <= state.week - project.startedWeek + 1
       && project.completedStaff <= project.requiredStaff, 'Facility retrofit progress exceeds its elapsed time or required work.');
     check(typeof project.lastBottleneck === 'string' && project.lastBottleneck.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(project.lastBottleneck), 'Facility retrofit explanation is invalid.');
@@ -53,8 +58,8 @@ export function assertWave8RetrofitsState(state: GameState, content: GameContent
     check(company.postedFacts[project.paymentId] === true, 'Facility retrofit has no settled capital payment.');
     const payment = company.ledger.find(item => item.id === project.paymentId);
     if (payment) check(payment.companyId === project.companyId && payment.sourceId === key && payment.week === project.startedWeek
-      && payment.kind === 'expense' && payment.category === 'capital' && payment.amountCents === d.purchaseCents
-      && payment.paidCents === d.purchaseCents && payment.unpaidCents === 0, 'Facility retrofit payment does not match its funded project.');
+      && payment.kind === 'expense' && payment.category === 'capital' && payment.amountCents === project.purchaseCents
+      && payment.paidCents === project.purchaseCents && payment.unpaidCents === 0, 'Facility retrofit payment does not match its funded project.');
     const finished = project.elapsedWeeks === project.requiredWeeks && project.completedStaff === project.requiredStaff;
     if (project.status === 'building') {
       check(!finished && project.completedWeek === null && project.readyWeek === null, 'Unfinished site extension has completion or activation evidence.');

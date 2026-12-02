@@ -42,7 +42,7 @@ export function HardwareSalesPanel({ game, designs, canAct, onQueue, flat = fals
     </>}
     {Object.values(orders).map(order => <div className="receipt-row" key={order.buyerId}>
       <strong>{HARDWARE_BUYERS[order.buyerId].name}</strong>
-      <p className="small-note">{CHIP_FOUNDRIES[order.foundry].name} · {order.shippedWeek === null ? `Ships Week ${order.arrivalWeek}` : `Paid ${formatMoney(HARDWARE_BUYERS[order.buyerId].priceCents)} · Week ${order.shippedWeek}`}</p>
+      <p className="small-note">{CHIP_FOUNDRIES[order.foundry].name} · {order.shippedWeek === null ? `Ships Week ${order.arrivalWeek}` : `Paid ${formatMoney(order.priceCents)} · Week ${order.shippedWeek}`}</p>
     </div>)}
   </Container>;
 }

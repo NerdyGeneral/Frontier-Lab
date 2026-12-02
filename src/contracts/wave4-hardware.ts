@@ -77,6 +77,8 @@ export interface ChipBatch {
 export interface HardwareSale {
   buyerId: HardwareBuyerId; companyId: string; designId: string; foundry: ChipFoundry;
   orderedWeek: number; arrivalWeek: number; shippedWeek: number | null;
+  /** Terms fixed when the order was accepted: foundry rack slots, fabrication weeks, the buyer's price and the paid fabrication cost. */
+  racks: number; leadWeeks: number; priceCents: number; costCents: number;
 }
 
 export interface FastFabricProject {

@@ -3,7 +3,7 @@ import type { RackRelocation } from '../contracts/wave8-relocation';
 import { CONTENT } from '../content/catalog';
 import { RACK_RELOCATION_RULES as RULES } from '../content/wave8-relocation';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
-import { getRackCapacity, synchronizeFleetCapacity } from './compute-pools';
+import { getRackCapacity, getRackFootprintCU, synchronizeFleetCapacity } from './compute-pools';
 import { facilityRetrofitResearchReady } from './facility-retrofits';
 import { operationsSuspended } from '../core/cash-crisis';
 
@@ -17,14 +17,15 @@ export function activeRackRelocation(state: Readonly<GameState>, rackId: string)
 }
 
 /** Source footprint is retained until commissioning; destination is reserved at admission. */
-export function inboundRackRelocations(state: Readonly<GameState>, companyId: string, location: string): number {
+export function inboundRackRelocations(state: Readonly<GameState>, companyId: string, location: string): RackRelocation[] {
   return Object.values(state.slices.compute.rackRelocations ?? {}).filter(project => project.companyId === companyId
-    && project.destination === location && project.status !== 'complete').length;
+    && project.destination === location && project.status !== 'complete');
 }
 
+/** Racks at a location, moving there or queued for it, counted one per rack. */
 export function committedRackSlots(state: Readonly<GameState>, companyId: string, location: string, excludeCommandId?: string): number {
   let count = Object.values(state.slices.compute.racks).filter(rack => rack.companyId === companyId && rack.location === location).length
-    + inboundRackRelocations(state, companyId, location);
+    + inboundRackRelocations(state, companyId, location).length;
   for (const command of state.queuedCommands) {
     if (command.companyId !== companyId || command.id === excludeCommandId) continue;
     const p = command.payload;
@@ -34,6 +35,33 @@ export function committedRackSlots(state: Readonly<GameState>, companyId: string
   }
   return count;
 }
+
+/** Rack space at a location in CU: each rack there or moving there fills the footprint it was
+ * bought with, and each queued order or move reserves its own. A new rack fills today's rack size. */
+export function committedRackSlotsCU(state: Readonly<GameState>, companyId: string, location: string, content: GameContent, excludeCommandId?: string): number {
+  let total = 0;
+  for (const rack of Object.values(state.slices.compute.racks)) {
+    if (rack.companyId === companyId && rack.location === location) total = checkedAdd(total, getRackFootprintCU(state, rack));
+  }
+  for (const project of inboundRackRelocations(state, companyId, location)) {
+    const rack = state.slices.compute.racks[project.rackId];
+    if (rack) total = checkedAdd(total, getRackFootprintCU(state, rack));
+  }
+  for (const command of state.queuedCommands) {
+    if (command.companyId !== companyId || command.id === excludeCommandId) continue;
+    const p = command.payload;
+    if (p.kind === 'order_rack' && p.location === location) total = checkedAdd(total, content.infrastructure.rackCU);
+    if (p.kind === 'order_chip_batch' && p.location === location) total = checkedAdd(total, p.racks * content.infrastructure.rackCU);
+    if (p.kind === 'start_rack_relocation' && p.destination === location) {
+      const rack = Object.hasOwn(state.slices.compute.racks, p.rackId) ? state.slices.compute.racks[p.rackId] : undefined;
+      total = checkedAdd(total, rack ? getRackFootprintCU(state, rack) : content.infrastructure.rackCU);
+    }
+  }
+  return total;
+}
+
+/** Stage names come from the table; each stage's requirements are stored on the move. */
+const stageName = (index: number) => RULES.stages[index]?.name ?? 'Relocation work';
 
 export function validateRackRelocationCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const p = command.payload;
@@ -49,7 +77,7 @@ export function validateRackRelocationCommand(state: Readonly<GameState>, comman
     if (p.destination !== 'colocation') {
       const site = own(state.slices.compute.facilities, p.destination);
       if (!site || site.companyId !== command.companyId || site.status !== 'active') return reject('Choose colocation or one of your operational data centers.');
-      if ((committedRackSlots(state, command.companyId, p.destination, command.id) + 1) * content.infrastructure.rackCU > content.infrastructure.siteSlotsCU) return reject('The destination has no uncommitted rack slot. Existing orders and other incoming relocations reserve their full footprint.', 'CAPACITY_EXCEEDED');
+      if (checkedAdd(committedRackSlotsCU(state, command.companyId, p.destination, content, command.id), getRackFootprintCU(state, rack)) > site.slotsCU) return reject('The destination has no uncommitted rack slot. Existing orders and other incoming relocations reserve their full footprint.', 'CAPACITY_EXCEEDED');
     }
     return;
   }
@@ -93,7 +121,8 @@ export function applyRackRelocationCommand(state: Readonly<GameState>, command: 
     id, companyId: command.companyId, rackId: rack.id, sourceLocation: rack.location, destination: p.destination,
     restoreStatus: rack.status as 'installed' | 'parked', status: 'moving', paused: false,
     startedWeek: state.week, readyWeek: null, completedWeek: null, stageIndex: 0,
-    stages: RULES.stages.map((_, index) => ({ startedWeek: index === 0 ? state.week : null, elapsedWeeks: 0, completedStaff: 0, completedWeek: null })),
+    stages: RULES.stages.map((stage, index) => ({ requiredWeeks: stage.elapsedWeeks, requiredStaff: stage.staffWeeks,
+      startedWeek: index === 0 ? state.week : null, elapsedWeeks: 0, completedStaff: 0, completedWeek: null })),
     paidCents: RULES.feeCents, paymentId: 'rack-relocation-capital:' + id,
     hardwareId: rack.hardwareId, usableCU: getRackCapacity(rack, content), purchaseCents: rack.purchaseCents,
     originalInstalledWeek: rack.installedWeek!, lastBottleneck: 'Waiting for disconnect and packing work; the rack is offline.',
@@ -126,21 +155,21 @@ export function rackRelocationRequests(state: Readonly<GameState>): WorkRequest[
   return Object.values(state.slices.compute.rackRelocations ?? {}).filter(project => project.status === 'moving' && !project.paused)
     .map(project => ({ id: workId(project.id), companyId: project.companyId, taskId: project.id,
       category: 'development' as const, normalizedWorkCUw: 0, memoryMU: 0, poolId: 'auto', priority: 13,
-      staffDemand: [{ role: 'infrastructure' as const, staffWeeks: Math.max(0, RULES.stages[project.stageIndex].staffWeeks - project.stages[project.stageIndex].completedStaff) }],
+      staffDemand: [{ role: 'infrastructure' as const, staffWeeks: Math.max(0, project.stages[project.stageIndex].requiredStaff - project.stages[project.stageIndex].completedStaff) }],
     }));
 }
 
 export function advanceRackRelocations(state: Readonly<GameState>, ctx: ModuleContext, compute: ComputeSlice): void {
   for (const project of Object.values(compute.rackRelocations ?? {})) {
     if (project.status !== 'moving' || project.paused || operationsSuspended(state, project.companyId)) continue;
-    const stage = project.stages[project.stageIndex], definition = RULES.stages[project.stageIndex];
+    const stage = project.stages[project.stageIndex], name = stageName(project.stageIndex);
     if (stage.startedWeek === null) stage.startedWeek = ctx.week;
-    stage.elapsedWeeks = Math.min(definition.elapsedWeeks, stage.elapsedWeeks + 1);
+    stage.elapsedWeeks = Math.min(stage.requiredWeeks, stage.elapsedWeeks + 1);
     const staff = ctx.resources.staffGrants.find(grant => grant.requestId === workId(project.id))?.grants.find(grant => grant.role === 'infrastructure')?.staffWeeks ?? 0;
-    stage.completedStaff = Math.min(definition.staffWeeks, checkedAdd(stage.completedStaff, staff));
-    project.lastBottleneck = stage.completedStaff < definition.staffWeeks && !staff
-      ? `${definition.name} needs Operations points after live operating commitments.`
-      : stage.elapsedWeeks < definition.elapsedWeeks ? `${definition.name}: elapsed time is still required.` : '';
+    stage.completedStaff = Math.min(stage.requiredStaff, checkedAdd(stage.completedStaff, staff));
+    project.lastBottleneck = stage.completedStaff < stage.requiredStaff && !staff
+      ? `${name} needs Operations points after live operating commitments.`
+      : stage.elapsedWeeks < stage.requiredWeeks ? `${name}: elapsed time is still required.` : '';
   }
 }
 
@@ -148,14 +177,14 @@ export function resolveRackRelocations(_state: Readonly<GameState>, ctx: ModuleC
   const messages: NonNullable<DomainResult['messages']> = [];
   for (const project of Object.values(compute.rackRelocations ?? {})) {
     if (project.status !== 'moving' || project.paused) continue;
-    const stage = project.stages[project.stageIndex], definition = RULES.stages[project.stageIndex];
-    if (stage.elapsedWeeks !== definition.elapsedWeeks || stage.completedStaff !== definition.staffWeeks) continue;
+    const stage = project.stages[project.stageIndex];
+    if (stage.elapsedWeeks !== stage.requiredWeeks || stage.completedStaff !== stage.requiredStaff) continue;
     stage.completedWeek = ctx.week; project.stageIndex++;
-    if (project.stageIndex === RULES.stages.length) {
+    if (project.stageIndex === project.stages.length) {
       project.status = 'ready'; project.readyWeek = ctx.week + 1;
       project.lastBottleneck = 'Relocation work finished; destination operation starts next week.';
       messages.push({ category: 'project', companyId: project.companyId, message: 'Rack transport and reinstallation are complete. Commissioning is next week.' });
-    } else project.lastBottleneck = `${RULES.stages[project.stageIndex].name} begins next week.`;
+    } else project.lastBottleneck = `${stageName(project.stageIndex)} begins next week.`;
   }
   return messages;
 }
@@ -169,7 +198,7 @@ export function getRackRelocationView(state: Readonly<GameState>, rackId: string
   return { researched: (state.slices.research.completedByCompany[rack.companyId] ?? []).includes(RULES.research),
     active, projects, locationName,
     destinations: [{ id: 'colocation', name: 'Colocation' }, ...Object.values(state.slices.compute.facilities).filter(site => site.companyId === rack.companyId && site.status === 'active')
-      .map(site => ({ id: site.id, name: `${site.name} · ${formatUnits(committedRackSlots(state, rack.companyId, site.id) * content.infrastructure.rackCU)} / ${formatUnits(content.infrastructure.siteSlotsCU)} CU of rack space committed` }))]
+      .map(site => ({ id: site.id, name: `${site.name} · ${formatUnits(committedRackSlotsCU(state, rack.companyId, site.id, content))} / ${formatUnits(site.slotsCU)} CU of rack space committed` }))]
       .filter(location => location.id !== rack.location),
   };
 }

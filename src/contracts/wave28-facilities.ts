@@ -29,6 +29,8 @@ export interface FacilitySpecializationGrant {
 export interface FacilitySpecialization {
   id: string; companyId: string; facilityId: string; profile: FacilityProfile;
   startCommandId: string; paymentId: string; purchaseCents: number; previousProfileId: string | null;
+  /** The profile's effects as bought; a later change to the profile table applies only to new projects. */
+  effects: FacilityProfileEffects;
   status: 'building' | 'ready' | 'active' | 'retired'; paused: boolean;
   startedWeek: number; requiredWeeks: number; elapsedWeeks: number;
   requiredStaff: number; completedStaff: number; requiredWork: number; completedWork: number; physicalWork: number; requiredMemory: number;

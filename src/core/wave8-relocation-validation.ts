@@ -1,9 +1,11 @@
 import type { GameContent, GameState } from '../contracts/types';
 import type { RackRelocation } from '../contracts/wave8-relocation';
 import { RACK_RELOCATION_RULES as RULES } from '../content/wave8-relocation';
-import { getRackCapacity } from '../modules/compute-pools';
 import { facilityRetrofitResearchReady } from '../modules/facility-retrofits';
 import { checkedInteger } from './math';
+
+/** Hard limits that no content version exceeds, so a lower table value never breaks a save. */
+const MAX_STAGES = 16, MAX_MOVES_PER_RACK = 16;
 
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
@@ -40,20 +42,24 @@ export function assertWave8RackRelocations(state: GameState, content: GameConten
       const site = compute.facilities[project.destination];
       check(site.status === 'active' && site.readyWeek !== null && site.readyWeek <= project.startedWeek, 'Relocation destination was not operational at admission.');
     }
-    check(project.hardwareId === rack.hardwareId && project.usableCU === getRackCapacity(rack, content)
+    check(project.hardwareId === rack.hardwareId && project.usableCU === rack.usableCU
       && project.purchaseCents === rack.purchaseCents && project.originalInstalledWeek === rack.installedWeek, 'Relocation changed the purchased asset, usable yield, price, or original installation.');
-    identifier(project.paymentId, 'Rack relocation payment');
+    identifier(project.paymentId, 'Rack relocation payment'); checkedInteger(project.paidCents, 'Rack relocation fee');
     check(project.paymentId === 'rack-relocation-capital:' + id && !paidIds.has(project.paymentId)
-      && project.paidCents === RULES.feeCents && company.postedFacts[project.paymentId] === true, 'Rack relocation has missing, repeated, or incorrect payment evidence.');
+      && project.paidCents > 0 && company.postedFacts[project.paymentId] === true, 'Rack relocation has missing, repeated, or incorrect payment evidence.');
     paidIds.add(project.paymentId);
+    // The ledger entry must equal the fee stored on the move, whatever today's fee is.
     const payment = company.ledger.find(entry => entry.id === project.paymentId);
     if (payment) check(payment.companyId === project.companyId && payment.sourceId === id && payment.week === project.startedWeek
-      && payment.kind === 'expense' && payment.category === 'capital' && payment.amountCents === RULES.feeCents && payment.unpaidCents === 0, 'Rack relocation payment differs from its project.');
+      && payment.kind === 'expense' && payment.category === 'capital' && payment.amountCents === project.paidCents && payment.unpaidCents === 0, 'Rack relocation payment differs from its project.');
     check(typeof project.lastBottleneck === 'string' && project.lastBottleneck.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(project.lastBottleneck), 'Rack relocation explanation is invalid.');
     checkedInteger(project.stageIndex, 'Rack relocation stage');
-    check(project.stageIndex <= RULES.stages.length && Array.isArray(project.stages) && project.stages.length === RULES.stages.length, 'Rack relocation stage sequence is invalid.');
-    for (let index = 0; index < RULES.stages.length; index++) {
-      const stage = project.stages[index], rule = RULES.stages[index]; record(stage, 'Rack relocation stage');
+    check(Array.isArray(project.stages) && project.stages.length > 0 && project.stages.length <= MAX_STAGES && project.stageIndex <= project.stages.length, 'Rack relocation stage sequence is invalid.');
+    for (let index = 0; index < project.stages.length; index++) {
+      const stage = project.stages[index]; record(stage, 'Rack relocation stage');
+      checkedInteger(stage.requiredWeeks, 'Rack relocation required time'); checkedInteger(stage.requiredStaff, 'Rack relocation required staff');
+      check(stage.requiredWeeks > 0, 'Rack relocation stage requirement is invalid.');
+      const rule = { elapsedWeeks: stage.requiredWeeks, staffWeeks: stage.requiredStaff };
       checkedInteger(stage.elapsedWeeks, 'Rack relocation elapsed time'); checkedInteger(stage.completedStaff, 'Rack relocation staff work');
       check(stage.elapsedWeeks <= rule.elapsedWeeks && stage.completedStaff <= rule.staffWeeks, 'Rack relocation progress exceeds its requirement.');
       if (stage.startedWeek === null) {
@@ -70,9 +76,9 @@ export function assertWave8RackRelocations(state: GameState, content: GameConten
         check(stage.completedWeek! >= stage.startedWeek + rule.elapsedWeeks - 1, 'Rack relocation finished a stage too early.');
       } else check(stage.completedWeek === null, 'Current relocation stage already has a completion boundary.');
     }
-    if (project.status === 'moving') check(project.stageIndex < RULES.stages.length && project.readyWeek === null && project.completedWeek === null, 'Unfinished relocation has an arrival boundary.');
+    if (project.status === 'moving') check(project.stageIndex < project.stages.length && project.readyWeek === null && project.completedWeek === null, 'Unfinished relocation has an arrival boundary.');
     else {
-      check(project.stageIndex === RULES.stages.length && !project.paused && project.readyWeek !== null
+      check(project.stageIndex === project.stages.length && !project.paused && project.readyWeek !== null
         && project.readyWeek === project.stages.at(-1)!.completedWeek! + 1, 'Relocation commissioning must follow completed work at the next boundary.');
       if (project.status === 'ready') check(project.readyWeek === state.week + 1 && project.completedWeek === null, 'Rack relocation is overdue or commissioned too early.');
       else { past(project.readyWeek!, 'Rack relocation commissioning'); check(project.completedWeek === project.readyWeek, 'Rack relocation completion differs from commissioning.'); }
@@ -82,7 +88,7 @@ export function assertWave8RackRelocations(state: GameState, content: GameConten
     const history = projects.filter(project => project.rackId === rack.id).sort((a, b) => a.startedWeek - b.startedWeek || a.id.localeCompare(b.id));
     if (!history.length) { check(rack.purchaseLocation === undefined, 'Rack original destination has no relocation provenance.'); continue; }
     identifier(rack.purchaseLocation, 'Rack purchase destination');
-    check(history.length <= RULES.maximumMovesPerRack && history[0].sourceLocation === rack.purchaseLocation, 'Rack relocation history exceeds its bound or changed its original destination.');
+    check(history.length <= Math.max(RULES.maximumMovesPerRack, MAX_MOVES_PER_RACK) && history[0].sourceLocation === rack.purchaseLocation, 'Rack relocation history exceeds its bound or changed its original destination.');
     let previous: RackRelocation | undefined;
     for (const project of history) {
       if (previous) check(previous.status === 'complete' && previous.completedWeek! < project.startedWeek
