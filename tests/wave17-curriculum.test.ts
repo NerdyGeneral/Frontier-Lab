@@ -302,9 +302,9 @@ test('W17-C06: checksum-correct imports cannot forge curriculum costs, evidence,
     ['invented coverage', state => { selected(state).plan!.curriculum!.tracks[0].coverageBps--; }],
     ['invented quality', state => { selected(state).plan!.curriculum!.tracks[0].qualityBps--; }],
     ['rerolled identity', state => { selected(state).plan!.curriculum!.ordinaryIdentity = 'training-identity-00000000'; }],
-    ['rerolled profile', state => { selected(state).plan!.savedAdjustments.conversation++; }],
+    ['rerolled profile', state => { const plan = selected(state).plan!; plan.savedAdjustments.conversation = plan.varianceBps + 1; }],
     ['lost combined evidence', state => { state.slices.models.versions[base.modelId].trainingEvidenceId = selected(state).plan!.corpus.fingerprint; }],
-    ['free model score', state => { state.slices.models.versions[base.modelId].capabilityBps.coding++; }],
+    ['free model score', state => { const plan = selected(state).plan!; state.slices.models.versions[base.modelId].capabilityBps.coding = Math.max(plan.ceilings.coding, ...plan.curriculum!.tracks.map(track => track.baselineScoreBps)) + 1; }],
     ['extra receipt field', state => { Object.assign(selected(state).plan!.curriculum!, { freeSkill: true }); }],
     ['extra track field', state => { Object.assign(selected(state).plan!.curriculum!.tracks[0], { newTargetBps: 9999 }); }],
   ];
@@ -315,13 +315,13 @@ test('W17-C06: checksum-correct imports cannot forge curriculum costs, evidence,
   run.plan!.curriculum = createTrainingCurriculumReceipt(overlap, overlap.slices.models.versions[BASE], choice, corpora,
     previous.ordinaryIdentity, previous.nominalFocusWorkCUw, previous.focusWorkCUw, previous.baselineReportId)!;
   run.plan!.identity = curriculumAdmissionIdentity(previous.ordinaryIdentity, choice, corpora);
-  assert.throws(() => assertTrainingCurriculum(overlap, run, previous.ordinaryIdentity, previous.nominalFocusWorkCUw, previous.focusWorkCUw, CONTENT), /reused a source/);
+  assert.throws(() => assertTrainingCurriculum(overlap, run), /reused a source/);
   invalidSnapshot(overlap, 'self-consistent overlapping-source receipt');
   for (const lateKind of ['preparation', 'research'] as const) {
-    const late = structuredClone(base.state), saved = selected(late), receipt = saved.plan!.curriculum!;
+    const late = structuredClone(base.state), saved = selected(late);
     if (lateKind === 'preparation') Object.values(late.slices.data.preparationJobs).find(job => job.packetId === CODING)!.completedWeek = saved.startedWeek;
     else Object.values(late.slices.research.projects).find(project => project.companyId === late.playerCompanyId && project.researchId === 'R4C')!.availableWeek = saved.startedWeek;
-    assert.throws(() => assertTrainingCurriculum(late, saved, receipt.ordinaryIdentity, receipt.nominalFocusWorkCUw, receipt.focusWorkCUw, CONTENT));
+    assert.throws(() => assertTrainingCurriculum(late, saved));
   }
   const twin = structuredClone(base.state); selected(twin).plan!.replay = structuredClone(Object.values(twin.slices.models.trainingRuns).find(run => run.plan?.replay)!.plan!.replay!);
   invalidSnapshot(twin, 'stacked old and new replay receipts');

@@ -40,7 +40,9 @@ export function getAdapterTrainingReceipt(state: Readonly<GameState>, companyId:
   return { baseModelId: base.id, rolloutId: rollout.id, baseResidentMU: base.residentMU, adapterMemoryMU: RULES.adapterMemoryMU };
 }
 
-/** Called by saved-plan validation after the ordinary recipe and base checks. */
+/** Called by saved-plan validation after the ordinary recipe and base checks. The receipt is
+ * the one admitted: its adapter memory is not compared with today's rules, and the admission
+ * gate is not re-run. It must name the run's own dense base and an installed bank. */
 export function assertAdapterTrainingPlan(state: Readonly<GameState>, run: TrainingRun): void {
   const plan = run.plan;
   if (!plan) return;
@@ -50,10 +52,13 @@ export function assertAdapterTrainingPlan(state: Readonly<GameState>, run: Train
   if (!receipt) return;
   requireValue(typeof receipt === 'object' && !Array.isArray(receipt) && Object.keys(receipt).sort().join(',') === 'adapterMemoryMU,baseModelId,baseResidentMU,rolloutId', 'Adapter training has an unknown or missing receipt field.');
   checkedInteger(receipt.baseResidentMU, 'Adapter base memory'); checkedInteger(receipt.adapterMemoryMU, 'Adapter resident memory');
-  requireValue(!validateAdapterTrainingOption(state, run.companyId, run.baseModelId, plan.kind, true), 'Adapter training has no eligible original base and installed research method.');
-  requireValue(same(receipt, getAdapterTrainingReceipt(state, run.companyId, run.baseModelId)), 'Adapter training changed its frozen base or memory requirement.');
-  const rollout = adapterBankRollout(state, run.companyId)!;
-  requireValue(rollout.readyWeek !== null && rollout.readyWeek <= run.startedWeek, 'Adapter training began before its bank was installed.');
+  const base = state.slices.models.versions[run.baseModelId];
+  requireValue(plan.kind === 'adaptation' && base && base.companyId === run.companyId && base.architecture === 'dense' && !base.runtimeVariant
+    && (state.slices.research.completedByCompany[run.companyId] ?? []).includes(RULES.researchId), 'Adapter training has no eligible original base and researched method.');
+  requireValue(receipt.baseModelId === base.id && receipt.baseResidentMU === base.residentMU && receipt.adapterMemoryMU > 0, 'Adapter training changed its frozen base or memory requirement.');
+  const rollout = state.slices.research.systemRollouts?.[receipt.rolloutId];
+  requireValue(rollout && rollout.companyId === run.companyId && rollout.method === RULES.method && rollout.status === 'active', 'Adapter training has no installed adapter bank.');
+  requireValue(rollout!.readyWeek !== null && rollout!.readyWeek <= run.startedWeek, 'Adapter training began before its bank was installed.');
   requireValue(plan.architecture === 'dense' && plan.family === state.slices.models.versions[run.baseModelId].family,
     'Adapter training changed its frozen base architecture or family.');
   requireValue(plan.residentMU === checkedAdd(receipt.baseResidentMU, receipt.adapterMemoryMU), 'Adapter training erased its base or adapter residency.');

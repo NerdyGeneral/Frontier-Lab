@@ -1,0 +1,160 @@
+import type { GameState, ModelVersion, TrainingRun } from '../contracts/types';
+import { RESOURCE_SCALE as U } from '../contracts/types';
+import type { CapabilityScores, CorpusEvidence, ModelBehavior, TrainingPlan, TrainingRecipe } from '../contracts/wave2-lab';
+import type { TrainingCurriculumChoice } from '../contracts/wave17-curriculum';
+import { canonicalEqual } from './canonical';
+import { checkedInteger, mulDiv } from './math';
+import { DOMAINS, ordinaryTrainingIdentity, packetSources } from '../modules/lab-planner';
+import { replayAdmissionIdentity } from '../modules/replay-curriculum';
+import { curriculumAdmissionIdentity } from '../modules/training-curriculum';
+
+/* A training plan is the record of what was admitted: the work, targets, ceilings, evidence and
+ * fee fixed when the run started. These checks never rebuild a plan from today's recipe, profile,
+ * workspace or design tables. They check that every stored number is in bounds and that the
+ * plan, its run, its corpus, its admission command and its fee agree with each other.
+ *
+ * A new stored plan field needs: its contract field (TrainingPlan in src/contracts/wave2-lab.ts),
+ * one bound in `assertTrainingPlanBounds` below, and one backfill line in
+ * src/core/migrations-alpha3-lab.ts (or the migration step of the version that adds it). */
+
+const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
+export const TRAINING_KINDS: readonly TrainingPlan['kind'][] = ['adaptation', 'foundation', 'behavior', 'calibration', 'distillation', 'planning', 'policy', 'synthetic'];
+/** Kinds whose plan sets new capability targets (and may apply a profile). */
+export const CAPABILITY_TRAINING_KINDS: readonly TrainingPlan['kind'][] = ['adaptation', 'foundation'];
+const MAX_CHECKPOINTS = 100;
+const MAX_CORPUS_PACKETS = 32;
+
+function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.'); }
+function bps(value: number, label = 'Training score'): void { checkedInteger(value); check(value <= 10000, label + ' exceeds 100%.'); }
+function count(value: number, label: string): void { checkedInteger(value); check(value >= 0, label + ' is negative.'); }
+function identifier(value: unknown, label: string): void { check(typeof value === 'string' && value.length > 0 && value.length <= 200 && !['__proto__', 'prototype', 'constructor'].includes(value), label + ' is invalid.'); }
+export function assertScores(value: CapabilityScores, label: string): void { record(value, label); for (const domain of DOMAINS) bps(value[domain], label); }
+export function assertBehavior(value: ModelBehavior, label: string): void { record(value, label); bps(value.confidentErrorBps, label); bps(value.falseRefusalBps, label); }
+
+/** Every stored number on a plan, against hard bounds and against the other stored numbers. */
+export function assertTrainingPlanBounds(run: TrainingRun, plan: TrainingPlan): void {
+  record(plan, 'Frozen training plan');
+  check(TRAINING_KINDS.includes(plan.kind) && ['dense', 'sparse'].includes(plan.architecture), 'Training kind or architecture is unknown.');
+  identifier(plan.recipeName, 'Training recipe name'); identifier(plan.identity, 'Training identity'); identifier(plan.lineageId, 'Training lineage');
+  check(typeof plan.profileApplied === 'boolean', 'Training profile choice is invalid.');
+  for (const value of [plan.residentMU, plan.nominalFocusWorkCUw, plan.focusWorkCUw, plan.varianceBps, plan.feeCents, plan.requiredEvidence,
+    plan.preparationRequired, plan.checkpointOverheadRequired, run.requiredWork, run.requiredMemory]) count(value, 'Training plan quantity');
+  // Memory: the run's workspace holds at least the model it trains.
+  check(plan.residentMU > 0 && run.requiredMemory >= plan.residentMU, 'Training workspace is smaller than its saved model.');
+  // Work: requiredWork = focus work + replay + curriculum; focus work = nominal work - cleanup saving.
+  const cleanup = plan.deduplication;
+  if (cleanup !== undefined) {
+    record(cleanup, 'Training cleanup saving'); count(cleanup.savedWorkCUw, 'Cleanup saving'); count(cleanup.originalWorkCUw, 'Cleanup work');
+    check(Array.isArray(cleanup.sourceIds) && cleanup.sourceIds.length > 0 && new Set(cleanup.sourceIds).size === cleanup.sourceIds.length, 'Training cleanup saving names no distinct sources.');
+    bps(cleanup.reductionBps, 'Cleanup reduction');
+    check(cleanup.reductionBps > 0 && cleanup.originalWorkCUw === plan.nominalFocusWorkCUw && cleanup.savedWorkCUw < plan.nominalFocusWorkCUw
+      && cleanup.savedWorkCUw <= mulDiv(cleanup.originalWorkCUw, cleanup.reductionBps, 10000, 'ceil'), 'Training cleanup saving exceeds its frozen work.');
+  }
+  check(plan.nominalFocusWorkCUw > 0 && plan.focusWorkCUw > 0 && plan.focusWorkCUw === plan.nominalFocusWorkCUw - (cleanup?.savedWorkCUw ?? 0),
+    'Training focus work does not reconcile with its cleanup saving.');
+  check(run.requiredWork === plan.focusWorkCUw + (plan.replay?.replayWorkCUw ?? 0) + (plan.curriculum?.replayWorkCUw ?? 0),
+    'Training work does not reconcile with its focus, replay and curriculum work.');
+  // Targets: profile adjustments stay within the variance fixed at admission.
+  bps(plan.varianceBps, 'Profile variance');
+  check(plan.profileApplied || plan.varianceBps === 0, 'Training without a profile has a profile variance.');
+  assertScores(plan.targets, 'Training targets'); assertScores(plan.ceilings, 'Training ceilings'); assertScores(plan.foundationAnchor, 'Training foundation anchor');
+  record(plan.savedAdjustments, 'Saved profile adjustments');
+  for (const domain of DOMAINS) {
+    checkedInteger(plan.savedAdjustments[domain], 'saved adjustment', false);
+    check(Math.abs(plan.savedAdjustments[domain]) <= plan.varianceBps, 'Saved profile adjustment exceeds its frozen variance.');
+  }
+  bps(plan.reliabilityTargetBps, 'Reliability target');
+  assertBehavior(plan.behaviorAnchor, 'Behavior anchor'); assertBehavior(plan.behaviorTarget, 'Behavior target');
+  // Checkpoints: strictly increasing, ending at 100%, and the overhead adds up.
+  check(Array.isArray(plan.checkpoints) && plan.checkpoints.length > 0 && plan.checkpoints.length <= MAX_CHECKPOINTS, 'Checkpoint schedule is invalid.');
+  let previous = 0, overhead = 0;
+  for (const point of plan.checkpoints) {
+    record(point, 'Checkpoint'); checkedInteger(point.atBps); count(point.overheadWork, 'Checkpoint overhead');
+    check(point.atBps > previous && point.atBps <= 10000, 'Checkpoints must be strictly increasing within the run.');
+    previous = point.atBps; overhead += point.overheadWork;
+  }
+  check(previous === 10000 && overhead === plan.checkpointOverheadRequired, 'Checkpoint schedule does not end at 100% or its overhead does not add up.');
+  check(Array.isArray(plan.methods), 'Training methods must be a list.');
+}
+
+/** A saved corpus never claims more than the owned prepared packets it names: its sources are
+ * theirs, its units, relevant units and quality no more than theirs, and its rights exactly the
+ * rights all of them grant. The corpus is not re-measured from the packets. */
+export function assertFrozenCorpus(state: Readonly<GameState>, companyId: string, corpus: CorpusEvidence, label: string, maxPackets = MAX_CORPUS_PACKETS): void {
+  record(corpus, label);
+  check(Array.isArray(corpus.packetIds) && corpus.packetIds.length > 0 && corpus.packetIds.length <= maxPackets && new Set(corpus.packetIds).size === corpus.packetIds.length,
+    label + ' needs distinct packets.');
+  check(Array.isArray(corpus.sourceIds) && corpus.sourceIds.length > 0 && corpus.sourceIds.length <= 10000 && new Set(corpus.sourceIds).size === corpus.sourceIds.length,
+    label + ' needs distinct sources.');
+  identifier(corpus.fingerprint, label + ' fingerprint');
+  const sources = new Set<string>(); let readyUnits = 0, bestQuality = 0;
+  const rights = { hosted: true, weights: true, feedback: true }, relevant = { conversation: 0, documents: 0, coding: 0, tools: 0 };
+  for (const packetId of corpus.packetIds) {
+    const packet = state.slices.data.packets[packetId];
+    check(packet && (packet.companyId ?? state.playerCompanyId) === companyId && packet.prepared, label + ' has unprepared or foreign evidence.');
+    for (const source of packetSources(packet)) sources.add(source);
+    readyUnits += packet.readyUnits; bestQuality = Math.max(bestQuality, packet.qualityBps);
+    for (const domain of DOMAINS) relevant[domain] += mulDiv(packet.readyUnits * U, packet.coverageBps[domain], 10000);
+    rights.hosted &&= packet.rights.hosted; rights.weights &&= packet.rights.weights; rights.feedback &&= packet.rights.feedback;
+  }
+  check(corpus.sourceIds.every(source => sources.has(source)), label + ' names a source its packets do not hold.');
+  for (const value of [corpus.distinctUnits, corpus.broadUnits, corpus.behaviorUnits]) count(value, label + ' units');
+  check(corpus.distinctUnits <= readyUnits && corpus.broadUnits <= corpus.distinctUnits && corpus.behaviorUnits <= corpus.distinctUnits, label + ' claims more units than its packets hold.');
+  record(corpus.relevantUnits, label + ' relevant units'); record(corpus.qualityBps, label + ' quality');
+  for (const domain of DOMAINS) {
+    count(corpus.relevantUnits[domain], label + ' relevant units'); bps(corpus.qualityBps[domain], label + ' quality');
+    check(corpus.relevantUnits[domain] <= relevant[domain] && corpus.qualityBps[domain] <= bestQuality, label + ' claims more relevant evidence or quality than its packets hold.');
+  }
+  bps(corpus.behaviorQualityBps, label + ' behavior quality');
+  record(corpus.rights, label + ' rights');
+  check(corpus.rights.hosted === rights.hosted && corpus.rights.weights === rights.weights && corpus.rights.feedback === rights.feedback,
+    label + ' rights differ from the rights its packets grant.');
+}
+
+/** The identity an ordinary plan was admitted under, computed only from the plan's own stored
+ * fields (kind, family, profile tier, architecture, teacher, and the stored corpus, replay and
+ * curriculum fingerprints), never from today's recipe table or a re-measured corpus. It ties the
+ * stored identity to the choices that made it, so a choice such as the independent-rights
+ * marker cannot be edited after admission without changing the identity. */
+export function storedOrdinaryTrainingIdentity(state: Readonly<GameState>, run: TrainingRun, plan: TrainingPlan): { ordinary: string; identity: string } {
+  const recipe = { id: run.recipeId, kind: plan.kind, family: plan.family } as TrainingRecipe;
+  const ordinary = ordinaryTrainingIdentity(state, run.companyId, { baseModelId: run.baseModelId, packetId: run.packetId,
+    profile: plan.profileApplied ? plan.profile : undefined, architecture: plan.architecture,
+    ...(plan.teacher ? { teacherModelId: plan.teacher.modelId, teacherDomain: plan.teacher.domain } : {}) }, recipe, plan.corpus, plan.foundationRights);
+  if (plan.replay) return { ordinary, identity: replayAdmissionIdentity(ordinary, plan.replay, plan.replay.corpus) };
+  if (plan.curriculum) return { ordinary, identity: curriculumAdmissionIdentity(ordinary, { shareBps: plan.curriculum.shareBps,
+    tracks: plan.curriculum.tracks.map(track => ({ domain: track.domain, packetIds: track.corpus.packetIds })) as TrainingCurriculumChoice['tracks'] },
+  plan.curriculum.tracks.map(track => track.corpus) as [CorpusEvidence, CorpusEvidence]) };
+  return { ordinary, identity: ordinary };
+}
+
+/** The run's setup fee is the one its plan stored: posted exactly when the fee is positive, and
+ * equal to the ledger line while the ledger still holds it. With `requireAdmission`, the run is
+ * also the run of one accepted `start_training` command at its start week. */
+export function assertTrainingAdmissionAndFee(state: Readonly<GameState>, run: TrainingRun, plan: TrainingPlan, requireAdmission: boolean): void {
+  const admission = state.commandReceipts[run.id.slice('training-'.length)];
+  if (requireAdmission) check(run.id.startsWith('training-') && admission?.status === 'accepted' && admission.week === run.startedWeek,
+    'Training has no accepted admission at its saved boundary.');
+  const factId = run.id + ':setup';
+  check(!!state.slices.company.postedFacts[factId] === plan.feeCents > 0, 'Training setup fee was not posted, or was posted for a plan with no fee.');
+  const fee = state.slices.company.ledger.find(fact => fact.id === factId);
+  if (fee) check(fee.companyId === run.companyId && fee.sourceId === run.id && fee.week === run.startedWeek && fee.amountCents === plan.feeCents
+    && fee.kind === 'expense', 'Training setup fee differs from its saved plan.');
+}
+
+/** A model trained by a run never scores above what its plan could reach: the plan's ceilings,
+ * or a score the run started from (anchor, continued parent, replay baseline). */
+export function assertTrainedModelBounds(model: ModelVersion, run: TrainingRun, plan: TrainingPlan): void {
+  assertScores(model.capabilityBps, 'Model capability'); bps(model.reliabilityBps, 'Model reliability');
+  if (model.behavior) assertBehavior(model.behavior, 'Model behavior');
+  for (const domain of DOMAINS) {
+    const reachable = Math.max(plan.ceilings[domain], run.anchorScores[domain], plan.parentScores?.capabilityBps[domain] ?? 0,
+      plan.replay?.domain === domain ? plan.replay.baselineScoreBps : 0,
+      ...(plan.curriculum?.tracks ?? []).filter(track => track.domain === domain).map(track => track.baselineScoreBps));
+    check(model.capabilityBps[domain] <= reachable, 'Model capability exceeds its frozen plan ceiling.');
+  }
+  check(model.family === plan.family && model.architecture === plan.architecture && model.residentMU === plan.residentMU
+    && model.parentModelId === run.baseModelId, 'Model has a different design from its frozen plan.');
+  check(same(model.foundationAnchor, plan.foundationAnchor), 'Model lost its lineage anchor.');
+}

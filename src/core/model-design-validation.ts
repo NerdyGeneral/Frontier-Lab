@@ -1,41 +1,80 @@
-import type { GameContent, GameState, TrainingRun } from '../contracts/types';
-import { buildCustomTrainingPlan, customSystemEvidenceRejection, isCustomTrainingRecipe } from '../modules/model-design-training';
-import { modelDesignRejection, modelDesignShapeRejection } from '../modules/model-design';
+import type { GameContent, GameState, ModelVersion, TrainingRun } from '../contracts/types';
+import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
+import { modelDesignShapeRejection } from '../modules/model-design';
+import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
+import { hasResearch } from '../modules/research';
 import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
+import { assertFrozenCorpus, assertTrainingAdmissionAndFee, assertTrainingPlanBounds } from './training-plan-validation';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
-export function assertCustomTrainingRun(state: GameState, run: TrainingRun, content: GameContent, identities: Set<string>): void {
+function rootModel(state: GameState, model: ModelVersion): ModelVersion {
+  let current = model; const seen = new Set<string>();
+  while (current.parentModelId && !seen.has(current.id)) { seen.add(current.id); const parent = state.slices.models.versions[current.parentModelId]; if (!parent) break; current = parent; }
+  return current;
+}
+
+/** A custom design run keeps the plan, work, fee and targets computed for it at admission. The
+ * design forecast and its research and evidence gates are admission rules; they are not re-run
+ * against a saved run. The plan is checked for shape, bounds and agreement with its base model,
+ * its corpus, its admission command and its posted fee. */
+export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _content: GameContent, identities: Set<string>): void {
   const plan = run.plan, spec = plan?.modelDesign?.spec;
   check(plan && spec && isCustomTrainingRecipe(run.recipeId) && !modelDesignShapeRejection(spec), 'Custom training needs a valid immutable model design.');
+  assertTrainingPlanBounds(run, plan!);
   check(plan!.foundationRights === undefined || (plan!.kind === 'foundation' && plan!.foundationRights === 'independent'), 'Only a new foundation can start an independent rights lineage.');
-  check(run.recipeId === `custom-model-${spec!.mode}` && !modelDesignRejection(state, run.companyId, run.baseModelId, spec!, run.startedWeek), 'Custom training used an unavailable model design or unearned research.');
-  const expected = buildCustomTrainingPlan(state, run.companyId, { baseModelId: run.baseModelId, packetId: run.packetId,
-    packetIds: plan!.corpus.packetIds, recipeId: run.recipeId, modelDesign: spec }, content, run.startedWeek, plan!.foundationRights ?? null);
-  check(same(plan, expected.plan), 'Custom model targets, architecture, evidence or research changed after admission.');
-  check(!customSystemEvidenceRejection(spec!, plan!), 'AI system training omitted its required specialty or verification evidence.');
-  check(run.requiredWork === expected.requiredWork && run.requiredMemory === expected.requiredMemory
-    && same(run.anchorScores, expected.anchorScores) && run.anchorReliabilityBps === expected.anchorReliabilityBps
-    && same(run.evidence, expected.evidence), 'Custom training changed its paid work, workspace or evidence.');
+  const base = state.slices.models.versions[run.baseModelId], foundation = spec!.mode === 'foundation';
+  check(base && base.companyId === run.companyId && state.slices.data.packets[run.packetId]?.companyId === run.companyId, 'Custom training has no base model or primary evidence of its own.');
+  check(run.recipeId === `custom-model-${spec!.mode}` && plan!.kind === spec!.mode && plan!.family === spec!.family && plan!.profile === 'balanced' && !plan!.profileApplied
+    && plan!.deduplication === undefined && plan!.replay === undefined && plan!.curriculum === undefined && plan!.adapter === undefined && plan!.teacher === undefined
+    && plan!.synthetic === undefined && plan!.policy === undefined && plan!.workspace === undefined && plan!.checkpointOverheadRequired === 0,
+  'Custom training changed its design mode or added an ordinary training method.');
+  check(plan!.recipeName === spec!.name.trim() && same(plan!.ceilings, plan!.modelDesign!.ceilings) && plan!.requiredEvidence === plan!.modelDesign!.requiredEvidence
+    && DOMAINS.every(domain => plan!.targets[domain] <= plan!.ceilings[domain]), 'Custom model targets exceed the ceilings of their saved design.');
+  for (const method of plan!.methods) check(typeof method === 'string' && hasResearch(state, run.companyId, method), 'Custom training applied unavailable research.');
+  assertFrozenCorpus(state, run.companyId, plan!.corpus, 'Custom training corpus');
+  check(plan!.corpus.packetIds.includes(run.packetId) && plan!.corpus.rights.hosted, 'Custom training corpus has no primary evidence or hosted rights.');
+  check(run.evidence.companyId === run.companyId && same(run.evidence.sourceIds, plan!.corpus.sourceIds) && run.evidence.readyUnits === plan!.corpus.distinctUnits
+    && run.evidence.rawUnits === plan!.corpus.distinctUnits && same(run.evidence.rights, plan!.corpus.rights), 'Custom training changed its paid evidence.');
+  const root = rootModel(state, base);
+  check(same(plan!.behaviorAnchor, root.behavior ?? BASE_BEHAVIOR) && same(plan!.behaviorTarget, foundation ? BASE_BEHAVIOR : base.behavior ?? BASE_BEHAVIOR),
+    'Custom training changed its behavior anchor.');
+  if (!foundation) {
+    check(same(plan!.foundationAnchor, base.foundationAnchor ?? root.capabilityBps), 'Custom training compounded a previous gain into its saved anchor.');
+    check(same(plan!.parentScores, { capabilityBps: base.capabilityBps, reliabilityBps: base.reliabilityBps }) && run.anchorReliabilityBps === base.reliabilityBps,
+      'Custom adaptation changed its parent scores.');
+    check(same(plan!.inheritedPolicy ?? null, base.policy ?? null) && same(plan!.planner ?? null, base.planner ?? null), 'Custom adaptation changed its inherited policy or planner.');
+  } else {
+    check(plan!.parentScores === undefined && plan!.inheritedPolicy === undefined && plan!.planner === undefined, 'A custom foundation retained earlier gains.');
+    checkedInteger(run.anchorReliabilityBps); check(run.anchorReliabilityBps <= 10000, 'Custom reliability anchor exceeds 100%.');
+  }
+  check(same(run.anchorScores, plan!.foundationAnchor), 'Custom training changed its saved anchor.');
+  check(plan!.lineageId === (foundation ? 'foundation-' + plan!.identity : (base.trainingRunId ? state.slices.models.trainingRuns[base.trainingRunId]?.plan?.lineageId ?? root.id : base.id)),
+    'Custom training lineage anchor changed.');
+  // The identity is recomputed only from the saved receipt: the design, the research level and
+  // focus frozen at admission, the rights marker and the stored corpus fingerprints.
+  const receipt = plan!.modelDesign!;
+  check(plan!.advanced && plan!.identity === customDesignIdentity(state, run.companyId, base, spec!, plan!.foundationRights === 'independent', receipt.researchLevel,
+    receipt.researchFocus, plan!.corpus.fingerprint, plan!.advanced.corpus.fingerprint), 'Custom model targets, architecture, evidence or research changed after admission.');
+  checkedInteger(receipt.researchLevel); checkedInteger(receipt.frontierRating); checkedInteger(receipt.servingWorkBps); checkedInteger(receipt.requiredEvidence);
+  check(receipt.researchLevel >= 0 && receipt.servingWorkBps > 0 && receipt.requiredEvidence > 0, 'Custom design receipt is outside its bounds.');
   check(!identities.has(plan!.identity), 'An identical custom design was repeated to reroll its outcome.'); identities.add(plan!.identity);
-  const admission = state.commandReceipts[run.id.slice('training-'.length)];
-  check(run.id.startsWith('training-') && admission?.status === 'accepted' && admission.week === run.startedWeek, 'Custom training has no accepted admission.');
-  check(state.slices.company.postedFacts[run.id + ':setup'], 'Custom design setup fee was not posted.');
-  const fee = state.slices.company.ledger.find(item => item.id === run.id + ':setup');
-  if (fee) check(fee.companyId === run.companyId && fee.sourceId === run.id && fee.week === run.startedWeek && fee.amountCents === expected.recipe.feeCents && fee.kind === 'expense', 'Custom design changed its posted setup cost.');
+  assertTrainingAdmissionAndFee(state, run, plan!, true);
+  check(plan!.feeCents > 0, 'Custom design setup fee was not posted.');
   const prep = run.preparationCompleted ?? 0; checkedInteger(prep);
   check(prep <= plan!.preparationRequired && (prep === plan!.preparationRequired || run.completedWork === 0), 'Custom training began before architecture preparation finished.');
+  check(run.completedWork <= run.requiredWork, 'Custom training progress exceeds its frozen requirement.');
   check((run.checkpointOverheadCompleted ?? 0) === 0 && run.teacherWorkCompleted === undefined && run.teacherPhysicalWork === undefined, 'Custom training invented checkpoint or teacher work.');
   const checkpointIds = run.checkpointModelIds ?? [];
   check(new Set(checkpointIds).size === checkpointIds.length && checkpointIds.every(id => state.slices.models.versions[id]?.trainingRunId === run.id), 'Custom training checkpoint identity is invalid.');
   for (const point of plan!.checkpoints) {
     const work = mulDiv(run.requiredWork, point.atBps, 10000, 'ceil');
-    const id = point.atBps === 10000 ? run.outputModelId : 'checkpoint-' + run.id;
+    const id = point.atBps === 10000 ? run.outputModelId : 'checkpoint-' + run.id + (point.atBps === 5000 ? '' : '-' + point.atBps);
     const model = state.slices.models.versions[id];
     if (model) check(work <= run.completedWork && same(model.modelDesign, plan!.modelDesign), 'Custom checkpoint changed its engineering design or earned work.');
   }
-  if (run.status === 'complete') check(prep === plan!.preparationRequired, 'Completed custom training skipped architecture work.');
+  if (run.status === 'complete') check(prep === plan!.preparationRequired && run.completedWork === run.requiredWork, 'Completed custom training skipped architecture work.');
 }
 export function assertModelDesignInheritance(state: GameState): void {
   for (const model of Object.values(state.slices.models.versions)) {
