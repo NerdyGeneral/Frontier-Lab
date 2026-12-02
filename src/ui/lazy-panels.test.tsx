@@ -7,7 +7,7 @@ import { BusinessPanel, ModelCorpusComparison, StudioCampus, StudioReleaseDesk, 
 import { CompanyFinanceWorkspace } from './finance-workspace';
 
 const noAction = () => assert.fail('Rendering must not invoke a player action');
-const game = createInitialState(CONTENT, 'release');
+const game = createInitialState(CONTENT);
 
 // Tests share one process per file, so the "before loading" checks run first.
 test('a panel whose code has not loaded renders an accessible placeholder in its own section', () => {

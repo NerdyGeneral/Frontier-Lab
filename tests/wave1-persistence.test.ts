@@ -110,6 +110,23 @@ test('a file saved by an earlier or later version is refused with a plain explan
   if (!newer.ok) assert.match(newer.error, /different version/);
 });
 
+test('a lab saved by the first 1.0.0-alpha.1 package still opens', () => {
+  // Those packages stored the rule set on the campaign; the field no longer exists.
+  const envelope = JSON.parse(serializeState(createInitialState()));
+  envelope.state.slices.campaign.rules = 'release';
+  envelope.checksum = canonicalStateHash(envelope.state);
+  const opened = deserializeState(JSON.stringify(envelope));
+  assert.ok(opened.ok, opened.ok ? '' : opened.error);
+  if (opened.ok) {
+    assert.equal(Object.hasOwn(opened.state.slices.campaign, 'rules'), false);
+    assert.deepEqual(opened.state, createInitialState());
+  }
+  // Any other value was never written by a 1.0 build and is refused.
+  envelope.state.slices.campaign.rules = 'classic';
+  envelope.checksum = canonicalStateHash(envelope.state);
+  assert.equal(deserializeState(JSON.stringify(envelope)).ok, false);
+});
+
 test('empty, corrupt and unknown-version stored bytes block automatic replacement and remain exportable', () => {
   const future = JSON.parse(storedForm(createInitialState()));
   future.schemaVersion = 99;

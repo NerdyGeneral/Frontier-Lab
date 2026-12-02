@@ -100,6 +100,9 @@ function parseSnapshot(text: string, content: GameContent): SnapshotResult {
     if (data?.format !== 'frontier-lab') return { ok: false, error: 'This snapshot format is not supported by this build.' };
     if (typeof data.checksum !== 'string' || canonicalStateHash(data.state) !== data.checksum) return { ok: false, error: 'The snapshot checksum does not match. Your current company has not changed.' };
     if (data.schemaVersion !== SCHEMA_VERSION || data.contentVersion !== content.version) return { ok: false, error: isOlderVersion(data.contentVersion, content.version) ? OLD_SAVE_MESSAGE : 'This save was made by a different version of the game and cannot be opened by this build.' };
+    // The first 1.0.0-alpha.1 packages wrote the rule set into each campaign. There is only
+    // one rule set now, so a lab saved by those packages has the field dropped as it loads.
+    if (data.state?.slices?.campaign?.rules === 'release') delete data.state.slices.campaign.rules;
     const errors = validateState(data.state, content); if (errors.length) return { ok: false, error: errors[0].message };
     return { ok: true, state: rememberValid(data.state as GameState, content) };
   } catch { return { ok: false, error: 'This file is not a valid Frontier Lab snapshot.' }; }
