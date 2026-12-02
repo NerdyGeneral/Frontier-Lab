@@ -58,8 +58,14 @@ export interface CampaignBotOptions {
 export interface RecordSize { path: string; size: number }
 export interface WeekSample {
   week: number;
-  /** Median wall time of advanceWeek over the weeks since the previous sample. */
+  /**
+   * Median CPU time (user + system) of advanceWeek over the weeks since the
+   * previous sample. CPU time, unlike wall time, barely moves when other
+   * processes compete for the machine.
+   */
   tickMs: number;
+  /** Median wall time of advanceWeek over the same weeks, for reports. */
+  wallTickMs: number;
   /** Length of the text serializeState returns. */
   saveChars: number;
   /** gzip-compressed length of that text (what a compressed store would hold). */
@@ -87,8 +93,10 @@ export interface BotRun {
   stopped?: { week: number; reason: string };
   bankruptWeek?: number;
   samples: WeekSample[];
-  /** Wall time of every advanceWeek call, in order. */
+  /** CPU time (user + system) of every advanceWeek call, in order. */
   tickMs: number[];
+  /** Wall time of every advanceWeek call, in order. */
+  wallTickMs: number[];
   systems: Record<string, SystemStats>;
   /** Commands that applied, by kind: which parts of the game the bot reached. */
   appliedByKind: Record<string, number>;
@@ -791,15 +799,17 @@ export class CampaignBot {
   }
 
   play(weeks: number): BotRun {
-    const tickMs: number[] = [], samples: WeekSample[] = [];
+    const tickMs: number[] = [], wallTickMs: number[] = [], samples: WeekSample[] = [];
     let stopped: BotRun['stopped'];
     if (this.week === 0) this.opening();
     const target = this.week + weeks;
     while (this.week < target) {
       if (this.week > 0) this.decide();
-      const started = performance.now();
+      const started = performance.now(), cpuStarted = process.cpuUsage();
       const result = advanceWeek(this.state, CONTENT, undefined, this.options.recover === undefined ? {} : { recover: this.options.recover });
-      tickMs.push(performance.now() - started);
+      const cpu = process.cpuUsage(cpuStarted);
+      wallTickMs.push(performance.now() - started);
+      tickMs.push((cpu.user + cpu.system) / 1000);
       if (!result.accepted) { stopped = { week: this.week + 1, reason: result.reason?.message ?? 'The week could not finish.' }; break; }
       if (result.recovered) this.recoveredWeeks++;
       this.state = result.state;
@@ -808,16 +818,17 @@ export class CampaignBot {
       this.minimumCashCents = Math.min(this.minimumCashCents, this.company.cashCents);
       this.losingStreak = this.company.lastWeek.revenueCents < this.company.lastWeek.operatingExpenseCents && this.launched() ? this.losingStreak + 1 : 0;
       if (this.week % this.options.sampleEvery === 0) {
-        const sample = this.sample(tickMs.slice(-this.options.sampleEvery));
+        const sample = this.sample(tickMs.slice(-this.options.sampleEvery), wallTickMs.slice(-this.options.sampleEvery));
         samples.push(sample);
         this.options.onSample?.(sample, this);
       }
       if (this.company.bankruptWeek !== undefined) { stopped = { week: this.week, reason: 'bankrupt' }; break; }
     }
-    return { state: this.state, weeksPlayed: this.week, stopped, bankruptWeek: this.company.bankruptWeek, samples, tickMs, systems: structuredClone(this.systems), appliedByKind: { ...this.appliedByKind }, rejections: { ...this.rejections }, crises: this.crises, loans: this.loans, recoveredWeeks: this.recoveredWeeks, minimumCashCents: this.minimumCashCents };
+    return { state: this.state, weeksPlayed: this.week, stopped, bankruptWeek: this.company.bankruptWeek, samples, tickMs, wallTickMs, systems: structuredClone(this.systems), appliedByKind: { ...this.appliedByKind }, rejections: { ...this.rejections }, crises: this.crises, loans: this.loans, recoveredWeeks: this.recoveredWeeks, minimumCashCents: this.minimumCashCents };
   }
 
-  sample(window: readonly number[]): WeekSample {
+  /** `window` holds CPU times of recent ticks, `wallWindow` their wall times. */
+  sample(window: readonly number[], wallWindow: readonly number[] = window): WeekSample {
     const state = this.state;
     let saveChars = 0, saveGzipBytes = 0;
     if (!this.options.skipSaveSize) {
@@ -831,7 +842,7 @@ export class CampaignBot {
     }
     const { records, patterns } = measureRecords(state, this.options.topRecords, 4 * this.options.topRecords);
     return {
-      week: state.week, tickMs: median(window), saveChars, saveGzipBytes,
+      week: state.week, tickMs: median(window), wallTickMs: median(wallWindow), saveChars, saveGzipBytes,
       cashCents: this.company.cashCents, revenueCents: this.company.lastWeek.revenueCents, expenseCents: this.company.lastWeek.operatingExpenseCents,
       staff: this.staff().length, computeCU: (this.fleet.cloudCU + this.fleet.ownedCU) / U, activeProducts: this.offers().length,
       counts: {
