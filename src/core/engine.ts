@@ -20,7 +20,7 @@ import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { COMMAND_KINDS, assertCommandShape } from './command-shape';
 import { STUDIO_PLAN_CONFLICT_KINDS } from '../contracts/wave25-studio';
 import { getWeeklyBaseCost, reservedCash } from './selectors';
-import { drawNamed } from './random';
+import { drawOnce } from './random';
 import { canReuseReadSnapshot, createReadSnapshot } from './read-snapshot';
 import { collectResourceResult } from './resources';
 import { assertSerializableStateValue, validateState as validateStateAgainst } from './validation';
@@ -193,11 +193,7 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, mo
     const next = structuredClone(state); next.week = checkedAdd(next.week, 1); next.revision = checkedAdd(next.revision, 1);
     const facts: LedgerFact[] = [], phases: PhaseRecord[] = [], readSnapshot = createReadSnapshot();
     const resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] };
-    const contextFor = (m: DomainModule, phase: Phase): ModuleContext => freezeDeep({ week: next.week, phase, content: structuredClone(content), facts: structuredClone(facts), resources: structuredClone(resources), random: { draw: (key: string) => {
-      const draw = drawNamed(next, m.id + ':' + key);
-      next.random = draw.state.random;
-      return draw.value;
-    } } });
+    const contextFor = (m: DomainModule, phase: Phase): ModuleContext => freezeDeep({ week: next.week, phase, content: structuredClone(content), facts: structuredClone(facts), resources: structuredClone(resources), random: { draw: (key: string) => drawOnce(next.seed, m.id + ':' + key) } });
     for (const phase of PHASES) {
       const beforeFacts = facts.length, beforeEvents = next.nextId;
       const ordered = phase === 'settle' ? [...modules].sort((a, b) => Number(a.owns.includes('company')) - Number(b.owns.includes('company'))) : modules;

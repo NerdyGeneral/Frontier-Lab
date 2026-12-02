@@ -517,12 +517,15 @@ test('W0-R02: named random streams replay, survive snapshots, and remain indepen
   assert.deepEqual(nextOriginal.state.random, nextRestored.state.random);
 });
 
-test('W0-R03: module draws persist and replay only when their entire tick commits', () => {
+test('W0-R03: module draws are one-shot, replay exactly, and save nothing', () => {
+  const drawn: Record<string, number[]> = {};
   const randomModule = (id: string): DomainModule => ({
     id, owns: [], handlers: { execute: (_state, context) => {
-      const value = context.random.draw('candidate-a:attempt-1');
-      assert.ok(value >= 0 && value < 1);
-      return { messages: [{ category: 'system', message: `${id} drew ${value}` }] };
+      // A value needed afresh each week carries the week in its key.
+      const fixed = context.random.draw('candidate-a:attempt-1'), weekly = context.random.draw(`candidate-a:week-${context.week}`);
+      assert.ok(fixed >= 0 && fixed < 1);
+      (drawn[id] ??= []).push(fixed, weekly);
+      return { messages: [{ category: 'system', message: `${id} drew ${fixed} then ${weekly}` }] };
     } },
   });
   const fixture = randomModule('fixture-module-random');
@@ -531,26 +534,27 @@ test('W0-R03: module draws persist and replay only when their entire tick commit
   const before = clone(initial);
   const first = step(initial, CONTENT, modules);
   assert.deepEqual(initial, before);
-  assert.equal(first.random['fixture-module-random:candidate-a:attempt-1'].draws, 1);
+  assert.deepEqual(first.random, {}, 'one-shot draws must not be saved');
   assert.deepEqual(step(initial, CONTENT, modules), first);
 
   const restored = deserializeState(serializeState(first));
   if (!restored.ok) throw new Error(restored.error);
   const second = step(first, CONTENT, modules);
   assert.deepEqual(step(restored.state, CONTENT, modules), second);
-  assert.equal(second.random['fixture-module-random:candidate-a:attempt-1'].draws, 2);
+  assert.deepEqual(second.random, {});
+  const [fixedWeek1, weeklyWeek1] = drawn['fixture-module-random'], [fixedWeek2, weeklyWeek2] = drawn['fixture-module-random'].slice(-2);
+  assert.equal(fixedWeek2, fixedWeek1, 'the same key always gives the same value');
+  assert.notEqual(weeklyWeek2, weeklyWeek1, 'a week-qualified key gives a new value each week');
 
-  const namespaced = step(initial, CONTENT, [...modules, randomModule('fixture-other-module')]);
-  assert.equal(Object.keys(namespaced.random).length, 2);
-  assert.deepEqual(namespaced.random['fixture-module-random:candidate-a:attempt-1'], first.random['fixture-module-random:candidate-a:attempt-1']);
+  step(initial, CONTENT, [...modules, randomModule('fixture-other-module')]);
+  assert.notEqual(drawn['fixture-other-module'][0], fixedWeek1, 'each module has its own namespace');
 
   const failAfterDraw: DomainModule = {
     id: 'fixture-fails-after-draw', owns: [], handlers: { resolve: () => { throw new Error('Reject after a random draw.'); } },
   };
   const rejected = advanceWeek(first, CONTENT, [...modules, failAfterDraw]);
   assert.equal(rejected.accepted, false);
-  assert.deepEqual(rejected.state, first, 'rollback must preserve the saved random draw count as well as economic state');
-  assert.equal(first.random['fixture-module-random:candidate-a:attempt-1'].draws, 1);
+  assert.deepEqual(rejected.state, first, 'a rejected week leaves the state untouched');
 });
 
 test('W0-N01: work at token scale remains exact and safe', () => {
