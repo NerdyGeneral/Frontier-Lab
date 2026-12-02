@@ -72,3 +72,16 @@
 }
 
 .origin-picker-compact .origin-actions button { white-space: normal; }
+
+/* Old-save notice on the opening screen: aligned with the picker column. */
+.campaign-opening > .migration-note {
+  width: min(100%, 1030px); margin: 0 auto 16px; padding: 12px 16px; align-items: center;
+  border: 1px solid var(--fl-line, rgba(255, 255, 255, .14)); border-radius: 12px;
+  font-family: var(--fl-font); font-size: .9375rem; line-height: 1.45;
+}
+.campaign-opening > .migration-note p { flex: 1; margin: 0; font-size: inherit; }
+.campaign-opening > .migration-note button { min-height: 40px; padding: 0 14px; font-size: .875rem; }
+@media (max-width: 640px) {
+  .campaign-opening > .migration-note { flex-wrap: wrap; }
+  .campaign-opening > .migration-note p { flex-basis: 100%; }
+}
