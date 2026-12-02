@@ -351,9 +351,9 @@ export function validateContent(content: GameContent): string[] {
     if (validId) prerequisites.set(item.id as string, validRequires);
     if (item.parentId !== undefined) id(item.parentId, `${path}.parentId`);
   }
-  sameMembers(roots, [...CORE_IDS, 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS], 'research.core');
+  sameMembers(roots, [...CORE_IDS, 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS, ...STUDIO_RESEARCH_IDS], 'research.core');
   sameMembers(children, Object.keys(PRIORITY_PARENTS), 'research.prioritized');
-  if (research.length !== CORE_IDS.length + Object.keys(PRIORITY_PARENTS).length + 6 + DESIGN_RESEARCH_IDS.length + CUSTOMIZATION_RESEARCH_IDS.length + AI_SYSTEM_RESEARCH_IDS.length) fail('research', 'missing or extra research programs');
+  if (research.length !== CORE_IDS.length + Object.keys(PRIORITY_PARENTS).length + 6 + DESIGN_RESEARCH_IDS.length + CUSTOMIZATION_RESEARCH_IDS.length + AI_SYSTEM_RESEARCH_IDS.length + STUDIO_RESEARCH_IDS.length) fail('research', 'missing or extra research programs');
   for (const [researchId, item] of researchMap) {
     const requires = prerequisites.get(researchId) ?? [];
     for (const prerequisite of requires) {
