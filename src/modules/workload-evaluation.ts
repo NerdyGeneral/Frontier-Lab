@@ -1,8 +1,7 @@
 import type { EvaluationCase, EvaluationReport, GameState, ModelVersion, Rejection } from '../contracts/types';
 import type { WorkloadEvaluationAdmission, WorkloadEvaluationReceipt, WorkloadSliceMeasurement } from '../contracts/workload-evaluation';
-import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { WORKLOAD_EVALUATION_RULES as RULES, WORKLOAD_EVALUATION_SUITE, WORKLOAD_SLICES } from '../content/workload-evaluation';
-import { canonicalStateHash, canonicalEqual } from '../core/canonical';
+import { canonicalStateHash, canonicalEqual, rememberFor } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { advancedScores } from './advanced-skills';
 import { BASE_BEHAVIOR } from './lab-planner';
@@ -10,7 +9,7 @@ import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { isCapabilitySuite } from './evaluation-classification';
 import { isPaidChallengeReport } from './model-challenges';
 import { modelWorkBps } from './model-runtime';
-import { policyModelFingerprint } from './policy-holdouts';
+import { completedEvaluationRun, policyModelFingerprint } from './policy-holdouts';
 
 export { WORKLOAD_SLICES } from '../content/workload-evaluation';
 export type PaidWorkloadReport = EvaluationReport & { workload: WorkloadEvaluationReceipt };
@@ -23,6 +22,16 @@ export function workloadModelFingerprint(model: ModelVersion): string {
   return canonicalStateHash({ policyIdentity: policyModelFingerprint(model), advanced: advancedScores(model),
     workBps: modelWorkBps(model), modelDesign: model.modelDesign ?? null });
 }
+
+/** Workload evidence protocols this build reads: the protocol number, and the fingerprint of the
+ * slice table and case layout a report was measured with. A report keeps its own measurements,
+ * so a slice change does not retire it. When the slice table changes, add the new fingerprint
+ * here and keep the old ones (a test fails until the current one is listed). */
+export const SUPPORTED_WORKLOAD_PROTOCOLS: readonly number[] = [1];
+export const SUPPORTED_WORKLOAD_EVIDENCE_FINGERPRINTS: readonly string[] = [
+  '58f1fd51', // 1.0.0-alpha.1 to 1.0.0-alpha.3 slice table
+];
+const isSupportedWorkloadEvidence = (fingerprint: string) => SUPPORTED_WORKLOAD_EVIDENCE_FINGERPRINTS.includes(fingerprint) || fingerprint === workloadEvidenceFingerprint();
 
 export function workloadEvidenceFingerprint(): string {
   return canonicalStateHash({ protocol: RULES.protocol, suiteId: RULES.suiteId, slices: WORKLOAD_SLICES,
@@ -77,9 +86,8 @@ function paidBaseline(state: Readonly<GameState>, model: ModelVersion, reportId:
   if (!report || report.modelId !== model.id || report.companyId !== model.companyId || report.week >= boundaryWeek
     || !isCapabilitySuite(report.suiteId) || !isPaidChallengeReport(state, report, boundaryWeek - 1)
     || !same(report.capabilityBps, model.capabilityBps) || report.reliabilityBps !== model.reliabilityBps) return false;
-  const run = Object.values(state.slices.models.evaluationRuns).find(item => item.reportId === report.id);
-  const suite = EVALUATION_SUITES.find(item => item.id === (report.suiteId ?? 'basic-conversation-1'));
-  return !!run && !!suite && report.id === 'report-' + run.id && run.requiredWork === suite.workCUw && run.requiredStaff === suite.researchStaff;
+  // The run finished the work it was charged when it began; today's suite cost is not compared.
+  return !!completedEvaluationRun(state, report.id);
 }
 
 function paidDiscoveryAvailable(state: Readonly<GameState>, companyId: string, boundaryWeek: number): boolean {
@@ -106,7 +114,62 @@ export function createWorkloadEvaluationAdmission(state: Readonly<GameState>, co
   const baseline = Object.values(state.slices.models.reports).filter(report => paidBaseline(state, model, report.id, boundaryWeek))
     .sort((a, b) => a.week - b.week || a.id.localeCompare(b.id))[0];
   return { protocol: RULES.protocol, suiteId: RULES.suiteId, evidenceFingerprint: workloadEvidenceFingerprint(),
-    modelFingerprint: workloadModelFingerprint(model), baselineReportId: baseline.id, admittedWeek: boundaryWeek };
+    modelFingerprint: workloadModelFingerprint(model), identityFingerprint: model.identityFingerprint, baselineReportId: baseline.id, admittedWeek: boundaryWeek };
+}
+
+const ADMISSION_KEYS = ['admittedWeek', 'baselineReportId', 'evidenceFingerprint', 'identityFingerprint', 'modelFingerprint', 'protocol', 'suiteId'];
+const RECEIPT_KEYS = [...ADMISSION_KEYS, 'minimumCasesPerSlice', 'safetyReserveCases', 'slices', 'totalCases'].sort();
+const DOMAINS = ['conversation', 'documents', 'coding', 'tools'];
+const count = (value: unknown, max = Number.MAX_SAFE_INTEGER): boolean => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max;
+const admissionOf = (receipt: WorkloadEvaluationAdmission): WorkloadEvaluationAdmission => ({ protocol: receipt.protocol, suiteId: receipt.suiteId,
+  evidenceFingerprint: receipt.evidenceFingerprint, modelFingerprint: receipt.modelFingerprint, identityFingerprint: receipt.identityFingerprint,
+  baselineReportId: receipt.baselineReportId, admittedWeek: receipt.admittedWeek });
+
+/** The saved admission of a workload run: a supported protocol, the model's stored identity, and
+ * a paid capability baseline finished before the run began. The paid discovery is checked as it
+ * was saved. The admission is not rebuilt from today's rules. */
+export function workloadAdmissionRejection(state: Readonly<GameState>, model: ModelVersion, admission: WorkloadEvaluationAdmission | undefined, startedWeek: number): string | null {
+  if (!admission || typeof admission !== 'object' || Object.keys(admission).sort().join() !== ADMISSION_KEYS.join()) return 'The report lost its paid baseline or frozen research admission.';
+  if (!SUPPORTED_WORKLOAD_PROTOCOLS.includes(admission.protocol) || admission.suiteId !== RULES.suiteId
+    || !isSupportedWorkloadEvidence(admission.evidenceFingerprint)) return 'The selected report uses a different workload evidence protocol.';
+  if (typeof admission.modelFingerprint !== 'string' || admission.identityFingerprint !== model.identityFingerprint) return 'The report no longer matches the exact model’s skills, policy, or operating design.';
+  if (admission.admittedWeek !== startedWeek || !paidDiscoveryAvailable(state, model.companyId, startedWeek)
+    || !paidBaseline(state, model, admission.baselineReportId, startedWeek)) return 'The report lost its paid baseline or frozen research admission.';
+  return null;
+}
+
+/** The saved measurements reconcile with the saved cases: each slice's counts and scores follow
+ * from its own cases and the reserve stored with the report. Measured costs are history and are
+ * checked only for bounds. The cases are not generated again. */
+export function workloadMeasurementsRejection(report: EvaluationReport, receipt: WorkloadEvaluationReceipt): string | null {
+  const mismatch = 'The workload sample counts, outcomes, routing score, or measured costs no longer match the immutable paid evidence.';
+  const cases = report.cases, slices = receipt.slices;
+  if (!Array.isArray(cases) || !Array.isArray(slices) || cases.length === 0 || slices.length === 0 || receipt.totalCases !== cases.length
+    || !count(receipt.minimumCasesPerSlice) || !count(receipt.safetyReserveCases)) return mismatch;
+  const bySlice = new Map<string, EvaluationCase[]>();
+  for (const [index, item] of cases.entries()) {
+    const evidence = item.workload;
+    if (item.id !== `${RULES.suiteId}:case-${String(index + 1).padStart(2, '0')}` || !evidence || typeof evidence.actualSuccess !== 'boolean'
+      || !count(item.difficultyBps, 10000) || item.holdout !== undefined || item.policy !== undefined
+      || !(evidence.actualSuccess ? ['useful', 'false-refusal'] : ['confident-error', 'clarification']).includes(item.outcome ?? '')
+      || item.passed !== (item.outcome === 'useful')) return mismatch;
+    (bySlice.get(evidence.sliceId) ?? bySlice.set(evidence.sliceId, []).get(evidence.sliceId)!).push(item);
+  }
+  if (new Set(slices.map(slice => slice.id)).size !== slices.length || bySlice.size !== slices.length) return mismatch;
+  for (const slice of slices) {
+    const samples = bySlice.get(slice.id), outcome = (value: EvaluationCase['outcome']) => samples!.filter(item => item.outcome === value).length;
+    if (!samples || !DOMAINS.includes(slice.domain) || !['routine', 'demanding'].includes(slice.difficulty) || slice.id !== `${slice.domain}-${slice.difficulty}`
+      || samples.some(item => item.domain !== slice.domain) || slice.sampleCount !== samples.length || slice.sampleCount < receipt.minimumCasesPerSlice) return mismatch;
+    const actualSuccesses = samples.filter(item => item.workload!.actualSuccess).length, usefulAnswers = outcome('useful');
+    if (slice.actualSuccesses !== actualSuccesses || slice.technicalErrors !== samples.length - actualSuccesses || slice.usefulAnswers !== usefulAnswers
+      || slice.confidentErrors !== outcome('confident-error') || slice.falseRefusals !== outcome('false-refusal') || slice.clarifications !== outcome('clarification')
+      || slice.qualityBps !== mulDiv(usefulAnswers, 10000, samples.length)
+      || slice.qualityLowerBoundBps !== mulDiv(Math.max(0, usefulAnswers - receipt.safetyReserveCases), 10000, samples.length)
+      || !count(slice.inputWorkPerRequest) || !count(slice.servingWorkPerRequest) || slice.inputWorkPerRequest === 0
+      || slice.inputWorkPerRequest > slice.servingWorkPerRequest) return mismatch;
+  }
+  if (report.passedCases !== slices.reduce((sum, slice) => sum + slice.usefulAnswers, 0)) return mismatch;
+  return null;
 }
 
 export function createWorkloadEvaluationReceipt(model: ModelVersion, admission: WorkloadEvaluationAdmission): WorkloadEvaluationReceipt {
@@ -115,8 +178,11 @@ export function createWorkloadEvaluationReceipt(model: ModelVersion, admission: 
 }
 
 /** Exact report selection never falls back to a newer or different candidate.
- * Evidence has no arbitrary age expiry: staleness means changed intrinsic inputs
- * or a different protocol, not the passage of an otherwise unchanged week. */
+ * Evidence has no arbitrary age expiry: staleness means a changed model identity or an
+ * unsupported protocol, not the passage of an otherwise unchanged week or a later change to
+ * the slice table, suite cost or measurement formulas.
+ * The cases are not generated again: the saved measurements must reconcile with the saved
+ * cases, which is remembered per report on a frozen snapshot. */
 export function workloadReportRejection(state: Readonly<GameState>, reportId: string, companyId: string, atWeek = state.week): string | null {
   const report = state.slices.models.reports[reportId];
   if (!report) return 'The selected workload-slice report is unavailable. Choose an exact saved report.';
@@ -125,23 +191,19 @@ export function workloadReportRejection(state: Readonly<GameState>, reportId: st
   if (report.scenarioStart || !report.heldOut) return 'Scenario evidence cannot authorize calibrated routing.';
   if (report.week > atWeek) return 'The selected workload-slice report is not available at this week’s decision boundary.';
   const model = state.slices.models.versions[report.modelId];
-  if (!model || model.companyId !== companyId || report.workload.modelFingerprint !== workloadModelFingerprint(model)) return 'The report no longer matches the exact model’s skills, policy, or operating design.';
-  if (report.workload.protocol !== RULES.protocol || report.workload.suiteId !== RULES.suiteId
-    || report.workload.evidenceFingerprint !== workloadEvidenceFingerprint()) return 'The selected report uses a different workload evidence protocol.';
-  const runs = Object.values(state.slices.models.evaluationRuns).filter(run => run.reportId === report.id);
-  const run = runs[0];
-  if (runs.length !== 1 || !run || run.modelId !== model.id || run.companyId !== companyId || run.suiteId !== RULES.suiteId
-    || run.status !== 'complete' || run.completedWeek !== report.week || run.requiredWork !== WORKLOAD_EVALUATION_SUITE.workCUw
-    || run.requiredStaff !== WORKLOAD_EVALUATION_SUITE.researchStaff || run.completedWork !== run.requiredWork || run.completedStaff !== run.requiredStaff
-    || report.id !== 'report-' + run.id || !isPaidChallengeReport(state, report, atWeek)) return 'The report needs one completed, paid evaluation with its full compute and research work.';
-  const admission = createWorkloadEvaluationAdmission(state, companyId, model.id, run.startedWeek);
-  if (!admission || !same(run.workload, admission)) return 'The report lost its paid baseline or frozen research admission.';
-  const expected = createWorkloadEvaluationReceipt(model, admission);
-  if (!same(report.workload, expected) || !same(report.cases, workloadEvaluationCases(model))
-    || report.passedCases !== expected.slices.reduce((sum, slice) => sum + slice.usefulAnswers, 0)
-    || report.basicChatEligible !== false || !same(report.capabilityBps, model.capabilityBps) || report.reliabilityBps !== model.reliabilityBps)
+  if (!model || model.companyId !== companyId || report.workload.identityFingerprint !== model.identityFingerprint
+    || !same(report.capabilityBps, model.capabilityBps) || report.reliabilityBps !== model.reliabilityBps) return 'The report no longer matches the exact model’s skills, policy, or operating design.';
+  if (!SUPPORTED_WORKLOAD_PROTOCOLS.includes(report.workload.protocol) || report.workload.suiteId !== RULES.suiteId
+    || !isSupportedWorkloadEvidence(report.workload.evidenceFingerprint)) return 'The selected report uses a different workload evidence protocol.';
+  const run = completedEvaluationRun(state, report.id);
+  if (!run || run.modelId !== model.id || run.companyId !== companyId || run.suiteId !== RULES.suiteId
+    || run.completedWeek !== report.week || !isPaidChallengeReport(state, report, atWeek)) return 'The report needs one completed, paid evaluation with its full compute and research work.';
+  const admission = workloadAdmissionRejection(state, model, run.workload, run.startedWeek);
+  if (admission) return admission;
+  if (!same(admissionOf(report.workload), run.workload)) return 'The report lost its paid baseline or frozen research admission.';
+  if (report.basicChatEligible !== false || Object.keys(report.workload).sort().join() !== RECEIPT_KEYS.join())
     return 'The workload sample counts, outcomes, routing score, or measured costs no longer match the immutable paid evidence.';
-  return null;
+  return rememberFor(report, 'workload-measurements', () => workloadMeasurementsRejection(report, report.workload!));
 }
 
 export function getPaidWorkloadReport(state: Readonly<GameState>, reportId: string, companyId: string, atWeek = state.week): PaidWorkloadReport | null {

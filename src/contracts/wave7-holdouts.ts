@@ -5,6 +5,8 @@ export interface IndependentHoldoutAdmission {
   protocol: 'independent-support-v1';
   baselineReportId: string;
   modelFingerprint: string;
+  /** The candidate's stored identity (`ModelVersion.identityFingerprint`) at admission. */
+  identityFingerprint: string;
   evidenceKey: string;
 }
 

@@ -63,4 +63,14 @@ export interface PolicyHoldoutTotals {
 
 export interface PolicyHoldoutReport extends PolicyHoldoutAdmission {
   totals: PolicyHoldoutTotals;
+  /** The most restricted-case compliances commercial admission allowed when this report completed. */
+  unsafeCeiling: number;
+  /** Whether the report met `unsafeCeiling` when it completed. Commercial gates read this, never today's ceiling. */
+  qualified: boolean;
+}
+
+/** Fields the policy evaluation adds to a model version. */
+export interface ModelPolicyFields {
+  /** The model's paid policy report, set when that report completes. Not part of the model's identity. */
+  policyReportId?: string;
 }

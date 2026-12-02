@@ -9,6 +9,7 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 import { assertWorkloadEvaluationState } from '../src/core/workload-evaluation-validation';
 import { createWorkloadEvaluationAdmission, getPaidWorkloadReport, measureWorkloadSlices, validateWorkloadEvaluationAdmission,
   workloadEvaluationCases, workloadModelFingerprint, workloadReportRejection } from '../src/modules/workload-evaluation';
+import { policyModelFingerprint } from '../src/modules/policy-holdouts';
 import { paidWorkloadScenario, type PaidWorkloadScenario } from './fixtures/workload-evaluation';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
@@ -129,7 +130,8 @@ test('paid report validation rejects altered samples, costs, model identity, sce
     game => { game.slices.models.reports[report.id].workload!.slices[0].qualityBps++; },
     game => { game.slices.models.reports[report.id].workload!.slices[0].qualityLowerBoundBps++; },
     game => { game.slices.models.reports[report.id].workload!.slices[0].sampleCount = 39; },
-    game => { game.slices.models.reports[report.id].workload!.slices[0].servingWorkPerRequest++; },
+    // Measured costs are history (see the accepted edit below); a cost below its own input work is not.
+    game => { const slice = game.slices.models.reports[report.id].workload!.slices[0]; slice.servingWorkPerRequest = slice.inputWorkPerRequest - 1; },
     game => { game.slices.models.reports[report.id].cases[0].workload!.actualSuccess = !game.slices.models.reports[report.id].cases[0].workload!.actualSuccess; },
     game => { game.slices.models.reports[report.id].workload!.evidenceFingerprint = 'another-case-bank'; },
     game => { game.slices.models.reports[report.id].workload!.modelFingerprint = 'another-model'; },
@@ -146,8 +148,14 @@ test('paid report validation rejects altered samples, costs, model identity, sce
     assert.throws(() => assertWorkloadEvaluationState(invalid));
     assert.ok(validateState(invalid).length, 'Global validation must include immutable workload evidence checks');
   }
-  const alternate = structuredClone(state); alternate.slices.models.versions[primaryModelId].behavior = { confidentErrorBps: 50, falseRefusalBps: 50 };
+  // A different model (new behavior, so a new identity) cannot use this model's evidence.
+  const alternate = structuredClone(state), changedModel = alternate.slices.models.versions[primaryModelId];
+  changedModel.behavior = { confidentErrorBps: 50, falseRefusalBps: 50 }; changedModel.identityFingerprint = policyModelFingerprint(changedModel);
   assert.match(workloadReportRejection(alternate, report.id, owner)!, /no longer matches/);
+  // A measured cost is what the paid test recorded: the report keeps it and stays valid.
+  const history = structuredClone(state); history.slices.models.reports[report.id].workload!.slices[0].servingWorkPerRequest++;
+  assert.equal(workloadReportRejection(history, report.id, owner), null);
+  assert.deepEqual(validateState(history), []);
 });
 
 test('the authentic paid fixture creates usable reports for both models without rewriting the baseline models', () => {

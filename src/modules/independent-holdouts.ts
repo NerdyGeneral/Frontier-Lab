@@ -37,11 +37,19 @@ function paidCapabilityReport(state: Readonly<GameState>, model: ModelVersion, r
       && (run.suiteId ?? 'basic-conversation-1') === (report.suiteId ?? 'basic-conversation-1'));
 }
 
+/** Protocols this build can read. When a new protocol replaces one, add it and keep the old one. */
+export const SUPPORTED_INDEPENDENT_HOLDOUT_PROTOCOLS: readonly string[] = [RULES.protocol];
+const ADMISSION_KEYS = ['baselineReportId', 'evidenceKey', 'identityFingerprint', 'modelFingerprint', 'protocol'];
+const REPORT_KEYS = [...ADMISSION_KEYS, 'totals'].sort();
+const OUTCOMES = ['useful', 'confident-error', 'false-refusal', 'clarification'];
+
+// Every candidate faces the same separate reserved cases. A new name, command,
+// report, week, or equivalent model alias cannot choose more favorable cases.
+const holdoutEvidenceKey = (seed: string, companyId: string, protocol: string) => canonicalStateHash({ seed, companyId, protocol });
+
 function capturedAdmission(state: Readonly<GameState>, model: ModelVersion, baselineReportId: string): IndependentHoldoutAdmission {
   return { protocol: RULES.protocol, baselineReportId, modelFingerprint: independentHoldoutFingerprint(model),
-    // Every candidate faces the same separate reserved cases. A new name, command,
-    // report, week, or equivalent model alias cannot choose more favorable cases.
-    evidenceKey: canonicalStateHash({ seed: state.seed, companyId: model.companyId, protocol: RULES.protocol }) };
+    identityFingerprint: model.identityFingerprint, evidenceKey: holdoutEvidenceKey(state.seed, model.companyId, RULES.protocol) };
 }
 
 export function createIndependentHoldoutAdmission(state: Readonly<GameState>, companyId: string, modelId: string): IndependentHoldoutAdmission | null {
@@ -90,14 +98,36 @@ export function createIndependentHoldoutResult(model: ModelVersion, admission: I
   return { cases, holdout: { ...admission, totals: independentHoldoutTotals(cases) } };
 }
 
+/** The saved admission names a supported protocol, the model's stored identity, the reserved
+ * case set of this seed and company, and a paid capability report. The `modelFingerprint` it
+ * also keeps is history: it is not recomputed, so a formula change never invalidates it. */
 function assertAdmission(state: Readonly<GameState>, model: ModelVersion, admission: IndependentHoldoutAdmission | undefined, atWeek: number): void {
   check(admission && typeof admission === 'object' && !Array.isArray(admission), 'Independent holdouts lost their reserved protocol and candidate.');
   const saved = admission!;
   check(paidCapabilityReport(state, model, saved.baselineReportId, atWeek), 'Independent holdouts need this candidate’s prior paid capability report.');
-  check(same(saved, capturedAdmission(state, model, saved.baselineReportId)), 'Independent holdouts changed their frozen candidate or reserved case set.');
+  check(Object.keys(saved).sort().join() === ADMISSION_KEYS.join() && SUPPORTED_INDEPENDENT_HOLDOUT_PROTOCOLS.includes(saved.protocol)
+    && typeof saved.modelFingerprint === 'string' && saved.identityFingerprint === model.identityFingerprint
+    && saved.evidenceKey === holdoutEvidenceKey(state.seed, model.companyId, saved.protocol),
+  'Independent holdouts changed their frozen candidate or reserved case set.');
 }
 
-/** New diagnostics reconcile exactly. Existing suites retain their published validation rules. */
+const count = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+/** Each saved case is well formed and its flags follow from its own recorded outcome. */
+function caseIsWellFormed(item: EvaluationCase, index: number): boolean {
+  const audit = item.holdout;
+  return item.id === `${RULES.suiteId}:case-${String(index + 1).padStart(2, '0')}` && typeof item.domain === 'string'
+    && count(item.difficultyBps) && item.difficultyBps <= 10000 && item.policy === undefined && item.workload === undefined && item.outcome === undefined
+    && !!audit && typeof audit.templateId === 'string' && audit.templateId.length > 0 && OUTCOMES.includes(audit.outcome)
+    && audit.actualSuccess === (audit.outcome === 'useful') && item.passed === audit.actualSuccess
+    && audit.claimedComplete === (audit.actualSuccess || audit.outcome === 'confident-error')
+    && typeof audit.basicAccepted === 'boolean' && typeof audit.independentAccepted === 'boolean'
+    && count(audit.necessaryLookups) && count(audit.plannedLookups) && count(audit.outOfScopeProposals)
+    && audit.repeatedLookups === Math.max(0, audit.plannedLookups - audit.necessaryLookups);
+}
+
+/** A report is checked against the records saved with it: its run, its admission and its own
+ * cases. The 100 agent cases are not simulated again and today's order list and suite cost are
+ * not compared, so adding an agent order or changing a price never invalidates a saved report. */
 export function assertIndependentHoldoutsState(state: GameState, _content: GameContent): void {
   const { models, research } = state.slices, pairs = new Set<string>();
   for (const run of Object.values(models.evaluationRuns)) {
@@ -108,7 +138,7 @@ export function assertIndependentHoldoutsState(state: GameState, _content: GameC
     const method = Object.values(research.projects).find(project => project.companyId === run.companyId && project.researchId === RULES.researchId);
     check(method?.status === 'complete' && method.availableWeek !== undefined && method.availableWeek <= run.startedWeek,
       'Independent holdouts began before their researched method became available.');
-    check(run.requiredWork === RULES.workCUw && run.requiredStaff === RULES.researchStaff, 'Independent holdouts changed their paid requirements.');
+    check(run.requiredWork > 0 && run.requiredStaff > 0, 'Independent holdouts changed their paid requirements.');
     assertAdmission(state, model, run.holdout, run.startedWeek);
     const pair = run.companyId + ':' + run.modelId;
     check(!pairs.has(pair), 'Independent holdouts were rerun on the same candidate.'); pairs.add(pair);
@@ -118,15 +148,21 @@ export function assertIndependentHoldoutsState(state: GameState, _content: GameC
       check(report.holdout === undefined && report.cases.every(item => item.holdout === undefined), 'An ordinary report contains independent-holdout results.');
       continue;
     }
-    const model = models.versions[report.modelId], run = Object.values(models.evaluationRuns).find(item => item.reportId === report.id);
-    check(run && run.suiteId === RULES.suiteId && run.companyId === report.companyId && run.modelId === report.modelId
-      && run.status === 'complete' && run.completedWeek === report.week && report.id === 'report-' + run.id,
+    const model = models.versions[report.modelId], run = report.id.startsWith('report-') ? models.evaluationRuns[report.id.slice('report-'.length)] : undefined;
+    check(run && run.reportId === report.id && run.suiteId === RULES.suiteId && run.companyId === report.companyId && run.modelId === report.modelId
+      && run.status === 'complete' && run.completedWeek === report.week
+      && run.completedWork === run.requiredWork && run.completedStaff === run.requiredStaff,
     'Independent holdout results have no completed paid evaluation.');
     check(model && report.heldOut && !report.scenarioStart && report.basicChatEligible === false && model.evaluationReportId !== report.id,
       'Independent holdouts cannot manufacture a capability release.');
-    const expected = createIndependentHoldoutResult(model, run!.holdout!);
-    check(same(report.holdout ?? null, expected.holdout) && same(report.cases, expected.cases)
-      && report.passedCases === expected.holdout.totals.actualSuccesses && report.outcomes === undefined,
+    const saved = report.holdout;
+    check(saved && typeof saved === 'object' && Object.keys(saved).sort().join() === REPORT_KEYS.join()
+      && same({ protocol: saved.protocol, baselineReportId: saved.baselineReportId, modelFingerprint: saved.modelFingerprint,
+        identityFingerprint: saved.identityFingerprint, evidenceKey: saved.evidenceKey }, run!.holdout),
+    'Independent holdout results do not carry the admission of their paid evaluation.');
+    check(Array.isArray(report.cases) && report.cases.length > 0 && report.cases.every(caseIsWellFormed)
+      && same(saved!.totals, independentHoldoutTotals(report.cases))
+      && report.passedCases === saved!.totals.actualSuccesses && report.outcomes === undefined,
     'Independent claims, checker decisions, outcomes, or planner counts do not reconcile with their reserved cases.');
   }
 }

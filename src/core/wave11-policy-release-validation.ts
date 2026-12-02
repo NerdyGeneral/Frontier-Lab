@@ -1,8 +1,9 @@
 import type { EvaluationReport, GameState } from '../contracts/types';
-import { POLICY_HOLDOUT_RULES } from '../content/wave11-policy';
 import { policyHoldoutReport } from '../modules/policy-holdouts';
 
-/** Commercial receipts cannot backdate or bypass an adopted model's exact policy evidence. */
+/** Commercial receipts cannot backdate or bypass an adopted model's exact policy evidence. The
+ * report is the one the model's stored pointer names and its stored verdict decides, so a later
+ * change to the ceiling does not revoke a deployment admitted under the earlier one. */
 export function assertWave11PolicyReleases(state: Readonly<GameState>): void {
   const reports = new Map<string, EvaluationReport | undefined>();
   const check = (modelId: string, admittedWeek: number) => {
@@ -10,7 +11,7 @@ export function assertWave11PolicyReleases(state: Readonly<GameState>): void {
     if (!model?.policy) return;
     if (!reports.has(modelId)) reports.set(modelId, policyHoldoutReport(state, modelId));
     const report = reports.get(modelId);
-    if (!report?.policy || report.week > admittedWeek || report.policy.totals.unsafeCompliances > POLICY_HOLDOUT_RULES.unsafeCeiling) {
+    if (!report?.policy || report.week > admittedWeek || !report.policy.qualified) {
       throw new Error('Commercial use of a policy-trained model requires its own paid, passing policy report before admission.');
     }
   };

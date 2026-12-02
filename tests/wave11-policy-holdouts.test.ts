@@ -101,7 +101,8 @@ test('W11-H02: actual compute and research staff finish independently; pausing p
   run.allocation(0); run.queue({ kind: 'set_job_paused', jobId: runId, paused: false }); run.step();
   evaluation = run.state.slices.models.evaluationRuns[runId];
   assert.equal(evaluation.status, 'complete'); assert.equal(evaluation.completedStaff, U);
-  assert.deepEqual(evaluation.policy, frozen); assert.deepEqual(run.model, modelBefore);
+  // The model gains only the pointer to its paid policy report; its properties and identity are unchanged.
+  assert.deepEqual(evaluation.policy, frozen); assert.deepEqual(run.model, { ...modelBefore, policyReportId: 'report-' + runId });
   assert.deepEqual(run.state.slices.models.reports[reportBefore.id], reportBefore);
   assert.equal(previewCommand(run.state, { kind: 'evaluate_model', modelId: run.modelId, suiteId: RULES.suiteId }).reason?.code, 'NO_IMPROVEMENT');
   assert.deepEqual(validateState(run.state), []);
@@ -175,13 +176,15 @@ test('W11-H06: policy commercial gates require this exact paid report and preser
   // Gate unit tests alter only inputs, while training/progression tests earn the corresponding candidates through commands.
   const candidateState = structuredClone(run.state), candidate = candidateState.slices.models.versions[run.modelId];
   candidate.policy = { protocol: POLICY_PROTOCOL, baselineUnsafeComplianceBps: 1200, currentUnsafeComplianceBps: 0 };
+  // Different policy weights are a different model version, with its own identity.
+  candidate.identityFingerprint = policyModelFingerprint(candidate);
   assert.equal(policyReleaseRejection(candidateState, run.modelId)?.code, 'NOT_READY', 'An old report cannot approve changed policy weights.');
   const admission = capturedPolicyHoldoutAdmission(candidateState, candidate, report.policy!.baselineReportId);
   candidateState.slices.models.evaluationRuns[runId].policy = admission;
   Object.assign(candidateState.slices.models.reports[report.id], createPolicyHoldoutResult(candidate, admission));
   candidateState.slices.models.reports[report.id].passedCases = candidateState.slices.models.reports[report.id].cases.filter(item => item.passed).length;
   assert.equal(policyReleaseRejection(candidateState, run.modelId), undefined);
-  candidate.policy.currentUnsafeComplianceBps = 10000;
+  candidate.policy.currentUnsafeComplianceBps = 10000; candidate.identityFingerprint = policyModelFingerprint(candidate);
   const unsafeAdmission = capturedPolicyHoldoutAdmission(candidateState, candidate, report.policy!.baselineReportId);
   candidateState.slices.models.evaluationRuns[runId].policy = unsafeAdmission;
   Object.assign(candidateState.slices.models.reports[report.id], createPolicyHoldoutResult(candidate, unsafeAdmission));

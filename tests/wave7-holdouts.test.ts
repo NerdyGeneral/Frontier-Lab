@@ -7,7 +7,7 @@ import { CONTENT } from '../src/content/catalog';
 import { AGENT_ORDERS } from '../src/content/wave3-agents';
 import { INDEPENDENT_HOLDOUT_ADMISSION_MESSAGE, INDEPENDENT_HOLDOUT_RULES as RULES } from '../src/content/wave7-holdouts';
 import type { CommandPayload, EvaluationReport, GameState, ModelVersion, ModuleContext } from '../src/contracts/types';
-import type { AgentConfiguration, AgentModelSnapshot } from '../src/contracts/wave3-agents';
+import type { AgentConfiguration, AgentModelSnapshot, AgentOrderDefinition } from '../src/contracts/wave3-agents';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash, hashText } from '../src/core/canonical';
@@ -233,4 +233,27 @@ test('W7-H08: in-flight reservations and completed reports survive deterministic
   createIndependentHoldoutResult(run.model, frozen!);
   assert.deepEqual(run.state.slices.agents, beforeAgents); assert.deepEqual(run.state.slices.data, beforeData);
   assert.deepEqual(run.state.slices.company.ledger, beforeLedger);
+});
+
+test('W7-H09: a saved holdout report survives a new agent order or suite cost, and an alpha.2 save gains its stored identity', () => {
+  const { run, report, runId } = completedCompany();
+  // Case i draws AGENT_ORDERS[i % length], so a new order would reshuffle every regenerated case.
+  const orders = AGENT_ORDERS as AgentOrderDefinition[], rules = RULES as unknown as Record<string, number>, cost = rules.workCUw;
+  orders.push({ ...AGENT_ORDERS[0], id: 'added-later-order', name: 'Added later' }); rules.workCUw = cost * 2;
+  try {
+    assert.notDeepEqual(createIndependentHoldoutResult(run.model, run.state.slices.models.evaluationRuns[runId].holdout!).cases, report.cases);
+    assert.deepEqual(validateState(run.state), [], 'The saved cases are the record; they are not simulated again.');
+  } finally { orders.pop(); rules.workCUw = cost; }
+  // The admission is bound to the model's stored identity, which is the one thing it cannot change.
+  const other = structuredClone(run.state); other.slices.models.versions[run.modelId].identityFingerprint = 'abcdef01';
+  assert.ok(validateState(other).length > 0);
+  // An alpha.2 save had no identity on the admission; loading it fills the model's stored identity.
+  const old = structuredClone(run.state);
+  delete (old.slices.models.evaluationRuns[runId].holdout as { identityFingerprint?: string }).identityFingerprint;
+  delete (old.slices.models.reports[report.id].holdout as { identityFingerprint?: string }).identityFingerprint;
+  old.contentVersion = '1.0.0-alpha.2'; old.buildVersion = '1.0.0-alpha.2';
+  const loaded = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: old.schemaVersion, contentVersion: old.contentVersion, checksum: canonicalStateHash(old), state: old }));
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
+  assert.equal(loaded.state.slices.models.evaluationRuns[runId].holdout!.identityFingerprint, run.model.identityFingerprint);
+  assert.deepEqual(loaded.state.slices.models, run.state.slices.models);
 });

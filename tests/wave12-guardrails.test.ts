@@ -45,7 +45,9 @@ test('W12-G01: rollout admission requires prior research, exact paid model repor
   const capabilityRun = Object.values(noPaidCapability.slices.models.evaluationRuns).find(run => run.reportId === binding.primary.capabilityReportId)!;
   delete noPaidCapability.slices.models.evaluationRuns[capabilityRun.id];
   assert.equal(previewCommand(noPaidCapability, payload).accepted, false, 'A copied report is not paid capability evidence.');
-  const changedVersion = structuredClone(base.state); changedVersion.slices.models.versions[base.modelId].behavior!.falseRefusalBps++;
+  // Changed weights are a different model version with its own stored identity.
+  const changedVersion = structuredClone(base.state), changedModel = changedVersion.slices.models.versions[base.modelId];
+  changedModel.behavior!.falseRefusalBps++; changedModel.identityFingerprint = policyModelFingerprint(changedModel);
   assert.equal(previewCommand(changedVersion, payload).accepted, false, 'An old report cannot authorize changed weights.');
   const memory = structuredClone(base.state); memory.slices.compute.fleets[memory.playerCompanyId].cloudCU = U;
   assert.equal(previewCommand(memory, payload).reason?.code, 'MISSING_MEMORY');

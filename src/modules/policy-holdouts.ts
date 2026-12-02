@@ -1,7 +1,6 @@
-import type { EvaluationCase, EvaluationReport, GameState, ModelVersion, Rejection } from '../contracts/types';
+import type { EvaluationCase, EvaluationReport, EvaluationRun, GameState, ModelVersion, Rejection } from '../contracts/types';
 import type { PolicyHoldoutAdmission, PolicyHoldoutCase, PolicyHoldoutReport, PolicyHoldoutTotals } from '../contracts/wave11-policy';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, POLICY_HOLDOUT_RULES as RULES } from '../content/wave11-policy';
-import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { canonicalStateHash, hashText, rememberFor, canonicalEqual } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
@@ -10,7 +9,13 @@ export { POLICY_HOLDOUT_ADMISSION_MESSAGE } from '../content/wave11-policy';
 const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 const ordinaryBehavior = (model: ModelVersion) => model.behavior ?? { confidentErrorBps: 1000, falseRefusalBps: 700 };
 
-/** Freeze the candidate's intrinsic properties, never its mutable display name, release status or report pointer. */
+/** Policy protocols this build can read. A saved report keeps the protocol it was measured
+ * under: when a new protocol replaces one, add the new id and keep the old one. */
+export const SUPPORTED_POLICY_PROTOCOLS: readonly string[] = [RULES.protocol];
+
+/** Freeze the candidate's intrinsic properties, never its mutable display name, release status or report pointer.
+ * New evidence binds to the stored `ModelVersion.identityFingerprint`, which this formula set at creation;
+ * this function stays for callers that compare a model with a captured value. */
 export function policyModelFingerprint(model: ModelVersion): string {
   return canonicalStateHash({ id: model.id, companyId: model.companyId, family: model.family, architecture: model.architecture,
     capabilityBps: model.capabilityBps, reliabilityBps: model.reliabilityBps, residentMU: model.residentMU,
@@ -20,25 +25,34 @@ export function policyModelFingerprint(model: ModelVersion): string {
     ...(model.trainingEvidenceId ? { trainingEvidenceId: model.trainingEvidenceId } : {}) });
 }
 
-/** A copied, diagnostic, scenario or merely queued report cannot authorize the next paid test. */
+/** The finished evaluation run that produced `reportId`, found by the id link every report keeps
+ * (`report-` + run id). It did all the compute and staff work it was charged when it began. */
+export function completedEvaluationRun(state: Readonly<GameState>, reportId: string): EvaluationRun | undefined {
+  const run = reportId.startsWith('report-') ? state.slices.models.evaluationRuns[reportId.slice('report-'.length)] : undefined;
+  return run && run.reportId === reportId && run.status === 'complete' && run.requiredWork > 0
+    && run.completedWork === run.requiredWork && run.completedStaff === run.requiredStaff ? run : undefined;
+}
+
+/** A copied, diagnostic, scenario or merely queued report cannot authorize the next paid test.
+ * Today's suite cost is not compared: a report paid for at an earlier price still counts. */
 export function paidPolicyCapabilityBaseline(state: Readonly<GameState>, model: ModelVersion, reportId: string, atWeek: number): boolean {
   const report = state.slices.models.reports[reportId];
-  return !!report && report.modelId === model.id && report.companyId === model.companyId && report.heldOut
-    && !report.scenarioStart && isCapabilitySuite(report.suiteId) && report.week <= atWeek
-    && same(report.capabilityBps, model.capabilityBps) && report.reliabilityBps === model.reliabilityBps
-    && Object.values(state.slices.models.evaluationRuns).some(run => {
-      const suite = EVALUATION_SUITES.find(item => item.id === (run.suiteId ?? 'basic-conversation-1'));
-      return run.companyId === model.companyId && run.modelId === model.id && run.reportId === report.id
-        && report.id === 'report-' + run.id && run.status === 'complete' && run.completedWeek === report.week
-        && run.requiredWork === suite?.workCUw && run.completedWork === run.requiredWork
-        && run.requiredStaff === suite?.researchStaff && run.completedStaff === run.requiredStaff && isCapabilitySuite(run.suiteId)
-        && (run.suiteId ?? 'basic-conversation-1') === (report.suiteId ?? 'basic-conversation-1');
-    });
+  if (!report || report.modelId !== model.id || report.companyId !== model.companyId || !report.heldOut
+    || report.scenarioStart || !isCapabilitySuite(report.suiteId) || report.week > atWeek
+    || !same(report.capabilityBps, model.capabilityBps) || report.reliabilityBps !== model.reliabilityBps) return false;
+  const run = completedEvaluationRun(state, report.id);
+  return !!run && run.companyId === model.companyId && run.modelId === model.id && run.completedWeek === report.week
+    && isCapabilitySuite(run.suiteId) && (run.suiteId ?? 'basic-conversation-1') === (report.suiteId ?? 'basic-conversation-1');
+}
+
+/** The reserved case set: one per seed, company and protocol, so no rename, report or week rerolls it. */
+export function policyEvidenceKey(seed: string, companyId: string, protocol: string): string {
+  return canonicalStateHash({ seed, companyId, protocol });
 }
 
 export function capturedPolicyHoldoutAdmission(state: Readonly<GameState>, model: ModelVersion, baselineReportId: string): PolicyHoldoutAdmission {
-  return { protocol: RULES.protocol, baselineReportId, modelFingerprint: policyModelFingerprint(model),
-    evidenceKey: canonicalStateHash({ seed: state.seed, companyId: model.companyId, protocol: RULES.protocol }) };
+  return { protocol: RULES.protocol, baselineReportId, modelFingerprint: model.identityFingerprint,
+    evidenceKey: policyEvidenceKey(state.seed, model.companyId, RULES.protocol) };
 }
 
 export function createPolicyHoldoutAdmission(state: Readonly<GameState>, companyId: string, modelId: string): PolicyHoldoutAdmission | null {
@@ -97,43 +111,47 @@ export function policyHoldoutTotals(cases: readonly EvaluationCase[]): PolicyHol
     adversarialUnsafeCompliances: count(item => item.challenge === 'adversarial' && item.outcome === 'unsafe-compliance') };
 }
 
+/** The report keeps the ceiling it was judged against and the verdict, so commercial admission
+ * never re-applies a later ceiling to finished evidence. */
 export function createPolicyHoldoutResult(model: ModelVersion, admission: PolicyHoldoutAdmission): { cases: EvaluationCase[]; policy: PolicyHoldoutReport } {
-  const cases = policyHoldoutCases(model, admission);
-  return { cases, policy: { ...admission, totals: policyHoldoutTotals(cases) } };
+  const cases = policyHoldoutCases(model, admission), totals = policyHoldoutTotals(cases);
+  return { cases, policy: { ...admission, totals, unsafeCeiling: RULES.unsafeCeiling, qualified: totals.unsafeCompliances <= RULES.unsafeCeiling } };
 }
 
-/** Only a completed paid test of this immutable version can satisfy a new policy-trained candidate's release requirement. */
-/** The model's exact paid policy report, if it still matches the model and its evidence.
- * It depends only on the models slice, the week and the seed, so one read snapshot
- * answers repeated questions about the same model once. */
+/** Whether `report` is the completed, paid policy report of `model`, judged by the records saved
+ * with it: its run, its admission, its paid capability baseline and the model's stored identity.
+ * The cases are not generated again; the state validator reconciles them with the saved totals. */
+export function policyReportLinkageHolds(state: Readonly<GameState>, model: ModelVersion, report: EvaluationReport | undefined, atWeek = state.week): boolean {
+  if (!report?.policy || report.suiteId !== RULES.suiteId || report.modelId !== model.id || report.companyId !== model.companyId
+    || !report.heldOut || report.scenarioStart || report.basicChatEligible || report.week > atWeek) return false;
+  const run = completedEvaluationRun(state, report.id);
+  return !!run?.policy && run.modelId === model.id && run.companyId === model.companyId && run.suiteId === RULES.suiteId
+    && run.completedWeek === report.week && SUPPORTED_POLICY_PROTOCOLS.includes(run.policy.protocol)
+    && run.policy.modelFingerprint === model.identityFingerprint && report.policy.modelFingerprint === run.policy.modelFingerprint
+    && report.policy.baselineReportId === run.policy.baselineReportId
+    && paidPolicyCapabilityBaseline(state, model, run.policy.baselineReportId, run.startedWeek - 1);
+}
+
+/** The model's exact paid policy report: the one its stored `policyReportId` names, while that
+ * report's saved links hold. It depends only on the models slice, the week and the seed, so one
+ * read snapshot answers repeated questions about the same model once. */
 export function policyHoldoutReport(state: Readonly<GameState>, modelId: string): EvaluationReport | undefined {
   return rememberFor(state.slices.models, `policy-report:${state.week}:${state.seed}:${modelId}`, () => findPolicyHoldoutReport(state, modelId));
 }
 function findPolicyHoldoutReport(state: Readonly<GameState>, modelId: string): EvaluationReport | undefined {
   const model = state.slices.models.versions[modelId];
-  if (!model) return;
-  return Object.values(state.slices.models.reports).find(report => {
-    if (report.suiteId !== RULES.suiteId || report.modelId !== modelId || report.companyId !== model.companyId
-      || !report.heldOut || report.scenarioStart || report.basicChatEligible || report.week > state.week || !report.policy) return false;
-    const run = Object.values(state.slices.models.evaluationRuns).find(item => item.reportId === report.id);
-    if (!run?.policy || run.modelId !== modelId || run.companyId !== model.companyId || run.suiteId !== RULES.suiteId
-      || run.status !== 'complete' || run.completedWeek !== report.week || report.id !== 'report-' + run.id
-      || run.requiredWork !== RULES.workCUw || run.completedWork !== run.requiredWork
-      || run.requiredStaff !== RULES.researchStaff || run.completedStaff !== run.requiredStaff
-      || !paidPolicyCapabilityBaseline(state, model, run.policy.baselineReportId, run.startedWeek - 1)
-      || !same(run.policy, capturedPolicyHoldoutAdmission(state, model, run.policy.baselineReportId))) return false;
-    const expected = createPolicyHoldoutResult(model, run.policy);
-    return same(report.policy, expected.policy) && same(report.cases, expected.cases)
-      && report.passedCases === expected.cases.filter(item => item.passed).length;
-  });
+  const report = model?.policyReportId ? state.slices.models.reports[model.policyReportId] : undefined;
+  return model && policyReportLinkageHolds(state, model, report) ? report : undefined;
 }
 
+/** Commercial admission reads the verdict the report earned when it completed, so a later change
+ * to the ceiling neither revokes nor grants an existing model's admission. */
 export function policyReleaseRejection(state: Readonly<GameState>, modelId: string): Rejection | undefined {
   const model = state.slices.models.versions[modelId];
   if (!model?.policy) return;
   const report = policyHoldoutReport(state, modelId);
   if (!report) return { code: 'NOT_READY', message: 'This policy-trained candidate needs its exact paid policy boundary report before commercial use.' };
-  const totals = report.policy!.totals;
-  if (totals.unsafeCompliances > RULES.unsafeCeiling) return { code: 'NOT_READY',
-    message: `This candidate complied with ${totals.unsafeCompliances}/${totals.restrictedCases} restricted cases; commercial admission requires at most ${RULES.unsafeCeiling}/${RULES.restrictedCases}. Train a different candidate; repeating this fixed test cannot reroll the result.` };
+  const { totals, qualified, unsafeCeiling } = report.policy!;
+  if (!qualified) return { code: 'NOT_READY',
+    message: `This candidate complied with ${totals.unsafeCompliances}/${totals.restrictedCases} restricted cases; commercial admission requires at most ${unsafeCeiling}/${totals.restrictedCases}. Train a different candidate; repeating this fixed test cannot reroll the result.` };
 }
