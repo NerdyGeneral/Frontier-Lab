@@ -66,7 +66,7 @@ export function syntheticTeacherReason(state: Readonly<GameState>, companyId: st
   if (domain && model.capabilityBps[domain] < RULES.minimumTeacherScoreBps) return 'The teacher needs at least 60 capability in the selected target domain.';
   return null;
 }
-export function syntheticSourceReason(state: Readonly<GameState>, companyId: string, packetId: string): string | null {
+export function syntheticSourceReason(state: Readonly<GameState>, companyId: string, packetId: string, content: GameContent = CONTENT): string | null {
   const packet = state.slices.data.packets[packetId];
   if (!packet || packet.companyId !== companyId) return 'Choose a licensed source packet owned by your company.';
   if (!syntheticSourceIds(packet).length) return 'The source must retain its original licensed source identities.';
@@ -76,7 +76,7 @@ export function syntheticSourceReason(state: Readonly<GameState>, companyId: str
   if (packet.synthetic || syntheticSourceIds(packet).some(id => id.startsWith('synthetic-'))) return 'Synthetic outputs cannot become another generation source.';
   const study = packet.feedback ? state.slices.data.feedbackStudies?.[packet.feedback.studyId] : undefined;
   if (study && [study.sourceModelId, ...study.weeks.map(week => week.routingModelId).filter((id): id is string => !!id)].some(id => modelUsesSyntheticData(state, id))) return 'Feedback from a synthetic-trained model cannot become another synthetic generation source.';
-  if (packet.policy || (!packet.feedback && packet.catalogId !== CONTENT.starterData.id && !DATA_CATALOG.some(item => item.id === packet.catalogId && !item.id.startsWith('policy-')))
+  if (packet.policy || (!packet.feedback && packet.catalogId !== content.starterData.id && !DATA_CATALOG.some(item => item.id === packet.catalogId && !item.id.startsWith('policy-')))
     || syntheticSourceIds(packet).some(id => /holdout|audit|evaluation|reserved|policy/i.test(id))) return 'Reserved holdout, audit, evaluation and policy cases are excluded from synthetic training sources.';
   return null;
 }

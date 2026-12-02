@@ -27,7 +27,7 @@ export function validateSyntheticCommand(state: Readonly<GameState>, command: Ga
     if (!hasResearch(state, owner, 'S1')) return reject('Complete Synthetic provenance S1 before funding generation.');
     if (!SYNTHETIC_DOMAINS.includes(p.domain)) return reject('Choose an authored target domain.', 'INVALID_COMMAND');
     const teacher = syntheticTeacherReason(state, owner, p.teacherModelId, p.domain, content); if (teacher) return reject(teacher);
-    const source = syntheticSourceReason(state, owner, p.sourcePacketId); if (source) return reject(source);
+    const source = syntheticSourceReason(state, owner, p.sourcePacketId, content); if (source) return reject(source);
     const sources = syntheticSourceIds(state.slices.data.packets[p.sourcePacketId]);
     const overlaps = (ids: readonly string[]) => ids.some(id => sources.includes(id));
     if (jobs(state.slices.data).some(job => job.companyId === owner && job.domain === p.domain && overlaps(job.sourceIds))) return reject('This source lineage already supplied this target slice. Reuse its paid job or accepted packet; new teachers and curated copies cannot mint more independent units.', 'NO_IMPROVEMENT');
@@ -212,7 +212,7 @@ export function getSyntheticView(state: Readonly<GameState>, companyId = state.p
       eligibleDomains: SYNTHETIC_DOMAINS.filter(domain => !syntheticTeacherReason(state, companyId, model.id, domain, content)), reason: syntheticTeacherReason(state, companyId, model.id, undefined, content) })),
     sources: Object.values(state.slices.data.packets).filter(packet => packet.companyId === companyId).map(packet => ({ id: packet.id, name: packet.name,
       readyUnits: packet.readyUnits, qualityBps: packet.qualityBps, coverageBps: { ...packet.coverageBps }, rights: { ...packet.rights }, sourceIds: syntheticSourceIds(packet),
-      eligible: !syntheticSourceReason(state, companyId, packet.id), reason: syntheticSourceReason(state, companyId, packet.id) })),
+      eligible: !syntheticSourceReason(state, companyId, packet.id, content), reason: syntheticSourceReason(state, companyId, packet.id, content) })),
     jobs: ownJobs.map(job => ({ ...structuredClone(job), teacherName: state.slices.models.versions[job.teacherModelId].name,
       sourceName: state.slices.data.packets[job.sourcePacketId].name,
       progressBps: Math.min(10000, mulDiv(job.generation.completedWork, 4000, job.generation.requiredWork) + mulDiv(job.review.completedStaff, 3000, job.review.requiredStaff)

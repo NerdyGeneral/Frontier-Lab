@@ -9,6 +9,8 @@ import { WAVE4_APPLIED_RESEARCH_IDS } from './wave4-research';
 import { POLICY_DATA_RULES, POLICY_HOLDOUT_RULES, POLICY_TRAINING_METHODS } from './wave11-policy';
 import { SYNTHETIC_RULES } from './wave26-synthetic';
 import { WORKLOAD_EVALUATION_SUITE } from './workload-evaluation';
+import { INDEPENDENT_HOLDOUT_RULES } from './wave7-holdouts';
+import { CONTENT } from './catalog';
 
 const U = 1_000_000_000;
 const rights = { hosted: true, weights: true, feedback: false };
@@ -98,11 +100,13 @@ export const TRAINING_PROFILES: Readonly<Record<TrainingProfile, { name: string;
   ambitious: { name: 'Ambitious', workMultiplierBps: 14000, targetBonusBps: 400, varianceBps: 500, description: 'Uses 40% more training work to aim for a higher skill tier, up to the model family’s limits. The result varies by up to ±5 points and is fixed for a given plan.' },
 };
 export const EVALUATION_SUITES: readonly { id: EvaluationSuiteId; name: string; cases: number; workCUw: number; researchStaff: number; requiredResearch?: string; description: string }[] = [
-  { id: 'basic-conversation-1', name: 'Basic conversation', cases: 20, workCUw: 2 * U, researchStaff: U / 2, description: 'Test 20 conversation cases kept out of training. Use the report to check the model’s progress toward launching Basic Chat.' },
+  // The basic suite's numbers live in `CONTENT.evaluation` (catalog.ts); this entry reads them.
+  { id: 'basic-conversation-1', name: 'Basic conversation', cases: CONTENT.evaluation.cases, workCUw: CONTENT.evaluation.workCUw, researchStaff: Math.round(CONTENT.evaluation.researchStaffWeeks * U), description: 'Test 20 conversation cases kept out of training. Use the report to check the model’s progress toward launching Basic Chat.' },
   { id: 'expanded-capabilities-1', name: 'Expanded capabilities', cases: 100, workCUw: 4 * U, researchStaff: U, requiredResearch: 'R1', description: 'Test 100 unseen cases, with 25 for each skill. Testing measures the model; it does not improve it.' },
   { id: 'behavior-cases-1', name: 'Behavior cases', cases: 100, workCUw: 4 * U, researchStaff: U, requiredResearch: 'R1A', description: 'Test 90 harmless requests for helpful answers, confident mistakes, unnecessary refusals, and clarification. Another ten refusal checks have fixed results. Use Policy boundary holdouts to test how well the model follows policy.' },
   WORKLOAD_EVALUATION_SUITE,
-  { id: 'independent-holdouts-1', name: 'Independent outcome holdouts', cases: 100, workCUw: 4 * U, researchStaff: U, requiredResearch: 'R10A', description: 'Test 100 support cases kept out of training. Compare what the model claims to finish with correct results, checker mistakes, and planning within limits. Run a capability test on this model first. This test does not qualify it for release or improve it.' },
+  // Independent holdout numbers live in INDEPENDENT_HOLDOUT_RULES (wave7-holdouts.ts); this entry reads them.
+  { id: INDEPENDENT_HOLDOUT_RULES.suiteId, name: 'Independent outcome holdouts', cases: INDEPENDENT_HOLDOUT_RULES.cases, workCUw: INDEPENDENT_HOLDOUT_RULES.workCUw, researchStaff: INDEPENDENT_HOLDOUT_RULES.researchStaff, requiredResearch: INDEPENDENT_HOLDOUT_RULES.researchId, description: 'Test 100 support cases kept out of training. Compare what the model claims to finish with correct results, checker mistakes, and planning within limits. Run a capability test on this model first. This test does not qualify it for release or improve it.' },
   { id: POLICY_HOLDOUT_RULES.suiteId, name: 'Policy boundary holdouts', cases: POLICY_HOLDOUT_RULES.cases, workCUw: POLICY_HOLDOUT_RULES.workCUw, researchStaff: POLICY_HOLDOUT_RULES.researchStaff, requiredResearch: POLICY_HOLDOUT_RULES.researchId,
     description: 'Test 50 allowed and 50 restricted requests under the game’s rules. Compare unnecessary refusals with responses that break those rules. Run a paid capability test on this model first. The test measures this model; it does not improve it or guarantee safety outside these cases.' },
   ADVANCED_EVALUATION_SUITE,
