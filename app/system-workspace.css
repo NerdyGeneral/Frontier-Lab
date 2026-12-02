@@ -1,0 +1,71 @@
+/* SystemWorkspace: the shared list-and-detail screen (src/ui/system-workspace.tsx).
+   Shared rules key on data-workspace-part, so a screen that keeps its own class
+   names (the research tree) gets the same frame. Rules on the default
+   system-workspace-* classes only style screens that use those defaults.
+   Imported before research-tree.css: screen rules there refine this frame. */
+
+/* Shared frame (moved from research-tree.css and research-desktop.css). */
+[data-system-workspace] [hidden] { display: none !important; }
+[data-workspace-part="body"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+[data-workspace-part="explorer"] { min-width: 0; }
+[data-workspace-part="list"] { border: 1px solid var(--fl-control-border); border-radius: 8px; overflow: hidden; }
+[data-workspace-part="item"] { border-bottom: 1px solid var(--fl-line); padding: 0 13px 10px; }
+[data-workspace-part="item"]:last-child { border-bottom: 0; }
+[data-workspace-part="item"].is-selected { background: var(--fl-selected); }
+[data-workspace-part="detail"] { background: var(--fl-panel); border: 1px solid var(--fl-control-border); border-radius: 9px; min-width: 0; scroll-margin-top: 20px; }
+[data-workspace-part="tabs"] { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--fl-control-border); }
+[data-system-workspace] [data-workspace-part="tabs"] > button { flex: 1; min-height: 40px; padding: 7px 8px; font-size: 13px; white-space: normal; border-color: transparent; }
+[data-system-workspace] [data-workspace-part="tabs"] > button[aria-selected="true"] { border-color: var(--fl-accent); background: var(--fl-selected); color: var(--fl-text); }
+[data-system-workspace] [data-workspace-part="action"] { padding: 12px 16px; border-top: 1px solid var(--fl-control-border); background: var(--fl-raised); border-radius: 0 0 8px 8px; }
+[data-workspace-part="action"] > p { color: var(--fl-muted); font-size: 13px; line-height: 1.5; margin-bottom: 8px; }
+[data-workspace-part="action"] > p strong { color: var(--fl-text); }
+@media (min-width: 1180px) and (min-height: 700px) {
+  [data-system-workspace] [data-workspace-part="detail"] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; }
+  [data-system-workspace] [data-workspace-part="content"] { min-height: 0; }
+}
+
+/* Defaults for screens built on the template's own classes. */
+.system-workspace { min-width: 0; color: var(--fl-text); }
+.system-workspace h3, .system-workspace h4, .system-workspace p, .system-workspace dl { margin: 0; }
+.system-workspace-status dl { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-raised); }
+.system-workspace-status dl > div { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.system-workspace-status dt { color: var(--fl-muted); }
+.system-workspace-status dd { margin: 0; color: var(--fl-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.system-workspace-status .tone-good dd { color: var(--fl-success); }
+.system-workspace-status .tone-info dd { color: var(--fl-accent); }
+.system-workspace-status :is(.tone-warning, .tone-critical) dd { color: var(--fl-warning); }
+.system-workspace-status [data-bottleneck] { padding: 2px 8px; border-left: 3px solid var(--fl-warning); background: var(--fl-warning-tint); }
+.system-workspace-bottleneck { color: var(--fl-warning); font-size: 12px; }
+.system-workspace .system-workspace-body { grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr); gap: 12px; }
+.system-workspace-group-label { padding: 8px 12px 4px; font-size: 12px; font-weight: 600; color: var(--fl-muted); }
+.system-workspace .system-workspace-item { padding: 0 12px; background: var(--fl-panel); }
+.system-workspace .system-workspace-item.is-selected { background: var(--fl-selected); }
+.system-workspace .system-workspace-item-button { display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; gap: 8px; align-items: center; width: 100%; min-height: 64px; padding: 10px 0; border: 0; border-radius: 0; background: transparent; color: var(--fl-text); text-align: left; white-space: normal; }
+.system-workspace .system-workspace-item-button[aria-pressed="true"] { background: transparent; color: var(--fl-text); }
+.system-workspace .system-workspace-item-button:has(> .system-workspace-item-code) { grid-template-columns: 28px minmax(0, 1fr) auto 14px; }
+.system-workspace-item-code { font-size: 12px; font-weight: 600; color: var(--fl-muted); }
+.system-workspace-item-button strong { display: block; font-size: 14px; line-height: 1.35; }
+.system-workspace-item-button small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.35; color: var(--fl-muted); }
+.system-workspace .system-workspace-locked-reason { color: var(--fl-warning); }
+.system-workspace-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fl-muted); white-space: nowrap; }
+.system-workspace-badge.tone-good { color: var(--fl-success); }
+.system-workspace-badge.tone-info { color: var(--fl-accent); }
+.system-workspace-badge:is(.tone-warning, .tone-critical) { color: var(--fl-warning); }
+.system-workspace-detail-header { padding: 9px 12px; background: var(--fl-raised); border-bottom: 1px solid var(--fl-control-border); border-radius: 9px 9px 0 0; }
+.system-workspace-detail-header > div { display: flex; justify-content: space-between; gap: 10px; }
+.system-workspace-eyebrow { font-size: 11px; font-weight: 700; color: var(--fl-muted); }
+.system-workspace-detail-header h3 { margin: 5px 0 0; font-size: 20px; line-height: 1.2; }
+.system-workspace-panel { padding: 11px 12px; font-size: 14px; line-height: 1.4; }
+.system-workspace-panel:focus-visible, .system-workspace-detail:focus-visible { outline: 3px solid var(--fl-accent); outline-offset: -3px; }
+.system-workspace-placeholder { padding: 24px; color: var(--fl-muted); }
+.system-workspace .system-workspace-back { display: none; }
+@media (min-width: 1180px) and (min-height: 700px) {
+  .system-workspace .system-workspace-content { overflow: auto; }
+}
+/* Phone: list and detail stack; the detail offers a way back to the list. */
+@media (max-width: 720px) {
+  .system-workspace .system-workspace-body { grid-template-columns: minmax(0, 1fr); }
+  .system-workspace .system-workspace-back { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; margin: 6px 8px 0; padding: 6px 8px; border-color: transparent; background: transparent; color: var(--fl-accent); }
+  .system-workspace [data-workspace-part="tabs"].system-workspace-tabs { overflow-x: auto; scrollbar-width: thin; }
+  .system-workspace [data-workspace-part="tabs"].system-workspace-tabs > button { flex: 0 0 auto; white-space: nowrap; }
+}

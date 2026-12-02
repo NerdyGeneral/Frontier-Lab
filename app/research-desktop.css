@@ -84,8 +84,6 @@
   .research-tree.research-viewport-workspace { height: var(--studio-workspace-height, calc(100dvh - 180px)); min-height: 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); }
   .research-viewport-workspace .research-catalog-bar { flex-wrap: nowrap; }
   .research-viewport-workspace .research-tree-body, .research-viewport-workspace .research-tree-explorer { min-height: 0; }
-  .research-viewport-workspace .research-tree-details { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; }
-  .research-viewport-workspace .research-tree-detail-content { min-height: 0; }
   .research-viewport-workspace[data-view="list"] .research-tree-list-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .research-viewport-workspace .research-decision-list { flex: 1; overflow: visible; }
   .research-viewport-workspace .research-tree-list-card:last-child { border-radius: 0 0 7px 7px; }
