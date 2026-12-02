@@ -83,7 +83,7 @@ test('a downstream attention discovery requires both its paid attention and retr
 });
 
 test('a university lab can use legitimate founding knowledge in a paid customization discovery', () => {
-  const opening = createInitialState(CONTENT, 'release', 'university');
+  const opening = createInitialState(CONTENT, 'university');
   assert.ok(opening.slices.research.completedByCompany[opening.playerCompanyId].includes('R1'));
   assert.equal(Object.values(opening.slices.research.projects).some(project => project.companyId === opening.playerCompanyId && project.researchId === 'R1'), false);
   const game = earnResearch(['R4', 'M8'], opening);

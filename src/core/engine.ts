@@ -4,7 +4,7 @@ import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION } from '../contracts/types';
 import type { CommandPayload, CommandQuote, DiagnosticResult, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Phase, PhaseRecord, PreviewResult, Rejection, ResourceFrame, SliceKey, SubmitResult, TickResult } from '../contracts/types';
 import { initializeOrigin } from './campaign-origins';
 import { initializeCompanyProgression } from '../modules/progression-state';
-import type { CampaignOrigin, CampaignRules } from '../contracts/wave4-campaign';
+import type { CampaignOrigin } from '../contracts/wave4-campaign';
 import { initializeWave2Fields } from './wave2-state';
 import { withPassiveWorkforce } from '../modules/workforce';
 import { CONTENT } from '../content/catalog';
@@ -25,7 +25,7 @@ import { assertQueuedCommand, assertSerializableStateValue, validateState as val
 class EngineError extends Error { code: Rejection['code']; constructor(code: Rejection['code'], message: string) { super(message); this.code = code; } }
 const reason = (e: unknown): Rejection => ({ code: e instanceof EngineError ? e.code : 'INVARIANT_FAILED', message: e instanceof Error ? e.message : 'The weekly step could not be completed.' });
 export function validateState(state: GameState, content: GameContent = CONTENT): Rejection[] { return validateStateAgainst(state, content); }
-export function createInitialState(content: GameContent = CONTENT, rules: CampaignRules = 'classic', origin: CampaignOrigin = 'garage'): GameState {
+export function createInitialState(content: GameContent = CONTENT, origin: CampaignOrigin = 'garage'): GameState {
   const errors = validateContent(content); if (errors.length) throw new EngineError('INVALID_CONTENT', errors.join(' '));
   const o = content.opening;
   const state: GameState = {
@@ -38,7 +38,7 @@ export function createInitialState(content: GameContent = CONTENT, rules: Campai
       data: { packets: { [content.starterData.id]: structuredClone(content.starterData) }, preparationJobs: {} },
       research: { completed: [], active: [], completedByCompany: {}, projects: {}, systemRollouts: {}, assistantsByCompany: {} }, products: { activeIds: [], offers: {}, deployments: {}, contracts: {}, lastUsage: {}, invoices: [], retrievalInstalls: {}, commercialContracts: {}, commercialInvoices: [], efficiencyInstalls: {} },
       markets: { companyTrustBps: {}, carries: {}, shopperCarry: {}, rivals: {}, returnedNextWeek: {}, payingConsumers: 0, waitlistRemaining: o.waitlist, activeRivalIds: [], trials: [], cohorts: [], trustBps: 5000, acquisitionCarry: 0, conversionCarry: 0, churnCarry: 0, reachCarry: 0, nextTrialId: 1, lastGained: 0, lastLost: 0, lastTrialCount: 0, lastExplanation: 'A one-time waitlist is ready when Basic Chat launches.' }, agents: { activeJobIds: [], jobs: {}, actionReceipts: {}, invoices: [], claims: {}, totalsByCompany: {} },
-      campaign: { milestones: ['company-founded'], endingStreaks: { frontier: 0, platform: 0, specialist: 0 }, history: [], endings: {}, ...(rules === 'release' ? { rules } : {}) },
+      campaign: { milestones: ['company-founded'], endingStreaks: { frontier: 0, platform: 0, specialist: 0 }, history: [], endings: {} },
     },
     queuedCommands: [], commandReceipts: {}, scheduled: [], journal: [{ id: 'event-1', week: 0, category: 'system', message: 'Company founded. Seed 0 is ready for inspection. The lab clock is paused.' }], lastTick: null,
   };
@@ -47,7 +47,7 @@ export function createInitialState(content: GameContent = CONTENT, rules: Campai
   initializeCompanyProgression(state);
   initializeMarketOpportunities(state);
   const invalid = validateState(state, content); if (invalid.length) throw new EngineError('INVALID_CONTENT', invalid[0].message);
-  return rules === 'release' ? withPassiveWorkforce(state) : state;
+  return withPassiveWorkforce(state);
 }
 function checkModules(modules: readonly DomainModule[]): void {
   const ids = new Set<string>(), owners = new Map<string, string>(), commandOwners = new Set<string>();

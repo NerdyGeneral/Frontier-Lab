@@ -32,7 +32,7 @@ function reload(state: GameState): GameState {
 const sum = (allocation: RoleAllocation) => Object.values(allocation).reduce((total, value) => total + value, 0);
 
 test('a new solo company can go from raw data to its first paying customer without staffing commands', () => {
-  let game = createInitialState(CONTENT, 'release');
+  let game = createInitialState(CONTENT);
   const owner = game.playerCompanyId;
   game = queue(game, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, 'solo-data');
   game = queue(game, { kind: 'allocate_compute', development: 4 * U, research: 0, serving: 0 }, 'solo-compute');

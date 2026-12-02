@@ -23,7 +23,7 @@ function published() {
 }
 function paidScenario(cu: number, priceCents: number, weeks: number) {
   const key = cu + ':' + priceCents + ':' + weeks, cached = scenarios.get(key); if (cached) return structuredClone(cached);
-  opening ??= openNaturalBusiness('release').state;
+  opening ??= openNaturalBusiness().state;
   const run = new NaturalBusinessCampaign(structuredClone(opening), 'caps-audit-' + cu + '-' + priceCents);
   const productId = run.offers().find(product => product.kind === 'basic-chat')!.id;
   if (cu > 2) { run.queue({ kind: 'set_cloud_capacity', cu: cu * U }); run.step(); }

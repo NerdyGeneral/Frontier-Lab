@@ -36,7 +36,6 @@ function planLegacyRivals(state: Readonly<GameState>, ctx: ModuleContext): Domai
     const loss = Math.max(0, base - company.lastWeek.revenueCents), reserve = Math.max(base * 8, loss * rival.reserveWeeks);
     const budget = Math.max(0, company.cashCents - reserve);
     const offers = Object.values(state.slices.products.offers).filter(p => p.companyId === company.id), live = offers.find(p => p.status === 'active');
-    const competitive = state.slices.campaign.rules === 'release';
     let action: CommandPayload | undefined, activity = '';
     const publish = (payload: CommandPayload, label: string) => { action = payload; activity = label; };
     // Preserve already-paid work. Operational repairs take precedence over speculative research.
@@ -53,7 +52,7 @@ function planLegacyRivals(state: Readonly<GameState>, ctx: ModuleContext): Domai
       publish({ kind: 'set_product_terms', productId: live.id, priceCents: Math.min(max, Math.ceil(d.contract.weeklyPriceCents * 1.1)), allowance: d.contract.allowance }, 'Adjusted public prices to protect operating runway.');
       rival.lastPriceWeek = ctx.week;
     } else {
-      if (competitive && rival.style === 'enterprise' && live) {
+      if (rival.style === 'enterprise' && live) {
         const customer = BUSINESS_BY_ID['northline-operations'];
         const contract = state.slices.products.commercialContracts['business:' + customer.id];
         const terms = productDemand(state, live, ctx.content, ctx.week);
@@ -65,7 +64,7 @@ function planLegacyRivals(state: Readonly<GameState>, ctx: ModuleContext): Domai
           publish({ kind: 'sign_business_contract', customerId: customer.id, contractKind: 'customer-hosted', modelId: terms.model.id }, `Pursuing a buyer-hosted weight license with ${customer.name}.`);
         }
       }
-      if (competitive && rival.style === 'efficient' && live && ctx.week - rival.lastPriceWeek >= 8 && budget >= base * 2) {
+      if (rival.style === 'efficient' && live && ctx.week - rival.lastPriceWeek >= 8 && budget >= base * 2) {
         const demand = productDemand(state, live, ctx.content, ctx.week);
         const proposed = Math.max(4800, demand.contract.weeklyPriceCents - 300);
         const usage = state.slices.products.lastUsage[live.id];
@@ -101,12 +100,6 @@ function planLegacyRivals(state: Readonly<GameState>, ctx: ModuleContext): Domai
           const payload = { kind: 'start_training' as const, baseModelId: modelId, packetId: p.id, recipeId };
           if (!lab.validateCommand!(state, { id: `rival-preview-${company.id}-${ctx.week}-${recipeId}`, companyId: company.id, issuedForWeek: ctx.week + 1, payload }, ctx.content)) { publish(payload, 'Training a behavior-focused model candidate.'); break; }
         }
-      }
-      if (!action && !competitive && live && budget > base * 8 && ctx.week - rival.lastPriceWeek >= 8) {
-        const d = productDemand(state, live, ctx.content, ctx.week);
-        const proposed = Math.max(100, Math.floor(d.contract.weeklyPriceCents * .95));
-        const marginal = Math.ceil(d.meter.work * Math.min(d.contract.allowance, live.kind === 'developer-api' ? 600 : live.kind === 'business-docs' ? 3000 : 100) / RESOURCE_SCALE * ctx.content.opening.rentCentsPerCUWeek);
-        if (proposed > marginal * 1.25) { publish({ kind: 'set_product_terms', productId: live.id, priceCents: proposed, allowance: d.contract.allowance }, 'Lowered public prices while retaining a positive contribution.'); rival.lastPriceWeek = ctx.week; }
       }
     }
     if (action) { commands.push({ companyId: company.id, payload: action }); rival.publicActivity = 'Planning: ' + activity; rival.lastActionWeek = ctx.week; }

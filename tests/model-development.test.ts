@@ -31,7 +31,7 @@ function reload(game: GameState) {
 }
 
 test('a paid second generation learns its new skill, keeps most earlier skill, and matches its forecast and saved checkpoints', () => {
-  let game = createInitialState(CONTENT, 'release');
+  let game = createInitialState(CONTENT);
   const packetId = CONTENT.starterData.id;
   const first = { baseModelId: CONTENT.seedModel.id, packetId, recipeId: CONTENT.firstTraining.id };
   const blocked = getTrainingDevelopment(game, first);

@@ -10,7 +10,7 @@ import { createRivalCampaign, planRivals, rivalOperatingBudget } from '../src/mo
 import { rivalTacticFor } from '../src/modules/rival-tactics';
 import { createDefaultModules } from '../src/core/foundation-modules';
 
-const start = (seed: string) => createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } }, 'release');
+const start = (seed: string) => createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } });
 function step(state: GameState, content: GameContent = CONTENT) { const result = advanceWeek(state, content); assert.ok(result.accepted, result.reason?.message); return result.state; }
 function reload(state: GameState, content: GameContent = CONTENT) { const result = deserializeState(serializeState(state, content), content); assert.ok(result.ok, result.ok ? undefined : result.error); return result.state; }
 const context = (state: GameState): ModuleContext => ({ week: state.week, phase: 'plan', content: CONTENT, facts: [],

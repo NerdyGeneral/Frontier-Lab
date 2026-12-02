@@ -60,7 +60,7 @@ test('W30-T01: named task registry maps each task to one retained owner and reje
     assert.equal(getStudioTaskForPanel(value), null);
   }
   assert.equal(getStudioTaskForPanel('product'), 'launch-basic-chat', '30B registers the ordinary first Basic Chat launch form');
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   assert.deepEqual(resolveStudioIntent(game, { kind: 'task', task: 'architecture-research' }), {
     ok: true, panel: 'research-programs', task: 'architecture-research',
   });
@@ -298,7 +298,7 @@ test('W30-T12: resource detour retains the parent and returns after a helper wit
 });
 
 test('W30-T13: accepted company replacement clears all task metadata even when deterministic IDs repeat', () => {
-  const first = createInitialState(CONTENT, 'release'), second = createInitialState(CONTENT, 'release');
+  const first = createInitialState(CONTENT), second = createInitialState(CONTENT);
   assert.equal(first.playerCompanyId, second.playerCompanyId);
   assert.equal(first.nextId, second.nextId);
   let session = reviewed(open('train-model'), { kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id });
@@ -332,7 +332,7 @@ test('W30-T14: explicit draft reset and reused epoch cannot revive an old asynch
 });
 
 test('W30-T15: navigation, draft lifecycle and result review leave authoritative state byte-for-byte unchanged', () => {
-  const game = createInitialState(CONTENT, 'release'), saved = serializeState(game);
+  const game = createInitialState(CONTENT), saved = serializeState(game);
   freezeDeep(game);
   let session = open('prepare-data');
   freezeDeep(session);

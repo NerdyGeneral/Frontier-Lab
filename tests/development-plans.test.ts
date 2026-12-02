@@ -178,7 +178,7 @@ test('cash reserve considers known weekly bills and earlier committed fees befor
   assert.equal(game.slices.company.companies[game.playerCompanyId].cashCents, chosen.cashReserveCents + stage.feeCents - 1);
 });
 
-function reserveOpening(cashReserveCents: number, source = createInitialState(CONTENT, 'release', 'garage')) {
+function reserveOpening(cashReserveCents: number, source = createInitialState(CONTENT, 'garage')) {
   const queued = queue(source, { kind: 'start_development_plan', name: 'Keep a cash reserve',
     training: { kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id },
     suiteId: 'basic-conversation-1', feeBudgetCents: CONTENT.preparation.feeCents, cashReserveCents,
@@ -268,7 +268,7 @@ test('zero-fee pending orders do not double-charge a stage that exactly meets it
 });
 
 test('rejected earlier paid orders release their reservation and already-applied payroll savings count', () => {
-  const hired = advanceWeek(queue(createInitialState(CONTENT, 'release', 'garage'), { kind: 'hire_staff', role: 'data' }, 'temporary-staff'));
+  const hired = advanceWeek(queue(createInitialState(CONTENT, 'garage'), { kind: 'hire_staff', role: 'data' }, 'temporary-staff'));
   assert.ok(hired.accepted, hired.reason?.message);
   const opening = reserveOpening(4_150_000, hired.state); let game = opening.game;
   game = queue(game, { kind: 'dismiss_staff', staffId: 'staff:temporary-staff' }, 'first-dismissal');

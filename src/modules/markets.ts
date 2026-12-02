@@ -76,7 +76,6 @@ function conversionRate(state: Readonly<GameState>, market: MarketsSlice, p: Pro
 /** Compare only published terms and observed service. Qualification is checked separately. */
 function shortlistWeight(state: Readonly<GameState>, market: MarketsSlice, product: ProductOffer, segment: SegmentDefinition, content: GameContent): number {
   const base = conversionRate(state, market, product, segment, content);
-  if (state.slices.campaign.rules !== 'release') return base;
   const demand = productDemand(state, product, content, state.week);
   const usage = state.slices.products.lastUsage[product.id];
   const fulfilled = usage?.paidAccounts ? Math.max(4000, usage.fulfillmentBps) : 10000;
@@ -177,7 +176,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
                 if (breachWeeks >= 2 || renewal <= ctx.week) {
                   const good = d.model.capabilityBps.documents >= 5500 && d.model.reliabilityBps >= 9000 && d.contract.weeklyPriceCents <= mulDiv(segment.referencePriceCents, 12500, 10000) && (!u.workload || u.workload.fitBps >= 9500);
                   let competitivePressure = 0;
-                  if (state.slices.campaign.rules === 'release' && breachWeeks < 2) {
+                  if (breachWeeks < 2) {
                     const own = shortlistWeight(state, market, p, segment, content);
                     const bestAlternative = offers.filter(other => other.companyId !== p.companyId && offerEligible(state, other, segment, content))
                       .reduce((best, other) => Math.max(best, shortlistWeight(state, market, other, segment, content)), own);
@@ -269,7 +268,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
             for (const item of eligible) { const group = groups.get(item.p.companyId) ?? { total: 0, best: 0 }; group.total += item.weight; group.best = Math.max(group.best, item.weight); groups.set(item.p.companyId, group); }
             for (const item of eligible) { const group = groups.get(item.p.companyId)!; item.weight = Math.max(1, mulDiv(item.weight, group.best, group.total)); }
           }
-          if (state.slices.campaign.rules === 'release') eligible.sort((a, b) => b.weight - a.weight || a.p.id.localeCompare(b.p.id));
+          eligible.sort((a, b) => b.weight - a.weight || a.p.id.localeCompare(b.p.id));
           // Reallocate leftover shares only among offers with remaining reach and capacity.
           for (let round = 0; shoppers > 0 && round < eligible.length + 1; round++) {
             const candidates = eligible.filter(x => slots(x.p, segment) > 0); if (!candidates.length) break;

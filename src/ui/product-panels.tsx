@@ -505,7 +505,6 @@ export function MarketPanel({ game }: PanelProps) {
   const [rivalId, setRivalId] = useState<string | undefined>();
   const market = getMarketView(game, CONTENT);
   const opportunityView = getMarketOpportunityView(game), opportunity = opportunityView.active ?? opportunityView.upcoming;
-  const competitive = game.slices.campaign.rules === 'release';
   const segment = market.segments.find(item => item.id === segmentId)!;
   const selectedRivalId = rivalId ?? market.rivals[0]?.companyId ?? '';
   const rival = market.rivals.find(item => item.companyId === selectedRivalId);
@@ -542,8 +541,8 @@ export function MarketPanel({ game }: PanelProps) {
           <div className="market-dynamics-actions"><a href={'#' + responsePanel}>Review your offer</a><a href="#compute">Check serving capacity</a></div>
         </section>
       </div>
-      <p className="small-note">{competitive ? 'Budget shoppers and developers give extra weight to the bill. Larger buyers favor task fit and reliability. Recent paid fulfillment affects the shortlist. Reach and available capacity still limit trial offers.' : 'This run uses classic competition. Prices, relevant capability, allowance and trust affect trial allocation.'}</p>
-      {competitive && segment.market === 'business' && <p className="small-note">An eligible alternative can weaken generic business renewals. Named agreements stay with the signed supplier through delivery and renewal under their own terms.</p>}
+      <p className="small-note">Budget shoppers and developers give extra weight to the bill. Larger buyers favor task fit and reliability. Recent paid fulfillment affects the shortlist. Reach and available capacity still limit trial offers.</p>
+      {segment.market === 'business' && <p className="small-note">An eligible alternative can weaken generic business renewals. Named agreements stay with the signed supplier through delivery and renewal under their own terms.</p>}
     </div>
     <div className="market-workspace-view" role="tabpanel" id={id + '-panel-rivals'} aria-labelledby={id + '-tab-rivals'} hidden={view !== 'rivals'} tabIndex={0}>
       <label className="market-record-picker" htmlFor={id + '-rival'}>Rival company<select id={id + '-rival'} value={selectedRivalId} onChange={event => setRivalId(event.target.value)}>

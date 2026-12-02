@@ -13,7 +13,7 @@ import { isPaidChallengeReport } from '../src/modules/model-challenges';
 import { openNaturalBusiness } from './fixtures/wave5-business';
 
 test('a rival funds real state research, finishes and tests a model, and serves its advertised local workload', () => {
-  const lab = openNaturalBusiness('release');
+  const lab = openNaturalBusiness();
   lab.until(state => {
     const rival = state.slices.markets.rivals['rival-swift'], product = Object.values(state.slices.products.offers).find(offer => offer.companyId === rival.companyId && offer.workload?.id === 'local');
     if (!product) return false;
@@ -39,7 +39,7 @@ test('verified and continuity rival recipes can earn their full customer promise
   // A numerical reachability test, separate from the fully paid rival playthrough above.
   // Only authored corpus sizes and attainable curation levels are supplied; no capability scores are invented.
   for (const focus of ['verified', 'continuity'] as const) {
-    const state = createInitialState(CONTENT, 'release'), owner = focus === 'verified' ? 'rival-atlas' : 'rival-harbor';
+    const state = createInitialState(CONTENT), owner = focus === 'verified' ? 'rival-atlas' : 'rival-harbor';
     const base = state.slices.models.versions[owner + '-model-1'], starter = state.slices.data.packets[owner + '-starter-data'];
     if (focus === 'continuity') starter.qualityBps = 9000;
     const ids = [starter.id], datasets = focus === 'verified' ? ['advanced-reasoning-1', 'advanced-broad-1', 'advanced-broad-2'] : ['advanced-longContext-1'];

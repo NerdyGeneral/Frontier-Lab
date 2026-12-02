@@ -105,7 +105,7 @@ test('hosted report history keeps all records mounted while exposing only one se
 });
 
 test('locked API services explain their research requirements in the hosted workspace', () => {
-  const state = createInitialState(CONTENT, 'release'), panel = props(state, 'not-deployed');
+  const state = createInitialState(CONTENT), panel = props(state, 'not-deployed');
   const children = <><AssuredApiPanel {...panel} /><BatchInferencePanel {...panel} /></>;
   const html = render(children);
   assert.match(html, /Assured API contracts/);

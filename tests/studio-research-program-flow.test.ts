@@ -19,7 +19,7 @@ const researchPolicy = { ...DEFAULT_DECISION_CLOCK_POLICY, cashReserveCents: 0, 
 const programTarget = (experimentId: string) => ({ kind: 'intent', intent: { kind: 'research-experiment', experimentId } });
 
 test('paid systems work stays visible while blocked, progressing and awaiting evidence, then produces one exact result', () => {
-  const lab = openNaturalBusiness('release');
+  const lab = openNaturalBusiness();
   lab.until(state => companyChapterEarnedWeek(state, 'first-product') !== null, 20, 'paying-service chapter');
   lab.autoCapacity = false;
   const modelId = lab.state.slices.products.deployments[lab.offers()[0].deploymentId].modelId;

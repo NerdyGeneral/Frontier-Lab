@@ -318,7 +318,7 @@ test('W30-U14: stale commitment review preserves the setup and only enables refr
 });
 
 test('training confirmation shows the actual parent and forecast for a prepared plan with a zero training fee', () => {
-  const game = step(queue(createInitialState(CONTENT, 'release'), { kind: 'prepare_data', packetId: CONTENT.starterData.id }), 2);
+  const game = step(queue(createInitialState(CONTENT), { kind: 'prepare_data', packetId: CONTENT.starterData.id }), 2);
   const before = canonicalStateHash(game);
   const html = renderToStaticMarkup(<StudioCommandReview game={game}
     payload={{ kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id }}
