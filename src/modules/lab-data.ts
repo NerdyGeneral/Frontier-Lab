@@ -89,7 +89,7 @@ export function applyDataCommand(state: Readonly<GameState>, command: GameComman
   const packet: DataPacket = derived ? { ...structuredClone(source), id: (isCuration ? 'curated-' : 'deduplicated-') + command.id, companyId: command.companyId,
     sourceIds: packetSources(source), parentPacketId: source.id, revision: (source.revision ?? 0) + 1,
     name: source.name.replace(/ · (?:curated|deduplicated) r\d+$/, '') + ` · ${isCuration ? 'curated' : 'deduplicated'} r${(source.revision ?? 0) + 1}`,
-    qualityBps: isCuration ? Math.min(9500, source.qualityBps + 1000) : source.qualityBps, readyUnits: 0, prepared: false,
+    qualityBps: isCuration ? Math.min(9500, source.qualityBps + 1000) : source.qualityBps, qualityGainBps: isCuration ? Math.min(9500, source.qualityBps + 1000) - source.qualityBps : 0, readyUnits: 0, prepared: false,
     ...(isDeduplication ? { deduplication: createDeduplicationReceipt(source, deduplicationRollout(state, command.companyId)!.id) } : {}) } : source;
   if (derived) data.packets[packet.id] = packet;
   const terms = isCuration ? { feeCents: 0, staff: 3 * U } : isDeduplication ? { feeCents: 0, staff: dataProcessingProfile(source).requiredStaff } : preparationTerms(packet, content);

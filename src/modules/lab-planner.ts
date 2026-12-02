@@ -187,6 +187,7 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
   // policy source has no authored repeated-processing discount.
   const deduplication = recipe.kind === 'policy' ? undefined : trainingDeduplicationReceipt(corpus.packetIds.map(id => state.slices.data.packets[id]), requiredWork);
   if (deduplication) requiredWork -= deduplication.savedWorkCUw;
+  const focusWorkCUw = requiredWork;
   const ordinaryIdentity = ordinaryTrainingIdentity(state, companyId, options, recipe, corpus, foundationRights);
   const replay = options.replay !== undefined && !replayChoiceRejection(options.replay)
     ? createTrainingReplayReceipt(state, base, options.replay, getCorpusEvidence(state, companyId, options.replay.packetIds), ordinaryIdentity, nominalFocusWorkCUw, requiredWork) : null;
@@ -231,7 +232,8 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
     ...(curriculum ? { curriculum } : {}), ...(synthetic ? { synthetic } : {}),
     ...(adapter ? { adapter } : {}), ...(planner ? { planner } : {}),
     ...(policy ? { policy } : {}), ...(inheritedPolicy ? { inheritedPolicy } : {}),
-    foundationAnchor,
+    foundationAnchor, nominalFocusWorkCUw, focusWorkCUw,
+    varianceBps: trainedProperties && options.profile ? profileData.varianceBps : 0, feeCents: recipe.feeCents,
   };
   const selected = state.slices.data.packets[options.packetId] ?? content.starterData;
   const evidence: DataPacket = { ...structuredClone(selected), companyId, name: corpus.packetIds.length > 1 ? 'Combined prepared corpus' : selected.name,
@@ -409,7 +411,7 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   const fake: TrainingRun = { id: 'preview', companyId, baseModelId: options.baseModelId, packetId: options.packetId, outputModelId: 'preview-model', recipeId: planned.recipe.id, startedWeek: state.week,
     requiredWork: planned.requiredWork, completedWork: 0, physicalWork: 0, requiredMemory: planned.requiredMemory, status: 'running', checkpointWork: 0, checkpointModelId: null,
     anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps, evidence: planned.evidence, lastProgress: 0, lastBottleneck: '', plan: p };
-  const variance = options.profile && ['adaptation', 'foundation'].includes(p.kind) ? TRAINING_PROFILES[p.profile].varianceBps : 0;
+  const variance = p.varianceBps;
   const minimum = structuredClone(fake), maximum = structuredClone(fake);
   for (const domain of DOMAINS) { minimum.plan!.savedAdjustments[domain] = -variance; maximum.plan!.savedAdjustments[domain] = variance; }
   const low = expectedTrainingOutcome(minimum, planned.requiredWork, content), high = expectedTrainingOutcome(maximum, planned.requiredWork, content);
@@ -431,7 +433,7 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   if (p.architecture === 'sparse' && !p.modelDesign) notes.push('Sparse models use 70% of a dense model’s training work and 65% of its serving work, but need 150% of its model memory. You must use a connected GPU pool with fast fabric.');
   const base = state.slices.models.versions[options.baseModelId];
   const reason = validateTrainingOptions(state, companyId, options, content) ?? (base && trainingImprovementRejection(base, expectedTrainingOutcome(fake, planned.requiredWork, content), p.kind));
-  return { recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: planned.recipe.feeCents,
+  return { recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
     checkpointOverheadWork: p.checkpointOverheadRequired, capabilityRange: { minimum: low.capabilityBps, maximum: high.capabilityBps }, reliabilityRange: { minimum: low.reliabilityBps, maximum: high.reliabilityBps },
     ...(low.advancedCapabilities && high.advancedCapabilities ? { advancedCapabilityRange: { minimum: low.advancedCapabilities, maximum: high.advancedCapabilities } } : {}),
     corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };

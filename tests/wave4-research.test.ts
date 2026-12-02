@@ -49,7 +49,7 @@ function initial(highModel = true): GameState {
     const definition = CONTENT.research.find(item => item.id === researchId)!, id = 'scenario-research:' + researchId;
     state.slices.research.projects[id] = { id, companyId: owner, researchId, startedWeek: 0, completedWeek: 1, availableWeek: 2,
       requiredWork: definition.workCUw, completedWork: definition.workCUw, requiredStaff: definition.staffWeeks * U, completedStaff: definition.staffWeeks * U,
-      role: definition.role, status: 'complete', lastProgress: 0, lastBottleneck: '' };
+      role: definition.role, status: 'complete', lastProgress: 0, lastBottleneck: '', feeCents: definition.feeCents };
     state.slices.company.postedFacts[id + ':fee'] = true;
   }
   if (highModel) { seed(state).capabilityBps = { conversation: 7000, documents: 7000, coding: 7000, tools: 6500 }; seed(state).reliabilityBps = 9600; report(state, seed(state)); }

@@ -24,7 +24,7 @@ function fixture(cloudCU = 4): GameState {
   state.slices.research.completedByCompany[companyId] = ['R12A'];
   state.slices.research.projects['cost-research'] = { id: 'cost-research', companyId, researchId: 'R12A', startedWeek: 5,
     requiredWork: U, completedWork: U, requiredStaff: U, completedStaff: U, role: 'research', status: 'complete',
-    lastProgress: U, lastBottleneck: '', completedWeek: 6, availableWeek: 7 };
+    lastProgress: U, lastBottleneck: '', completedWeek: 6, availableWeek: 7, feeCents: CONTENT.research.find(item => item.id === 'R12A')!.feeCents };
   state.slices.research.systemRollouts['cost-rollout'] = { id: 'cost-rollout', companyId, method: 'cost-accounting', startedWeek: 8,
     requiredWork: U, completedWork: U, requiredStaff: U, completedStaff: U, status: 'active', readyWeek: 10, lastBottleneck: '' };
   const fleet = state.slices.compute.fleets[companyId];

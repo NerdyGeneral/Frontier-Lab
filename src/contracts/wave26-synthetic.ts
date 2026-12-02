@@ -41,6 +41,12 @@ export interface SyntheticJob extends SyntheticGenerationOptions {
   auditCompute: SyntheticComputeMeter; auditStaff: SyntheticStaffMeter;
   generationStaffGranted: number; generationStaffGrantCount: number;
   audit: SyntheticAudit | null; lastProgress: number; lastBottleneck: string;
+  /** Teacher work one ML staff-week may supervise, fixed at admission. */
+  generationWorkPerMlWeek: number;
+  /** Most review or audit staff the job may use in one week, fixed at admission. */
+  weeklyStaffCap: number;
+  /** Fewest accepted units the audit must keep for the packet to count, fixed at admission. */
+  minimumAccepted: number;
 }
 export interface SyntheticDataFields { syntheticJobs?: Record<string, SyntheticJob> }
 export interface SyntheticGenerationPreview {

@@ -149,11 +149,11 @@ export function createResearchModule(content: GameContent): DomainModule {
           id: 'research-' + command.id, companyId: command.companyId, researchId: definition.id,
           startedWeek: state.week, requiredWork: definition.workCUw, completedWork: 0,
           requiredStaff: toUnits(definition.staffWeeks), completedStaff: 0, role: definition.role,
-          status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for research compute and relevant staff.',
+          status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for research compute and relevant staff.', feeCents: definition.feeCents,
         };
         research.projects[project.id] = project; aliases(research, state.playerCompanyId);
         return { updates: { research }, facts: [{ id: project.id + ':fee', companyId: command.companyId, week: state.week, sourceId: project.id,
-          category: 'operating', amountCents: definition.feeCents, label: definition.name + ' research', kind: 'expense' },
+          category: 'operating', amountCents: project.feeCents, label: definition.name + ' research', kind: 'expense' },
           ...(isModelCustomizationResearch(definition.id) || isAISystemsResearch(definition.id) ? [{ id: `${project.id}:method:${definition.id}`, companyId: command.companyId,
             week: state.week, sourceId: project.id, category: 'operating' as const, amountCents: 0,
             label: definition.name + ' discovery authorization', kind: 'expense' as const }] : [])],

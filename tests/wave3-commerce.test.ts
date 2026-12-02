@@ -33,7 +33,7 @@ function initial(): GameState {
     const definition = CONTENT.research.find(item => item.id === researchId)!, id = 'commercial-fixture-' + researchId;
     state.slices.research.projects[id] = { id, companyId, researchId, startedWeek: 0, completedWeek: 1, availableWeek: 2,
       requiredWork: definition.workCUw, completedWork: definition.workCUw, requiredStaff: definition.staffWeeks * U, completedStaff: definition.staffWeeks * U,
-      role: definition.role, status: 'complete', lastProgress: 0, lastBottleneck: '' };
+      role: definition.role, status: 'complete', lastProgress: 0, lastBottleneck: '', feeCents: definition.feeCents };
     state.slices.company.postedFacts[id + ':fee'] = true;
   }
   const model = state.slices.models.versions[CONTENT.seedModel.id];

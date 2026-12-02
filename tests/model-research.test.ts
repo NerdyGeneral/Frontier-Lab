@@ -36,7 +36,7 @@ function initial(): GameState {
   game.slices.research.completed = ['R1']; game.slices.research.completedByCompany[owner] = ['R1'];
   game.slices.research.projects[id] = { id, companyId: owner, researchId: 'R1', startedWeek: 0, completedWeek: 1, availableWeek: 2,
     requiredWork: definition.workCUw, completedWork: definition.workCUw, requiredStaff: definition.staffWeeks * U,
-    completedStaff: definition.staffWeeks * U, role: definition.role, status: 'complete', lastProgress: 0, lastBottleneck: '' };
+    completedStaff: definition.staffWeeks * U, role: definition.role, status: 'complete', lastProgress: 0, lastBottleneck: '', feeCents: definition.feeCents };
   game.slices.company.postedFacts[id + ':fee'] = true;
   assert.deepEqual(validateState(game), []); return game;
 }

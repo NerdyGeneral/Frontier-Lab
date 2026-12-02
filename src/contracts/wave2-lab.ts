@@ -31,6 +31,9 @@ export interface DataProvenanceFields {
   broadUnits?: number;
   purchaseFactId?: string;
   purchasedWeek?: number;
+  /** On a revision (a packet with `parentPacketId`): quality added over the parent when it was
+   * made. 0 for a cleanup revision. */
+  qualityGainBps?: number;
 }
 export interface DataCatalogItem {
   advancedCoverageBps?: AdvancedScores;
@@ -78,6 +81,17 @@ export interface TrainingPlan {
   preparationRequired: number; checkpointOverheadRequired: number;
   checkpoints: { atBps: number; overheadWork: number }[];
   methods: string[]; foundationAnchor: CapabilityScores;
+  /** Update work before any cleanup saving: recipe work scaled by the profile, method,
+   * architecture and workspace multipliers in force at admission. */
+  nominalFocusWorkCUw: number;
+  /** `nominalFocusWorkCUw` less the cleanup saving. `requiredWork` is this plus any replay
+   * or curriculum work. */
+  focusWorkCUw: number;
+  /** Largest profile adjustment, either way, that a domain target could draw at admission. 0
+   * when no profile applied. */
+  varianceBps: number;
+  /** Setup fee charged at admission (the `:setup` ledger fact). 0 when there was none. */
+  feeCents: number;
 }
 export interface Wave2TrainingFields extends Wave4TrainingFields {
   plan?: TrainingPlan;
@@ -95,6 +109,8 @@ export interface ResearchProject {
   requiredWork: number; completedWork: number; requiredStaff: number; completedStaff: number;
   role: StaffRole; status: JobStatus; lastProgress: number; lastBottleneck: string;
   completedWeek?: number; availableWeek?: number; assistanceStaff?: number;
+  /** Entry fee charged when the project started (the `:fee` ledger fact). */
+  feeCents: number;
 }
 export interface ResearchSlice extends Wave4ResearchFields {
   rivalLicenses?: Record<string, import('./rival-deals').RivalResearchLicense>;
