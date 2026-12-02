@@ -185,11 +185,25 @@ export function submitCommand(state: GameState, payload: CommandPayload, content
     return { state: next, accepted: true, commandId: id };
   } catch (e) { return { state, accepted: false, reason: reason(e) }; }
 }
-export function advanceWeek(state: GameState, content: GameContent = CONTENT, modules: readonly DomainModule[] = createDefaultModules(content)): TickResult {
-  try {
-    const invalid = validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
-    if (state.slices.company.companies[state.playerCompanyId].arrearsCents > 0) return { state, accepted: false, reason: { code: 'ARREARS', message: 'The clock is paused because expenses are unpaid. Export or restart this run.' } };
-    checkModules(modules);
+/** Which due commands a recovery pass cancels instead of applying. */
+type DueCommandDrop = 'none' | 'player' | 'all';
+interface WeekFailure { module: string; phase: Phase | 'validation' }
+/** Attach where a weekly step failed, so a week that cannot finish is diagnosable. */
+function failedIn(error: unknown, module: string, phase: WeekFailure['phase']): unknown {
+  if (error instanceof Error && !(error as Error & { failedIn?: WeekFailure }).failedIn) (error as Error & { failedIn?: WeekFailure }).failedIn = { module, phase };
+  return error;
+}
+const COMMAND_FAILED_MESSAGE = 'This queued change could not be applied, so it was cancelled. Nothing was charged for it.';
+function failedCommandReceipt(command: GameCommand, week: number, detail?: string): GameState['commandReceipts'][string] {
+  const message = detail ? `${COMMAND_FAILED_MESSAGE} (${detail.slice(0, 300)})` : COMMAND_FAILED_MESSAGE;
+  return { id: command.id, week, status: 'rejected', reason: { code: 'COMMAND_FAILED', message } };
+}
+const commandName = (command: GameCommand) => command.payload.kind.replaceAll('_', ' ');
+/** Tests set FRONTIER_ENGINE_STRICT=1 so a week that only finishes by cancelling
+ * queued commands is reported as a failure instead of being recovered. */
+const strictEngine = () => typeof process !== 'undefined' && process.env?.FRONTIER_ENGINE_STRICT === '1';
+
+function runWeek(state: GameState, content: GameContent, modules: readonly DomainModule[], drop: DueCommandDrop, dropped: string[]): GameState {
     const next = structuredClone(state); next.week = checkedAdd(next.week, 1); next.revision = checkedAdd(next.revision, 1);
     const facts: LedgerFact[] = [], phases: PhaseRecord[] = [], readSnapshot = createReadSnapshot();
     const resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] };
@@ -199,11 +213,14 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, mo
       const ordered = phase === 'settle' ? [...modules].sort((a, b) => Number(a.owns.includes('company')) - Number(b.owns.includes('company'))) : modules;
       for (const m of ordered) {
         const handler = m.handlers[phase]; if (!handler) continue;
-        const snapshot = readSnapshot(next);
-        const ctx = contextFor(m, phase);
-        const result = handler(snapshot, ctx);
-        collectResourceResult(resources, m, result, phase === 'reserve' ? 'request' : 'closed', next, content);
-        applyResult(next, m, result, facts, phase !== 'market' && phase !== 'plan');
+        let result: DomainResult;
+        try {
+          const snapshot = readSnapshot(next);
+          const ctx = contextFor(m, phase);
+          result = handler(snapshot, ctx);
+          collectResourceResult(resources, m, result, phase === 'reserve' ? 'request' : 'closed', next, content);
+          applyResult(next, m, result, facts, phase !== 'market' && phase !== 'plan');
+        } catch (error) { throw failedIn(error, m.id, phase); }
         if (result.commands?.length) {
           if (phase !== 'plan' || !m.owns.includes('markets')) throw new EngineError('FOREIGN_SLICE_WRITE', 'Only the market planner may propose rival commands.');
           for (const planned of result.commands) {
@@ -219,9 +236,11 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, mo
       if (phase === 'reserve') {
         const grantOwners = [...modules].filter(m => m.grantResources).sort((a, b) => Number(b.owns.includes('company')) - Number(a.owns.includes('company')));
         for (const m of grantOwners) {
-          const result = m.grantResources!(readSnapshot(next), contextFor(m, phase));
-          collectResourceResult(resources, m, result, 'grant', next, content);
-          applyResult(next, m, result, facts);
+          try {
+            const result = m.grantResources!(readSnapshot(next), contextFor(m, phase));
+            collectResourceResult(resources, m, result, 'grant', next, content);
+            applyResult(next, m, result, facts);
+          } catch (error) { throw failedIn(error, m.id, phase); }
         }
       }
       if (phase === 'commit') {
@@ -229,6 +248,13 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, mo
         const due = next.queuedCommands.filter(c => c.issuedForWeek <= next.week).sort((a, b) => stopPriority(a) - stopPriority(b)); next.queuedCommands = next.queuedCommands.filter(c => c.issuedForWeek > next.week);
         for (const [index, command] of due.entries()) {
           if (Object.hasOwn(next.commandReceipts, command.id)) continue;
+          if (drop === 'all' || drop === 'player' && command.companyId === next.playerCompanyId) {
+            // Recovery pass: the week could not finish with these changes applied.
+            next.commandReceipts[command.id] = failedCommandReceipt(command, next.week);
+            if (command.companyId === next.playerCompanyId) event(next, 'command', `Cancelled a queued change so the week could finish (${commandName(command)}). Nothing was charged for it.`);
+            dropped.push(command.id);
+            continue;
+          }
           const committed = facts.filter(f => f.companyId === command.companyId && f.kind === 'expense' && !Object.hasOwn(next.slices.company.postedFacts, f.id)).reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
           const available = next.slices.company.companies[command.companyId].cashCents - committed - reservedCash(next, command.companyId);
           if (command.payload.kind === 'apply_studio_plan') {
@@ -244,25 +270,83 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, mo
             }
             continue;
           }
-          const assessment = assessCommand(next, command, content, modules, available, due.slice(index + 1));
-          if (assessment.rejection) { next.commandReceipts[command.id] = { id: command.id, week: next.week, status: 'rejected', reason: assessment.rejection }; if (command.companyId === next.playerCompanyId) event(next, 'command', assessment.rejection.message); continue; }
-          const owner = modules.find(m => m.commandKinds?.includes(command.payload.kind))!;
-          const quote = assessment.quote!;
-          const result = owner.applyCommand!(readSnapshot(next), command, content);
-          const cost = (result.facts ?? []).filter(f => f.kind === 'expense').reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
-          if (cost !== quote.upfrontCostCents) throw new EngineError('INVALID_FACT', 'The command charge does not match its validated quote.');
-          collectResourceResult(resources, owner, result, 'closed', next, content);
-          applyResult(next, owner, result, facts);
-          next.commandReceipts[command.id] = { id: command.id, week: next.week, status: 'accepted' };
+          // One command that cannot be applied must not stop the week. Its changes go to a
+          // private candidate and are adopted only if every step succeeds; otherwise the
+          // command is cancelled with a receipt and the remaining commands carry on.
+          const candidate: GameState = { ...next, slices: { ...next.slices }, journal: [...next.journal], scheduled: [...next.scheduled] };
+          const factsBefore = facts.length;
+          try {
+            const assessment = assessCommand(next, command, content, modules, available, due.slice(index + 1));
+            if (assessment.rejection) { next.commandReceipts[command.id] = { id: command.id, week: next.week, status: 'rejected', reason: assessment.rejection }; if (command.companyId === next.playerCompanyId) event(next, 'command', assessment.rejection.message); continue; }
+            const owner = modules.find(m => m.commandKinds?.includes(command.payload.kind))!;
+            const quote = assessment.quote!;
+            const result = owner.applyCommand!(readSnapshot(next), command, content);
+            const cost = (result.facts ?? []).filter(f => f.kind === 'expense').reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
+            if (cost !== quote.upfrontCostCents) throw new EngineError('INVALID_FACT', 'The command charge does not match its validated quote.');
+            collectResourceResult(resources, owner, result, 'closed', candidate, content);
+            applyResult(candidate, owner, result, facts);
+            next.slices = candidate.slices; next.journal = candidate.journal; next.scheduled = candidate.scheduled; next.nextId = candidate.nextId;
+            next.commandReceipts[command.id] = { id: command.id, week: next.week, status: 'accepted' };
+          } catch (error) {
+            facts.length = factsBefore;
+            next.commandReceipts[command.id] = failedCommandReceipt(command, next.week, reason(error).message);
+            if (command.companyId === next.playerCompanyId) event(next, 'command', `A queued change could not be applied and was cancelled (${commandName(command)}). Nothing was charged for it.`);
+          }
         }
       }
       phases.push({ phase, facts: facts.length - beforeFacts, events: next.nextId - beforeEvents });
     }
-    advanceDevelopmentPlans(next, content, command => assessCommand(next, command, content, modules), message => event(next, 'project', message));
+    try { advanceDevelopmentPlans(next, content, command => assessCommand(next, command, content, modules), message => event(next, 'project', message)); }
+    catch (error) { throw failedIn(error, 'development-plans', 'commit'); }
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };
+    const errors = validateState(next, content); if (errors.length) throw failedIn(new EngineError('INVARIANT_FAILED', errors[0].message), 'engine', 'validation');
+    return next;
+}
+export interface AdvanceOptions {
+  /** When a week cannot finish, retry it with the due queued commands cancelled (the
+   * player's first, then everyone's) before giving up. Defaults to on, and to off
+   * when FRONTIER_ENGINE_STRICT=1 so tests see the original failure. */
+  recover?: boolean;
+}
+export function advanceWeek(state: GameState, content: GameContent = CONTENT, modules: readonly DomainModule[] = createDefaultModules(content), options: AdvanceOptions = {}): TickResult {
+  let failure: unknown;
+  try {
+    const invalid = validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
+    if (state.slices.company.companies[state.playerCompanyId].arrearsCents > 0) return { state, accepted: false, reason: { code: 'ARREARS', message: 'The clock is paused because expenses are unpaid. Export or restart this run.' } };
+    checkModules(modules);
+    const due = state.queuedCommands.filter(command => command.issuedForWeek <= state.week + 1 && !Object.hasOwn(state.commandReceipts, command.id));
+    const playerDue = due.filter(command => command.companyId === state.playerCompanyId).length;
+    const passes: DueCommandDrop[] = ['none'];
+    if (options.recover ?? !strictEngine()) {
+      if (playerDue) passes.push('player');
+      if (due.length > playerDue) passes.push('all');
+    }
+    for (const drop of passes) {
+      const dropped: string[] = [];
+      try {
+        const next = runWeek(state, content, modules, drop, dropped);
+        return drop === 'none' ? { state: next, accepted: true } : { state: next, accepted: true, recovered: { cancelledCommandIds: dropped, cause: reason(failure) } };
+      } catch (error) { failure ??= error; }
+    }
+  } catch (error) { failure ??= error; }
+  const where = failure instanceof Error ? (failure as Error & { failedIn?: WeekFailure }).failedIn : undefined;
+  return { state, accepted: false, reason: reason(failure), ...(where ? { failedIn: where } : {}) };
+}
+/** Take one of the player's queued changes back before it applies. The change gets a
+ * receipt, so nothing waits for it, and the cash reserved for it is released. */
+export function withdrawQueuedCommand(state: GameState, commandId: string, content: GameContent = CONTENT): SubmitResult {
+  try {
+    const invalid = validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
+    const command = state.queuedCommands.find(queued => queued.id === commandId);
+    if (!command || command.companyId !== state.playerCompanyId) return { state, accepted: false, reason: { code: 'INVALID_COMMAND', message: 'This change is no longer queued.' } };
+    if (developmentPlanForCommand(state, commandId)) return { state, accepted: false, reason: { code: 'NOT_READY', message: 'This stage belongs to a development plan. Pause or cancel the plan to stop it.' } };
+    const next = structuredClone(state); next.revision = checkedAdd(next.revision, 1);
+    next.queuedCommands = next.queuedCommands.filter(queued => queued.id !== commandId);
+    next.commandReceipts[commandId] = { id: commandId, week: next.week, status: 'rejected', reason: { code: 'WITHDRAWN', message: 'You withdrew this change before it applied. Nothing was charged for it.' } };
+    event(next, 'command', `Withdrawn before it applied: ${commandName(command)}.`);
     const errors = validateState(next, content); if (errors.length) throw new EngineError('INVARIANT_FAILED', errors[0].message);
-    return { state: next, accepted: true };
+    return { state: next, accepted: true, commandId };
   } catch (e) { return { state, accepted: false, reason: reason(e) }; }
 }
 export function runDiagnostics(state: GameState, content: GameContent = CONTENT): DiagnosticResult {

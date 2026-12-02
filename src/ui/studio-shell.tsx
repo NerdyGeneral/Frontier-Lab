@@ -46,7 +46,7 @@ import { StudioCommandReview } from './studio-command-review';
 import { getStudioCommandReviewReason } from './studio-command-flow';
 import { StudioCompanySummary } from './studio-company-summary';
 import { getUiCommandPreview } from './command-preview';
-import { activeDevelopmentPlan } from '../modules/development-plans';
+import { activeDevelopmentPlan, developmentPlanForCommand } from '../modules/development-plans';
 import { getCustomerBriefSpotlight } from '../modules/customer-briefs';
 import { StudioOpeningJourney } from './studio-opening-journey';
 import { StudioDeskContribution, StudioWeeklyWork } from './studio-weekly-work';
@@ -107,6 +107,8 @@ interface StudioShellProps {
   decisionRunActive?: boolean;
   onRunToDecision?: () => void;
   migrationNotice?: ReactNode;
+  /** Take one of the player's queued changes back before next week starts. */
+  onWithdraw?: (commandId: string) => void;
 }
 
 function StudioStageJobs({ jobs, render }: { jobs: StudioProject[]; render: (project: StudioProject) => ReactNode }) {
@@ -121,7 +123,7 @@ function Status({ status }: { status: StudioStatus }) {
 }
 
 /** The scene owns only presentation preferences. All commands, forms and saves remain in FrontierLab. */
-export function StudioShell({ game, paused, speed, canAct, isController, notice, saveMessage, forceSaveOpen, busyMessage, errorMessage, saveKind, onToggleRunning, onStep, onSpeed, plannerEpoch, onPause, onQueue, onApplyPlan, onSubmitTask, results, children, decisionControls, decisionRunActive = false, onRunToDecision, migrationNotice }: StudioShellProps) {
+export function StudioShell({ game, paused, speed, canAct, isController, notice, saveMessage, forceSaveOpen, busyMessage, errorMessage, saveKind, onToggleRunning, onStep, onSpeed, plannerEpoch, onPause, onQueue, onApplyPlan, onSubmitTask, results, children, decisionControls, decisionRunActive = false, onRunToDecision, migrationNotice, onWithdraw }: StudioShellProps) {
   const studio = useMemo(() => getStudioView(game, CONTENT), [game]);
   const resultEntries = useMemo(() => selectStudioResults(game), [game]);
   const resultAttention = useMemo(() => {
@@ -1180,7 +1182,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           <div hidden={projectTab !== 'work'}>
             <WorkspaceTabs id="studio-work-queue-views" label="Work queue views" value={queueView} onChange={setQueueView} items={[{ id: 'jobs', label: 'Individual jobs' }, { id: 'plans', label: 'Development plans · ' + (planCounts.active + planCounts.complete) }, { id: 'queued', label: 'Queued changes · ' + queuedChanges.length }]} />
             <div id="studio-work-queue-views-panel-queued" role="tabpanel" aria-labelledby="studio-work-queue-views-tab-queued" hidden={queueView !== 'queued'}>
-            {queuedChanges.length > 0 ? <section id="studio-work-queue" className="studio-command-queue" tabIndex={-1} aria-label="Changes queued for next week"><div className="studio-block-title"><h2>Queued for Week {game.week + 1}<small>{queuedChanges.length} change{queuedChanges.length === 1 ? '' : 's'}</small></h2><span>{formatMoney(queuedChanges.reduce((total, command) => total + (command.reservedCents ?? 0), 0))} reserved</span></div><WorkspacePager label="Queued changes" page={queuedDisplayPage} count={queuedChanges.length} size={5} onChange={setQueuedPage} /><ol start={queuedDisplayPage * 5 + 1}>{queuedChanges.slice(queuedDisplayPage * 5, queuedDisplayPage * 5 + 5).map((command, index) => <li key={command.id}><span className="studio-queue-number">{String(queuedDisplayPage * 5 + index + 1).padStart(2, '0')}</span><div><strong>{commandLabel(command.payload)}</strong><small>{command.payload.kind === 'apply_studio_plan' ? command.payload.commands.length + (command.payload.commands.length === 1 ? ' change' : ' changes') + ' · all changes must be possible for this plan to go ahead' : 'Checked when next week starts'}</small></div><span>{command.reservedCents ? formatMoney(command.reservedCents) : 'No upfront fee'}</span></li>)}</ol></section> : <p className="small-note">No changes are queued for next week.</p>}
+            {queuedChanges.length > 0 ? <section id="studio-work-queue" className="studio-command-queue" tabIndex={-1} aria-label="Changes queued for next week"><div className="studio-block-title"><h2>Queued for Week {game.week + 1}<small>{queuedChanges.length} change{queuedChanges.length === 1 ? '' : 's'}</small></h2><span>{formatMoney(queuedChanges.reduce((total, command) => total + (command.reservedCents ?? 0), 0))} reserved</span></div><WorkspacePager label="Queued changes" page={queuedDisplayPage} count={queuedChanges.length} size={5} onChange={setQueuedPage} /><ol start={queuedDisplayPage * 5 + 1}>{queuedChanges.slice(queuedDisplayPage * 5, queuedDisplayPage * 5 + 5).map((command, index) => <li key={command.id}><span className="studio-queue-number">{String(queuedDisplayPage * 5 + index + 1).padStart(2, '0')}</span><div><strong>{commandLabel(command.payload)}</strong><small>{command.payload.kind === 'apply_studio_plan' ? command.payload.commands.length + (command.payload.commands.length === 1 ? ' change' : ' changes') + ' · all changes must be possible for this plan to go ahead' : 'Checked when next week starts'}</small></div><span className="studio-queue-fee">{command.reservedCents ? formatMoney(command.reservedCents) : 'No upfront fee'}</span>{onWithdraw && (developmentPlanForCommand(game, command.id) ? <small className="studio-queue-plan-note">Managed by its development plan</small> : <button type="button" className="studio-queue-withdraw" disabled={!canAct} aria-label={'Withdraw ' + commandLabel(command.payload)} onClick={() => onWithdraw(command.id)}>Withdraw</button>)}</li>)}</ol></section> : <p className="small-note">No changes are queued for next week.</p>}
             </div>
             <div hidden={queueView === 'queued'}>
             <div className="studio-project-toolbar"><div className="studio-filter-row" role="group" aria-label="Filter projects">{(['active', 'blocked', 'complete'] as const).map(filter => <button type="button" key={filter} aria-pressed={projectFilter === filter} onClick={() => setProjectFilter(filter)}>{filter === 'active' ? 'Active' : filter === 'blocked' ? 'Blocked' : 'Complete'} <small>{queueView === 'plans' ? planCounts[filter] : individualProjects.filter(project => projectMatches(project, filter)).length}</small></button>)}</div><button type="button" onClick={openPlanner}>Review capacity</button></div>

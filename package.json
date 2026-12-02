@@ -16,7 +16,8 @@
     "test:ui": "node --import tsx --test tests/*.test.tsx src/ui/*.test.tsx",
     "test:fast": "node scripts/test-wave0.mjs --group=fast && npm run test:ui",
     "test:history": "node scripts/test-wave0.mjs --group=history",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench": "node --import tsx scripts/bench-engine.ts"
   },
   "dependencies": {
     "fflate": "0.7.4",

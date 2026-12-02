@@ -14,7 +14,7 @@ import type { CommandPayload, DiagnosticResult, GameState } from '../contracts/t
 import {
   advanceWeek, BrowserClock, canonicalStateHash, createInitialState,
   deserializeState, formatMoney, getGameView, runDiagnostics,
-  submitCommand, SnapshotTooLargeError, assertSnapshotCapacity,
+  submitCommand, SnapshotTooLargeError, assertSnapshotCapacity, withdrawQueuedCommand,
 } from '../core/index';
 import {
   browserRecoveryOptions, openBrowserSession, readBrowserRecovery,
@@ -277,7 +277,8 @@ export default function FrontierLab() {
       const result = advanceWeek(current, CONTENT);
       if (!result.accepted) {
         pause();
-        setError(result.reason?.message ?? 'This week could not finish. Your lab is still at the start of the week.');
+        const where = result.failedIn ? ' (' + result.failedIn.module + ', ' + result.failedIn.phase + ' step)' : '';
+        setError('Week ' + (current.week + 1) + ' could not finish, so your lab is still at the start of the week. ' + (result.reason?.message ?? 'The cause could not be identified.') + where + ' Download your save from the Save menu before trying again.');
         return;
       }
       try { assertSnapshotCapacity(result.state, CONTENT); }
@@ -292,13 +293,16 @@ export default function FrontierLab() {
       const newEndings = getCampaignView(result.state, CONTENT).routes.filter(route => route.achievedWeek !== null && !current.slices.campaign.endings[route.id]);
       commit(result.state);
       setError('');
-      if (newEndings.length) setNotice(newEndings.map(route => route.name).join(' and ') + ' achieved in Week ' + result.state.week + '. Your company keeps running; the ending is saved with this run.');
+      const cancelled = result.recovered?.cancelledCommandIds.filter(id => current.queuedCommands.some(command => command.id === id && command.companyId === current.playerCompanyId)).length ?? 0;
+      if (result.recovered) setNotice('Week ' + result.state.week + ' finished, but ' + (cancelled === 1 ? 'one queued change' : cancelled + ' queued changes') + ' had to be cancelled for it to finish. Nothing was charged for ' + (cancelled === 1 ? 'it' : 'them') + '; the company log lists what was cancelled.');
+      else if (newEndings.length) setNotice(newEndings.map(route => route.name).join(' and ') + ' achieved in Week ' + result.state.week + '. Your company keeps running; the ending is saved with this run.');
       else if (firstSale) setNotice('Your first sale! A customer has paid to use your product.');
       else if (manual) setNotice('Week ' + result.state.week + ' finished. The game is paused.');
       const planDecision = Object.values(result.state.slices.models.developmentPlans ?? {}).find(plan => ['review', 'blocked'].includes(plan.status) && current.slices.models.developmentPlans?.[plan.id]?.status !== plan.status);
       const decisionRun = decisionRunRef.current;
       const stop = decisionRun && nextDecisionStop(current, result.state, decisionRun.policy, decisionRun.startedWeek);
-      if (stop) { setDecisionStop(stop); pause(stop.reason); }
+      if (result.recovered) pause();
+      else if (stop) { setDecisionStop(stop); pause(stop.reason); }
       else if (planDecision) pause(planDecision.name + ': ' + planDecision.message);
       if (result.state.slices.company.companies[result.state.playerCompanyId].arrearsCents > 0) {
         pause('Your company ran out of money to pay its bills. You can review this run, download its save, or start a new lab.');
@@ -396,6 +400,17 @@ export default function FrontierLab() {
   }
 
   function queue(payload: CommandPayload) { void submitTaskCommand(payload); }
+
+  function withdraw(commandId: string) {
+    if (!canAct || transferRef.current || runningRef.current || taskGateRef.current.busy) {
+      setError('Pause the game in the tab running your lab before withdrawing a queued change.');
+      return;
+    }
+    const result = withdrawQueuedCommand(gameRef.current, commandId, CONTENT);
+    if (!result.accepted) { setError(result.reason?.message ?? 'This change could not be withdrawn.'); return; }
+    commit(result.state); setError('');
+    setNotice('Change withdrawn. Nothing was charged for it.');
+  }
 
   function applyStudioPlan(draft: StudioPlanDraft, sourceHash: string) {
     if (!canAct || transferRef.current || runningRef.current || taskGateRef.current.busy) {
@@ -544,7 +559,7 @@ export default function FrontierLab() {
       <input className="visually-hidden" ref={fileInputRef} type="file" accept=".json,application/json" aria-label="Choose a lab save file" tabIndex={-1} onChange={chooseImport} />
     </CampaignOriginPicker>
   </main>;
-  return <ModelWorkspaceProvider value={modelWorkspace}><StudioShell decisionControls={decisionControls} decisionRunActive={decisionRunActive} onRunToDecision={runToDecision} migrationNotice={migrationNotice && <div className="migration-note"><p>Your save is ready in this version. Your company and history are here, and the game is paused.</p><button type="button" onClick={() => setMigrationNotice(null)} aria-label="Dismiss migration notice">Dismiss</button></div>} key={panelEpoch} results={resultsInbox} game={game} paused={paused} speed={speed} canAct={canAct} isController={isController} notice={notice} busyMessage={busyMessage} errorMessage={error} saveKind={saveStatus.kind} saveMessage={saveStatus.message} forceSaveOpen={!!pendingImport || resetOpen || writeBlocked} onToggleRunning={toggleRunning} onStep={() => step(true)} onSpeed={changeSpeed} plannerEpoch={panelEpoch} onPause={() => pause('The lab is paused while you plan next week.')} onApplyPlan={applyStudioPlan} onQueue={queue} onSubmitTask={submitTaskCommand}>
+  return <ModelWorkspaceProvider value={modelWorkspace}><StudioShell onWithdraw={withdraw} decisionControls={decisionControls} decisionRunActive={decisionRunActive} onRunToDecision={runToDecision} migrationNotice={migrationNotice && <div className="migration-note"><p>Your save is ready in this version. Your company and history are here, and the game is paused.</p><button type="button" onClick={() => setMigrationNotice(null)} aria-label="Dismiss migration notice">Dismiss</button></div>} key={panelEpoch} results={resultsInbox} game={game} paused={paused} speed={speed} canAct={canAct} isController={isController} notice={notice} busyMessage={busyMessage} errorMessage={error} saveKind={saveStatus.kind} saveMessage={saveStatus.message} forceSaveOpen={!!pendingImport || resetOpen || writeBlocked} onToggleRunning={toggleRunning} onStep={() => step(true)} onSpeed={changeSpeed} plannerEpoch={panelEpoch} onPause={() => pause('The lab is paused while you plan next week.')} onApplyPlan={applyStudioPlan} onQueue={queue} onSubmitTask={submitTaskCommand}>
     <a className="skip-link" href="#business">Skip to company</a>
     <header className="lab-header">
       <div className="identity"><h1>Frontier Lab</h1><span className="build-tag">{currentWave ? 'Wave ' + currentWave.wave + ' · ' + currentWave.title : 'Company simulation'}</span></div>
@@ -573,7 +588,7 @@ export default function FrontierLab() {
       <div className="lab-column"><StudioWorkbenchPanel panelId="data"><DataPanel {...panelProps} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="development-plans"><DevelopmentPlansPanel game={game} canAct={canAct} onQueue={queue} paused={paused} decisionRunActive={decisionRunActive} onRun={runToDecision} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="model-challenges"><ModelChallengesPanel game={game} canAct={canAct} onQueue={queue} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="lab-projects"><LabPanel {...panelProps} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="models"><ModelsPanel {...panelProps} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="synthetic-data"><SyntheticDataPanel game={game} canAct={canAct} onQueue={queue} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="model-corpus-compare"><ModelCorpusComparison game={game} /></StudioWorkbenchPanel>{sections.research && <StudioWorkbenchPanel panelId="research"><ResearchPanel {...panelProps} /></StudioWorkbenchPanel>}{sections.appliedResearch && <StudioWorkbenchPanel panelId="applied-research"><AppliedResearchPanel {...panelProps} /></StudioWorkbenchPanel>}</div>
       <div className="lab-column compute-column"><StudioWorkbenchPanel panelId="compute"><ComputePanel {...panelProps} /></StudioWorkbenchPanel>{sections.capacityForecast && <StudioWorkbenchPanel panelId="compute-costs"><ComputeCostsPanel {...panelProps} /></StudioWorkbenchPanel>}{sections.capacityForecast && <StudioWorkbenchPanel panelId="capacity-forecast"><CapacityForecastPanel {...panelProps} /></StudioWorkbenchPanel>}<StudioWorkbenchPanel panelId="product"><ProductPanel {...panelProps} /></StudioWorkbenchPanel>{sections.developerApi && <StudioWorkbenchPanel panelId="developer-api"><DeveloperApiPanel {...panelProps} /></StudioWorkbenchPanel>}<StudioWorkbenchPanel panelId="customer-briefs"><CustomerBriefsPanel {...panelProps} /></StudioWorkbenchPanel>{sections.businessCommitments && <StudioWorkbenchPanel panelId="business-commitments"><BusinessCommitmentsPanel {...panelProps} /></StudioWorkbenchPanel>}{sections.infrastructure && <StudioWorkbenchPanel panelId="infrastructure"><InfrastructurePanel {...panelProps} /></StudioWorkbenchPanel>}{sections.chips && <StudioWorkbenchPanel panelId="chips"><ChipsPanel {...panelProps} /></StudioWorkbenchPanel>}</div>
     </div>
-    <JournalPanel game={game} />
+    <JournalPanel game={game} canAct={canAct} onWithdraw={withdraw} />
     <Section title="Your lab" id="save" className="save-section">
       <div className="save-toolbar"><span className={saveStatus.kind === 'failed' ? 'save-failed' : 'save-status'} role={saveStatus.kind === 'failed' ? 'alert' : undefined}>{transferBusy ? 'Reading save…' : busyMessage || saveStatus.message}</span><div className="save-buttons"><button type="button" onClick={exportSnapshot} disabled={!hydrated || transferBusy || !!busyMessage}>Download save</button><button type="button" onClick={openImport} disabled={!isController || transferBusy || !!busyMessage}>Load save</button>{saveStatus.kind === 'failed' && !writeBlocked && sessionMode === 'owner' && <button type="button" onClick={retrySave} disabled={!!busyMessage || transferBusy}>Retry save</button>}<button type="button" disabled={!isController || transferBusy || !!busyMessage} onClick={() => { if (taskGateRef.current.busy) return; pause('The lab is paused while you review a reset.'); setPendingImport(null); setResetOpen(true); }}>New lab</button></div></div>
       <input className="visually-hidden" ref={fileInputRef} type="file" accept=".json,application/json" aria-label="Choose a lab save file" tabIndex={-1} disabled={!isController || transferBusy || !!busyMessage} onClick={() => { pause('The game is paused while you choose a save file.'); clockRef.current?.reset(performance.now()); }} onChange={chooseImport} />

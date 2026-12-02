@@ -49,7 +49,7 @@ export type StaffRole = 'research' | 'ml' | 'data' | 'infrastructure' | 'commerc
 export type Phase = 'commit' | 'reserve' | 'execute' | 'resolve' | 'settle' | 'market' | 'plan';
 export const PHASES: readonly Phase[] = ['commit', 'reserve', 'execute', 'resolve', 'settle', 'market', 'plan'];
 export type WorkCategory = 'serving' | 'development' | 'research';
-export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATION' | 'CAPACITY_EXCEEDED' | 'UNKNOWN_COMPANY' | 'DUPLICATE_COMMAND' | 'INVALID_STATE' | 'INVALID_CONTENT' | 'INVALID_VERSION' | 'INSUFFICIENT_FUNDS' | 'ARREARS' | 'QUEUE_FULL' | 'FOREIGN_SLICE_WRITE' | 'DUPLICATE_MODULE' | 'INVALID_FACT' | 'INVARIANT_FAILED' | 'NOT_READY' | 'MISSING_STAFF' | 'MISSING_MEMORY' | 'ALREADY_ACTIVE' | 'NO_IMPROVEMENT';
+export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATION' | 'CAPACITY_EXCEEDED' | 'UNKNOWN_COMPANY' | 'DUPLICATE_COMMAND' | 'INVALID_STATE' | 'INVALID_CONTENT' | 'INVALID_VERSION' | 'INSUFFICIENT_FUNDS' | 'ARREARS' | 'QUEUE_FULL' | 'FOREIGN_SLICE_WRITE' | 'DUPLICATE_MODULE' | 'INVALID_FACT' | 'INVARIANT_FAILED' | 'NOT_READY' | 'MISSING_STAFF' | 'MISSING_MEMORY' | 'ALREADY_ACTIVE' | 'NO_IMPROVEMENT' | 'COMMAND_FAILED' | 'WITHDRAWN';
 export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
   | import('./rival-deals').RivalDealCommand
@@ -161,5 +161,11 @@ export interface GameContent {
 }
 export interface PreviewResult { accepted: boolean; reason?: Rejection; sourceRevision: number; summary: string; weeklyCostCents: number; upfrontCostCents: number; weeklyCostDeltaCents: number; cashAfterCommitmentsCents: number; availableCU: number; allocation?: Allocation }
 export interface SubmitResult { state: GameState; accepted: boolean; commandId?: string; reason?: Rejection }
-export interface TickResult { state: GameState; accepted: boolean; reason?: Rejection }
+export interface TickResult {
+  state: GameState; accepted: boolean; reason?: Rejection;
+  /** Set when the week finished only after cancelling due queued commands. */
+  recovered?: { cancelledCommandIds: string[]; cause: Rejection };
+  /** Where a week that could not finish failed. */
+  failedIn?: { module: string; phase: Phase | 'validation' };
+}
 export interface DiagnosticResult { ok: boolean; checks: { name: string; passed: boolean; detail: string }[]; fingerprint: string }

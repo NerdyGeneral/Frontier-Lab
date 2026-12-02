@@ -1,4 +1,5 @@
-export { createInitialState, submitCommand, previewCommand, advanceWeek, validateState, runDiagnostics } from './engine';
+export { createInitialState, submitCommand, previewCommand, advanceWeek, withdrawQueuedCommand, validateState, runDiagnostics } from './engine';
+export type { AdvanceOptions } from './engine';
 export { createDefaultModules } from './foundation-modules';
 export { serializeState, deserializeState, assertSnapshotCapacity, MAX_SNAPSHOT_BYTES, MAX_DECODED_SNAPSHOT_BYTES, SnapshotTooLargeError } from './snapshot';
 export { BrowserClock } from './clock';

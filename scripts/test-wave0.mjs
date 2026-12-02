@@ -69,7 +69,7 @@ try {
   const result = spawnSync(process.execPath, [
     '--test', '--test-reporter=spec',
     ...tests.map((test) => join(temporary, test.replace(/\.ts$/, '.js'))),
-  ], { cwd: temporary, stdio: 'inherit', env: { ...process.env, NODE_PATH: [join(root, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(delimiter) } });
+  ], { cwd: temporary, stdio: 'inherit', env: { ...process.env, FRONTIER_ENGINE_STRICT: process.env.FRONTIER_ENGINE_STRICT ?? '1', NODE_PATH: [join(root, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(delimiter) } });
   if (result.error) throw result.error;
   status = result.status ?? 1;
 } finally {

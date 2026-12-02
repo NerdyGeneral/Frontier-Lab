@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import type { GameState, JournalEntry } from '../contracts/types';
 import { formatMoney } from '../core/math';
+import { developmentPlanForCommand } from '../modules/development-plans';
 import { commandLabel, Metric, Metrics, Section } from './components';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 
@@ -15,7 +16,7 @@ export function getJournalPage(entries: readonly JournalEntry[], anchor: string 
 }
 
 type JournalView = 'events' | 'queued' | 'week';
-export function JournalPanel({ game }: { game: GameState }) {
+export function JournalPanel({ game, canAct = false, onWithdraw }: { game: GameState; canAct?: boolean; onWithdraw?: (commandId: string) => void }) {
   const id = useId(), [view, setView] = useState<JournalView>('events');
   const [week, setWeek] = useState('all');
   const [anchor, setAnchor] = useState<string>();
@@ -45,7 +46,7 @@ export function JournalPanel({ game }: { game: GameState }) {
     </div>
     <div id={id + '-panel-queued'} role="tabpanel" aria-labelledby={id + '-tab-queued'} tabIndex={0} hidden={view !== 'queued'}>
       <h3>Queued for Week {game.week + 1}</h3>
-      {queued.length ? <><ol className="journal journal-queue-page">{queued.slice(currentQueuePage * 3, (currentQueuePage + 1) * 3).map(command => <li key={command.id} data-command-id={command.id}><div className="journal-entry-meta"><strong>Week {game.week + 1}</strong><span>Planned action</span></div><div className="journal-entry-message"><p>{commandLabel(command.payload)}{(command.reservedCents ?? 0) > 0 ? ' · ' + formatMoney(command.reservedCents!) + ' reserved' : ''}</p><span className="journal-entry-id">Command {command.id}</span></div></li>)}</ol><WorkspacePager label="Queued actions" page={currentQueuePage} count={queued.length} size={3} onChange={setQueuePage} /></> : <p className="small-note">No player actions are queued.</p>}
+      {queued.length ? <><ol className="journal journal-queue-page">{queued.slice(currentQueuePage * 3, (currentQueuePage + 1) * 3).map(command => <li key={command.id} data-command-id={command.id}><div className="journal-entry-meta"><strong>Week {game.week + 1}</strong><span>Planned action</span></div><div className="journal-entry-message"><p>{commandLabel(command.payload)}{(command.reservedCents ?? 0) > 0 ? ' · ' + formatMoney(command.reservedCents!) + ' reserved' : ''}</p><span className="journal-entry-id">Command {command.id}</span>{onWithdraw && !developmentPlanForCommand(game, command.id) && <button type="button" disabled={!canAct} aria-label={'Withdraw ' + commandLabel(command.payload)} onClick={() => onWithdraw(command.id)}>Withdraw</button>}</div></li>)}</ol><WorkspacePager label="Queued actions" page={currentQueuePage} count={queued.length} size={3} onChange={setQueuePage} /></> : <p className="small-note">No player actions are queued.</p>}
     </div>
     <div id={id + '-panel-week'} role="tabpanel" aria-labelledby={id + '-tab-week'} tabIndex={0} hidden={view !== 'week'}>
       <label className="line-control journal-tick-selector" htmlFor={id + '-tick'}>Detailed week<select id={id + '-tick'} value={selectedTickWeek === null ? '' : String(selectedTickWeek)} onChange={event => setTickWeek(event.target.value === '' ? null : Number(event.target.value))}>
