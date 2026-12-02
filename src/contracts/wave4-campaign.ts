@@ -1,6 +1,4 @@
-export const RELEASE_CAMPAIGN_VERSION = '0.22.0';
 export type CampaignOrigin = 'garage' | 'university' | 'consultancy';
-export type CampaignRules = 'classic' | 'release';
 
 export type EndingId = 'frontier' | 'platform' | 'specialist';
 
@@ -27,7 +25,6 @@ export interface Wave4CampaignFields {
   chapters?: import('./strategic-variety').ChapterProgress;
   customerBriefs?: Partial<Record<import('./customer-briefs').BriefId, import('./customer-briefs').CustomerBrief>>;
   systemsBriefs?: Record<string, import('./systems-briefs').SystemsBriefOrder>;
-  rules?: CampaignRules;
   origin?: CampaignOrigin;
   history: CampaignWeek[];
   endings: Partial<Record<EndingId, CampaignEnding>>;

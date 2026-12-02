@@ -10,6 +10,7 @@ import { getStudioView } from '../src/core/studio';
 import { getStudioJourney } from '../src/core/studio-journey';
 import type { StudioJourneyFocus } from '../src/core/studio-journey';
 import { fixtureState, founder, queue, step } from './fixtures/wave25-studio';
+import { withManualStaffing } from './fixtures/player-only';
 
 const journey = (game: GameState, focus: StudioJourneyFocus = {}) => getStudioJourney(game, focus, getStudioView(game).projects);
 function accepted(game: GameState, payload: CommandPayload, id: string) {
@@ -49,7 +50,7 @@ test('W30B-J01: preparation moves from a real queue through recorded work to the
 });
 
 test('W30B-J02: ordinary paid commands carry training output, its report, deployment activation and first sale separately', () => {
-  let game = queue(createInitialState(CONTENT, 'release'), { kind: 'prepare_data', packetId: CONTENT.starterData.id });
+  let game = queue(createInitialState(CONTENT), { kind: 'prepare_data', packetId: CONTENT.starterData.id });
   game = queue(game, { kind: 'hire_staff', role: 'ml' });
   game = step(queue(game, { kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 }), 2);
   const training = accepted(game, { kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id }, 'journey-training');
@@ -195,7 +196,8 @@ test('W30B-J07: weekly rejection and missing settled records remain honest despi
 });
 
 test('W30B-J08: actual blockers offer resources while a paused job stays waiting', () => {
-  const start = accepted(createInitialState(), { kind: 'prepare_data', packetId: CONTENT.starterData.id }, 'journey-blocked');
+  // Manual staffing lets the founder be assigned away from the data job.
+  const start = accepted(withManualStaffing(createInitialState()), { kind: 'prepare_data', packetId: CONTENT.starterData.id }, 'journey-blocked');
   let game = step(queue(start.game, { kind: 'assign_founder', allocations: founder('research') }));
   const blocked = journey(game, start.focus);
   assert.equal(blocked.status, 'blocked');

@@ -58,7 +58,7 @@ function downloadText(text: string, filename: string) {
 }
 
 export default function FrontierLab() {
-  const [game, setGame] = useState<GameState>(() => createInitialState(CONTENT, 'release'));
+  const [game, setGame] = useState<GameState>(() => createInitialState(CONTENT));
   const gameRef = useRef(game);
   const { inbox: resultsInbox, openSession: openResultsSession, observe: observeResults,
     saved: saveResultsBinding, replace: replaceResultsTimeline, suspend: suspendResults } = useStudioResults();
@@ -521,7 +521,7 @@ export default function FrontierLab() {
 
   function startOrigin(origin: CampaignOrigin) {
     const seed = 'campaign-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
-    replaceRun(createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } }, 'release', origin), CAMPAIGN_ORIGINS[origin].openingNotice);
+    replaceRun(createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } }, origin), CAMPAIGN_ORIGINS[origin].openingNotice);
   }
 
   function retrySave() {

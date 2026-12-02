@@ -19,7 +19,7 @@ import { openNaturalBusiness } from './fixtures/wave5-business';
 let cached: { game: GameState; first: string; latest: string } | undefined;
 function paidHistory() {
   if (cached) return structuredClone(cached);
-  const lab = openNaturalBusiness('release');
+  const lab = openNaturalBusiness();
   lab.until(state => companyChapterEarnedWeek(state, 'first-product') !== null, 20, 'paying-service chapter');
   lab.autoCapacity = false;
   const modelId = lab.state.slices.products.deployments[lab.offers()[0].deploymentId].modelId;

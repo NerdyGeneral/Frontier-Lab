@@ -16,8 +16,7 @@ import { continueToFrontier } from './fixtures/wave5-frontier';
 function verifyCampaign(state: GameState, id: EndingId) {
   const ending = state.slices.campaign.endings[id];
   assert.ok(ending, id);
-  assert.equal(state.slices.campaign.rules, 'release');
-  assert.ok(ending.proof.every(row => qualifiesForEnding(row, id, 'release') && row.arrearsCents === 0));
+  assert.ok(ending.proof.every(row => qualifiesForEnding(row, id) && row.arrearsCents === 0));
   const bytes = serializeState(state);
   const loaded = deserializeState(bytes);
   assert.ok(loaded.ok);
@@ -29,14 +28,14 @@ function verifyCampaign(state: GameState, id: EndingId) {
 }
 
 test('W21-R01: a fresh platform serves consumer and developer customers without a business product', () => {
-  const { lab } = playNaturalBusiness(undefined, 'release', 'platform');
+  const { lab } = playNaturalBusiness(undefined, 'platform');
   assert.ok(lab.minimumCashCents > 0);
   assert.ok(lab.offers().every(offer => offer.kind !== 'business-docs'));
   verifyCampaign(lab.state, 'platform');
 });
 
 test('W21-R02: a fresh specialist competes for a buyer, delivers its licensed weights and renews', () => {
-  const { lab } = playNaturalBusiness(undefined, 'release', 'specialist');
+  const { lab } = playNaturalBusiness(undefined, 'specialist');
   assert.ok(lab.minimumCashCents > 0);
   const contract = lab.state.slices.products.commercialContracts['business:vector-studio'];
   assert.equal(contract.companyId, lab.state.playerCompanyId);
@@ -46,7 +45,7 @@ test('W21-R02: a fresh specialist competes for a buyer, delivers its licensed we
 });
 
 test('W21-R03: a fresh frontier company funds hardware and delivers a held-out frontier model', () => {
-  const opening = openNaturalBusiness('release').funded(30_000_000);
+  const opening = openNaturalBusiness().funded(30_000_000);
   const lab = continueToFrontier(opening.state);
   assert.ok(opening.minimumCashCents > 0 && lab.minimumCashCents > 0);
   assert.ok(lab.commands.some(command => command.payload.kind === 'order_rack'));
@@ -54,7 +53,7 @@ test('W21-R03: a fresh frontier company funds hardware and delivers a held-out f
 });
 
 test('W20-R01: rivals use ordinary commands, finite buyers and the same quoted terms', () => {
-  const lab = openNaturalBusiness('release');
+  const lab = openNaturalBusiness();
   const modules = createDefaultModules(CONTENT);
   const priceChanges: { companyId: string; from: number; to: number }[] = [];
   for (let week = 0; week < 60; week++) {

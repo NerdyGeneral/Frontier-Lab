@@ -8,7 +8,7 @@ import { createDefaultModules } from '../src/core/foundation-modules';
 import { canonicalStateHash } from '../src/core/canonical';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 
-const opening = () => createInitialState(CONTENT, 'release');
+const opening = () => createInitialState(CONTENT);
 const researchFounder = { research: U, ml: 0, data: 0, infrastructure: 0, commercial: 0, hardware: 0 };
 const paidPlan: CommandPayload = { kind: 'apply_studio_plan', commands: [
   { kind: 'hire_staff', role: 'data' }, { kind: 'assign_founder', allocations: researchFounder },

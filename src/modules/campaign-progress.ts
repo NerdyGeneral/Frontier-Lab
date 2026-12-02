@@ -1,5 +1,4 @@
 import type { CampaignCriterion, CampaignView, CampaignWeek, DomainSlices, EndingId, GameContent, GameState, ModelVersion } from '../contracts/types';
-import type { CampaignRules } from '../contracts/wave4-campaign';
 import { CONTENT } from '../content/catalog';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { CAMPAIGN_HISTORY_LIMIT, ENDING_IDS, ENDING_RULES } from '../content/wave4-campaign';
@@ -89,14 +88,13 @@ export function captureCampaignWeek(state: Readonly<GameState>, content: GameCon
   };
 }
 
-export function campaignRouteCriteria(row: CampaignWeek, route: EndingId, rules: CampaignRules = 'classic'): CampaignCriterion[] {
+export function campaignRouteCriteria(row: CampaignWeek, route: EndingId): CampaignCriterion[] {
   const criteria: CampaignCriterion[] = [];
   const add = (id: string, label: string, current: string, target: string, met: boolean, detail: string) => criteria.push({ id, label, current, target, met, detail });
   const surplus = row.revenueCents - row.operatingExpenseCents;
   const margin = row.revenueCents ? Math.sign(surplus) * mulDiv(Math.abs(surplus), 10000, row.revenueCents) : 0;
   const percent = (value: number) => `${(value / 100).toFixed(1)}%`;
-  const release = rules === 'release';
-  const marginTarget = route === 'frontier' ? (release ? 500 : 0) : route === 'platform' ? 1500 : 1000;
+  const marginTarget = route === 'frontier' ? 500 : route === 'platform' ? 1500 : 1000;
   const revenueTarget = route === 'frontier' ? 1_000_000 : route === 'platform' ? 600_000 : 300_000;
   const serviceTarget = route === 'frontier' ? 9500 : 9800;
   add('revenue', 'Earned weekly revenue', formatMoney(row.revenueCents), `${formatMoney(revenueTarget)} / week`, row.revenueCents >= revenueTarget, 'Uses the settled company ledger, after service credits.');
@@ -108,13 +106,13 @@ export function campaignRouteCriteria(row: CampaignWeek, route: EndingId, rules:
     add('frontier-reliability', 'Frontier reliability', percent(row.frontierReliabilityBps), '92.0%', row.frontierReliabilityBps >= 9200, 'The same live model must meet this reliability target.');
     add('behavior-evidence', 'Behavior holdout', row.frontierBehaviorTested ? 'Passed' : 'Needed', 'At most 5 confidently wrong cases / 100', row.frontierBehaviorTested, 'Run the independent behavior suite on that exact model version.');
   } else if (route === 'platform') {
-    const consumerTarget = release ? 550 : 600, developerTarget = release ? 50 : 60;
+    const consumerTarget = 550, developerTarget = 50;
     add('consumers', 'Paying consumer accounts', String(row.consumerAccounts), String(consumerTarget), row.consumerAccounts >= consumerTarget, 'Only accounts receiving billable service this week count.');
     add('developers', 'Paying developer accounts', String(row.developerAccounts), String(developerTarget), row.developerAccounts >= developerTarget, 'Serve the developer API alongside your consumer product.');
     add('breadth', 'Paid product families', String(row.paidProductKinds), '2', row.paidProductKinds >= 2, 'Consumer, developer and business products are distinct families.');
     add('trust', 'Company trust', percent(row.trustBps), '75.0%', row.trustBps >= 7500, 'Trust is earned through actual service in the finite market.');
   } else {
-    const organizationTarget = release ? 10 : 12;
+    const organizationTarget = 10;
     add('organizations', 'Served business organizations', String(row.businessOrganizations), String(organizationTarget), row.businessOrganizations >= organizationTarget, 'Paid document subscriptions and active billed contracts share the same finite organization market.');
     add('specialist-model', 'Live domain score', (row.specialistScoreBps / 100).toFixed(1), '65', !!row.specialistModelId && row.specialistScoreBps >= 6500, 'An evaluated trained model must serve the document or coding domain bought by your business customer.');
     add('specialist-reliability', 'Specialist reliability', percent(row.specialistReliabilityBps), '92.0%', row.specialistReliabilityBps >= 9200, 'The same specialist model must meet this reliability target.');
@@ -123,8 +121,8 @@ export function campaignRouteCriteria(row: CampaignWeek, route: EndingId, rules:
   return criteria;
 }
 
-export function qualifiesForEnding(row: CampaignWeek, route: EndingId, rules?: CampaignRules): boolean {
-  return campaignRouteCriteria(row, route, rules).every(criterion => criterion.met);
+export function qualifiesForEnding(row: CampaignWeek, route: EndingId): boolean {
+  return campaignRouteCriteria(row, route).every(criterion => criterion.met);
 }
 
 export function advanceCampaignProgress(campaign: DomainSlices['campaign'], row: CampaignWeek): { category: 'project'; message: string }[] {
@@ -138,7 +136,7 @@ export function advanceCampaignProgress(campaign: DomainSlices['campaign'], row:
   const consecutive = !last || last.week + 1 === row.week;
   campaign.history.push(row); campaign.history = campaign.history.slice(-CAMPAIGN_HISTORY_LIMIT);
   for (const route of ENDING_IDS) {
-    campaign.endingStreaks[route] = qualifiesForEnding(row, route, campaign.rules)
+    campaign.endingStreaks[route] = qualifiesForEnding(row, route)
       ? Math.min(ENDING_RULES[route].weeks, (consecutive ? campaign.endingStreaks[route] : 0) + 1) : 0;
     if (!campaign.endings[route] && campaign.endingStreaks[route] >= ENDING_RULES[route].weeks) {
       campaign.endings[route] = { id: route, achievedWeek: row.week, proof: structuredClone(campaign.history.slice(-ENDING_RULES[route].weeks)) };
@@ -154,6 +152,6 @@ export function getCampaignView(state: Readonly<GameState>, content: GameContent
   return { completedCount: Object.keys(campaign.endings ?? {}).length, routes: ENDING_IDS.map(id => ({
     id, name: ENDING_RULES[id].name, description: ENDING_RULES[id].description,
     requiredWeeks: ENDING_RULES[id].weeks, streak: campaign.endingStreaks[id], achievedWeek: campaign.endings?.[id]?.achievedWeek ?? null,
-    criteria: campaignRouteCriteria(row, id, campaign.rules),
+    criteria: campaignRouteCriteria(row, id),
   })) };
 }

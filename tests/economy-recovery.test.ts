@@ -14,7 +14,7 @@ import { planRivals } from '../src/modules/rivals';
 import { NaturalBusinessCampaign, openNaturalBusiness } from './fixtures/wave5-business';
 
 test('a paid consultancy pilot adds cash without turning a nonpaying service into infinite runway', () => {
-  const lab = new NaturalBusinessCampaign(createInitialState(CONTENT, 'release', 'consultancy'), 'runway-pilot');
+  const lab = new NaturalBusinessCampaign(createInitialState(CONTENT, 'consultancy'), 'runway-pilot');
   lab.queue({ kind: 'prepare_data', packetId: CONTENT.starterData.id });
   lab.until(state => state.slices.data.packets[CONTENT.starterData.id].prepared, 2);
   const modelId = lab.train({ baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id });
@@ -97,7 +97,7 @@ function preservesPaidWorkDuringRepair(source: GameState, companyId: string, cat
 }
 
 test('a natural rival releases idle rentals and survives recovery while paid engineering remains funded', () => {
-  const lab = openNaturalBusiness('release'), owner = 'rival-harbor';
+  const lab = openNaturalBusiness(), owner = 'rival-harbor';
   let reducedRental = false, researchChecked = false, developmentChecked = false, recoveredRental = false;
   const completedModelWork = () => Object.values(lab.state.slices.models.trainingRuns).some(run => run.companyId === owner && run.status === 'complete');
   // A systems foundation has a real 640-CUw budget; recovery must preserve it

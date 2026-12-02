@@ -6,7 +6,7 @@ import { initializeConsultancyBrief } from '../modules/customer-briefs';
 /** Apply opening assets only during new-game creation, after the rival market exists. */
 export function initializeOrigin(state: GameState, origin: CampaignOrigin): void {
   if (origin === 'garage') return;
-  if (state.slices.campaign.rules !== 'release' || !Object.hasOwn(CAMPAIGN_ORIGINS, origin)) throw new Error('Choose an available release campaign origin.');
+  if (!Object.hasOwn(CAMPAIGN_ORIGINS, origin)) throw new Error('Choose an available campaign origin.');
   const definition = CAMPAIGN_ORIGINS[origin];
   const { company, compute, research, markets, campaign } = state.slices;
   const owner = state.playerCompanyId;

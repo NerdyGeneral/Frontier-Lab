@@ -23,7 +23,7 @@ function render(game: GameState) {
 }
 
 test('The room shows settled data progress, with no production animation when loading a save', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   assert.match(render(game), /Start a project and advance the week/);
   const working = tick(game, [{ kind: 'prepare_data', packetId: CONTENT.starterData.id }]);
   const html = render(working);
@@ -35,7 +35,7 @@ test('The room shows settled data progress, with no production animation when lo
 });
 
 test('Idle specialists generate points even when no project requests their output', () => {
-  let game = tick(createInitialState(CONTENT, 'release'), [{ kind: 'hire_staff', role: 'ml' }]);
+  let game = tick(createInitialState(CONTENT), [{ kind: 'hire_staff', role: 'ml' }]);
   game = tick(tick(game));
   const html = render(game);
   assert.match(html, /<b>\+30<\/b> Design/);

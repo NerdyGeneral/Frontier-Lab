@@ -7,7 +7,7 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
 test('a university can keep both employees, fund an early design through a fellowship and reach profitable public service', () => {
-  const lab = new NaturalBusinessCampaign(createInitialState(CONTENT, 'release', 'university'), 'spinout-runway');
+  const lab = new NaturalBusinessCampaign(createInitialState(CONTENT, 'university'), 'spinout-runway');
   const packetId = CONTENT.starterData.id;
   lab.queue({ kind: 'prepare_data', packetId });
   lab.queue({ kind: 'allocate_compute', development: 4 * U, research: 0, serving: 0 });

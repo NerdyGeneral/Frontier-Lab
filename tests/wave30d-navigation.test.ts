@@ -86,7 +86,7 @@ test('legacy planner and delegated-plan links resolve to Capacity and the shared
 });
 
 test('30D-N05 research intent preserves an exact locked catalog method without inventing eligibility', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   const before = serializeState(game);
   assert.ok(CONTENT.research.some(method => method.id === 'S6'));
   freezeDeep(game);
@@ -100,7 +100,7 @@ test('30D-N05 research intent preserves an exact locked catalog method without i
 });
 
 test('30D-N06 missing methods and project identities cannot silently target another discovery', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   for (const researchId of ['missing', 'research-rival-command-1', 'constructor', '']) {
     const target = resolveStudioIntent(game, { kind: 'research-method', researchId });
     assert.equal(target.ok, false);

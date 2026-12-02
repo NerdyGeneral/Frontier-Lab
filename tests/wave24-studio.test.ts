@@ -7,6 +7,7 @@ import type { CommandPayload, GameState, RoleAllocation } from '../src/contracts
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, canonicalStateHash, createInitialState, deserializeState, serializeState, submitCommand } from '../src/core/index';
 import { getStudioView } from '../src/core/studio';
+import { withManualStaffing } from './fixtures/player-only';
 
 function queue(state: GameState, payload: CommandPayload): GameState {
   const result = submitCommand(state, payload); assert.equal(result.accepted, true, result.reason?.message); return result.state;
@@ -20,7 +21,9 @@ test('W24-S01: opening Studio shows the actual company and six reachable station
   const state = createInitialState(), hash = canonicalStateHash(state), view = getStudioView(state);
   assert.equal(view.summary.cashCents, CONTENT.opening.cashCents);
   assert.equal(view.summary.totalStaff, 1);
-  assert.equal(view.summary.workforceFte, U);
+  // The automatic founder's output follows active work; nothing has been worked yet.
+  assert.equal(view.summary.workforceFte, 0);
+  assert.equal(view.summary.grantedFte, 0);
   assert.equal(view.summary.executedCUw, 0);
   assert.equal(view.projects.length, 0);
   assert.deepEqual(view.stations.map(station => station.id), ['data', 'lab', 'models', 'people', 'compute', 'product']);
@@ -57,7 +60,8 @@ test('W24-S02: queued preparation is a pending change, while settled staff work 
 });
 
 test('W24-S03: missing staff and paused work never animate as working', () => {
-  let state = queue(createInitialState(), { kind: 'prepare_data', packetId: CONTENT.starterData.id });
+  // Manual staffing lets the founder be assigned away from the data job.
+  let state = queue(withManualStaffing(createInitialState()), { kind: 'prepare_data', packetId: CONTENT.starterData.id });
   state = queue(state, { kind: 'assign_founder', allocations: founder('research') });
   state = step(state);
   const view = getStudioView(state), project = view.projects.find(item => item.kind === 'data')!;
@@ -70,7 +74,7 @@ test('W24-S03: missing staff and paused work never animate as working', () => {
 });
 
 test('W24-S04: Studio tracks the real first-sale path through release, trials and billing without affecting continuation', () => {
-  let state = queue(createInitialState(CONTENT, 'release'), { kind: 'prepare_data', packetId: CONTENT.starterData.id });
+  let state = queue(createInitialState(CONTENT), { kind: 'prepare_data', packetId: CONTENT.starterData.id });
   state = queue(state, { kind: 'hire_staff', role: 'ml' });
   state = queue(state, { kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 });
   state = step(step(state));

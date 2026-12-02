@@ -20,7 +20,7 @@ const workspace: ModelWorkspaceData = { manual: null, delegated: null,
 };
 
 test('portable export restores exact game, objectives and blueprints without authorizing work', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   const raw = serializePortableSave(game, workspace);
   const restored = deserializePortableSave(raw);
   assert.ok(restored.ok, restored.ok ? undefined : restored.error);
@@ -34,7 +34,7 @@ test('portable export restores exact game, objectives and blueprints without aut
 });
 
 test('portable import rejects changed checksums, extra workspace authority, and invalid drafts', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   const clean = JSON.parse(serializePortableSave(game, workspace));
   const changed = structuredClone(clean); changed.workspace.blueprints[0].name = 'Tampered';
   assert.equal(deserializePortableSave(JSON.stringify(changed)).ok, false);

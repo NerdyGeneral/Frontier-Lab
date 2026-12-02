@@ -146,7 +146,7 @@ let fixture: { game: GameState; modelId: string; reportId: string } | undefined;
 let caseId = 0;
 function beforeFirstLaunch() {
   if (!fixture) {
-    const lab = new NaturalBusinessCampaign(createInitialState(CONTENT, 'release'), 'offer-navigation-opening');
+    const lab = new NaturalBusinessCampaign(createInitialState(CONTENT), 'offer-navigation-opening');
     lab.queue({ kind: 'prepare_data', packetId: CONTENT.starterData.id });
     lab.queue({ kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 }); lab.step(2);
     lab.founder('ml');
@@ -163,7 +163,7 @@ function beforeFirstLaunch() {
 let paying: GameState | undefined;
 function payingPortfolio() {
   if (!paying) {
-    const lab = openNaturalBusiness('release'); lab.until(() => lab.company.earnedRevenueCents > 0, 20, 'ordinary paid service');
+    const lab = openNaturalBusiness(); lab.until(() => lab.company.earnedRevenueCents > 0, 20, 'ordinary paid service');
     assert.deepEqual(validateState(lab.state), []); paying = lab.state;
   }
   const lab = new NaturalBusinessCampaign(structuredClone(paying), 'offer-navigation-' + ++caseId);

@@ -39,7 +39,7 @@ function checkFee(s: GameState, id: BriefId) {
 let paidGame: GameState;
 function firstSale() {
   if (paidGame) return structuredClone(paidGame);
-  let s = createInitialState(CONTENT, 'release');
+  let s = createInitialState(CONTENT);
   assert.equal(previewCommand(s, accept('research-sprint')).accepted, false);
   s = queue(s, {kind: 'prepare_data', packetId: 'starter-public'});
   s = step(queue(s, {kind: 'allocate_compute', serving: 0, research: 0, development: 4 * U}));
@@ -131,7 +131,7 @@ test('a private hosting client pays for a smaller compute bill only while its co
 });
 
 test('the consultancy receives its signed fee on live handover by Week 8, and an undelivered pilot expires without a charge', () => {
-  const opening = createInitialState(CONTENT, 'release', 'consultancy');
+  const opening = createInitialState(CONTENT, 'consultancy');
   assert.equal(getCustomerBriefSpotlight(opening)?.deadlineWeek, 8);
   const missed = until(opening, g => g.week === 8, 8);
   assert.equal(get(missed, 'consultancy-pilot')!.status, 'expired');

@@ -27,7 +27,7 @@ function context(): ModuleContext {
 }
 
 test('old models remain untrained in advanced skills and ordinary snapshots keep working', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   assert.deepEqual(advancedScores(CONTENT.seedModel), emptyAdvancedScores());
   assert.doesNotThrow(() => assertAdvancedSkillsState(game));
   const restored = deserializeState(serializeState(game));
@@ -36,7 +36,7 @@ test('old models remain untrained in advanced skills and ordinary snapshots keep
 });
 
 test('advanced evidence counts prepared owned source units once and uses the best selected revision', () => {
-  const game = createInitialState(CONTENT, 'release'), owner = game.playerCompanyId;
+  const game = createInitialState(CONTENT), owner = game.playerCompanyId;
   game.slices.data.packets.original = packet('original', owner, 8000);
   game.slices.data.packets.curated = packet('curated', owner, 9500);
   game.slices.data.packets.foreign = { ...packet('foreign', 'other-company'), sourceIds: ['foreign-source'] };
@@ -49,7 +49,7 @@ test('advanced evidence counts prepared owned source units once and uses the bes
 });
 
 test('advanced training earns evidence-limited scores through paid work and freezes a foundation or parent anchor', () => {
-  const game = createInitialState(CONTENT, 'release'), owner = game.playerCompanyId, base = game.slices.models.versions[CONTENT.seedModel.id];
+  const game = createInitialState(CONTENT), owner = game.playerCompanyId, base = game.slices.models.versions[CONTENT.seedModel.id];
   const data = packet('advanced-test', owner); game.slices.data.packets[data.id] = data;
   const options = { baseModelId: base.id, packetId: data.id };
   const planned = buildTrainingPlan(game, owner, options);
@@ -72,7 +72,7 @@ test('advanced training earns evidence-limited scores through paid work and free
 });
 
 test('new data is charged, requires preparation, retains coverage across save/load and rejects invented coverage', () => {
-  let game = createInitialState(CONTENT, 'release');
+  let game = createInitialState(CONTENT);
   const item = ADVANCED_DATA_CATALOG[0], initialCash = game.slices.company.companies[game.playerCompanyId].cashCents;
   game = step(enqueue(game, { kind: 'buy_data', catalogId: item.id }));
   const bought = Object.values(game.slices.data.packets).find(p => p.catalogId === item.id)!;
@@ -101,13 +101,13 @@ test('advanced evaluations independently measure all three domains and never gra
 });
 
 test('advanced state validation rejects skill awards with no paid training provenance', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   game.slices.models.versions[CONTENT.seedModel.id].advancedCapabilities = { reasoning: 9000, longContext: 8000, multimodal: 7000 };
   assert.throws(() => assertAdvancedSkillsState(game), /paid training/);
 });
 
 test('a paid custom reasoning run survives reload, earns checkpoint skills and can be independently evaluated', () => {
-  let game = createInitialState(CONTENT, 'release');
+  let game = createInitialState(CONTENT);
   const owner = game.playerCompanyId, baseId = CONTENT.seedModel.id, baseline = structuredClone(game.slices.models.versions[baseId]);
   game = step(enqueue(game, { kind: 'buy_data', catalogId: 'advanced-reasoning-1' }));
   const dataId = Object.values(game.slices.data.packets).find(item => item.companyId === owner && item.catalogId === 'advanced-reasoning-1')!.id;

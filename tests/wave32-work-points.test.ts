@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONTENT } from '../src/content/catalog';
-import { CAMPUS_CONTENT_VERSION } from '../src/content/wave28';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../src/content/wave29';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, DomainModule, GameContent, GameState, ResourceFrame, RoleAllocation, StaffMember, StaffRole, WorkRequest } from '../src/contracts/types';
 import { advanceWeek, createInitialState, previewCommand, submitCommand, validateState } from '../src/core/engine';

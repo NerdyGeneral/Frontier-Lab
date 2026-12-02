@@ -22,7 +22,7 @@ export function CampaignPanel(props: PanelProps) {
     <div id={id + '-panel-chapters'} role="tabpanel" aria-labelledby={id + '-tab-chapters'} tabIndex={0} hidden={view !== 'chapters'}><ChapterPanel {...props} /></div>
     <div id={id + '-panel-specialist'} role="tabpanel" aria-labelledby={id + '-tab-specialist'} tabIndex={0} hidden={view !== 'specialist'}><CompanySpecialistAmbitions game={game} /></div>
     <div id={id + '-panel-ambitions'} role="tabpanel" aria-labelledby={id + '-tab-ambitions'} tabIndex={0} hidden={view !== 'ambitions'}><CampaignAmbitions game={game} /></div>
-    <div id={id + '-panel-conditions'} role="tabpanel" aria-labelledby={id + '-tab-conditions'} tabIndex={0} hidden={view !== 'conditions'}><CompanyWorldPanel game={game} /><p className="small-note">Campaign rules · {game.slices.campaign.rules === 'release' ? 'Release' : 'Classic'}</p></div>
+    <div id={id + '-panel-conditions'} role="tabpanel" aria-labelledby={id + '-tab-conditions'} tabIndex={0} hidden={view !== 'conditions'}><CompanyWorldPanel game={game} /></div>
   </Section>;
 }
 
@@ -35,7 +35,7 @@ export function CampaignAmbitions({ game }: Pick<PanelProps, 'game'>) {
     <div className="company-goal-toolbar"><label className="line-control wide-select" htmlFor="company-ending">Long-term ambition<select id="company-ending" value={selection} onChange={event => setSelection(event.target.value)}>
       {!selected && <option value={selection}>Selected ambition unavailable</option>}
       {campaign.routes.map(route => <option key={route.id} value={route.id}>{route.name}{route.achievedWeek !== null ? ' · Earned' : ''}</option>)}
-    </select></label><p className="small-note">{campaign.completedCount} / {campaign.routes.length} endings earned · {game.slices.campaign.rules === 'release' ? 'Release' : 'Classic'} rules</p></div>
+    </select></label><p className="small-note">{campaign.completedCount} / {campaign.routes.length} endings earned</p></div>
     {selected ? <CompanyGoalDetail goalId={selected.id} name={selected.name} description={selected.description}
       status={achieved ? 'Earned · Week ' + selected.achievedWeek : selected.streak + ' / ' + selected.requiredWeeks + ' weeks'}
       streak={achieved ? selected.requiredWeeks : selected.streak} weeks={selected.requiredWeeks}

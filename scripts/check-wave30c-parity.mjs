@@ -147,7 +147,7 @@ try {
   }
 
   const oldOpening = baseline.createInitialState(baselineContent, 'release');
-  const newOpening = current.createInitialState(currentContent, 'release');
+  const newOpening = current.createInitialState(currentContent);
   assert.deepStrictEqual({ ...newOpening, buildVersion: oldOpening.buildVersion }, oldOpening,
     'new company differs only in its documented buildVersion header');
   summary.newCompanyEqualExceptBuildVersion = true;

@@ -26,8 +26,8 @@ test('W5-B01: an ordinary company earns platform and specialist endings with rea
       assert.ok(row.serviceBps >= 9800);
     }
   }
-  assert.ok(platform.proof.every(row => row.consumerAccounts >= 600 && row.developerAccounts >= 60 && row.trustBps >= 7500));
-  assert.ok(specialist.proof.every(row => row.businessOrganizations >= 12 && row.specialistModelId === businessModelId && row.sustainedContracts === 1));
+  assert.ok(platform.proof.every(row => row.consumerAccounts >= 550 && row.developerAccounts >= 50 && row.trustBps >= 7500));
+  assert.ok(specialist.proof.every(row => row.businessOrganizations >= 10 && row.specialistModelId === businessModelId && row.sustainedContracts === 1));
   assert.ok(lab.week <= 300, 'The natural route must remain a bounded campaign rather than an unlimited idle grind.');
   assert.ok(lab.minimumCashCents > 0, 'Every ordinary week must remain solvent, including the opening and capital projects.');
 

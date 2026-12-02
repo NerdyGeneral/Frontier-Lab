@@ -149,8 +149,8 @@ export class NaturalBusinessCampaign {
 }
 
 /** An eight-week founder-led launch; recruiting is a later operating decision. */
-export function openNaturalBusiness(rules: 'classic' | 'release' = 'classic'): NaturalBusinessCampaign {
-  const lab = new NaturalBusinessCampaign(createInitialState(CONTENT, rules));
+export function openNaturalBusiness(): NaturalBusinessCampaign {
+  const lab = new NaturalBusinessCampaign(createInitialState(CONTENT));
   lab.queue({ kind: 'prepare_data', packetId: CONTENT.starterData.id });
   lab.queue({ kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 });
   lab.step(2);
@@ -179,8 +179,8 @@ export interface NaturalBusinessPlaythrough {
  * data, research, two compact releases, a medium foundation and commercial terms.
  * All state changes are submitted player commands or ordinary weekly settlement.
  */
-export function playNaturalBusiness(report?: (milestone: NaturalBusinessCampaign['milestones'][number]) => void, rules: 'classic' | 'release' = 'classic', target?: 'platform' | 'specialist'): NaturalBusinessPlaythrough {
-  const lab = openNaturalBusiness(rules).funded(10_000_000);
+export function playNaturalBusiness(report?: (milestone: NaturalBusinessCampaign['milestones'][number]) => void, target?: 'platform' | 'specialist'): NaturalBusinessPlaythrough {
+  const lab = openNaturalBusiness().funded(10_000_000);
   const mark = (label: string) => { lab.mark(label); report?.(lab.milestones.at(-1)!); };
   mark('Consumer revenue funds expansion');
   for (const [role, count] of [['ml', 2], ['research', 1], ['data', 1], ['commercial', 1]] as const) lab.hire(role, count);

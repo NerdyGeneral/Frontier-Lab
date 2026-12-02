@@ -36,7 +36,7 @@ async function inBrowser(run: (storage: RecoveryStorage) => void | Promise<void>
   finally { if (previous) Object.defineProperty(globalThis, 'window', previous); else Reflect.deleteProperty(globalThis, 'window'); }
 }
 function paidOpening() {
-  const queued = submitCommand(createInitialState(CONTENT, 'release'), { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'backup-preparation');
+  const queued = submitCommand(createInitialState(CONTENT), { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'backup-preparation');
   assert.ok(queued.accepted);
   const progressed = advanceWeek(queued.state); assert.ok(progressed.accepted);
   const hired = submitCommand(progressed.state, { kind: 'hire_staff', role: 'ml' }, CONTENT, 'backup-queued-hire'); assert.ok(hired.accepted);
@@ -64,7 +64,7 @@ test('previous recovery retains paid progress, queued work, both drafts, goals a
   await inBrowser(storage => {
     const original = paidOpening(), saved = serializeState(original), data = workspace();
     storage.setItem(PRIMARY, saved); storage.setItem(MODEL_WORKSPACE_KEY, sidecar(saved, original.playerCompanyId, data));
-    const next = createInitialState(CONTENT, 'release', 'consultancy');
+    const next = createInitialState(CONTENT, 'consultancy');
     assert.ok(writeBrowserSnapshotWithBytes(next, { replace: true }).ok);
     const backup = readBrowserRecovery('previous'); assert.ok(backup);
     assert.deepEqual(JSON.parse(backup.text).snapshot, JSON.parse(saved), 'The original engine envelope is wrapped without a new version or paid receipt.');

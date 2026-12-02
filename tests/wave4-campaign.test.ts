@@ -18,7 +18,7 @@ const emptyCampaign = (): GameState['slices']['campaign'] => ({milestones:[],end
 
 test('W4-C01: the platform route needs simultaneous paid reach, service, margin, trust and cash reserve', () => {
   const row=platformWeek(1);assert.equal(qualifiesForEnding(row,'platform'),true);
-  for (const bad of [{consumerAccounts:599},{developerAccounts:59},{paidProductKinds:1},{serviceBps:9799},{trustBps:7499},
+  for (const bad of [{consumerAccounts:549},{developerAccounts:49},{paidProductKinds:1},{serviceBps:9799},{trustBps:7499},
     {cashCents:5_599_999},{arrearsCents:1},{operatingExpenseCents:850_001},{revenueCents:599_999},{agentPenaltyCents:1}]) {
     assert.equal(qualifiesForEnding({...row,...bad},'platform'),false,JSON.stringify(bad));
   }
@@ -28,11 +28,11 @@ test('W4-C01: the platform route needs simultaneous paid reach, service, margin,
 test('W4-C02: frontier quality, reliability and behavior evidence must belong to the same delivered model', () => {
   const row={...platformWeek(1),frontierModelId:'trained-frontier',frontierScoreBps:8000,frontierReliabilityBps:9200,frontierBehaviorTested:true};
   assert.equal(qualifiesForEnding(row,'frontier'),true);
-  for(const bad of [{frontierModelId:null},{frontierScoreBps:7999},{frontierReliabilityBps:9199},{frontierBehaviorTested:false}]) assert.equal(qualifiesForEnding({...row,...bad},'frontier'),false);
+  for(const bad of [{frontierModelId:null},{frontierScoreBps:7999},{frontierReliabilityBps:9199},{frontierBehaviorTested:false},{operatingExpenseCents:950_001}]) assert.equal(qualifiesForEnding({...row,...bad},'frontier'),false);
   const specialist={...platformWeek(1),businessOrganizations:12,specialistModelId:'trained-domain',specialistScoreBps:6500,specialistReliabilityBps:9200,sustainedContracts:1};
   assert.equal(qualifiesForEnding(specialist,'specialist'),true);
   assert.equal(qualifiesForEnding({...specialist,sustainedContracts:0},'specialist'),false);
-  assert.equal(qualifiesForEnding({...specialist,businessOrganizations:11},'specialist'),false);
+  assert.equal(qualifiesForEnding({...specialist,businessOrganizations:9},'specialist'),false);
 });
 
 test('W4-C03: a breach or missing week resets progress and an ending cannot be earned by repeated same-week updates', () => {

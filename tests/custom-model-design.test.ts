@@ -30,7 +30,7 @@ function reload(game: GameState): GameState {
   const decoded = deserializeState(serializeState(game)); assert.ok(decoded.ok, decoded.ok ? '' : decoded.error); return decoded.state;
 }
 function prepared(): GameState {
-  let game = createInitialState(CONTENT, 'release');
+  let game = createInitialState(CONTENT);
   game = queue(game, { kind: 'prepare_data', packetId: CONTENT.starterData.id });
   game = queue(game, { kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 });
   return until(game, state => state.slices.data.packets[CONTENT.starterData.id].prepared);

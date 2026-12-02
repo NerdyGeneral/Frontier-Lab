@@ -26,7 +26,7 @@ function saved(state: GameState) {
 let freshFixture: GameState | undefined;
 function freshBusiness() {
   if (!freshFixture) {
-    const lab = openNaturalBusiness('release');
+    const lab = openNaturalBusiness();
     lab.until(state => companyChapterEarnedWeek(state, 'first-product') !== null, 20, 'automatic paying-service chapter');
     freshFixture = saved(lab.state);
   }
@@ -143,7 +143,7 @@ test('chapter continuity follows qualifying company outcomes across model change
 test('visible seed conditions and lasting origin advantages change paid experiment terms', () => {
   const worlds = new Set<string>();
   for (let seed = 0; seed < 20; seed++) {
-    const state = createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed: 'connected-world-' + seed } }, 'release');
+    const state = createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed: 'connected-world-' + seed } });
     worlds.add(getCompanyWorld(state)!.id);
     assert.equal(getCompanyWorld(state)!.acquisitionBps, 11200);
     assert.ok(Object.hasOwn(COMPANY_WORLDS, getCompanyWorld(state)!.id));
@@ -151,7 +151,7 @@ test('visible seed conditions and lasting origin advantages change paid experime
     assert.equal(state.slices.models.versions[CONTENT.seedModel.id].reliabilityBps, CONTENT.seedModel.reliabilityBps);
   }
   assert.ok(worlds.size >= 3, 'Seeds produce visible strategic market conditions.');
-  const garage = createInitialState(CONTENT, 'release', 'garage'), university = createInitialState(CONTENT, 'release', 'university'), consultancy = createInitialState(CONTENT, 'release', 'consultancy');
+  const garage = createInitialState(CONTENT, 'garage'), university = createInitialState(CONTENT, 'university'), consultancy = createInitialState(CONTENT, 'consultancy');
   const g = createResearchExperimentTerms(garage, 'efficient-systems', 1), u = createResearchExperimentTerms(university, 'efficient-systems', 1), c = createResearchExperimentTerms(consultancy, 'efficient-systems', 1);
   assert.ok(g.feeCents < u.feeCents && u.feeCents === c.feeCents);
   assert.ok(u.requiredStaff < g.requiredStaff && g.requiredStaff === c.requiredStaff);

@@ -151,7 +151,7 @@ test('W30D-NU05: cold shell exposes Results, Save, settings and status without o
 });
 
 test('the consultancy sees its signed brief and deadline in Studio before its first sale', () => {
-  const game = createInitialState(CONTENT, 'release', 'consultancy');
+  const game = createInitialState(CONTENT, 'consultancy');
   const html = renderToStaticMarkup(<StudioShell game={game} paused speed={1} canAct isController
     notice="" saveMessage="" forceSaveOpen={false} plannerEpoch={0}
     onToggleRunning={noAction} onStep={noAction} onSpeed={noAction} onPause={noAction} onQueue={noAction}

@@ -3,7 +3,6 @@ import { chipDesignValues } from './wave4-hardware';
 import { mulDiv } from '../core/math';
 
 const U = 1_000_000_000;
-export const SILICON_CONTENT_VERSION = '0.23.0';
 
 export const CHIP_FOUNDRIES = {
   standard: { name: 'Standard foundry', priceBps: 10_000, weeks: 0, yieldBonusBps: 0, rackSlots: null },

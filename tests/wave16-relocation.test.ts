@@ -125,7 +125,7 @@ test('W16-R01: moving a paid rack removes a pinned batch pool without fallback, 
   const changeId = recovery.queue({ kind: 'set_batch_job_placement', jobId, poolId: 'auto' });
   recovery.step(); const restored = observe(recovery.state), recoveredJob = recovery.state.slices.products.batchJobs![jobId];
   assert.equal(restored.grant.hardwareEffectiveCUw, 16 * U);
-  assert.equal(restored.grant.poolId, 'general-cloud');
+  assert.notEqual(restored.grant.poolId, poolId, 'Automatic placement leaves the removed pinned pool.');
   assert.ok(getComputePools(recovery.state, owner).some(pool => pool.id === restored.grant.poolId));
   assert.equal(recoveredJob.completedWork, paidWork + 16 * U);
   assert.equal(recoveredJob.deadlineWeek, originalDeadline); assert.equal(recoveredJob.terminalWeek, originalDeadline);

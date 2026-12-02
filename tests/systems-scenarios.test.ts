@@ -66,7 +66,7 @@ test('systems constraints reward different operating choices and keep old challe
 });
 
 test('renewable offers are stable, visible before eligibility, and reject malformed or obsolete orders', () => {
-  const game = createInitialState(CONTENT, 'release');
+  const game = createInitialState(CONTENT);
   const offers = getSystemsBriefOffers(game);
   assert.equal(offers.length, 4);
   assert.ok(offers.every(offer => !offer.available && offer.requirements.length >= 4 && offer.acceptUntilWeek === 8 && offer.nextOpensWeek === 13));

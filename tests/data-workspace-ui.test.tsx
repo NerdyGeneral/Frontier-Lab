@@ -14,6 +14,7 @@ import { getUiCommandPreview } from '../src/ui/command-preview';
 import { DataPanel } from '../src/ui/data-workspace';
 import type { StudioDataSelection } from '../src/ui/studio-interaction-context';
 import { StudioDataSelectionProvider } from '../src/ui/studio-interaction-context';
+import { withManualStaffing } from './fixtures/player-only';
 
 type Element = ReactElement<Record<string, unknown>>;
 type Component = (props: Record<string, unknown>) => unknown;
@@ -181,7 +182,7 @@ test('Sources keeps permissions beside paged exact lineage and retains its page 
 });
 
 test('queued and running preparation keep one validated current action plus real progress and staffing blockers', () => {
-  const opening = createInitialState(); opening.slices.company.founderAssignments[opening.playerCompanyId].data = 0;
+  const opening = withManualStaffing(createInitialState()); opening.slices.company.founderAssignments[opening.playerCompanyId].data = 0;
   const queued = submitCommand(opening, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'data-workspace-pausing'); assert.ok(queued.accepted);
   const ui = retainedData(queued.state); let body = ui.render(), html = markup(body);
   assert.match(html, /Queued for Week 1/); assert.match(html, /Waiting for Data points/);

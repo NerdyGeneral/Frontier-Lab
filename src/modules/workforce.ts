@@ -7,11 +7,6 @@ import { getEmployeeWorkOutput } from './workforce-points';
 export const STAFF_ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
 export const QUARTER_FTE = RESOURCE_SCALE / 4;
 
-/** Historical replays retain their original one-role staff output and wording. */
-export function usesWorkPointProfiles(state: Pick<GameState, 'contentVersion'>): boolean {
-  return true;
-}
-
 export function emptyRoleAllocation(): RoleAllocation {
   return { research: 0, ml: 0, data: 0, infrastructure: 0, commercial: 0, hardware: 0 };
 }

@@ -28,5 +28,4 @@ export interface ModelDesignReceipt {
   ceilings: CapabilityScores;
   advancedCeilings: AdvancedScores;
 }
-export const MODEL_DESIGN_CONTENT_VERSION = '0.33.0';
 export const CUSTOM_MODEL_RECIPES = ['custom-model-foundation', 'custom-model-adaptation'] as const;

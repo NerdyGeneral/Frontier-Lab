@@ -10,7 +10,7 @@ const record = (value: unknown): value is Record<string, unknown> => !!value && 
 export function assertWave4CampaignState(state: GameState, content: GameContent): void {
   assertCustomerBriefState(state);
   const campaign = state.slices.campaign;
-  check(!Object.hasOwn(campaign, 'rules') || (campaign.rules === 'release'), 'The campaign rules do not belong to this build.');
+  check(!Object.hasOwn(campaign, 'rules'), 'The save holds a campaign record this version does not know: rules.');
   check(Array.isArray(campaign.history) && campaign.history.length <= CAMPAIGN_HISTORY_LIMIT, 'Campaign evidence is missing or unbounded.');
   check(record(campaign.endings) && Object.keys(campaign.endings).every(id => ENDING_IDS.includes(id as typeof ENDING_IDS[number])), 'Campaign endings are invalid.');
   const validateRow = (row: CampaignWeek) => {
@@ -36,7 +36,7 @@ export function assertWave4CampaignState(state: GameState, content: GameContent)
     let expected = 0;
     for (let index = campaign.history.length - 1; index >= 0 && expected < ENDING_RULES[id].weeks; index--) {
       const row = campaign.history[index], next = campaign.history[index + 1];
-      if ((next && row.week + 1 !== next.week) || !qualifiesForEnding(row, id, campaign.rules)) break;
+      if ((next && row.week + 1 !== next.week) || !qualifiesForEnding(row, id)) break;
       expected++;
     }
     check(campaign.endingStreaks[id] === expected, 'Campaign streak does not match its consecutive evidence.');
@@ -46,7 +46,7 @@ export function assertWave4CampaignState(state: GameState, content: GameContent)
     check(Array.isArray(ending.proof) && ending.proof.length === ENDING_RULES[id].weeks, 'An ending needs its complete qualifying streak.');
     ending.proof.forEach(validateRow);
     check(ending.achievedWeek === ending.proof.at(-1)?.week && ending.achievedWeek <= state.week, 'Ending date does not match its proof.');
-    ending.proof.forEach((row,index) => check(qualifiesForEnding(row, id, campaign.rules) && (!index || row.week === ending.proof[index-1].week + 1), 'An ending proof contains a missed condition or nonconsecutive week.'));
+    ending.proof.forEach((row,index) => check(qualifiesForEnding(row, id) && (!index || row.week === ending.proof[index-1].week + 1), 'An ending proof contains a missed condition or nonconsecutive week.'));
     check(campaign.milestones.includes('ending-' + id), 'A completed ending has no milestone.');
   }
 }
