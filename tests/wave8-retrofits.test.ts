@@ -238,7 +238,9 @@ test('W8-F08: import validation rejects free, duplicate, backdated and premature
   const { state, powerId } = bothActive();
   const attacks: Array<[RegExp, (copy: GameState) => void]> = [
     [/capital payment/i, copy => { delete copy.slices.company.postedFacts[copy.slices.compute.facilityRetrofits![powerId].paymentId]; }],
-    [/requirements or price/i, copy => { copy.slices.compute.facilityRetrofits![powerId].purchaseCents = 1; }],
+    [/requirements or price/i, copy => { copy.slices.compute.facilityRetrofits![powerId].purchaseCents = 0; }],
+    // The stored price is history, but it must still equal what the ledger charged.
+    [/payment does not match/i, copy => { copy.slices.compute.facilityRetrofits![powerId].purchaseCents = 1; }],
     [/progress exceeds/i, copy => { copy.slices.compute.facilityRetrofits![powerId].completedStaff += 1; }],
     [/same extension/i, copy => { const p = copy.slices.compute.facilityRetrofits![powerId]; copy.slices.compute.facilityRetrofits!['facility-retrofit-duplicate'] = { ...p, id: 'facility-retrofit-duplicate' }; }],
     [/operational owned site/i, copy => { copy.slices.compute.facilityRetrofits![powerId].facilityId = 'colocation'; }],

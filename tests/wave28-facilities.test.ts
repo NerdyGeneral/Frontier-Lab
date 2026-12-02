@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
-import { FACILITY_SPECIALIZATION_RULES as RULES } from '../src/content/wave28-facilities';
+import { FACILITY_PROFILES, FACILITY_SPECIALIZATION_RULES as RULES } from '../src/content/wave28-facilities';
 import type { CommandPayload, GameState, ModuleContext, ResourceFrame, WorkRequest } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
 import { mulDiv } from '../src/core/math';
 import { deserializeState, serializeState } from '../src/core/snapshot';
+import { migrateState } from '../src/core/migrations';
 import { createCompanyModule } from '../src/modules/company';
 import { createComputeModule } from '../src/modules/compute';
 import { calculateComputeCostReport, computeCostFact } from '../src/modules/compute-costs';
@@ -223,6 +224,30 @@ test('W28-F08: historical profile receipts and rates survive a paid switch, exac
   assert.deepEqual(loaded.state, current); assert.deepEqual(step(loaded.state), step(current));
 });
 
+test('W28-F08b: a paid profile keeps the effects it was bought with when the profile table changes; an alpha.2 profile is backfilled with them', () => {
+  const f = getFacilityFixture(), current = f.trainingActive, project = current.slices.compute.facilitySpecializations![f.trainingId];
+  const definition = FACILITY_PROFILES.find(item => item.profile === 'training')!;
+  const effects = { trainingCapacityBps: definition.trainingCapacityBps, servingCapacityBps: definition.servingCapacityBps,
+    crossRackTrainingBps: definition.crossRackTrainingBps, servingVariableCostBps: definition.servingVariableCostBps };
+  assert.deepEqual(project.effects, effects);
+  const pool = () => getComputePools(current).find(item => item.location === f.facilityId)!.specialization;
+  const before = pool();
+  const table = FACILITY_PROFILES as unknown as typeof effects[];
+  const saved = table.map(item => ({ ...item }));
+  try {
+    for (const item of table) { item.crossRackTrainingBps += 500; item.servingCapacityBps -= 500; item.trainingCapacityBps -= 500; item.servingVariableCostBps -= 500; }
+    assert.deepEqual(validateState(current), [], 'retained reports and the active profile keep their stored effects');
+    assert.deepEqual(pool(), before, 'the live pool still applies the effects that were paid for');
+    assert.equal(getHistoricalPoolTrainingMultiplier(current, 'owned:' + f.facilityId + ':general', 'general', current.week, 12600, true, { category: 'development', workloadKind: 'training' }),
+      mulDiv(12600, effects.crossRackTrainingBps, 10000));
+  } finally { table.forEach((item, index) => Object.assign(item, saved[index])); }
+  const old = structuredClone(current);
+  for (const item of Object.values(old.slices.compute.facilitySpecializations!)) delete (item as Partial<typeof item>).effects;
+  old.contentVersion = '1.0.0-alpha.2';
+  const upgraded = migrateState(old, CONTENT.version, CONTENT.buildVersion);
+  assert.ok(upgraded.ok); assert.deepEqual(upgraded.state.slices.compute.facilitySpecializations, current.slices.compute.facilitySpecializations);
+});
+
 test('W28-F09: state validation rejects forged price, work, future activation, overlapping or erased profiles; the Campus selector stays pure', () => {
   const f = getFacilityFixture(), valid = f.trainingActive, hash = canonicalStateHash(valid);
   const first = getFacilitySpecializationView(valid), second = getFacilitySpecializationView(valid);
@@ -241,6 +266,9 @@ test('W28-F09: state validation rejects forged price, work, future activation, o
     state => { state.slices.compute.facilitySpecializations![f.trainingId].grants[0].grantedStaff++; },
     state => { delete latestCost(state).pools.find(item => item.location === f.facilityId)!.specialization; },
     state => { latestCost(state).pools.find(item => item.location === f.facilityId)!.specialization!.servingCapacityBps = 10000; },
+    // The stored effects are the record: out of bounds, or different from what the retained pools used.
+    state => { state.slices.compute.facilitySpecializations![f.trainingId].effects.crossRackTrainingBps = 0; },
+    state => { state.slices.compute.facilitySpecializations![f.trainingId].effects.servingCapacityBps = 9500; },
     state => { const request = latestCost(state).resources.requests.find(item => item.id.startsWith('serve:'))!;
       (request as unknown as { workloadKind: string }).workloadKind = 'unknown'; },
   ];

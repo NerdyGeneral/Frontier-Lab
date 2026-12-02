@@ -174,7 +174,9 @@ test('W8-RC03: original batch destination, qualified yield and movement provenan
     (s: GameState) => { s.slices.compute.chipBatches[batchId].location = siteId; },
     (s: GameState) => { delete s.slices.compute.racks[movingRackId].purchaseLocation; },
     (s: GameState) => { s.slices.compute.racks[movingRackId].usableCU! += U; },
-    (s: GameState) => { s.slices.compute.chipBatches[batchId].yieldBps += 1250; },
+    // The batch keeps its measured yield; a yield above 100% or below what its useful capacity needs is rejected.
+    (s: GameState) => { s.slices.compute.chipBatches[batchId].yieldBps = 10001; },
+    (s: GameState) => { s.slices.compute.chipBatches[batchId].yieldBps -= 1250; },
     (s: GameState) => { s.slices.compute.rackRelocations![id].originalInstalledWeek++; },
   ];
   const envelope = JSON.parse(serializeState(run.state));
