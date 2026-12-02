@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { getKnownWeeklyBaseCost } from '../src/core/selectors';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -177,7 +178,8 @@ test('an action that would leave next week\'s bills unpaid is flagged before it 
 test('forged crisis, bankruptcy and loan records are rejected', () => {
   const crisis = overHired();
   const mutations: ((state: GameState) => void)[] = [
-    state => { player(state).crisis!.deadlineWeek += 3; },
+    state => { player(state).crisis!.deadlineWeek = player(state).crisis!.sinceWeek; },
+    state => { player(state).crisis!.deadlineWeek += 500; },
     state => { player(state).crisis!.sinceWeek = state.week + 1; player(state).crisis!.deadlineWeek = state.week + 1 + CRISIS_WEEKS; },
     state => { player(state).arrearsCents = 0; },
     state => { player(state).bankruptWeek = state.week; },
@@ -190,4 +192,23 @@ test('forged crisis, bankruptcy and loan records are rejected', () => {
     const forged = structuredClone(crisis); mutate(forged);
     assert.ok(validateState(forged, CONTENT).length > 0, 'forgery ' + index + ' must be rejected');
   }
+});
+
+// A saved crisis or loan keeps the terms it was given. Changing the window length or the
+// loan price in a later version must not turn an existing save invalid.
+test('a crisis or loan granted on other terms is still a valid save', () => {
+  const longer = overHired();
+  player(longer).crisis!.deadlineWeek = player(longer).crisis!.sinceWeek + CRISIS_WEEKS + 2;
+  assert.deepEqual(validateState(longer, CONTENT), []);
+  const dearer = overHired();
+  player(dearer).loan = { takenWeek: dearer.week, principalCents: 1_000_000, weeklyPaymentCents: 80_000, remainingCents: 1_900_000 };
+  assert.deepEqual(validateState(dearer, CONTENT), []);
+});
+
+test('an outstanding loan repayment counts as a known weekly bill', () => {
+  const state = overHired(), before = getKnownWeeklyBaseCost(state, CONTENT);
+  player(state).loan = { takenWeek: state.week, principalCents: 1_000_000, weeklyPaymentCents: 50_000, remainingCents: 30_000 };
+  assert.equal(getKnownWeeklyBaseCost(state, CONTENT), before + 30_000, 'the last payment is only what remains');
+  player(state).loan!.remainingCents = 900_000;
+  assert.equal(getKnownWeeklyBaseCost(state, CONTENT), before + 50_000);
 });

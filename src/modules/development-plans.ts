@@ -2,7 +2,7 @@ import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, R
 import type { DevelopmentPlan, DevelopmentPlanArchive, DevelopmentPlanSpec, DevelopmentPlanStep } from '../contracts/development-plans';
 import { DEVELOPMENT_PLAN_LIMIT, DEVELOPMENT_PLAN_RETAINED } from '../contracts/development-plans';
 import { developmentObjectiveChallenge } from '../contracts/development-objectives';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { checkedAdd, formatMoney } from '../core/math';
 import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from '../core/selectors';
 import { evaluationSuite } from './lab-evaluation';
@@ -51,7 +51,7 @@ export function developmentStageAdmission(state: Readonly<GameState>, command: G
     && (other.payload.kind === 'cancel_development_plan' || other.payload.kind === 'set_development_plan_paused' && other.payload.paused))) return reject('Your queued pause or cancellation takes priority over the next development stage.', 'NOT_READY');
   if (state.week > plan.deadlineWeek) return reject('The development deadline has been reached. Extend the plan to continue.', 'NOT_READY');
   const step = plan.steps.find(item => item.commandId === command.id)!;
-  if (canonicalStateHash(step.payload) !== canonicalStateHash(command.payload)) return reject('The queued stage differs from the authorized development plan.');
+  if (!canonicalEqual(step.payload, command.payload)) return reject('The queued stage differs from the authorized development plan.');
   if (developmentFeeSpent(state, plan) + step.feeCents > plan.feeBudgetCents) return reject('The next stage exceeds the project-fee budget.', 'INSUFFICIENT_FUNDS');
   const cash = availableCash ?? state.slices.company.companies[plan.companyId].cashCents - reservedCash(state, plan.companyId);
   // Due commands are detached from the public queue during commit. Keep their

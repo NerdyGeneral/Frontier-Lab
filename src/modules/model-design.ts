@@ -9,7 +9,7 @@ import { mulDiv } from '../core/math';
 import { customizationHardwareMatches, customizationShapeRejection, customizationUnavailableReason, getCustomizationEffects, getCustomizationResearchIds } from './model-customization';
 import { getModelFamilyGate, getModelResearchFocus, getModelResearchLevel, modelResearchBonusBps } from './model-research';
 import { aiSystemShapeRejection, aiSystemUnavailableReason, createAISystemReceipt, getAISystemMetrics } from './ai-systems';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { RIVAL_STARTS } from '../core/wave2-state';
 
 export const DESIGN_DOMAINS: readonly DesignDomain[] = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'];
@@ -66,7 +66,7 @@ export function modelDesignRejection(state: Readonly<GameState>, companyId: stri
     const original = getModelDesignForBase(base);
     if (spec.family !== original.family || spec.parameterMillions !== original.parameterMillions || spec.sparsityBps !== original.sparsityBps) return { code: 'NOT_READY', message: 'Continued training keeps the starting model’s family, size and sparsity. Choose a new foundation to change its architecture.' };
     if ((original.customization && !spec.customization) || !customizationHardwareMatches(original.customization, spec.customization)) return { code: 'NOT_READY', message: 'Continued training keeps attention, context and precision from the starting model. Choose a new foundation to change its hardware design.' };
-    if (canonicalStateHash(original.system ?? null) !== canonicalStateHash(spec.system ?? null)) return { code: 'NOT_READY', message: 'Continued training preserves the complete AI system, including experts, state and reasoning controls. Choose a new foundation to change its operating design.' };
+    if (!canonicalEqual(original.system ?? null, spec.system ?? null)) return { code: 'NOT_READY', message: 'Continued training preserves the complete AI system, including experts, state and reasoning controls. Choose a new foundation to change its operating design.' };
   } else {
     const gate = getModelFamilyGate(state, companyId, spec.family, atWeek);
     if (gate) return { code: 'NOT_READY', message: gate };

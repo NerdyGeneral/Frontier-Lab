@@ -2,7 +2,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameContent, GameState } from '../contracts/types';
 import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { routedModel } from '../modules/product-efficiency';
 import { SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality, settledSessionHistory } from '../modules/consumer-sessions';
 import { productBehaviorMeter, meteredBill, productRequestMeter, productWorkloadMeasure, featureConfig, executionErrorBps, segmentForProduct } from '../modules/products';
@@ -13,7 +13,7 @@ import { assertCanaryUsage } from './wave27-canary-validation';
 import { assertProductWorkloadReceipt, workloadErrorBps, activePortfolio, productRetirementObligationReason } from '../modules/product-workloads';
 import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT } from '../content/product-workloads';
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (a: unknown, b: unknown): boolean => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 function record(value: unknown, name: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), name + ' must be a record.'); }
 function bps(value: number): void { checkedInteger(value); check(value <= 10000, 'Market score exceeds 100%.'); }
 function fraction(value: number, denominator: number): void { checkedInteger(value); check(value < denominator, 'Market fractional carry is outside its denominator.'); }

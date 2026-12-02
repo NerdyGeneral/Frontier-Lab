@@ -7,13 +7,13 @@ import { activeEfficiency } from '../modules/product-efficiency';
 import { behaviorMeter, segmentForProduct } from '../modules/product-models';
 import { capturedCalibrationService } from '../modules/calibrated-routing';
 import { releaseModelFingerprint } from '../modules/release-rehearsals';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { RUNTIME_GUARDRAIL_PROFILES } from '../content/wave12-guardrails';
 import { BASE_BEHAVIOR } from '../modules/lab-planner';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 const record = (value: unknown, label: string): void => check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`);
 function identifier(value: unknown, label: string): void {
   check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value)

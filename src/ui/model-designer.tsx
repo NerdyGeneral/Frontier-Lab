@@ -16,7 +16,7 @@ import { hasResearch } from '../modules/research';
 import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, applyModelDesignPurpose, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { useStudioTaskActions } from './studio-interaction-context';
 import { copyModelDesignCandidate, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign, type ModelDesignCandidate } from './model-design-insights';
 import { ModelDesignComparison } from './model-design-comparison';
@@ -185,7 +185,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const [comparison, setComparison] = useState<ModelDesignCandidate | null>(null);
   const expectedValue = useRef(canonicalStateHash(value)), editGroup = useRef<string | null>(null);
   const applyChange = (next: ModelDesignSpec, group?: string) => {
-    if (canonicalStateHash(next) === canonicalStateHash(value)) return;
+    if (canonicalEqual(next, value)) return;
     if (!group || editGroup.current !== group) setUndo(history => rememberModelDesign(history, value));
     editGroup.current = group ?? null; expectedValue.current = canonicalStateHash(next); onChange(next);
   };

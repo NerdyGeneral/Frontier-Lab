@@ -5,7 +5,7 @@ import type { CapabilityDomain } from '../contracts/wave2-lab';
 import type { WorkloadSliceMeasurement } from '../contracts/workload-evaluation';
 import { ROUTING_POLICIES } from '../content/strategic-variety';
 import { ROUTING } from '../content/wave4-research';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { WORKLOAD_SLICES, getPaidWorkloadReport, measureWorkloadSlices, workloadModelFingerprint, workloadReportRejection } from './workload-evaluation';
 import { behaviorMeter, executionErrorBps, familyMultiplier, requestMeter, segmentForProduct } from './product-models';
@@ -13,7 +13,7 @@ import { bindCalibratedService } from './calibrated-service';
 import { modelWorkBps } from './model-runtime';
 
 export const CALIBRATED_ROUTING_RESEARCH = 'R8B';
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 const empty = (): ProductRoutingResolution => ({ mode: 'none', status: 'none', secondaryModelId: null, secondaryShareBps: 0, unmetFloorShareBps: 0,
   fingerprint: null, fallbackReason: null, calibration: null, slices: [], measurements: null, primaryMeasurements: null });
 

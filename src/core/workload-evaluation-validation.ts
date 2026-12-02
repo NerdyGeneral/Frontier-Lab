@@ -1,10 +1,10 @@
 import type { GameContent, GameState } from '../contracts/types';
 import { WORKLOAD_EVALUATION_SUITE } from '../content/workload-evaluation';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { createWorkloadEvaluationAdmission, isWorkloadEvaluationSuite, workloadReportRejection } from '../modules/workload-evaluation';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown) => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown) => canonicalEqual(left, right);
 
 export function assertWorkloadEvaluationState(state: GameState, _content?: GameContent): void {
   for (const run of Object.values(state.slices.models.evaluationRuns)) {

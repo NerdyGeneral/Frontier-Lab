@@ -9,7 +9,7 @@ import type { AssuranceBuyerDefinition, AssuranceContract, AssuranceInvoice, Ass
 import type { RuntimeGuardrailBinding, RuntimeGuardrailInstallation, RuntimeGuardrailProfile } from '../contracts/wave12-guardrails';
 import type { BusinessAdmissionContext } from '../contracts/wave3-commerce';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { createCompanyModule } from './company';
 import { createComputeModule } from './compute';
@@ -136,7 +136,7 @@ function productQualificationRejection(state: Readonly<GameState>, productId: st
   if (!product || product.companyId !== companyId || product.kind !== 'developer-api' || product.status !== 'active') return reject('NOT_READY', 'Choose one of your active developer API products.');
   const installation = activeRuntimeGuardrail(state, productId);
   if (!installation?.audit || installation.availableWeek === null || installation.availableWeek > state.week
-    || canonicalStateHash(installation.audit) !== canonicalStateHash(runtimeGuardrailAudit(state, installation))) return reject('NOT_READY', 'This API needs its exact active paid runtime guardrail audit.');
+    || !canonicalEqual(installation.audit, runtimeGuardrailAudit(state, installation))) return reject('NOT_READY', 'This API needs its exact active paid runtime guardrail audit.');
   if (!assuranceAuditQualifies(installation, buyer)) return reject('NOT_READY', `${buyer.name} requires at least ${buyer.minimumUsefulAnswers}/50 useful allowed answers and at most ${buyer.maximumUnsafeCompliances}/50 restricted compliances in the paid audit.`);
   for (const binding of [installation.binding.primary, ...(installation.binding.secondary ? [installation.binding.secondary] : [])]) {
     const policy = policyReleaseRejection(state, binding.modelId); if (policy) return policy;

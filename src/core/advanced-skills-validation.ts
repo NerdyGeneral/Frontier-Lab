@@ -2,11 +2,11 @@ import type { AdvancedScores } from '../contracts/advanced-skills';
 import type { GameState, ModelVersion } from '../contracts/types';
 import { ADVANCED_DATA_CATALOG, ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
 import { advancedScores, advancedTrainingOutcome, emptyAdvancedScores, getAdvancedCorpusEvidence } from '../modules/advanced-skills';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
-const same = (a: unknown, b: unknown): boolean => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 function scores(value: unknown, label: string, bounded = true): asserts value is AdvancedScores {
   check(record(value) && Object.keys(value).sort().join() === [...ADVANCED_DOMAINS].sort().join(), `${label} needs exactly reasoning, long context and multimodal scores.`);

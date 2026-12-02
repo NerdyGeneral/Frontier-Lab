@@ -5,7 +5,7 @@ import { CONTENT } from '../content/catalog';
 import { COMPANY_AMBITIONS, COMPANY_AMBITION_HISTORY_LIMIT, COMPANY_AMBITION_IDS, RESEARCH_PROGRAM_IDS } from '../content/company-progression';
 import { CHAPTERS } from '../content/strategic-variety';
 import { HARDWARE_BUYERS, chipProductionTerms } from '../content/silicon-market';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { formatMoney, mulDiv } from '../core/math';
 import { getWeeklyBaseCost } from '../core/selectors';
 import { getAISystemMetrics } from './ai-systems';
@@ -177,7 +177,7 @@ export function advanceCompanyAmbitions(campaign: GameState['slices']['campaign'
   const progression = campaign.progression, messages: Array<{ category: 'project'; message: string }> = [];
   if (!progression || state.week <= progression.activatedWeek) return messages;
   const row = captureCompanyAmbitionWeek(state, content), last = progression.ambitionHistory.at(-1);
-  if (last?.week === row.week) { if (canonicalStateHash(last) !== canonicalStateHash(row)) throw new Error('A company ambition week cannot be rewritten.'); return messages; }
+  if (last?.week === row.week) { if (!canonicalEqual(last, row)) throw new Error('A company ambition week cannot be rewritten.'); return messages; }
   progression.ambitionHistory = [...progression.ambitionHistory, row].slice(-COMPANY_AMBITION_HISTORY_LIMIT);
   for (const id of COMPANY_AMBITION_IDS) {
     if (progression.ambitions[id]) continue;

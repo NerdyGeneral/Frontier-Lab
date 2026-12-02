@@ -8,14 +8,14 @@ import { facilityRetrofitResearchReady } from '../modules/facility-retrofits';
 import { inheritedModelRights } from '../modules/model-runtime';
 import { eligibleModel, requestMeter } from '../modules/product-models';
 import { rehearsalEvidenceKey, rehearsalReceiptKey, releaseModelFingerprint, releaseRehearsalOutcomes, releaseRehearsalWorkId } from '../modules/release-rehearsals';
-import { canonicalStateHash } from './canonical';
+import { canonicalStateHash, canonicalEqual } from './canonical';
 import { assertProductWorkloadReceipt } from '../modules/product-workloads';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { assertCalibratedRoutingBinding } from './calibrated-routing-validation';
 import { SESSION_PROFILES } from '../modules/consumer-sessions';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 const record = (value: unknown, label: string): void => check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`);
 function identifier(value: unknown, label: string): void {
   check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value)

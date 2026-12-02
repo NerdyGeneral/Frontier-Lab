@@ -10,7 +10,7 @@ import { hasCompletedModelTraining } from '../modules/campaign-progress';
 import { getAISystemMetrics } from '../modules/ai-systems';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { isPaidChallengeReport } from '../modules/model-challenges';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 
 function check(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
 function record(value: unknown, label: string): asserts value is Record<string, unknown> {
@@ -114,7 +114,7 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
     if (track.achievement === null) { check(track.progress.length < CHAPTERS[id as ChapterId].weeks, 'A completed background chapter lost its achievement.'); continue; }
     record(track.achievement, 'Background chapter achievement'); keys(track.achievement, ['earnedWeek', 'proof'], 'Background chapter achievement');
     chapterSequence(state, id as ChapterId, track.achievement.proof, true);
-    check(track.achievement.earnedWeek === track.achievement.proof.at(-1)?.week && canonicalStateHash(track.progress) === canonicalStateHash(track.achievement.proof), 'Background chapter achievement differs from its earned proof.');
+    check(track.achievement.earnedWeek === track.achievement.proof.at(-1)?.week && canonicalEqual(track.progress, track.achievement.proof), 'Background chapter achievement differs from its earned proof.');
   }
   record(progression.experiments, 'Systems experiments');
   check(Object.keys(progression.experiments).length <= RESEARCH_EXPERIMENT_LIMIT, 'Systems experiment archive is full.');
@@ -136,7 +136,7 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
     record(experiment.terms, 'Experiment terms');
     integer(experiment.terms.stage, 'Experiment stage', 1, 4);
     const terms = createResearchExperimentTerms(state, experiment.programId, experiment.terms.stage, experiment.startedWeek);
-    check(canonicalStateHash(experiment.terms) === canonicalStateHash(terms), 'Experiment cost or workload differs from its frozen protocol and earned benefits.');
+    check(canonicalEqual(experiment.terms, terms), 'Experiment cost or workload differs from its frozen protocol and earned benefits.');
     const firstChapter = companyChapterEarnedWeek(state, 'first-product');
     check(firstChapter !== null && firstChapter < experiment.startedWeek, 'Experiment lacks earned applied-research access.');
     check(getResearchProgramLevel(state, experiment.programId, experiment.startedWeek) === experiment.terms.stage - 1, 'Experiment skipped a paid research stage.');
@@ -178,7 +178,7 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
     // The history is the settled financial snapshot. Planning/employee progression can change next-week base costs.
     const expected = { ...delivered, revenueCents: latest.revenueCents, operatingExpenseCents: latest.operatingExpenseCents,
       cashCents: latest.cashCents, baseCostCents: latest.baseCostCents, arrearsCents: latest.arrearsCents };
-    check(canonicalStateHash(latest) === canonicalStateHash(expected), 'Current company ambition metrics differ from delivered work.');
+    check(canonicalEqual(latest, expected), 'Current company ambition metrics differ from delivered work.');
   }
   record(progression.ambitions, 'Company ambitions');
   for (const [id, achievement] of Object.entries(progression.ambitions)) {

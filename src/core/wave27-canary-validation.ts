@@ -10,11 +10,11 @@ import { requestMeter, segmentForProduct } from '../modules/product-models';
 import { meteredBill } from '../modules/products';
 import { assessCanary, automaticCanaryDecision, canaryConfigurationFingerprint, canaryEvidenceKey } from '../modules/release-canary';
 import { evaluatedReleaseIdentityReason } from '../modules/release-identity';
-import { canonicalStateHash } from './canonical';
+import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
 function check(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 function record(value: unknown, name: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), name + ' must be a record.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value), 'Invalid canary identity.'); }
 function bps(value: number): void { checkedInteger(value); check(value <= 10000, 'Canary rate exceeds 100%.'); }

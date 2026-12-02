@@ -2,14 +2,14 @@ import { FAMILY_SERVING_MULTIPLIER } from '../modules/model-design';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import type { GameContent, GameState, ModelVersion } from '../contracts/types';
 import { ASSISTANCE, EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 import { hasCapabilityEvaluation, inheritedModelRights, modelWorkBps } from '../modules/model-runtime';
 import { systemApplied, variantModel } from '../modules/applied-research';
 
 const U = 1_000_000_000;
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown) => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown) => canonicalEqual(left, right);
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !['__proto__', 'prototype', 'constructor'].includes(value), 'Application identifier is invalid.'); }
 function note(value: unknown): void { check(typeof value === 'string' && value.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(value), 'Application explanation is invalid.'); }

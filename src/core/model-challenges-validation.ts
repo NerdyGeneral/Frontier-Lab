@@ -1,9 +1,9 @@
 import type { GameContent, GameState } from '../contracts/types';
 import { modelChallengeDefinition } from '../content/model-challenges';
 import { createModelChallengeAdmission, createModelChallengeReceipt, modelChallengeCases } from '../modules/model-challenges';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
-const same = (a: unknown, b: unknown): boolean => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 
 export function assertModelChallengesState(state: GameState, _content: GameContent): void {
   for (const run of Object.values(state.slices.models.evaluationRuns)) {

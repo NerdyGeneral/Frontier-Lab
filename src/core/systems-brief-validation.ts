@@ -2,13 +2,13 @@ import type { GameState } from '../contracts/types';
 import { SYSTEMS_BRIEF_IDS, type SystemsBriefOrder } from '../contracts/systems-briefs';
 import { SYSTEMS_BRIEF_ORDER_LIMIT } from '../content/systems-briefs';
 import { CONTENT } from '../content/catalog';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { isCanonicalSystemsBriefTerms, systemsBriefPaymentId, systemsBriefProofId, systemsBriefReport, systemsBriefRequirements } from '../modules/systems-briefs';
 import { modelChallengeFingerprint } from '../modules/model-challenges';
 import { inheritedModelRights } from '../modules/model-runtime';
 
 function check(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 const fields = 'briefId,commandId,deadlineWeek,deliveryWeeks,feedback,finishedWeek,id,modelFingerprint,modelId,qualifyingWeeks,reportId,startedWeek,status,terms';
 
 export function assertSystemsBriefsState(state: GameState): void {

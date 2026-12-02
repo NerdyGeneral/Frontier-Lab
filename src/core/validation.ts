@@ -37,7 +37,6 @@ import { assertWave26SyntheticState } from './wave26-synthetic-validation';
 import { assertWave27CanaryState } from './wave27-canary-validation';
 import { assertWave27ApplianceState } from './wave27-appliance-validation';
 import { assertWave28FacilityState } from './wave28-facilities-validation';
-import { CRISIS_WEEKS, LOAN_REPAYMENT_PERCENT } from './cash-crisis';
 
 function fail(message: string): never { throw new Error(message); }
 function integer(v: unknown, label: string, nonnegative = true): void { if (typeof v !== 'number' || !Number.isSafeInteger(v) || (nonnegative && v < 0)) fail(label + ' must be a safe integer in range.'); }
@@ -72,6 +71,9 @@ export function assertQueuedCommand(command: GameState['queuedCommands'][number]
   if (command.reservedCents !== undefined) integer(command.reservedCents, 'Reserved command cost');
   assertSerializableStateValue(command);
 }
+// A saved crisis or loan keeps the terms it was given. These are hard limits on what any
+// version may have granted, not today's terms: changing the terms must not break a save.
+const MAX_CRISIS_WEEKS = 52, MAX_LOAN_REPAYMENT_MULTIPLE = 3;
 const STATE_KEYS = new Set(['schemaVersion', 'contentVersion', 'buildVersion', 'revision', 'week', 'nextId', 'seed', 'playerCompanyId', 'slices', 'queuedCommands', 'commandReceipts', 'scheduled', 'journal', 'lastTick']);
 export function validateState(state: GameState, content: GameContent): Rejection[] {
   try {
@@ -94,7 +96,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
       record(c.lastWeek, 'Weekly totals'); integer(c.lastWeek.revenueCents, 'Weekly revenue'); integer(c.lastWeek.operatingExpenseCents, 'Weekly expense'); integer(c.lastWeek.cashChangeCents, 'Cash change', false);
       if (c.crisis !== undefined) {
         record(c.crisis, 'Cash crisis'); integer(c.crisis.sinceWeek, 'Crisis week'); integer(c.crisis.deadlineWeek, 'Crisis deadline');
-        if (key !== state.playerCompanyId || c.arrearsCents <= 0 || c.crisis.sinceWeek > state.week || c.crisis.deadlineWeek !== c.crisis.sinceWeek + CRISIS_WEEKS) fail('Cash crisis record is invalid.');
+        if (key !== state.playerCompanyId || c.arrearsCents <= 0 || c.crisis.sinceWeek > state.week || c.crisis.deadlineWeek <= c.crisis.sinceWeek || c.crisis.deadlineWeek > c.crisis.sinceWeek + MAX_CRISIS_WEEKS) fail('Cash crisis record is invalid.');
       }
       if (c.bankruptWeek !== undefined) {
         integer(c.bankruptWeek, 'Bankruptcy week');
@@ -104,7 +106,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
         record(c.loan, 'Emergency loan');
         for (const v of [c.loan.takenWeek, c.loan.principalCents, c.loan.weeklyPaymentCents, c.loan.remainingCents]) integer(v, 'Emergency loan value');
         if (key !== state.playerCompanyId || c.loan.takenWeek > state.week || c.loan.remainingCents <= 0 || c.loan.weeklyPaymentCents <= 0
-          || c.loan.remainingCents > Math.ceil(c.loan.principalCents * LOAN_REPAYMENT_PERCENT / 100)) fail('Emergency loan record is invalid.');
+          || c.loan.principalCents <= 0 || c.loan.remainingCents > c.loan.principalCents * MAX_LOAN_REPAYMENT_MULTIPLE) fail('Emergency loan record is invalid.');
       }
     }
     for (const [key, v] of Object.entries(cs.postedFacts)) { id(key, 'Fact ID'); if (v !== true) fail('Invalid fact receipt.'); }

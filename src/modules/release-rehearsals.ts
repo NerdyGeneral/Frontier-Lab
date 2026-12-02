@@ -5,7 +5,7 @@ import { DEFAULT_FEATURES } from '../content/wave2-market';
 import { RELEASE_REHEARSAL_RULES as RULES } from '../content/wave9-rehearsals';
 import type { CommandQuote, DomainResult, EvaluationReport, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
 import type { ReleaseConfiguration, ReleaseRehearsal, ReleaseRehearsalArm, ReleaseRehearsalOutcomes, RehearsalWorkReceipt } from '../contracts/wave9-rehearsals';
-import { canonicalStateHash, hashText } from '../core/canonical';
+import { canonicalStateHash, hashText, canonicalEqual } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatUnits } from '../core/math';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, usesCrossRackTraining } from './compute-pools';
 import { isCapabilitySuite } from './evaluation-classification';
@@ -58,7 +58,7 @@ export function rehearsalCapabilityReport(state: Readonly<GameState>, modelId: s
   if (!model || model.status === 'checkpoint') return;
   return Object.values(state.slices.models.reports).filter(report => report.modelId === model.id && report.companyId === model.companyId
     && report.heldOut && isCapabilitySuite(report.suiteId) && report.week <= atWeek
-    && canonicalStateHash(report.capabilityBps) === canonicalStateHash(model.capabilityBps) && report.reliabilityBps === model.reliabilityBps)
+    && canonicalEqual(report.capabilityBps, model.capabilityBps) && report.reliabilityBps === model.reliabilityBps)
     .sort((a, b) => b.week - a.week || a.id.localeCompare(b.id))[0];
 }
 

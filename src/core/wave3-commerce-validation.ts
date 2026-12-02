@@ -8,11 +8,11 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import { BUSINESS_BY_ID, BUSINESS_CUSTOMERS, COMMERCE_RULES as RULES } from '../content/wave3-commerce';
 import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
 import { businessCredits, commercialWorkloadProofId, getModelCommerceRights, modelHasCommercialEvaluation, outsideBusinessOrganizations, retrievalEvidence } from '../modules/business';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 const live = (contract: CommercialContract) => ['building', 'ready', 'active'].includes(contract.status);
 const proportion = (granted: number, required: number) => required ? Math.min(10000, mulDiv(granted, 10000, required)) : 10000;
 function record(value: unknown, name: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), name + ' must be a record.'); }

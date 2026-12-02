@@ -8,11 +8,11 @@ import { validPlannerTrait } from '../modules/agent-planning';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { BASE_BEHAVIOR } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error('Support workflows: ' + message); };
-const same = (a: unknown, b: unknown): boolean => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.'); }
 function keys(value: object, expected: string, label: string): void { check(Object.keys(value).sort().join() === expected.split(' ').sort().join(), label + ' has unknown or missing fields.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !['__proto__', 'constructor', 'prototype'].includes(value), 'An identifier is invalid.'); }

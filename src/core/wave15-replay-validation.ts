@@ -1,14 +1,14 @@
 import { REPLAY_RULES as RULES } from '../content/wave15-replay';
 import type { GameContent, GameState, TrainingRun } from '../contracts/types';
 import type { ReplayTrainingChoice } from '../contracts/wave15-replay';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger } from './math';
 import { getCorpusEvidence } from '../modules/lab-planner';
 import { createTrainingReplayReceipt, replayAdmissionIdentity, replayBaseOriginWeek, replayChoiceRejection, replayPacketAvailable, replayRecipeFocusDomains, replayResearchAvailable } from '../modules/replay-curriculum';
 import { paidPolicyCapabilityBaseline } from '../modules/policy-holdouts';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 export function assertReplayTrainingChoice(value: unknown): asserts value is ReplayTrainingChoice {

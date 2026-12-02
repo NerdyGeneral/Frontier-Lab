@@ -4,7 +4,7 @@ import type { DomainResult, GameCommand, GameContent, GameState, ModelVersion, M
 import type { ProductEfficiencyInstall, ProductEfficiencyKind, ProductEfficiencyView } from '../contracts/wave4-research';
 import { EFFICIENCY_RULES, PREFIX_CACHE, ROUTING } from '../content/wave4-research';
 import { policyReleaseRejection } from './policy-holdouts';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { getCompatibleComputePools, poolSupportsWorkload } from './compute-pools';
 import { hasCapabilityEvaluation, inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
@@ -109,7 +109,7 @@ export function validateProductEfficiency(state: Readonly<GameState>, command: G
     if (p.method === 'evidence-links' && p.enabled && !evidenceInputsMatch(state, installation)) return { code: 'NOT_READY', message: 'The captured model or retrieval index changed. Install a new evidence checker for the current inputs.' };
     if (p.method === 'routing' && p.enabled && installedRoutingMode(installation) === 'calibrated') {
       const preview = previewCalibratedRouting(state, product.id, installation.secondaryModelId!, installation.calibration!);
-      if (!preview.valid || canonicalStateHash(preview.calibration) !== canonicalStateHash(installation.calibration)) return { code: 'NOT_READY', message: preview.reason ?? 'The calibrated workload changed. Install new calibration before re-enabling this route.' };
+      if (!preview.valid || !canonicalEqual(preview.calibration, installation.calibration)) return { code: 'NOT_READY', message: preview.reason ?? 'The calibrated workload changed. Install new calibration before re-enabling this route.' };
     }
     return;
   }
@@ -122,7 +122,7 @@ export function validateProductEfficiency(state: Readonly<GameState>, command: G
   const existing = efficiencyInstall(state, product.id, p.method);
   const sameCalibration = !existing?.calibration && !p.calibration || !!existing?.calibration && !!p.calibration
     && existing.calibration.primaryReportId === p.calibration.primaryReportId && existing.calibration.secondaryReportId === p.calibration.secondaryReportId
-    && existing.calibration.qualityFloorBps === p.calibration.qualityFloorBps && canonicalStateHash(existing.calibration.context) === canonicalStateHash(routingWorkloadContext(state, product));
+    && existing.calibration.qualityFloorBps === p.calibration.qualityFloorBps && canonicalEqual(existing.calibration.context, routingWorkloadContext(state, product));
   if (existing && (existing.status !== 'active' || existing.modelId === primary.id && (p.method !== 'routing' || existing.secondaryModelId === p.secondaryModelId && sameCalibration) && (p.method !== 'evidence-links' || evidenceInputsMatch(state, existing)))
     || state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && other.payload.kind === p.kind && other.payload.productId === p.productId && other.payload.method === p.method)) return { code: 'ALREADY_ACTIVE', message: 'This combination already has an installation or queued rollout. Use its operating toggle or select a different routing model.' };
   if (p.method !== 'routing' && (p.secondaryModelId !== undefined || p.calibration !== undefined)) return { code: 'INVALID_COMMAND', message: 'Only request routing selects a second model or calibration evidence.' };

@@ -3,7 +3,7 @@ import type { DomainResult, GameCommand, GameContent, GameState, ModelVersion, M
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { SYSTEMS_BRIEFS, SYSTEMS_BRIEF_ACCEPT_WEEKS, SYSTEMS_BRIEF_ORDER_LIMIT, SYSTEMS_BRIEF_WINDOW_WEEKS, systemsBriefDefinition } from '../content/systems-briefs';
 import { CONTENT } from '../content/catalog';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { formatMoney, formatUnits } from '../core/math';
 import { getSystemsModelMeasures, isPaidChallengeReport, modelChallengeFingerprint } from './model-challenges';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
@@ -59,7 +59,7 @@ export function isCanonicalSystemsBriefTerms(state: Readonly<GameState>, terms: 
     if (!terms || !systemsBriefDefinition(terms.briefId) || !Number.isSafeInteger(terms.windowIndex) || terms.windowIndex < 0 || terms.windowIndex > 100000) return false;
     const expected = terms.version === 1 ? createSystemsBriefTerms(state.seed, terms.briefId, terms.windowIndex)
       : terms.version === 2 ? createConnectedSystemsBriefTerms(state, terms.briefId, terms.windowIndex) : null;
-    return !!expected && canonicalStateHash(terms) === canonicalStateHash(expected);
+    return !!expected && canonicalEqual(terms, expected);
   } catch { return false; }
 }
 

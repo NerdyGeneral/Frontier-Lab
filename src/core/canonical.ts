@@ -27,6 +27,34 @@ export function hashText(text: string): string {
   return h.toString(16).padStart(8, '0');
 }
 export function canonicalStateHash(state: unknown): string { return hashText(canonicalStringify(state)); }
+function assertCanonicalPrimitive(value: unknown): void {
+  if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Nonfinite number.');
+  if (value === undefined || typeof value === 'function' || typeof value === 'bigint') throw new Error('Unsupported state value.');
+}
+/** True when two values have the same canonical text, without building it: objects
+ * are compared key by key in any order, arrays in order. It stops at the first
+ * difference, so use it for "are these two records the same?" and keep
+ * canonicalStateHash for fingerprints that are stored or shown. */
+export function canonicalEqual(a: unknown, b: unknown): boolean {
+  if (a === null || typeof a !== 'object' || b === null || typeof b !== 'object') {
+    if (a === null || typeof a !== 'object') assertCanonicalPrimitive(a);
+    if (b === null || typeof b !== 'object') assertCanonicalPrimitive(b);
+    return a === b;
+  }
+  if (a === b) return true;
+  const arrayA = Array.isArray(a), arrayB = Array.isArray(b);
+  if (arrayA !== arrayB) return false;
+  if (arrayA) {
+    const left = a as unknown[], right = b as unknown[];
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) if (!canonicalEqual(left[i], right[i])) return false;
+    return true;
+  }
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>, keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) if (!Object.prototype.propertyIsEnumerable.call(right, key) || !canonicalEqual(left[key], right[key])) return false;
+  return true;
+}
 export function freezeDeep<T>(value: T): Readonly<T> {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     let deep = true;

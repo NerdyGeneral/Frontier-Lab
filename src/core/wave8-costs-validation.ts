@@ -5,12 +5,12 @@ import { COMPUTE_COST_RULES as RULES } from '../content/wave8-costs';
 import { calculateComputeCostReport, computeCostFact } from '../modules/compute-costs';
 import { facilityWorkClass, getComputePools, getInfrastructureBaseCost, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload, usesCrossRackTraining } from '../modules/compute-pools';
 import { batchPlacementAtWeek } from '../modules/batch-inference';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 import { assertFacilityPoolSpecialization } from './wave28-facilities-validation';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown) => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown) => canonicalEqual(left, right);
 const record = (value: unknown, label: string): void => check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.');
 const id = (value: unknown): void => check(typeof value === 'string' && value.length > 0 && value.length <= 512 && !['__proto__', 'constructor', 'prototype'].includes(value), 'Compute cost identifier is invalid.');
 const text = (value: unknown): void => check(typeof value === 'string' && value.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(value), 'Compute cost explanation is invalid.');

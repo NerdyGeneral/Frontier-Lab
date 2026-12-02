@@ -9,7 +9,7 @@ import { initializeWave2Fields } from './wave2-state';
 import { withPassiveWorkforce } from '../modules/workforce';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
-import { canonicalStateHash, freezeDeep } from './canonical';
+import { canonicalStateHash, freezeDeep, canonicalEqual } from './canonical';
 import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { COMMAND_KINDS, assertCommandShape } from './command-shape';
@@ -122,7 +122,7 @@ function applyResult(state: GameState, module: DomainModule, result: DomainResul
   for (const f of result.facts ?? []) {
     if (!allowFacts) throw new EngineError('INVALID_FACT', 'Facts cannot be added after settlement.');
     if (!f.id || !f.sourceId || ['__proto__', 'constructor', 'prototype'].includes(f.id) || !Object.hasOwn(state.slices.company.companies, f.companyId) || f.week !== state.week || !Number.isSafeInteger(f.amountCents) || f.amountCents < 0 || !['expense', 'receipt'].includes(f.kind) || !['rent', 'overhead', 'operating', 'revenue', 'capital', 'financing'].includes(f.category)) throw new EngineError('INVALID_FACT', 'An economic fact is invalid.');
-    const same = facts.find(x => x.id === f.id); if (same && canonicalStateHash(same) !== canonicalStateHash(f)) throw new EngineError('INVALID_FACT', 'A fact ID was reused for a different charge.');
+    const same = facts.find(x => x.id === f.id); if (same && !canonicalEqual(same, f)) throw new EngineError('INVALID_FACT', 'A fact ID was reused for a different charge.');
     facts.push(structuredClone(f));
   }
   for (const msg of result.messages ?? []) if (!msg.companyId || msg.companyId === state.playerCompanyId || msg.public) event(state, msg.category, msg.message);
@@ -379,7 +379,7 @@ export function runDiagnostics(state: GameState, content: GameContent = CONTENT)
       }
     }
   }
-  checks.push({ name: 'Deterministic replay', passed: ok && canonicalStateHash(a) === canonicalStateHash(b), detail: 'Two isolated 20-week opening runs produce the same saved-state fingerprint.' });
+  checks.push({ name: 'Deterministic replay', passed: ok && canonicalEqual(a, b), detail: 'Two isolated 20-week opening runs produce the same saved-state fingerprint.' });
   const c = a.slices.company.companies[a.playerCompanyId];
   const expected = content.opening.cashCents - 20 * (mulDiv(content.opening.cloudCU, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE) + content.opening.overheadCentsPerWeek);
   checks.push({ name: 'Single financial ledger', passed: ok && c.cashCents === expected && c.totalOperatingExpenseCents === content.opening.cashCents - expected && openingBillCount === 40 && openingBills.size === 40, detail: 'Twenty weeks charge twenty rent bills and twenty overhead bills, exactly once.' });

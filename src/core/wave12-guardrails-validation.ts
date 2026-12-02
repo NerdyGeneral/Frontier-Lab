@@ -10,13 +10,13 @@ import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyModelFingerpri
 import { routedModel } from '../modules/product-efficiency';
 import { behaviorMeter } from '../modules/product-models';
 import { activeRuntimeGuardrail, currentRuntimeGuardrail, measuredRuntimeGuardrailUsage, runtimeGuardrailAudit, runtimeGuardrailBaselineUnsafeBps, runtimeGuardrailBindingFingerprint, runtimeGuardrailEvidenceKey, runtimeGuardrailInputsMatch, runtimeGuardrailReceiptKey, runtimeGuardrailResearchReady, runtimeGuardrailRolloutMemory, runtimeGuardrailWorkId } from '../modules/runtime-guardrails';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { capturedCalibrationService, measureCapturedCalibration } from '../modules/calibrated-routing';
 import { assertCalibratedRoutingBinding } from './calibrated-routing-validation';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 const record = (value: unknown, label: string): void => check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`);
 function identifier(value: unknown, label: string): void {
   check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value)

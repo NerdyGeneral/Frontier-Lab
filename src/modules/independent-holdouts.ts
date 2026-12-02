@@ -3,7 +3,7 @@ import type { AgentConfiguration, AgentModelSnapshot } from '../contracts/wave3-
 import type { IndependentHoldoutAdmission, IndependentHoldoutCase, IndependentHoldoutReport, IndependentHoldoutTotals } from '../contracts/wave7-holdouts';
 import { AGENT_ORDERS } from '../content/wave3-agents';
 import { INDEPENDENT_HOLDOUT_RULES as RULES } from '../content/wave7-holdouts';
-import { canonicalStateHash, hashText } from '../core/canonical';
+import { canonicalStateHash, hashText, canonicalEqual } from '../core/canonical';
 import { agentExpectedCheck, agentExpectedDraft, agentExpectedPlan } from './agents';
 import { isCapabilitySuite } from './evaluation-classification';
 import { BASE_BEHAVIOR } from './lab-planner';
@@ -12,7 +12,7 @@ import { modelWorkBps } from './model-runtime';
 export { INDEPENDENT_HOLDOUT_ADMISSION_MESSAGE } from '../content/wave7-holdouts';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 
 function candidate(model: ModelVersion, reportId: string): AgentModelSnapshot {
   return { id: model.id, name: model.name, family: model.family, architecture: model.architecture,

@@ -1,11 +1,11 @@
 import type { GameContent, GameState, ModelVersion } from '../contracts/types';
 import type { PolicyHoldoutAdmission } from '../contracts/wave11-policy';
 import { POLICY_HOLDOUT_RULES as RULES } from '../content/wave11-policy';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { capturedPolicyHoldoutAdmission, createPolicyHoldoutResult, paidPolicyCapabilityBaseline } from '../modules/policy-holdouts';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 
 function assertAdmission(state: Readonly<GameState>, model: ModelVersion, admission: PolicyHoldoutAdmission | undefined, startedWeek: number): void {
   check(admission && typeof admission === 'object' && !Array.isArray(admission), 'Policy holdouts lost their reserved protocol and candidate.');

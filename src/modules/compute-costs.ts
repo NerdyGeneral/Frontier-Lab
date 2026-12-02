@@ -6,7 +6,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ComputeCostReport, ComputeCostSnapshot, ComputeCostTarget, ComputeCostTotals, ComputePoolCostUsage, ComputeWorkloadCost, Wave8ComputeCostFields } from '../contracts/wave8-costs';
 import { COMPUTE_COST_RULES as RULES } from '../content/wave8-costs';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { checkedAdd, checkedInteger, mulDiv } from '../core/math';
 import { getComputePools, getPoolWorkCostRate } from './compute-pools';
 
@@ -205,7 +205,7 @@ export function recordComputeCosts(state: Readonly<GameState>, context: ModuleCo
       rolloutId: computeCostAvailability(state, companyId).rollout!.id, cloudRentCentsPerCUWeek: context.content.opening.rentCentsPerCUWeek,
       pools, resources, ledgerFacts, variableCostCarryIn, variableCostCarryOut, targets: targetsFor(state, companyId, resources.requests, ledgerFacts) });
     const previous = next.costReports[companyId] ?? [], existing = previous.find(item => item.week === context.week);
-    if (existing && canonicalStateHash(existing) !== canonicalStateHash(report)) throw new Error('A settled compute cost report cannot be rewritten.');
+    if (existing && !canonicalEqual(existing, report)) throw new Error('A settled compute cost report cannot be rewritten.');
     next.costReports[companyId] = existing ? previous : [...previous, report].sort((a, b) => a.week - b.week).slice(-RULES.historyWeeks);
   }
   return { updates: { compute: next } };

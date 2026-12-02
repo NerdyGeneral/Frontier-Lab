@@ -8,7 +8,7 @@ import { EFFICIENCY_RULES, ROUTING } from '../content/wave4-research';
 import { CONTENT } from '../content/catalog';
 import { ROUTING_POLICIES } from '../content/strategic-variety';
 import { WORKLOAD_SLICES } from '../content/workload-evaluation';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { formatUnits } from '../core/math';
 import { installedRoutingMode, previewCalibratedRouting, resolveProductRouting } from '../modules/calibrated-routing';
 import { efficiencyInstall } from '../modules/product-efficiency';
@@ -45,7 +45,7 @@ export function CalibratedRoutingEditor({ game, canAct, onQueue, productId, prim
   const secondaryId = secondary ? secondaryReports[secondary.id] ?? workloadReportsForModel(game, secondary.id)[0]?.id ?? '' : '';
   const config = { primaryReportId: primaryId, secondaryReportId: secondaryId, qualityFloorBps: floorBps };
   const preview = previewCalibratedRouting(game, productId, secondary?.id ?? '', config);
-  const sameBinding = !!saved && !!preview.calibration && canonicalStateHash(saved) === canonicalStateHash(preview.calibration);
+  const sameBinding = !!saved && !!preview.calibration && canonicalEqual(saved, preview.calibration);
   const installed = sameBinding && installation?.status === 'active';
   const usingSaved = installed && installedRoutingMode(installation) === 'calibrated';
   const payload: CommandPayload | null = primaryId && secondaryId && secondary

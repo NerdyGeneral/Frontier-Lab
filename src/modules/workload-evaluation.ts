@@ -2,7 +2,7 @@ import type { EvaluationCase, EvaluationReport, GameState, ModelVersion, Rejecti
 import type { WorkloadEvaluationAdmission, WorkloadEvaluationReceipt, WorkloadSliceMeasurement } from '../contracts/workload-evaluation';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { WORKLOAD_EVALUATION_RULES as RULES, WORKLOAD_EVALUATION_SUITE, WORKLOAD_SLICES } from '../content/workload-evaluation';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { advancedScores } from './advanced-skills';
 import { BASE_BEHAVIOR } from './lab-planner';
@@ -14,7 +14,7 @@ import { policyModelFingerprint } from './policy-holdouts';
 
 export { WORKLOAD_SLICES } from '../content/workload-evaluation';
 export type PaidWorkloadReport = EvaluationReport & { workload: WorkloadEvaluationReceipt };
-const same = (left: unknown, right: unknown) => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown) => canonicalEqual(left, right);
 export const isWorkloadEvaluationSuite = (suiteId: string | undefined) => suiteId === RULES.suiteId;
 
 /** Display name, evaluation pointer and release status can change independently

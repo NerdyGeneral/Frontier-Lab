@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     ".sites-runtime/**",
     "outputs/**",
     "work/**",
+    // Local tool state, including isolated working copies.
+    ".claude/**",
     // Archived evidence scripts and logs from earlier releases; not part of the app.
     "docs/**",
   ]),

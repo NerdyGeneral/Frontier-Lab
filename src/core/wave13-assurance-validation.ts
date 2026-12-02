@@ -7,11 +7,11 @@ import type { AssuranceContract, AssuranceInvoice, AssuranceQualification, Assur
 import { assuranceAuditQualifies, assuranceInvoiceAmount, assuranceLive, assuranceMeter, assuranceQualificationMatches, assuranceResearchReady, assuranceServingRequest, assuranceWorkId } from '../modules/assured-api';
 import { runtimeGuardrailAudit } from '../modules/runtime-guardrails';
 import { poolSupportsWorkload } from '../modules/compute-pools';
-import { canonicalStateHash } from './canonical';
+import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 const record = (value: unknown, label: string): void => check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`);
 function identifier(value: unknown, label: string): void {
   check(typeof value === 'string' && value.length > 0 && value.length <= 240 && !/[\u0000-\u001f\u007f]/.test(value)

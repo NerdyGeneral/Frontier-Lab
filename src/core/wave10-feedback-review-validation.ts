@@ -4,11 +4,11 @@ import type { CommandPayload, GameContent, GameState } from '../contracts/types'
 import type { FeedbackReview, FeedbackReviewWorkReceipt } from '../contracts/wave10-feedback-review';
 import { feedbackStudyFingerprint } from '../modules/feedback';
 import { feedbackDataPacket, feedbackReviewReceiptKey, feedbackReviewTerms, feedbackReviewWorkId } from '../modules/feedback-review';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 const record = (value: unknown, label: string): void => check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`);
 function identifier(value: unknown, label: string): void {
   check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value)

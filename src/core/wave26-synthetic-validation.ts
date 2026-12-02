@@ -9,11 +9,11 @@ import { syntheticReceiptKey, syntheticWorkId } from '../modules/synthetic-data'
 import { SYNTHETIC_DOMAINS, paidSyntheticTeacherReport, syntheticAudit, syntheticDataPacket, syntheticGenerationTerms, syntheticModelAncestry, syntheticRights,
   syntheticSourceFingerprint, syntheticSourceIds, syntheticSourceKey, syntheticSourceReason, syntheticTeacherFingerprint, syntheticTeacherReason } from '../modules/synthetic-evidence';
 import { createSyntheticTrainingReceipt, validateSyntheticTraining } from '../modules/synthetic-training';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
 function check(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 function record(value: unknown, name: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), name + ' must be a record.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value), 'Synthetic identity is invalid.'); }
 function hash(value: unknown): void { check(typeof value === 'string' && /^[a-f0-9]{8}$/.test(value), 'Synthetic fingerprint is invalid.'); }

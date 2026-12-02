@@ -3,7 +3,7 @@ import type { CampaignRules } from '../contracts/wave4-campaign';
 import { CONTENT } from '../content/catalog';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { CAMPAIGN_HISTORY_LIMIT, ENDING_IDS, ENDING_RULES } from '../content/wave4-campaign';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { checkedAdd, formatMoney, mulDiv } from '../core/math';
 import { getWeeklyBaseCost } from '../core/selectors';
 
@@ -130,7 +130,7 @@ export function qualifiesForEnding(row: CampaignWeek, route: EndingId, rules?: C
 export function advanceCampaignProgress(campaign: DomainSlices['campaign'], row: CampaignWeek): { category: 'project'; message: string }[] {
   const last = campaign.history.at(-1);
   if (last?.week === row.week) {
-    if (canonicalStateHash(last) !== canonicalStateHash(row)) throw new Error('A settled campaign week cannot be rewritten.');
+    if (!canonicalEqual(last, row)) throw new Error('A settled campaign week cannot be rewritten.');
     return [];
   }
   if (last && row.week <= last.week) throw new Error('Campaign evidence must advance in order.');

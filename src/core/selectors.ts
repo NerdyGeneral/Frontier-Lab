@@ -46,7 +46,10 @@ export function getKnownWeeklyBaseCost(state: GameState, content: GameContent = 
     }
   };
   for (const command of due) project(command.payload, command.id);
-  return checkedAdd(getWeeklyBaseCost(state, content, companyId), checkedAdd(rent(cloudCU) - rent(fleet.cloudCU), payroll() - currentPayroll));
+  // An outstanding emergency loan is a bill like any other until it is repaid.
+  const loan = state.slices.company.companies[companyId]?.loan;
+  const repayment = loan ? Math.min(loan.weeklyPaymentCents, loan.remainingCents) : 0;
+  return checkedAdd(checkedAdd(getWeeklyBaseCost(state, content, companyId), repayment), checkedAdd(rent(cloudCU) - rent(fleet.cloudCU), payroll() - currentPayroll));
 }
 /** Last week's delivered recurring service, after credits. Briefs, agent jobs,
  * batch deliveries and hardware/appliance sales remain cash receipts, but their

@@ -4,11 +4,11 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { FacilitySpecialization } from '../contracts/wave28-facilities';
 import { facilityPoolSpecialization, facilitySpecializationCommandShapeReason, facilitySpecializationResearchReady, facilitySpecializationWorkId, getFacilitySpecializationAtWeek } from '../modules/facility-specialization';
 import { getPoolMultiplierBps, getPoolWorkCapacityCU, getRackHardware, poolSupportsWorkload, usesCrossRackTraining } from '../modules/compute-pools';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
 function check(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160
   && !/[\u0000-\u001f\u007f]/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value), 'Facility specialization identity is invalid.'); }

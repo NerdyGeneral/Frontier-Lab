@@ -3,11 +3,11 @@ import { CONTENT } from '../content/catalog';
 import type { GameContent, GameState, Rejection, TrainingRun, WorkRequest } from '../contracts/types';
 import type { TrainingRecipe } from '../contracts/wave2-lab';
 import type { AdapterBankGroupView, AdapterTrainingReceipt, SharedAdapterMemory } from '../contracts/wave7-adapters';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { checkedAdd, checkedInteger } from '../core/math';
 import { hasCapabilityEvaluation, inheritedModelRights } from './model-runtime';
 
-const same = (left: unknown, right: unknown) => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown) => canonicalEqual(left, right);
 const requireValue = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const rejection = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
 

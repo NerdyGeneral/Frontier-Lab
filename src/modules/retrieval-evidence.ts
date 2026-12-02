@@ -2,12 +2,12 @@ import type { GameState, ProductOffer, WeeklyUsage } from '../contracts/types';
 import type { EvidenceCheckUsage, EvidenceCheckView } from '../contracts/wave6-evidence';
 import type { ProductEfficiencyInstall } from '../contracts/wave4-research';
 import { EVIDENCE_LINKS } from '../content/wave6-evidence';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 import { checkedInteger, mulDiv } from '../core/math';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const identifier = (value: unknown): boolean => typeof value === 'string' && value.length > 0 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value);
-const same = (a: unknown, b: unknown): boolean => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 const key = (productId: string) => productId + ':evidence-links';
 
 /** Source/model identities are captured at rollout. A future index replacement needs a new rollout. */

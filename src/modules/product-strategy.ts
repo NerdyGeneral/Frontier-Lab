@@ -3,7 +3,7 @@ import type { ProductAudience, RoutingPolicy } from '../contracts/strategic-vari
 import { PRODUCT_AUDIENCES, ROUTING_POLICIES } from '../content/strategic-variety';
 import { mulDiv } from '../core/math';
 import { installedRoutingMode, previewCalibratedRouting } from './calibrated-routing';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual } from '../core/canonical';
 
 export const PRODUCT_STRATEGY_COMMANDS = ['set_product_strategy'] as const;
 export function productAudience(product: ProductOffer): ProductAudience { return product.strategy?.audience ?? 'broad'; }
@@ -47,7 +47,7 @@ export function validateProductStrategy(state: Readonly<GameState>, command: Gam
   if (mode === 'calibrated' && currentMode !== mode) {
     if (!route?.calibration || route.status !== 'active' || !route.enabled) return { code: 'NOT_READY', message: 'Finish and enable an evidence-calibrated installation before selecting its measured policy.' };
     const preview = previewCalibratedRouting(state, product.id, route.secondaryModelId!, route.calibration);
-    if (!preview.valid || canonicalStateHash(preview.calibration) !== canonicalStateHash(route.calibration)) return { code: 'NOT_READY', message: preview.reason ?? 'The installed calibration is stale. Install new calibration for this exact product and model pair.' };
+    if (!preview.valid || !canonicalEqual(preview.calibration, route.calibration)) return { code: 'NOT_READY', message: preview.reason ?? 'The installed calibration is stale. Install new calibration for this exact product and model pair.' };
   }
   if (p.routingPolicy !== 'balanced' && mode === 'preset') {
     if (!route || route.status !== 'active' || !route.enabled || route.modelId !== state.slices.products.deployments[product.deploymentId]?.modelId) return { code: 'NOT_READY', message: 'Install and enable routing between two evaluated models before selecting Economy or Quality.' };

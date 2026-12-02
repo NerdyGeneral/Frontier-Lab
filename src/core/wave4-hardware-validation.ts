@@ -11,7 +11,7 @@ import { GENERAL_CLOUD_POOL, getHistoricalPoolTrainingMultiplier, getRackHardwar
 import { getFacilitySpecializationAtWeek } from '../modules/facility-specialization';
 import { paidPolicyCapabilityBaseline, policyModelFingerprint } from '../modules/policy-holdouts';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
@@ -188,7 +188,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
       const parent = compute.chipDesigns[successor.parentDesignId];
       check(parent && parent.companyId === design.companyId && !Object.hasOwn(parent, 'successor') && parent.status === 'validated'
         && parent.qualifiedYieldBps !== null && parent.prototypeRun?.readyWeek !== null && parent.prototypeRun!.readyWeek! < design.design.startedWeek
-        && canonicalStateHash(design.spec) === canonicalStateHash(parent.spec) && successor.parentFingerprint === chipParentFingerprint(parent), 'Successor lost its original qualified parent, frozen specification or prototype lineage.');
+        && canonicalEqual(design.spec, parent.spec) && successor.parentFingerprint === chipParentFingerprint(parent), 'Successor lost its original qualified parent, frozen specification or prototype lineage.');
       check(!successorParents.has(parent.id), 'An original design has more than one successor target.'); successorParents.add(parent.id);
       check(key === chipSuccessorId(design.companyId, parent.id, successor.improvement), 'Successor identity is not tied to its frozen parent and target.');
       check(known(design.companyId, GEN2_SILICON_RULES.requiredResearch) && researchBefore(design.companyId, GEN2_SILICON_RULES.requiredResearch, design.design.startedWeek)

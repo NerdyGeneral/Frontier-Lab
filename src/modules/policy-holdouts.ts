@@ -2,12 +2,12 @@ import type { EvaluationCase, EvaluationReport, GameState, ModelVersion, Rejecti
 import type { PolicyHoldoutAdmission, PolicyHoldoutCase, PolicyHoldoutReport, PolicyHoldoutTotals } from '../contracts/wave11-policy';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, POLICY_HOLDOUT_RULES as RULES } from '../content/wave11-policy';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
-import { canonicalStateHash, hashText, rememberFor } from '../core/canonical';
+import { canonicalStateHash, hashText, rememberFor, canonicalEqual } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
 
 export { POLICY_HOLDOUT_ADMISSION_MESSAGE } from '../content/wave11-policy';
-const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 const ordinaryBehavior = (model: ModelVersion) => model.behavior ?? { confidentErrorBps: 1000, falseRefusalBps: 700 };
 
 /** Freeze the candidate's intrinsic properties, never its mutable display name, release status or report pointer. */

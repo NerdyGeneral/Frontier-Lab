@@ -13,7 +13,7 @@ import { hasCapabilityEvaluation, inheritedModelRights, modelWorkBps } from '../
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameContent, GameState, ModelVersion } from '../contracts/types';
 import { DATA_CATALOG, EVALUATION_SUITES, FAMILY_DESIGNS, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
-import { canonicalStateHash } from './canonical';
+import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 import { BASE_BEHAVIOR, DOMAINS, expectedTrainingOutcome, getCorpusEvidence, ordinaryTrainingIdentity, packetSources, trainingIdentity } from '../modules/lab-planner';
 import { BASIC_SUITE, behaviorOutcomes } from '../modules/lab-evaluation';
@@ -31,7 +31,7 @@ import { assertTrainingCurriculum } from './wave17-curriculum-validation';
 import { trainingEvidenceFingerprint } from '../modules/replay-curriculum';
 import { assertSyntheticTraining } from './wave26-synthetic-validation';
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (a: unknown, b: unknown): boolean => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.'); }
 function bps(value: number): void { checkedInteger(value); check(value <= 10000, 'Lab score exceeds 100%.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !['__proto__', 'prototype', 'constructor'].includes(value), 'Lab identifier is invalid.'); }

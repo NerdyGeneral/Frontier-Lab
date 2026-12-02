@@ -1,11 +1,11 @@
 import type { GameContent, GameState, TrainingRun } from '../contracts/types';
 import { buildCustomTrainingPlan, customSystemEvidenceRejection, isCustomTrainingRecipe } from '../modules/model-design-training';
 import { modelDesignRejection, modelDesignShapeRejection } from '../modules/model-design';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (a: unknown, b: unknown): boolean => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 export function assertCustomTrainingRun(state: GameState, run: TrainingRun, content: GameContent, identities: Set<string>): void {
   const plan = run.plan, spec = plan?.modelDesign?.spec;
   check(plan && spec && isCustomTrainingRecipe(run.recipeId) && !modelDesignShapeRejection(spec), 'Custom training needs a valid immutable model design.');

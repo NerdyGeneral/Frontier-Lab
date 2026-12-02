@@ -2,7 +2,7 @@ import { CURRICULUM_RULES as RULES } from '../content/wave17-curriculum';
 import type { GameContent, GameState, TrainingRun } from '../contracts/types';
 import type { CorpusEvidence } from '../contracts/wave2-lab';
 import type { TrainingCurriculumChoice } from '../contracts/wave17-curriculum';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger } from './math';
 import { getCorpusEvidence } from '../modules/lab-planner';
 import { createTrainingCurriculumReceipt, curriculumAdmissionIdentity, curriculumChoiceRejection } from '../modules/training-curriculum';
@@ -10,7 +10,7 @@ import { replayBaseOriginWeek, replayPacketAvailable, replayRecipeFocusDomains, 
 import { paidPolicyCapabilityBaseline } from '../modules/policy-holdouts';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
-const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
+const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 export function assertTrainingCurriculumChoice(value: unknown): asserts value is TrainingCurriculumChoice {

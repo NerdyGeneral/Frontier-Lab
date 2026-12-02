@@ -3,7 +3,7 @@ import type { ChapterId, ChapterProof } from '../contracts/strategic-variety';
 import { CHAPTERS, PRODUCT_AUDIENCES, ROUTING_POLICIES } from '../content/strategic-variety';
 import { hasCompletedModelTraining } from '../modules/campaign-progress';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
@@ -120,7 +120,7 @@ export function validateStrategicVarietyState(state: GameState): void {
     proofSequence(state, chapterId as ChapterId, achievement!.proof, achievement!.selectedWeek, true);
     check(achievement!.proof.at(-1)!.week === achievement!.completedWeek, 'Chapter completion does not match the final qualifying week.');
     if (chapterId === id) check(chapters.selectedWeek === achievement!.selectedWeek && chapters.selectionCommandId === achievement!.selectionCommandId
-      && canonicalStateHash(chapters.progress) === canonicalStateHash(achievement!.proof), 'Active completed chapter differs from its permanent achievement.');
+      && canonicalEqual(chapters.progress, achievement!.proof), 'Active completed chapter differs from its permanent achievement.');
   }
   if (!chapters.completed[id]) check(chapters.streak < CHAPTERS[id].weeks, 'A completed chapter streak is missing its permanent achievement.');
 }

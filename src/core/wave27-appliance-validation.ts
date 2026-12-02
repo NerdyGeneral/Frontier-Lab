@@ -6,13 +6,13 @@ import { COMMERCE_RULES } from '../content/wave3-commerce';
 import { CHIP_FOUNDRIES, HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
 import { privateApplianceBundleReceiptId, privateApplianceConfiguration, privateApplianceContractId, privateApplianceFabricationFactId, privateApplianceOrderId } from '../modules/private-appliances';
 import { evaluatedReleaseIdentityReason } from '../modules/release-identity';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { checkedInteger } from './math';
 
 function check(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), label + ' must be a record.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value) && !['__proto__', 'prototype', 'constructor'].includes(value), 'Private appliance identity is invalid.'); }
-const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
+const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 
 export function assertWave27ApplianceCommand(payload: CommandPayload): void {
   if (payload.kind !== 'accept_private_appliance_order') return;

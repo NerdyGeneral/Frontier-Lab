@@ -2,7 +2,7 @@ import type { CommandPayload, GameContent, GameState } from '../contracts/types'
 import type { DevelopmentPlanSpec } from '../contracts/development-plans';
 import { DEVELOPMENT_ACTIVE_LIMIT, DEVELOPMENT_PLAN_LIMIT } from '../contracts/development-plans';
 import { developmentObjectiveChallenge, isDevelopmentProjectObjective } from '../contracts/development-objectives';
-import { canonicalStateHash } from './canonical';
+import { canonicalEqual } from './canonical';
 import { assertCommandShape } from './command-shape';
 import { CONTENT } from '../content/catalog';
 import { TRAINING_RECIPES } from '../content/wave2-lab';
@@ -88,7 +88,7 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
       if (!step.commandId.startsWith('development-stage-') || commandIds.has(step.commandId) || step.issuedWeek <= previousIssuedWeek || step.issuedWeek > state.week + 1) fail('invalid stage identity or chronology.');
       previousIssuedWeek = step.issuedWeek;
       commandIds.add(step.commandId); assertCommandShape(step.payload);
-      if (step.key === 'train') { if (canonicalStateHash(step.payload) !== canonicalStateHash(plan.training)) fail('training differs from the chosen design.'); }
+      if (step.key === 'train') { if (!canonicalEqual(step.payload, plan.training)) fail('training differs from the chosen design.'); }
       else if (step.key === 'evaluate' || step.key === 'challenge') {
         const evaluatedModelId = step.payload.kind === 'evaluate_model' ? step.payload.modelId : '';
         const suite = step.key === 'challenge' ? developmentObjectiveChallenge(plan.objective) : plan.suiteId;
@@ -102,7 +102,7 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
       const queued = state.queuedCommands.find(c => c.id === step.commandId), receipt = state.commandReceipts[step.commandId];
       if (!queued && !receipt) fail('stage has no command evidence.');
       if (queued) queuedStages++;
-      if (queued && (queued.companyId !== companyId || queued.issuedForWeek !== step.issuedWeek || queued.reservedCents !== step.feeCents || canonicalStateHash(queued.payload) !== canonicalStateHash(step.payload))) fail('queued stage differs from its authorization.');
+      if (queued && (queued.companyId !== companyId || queued.issuedForWeek !== step.issuedWeek || queued.reservedCents !== step.feeCents || !canonicalEqual(queued.payload, step.payload))) fail('queued stage differs from its authorization.');
       if (receipt) {
         if (receipt.week !== step.issuedWeek) fail('stage receipt has a different week.');
         if (receipt.status === 'accepted') {
@@ -116,7 +116,7 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
             const training = state.slices.models.trainingRuns[job.id];
             if (!training || training.baseModelId !== step.payload.baseModelId || training.packetId !== step.payload.packetId
               || training.recipeId !== (step.payload.recipeId ?? content.firstTraining.id)
-              || step.payload.modelDesign && canonicalStateHash(training.plan?.modelDesign?.spec ?? null) !== canonicalStateHash(step.payload.modelDesign)
+              || step.payload.modelDesign && !canonicalEqual(training.plan?.modelDesign?.spec ?? null, step.payload.modelDesign)
               || step.payload.profile && training.plan?.profile !== step.payload.profile
               || step.payload.workspace !== training.plan?.workspace) fail('paid training differs from the authorized choices.');
             if (steps.filter(item => item.payload.kind === 'prepare_data' && state.commandReceipts[item.commandId]?.status === 'accepted').some(item => {
