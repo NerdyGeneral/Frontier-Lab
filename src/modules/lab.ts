@@ -17,6 +17,7 @@ import { createIndependentHoldoutAdmission, INDEPENDENT_HOLDOUT_ADMISSION_MESSAG
 import { createPolicyHoldoutAdmission, POLICY_HOLDOUT_ADMISSION_MESSAGE } from './policy-holdouts';
 import { FEEDBACK_COMMANDS, applyFeedbackCommand, quoteFeedbackCommand, resolveFeedback, validateFeedbackCommand } from './feedback';
 import { FEEDBACK_REVIEW_COMMANDS, advanceFeedbackReviews, applyFeedbackReviewCommand, commitFeedbackReviews, feedbackReviewRequests, quoteFeedbackReviewCommand, resolveFeedbackReviews, validateFeedbackReviewCommand } from './feedback-review';
+import { stampModelIdentity } from '../core/model-identity';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
@@ -187,7 +188,7 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
   const runs = Object.values(state.slices.models.trainingRuns).filter(item => item.companyId === run.companyId).sort((a, b) => a.startedWeek - b.startedWeek || a.id.localeCompare(b.id));
   const ordinal = runs.findIndex(item => item.id === run.id) + 1, midpoint = checkpointBps < 10000;
   const label = run.recipeId === content.firstTraining.id ? 'Conversation' : (run.plan?.recipeName ?? 'Model');
-  return {
+  return stampModelIdentity({
     id: midpoint ? 'checkpoint-' + run.id + (checkpointBps === 5000 ? '' : '-' + checkpointBps) : run.outputModelId,
     name: run.plan?.modelDesign ? `${run.plan.modelDesign.spec.name.trim()}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}` : `${label} ${ordinal}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}`,
     companyId: run.companyId, family: run.plan?.family ?? base.family, architecture: run.plan?.architecture ?? base.architecture,
@@ -197,7 +198,7 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
     source: `${run.plan?.recipeName ?? content.firstTraining.name}: ${formatUnits(work)} of ${formatUnits(run.requiredWork)} useful CUw. ${run.plan?.checkpointOverheadRequired ? 'Optional checkpoint overhead is metered separately. ' : ''}Evaluation is separate.`,
     parentModelId: run.baseModelId, trainingRunId: run.id, trainingEvidenceId: run.plan ? trainingEvidenceFingerprint(run.plan) : corpusFromPackets([run.evidence]).fingerprint,
     createdWeek: week, ...(run.plan ? { foundationAnchor: structuredClone(run.plan.foundationAnchor) } : {}),
-  };
+  });
 }
 function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: GameContent): DomainResult {
   const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models), messages: NonNullable<DomainResult['messages']> = [];

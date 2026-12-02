@@ -11,6 +11,7 @@ import { getModelFamilyGate, getModelResearchFocus, getModelResearchLevel, model
 import { aiSystemShapeRejection, aiSystemUnavailableReason, createAISystemReceipt, getAISystemMetrics } from './ai-systems';
 import { canonicalEqual } from '../core/canonical';
 import { RIVAL_STARTS } from '../core/wave2-state';
+import { stampModelIdentity } from '../core/model-identity';
 
 export const DESIGN_DOMAINS: readonly DesignDomain[] = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'];
 export const MODEL_DESIGN_FAMILIES: Record<ModelFamily, { name: string; minMillions: number; maxMillions: number; defaultMillions: number; defaultComputeCUw: number; description: string }> = {
@@ -172,7 +173,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
 /** Read-only projection for comparisons. Pass earned preview scores to include evidence limits. */
 export function getAISystemForecastModel(spec: ModelDesignSpec, forecast: ModelDesignForecast,
   earned?: { capabilityBps: CapabilityScores; advancedCapabilities?: AdvancedScores; reliabilityBps: number }): ModelVersion {
-  return { id: 'model-design-forecast', companyId: 'forecast', name: spec.name, family: spec.family,
+  return stampModelIdentity({ id: 'model-design-forecast', companyId: 'forecast', name: spec.name, family: spec.family,
     architecture: spec.sparsityBps > 0 || spec.system?.kind === 'experts' ? 'sparse' : 'dense', status: 'checkpoint', source: 'Read-only design forecast',
     capabilityBps: structuredClone(earned?.capabilityBps ?? forecast.targets), advancedCapabilities: structuredClone(earned?.advancedCapabilities ?? forecast.advancedTargets),
     reliabilityBps: earned?.reliabilityBps ?? forecast.reliabilityTargetBps, residentMU: forecast.residentMU,
@@ -180,5 +181,5 @@ export function getAISystemForecastModel(spec: ModelDesignSpec, forecast: ModelD
       servingWorkBps: forecast.servingWorkBps, requiredEvidence: forecast.requiredEvidence, ceilings: structuredClone(forecast.ceilings), advancedCeilings: structuredClone(forecast.advancedCeilings),
       ...(forecast.researchFocus ? { researchFocus: structuredClone(forecast.researchFocus) } : {}),
       ...(forecast.customization ? { customization: structuredClone(forecast.customization) } : {}),
-      ...(forecast.system ? { system: structuredClone(forecast.system) } : {}) } };
+      ...(forecast.system ? { system: structuredClone(forecast.system) } : {}) } });
 }

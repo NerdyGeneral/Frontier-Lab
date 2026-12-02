@@ -182,7 +182,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
         case 'take_emergency_loan': {
           // The amount is fixed here, from the bills as they stand when the loan is drawn.
           const terms = emergencyLoanTerms(state as GameState, content, command.companyId);
-          next.companies[command.companyId].loan = { takenWeek: state.week, principalCents: terms.principalCents, weeklyPaymentCents: terms.weeklyPaymentCents, remainingCents: terms.totalRepaidCents };
+          next.companies[command.companyId].loan = { takenWeek: state.week, principalCents: terms.principalCents, weeklyPaymentCents: terms.weeklyPaymentCents, remainingCents: terms.totalRepaidCents, totalRepayableCents: terms.totalRepaidCents };
           return { updates: { company: next },
             facts: [{ id: `emergency-loan:${command.id}`, companyId: command.companyId, week: state.week, sourceId: command.id, category: 'financing', amountCents: terms.principalCents, label: 'Emergency loan', kind: 'receipt' }],
             messages: [{ category: 'finance', companyId: command.companyId, message: `Emergency loan of ${formatMoney(terms.principalCents)} received. Repayments of ${formatMoney(terms.weeklyPaymentCents)} a week start next week.` }] };

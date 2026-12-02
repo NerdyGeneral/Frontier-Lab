@@ -3,6 +3,7 @@ import { DESIGN_RESEARCH } from './model-designs';
 import { CUSTOMIZATION_RESEARCH } from './model-customization-research';
 import { INFRASTRUCTURE_CONTENT } from './wave2-infrastructure';
 import type { GameContent } from '../contracts/types';
+import { stampModelIdentity } from '../core/model-identity';
 
 /**
  * Frontier Lab, Technical Systems Edition 3.0, pp. 5, 8, 10, 16, 24-29, 32.
@@ -10,9 +11,9 @@ import type { GameContent } from '../contracts/types';
  * and scores/coverage/quality use basis points. Work is charged by its owner;
  * research fees below exclude wages, compute, and later application work.
  */
-/** Saves are accepted only from the same content version. */
-export const CONTENT_VERSION = '1.0.0-alpha.1';
-export const BUILD_VERSION = '1.0.0-alpha.1';
+/** Saves from this content version load as they are; saves from earlier versions load only through the steps in src/core/migrations.ts. */
+export const CONTENT_VERSION = '1.0.0-alpha.2';
+export const BUILD_VERSION = '1.0.0-alpha.2';
 
 export const CONTENT: GameContent = {
   version: CONTENT_VERSION,
@@ -32,7 +33,7 @@ export const CONTENT: GameContent = {
     allocation: { serving: 0, development: 2_000_000_000, research: 0 },
   },
   clock: { secondsPerWeek: 10, speeds: [1, 2, 5] },
-  seedModel: {
+  seedModel: stampModelIdentity({
     id: 'seed-0',
     name: 'Seed 0',
     companyId: 'company-player',
@@ -43,7 +44,7 @@ export const CONTENT: GameContent = {
     reliabilityBps: 7_000,
     residentMU: 2_000_000_000,
     source: 'Your starting model, licensed for commercial use. Its included test report helps you plan your first training run.',
-  },
+  }),
   starterData: {
     id: 'starter-public',
     name: 'Starter public sample',

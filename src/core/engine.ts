@@ -21,6 +21,7 @@ import { BANKRUPT_MESSAGE, CRISIS_COMMAND_MESSAGE, crisisAllows, inCashCrisis, i
 import { canReuseReadSnapshot, createReadSnapshot } from './read-snapshot';
 import { collectResourceResult } from './resources';
 import { assertQueuedCommand, assertSerializableStateValue, validateState as validateStateAgainst } from './validation';
+import { stampModelIdentity } from './model-identity';
 
 class EngineError extends Error { code: Rejection['code']; constructor(code: Rejection['code'], message: string) { super(message); this.code = code; } }
 const reason = (e: unknown): Rejection => ({ code: e instanceof EngineError ? e.code : 'INVARIANT_FAILED', message: e instanceof Error ? e.message : 'The weekly step could not be completed.' });
@@ -34,7 +35,7 @@ export function createInitialState(content: GameContent = CONTENT, rules: Campai
     slices: {
       company: { companies: { [o.companyId]: { id: o.companyId, name: o.companyName, cashCents: o.cashCents, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: 0, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } } }, ledger: [], postedFacts: {}, staff: {}, founderAssignments: { [o.companyId]: { research: 0, ml: 0, data: RESOURCE_SCALE, infrastructure: 0, commercial: 0, hardware: 0 } }, lastStaff: {} },
       compute: { fleets: { [o.companyId]: { companyId: o.companyId, cloudCU: o.cloudCU, ownedCU: 0, memoryMU: o.memoryMU, occupiedMemoryMU: 0, allocation: structuredClone(o.allocation), lastWork: { serving: 0, development: 0, research: 0 }, reservedCU: 0, deliveredEquipmentIds: [], inventory: {}, lastBottleneck: '', lastReservedMemoryMU: 0, lastGrants: [], variableCostCarry: 0 } }, racks: {}, facilities: {}, chipDesigns: {}, chipBatches: {}, fabricProjects: {}, servingHistory: {} },
-      models: { versions: { [content.seedModel.id]: structuredClone(content.seedModel) }, trainingRuns: {}, evaluationRuns: {}, reports: {}, applicationRuns: {} },
+      models: { versions: { [content.seedModel.id]: stampModelIdentity(structuredClone(content.seedModel)) }, trainingRuns: {}, evaluationRuns: {}, reports: {}, applicationRuns: {} },
       data: { packets: { [content.starterData.id]: structuredClone(content.starterData) }, preparationJobs: {} },
       research: { completed: [], active: [], completedByCompany: {}, projects: {}, systemRollouts: {}, assistantsByCompany: {} }, products: { activeIds: [], offers: {}, deployments: {}, contracts: {}, lastUsage: {}, invoices: [], retrievalInstalls: {}, commercialContracts: {}, commercialInvoices: [], efficiencyInstalls: {} },
       markets: { companyTrustBps: {}, carries: {}, shopperCarry: {}, rivals: {}, returnedNextWeek: {}, payingConsumers: 0, waitlistRemaining: o.waitlist, activeRivalIds: [], trials: [], cohorts: [], trustBps: 5000, acquisitionCarry: 0, conversionCarry: 0, churnCarry: 0, reachCarry: 0, nextTrialId: 1, lastGained: 0, lastLost: 0, lastTrialCount: 0, lastExplanation: 'A one-time waitlist is ready when Basic Chat launches.' }, agents: { activeJobIds: [], jobs: {}, actionReceipts: {}, invoices: [], claims: {}, totalsByCompany: {} },

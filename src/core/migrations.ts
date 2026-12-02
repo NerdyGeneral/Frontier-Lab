@@ -1,0 +1,60 @@
+import type { GameState } from '../contracts/types';
+import { modelIdentityFingerprintV1 } from './model-identity';
+
+/** One step that upgrades a save from content version `from` to content version `to`.
+ * `migrate` is pure: it returns a new state and never changes its argument. It fills each
+ * field the newer version added, from the save's own records. It does not stamp the
+ * version fields; the loader does that after the last step. A step never changes once it
+ * has shipped, because saves from its `from` version may be opened by any later build. */
+export interface StateMigration { from: string; to: string; summary: string; migrate: (state: GameState) => GameState }
+
+/** Total repaid on an emergency loan, as a percentage of the amount borrowed, in 1.0.0-alpha.1.
+ * Kept here, not read from today's terms, because it is what those loans were drawn at. */
+const ALPHA_1_LOAN_REPAYMENT_PERCENT = 130;
+
+/** Ordered: each step's `from` is the previous step's `to`. Versions before 1.0.0-alpha.1
+ * have no step, so those saves are still refused. */
+export const MIGRATIONS: readonly StateMigration[] = [
+  {
+    from: '1.0.0-alpha.1', to: '1.0.0-alpha.2',
+    summary: 'Store each model version\'s identity fingerprint and each emergency loan\'s total repayable.',
+    migrate: state => {
+      const next = structuredClone(state);
+      for (const model of Object.values(next.slices.models.versions)) model.identityFingerprint = modelIdentityFingerprintV1(model);
+      for (const company of Object.values(next.slices.company.companies)) {
+        const loan = company.loan;
+        // A loan drawn in alpha.1 owed principal x 130%, rounded up. A save may already hold
+        // less or (within the old bound) more; the total never goes below what is still owed.
+        if (loan) loan.totalRepayableCents = Math.max(Math.ceil(loan.principalCents * ALPHA_1_LOAN_REPAYMENT_PERCENT / 100), loan.remainingCents);
+      }
+      return next;
+    },
+  },
+];
+
+/** The steps that take a save from `from` to `to`, in order, or null when the table has
+ * no unbroken chain between them. An empty list means the versions are equal. */
+export function migrationPath(from: string, to: string, table: readonly StateMigration[] = MIGRATIONS): StateMigration[] | null {
+  const path: StateMigration[] = []; let version = from;
+  while (version !== to) {
+    const step = table.find(item => item.from === version);
+    if (!step || path.includes(step)) return null;
+    path.push(step); version = step.to;
+  }
+  return path;
+}
+
+export type MigrationResult = { ok: true; state: GameState; migratedFrom?: string } | { ok: false };
+/** Upgrade a saved state to content version `to`, then stamp the version fields. The
+ * caller still validates the result. A state already at `to` is returned unchanged. */
+export function migrateState(state: GameState, to: string, buildVersion: string, table: readonly StateMigration[] = MIGRATIONS): MigrationResult {
+  const from = state.contentVersion;
+  if (from === to) return { ok: true, state };
+  const path = typeof from === 'string' ? migrationPath(from, to, table) : null;
+  if (!path) return { ok: false };
+  let next = state;
+  for (const step of path) next = step.migrate(next);
+  if (next === state) next = structuredClone(state);
+  next.contentVersion = to; next.buildVersion = buildVersion;
+  return { ok: true, state: next, migratedFrom: from };
+}

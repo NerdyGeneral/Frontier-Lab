@@ -220,9 +220,10 @@ explicit `true` for a cost-cutting command with another name, and an explicit `f
    validator require it. Batch inference uses optional collections that stay absent until the
    first install (`batchSchedulers?`) and an optional `placementHistory` whose absence means an
    older rule; do not copy that.
-8. **Changing the save format.** Today the loader (`src/core/snapshot.ts`) refuses any save whose
-   schema or content version differs, and there is no migrations table. Once 1.0 ships, a new or
-   changed saved field must come with an entry in a migrations table that converts older saves;
-   where that table will live is not decided yet (unverified).
+8. **Changing the save format.** A new or changed saved field needs a content version bump
+   (`CONTENT_VERSION` in `src/content/catalog.ts`) and a step at the end of `MIGRATIONS` in
+   `src/core/migrations.ts` that upgrades the previous version and fills the field from the
+   save's own records. A shipped step never changes. A removed content id goes into
+   `RETIRED_IDS` (`src/content/retired-ids.ts`) so that saves that recorded it still load.
 9. **Bounded history.** Every list or record that grows needs a cap, enforced by the rules and
    checked by the validator. The whole save must stay within 2 MB compressed.

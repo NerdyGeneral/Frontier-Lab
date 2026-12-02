@@ -110,6 +110,7 @@ test('an emergency loan plus cuts clears the crisis; the loan is repaid weekly a
   assert.ok(company.cashCents > 0);
   assert.equal(company.loan?.principalCents, terms.principalCents);
   assert.equal(company.loan?.remainingCents, terms.totalRepaidCents);
+  assert.equal(company.loan?.totalRepayableCents, terms.totalRepaidCents, 'the loan keeps the total it was drawn at');
   assert.ok(state.slices.company.ledger.some(entry => entry.label === 'Emergency loan' && entry.kind === 'receipt' && entry.category === 'financing' && entry.amountCents === terms.principalCents));
   assert.ok(state.journal.some(entry => / of earlier unpaid bills paid\.$/.test(entry.message)));
   assert.equal(company.earnedRevenueCents, 0, 'borrowed money is not revenue');
@@ -126,6 +127,7 @@ test('an emergency loan plus cuts clears the crisis; the loan is repaid weekly a
   const operatingBefore = player(state).totalOperatingExpenseCents;
   const week2 = step(state);
   assert.equal(player(week2).loan?.remainingCents, terms.totalRepaidCents - terms.weeklyPaymentCents);
+  assert.equal(player(week2).loan?.totalRepayableCents, terms.totalRepaidCents);
   const repayment = week2.slices.company.ledger.find(entry => entry.id === `${week2.playerCompanyId}:loan-repayment:${week2.week}`);
   assert.equal(repayment?.amountCents, terms.weeklyPaymentCents); assert.equal(repayment?.category, 'financing');
   const weeklyOperating = player(week2).totalOperatingExpenseCents - operatingBefore;
@@ -184,8 +186,9 @@ test('forged crisis, bankruptcy and loan records are rejected', () => {
     state => { player(state).arrearsCents = 0; },
     state => { player(state).bankruptWeek = state.week; },
     state => { delete player(state).crisis; player(state).bankruptWeek = state.week; },
-    state => { player(state).loan = { takenWeek: state.week, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 5_000 }; },
-    state => { player(state).loan = { takenWeek: state.week + 1, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 100 }; },
+    state => { player(state).loan = { takenWeek: state.week, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 5_000, totalRepayableCents: 5_000 }; },
+    state => { player(state).loan = { takenWeek: state.week, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 131, totalRepayableCents: 130 }; },
+    state => { player(state).loan = { takenWeek: state.week + 1, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 100, totalRepayableCents: 130 }; },
     state => { const rival = Object.keys(state.slices.company.companies).find(id => id !== state.playerCompanyId)!; state.slices.company.companies[rival].arrearsCents = 5; state.slices.company.companies[rival].crisis = { sinceWeek: state.week, deadlineWeek: state.week + CRISIS_WEEKS }; },
   ];
   for (const [index, mutate] of mutations.entries()) {
@@ -201,13 +204,13 @@ test('a crisis or loan granted on other terms is still a valid save', () => {
   player(longer).crisis!.deadlineWeek = player(longer).crisis!.sinceWeek + CRISIS_WEEKS + 2;
   assert.deepEqual(validateState(longer, CONTENT), []);
   const dearer = overHired();
-  player(dearer).loan = { takenWeek: dearer.week, principalCents: 1_000_000, weeklyPaymentCents: 80_000, remainingCents: 1_900_000 };
+  player(dearer).loan = { takenWeek: dearer.week, principalCents: 1_000_000, weeklyPaymentCents: 80_000, remainingCents: 1_900_000, totalRepayableCents: 2_000_000 };
   assert.deepEqual(validateState(dearer, CONTENT), []);
 });
 
 test('an outstanding loan repayment counts as a known weekly bill', () => {
   const state = overHired(), before = getKnownWeeklyBaseCost(state, CONTENT);
-  player(state).loan = { takenWeek: state.week, principalCents: 1_000_000, weeklyPaymentCents: 50_000, remainingCents: 30_000 };
+  player(state).loan = { takenWeek: state.week, principalCents: 1_000_000, weeklyPaymentCents: 50_000, remainingCents: 30_000, totalRepayableCents: 1_300_000 };
   assert.equal(getKnownWeeklyBaseCost(state, CONTENT), before + 30_000, 'the last payment is only what remains');
   player(state).loan!.remainingCents = 900_000;
   assert.equal(getKnownWeeklyBaseCost(state, CONTENT), before + 50_000);

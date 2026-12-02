@@ -109,13 +109,17 @@ export interface CompanyRecord { id: string; name: string; cashCents: MoneyCents
   /** The week the recovery window closed with bills still unpaid. The run is over. */
   bankruptWeek?: number;
   /** The one emergency loan a company may hold, repaid weekly until `remainingCents` reaches zero. */
-  loan?: { takenWeek: number; principalCents: MoneyCents; weeklyPaymentCents: MoneyCents; remainingCents: MoneyCents } }
+  loan?: { takenWeek: number; principalCents: MoneyCents; weeklyPaymentCents: MoneyCents; remainingCents: MoneyCents;
+    /** The total owed when the loan was drawn, on the terms of that week. */
+    totalRepayableCents: MoneyCents } }
 export interface LedgerFact { id: string; companyId: string; week: number; sourceId: string; category: 'rent' | 'overhead' | 'operating' | 'revenue' | 'capital' | 'financing'; amountCents: MoneyCents; label: string; kind: 'expense' | 'receipt' }
 export interface LedgerEntry extends LedgerFact { paidCents: MoneyCents; unpaidCents: MoneyCents }
 export interface CompanySlice extends WorkforceFields { companies: Record<string, CompanyRecord>; ledger: LedgerEntry[]; postedFacts: Record<string, true> }
 export interface ComputeFleet extends ComputeWave1Fields, ComputeInfrastructureFields { companyId: string; cloudCU: ResourceUnits; ownedCU: ResourceUnits; memoryMU: ResourceUnits; occupiedMemoryMU: ResourceUnits; allocation: Allocation; lastWork: Allocation; reservedCU: ResourceUnits; deliveredEquipmentIds: string[]; inventory: Record<string, { cu: number; memoryMU: number; arrivedWeek: number }> }
 export interface ComputeSlice extends Wave28FacilityFields, InfrastructureSliceFields, Wave4HardwareFields, FacilityRetrofitSliceFields, RackRelocationSliceFields, Wave8ComputeCostFields { fleets: Record<string, ComputeFleet> }
-export interface ModelVersion extends ModelWave1Fields { modelDesign?: import('./model-design').ModelDesignReceipt; advancedCapabilities?: AdvancedScores; id: string; name: string; companyId: string; family: import('./model-design').ModelFamily; architecture: 'dense' | 'sparse'; status: 'checkpoint' | 'evaluated' | 'released'; capabilityBps: { conversation: number; documents: number; coding: number; tools: number }; reliabilityBps: number; residentMU: number; source: string; behavior?: ModelBehavior; foundationAnchor?: CapabilityScores; scenarioStart?: boolean; runtimeVariant?: ModelRuntimeVariant; planner?: PlannerTrait; policy?: ModelPolicy }
+export interface ModelVersion extends ModelWave1Fields { modelDesign?: import('./model-design').ModelDesignReceipt; advancedCapabilities?: AdvancedScores; id: string; name: string; companyId: string; family: import('./model-design').ModelFamily; architecture: 'dense' | 'sparse'; status: 'checkpoint' | 'evaluated' | 'released'; capabilityBps: { conversation: number; documents: number; coding: number; tools: number }; reliabilityBps: number; residentMU: number; source: string; behavior?: ModelBehavior; foundationAnchor?: CapabilityScores; scenarioStart?: boolean; runtimeVariant?: ModelRuntimeVariant; planner?: PlannerTrait; policy?: ModelPolicy;
+  /** The model's identity, fixed once when the version is created (8 hex characters). Evidence binds to this stored value, so a later formula change never alters it. */
+  identityFingerprint: string }
 export interface DataPacket extends DataProvenanceFields { advancedCoverageBps?: AdvancedScores; id: string; name: string; rawUnits: number; readyUnits: number; qualityBps: number; coverageBps: { conversation: number; documents: number; coding: number; tools: number }; rights: { hosted: boolean; weights: boolean; feedback: boolean }; prepared: boolean }
 export interface DomainSlices {
   company: CompanySlice;

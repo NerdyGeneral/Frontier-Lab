@@ -6,8 +6,10 @@ import { validateState } from './validation';
 import { knownValid, rememberValid } from './engine-mode';
 import { gzipSync } from 'fflate';
 import { decodeBase64, encodeBase64, gunzipBounded } from './bounded-gzip';
+import { migrateState, migrationPath } from './migrations';
 
-export type SnapshotResult = { ok: true; state: GameState } | { ok: false; error: string };
+/** `migratedFrom` is set when the save was written by an earlier content version and upgraded on load. */
+export type SnapshotResult = { ok: true; state: GameState; migratedFrom?: string } | { ok: false; error: string };
 /** Shown when a save comes from a build before 1.0. Those saves are not converted. */
 export const OLD_SAVE_MESSAGE = 'This save comes from a version before 1.0 and cannot be opened by this build. The file itself has not been changed.';
 export const MAX_SNAPSHOT_BYTES = 2_000_000;
@@ -72,8 +74,9 @@ export function serializeState(state: GameState, content: GameContent = CONTENT,
   const pretty = JSON.stringify(envelope, null, 2);
   return snapshotEncoder.encode(pretty).byteLength <= MAX_SNAPSHOT_BYTES ? pretty : compact;
 }
-/** Load a save. Only saves made by this version are accepted: the format, checksum,
- * version and full validation must all pass. A returned state is remembered as valid. */
+/** Load a save. The format and checksum must pass. A save from this content version, or
+ * from an earlier one that the migrations table (`migrations.ts`) can upgrade step by step,
+ * is upgraded and must then pass full validation. A returned state is remembered as valid. */
 export function deserializeState(text: string, content: GameContent = CONTENT): SnapshotResult {
   const result = parseSnapshot(text, content);
   if (result.ok && !knownValid(result.state, content) && validateState(result.state, content).length === 0) rememberValid(result.state, content);
@@ -99,8 +102,12 @@ function parseSnapshot(text: string, content: GameContent): SnapshotResult {
     }
     if (data?.format !== 'frontier-lab') return { ok: false, error: 'This snapshot format is not supported by this build.' };
     if (typeof data.checksum !== 'string' || canonicalStateHash(data.state) !== data.checksum) return { ok: false, error: 'The snapshot checksum does not match. Your current company has not changed.' };
-    if (data.schemaVersion !== SCHEMA_VERSION || data.contentVersion !== content.version) return { ok: false, error: isOlderVersion(data.contentVersion, content.version) ? OLD_SAVE_MESSAGE : 'This save was made by a different version of the game and cannot be opened by this build.' };
-    const errors = validateState(data.state, content); if (errors.length) return { ok: false, error: errors[0].message };
-    return { ok: true, state: rememberValid(data.state as GameState, content) };
+    const upgradable = data.contentVersion === content.version || (data.state?.contentVersion === data.contentVersion && migrationPath(data.contentVersion, content.version) !== null);
+    if (data.schemaVersion !== SCHEMA_VERSION || !upgradable) return { ok: false, error: isOlderVersion(data.contentVersion, content.version) ? OLD_SAVE_MESSAGE : 'This save was made by a different version of the game and cannot be opened by this build.' };
+    // The envelope and the state must name the same version before a save is upgraded.
+    const migrated = data.contentVersion === content.version ? { ok: true as const, state: data.state as GameState, migratedFrom: undefined } : migrateState(data.state as GameState, content.version, content.buildVersion);
+    if (!migrated.ok) return { ok: false, error: 'This save was made by a different version of the game and cannot be opened by this build.' };
+    const errors = validateState(migrated.state, content); if (errors.length) return { ok: false, error: errors[0].message };
+    return { ok: true, state: rememberValid(migrated.state, content), ...(migrated.migratedFrom ? { migratedFrom: migrated.migratedFrom } : {}) };
   } catch { return { ok: false, error: 'This file is not a valid Frontier Lab snapshot.' }; }
 }
