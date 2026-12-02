@@ -142,7 +142,10 @@ test('a paid trained model earns a lasting challenge title; unpaid cases, forged
   assert.equal(getModelChallengeAchievements(game, owner).length, 1, 'A failed harder test does not remove a title.');
   assert.deepEqual(reload(game), game);
   for (const mutate of [
-    (state: GameState) => { state.slices.models.reports[report.id].challenge!.earnedTitle = 'Horizon Laureate'; },
+    // The saved title is history; a passed report must still carry one, and a failed one none.
+    (state: GameState) => { state.slices.models.reports[report.id].challenge!.earnedTitle = null; },
+    (state: GameState) => { state.slices.models.reports['report-evaluation-frontier-attempt'].challenge!.earnedTitle = 'Horizon Laureate'; },
+    (state: GameState) => { state.slices.models.reports[report.id].challenge!.passed = false; },
     (state: GameState) => { state.slices.models.reports[report.id].cases[0].passed = !state.slices.models.reports[report.id].cases[0].passed; },
     (state: GameState) => { state.slices.models.evaluationRuns['evaluation-applied-title'].completedWork = 0; },
     (state: GameState) => { state.slices.models.reports[report.id].challenge!.admission.admittedWeek++; },

@@ -8,6 +8,8 @@ export interface ModelChallengeAdmission {
   tierId: ModelChallengeTier;
   benchmarkVersion: 1;
   modelFingerprint: string;
+  /** The candidate's stored identity (`ModelVersion.identityFingerprint`) at admission. */
+  identityFingerprint: string;
   baselineReportId: string;
   previousAchievementReportId: string | null;
   admittedWeek: number;

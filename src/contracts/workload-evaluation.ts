@@ -27,6 +27,8 @@ export interface WorkloadEvaluationAdmission {
   suiteId: 'workload-slices-1';
   evidenceFingerprint: string;
   modelFingerprint: string;
+  /** The candidate's stored identity (`ModelVersion.identityFingerprint`) at admission. */
+  identityFingerprint: string;
   baselineReportId: string;
   admittedWeek: number;
 }

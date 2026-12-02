@@ -7,7 +7,7 @@ import { ROUTING_POLICIES } from '../content/strategic-variety';
 import { ROUTING } from '../content/wave4-research';
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { mulDiv } from '../core/math';
-import { WORKLOAD_SLICES, getPaidWorkloadReport, measureWorkloadSlices, workloadModelFingerprint, workloadReportRejection } from './workload-evaluation';
+import { WORKLOAD_SLICES, getPaidWorkloadReport, measureWorkloadSlices, workloadModelFingerprint, workloadReportRejection, type PaidWorkloadReport } from './workload-evaluation';
 import { behaviorMeter, executionErrorBps, familyMultiplier, requestMeter, segmentForProduct } from './product-models';
 import { bindCalibratedService } from './calibrated-service';
 import { modelWorkBps } from './model-runtime';
@@ -75,20 +75,37 @@ export function createCalibratedRoutingBinding(state: Readonly<GameState>, produ
     slices: decisions(context, primary.workload.slices, secondary.workload.slices, config.qualityFloorBps) };
 }
 
+/** The binding is checked against the reports it names: each report is checked once, then only
+ * stored ids and fingerprints are compared. The slice map is checked for consistency with those
+ * reports and the recorded floor, not rebuilt from today's request mix, so a change to the
+ * workload slices or routing weights does not make an installed calibration stale. */
 export function calibrationBindingRejection(state: Readonly<GameState>, binding: CalibratedRoutingBinding, companyId: string, atWeek = state.week): string | null {
   if (binding.protocol !== 1 || !Number.isSafeInteger(binding.qualityFloorBps) || binding.qualityFloorBps < 0 || binding.qualityFloorBps > 10000) return 'The installed calibration protocol or quality floor is invalid.';
   for (const id of [binding.primaryReportId, binding.secondaryReportId]) {
     const reason = workloadReportRejection(state, id, companyId, atWeek); if (reason) return reason;
   }
-  const primary = getPaidWorkloadReport(state, binding.primaryReportId, companyId, atWeek)!;
-  const secondary = getPaidWorkloadReport(state, binding.secondaryReportId, companyId, atWeek)!;
+  const primary = state.slices.models.reports[binding.primaryReportId] as PaidWorkloadReport;
+  const secondary = state.slices.models.reports[binding.secondaryReportId] as PaidWorkloadReport;
   if (primary.modelId !== binding.primaryModelId || secondary.modelId !== binding.secondaryModelId || primary.modelId === secondary.modelId
     || binding.primaryModelFingerprint !== primary.workload.modelFingerprint || binding.secondaryModelFingerprint !== secondary.workload.modelFingerprint
     || binding.evidenceFingerprint !== primary.workload.evidenceFingerprint || binding.evidenceFingerprint !== secondary.workload.evidenceFingerprint)
     return 'The installed calibration no longer matches its exact evidence and model pair.';
-  if (!same(binding.slices, decisions(binding.context, primary.workload.slices, secondary.workload.slices, binding.qualityFloorBps)))
+  if (!sliceMapConsistent(binding, primary.workload.slices, secondary.workload.slices))
     return 'The installed slice choices no longer match the recorded quality floor and evidence.';
   return null;
+}
+
+/** Distinct slices that both reports measured, weights that add up to the whole request mix,
+ * and a secondary route only where the secondary report met the recorded floor. */
+function sliceMapConsistent(binding: CalibratedRoutingBinding, primary: WorkloadSliceMeasurement[], secondary: WorkloadSliceMeasurement[]): boolean {
+  const ids = binding.slices.map(slice => slice.sliceId);
+  return Array.isArray(binding.slices) && binding.slices.length > 0 && new Set(ids).size === ids.length
+    && binding.slices.reduce((sum, slice) => sum + slice.weightBps, 0) === 10000
+    && binding.slices.every(slice => {
+      const first = primary.find(row => row.id === slice.sliceId), second = secondary.find(row => row.id === slice.sliceId);
+      return !!first && !!second && Number.isSafeInteger(slice.weightBps) && slice.weightBps > 0
+        && (slice.route === 'primary' || (slice.route === 'secondary' && second.qualityLowerBoundBps >= binding.qualityFloorBps));
+    });
 }
 
 function aggregateRows(rows: CalibratedRoutingSlice[], primary: ModelVersion): RoutingMeasurements {

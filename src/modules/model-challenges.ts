@@ -48,8 +48,9 @@ export function createModelChallengeAdmission(state: Readonly<GameState>, compan
   const baseline = Object.values(state.slices.models.reports).filter(report => report.companyId === companyId && report.modelId === modelId && isCapabilitySuite(report.suiteId) && isPaidChallengeReport(state, report, atWeek))
     .sort((a, b) => a.week - b.week || a.id.localeCompare(b.id))[0];
   const previous = tier.previousTier ? getModelChallengeAchievements(state, companyId, atWeek).find(item => item.tierId === tier.previousTier) : undefined;
-  return { tierId: tier.tierId, benchmarkVersion: 1, modelFingerprint: modelChallengeFingerprint(state.slices.models.versions[modelId], suiteId), baselineReportId: baseline.id,
-    previousAchievementReportId: previous?.reportId ?? null, admittedWeek: atWeek };
+  const model = state.slices.models.versions[modelId];
+  return { tierId: tier.tierId, benchmarkVersion: 1, modelFingerprint: modelChallengeFingerprint(model, suiteId), identityFingerprint: model.identityFingerprint,
+    baselineReportId: baseline.id, previousAchievementReportId: previous?.reportId ?? null, admittedWeek: atWeek };
 }
 /** Fixed authored tasks measure a weighted pair of trained skills and execution reliability.
  * No random draw, model rename or fresh evaluation ID can reroll a case. */
@@ -64,8 +65,12 @@ export function modelChallengeCases(model: ModelVersion, suiteId: string): Evalu
         && (!tier.format || systemsCaseLimitsMet(model, SYSTEMS_CHALLENGE_CASES[tier.format][index])) };
   });
 }
+/** Challenge benchmark versions this build reads. Add a new version here; keep the old ones. */
+export const SUPPORTED_CHALLENGE_BENCHMARKS: readonly number[] = [1];
+/** The candidate is the admitted one when its stored identity matches; the measurement formula
+ * behind `modelFingerprint` may have changed since admission without changing the model. */
 export function createModelChallengeReceipt(model: ModelVersion, suiteId: string, admission: ModelChallengeAdmission): ModelChallengeReceipt {
-  const tier = modelChallengeDefinition(suiteId); if (!tier || admission.tierId !== tier.tierId || admission.modelFingerprint !== modelChallengeFingerprint(model, suiteId)) throw new Error('Challenge candidate or benchmark changed after admission.');
+  const tier = modelChallengeDefinition(suiteId); if (!tier || admission.tierId !== tier.tierId || admission.identityFingerprint !== model.identityFingerprint) throw new Error('Challenge candidate or benchmark changed after admission.');
   const cases = modelChallengeCases(model, suiteId);
   const skills = Object.fromEntries(CHALLENGE_SKILLS.map(domain => [domain, { passed: cases.filter(item => item.domain === domain && item.passed).length, total: cases.filter(item => item.domain === domain).length }])) as ModelChallengeReceipt['skills'];
   const passedCases = cases.filter(item => item.passed).length;
