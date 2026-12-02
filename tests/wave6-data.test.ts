@@ -6,6 +6,7 @@ import { CONTENT } from '../src/content/catalog';
 import type { CommandPayload, GameState, StaffRole } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, createInitialState, previewCommand, submitCommand, validateState } from '../src/core/engine';
+import { withManualStaffing } from './fixtures/player-only';
 import { canonicalStateHash } from '../src/core/canonical';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { buildTrainingPlan, getCorpusEvidence } from '../src/modules/lab-planner';
@@ -15,7 +16,7 @@ import { emptyRoleAllocation } from '../src/modules/workforce';
 
 /** The setup is an ordinary company; only accepted commands and real weeks change it. */
 class DataCampaign {
-  constructor(public state: GameState = createInitialState()) {}
+  constructor(public state: GameState = withManualStaffing(createInitialState())) {}
   get id() { return this.state.playerCompanyId; }
   queue(payload: CommandPayload): string {
     const result = submitCommand(this.state, payload);

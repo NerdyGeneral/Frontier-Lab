@@ -8,6 +8,7 @@ import { drawOnce } from '../src/core/random';
 import { createCompanyModule } from '../src/modules/company';
 import { createComputeModule } from '../src/modules/compute';
 import { createLabModule, finiteOutcome } from '../src/modules/lab';
+import { withManualStaffing } from './fixtures/player-only';
 
 const lab = createLabModule(CONTENT);
 const company = createCompanyModule(CONTENT);
@@ -18,7 +19,7 @@ const emptyRoles = (): RoleAllocation => ({ research: 0, ml: 0, data: 0, infrast
 
 /** Focused lab fixture; the real workforce and compute owners issue its grants. */
 class LabFixture {
-  state = createInitialState();
+  state = withManualStaffing(createInitialState());
   facts: LedgerFact[] = [];
   resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] };
   get packet() { return this.state.slices.data.packets[packetId]; }

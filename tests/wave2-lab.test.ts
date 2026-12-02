@@ -8,6 +8,7 @@ import { CONTENT } from '../src/content/catalog';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, DomainResult, GameCommand, GameState, LedgerFact, ModuleContext, Phase, ResourceFrame, RoleAllocation } from '../src/contracts/types';
 import { createInitialState } from '../src/core/engine';
+import { withManualStaffing } from './fixtures/player-only';
 import { drawOnce } from '../src/core/random';
 import { assertWave2LabState } from '../src/core/wave2-lab-validation';
 import { createCompanyModule } from '../src/modules/company';
@@ -21,7 +22,7 @@ const company = createCompanyModule(CONTENT), compute = createComputeModule(CONT
 const roles = (): RoleAllocation => ({ research: 0, ml: 0, data: 0, infrastructure: 0, commercial: 0, hardware: 0 });
 /** Focused lab fixture: real workforce and compute owners supply all grants. */
 class Lab2Fixture {
-  state = createInitialState();
+  state = withManualStaffing(createInitialState());
   facts: LedgerFact[] = [];
   resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] };
   sequence = 0;

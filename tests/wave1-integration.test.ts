@@ -4,14 +4,18 @@ import { CONTENT } from '../src/content/catalog';
 import type { CommandPayload, GameState, RoleAllocation } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, canonicalStateHash, createDefaultModules, createInitialState, deserializeState, getGameView, previewCommand, serializeState, submitCommand, validateState } from '../src/core/index';
+import { withManualStaffing } from './fixtures/player-only';
 
 const company = (s: GameState) => s.slices.company.companies[s.playerCompanyId];
 function queue(s: GameState, payload: CommandPayload): GameState { const r = submitCommand(s, payload); assert.equal(r.accepted, true, r.reason?.message); return r.state; }
 function step(s: GameState): GameState { const r = advanceWeek(s); assert.equal(r.accepted, true, r.reason?.message); return r.state; }
 const founder = (role: keyof RoleAllocation): RoleAllocation => ({ research: 0, ml: 0, data: 0, infrastructure: 0, commercial: 0, hardware: 0, [role]: U });
 
+/** Manual staffing keeps founder and employee time explicit, so trial, fulfillment
+ * and credit arithmetic below follows exactly the staff the test assigns. The
+ * automatic first sale is covered in passive-workforce.test.ts. */
 function trainedLab(): GameState {
-  let s = createInitialState();
+  let s = withManualStaffing(createInitialState());
   s = queue(s, { kind: 'prepare_data', packetId: CONTENT.starterData.id });
   s = queue(s, { kind: 'hire_staff', role: 'ml' });
   s = queue(s, { kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 });

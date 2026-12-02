@@ -2,9 +2,18 @@ import type { GameContent, GameState } from '../../src/contracts/types';
 import { CONTENT } from '../../src/content/catalog';
 import { createInitialState } from '../../src/core/engine';
 
-/** Isolated module fixtures only. Production new games always include live rivals. */
+/** Manual staffing: founder assignments and employee time are set explicitly, as
+ * rival companies always run. New player companies staff work automatically;
+ * isolated module tests use this mode to control staff supply exactly. */
+export function withManualStaffing(state: GameState): GameState {
+  delete state.slices.company.passiveWorkforce;
+  return state;
+}
+
+/** Isolated module fixtures only. Production new games always include live rivals
+ * and automatic player staffing. */
 export function createPlayerOnlyState(content: GameContent = CONTENT): GameState {
-  const state = createInitialState(content), id = state.playerCompanyId;
+  const state = withManualStaffing(createInitialState(content)), id = state.playerCompanyId;
   const owned = <T extends { companyId: string }>(records: Record<string, T>) => Object.fromEntries(Object.entries(records).filter(([, value]) => value.companyId === id));
   state.slices.company.companies = { [id]: state.slices.company.companies[id] };
   state.slices.company.staff = owned(state.slices.company.staff);

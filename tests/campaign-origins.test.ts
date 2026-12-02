@@ -8,18 +8,18 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 import type { CampaignOrigin } from '../src/contracts/wave4-campaign';
 
 test('default and explicit garage replay the original opening without a scenario record', () => {
-  const before = createInitialState(CONTENT, 'release');
-  assert.deepEqual(createInitialState(CONTENT, 'release', 'garage'), before);
+  const before = createInitialState(CONTENT);
+  assert.deepEqual(createInitialState(CONTENT, 'garage'), before);
   assert.equal(before.slices.campaign.origin, undefined);
   assert.equal(before.seed, CONTENT.opening.seed);
   assert.equal(before.slices.company.companies[before.playerCompanyId].cashCents, 4_800_000);
-  assert.throws(() => createInitialState(CONTENT, 'classic', 'university'));
+  assert.throws(() => createInitialState(CONTENT, 'unknown' as CampaignOrigin), /campaign origin/);
 });
 
 test('origins have authored opening budgets, payroll, competitive positions and no unearned revenue', () => {
   const seeds = new Set<string>();
   for (const origin of ['garage', 'university', 'consultancy'] as const) {
-    const game = createInitialState(CONTENT, 'release', origin);
+    const game = createInitialState(CONTENT, origin);
     const { company, research, markets, campaign } = game.slices;
     const player = company.companies[game.playerCompanyId];
     const definition = CAMPAIGN_ORIGINS[origin];
@@ -52,7 +52,7 @@ test('origins have authored opening budgets, payroll, competitive positions and 
 });
 
 test('only the selected origin supplies earned starting research and fully onboarded employees', () => {
-  const spinout = createInitialState(CONTENT, 'release', 'university');
+  const spinout = createInitialState(CONTENT, 'university');
   const fabricated = structuredClone(spinout);
   fabricated.slices.research.completed.push('R3');
   fabricated.slices.research.completedByCompany[fabricated.playerCompanyId].push('R3');
@@ -61,7 +61,7 @@ test('only the selected origin supplies earned starting research and fully onboa
   spinout.slices.company.staff['duplicate-researcher'] = { ...spinout.slices.company.staff[staffId], id: 'duplicate-researcher' };
   assert.match(validateState(spinout)[0].message, /onboarding/i);
 
-  const garage = createInitialState(CONTENT, 'release');
+  const garage = createInitialState(CONTENT);
   garage.slices.campaign.origin = 'university';
   assert.match(validateState(garage)[0].message, /origin seed/i);
   garage.slices.campaign.origin = 'unknown' as CampaignOrigin;
@@ -77,10 +77,10 @@ test('randomized and custom opening seeds survive normal saves and paid weekly p
   ];
   for (const base of bases) for (const origin of ['garage', 'university', 'consultancy'] as const) {
     const content = { ...CONTENT, opening: { ...CONTENT.opening, seed: base } };
-    const initial = createInitialState(content, 'release', origin);
+    const initial = createInitialState(content, origin);
     const seed = origin === 'garage' ? base : base + ':' + origin;
     assert.equal(initial.seed, seed);
-    assert.deepEqual(createInitialState(content, 'release', origin), initial, 'An identical opening remains deterministic.');
+    assert.deepEqual(createInitialState(content, origin), initial, 'An identical opening remains deterministic.');
     assert.deepEqual(validateState(initial, CONTENT), [], origin + ' must use its saved seed, not the current content default.');
 
     const queued = submitCommand(initial, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'seeded-first-project');
@@ -106,7 +106,7 @@ test('randomized and custom opening seeds survive normal saves and paid weekly p
 
 test('origin seed validation still rejects a wrong suffix and bases outside the opening seed contract', () => {
   for (const origin of ['university', 'consultancy'] as const) {
-    const initial = createInitialState(CONTENT, 'release', origin);
+    const initial = createInitialState(CONTENT, origin);
     const wrongOrigin = origin === 'university' ? 'consultancy' : 'university';
     for (const seed of [CONTENT.opening.seed, 'campaign-0123456789abcdef00000000ffffffff:' + wrongOrigin,
       ':' + origin, '   :' + origin, 'x'.repeat(129) + ':' + origin, initial.seed + ':extra']) {
@@ -117,6 +117,6 @@ test('origin seed validation still rejects a wrong suffix and bases outside the 
     }
   }
   for (const origin of ['garage', 'university', 'consultancy'] as const) for (const seed of ['', '   ', 'x'.repeat(129)]) {
-    assert.throws(() => createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } }, 'release', origin), /opening\.seed/);
+    assert.throws(() => createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } }, origin), /opening\.seed/);
   }
 });
