@@ -116,6 +116,9 @@ const HIRING_ORDER: readonly StaffRole[] = ['ml', 'research', 'data', 'commercia
 const SKILLS = ['conversation', 'documents', 'coding', 'tools'] as const;
 
 type Gate = 'essential' | 'growth' | 'luxury';
+/** Commitments whose running costs only show after they start; the bot spaces them out. */
+const BIG_MOVES = new Set<CommandPayload['kind']>(['deploy_product', 'start_training', 'start_development_plan', 'sign_business_contract', 'buy_data', 'order_rack', 'start_facility',
+  'start_chip_design', 'order_chip_batch', 'accept_batch_job', 'sign_assurance_contract', 'start_synthetic_generation', 'accept_systems_brief', 'accept_private_appliance_order']);
 interface Task { name: string; every: number; gate: Gate | (() => Gate); build: () => CommandPayload[] }
 
 export function median(values: readonly number[]): number {
@@ -136,6 +139,8 @@ export class CampaignBot {
   private submittedThisWeek = 0;
   private trainingCycle = 0;
   private everEstablished = false;
+  private lastDataPurchaseWeek = -100;
+  private lastBigMoveWeek = -100;
   private readonly coolingDown = new Map<string, number>();
   /** Training recipes that stalled for want of resources; the bot stops choosing them. */
   private readonly abandonedRecipes = new Set<string>();
@@ -224,6 +229,8 @@ export class CampaignBot {
     // A refused optional move is not offered again for a few weeks.
     const key = gate === 'essential' ? '' : JSON.stringify(payload);
     if (key && (this.coolingDown.get(key) ?? -1) > this.week) return false;
+    // One big commitment at a time: their running costs (serving, workspace memory, support) are not all in the quote.
+    if (gate !== 'essential' && BIG_MOVES.has(payload.kind) && this.week - this.lastBigMoveWeek < 4) return false;
     stats.previews++;
     const preview = previewCommand(this.state, payload);
     if (!preview.accepted) { stats.previewRejected++; this.reject(preview.reason?.message); if (key) this.coolingDown.set(key, this.week + 6); return false; }
@@ -240,6 +247,7 @@ export class CampaignBot {
     this.stats(system).submitted++;
     this.submittedThisWeek++;
     this.pending.push({ id, system, kind: payload.kind });
+    if (BIG_MOVES.has(payload.kind)) this.lastBigMoveWeek = this.week;
     if (payload.kind === 'upgrade_product') {
       const previousModelId = this.liveModel(payload.productId);
       // A rollback (moving off a model already marked as worse) is not watched again.
@@ -250,7 +258,7 @@ export class CampaignBot {
   }
 
   /** Try candidates in order until one is queued. */
-  private firstOf(system: string, gate: Gate, candidates: CommandPayload[], limit = 10): boolean {
+  private firstOf(system: string, gate: Gate, candidates: CommandPayload[], limit = 6): boolean {
     for (const payload of candidates.slice(0, limit)) if (this.attempt(system, payload, gate)) return true;
     return false;
   }
@@ -272,6 +280,12 @@ export class CampaignBot {
       for (const run of this.mine(this.state.slices.models.trainingRuns)) if (run.status === 'running' && !this.queued('set_job_paused').length) this.attempt('crisis', { kind: 'set_job_paused', jobId: run.id, paused: true }, 'essential');
     }
     this.checkUpgrades();
+    // Still losing: retire the product that bills least, keeping at least one. Its serving memory and compute go with it.
+    if (cutting && this.week % 6 === 0 && !this.queued('retire_product').length) {
+      const usage = this.state.slices.products.lastUsage;
+      const weakest = this.offers().sort((a, b) => (usage[a.id]?.billedCents ?? 0) - (usage[b.id]?.billedCents ?? 0) || b.createdWeek - a.createdWeek)[0];
+      if (weakest && this.offers().length > 1) this.attempt('crisis', { kind: 'retire_product', productId: weakest.id }, 'essential');
+    }
     if (cutting && this.losingStreak >= 12 && this.week % 3 === 0) {
       const team = this.staff().sort((a, b) => b.hiredWeek - a.hiredWeek || b.id.localeCompare(a.id));
       if (team.length > 6) this.attempt('crisis', { kind: 'dismiss_staff', staffId: team[0].id }, 'essential');
@@ -282,7 +296,7 @@ export class CampaignBot {
       const index = (start + i) % this.tasks.length, task = this.tasks[index];
       if ((this.week + index) % task.every !== 0) continue;
       const candidates = task.build();
-      if (candidates.length) this.firstOf(task.name, typeof task.gate === 'function' ? task.gate() : task.gate, candidates);
+      if (candidates.length) this.firstOf(task.name, typeof task.gate === 'function' ? task.gate() : task.gate, candidates, task.name === 'training' ? 12 : 6);
     }
   }
 
@@ -408,7 +422,7 @@ export class CampaignBot {
       if (secondary) moves.push({ kind: 'install_product_efficiency', productId: offer.id, method: 'routing', secondaryModelId: secondary.id });
       moves.push({ kind: 'install_runtime_guardrail', productId: offer.id, profile: this.week % 2 ? 'balanced' : 'strict' });
       if (offer.kind !== 'business-docs') moves.push({ kind: 'start_feedback_study', productId: offer.id, sampling: this.week % 2 ? 'representative' : 'failure-focused', consent: 'hosted-only' });
-      if (offer.kind === 'basic-chat') moves.push({ kind: 'set_consumer_sessions', productId: offer.id, profile: this.week % 3 ? 'brief' : 'extended' });
+      if (offer.kind === 'basic-chat' && !offer.sessionProfile) moves.push({ kind: 'set_consumer_sessions', productId: offer.id, profile: 'brief' });
       if (!offer.features?.extendedContext) moves.push({ kind: 'set_product_features', productId: offer.id, features: { memory: false, deepReasoning: false, ...offer.features, extendedContext: true } });
       moves.push({ kind: 'set_product_strategy', productId: offer.id, audience: (['broad', 'value', 'professional'] as const)[this.week % 3], routingPolicy: (['balanced', 'quality', 'economy'] as const)[this.week % 3] });
     }
@@ -554,7 +568,11 @@ export class CampaignBot {
     const moves: CommandPayload[] = [];
     for (const packet of this.packets()) if (!packet.prepared && !Object.values(this.state.slices.data.preparationJobs).some(job => (job as { packetId?: string }).packetId === packet.id && (job as { status?: string }).status !== 'complete')) moves.push({ kind: 'prepare_data', packetId: packet.id });
     const owned = new Set(this.packets().map(packet => (packet as { catalogId?: string }).catalogId));
-    if (this.established()) for (const item of DATA_CATALOG) if (!owned.has(item.id)) { moves.push({ kind: 'buy_data', catalogId: item.id }); break; }
+    // Buy one more licensed source at a time, at most every twenty weeks, with a cash cushion of ten times its fee.
+    if (this.established() && this.week - this.lastDataPurchaseWeek >= 20) for (const item of DATA_CATALOG) if (!owned.has(item.id)) {
+      if (this.company.cashCents >= 10 * item.feeCents && this.weeklyRevenue() >= this.weeklyCost()) { moves.push({ kind: 'buy_data', catalogId: item.id }); this.lastDataPurchaseWeek = this.week; }
+      break;
+    }
     if (this.has('R2')) {
       // Curate only the best prepared copy of each source, one step at a time.
       const bestBySource = new Map<string, DataPacket>();
@@ -640,16 +658,18 @@ export class CampaignBot {
     if (documents) moves.push({ kind: 'start_training', recipeId: 'document-adaptation', baseModelId: this.best(models, 'documents')[0].id, packetId: documents });
     moves.push({ kind: 'start_training', recipeId: 'behavior-reliability', baseModelId: base.id, packetId: packets[0].id });
     moves.push({ kind: 'start_training', recipeId: 'calibration-curriculum', baseModelId: base.id, packetId: packets[0].id });
-    if (broad.length >= 3) moves.push({ kind: 'start_training', recipeId: 'large-foundation', baseModelId: CONTENT.seedModel.id, packetId: broad[0], packetIds: [...broad, ...(coding ? [coding] : []), ...(documents ? [documents] : [])] });
+    // Foundations hold tens of MU of rented workspace for months: only a well-funded lab starts one.
+    const canAfford = (family: string) => this.company.cashCents >= (family === 'medium' ? 30_000_000 : 100_000_000) && this.weeklyRevenue() > this.weeklyCost();
+    if (broad.length >= 3 && canAfford('large')) moves.push({ kind: 'start_training', recipeId: 'large-foundation', baseModelId: CONTENT.seedModel.id, packetId: broad[0], packetIds: [...broad, ...(coding ? [coding] : []), ...(documents ? [documents] : [])] });
     // A custom foundation one family above the best model so far.
     const families = ['compact', 'medium', 'large', 'frontier'] as const;
     const next = families[Math.min(families.length - 1, families.indexOf(base.family as typeof families[number]) + 1)];
-    if (next && broad.length) {
+    if (next && broad.length && canAfford(next)) {
       const family = MODEL_DESIGN_FAMILIES[next];
       moves.push({ kind: 'start_training', recipeId: 'custom-model-foundation', baseModelId: CONTENT.seedModel.id, packetId: broad[0], packetIds: [...broad, ...(coding ? [coding] : []), ...(documents ? [documents] : [])],
         modelDesign: { ...design, mode: 'foundation', family: next, name: `Bot ${family.name} ${cycle}`, parameterMillions: family.defaultMillions, sparsityBps: 0, computeBudgetCUw: family.defaultComputeCUw, dataMix: mix } });
     }
-    if (broad.length) moves.push({ kind: 'start_training', recipeId: 'medium-foundation', baseModelId: CONTENT.seedModel.id, packetId: broad[0], packetIds: [broad[0], ...(coding ? [coding] : []), ...(documents ? [documents] : [])] });
+    if (broad.length && canAfford('medium')) moves.push({ kind: 'start_training', recipeId: 'medium-foundation', baseModelId: CONTENT.seedModel.id, packetId: broad[0], packetIds: [broad[0], ...(coding ? [coding] : []), ...(documents ? [documents] : [])] });
     // Rotate which kind of training goes first so every path gets used.
     const foundationRunning = this.mine(this.state.slices.models.trainingRuns).some(run => run.status === 'running' && this.isFoundation(run.recipeId));
     const usable = moves.filter(move => move.kind !== 'start_training' || !this.abandonedRecipes.has(move.recipeId ?? '') && !(foundationRunning && this.isFoundation(move.recipeId ?? '')));
