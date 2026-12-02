@@ -1,5 +1,6 @@
 import type { GameState } from '../contracts/types';
 import { modelIdentityFingerprintV1 } from './model-identity';
+import { ALPHA_3_BACKFILLS } from './migrations-alpha3';
 
 /** One step that upgrades a save from content version `from` to content version `to`.
  * `migrate` is pure: it returns a new state and never changes its argument. It fills each
@@ -32,6 +33,15 @@ export const MIGRATIONS: readonly StateMigration[] = [
         // less or (within the old bound) more; the total never goes below what is still owed.
         if (loan) loan.totalRepayableCents = Math.max(Math.ceil(loan.principalCents * ALPHA_1_LOAN_REPAYMENT_PERCENT / 100), loan.remainingCents);
       }
+      return next;
+    },
+  },
+  {
+    from: '1.0.0-alpha.2', to: '1.0.0-alpha.3',
+    summary: 'Store on each record what validators used to recompute from current content.',
+    migrate: state => {
+      const next = structuredClone(state);
+      for (const backfill of ALPHA_3_BACKFILLS) backfill(next);
       return next;
     },
   },

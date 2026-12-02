@@ -1,0 +1,10 @@
+import type { GameState } from '../contracts/types';
+
+/** What the 1.0.0-alpha.2 to 1.0.0-alpha.3 step fills in. Version alpha.3 stores, on each
+ * record, values that validators used to recompute from today's content tables (see
+ * docs/validator-audit/PLAN.md). Each validator batch adds one function here, kept in
+ * its own file, that fills its new fields on an alpha.2 state in place, using the
+ * alpha.2 formulas. Order: by batch letter. A function must be safe to run on a state
+ * that holds none of the records it cares about. */
+export const ALPHA_3_BACKFILLS: readonly ((state: GameState) => void)[] = [
+];
