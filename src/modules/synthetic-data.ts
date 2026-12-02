@@ -1,3 +1,4 @@
+import { operationsSuspended } from '../core/cash-crisis';
 import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariffs';
 import { CONTENT } from '../content/catalog';
 import { SYNTHETIC_RULES as RULES } from '../content/wave26-synthetic';
@@ -103,7 +104,7 @@ export function applySyntheticCommand(state: Readonly<GameState>, command: GameC
 export function syntheticRequests(state: Readonly<GameState>): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const job of jobs(state.slices.data)) {
-    if (job.paused || state.slices.company.companies[job.companyId].arrearsCents) continue;
+    if (job.paused || operationsSuspended(state, job.companyId)) continue;
     const common = { companyId: job.companyId, taskId: job.id, category: 'development' as const, priority: RULES.requestPriority, poolId: 'auto' };
     if (job.phase === 'generating') {
       const remaining = job.generation.requiredWork - job.generation.completedWork;
@@ -158,7 +159,7 @@ function advanceStaff(context: ModuleContext, job: SyntheticJob, meter: Syntheti
 export function advanceSyntheticJobs(state: Readonly<GameState>, context: ModuleContext, data: DataSlice): void {
   for (const job of jobs(data)) {
     job.lastProgress = 0;
-    if (job.paused || state.slices.company.companies[job.companyId].arrearsCents) continue;
+    if (job.paused || operationsSuspended(state, job.companyId)) continue;
     if (job.phase === 'generating') {
       job.lastProgress = advanceCompute(state, context, job, job.generation, 'generation');
       const ml = context.resources.staffGrants.find(item => item.requestId === syntheticWorkId(job.id, 'generation'))?.grants.find(item => item.role === 'ml')?.staffWeeks ?? 0;

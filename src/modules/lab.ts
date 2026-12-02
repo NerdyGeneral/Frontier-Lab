@@ -58,7 +58,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
   if (!own(state.slices.company.companies, command.companyId)) return rejection('UNKNOWN_COMPANY', 'The company does not exist.');
   if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackCommand(state, command, content);
   if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackReviewCommand(state, command, content);
-  if (p.kind !== 'set_job_paused' && state.slices.company.companies[command.companyId].arrearsCents) return rejection('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+  if (p.kind !== 'set_job_paused' && operationsSuspended(state, command.companyId)) return rejection('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
   if ((DATA_COMMANDS as readonly string[]).includes(p.kind)) return validateDataCommand(state, command);
   if ((SYNTHETIC_COMMANDS as readonly string[]).includes(p.kind)) return validateSyntheticCommand(state, command, content);
   if (p.kind === 'create_model_variant') return validateModelApplication(state, command);
@@ -344,3 +344,4 @@ export function createLabModule(content: GameContent): DomainModule {
   };
 }
 import { usesWorkPointProfiles } from './workforce';
+import { operationsSuspended } from '../core/cash-crisis';

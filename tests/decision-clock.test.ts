@@ -11,6 +11,7 @@ import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { createConnectedSystemsBriefTerms } from '../src/modules/systems-briefs';
 import { deserializeState } from '../src/core/snapshot';
+import { makeBankrupt } from './fixtures/bankrupt';
 
 const policy = { ...DEFAULT_DECISION_CLOCK_POLICY, cashReserveCents: 0, opportunities: false };
 
@@ -156,7 +157,10 @@ test('disabled optional stops still obey bounded duration and terminal cash stat
   const result = advanceWeek(before); assert.ok(result.accepted);
   const bounded = { ...policy, projects: false, research: false, deadlines: false, service: false, maxWeeks: 1 };
   assert.match(nextDecisionStop(before, result.state, bounded, 0)?.reason ?? '', /Completed 1 weeks/);
-  const ended = structuredClone(result.state); ended.slices.company.companies[ended.playerCompanyId].arrearsCents = 1;
+  // Unpaid bills stop a run at Company finances, where the recovery options are.
+  const crisis = structuredClone(result.state); crisis.slices.company.companies[crisis.playerCompanyId].arrearsCents = 1;
+  assert.equal(nextDecisionStop(result.state, crisis, bounded, 0)?.target, '#business');
+  const ended = structuredClone(result.state); makeBankrupt(ended);
   assert.equal(nextDecisionStop(result.state, ended, bounded, 0)?.target, '#save');
 });
 

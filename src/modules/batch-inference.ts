@@ -111,10 +111,10 @@ export function validateBatchCommand(state: Readonly<GameState>, command: GameCo
     if (p.kind === 'cancel_batch_job') return;
     if (typeof p.paused !== 'boolean') return reject('INVALID_COMMAND', 'Choose whether this batch order should be paused.');
     if ((job.status === 'paused') === p.paused) return reject('ALREADY_ACTIVE', 'This batch order already has that operating state.');
-    if (!p.paused && company.arrearsCents) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+    if (!p.paused && operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
     return;
   }
-  if (company.arrearsCents) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+  if (operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
   if (p.kind === 'install_batch_scheduler') {
     if (!batchResearchReady(state, command.companyId)) return reject('NOT_READY', 'Complete Enterprise operations (R12) before implementing a batch scheduler.');
     if (batchScheduler(state, command.companyId) || state.queuedCommands.some(item => item.id !== command.id && item.companyId === command.companyId && item.payload.kind === 'install_batch_scheduler')) return reject('ALREADY_ACTIVE', 'Your company already has a batch scheduler or a queued installation.');
@@ -216,7 +216,7 @@ export function batchServingRequest(job: BatchJob, week = Infinity): WorkRequest
 export function batchRequests(state: Readonly<GameState>, week = state.week): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const scheduler of schedulers(state.slices.products)) {
-    if (scheduler.status !== 'building' || state.slices.company.companies[scheduler.companyId].arrearsCents) continue;
+    if (scheduler.status !== 'building' || operationsSuspended(state, scheduler.companyId)) continue;
     if (scheduler.completedWork < scheduler.requiredWork) requests.push({ id: batchWorkId(scheduler.id, 'compute'), companyId: scheduler.companyId, taskId: scheduler.id,
       category: 'development', normalizedWorkCUw: Math.min(RULES.maximumWeeklySchedulerWorkCUw, scheduler.requiredWork - scheduler.completedWork),
       memoryMU: scheduler.memoryMU, workloadKind: 'general', priority: RULES.schedulerPriority, poolId: 'auto' });
@@ -364,3 +364,4 @@ export function getBatchView(state: Readonly<GameState>, companyId = state.playe
     maximumCommercialStaff: active.length * RULES.commercialStaffPerWeek };
 }
 import { usesWorkPointProfiles } from './workforce';
+import { operationsSuspended } from '../core/cash-crisis';

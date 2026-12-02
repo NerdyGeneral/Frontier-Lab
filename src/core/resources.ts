@@ -5,6 +5,7 @@ import { facilityWorkClass, getComputePools, getPoolMultiplierBps, getPoolWorkCa
 import { getWeeklyStaffSupply } from '../modules/workforce';
 import { assertAdapterSharingRequest, sharedAdapterKeys, sharedAdapterReuse } from '../modules/adapter-bank';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+import { operationsSuspended } from './cash-crisis';
 
 const CATEGORIES = ['serving', 'development', 'research'];
 const ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
@@ -106,7 +107,7 @@ export function collectResourceResult(
     const used = staffUsage.get(request.companyId) ?? new Map<StaffRole, number>();
     for (const [role, quantity] of roles) {
       if (!requestDemand.has(role) || quantity > requestDemand.get(role)!) fail(`Staff grant exceeds ${role} demand for ${grant.requestId}.`);
-      if (quantity && state.slices.company.companies[request.companyId].arrearsCents > 0) fail(`Staff grant ${grant.requestId} cannot operate while company bills are unpaid.`);
+      if (quantity && operationsSuspended(state, request.companyId)) fail(`Staff grant ${grant.requestId} cannot operate while company bills are unpaid.`);
       const total = checkedAdd(used.get(role) ?? 0, quantity);
       if (total > capacity[role]) fail(`${request.companyId} exceeds its assigned ready ${role} staff capacity.`);
       used.set(role, total);
@@ -134,7 +135,7 @@ export function collectResourceResult(
     checkedInteger(grant.memoryMU, 'Granted memory');
     if (grant.hardwareEffectiveCUw > request.normalizedWorkCUw) fail(`Compute grant exceeds requested work for ${request.id}.`);
     if (grant.memoryMU > request.memoryMU) fail(`Compute grant exceeds requested memory for ${request.id}.`);
-    if (state.slices.company.companies[request.companyId].arrearsCents > 0 && (grant.physicalCUw || grant.memoryMU)) fail(`Compute grant ${request.id} cannot operate while company bills are unpaid.`);
+    if (operationsSuspended(state, request.companyId) && (grant.physicalCUw || grant.memoryMU)) fail(`Compute grant ${request.id} cannot operate while company bills are unpaid.`);
     if (grant.hardwareEffectiveCUw > 0 && grant.physicalCUw === 0) fail(`Compute grant ${request.id} has work without physical capacity.`);
     if (grant.physicalCUw > 0 && grant.hardwareEffectiveCUw === 0) fail(`Compute grant ${request.id} has physical work without an executable request.`);
     if (grant.memoryMU !== 0 && grant.memoryMU !== request.memoryMU) fail(`Compute grant ${request.id} has only a partial memory workspace.`);

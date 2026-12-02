@@ -67,7 +67,7 @@ export function releaseCandidateReason(state: Readonly<GameState>, companyId: st
   const policyRejection = policyReleaseRejection(state, candidateId); if (policyRejection) return policyRejection;
   const company = state.slices.company.companies[companyId], product = state.slices.products.offers[productId];
   if (!company) return reject('UNKNOWN_COMPANY', 'This company does not exist.');
-  if (company.arrearsCents > 0) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+  if (operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
   if (!facilityRetrofitResearchReady(state, companyId)) return reject('NOT_READY', 'Research Enterprise operations (R12) to compare and prepare model releases.');
   if (!product || product.companyId !== companyId || product.status === 'deploying') return reject('NOT_READY', 'Choose one of your deployed products, active or paused.');
   const deployment = state.slices.products.deployments[product.deploymentId], candidate = state.slices.models.versions[candidateId];
@@ -213,7 +213,7 @@ export function applyReleaseRehearsalCommand(state: Readonly<GameState>, command
 export function releaseRehearsalRequests(state: Readonly<GameState>, _content: GameContent = CONTENT): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const rehearsal of records(state.slices.products)) {
-    if (rehearsal.status !== 'running' || rehearsal.paused || state.slices.company.companies[rehearsal.companyId].arrearsCents) continue;
+    if (rehearsal.status !== 'running' || rehearsal.paused || operationsSuspended(state, rehearsal.companyId)) continue;
     for (const name of ['source', 'candidate'] as const) {
       const arm = rehearsal.arms[name]; if (arm.completedWork === arm.requiredWork) continue;
       requests.push({ id: releaseRehearsalWorkId(rehearsal.id, name), companyId: rehearsal.companyId, taskId: rehearsal.id,
@@ -235,7 +235,7 @@ export function rehearsalReceiptKey(receipt: Pick<RehearsalWorkReceipt, 'hardwar
 export function advanceReleaseRehearsals(state: Readonly<GameState>, context: ModuleContext, products: ProductsSlice): void {
   for (const rehearsal of records(products)) {
     if (rehearsal.status !== 'running' || rehearsal.paused) continue;
-    if (state.slices.company.companies[rehearsal.companyId].arrearsCents) { rehearsal.lastBottleneck = 'Unpaid bills; rehearsal work is suspended.'; continue; }
+    if (operationsSuspended(state, rehearsal.companyId)) { rehearsal.lastBottleneck = 'Unpaid bills; rehearsal work is suspended.'; continue; }
     const pools = getComputePools(state, rehearsal.companyId, context.content, context.resources.staffGrants);
     for (const name of ['source', 'candidate'] as const) {
       const arm = rehearsal.arms[name], requestId = releaseRehearsalWorkId(rehearsal.id, name);
@@ -297,3 +297,4 @@ export function rehearsalTariffEstimateCents(arm: ReleaseRehearsalArm): number {
   return Number(Object.values(arm.workReceipts).reduce((sum, receipt) => sum + BigInt(receipt.physicalCUw) * BigInt(receipt.rateCentsPerCUw), BigInt(0)) / BigInt(1_000_000_000));
 }
 import { usesWorkPointProfiles } from './workforce';
+import { operationsSuspended } from '../core/cash-crisis';

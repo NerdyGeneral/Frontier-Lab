@@ -9,6 +9,7 @@ import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
 import { getComputePools, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
 import { feedbackStudyFingerprint, feedbackStudySourceIds, getReviewableFeedbackStudy } from './feedback';
 import { inheritedModelRights } from './model-runtime';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const FEEDBACK_REVIEW_COMMANDS = ['start_feedback_review', 'set_feedback_review_paused'] as const;
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -51,7 +52,7 @@ export function validateFeedbackReviewCommand(state: Readonly<GameState>, comman
   const p = command.payload, company = state.slices.company.companies[command.companyId];
   if (!company) return reject('UNKNOWN_COMPANY', 'This company does not exist.');
   if (p.kind === 'start_feedback_review') {
-    if (company.arrearsCents) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+    if (operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
     if (p.mode !== 'quick' && p.mode !== 'verified') return reject('INVALID_COMMAND', 'Choose quick or verified feedback review.');
     const study = getReviewableFeedbackStudy(state, command.companyId, p.studyId);
     if (!study) return reject('NOT_READY', 'Close an owned customer-feedback study with collected cases and wait for its following weekly boundary.');
@@ -107,7 +108,7 @@ export function applyFeedbackReviewCommand(state: Readonly<GameState>, command: 
 export function feedbackReviewRequests(state: Readonly<GameState>, _content: GameContent = CONTENT): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const review of records(state.slices.data)) {
-    if (review.status !== 'running' || review.paused || state.slices.company.companies[review.companyId].arrearsCents) continue;
+    if (review.status !== 'running' || review.paused || operationsSuspended(state, review.companyId)) continue;
     if (review.completedWork < review.requiredWork) requests.push({ id: feedbackReviewWorkId(review.id, 'compute'), companyId: review.companyId,
       taskId: review.id, category: 'development', normalizedWorkCUw: review.requiredWork - review.completedWork,
       memoryMU: review.memoryMU, priority: RULES.requestPriority, poolId: 'auto', workloadKind: 'general' });
@@ -121,7 +122,7 @@ export function feedbackReviewRequests(state: Readonly<GameState>, _content: Gam
 export function advanceFeedbackReviews(state: Readonly<GameState>, context: ModuleContext, data: DataSlice): void {
   for (const review of records(data)) {
     if (review.status !== 'running' || review.paused) continue;
-    if (state.slices.company.companies[review.companyId].arrearsCents) { review.lastBottleneck = 'Unpaid bills; feedback review is suspended.'; continue; }
+    if (operationsSuspended(state, review.companyId)) { review.lastBottleneck = 'Unpaid bills; feedback review is suspended.'; continue; }
     const grant = context.resources.computeGrants.find(item => item.requestId === feedbackReviewWorkId(review.id, 'compute'));
     if (grant?.hardwareEffectiveCUw) {
       const remaining = review.requiredWork - review.completedWork;

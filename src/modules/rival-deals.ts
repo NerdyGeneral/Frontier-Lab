@@ -5,6 +5,7 @@ import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-ver
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getWeeklyBaseCost } from '../core/selectors';
 import { getRackCapacity } from './compute-pools';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const LICENSE_WEEKS = 4;
 export const rackSalePrice = (rack: HardwareRack) => mulDiv(rack.purchaseCents, 7, 10);
@@ -26,7 +27,7 @@ function checkPlayer(state: Readonly<GameState>, command: GameCommand, content: 
   if (content.version !== CONNECTED_COMPANY_CONTENT_VERSION || command.companyId !== state.playerCompanyId) {
     return { code: 'NOT_READY', message: 'Rival deals are available to the player’s lab in the current campaign.' };
   }
-  if (state.slices.company.companies[command.companyId].arrearsCents) return { code: 'ARREARS', message: 'Settle the lab’s unpaid bills before making another deal.' };
+  if (operationsSuspended(state, command.companyId)) return { code: 'ARREARS', message: 'Settle the lab’s unpaid bills before making another deal.' };
 }
 
 function rivalRackRoom(state: Readonly<GameState>, buyerId: string, content: GameContent) {

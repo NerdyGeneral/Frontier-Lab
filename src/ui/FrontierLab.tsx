@@ -31,6 +31,8 @@ import { CustomerBriefsPanel } from './customer-briefs-panel';
 import { BusinessCommitmentsPanel } from './business-panels';
 import { CampaignPanel } from './campaign-panel';
 import { JournalPanel } from './journal-panel';
+import { CashCrisisBanner } from './cash-crisis';
+import { isBankrupt } from '../core/cash-crisis';
 import { AppliedResearchPanel } from './applied-research-panel';
 import { ChipsPanel } from './chips-panel';
 import { CapacityForecastPanel } from './capacity-forecast-panel';
@@ -114,7 +116,7 @@ export default function FrontierLab() {
   const [buildOpen, setBuildOpen] = useState(false);
   const fingerprint = useMemo(() => buildOpen ? canonicalStateHash(game) : null, [game, buildOpen]);
   const isController = hydrated && (sessionMode === 'owner' || sessionMode === 'memory');
-  const canAct = isController && modelWorkspace.ready && !choosingOrigin && !writeBlocked && company.arrearsCents === 0 && !pendingImport && !resetOpen && !transferBusy && !busyMessage;
+  const canAct = isController && modelWorkspace.ready && !choosingOrigin && !writeBlocked && !isBankrupt(company) && !pendingImport && !resetOpen && !transferBusy && !busyMessage;
 
   const commit = useCallback((next: GameState) => {
     const sameWeek = next.week === gameRef.current.week;
@@ -266,8 +268,8 @@ export default function FrontierLab() {
     if (!readyRef.current || !['owner', 'memory'].includes(sessionRef.current) || writeBlockedRef.current || transferRef.current || taskGateRef.current.busy) return;
     if (sessionRef.current === 'owner' && saveFailedRef.current && !persistCurrentGame()?.ok) return;
     const previous = gameRef.current;
-    if (previous.slices.company.companies[previous.playerCompanyId].arrearsCents > 0) {
-      pause('Time is stopped because the company has unpaid bills.');
+    if (isBankrupt(previous.slices.company.companies[previous.playerCompanyId])) {
+      pause('This run has ended. Review the company, download its save, or start a new lab.');
       return;
     }
     if (manual) { pause(); clockRef.current?.reset(performance.now()); }
@@ -304,9 +306,10 @@ export default function FrontierLab() {
       if (result.recovered) pause();
       else if (stop) { setDecisionStop(stop); pause(stop.reason); }
       else if (planDecision) pause(planDecision.name + ': ' + planDecision.message);
-      if (result.state.slices.company.companies[result.state.playerCompanyId].arrearsCents > 0) {
-        pause('Your company ran out of money to pay its bills. You can review this run, download its save, or start a new lab.');
-      }
+      const settled = result.state.slices.company.companies[result.state.playerCompanyId], previously = current.slices.company.companies[current.playerCompanyId];
+      if (isBankrupt(settled)) pause('The recovery window closed with bills still unpaid, so this run has ended. You can review it, download its save, or start a new lab.');
+      else if (settled.crisis && !previously.crisis) pause('Cash crisis: your company could not pay all of this week’s bills. Open Company finances to cut costs or borrow before the window closes.');
+      else if (!settled.crisis && previously.crisis) setNotice('The unpaid bills are cleared. The cash crisis is over.');
     });
   }, [commit, pause, runPaintTask, persistCurrentGame]);
 
@@ -571,7 +574,7 @@ export default function FrontierLab() {
     {error && <p className="error-message classic-operation-error" role="alert">{error}</p>}
     {writeBlocked && <div className="error-message"><strong>The stored lab could not be opened.</strong> Your original save is safe. Download a backup under Your lab, then load a working save or start a new lab. The game and autosave are paused until you choose.</div>}
     {sessionMode === 'observer' && <div className="session-message"><strong>This is a read-only copy.</strong> Close the other Frontier Lab tab, then <button type="button" onClick={retrySession}>Use this tab</button>. Only one tab can run and save the game at a time.</div>}
-    {company.arrearsCents > 0 && <p className="error-message">Unpaid bills: <strong>{formatMoney(company.arrearsCents)}</strong>. Time and company changes are stopped. Inspect this run, export it, or start a new lab below.</p>}
+    <CashCrisisBanner game={game} onOpen={() => { window.location.hash = '#business'; }} />
     <CompanyNavigation sections={sections} />
     <PlayerGuide sections={sections} />
     {view.progress.firstSale && latestWeek && <section className="operating-brief" aria-label="Weekly operating summary">

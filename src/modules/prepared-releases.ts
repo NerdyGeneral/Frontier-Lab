@@ -161,7 +161,7 @@ export function applyPreparedRelease(state: Readonly<GameState>, command: GameCo
 export function preparedReleaseRequests(state: Readonly<GameState>, _content: GameContent = CONTENT): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const release of Object.values(state.slices.products.preparedReleases ?? {})) {
-    const work = workFor(release); if (work.status !== 'preparing' || work.paused || state.slices.company.companies[release.companyId].arrearsCents) continue;
+    const work = workFor(release); if (work.status !== 'preparing' || work.paused || operationsSuspended(state, release.companyId)) continue;
     const rollback = work !== release, model = state.slices.models.versions[rollback ? release.sourceModelId : release.candidateModelId];
     const remainingWork = work.requiredWork - work.completedWork;
     requests.push({ id: (rollback ? 'rollback-work:' : 'release-work:') + release.id, companyId: release.companyId, taskId: release.id,
@@ -250,3 +250,4 @@ export function getPreparedReleaseView(state: GameState, productId: string, cont
     researched: (state.slices.research.completedByCompany[state.playerCompanyId] ?? []).includes(RULES.requiredResearch) };
 }
 import { usesWorkPointProfiles } from './workforce';
+import { operationsSuspended } from '../core/cash-crisis';

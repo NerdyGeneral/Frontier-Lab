@@ -7,6 +7,7 @@ import { getInfrastructureBaseCost } from '../modules/compute-pools';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
+import { CashRecoveryPanel } from './cash-crisis';
 
 const FINANCE_VIEWS = [
   { id: 'overview', label: 'Overview' },
@@ -25,6 +26,7 @@ export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelPr
     ? Math.min(transactionPage.page, Math.max(0, Math.ceil(entries.length / TRANSACTIONS_PER_PAGE) - 1)) : 0;
   const ownedBaseCost = getInfrastructureBaseCost(game, game.playerCompanyId, CONTENT);
   return <Section title="Company finances" id="business">
+    <CashRecoveryPanel game={game} canAct={canAct} onQueue={onQueue} />
     <div className="finance-workspace">
       <header className="finance-summary">
         <p className="company-name">{company.name}</p>

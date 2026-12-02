@@ -47,6 +47,7 @@ import { getStudioCommandReviewReason } from './studio-command-flow';
 import { StudioCompanySummary } from './studio-company-summary';
 import { getUiCommandPreview } from './command-preview';
 import { activeDevelopmentPlan, developmentPlanForCommand } from '../modules/development-plans';
+import { CashCrisisBanner } from './cash-crisis';
 import { getCustomerBriefSpotlight } from '../modules/customer-briefs';
 import { StudioOpeningJourney } from './studio-opening-journey';
 import { StudioDeskContribution, StudioWeeklyWork } from './studio-weekly-work';
@@ -1132,6 +1133,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       <div className="studio-status-line" role="status" aria-live="polite" aria-atomic="true"><span><span className="studio-status-dot" />{busyMessage || notice}</span>{s.queuedCount > 0 && <button type="button" onClick={viewQueuedDecision} disabled={forceSaveOpen || busy}>{s.queuedCount} queued for W{game.week + 1}<ChevronRight size={13} /></button>}</div>
       {decisionControls}
       {mode === 'studio' && migrationNotice}
+      <CashCrisisBanner game={game} onOpen={() => openPanel('business')} />
       {(errorMessage || commandError) && <p className="error-message studio-operation-error" role="alert">{commandError || errorMessage}</p>}
       {navigationMessage && <p className="studio-task-navigation-note" role="status">{navigationMessage}</p>}
       {completion && <div className="studio-result-announcement" role="status" aria-live="polite"><CheckCircle2 size={17} aria-hidden="true" /><span>{completion}</span><button type="button" onClick={openResults} disabled={forceSaveOpen || busy}>View results<ChevronRight size={14} /></button></div>}

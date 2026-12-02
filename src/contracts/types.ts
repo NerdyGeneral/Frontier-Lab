@@ -49,7 +49,7 @@ export type StaffRole = 'research' | 'ml' | 'data' | 'infrastructure' | 'commerc
 export type Phase = 'commit' | 'reserve' | 'execute' | 'resolve' | 'settle' | 'market' | 'plan';
 export const PHASES: readonly Phase[] = ['commit', 'reserve', 'execute', 'resolve', 'settle', 'market', 'plan'];
 export type WorkCategory = 'serving' | 'development' | 'research';
-export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATION' | 'CAPACITY_EXCEEDED' | 'UNKNOWN_COMPANY' | 'DUPLICATE_COMMAND' | 'INVALID_STATE' | 'INVALID_CONTENT' | 'INVALID_VERSION' | 'INSUFFICIENT_FUNDS' | 'ARREARS' | 'QUEUE_FULL' | 'FOREIGN_SLICE_WRITE' | 'DUPLICATE_MODULE' | 'INVALID_FACT' | 'INVARIANT_FAILED' | 'NOT_READY' | 'MISSING_STAFF' | 'MISSING_MEMORY' | 'ALREADY_ACTIVE' | 'NO_IMPROVEMENT' | 'COMMAND_FAILED' | 'WITHDRAWN';
+export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATION' | 'CAPACITY_EXCEEDED' | 'UNKNOWN_COMPANY' | 'DUPLICATE_COMMAND' | 'INVALID_STATE' | 'INVALID_CONTENT' | 'INVALID_VERSION' | 'INSUFFICIENT_FUNDS' | 'ARREARS' | 'QUEUE_FULL' | 'FOREIGN_SLICE_WRITE' | 'DUPLICATE_MODULE' | 'INVALID_FACT' | 'INVARIANT_FAILED' | 'NOT_READY' | 'MISSING_STAFF' | 'MISSING_MEMORY' | 'ALREADY_ACTIVE' | 'NO_IMPROVEMENT' | 'COMMAND_FAILED' | 'WITHDRAWN' | 'BANKRUPT';
 export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
   | import('./rival-deals').RivalDealCommand
@@ -84,6 +84,7 @@ export type CommandPayload =
   | Wave2LabCommand
   | Wave2ProductCommand
   | { kind: 'rename_company'; name: string }
+  | { kind: 'take_emergency_loan' }
   | { kind: 'allocate_compute'; serving: ResourceUnits; development: ResourceUnits; research: ResourceUnits }
   | { kind: 'hire_staff'; role: StaffRole }
   | { kind: 'specialize_staff'; staffId: string; specialty: StaffSpecialty }
@@ -102,7 +103,13 @@ export type CommandPayload =
 export interface GameCommand { id: string; companyId: CompanyId; issuedForWeek: number; payload: CommandPayload; reservedCents?: number }
 export interface CommandReceipt { id: string; week: number; status: 'accepted' | 'rejected'; reason?: Rejection }
 export interface Allocation { serving: ResourceUnits; development: ResourceUnits; research: ResourceUnits }
-export interface CompanyRecord { id: string; name: string; cashCents: MoneyCents; arrearsCents: MoneyCents; founderOwnershipBps: number; founderFte: ResourceUnits; activeStaff: number; earnedRevenueCents: MoneyCents; totalOperatingExpenseCents: MoneyCents; lastWeek: { revenueCents: number; operatingExpenseCents: number; cashChangeCents: number } }
+export interface CompanyRecord { id: string; name: string; cashCents: MoneyCents; arrearsCents: MoneyCents; founderOwnershipBps: number; founderFte: ResourceUnits; activeStaff: number; earnedRevenueCents: MoneyCents; totalOperatingExpenseCents: MoneyCents; lastWeek: { revenueCents: number; operatingExpenseCents: number; cashChangeCents: number };
+  /** Set while the player has unpaid bills: the run ends if they are still unpaid after `deadlineWeek` settles. */
+  crisis?: { sinceWeek: number; deadlineWeek: number };
+  /** The week the recovery window closed with bills still unpaid. The run is over. */
+  bankruptWeek?: number;
+  /** The one emergency loan a company may hold, repaid weekly until `remainingCents` reaches zero. */
+  loan?: { takenWeek: number; principalCents: MoneyCents; weeklyPaymentCents: MoneyCents; remainingCents: MoneyCents } }
 export interface LedgerFact { id: string; companyId: string; week: number; sourceId: string; category: 'rent' | 'overhead' | 'operating' | 'revenue' | 'capital' | 'financing'; amountCents: MoneyCents; label: string; kind: 'expense' | 'receipt' }
 export interface LedgerEntry extends LedgerFact { paidCents: MoneyCents; unpaidCents: MoneyCents }
 export interface CompanySlice extends WorkforceFields { companies: Record<string, CompanyRecord>; ledger: LedgerEntry[]; postedFacts: Record<string, true> }
@@ -159,7 +166,9 @@ export interface GameContent {
   staff: StaffDefinition[]; hardware: HardwareDefinition[]; research: ResearchDefinition[];
   roadmap: { wave: number; title: string; description: string; status: 'complete' | 'current' | 'planned' }[];
 }
-export interface PreviewResult { accepted: boolean; reason?: Rejection; sourceRevision: number; summary: string; weeklyCostCents: number; upfrontCostCents: number; weeklyCostDeltaCents: number; cashAfterCommitmentsCents: number; availableCU: number; allocation?: Allocation }
+export interface PreviewResult { accepted: boolean; reason?: Rejection; sourceRevision: number; summary: string; weeklyCostCents: number; upfrontCostCents: number; weeklyCostDeltaCents: number; cashAfterCommitmentsCents: number; availableCU: number; allocation?: Allocation
+  /** True when the action is allowed but would leave next week's known bills unpaid, starting a cash crisis. */
+  leavesBillsUnpaid?: boolean }
 export interface SubmitResult { state: GameState; accepted: boolean; commandId?: string; reason?: Rejection }
 export interface TickResult {
   state: GameState; accepted: boolean; reason?: Rejection;

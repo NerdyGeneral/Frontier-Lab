@@ -5,6 +5,7 @@ import { RACK_RELOCATION_RULES as RULES } from '../content/wave8-relocation';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getRackCapacity, synchronizeFleetCapacity } from './compute-pools';
 import { facilityRetrofitResearchReady } from './facility-retrofits';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const RACK_RELOCATION_COMMANDS = ['start_rack_relocation', 'set_rack_relocation_paused'] as const;
 const reject = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
@@ -131,7 +132,7 @@ export function rackRelocationRequests(state: Readonly<GameState>): WorkRequest[
 
 export function advanceRackRelocations(state: Readonly<GameState>, ctx: ModuleContext, compute: ComputeSlice): void {
   for (const project of Object.values(compute.rackRelocations ?? {})) {
-    if (project.status !== 'moving' || project.paused || state.slices.company.companies[project.companyId].arrearsCents > 0) continue;
+    if (project.status !== 'moving' || project.paused || operationsSuspended(state, project.companyId)) continue;
     const stage = project.stages[project.stageIndex], definition = RULES.stages[project.stageIndex];
     if (stage.startedWeek === null) stage.startedWeek = ctx.week;
     stage.elapsedWeeks = Math.min(definition.elapsedWeeks, stage.elapsedWeeks + 1);

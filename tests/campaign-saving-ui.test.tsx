@@ -18,6 +18,7 @@ import type { ModelWorkspaceData } from '../src/persistence/model-workspace';
 import { hashSavedSnapshotSync } from '../src/persistence/saved-snapshot-hash';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { withPassiveWorkforce } from '../src/modules/workforce';
+import { isBankrupt } from '../src/core/cash-crisis';
 
 // Execute the component's real lifecycle callbacks with browser storage and live
 // refs. This catches missing wiring/guards without replacing the save logic with
@@ -220,7 +221,7 @@ test('a weekly result outside supported save capacity is not committed', t => {
   const previous = s.closure.gameRef.current;
   let message = '';
   const step = bindCallback('step', {
-    ...s.closure, CONTENT, advanceWeek, SnapshotTooLargeError, persistCurrentGame: s.persist,
+    ...s.closure, CONTENT, advanceWeek, isBankrupt, SnapshotTooLargeError, persistCurrentGame: s.persist,
     assertSnapshotCapacity: () => { throw new SnapshotTooLargeError(); },
     setError: (value: string) => { message = value; },
     commit: () => assert.fail('The unsaveable weekly result must not replace the current game.'),

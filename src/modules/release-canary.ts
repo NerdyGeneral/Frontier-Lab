@@ -12,6 +12,7 @@ import { preparedReleaseReadinessReason } from './prepared-releases';
 import { releaseConfiguration } from './release-rehearsals';
 import { evaluatedReleaseIdentityReason, getEvaluatedReleaseIdentity } from './release-identity';
 import { requestMeter } from './product-models';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const CANARY_COMMANDS = ['start_release_canary', 'stop_release_canary'] as const;
 const reject = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
@@ -207,7 +208,7 @@ export function commitCanaries(state: Readonly<GameState>, products: ProductsSli
     if (canary.status === 'qualified' && release?.status === 'released') { canary.status = 'promoted'; canary.promotedWeek = release.releasedWeek; canary.lastMessage = 'The qualified candidate was handed over through its existing prepared release. Its paid rollback window is retained.'; continue; }
     if (!open(canary) || canary.availableWeek > ctx.week) continue;
     const reason = bindingReason(current, canary, ctx.content);
-    if (reason || state.slices.company.companies[canary.companyId].arrearsCents) {
+    if (reason || operationsSuspended(state, canary.companyId)) {
       stop(canary, reason ? 'configuration' : 'arrears', reason ?? 'Unpaid company bills stopped experimental traffic.', ctx.week, ctx.week);
       messages.push({ category: 'project', companyId: canary.companyId, message: canary.lastMessage });
     } else if (canary.status === 'scheduled') { canary.status = 'collecting'; canary.lastMessage = 'Collecting disjoint paid-request cohorts. Full rollout remains paused until the sample and stop rules pass.'; }

@@ -1,0 +1,33 @@
+/* Cash crisis: the banner shown on every screen, the recovery panel in Company
+   finances, and the warning under an action that would leave bills unpaid. */
+.cash-crisis-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 10px; padding: 10px 14px; border: 1px solid var(--fl-danger-line); border-radius: 8px; background: var(--fl-danger-tint); color: var(--fl-text); }
+.cash-crisis-banner p { margin: 0; flex: 1 1 320px; min-width: 0; font-size: .875rem; line-height: 1.45; }
+.cash-crisis-banner strong { color: var(--fl-danger); }
+.cash-crisis-banner button { flex: none; min-height: 36px; padding: 6px 14px; color: var(--fl-on-accent); background: var(--fl-accent); border-color: var(--fl-accent); font-weight: 600; font-size: .8125rem; }
+.cash-crisis-banner.ended { border-style: dashed; }
+
+.cash-recovery { display: flex; flex-direction: column; gap: 12px; margin: 0 0 16px; padding: 16px; border: 1px solid var(--fl-danger-line); border-radius: 10px; background: var(--fl-raised); }
+.cash-recovery.loan-only { border-color: var(--fl-line); gap: 6px; }
+.cash-recovery h3 { margin: 0; font-size: 1rem; }
+.cash-recovery:not(.loan-only) h3 { color: var(--fl-danger); }
+.cash-recovery h4 { margin: 0 0 4px; font-size: .875rem; }
+.cash-recovery p { margin: 0; max-width: 72ch; font-size: .875rem; line-height: 1.5; }
+.cash-recovery-levers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cash-recovery-levers li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 12px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+.cash-recovery-levers li > div { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: .875rem; line-height: 1.45; }
+.cash-recovery-levers span { color: var(--fl-muted); }
+.cash-recovery-levers a { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--fl-control-border); border-radius: 6px; color: var(--fl-accent); text-decoration: none; font-size: .8125rem; font-weight: 600; }
+.cash-recovery-levers a:hover { border-color: var(--fl-control-hover); }
+.cash-recovery-loan { padding-top: 12px; border-top: 1px solid var(--fl-line); display: flex; flex-direction: column; gap: 8px; }
+
+.quote-shortfall { color: var(--fl-warning); }
+
+@media (max-width: 599px) {
+  .cash-crisis-banner button, .cash-recovery-levers a { min-height: 44px; }
+}
+
+/* The Studio chrome is a grid; the banner spans it like the other notices. */
+.studio-mode .studio-chrome > .cash-crisis-banner { grid-column: 1 / -1; margin: 6px 0; }
+/* In Studio mode the chrome already shows the banner; the Classic copy inside the
+   workbench would repeat it directly above the recovery panel. */
+.studio-mode .studio-content .cash-crisis-banner { display: none; }

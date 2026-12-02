@@ -26,6 +26,7 @@ import { availableFoundrySlots } from './hardware-sales';
 import { inheritedModelRights, modelWorkBps } from './model-runtime';
 import { policyReleaseRejection } from './policy-holdouts';
 import { getEvaluatedReleaseIdentity } from './release-identity';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export { PRIVATE_APPLIANCE_COMMANDS } from '../content/wave27-appliance';
 export const privateApplianceOrderId = () => 'private-appliance:' + BUYER.id;
@@ -218,7 +219,7 @@ export function previewPrivateApplianceOrder(state: Readonly<GameState>, options
   const configuration = privateApplianceConfiguration(state, options, content), fabricationCostCents = configuration?.fabricationCostCents ?? 0;
   const upfrontCostCents = checkedAdd(fabricationCostCents, BUYER.licenseSetupCents), reasons = reason ? [reason.message] : [];
   const company = state.slices.company.companies[companyId];
-  if (company?.arrearsCents) reasons.push('This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+  if ((!!company && operationsSuspended(state, company.id))) reasons.push('This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
   else if (company && company.cashCents - reservedCash(state as GameState, companyId) < upfrontCostCents) reasons.push('There is not enough uncommitted cash for fabrication and delivery setup.');
   return { eligible: reasons.length === 0, reasons, configuration, fabricationCostCents, deliverySetupCents: BUYER.licenseSetupCents, upfrontCostCents,
     bundlePriceCents: BUYER.bundlePriceCents, licenseWeeklyCents: BUYER.licenseWeeklyCents, supportStaffPerWeek: COMMERCE_RULES.supportStaffPerOrganization,

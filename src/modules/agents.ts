@@ -16,6 +16,7 @@ import { AGENT_RECOVERY } from '../content/wave7-agents';
 import { plannerRepeatMultiplier } from './agent-planning';
 import { isCapabilitySuite } from './evaluation-classification';
 import { systemRollout } from './applied-research';
+import { operationsSuspended } from '../core/cash-crisis';
 
 const TERMINAL = new Set(['complete', 'failed', 'cancelled', 'handed-off']);
 const STAGE_LABELS: Record<AgentStage, string> = { plan: 'Plan bounded steps', lookup: 'Read approved evidence', draft: 'Generate response', sandbox: 'Run isolated smoke tests', check: 'Check proposed completion', review: 'Human approval and staff review', action: 'Apply authorized action', audit: 'Check actual customer outcome', recover: 'Reconcile saved work and action receipt' };
@@ -260,7 +261,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
   const p = command.payload, company = state.slices.company.companies[command.companyId];
   if (!company) return { code: 'UNKNOWN_COMPANY', message: 'Choose an existing company.' };
   if (p.kind === 'start_agent_job') {
-    if (company.arrearsCents) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
+    if (operationsSuspended(state, company.id)) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
     if (!hasResearch(state, command.companyId, 'R9')) return { code: 'NOT_READY', message: 'Complete fixed-workflow research (R9) before accepting agent orders.' };
     if (!validateConfiguration(p)) return { code: 'INVALID_COMMAND', message: 'Choose supported permissions, 4–24 steps, 0–2 retries, and 0.01–32 CUw of total work.' };
     if (p.verification === 'independent' && !hasResearch(state, command.companyId, 'R10')) return { code: 'NOT_READY', message: 'Independent outcome verification requires R10.' };
@@ -282,7 +283,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
     return;
   }
   if (p.kind === 'recover_agent_job') {
-    if (company.arrearsCents) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
+    if (operationsSuspended(state, company.id)) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
     const job = state.slices.agents.jobs[p.jobId], rollout = systemRollout(state, command.companyId, 'action-receipts');
     if (!hasResearch(state, command.companyId, AGENT_RECOVERY.research) || rollout?.status !== 'active') return { code: 'NOT_READY', message: 'Research Action receipts (R9A), then finish and activate its paid implementation.' };
     if (!job || job.companyId !== command.companyId) return { code: 'NOT_READY', message: 'Choose one of your retained support jobs.' };

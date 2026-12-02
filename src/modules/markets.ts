@@ -21,6 +21,7 @@ import { workloadAcquisitionBps, workloadChurnReliefBps, workloadErrorToleranceB
 import { clientRelationshipAcquisitionBps } from './systems-client-relationships';
 import { getCompanyWorld } from './company-progression';
 import { getResearchProgramLevel } from './research-programs';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export { MARKET_SEGMENTS } from '../content/wave2-market';
 const clamp = (n: number, min = 0, max = 10000) => Math.max(min, Math.min(max, n));
@@ -35,7 +36,7 @@ function billFit(product: ProductOffer, price: number, segment: SegmentDefinitio
   return Math.min(15000, mulDiv(segment.referencePriceCents, 10000, Math.max(1, expectedProductBill(product, price, meter))));
 }
 export function offerEligible(state: Readonly<GameState>, product: ProductOffer, segment: SegmentDefinition, content: GameContent): boolean {
-  if (product.retiredWeek !== undefined || product.status !== 'active' || state.slices.company.companies[product.companyId].arrearsCents || !segmentForProduct(product.kind).some(s => s.id === segment.id)) return false;
+  if (product.retiredWeek !== undefined || product.status !== 'active' || operationsSuspended(state, product.companyId) || !segmentForProduct(product.kind).some(s => s.id === segment.id)) return false;
   const d = productDemand(state, product, content, state.week), s = d.model.capabilityBps;
   const bonus = (d.features.deepReasoning ? 1000 : 0) + (d.features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? 500 : 0) + (segment.market === 'business' ? d.documentBonusBps : 0);
   if (s.conversation + bonus < segment.minConversationBps || s.documents + bonus < segment.minDocumentsBps || s.coding + bonus < segment.minCodingBps || d.model.reliabilityBps < segment.minReliabilityBps) return false;

@@ -1,6 +1,7 @@
 import { RESOURCE_SCALE } from '../contracts/types';
-import type { CompanySlice, DomainModule, GameCommand, GameContent, GameState, LedgerFact, Rejection, RoleAllocation, StaffGrant } from '../contracts/types';
+import type { CompanySlice, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection, RoleAllocation, StaffGrant } from '../contracts/types';
 import { checkedAdd, formatMoney } from '../core/math';
+import { BANKRUPT_MESSAGE, CRISIS_WEEKS, emergencyLoanBlocker, emergencyLoanTerms, isBankrupt, operationsSuspended } from '../core/cash-crisis';
 import { compareStaffPriority, emptyRoleAllocation, getWeeklyStaffSupply, usesPassiveWorkforce, isQuarterFte, STAFF_ROLES } from './workforce';
 import {
   staffDisplayName, canChooseStaffSpecialty, CAREER_RANKS, careerLevel, careerSalary, getEmployeeTeamSpecialty, SPECIALTY_BONUS,
@@ -27,7 +28,7 @@ function pointOutputSummary(output: RoleAllocation): string {
 function periodicNamespaces(state: Readonly<GameState>): Set<string> {
   const namespaces = new Set<string>();
   for (const companyId of Object.keys(state.slices.company.companies)) {
-    for (const suffix of ['overhead', 'cloud-rent', 'owned-fixed', 'owned-variable']) namespaces.add(`${companyId}:${suffix}`);
+    for (const suffix of ['overhead', 'cloud-rent', 'owned-fixed', 'owned-variable', 'loan-repayment']) namespaces.add(`${companyId}:${suffix}`);
   }
   for (const member of Object.values(state.slices.company.staff)) namespaces.add(`${member.id}:payroll`);
   for (const product of Object.values(state.slices.products.offers)) namespaces.add(`invoice:${product.id}`);
@@ -47,13 +48,17 @@ function periodicWeek(factId: string, namespaces: ReadonlySet<string>): number |
 export function createCompanyModule(content: GameContent): DomainModule {
   return {
     id: 'company', owns: ['company'],
-    commandKinds: ['rename_company', 'hire_staff', 'specialize_staff', 'specialize_team', 'dismiss_staff', 'assign_founder', 'set_staff_allocation'],
+    commandKinds: ['take_emergency_loan', 'rename_company', 'hire_staff', 'specialize_staff', 'specialize_team', 'dismiss_staff', 'assign_founder', 'set_staff_allocation'],
     validateCommand(state, command) {
       const record = state.slices.company.companies[command.companyId];
       if (!record) return rejection('UNKNOWN_COMPANY', 'The company does not exist.');
-      if (record.arrearsCents > 0) return rejection('ARREARS', 'Company changes are paused while bills are unpaid.');
+      if (operationsSuspended(state, command.companyId)) return rejection(isBankrupt(record) ? 'BANKRUPT' : 'ARREARS', isBankrupt(record) ? BANKRUPT_MESSAGE : 'Company changes are paused while bills are unpaid.');
       const payload = command.payload;
       switch (payload.kind) {
+        case 'take_emergency_loan': {
+          const blocker = emergencyLoanBlocker(state, command.companyId);
+          return blocker ? rejection(record.arrearsCents > 0 ? 'ALREADY_ACTIVE' : 'NOT_READY', blocker) : undefined;
+        }
         case 'rename_company':
           if (typeof payload.name !== 'string' || !payload.name.trim() || payload.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) {
             return rejection('INVALID_NAME', 'Use a company name between 1 and 48 characters.');
@@ -144,6 +149,11 @@ export function createCompanyModule(content: GameContent): DomainModule {
             summary: `Dismissal costs ${formatMoney(salary * 2)}. Point output and the ${formatMoney(salary)} weekly salary end next week.` };
         }
       }
+      if (payload.kind === 'take_emergency_loan') {
+        const terms = emergencyLoanTerms(state as GameState, content, command.companyId);
+        return { upfrontCostCents: 0, weeklyCostDeltaCents: terms.weeklyPaymentCents,
+          summary: `Borrow ${formatMoney(terms.principalCents)} next week to cover the unpaid bills and about four weeks of costs. Repay ${formatMoney(terms.weeklyPaymentCents)} a week for ${terms.termWeeks} weeks, ${formatMoney(terms.totalRepaidCents)} in total.` };
+      }
       if (usesPassiveWorkforce(state, command.companyId) && (payload.kind === 'assign_founder' || payload.kind === 'set_staff_allocation')) {
         return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'Your team contributes automatically to active work.' };
       }
@@ -169,6 +179,14 @@ export function createCompanyModule(content: GameContent): DomainModule {
         return { messages: [{ category: 'command', companyId: command.companyId, message: 'Your team contributes automatically to active work.' }] };
       }
       switch (payload.kind) {
+        case 'take_emergency_loan': {
+          // The amount is fixed here, from the bills as they stand when the loan is drawn.
+          const terms = emergencyLoanTerms(state as GameState, content, command.companyId);
+          next.companies[command.companyId].loan = { takenWeek: state.week, principalCents: terms.principalCents, weeklyPaymentCents: terms.weeklyPaymentCents, remainingCents: terms.totalRepaidCents };
+          return { updates: { company: next },
+            facts: [{ id: `emergency-loan:${command.id}`, companyId: command.companyId, week: state.week, sourceId: command.id, category: 'financing', amountCents: terms.principalCents, label: 'Emergency loan', kind: 'receipt' }],
+            messages: [{ category: 'finance', companyId: command.companyId, message: `Emergency loan of ${formatMoney(terms.principalCents)} received. Repayments of ${formatMoney(terms.weeklyPaymentCents)} a week start next week.` }] };
+        }
         case 'rename_company':
           next.companies[command.companyId].name = payload.name.trim();
           return { updates: { company: next }, messages: [{ category: 'command', companyId: command.companyId, message: `Company renamed to ${payload.name.trim()}.` }] };
@@ -216,7 +234,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
       const next = structuredClone(state.slices.company);
       const remaining: Record<string, RoleAllocation> = {};
       for (const id of Object.keys(next.companies)) {
-        const { capacity, founderOutput } = state.slices.company.companies[id].arrearsCents > 0
+        const { capacity, founderOutput } = operationsSuspended(state, id)
           ? { capacity: emptyRoleAllocation(), founderOutput: emptyRoleAllocation() }
           : getWeeklyStaffSupply(state, id, context.week, context.resources.requests);
         remaining[id] = { ...capacity };
@@ -259,6 +277,12 @@ export function createCompanyModule(content: GameContent): DomainModule {
           id: `${company.id}:overhead:${context.week}`, companyId: company.id, week: context.week, sourceId: 'founder-and-basic-overhead',
           category: 'overhead', amountCents: content.opening.overheadCentsPerWeek, label: 'Founder draw and basic overhead', kind: 'expense',
         }));
+        for (const company of Object.values(state.slices.company.companies)) {
+          const loan = company.loan;
+          if (!loan || loan.remainingCents <= 0 || loan.takenWeek >= context.week) continue;
+          facts.push({ id: `${company.id}:loan-repayment:${context.week}`, companyId: company.id, week: context.week, sourceId: 'emergency-loan',
+            category: 'financing', amountCents: Math.min(loan.weeklyPaymentCents, loan.remainingCents), label: 'Emergency loan repayment', kind: 'expense' });
+        }
         for (const member of Object.values(state.slices.company.staff)) {
           const role = content.staff.find(definition => definition.id === member.role)!;
           if (role.weeklyCents === 0) continue;
@@ -292,13 +316,47 @@ export function createCompanyModule(content: GameContent): DomainModule {
             company.cashCents -= paidCents;
             company.lastWeek.cashChangeCents = checkedAdd(company.lastWeek.cashChangeCents, -paidCents);
             company.arrearsCents = checkedAdd(company.arrearsCents, unpaidCents);
-            if (fact.category !== 'capital') {
+            if (fact.category !== 'capital' && fact.category !== 'financing') {
               company.totalOperatingExpenseCents = checkedAdd(company.totalOperatingExpenseCents, fact.amountCents);
               company.lastWeek.operatingExpenseCents = checkedAdd(company.lastWeek.operatingExpenseCents, fact.amountCents);
             }
           }
           next.postedFacts[fact.id] = true;
           next.ledger.push({ ...fact, paidCents, unpaidCents });
+        }
+        // Loan repayments, old unpaid bills, and the recovery window. Only the player has a
+        // window; a rival with unpaid bills stops operating, as before.
+        const crisisMessages: NonNullable<DomainResult['messages']> = [];
+        for (const company of Object.values(next.companies)) {
+          const repayment = context.facts.find(fact => fact.id === `${company.id}:loan-repayment:${context.week}`);
+          if (company.loan && repayment) {
+            company.loan.remainingCents = Math.max(0, company.loan.remainingCents - repayment.amountCents);
+            if (company.loan.remainingCents === 0) { delete company.loan; if (company.id === state.playerCompanyId) crisisMessages.push({ category: 'finance', companyId: company.id, message: 'The emergency loan is fully repaid.' }); }
+          }
+          if (company.id !== state.playerCompanyId) continue;
+          const settledCents = Math.min(company.cashCents, company.arrearsCents);
+          if (settledCents > 0) {
+            // Cash left after this week's bills pays down the older unpaid ones.
+            company.cashCents -= settledCents; company.arrearsCents -= settledCents;
+            company.lastWeek.cashChangeCents = checkedAdd(company.lastWeek.cashChangeCents, -settledCents);
+            // No ledger line: those bills are already in the ledger from the week they were
+            // charged, marked unpaid. The journal records that they are now settled.
+            crisisMessages.push({ category: 'finance', companyId: company.id, message: `${formatMoney(settledCents)} of earlier unpaid bills paid.` });
+          }
+          if (company.arrearsCents > 0) {
+            if (!company.crisis) {
+              company.crisis = { sinceWeek: context.week, deadlineWeek: context.week + CRISIS_WEEKS };
+              crisisMessages.push({ category: 'finance', companyId: company.id, message: `Cash crisis: ${formatMoney(company.arrearsCents)} of bills went unpaid. You have until the end of Week ${company.crisis.deadlineWeek} to clear them by cutting costs or borrowing. Operations continue meanwhile.` });
+            } else if (context.week >= company.crisis.deadlineWeek) {
+              company.bankruptWeek = context.week;
+              crisisMessages.push({ category: 'finance', companyId: company.id, message: `${formatMoney(company.arrearsCents)} of bills were still unpaid when the recovery window closed. ${BANKRUPT_MESSAGE}` });
+            } else {
+              crisisMessages.push({ category: 'finance', companyId: company.id, message: `Cash crisis: ${formatMoney(company.arrearsCents)} still unpaid. ${company.crisis.deadlineWeek - context.week} week${company.crisis.deadlineWeek - context.week === 1 ? '' : 's'} left to clear it.` });
+            }
+          } else if (company.crisis) {
+            delete company.crisis;
+            crisisMessages.push({ category: 'finance', companyId: company.id, message: 'The unpaid bills are cleared and the cash crisis is over.' });
+          }
         }
         next.ledger = next.ledger.slice(-200);
         const agentJobs = Object.values(state.slices.agents.jobs);
@@ -329,8 +387,8 @@ export function createCompanyModule(content: GameContent): DomainModule {
           const points = rank.primaryBonus * (team ? TEAM_SPECIALTIES[team].outputPercent / 100 : 1);
           return { category: 'project' as const, companyId: member.companyId, message: `${staffDisplayName(member)} (${definition.name}) reached ${rank.name}. Starting next week, +${points} ${WORK_POINT_LABELS[member.role]} points and ${formatMoney(careerSalary(member, definition.weeklyCents, team))} weekly pay.${canChooseStaffSpecialty(member) ? ' Choose a specialty in Team output.' : ''}` };
         });
-        return { updates: { company: next }, messages: [...promotions, { category: 'finance', message: company.arrearsCents > 0
-          ? 'Unpaid expenses recorded. The company clock has stopped.'
+        return { updates: { company: next }, messages: [...promotions, ...crisisMessages, { category: 'finance', message: company.arrearsCents > 0
+          ? `Week ${context.week} settled with ${formatMoney(company.arrearsCents)} unpaid.`
           : `Week ${context.week} settled: ${formatMoney(company.lastWeek.revenueCents)} earned revenue and ${formatMoney(company.lastWeek.operatingExpenseCents)} expenses.` }] };
       },
     },

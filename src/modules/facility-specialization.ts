@@ -10,6 +10,7 @@ import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { getComputePools, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, getRackCapacity, getSiteEnvelope, getSiteOperatingStaff, hasFastFabric, poolSupportsWorkload } from './compute-pools';
 import { getRegionalSiteTerms } from '../content/facility-regions';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const FACILITY_SPECIALIZATION_COMMANDS = ['start_facility_specialization', 'set_facility_specialization_paused'] as const;
 export const facilitySpecializationWorkId = (id: string) => 'facility-specialization-work:' + id;
@@ -52,7 +53,7 @@ export function validateFacilitySpecializationCommand(state: Readonly<GameState>
   const shape = facilitySpecializationCommandShapeReason(command.payload); if (shape) return reject(shape, 'INVALID_COMMAND');
   const p = command.payload as Wave28FacilityCommand, company = state.slices.company.companies[command.companyId];
   if (!company) return reject('This company does not exist.', 'UNKNOWN_COMPANY');
-  if (company.arrearsCents > 0) return reject('This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.', 'ARREARS');
+  if (operationsSuspended(state, company.id)) return reject('This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.', 'ARREARS');
   if (p.kind === 'start_facility_specialization') {
     if (!facilitySpecializationResearchReady(state, command.companyId)) return reject('Complete paid Facility specialization S5 before funding a site profile.');
     const site = state.slices.compute.facilities[p.facilityId];
@@ -121,7 +122,7 @@ export function facilitySpecializationCommit(_state: Readonly<GameState>, contex
 
 export function facilitySpecializationRequests(state: Readonly<GameState>): WorkRequest[] {
   return records(state.slices.compute).filter(project => project.status === 'building' && !project.paused
-    && state.slices.company.companies[project.companyId].arrearsCents === 0).map(project => {
+    && !operationsSuspended(state, project.companyId)).map(project => {
     const work = project.requiredWork - project.completedWork;
     return { id: facilitySpecializationWorkId(project.id), companyId: project.companyId, taskId: project.id,
       category: 'development', normalizedWorkCUw: work, memoryMU: work ? project.requiredMemory : 0,
@@ -134,7 +135,7 @@ export function advanceFacilitySpecializations(state: Readonly<GameState>, conte
   for (const project of records(compute)) {
     project.lastProgress = 0;
     if (project.status !== 'building' || project.paused) continue;
-    if (state.slices.company.companies[project.companyId].arrearsCents) { project.lastBottleneck = 'Unpaid bills; specialization work is suspended.'; continue; }
+    if (operationsSuspended(state, project.companyId)) { project.lastBottleneck = 'Unpaid bills; specialization work is suspended.'; continue; }
     const requestId = facilitySpecializationWorkId(project.id), grant = context.resources.computeGrants.find(item => item.requestId === requestId);
     const staff = context.resources.staffGrants.find(item => item.requestId === requestId)?.grants.find(item => item.role === 'infrastructure')?.staffWeeks ?? 0;
     const work = grant?.hardwareEffectiveCUw ?? 0, physical = grant?.physicalCUw ?? 0;

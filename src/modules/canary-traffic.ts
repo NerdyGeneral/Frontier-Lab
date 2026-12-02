@@ -12,6 +12,7 @@ import { behaviorMeter, executionErrorBps, requestMeter } from './product-models
 import { meteredBill } from './products';
 import type { productDemand } from './products';
 import { blendWorkloadMeasures, getProductWorkloadMeasure, workloadErrorBps } from './product-workloads';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export type CanaryDemand = ReturnType<typeof productDemand>;
 export interface CanaryTrafficPlan {
@@ -32,7 +33,7 @@ export function canaryForTraffic(state: Readonly<GameState>, productId: string, 
 export function getCanaryTrafficPlan(state: Readonly<GameState>, product: ProductOffer, demand: CanaryDemand,
   content: GameContent, week: number): CanaryTrafficPlan | null {
   const canary = canaryForTraffic(state, product.id, week);
-  if (!canary || product.status !== 'active' || state.slices.company.companies[product.companyId].arrearsCents) return null;
+  if (!canary || product.status !== 'active' || operationsSuspended(state, product.companyId)) return null;
   const source = state.slices.models.versions[canary.sourceModelId], candidate = state.slices.models.versions[canary.candidateModelId];
   const sourceMeter = requestMeter(source, canary.features), candidateMeter = requestMeter(candidate, canary.features);
   const candidateBudgetBeforeCUw = Math.max(0, canary.budgetCUw - canary.consumedWorkCUw);

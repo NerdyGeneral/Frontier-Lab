@@ -23,6 +23,7 @@ import { AI_SYSTEM_RESEARCH, AI_SYSTEM_RESEARCH_GROUPS, AI_SYSTEM_RESEARCH_IDS }
 import { useModelWorkspace } from './model-workspace-context';
 import { developmentGoalName, developmentGoalResearch } from './development-goals';
 import { humanizeDesignRequirement } from './model-design-insights';
+import { BANKRUPT_MESSAGE, CRISIS_COMMAND_MESSAGE, inCashCrisis, isBankrupt, operationsSuspended } from '../core/cash-crisis';
 
 export interface StudioResearchTreeProps {
   game: GameState;
@@ -98,8 +99,8 @@ export function getStudioResearchTreeNodes(game: GameState): TreeNode[] {
     let gate: string | null = null;
     if (!item.project && item.status !== 'complete' && !queued) {
       const command = { id: 'preview', companyId, issuedForWeek: game.week + 1, payload: { kind: 'start_research', researchId: item.id } as const };
-      gate = company.arrearsCents > 0
-        ? 'Unpaid bills have stopped the lab. You can review this run, download your save, or start a new lab.'
+      gate = isBankrupt(company) ? BANKRUPT_MESSAGE
+        : inCashCrisis(game, companyId) ? CRISIS_COMMAND_MESSAGE
         : validateResearchCommand(game, command, CONTENT)?.message
           ?? (item.feeCents > uncommittedCash ? 'You need more available cash. Other queued choices have already set some aside.' : null);
     }
@@ -116,7 +117,7 @@ export function getStudioResearchCapacity(game: GameState): ResearchCapacity {
     roles: Object.fromEntries(STAFF_ROLES.map(role => [role, getAvailableRoleCapacity(game, companyId, role)])) as RoleAllocation,
     pools: getCompatibleComputePools(game, companyId, { category: 'research', workloadKind: 'general' }, CONTENT),
     researchCU: game.slices.compute.fleets[companyId]?.allocation.research ?? 0,
-    suspended: game.slices.company.companies[companyId].arrearsCents > 0,
+    suspended: operationsSuspended(game, companyId),
   };
 }
 

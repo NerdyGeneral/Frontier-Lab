@@ -14,6 +14,7 @@ import { ActionControl } from './components';
 import { ChipSuccessorWorkbench } from './chips-panel';
 import { WorkspaceTabs } from './workspace-views';
 import { RegionalExpansionMap } from './regional-expansion-map';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export interface StudioCampusProps {
   game: GameState;
@@ -74,7 +75,7 @@ function ProfileProject({ project, game, canAct, onQueue }: Pick<StudioCampusPro
   const id = useId().replaceAll(':', '');
   const [view, setView] = useState<'progress' | 'resources'>('progress');
   const latest = project.grants.at(-1);
-  const progressing = project.status === 'building' && !project.paused && game.slices.company.companies[project.companyId].arrearsCents === 0;
+  const progressing = project.status === 'building' && !project.paused && !operationsSuspended(game, project.companyId);
   const staffProgress = progressing && latest?.week === game.week && latest.grantedStaff > 0 && project.completedStaff < project.requiredStaff;
   const calendarOnly = progressing && project.completedStaff === project.requiredStaff && project.completedWork === project.requiredWork && project.elapsedWeeks < project.requiredWeeks;
   return <section className="campus-card campus-retrofit-workspace" aria-labelledby={'campus-project-' + project.id}>

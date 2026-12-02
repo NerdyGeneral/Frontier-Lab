@@ -179,7 +179,7 @@ export function previewStudioPlan(state: GameState, draft: StudioPlanDraft, cont
       else if (request.grantedWork < request.requestedWork) preview.warnings.push(`${request.label}: ${request.reason || 'The next-week service workload is not fully covered.'}`);
     }
     if (proposed.view.workforce.onboarding) preview.warnings.push(`${proposed.view.workforce.onboarding} employee(s) will still be onboarding next week. Their pay starts before they can work.`);
-    if (proposed.view.arrearsCents > 0) preview.warnings.push('You would run out of cash next week. Hiring, wages and rent cost more than you have, so the game would pause with unpaid bills.');
+    if (proposed.view.arrearsCents > 0) preview.warnings.push('You would run out of cash next week. Hiring, wages and rent cost more than you have, which would start a cash crisis: four weeks to clear the unpaid bills before the run ends.');
     preview.valid = true;
   } catch (error) { preview.reason = error instanceof Error ? error.message : 'The plan could not be projected.'; }
   return freezeDeep(preview);

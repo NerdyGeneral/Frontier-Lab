@@ -19,12 +19,13 @@ import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { COMMAND_KINDS, assertCommandShape } from './command-shape';
 import { STUDIO_PLAN_CONFLICT_KINDS } from '../contracts/wave25-studio';
-import { getWeeklyBaseCost, reservedCash } from './selectors';
+import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from './selectors';
 import { drawOnce } from './random';
 import { knownValid, rememberValid, strictEngine } from './engine-mode';
+import { BANKRUPT_MESSAGE, CRISIS_COMMAND_MESSAGE, crisisAllows, inCashCrisis, isBankrupt } from './cash-crisis';
 import { canReuseReadSnapshot, createReadSnapshot } from './read-snapshot';
 import { collectResourceResult } from './resources';
-import { assertSerializableStateValue, validateState as validateStateAgainst } from './validation';
+import { assertQueuedCommand, assertSerializableStateValue, validateState as validateStateAgainst } from './validation';
 
 class EngineError extends Error { code: Rejection['code']; constructor(code: Rejection['code'], message: string) { super(message); this.code = code; } }
 const reason = (e: unknown): Rejection => ({ code: e instanceof EngineError ? e.code : 'INVARIANT_FAILED', message: e instanceof Error ? e.message : 'The weekly step could not be completed.' });
@@ -78,7 +79,13 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   const malformed = validatePayload(command.payload); if (malformed) return rejected(malformed);
   const planAdmission = developmentStageAdmission(state, command, content, availableCash, pendingDue); if (planAdmission) return rejected(planAdmission);
   if (!Object.hasOwn(state.slices.company.companies, command.companyId)) return rejected({ code: 'UNKNOWN_COMPANY', message: 'The company does not exist.' });
-  if (state.slices.company.companies[command.companyId].arrearsCents) return rejected({ code: 'ARREARS', message: 'The company has unpaid bills. Inspect or export this run, or start a new lab.' });
+  const record = state.slices.company.companies[command.companyId];
+  if (isBankrupt(record)) return rejected({ code: 'BANKRUPT', message: BANKRUPT_MESSAGE });
+  // The player keeps acting through a cash crisis, but only to cut costs or raise cash.
+  // A rival with unpaid bills still stops entirely.
+  const crisis = inCashCrisis(state, command.companyId);
+  if (record.arrearsCents > 0 && !crisis) return rejected({ code: 'ARREARS', message: 'The company has unpaid bills and its operations are suspended.' });
+  if (crisis && !crisisAllows(command.payload, state, command.companyId)) return rejected({ code: 'ARREARS', message: CRISIS_COMMAND_MESSAGE });
   if (STUDIO_PLAN_CONFLICT_KINDS.includes(command.payload.kind)) {
     const conflict = state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId
       && STUDIO_PLAN_CONFLICT_KINDS.includes(other.payload.kind)
@@ -101,6 +108,9 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   const authorizedStage = developmentPlanForCommand(state, command.id)?.steps.find(step => step.commandId === command.id);
   if (authorizedStage && authorizedStage.feeCents !== quote.upfrontCostCents) return rejected({ code: 'NOT_READY', message: 'The stage fee changed after scheduling. Review the plan limits and resume to use the new quote.' });
   const available = availableCash ?? state.slices.company.companies[command.companyId].cashCents - reservedCash(state, command.companyId);
+  // In a crisis there is no cash by definition, and the allowed commands are the way
+  // out. Their one-off costs, such as severance, join the unpaid bills at settlement.
+  if (crisis) return { quote };
   if (quote.upfrontCostCents > available) return { quote, rejection: { code: 'INSUFFICIENT_FUNDS', message: 'There is not enough uncommitted cash for this action. Queued fees already reserve part of your funds.' } };
   return { quote };
 }
@@ -167,7 +177,10 @@ export function previewCommand(state: GameState, payload: CommandPayload, conten
   const command = { id: 'preview', companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload };
   const modules = createDefaultModules(content);
   try { const assessment = assessCommand(state, command, content, modules); r = assessment.rejection; if (!r || r.code === 'INSUFFICIENT_FUNDS') quote = assessment.quote ?? quote; } catch (e) { r = reason(e); }
-  return { accepted: !r, ...(r ? { reason: r } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents: state.slices.company.companies[state.playerCompanyId].cashCents - reservedCash(state) - quote.upfrontCostCents, availableCU: f.cloudCU + f.ownedCU, ...(payload.kind === 'allocate_compute' ? { allocation: { serving: payload.serving, development: payload.development, research: payload.research } } : {}) };
+  const cashAfterCommitmentsCents = state.slices.company.companies[state.playerCompanyId].cashCents - reservedCash(state) - quote.upfrontCostCents;
+  // Known bills only: current costs, queued increases and this action's own weekly cost. Revenue is not assumed.
+  const leavesBillsUnpaid = !r && !inCashCrisis(state) && cashAfterCommitmentsCents - getKnownWeeklyBaseCost(state, content) - Math.max(0, quote.weeklyCostDeltaCents) < 0;
+  return { accepted: !r, ...(r ? { reason: r } : {}), ...(leavesBillsUnpaid ? { leavesBillsUnpaid } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents, availableCU: f.cloudCU + f.ownedCU, ...(payload.kind === 'allocate_compute' ? { allocation: { serving: payload.serving, development: payload.development, research: payload.research } } : {}) };
 }
 export function submitCommand(state: GameState, payload: CommandPayload, content: GameContent = CONTENT, explicitId?: string): SubmitResult {
   try {
@@ -186,6 +199,7 @@ export function submitCommand(state: GameState, payload: CommandPayload, content
     // known to be valid that cannot break an invariant, so the full pass is kept for
     // strict mode and for states of unknown provenance.
     if (!knownValid(state, content)) { const errors = validateState(next, content); if (errors.length) throw new EngineError('INVARIANT_FAILED', errors[0].message); }
+    else { try { assertQueuedCommand(command, next.week); } catch (error) { throw new EngineError('INVARIANT_FAILED', error instanceof Error ? error.message : 'The command is malformed.'); } }
     return { state: rememberValid(next, content), accepted: true, commandId: id };
   } catch (e) { return { state, accepted: false, reason: reason(e) }; }
 }
@@ -317,7 +331,7 @@ export function advanceWeek(state: GameState, content: GameContent = CONTENT, mo
   let failure: unknown;
   try {
     const invalid = knownValid(state, content) ? [] : validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
-    if (state.slices.company.companies[state.playerCompanyId].arrearsCents > 0) return { state, accepted: false, reason: { code: 'ARREARS', message: 'The clock is paused because expenses are unpaid. Export or restart this run.' } };
+    if (isBankrupt(state.slices.company.companies[state.playerCompanyId])) return { state, accepted: false, reason: { code: 'BANKRUPT', message: BANKRUPT_MESSAGE } };
     checkModules(modules);
     const due = state.queuedCommands.filter(command => command.issuedForWeek <= state.week + 1 && !Object.hasOwn(state.commandReceipts, command.id));
     const playerDue = due.filter(command => command.companyId === state.playerCompanyId).length;

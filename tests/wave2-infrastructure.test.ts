@@ -15,6 +15,7 @@ import { getComputePools, getInfrastructureBaseCost, getInfrastructureOperatingS
 import { getInfrastructureView, getRegionalFacilityForecast } from '../src/modules/infrastructure';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
+import { makeBankrupt } from './fixtures/bankrupt';
 
 const U = RESOURCE_SCALE;
 const fleet = (state: GameState) => state.slices.compute.fleets[state.playerCompanyId];
@@ -276,7 +277,7 @@ test('W2-INFRA-10: sparse requests without installed fabric stay blocked and ins
   ], observed)]);
   assert.equal(observed.frame!.computeGrants.find(item => item.requestId === 'future-fabric')!.physicalCUw, 0);
   assert.match(fleet(state).lastBottleneck, /fast fabric/);
-  state.slices.company.companies[state.playerCompanyId].arrearsCents = 100;
+  makeBankrupt(state);
   const computeOwner = createComputeModule(CONTENT), request = work(state, 'unpaid-work');
   const result = computeOwner.grantResources!(state, { week: state.week, phase: 'reserve', content: CONTENT, facts: [], resources: { requests: [request], computeGrants: [], staffGrants: [] }, random: { draw: () => 0 } });
   assert.equal(result.computeGrants![0].physicalCUw, 0); assert.equal(result.computeGrants![0].memoryMU, 0);

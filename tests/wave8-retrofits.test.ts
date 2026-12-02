@@ -19,6 +19,7 @@ import { mulDiv } from '../src/core/math';
 import { getComputePools, getInfrastructureBaseCost, getInfrastructureOperatingStaff, getSiteEnvelope, infrastructureOperationsId } from '../src/modules/compute-pools';
 import { advanceFacilityRetrofits, getActiveFacilityRetrofitEffects, getFacilityRetrofitsView, validateFacilityRetrofitCommand } from '../src/modules/facility-retrofits';
 import { emptyRoleAllocation } from '../src/modules/workforce';
+import { makeBankrupt } from './fixtures/bankrupt';
 
 const company = (state: GameState) => state.slices.company.companies[state.playerCompanyId];
 const fleet = (state: GameState) => state.slices.compute.fleets[state.playerCompanyId];
@@ -186,7 +187,7 @@ test('W8-F05: ownership, availability, research chronology, cash and arrears con
   assert.match(validateFacilityRetrofitCommand(unresearched, command())?.message ?? '', /research/i);
   const poor = structuredClone(run.state); company(poor).cashCents = 1_799_999;
   assert.equal(submitCommand(poor, command().payload).reason?.code, 'INSUFFICIENT_FUNDS');
-  const indebted = structuredClone(run.state); company(indebted).arrearsCents = 1;
+  const indebted = structuredClone(run.state); makeBankrupt(indebted);
   assert.equal(validateFacilityRetrofitCommand(indebted, command())?.code, 'ARREARS');
 });
 
@@ -253,7 +254,7 @@ test('W8-F08: import validation rejects free, duplicate, backdated and premature
 
 test('W8-F09: insolvent work cannot advance and completed projects cannot be paused or purchased twice', () => {
   const { run, siteId } = fundedSite(), id = run.start(siteId, 'power-feed'); run.step();
-  const indebted = structuredClone(run.state); company(indebted).arrearsCents = 1;
+  const indebted = structuredClone(run.state); makeBankrupt(indebted);
   const compute = structuredClone(indebted.slices.compute), before = { ...compute.facilityRetrofits![id] };
   advanceFacilityRetrofits(indebted, { week: indebted.week + 1, phase: 'execute', content: CONTENT, facts: [],
     resources: { requests: [], computeGrants: [], staffGrants: [] }, random: { draw: () => 0 } }, compute);

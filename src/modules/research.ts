@@ -16,6 +16,7 @@ import { getComputePools } from './compute-pools';
 import { getServingHistoryWeeks } from './chips';
 
 import { applyRivalLicense, applyRivalLicenseProgress, quoteRivalLicense, validateRivalLicense } from './rival-deals';
+import { operationsSuspended } from '../core/cash-crisis';
 
 const implemented = new Set<string>(IMPLEMENTED_RESEARCH_IDS);
 const workId = (id: string) => id + ':work';
@@ -79,7 +80,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
     if (isEvidenceResearch(p.researchId) && content.version !== CONNECTED_COMPANY_CONTENT_VERSION) return { code: 'NOT_READY', message: 'Workload evidence research is unavailable in this historical build.' };
     if (isModelCustomizationResearch(p.researchId) && ![MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) return { code: 'NOT_READY', message: 'This model design discovery is unavailable in this historical build.' };
     if (isAISystemsResearch(p.researchId) && ![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) return { code: 'NOT_READY', message: 'AI systems research is unavailable in this historical build.' };
-    if (company.arrearsCents) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
+    if (operationsSuspended(state, company.id)) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
     const definition = content.research.find(item => item.id === p.researchId);
     if (!definition || !implemented.has(definition.id)) return { code: 'NOT_READY', message: 'This discovery is not available yet.' };
     if (hasResearch(state, command.companyId, definition.id)) return { code: 'NO_IMPROVEMENT', message: 'You already know this method. Put it to work in a data, training, or testing project.' };

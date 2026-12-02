@@ -5,6 +5,7 @@ import type { CommandQuote, ComputeSlice, DomainResult, GameCommand, GameContent
 import type { FacilityRetrofit } from '../contracts/wave8-retrofits';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { checkedAdd, formatMoney, formatUnits } from '../core/math';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const FACILITY_RETROFIT_COMMANDS = ['start_facility_retrofit', 'set_facility_retrofit_paused'] as const;
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -40,7 +41,7 @@ export function getActiveFacilityRetrofitEffects(state: Readonly<GameState>, com
 export function validateFacilityRetrofitCommand(state: Readonly<GameState>, command: GameCommand, _content: GameContent = CONTENT): Rejection | undefined {
   const p = command.payload, company = state.slices.company.companies[command.companyId];
   if (!company) return reject('UNKNOWN_COMPANY', 'This company does not exist.');
-  if (company.arrearsCents > 0) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+  if (operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
   if (p.kind === 'start_facility_retrofit') {
     if (!FACILITY_RETROFITS.some(item => item.kind === p.retrofitKind)) return reject('INVALID_COMMAND', 'Choose a power feed extension or a cooling loop expansion.');
     if (!facilityRetrofitResearchReady(state, command.companyId)) return reject('NOT_READY', 'Research Enterprise operations (R12) before commissioning site extensions.');
@@ -123,7 +124,7 @@ export function facilityRetrofitRequests(state: Readonly<GameState>, _content: G
 export function advanceFacilityRetrofits(state: Readonly<GameState>, context: ModuleContext, compute: ComputeSlice): void {
   for (const project of records(compute)) {
     if (project.status !== 'building' || project.paused) continue;
-    if (state.slices.company.companies[project.companyId].arrearsCents > 0) {
+    if (operationsSuspended(state, project.companyId)) {
       project.lastBottleneck = 'Unpaid bills; extension work is suspended.'; continue;
     }
     const staff = context.resources.staffGrants.find(grant => grant.requestId === workId(project.id))?.grants

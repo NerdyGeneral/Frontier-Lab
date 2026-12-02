@@ -130,17 +130,20 @@ test('W0-E02: ten weeks retain $38,000 before any hiring or revenue systems exis
   assert.equal(company(state).arrearsCents, 0);
 });
 
-test('W0-E03: a real shortfall records unpaid bills without negative cash and blocks optional commands', () => {
+test('W0-E03: a real shortfall records unpaid bills without negative cash and opens a recovery window', () => {
   const lowCash: GameContent = clone(CONTENT);
   lowCash.opening.cashCents = 50_000;
   const state = step(createPlayerOnlyState(lowCash), lowCash);
   assert.equal(company(state).cashCents, 0);
   assert.equal(company(state).arrearsCents, 50_000);
   assert.equal(state.slices.company.ledger.reduce((sum, entry) => sum + entry.unpaidCents, 0), 50_000);
-  const command = submitCommand(state, { kind: 'allocate_compute', serving: 0, development: 0, research: 0 }, lowCash);
+  assert.deepEqual(company(state).crisis, { sinceWeek: state.week, deadlineWeek: state.week + 4 });
+  // New commitments wait; a cut such as lowering allocations is still allowed.
+  const command = submitCommand(state, { kind: 'hire_staff', role: 'ml' }, lowCash);
   assert.equal(command.accepted, false);
   assert.equal(command.reason?.code, 'ARREARS');
   assert.deepEqual(command.state, state);
+  assert.equal(submitCommand(state, { kind: 'allocate_compute', serving: 0, development: 0, research: 0 }, lowCash).accepted, true);
 });
 
 test('W0-E04: phase order is explicit and stable', () => {

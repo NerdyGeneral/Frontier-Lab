@@ -5,6 +5,7 @@ import { formatMoney, formatUnits } from '../core/math';
 import { getCompatibleComputePools } from '../modules/compute-pools';
 import { modelExecutionHints } from '../modules/model-runtime';
 import type { getProductView } from '../modules/products';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const CONSUMER_PRICE_BENCHMARKS = (() => {
   const prices = MARKET_SEGMENTS.filter(segment => segment.market === 'consumer').map(segment => segment.referencePriceCents);
@@ -37,7 +38,7 @@ export function getProductGrowthInsights(state: Readonly<GameState>, current: Re
     ? `${formatMoney(current.contract.weeklyPriceCents)} per account exceeds every consumer segment’s ${formatMoney(CONSUMER_PRICE_BENCHMARKS.minimumCents)}–${formatMoney(CONSUMER_PRICE_BENCHMARKS.maximumCents)} weekly price benchmark. Higher prices reduce trial conversion and add price-related churn.` : null;
   const constraint = product.status === 'paused' ? 'Customer service and new trials are paused for this offer.'
     : product.status === 'deploying' ? 'Finish deployment before this offer can admit trials.'
-      : state.slices.company.companies[companyId].arrearsCents > 0 ? 'Unpaid bills have suspended this company’s operations.'
+      : operationsSuspended(state, companyId) ? 'Unpaid bills have suspended this company’s operations.'
         : recordedConstraint ? `Week ${state.week} serving constraint: ${recordedConstraint}` : memoryConstraint;
   return { newTrials, newSubscribers, departedSubscribers, lastPaidAccounts: lastUsage?.paidAccounts ?? null,
     fulfillmentBps: lastUsage?.fulfillmentBps ?? null, nextWeekSubscribers: current.accounts,

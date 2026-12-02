@@ -63,6 +63,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'requalify_assurance_contract': return 'Update accepted API qualification';
     case 'cancel_assurance_contract': return 'End assured API contract';
     case 'rename_company': return 'Rename company to “' + payload.name + '”';
+    case 'take_emergency_loan': return 'Take the emergency loan';
     case 'allocate_compute': return 'Change compute allocation';
     case 'specialize_staff': return 'Choose career specialty';
     case 'specialize_team': return 'Choose team specialization';
@@ -234,6 +235,7 @@ export function Quote({ preview, queuedWeek, emptyReason, id }: { preview: Previ
     </p>}
     {preview.upfrontCostCents > 0 && <p className="quote-remaining">Cash after planned actions: {formatMoney(preview.cashAfterCommitmentsCents)}</p>}
     <p className={'action-explanation ' + (!preview.accepted ? 'blocked-explanation' : '')}>{preview.reason?.message ?? preview.summary}</p>
+    {preview.leavesBillsUnpaid && <p className="action-explanation quote-shortfall">Careful: with this, your cash would not cover next week’s known bills. Unpaid bills start a cash crisis.</p>}
   </div>;
 }
 

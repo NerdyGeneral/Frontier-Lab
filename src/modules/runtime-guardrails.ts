@@ -18,6 +18,7 @@ import { activeEfficiency } from './product-efficiency';
 import { measureCapturedCalibration, resolveProductRouting } from './calibrated-routing';
 import { bindCalibratedService } from './calibrated-service';
 import { behaviorMeter, executionErrorBps, requestMeter, segmentForProduct } from './product-models';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export const RUNTIME_GUARDRAIL_COMMANDS = ['install_runtime_guardrail', 'set_runtime_guardrail_enabled'] as const;
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -198,7 +199,7 @@ export function validateRuntimeGuardrail(state: Readonly<GameState>, command: Ga
   if (p.kind !== 'install_runtime_guardrail' && p.kind !== 'set_runtime_guardrail_enabled') return reject('INVALID_COMMAND', 'Choose an implemented runtime guardrail action.');
   const company = state.slices.company.companies[command.companyId], product = state.slices.products.offers[p.productId];
   if (!company) return reject('UNKNOWN_COMPANY', 'This company does not exist.');
-  if (company.arrearsCents) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+  if (operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
   if (!product || product.companyId !== command.companyId || !['basic-chat', 'developer-api'].includes(product.kind) || product.status === 'deploying'
     || state.slices.products.deployments[product.deploymentId]?.status !== 'active') return reject('NOT_READY', 'Choose one of your deployed Chat or developer API products. Other delivery channels retain their existing obligations.');
   const current = currentRuntimeGuardrail(state, p.productId);
@@ -261,7 +262,7 @@ export function applyRuntimeGuardrail(state: Readonly<GameState>, command: GameC
 export function runtimeGuardrailRequests(state: Readonly<GameState>): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const item of records(state.slices.products)) {
-    if (item.status !== 'building' || state.slices.company.companies[item.companyId].arrearsCents) continue;
+    if (item.status !== 'building' || operationsSuspended(state, item.companyId)) continue;
     if (item.completedWork < item.requiredWork) requests.push({ id: runtimeGuardrailWorkId(item.id, 'compute'), companyId: item.companyId,
       taskId: item.id, category: 'development', normalizedWorkCUw: Math.min(RULES.maximumWeeklyWork, item.requiredWork - item.completedWork),
       memoryMU: item.memoryMU, priority: RULES.requestPriority, poolId: 'auto', ...modelExecutionHints(state.slices.models.versions[item.binding.primary.modelId]) });
@@ -279,7 +280,7 @@ export function runtimeGuardrailReceiptKey(receipt: Pick<RuntimeGuardrailWorkRec
 export function advanceRuntimeGuardrails(state: Readonly<GameState>, products: ProductsSlice, context: ModuleContext): void {
   for (const item of records(products)) {
     if (item.status !== 'building') continue;
-    if (state.slices.company.companies[item.companyId].arrearsCents) { item.lastBottleneck = 'Unpaid expenses suspend the remaining rollout.'; continue; }
+    if (operationsSuspended(state, item.companyId)) { item.lastBottleneck = 'Unpaid expenses suspend the remaining rollout.'; continue; }
     const grant = context.resources.computeGrants.find(value => value.requestId === runtimeGuardrailWorkId(item.id, 'compute'));
     if (grant?.hardwareEffectiveCUw) {
       const remaining = item.requiredWork - item.completedWork, requested = Math.min(RULES.maximumWeeklyWork, remaining);

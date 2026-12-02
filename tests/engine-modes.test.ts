@@ -70,6 +70,23 @@ test('skipping repeat validation never trusts a state the engine did not produce
   });
 });
 
+test('a malformed command is refused at submission on the fast path too', () => {
+  inMode(false, () => {
+    const first = submitCommand(createInitialState(), { kind: 'rename_company', name: 'Known valid' });
+    assert.ok(first.accepted, first.reason?.message);
+    const state = first.state; // produced by the engine, so its repeat validation is skipped
+    for (const payload of [
+      { kind: 'hire_staff', role: 'wizard' }, { kind: 'set_cloud_capacity', cu: Number.NaN }, { kind: 'rename_company', name: '' },
+      { kind: 'take_emergency_loan', extra: true }, { kind: 'prepare_data' }, { kind: 'allocate_compute', serving: 1.5, development: 0, research: 0 },
+    ]) {
+      const result = submitCommand(state, payload as never, CONTENT);
+      assert.equal(result.accepted, false, JSON.stringify(payload) + ' must be refused');
+      assert.equal(result.state, state);
+    }
+    assert.equal(submitCommand(state, { kind: 'rename_company', name: 'Fine' }, CONTENT, '__proto__').accepted, false);
+  });
+});
+
 test('canonical text is remembered only for records frozen all the way down', () => {
   const record = { b: [1, 2, { c: 'x' }], a: { d: null, e: true } };
   const plain = canonicalStringify(record);

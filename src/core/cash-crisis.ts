@@ -1,0 +1,74 @@
+import type { CommandPayload, CompanyRecord, GameContent, GameState } from '../contracts/types';
+import { checkedAdd } from './math';
+import { getKnownWeeklyBaseCost } from './selectors';
+
+/** Weeks the player has to clear unpaid bills before the run ends. */
+export const CRISIS_WEEKS = 4;
+/** An emergency loan covers the unpaid bills plus this many weeks of known base cost. */
+export const LOAN_RUNWAY_WEEKS = 4;
+/** Repaid in this many weekly instalments. */
+export const LOAN_TERM_WEEKS = 26;
+/** Total repaid, as a percentage of the amount borrowed. */
+export const LOAN_REPAYMENT_PERCENT = 130;
+export const CRISIS_COMMAND_MESSAGE = 'Only cost-cutting and financing are available during a cash crisis. Clear the unpaid bills first.';
+export const BANKRUPT_MESSAGE = 'This company ran out of time to pay its bills and the run has ended. Review or export it, or start a new lab.';
+
+export const isBankrupt = (company: Readonly<CompanyRecord> | undefined): boolean => company?.bankruptWeek !== undefined;
+
+/** The player's company has unpaid bills and is inside its recovery window. */
+export function inCashCrisis(state: Readonly<GameState>, companyId: string = state.playerCompanyId): boolean {
+  const company = state.slices.company.companies[companyId];
+  return companyId === state.playerCompanyId && !!company && company.arrearsCents > 0 && !isBankrupt(company);
+}
+
+/** Whether a company's staff, compute, serving and jobs are stopped.
+ * The player keeps operating through a cash crisis and stops only at bankruptcy.
+ * Rivals keep their earlier rule for now: they stop as soon as a bill goes unpaid. */
+export function operationsSuspended(state: Readonly<GameState>, companyId: string): boolean {
+  const company = state.slices.company.companies[companyId];
+  if (!company) return false;
+  return isBankrupt(company) || (companyId !== state.playerCompanyId && company.arrearsCents > 0);
+}
+
+/** Commands a company in a cash crisis may still give: ones that cut cost, stop
+ * work, sell something, or raise cash. Starting or expanding anything is refused. */
+export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>, companyId: string): boolean {
+  switch (payload.kind) {
+    case 'rename_company': case 'dismiss_staff': case 'set_staff_allocation': case 'assign_founder': case 'allocate_compute':
+    case 'sell_rack_to_rival': case 'license_research_to_rival': case 'stop_release_canary': case 'retire_product':
+    case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan':
+      return true;
+    case 'set_cloud_capacity': return payload.cu <= state.slices.compute.fleets[companyId].cloudCU;
+    case 'set_rack_parked': return payload.parked === true;
+    case 'set_product_efficiency_enabled': case 'set_runtime_guardrail_enabled': return payload.enabled === false;
+    case 'apply_studio_plan': return payload.commands.every(member => crisisAllows(member as CommandPayload, state, companyId));
+    // Ending an assurance contract early can carry a penalty, so it waits for the crisis to end.
+    case 'cancel_assurance_contract': return false;
+    default: {
+      const kind: string = payload.kind;
+      if (kind.startsWith('cancel_')) return true;
+      if (kind.endsWith('_paused')) return (payload as { paused?: unknown }).paused === true;
+      return false;
+    }
+  }
+}
+
+export interface EmergencyLoanTerms { principalCents: number; totalRepaidCents: number; weeklyPaymentCents: number; termWeeks: number }
+/** What the lender offers today. The amount is fixed when the loan is drawn. */
+export function emergencyLoanTerms(state: GameState, content: GameContent, companyId: string = state.playerCompanyId): EmergencyLoanTerms {
+  const company = state.slices.company.companies[companyId];
+  const principalCents = checkedAdd(company.arrearsCents, LOAN_RUNWAY_WEEKS * getKnownWeeklyBaseCost(state, content, { companyId }));
+  const totalRepaidCents = Math.ceil(principalCents * LOAN_REPAYMENT_PERCENT / 100);
+  return { principalCents, totalRepaidCents, weeklyPaymentCents: Math.ceil(totalRepaidCents / LOAN_TERM_WEEKS), termWeeks: LOAN_TERM_WEEKS };
+}
+
+/** Why the emergency loan is unavailable, or null when it can be drawn. */
+export function emergencyLoanBlocker(state: Readonly<GameState>, companyId: string): string | null {
+  const company = state.slices.company.companies[companyId];
+  if (!company) return 'The company does not exist.';
+  if (companyId !== state.playerCompanyId) return 'Emergency loans are offered to the player company only.';
+  if (isBankrupt(company)) return BANKRUPT_MESSAGE;
+  if (company.loan && company.loan.remainingCents > 0) return 'The emergency loan is still being repaid. Only one can be open at a time.';
+  if (company.arrearsCents <= 0) return 'An emergency loan is offered only while bills are unpaid.';
+  return null;
+}

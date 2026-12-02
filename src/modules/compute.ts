@@ -1,3 +1,4 @@
+import { operationsSuspended } from '../core/cash-crisis';
 import { WORK_POINT_LABELS } from './workforce-points';
 import { usesPassiveWorkforce, usesWorkPointProfiles } from './workforce';
 import { RESOURCE_SCALE } from '../contracts/types';
@@ -89,7 +90,7 @@ export function createComputeModule(content: GameContent): DomainModule {
     validateCommand(state, command) {
       const company = state.slices.company.companies[command.companyId], fleet = state.slices.compute.fleets[command.companyId];
       if (!company || !fleet) return rejection('UNKNOWN_COMPANY', 'This company has no compute fleet.');
-      if (company.arrearsCents > 0) return rejection('ARREARS', 'Compute changes are paused while bills are unpaid.');
+      if (operationsSuspended(state, company.id)) return rejection('ARREARS', 'Compute changes are paused while bills are unpaid.');
       const payload = command.payload;
       if ((FACILITY_SPECIALIZATION_COMMANDS as readonly string[]).includes(payload.kind)) return validateFacilitySpecializationCommand(state, command);
       if (payload.kind === 'set_batch_capacity') {
@@ -183,7 +184,7 @@ export function createComputeModule(content: GameContent): DomainModule {
       for (const fleet of Object.values(next.fleets)) {
         fleet.reservedCU = 0; fleet.occupiedMemoryMU = 0; fleet.lastReservedMemoryMU = 0; fleet.lastGrants = []; fleet.lastBottleneck = '';
         const available = getComputePools(state, fleet.companyId, content, context.resources.staffGrants);
-        if (state.slices.company.companies[fleet.companyId].arrearsCents > 0) for (const pool of available) {
+        if (operationsSuspended(state, fleet.companyId)) for (const pool of available) {
           pool.capacityCU = 0; pool.memoryMU = 0; pool.bottleneck = 'Unpaid bills; operations suspended.';
         }
         categories.set(fleet.companyId, { ...fleet.allocation });
@@ -207,7 +208,7 @@ export function createComputeModule(content: GameContent): DomainModule {
           const grantedStaff = staffGrants.get(request.id)?.grants.find(grant => grant.role === request.supervision!.role)?.staffWeeks ?? 0;
           supervisedLimit = Math.min(supervisedLimit, mulDiv(grantedStaff, request.supervision.workPerStaffWeek, RESOURCE_SCALE));
         }
-        const suspended = state.slices.company.companies[request.companyId].arrearsCents > 0;
+        const suspended = operationsSuspended(state, request.companyId);
         const choices = suspended ? [] : compatible.map(budget => placementFor(request, budget, category[request.category], supervisedLimit, content)).filter((value): value is Placement => !!value);
         choices.sort((a, b) => b.effective - a.effective || a.physical - b.physical
           || getPoolWorkCostRate(a.budget.pool, request) - getPoolWorkCostRate(b.budget.pool, request) || a.budget.pool.id.localeCompare(b.budget.pool.id));

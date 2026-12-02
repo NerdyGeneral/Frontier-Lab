@@ -17,6 +17,7 @@ import { infrastructureRequests } from './infrastructure';
 import { productDemand, standardServingRequests } from './products';
 import { hasResearch } from './research';
 import { STAFF_ROLES } from './workforce';
+import { operationsSuspended } from '../core/cash-crisis';
 
 const liveContract = (status: string) => status === 'building' || status === 'ready' || status === 'active';
 
@@ -36,8 +37,10 @@ export function customerCapacityRequests(state: Readonly<GameState>, content: Ga
   // Service suspension must not hide the outstanding customer load. Only the
   // demand-reader sees this copy; the real arrears remain in every grant call.
   const company = state.slices.company.companies[companyId];
-  const demandState = company.arrearsCents > 0 ? { ...state, slices: { ...state.slices, company: { ...state.slices.company,
-    companies: { ...state.slices.company.companies, [companyId]: { ...company, arrearsCents: 0 } } } } } : state;
+  // Forecast demand as if the company were operating, even when it is suspended.
+  const { bankruptWeek: _ended, crisis: _crisis, ...operating } = company;
+  const demandState = operationsSuspended(state, companyId) ? { ...state, slices: { ...state.slices, company: { ...state.slices.company,
+    companies: { ...state.slices.company.companies, [companyId]: { ...operating, arrearsCents: 0 } } } } } : state;
   const publicRequests = standardServingRequests(demandState, content, demandWeek).filter(request => request.companyId === companyId);
   const privateRequests = commercialCapacityRequests(state, companyId);
   const contracts = Object.values(state.slices.products.commercialContracts ?? {}).filter(contract => contract.companyId === companyId && liveContract(contract.status));
@@ -116,7 +119,7 @@ function cloudState(state: Readonly<GameState>, totalCloudCU: number): GameState
 function cloudRemedy(state: Readonly<GameState>, requests: WorkRequest[], staffGrants: StaffGrant[], alreadyFits: boolean, content: GameContent): ForecastCloudPlan {
   const companyId = state.playerCompanyId, fleet = state.slices.compute.fleets[companyId];
   if (alreadyFits) return { additionalCU: 0, additionalRentCents: 0, totalCloudCU: fleet.cloudCU, servingAllocationCU: fleet.allocation.serving, usesSpareAllocation: false, reason: 'Your current serving limit covers this customer demand.' };
-  if (state.slices.company.companies[companyId].arrearsCents > 0) return { additionalCU: null, additionalRentCents: null, totalCloudCU: null, servingAllocationCU: null, usesSpareAllocation: false, reason: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
+  if (operationsSuspended(state, companyId)) return { additionalCU: null, additionalRentCents: null, totalCloudCU: null, servingAllocationCU: null, usesSpareAllocation: false, reason: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
   const compute = createComputeModule(content);
   // Search actual whole-CU choices rather than assuming that a greedy placement
   // across specialized pools is monotone. The authored cloud ceiling bounds this.

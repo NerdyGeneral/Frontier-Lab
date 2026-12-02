@@ -53,6 +53,7 @@ import { assertWave26SyntheticState } from './wave26-synthetic-validation';
 import { assertWave27CanaryState } from './wave27-canary-validation';
 import { assertWave27ApplianceState } from './wave27-appliance-validation';
 import { assertWave28FacilityState } from './wave28-facilities-validation';
+import { CRISIS_WEEKS, LOAN_REPAYMENT_PERCENT } from './cash-crisis';
 
 function fail(message: string): never { throw new Error(message); }
 function integer(v: unknown, label: string, nonnegative = true): void { if (typeof v !== 'number' || !Number.isSafeInteger(v) || (nonnegative && v < 0)) fail(label + ' must be a safe integer in range.'); }
@@ -75,6 +76,17 @@ export function assertSerializableStateValue(v: unknown, depth = 0): void {
   else if (Array.isArray(v)) { if (v.length > 10000) fail('State collection is too large.'); v.forEach(x => assertSerializableStateValue(x, depth + 1)); }
   else if (v && typeof v === 'object') { const entries = Object.entries(v); if (entries.length > 10000) fail('State record is too large.'); for (const [k, x] of entries) { id(k, 'Record key'); assertSerializableStateValue(x, depth + 1); } }
   else if (v === undefined || typeof v === 'function' || typeof v === 'bigint' || typeof v === 'symbol') fail('State contains an unsupported value.');
+}
+/** The checks validateState applies to one queued command on its own: a legal ID,
+ * a future week, a well-formed payload and an integer reservation. Submission runs
+ * these directly, so a malformed command is refused even when the full state pass
+ * is skipped for a state already known to be valid. */
+export function assertQueuedCommand(command: GameState['queuedCommands'][number], week: number): void {
+  id(command.id, 'Command ID');
+  integer(command.issuedForWeek, 'Command week'); if (command.issuedForWeek <= week) fail('A queued command is already overdue.');
+  assertCommandShape(command.payload);
+  if (command.reservedCents !== undefined) integer(command.reservedCents, 'Reserved command cost');
+  assertSerializableStateValue(command);
 }
 export function validateState(state: GameState, content: GameContent): Rejection[] {
   try {
@@ -118,6 +130,20 @@ export function validateState(state: GameState, content: GameContent): Rejection
       for (const v of [c.cashCents, c.arrearsCents, c.founderFte, c.activeStaff, c.earnedRevenueCents, c.totalOperatingExpenseCents]) integer(v, 'Company value');
       integer(c.founderOwnershipBps, 'Ownership'); if (c.founderOwnershipBps > 10000) fail('Ownership exceeds 100%.');
       record(c.lastWeek, 'Weekly totals'); integer(c.lastWeek.revenueCents, 'Weekly revenue'); integer(c.lastWeek.operatingExpenseCents, 'Weekly expense'); integer(c.lastWeek.cashChangeCents, 'Cash change', false);
+      if (c.crisis !== undefined) {
+        record(c.crisis, 'Cash crisis'); integer(c.crisis.sinceWeek, 'Crisis week'); integer(c.crisis.deadlineWeek, 'Crisis deadline');
+        if (key !== state.playerCompanyId || c.arrearsCents <= 0 || c.crisis.sinceWeek > state.week || c.crisis.deadlineWeek !== c.crisis.sinceWeek + CRISIS_WEEKS) fail('Cash crisis record is invalid.');
+      }
+      if (c.bankruptWeek !== undefined) {
+        integer(c.bankruptWeek, 'Bankruptcy week');
+        if (key !== state.playerCompanyId || c.arrearsCents <= 0 || !c.crisis || c.bankruptWeek > state.week || c.bankruptWeek < c.crisis.deadlineWeek) fail('Bankruptcy record is invalid.');
+      }
+      if (c.loan !== undefined) {
+        record(c.loan, 'Emergency loan');
+        for (const v of [c.loan.takenWeek, c.loan.principalCents, c.loan.weeklyPaymentCents, c.loan.remainingCents]) integer(v, 'Emergency loan value');
+        if (key !== state.playerCompanyId || c.loan.takenWeek > state.week || c.loan.remainingCents <= 0 || c.loan.weeklyPaymentCents <= 0
+          || c.loan.remainingCents > Math.ceil(c.loan.principalCents * LOAN_REPAYMENT_PERCENT / 100)) fail('Emergency loan record is invalid.');
+      }
     }
     for (const [key, v] of Object.entries(cs.postedFacts)) { id(key, 'Fact ID'); if (v !== true) fail('Invalid fact receipt.'); }
     const ledgerIds = new Set<string>();

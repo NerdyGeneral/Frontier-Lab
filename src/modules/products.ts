@@ -27,6 +27,7 @@ import { resolveProductRouting } from './calibrated-routing';
 import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT, PRODUCT_WORKLOADS } from '../content/product-workloads';
 import { activePortfolio, blendWorkloadMeasures, createProductWorkloadReceipt, getProductWorkloadMeasure, isProductWorkloadId, productPortfolioShapeRejection, productRetirementObligationReason, validProductName, workloadErrorBps } from './product-workloads';
+import { operationsSuspended } from '../core/cash-crisis';
 
 export function featureConfig(product: ProductOffer): ProductFeatures { return product.features ?? { ...DEFAULT_FEATURES }; }
 export function productWorkloadMeasure(state: Readonly<GameState>, product: ProductOffer) {
@@ -127,7 +128,7 @@ export function productDemand(state: Readonly<GameState>, product: ProductOffer,
   return { contract, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory), segments, retrieval, documentBonusBps, workload };
 }
 export function standardServingRequests(state: Readonly<GameState>, content: GameContent, week: number): WorkRequest[] {
-  return Object.values(state.slices.products.offers).filter(product => product.status === 'active' && !state.slices.company.companies[product.companyId].arrearsCents).flatMap(product => {
+  return Object.values(state.slices.products.offers).filter(product => product.status === 'active' && !operationsSuspended(state, product.companyId)).flatMap(product => {
     const demand = productDemand(state, product, content, week);
     const canary = getCanaryTrafficPlan(state, product, demand, content, week); if (canary) return canary.requests;
     const sharedAdapterMemory = adapterSharingSpec(state, product.id, content);

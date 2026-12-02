@@ -4,6 +4,7 @@ import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { ASSURANCE_BY_ID } from '../content/wave13-assurance';
 import { getKnownWeeklyBaseCost } from './selectors';
 import { getMarketOpportunityView } from '../modules/market-opportunities';
+import { BANKRUPT_MESSAGE, isBankrupt } from './cash-crisis';
 
 export interface DecisionClockPolicy {
   cashReserveCents: number;
@@ -26,7 +27,8 @@ export interface DecisionStop { reason: string; target: string }
 export function decisionCashGuard(state: GameState, policy: DecisionClockPolicy, content: GameContent = CONTENT): DecisionStop | null {
   const company = state.slices.company.companies[state.playerCompanyId];
   const reserved = state.queuedCommands.filter(c => c.companyId === state.playerCompanyId).reduce((n, c) => n + (c.reservedCents ?? 0), 0);
-  if (company.arrearsCents) return { reason: 'This run has ended with unpaid bills. Review or export the company before starting a new lab.', target: '#save' };
+  if (isBankrupt(company)) return { reason: BANKRUPT_MESSAGE, target: '#save' };
+  if (company.arrearsCents) return { reason: 'Your company is in a cash crisis. Clear the unpaid bills, by cutting costs or borrowing, before running ahead.', target: '#business' };
   if (company.cashCents - reserved - getKnownWeeklyBaseCost(state, content) < policy.cashReserveCents)
     return { reason: 'Queued spending and current or scheduled higher bills could cross your cash reserve. Pending savings count after they apply. Review the budget or adjust the decision-run reserve.', target: '#business' };
   return null;
@@ -79,7 +81,8 @@ export function decisionRunPreview(state: GameState, policy: DecisionClockPolicy
 export function nextDecisionStop(before: GameState, after: GameState, policy: DecisionClockPolicy, startedWeek: number): DecisionStop | null {
   const owner = after.playerCompanyId;
   const company = after.slices.company.companies[owner];
-  if (company.arrearsCents) return { reason: 'This run has ended with unpaid bills. Review or export the company before starting a new lab.', target: '#save' };
+  if (isBankrupt(company)) return { reason: BANKRUPT_MESSAGE, target: '#save' };
+  if (company.arrearsCents) return { reason: `Cash crisis: bills are unpaid. You have until the end of Week ${company.crisis?.deadlineWeek ?? after.week} to clear them.`, target: '#business' };
   if (company.cashCents < policy.cashReserveCents) return { reason: 'Cash reached your decision-run reserve. Review company spending.', target: '#business' };
   const plan = Object.values(after.slices.models.developmentPlans ?? {}).find(p => ['review', 'blocked'].includes(p.status) && before.slices.models.developmentPlans?.[p.id]?.status !== p.status);
   if (plan) return { reason: `${plan.name}: ${plan.message}`, target: '#development-plans' };

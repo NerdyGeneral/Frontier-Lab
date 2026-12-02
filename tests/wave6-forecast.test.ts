@@ -16,6 +16,7 @@ import { productDemand, standardServingRequests } from '../src/modules/products'
 import { capacityForecastAvailability, getCapacityForecast } from '../src/modules/capacity-forecast';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
+import { makeBankrupt } from './fixtures/bankrupt';
 
 // These isolated capacity fixtures are deliberately authored service snapshots.
 // Campaign acceptance remains in the separate command-driven acceptance suites.
@@ -204,7 +205,7 @@ test('W6-C07: current operations coverage limits owned pools; future equipment a
 });
 
 test('W6-C08: suspended service still exposes owed demand, and invalid assumptions never alter the company', () => {
-  const state = service('basic-chat', 100, 4); state.slices.company.companies[state.playerCompanyId].arrearsCents = 100;
+  const state = service('basic-chat', 100, 4); makeBankrupt(state);
   const before = JSON.stringify(state), row = first(state);
   assert.equal(row.requestedWorkCUw, productDemand(state, state.slices.products.offers.service, CONTENT, state.week + 1).paidWork);
   assert.ok(row.requestedWorkCUw > 0); assert.equal(row.grantedWorkCUw, 0); assert.equal(row.computeFits, false);
