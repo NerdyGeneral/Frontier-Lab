@@ -12,6 +12,9 @@ import {
 } from '../src/persistence/studio-results';
 import type { ResultsEnvelope, ResultsPersistence, ResultIdentity, SavedByteBinding } from '../src/persistence/studio-results';
 
+/** The form the browser stores: compressed whenever that is smaller. */
+const storedForm = (state: Parameters<typeof serializeState>[0]) => serializeState(state, undefined, { compress: true });
+
 const A = 'training:run-a:1', B = 'evaluation:report-b:2', C = 'research:receipt-c:3';
 const entry = (key: string, week: number): ResultIdentity => ({ key, week });
 const digest = (text: string): SavedByteBinding => ({ algorithm: 'SHA-256', digest: createHash('sha256').update(text).digest('hex'), byteLength: Buffer.byteLength(text) });
@@ -211,7 +214,7 @@ test('30C-RP14 primary read/write receipts expose exact successful bytes while p
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window'), storage = new MemoryStorage();
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } });
   try {
-    const game = createInitialState(), raw = serializeState(game);
+    const game = createInitialState(), raw = storedForm(game);
     assert.deepEqual(writeBrowserSnapshot(game), { ok: true });
     const read = readBrowserSnapshotWithBytes(); assert.equal(read.kind, 'loaded');
     if (read.kind !== 'loaded') throw new Error('Expected loaded snapshot');

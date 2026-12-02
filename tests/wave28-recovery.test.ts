@@ -6,12 +6,15 @@ import { createInitialState, deserializeState, serializeState } from '../src/cor
 import { browserRecoveryOptions, readBrowserRecovery, writeBrowserSnapshot, RecoveryArchiveError, PREVIOUS_KEY, SAVE_KEY } from '../src/persistence/wave0-browser';
 import { decodeRecoveryArchive, encodeRecoveryArchive, RECOVERY_ARCHIVE_PREFIX } from '../src/persistence/recovery-codec';
 
+/** The form the browser stores: compressed whenever that is smaller. */
+const storedForm = (state: Parameters<typeof serializeState>[0]) => serializeState(state, undefined, { compress: true });
+
 const PRIMARY = SAVE_KEY, ORIGINAL = 'frontier-lab.content027.original', PREVIOUS = PREVIOUS_KEY;
 const OLD_COPY = 'frontier-lab.content026.original';
 const raw = readFileSync(join(__dirname, 'fixtures/wave27-appliance-published.json'), 'utf8') + '\r\n';
 const loaded = deserializeState(raw);
 if (!loaded.ok) throw new Error(loaded.error);
-const upgraded = loaded.state, next = serializeState(upgraded);
+const upgraded = loaded.state, next = storedForm(upgraded);
 const packed = encodeRecoveryArchive(raw);
 
 class QuotaStorage implements Storage {
@@ -71,7 +74,7 @@ test('W28-R01: packed recovery returns exact Unicode, whitespace and even unpair
 test('W28-R07: explicit replacement can pack its new previous-run archive without changing older copies', () => {
   const storage = new QuotaStorage();
   const previous = 'Invalid original with exact newlines\r\n研究 🧪\n' + ' preserved '.repeat(8000);
-  const current = createInitialState(), serialized = serializeState(current);
+  const current = createInitialState(), serialized = storedForm(current);
   storage.values.set(PRIMARY, previous); storage.values.set(OLD_COPY, raw);
   const encoded = encodeRecoveryArchive(previous);
   storage.quotaBytes = storage.usedBytes + 2 * (PREVIOUS.length + encoded.length) + Math.max(0, 2 * (serialized.length - previous.length)) + 128;

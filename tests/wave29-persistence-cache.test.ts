@@ -7,6 +7,9 @@ import { createInitialState, serializeState } from '../src/core/index';
 import { readBrowserRecovery, readBrowserSnapshot, writeBrowserSnapshot } from '../src/persistence/wave0-browser';
 import { RECOVERY_ARCHIVE_PREFIX } from '../src/persistence/recovery-codec';
 
+/** The form the browser stores: compressed whenever that is smaller. */
+const storedForm = (state: Parameters<typeof serializeState>[0]) => serializeState(state, undefined, { compress: true });
+
 const PRIMARY = 'frontier-lab.v1.save', ORIGINAL = 'frontier-lab.wave0.original', PREVIOUS = 'frontier-lab.v1.previous';
 const DIRECTORY = typeof __dirname === 'string' ? __dirname : join(process.cwd(), 'tests');
 const legacyRaw = readFileSync(join(DIRECTORY, 'fixtures/wave0-snapshot.json'), 'utf8');
@@ -58,7 +61,7 @@ function observeSnapshotParses(t: TestContext) {
 }
 
 test('W29-P01: a validated read primes ordinary saves, while reads still return independent fully parsed states', t => {
-  const storage = new MemoryStorage(), state = createInitialState(), raw = serializeState(state);
+  const storage = new MemoryStorage(), state = createInitialState(), raw = storedForm(state);
   storage.seed(PRIMARY, raw); const parsed = observeSnapshotParses(t);
   inBrowser(storage, () => {
     const first = readBrowserSnapshot(); assert.equal(first.kind, 'loaded');
@@ -77,7 +80,7 @@ test('W29-P01: a validated read primes ordinary saves, while reads still return 
 });
 
 test('W29-P02: successful writes prime only prior bytes and never exempt even the same supplied GameState from validation', t => {
-  const storage = new MemoryStorage(), state = createInitialState(), raw = serializeState(state), parsed = observeSnapshotParses(t);
+  const storage = new MemoryStorage(), state = createInitialState(), raw = storedForm(state), parsed = observeSnapshotParses(t);
   inBrowser(storage, () => {
     assert.deepEqual(writeBrowserSnapshot(state), { ok: true });
     assert.deepEqual(writeBrowserSnapshot(state), { ok: true });
@@ -91,8 +94,8 @@ test('W29-P02: successful writes prime only prior bytes and never exempt even th
 });
 
 test('W29-P03: changed exact bytes invalidate the cache even with the same checksum/revision; corrupt primaries remain protected until confirmed replacement', t => {
-  const storage = new MemoryStorage(), state = createInitialState(), raw = serializeState(state);
-  const envelope = JSON.parse(raw), compact = JSON.stringify(envelope);
+  const storage = new MemoryStorage(), state = createInitialState(), raw = storedForm(state);
+  const envelope = JSON.parse(serializeState(state)), compact = JSON.stringify(envelope);
   envelope.state.slices.company.companies[state.playerCompanyId].cashCents++;
   const corrupt = JSON.stringify(envelope), parsed = observeSnapshotParses(t);
   inBrowser(storage, () => {
@@ -115,7 +118,7 @@ test('W29-P03: changed exact bytes invalidate the cache even with the same check
 test('W29-P04: storage instances are isolated, only the latest primary is retained, and observed emptiness clears cached metadata', t => {
   const first = new MemoryStorage(), second = new MemoryStorage(), stateA = createInitialState(), stateB = structuredClone(stateA);
   stateB.slices.company.companies[stateB.playerCompanyId].name = 'Another valid company';
-  const rawA = serializeState(stateA), rawB = serializeState(stateB), parsed = observeSnapshotParses(t);
+  const rawA = storedForm(stateA), rawB = storedForm(stateB), parsed = observeSnapshotParses(t);
   inBrowser(first, () => { assert.deepEqual(writeBrowserSnapshot(stateA), { ok: true }); });
   second.seed(PRIMARY, rawA);
   inBrowser(second, () => { assert.deepEqual(writeBrowserSnapshot(stateA), { ok: true }); });
@@ -132,7 +135,7 @@ test('W29-P04: storage instances are isolated, only the latest primary is retain
 test('W29-P05: failed primary writes do not prime proposed bytes and cache hits still require working access to actual storage', t => {
   const storage = new MemoryStorage(), original = createInitialState(), next = structuredClone(original);
   next.slices.company.companies[next.playerCompanyId].name = 'Proposed company';
-  const raw = serializeState(original), proposed = serializeState(next), parsed = observeSnapshotParses(t);
+  const raw = storedForm(original), proposed = storedForm(next), parsed = observeSnapshotParses(t);
   storage.seed(PRIMARY, raw);
   inBrowser(storage, () => {
     assert.equal(readBrowserSnapshot().kind, 'loaded'); storage.failWriteKey = PRIMARY;
@@ -152,7 +155,8 @@ test('W29-P05: failed primary writes do not prime proposed bytes and cache hits 
 test('W29-P07: cache hits preserve replacement confirmation, failed backups and quota-compressed exact recovery without evicting other saves', t => {
   const storage = new MemoryStorage(), original = createInitialState(), next = structuredClone(original);
   next.slices.company.companies[next.playerCompanyId].name = 'Confirmed replacement';
-  const raw = serializeState(original), proposed = serializeState(next), parsed = observeSnapshotParses(t);
+  // The lab being replaced is stored in the readable form here, so its recovery copy has room to be packed.
+  const raw = serializeState(original), proposed = storedForm(next), parsed = observeSnapshotParses(t);
   storage.seed(PRIMARY, raw); storage.seed(ORIGINAL, 'An older protected recovery copy');
   inBrowser(storage, () => {
     assert.equal(readBrowserSnapshot().kind, 'loaded'); storage.failWriteKey = PREVIOUS;

@@ -58,19 +58,19 @@ export function serializeState(state: GameState, content: GameContent = CONTENT,
   const envelope = snapshotEnvelope(state, content, canonicalStateHash(state));
   const compact = JSON.stringify(envelope), bytes = decodedSnapshotBytes(compact);
   if (bytes.byteLength > MAX_SNAPSHOT_BYTES) return compressedSnapshot(bytes);
-  // Keep every existing small save byte-for-byte, including its whitespace.
-  const pretty = JSON.stringify(envelope, null, 2);
-  const text = snapshotEncoder.encode(pretty).byteLength <= MAX_SNAPSHOT_BYTES ? pretty : compact;
-  if (!options.compress) return text;
-  // A quota retry may also compress a small save. Incompressible small inputs
-  // remain valid ordinary JSON instead of acquiring a stricter size limit.
-  try {
-    const packed = compressedSnapshot(bytes);
-    return packed.length < snapshotEncoder.encode(text).byteLength ? packed : text;
-  } catch (error) {
-    if (!(error instanceof SnapshotTooLargeError)) throw error;
-    return text;
+  if (options.compress) {
+    // Browser storage and downloads ask for the smaller form. A save that does not
+    // shrink (a tiny or incompressible one) stays ordinary JSON.
+    try {
+      const packed = compressedSnapshot(bytes);
+      if (packed.length < bytes.byteLength) return packed;
+    } catch (error) {
+      if (!(error instanceof SnapshotTooLargeError)) throw error;
+    }
   }
+  // An uncompressed save is written with indentation while that still fits.
+  const pretty = JSON.stringify(envelope, null, 2);
+  return snapshotEncoder.encode(pretty).byteLength <= MAX_SNAPSHOT_BYTES ? pretty : compact;
 }
 /** Load a save. Only saves made by this version are accepted: the format, checksum,
  * version and full validation must all pass. A returned state is remembered as valid. */

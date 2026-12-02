@@ -1,5 +1,6 @@
 import { CONTENT } from '../content/catalog';
 import { deserializeState, serializeState, SnapshotTooLargeError } from '../core/index';
+import { hashText } from '../core/canonical';
 import type { GameState } from '../contracts/types';
 import { compactRecoveryArchives, decodeRecoveryArchive, isRecoveryQuotaError, RecoveryArchiveError, writeRecoveryArchive } from './recovery-codec';
 import { MODEL_WORKSPACE_KEY, parseModelWorkspace } from './model-workspace';
@@ -13,6 +14,11 @@ export { RecoveryArchiveError } from './recovery-codec';
 export const SAVE_KEY = 'frontier-lab.v1.save';
 export const PREVIOUS_KEY = 'frontier-lab.v1.previous';
 const WRITER_LOCK = 'frontier-lab.v1.writer';
+/** Rolling backups of the current lab, newest first. One is taken every
+ * BACKUP_INTERVAL_WEEKS game weeks, so the three reach back about nine months. */
+const BACKUP_KEYS = ['frontier-lab.v1.backup.1', 'frontier-lab.v1.backup.2', 'frontier-lab.v1.backup.3'] as const;
+export const BACKUP_INTERVAL_WEEKS = 13;
+const BACKUP_HEADER = /^FLB1:(\d{1,7}):([0-9a-f]{8})\n/;
 const LEGACY_PRIMARY_KEY = 'frontier-lab.wave0.snapshot';
 const LEGACY_KEY = /^frontier-lab\.(?:wave\d{1,2}\.(?:snapshot|original)|content\d{3}\.original|previous\.snapshot)$/;
 const LEGACY_NOTICE_KEY = 'frontier-lab.v1.old-save-notice';
@@ -39,14 +45,64 @@ export type StoredSnapshot =
   | { kind: 'empty' }
   | { kind: 'loaded'; state: GameState }
   | { kind: 'invalid' | 'unavailable'; message: string };
-export type RecoveryKind = 'stored' | 'previous' | `old:${string}`;
-export interface RecoveryOption { kind: RecoveryKind; label: string; filename: string }
+export type RecoveryKind = 'stored' | 'previous' | `backup:${1 | 2 | 3}` | `old:${string}`;
+export interface RecoveryOption { kind: RecoveryKind; label: string; filename: string; /** The game week of a rolling backup. */ week?: number }
 const RECOVERY_OPTIONS: readonly RecoveryOption[] = [
   { kind: 'stored', label: 'Export untouched stored save', filename: 'frontier-lab-stored-save.json' },
   { kind: 'previous', label: 'Export previous saved run', filename: 'frontier-lab-previous-save.json' },
 ];
 const RECOVERY_KEYS: Record<'stored' | 'previous', string> = { stored: SAVE_KEY, previous: PREVIOUS_KEY };
 const ARCHIVE_KEYS = [PREVIOUS_KEY];
+
+interface Backup { week: number; lab: string; raw: string }
+/** The weeks of the stored backups, remembered per storage object so an ordinary
+ * weekly save does not read three whole saves back just to learn nothing is due. */
+const backupWeeks = new WeakMap<Storage, { lab: string; weeks: number[] }>();
+const labTag = (state: GameState) => hashText(state.seed + ':' + state.playerCompanyId);
+function readBackups(storage: Storage): Backup[] {
+  const found: Backup[] = [];
+  for (const key of BACKUP_KEYS) {
+    const raw = storage.getItem(key), header = raw === null ? null : BACKUP_HEADER.exec(raw);
+    if (raw !== null && header) found.push({ week: Number(header[1]), lab: header[2], raw });
+  }
+  return found;
+}
+/** Take a backup when one is due, and drop backups that are not this lab's past: another
+ * lab's, or weeks that a restore or import has undone. A backup never blocks or fails a
+ * save: if the browser has no room, the lab simply keeps fewer of them. */
+function updateBackups(storage: Storage, state: GameState, saved: string, replaced: boolean): void {
+  try {
+    const lab = labTag(state), known = backupWeeks.get(storage);
+    const newest = known && known.lab === lab && !replaced ? known.weeks[0] ?? 0 : undefined;
+    if (newest !== undefined && newest <= state.week && state.week - newest < BACKUP_INTERVAL_WEEKS) return;
+    const seen = new Set<number>();
+    let keep = readBackups(storage).filter(item => item.lab === lab && item.week <= state.week && !seen.has(item.week) && !!seen.add(item.week))
+      .sort((a, b) => b.week - a.week);
+    if (state.week - (keep[0]?.week ?? 0) >= BACKUP_INTERVAL_WEEKS) keep = [{ week: state.week, lab, raw: `FLB1:${state.week}:${lab}\n${saved}` }, ...keep];
+    keep = keep.slice(0, BACKUP_KEYS.length);
+    const write = () => {
+      // Oldest slot first, so a failure part-way never loses the newest copies.
+      for (let slot = BACKUP_KEYS.length - 1; slot >= 0; slot--) {
+        const key = BACKUP_KEYS[slot], wanted = keep[slot]?.raw ?? null;
+        if (storage.getItem(key) === wanted) continue;
+        if (wanted === null) storage.removeItem(key); else storage.setItem(key, wanted);
+      }
+    };
+    try { write(); }
+    catch (error) {
+      if (!isRecoveryQuotaError(error) || keep.length < 2) throw error;
+      keep = keep.slice(0, keep.length - 1); write();
+    }
+    backupWeeks.set(storage, { lab, weeks: keep.map(item => item.week) });
+  } catch { backupWeeks.delete(storage); }
+}
+function backupOptions(storage: Storage): RecoveryOption[] {
+  return BACKUP_KEYS.flatMap((key, slot) => {
+    const raw = storage.getItem(key), header = raw === null ? null : BACKUP_HEADER.exec(raw);
+    return header ? [{ kind: `backup:${(slot + 1) as 1 | 2 | 3}` as const, week: Number(header[1]),
+      label: 'Download backup from Week ' + Number(header[1]), filename: 'frontier-lab-backup-week-' + Number(header[1]) + '.json' }] : [];
+  });
+}
 
 function legacyKeys(storage: Storage): string[] {
   const keys: string[] = [];
@@ -148,7 +204,8 @@ export function browserSnapshotMatches(savedBytes: string): boolean {
 export function writeBrowserSnapshotWithBytes(state: GameState, options: SnapshotWriteOptions = {}): SnapshotWriteWithBytesResult {
   try {
     // Every supplied state still receives complete serialization/validation.
-    let next = serializeState(state, CONTENT);
+    // Stored compressed: a late-game lab is about a tenth of its size as text.
+    const next = serializeState(state, CONTENT, { compress: true });
     const storage = window.localStorage, previous = storage.getItem(SAVE_KEY);
     if (options.previousWorkspace && (!options.replace || previous === null)) throw new RecoveryArchiveError('The planning backup does not match a previous saved lab. Your stored lab and recovery copy are unchanged.');
     if (previous !== null) {
@@ -163,22 +220,20 @@ export function writeBrowserSnapshotWithBytes(state: GameState, options: Snapsho
     } else primaryValidation.delete(storage);
     try { storage.setItem(SAVE_KEY, next); }
     catch (error) {
+      // The old save stays in place until setItem succeeds. Make room by packing the
+      // previous-run copy, then by giving up rolling backups, oldest first.
       if (!isRecoveryQuotaError(error)) throw error;
-      // Leave the old primary in place until setItem succeeds. A compressed
-      // primary often suffices without touching any existing recovery copies.
-      const packed = serializeState(state, CONTENT, { compress: true });
-      if (packed !== next) {
-        next = packed;
-        try { storage.setItem(SAVE_KEY, next); }
-        catch (packedError) {
-          if (!isRecoveryQuotaError(packedError) || !compactRecoveryArchives(storage, ARCHIVE_KEYS)) throw packedError;
-          storage.setItem(SAVE_KEY, next);
-        }
-      } else {
-        if (!compactRecoveryArchives(storage, ARCHIVE_KEYS)) throw error;
-        storage.setItem(SAVE_KEY, next);
+      let stored = false, last: unknown = error;
+      const attempts: (() => boolean)[] = [() => compactRecoveryArchives(storage, ARCHIVE_KEYS),
+        ...[...BACKUP_KEYS].reverse().map(key => () => { if (storage.getItem(key) === null) return false; storage.removeItem(key); backupWeeks.delete(storage); return true; })];
+      for (const makeRoom of attempts) {
+        if (!makeRoom()) continue;
+        try { storage.setItem(SAVE_KEY, next); stored = true; break; }
+        catch (retryError) { if (!isRecoveryQuotaError(retryError)) throw retryError; last = retryError; }
       }
+      if (!stored) throw last;
     }
+    updateBackups(storage, state, next, !!options.replace);
     // A failed archive or primary write must never prime the proposed bytes.
     rememberPrimary(storage, next, { ok: true });
     return { ok: true, savedBytes: next };
@@ -197,6 +252,7 @@ export function browserRecoveryOptions(includeStored = false): RecoveryOption[] 
     const storage = window.localStorage;
     return [
       ...RECOVERY_OPTIONS.filter(option => (option.kind !== 'stored' || includeStored) && storage.getItem(RECOVERY_KEYS[option.kind as 'stored' | 'previous']) !== null).map(option => ({ ...option })),
+      ...backupOptions(storage),
       ...legacyKeys(storage).map(legacyOption),
     ];
   } catch { return []; }
@@ -211,6 +267,10 @@ export function readBrowserRecovery(kind: RecoveryKind): { text: string; filenam
       if (!LEGACY_KEY.test(key)) return null;
       const text = storage.getItem(key);
       return text === null ? null : { text: key === LEGACY_PRIMARY_KEY ? text : decodeRecoveryArchive(text), filename: legacyOption(key).filename };
+    }
+    if (kind.startsWith('backup:')) {
+      const raw = storage.getItem(BACKUP_KEYS[Number(kind.slice(7)) - 1] ?? ''), header = raw === null ? null : BACKUP_HEADER.exec(raw);
+      return raw !== null && header ? { text: raw.slice(header[0].length), filename: 'frontier-lab-backup-week-' + Number(header[1]) + '.json' } : null;
     }
     const option = RECOVERY_OPTIONS.find(option => option.kind === kind);
     if (!option) return null;

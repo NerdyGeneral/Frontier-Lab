@@ -9,6 +9,9 @@ import {
 } from '../src/persistence/wave0-browser';
 import { OLD_SAVE_MESSAGE } from '../src/core/snapshot';
 
+/** The form the browser stores: compressed whenever that is smaller. */
+const storedForm = (state: Parameters<typeof serializeState>[0]) => serializeState(state, undefined, { compress: true });
+
 const PRIMARY = SAVE_KEY;
 const PREVIOUS = PREVIOUS_KEY;
 const OLD_PRIMARY = 'frontier-lab.wave0.snapshot';
@@ -56,7 +59,7 @@ test('browser adapter writes and reads a current save without creating recovery 
     assert.deepEqual(restored.state, state);
     assert.deepEqual(storage.writes, [PRIMARY]);
     assert.deepEqual(browserRecoveryOptions(), []);
-    assert.equal(readBrowserRecovery('stored')?.text, serializeState(state));
+    assert.equal(readBrowserRecovery('stored')?.text, storedForm(state));
   });
 });
 
@@ -108,7 +111,7 @@ test('a file saved by an earlier or later version is refused with a plain explan
 });
 
 test('empty, corrupt and unknown-version stored bytes block automatic replacement and remain exportable', () => {
-  const future = JSON.parse(serializeState(createInitialState()));
+  const future = JSON.parse(storedForm(createInitialState()));
   future.schemaVersion = 99;
   for (const raw of ['', '{broken json', JSON.stringify(future)]) {
     const storage = new MemoryStorage();
@@ -134,7 +137,7 @@ test('confirmed replacement keeps the previous raw save before installing the ne
     assert.deepEqual(writeBrowserSnapshot(state, { replace: true }), { ok: true });
     assert.deepEqual(storage.writes, [PREVIOUS, PRIMARY]);
     assert.equal(storage.getItem(PREVIOUS), raw);
-    assert.equal(storage.getItem(PRIMARY), serializeState(state));
+    assert.equal(storage.getItem(PRIMARY), storedForm(state));
     assert.equal(readBrowserRecovery('previous')?.text, raw);
     assert.deepEqual(browserRecoveryOptions().map(option => option.kind), ['previous']);
   });
@@ -142,7 +145,7 @@ test('confirmed replacement keeps the previous raw save before installing the ne
 
 test('failed replacement backup prevents the new run from overwriting the current snapshot', () => {
   const storage = new MemoryStorage();
-  const old = serializeState(createInitialState());
+  const old = storedForm(createInitialState());
   storage.seed(PRIMARY, old);
   storage.failWriteKey = PREVIOUS;
   inBrowser(storage, () => {
@@ -174,7 +177,7 @@ test('unavailable storage and invalid live states fail without promising a saved
 });
 
 test('UTF-8 input remains bounded while larger legal histories autosave and export losslessly with compression', () => {
-  const storage = new MemoryStorage(), state = createInitialState(), original = serializeState(state);
+  const storage = new MemoryStorage(), state = createInitialState(), original = storedForm(state);
   storage.seed(PRIMARY, original);
   for (let i = 0; i < 700; i++) {
     const id = `historical-rejection-${i}`;
@@ -190,7 +193,7 @@ test('UTF-8 input remains bounded while larger legal histories autosave and expo
   assert.equal(imported.ok, false);
   if (imported.ok) throw new Error('Expected the UTF-8 byte limit to reject import');
   assert.match(imported.error, /2 MB/);
-  const compressed = serializeState(state);
+  const compressed = storedForm(state);
   assert.equal(JSON.parse(compressed).format, 'frontier-lab-compressed');
   assert.ok(Buffer.byteLength(compressed) < MAX_SNAPSHOT_BYTES);
   const restored = deserializeState(compressed); assert.ok(restored.ok, restored.ok ? '' : restored.error);
