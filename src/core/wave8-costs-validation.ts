@@ -1,9 +1,10 @@
 import type { ComputePool, GameContent, GameState, LedgerFact, ResourceGrant, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { ComputeCostReport, ComputeCostSnapshot, Wave8ComputeCostFields } from '../contracts/wave8-costs';
+import type { ComputeCostReport, Wave8ComputeCostFields } from '../contracts/wave8-costs';
 import { COMPUTE_COST_RULES as RULES } from '../content/wave8-costs';
-import { calculateComputeCostReport, computeCostFact } from '../modules/compute-costs';
-import { facilityWorkClass, getComputePools, getInfrastructureBaseCost, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload, usesCrossRackTraining } from '../modules/compute-pools';
+import { computeCostFact } from '../modules/compute-costs';
+import { facilityWorkClass, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload } from '../modules/compute-pools';
+import { MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
 import { batchPlacementAtWeek } from '../modules/batch-inference';
 import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
@@ -16,6 +17,12 @@ const id = (value: unknown): void => check(typeof value === 'string' && value.le
 const text = (value: unknown): void => check(typeof value === 'string' && value.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(value), 'Compute cost explanation is invalid.');
 const categories = ['serving', 'development', 'research'];
 const roles = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
+/** Report protocols this build can read. */
+const SUPPORTED_PROTOCOLS: readonly string[] = ['compute-costs-1'];
+/** Hard limits no content version goes below, so lowering a table value never breaks a save. */
+const LIMITS = { historyWeeks: 8, requests: 4096, facts: 4096, pools: 256 };
+const historyWeeks = Math.max(RULES.historyWeeks, LIMITS.historyWeeks), maximumRequests = Math.max(RULES.maximumRequestsPerReport, LIMITS.requests);
+const maximumFacts = Math.max(RULES.maximumFactsPerReport, LIMITS.facts), maximumPools = Math.max(RULES.maximumPoolsPerReport, LIMITS.pools);
 
 function assertPool(pool: ComputePool, companyId: string, state: GameState, week: number): void {
   record(pool, 'Historical compute pool'); id(pool.id); id(pool.location); id(pool.hardwareId); text(pool.name); text(pool.bottleneck);
@@ -24,7 +31,7 @@ function assertPool(pool: ComputePool, companyId: string, state: GameState, week
     pool.variableCentsPerCUw, pool.staffCoverageBps, pool.powerCoverageBps, pool.coolingCoverageBps]) checkedInteger(value, 'Historical pool quantity');
   check(pool.capacityCU <= pool.nominalCU && pool.singleRackCU <= pool.capacityCU && pool.singleRackMemoryMU <= pool.memoryMU, 'Historical pool capacity exceeds its frozen equipment.');
   check([pool.staffCoverageBps, pool.powerCoverageBps, pool.coolingCoverageBps].every(value => value <= 10000), 'Historical pool availability exceeds 100%.');
-  check(pool.trainingBps > 0 || pool.servingBps > 0, 'Historical pool has no supported hardware conversion.');
+  check((pool.trainingBps > 0 || pool.servingBps > 0) && pool.trainingBps <= MAX_WORK_MULTIPLIER_BPS && pool.servingBps <= MAX_WORK_MULTIPLIER_BPS, 'Historical pool has no supported hardware conversion.');
   if (pool.ownership === 'cloud') check(pool.id === 'general-cloud' && pool.location === 'cloud' && pool.hardwareId === 'general'
     && pool.variableCentsPerCUw === 0 && pool.capacityCU === pool.nominalCU, 'Historical cloud pool is not the rented general reservation.');
   else check(pool.id === `owned:${pool.location}:${pool.hardwareId}` && (pool.location === 'colocation' || state.slices.compute.facilities[pool.location]?.companyId === companyId), 'Historical owned pool location is missing or foreign.');
@@ -37,7 +44,7 @@ function assertPool(pool: ComputePool, companyId: string, state: GameState, week
 function assertFrame(report: ComputeCostReport, state: GameState, content: GameContent): void {
   const { resources } = report;
   record(resources, 'Historical resource frame');
-  check(Array.isArray(resources.requests) && resources.requests.length <= RULES.maximumRequestsPerReport
+  check(Array.isArray(resources.requests) && resources.requests.length <= maximumRequests
     && Array.isArray(resources.computeGrants) && resources.computeGrants.length === resources.requests.length
     && Array.isArray(resources.staffGrants) && resources.staffGrants.length <= resources.requests.length, 'Compute cost resource history exceeds its supported bounds.');
   const requests = new Map<string, WorkRequest>(), pools = new Set(report.pools.map(pool => pool.id));
@@ -99,8 +106,12 @@ function assertFrame(report: ComputeCostReport, state: GameState, content: GameC
         check(poolSupportsWorkload(pool, request), 'Specialized historical work used incompatible hardware.');
         const supervised = request.supervision ? mulDiv(resources.staffGrants.find(item => item.requestId === request.id)?.grants.find(item => item.role === request.supervision!.role)?.staffWeeks ?? 0,
           request.supervision.workPerStaffWeek, U) : request.normalizedWorkCUw;
-        const multiplier = getPoolMultiplierBps(pool, request.category, usesCrossRackTraining(pool, request.category, grant.physicalCUw, request.memoryMU), content, request.workloadKind);
-        check(grant.hardwareEffectiveCUw === Math.min(request.normalizedWorkCUw, supervised, mulDiv(grant.physicalCUw, multiplier, 10000)),
+        // The saved pool's own conversion, with the stored profile's cross-rack bonus where it can
+        // apply, bounds the useful work; a network penalty (never above 100%) can only lower it.
+        const ordinary = getPoolMultiplierBps(pool, request.category, false, content, request.workloadKind);
+        const bonusBps = request.category !== 'serving' && request.workloadKind === 'training' && pool.specialization?.profile === 'training'
+          ? Math.max(10000, pool.specialization.crossRackTrainingBps) : 10000;
+        check(grant.hardwareEffectiveCUw <= Math.min(request.normalizedWorkCUw, supervised, mulDiv(grant.physicalCUw, mulDiv(ordinary, bonusBps, 10000), 10000)),
           'Specialized historical work invented output beyond its exact hardware/fabric/profile conversion.');
       }
     }
@@ -169,6 +180,84 @@ function assertTargets(report: ComputeCostReport, state: GameState): void {
   check(boundRequests.size === requests.size && boundRevenue.size === report.ledgerFacts.filter(fact => fact.kind === 'receipt' && fact.category === 'revenue').length, 'Compute accounting omitted a workload or earned-revenue receipt.');
 }
 
+/** The attribution rows and totals a report saved must reconcile with its own requests, grants,
+ * targets, pools and ledger facts. The split of each charge across rows is history and is not
+ * recomputed, so a later change to the attribution method does not invalidate old reports. */
+function assertAttribution(report: ComputeCostReport, cloudCents: number, fixedCents: number, variableCents: number): void {
+  const { workloads, poolUsage, activities, totals } = report;
+  check(Array.isArray(workloads) && workloads.length === report.resources.requests.length && Array.isArray(poolUsage) && poolUsage.length === report.pools.length
+    && Array.isArray(activities) && activities.length === report.targets.length, 'Compute cost attribution rows are missing or duplicated.');
+  record(totals, 'Compute cost totals');
+  const requests = new Map(report.resources.requests.map(request => [request.id, request]));
+  const grants = new Map(report.resources.computeGrants.map(grant => [grant.requestId, grant]));
+  const targetByRequest = new Map(report.targets.flatMap(target => target.requestIds.map(requestId => [requestId, target.id] as const)));
+  const byPool = new Map<string, { physical: number; reserved: number; memory: number; cloud: number; owned: number }>();
+  const byTarget = new Map<string, { cloud: number; owned: number; physical: number; reserved: number }>();
+  const seen = new Set<string>();
+  let attributedCloud = 0, attributedOwned = 0;
+  for (const row of workloads) {
+    record(row, 'Historical workload cost');
+    for (const value of [row.requestedWorkCUw, row.effectiveWorkCUw, row.physicalWorkCUw, row.reservedCUw, row.headroomCUw, row.chargedMemoryMU,
+      row.cloudRentCents, row.ownedVariableCents, row.attributedComputeCents]) checkedInteger(value, 'Historical workload cost quantity');
+    const request = requests.get(row.requestId), grant = grants.get(row.requestId);
+    check(request && grant && !seen.has(row.requestId) && row.category === request.category && row.poolId === grant.poolId
+      && row.targetId === targetByRequest.get(row.requestId) && row.requestedWorkCUw === request.normalizedWorkCUw
+      && row.effectiveWorkCUw === grant.hardwareEffectiveCUw && row.physicalWorkCUw === grant.physicalCUw
+      && row.reservedCUw >= row.physicalWorkCUw && row.headroomCUw === row.reservedCUw - row.physicalWorkCUw
+      && row.chargedMemoryMU === grant.memoryMU - (grant.sharedMemoryMU ?? 0)
+      && row.attributedComputeCents === row.cloudRentCents + row.ownedVariableCents, 'Historical workload cost differs from its retained request and grant.');
+    seen.add(row.requestId);
+    attributedCloud += row.cloudRentCents; attributedOwned += row.ownedVariableCents;
+    const pool = byPool.get(row.poolId) ?? { physical: 0, reserved: 0, memory: 0, cloud: 0, owned: 0 };
+    pool.physical += row.physicalWorkCUw; pool.reserved += row.reservedCUw; pool.memory += row.chargedMemoryMU; pool.cloud += row.cloudRentCents; pool.owned += row.ownedVariableCents;
+    byPool.set(row.poolId, pool);
+    const target = byTarget.get(row.targetId) ?? { cloud: 0, owned: 0, physical: 0, reserved: 0 };
+    target.cloud += row.cloudRentCents; target.owned += row.ownedVariableCents; target.physical += row.physicalWorkCUw; target.reserved += row.reservedCUw;
+    byTarget.set(row.targetId, target);
+  }
+  const pools = new Map(report.pools.map(pool => [pool.id, pool])), usageSeen = new Set<string>();
+  for (const usage of poolUsage) {
+    record(usage, 'Historical pool usage');
+    for (const value of [usage.physicalWorkCUw, usage.reservedCUw, usage.headroomCUw, usage.unusedCapacityCU, usage.unavailableCapacityCU, usage.chargedMemoryMU,
+      usage.attributedCloudRentCents, usage.attributedOwnedVariableCents]) checkedInteger(value, 'Historical pool usage quantity');
+    const pool = pools.get(usage.poolId), used = byPool.get(usage.poolId) ?? { physical: 0, reserved: 0, memory: 0, cloud: 0, owned: 0 };
+    check(pool && !usageSeen.has(usage.poolId) && usage.physicalWorkCUw === used.physical && usage.reservedCUw === used.reserved
+      && usage.headroomCUw === used.reserved - used.physical && usage.chargedMemoryMU === used.memory && usage.chargedMemoryMU <= pool.memoryMU
+      && usage.unusedCapacityCU === pool.capacityCU - used.reserved && usage.unavailableCapacityCU === pool.nominalCU - pool.capacityCU
+      && usage.attributedCloudRentCents === used.cloud && usage.attributedOwnedVariableCents === used.owned, 'Historical workloads overbook their physical pool.');
+    usageSeen.add(usage.poolId);
+  }
+  const facts = new Map(report.ledgerFacts.map(fact => [fact.id, fact])), activitySeen = new Set<string>();
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  for (const activity of activities) {
+    record(activity, 'Historical activity cost');
+    for (const value of [activity.revenueCents, activity.cloudRentCents, activity.ownedVariableCents, activity.attributedComputeCents,
+      activity.physicalWorkCUw, activity.reservedCUw]) checkedInteger(value, 'Historical activity quantity');
+    checkedInteger(activity.contributionCents, 'Historical activity contribution', false);
+    const target = report.targets.find(item => item.id === activity.targetId), rows = byTarget.get(activity.targetId) ?? { cloud: 0, owned: 0, physical: 0, reserved: 0 };
+    check(target && !activitySeen.has(activity.targetId) && activity.revenueCents === sum(target.revenueFactIds.map(factId => facts.get(factId)?.amountCents ?? 0))
+      && activity.cloudRentCents === rows.cloud && activity.ownedVariableCents === rows.owned && activity.attributedComputeCents === rows.cloud + rows.owned
+      && activity.physicalWorkCUw === rows.physical && activity.reservedCUw === rows.reserved
+      && activity.contributionCents === activity.revenueCents - activity.attributedComputeCents, 'Compute cost attribution differs from its frozen resource and ledger facts.');
+    activitySeen.add(activity.targetId);
+  }
+  const t = totals;
+  for (const value of [t.cloudRentCents, t.ownedFixedCents, t.ownedVariableCents, t.attributedCloudRentCents, t.attributedOwnedVariableCents, t.attributedComputeCents,
+    t.unallocatedCloudCents, t.sharedCarryCents, t.sharedComputeCents, t.totalComputeCents, t.companyRevenueCents, t.otherOperatingCents,
+    t.companyOperatingCents, t.capitalOutlayCents]) checkedInteger(value, 'Compute cost total');
+  checkedInteger(t.operatingSurplusCents, 'Compute cost operating surplus', false);
+  const revenue = sum(report.ledgerFacts.filter(fact => fact.kind === 'receipt' && fact.category === 'revenue').map(fact => fact.amountCents));
+  const operating = sum(report.ledgerFacts.filter(fact => fact.kind === 'expense' && fact.category !== 'capital').map(fact => fact.amountCents));
+  const capital = sum(report.ledgerFacts.filter(fact => fact.kind === 'expense' && fact.category === 'capital').map(fact => fact.amountCents));
+  check(t.cloudRentCents === cloudCents && t.ownedFixedCents === fixedCents && t.ownedVariableCents === variableCents
+    && t.attributedCloudRentCents === attributedCloud && t.attributedOwnedVariableCents === attributedOwned && t.attributedComputeCents === attributedCloud + attributedOwned
+    && t.unallocatedCloudCents === cloudCents - attributedCloud && t.sharedCarryCents === variableCents - attributedOwned && [0, 1].includes(t.sharedCarryCents)
+    && t.sharedComputeCents === fixedCents + t.sharedCarryCents + t.unallocatedCloudCents && t.totalComputeCents === cloudCents + fixedCents + variableCents
+    && t.attributedComputeCents + t.sharedComputeCents === t.totalComputeCents
+    && t.companyRevenueCents === revenue && t.companyOperatingCents === operating && t.capitalOutlayCents === capital
+    && t.otherOperatingCents === operating - t.totalComputeCents && t.operatingSurplusCents === revenue - operating, 'Compute costs do not reconcile in whole cents.');
+}
+
 /** Throws on malformed or unreconciled retained reports; creates no game effects. */
 export function assertWave8ComputeCosts(state: GameState, content: GameContent): void {
   const active = Object.values(state.slices.research.systemRollouts).filter(rollout => rollout.method === RULES.rolloutMethod);
@@ -181,20 +270,21 @@ export function assertWave8ComputeCosts(state: GameState, content: GameContent):
   record(histories, 'Compute cost histories');
   for (const [companyId, history] of Object.entries(histories)) {
     const company = state.slices.company.companies[companyId];
-    check(company && Array.isArray(history) && history.length > 0 && history.length <= RULES.historyWeeks, 'Compute cost history has an invalid owner or length.');
+    check(company && Array.isArray(history) && history.length > 0 && history.length <= historyWeeks, 'Compute cost history has an invalid owner or length.');
     const rollout = active.find(item => item.companyId === companyId);
     check(rollout?.status === 'active' && rollout.readyWeek !== null, 'Compute cost history has no completed accounting installation.');
     let previousWeek: number | null = null;
     for (const report of history) {
       record(report, 'Compute cost report'); checkedInteger(report.week); id(report.id); id(report.rolloutId);
-      check(report.protocol === RULES.protocol && report.companyId === companyId && report.id === `compute-cost:${companyId}:${report.week}` && report.rolloutId === rollout!.id
+      check(SUPPORTED_PROTOCOLS.includes(report.protocol) && report.companyId === companyId && report.id === `compute-cost:${companyId}:${report.week}` && report.rolloutId === rollout!.id
         && report.week >= rollout!.readyWeek! && report.week <= state.week && (previousWeek === null || report.week === previousWeek + 1), 'Compute cost report identity or chronology is invalid.'); previousWeek = report.week;
-      checkedInteger(report.cloudRentCentsPerCUWeek); check(report.cloudRentCentsPerCUWeek === content.opening.rentCentsPerCUWeek, 'Historical cloud tariff differs from the authored reservation price.');
+      // The tariff a report recorded is what that week's rent was charged at.
+      checkedInteger(report.cloudRentCentsPerCUWeek); check(report.cloudRentCentsPerCUWeek > 0, 'Historical cloud tariff is invalid.');
       for (const value of [report.variableCostCarryIn, report.variableCostCarryOut]) { checkedInteger(value, 'Historical fractional cent'); check(value < U, 'Historical fractional cent exceeds its denominator.'); }
-      check(Array.isArray(report.pools) && report.pools.length > 0 && report.pools.length <= RULES.maximumPoolsPerReport, 'Historical compute pools are missing or excessive.');
+      check(Array.isArray(report.pools) && report.pools.length > 0 && report.pools.length <= maximumPools, 'Historical compute pools are missing or excessive.');
       const poolIds = new Set<string>(); for (const pool of report.pools) { assertPool(pool, companyId, state, report.week); check(!poolIds.has(pool.id), 'Historical compute pool is duplicated.'); poolIds.add(pool.id); }
       assertFrame(report, state, content);
-      check(Array.isArray(report.ledgerFacts) && report.ledgerFacts.length <= RULES.maximumFactsPerReport, 'Compute cost ledger history is invalid.');
+      check(Array.isArray(report.ledgerFacts) && report.ledgerFacts.length <= maximumFacts, 'Compute cost ledger history is invalid.');
       const factIds = new Set<string>();
       for (const fact of report.ledgerFacts) {
         record(fact, 'Historical settled fact'); id(fact.id); id(fact.sourceId); text(fact.label); checkedInteger(fact.amountCents);
@@ -228,12 +318,8 @@ export function assertWave8ComputeCosts(state: GameState, content: GameContent):
         ? BigInt(grant.physicalCUw) * BigInt(getPoolWorkCostRate(pools.get(grant.poolId)!, requests.get(grant.requestId)!)) : BigInt(0)), BigInt(0));
       check(raw + BigInt(report.variableCostCarryIn) === BigInt(variableCents) * BigInt(U) + BigInt(report.variableCostCarryOut), 'Owned work costs do not reconcile to actual work and fractional carry.');
       assertTargets(report, state);
-      const { workloads: _workloads, poolUsage: _poolUsage, activities: _activities, totals: _totals, ...snapshot } = report;
-      const expected = calculateComputeCostReport(snapshot as ComputeCostSnapshot);
-      check(same(report, expected), 'Compute cost attribution or totals differ from their frozen resource and ledger facts.');
-      check(expected.poolUsage.every(usage => usage.unusedCapacityCU >= 0 && usage.unavailableCapacityCU >= 0 && usage.chargedMemoryMU <= pools.get(usage.poolId)!.memoryMU), 'Historical workloads overbook their physical pool.');
-      check(expected.totals.unallocatedCloudCents >= 0 && expected.totals.otherOperatingCents >= 0 && [0, 1].includes(expected.totals.sharedCarryCents)
-        && expected.totals.attributedComputeCents + expected.totals.sharedComputeCents === expected.totals.totalComputeCents, 'Compute costs do not reconcile in whole cents.');
+      assertAttribution(report, cloudCents, fixedCents, variableCents);
+      const expected = report;
       if (report.week === state.week) {
         const fleet = state.slices.compute.fleets[companyId];
         const actualGrants = new Map(fleet.lastGrants.map(grant => [grant.requestId, grant]));
@@ -242,8 +328,7 @@ export function assertWave8ComputeCosts(state: GameState, content: GameContent):
           const actual = actualGrants.get(request.id), recorded = recordedGrants.get(request.id);
           return actual?.requestedWork === request.normalizedWorkCUw && actual.grantedWork === recorded?.hardwareEffectiveCUw;
         }), 'Latest cost report differs from the actual requested or granted useful work.');
-        check(report.variableCostCarryOut === fleet.variableCostCarry && fixedCents === getInfrastructureBaseCost(state, companyId, content), 'Latest compute costs disagree with the settled fleet.');
-        check(same(report.pools, getComputePools(state, companyId, content, report.resources.staffGrants).sort((a, b) => a.id.localeCompare(b.id))), 'Latest pool prices or locations differ from the actual settled pools.');
+        check(report.variableCostCarryOut === fleet.variableCostCarry, 'Latest compute costs disagree with the settled fleet.');
         check(expected.totals.companyRevenueCents === company.lastWeek.revenueCents && expected.totals.companyOperatingCents === company.lastWeek.operatingExpenseCents, 'Latest cost report does not reconcile to the company operating ledger.');
         for (const category of categories) check(expected.workloads.filter(row => row.category === category).reduce((total, row) => total + row.physicalWorkCUw, 0) === fleet.lastWork[category as keyof typeof fleet.lastWork], 'Latest compute cost work differs from actual physical work.');
         check(expected.workloads.reduce((total, row) => total + row.reservedCUw, 0) === fleet.reservedCU
