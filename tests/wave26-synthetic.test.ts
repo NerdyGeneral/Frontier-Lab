@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONTENT } from '../src/content/catalog';
-import { WORKFORCE_POINTS_CONTENT_VERSION } from '../src/content/wave29';
 import { SYNTHETIC_RULES as RULES } from '../src/content/wave26-synthetic';
 import { createInitialState, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';

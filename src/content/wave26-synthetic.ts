@@ -1,4 +1,3 @@
-export const SYNTHETIC_CONTENT_VERSION = '0.26.0';
 const U = 1_000_000_000;
 /** Application prices are authored game rules. S1/S2 discovery costs are from
  * the Studio expansion specification; every application pays separately. */
