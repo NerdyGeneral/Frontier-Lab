@@ -100,10 +100,10 @@ export interface BotRun {
   minimumCashCents: number;
 }
 
-/** The single place that creates a fresh campaign, so the rules argument can change in one spot. */
+/** The single place that creates a fresh campaign. */
 export function newCampaignState(origin: CampaignOrigin = 'garage', seed?: string, content: GameContent = CONTENT): GameState {
   const opened = seed ? { ...content, opening: { ...content.opening, seed } } : content;
-  return createInitialState(opened, 'release', origin);
+  return createInitialState(opened, origin);
 }
 
 const DEFAULT_PRICES: Record<ProductKind, { priceCents: number; allowance: number }> = {
