@@ -18,6 +18,8 @@ import { ActionControl, Metric, Metrics, parseFixed, Section } from './component
 import { aiSystemChoiceSummary, aiSystemName } from './ai-system-designer';
 import { ModelDesigner } from './model-designer';
 import { useStudioDevelopmentSelection, useStudioTaskActions } from './studio-interaction-context';
+import { isBlockedDevelopmentPlan } from './development-plan-counts';
+import type { DevelopmentPlanFilter } from './development-plan-counts';
 import { buildDevelopmentTrainingOrder } from './development-plan-draft';
 import { customizationOptionName, inheritModelDesignDraft } from './model-design-draft';
 import { ModelBlueprintTools } from './model-blueprint-tools';
@@ -78,20 +80,10 @@ function PlanCard({ plan, game, canAct, onQueue, onRun, paused, decisionRunActiv
   </article>;
 }
 
-export type DevelopmentPlanFilter = 'active' | 'blocked' | 'complete';
-function isBlockedDevelopmentPlan(plan: DevelopmentPlan, blockedPlanIds?: ReadonlySet<string>): boolean {
-  return plan.status !== 'review' && plan.status !== 'cancelled' && (plan.status === 'blocked' || !!blockedPlanIds?.has(plan.id));
-}
-export function developmentPlanCounts(game: GameState, blockedPlanIds?: ReadonlySet<string>): Record<DevelopmentPlanFilter, number> {
-  const plans = Object.values(game.slices.models.developmentPlans ?? {}).filter(plan => plan.companyId === game.playerCompanyId);
-  return {
-    active: plans.filter(plan => plan.status !== 'review' && plan.status !== 'cancelled').length
-      + game.queuedCommands.filter(command => command.companyId === game.playerCompanyId && command.payload.kind === 'start_development_plan').length,
-    blocked: plans.filter(plan => isBlockedDevelopmentPlan(plan, blockedPlanIds)).length,
-    complete: plans.filter(plan => plan.status === 'review' || plan.status === 'cancelled').length
-      + Object.values(game.slices.models.developmentPlanArchive ?? {}).filter(plan => plan.companyId === game.playerCompanyId).length,
-  };
-}
+// The counts live in a small module so the Studio shell can show them without
+// loading this panel's code; they are re-exported here for existing callers.
+export { developmentPlanCounts } from './development-plan-counts';
+export type { DevelopmentPlanFilter } from './development-plan-counts';
 
 function DevelopmentPlanArchiveHistory({ game, archive }: { game: GameState; archive: DevelopmentPlanArchive[] }) {
   const actions = useStudioTaskActions();
