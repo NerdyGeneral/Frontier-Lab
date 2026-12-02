@@ -25,6 +25,16 @@ npm run build        # build the deployable worker into dist/
 npm start            # serve dist/ locally with wrangler
 ```
 
+To make a copy that runs with no server and no install:
+
+```sh
+npm run build:standalone   # writes dist/standalone/frontier-lab.html
+```
+
+That one file holds the whole game (script, styles and artwork). Open it in a browser to play;
+it makes no network requests. Its saves belong to the browser it is opened in, so use
+Save > Download save to move a lab between browsers or computers.
+
 Build again after changing the source. The game saves in the browser; use the Save menu to
 download a save file or load one. Saves from versions before 1.0 are not opened.
 
