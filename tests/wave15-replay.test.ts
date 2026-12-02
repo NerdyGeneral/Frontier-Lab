@@ -191,13 +191,13 @@ test('W15-R06: retained replay plans reject forged work, source evidence, rights
     ['invented nominal focus work', state => { selected(state).plan!.replay!.nominalFocusWorkCUw--; }],
     ['changed primary work', state => { selected(state).plan!.replay!.focusWorkCUw--; }],
     ['rerolled ordinary variance identity', state => { selected(state).plan!.replay!.ordinaryIdentity = 'training-identity-00000000'; }],
-    ['rerolled focus score', state => { selected(state).plan!.savedAdjustments.documents++; }],
+    ['rerolled focus score', state => { const plan = selected(state).plan!; plan.savedAdjustments.documents = plan.varianceBps + 1; }],
     ['invented clean-source saving', state => { selected(state).plan!.replay!.deduplication = { sourceIds: ['specialist-coding-1'], reductionBps: 1000, originalWorkCUw: 19_800_000_000, savedWorkCUw: 1_980_000_000 }; }],
     ['lost replay provenance', state => { selected(state).plan!.replay!.corpus.fingerprint = 'corpus-00000000'; }],
     ['invented replay units', state => { selected(state).plan!.replay!.corpus.relevantUnits.coding++; }],
     ['laundered source rights', state => { selected(state).plan!.replay!.corpus.rights.weights = false; }],
     ['lost combined model evidence', state => { state.slices.models.versions[base.modelId].trainingEvidenceId = selected(state).plan!.corpus.fingerprint; }],
-    ['unpaid retained model capability', state => { state.slices.models.versions[base.modelId].capabilityBps.coding++; }],
+    ['unpaid retained model capability', state => { const plan = selected(state).plan!; state.slices.models.versions[base.modelId].capabilityBps.coding = Math.max(plan.ceilings.coding, plan.replay!.baselineScoreBps) + 1; }],
   ];
   for (const [label, mutate] of cases) { const changed = structuredClone(base.state); mutate(changed); invalidSnapshot(changed, label); }
 
@@ -206,12 +206,12 @@ test('W15-R06: retained replay plans reject forged work, source evidence, rights
   run.plan!.replay = createTrainingReplayReceipt(overlap, overlap.slices.models.versions[BASE], choice, corpus, previous.ordinaryIdentity,
     previous.nominalFocusWorkCUw, previous.focusWorkCUw, previous.baselineReportId)!;
   run.plan!.identity = replayAdmissionIdentity(previous.ordinaryIdentity, choice, corpus);
-  assert.throws(() => assertTrainingReplay(overlap, run, previous.ordinaryIdentity, previous.nominalFocusWorkCUw, previous.focusWorkCUw, CONTENT), /reused the primary/,
+  assert.throws(() => assertTrainingReplay(overlap, run), /reused the primary/,
     'Even a fully rebuilt self-consistent receipt cannot hide shared primary/replay source evidence.');
   invalidSnapshot(overlap, 'self-consistent overlapping source forgery');
-  const late = structuredClone(base.state), saved = selected(late), receipt = saved.plan!.replay!;
+  const late = structuredClone(base.state), saved = selected(late);
   Object.values(late.slices.data.preparationJobs).find(job => job.packetId === CODING)!.completedWeek = saved.startedWeek;
-  assert.throws(() => assertTrainingReplay(late, saved, receipt.ordinaryIdentity, receipt.nominalFocusWorkCUw, receipt.focusWorkCUw, CONTENT), /prior completed preparation/);
+  assert.throws(() => assertTrainingReplay(late, saved), /prior completed preparation/);
   assert.equal(REPLAY_RULES.maximumPackets, 20);
 });
 

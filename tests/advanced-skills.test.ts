@@ -85,7 +85,11 @@ test('new data is charged, requires preparation, retains coverage across save/lo
   assert.equal(getAdvancedCorpusEvidence(game, game.playerCompanyId, [bought.id]).relevantUnits.reasoning, item.rawUnits * U);
   const restored = deserializeState(serializeState(game)); assert.ok(restored.ok, restored.ok ? undefined : restored.error);
   assert.deepEqual(restored.state.slices.data.packets[bought.id].advancedCoverageBps, item.advancedCoverageBps);
-  const forged = structuredClone(game); forged.slices.data.packets[bought.id].advancedCoverageBps!.reasoning--;
+  // The bought coverage is the edition's at purchase; a later catalogue edit does not reach it.
+  const edited = structuredClone(game); edited.slices.data.packets[bought.id].advancedCoverageBps!.reasoning--;
+  assert.doesNotThrow(() => assertAdvancedSkillsState(edited));
+  // A packet from a source with no advanced edition still cannot claim advanced coverage.
+  const forged = structuredClone(game); forged.slices.data.packets[CONTENT.starterData.id].advancedCoverageBps = { ...item.advancedCoverageBps! };
   assert.throws(() => assertAdvancedSkillsState(forged), /authored data source/);
 });
 
@@ -135,7 +139,9 @@ test('a paid custom reasoning run survives reload, earns checkpoint skills and c
   const checkpoint = game.slices.models.versions['checkpoint-training-advanced-paid'];
   assert.ok(checkpoint.advancedCapabilities!.reasoning > 0 && checkpoint.advancedCapabilities!.reasoning < model.advancedCapabilities!.reasoning);
   assert.deepEqual(game.slices.models.versions[baseId], baseline, 'Training must keep its parent immutable.');
-  const forged = structuredClone(game); forged.slices.models.versions[model.id].advancedCapabilities!.reasoning++;
+  // Earned scores are history, but never above the ceiling frozen in the run's receipt.
+  const forged = structuredClone(game);
+  forged.slices.models.versions[model.id].advancedCapabilities!.reasoning = game.slices.models.trainingRuns['training-advanced-paid'].plan!.advanced!.ceilings.reasoning + 1;
   assert.throws(() => serializeState(forged), /advanced skills/);
   game = enqueue(game, { kind: 'allocate_compute', serving: 0, development: 2 * U, research: 2 * U });
   game = enqueue(game, { kind: 'start_research', researchId: 'R1' });

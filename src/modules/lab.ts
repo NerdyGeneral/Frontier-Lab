@@ -293,7 +293,7 @@ export function createLabModule(content: GameContent): DomainModule {
       const models = structuredClone(state.slices.models);
       if (p.kind === 'start_training') {
         const run = newRun(state, command, content); models.trainingRuns[run.id] = run;
-        const fee = buildTrainingPlan(state, command.companyId, p, content).recipe.feeCents;
+        const fee = run.plan!.feeCents;
         return { updates: { models }, facts: fee ? [{ id: run.id + ':setup', companyId: command.companyId, week: state.week, sourceId: run.id, category: 'operating', amountCents: fee, label: run.plan!.recipeName + ' setup', kind: 'expense' }] : [],
           messages: [{ companyId: command.companyId, category: 'project', message: `${run.plan!.recipeName} started with a frozen evidence plan, finite targets and ${formatUnits(run.requiredWork)} useful CUw.` }] };
       }

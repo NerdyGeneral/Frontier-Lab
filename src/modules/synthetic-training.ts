@@ -30,7 +30,7 @@ export function validateSyntheticTraining(state: Readonly<GameState>, companyId:
   const base = state.slices.models.versions[options.baseModelId], packet = state.slices.data.packets[options.packetId];
   const job = packet?.synthetic ? state.slices.data.syntheticJobs?.[packet.synthetic.jobId] : undefined;
   if (!base || !job || job.companyId !== companyId || job.phase !== 'complete' || !job.audit || job.availableWeek === null || job.availableWeek > state.week
-    || packet!.id !== job.outputPacketId || !packet!.prepared || job.audit.acceptedUnits < RULES.trainingEvidence) return reject('Choose one accepted, audited synthetic packet with at least 40 unique units. Generation and audit do not train the student.');
+    || packet!.id !== job.outputPacketId || !packet!.prepared || job.audit.acceptedUnits < job.minimumAccepted) return reject('Choose one accepted, audited synthetic packet with at least 40 unique units. Generation and audit do not train the student.');
   if (new Set(ids).size !== 1 || ids[0] !== packet!.id || options.replay || options.curriculum || options.asAdapter || options.profile || options.automatedCheckpoints) return reject('Use exactly one accepted synthetic packet with the fixed targeted curriculum; replay, adapters, profile rerolls and extra checkpoints are separate methods.');
   if (syntheticModelAncestry(state, base.id).includes(job.teacherModelId)) return reject('Choose a separate student. The teacher and its descendants cannot train on their own generated answers.');
   const receipt = createSyntheticTrainingReceipt(state, base, packet!.id)!;

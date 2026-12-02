@@ -262,8 +262,10 @@ test('W2-L11: saved-plan validation rejects free compute, changed evidence, rero
   for (const tamper of [
     (state: GameState) => { state.slices.models.trainingRuns['training-validated'].requiredWork -= U; },
     (state: GameState) => { state.slices.models.trainingRuns['training-validated'].plan!.corpus.distinctUnits += 120; },
-    (state: GameState) => { state.slices.models.trainingRuns['training-validated'].plan!.savedAdjustments.documents += 1; },
-    (state: GameState) => { state.slices.models.versions['model-validated'].capabilityBps.documents += 1; },
+    // A saved adjustment is history, but never beyond the variance frozen at admission.
+    (state: GameState) => { const plan = state.slices.models.trainingRuns['training-validated'].plan!; plan.savedAdjustments.documents = plan.varianceBps + 1; },
+    // Model scores are history, but never above the plan's frozen ceiling.
+    (state: GameState) => { const plan = state.slices.models.trainingRuns['training-validated'].plan!; state.slices.models.versions['model-validated'].capabilityBps.documents = plan.ceilings.documents + 1; },
   ]) { const bad = structuredClone(f.state); tamper(bad); assert.throws(() => assertWave2LabState(bad, CONTENT)); }
 });
 

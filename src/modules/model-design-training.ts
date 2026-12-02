@@ -1,7 +1,7 @@
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameContent, GameState, ModelVersion, Rejection } from '../contracts/types';
 import type { CapabilityScores, TrainingPlan, TrainingRecipe } from '../contracts/wave2-lab';
-import type { ModelDesignReceipt } from '../contracts/model-design';
+import type { ModelDesignReceipt, ModelDesignSpec } from '../contracts/model-design';
 import { CUSTOM_MODEL_RECIPES } from '../contracts/model-design';
 import type { PlannedTraining, TrainingOptions } from './lab-planner';
 import { BASE_BEHAVIOR, DOMAINS, getCorpusEvidence, lineageId, packetOwnedBy } from './lab-planner';
@@ -19,6 +19,20 @@ function rootModel(state: Readonly<GameState>, model: ModelVersion): ModelVersio
     if (!parent || parent.companyId !== model.companyId) break; current = parent;
   }
   return current;
+}
+/** The anti-reroll identity of a custom design run: its engineering choices (name and default
+ * customization left out, data mix reduced), the research level and focus frozen at admission,
+ * and its corpus fingerprints. Admission and saved-run validation share it. */
+export function customDesignIdentity(state: Readonly<GameState>, companyId: string, base: ModelVersion, spec: ModelDesignSpec, independentFoundation: boolean,
+  researchLevel: number, researchFocus: ModelDesignReceipt['researchFocus'], corpusFingerprint: string, advancedCorpusFingerprint: string): string {
+  const { name: _name, ...engineeringChoices } = structuredClone(spec);
+  if (engineeringChoices.customization && isDefaultModelCustomization(engineeringChoices.customization)) delete engineeringChoices.customization;
+  const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
+  const divisor = Object.values(spec.dataMix).reduce((a, b) => gcd(a, b), 0) || 1;
+  engineeringChoices.dataMix = Object.fromEntries(Object.entries(spec.dataMix).map(([key, value]) => [key, value / divisor])) as typeof spec.dataMix;
+  return 'custom-design-' + canonicalStateHash({ companyId, lineage: spec.mode === 'foundation' ? spec.family : lineageId(state, base),
+    ...(independentFoundation ? { foundationRights: 'independent' } : {}),
+    spec: engineeringChoices, researchLevel, ...(researchFocus ? { researchFocus } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
 }
 export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent, atWeek = state.week,
   foundationRights: TrainingPlan['foundationRights'] | null = 'independent'): PlannedTraining {
@@ -43,14 +57,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     servingWorkBps: forecast.servingWorkBps, requiredEvidence: forecast.requiredEvidence,
     ceilings: forecast.ceilings, advancedCeilings: forecast.advancedCeilings };
   const advanced = createAdvancedTrainingReceipt(state, base.id, corpus.packetIds, forecast.advancedTargets, forecast.advancedCeilings, forecast.requiredEvidence, foundation);
-  const { name: _name, ...engineeringChoices } = structuredClone(spec);
-  if (engineeringChoices.customization && isDefaultModelCustomization(engineeringChoices.customization)) delete engineeringChoices.customization;
-  const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
-  const divisor = Object.values(spec.dataMix).reduce((a, b) => gcd(a, b), 0) || 1;
-  engineeringChoices.dataMix = Object.fromEntries(Object.entries(spec.dataMix).map(([key, value]) => [key, value / divisor])) as typeof spec.dataMix;
-  const identity = 'custom-design-' + canonicalStateHash({ companyId, lineage: foundation ? spec.family : lineageId(state, base),
-    ...(independentFoundation ? { foundationRights: 'independent' } : {}),
-    spec: engineeringChoices, researchLevel: forecast.researchLevel, ...(forecast.researchFocus ? { researchFocus: forecast.researchFocus } : {}), corpus: corpus.fingerprint, advancedCorpus: advanced.corpus.fingerprint });
+  const identity = customDesignIdentity(state, companyId, base, spec, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
   const foundationAnchor: CapabilityScores = foundation ? { conversation: 2000, documents: 2000, coding: 1000, tools: 1000 }
     : structuredClone(base.foundationAnchor ?? root.capabilityBps);
   const plan: TrainingPlan = {
@@ -69,6 +76,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     ...(!foundation ? { parentScores: { capabilityBps: structuredClone(base.capabilityBps), reliabilityBps: base.reliabilityBps } } : {}),
     ...(!foundation && base.policy ? { inheritedPolicy: structuredClone(base.policy) } : {}),
     ...(!foundation && base.planner ? { planner: structuredClone(base.planner) } : {}),
+    nominalFocusWorkCUw: forecast.workCUw, focusWorkCUw: forecast.workCUw, varianceBps: 0, feeCents: forecast.feeCents,
   };
   const selected = state.slices.data.packets[options.packetId] ?? content.starterData;
   const evidence = { ...structuredClone(selected), companyId, name: corpus.packetIds.length > 1 ? 'Custom design training corpus' : selected.name,

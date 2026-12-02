@@ -1,7 +1,7 @@
 import type { GameState } from '../contracts/types';
 import { CAMPAIGN_ORIGINS } from '../content/campaign-origins';
 import { checkedInteger } from './math';
-import { modelResearchQuoteForLevel, MODEL_RESEARCH_FOCUSES, MODEL_RESEARCH_PREREQUISITE } from '../modules/model-research';
+import { MODEL_RESEARCH_FOCUSES, MODEL_RESEARCH_PREREQUISITE } from '../modules/model-research';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 160 && !['__proto__', 'constructor', 'prototype'].includes(value);
@@ -29,8 +29,10 @@ export function assertModelResearchState(state: GameState): void {
     } else {
       check(project.focusFactId === undefined && Object.keys(MODEL_RESEARCH_FOCUSES).every(focus => !state.slices.company.postedFacts[`${key}:focus:${focus}`]), 'Historical architecture research invented or removed a focus receipt.');
     }
-    const quote = modelResearchQuoteForLevel(project.level);
-    check(project.feeCents === quote.feeCents && project.requiredWork === quote.requiredWork && project.requiredStaff === quote.requiredStaff, 'Architecture research changed its frozen price or work requirements.');
+    // The price and work are the quote the project was admitted with; the ledger line below
+    // proves the fee. A later change to the quote formula only affects new levels.
+    for (const value of [project.feeCents, project.requiredWork, project.requiredStaff]) checkedInteger(value);
+    check(project.feeCents >= 0 && project.requiredWork > 0 && project.requiredStaff > 0, 'Architecture research has no work requirement or a negative price.');
     checkedInteger(project.completedWork); checkedInteger(project.completedStaff); checkedInteger(project.physicalWork); checkedInteger(project.lastProgress);
     check(project.completedWork <= project.requiredWork && project.completedStaff <= project.requiredStaff && project.lastProgress <= project.completedWork,
       'Architecture research progress exceeds its requirements.');

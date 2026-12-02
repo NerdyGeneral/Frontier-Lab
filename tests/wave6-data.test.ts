@@ -189,7 +189,8 @@ test('W6-D07: forged cleanup receipts, rights, work grants and unpaid revisions 
     state => { state.slices.data.packets[cleanId].sourceIds = ['invented-source']; },
     state => { state.slices.data.packets[cleanId].rights.feedback = true; },
     state => { state.slices.data.packets[cleanId].rawUnits++; },
-    state => { const job = Object.values(state.slices.data.preparationJobs).find(job => job.packetId === cleanId)!; job.requiredStaff = U / 2; job.completedStaff = U / 2; },
+    // A cleanup keeps the staff budget it was admitted with; a zero-staff budget is out of bounds.
+    state => { const job = Object.values(state.slices.data.preparationJobs).find(job => job.packetId === cleanId)!; job.requiredStaff = 0; job.completedStaff = 0; },
     state => { const job = Object.values(state.slices.data.preparationJobs).find(job => job.packetId === cleanId)!; job.status = 'running'; job.completedStaff = 0; delete job.completedWeek; },
     state => { delete state.slices.models.trainingRuns[runId].plan!.deduplication; },
     state => { state.slices.models.trainingRuns[runId].requiredWork--; },

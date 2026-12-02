@@ -27,7 +27,7 @@ export function validateSyntheticCommand(state: Readonly<GameState>, command: Ga
     if (!hasResearch(state, owner, 'S1')) return reject('Complete Synthetic provenance S1 before funding generation.');
     if (!SYNTHETIC_DOMAINS.includes(p.domain)) return reject('Choose an authored target domain.', 'INVALID_COMMAND');
     const teacher = syntheticTeacherReason(state, owner, p.teacherModelId, p.domain, content); if (teacher) return reject(teacher);
-    const source = syntheticSourceReason(state, owner, p.sourcePacketId); if (source) return reject(source);
+    const source = syntheticSourceReason(state, owner, p.sourcePacketId, content); if (source) return reject(source);
     const sources = syntheticSourceIds(state.slices.data.packets[p.sourcePacketId]);
     const overlaps = (ids: readonly string[]) => ids.some(id => sources.includes(id));
     if (jobs(state.slices.data).some(job => job.companyId === owner && job.domain === p.domain && overlaps(job.sourceIds))) return reject('This source lineage already supplied this target slice. Reuse its paid job or accepted packet; new teachers and curated copies cannot mint more independent units.', 'NO_IMPROVEMENT');
@@ -86,7 +86,8 @@ export function applySyntheticCommand(state: Readonly<GameState>, command: GameC
       generation: computeMeter(terms.requiredWork, terms.memoryMU), review: staffMeter('data', RULES.reviewStaff),
       auditCompute: computeMeter(RULES.auditWork, RULES.auditMemory), auditStaff: staffMeter('research', RULES.auditStaff),
       generationStaffGranted: 0, generationStaffGrantCount: 0, audit: null, lastProgress: 0,
-      lastBottleneck: 'Assign ML supervision and development compute with the teacher’s connected memory.' };
+      lastBottleneck: 'Assign ML supervision and development compute with the teacher’s connected memory.',
+      generationWorkPerMlWeek: RULES.generationWorkPerMlWeek, weeklyStaffCap: RULES.maximumWeeklyStaff, minimumAccepted: RULES.trainingEvidence };
     amountCents = RULES.generationFeeCents; label = 'Synthetic generation';
   } else if (p.kind === 'start_synthetic_review') {
     const job = data.syntheticJobs![p.jobId]; job.phase = 'reviewing'; job.paused = false; job.reviewStartedWeek = state.week; job.reviewCommandId = command.id;
@@ -110,16 +111,16 @@ export function syntheticRequests(state: Readonly<GameState>): WorkRequest[] {
       const remaining = job.generation.requiredWork - job.generation.completedWork;
       if (remaining) requests.push({ ...common, id: syntheticWorkId(job.id, 'generation'), normalizedWorkCUw: remaining, memoryMU: job.generation.memoryMU,
         ...modelExecutionHints(state.slices.models.versions[job.teacherModelId]),
-        staffDemand: [{ role: 'ml', staffWeeks: Math.min(U, mulDiv(remaining, U, RULES.generationWorkPerMlWeek, 'ceil')) }],
-        supervision: { role: 'ml', workPerStaffWeek: RULES.generationWorkPerMlWeek } });
+        staffDemand: [{ role: 'ml', staffWeeks: Math.min(U, mulDiv(remaining, U, job.generationWorkPerMlWeek, 'ceil')) }],
+        supervision: { role: 'ml', workPerStaffWeek: job.generationWorkPerMlWeek } });
     } else if (job.phase === 'reviewing') {
       requests.push({ ...common, id: syntheticWorkId(job.id, 'review'), normalizedWorkCUw: 0, memoryMU: 0,
-        staffDemand: [{ role: 'data', staffWeeks: Math.min(RULES.maximumWeeklyStaff, job.review.requiredStaff - job.review.completedStaff) }] });
+        staffDemand: [{ role: 'data', staffWeeks: Math.min(job.weeklyStaffCap, job.review.requiredStaff - job.review.completedStaff) }] });
     } else if (job.phase === 'auditing') {
       if (job.auditCompute.completedWork < job.auditCompute.requiredWork) requests.push({ ...common, id: syntheticWorkId(job.id, 'audit'), workloadKind: 'general',
         normalizedWorkCUw: job.auditCompute.requiredWork - job.auditCompute.completedWork, memoryMU: job.auditCompute.memoryMU });
       if (job.auditStaff.completedStaff < job.auditStaff.requiredStaff) requests.push({ ...common, id: syntheticWorkId(job.id, 'audit-staff'), normalizedWorkCUw: 0, memoryMU: 0,
-        staffDemand: [{ role: 'research', staffWeeks: Math.min(RULES.maximumWeeklyStaff, job.auditStaff.requiredStaff - job.auditStaff.completedStaff) }] });
+        staffDemand: [{ role: 'research', staffWeeks: Math.min(job.weeklyStaffCap, job.auditStaff.requiredStaff - job.auditStaff.completedStaff) }] });
     }
   }
   return requests;
@@ -133,7 +134,7 @@ function advanceCompute(state: Readonly<GameState>, context: ModuleContext, job:
   if (!pool || grant.hardwareEffectiveCUw > remaining || grant.memoryMU !== meter.memoryMU || grant.sharedMemoryMU || grant.physicalCUw <= 0) throw new Error('Synthetic GPU progress requires its actual full-workspace physical grant.');
   const multiplierBps = getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, meter.memoryMU), context.content, phase === 'generation' ? 'inference' : 'general');
   const supervisionStaff = phase === 'generation' ? context.resources.staffGrants.find(item => item.requestId === syntheticWorkId(job.id, phase))?.grants.find(item => item.role === 'ml')?.staffWeeks ?? 0 : 0;
-  const limit = phase === 'generation' ? Math.min(remaining, mulDiv(supervisionStaff, RULES.generationWorkPerMlWeek, U)) : remaining;
+  const limit = phase === 'generation' ? Math.min(remaining, mulDiv(supervisionStaff, job.generationWorkPerMlWeek, U)) : remaining;
   if (grant.hardwareEffectiveCUw !== Math.min(limit, mulDiv(grant.physicalCUw, multiplierBps, 10000))) throw new Error('Synthetic useful work does not match hardware conversion and actual supervision.');
   const request = { category: 'development' as const, workloadKind: phase === 'generation' ? 'inference' as const : 'general' as const };
   const tariff = { hardwareId: pool.hardwareId, ownership: pool.ownership, multiplierBps,
@@ -151,7 +152,7 @@ function advanceCompute(state: Readonly<GameState>, context: ModuleContext, job:
 function advanceStaff(context: ModuleContext, job: SyntheticJob, meter: SyntheticStaffMeter, phase: 'review' | 'audit-staff'): number {
   const staff = context.resources.staffGrants.find(item => item.requestId === syntheticWorkId(job.id, phase))?.grants.find(item => item.role === meter.role)?.staffWeeks ?? 0;
   const remaining = meter.requiredStaff - meter.completedStaff;
-  if (staff > Math.min(RULES.maximumWeeklyStaff, remaining)) throw new Error('Synthetic review exceeded its remaining staff requirement.');
+  if (staff > Math.min(job.weeklyStaffCap, remaining)) throw new Error('Synthetic review exceeded its remaining staff requirement.');
   if (staff > 0) { meter.latestGrant = { week: context.week, remainingBefore: remaining, grantedStaff: staff };
     meter.firstWeek ??= context.week; meter.grantCount++; meter.completedStaff = checkedAdd(meter.completedStaff, staff); }
   return staff;
@@ -212,7 +213,7 @@ export function getSyntheticView(state: Readonly<GameState>, companyId = state.p
       eligibleDomains: SYNTHETIC_DOMAINS.filter(domain => !syntheticTeacherReason(state, companyId, model.id, domain, content)), reason: syntheticTeacherReason(state, companyId, model.id, undefined, content) })),
     sources: Object.values(state.slices.data.packets).filter(packet => packet.companyId === companyId).map(packet => ({ id: packet.id, name: packet.name,
       readyUnits: packet.readyUnits, qualityBps: packet.qualityBps, coverageBps: { ...packet.coverageBps }, rights: { ...packet.rights }, sourceIds: syntheticSourceIds(packet),
-      eligible: !syntheticSourceReason(state, companyId, packet.id), reason: syntheticSourceReason(state, companyId, packet.id) })),
+      eligible: !syntheticSourceReason(state, companyId, packet.id, content), reason: syntheticSourceReason(state, companyId, packet.id, content) })),
     jobs: ownJobs.map(job => ({ ...structuredClone(job), teacherName: state.slices.models.versions[job.teacherModelId].name,
       sourceName: state.slices.data.packets[job.sourcePacketId].name,
       progressBps: Math.min(10000, mulDiv(job.generation.completedWork, 4000, job.generation.requiredWork) + mulDiv(job.review.completedStaff, 3000, job.review.requiredStaff)

@@ -149,7 +149,8 @@ test('W11-T07: earned optional policy survives deterministic saves and forged ta
   assert.ok(first.accepted, first.reason?.message); assert.ok(second.accepted, second.reason?.message);
   assert.equal(canonicalStateHash(first.state), canonicalStateHash(second.state));
   for (const mutate of [
-    (copy: GameState) => { copy.slices.models.versions[modelId].policy!.currentUnsafeComplianceBps -= 1; },
+    // The earned policy is history, but never past the target frozen in its plan.
+    (copy: GameState) => { copy.slices.models.versions[modelId].policy!.currentUnsafeComplianceBps = copy.slices.models.trainingRuns[model.trainingRunId!].plan!.policy!.targetUnsafeComplianceBps - 1; },
     (copy: GameState) => { copy.slices.models.trainingRuns[model.trainingRunId!].plan!.policy!.targetFalseRefusalBps -= 1; },
     (copy: GameState) => { copy.slices.data.packets[packetId].policy!.pairs += 1; },
     (copy: GameState) => { delete copy.slices.data.packets[packetId].policy; },

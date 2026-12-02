@@ -102,9 +102,10 @@ test('paid custom training completes both checkpoints, reloads deterministically
   assert.equal(previewCommand(finished, payload({ ...spec, name: 'Renamed repeat' }, model.id)).reason?.code, 'NO_IMPROVEMENT');
   for (const change of [
     (s: GameState) => s.slices.models.trainingRuns[run.id].plan!.modelDesign!.researchLevel++,
-    (s: GameState) => s.slices.models.trainingRuns[run.id].plan!.targets.conversation++,
+    // Targets and scores are history, but never above the ceilings frozen with the design.
+    (s: GameState) => { const plan = s.slices.models.trainingRuns[run.id].plan!; plan.targets.conversation = plan.ceilings.conversation + 1; },
     (s: GameState) => s.slices.models.versions[model.id].residentMU++,
-    (s: GameState) => s.slices.models.versions[model.id].advancedCapabilities!.reasoning++,
+    (s: GameState) => { s.slices.models.versions[model.id].advancedCapabilities!.reasoning = s.slices.models.trainingRuns[run.id].plan!.advanced!.ceilings.reasoning + 1; },
   ]) { const corrupt = structuredClone(finished); change(corrupt); assert.ok(validateState(corrupt).length); }
 });
 
