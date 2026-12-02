@@ -8,6 +8,7 @@ import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../src
 import { DESIGN_RESEARCH_IDS } from '../src/content/model-designs';
 import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
 import { getModelDesignForecast, getModelDesignForBase } from '../src/modules/model-design';
+import { withLegacyStudioFields } from '../src/modules/studio-architecture';
 import { ModelDesigner } from '../src/ui/model-designer';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, applyModelDesignPurpose, applyModelDesignResearch, inheritModelDesignDraft } from '../src/ui/model-design-draft';
 import { LabPanel, ModelsPanel } from '../src/ui/lab-panels';
@@ -26,13 +27,13 @@ function buttonFor(html: string, name: string) {
 
 function savedModel(): ModelVersion {
   const game = createInitialState();
-  const spec: ModelDesignSpec = { ...draft(), mode: 'foundation', parameterMillions: 6000,
-    customization: { version: 1, attention: 'grouped-query', contextWindow: 'extended', precision: 'int8', objective: 'grounded', behavior: 'expressive' } };
+  const spec: ModelDesignSpec = withLegacyStudioFields({ ...draft(), mode: 'foundation', parameterMillions: 6000,
+    customization: { version: 1, attention: 'grouped-query', contextWindow: 'extended', precision: 'int8', objective: 'grounded', behavior: 'expressive' } });
   const forecast = getModelDesignForecast(game, game.playerCompanyId, CONTENT.seedModel.id, [], spec);
   return { ...structuredClone(CONTENT.seedModel), id: 'saved-profile', name: 'Saved specialized model', companyId: game.playerCompanyId,
     parentModelId: CONTENT.seedModel.id, createdWeek: 1, residentMU: forecast.residentMU,
     modelDesign: { spec, researchLevel: 2, frontierRating: forecast.frontierRating, servingWorkBps: forecast.servingWorkBps,
-      requiredEvidence: forecast.requiredEvidence, ceilings: forecast.ceilings, advancedCeilings: forecast.advancedCeilings,
+      requiredEvidence: forecast.requiredEvidence, ceilings: forecast.ceilings, advancedCeilings: forecast.advancedCeilings, studio: forecast.studio,
       ...(forecast.customization ? { customization: forecast.customization } : {}) } };
 }
 

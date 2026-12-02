@@ -5,6 +5,7 @@ import { ADVANCED_DOMAINS } from '../content/advanced-skills';
 import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, mulDiv } from '../core/math';
 import { finiteOutcome } from './lab-math';
+import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, targetAt } from './studio-curriculum';
 
 export const emptyAdvancedScores = (): AdvancedScores => ({ reasoning: 0, longContext: 0, multimodal: 0 });
 export const advancedScores = (model: Pick<ModelVersion, 'advancedCapabilities'>): AdvancedScores => ({ ...emptyAdvancedScores(), ...model.advancedCapabilities });
@@ -60,10 +61,13 @@ export function advancedTrainingOutcome(run: TrainingRun, work: number): Advance
   const receipt = run.plan?.advanced;
   if (!receipt) return undefined;
   const scores = emptyAdvancedScores();
+  // A staged custom run earns advanced skills like core skills (see expectedTrainingOutcome).
+  const studio = run.plan?.modelDesign?.studio, stages = studio && !isSingleStageReceipt(studio) ? studio.stages : undefined;
+  const learned = stages ? learnedProgress(stages, work) : { work, total: run.requiredWork };
   for (const domain of ADVANCED_DOMAINS) scores[domain] = finiteOutcome({
-    anchorBps: receipt.anchors[domain], targetBps: receipt.targets[domain], ceilingBps: receipt.ceilings[domain],
-    completedWork: work, requiredWork: run.requiredWork,
-    relevantEvidence: receipt.corpus.relevantUnits[domain], requiredEvidence: receipt.requiredEvidence,
+    anchorBps: receipt.anchors[domain], targetBps: stages ? targetAt(receipt.targets[domain], stages, domain, work) : receipt.targets[domain], ceilingBps: receipt.ceilings[domain],
+    completedWork: learned.work, requiredWork: learned.total,
+    relevantEvidence: receipt.corpus.relevantUnits[domain], requiredEvidence: stages ? mulDiv(receipt.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : receipt.requiredEvidence,
     qualityBps: receipt.corpus.qualityBps[domain],
   });
   return scores;

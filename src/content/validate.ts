@@ -1,6 +1,7 @@
 import { DESIGN_RESEARCH_IDS } from './model-designs';
 import { CUSTOMIZATION_RESEARCH_IDS } from './model-customization-research';
 import { AI_SYSTEM_RESEARCH_IDS } from './ai-systems';
+import { STUDIO_RESEARCH_IDS } from './training-studio-research';
 import type { GameContent } from '../contracts/types';
 
 type RecordValue = Record<string, unknown>;
@@ -340,7 +341,7 @@ export function validateContent(content: GameContent): string[] {
     integer(item.workCUw, `${path}.workCUw`, 1);
     coefficient(item.staffWeeks, `${path}.staffWeeks`);
     enumValue(item.role, staffIds, `${path}.role`);
-    if (item.implemented !== ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','R13','R14','R15','R16','R1A','R1B','R2A','R3B','R5A','R6A','R7A','R8A','R8B','R12A','R4B','R4C','R9A','R10A','R11A','S1','S2','S3','S4','S5','S6',...DESIGN_RESEARCH_IDS,...CUSTOMIZATION_RESEARCH_IDS,...AI_SYSTEM_RESEARCH_IDS].includes(String(item.id))) fail(`${path}.implemented`, 'research availability must match the implemented research programs');
+    if (item.implemented !== ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','R13','R14','R15','R16','R1A','R1B','R2A','R3B','R5A','R6A','R7A','R8A','R8B','R12A','R4B','R4C','R9A','R10A','R11A','S1','S2','S3','S4','S5','S6',...DESIGN_RESEARCH_IDS,...CUSTOMIZATION_RESEARCH_IDS,...AI_SYSTEM_RESEARCH_IDS,...STUDIO_RESEARCH_IDS].includes(String(item.id))) fail(`${path}.implemented`, 'research availability must match the implemented research programs');
     const requires = array(item.requires, `${path}.requires`);
     const validRequires: string[] = [];
     for (const [requireIndex, requirement] of requires.entries()) {

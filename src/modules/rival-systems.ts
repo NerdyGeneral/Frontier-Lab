@@ -8,6 +8,7 @@ import { getCompanyWorld } from './progression-state';
 import { getProductWorkloadMeasure } from './product-workloads';
 import { getResearchView } from './research';
 import { getTrainingPreview } from './lab-planner';
+import { withStudioDefaults } from './model-design';
 import { isPaidChallengeReport } from './model-challenges';
 import { isCapabilitySuite } from './evaluation-classification';
 
@@ -22,7 +23,11 @@ export function rivalSystemsFocus(state: Readonly<GameState>, style: RivalState[
   return style === 'efficient' ? 'local' : style === 'enterprise' ? world.favoredWorkload === 'local' ? 'local' : 'continuity'
     : world.favoredWorkload === 'continuity' ? 'continuity' : 'verified';
 }
+/** Rivals design through the same rules, with the studio's neutral values (their saved tiers' windows). */
 export function rivalSystemsDesign(focus: NonNullable<RivalCampaign['systems']>['focus']): ModelDesignSpec {
+  return withStudioDefaults(rivalSystemsBaseDesign(focus));
+}
+function rivalSystemsBaseDesign(focus: NonNullable<RivalCampaign['systems']>['focus']): Omit<ModelDesignSpec, 'architecture' | 'curriculum' | 'character' | 'run'> {
   if (focus === 'local') return { name: 'Local operating model', mode: 'foundation', family: 'compact', parameterMillions: 4000,
     sparsityBps: 0, computeBudgetCUw: 240 * U, dataMix: { conversation: 15, documents: 20, coding: 50, tools: 15, reasoning: 0, longContext: 0, multimodal: 0 },
     system: { version: 1, kind: 'stateful', stateSlots: 16, memory: 'fixed', repair: false } };

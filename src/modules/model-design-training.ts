@@ -6,11 +6,14 @@ import { CUSTOM_MODEL_RECIPES } from '../contracts/model-design';
 import type { PlannedTraining, TrainingOptions } from './lab-planner';
 import { BASE_BEHAVIOR, DOMAINS, getCorpusEvidence, lineageId, packetOwnedBy } from './lab-planner';
 import { createAdvancedTrainingReceipt } from './advanced-skills';
-import { getModelDesignForecast, getModelDesignForBase, modelDesignRejection, modelDesignShapeRejection } from './model-design';
+import { getModelDesignForecast, getModelDesignForBase, modelDesignRejection, modelDesignShapeRejection, studioResearchIds } from './model-design';
 import { getCompatibleComputePools } from './compute-pools';
-import { canonicalStateHash } from '../core/canonical';
+import { canonicalEqual, canonicalStateHash } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { buildCustomizationBehaviorTraining, isDefaultModelCustomization } from './model-customization';
+import { isNeutralStudioArchitecture } from './studio-architecture';
+import { stageKind, studioCheckpoints } from './studio-curriculum';
+import { DEFAULT_STUDIO_CURRICULUM, DEFAULT_STUDIO_RUN, LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 
 function rootModel(state: Readonly<GameState>, model: ModelVersion): ModelVersion {
   let current = model; const seen = new Set<string>();
@@ -25,14 +28,22 @@ function rootModel(state: Readonly<GameState>, model: ModelVersion): ModelVersio
  * and its corpus fingerprints. Admission and saved-run validation share it. */
 export function customDesignIdentity(state: Readonly<GameState>, companyId: string, base: ModelVersion, spec: ModelDesignSpec, independentFoundation: boolean,
   researchLevel: number, researchFocus: ModelDesignReceipt['researchFocus'], corpusFingerprint: string, advancedCorpusFingerprint: string): string {
-  const { name: _name, ...engineeringChoices } = structuredClone(spec);
+  const { name: _name, architecture, curriculum, character, run, ...engineeringChoices } = structuredClone(spec);
   if (engineeringChoices.customization && isDefaultModelCustomization(engineeringChoices.customization)) delete engineeringChoices.customization;
+  // Studio choices join the identity only where they differ from what the design meant before the
+  // studio, so every identity admitted before it is unchanged.
+  const studio = {
+    ...(!isNeutralStudioArchitecture(architecture, spec.customization) ? { architecture } : {}),
+    ...(!canonicalEqual(curriculum, DEFAULT_STUDIO_CURRICULUM) ? { stages: curriculum.stages } : {}),
+    ...(character.cautionBps !== LEGACY_CAUTION_BPS[spec.customization?.behavior ?? 'balanced'] ? { cautionBps: character.cautionBps } : {}),
+    ...(run.checkpoints !== DEFAULT_STUDIO_RUN.checkpoints ? { checkpoints: run.checkpoints } : {}),
+  };
   const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
   const divisor = Object.values(spec.dataMix).reduce((a, b) => gcd(a, b), 0) || 1;
   engineeringChoices.dataMix = Object.fromEntries(Object.entries(spec.dataMix).map(([key, value]) => [key, value / divisor])) as typeof spec.dataMix;
   return 'custom-design-' + canonicalStateHash({ companyId, lineage: spec.mode === 'foundation' ? spec.family : lineageId(state, base),
     ...(independentFoundation ? { foundationRights: 'independent' } : {}),
-    spec: engineeringChoices, researchLevel, ...(researchFocus ? { researchFocus } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
+    spec: engineeringChoices, ...(Object.keys(studio).length ? { studio } : {}), researchLevel, ...(researchFocus ? { researchFocus } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
 }
 export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent, atWeek = state.week,
   foundationRights: TrainingPlan['foundationRights'] | null = 'independent'): PlannedTraining {
@@ -47,7 +58,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
   if (customization) {
     const initial = foundation ? BASE_BEHAVIOR : base.behavior ?? BASE_BEHAVIOR;
     const behaviorTraining = buildCustomizationBehaviorTraining(customization.choices, foundation ? BASE_BEHAVIOR : root.behavior ?? BASE_BEHAVIOR,
-      initial, !foundation && base.policy ? initial.falseRefusalBps : 0);
+      initial, !foundation && base.policy ? initial.falseRefusalBps : 0, spec.character.cautionBps);
     if (behaviorTraining) customization.behaviorTraining = behaviorTraining;
   }
   const receipt: ModelDesignReceipt = { spec, researchLevel: forecast.researchLevel, frontierRating: forecast.frontierRating,
@@ -55,7 +66,8 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     ...(customization ? { customization } : {}),
     ...(forecast.system ? { system: structuredClone(forecast.system) } : {}),
     servingWorkBps: forecast.servingWorkBps, requiredEvidence: forecast.requiredEvidence,
-    ceilings: forecast.ceilings, advancedCeilings: forecast.advancedCeilings };
+    ceilings: forecast.ceilings, advancedCeilings: forecast.advancedCeilings, studio: structuredClone(forecast.studio) };
+  const checkpoints = studioCheckpoints(spec.run.checkpoints, spec.curriculum.stages);
   const advanced = createAdvancedTrainingReceipt(state, base.id, corpus.packetIds, forecast.advancedTargets, forecast.advancedCeilings, forecast.requiredEvidence, foundation);
   const identity = customDesignIdentity(state, companyId, base, spec, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
   const foundationAnchor: CapabilityScores = foundation ? { conversation: 2000, documents: 2000, coding: 1000, tools: 1000 }
@@ -70,9 +82,8 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     requiredEvidence: forecast.requiredEvidence, reliabilityTargetBps: forecast.reliabilityTargetBps,
     behaviorAnchor: structuredClone(root.behavior ?? BASE_BEHAVIOR),
     behaviorTarget: structuredClone(foundation ? BASE_BEHAVIOR : (base.behavior ?? BASE_BEHAVIOR)),
-    preparationRequired: forecast.preparationStaff, checkpointOverheadRequired: 0,
-    checkpoints: [{ atBps: 5000, overheadWork: 0 }, { atBps: 10000, overheadWork: 0 }],
-    methods: [...(customization?.researchIds ?? []), ...(forecast.system?.researchIds ?? [])], foundationAnchor,
+    preparationRequired: forecast.preparationStaff, checkpointOverheadRequired: checkpoints.reduce((sum, point) => sum + point.overheadWork, 0), checkpoints,
+    methods: [...(customization?.researchIds ?? []), ...(forecast.system?.researchIds ?? []), ...studioResearchIds(spec)], foundationAnchor,
     ...(!foundation ? { parentScores: { capabilityBps: structuredClone(base.capabilityBps), reliabilityBps: base.reliabilityBps } } : {}),
     ...(!foundation && base.policy ? { inheritedPolicy: structuredClone(base.policy) } : {}),
     ...(!foundation && base.planner ? { planner: structuredClone(base.planner) } : {}),
@@ -123,6 +134,8 @@ export function validateCustomTrainingOptions(state: Readonly<GameState>, compan
   const planned = buildCustomTrainingPlan(state, companyId, options, content);
   if (spec!.customization && spec!.customization.behavior !== 'balanced' && planned.plan.corpus.behaviorUnits < 100)
     return { code: 'NOT_READY', message: 'Choose at least 100 reviewed behavior cases before training a careful or expressive model.' };
+  const align = spec!.curriculum.stages.find(stage => stage.kind === 'align');
+  if (align && planned.plan.corpus.behaviorUnits < 100) return { code: 'NOT_READY', message: `Choose at least 100 reviewed behavior cases before training an ${stageKind('align')!.name} stage.` };
   const system = spec!.system;
   const systemEvidence = customSystemEvidenceRejection(spec!, planned.plan); if (systemEvidence) return systemEvidence;
   const objective = spec!.customization?.objective;

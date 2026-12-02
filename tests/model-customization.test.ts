@@ -19,13 +19,15 @@ import { getTrainingPreview } from '../src/modules/lab-planner';
 import { modelWorkBps } from '../src/modules/model-runtime';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
+import { withLegacyStudioFields } from '../src/modules/studio-architecture';
 
 const ownedChoices: ModelCustomization = { version: 1, attention: 'grouped-query', contextWindow: 'extended', precision: 'int8', objective: 'grounded', behavior: 'expressive' };
 const ids = ['M1', 'M4', 'M6', 'M10', 'M13'];
 function design(customization?: ModelCustomization): ModelDesignSpec {
-  return { ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Paid model profile', mode: 'foundation', family: 'compact', parameterMillions: 8000,
+  // The studio's exact context and caution follow the chosen tiers' own values.
+  return withLegacyStudioFields({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Paid model profile', mode: 'foundation', family: 'compact', parameterMillions: 8000,
     computeBudgetCUw: 240 * U, dataMix: { conversation: 1, documents: 1, coding: 1, tools: 1, reasoning: 1, longContext: 1, multimodal: 1 },
-    ...(customization ? { customization: structuredClone(customization) } : {}) };
+    ...(customization ? { customization: structuredClone(customization) } : {}) });
 }
 const options = (packetId: string, spec: ModelDesignSpec, baseModelId = CONTENT.seedModel.id) => ({
   kind: 'start_training' as const, baseModelId, packetId, packetIds: [packetId], recipeId: `custom-model-${spec.mode}`, modelDesign: spec,
@@ -86,7 +88,7 @@ test('paid researched choices progress through immutable checkpoints, preserve h
   const forecast = getModelDesignForecast(run.state, owner, payload.baseModelId, payload.packetIds, spec);
   const preview = getTrainingPreview(run.state, owner, payload, CONTENT); assert.equal(preview.reason, undefined);
   const highBudget = { ...spec, computeBudgetCUw: 1000 * U };
-  const baseline = getModelDesignForecast(run.state, owner, payload.baseModelId, payload.packetIds, { ...highBudget, customization: structuredClone(DEFAULT_MODEL_CUSTOMIZATION) });
+  const baseline = getModelDesignForecast(run.state, owner, payload.baseModelId, payload.packetIds, withLegacyStudioFields({ ...highBudget, customization: structuredClone(DEFAULT_MODEL_CUSTOMIZATION) }));
   const specialized = getModelDesignForecast(run.state, owner, payload.baseModelId, payload.packetIds, highBudget);
   assert.ok(specialized.targets.documents > baseline.targets.documents);
   assert.ok(specialized.targets.coding < baseline.targets.coding);
@@ -126,7 +128,7 @@ test('paid researched choices progress through immutable checkpoints, preserve h
     assert.equal(submitCommand(run.state, options(fixture.packetId, bad, model.id), CONTENT).accepted, false);
   }
   const adaptation = getModelDesignForBase(model); adaptation.name = 'Careful generalist continuation'; adaptation.computeBudgetCUw = 120 * U;
-  adaptation.customization = { ...adaptation.customization!, objective: 'generalist', behavior: 'careful' };
+  adaptation.customization = { ...adaptation.customization!, objective: 'generalist', behavior: 'careful' }; adaptation.character = { version: 1, cautionBps: 10000 };
   const continuedId = run.train(options(fixture.packetId, adaptation, model.id));
   const continued = run.state.slices.models.versions[continuedId];
   assert.equal(continued.residentMU, model.residentMU);
