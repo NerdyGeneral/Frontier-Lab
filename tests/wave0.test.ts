@@ -9,7 +9,6 @@ import {
   checkedInteger,
   createDefaultModules,
   deserializeState,
-  drawNamed,
   fromUnits,
   mulDiv,
   previewCommand,
@@ -449,7 +448,6 @@ test('W0-A04: invalid or overcommitted commands spend no resources and consume n
 
 test('W0-A05: repeated forecasts and diagnostics are read-only', () => {
   const initial = createPlayerOnlyState();
-  initial.random['fixture:attempt-1'] = { state: 12345, draws: 7 };
   const before = clone(initial);
   const payload: CommandPayload = { kind: 'allocate_compute', serving: 0, development: 3 * RESOURCE_SCALE, research: RESOURCE_SCALE };
   const first = previewCommand(initial, payload);
@@ -502,24 +500,6 @@ test('W0-R01: a hundred-command replay produces identical intermediate and final
   assert.equal(first.state.queuedCommands.length, 0);
 });
 
-test('W0-R02: named random streams replay, survive snapshots, and remain independent', () => {
-  const initial = createPlayerOnlyState();
-  const first = drawNamed(initial, 'candidate-a:stage-1:attempt-1');
-  const repeated = drawNamed(initial, 'candidate-a:stage-1:attempt-1');
-  assert.equal(first.value, repeated.value);
-  assert.deepEqual(first.state, repeated.state);
-  assert.ok(first.value >= 0 && first.value < 1);
-  assert.deepEqual(initial.random, {});
-  const interleaved = drawNamed(drawNamed(initial, 'unrelated-job:attempt-1').state, 'candidate-a:stage-1:attempt-1');
-  assert.equal(interleaved.value, first.value);
-  const restored = deserializeState(serializeState(first.state));
-  if (!restored.ok) throw new Error(restored.error);
-  const nextOriginal = drawNamed(first.state, 'candidate-a:stage-1:attempt-1');
-  const nextRestored = drawNamed(restored.state, 'candidate-a:stage-1:attempt-1');
-  assert.equal(nextOriginal.value, nextRestored.value);
-  assert.deepEqual(nextOriginal.state.random, nextRestored.state.random);
-});
-
 test('W0-R03: module draws are one-shot, replay exactly, and save nothing', () => {
   const drawn: Record<string, number[]> = {};
   const randomModule = (id: string): DomainModule => ({
@@ -537,14 +517,13 @@ test('W0-R03: module draws are one-shot, replay exactly, and save nothing', () =
   const before = clone(initial);
   const first = step(initial, CONTENT, modules);
   assert.deepEqual(initial, before);
-  assert.deepEqual(first.random, {}, 'one-shot draws must not be saved');
+  assert.equal('random' in first, false, 'draws must not be saved');
   assert.deepEqual(step(initial, CONTENT, modules), first);
 
   const restored = deserializeState(serializeState(first));
   if (!restored.ok) throw new Error(restored.error);
   const second = step(first, CONTENT, modules);
   assert.deepEqual(step(restored.state, CONTENT, modules), second);
-  assert.deepEqual(second.random, {});
   const [fixedWeek1, weeklyWeek1] = drawn['fixture-module-random'], [fixedWeek2, weeklyWeek2] = drawn['fixture-module-random'].slice(-2);
   assert.equal(fixedWeek2, fixedWeek1, 'the same key always gives the same value');
   assert.notEqual(weeklyWeek2, weeklyWeek1, 'a week-qualified key gives a new value each week');
@@ -600,9 +579,8 @@ test('W0-N03: checked addition rejects unsafe operands even when the sum is safe
   assert.equal(checkedAdd(10, -3), 7);
 });
 
-test('W0-S01: snapshot roundtrip preserves commands, schedules, draws, and the next exact week', () => {
+test('W0-S01: snapshot roundtrip preserves commands, schedules, and the next exact week', () => {
   let state = step(createPlayerOnlyState());
-  state = drawNamed(state, 'saved-job:attempt-1').state;
   const queued = submitCommand(state, { kind: 'rename_company', name: 'Restored Lab' }, CONTENT, 'pending-saved-command');
   assert.equal(queued.accepted, true);
   state = queued.state;

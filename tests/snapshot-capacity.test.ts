@@ -8,14 +8,14 @@ import { CONTENT } from '../src/content/catalog';
 import type { GameState } from '../src/contracts/types';
 import { advanceWeek, assertSnapshotCapacity, canonicalStateHash, createInitialState, deserializeState, MAX_DECODED_SNAPSHOT_BYTES, MAX_SNAPSHOT_BYTES, serializeState, SnapshotTooLargeError, submitCommand, validateState } from '../src/core/index';
 import { encodeBase64, gunzipBounded } from '../src/core/bounded-gzip';
-import { browserSnapshotMatches, readBrowserRecovery, readBrowserSnapshotWithBytes, writeBrowserSnapshotWithBytes } from '../src/persistence/wave0-browser';
+import { browserSnapshotMatches, readBrowserRecovery, readBrowserSnapshotWithBytes, writeBrowserSnapshotWithBytes, PREVIOUS_KEY, SAVE_KEY } from '../src/persistence/wave0-browser';
 import { decodeRecoveryArchive, encodeRecoveryArchive, RECOVERY_ARCHIVE_PREFIX } from '../src/persistence/recovery-codec';
 import { hashSavedSnapshotSync } from '../src/persistence/saved-snapshot-hash';
 import { hashSavedSnapshot } from '../src/persistence/studio-results';
 import { ModelWorkspaceController, parseModelWorkspace } from '../src/persistence/model-workspace';
 import type { ModelWorkspacePersistence } from '../src/persistence/model-workspace';
 
-const PRIMARY = 'frontier-lab.wave0.snapshot', ORIGINAL = 'frontier-lab.wave0.original';
+const PRIMARY = SAVE_KEY, ORIGINAL = PREVIOUS_KEY;
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8');
 function load(text: string): GameState {
   const result = deserializeState(text); assert.ok(result.ok, result.ok ? '' : result.error); return result.state;
@@ -163,7 +163,7 @@ test('primary quota pressure losslessly compacts existing recovery copies while 
     const result = writeBrowserSnapshotWithBytes(load(fixture('polish-035-active-published.json')));
     assert.ok(result.ok, result.ok ? '' : result.error);
     assert.ok(storage.getItem(ORIGINAL)!.startsWith(RECOVERY_ARCHIVE_PREFIX));
-    assert.equal(readBrowserRecovery('wave0')?.text, original);
+    assert.equal(readBrowserRecovery('previous')?.text, original);
     assert.equal(storage.getItem('unrelated-app'), 'untouched');
     assert.equal(storage.getItem(PRIMARY), result.savedBytes);
     assert.ok(storage.usedBytes <= storage.quota);
@@ -178,7 +178,7 @@ test('unrecoverable quota or non-quota failures retain a usable primary and ever
     storage.quota = storage.usedBytes; storage.primaryError = failure;
     inBrowser(storage, () => {
       assert.equal(writeBrowserSnapshotWithBytes(incoming).ok, false);
-      assert.equal(storage.getItem(PRIMARY), original); assert.equal(readBrowserRecovery('wave0')?.text, recovery);
+      assert.equal(storage.getItem(PRIMARY), original); assert.equal(readBrowserRecovery('previous')?.text, recovery);
       assert.equal(readBrowserSnapshotWithBytes().kind, 'loaded'); assert.deepEqual(storage.writes, []);
     });
   }

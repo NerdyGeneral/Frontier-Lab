@@ -37,12 +37,11 @@ test('W16-F01: a pure draft comparison matches the actual first-week allocator w
   run.step();
   assert.equal(run.state.slices.models.versions[variantId], undefined, 'Concurrent paid development must still be unfinished at the comparison boundary.');
   assert.ok(Object.values(run.state.slices.agents.jobs).some(job => job.status === 'running'));
-  const before = canonicalStateHash(run.state), random = structuredClone(run.state.random);
+  const before = canonicalStateHash(run.state);
   const forecast = getBatchPlacementForecast(run.state, draft(base));
   assert.equal(forecast.available, true, forecast.reason ?? undefined);
   assert.deepEqual(getBatchPlacementForecast(run.state, draft(base)), forecast);
   assert.equal(canonicalStateHash(run.state), before);
-  assert.deepEqual(run.state.random, random);
   const owned = forecast.scenarios.find(item => item.poolId.startsWith('owned:'))!, row = owned.rows[0];
   const accepted = send(run.state, { kind: 'accept_batch_job', productId: base.productId, orderId: 'archive-tagging', modelId: base.modelId, weeklyWorkCapCUw: 16 * U, poolId: owned.poolId });
   assert.equal(forecast.jobId, 'batch:' + accepted.id, 'Prospective comparisons use the immediate default order identity.');

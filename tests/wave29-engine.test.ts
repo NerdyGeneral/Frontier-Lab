@@ -97,8 +97,6 @@ test('W29-E03: later handlers see replaced slices, commands, receipts and events
       assert.ok(firstRead && emitted);
       assert.equal(snapshot.slices.company.companies[owner].name, 'Before queued command');
       assert.equal(firstRead.slices.company.companies[owner].name, source.slices.company.companies[owner].name);
-      // Module draws are one-shot and are never saved into the state.
-      assert.deepEqual(snapshot.random, firstRead.random);
       assert.equal(snapshot.queuedCommands.some(command => command.id === queued.id), true);
       assert.equal(snapshot.commandReceipts[queued.id], undefined);
       assert.equal(snapshot.journal.at(-1)?.message, 'Observe the committed slice.');
@@ -124,7 +122,7 @@ test('W29-E03: later handlers see replaced slices, commands, receipts and events
   const result = step(queued.state, modules);
   assert.equal(commitObserved, true); assert.equal(reserveObserved, true);
   assert.equal(result.slices.company.companies[owner].name, 'Queued lab');
-  assert.deepEqual(result.random, {}, 'one-shot draws are not saved');
+  assert.equal('random' in result, false, 'draws are not saved');
   assert.equal(canonicalStateHash(queued.state), originalHash);
 });
 
@@ -135,7 +133,6 @@ test('W29-E04: cached durable views and fresh coordinator/context fields reject 
     snapshot => { snapshot.slices.models.versions[CONTENT.seedModel.id].capabilityBps.documents = 0; },
     snapshot => { snapshot.commandReceipts.injected = { id: 'injected', week: snapshot.week, status: 'accepted' }; },
     snapshot => { snapshot.queuedCommands.push({ id: 'injected', companyId: snapshot.playerCompanyId, issuedForWeek: snapshot.week + 1, payload: { kind: 'hire_staff', role: 'data' } }); },
-    snapshot => { snapshot.random.injected = { state: 1, draws: 0 }; },
     (_snapshot, context) => { context.content.opening.cashCents = 0; },
     (_snapshot, context) => { (context.facts as unknown as { amountCents: number }[]).push({ amountCents: 1 }); },
   ];

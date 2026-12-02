@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInitialState, deserializeState, serializeState } from '../src/core/index';
-import { browserRecoveryOptions, readBrowserRecovery, writeBrowserSnapshot, RecoveryArchiveError } from '../src/persistence/wave0-browser';
+import { browserRecoveryOptions, readBrowserRecovery, writeBrowserSnapshot, RecoveryArchiveError, PREVIOUS_KEY, SAVE_KEY } from '../src/persistence/wave0-browser';
 import { decodeRecoveryArchive, encodeRecoveryArchive, RECOVERY_ARCHIVE_PREFIX } from '../src/persistence/recovery-codec';
 
-const PRIMARY = 'frontier-lab.wave0.snapshot', ORIGINAL = 'frontier-lab.content027.original', PREVIOUS = 'frontier-lab.previous.snapshot';
+const PRIMARY = SAVE_KEY, ORIGINAL = 'frontier-lab.content027.original', PREVIOUS = PREVIOUS_KEY;
 const OLD_COPY = 'frontier-lab.content026.original';
 const raw = readFileSync(join(__dirname, 'fixtures/wave27-appliance-published.json'), 'utf8') + '\r\n';
 const loaded = deserializeState(raw);
@@ -95,7 +95,7 @@ test('W28-R08: malformed packed archives fail actionably without rewriting or hi
   for (const corrupt of cases) {
     const storage = seeded(); storage.values.set(ORIGINAL, corrupt);
     inBrowser(storage, () => {
-      assert.throws(() => readBrowserRecovery('content027'), error => error instanceof RecoveryArchiveError && /Export another recovery copy or import/.test(error.message));
+      assert.throws(() => readBrowserRecovery(`old:${ORIGINAL}`), error => error instanceof RecoveryArchiveError && /Export another recovery copy or import/.test(error.message));
       assert.equal(storage.getItem(ORIGINAL), corrupt);
       assert.equal(readBrowserRecovery('stored')?.text, raw);
       assert.deepEqual(storage.writes, []);

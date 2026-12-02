@@ -13,7 +13,7 @@ import { CONTENT } from '../content/catalog';
 import type { CommandPayload, DiagnosticResult, GameState } from '../contracts/types';
 import { advanceWeek, BrowserClock, canonicalStateHash, createInitialState, formatMoney, getGameView, runDiagnostics, submitCommand, SnapshotTooLargeError, assertSnapshotCapacity, withdrawQueuedCommand } from '../core/index';
 import {
-  browserRecoveryOptions, openBrowserSession, readBrowserRecovery,
+  browserOldSaveNotice, browserRecoveryOptions, dismissBrowserOldSaveNotice, openBrowserSession, readBrowserRecovery,
   readBrowserSnapshotWithBytes, writeBrowserSnapshotWithBytes, RecoveryArchiveError,
 } from '../persistence/wave0-browser';
 import type { RecoveryKind, RecoveryOption, SessionMode } from '../persistence/wave0-browser';
@@ -47,10 +47,9 @@ import { ModelWorkspaceProvider, useModelWorkspaceController } from './model-wor
 import { deserializePortableSave, serializePortableSave, MAX_PORTABLE_SAVE_BYTES } from '../persistence/portable-save';
 import type { ModelWorkspaceData } from '../persistence/model-workspace';
 
-type MigrationSource = NonNullable<Extract<SnapshotResult, { ok: true }>['migratedFrom']>;
 
 type SaveStatus = { kind: 'waiting' | 'saved' | 'failed' | 'memory'; message: string };
-type PendingImport = { state: GameState; workspace?: ModelWorkspaceData; recovery?: true; migratedFrom?: MigrationSource };
+type PendingImport = { state: GameState; workspace?: ModelWorkspaceData; recovery?: true };
 type OperationKind = 'week' | 'command' | 'diagnostics';
 const MILESTONES = [['dataReady', 'Prepare'], ['trained', 'Train'], ['evaluated', 'Evaluate'], ['deployed', 'Deploy'], ['firstSale', 'First sale']] as const;
 
@@ -91,7 +90,7 @@ export default function FrontierLab() {
   const saveFailedRef = useRef(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: 'waiting', message: 'Opening this lab…' });
   const [recoveries, setRecoveries] = useState<RecoveryOption[]>([]);
-  const [migrationNotice, setMigrationNotice] = useState<MigrationSource | null>(null);
+  const [oldSave, setOldSave] = useState<RecoveryOption | null>(null);
   const [notice, setNotice] = useState('The lab is paused. Prepare your data and plan the first training run.');
   const [error, setError] = useState('');
   const [diagnostics, setDiagnostics] = useState<DiagnosticResult | null>(null);
@@ -216,7 +215,6 @@ export default function FrontierLab() {
       if (saved.kind === 'loaded') {
         commit(opened);
         setPanelEpoch(epoch => epoch + 1);
-        setMigrationNotice(saved.migratedFrom ?? null);
         setNotice('Your saved lab is open and paused. No time passed while you were away.');
       }
       choosingOriginRef.current = (saved.kind === 'empty' || saved.kind === 'unavailable') && effectiveMode !== 'observer';
@@ -237,6 +235,8 @@ export default function FrontierLab() {
         setSaveStatus({ kind: 'saved', message: saved.kind === 'loaded' ? 'Save loaded · Week ' + saved.state.week : 'Autosave is ready.' });
       }
       setRecoveries(browserRecoveryOptions(blocked));
+      const old = browserOldSaveNotice();
+      setOldSave(old?.pending ? old.option : null);
       readyRef.current = true;
       setHydrated(true);
     });
@@ -454,7 +454,7 @@ export default function FrontierLab() {
       const result = deserializePortableSave(copy.text, CONTENT);
       if (!result.ok) { setError('Recovery could not open: ' + result.error); return; }
       setError(''); setResetOpen(false);
-      setPendingImport({ state: withPassiveWorkforce(result.state), migratedFrom: result.migratedFrom, recovery: true,
+      setPendingImport({ state: withPassiveWorkforce(result.state), recovery: true,
         ...(result.workspace ? { workspace: result.workspace } : {}) });
     } catch (error) { setError(error instanceof RecoveryArchiveError ? error.message : 'Recovery could not be read. Existing saves were not changed.'); }
   }
@@ -478,12 +478,12 @@ export default function FrontierLab() {
       const result = deserializePortableSave(await file.text(), CONTENT);
       if (!result.ok) { setError('Import rejected: ' + result.error + ' Your current lab is unchanged.'); return; }
       setError(''); setResetOpen(false);
-      setPendingImport({ state: withPassiveWorkforce(result.state), ...(result.workspace ? { workspace: result.workspace } : {}), ...(result.migratedFrom ? { migratedFrom: result.migratedFrom } : {}) });
+      setPendingImport({ state: withPassiveWorkforce(result.state), ...(result.workspace ? { workspace: result.workspace } : {}) });
     } catch { setError('That save file could not be read. Your current lab is safe.'); }
     finally { transferRef.current = false; setTransferBusy(false); }
   }
 
-  async function replaceRun(next: GameState, message: string, migratedFrom?: MigrationSource, workspace?: ModelWorkspaceData) {
+  async function replaceRun(next: GameState, message: string, workspace?: ModelWorkspaceData) {
     if (!isController || !['owner', 'memory'].includes(sessionRef.current) || transferRef.current || taskGateRef.current.busy) return;
     const replacementMode = sessionRef.current, replacedGame = gameRef.current;
     pause(); clockRef.current?.reset(performance.now());
@@ -523,7 +523,7 @@ export default function FrontierLab() {
     choosingOriginRef.current = false;
     setChoosingOrigin(false); setPendingImport(null); setResetOpen(false); setDecisionStop(null);
     setError(restoredWorkspace ? '' : 'The company loaded, but its planning workspace could not be restored. Keep the downloaded file and retry loading it.'); setNotice(message);
-    setMigrationNotice(migratedFrom ?? null); setRecoveries(browserRecoveryOptions());
+    setRecoveries(browserRecoveryOptions());
   }
 
   function startOrigin(origin: CampaignOrigin) {
@@ -558,7 +558,7 @@ export default function FrontierLab() {
       <input className="visually-hidden" ref={fileInputRef} type="file" accept=".json,application/json" aria-label="Choose a lab save file" tabIndex={-1} onChange={chooseImport} />
     </CampaignOriginPicker>
   </main>;
-  return <ModelWorkspaceProvider value={modelWorkspace}><StudioShell onWithdraw={withdraw} decisionControls={decisionControls} decisionRunActive={decisionRunActive} onRunToDecision={runToDecision} migrationNotice={migrationNotice && <div className="migration-note"><p>Your save is ready in this version. Your company and history are here, and the game is paused.</p><button type="button" onClick={() => setMigrationNotice(null)} aria-label="Dismiss migration notice">Dismiss</button></div>} key={panelEpoch} results={resultsInbox} game={game} paused={paused} speed={speed} canAct={canAct} isController={isController} notice={notice} busyMessage={busyMessage} errorMessage={error} saveKind={saveStatus.kind} saveMessage={saveStatus.message} forceSaveOpen={!!pendingImport || resetOpen || writeBlocked} onToggleRunning={toggleRunning} onStep={() => step(true)} onSpeed={changeSpeed} plannerEpoch={panelEpoch} onPause={() => pause('The lab is paused while you plan next week.')} onApplyPlan={applyStudioPlan} onQueue={queue} onSubmitTask={submitTaskCommand}>
+  return <ModelWorkspaceProvider value={modelWorkspace}><StudioShell onWithdraw={withdraw} decisionControls={decisionControls} decisionRunActive={decisionRunActive} onRunToDecision={runToDecision} oldSaveNotice={oldSave && <div className="migration-note" role="status"><p>This browser holds a lab saved by a version before 1.0. Version 1.0 cannot open it, and it has not been changed or removed. Download it if you want to keep a copy.</p><button type="button" onClick={() => exportRecovery(oldSave.kind)}>Download old save</button><button type="button" onClick={() => { dismissBrowserOldSaveNotice(); setOldSave(null); }} aria-label="Dismiss old save notice">Dismiss</button></div>} key={panelEpoch} results={resultsInbox} game={game} paused={paused} speed={speed} canAct={canAct} isController={isController} notice={notice} busyMessage={busyMessage} errorMessage={error} saveKind={saveStatus.kind} saveMessage={saveStatus.message} forceSaveOpen={!!pendingImport || resetOpen || writeBlocked} onToggleRunning={toggleRunning} onStep={() => step(true)} onSpeed={changeSpeed} plannerEpoch={panelEpoch} onPause={() => pause('The lab is paused while you plan next week.')} onApplyPlan={applyStudioPlan} onQueue={queue} onSubmitTask={submitTaskCommand}>
     <a className="skip-link" href="#business">Skip to company</a>
     <header className="lab-header">
       <div className="identity"><h1>Frontier Lab</h1><span className="build-tag">{currentWave ? 'Wave ' + currentWave.wave + ' · ' + currentWave.title : 'Company simulation'}</span></div>
@@ -594,7 +594,7 @@ export default function FrontierLab() {
       <p className="small-note"><a href="#campus">Open Campus upgrades and next-generation chips</a>.</p>
       <p className="small-note">Your game saves in this browser. Download a save to back it up or move it to another device. The game pauses when you leave this tab, so no time passes while you’re away.</p>
       {recoveries.length > 0 && <details className="inline-details" open={writeBlocked || undefined}><summary>Recovery copies</summary><div className="recovery-options">{recoveries.some(option => option.kind === 'previous') && <button type="button" disabled={!isController || transferBusy || !!busyMessage} onClick={() => reviewRecovery('previous')}>Review previous save</button>}{recoveries.map(option => <button type="button" key={option.kind} onClick={() => exportRecovery(option.kind)} disabled={!!busyMessage || transferBusy}>{option.label}</button>)}</div><p className="small-note">Loading another save or starting a new lab keeps one backup of your previous game. You can download or restore that backup here.</p></details>}
-      {pendingImport && <div className="confirmation" role="group" aria-label={pendingImport.recovery ? 'Confirm previous save restoration' : 'Confirm loading this save'}><p>Replace this run with <strong>{pendingImport.state.slices.company.companies[pendingImport.state.playerCompanyId].name}</strong> at Week {pendingImport.state.week}? Download your current save first if you want a backup.{pendingImport.migratedFrom && ' This file will be upgraded to the current build after you confirm.'}</p><button type="button" disabled={transferBusy} onClick={() => replaceRun(pendingImport.state, pendingImport.recovery ? 'Previous save restored. The lab is paused.' : 'Save loaded. The game is paused.', pendingImport.migratedFrom, pendingImport.workspace)}>{pendingImport.recovery ? 'Restore previous save' : 'Load this lab'}</button><button type="button" disabled={transferBusy} onClick={() => { if (transferRef.current) return; setPendingImport(null); setNotice(pendingImport.recovery ? 'Restoration cancelled. Your current lab is unchanged.' : 'Import cancelled. Your current lab is unchanged.'); }}>{pendingImport.recovery ? 'Keep current lab' : 'Cancel import'}</button></div>}
+      {pendingImport && <div className="confirmation" role="group" aria-label={pendingImport.recovery ? 'Confirm previous save restoration' : 'Confirm loading this save'}><p>Replace this run with <strong>{pendingImport.state.slices.company.companies[pendingImport.state.playerCompanyId].name}</strong> at Week {pendingImport.state.week}? Download your current save first if you want a backup.</p><button type="button" disabled={transferBusy} onClick={() => replaceRun(pendingImport.state, pendingImport.recovery ? 'Previous save restored. The lab is paused.' : 'Save loaded. The game is paused.', pendingImport.workspace)}>{pendingImport.recovery ? 'Restore previous save' : 'Load this lab'}</button><button type="button" disabled={transferBusy} onClick={() => { if (transferRef.current) return; setPendingImport(null); setNotice(pendingImport.recovery ? 'Restoration cancelled. Your current lab is unchanged.' : 'Import cancelled. Your current lab is unchanged.'); }}>{pendingImport.recovery ? 'Keep current lab' : 'Cancel import'}</button></div>}
       {resetOpen && <CampaignOriginPicker replacing retainsBackup={sessionMode === 'owner'} onStart={startOrigin} onCancel={() => { setResetOpen(false); setNotice('Your current lab is open and paused.'); }} />}
     </Section>
     <details className="build-details" onToggle={event => setBuildOpen(event.currentTarget.open)}><summary>About this version</summary>{buildOpen && <>

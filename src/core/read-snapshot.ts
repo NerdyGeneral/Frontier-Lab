@@ -26,11 +26,11 @@ export function createReadSnapshot(): (state: GameState) => Readonly<GameState> 
     return copy as T;
   };
   return state => {
-    // Saved randomness and command receipts are the two large coordinator records.
-    // The engine replaces them rather than editing them in place (see `receipt` in
-    // engine.ts), so their identity is as safe a cache key as a slice's.
-    const { slices: current, random, commandReceipts, ...coordinator } = state;
-    const snapshot: GameState = { ...structuredClone(coordinator), random: frozenCopy(random), commandReceipts: frozenCopy(commandReceipts), slices: { ...current } };
+    // Command receipts are the one large coordinator record. The engine replaces
+    // it rather than editing it in place (see `receipt` in
+    // engine.ts), so its identity is as safe a cache key as a slice's.
+    const { slices: current, commandReceipts, ...coordinator } = state;
+    const snapshot: GameState = { ...structuredClone(coordinator), commandReceipts: frozenCopy(commandReceipts), slices: { ...current } };
     for (const key of Object.keys(current) as SliceKey[]) Object.assign(snapshot.slices, { [key]: frozenCopy(current[key]) });
     return freezeDeep(snapshot);
   };

@@ -4,7 +4,7 @@ import { CONTENT } from '../src/content/catalog';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, DomainResult, GameCommand, GameState, LedgerFact, ModuleContext, Phase, ResourceFrame, RoleAllocation } from '../src/contracts/types';
 import { createInitialState } from '../src/core/engine';
-import { drawNamed } from '../src/core/random';
+import { drawOnce } from '../src/core/random';
 import { createCompanyModule } from '../src/modules/company';
 import { createComputeModule } from '../src/modules/compute';
 import { createLabModule, finiteOutcome } from '../src/modules/lab';
@@ -28,11 +28,7 @@ class LabFixture {
   context(phase: Phase): ModuleContext {
     return {
       week: this.state.week, phase, content: CONTENT, facts: this.facts, resources: this.resources,
-      random: { draw: key => {
-        const draw = drawNamed(this.state, 'lab:' + key);
-        this.state.random = draw.state.random;
-        return draw.value;
-      } },
+      random: { draw: key => drawOnce(this.state.seed, 'lab:' + key) },
     };
   }
   update(result: DomainResult): void {
@@ -220,12 +216,11 @@ test('W1-L07: held-out evaluation requires both meters and retains deterministic
   assert.equal(report.passedCases, report.cases.filter(c => c.passed).length); assert.equal(report.basicChatEligible, true);
   assert.deepEqual(f.models.versions['model-adapt'].capabilityBps, modelBefore.capabilityBps);
   assert.equal(f.models.versions['model-adapt'].reliabilityBps, modelBefore.reliabilityBps);
-  assert.deepEqual(f.models.reports, replay.models.reports); assert.deepEqual(f.state.random, replay.state.random);
-  assert.equal(Object.values(f.state.random).reduce((sum, stream) => sum + stream.draws, 0), 40);
-  const draws = structuredClone(f.state.random), reportBefore = structuredClone(report);
+  assert.deepEqual(f.models.reports, replay.models.reports);
+  const reportBefore = structuredClone(report);
   assert.equal(lab.validateCommand!(f.state, f.command({ kind: 'evaluate_model', modelId: 'model-adapt' }, 'reroll'), CONTENT)?.code, 'NO_IMPROVEMENT');
   f.step();
-  assert.deepEqual(f.state.random, draws); assert.deepEqual(f.models.reports[report.id], reportBefore);
+  assert.deepEqual(f.models.reports[report.id], reportBefore);
 });
 
 test('W1-L08: research can finish before GPU evaluation and a midpoint report cannot pass the Chat gate', () => {

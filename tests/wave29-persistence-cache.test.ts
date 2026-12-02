@@ -7,7 +7,7 @@ import { createInitialState, serializeState } from '../src/core/index';
 import { readBrowserRecovery, readBrowserSnapshot, writeBrowserSnapshot } from '../src/persistence/wave0-browser';
 import { RECOVERY_ARCHIVE_PREFIX } from '../src/persistence/recovery-codec';
 
-const PRIMARY = 'frontier-lab.wave0.snapshot', ORIGINAL = 'frontier-lab.wave0.original', PREVIOUS = 'frontier-lab.previous.snapshot';
+const PRIMARY = 'frontier-lab.v1.save', ORIGINAL = 'frontier-lab.wave0.original', PREVIOUS = 'frontier-lab.v1.previous';
 const DIRECTORY = typeof __dirname === 'string' ? __dirname : join(process.cwd(), 'tests');
 const legacyRaw = readFileSync(join(DIRECTORY, 'fixtures/wave0-snapshot.json'), 'utf8');
 

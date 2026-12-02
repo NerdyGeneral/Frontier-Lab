@@ -11,7 +11,6 @@ import { SystemsBriefsPanel, resolveSystemsOfferSelection } from '../src/ui/syst
 import { ChapterPanel } from '../src/ui/chapter-panel';
 import { getBriefModelProgress } from '../src/modules/customer-briefs';
 import { initializeCompanyProgression } from '../src/modules/progression-state';
-import { AI_SYSTEMS_CONTENT_VERSION } from '../src/core/ai-systems-version';
 import { getSystemsBriefOffers } from '../src/modules/systems-briefs';
 
 function fixture() {

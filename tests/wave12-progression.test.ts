@@ -188,10 +188,8 @@ test('W12-N01: an earned company audits two profiles, pays recurring GPU costs, 
       compactBytes, savedBytes: Buffer.byteLength(saved), compacted: saved === compact });
   }
   assert.equal(Object.values(saveBranch.state.slices.products.runtimeGuardrails!).filter(item => item.productId === productId).length, 8);
-  assert.equal(saveBranch.commands.length, 5); assert.ok(saveObservations.some(item => !item.compacted));
-  assert.ok(saveObservations.some(item => item.compacted));
-  assert.ok(saveObservations.at(-1)!.prettyBytes > MAX_SNAPSHOT_BYTES);
-  assert.ok(saveObservations.at(-1)!.compactBytes < MAX_SNAPSHOT_BYTES);
+  assert.equal(saveBranch.commands.length, 5);
+  assert.ok(saveObservations.every(item => item.savedBytes <= MAX_SNAPSHOT_BYTES));
   assert.equal(serializeState(run.state), final, 'The separate capacity branch must not mutate the captured natural campaign.');
 
   const oversized = structuredClone(saveBranch.state);

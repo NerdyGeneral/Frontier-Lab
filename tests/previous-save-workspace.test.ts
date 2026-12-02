@@ -13,7 +13,7 @@ import { decodeRecoveryArchive, encodeRecoveryArchive, RECOVERY_ARCHIVE_PREFIX }
 import { hashSavedSnapshotSync } from '../src/persistence/saved-snapshot-hash';
 import { browserSnapshotMatches, readBrowserRecovery, writeBrowserSnapshotWithBytes } from '../src/persistence/wave0-browser';
 
-const PRIMARY = 'frontier-lab.wave0.snapshot', PREVIOUS = 'frontier-lab.previous.snapshot';
+const PRIMARY = 'frontier-lab.v1.save', PREVIOUS = 'frontier-lab.v1.previous';
 class RecoveryStorage implements Storage {
   values = new Map<string, string>();
   blocked = new Set<string>();

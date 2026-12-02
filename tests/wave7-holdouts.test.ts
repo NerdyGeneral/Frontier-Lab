@@ -229,8 +229,8 @@ test('W7-H08: in-flight reservations and completed reports survive deterministic
   const again = deserializeState(serializeState(run.state)); assert.ok(again.ok, again.ok ? '' : again.error);
   assert.deepEqual(again.state.slices.models.reports['report-' + runId], run.state.slices.models.reports['report-' + runId]);
   const beforeAgents = structuredClone(run.state.slices.agents), beforeData = structuredClone(run.state.slices.data);
-  const beforeRandom = structuredClone(run.state.random), beforeLedger = structuredClone(run.state.slices.company.ledger);
+  const beforeLedger = structuredClone(run.state.slices.company.ledger);
   createIndependentHoldoutResult(run.model, frozen!);
   assert.deepEqual(run.state.slices.agents, beforeAgents); assert.deepEqual(run.state.slices.data, beforeData);
-  assert.deepEqual(run.state.random, beforeRandom); assert.deepEqual(run.state.slices.company.ledger, beforeLedger);
+  assert.deepEqual(run.state.slices.company.ledger, beforeLedger);
 });

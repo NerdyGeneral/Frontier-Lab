@@ -20,7 +20,7 @@ import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 function published(prefix: string) {
   const decoded = deserializeState(readFileSync(join(__dirname, 'fixtures', 'connected-037-paid-published.json'), 'utf8'));
   assert.ok(decoded.ok, decoded.ok ? undefined : decoded.error);
-  assert.equal(decoded.state.contentVersion, '0.38.0');
+  assert.equal(decoded.state.contentVersion, CONTENT.version);
   return new NaturalBusinessCampaign(decoded.state, prefix);
 }
 function modelByName(run: NaturalBusinessCampaign, name: string) {

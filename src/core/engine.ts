@@ -30,7 +30,7 @@ export function createInitialState(content: GameContent = CONTENT, rules: Campai
   const o = content.opening;
   const state: GameState = {
     schemaVersion: SCHEMA_VERSION, contentVersion: content.version, buildVersion: content.buildVersion,
-    revision: 0, week: 0, nextId: 2, seed: o.seed, playerCompanyId: o.companyId, random: {},
+    revision: 0, week: 0, nextId: 2, seed: o.seed, playerCompanyId: o.companyId,
     slices: {
       company: { companies: { [o.companyId]: { id: o.companyId, name: o.companyName, cashCents: o.cashCents, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: 0, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } } }, ledger: [], postedFacts: {}, staff: {}, founderAssignments: { [o.companyId]: { research: 0, ml: 0, data: RESOURCE_SCALE, infrastructure: 0, commercial: 0, hardware: 0 } }, lastStaff: {} },
       compute: { fleets: { [o.companyId]: { companyId: o.companyId, cloudCU: o.cloudCU, ownedCU: 0, memoryMU: o.memoryMU, occupiedMemoryMU: 0, allocation: structuredClone(o.allocation), lastWork: { serving: 0, development: 0, research: 0 }, reservedCU: 0, deliveredEquipmentIds: [], inventory: {}, lastBottleneck: '', lastReservedMemoryMU: 0, lastGrants: [], variableCostCarry: 0 } }, racks: {}, facilities: {}, chipDesigns: {}, chipBatches: {}, fabricProjects: {}, servingHistory: {} },
@@ -384,7 +384,7 @@ export function runDiagnostics(state: GameState, content: GameContent = CONTENT)
   const expected = content.opening.cashCents - 20 * (mulDiv(content.opening.cloudCU, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE) + content.opening.overheadCentsPerWeek);
   checks.push({ name: 'Single financial ledger', passed: ok && c.cashCents === expected && c.totalOperatingExpenseCents === content.opening.cashCents - expected && openingBillCount === 40 && openingBills.size === 40, detail: 'Twenty weeks charge twenty rent bills and twenty overhead bills, exactly once.' });
   const previewHash = canonicalStateHash(state); previewCommand(state, { kind: 'allocate_compute', serving: 0, development: content.opening.cloudCU, research: 0 }, content);
-  checks.push({ name: 'Read-only forecasts', passed: canonicalStateHash(state) === previewHash, detail: 'Inspecting a quote leaves money, pending commands and saved randomness unchanged.' });
+  checks.push({ name: 'Read-only forecasts', passed: canonicalStateHash(state) === previewHash, detail: 'Inspecting a quote leaves money, pending commands and every saved record unchanged.' });
   const bad = submitCommand(state, { kind: 'allocate_compute', serving: -1, development: 0, research: 0 }, content);
   checks.push({ name: 'Atomic rejection', passed: !bad.accepted && canonicalStateHash(bad.state) === liveHash, detail: 'An invalid allocation is rejected without changing the company.' });
   return { ok: checks.every(c => c.passed), checks, fingerprint: liveHash };

@@ -217,11 +217,11 @@ test('30C-RP14 primary read/write receipts expose exact successful bytes while p
     if (read.kind !== 'loaded') throw new Error('Expected loaded snapshot');
     assert.equal(read.savedBytes, raw); assert.equal(browserSnapshotMatches(raw), true);
     assert.deepEqual(writeBrowserSnapshotWithBytes(game), { ok: true, savedBytes: raw });
-    storage.failKey = 'frontier-lab.wave0.snapshot';
+    storage.failKey = 'frontier-lab.v1.save';
     const next = structuredClone(game); next.slices.company.companies[next.playerCompanyId].name = 'Unsaved proposal';
     const failed = writeBrowserSnapshotWithBytes(next);
     assert.equal(failed.ok, false); assert.ok(!Object.hasOwn(failed, 'savedBytes'));
-    assert.equal(storage.getItem('frontier-lab.wave0.snapshot'), raw); assert.equal(storage.getItem(STUDIO_RESULTS_KEY), null);
+    assert.equal(storage.getItem('frontier-lab.v1.save'), raw); assert.equal(storage.getItem(STUDIO_RESULTS_KEY), null);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else Reflect.deleteProperty(globalThis, 'window');
   }

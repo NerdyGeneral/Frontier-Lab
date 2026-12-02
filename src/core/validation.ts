@@ -72,6 +72,7 @@ export function assertQueuedCommand(command: GameState['queuedCommands'][number]
   if (command.reservedCents !== undefined) integer(command.reservedCents, 'Reserved command cost');
   assertSerializableStateValue(command);
 }
+const STATE_KEYS = new Set(['schemaVersion', 'contentVersion', 'buildVersion', 'revision', 'week', 'nextId', 'seed', 'playerCompanyId', 'slices', 'queuedCommands', 'commandReceipts', 'scheduled', 'journal', 'lastTick']);
 export function validateState(state: GameState, content: GameContent): Rejection[] {
   try {
     record(state, 'State'); assertSerializableStateValue(state);
@@ -79,8 +80,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
     integer(state.week, 'Week'); integer(state.revision, 'Revision'); integer(state.nextId, 'ID counter');
     if (state.nextId < 1 || state.week > 1000000) fail('Week or ID counter is outside supported limits.');
     id(state.playerCompanyId, 'Player company'); id(state.seed, 'Seed'); id(state.buildVersion, 'Build version');
-    record(state.random, 'Random state');
-    for (const s of Object.values(state.random)) { integer(s.state, 'Random state'); integer(s.draws, 'Draw count'); if (s.state === 0 || s.state > 4294967295) fail('Random state is out of range.'); }
+    for (const key of Object.keys(state)) if (!STATE_KEYS.has(key)) fail('The save holds a record this version does not know: ' + key.slice(0, 40) + '.');
     record(state.slices, 'Domain slices');
     const expected = ['company', 'compute', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
     if (Object.keys(state.slices).sort().join(',') !== expected.sort().join(',')) fail('Domain slices are missing or unknown.');

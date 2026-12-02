@@ -21,7 +21,7 @@ import { browserRecoveryOptions, readBrowserRecovery, readBrowserSnapshot, write
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { getSyntheticFixture, getSyntheticReadyFixture } from './fixtures/wave26-synthetic';
 
-const PRIMARY = 'frontier-lab.wave0.snapshot', ORIGINAL_023 = 'frontier-lab.content023.original';
+const PRIMARY = 'frontier-lab.v1.save', ORIGINAL_023 = 'frontier-lab.content023.original';
 const FIXTURES = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();

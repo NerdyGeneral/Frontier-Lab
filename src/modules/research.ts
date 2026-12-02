@@ -1,5 +1,4 @@
-import { isAISystemsResearch } from '../core/ai-systems-version';
-import { isModelCustomizationResearch } from '../core/model-customization-version';
+import { isAISystemsResearch, isModelCustomizationResearch } from '../core/research-scopes';
 import { MODEL_RESEARCH_COMMANDS, validateModelResearch, quoteModelResearch, applyModelResearch, modelResearchRequests, advanceModelResearch, resolveModelResearch, commitModelResearch } from './model-research';
 import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
 import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';

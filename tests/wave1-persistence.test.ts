@@ -5,42 +5,13 @@ import { join } from 'node:path';
 import { canonicalStateHash, createInitialState, deserializeState, serializeState, validateState, MAX_SNAPSHOT_BYTES } from '../src/core/index';
 import {
   browserRecoveryOptions, readBrowserRecovery,
-  readBrowserSnapshot, writeBrowserSnapshot,
+  readBrowserSnapshot, writeBrowserSnapshot, browserOldSaveNotice, dismissBrowserOldSaveNotice, PREVIOUS_KEY, SAVE_KEY,
 } from '../src/persistence/wave0-browser';
+import { OLD_SAVE_MESSAGE } from '../src/core/snapshot';
 
-const PRIMARY = 'frontier-lab.wave0.snapshot';
-const ORIGINAL = 'frontier-lab.wave0.original';
-const ORIGINAL_WAVE1 = 'frontier-lab.wave1.original';
-const ORIGINAL_WAVE2 = 'frontier-lab.wave2.original';
-const ORIGINAL_WAVE3 = 'frontier-lab.wave3.original';
-const ORIGINAL_WAVE4 = 'frontier-lab.wave4.original';
-const ORIGINAL_WAVE5 = 'frontier-lab.wave5.original';
-const ORIGINAL_WAVE6 = 'frontier-lab.wave6.original';
-const ORIGINAL_WAVE7 = 'frontier-lab.wave7.original';
-const ORIGINAL_WAVE8 = 'frontier-lab.wave8.original';
-const ORIGINAL_WAVE9 = 'frontier-lab.wave9.original';
-const ORIGINAL_WAVE10 = 'frontier-lab.wave10.original';
-const ORIGINAL_WAVE11 = 'frontier-lab.wave11.original';
-const ORIGINAL_WAVE12 = 'frontier-lab.wave12.original';
-const ORIGINAL_WAVE13 = 'frontier-lab.wave13.original';
-const ORIGINAL_WAVE14 = 'frontier-lab.wave14.original';
-const PREVIOUS = 'frontier-lab.previous.snapshot';
-const legacyRaw = readFileSync(join(__dirname, 'fixtures/wave0-snapshot.json'), 'utf8');
-const wave1Raw = readFileSync(join(__dirname, 'fixtures/wave1-snapshot.json'), 'utf8');
-const wave2Raw = readFileSync(join(__dirname, 'fixtures/wave2-snapshot.json'), 'utf8');
-const wave3Raw = readFileSync(join(__dirname, 'fixtures/wave3-snapshot.json'), 'utf8');
-const wave4Raw = readFileSync(join(__dirname, 'fixtures/wave4-snapshot.json'), 'utf8');
-const wave5Raw = readFileSync(join(__dirname, 'fixtures/wave5-snapshot.json'), 'utf8');
-
-const wave6Raw = readFileSync(join(__dirname, 'fixtures/wave6-snapshot.json'), 'utf8');
-const wave7Raw = readFileSync(join(__dirname, 'fixtures/wave7-snapshot.json'), 'utf8');
-const wave8Raw = readFileSync(join(__dirname, 'fixtures/wave8-snapshot.json'), 'utf8');
-const wave9Raw = readFileSync(join(__dirname, 'fixtures/wave9-snapshot.json'), 'utf8');
-const wave10Raw = readFileSync(join(__dirname, 'fixtures/wave10-snapshot.json'), 'utf8');
-const wave11Raw = readFileSync(join(__dirname, 'fixtures/wave11-snapshot.json'), 'utf8');
-const wave12Raw = readFileSync(join(__dirname, 'fixtures/wave12-snapshot.json'), 'utf8');
-const wave13Raw = readFileSync(join(__dirname, 'fixtures/wave13-snapshot.json'), 'utf8');
-const wave14Raw = readFileSync(join(__dirname, 'fixtures/wave14-snapshot.json'), 'utf8');
+const PRIMARY = SAVE_KEY;
+const PREVIOUS = PREVIOUS_KEY;
+const OLD_PRIMARY = 'frontier-lab.wave0.snapshot';
 
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();
@@ -83,204 +54,57 @@ test('browser adapter writes and reads a current save without creating recovery 
     assert.equal(restored.kind, 'loaded');
     if (restored.kind !== 'loaded') throw new Error('Expected a restored run');
     assert.deepEqual(restored.state, state);
-    assert.equal(restored.migratedFrom, undefined);
     assert.deepEqual(storage.writes, [PRIMARY]);
     assert.deepEqual(browserRecoveryOptions(), []);
     assert.equal(readBrowserRecovery('stored')?.text, serializeState(state));
   });
 });
 
-test('an existing original v1 copy is retained across later upgraded writes', () => {
+test('a save from before 1.0 is never opened, changed or removed, and can be downloaded', () => {
   const storage = new MemoryStorage();
-  const firstOriginal = legacyRaw + '\n';
-  storage.seed(ORIGINAL, firstOriginal);
-  storage.seed(PRIMARY, legacyRaw);
+  const oldSave = '{"format":"frontier-lab","schemaVersion":5,"contentVersion":"0.38.0","checksum":"00000000","state":{}}';
+  const oldBackup = 'an older backup, kept exactly as written';
+  storage.seed(OLD_PRIMARY, oldSave);
+  storage.seed('frontier-lab.wave12.original', oldBackup);
+  storage.seed('frontier-lab.previous.snapshot', oldBackup);
+  storage.seed('unrelated.key', 'left alone');
   inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(storage.getItem(ORIGINAL), firstOriginal);
+    // The game starts empty: the old lab is not this version's save.
+    assert.deepEqual(readBrowserSnapshot(), { kind: 'empty' });
+    const notice = browserOldSaveNotice();
+    assert.equal(notice?.pending, true);
+    assert.equal(notice?.option.kind, 'old:' + OLD_PRIMARY);
+    assert.deepEqual(browserRecoveryOptions().map(option => option.kind),
+      ['old:' + OLD_PRIMARY, 'old:frontier-lab.previous.snapshot', 'old:frontier-lab.wave12.original']);
+    assert.equal(readBrowserRecovery(`old:${OLD_PRIMARY}`)?.text, oldSave);
+    assert.equal(readBrowserRecovery('old:frontier-lab.wave12.original')?.text, oldBackup);
+    assert.equal(readBrowserRecovery('old:unrelated.key'), null);
+
+    // A new lab is saved beside it without touching any old key.
+    assert.deepEqual(writeBrowserSnapshot(createInitialState()), { ok: true });
     assert.deepEqual(storage.writes, [PRIMARY]);
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(storage.getItem(ORIGINAL), firstOriginal);
+    assert.equal(storage.getItem(OLD_PRIMARY), oldSave);
+    assert.equal(storage.getItem('frontier-lab.wave12.original'), oldBackup);
+    assert.equal(storage.getItem('frontier-lab.previous.snapshot'), oldBackup);
+
+    // Dismissing the notice hides it but keeps the download.
+    dismissBrowserOldSaveNotice();
+    assert.equal(browserOldSaveNotice()?.pending, false);
+    assert.equal(readBrowserRecovery(`old:${OLD_PRIMARY}`)?.text, oldSave);
   });
+  const none = new MemoryStorage();
+  inBrowser(none, () => assert.equal(browserOldSaveNotice(), null));
 });
 
-test('the first Wave 1 recovery remains unchanged across subsequent migrated writes', () => {
-  const storage = new MemoryStorage();
-  const firstOriginal = wave1Raw + '\n';
-  storage.seed(ORIGINAL_WAVE1, firstOriginal);
-  storage.seed(PRIMARY, wave1Raw);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 1 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(storage.getItem(ORIGINAL_WAVE1), firstOriginal);
-    assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('the first Wave 2 recovery remains untouched across later migrated writes', () => {
-  const storage = new MemoryStorage();
-  const firstOriginal = wave2Raw + '\n';
-  storage.seed(ORIGINAL_WAVE2, firstOriginal);
-  storage.seed(PRIMARY, wave2Raw);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 2 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave2')?.text, firstOriginal);
-    assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('the first Wave 3 recovery remains untouched across subsequent upgraded saves', () => {
-  const storage = new MemoryStorage();
-  const firstOriginal = wave3Raw + '\n';
-  storage.seed(PRIMARY, wave3Raw);
-  storage.seed(ORIGINAL_WAVE3, firstOriginal);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 3 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave3')?.text, firstOriginal);
-    assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 4 recovery is never overwritten, including a later content upgrade', () => {
-  const storage = new MemoryStorage(), original = wave4Raw + '\n';
-  storage.seed(PRIMARY, wave4Raw); storage.seed(ORIGINAL_WAVE4, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 4 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave4')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 5 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave5Raw + '\n';
-  storage.seed(PRIMARY, wave5Raw); storage.seed(ORIGINAL_WAVE5, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 5 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave5')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 6 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave6Raw + '\n';
-  storage.seed(PRIMARY, wave6Raw); storage.seed(ORIGINAL_WAVE6, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 6 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave6')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 7 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave7Raw + '\n';
-  storage.seed(PRIMARY, wave7Raw); storage.seed(ORIGINAL_WAVE7, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 7 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave7')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 8 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave8Raw + '\n';
-  storage.seed(PRIMARY, wave8Raw); storage.seed(ORIGINAL_WAVE8, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 8 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave8')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 9 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave9Raw + '\n';
-  storage.seed(PRIMARY, wave9Raw); storage.seed(ORIGINAL_WAVE9, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 9 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave9')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 10 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave10Raw + '\n';
-  storage.seed(PRIMARY, wave10Raw); storage.seed(ORIGINAL_WAVE10, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 10 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave10')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 11 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave11Raw + '\n';
-  storage.seed(PRIMARY, wave11Raw); storage.seed(ORIGINAL_WAVE11, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 11 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave11')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 12 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave12Raw + '\n';
-  storage.seed(PRIMARY, wave12Raw); storage.seed(ORIGINAL_WAVE12, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 12 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave12')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 13 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave13Raw + '\n';
-  storage.seed(PRIMARY, wave13Raw); storage.seed(ORIGINAL_WAVE13, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 13 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave13')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
-});
-
-test('Wave 14 original bytes are never overwritten by later saves', () => {
-  const storage = new MemoryStorage(), original = wave14Raw + '\n';
-  storage.seed(PRIMARY, wave14Raw); storage.seed(ORIGINAL_WAVE14, original);
-  inBrowser(storage, () => {
-    const restored = readBrowserSnapshot();
-    if (restored.kind !== 'loaded') throw new Error('Expected a migrated Wave 14 run');
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.deepEqual(writeBrowserSnapshot(restored.state), { ok: true });
-    assert.equal(readBrowserRecovery('wave14')?.text, original); assert.deepEqual(storage.writes, [PRIMARY, PRIMARY]);
-  });
+test('a file saved by an earlier or later version is refused with a plain explanation', () => {
+  const current = JSON.parse(serializeState(createInitialState()));
+  const older = deserializeState(JSON.stringify({ ...current, contentVersion: '0.38.0' }));
+  assert.deepEqual(older, { ok: false, error: OLD_SAVE_MESSAGE });
+  const olderSchema = deserializeState(JSON.stringify({ ...current, schemaVersion: current.schemaVersion - 1, contentVersion: '0.22.0' }));
+  assert.deepEqual(olderSchema, { ok: false, error: OLD_SAVE_MESSAGE });
+  const newer = deserializeState(JSON.stringify({ ...current, contentVersion: '99.0.0' }));
+  assert.equal(newer.ok, false);
+  if (!newer.ok) assert.match(newer.error, /different version/);
 });
 
 test('empty, corrupt and unknown-version stored bytes block automatic replacement and remain exportable', () => {

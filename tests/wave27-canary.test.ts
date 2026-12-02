@@ -185,10 +185,10 @@ test('W27-C08 checksummed imports reject stopped-canary resurrection, fabricated
   row.status = 'collecting'; row.qualifiedWeek = null; expectInvalidImport(forged);
 });
 
-test('W27-C09 pure release views and frozen paid identities preserve state, RNG and canonical reload ordering', () => {
-  const f = getCanaryFixture('api'), hash = canonicalStateHash(f.observed), random = structuredClone(f.observed.random);
+test('W27-C09 pure release views and frozen paid identities preserve state and canonical reload ordering', () => {
+  const f = getCanaryFixture('api'), hash = canonicalStateHash(f.observed);
   for (let i = 0; i < 3; i++) getCanaryView(f.observed, f.productId);
-  assert.equal(canonicalStateHash(f.observed), hash); assert.deepEqual(f.observed.random, random);
+  assert.equal(canonicalStateHash(f.observed), hash);
   const identity = getEvaluatedReleaseIdentity(f.observed, f.candidateModelId)!; assert.ok(identity);
   const reordered = structuredClone(f.observed);
   reordered.slices.models.reports = Object.fromEntries(Object.entries(reordered.slices.models.reports).reverse());

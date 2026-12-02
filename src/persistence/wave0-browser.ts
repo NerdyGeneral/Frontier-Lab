@@ -8,48 +8,22 @@ import { serializePortableSaveFromSnapshot } from './portable-save';
 import { hashSavedSnapshotSync } from './saved-snapshot-hash';
 export { RecoveryArchiveError } from './recovery-codec';
 
-const SAVE_KEY = 'frontier-lab.wave0.snapshot';
-const WRITER_LOCK = 'frontier-lab.wave0.writer';
-const ORIGINAL_V1_KEY = 'frontier-lab.wave0.original';
-const ORIGINAL_V2_KEY = 'frontier-lab.wave1.original';
-const ORIGINAL_V3_KEY = 'frontier-lab.wave2.original';
-const ORIGINAL_V4_KEY = 'frontier-lab.wave3.original';
-const ORIGINAL_WAVE4_KEY = 'frontier-lab.wave4.original';
-const ORIGINAL_WAVE5_KEY = 'frontier-lab.wave5.original';
-const ORIGINAL_WAVE6_KEY = 'frontier-lab.wave6.original';
-const ORIGINAL_WAVE7_KEY = 'frontier-lab.wave7.original';
-const ORIGINAL_WAVE8_KEY = 'frontier-lab.wave8.original';
-const ORIGINAL_WAVE9_KEY = 'frontier-lab.wave9.original';
-const ORIGINAL_WAVE10_KEY = 'frontier-lab.wave10.original';
-const ORIGINAL_WAVE11_KEY = 'frontier-lab.wave11.original';
-const ORIGINAL_WAVE12_KEY = 'frontier-lab.wave12.original';
-const ORIGINAL_WAVE13_KEY = 'frontier-lab.wave13.original';
-const ORIGINAL_WAVE14_KEY = 'frontier-lab.wave14.original';
-const ORIGINAL_WAVE15_KEY = 'frontier-lab.wave15.original';
-const ORIGINAL_WAVE16_KEY = 'frontier-lab.wave16.original';
-const ORIGINAL_WAVE17_KEY = 'frontier-lab.wave17.original';
-const ORIGINAL_WAVE18_KEY = 'frontier-lab.wave18.original';
-const ORIGINAL_WAVE19_KEY = 'frontier-lab.wave19.original';
-const ORIGINAL_WAVE21_KEY = 'frontier-lab.wave21.original';
-const ORIGINAL_CONTENT_023_KEY = 'frontier-lab.content023.original';
-const ORIGINAL_CONTENT_026_KEY = 'frontier-lab.content026.original';
-const ORIGINAL_CONTENT_027_KEY = 'frontier-lab.content027.original';
-const ORIGINAL_CONTENT_028_KEY = 'frontier-lab.content028.original';
-const ORIGINAL_CONTENT_033_KEY = 'frontier-lab.content033.original';
-const ORIGINAL_CONTENT_034_KEY = 'frontier-lab.content034.original';
-const ORIGINAL_CONTENT_035_KEY = 'frontier-lab.content035.original';
-const ORIGINAL_CONTENT_036_KEY = 'frontier-lab.content036.original';
-const ORIGINAL_CONTENT_037_KEY = 'frontier-lab.content037.original';
-const ORIGINAL_CONTENT_029_KEY = 'frontier-lab.content029.original';
-const PREVIOUS_KEY = 'frontier-lab.previous.snapshot';
+/** 1.0 keeps one save and one previous-run backup under its own keys. Keys written
+ * by earlier versions are never opened, changed or removed: they can only be downloaded. */
+export const SAVE_KEY = 'frontier-lab.v1.save';
+export const PREVIOUS_KEY = 'frontier-lab.v1.previous';
+const WRITER_LOCK = 'frontier-lab.v1.writer';
+const LEGACY_PRIMARY_KEY = 'frontier-lab.wave0.snapshot';
+const LEGACY_KEY = /^frontier-lab\.(?:wave\d{1,2}\.(?:snapshot|original)|content\d{3}\.original|previous\.snapshot)$/;
+const LEGACY_NOTICE_KEY = 'frontier-lab.v1.old-save-notice';
 let sessionTail: Promise<void> = Promise.resolve();
 
-type PrimaryValidation = Pick<Extract<ReturnType<typeof deserializeState>, { ok: true }>, 'ok' | 'migratedFrom'> | { ok: false };
+type PrimaryValidation = { ok: boolean };
 /** One last-observed primary per actual storage object. Keep only validation
  * metadata, never a mutable GameState or a history of previously trusted saves. */
 const primaryValidation = new WeakMap<Storage, { text: string; result: PrimaryValidation }>();
 function rememberPrimary(storage: Storage, text: string, result: PrimaryValidation): PrimaryValidation {
-  const metadata: PrimaryValidation = result.ok ? { ok: true, ...(result.migratedFrom ? { migratedFrom: result.migratedFrom } : {}) } : { ok: false };
+  const metadata: PrimaryValidation = { ok: result.ok };
   primaryValidation.set(storage, { text, result: metadata });
   return metadata;
 }
@@ -63,47 +37,41 @@ function validatePreviousPrimary(storage: Storage, text: string): PrimaryValidat
 export type SessionMode = 'acquiring' | 'owner' | 'observer' | 'memory';
 export type StoredSnapshot =
   | { kind: 'empty' }
-  | { kind: 'loaded'; state: GameState; migratedFrom?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 22 | 24 | 27 | 28 | 29 | 30 | 33 | 34 | 35 | 36 | 37 }
+  | { kind: 'loaded'; state: GameState }
   | { kind: 'invalid' | 'unavailable'; message: string };
-export type RecoveryKind = 'stored' | 'wave0' | 'wave1' | 'wave2' | 'wave3' | 'wave4' | 'wave5' | 'wave6' | 'wave7' | 'wave8' | 'wave9' | 'wave10' | 'wave11' | 'wave12' | 'wave13' | 'wave14' | 'wave15' | 'wave16' | 'wave17' | 'wave18' | 'wave19' | 'wave21' | 'content023' | 'content026' | 'content027' | 'content028' | 'content029' | 'content033' | 'content034' | 'content035' | 'content036' | 'content037' | 'previous';
+export type RecoveryKind = 'stored' | 'previous' | `old:${string}`;
 export interface RecoveryOption { kind: RecoveryKind; label: string; filename: string }
 const RECOVERY_OPTIONS: readonly RecoveryOption[] = [
   { kind: 'stored', label: 'Export untouched stored save', filename: 'frontier-lab-stored-save.json' },
-  { kind: 'wave0', label: 'Export original Wave 0 save', filename: 'frontier-lab-wave0-original.json' },
-  { kind: 'wave1', label: 'Export original Wave 1 save', filename: 'frontier-lab-wave1-original.json' },
-  { kind: 'wave2', label: 'Export original Wave 2 save', filename: 'frontier-lab-wave2-original.json' },
-  { kind: 'wave3', label: 'Export original Wave 3 save', filename: 'frontier-lab-wave3-original.json' },
-  { kind: 'wave4', label: 'Export original Wave 4 save', filename: 'frontier-lab-wave4-original.json' },
-  { kind: 'wave5', label: 'Export original Wave 5 save', filename: 'frontier-lab-wave5-original.json' },
-  { kind: 'wave6', label: 'Export original Wave 6 save', filename: 'frontier-lab-wave6-original.json' },
-  { kind: 'wave7', label: 'Export original Wave 7 save', filename: 'frontier-lab-wave7-original.json' },
-  { kind: 'wave8', label: 'Export original Wave 8 save', filename: 'frontier-lab-wave8-original.json' },
-  { kind: 'wave9', label: 'Export original Wave 9 save', filename: 'frontier-lab-wave9-original.json' },
-  { kind: 'wave10', label: 'Export original Wave 10 save', filename: 'frontier-lab-wave10-original.json' },
-  { kind: 'wave11', label: 'Export original Wave 11 save', filename: 'frontier-lab-wave11-original.json' },
-  { kind: 'wave12', label: 'Export original Wave 12 save', filename: 'frontier-lab-wave12-original.json' },
-  { kind: 'wave13', label: 'Export original Wave 13 save', filename: 'frontier-lab-wave13-original.json' },
-  { kind: 'wave14', label: 'Export original Wave 14 save', filename: 'frontier-lab-wave14-original.json' },
-  { kind: 'wave15', label: 'Export original Wave 15 save', filename: 'frontier-lab-wave15-original.json' },
-  { kind: 'wave16', label: 'Export original Wave 16 save', filename: 'frontier-lab-wave16-original.json' },
-  { kind: 'wave17', label: 'Export original Wave 17 save', filename: 'frontier-lab-wave17-original.json' },
-  { kind: 'wave18', label: 'Export original Wave 18 save', filename: 'frontier-lab-wave18-original.json' },
-  { kind: 'wave19', label: 'Export original Wave 19 save', filename: 'frontier-lab-wave19-original.json' },
-  { kind: 'wave21', label: 'Export original Wave 21 save', filename: 'frontier-lab-wave21-original.json' },
-  { kind: 'content023', label: 'Export original 0.23 content save', filename: 'frontier-lab-content023-original.json' },
-  { kind: 'content026', label: 'Export original 0.26 content save', filename: 'frontier-lab-content026-original.json' },
-  { kind: 'content027', label: 'Export original 0.27 content save', filename: 'frontier-lab-content027-original.json' },
-  { kind: 'content028', label: 'Export original 0.28 content save', filename: 'frontier-lab-content028-original.json' },
-  { kind: 'content034', label: 'Export original 0.34 content save', filename: 'frontier-lab-content034-original.json' },
-  { kind: 'content035', label: 'Export original 0.35 content save', filename: 'frontier-lab-content035-original.json' },
-  { kind: 'content037', label: 'Export original 0.37 content save', filename: 'frontier-lab-content037-original.json' },
-  { kind: 'content036', label: 'Export original 0.36 content save', filename: 'frontier-lab-content036-original.json' },
-  { kind: 'content033', label: 'Export original 0.33 content save', filename: 'frontier-lab-content033-original.json' },
-  { kind: 'content029', label: 'Export original 0.29 content save', filename: 'frontier-lab-content029-original.json' },
   { kind: 'previous', label: 'Export previous saved run', filename: 'frontier-lab-previous-save.json' },
 ];
-const RECOVERY_KEYS: Record<RecoveryKind, string> = { stored: SAVE_KEY, wave0: ORIGINAL_V1_KEY, wave1: ORIGINAL_V2_KEY, wave2: ORIGINAL_V3_KEY, wave3: ORIGINAL_V4_KEY, wave4: ORIGINAL_WAVE4_KEY, wave5: ORIGINAL_WAVE5_KEY, wave6: ORIGINAL_WAVE6_KEY, wave7: ORIGINAL_WAVE7_KEY, wave8: ORIGINAL_WAVE8_KEY, wave9: ORIGINAL_WAVE9_KEY, wave10: ORIGINAL_WAVE10_KEY, wave11: ORIGINAL_WAVE11_KEY, wave12: ORIGINAL_WAVE12_KEY, wave13: ORIGINAL_WAVE13_KEY, wave14: ORIGINAL_WAVE14_KEY, wave15: ORIGINAL_WAVE15_KEY, wave16: ORIGINAL_WAVE16_KEY, wave17: ORIGINAL_WAVE17_KEY, wave18: ORIGINAL_WAVE18_KEY, wave19: ORIGINAL_WAVE19_KEY, wave21: ORIGINAL_WAVE21_KEY, content023: ORIGINAL_CONTENT_023_KEY, content026: ORIGINAL_CONTENT_026_KEY, content027: ORIGINAL_CONTENT_027_KEY, content028: ORIGINAL_CONTENT_028_KEY, content029: ORIGINAL_CONTENT_029_KEY, content033: ORIGINAL_CONTENT_033_KEY, content034: ORIGINAL_CONTENT_034_KEY, content035: ORIGINAL_CONTENT_035_KEY, content036: ORIGINAL_CONTENT_036_KEY, content037: ORIGINAL_CONTENT_037_KEY, previous: PREVIOUS_KEY };
-const ARCHIVE_KEYS = Object.values(RECOVERY_KEYS).filter(key => key !== SAVE_KEY);
+const RECOVERY_KEYS: Record<'stored' | 'previous', string> = { stored: SAVE_KEY, previous: PREVIOUS_KEY };
+const ARCHIVE_KEYS = [PREVIOUS_KEY];
+
+function legacyKeys(storage: Storage): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) { const key = storage.key(i); if (key && LEGACY_KEY.test(key)) keys.push(key); }
+  // The old primary save comes first; its backups follow in a stable order.
+  return keys.sort((a, b) => Number(b === LEGACY_PRIMARY_KEY) - Number(a === LEGACY_PRIMARY_KEY) || a.localeCompare(b));
+}
+function legacyOption(key: string): RecoveryOption {
+  const name = key.slice('frontier-lab.'.length).replace(/\.(snapshot|original)$/, '');
+  return key === LEGACY_PRIMARY_KEY
+    ? { kind: `old:${key}`, label: 'Download save from before 1.0', filename: 'frontier-lab-pre-1.0-save.json' }
+    : { kind: `old:${key}`, label: 'Download pre-1.0 backup (' + name + ')', filename: 'frontier-lab-pre-1.0-' + name + '.json' };
+}
+
+/** A lab saved by a version before 1.0 is still in this browser. It cannot be
+ * opened here, so the player is told once and offered the file. */
+export function browserOldSaveNotice(): { pending: boolean; option: RecoveryOption } | null {
+  try {
+    const storage = window.localStorage, keys = legacyKeys(storage);
+    return keys.length ? { pending: storage.getItem(LEGACY_NOTICE_KEY) === null, option: legacyOption(keys[0]) } : null;
+  } catch { return null; }
+}
+export function dismissBrowserOldSaveNotice(): void {
+  try { window.localStorage.setItem(LEGACY_NOTICE_KEY, 'dismissed'); } catch { /* The notice simply returns next time. */ }
+}
 
 function preserveRecoveryArchive(storage: Storage, key: string, text: string): void {
   const existing = storage.getItem(key);
@@ -159,7 +127,7 @@ export function readBrowserSnapshotWithBytes(): StoredSnapshotWithBytes {
     const result = deserializeState(saved, CONTENT);
     rememberPrimary(storage, saved, result);
     return result.ok
-      ? { kind: 'loaded', state: result.state, savedBytes: saved, ...(result.migratedFrom ? { migratedFrom: result.migratedFrom } : {}) }
+      ? { kind: 'loaded', state: result.state, savedBytes: saved }
       : { kind: 'invalid', message: `The saved snapshot could not be opened: ${result.error}` };
   } catch {
     return { kind: 'unavailable', message: 'This browser is not allowing local saves.' };
@@ -169,7 +137,7 @@ export function readBrowserSnapshotWithBytes(): StoredSnapshotWithBytes {
 export function readBrowserSnapshot(): StoredSnapshot {
   const result = readBrowserSnapshotWithBytes();
   if (result.kind !== 'loaded') return result;
-  return { kind: 'loaded', state: result.state, ...(result.migratedFrom ? { migratedFrom: result.migratedFrom } : {}) };
+  return { kind: 'loaded', state: result.state };
 }
 
 export function browserSnapshotMatches(savedBytes: string): boolean {
@@ -191,42 +159,6 @@ export function writeBrowserSnapshotWithBytes(state: GameState, options: Snapsho
       // Prepare the entire backup before writing either recovery key or primary.
       // Invalid or oversized planning data must abort replacement, not disappear.
       const previousArchive = options.replace ? previousRunArchive(storage, previous, prior.ok, options.previousWorkspace) : previous;
-      // Archive an original before any upgraded write. If the archive fails,
-      // the primary snapshot is not touched, and the UI can still export.
-      const originalKey = prior.ok && prior.migratedFrom === 1 ? ORIGINAL_V1_KEY
-        : prior.ok && prior.migratedFrom === 2 ? ORIGINAL_V2_KEY
-        : prior.ok && prior.migratedFrom === 3 ? ORIGINAL_V3_KEY
-        : prior.ok && prior.migratedFrom === 4 ? ORIGINAL_V4_KEY
-        : prior.ok && prior.migratedFrom === 5 ? ORIGINAL_WAVE4_KEY
-        : prior.ok && prior.migratedFrom === 6 ? ORIGINAL_WAVE5_KEY
-        : prior.ok && prior.migratedFrom === 7 ? ORIGINAL_WAVE6_KEY
-        : prior.ok && prior.migratedFrom === 8 ? ORIGINAL_WAVE7_KEY
-        : prior.ok && prior.migratedFrom === 9 ? ORIGINAL_WAVE8_KEY
-        : prior.ok && prior.migratedFrom === 10 ? ORIGINAL_WAVE9_KEY
-        : prior.ok && prior.migratedFrom === 11 ? ORIGINAL_WAVE10_KEY
-        : prior.ok && prior.migratedFrom === 12 ? ORIGINAL_WAVE11_KEY
-        : prior.ok && prior.migratedFrom === 13 ? ORIGINAL_WAVE12_KEY
-        : prior.ok && prior.migratedFrom === 14 ? ORIGINAL_WAVE13_KEY
-        : prior.ok && prior.migratedFrom === 15 ? ORIGINAL_WAVE14_KEY
-        : prior.ok && prior.migratedFrom === 16 ? ORIGINAL_WAVE15_KEY
-        : prior.ok && prior.migratedFrom === 17 ? ORIGINAL_WAVE16_KEY
-        : prior.ok && prior.migratedFrom === 18 ? ORIGINAL_WAVE17_KEY
-        : prior.ok && prior.migratedFrom === 19 ? ORIGINAL_WAVE18_KEY
-        : prior.ok && prior.migratedFrom === 20 ? ORIGINAL_WAVE19_KEY
-        : prior.ok && prior.migratedFrom === 22 ? ORIGINAL_WAVE21_KEY
-        : prior.ok && prior.migratedFrom === 24 ? ORIGINAL_CONTENT_023_KEY
-        : prior.ok && prior.migratedFrom === 27 ? ORIGINAL_CONTENT_026_KEY
-        : prior.ok && prior.migratedFrom === 28 ? ORIGINAL_CONTENT_027_KEY
-        : prior.ok && prior.migratedFrom === 29 ? ORIGINAL_CONTENT_028_KEY
-        : prior.ok && prior.migratedFrom === 30 ? ORIGINAL_CONTENT_029_KEY
-        : prior.ok && prior.migratedFrom === 33 ? ORIGINAL_CONTENT_033_KEY
-        : prior.ok && prior.migratedFrom === 34 ? ORIGINAL_CONTENT_034_KEY
-        : prior.ok && prior.migratedFrom === 35 ? ORIGINAL_CONTENT_035_KEY
-        : prior.ok && prior.migratedFrom === 36 ? ORIGINAL_CONTENT_036_KEY
-        : prior.ok && prior.migratedFrom === 37 ? ORIGINAL_CONTENT_037_KEY : null;
-      if (originalKey !== null && storage.getItem(originalKey) === null) {
-        preserveRecoveryArchive(storage, originalKey, previous);
-      }
       if (options.replace && (previous !== next || previousArchive !== previous)) preserveRecoveryArchive(storage, PREVIOUS_KEY, previousArchive);
     } else primaryValidation.delete(storage);
     try { storage.setItem(SAVE_KEY, next); }
@@ -262,16 +194,28 @@ export function writeBrowserSnapshot(state: GameState, options: SnapshotWriteOpt
 
 export function browserRecoveryOptions(includeStored = false): RecoveryOption[] {
   try {
-    return RECOVERY_OPTIONS.filter(option => (option.kind !== 'stored' || includeStored) && window.localStorage.getItem(RECOVERY_KEYS[option.kind]) !== null).map(option => ({ ...option }));
+    const storage = window.localStorage;
+    return [
+      ...RECOVERY_OPTIONS.filter(option => (option.kind !== 'stored' || includeStored) && storage.getItem(RECOVERY_KEYS[option.kind as 'stored' | 'previous']) !== null).map(option => ({ ...option })),
+      ...legacyKeys(storage).map(legacyOption),
+    ];
   } catch { return []; }
 }
 
-/** Recovery exports restore exact original text without parsing or migrating the game snapshot. */
+/** Recovery exports return the exact stored text without opening it as a game. */
 export function readBrowserRecovery(kind: RecoveryKind): { text: string; filename: string } | null {
   try {
-    const text = window.localStorage.getItem(RECOVERY_KEYS[kind]);
+    const storage = window.localStorage;
+    if (kind.startsWith('old:')) {
+      const key = kind.slice(4);
+      if (!LEGACY_KEY.test(key)) return null;
+      const text = storage.getItem(key);
+      return text === null ? null : { text: key === LEGACY_PRIMARY_KEY ? text : decodeRecoveryArchive(text), filename: legacyOption(key).filename };
+    }
     const option = RECOVERY_OPTIONS.find(option => option.kind === kind);
-    return text !== null && option ? { text: kind === 'stored' ? text : decodeRecoveryArchive(text), filename: option.filename } : null;
+    if (!option) return null;
+    const text = storage.getItem(RECOVERY_KEYS[kind as 'stored' | 'previous']);
+    return text !== null ? { text: kind === 'stored' ? text : decodeRecoveryArchive(text), filename: option.filename } : null;
   } catch (error) {
     if (error instanceof RecoveryArchiveError) throw error;
     return null;

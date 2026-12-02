@@ -21,7 +21,7 @@ function time(label: string, runs: number, work: () => void): number {
   return median;
 }
 
-console.log(`Save: week ${start.week}, ${(text.length / 1024).toFixed(0)} KB on disk, ${Object.keys(start.random).length} saved streams, ${Object.keys(start.commandReceipts).length} receipts`);
+console.log(`Save: week ${start.week}, ${(text.length / 1024).toFixed(0)} KB on disk, ${Object.keys(start.commandReceipts).length} receipts`);
 time('validateState', 7, () => { validateState(start, CONTENT); });
 time('previewCommand (rename)', 7, () => { previewCommand(start, { kind: 'rename_company', name: 'Bench' }, CONTENT); });
 time('submitCommand (rename)', 7, () => { const result = submitCommand(start, { kind: 'rename_company', name: 'Bench' }, CONTENT); if (!result.accepted) throw new Error(result.reason?.message); });

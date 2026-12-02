@@ -41,7 +41,7 @@ export * from './wave4-research';
 export * from './wave4-campaign';
 export const RESOURCE_SCALE = 1_000_000_000;
 export const SCORE_SCALE = 100;
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export type CompanyId = string;
 export type ResourceUnits = number;
 export type MoneyCents = number;
@@ -134,7 +134,6 @@ export interface WorkRequest extends WorkloadCompatibility { id: string; company
 export interface ResourceGrant { requestId: string; physicalCUw: number; hardwareEffectiveCUw: number; memoryMU: number; poolId: string; sharedMemoryMU?: number }
 export interface StaffGrant { requestId: string; grants: readonly StaffDemand[] }
 export interface ResourceFrame { requests: WorkRequest[]; computeGrants: ResourceGrant[]; staffGrants: StaffGrant[] }
-export interface RandomStream { state: number; draws: number }
 export interface ScheduledItem { id: string; companyId: string; dueWeek: number; kind: 'equipment_delivery' | 'model_release'; targetId: string; quantityCU?: number; memoryMU?: number }
 export interface JournalEntry { id: string; week: number; category: 'system' | 'command' | 'finance' | 'delivery' | 'project' | 'market'; message: string }
 export interface PhaseRecord { phase: Phase; facts: number; events: number }
@@ -142,7 +141,6 @@ export interface TickReport { week: number; phases: PhaseRecord[]; chargedCents:
 export interface GameState {
   schemaVersion: number; contentVersion: string; buildVersion: string;
   revision: number; week: number; nextId: number; seed: string; playerCompanyId: string;
-  random: Record<string, RandomStream>;
   slices: DomainSlices;
   queuedCommands: GameCommand[]; commandReceipts: Record<string, CommandReceipt>;
   scheduled: ScheduledItem[]; journal: JournalEntry[]; lastTick: TickReport | null;

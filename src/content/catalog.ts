@@ -1,4 +1,3 @@
-import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
 import { AI_SYSTEM_RESEARCH } from './ai-systems';
 import { DESIGN_RESEARCH } from './model-designs';
 import { CUSTOMIZATION_RESEARCH } from './model-customization-research';
@@ -11,9 +10,13 @@ import type { GameContent } from '../contracts/types';
  * and scores/coverage/quality use basis points. Work is charged by its owner;
  * research fees below exclude wages, compute, and later application work.
  */
+/** Saves are accepted only from the same content version. */
+export const CONTENT_VERSION = '1.0.0-alpha.1';
+export const BUILD_VERSION = '1.0.0-alpha.1';
+
 export const CONTENT: GameContent = {
-  version: CONNECTED_COMPANY_CONTENT_VERSION,
-  buildVersion: '0.41.0',
+  version: CONTENT_VERSION,
+  buildVersion: BUILD_VERSION,
   infrastructure: INFRASTRUCTURE_CONTENT,
   title: 'Frontier Lab',
   opening: {

@@ -8,7 +8,7 @@ import { CONTENT } from '../src/content/catalog';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, DomainResult, GameCommand, GameState, LedgerFact, ModuleContext, Phase, ResourceFrame, RoleAllocation } from '../src/contracts/types';
 import { createInitialState } from '../src/core/engine';
-import { drawNamed } from '../src/core/random';
+import { drawOnce } from '../src/core/random';
 import { assertWave2LabState } from '../src/core/wave2-lab-validation';
 import { createCompanyModule } from '../src/modules/company';
 import { createComputeModule } from '../src/modules/compute';
@@ -30,7 +30,7 @@ class Lab2Fixture {
   get modelSlice() { return this.state.slices.models; }
   ctx(phase: Phase): ModuleContext {
     return { week: this.state.week, phase, content: CONTENT, facts: this.facts, resources: this.resources,
-      random: { draw: key => { const result = drawNamed(this.state, 'lab:' + key); this.state.random = result.state.random; return result.value; } } };
+      random: { draw: key => drawOnce(this.state.seed, 'lab:' + key) } };
   }
   apply(result: DomainResult): void {
     Object.assign(this.state.slices, structuredClone(result.updates ?? {}));
@@ -248,7 +248,7 @@ test('W2-L10: calibration has finite behavior gains and reports retain release e
   assert.equal(report.cases.length, 100); assert.equal(report.outcomes!.eligibleCases, 90); assert.equal(report.outcomes!.correctPolicyRefusals, 10);
   assert.equal(report.outcomes!.usefulAnswers + report.outcomes!.confidentErrors + report.outcomes!.falseRefusals + report.outcomes!.clarifications, 90);
   assert.equal(f.modelSlice.versions[calibrated].evaluationReportId, basicPointer);
-  assert.deepEqual(report, replay.modelSlice.reports[report.id]); assert.deepEqual(f.state.random, replay.state.random);
+  assert.deepEqual(report, replay.modelSlice.reports[report.id]);
   assert.equal(lab.validateCommand!(f.state, f.command({ kind: 'evaluate_model', modelId: calibrated, suiteId: 'behavior-cases-1' }), CONTENT)?.code, 'NO_IMPROVEMENT');
   assertWave2LabState(f.state, CONTENT);
 });

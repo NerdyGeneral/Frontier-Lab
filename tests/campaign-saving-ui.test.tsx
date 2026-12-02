@@ -143,7 +143,7 @@ test('an unstarted origin picker stays unsaved when the page is hidden; a starte
   assert.equal(loaded.kind, 'loaded');
   if (loaded.kind === 'loaded') assert.deepEqual(loaded.state, s.closure.gameRef.current);
   assert.equal(s.bindings.length, 2);
-  assert.equal(s.bindings[0], s.storage.getItem('frontier-lab.wave0.snapshot'));
+  assert.equal(s.bindings[0], s.storage.getItem('frontier-lab.v1.save'));
   assert.equal(s.bindings[1], s.bindings[0]);
 });
 
@@ -151,7 +151,7 @@ test('failed autosave pauses play, cannot resume through a failed retry, and can
   const s = session(t);
   s.closure.choosingOriginRef.current = false;
   s.persist();
-  const previous = s.storage.getItem('frontier-lab.wave0.snapshot');
+  const previous = s.storage.getItem('frontier-lab.v1.save');
   const advanced = advanceWeek(s.closure.gameRef.current);
   assert.equal(advanced.accepted, true);
   s.closure.gameRef.current = advanced.state;
@@ -162,7 +162,7 @@ test('failed autosave pauses play, cannot resume through a failed retry, and can
   assert.equal(s.closure.runningRef.current, false);
   assert.equal(s.status.kind, 'failed');
   assert.match(s.notices.at(-1)!, /paused.*Download your save/);
-  assert.equal(s.storage.getItem('frontier-lab.wave0.snapshot'), previous);
+  assert.equal(s.storage.getItem('frontier-lab.v1.save'), previous);
   assert.equal(s.bindings.length, 2, 'failed writes must not bind sidecars to unsaved bytes');
   s.commit(advanced.state);
   assert.equal(s.status.kind, 'failed', 'Queueing a plan must not clear the failed-save warning.');
@@ -245,7 +245,7 @@ test('portable replacement blocks competing replacements while workspace binding
     setPanelEpoch: () => {}, setWriteBlocked: () => {}, setChoosingOrigin: () => {}, setPendingImport: () => {},
     setResetOpen: () => {}, setDecisionStop: () => {}, setMigrationNotice: () => {},
   });
-  const pending = replace(next, 'Imported', undefined, { manual: null, delegated: null, blueprints: [] });
+  const pending = replace(next, 'Imported', { manual: null, delegated: null, blueprints: [] });
   assert.equal(s.closure.transferRef.current, true);
   await replace(createInitialState(), 'Must not replace');
   assert.equal(committed, 0);
@@ -263,7 +263,7 @@ test('a delayed imported workspace cannot complete after its session is cleaned 
     setTransferBusy: () => {}, replaceResultsTimeline: () => {}, replaceModelWorkspace: () => {}, restoreModelWorkspace: () => wait,
     commit: () => assert.fail('A cleaned-up session cannot commit an imported company'),
   });
-  const pending = replace(next, 'Imported', undefined, { manual: null, delegated: null, blueprints: [] });
+  const pending = replace(next, 'Imported', { manual: null, delegated: null, blueprints: [] });
   s.closure.readyRef.current = false;
   finish(true); await pending;
   assert.notEqual(s.closure.gameRef.current, next);
@@ -304,7 +304,7 @@ async function recoverySession(t: TestContext) {
   assert.equal(await controller.restoreData(workspace), true);
   assert.equal(controller.getSnapshot().persistent, true);
   const persist = bindCallback('persistCurrentGame', { ...s.closure, saveModelWorkspace: controller.saved });
-  let pending: { state: GameState; workspace?: ModelWorkspaceData; migratedFrom?: number; recovery?: boolean } | null = null;
+  let pending: { state: GameState; workspace?: ModelWorkspaceData; recovery?: boolean } | null = null;
   let error = '', resets = 0, commits = 0;
   const callbacks = {
     ...s.closure, CONTENT, isController: true, readBrowserRecovery, deserializePortableSave, withPassiveWorkforce, RecoveryArchiveError,
@@ -338,7 +338,7 @@ test('previous-run review and restore retain paid work, queued decisions and the
   assert.equal(reviewed.recovery, true);
   assert.deepEqual(reviewed.workspace, s.workspace);
   assert.equal(s.closure.gameRef.current, replacement, 'Reviewing a backup does not replace the running company.');
-  await s.replace(reviewed.state, 'Previous run restored', reviewed.migratedFrom, reviewed.workspace);
+  await s.replace(reviewed.state, 'Previous run restored', reviewed.workspace);
   assert.equal(canonicalStateHash(s.closure.gameRef.current), hash);
   assert.deepEqual(s.closure.gameRef.current.queuedCommands, s.original.queuedCommands);
   assert.deepEqual(modelWorkspaceDataForExport(s.controller.getSnapshot()), s.workspace);
@@ -385,11 +385,11 @@ for (const origin of ['garage', 'university', 'consultancy'] as const) test(`the
 
 test('previous-run review accepts historical engine-only backups without borrowing current drafts', async t => {
   const s = await recoverySession(t);
-  s.storage.setItem('frontier-lab.previous.snapshot', serializeState(s.original));
+  s.storage.setItem('frontier-lab.v1.previous', serializeState(s.original));
   s.review('previous');
   const reviewed = s.pending(); assert.ok(reviewed);
   assert.equal(reviewed.workspace, undefined);
-  await s.replace(reviewed.state, 'Historical backup restored', reviewed.migratedFrom, reviewed.workspace);
+  await s.replace(reviewed.state, 'Historical backup restored', reviewed.workspace);
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(canonicalStateHash(s.closure.gameRef.current), canonicalStateHash(s.original));
   assert.equal(s.controller.getSnapshot().manual, null);
@@ -419,7 +419,7 @@ test('replacement backs up the latest live planning edits even when their browse
   s.storage.setItem = write;
   s.review('previous');
   const reviewed = s.pending(); assert.ok(reviewed);
-  await s.replace(reviewed.state, 'Restored latest edits', reviewed.migratedFrom, reviewed.workspace);
+  await s.replace(reviewed.state, 'Restored latest edits', reviewed.workspace);
   assert.deepEqual(modelWorkspaceDataForExport(s.controller.getSnapshot()), latest);
   assert.equal(s.controller.getSnapshot().persistent, true);
   assert.equal(s.error(), '');
@@ -444,14 +444,14 @@ test('a failed pre-replacement save preserves the current company, previous back
   const s = await recoverySession(t);
   const advanced = advanceWeek(s.original); assert.ok(advanced.accepted, advanced.reason?.message);
   s.closure.gameRef.current = advanced.state;
-  const primary = s.storage.getItem('frontier-lab.wave0.snapshot'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
+  const primary = s.storage.getItem('frontier-lab.v1.save'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
   const previous = serializeState(createInitialState(CONTENT, 'release', 'university'));
-  s.storage.setItem('frontier-lab.previous.snapshot', previous);
+  s.storage.setItem('frontier-lab.v1.previous', previous);
   s.unavailable(true);
   await s.replace(createInitialState(CONTENT, 'release', 'consultancy'), 'Must remain current');
   assert.equal(s.closure.gameRef.current, advanced.state);
-  assert.equal(s.storage.getItem('frontier-lab.wave0.snapshot'), primary);
-  assert.equal(s.storage.getItem('frontier-lab.previous.snapshot'), previous);
+  assert.equal(s.storage.getItem('frontier-lab.v1.save'), primary);
+  assert.equal(s.storage.getItem('frontier-lab.v1.previous'), previous);
   assert.equal(s.storage.getItem(MODEL_WORKSPACE_KEY), metadata);
   assert.deepEqual(modelWorkspaceDataForExport(s.controller.getSnapshot()), s.workspace);
   assert.equal(s.resets(), 0); assert.equal(s.commits(), 0);
@@ -463,7 +463,7 @@ test('a failed pre-replacement save preserves the current company, previous back
 
 test('starting the first origin saves it without requiring a previous-run save receipt', async t => {
   const s = await recoverySession(t), replacement = createInitialState(CONTENT, 'release', 'consultancy');
-  s.storage.removeItem('frontier-lab.wave0.snapshot');
+  s.storage.removeItem('frontier-lab.v1.save');
   s.controller.open({ playerId: replacement.playerCompanyId, mode: 'owner' });
   s.closure.choosingOriginRef.current = true;
   await s.replace(replacement, 'First campaign');
@@ -476,7 +476,7 @@ test('starting the first origin saves it without requiring a previous-run save r
 
 test('confirmed replacement of a blocked original preserves its exact bytes without attaching the displayed drafts', async t => {
   const s = await recoverySession(t), corrupt = '{unreadable original\r\n';
-  s.storage.setItem('frontier-lab.wave0.snapshot', corrupt);
+  s.storage.setItem('frontier-lab.v1.save', corrupt);
   s.closure.writeBlockedRef.current = true;
   const replacement = createInitialState(CONTENT, 'release', 'consultancy');
   await s.replace(replacement, 'New campaign after blocked save');
@@ -488,15 +488,15 @@ test('confirmed replacement of a blocked original preserves its exact bytes with
 
 test('memory-only replacement restores imported drafts without writing browser primary or recovery data', async t => {
   const s = await recoverySession(t);
-  const primary = s.storage.getItem('frontier-lab.wave0.snapshot'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
+  const primary = s.storage.getItem('frontier-lab.v1.save'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
   s.closure.sessionRef.current = 'memory';
   s.controller.open({ playerId: s.original.playerCompanyId, mode: 'memory' });
   s.unavailable(true);
   const replacement = createInitialState(CONTENT, 'release', 'consultancy');
-  await s.replace(replacement, 'In-memory import', undefined, s.workspace);
+  await s.replace(replacement, 'In-memory import', s.workspace);
   assert.equal(s.closure.gameRef.current, replacement);
   assert.deepEqual(modelWorkspaceDataForExport(s.controller.getSnapshot()), s.workspace);
-  assert.equal(s.storage.getItem('frontier-lab.wave0.snapshot'), primary);
+  assert.equal(s.storage.getItem('frontier-lab.v1.save'), primary);
   assert.equal(s.storage.getItem(MODEL_WORKSPACE_KEY), metadata);
   assert.equal(readBrowserRecovery('previous'), null);
   assert.equal(s.error(), ''); assert.equal(s.commits(), 1);
@@ -504,7 +504,7 @@ test('memory-only replacement restores imported drafts without writing browser p
 
 test('a stale callback from an observer, stopped session or busy operation cannot replace the saved lab', async t => {
   const s = await recoverySession(t), replacement = createInitialState(CONTENT, 'release', 'consultancy');
-  const primary = s.storage.getItem('frontier-lab.wave0.snapshot'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
+  const primary = s.storage.getItem('frontier-lab.v1.save'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
   for (const mode of ['observer', 'acquiring']) {
     s.closure.sessionRef.current = mode;
     await s.replace(replacement, 'Must remain current');
@@ -519,7 +519,7 @@ test('a stale callback from an observer, stopped session or busy operation canno
   s.closure.transferRef.current = true;
   await s.replace(replacement, 'Must remain current');
   assert.equal(s.closure.gameRef.current, s.original);
-  assert.equal(s.storage.getItem('frontier-lab.wave0.snapshot'), primary);
+  assert.equal(s.storage.getItem('frontier-lab.v1.save'), primary);
   assert.equal(s.storage.getItem(MODEL_WORKSPACE_KEY), metadata);
   assert.equal(readBrowserRecovery('previous'), null);
   assert.equal(s.resets(), 0); assert.equal(s.commits(), 0);
@@ -527,16 +527,16 @@ test('a stale callback from an observer, stopped session or busy operation canno
 
 for (const failure of ['archive', 'primary'] as const) test(`failed ${failure} write preserves the current company and planning workspace during replacement`, async t => {
   const s = await recoverySession(t);
-  const primary = s.storage.getItem('frontier-lab.wave0.snapshot'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
+  const primary = s.storage.getItem('frontier-lab.v1.save'), metadata = s.storage.getItem(MODEL_WORKSPACE_KEY);
   const write = s.storage.setItem;
   s.storage.setItem = (key, value) => {
-    if (failure === 'archive' && key === 'frontier-lab.previous.snapshot'
-      || failure === 'primary' && key === 'frontier-lab.wave0.snapshot' && value !== primary) throw new Error('Test storage failure');
+    if (failure === 'archive' && key === 'frontier-lab.v1.previous'
+      || failure === 'primary' && key === 'frontier-lab.v1.save' && value !== primary) throw new Error('Test storage failure');
     write(key, value);
   };
   await s.replace(createInitialState(CONTENT, 'release', 'university'), 'Must remain current');
   assert.equal(s.closure.gameRef.current, s.original);
-  assert.equal(s.storage.getItem('frontier-lab.wave0.snapshot'), primary);
+  assert.equal(s.storage.getItem('frontier-lab.v1.save'), primary);
   assert.equal(s.storage.getItem(MODEL_WORKSPACE_KEY), metadata);
   assert.deepEqual(modelWorkspaceDataForExport(s.controller.getSnapshot()), s.workspace);
   assert.equal(s.resets(), 0); assert.equal(s.commits(), 0);

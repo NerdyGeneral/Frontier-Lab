@@ -116,9 +116,9 @@ test('W12-G03: paired audit separates allowed mistakes from correct policy refus
   assert.equal(strict.evidenceKey, balanced.evidenceKey);
 });
 
-test('W12-G04: time, identifiers, mutable names and simulation random state cannot reroll a paid audit', () => {
+test('W12-G04: time, identifiers and mutable names cannot reroll a paid audit', () => {
   const base = activeGuardrailScenario(), item = install(base.state, base.installationId), before = canonicalStateHash(base.state);
-  const later = structuredClone(base.state); later.week += 70; later.random['guardrail-unrelated'] = { state: 123, draws: 70 };
+  const later = structuredClone(base.state); later.week += 70;
   const original = later.slices.models.versions[item.binding.primary.modelId];
   original.name = 'Renamed after release';
   const repeated = runtimeGuardrailAudit(later, { ...item, id: 'guardrail:different-command', startedWeek: later.week } as RuntimeGuardrailInstallation);

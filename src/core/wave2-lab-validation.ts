@@ -1,5 +1,4 @@
-import { isModelCustomizationResearch } from './model-customization-version';
-import { isAISystemsResearch } from './ai-systems-version';
+import { isAISystemsResearch, isModelCustomizationResearch } from './research-scopes';
 import { AI_SYSTEM_RESEARCH_IDS } from '../content/ai-systems';
 import { isWorkloadEvaluationSuite } from '../modules/workload-evaluation';
 import { CUSTOMIZATION_RESEARCH_IDS } from '../content/model-customization-research';

@@ -107,7 +107,7 @@ interface StudioShellProps {
   decisionControls?: ReactNode;
   decisionRunActive?: boolean;
   onRunToDecision?: () => void;
-  migrationNotice?: ReactNode;
+  oldSaveNotice?: ReactNode;
   /** Take one of the player's queued changes back before next week starts. */
   onWithdraw?: (commandId: string) => void;
 }
@@ -124,7 +124,7 @@ function Status({ status }: { status: StudioStatus }) {
 }
 
 /** The scene owns only presentation preferences. All commands, forms and saves remain in FrontierLab. */
-export function StudioShell({ game, paused, speed, canAct, isController, notice, saveMessage, forceSaveOpen, busyMessage, errorMessage, saveKind, onToggleRunning, onStep, onSpeed, plannerEpoch, onPause, onQueue, onApplyPlan, onSubmitTask, results, children, decisionControls, decisionRunActive = false, onRunToDecision, migrationNotice, onWithdraw }: StudioShellProps) {
+export function StudioShell({ game, paused, speed, canAct, isController, notice, saveMessage, forceSaveOpen, busyMessage, errorMessage, saveKind, onToggleRunning, onStep, onSpeed, plannerEpoch, onPause, onQueue, onApplyPlan, onSubmitTask, results, children, decisionControls, decisionRunActive = false, onRunToDecision, oldSaveNotice, onWithdraw }: StudioShellProps) {
   const studio = useMemo(() => getStudioView(game, CONTENT), [game]);
   const resultEntries = useMemo(() => selectStudioResults(game), [game]);
   const resultAttention = useMemo(() => {
@@ -1115,7 +1115,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   return <StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandReviewProvider value={mode === 'studio' ? reviewCommand : null}><main id="lab" ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} onClickCapture={followLink}>
     <div className="studio-classic-entry"><button type="button" onClick={() => setMode('studio')}><LayoutGrid size={15} /> Open Studio</button><span>The same company, in a new light.</span><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={16} />Results<strong>{results?.unreadCount ?? 0}</strong></button></div>
-    {mode === 'classic' && migrationNotice}
+    {mode === 'classic' && oldSaveNotice}
     <div className="studio-only studio-chrome" ref={chromeRef}>
       <a className="skip-link" href={'#' + skipTarget}>{skipTarget === 'studio-workstations' ? 'Skip to workstations' : skipTarget === 'studio-project-board' ? 'Skip to projects' : 'Skip to workbench'}</a>
       <header className="studio-header" ref={headerRef}>
@@ -1132,7 +1132,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       </div>
       <div className="studio-status-line" role="status" aria-live="polite" aria-atomic="true"><span><span className="studio-status-dot" />{busyMessage || notice}</span>{s.queuedCount > 0 && <button type="button" onClick={viewQueuedDecision} disabled={forceSaveOpen || busy}>{s.queuedCount} queued for W{game.week + 1}<ChevronRight size={13} /></button>}</div>
       {decisionControls}
-      {mode === 'studio' && migrationNotice}
+      {mode === 'studio' && oldSaveNotice}
       <CashCrisisBanner game={game} onOpen={() => openPanel('business')} />
       {(errorMessage || commandError) && <p className="error-message studio-operation-error" role="alert">{commandError || errorMessage}</p>}
       {navigationMessage && <p className="studio-task-navigation-note" role="status">{navigationMessage}</p>}

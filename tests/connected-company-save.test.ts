@@ -7,7 +7,6 @@ import { CONTENT } from '../src/content/catalog';
 import { createInitialState, advanceWeek, validateState } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
 import { deserializeState, serializeState } from '../src/core/snapshot';
-import { containsConnectedCompanyFeatures } from '../src/core/connected-company-version';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
 import type { ModelWorkspaceData } from '../src/persistence/model-workspace';
 import type { GameState } from '../src/contracts/types';
@@ -59,20 +58,3 @@ const raw037 = readFileSync(join(directory, 'connected-037-paid-published.json')
 const compressed = JSON.parse(raw037);
 const originalEnvelope = JSON.parse(gunzipSync(Buffer.from(compressed.payload, 'base64')).toString());
 const original: GameState = originalEnvelope.state;
-
-test('new company records cannot enter through a historical content header', () => {
-  const mutations: Array<(game: GameState) => void> = [
-    game => { game.slices.models.developmentPlanArchive = {}; },
-    game => { game.slices.campaign.progression = createInitialState(CONTENT, 'release').slices.campaign.progression; },
-    game => { const offer = Object.values(game.slices.products.offers)[0]; offer.retiredWeek = game.week; },
-    game => { game.queuedCommands.push({ id: 'future-experiment', companyId: game.playerCompanyId, issuedForWeek: game.week + 1,
-      payload: { kind: 'start_research_experiment', programId: 'efficient-systems', modelId: 'seed-0' } }); },
-  ];
-  for (const mutate of mutations) {
-    const game = structuredClone(original); mutate(game);
-    assert.equal(containsConnectedCompanyFeatures(game), true);
-    const text = JSON.stringify({ format: 'frontier-lab', schemaVersion: 5, contentVersion: '0.37.0', checksum: canonicalStateHash(game), state: game });
-    assert.equal(deserializeState(text).ok, false);
-  }
-});
-
