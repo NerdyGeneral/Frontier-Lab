@@ -1792,18 +1792,22 @@ are not called by the engine yet. Stage 5 also touches `business.ts`, `assured-a
 
 ## 18. Decisions for the author
 
-| # | Decision | Recommendation | Cost to change later |
-|---|---|---|---|
-| 1 | Make the architecture (backbone) a field separate from the size class, labelled "Architecture" and "Size class" | Yes | High: a saved field on every design |
-| 2 | One set of character statistics with release 1.4's nine ids, owned by the studio, plus the three behaviour rates | Yes | High: 1.4, 1.6 and 1.7 read it |
-| 3 | A charter takes hold only through an Align stage, with strength from align share and behaviour evidence | Yes | Medium: changes every chartered receipt's meaning |
-| 4 | Pull Neuro-symbolic forward as an experimental backbone gated by evidence, not by the era-3 gate | Yes | Medium: 1.2's era-3 content shifts |
-| 5 | Contracts read audited character now (conduct premium up to +10%, Sentinel's alignment 75 and robustness 70) | Yes | Low: content numbers, stored in contract terms |
-| 6 | Hidden quirks act before they are discovered | Yes | Medium: players' trust in forecasts; can be softened by raising probe certainty |
-| 7 | Experimental bets reuse 1.2's trial rules and may build them first | Yes | Low |
-| 8 | Run choices (profile, workspace, checkpoints, priority) are saved in the design spec, not the command options | Yes | High: saved field shape |
-| 9 | Six charter principles (add harm avoidance and helpfulness) | Yes | Medium: coefficient tables and every charter receipt |
-| 10 | Reject benchmark tuning | Reject | Low: the numbers are kept |
+All ten recommendations below were accepted by the author on 2 December 2026 ("go with the
+recommendations"), so they are decisions now. Decision 10 accepts the recommendation to reject
+benchmark tuning.
+
+| # | Decision | Recommendation | Cost to change later | Decided |
+|---|---|---|---|---|
+| 1 | Make the architecture (backbone) a field separate from the size class, labelled "Architecture" and "Size class" | Yes | High: a saved field on every design | Accepted by the author, 2 December 2026 |
+| 2 | One set of character statistics with release 1.4's nine ids, owned by the studio, plus the three behaviour rates | Yes | High: 1.4, 1.6 and 1.7 read it | Accepted by the author, 2 December 2026 |
+| 3 | A charter takes hold only through an Align stage, with strength from align share and behaviour evidence | Yes | Medium: changes every chartered receipt's meaning | Accepted by the author, 2 December 2026 |
+| 4 | Pull Neuro-symbolic forward as an experimental backbone gated by evidence, not by the era-3 gate | Yes | Medium: 1.2's era-3 content shifts | Accepted by the author, 2 December 2026 |
+| 5 | Contracts read audited character now (conduct premium up to +10%, Sentinel's alignment 75 and robustness 70) | Yes | Low: content numbers, stored in contract terms | Accepted by the author, 2 December 2026 |
+| 6 | Hidden quirks act before they are discovered | Yes | Medium: players' trust in forecasts; can be softened by raising probe certainty | Accepted by the author, 2 December 2026 |
+| 7 | Experimental bets reuse 1.2's trial rules and may build them first | Yes | Low | Accepted by the author, 2 December 2026 |
+| 8 | Run choices (profile, workspace, checkpoints, priority) are saved in the design spec, not the command options | Yes | High: saved field shape | Accepted by the author, 2 December 2026 |
+| 9 | Six charter principles (add harm avoidance and helpfulness) | Yes | Medium: coefficient tables and every charter receipt | Accepted by the author, 2 December 2026 |
+| 10 | Reject benchmark tuning | Reject | Low: the numbers are kept | Accepted by the author (benchmark tuning rejected), 2 December 2026 |
 
 ---
 
