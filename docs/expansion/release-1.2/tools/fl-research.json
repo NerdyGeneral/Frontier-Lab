@@ -1,0 +1,924 @@
+[
+ {
+  "id": "R1",
+  "name": "Evaluation suite",
+  "requires": [],
+  "feeCents": 100000,
+  "role": "research",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock 100-case tests and model comparisons. Tests show how well a model performs; training is what improves it. Each test needs its own work points and compute."
+ },
+ {
+  "id": "R2",
+  "name": "Data curation",
+  "requires": [
+   "R1"
+  ],
+  "feeCents": 200000,
+  "role": "data",
+  "staffWeeks": 3,
+  "workCUw": 4000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Clean an existing dataset to raise its quality by 10 points, up to 95%. Each cleaning job needs Data points. It keeps the same amount of data and skill coverage."
+ },
+ {
+  "id": "R3",
+  "name": "Checkpoint automation",
+  "requires": [],
+  "feeCents": 150000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Save progress every 10% during future training runs, using extra compute. Runs already save halfway through and at the end. More checkpoints give you more versions to inspect, without improving their scores."
+ },
+ {
+  "id": "R4",
+  "name": "Efficient adaptation",
+  "requires": [
+   "R2"
+  ],
+  "feeCents": 400000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 6000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Use 25% less training work for eligible adaptation runs started after this discovery. Runs already in progress, foundation training and customer-serving costs stay the same."
+ },
+ {
+  "id": "R5",
+  "name": "Preference tuning",
+  "requires": [
+   "R1",
+   "R2"
+  ],
+  "feeCents": 400000,
+  "role": "research",
+  "staffWeeks": 3,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock training methods that improve model behavior and reliability. Each run still needs suitable feedback data, training compute and a test afterward."
+ },
+ {
+  "id": "R6",
+  "name": "Retrieval",
+  "requires": [
+   "R2"
+  ],
+  "feeCents": 300000,
+  "role": "ml",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Let Business Documents look up information in a document index. Setup takes 40 Design points. Each business customer then needs 2 Data points each week for upkeep. This adds a product feature without retraining the model."
+ },
+ {
+  "id": "R7",
+  "name": "Compression",
+  "requires": [
+   "R1"
+  ],
+  "feeCents": 400000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Create a compressed model that aims to use 20% less serving compute, with a task-score loss of up to three points. Applying it takes 40 Design points and two development CUw. Test the new version before launch."
+ },
+ {
+  "id": "R8",
+  "name": "Request routing",
+  "requires": [
+   "R7"
+  ],
+  "feeCents": 500000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Send easy and difficult requests to different tested models. Setup takes 40 Design points and two development CUw. Both models still need memory, and routing adds 0.00002 baseline CUw per request."
+ },
+ {
+  "id": "R9",
+  "name": "Defined workflows",
+  "requires": [
+   "R1",
+   "R6"
+  ],
+  "feeCents": 500000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 10000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock support agents with approved tools, step limits and basic checks. Choose draft-only work or require approval before action. Every model call, check and retry uses resources."
+ },
+ {
+  "id": "R10",
+  "name": "Outcome verification",
+  "requires": [
+   "R9"
+  ],
+  "feeCents": 600000,
+  "role": "research",
+  "staffWeeks": 4,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Check agent results independently and charge for successful work. These checks use compute and can still miss mistakes. An agent saying “done” is not enough to earn payment."
+ },
+ {
+  "id": "R11",
+  "name": "Bounded agents",
+  "requires": [
+   "R5",
+   "R10"
+  ],
+  "feeCents": 800000,
+  "role": "ml",
+  "staffWeeks": 6,
+  "workCUw": 16000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Let agents choose their next steps within the tools, permissions and budget you set. Human approval, retry limits and result checks still apply."
+ },
+ {
+  "id": "R12",
+  "name": "Enterprise operations",
+  "requires": [
+   "R3",
+   "R10"
+  ],
+  "feeCents": 800000,
+  "role": "infrastructure",
+  "staffWeeks": 6,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock private services, customer-hosted licenses, site extensions, rack moves and planned model releases. Testing and setup need staff and compute. Contracts still require the right licenses and enough capacity; customers run customer-hosted models on their own hardware."
+ },
+ {
+  "id": "R13",
+  "name": "Distillation",
+  "requires": [
+   "R4",
+   "R7"
+  ],
+  "feeCents": 1000000,
+  "role": "research",
+  "staffWeeks": 6,
+  "workCUw": 20000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Teach a smaller student model using a model you own and have permission to transfer from. The tested teacher needs a score of at least 60 in the chosen skill and a 10-point lead over the student’s starting score. Teacher calls and student training are charged separately."
+ },
+ {
+  "id": "R14",
+  "name": "Sparse architecture",
+  "requires": [
+   "R3",
+   "R4"
+  ],
+  "feeCents": 1200000,
+  "role": "research",
+  "staffWeeks": 8,
+  "workCUw": 30000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Requires at least 16 compatible CU. Unlock sparse models for new foundation runs. You still need enough memory and compatible fast fabric; buy and install the hardware separately."
+ },
+ {
+  "id": "R15",
+  "name": "Research assistant",
+  "requires": [
+   "R11"
+  ],
+  "feeCents": 1000000,
+  "role": "research",
+  "staffWeeks": 6,
+  "workCUw": 20000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Requires tested Coding 65 and Tools 60. After setup, an assistant can add up to 20% to eligible research staff progress. Each 20 Research points assisted uses 0.25 baseline serving CUw and 2 Business points for review. Research compute costs stay the same, and assistants cannot boost themselves."
+ },
+ {
+  "id": "R16",
+  "name": "Chip feasibility",
+  "requires": [
+   "R7",
+   "R12"
+  ],
+  "feeCents": 1500000,
+  "role": "hardware",
+  "staffWeeks": 8,
+  "workCUw": 16000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Requires eight weeks of serving history. Starting this research unlocks hardware hiring, so specialists can help with its 160 Hardware points. Then design chips and compare their costs; finished hardware must still be built."
+ },
+ {
+  "id": "R1A",
+  "name": "Behavior cases",
+  "requires": [
+   "R1"
+  ],
+  "feeCents": 150000,
+  "role": "research",
+  "staffWeeks": 2,
+  "workCUw": 4000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Test whether a model gives confident wrong answers, refuses valid requests or asks for clarification. Each 100-case test uses four development CUw and 20 Research points. Testing measures behavior without training the model."
+ },
+ {
+  "id": "R1B",
+  "name": "Workload-slice evaluation",
+  "requires": [
+   "R1",
+   "R1A"
+  ],
+  "feeCents": 250000,
+  "role": "research",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Compare models on 40 fixed cases in each of eight routine and demanding workload slices. Each test needs a paid capability baseline, 40 Research points and eight development CUw. It records the exact model without changing its skills or release evidence. Pair the reports to plan evidence-calibrated routing."
+ },
+ {
+  "id": "R2A",
+  "name": "Deduplication",
+  "requires": [
+   "R2"
+  ],
+  "feeCents": 100000,
+  "role": "data",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Remove repeated data so future training can use up to 10% less update work. Setup takes 20 Design points and one development CUw. Unique examples, quality, licenses and training targets stay the same; runs already in progress keep their original costs."
+ },
+ {
+  "id": "R3B",
+  "name": "Run supervisor",
+  "requires": [
+   "R3"
+  ],
+  "feeCents": 100000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Automate training supervision after testing and setup. Setup takes 20 Design points and one development CUw. Each familiar run then needs 10 Design points per week, plus 5 for each started group of eight CU. Unfamiliar or sparse runs need another 10 Design points until one run is finished and tested. GPUs still do the training work."
+ },
+ {
+  "id": "R4B",
+  "name": "Adapter bank",
+  "requires": [
+   "R4"
+  ],
+  "feeCents": 100000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Let dense adaptations share one unchanged base model in the same serving pool. Each different adapter adds 0.25 MU. Setup takes 20 Design points and one development CUw. Requests still need their usual compute and cache memory; unrelated models cannot share a base."
+ },
+ {
+  "id": "R4C",
+  "name": "Replay curricula",
+  "requires": [
+   "R4"
+  ],
+  "feeCents": 300000,
+  "role": "research",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Practice an old skill while learning a new one. Use one replay dataset for 25% or 50% of training, or split 50% or 75% between two skills. All updates need GPUs and ML supervision. Use separate, suitable datasets with the right licenses, then test the result."
+ },
+ {
+  "id": "R5A",
+  "name": "Calibration curriculum",
+  "requires": [
+   "R5",
+   "R1A"
+  ],
+  "feeCents": 300000,
+  "role": "research",
+  "staffWeeks": 4,
+  "workCUw": 8000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock behavior training using 100 reviewed cases and 16 CUw. It aims to halve the original model’s rate of confident wrong answers. The model learns to ask for clarification, explain limits or seek help instead; those responses still use compute or review time."
+ },
+ {
+  "id": "R6A",
+  "name": "Evidence links",
+  "requires": [
+   "R6",
+   "R10"
+  ],
+  "feeCents": 100000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Check that Business Documents answers have supporting sources. Requires active retrieval. Setup takes 20 Design points and one development CUw; each request adds 0.00002 baseline CUw. Unsupported answers are held for clarification. A supporting source does not guarantee that an answer is correct."
+ },
+ {
+  "id": "R7A",
+  "name": "Memory format",
+  "requires": [
+   "R7"
+  ],
+  "feeCents": 100000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Create a model version that uses half the memory for its weights, with a five-point task-score loss. Setup takes 20 Design points and one development CUw, followed by testing. Chat memory and compute costs stay the same. This format cannot be combined with compression on one version."
+ },
+ {
+  "id": "R8A",
+  "name": "Prefix cache",
+  "requires": [
+   "R8"
+  ],
+  "feeCents": 100000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Reuse repeated input for 20% of its usual input compute work. Each customer has a separate cache that uses memory. Output and reasoning within the same call still cost the usual amount. Test the method, then spend 20 Design points and one development CUw on setup."
+ },
+ {
+  "id": "R8B",
+  "name": "Evidence-calibrated routing",
+  "requires": [
+   "R8",
+   "R1B"
+  ],
+  "feeCents": 600000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 8000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Use paired workload reports to set a minimum measured quality for cheaper-model routing. A stricter floor sends more requests to the primary model and usually costs more compute. Fund installation for the exact models, reports and floor. Both models stay in memory; unsupported or changed inputs fall back to the primary model."
+ },
+ {
+  "id": "R9A",
+  "name": "Action receipts",
+  "requires": [
+   "R9"
+  ],
+  "feeCents": 100000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Continue paused or over-budget support jobs without repeating a customer action. Setup takes 20 Design points and one development CUw, and continued work is paid. Keep the same results, tools and total usage across at most two handoffs. Recovery cannot undo a wrong action or reopen a bill."
+ },
+ {
+  "id": "R10A",
+  "name": "Independent holdouts",
+  "requires": [
+   "R10",
+   "R1"
+  ],
+  "feeCents": 150000,
+  "role": "research",
+  "staffWeeks": 2,
+  "workCUw": 4000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Check how well an agent’s claims match useful results, including false approvals and needless retries. Run this separate 100-case test after a capability test. It costs four development CUw and 20 Research points. Unlocking the test does not improve the checker by itself."
+ },
+ {
+  "id": "R11A",
+  "name": "Budgeted planner",
+  "requires": [
+   "R11"
+  ],
+  "feeCents": 300000,
+  "role": "research",
+  "staffWeeks": 4,
+  "workCUw": 8000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Train an agent planner on 100 cases for 16 CUw. The recipe aims to cut avoidable repeated steps by 20% from the original model’s rate. Required steps, checks, task difficulty and hard budgets still apply."
+ },
+ {
+  "id": "R12A",
+  "name": "Capacity forecast",
+  "requires": [
+   "R12"
+  ],
+  "feeCents": 100000,
+  "role": "infrastructure",
+  "staffWeeks": 2,
+  "workCUw": 2000000000,
+  "keys": "id,parentId,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Plan capacity twelve weeks ahead or track actual costs. Each tool takes 20 Design points and one development CUw to install. Forecasts compare expected growth with connected memory, staff and compute, without reserving them. Cost reports show work, idle rentals and shared upkeep."
+ },
+ {
+  "id": "S1",
+  "name": "Synthetic provenance",
+  "requires": [
+   "R2A",
+   "R10A"
+  ],
+  "feeCents": 600000,
+  "role": "data",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Generate new training examples from an approved teacher and licensed source data. Pay separately for generation, review and checks that remove overlaps. Accepted examples keep the most restrictive permissions from the teacher and source data. Reserved test cases stay out of training."
+ },
+ {
+  "id": "S2",
+  "name": "Targeted synthetic curriculum",
+  "requires": [
+   "S1",
+   "R4C"
+  ],
+  "feeCents": 900000,
+  "role": "ml",
+  "staffWeeks": 5,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Train a separate student using approved synthetic data. Its learning target stays below the teacher’s score. Generation, review, training and independent testing each have their own cost."
+ },
+ {
+  "id": "S3",
+  "name": "Release telemetry",
+  "requires": [
+   "R1A",
+   "R12A"
+  ],
+  "feeCents": 700000,
+  "role": "research",
+  "staffWeeks": 4,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Test a new model on a small share of live paid traffic. Set the minimum sample and compute limit, then compare completed requests, costs and behavior with the current model. The test stops for worse results, serious incidents or insufficient spare capacity."
+ },
+ {
+  "id": "S4",
+  "name": "Private appliance",
+  "requires": [
+   "R7A",
+   "R12",
+   "S3"
+  ],
+  "feeCents": 1100000,
+  "role": "infrastructure",
+  "staffWeeks": 5,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Deliver a fixed model-and-hardware package for a customer to run. Check the package first, then pay for production and installation. Customer approval and ongoing support have their own license, staffing, capacity and payment rules."
+ },
+ {
+  "id": "S5",
+  "name": "Facility specialization",
+  "requires": [
+   "R12A"
+  ],
+  "feeCents": 1400000,
+  "role": "infrastructure",
+  "staffWeeks": 6,
+  "workCUw": 14000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Requires a working data center you own. Unlock a paid upgrade that specializes a site in serving or training. Each site can use one setup at a time, improving one workload at the cost of capacity for the other. Build the upgrade after researching it."
+ },
+ {
+  "id": "S6",
+  "name": "Second-generation silicon",
+  "requires": [
+   "R16",
+   "S5"
+  ],
+  "feeCents": 2200000,
+  "role": "hardware",
+  "staffWeeks": 8,
+  "workCUw": 18000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Requires a completed accelerator shipment to a buyer. Design a next-generation chip with more memory or higher compatible throughput. Fund its design and prototype separately, then produce it for your lab or a customer."
+ },
+ {
+  "id": "D1",
+  "name": "Support dialogue",
+  "requires": [],
+  "feeCents": 85000,
+  "role": "research",
+  "staffWeeks": 1,
+  "workCUw": 2000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock the Support desk blueprint. Its short adaptation favors reliable customer conversations and gives up document and coding range."
+ },
+ {
+  "id": "D2",
+  "name": "Structured extraction",
+  "requires": [
+   "R2"
+  ],
+  "feeCents": 220000,
+  "role": "data",
+  "staffWeeks": 2,
+  "workCUw": 4000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock the Document extractor blueprint. It targets deeper document understanding and uses more training compute than ordinary document adaptation."
+ },
+ {
+  "id": "D3",
+  "name": "Function calling",
+  "requires": [
+   "R9"
+  ],
+  "feeCents": 420000,
+  "role": "ml",
+  "staffWeeks": 3,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock the Tool dispatcher blueprint. It prioritizes selecting the right tool, with a lower coding target than coding and tools adaptation."
+ },
+ {
+  "id": "D4",
+  "name": "Compact foundation design",
+  "requires": [
+   "R3",
+   "R4"
+  ],
+  "feeCents": 550000,
+  "role": "research",
+  "staffWeeks": 4,
+  "workCUw": 10000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Design an independent compact foundation after two tested releases. A dense model occupies 2 MU in service and has lower skill ceilings than a medium foundation."
+ },
+ {
+  "id": "D5",
+  "name": "Activation recomputation",
+  "requires": [
+   "R3"
+  ],
+  "feeCents": 260000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 4000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock a low-memory training workspace. Recalculating intermediate results uses 25% less training memory and 25% more update work."
+ },
+ {
+  "id": "D6",
+  "name": "Large-batch training",
+  "requires": [
+   "D5",
+   "R12"
+  ],
+  "feeCents": 850000,
+  "role": "ml",
+  "staffWeeks": 5,
+  "workCUw": 14000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock a large-batch workspace for capable labs. Larger batches finish with 15% less update work and require 50% more training memory."
+ },
+ {
+  "id": "M1",
+  "name": "Grouped-query attention",
+  "requires": [
+   "R3"
+  ],
+  "feeCents": 180000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 4000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock grouped-query attention in custom foundations. Share attention work to reduce serving and memory costs, with a tradeoff in model capability."
+ },
+ {
+  "id": "M2",
+  "name": "Sliding-window attention",
+  "requires": [
+   "M1",
+   "R6"
+  ],
+  "feeCents": 420000,
+  "role": "ml",
+  "staffWeeks": 3,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock sliding-window attention in custom foundations. Local attention makes serving cheaper, but sacrifices some ability to connect information across long documents."
+ },
+ {
+  "id": "M3",
+  "name": "Hybrid attention",
+  "requires": [
+   "M2",
+   "R12"
+  ],
+  "feeCents": 1200000,
+  "role": "research",
+  "staffWeeks": 6,
+  "workCUw": 24000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock hybrid attention in custom foundations. Combine local and global attention for stronger long-context work, with additional engineering and memory requirements."
+ },
+ {
+  "id": "M4",
+  "name": "Extended context",
+  "requires": [
+   "R2",
+   "R3"
+  ],
+  "feeCents": 300000,
+  "role": "data",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock an extended context window in custom foundations. Raise long-context potential while paying for a larger training workspace and more expensive inference."
+ },
+ {
+  "id": "M5",
+  "name": "Ultra-long context",
+  "requires": [
+   "M4",
+   "R12"
+  ],
+  "feeCents": 1600000,
+  "role": "research",
+  "staffWeeks": 7,
+  "workCUw": 32000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock an ultra-long context window in custom foundations. Pursue deeper document and long-context capability with substantially larger memory and serving requirements."
+ },
+ {
+  "id": "M6",
+  "name": "8-bit weights",
+  "requires": [
+   "R7",
+   "D5"
+  ],
+  "feeCents": 600000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock 8-bit weight precision in custom foundations. Fit a smaller model footprint into service and lower inference work at a modest capability cost."
+ },
+ {
+  "id": "M7",
+  "name": "4-bit weights",
+  "requires": [
+   "M6",
+   "R7A"
+  ],
+  "feeCents": 1400000,
+  "role": "ml",
+  "staffWeeks": 6,
+  "workCUw": 24000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock 4-bit weight precision in custom foundations. Push memory and serving costs lower while accepting a larger capability tradeoff than 8-bit weights."
+ },
+ {
+  "id": "M8",
+  "name": "Reasoning curriculum",
+  "requires": [
+   "R1",
+   "R4"
+  ],
+  "feeCents": 420000,
+  "role": "research",
+  "staffWeeks": 3,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock the reasoning training objective. Specialize a custom model in reasoning through a deliberate tradeoff against other skills; relevant prepared examples are still required."
+ },
+ {
+  "id": "M9",
+  "name": "Agentic curriculum",
+  "requires": [
+   "R9",
+   "D3"
+  ],
+  "feeCents": 650000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock the agentic training objective. Favor coding and tool use in a custom model, with less emphasis on other skills. This trains a model; agent workflows still need their own configuration."
+ },
+ {
+  "id": "M10",
+  "name": "Grounded curriculum",
+  "requires": [
+   "R6",
+   "D2"
+  ],
+  "feeCents": 480000,
+  "role": "data",
+  "staffWeeks": 4,
+  "workCUw": 10000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock the grounded training objective. Prioritize document understanding and long-context evidence while trading away some breadth. Retrieval remains a separate product installation."
+ },
+ {
+  "id": "M11",
+  "name": "Multimodal curriculum",
+  "requires": [
+   "R2",
+   "R4"
+  ],
+  "feeCents": 800000,
+  "role": "research",
+  "staffWeeks": 5,
+  "workCUw": 16000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock the multimodal training objective. Favor multimodal examples and capability over a general-purpose balance; prepared multimodal evidence determines the gains you can earn."
+ },
+ {
+  "id": "M12",
+  "name": "Careful responses",
+  "requires": [
+   "R1A",
+   "R5A"
+  ],
+  "feeCents": 350000,
+  "role": "research",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock careful response behavior for custom training. Reduce confident mistakes at the cost of more false refusals. Training must earn this change with real behavior examples."
+ },
+ {
+  "id": "M13",
+  "name": "Expressive responses",
+  "requires": [
+   "R1A",
+   "D1"
+  ],
+  "feeCents": 180000,
+  "role": "ml",
+  "staffWeeks": 2,
+  "workCUw": 4000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock expressive response behavior for custom training. Answer more readily and reduce false refusals, while accepting more confident mistakes. Behavior examples and paid training are required."
+ },
+ {
+  "id": "A1",
+  "name": "Expert decomposition",
+  "requires": [
+   "R3",
+   "R14"
+  ],
+  "feeCents": 700000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock four-expert networks with one or two active experts and a chosen specialty. Smaller active work lowers inference costs, while every expert occupies memory. Requires sparse-compatible fast fabric."
+ },
+ {
+  "id": "A2",
+  "name": "Learned expert routing",
+  "requires": [
+   "A1",
+   "R1"
+  ],
+  "feeCents": 480000,
+  "role": "research",
+  "staffWeeks": 3,
+  "workCUw": 10000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock learned routing. Send requests to a more suitable expert and reduce routing overhead, while retaining the cost of training the router and experts."
+ },
+ {
+  "id": "A3",
+  "name": "Expert load balancing",
+  "requires": [
+   "A2",
+   "R8"
+  ],
+  "feeCents": 800000,
+  "role": "ml",
+  "staffWeeks": 4,
+  "workCUw": 16000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock balanced routing. Reduce overloaded-expert waste and improve reliable specialist handoffs in future networks; more active experts still cost inference work."
+ },
+ {
+  "id": "A4",
+  "name": "Expandable expert banks",
+  "requires": [
+   "A3",
+   "R12"
+  ],
+  "feeCents": 1400000,
+  "role": "research",
+  "staffWeeks": 6,
+  "workCUw": 28000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock eight- and sixteen-expert banks and up to four active experts. Larger banks raise specialty potential but require more evidence, memory and router training."
+ },
+ {
+  "id": "A5",
+  "name": "Recurrent working state",
+  "requires": [
+   "R3",
+   "R6"
+  ],
+  "feeCents": 320000,
+  "role": "ml",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock persistent-state foundations with sixteen memory slots. Retain bounded information between requests and reduce repeated attention work, at a cost in static task breadth and account memory."
+ },
+ {
+  "id": "A6",
+  "name": "State compression",
+  "requires": [
+   "A5",
+   "R2"
+  ],
+  "feeCents": 450000,
+  "role": "data",
+  "staffWeeks": 3,
+  "workCUw": 8000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock compressed state and sixty-four slots. Compressing each slot reduces account memory but can discard details; training and evaluation still determine actual recall."
+ },
+ {
+  "id": "A7",
+  "name": "Selective memory",
+  "requires": [
+   "A6",
+   "M4"
+  ],
+  "feeCents": 850000,
+  "role": "research",
+  "staffWeeks": 5,
+  "workCUw": 16000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock selective retention and 256 slots. Keep useful facts longer in a fixed budget, trading more training work and account memory for long-running retention."
+ },
+ {
+  "id": "A8",
+  "name": "State contradiction repair",
+  "requires": [
+   "A7",
+   "R5A"
+  ],
+  "feeCents": 1000000,
+  "role": "research",
+  "staffWeeks": 5,
+  "workCUw": 20000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock state repair. Reconcile conflicting retained facts and improve reliability, while paying extra inference work and evidence costs. Existing models keep their original state protocol."
+ },
+ {
+  "id": "A9",
+  "name": "Reasoning work budgets",
+  "requires": [
+   "R1",
+   "R4"
+  ],
+  "feeCents": 280000,
+  "role": "research",
+  "staffWeeks": 3,
+  "workCUw": 6000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock adaptive reasoning foundations with two answer passes and self-checking. Spend additional work to improve verified completion; extra passes increase serving costs and latency."
+ },
+ {
+  "id": "A10",
+  "name": "Candidate search",
+  "requires": [
+   "A9",
+   "M8"
+  ],
+  "feeCents": 650000,
+  "role": "research",
+  "staffWeeks": 4,
+  "workCUw": 12000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock branching candidate search and four- or eight-pass budgets. Explore more alternatives at a larger compute cost; strong trained reasoning is still necessary to find a useful answer."
+ },
+ {
+  "id": "A11",
+  "name": "Independent verification",
+  "requires": [
+   "A10",
+   "R5A"
+  ],
+  "feeCents": 950000,
+  "role": "ml",
+  "staffWeeks": 5,
+  "workCUw": 20000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock a separately trained checker within the system. Independent checking improves verified completion, but its weights, evidence and inference work are included in the paid design."
+ },
+ {
+  "id": "A12",
+  "name": "Confidence stopping",
+  "requires": [
+   "A11",
+   "R12A"
+  ],
+  "feeCents": 1300000,
+  "role": "research",
+  "staffWeeks": 6,
+  "workCUw": 24000000000,
+  "keys": "id,name,requires,feeCents,role,staffWeeks,workCUw,implemented,description",
+  "description": "Unlock confidence-based stopping. Stop easier requests early to reduce average work and latency, accepting a small completion tradeoff against always using the full budget."
+ }
+]
