@@ -1,0 +1,87 @@
+# Frontier Lab
+
+Frontier Lab is a browser strategy game about running an AI lab. You prepare data, design, train
+and evaluate models, ship them as products, and run the company (staff, compute, hardware,
+customers and cash) week by week against rival labs that play by the same rules. The game is a
+deterministic weekly simulation written in TypeScript with a React interface; this is version
+1.0.0-alpha.1.
+
+## Run it
+
+You need Node.js 22.13 or later.
+
+```sh
+npm run install:ci   # install the locked dependencies (runs scripts/install-ci.mjs)
+npm run dev          # start the development server, then open the address it prints
+```
+
+On a normal machine `npm run dev` starts the vinext development server on port 5173
+(`scripts/run-framework.mjs`). Stop it with Ctrl+C.
+
+For a production preview:
+
+```sh
+npm run build        # build the deployable worker into dist/
+npm start            # serve dist/ locally with wrangler
+```
+
+Build again after changing the source. The game saves in the browser; use the Save menu to
+download a save file or load one. Saves from versions before 1.0 are not opened.
+
+## Test and check
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Engine suites, then UI tests. Run before you push. |
+| `npm run test:fast` | The quick loop: engine suites minus the slow ones, then UI tests |
+| `npm run test:engine` | All engine suites (`tests/*.test.ts`) through `scripts/test-wave0.mjs` |
+| `npm run test:engine -- cash-crisis` | One or more named engine suites (file name without `.test.ts`) |
+| `npm run test:ui` | UI tests (`tests/*.test.tsx` and `src/ui/*.test.tsx`) with `node --test` and tsx |
+| `npm run typecheck` | `tsc --noEmit`. The engine runner only transpiles, so run this too. |
+| `npm run lint` | ESLint over the repository (`docs/` is ignored) |
+| `npm run bench` | Times validate, preview, submit, save and a week on a late-game save (`scripts/bench-engine.ts`) |
+
+The engine runner transpiles the engine sources (`src/` without `src/ui/`), the fixtures and the
+selected suites to CommonJS in a temporary folder and runs
+`node --test` with `FRONTIER_ENGINE_STRICT=1`, which keeps every validation pass on. The list of
+slow suites left out of `test:fast` is in `scripts/test-groups.json`.
+
+## Repository layout
+
+Top level:
+
+| Path | Contents |
+| --- | --- |
+| `app/` | Next.js-style app shell: `page.tsx` renders the game, `layout.tsx` loads the stylesheets, one CSS file per workspace |
+| `docs/` | Current documentation, the expansion design, evidence files and the pre-1.0 archive |
+| `lib/` | Hosting connector helpers used by the worker |
+| `public/` | Favicon and the studio artwork (`public/studio/`) |
+| `scripts/` | Install, dev/build wrappers, the engine test runner, test groups, the benchmark, and older one-off UI check scripts |
+| `src/` | The game: engine, content, modules, persistence and interface (below) |
+| `tests/` | Engine suites (`*.test.ts`), UI tests (`*.test.tsx`), save fixtures and scripted players (`tests/fixtures/`) |
+| `worker/` | Cloudflare worker entry point (`index.ts`) that serves the built app |
+
+Inside `src/`:
+
+| Path | Contents |
+| --- | --- |
+| `src/contracts/` | Types only: `GameState`, commands, slices, modules, and one contract file per system |
+| `src/content/` | Balance tables and authored content; `catalog.ts` holds `CONTENT` and the version |
+| `src/core/` | The engine (`engine.ts`), validation, resources, save format, cash crisis, selectors and UI-facing views |
+| `src/modules/` | Game systems. Eight top-level modules each own a state slice; the other files are systems they compose |
+| `src/persistence/` | Browser storage, portable save files, recovery copies and Results flags |
+| `src/ui/` | React components: the root `FrontierLab.tsx`, the studio shell and one panel per system |
+
+Configuration files at the root: `package.json`, `tsconfig.json`, `eslint.config.mjs`,
+`next.config.ts`, `vite.config.ts`, `postcss.config.mjs`, `cloudflare-env.d.ts`.
+
+## Read next
+
+1. [START_HERE.md](START_HERE.md): how the engine works, with file pointers, and the invariants
+   you must not break.
+2. [docs/ADDING_A_SYSTEM.md](docs/ADDING_A_SYSTEM.md): a checklist for adding a game system end
+   to end.
+3. [docs/EXPANSION_DESIGN.md](docs/EXPANSION_DESIGN.md): where the game is going, and the rule
+   that every system connects to model development.
+4. [docs/README.md](docs/README.md): index of the other documents, including the player wording
+   guide and the pre-1.0 archive.
