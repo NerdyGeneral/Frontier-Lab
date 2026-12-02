@@ -30,10 +30,13 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
   } } };
   const modules = [...createDefaultModules(content), audit];
   const openingCash = Object.fromEntries(Object.entries(state.slices.company.companies).map(([id, company]) => [id, company.cashCents]));
-  const totals = Object.fromEntries(Object.keys(openingCash).map(id => [id, { receipts: 0, paid: 0, unpaid: 0, operating: 0 }]));
+  const totals = Object.fromEntries(Object.keys(openingCash).map(id => [id, { receipts: 0, revenue: 0, paid: 0, unpaid: 0, operating: 0 }]));
   const historicalIds = new Set<string>();
 
-  for (let week = 1; week <= 500; week++) {
+  // Release 1.1: two rivals now go bankrupt mid-run and stop posting bills (before, they
+  // withdrew but kept accruing them), so the run is longer than the original 500 weeks to
+  // still cross the old 10,000-record limit.
+  for (let week = 1; week <= 540; week++) {
     const result = advanceWeek(state, content, modules);
     assert.equal(result.accepted, true, `Week ${week}: ${result.reason?.message ?? ''}`);
     state = result.state;
@@ -42,19 +45,29 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
       assert.equal(historicalIds.has(entry.id), false, 'A fact may enter the settled ledger only once.');
       historicalIds.add(entry.id);
       const total = totals[entry.companyId];
-      if (entry.kind === 'receipt') total.receipts += entry.amountCents;
+      if (entry.kind === 'receipt') { total.receipts += entry.amountCents; if (entry.category === 'revenue') total.revenue += entry.amountCents; }
       else {
         total.paid += entry.paidCents; total.unpaid += entry.unpaidCents;
-        if (entry.category !== 'capital') total.operating += entry.amountCents;
+        // Loan repayments are financing, not operating costs (only rivals' loans appear here).
+        if (entry.category !== 'capital' && entry.category !== 'financing') total.operating += entry.amountCents;
       }
     }
     assert.equal(posted.filter(entry => entry.id === `${state.playerCompanyId}:overhead:${week}`).length, 1);
     for (const [id, company] of Object.entries(state.slices.company.companies)) {
       const total = totals[id];
-      assert.equal(company.cashCents, openingCash[id] + total.receipts - total.paid, id + ' cash must reconcile.');
-      assert.equal(company.earnedRevenueCents, total.receipts, id + ' receipts must not be duplicated.');
+      // Release 1.1: rivals in a cash crisis pay old unpaid bills from later cash, as the
+      // player does, which moves money from cash to arrears without a new ledger line. The
+      // net position still reconciles exactly. (Before, rival cash was exactly
+      // opening + receipts - paid and arrears exactly the unpaid total.)
+      assert.equal(company.cashCents - company.arrearsCents, openingCash[id] + total.receipts - total.paid - total.unpaid, id + ' cash must reconcile.');
+      assert.ok(company.arrearsCents <= total.unpaid, id + ' arrears must reconcile.');
+      if (id === state.playerCompanyId) {
+        assert.equal(company.cashCents, openingCash[id] + total.receipts - total.paid, id + ' cash must reconcile.');
+        assert.equal(company.arrearsCents, total.unpaid, id + ' arrears must reconcile.');
+      }
+      // A rival's emergency loan is a receipt but not revenue (release 1.1; before, every receipt was revenue).
+      assert.equal(company.earnedRevenueCents, total.revenue, id + ' receipts must not be duplicated.');
       assert.equal(company.totalOperatingExpenseCents, total.operating, id + ' expenses must include unpaid bills.');
-      assert.equal(company.arrearsCents, total.unpaid, id + ' arrears must reconcile.');
     }
   }
 
