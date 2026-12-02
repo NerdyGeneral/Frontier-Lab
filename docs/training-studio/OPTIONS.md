@@ -1,3 +1,6 @@
+> Superseded: these eleven options are folded into the layers of the combined design,
+> [docs/MODEL_AND_AI_DESIGN.md](../MODEL_AND_AI_DESIGN.md). This file is kept as history.
+
 # Training studio: proposed new training options
 
 Status: proposal for the author. Nothing here is implemented. Every option changes game balance, so
