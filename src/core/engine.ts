@@ -76,8 +76,8 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   if (!Object.hasOwn(state.slices.company.companies, command.companyId)) return rejected({ code: 'UNKNOWN_COMPANY', message: 'The company does not exist.' });
   const record = state.slices.company.companies[command.companyId];
   if (isBankrupt(record)) return rejected({ code: 'BANKRUPT', message: BANKRUPT_MESSAGE });
-  // The player keeps acting through a cash crisis, but only to cut costs or raise cash.
-  // A rival with unpaid bills still stops entirely.
+  // Every company, player or rival, keeps acting through a cash crisis, but only to cut
+  // costs or raise cash. Unpaid bills outside a crisis mean bankruptcy, refused above.
   const crisis = inCashCrisis(state, command.companyId);
   if (record.arrearsCents > 0 && !crisis) return rejected({ code: 'ARREARS', message: 'The company has unpaid bills and its operations are suspended.' });
   if (crisis && !crisisAllows(command.payload, state, command.companyId)) return rejected({ code: 'ARREARS', message: CRISIS_COMMAND_MESSAGE });

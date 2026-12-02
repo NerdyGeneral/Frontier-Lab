@@ -6,6 +6,7 @@ import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { RIVAL_CAMPAIGN_RULES, RIVAL_TACTIC_RULES } from '../content/market-dynamics';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { getWeeklyBaseCost } from '../core/selectors';
+import { inCashCrisis, isBankrupt } from '../core/cash-crisis';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
 import { createResearchModule, getResearchView } from './research';
@@ -191,8 +192,11 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
   const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content)];
   for (const rival of Object.values(markets.rivals)) {
     const company = state.slices.company.companies[rival.companyId], fleet = state.slices.compute.fleets[rival.companyId];
-    if (company.arrearsCents > 0) {
-      rival.withdrawn = true; rival.publicActivity = 'Operations suspended after unpaid bills.';
+    // Only bankruptcy takes a rival out of the market. Inside its recovery window it
+    // keeps operating under the same rules as the player.
+    rival.withdrawn = isBankrupt(company);
+    if (rival.withdrawn || inCashCrisis(state, company.id)) {
+      rival.publicActivity = rival.withdrawn ? 'Stopped operating after going bankrupt.' : 'Cutting costs to clear unpaid bills.';
       if (rival.campaign) { rival.campaign.status = 'protecting-cash'; rival.campaign.lastDecisionWeek = ctx.week; rival.campaign.lastDecision = rival.publicActivity; }
       continue;
     }

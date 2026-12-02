@@ -12,6 +12,8 @@ import { serializeState, deserializeState } from '../src/core/snapshot';
 import { createMarketsModule } from '../src/modules/markets';
 import { getMarketOpportunityView, initializeMarketOpportunities, marketOpportunityAt, marketOpportunityDemandMultiplierBps } from '../src/modules/market-opportunities';
 import { createRivalCampaign, planRivals, rivalOperatingBudget } from '../src/modules/rivals';
+import { crisisAllows } from '../src/core/cash-crisis';
+import { makeBankrupt } from './fixtures/bankrupt';
 
 function context(state: GameState, phase: ModuleContext['phase'] = 'plan'): ModuleContext {
   return { week: state.week, phase, content: CONTENT, facts: [], resources: { requests: [], staffGrants: [], computeGrants: [] },
@@ -106,10 +108,17 @@ test('cash pressure interrupts a rival campaign without a subsidy or a speculati
   assert.equal(next.campaign!.id, campaignId); assert.equal(next.campaign!.status, 'protecting-cash');
   assert.equal(result.updates?.company, undefined); assert.equal(result.facts, undefined);
   assert.equal((result.commands ?? []).some(command => command.companyId === companyId && ['start_research', 'start_training', 'buy_data', 'sign_business_contract'].includes(command.payload.kind)), false);
+  // Unpaid bills open the recovery window (release 1.1): the rival stays in the market and
+  // proposes only crisis commands. Only bankruptcy withdraws it.
   state.slices.company.companies[companyId].arrearsCents = 10;
   const failed = planRivals(state, context(state));
-  assert.equal(failed.updates!.markets!.rivals[companyId].withdrawn, true);
-  assert.equal((failed.commands ?? []).some(command => command.companyId === companyId), false);
+  assert.equal(failed.updates!.markets!.rivals[companyId].withdrawn, false);
+  assert.equal(failed.updates!.markets!.rivals[companyId].campaign!.status, 'protecting-cash');
+  assert.ok((failed.commands ?? []).filter(command => command.companyId === companyId).every(command => crisisAllows(command.payload, state, companyId)));
+  makeBankrupt(state, companyId, 10);
+  const bankrupt = planRivals(state, context(state));
+  assert.equal(bankrupt.updates!.markets!.rivals[companyId].withdrawn, true);
+  assert.equal((bankrupt.commands ?? []).some(command => command.companyId === companyId), false);
 });
 
 test('saved campaigns and announced windows replay identically through paid rival actions', () => {

@@ -2,7 +2,7 @@ import type { CommandPayload, CompanyRecord, GameContent, GameState } from '../c
 import { checkedAdd } from './math';
 import { getKnownWeeklyBaseCost } from './selectors';
 
-/** Weeks the player has to clear unpaid bills before the run ends. */
+/** Weeks a company has to clear unpaid bills before it goes bankrupt. */
 export const CRISIS_WEEKS = 4;
 /** An emergency loan covers the unpaid bills plus this many weeks of known base cost. */
 export const LOAN_RUNWAY_WEEKS = 4;
@@ -15,19 +15,18 @@ export const BANKRUPT_MESSAGE = 'This company ran out of time to pay its bills a
 
 export const isBankrupt = (company: Readonly<CompanyRecord> | undefined): boolean => company?.bankruptWeek !== undefined;
 
-/** The player's company has unpaid bills and is inside its recovery window. */
+/** A company (the player's by default) has unpaid bills and is inside its recovery window. */
 export function inCashCrisis(state: Readonly<GameState>, companyId: string = state.playerCompanyId): boolean {
   const company = state.slices.company.companies[companyId];
-  return companyId === state.playerCompanyId && !!company && company.arrearsCents > 0 && !isBankrupt(company);
+  return !!company && company.arrearsCents > 0 && !isBankrupt(company);
 }
 
-/** Whether a company's staff, compute, serving and jobs are stopped.
- * The player keeps operating through a cash crisis and stops only at bankruptcy.
- * Rivals keep their earlier rule for now: they stop as soon as a bill goes unpaid. */
+/** Whether a company's staff, compute, serving and jobs are stopped. Every company,
+ * the player and rivals alike, keeps operating through a cash crisis and stops only
+ * at bankruptcy. */
 export function operationsSuspended(state: Readonly<GameState>, companyId: string): boolean {
   const company = state.slices.company.companies[companyId];
-  if (!company) return false;
-  return isBankrupt(company) || (companyId !== state.playerCompanyId && company.arrearsCents > 0);
+  return !!company && isBankrupt(company);
 }
 
 /** Commands a company in a cash crisis may still give: ones that cut cost, stop
@@ -66,7 +65,6 @@ export function emergencyLoanTerms(state: GameState, content: GameContent, compa
 export function emergencyLoanBlocker(state: Readonly<GameState>, companyId: string): string | null {
   const company = state.slices.company.companies[companyId];
   if (!company) return 'The company does not exist.';
-  if (companyId !== state.playerCompanyId) return 'Emergency loans are offered to the player company only.';
   if (isBankrupt(company)) return BANKRUPT_MESSAGE;
   if (company.loan && company.loan.remainingCents > 0) return 'The emergency loan is still being repaid. Only one can be open at a time.';
   if (company.arrearsCents <= 0) return 'An emergency loan is offered only while bills are unpaid.';

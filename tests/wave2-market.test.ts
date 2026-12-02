@@ -180,15 +180,20 @@ test('W2-M09: rivals use ordinary proposals, resource grants and ledger cash flo
   assert.ok(Object.values(state.slices.models.trainingRuns).some(run => run.companyId !== state.playerCompanyId && run.completedWork > 0));
 });
 
-test('W2-M10: insolvent rivals lose service and market access instead of receiving rescue cash', () => {
+// Release 1.1: an insolvent rival gets the player's four-week recovery window instead of
+// stopping at the first unpaid bill. It still receives no free cash: only a loan it repays.
+test('W2-M10: insolvent rivals enter the recovery window and keep serving, without rescue cash', () => {
   let state = createInitialState(); state.slices.company.companies['rival-atlas'].cashCents = 0;
   const first = advanceWeek(state); assert.ok(first.accepted, first.reason?.message); state = first.state;
-  assert.equal(state.slices.company.companies['rival-atlas'].cashCents, 0); assert.ok(state.slices.company.companies['rival-atlas'].arrearsCents > 0);
-  assert.equal(state.slices.markets.rivals['rival-atlas'].withdrawn, true);
+  const atlas = () => state.slices.company.companies['rival-atlas'];
+  assert.equal(atlas().cashCents, 0); assert.ok(atlas().arrearsCents > 0);
+  assert.ok(atlas().crisis && atlas().crisis!.deadlineWeek > state.week);
+  assert.equal(state.slices.markets.rivals['rival-atlas'].withdrawn, false);
   const second = advanceWeek(state); assert.ok(second.accepted, second.reason?.message); state = second.state;
-  assert.equal(state.slices.products.lastUsage['rival-atlas-product'].executedWork, 0);
-  assert.equal(state.queuedCommands.filter(command => command.companyId === 'rival-atlas').length, 0);
-  assert.equal(state.slices.company.companies['rival-atlas'].cashCents, 0); assertWave2MarketState(state, CONTENT);
+  assert.ok(state.slices.products.lastUsage['rival-atlas-product'].executedWork > 0, 'customers are still served during the window');
+  const receipts = state.slices.company.ledger.filter(entry => entry.companyId === 'rival-atlas' && entry.kind === 'receipt' && entry.category !== 'revenue');
+  assert.ok(receipts.every(entry => entry.label === 'Emergency loan'), 'the only non-revenue cash is a loan');
+  assertWave2MarketState(state, CONTENT);
 });
 
 test('W2-M11: market snapshot validation rejects forged token bills, foreign carries, private releases and overpopulation', () => {
