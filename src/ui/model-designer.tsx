@@ -19,6 +19,7 @@ import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, applyModelDesignPurpos
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { useStudioTaskActions } from './studio-interaction-context';
 import { copyModelDesignCandidate, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign, type ModelDesignCandidate } from './model-design-insights';
+import { SkillBars, SkillViewSwitch } from './model-development-charts';
 import { ModelDesignComparison } from './model-design-comparison';
 import { TrainingBudgetExplorer } from './training-budget-explorer';
 import { StudioDecisionLayout } from './studio-decision-layout';
@@ -393,6 +394,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const id = useId();
   const [activeSection, setActiveSection] = useState<ForecastSection>('skills');
   const [skillView, setSkillView] = useState<'skills' | 'goal'>('skills');
+  const [skillDisplay, setSkillDisplay] = useState<'bars' | 'table'>('bars');
   const [costView, setCostView] = useState<'resources' | 'plan'>('resources');
   const [behaviorView, setBehaviorView] = useState<'responses' | 'system'>('responses');
   const goal = useModelWorkspace()?.developmentGoal;
@@ -438,7 +440,16 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     {goal && <label className="model-design-detail-choice" htmlFor={id + '-skill-view'}>Skill forecast<select id={id + '-skill-view'} value={skillView} onChange={event => setSkillView(event.target.value as 'skills' | 'goal')}><option value="skills">Expected skills</option><option value="goal">Project target</option></select></label>}
     <div className="model-design-subpage" hidden={!!goal && skillView !== 'skills'}>
     {!visiblePreview && <p className="model-design-forecast-caption">Choose prepared data to calculate expected skills.</p>}
-    <div className="model-design-skill-table-scroll"><table className="model-design-skill-table">
+    <div className="model-design-skill-display"><span>Skills · 0–100</span><SkillViewSwitch value={skillDisplay} onChange={setSkillDisplay} /></div>
+    <div hidden={skillDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={value.mode === 'foundation' ? 'Reference' : 'Start'}
+      label={visiblePreview ? 'Expected skills after training, on a 0–100 scale' : 'Skills of the saved model, on a 0–100 scale'}
+      rows={DOMAINS.map(domain => {
+        const start = startingScore(base, domain.id);
+        const min = preview ? isCore(domain.id) ? preview.capabilityRange.minimum[domain.id] : preview.advancedCapabilityRange?.minimum[domain.id] ?? start : start;
+        const max = preview ? isCore(domain.id) ? preview.capabilityRange.maximum[domain.id] : preview.advancedCapabilityRange?.maximum[domain.id] ?? min : start;
+        return { id: domain.id, label: domain.label, currentBps: start, minBps: min, maxBps: max };
+      })} /></div>
+    <div className="model-design-skill-table-scroll" hidden={skillDisplay !== 'table'}><table className="model-design-skill-table">
       <caption className="visually-hidden">Learned skills after training on a 0–100 scale. {value.mode === 'foundation' ? 'Reference compares the selected saved model; this foundation creates a separate lineage.' : 'Start is the saved model before training.'} Changes compare to that saved model, not the previous draft or last control position. Evaluate the finished model to measure results.</caption>
       <thead><tr><th scope="col">Skill</th><th scope="col">{value.mode === 'foundation' ? 'Reference' : 'Start'}</th><th scope="col">Expected</th><th scope="col">{value.mode === 'foundation' ? 'vs Reference' : 'vs Start'}</th></tr></thead>
       <tbody>

@@ -48,20 +48,76 @@ function SkillPlotRow({ row }: { row: DevelopmentMetricRow }) {
   </li>;
 }
 
+/** One row of a skill bar chart: the bar is the expected score, the tick is where the
+ * model starts, and the paler end of the bar is the part training may or may not reach. */
+export interface SkillBarRow { id: string; label: string; currentBps: number; minBps: number; maxBps: number; lowerIsBetter?: boolean }
+
+function barTone(row: SkillBarRow) {
+  if (row.minBps === row.currentBps && row.maxBps === row.currentBps) return 'flat';
+  if (row.minBps >= row.currentBps) return row.lowerIsBetter ? 'loss' : 'gain';
+  if (row.maxBps <= row.currentBps) return row.lowerIsBetter ? 'gain' : 'loss';
+  return 'mixed';
+}
+
+/** Skills on a shared 0–100 scale, one bar each. With `pending` there is no forecast
+ * yet, so each bar shows the starting score alone. Every number is also written out
+ * beside its bar, so the chart never depends on colour or on reading a length. */
+export function SkillBars({ rows, baselineLabel = 'Start', pending = false, label }: {
+  rows: readonly SkillBarRow[]; baselineLabel?: string; pending?: boolean; label: string;
+}) {
+  return <div className="mdc-bars" data-pending={pending || undefined}>
+    {!pending && <p className="mdc-bars-key" aria-hidden="true">
+      <span><i className="mdc-bars-key-start" />{baselineLabel}</span>
+      <span><i className="mdc-bars-key-expected" />Expected</span>
+      {rows.some(row => row.minBps !== row.maxBps) && <span><i className="mdc-bars-key-range" />Possible range</span>}
+    </p>}
+    <ul className="mdc-bars-list" aria-label={label}>{rows.map(row => {
+      const low = row.minBps - row.currentBps, high = row.maxBps - row.currentBps;
+      const expected = row.minBps === row.maxBps ? score(row.minBps) : score(row.minBps) + '–' + score(row.maxBps);
+      const change = low === 0 && high === 0 ? 'No change' : changeRange(low, high);
+      const style = { '--start': percent(row.currentBps), '--low': percent(pending ? row.currentBps : row.minBps), '--high': percent(pending ? row.currentBps : row.maxBps) } as CSSProperties;
+      const summary = pending ? row.label + ': ' + score(row.currentBps) + ' out of 100'
+        : row.label + ': ' + baselineLabel.toLowerCase() + ' ' + score(row.currentBps) + ', expected ' + expected + ' (' + (change === 'No change' ? 'no change' : change) + ')';
+      return <li key={row.id} className="mdc-bar-row" data-bar-skill={row.id} data-change={pending ? undefined : barTone(row)} title={summary}>
+        <span className="mdc-bar-name">{row.label}{row.lowerIsBetter && <small>Lower is better</small>}</span>
+        <span className="mdc-bar-track" style={style} aria-hidden="true">
+          <i className="mdc-bar-fill" /><i className="mdc-bar-range" />{!pending && <i className="mdc-bar-start" />}
+        </span>
+        <span className="mdc-bar-values">
+          {pending ? <strong>{score(row.currentBps)}<span className="visually-hidden"> out of 100</span></strong> : <>
+            <span className="visually-hidden">{baselineLabel} </span>{score(row.currentBps)}
+            <span className="mdc-score-arrow" aria-hidden="true">→</span><span className="visually-hidden">, expected </span><strong>{expected}</strong>
+          </>}
+        </span>
+        {!pending && <span className="mdc-bar-change"><span className="visually-hidden">Change </span>{change}</span>}
+      </li>;
+    })}</ul>
+  </div>;
+}
+
+/** Lets the player switch a skill forecast between bars and the exact table. */
+export function SkillViewSwitch({ value, onChange }: { value: 'bars' | 'table'; onChange: (next: 'bars' | 'table') => void }) {
+  return <div className="mdc-view-switch" role="group" aria-label="Show skills as">
+    <button type="button" aria-pressed={value === 'bars'} onClick={() => onChange('bars')}>Bars</button>
+    <button type="button" aria-pressed={value === 'table'} onClick={() => onChange('table')}>Table</button>
+  </div>;
+}
+
 export function TrainingForecastChart({ rows, baselineLabel = 'Starting score', compact = false }: {
   rows: readonly DevelopmentMetricRow[];
   baselineLabel?: string;
   compact?: boolean;
 }) {
   const title = useId();
+  const [view, setView] = useState<'bars' | 'table'>('bars');
   return <section className={'mdc-figure mdc-forecast' + (compact ? ' mdc-compact-forecast' : '')} aria-labelledby={title}>
-    <header className="mdc-chart-head"><h3 id={title}>Expected skill changes</h3><span className="mdc-units">0–100</span></header>
-    {rows.length ? compact ? <table className="mdc-forecast-table"><caption className="visually-hidden">{baselineLabel} and expected skills after training, on a 0–100 scale.</caption>
+    <header className="mdc-chart-head"><h3 id={title}>Expected skill changes</h3><span className="mdc-units">0–100</span>{compact && rows.length > 0 && <SkillViewSwitch value={view} onChange={setView} />}</header>
+    {rows.length ? compact ? <><div hidden={view !== 'bars'}><SkillBars rows={rows} baselineLabel={baselineLabel} label={baselineLabel + ' and expected skills after training, on a 0–100 scale'} /></div><table className="mdc-forecast-table" hidden={view !== 'table'}><caption className="visually-hidden">{baselineLabel} and expected skills after training, on a 0–100 scale.</caption>
       <thead><tr><th scope="col">Skill</th><th scope="col">Start</th><th scope="col">Expected</th><th scope="col">Change</th></tr></thead>
       <tbody>{rows.map(row => { const low = row.minBps - row.currentBps, high = row.maxBps - row.currentBps; return <tr key={row.id} className="mdc-skill-row" data-change={changeTone(row)}>
         <th scope="row">{row.label}{row.lowerIsBetter && <small>Lower is better</small>}</th><td>{score(row.currentBps)}</td><td><strong>{scoreRange(row)}</strong></td><td className="mdc-delta">{low === 0 && high === 0 ? 'No change' : changeRange(low, high)}</td>
       </tr>; })}</tbody>
-    </table> : <>
+    </table></> : <>
       <div className="mdc-legend" aria-hidden="true">
         <span><i className="mdc-key-start" />{baselineLabel}</span>
         <span><i className="mdc-key-range" />Forecast range</span>

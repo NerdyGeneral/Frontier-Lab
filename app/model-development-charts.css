@@ -89,3 +89,48 @@
   .mdc-delta { min-width: 56px; }
   .mdc-details th, .mdc-details td { padding: 4px 2px; }
 }
+
+/* Skill bars: one row per skill on a shared 0–100 scale. The bar is the expected
+   score, the paler end is the range it may land in, and the tick is the start. */
+.mdc-bars { --mdc-line: var(--fl-line, #33475d); --mdc-muted: var(--fl-muted, #a7b8cf); --mdc-accent: var(--fl-accent, #45d4f5);
+  --mdc-gain: var(--fl-success, #4ddba4); --mdc-loss: var(--fl-danger, #ff9eac); min-width: 0; font-variant-numeric: tabular-nums;
+  container: mdc-bars / inline-size; }
+.mdc-bars-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; color: var(--mdc-muted); font-size: .8125rem; line-height: 1.3; }
+.mdc-bars-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.mdc-bars-key i { display: inline-block; box-sizing: border-box; }
+.mdc-bars-key-start { width: 2px; height: 12px; border-radius: 1px; background: var(--fl-text, #e8f0fa); }
+.mdc-bars-key-expected { width: 16px; height: 8px; border-radius: 0 4px 4px 0; background: var(--mdc-accent); }
+.mdc-bars-key-range { width: 16px; height: 8px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--mdc-accent) 42%, transparent); }
+.mdc-bars .mdc-bars-list { display: grid; grid-template-columns: minmax(84px, max-content) minmax(48px, 1fr) max-content max-content; gap: 0 12px; margin: 0; padding: 0; list-style: none; }
+.mdc-bars[data-pending] .mdc-bars-list { grid-template-columns: minmax(84px, max-content) minmax(48px, 1fr) max-content; }
+.mdc-bar-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 30px; border-bottom: 1px solid color-mix(in srgb, var(--mdc-line) 60%, transparent); }
+.mdc-bar-row:last-child { border-bottom: 0; }
+.mdc-bar-name { font-size: .875rem; font-weight: 550; line-height: 1.25; color: var(--fl-text, #e8f0fa); }
+.mdc-bar-name small { display: block; color: var(--mdc-muted); font-weight: 400; font-size: .75rem; }
+.mdc-bar-track { position: relative; display: block; height: 8px; border-radius: 4px; background: var(--mdc-line); }
+/* A faint mark at 50 gives the eye a reference without a full grid. */
+.mdc-bar-track::before { content: ''; position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: color-mix(in srgb, var(--mdc-muted) 45%, transparent); }
+.mdc-bar-track > i { position: absolute; top: 0; bottom: 0; display: block; }
+.mdc-bar-fill { left: 0; width: var(--low); min-width: 2px; border-radius: 4px 0 0 4px; background: var(--mdc-accent); }
+.mdc-bar-range { left: var(--low); width: calc(var(--high) - var(--low)); border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--mdc-accent) 42%, transparent); }
+.mdc-bars[data-pending] .mdc-bar-fill, .mdc-bar-row[data-change="flat"] .mdc-bar-fill { border-radius: 4px; }
+.mdc-bar-track > .mdc-bar-start { top: -4px; bottom: -4px; left: var(--start); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fl-text, #e8f0fa); box-shadow: 0 0 0 2px var(--fl-panel, #142033); }
+.mdc-bar-values { text-align: right; font-size: .875rem; line-height: 1.25; color: var(--mdc-muted); white-space: nowrap; }
+.mdc-bar-values strong { color: var(--fl-text, #e8f0fa); font-weight: 650; }
+.mdc-bar-change { min-width: 4.5em; text-align: right; font-size: .8125rem; line-height: 1.25; white-space: nowrap; color: var(--mdc-muted); }
+.mdc-bar-row[data-change="gain"] .mdc-bar-change { color: var(--mdc-gain); }
+.mdc-bar-row[data-change="loss"] .mdc-bar-change { color: var(--mdc-loss); }
+.mdc-bar-row[data-change="mixed"] .mdc-bar-change { color: var(--fl-warning, #f6be62); }
+.mdc-bar-row:hover .mdc-bar-track { background: color-mix(in srgb, var(--mdc-line) 70%, var(--fl-text, #e8f0fa)); }
+.mdc-view-switch { display: inline-flex; gap: 0; margin-left: auto; }
+.mdc-view-switch button { min-height: 28px; padding: 2px 10px; font-size: .8125rem; border-radius: 0; }
+.mdc-view-switch button:first-child { border-radius: 6px 0 0 6px; }
+.mdc-view-switch button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.model-design-skill-display { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; color: var(--fl-muted, #a7b8cf); font-size: .8125rem; }
+/* In a narrow panel the bar gets a line of its own, so it keeps its full length. */
+@container mdc-bars (max-width: 480px) {
+  .mdc-bars .mdc-bars-list { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+  .mdc-bars[data-pending] .mdc-bars-list { grid-template-columns: minmax(0, 1fr) max-content; }
+  .mdc-bar-row { padding: 7px 0 9px; row-gap: 6px; }
+  .mdc-bar-track { grid-column: 1 / -1; grid-row: 2; }
+}

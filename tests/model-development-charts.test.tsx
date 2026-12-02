@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createInitialState } from '../src/core/engine';
 import type { GameState, ModelVersion } from '../src/contracts/types';
 import type { DevelopmentMetricRow } from '../src/modules/model-development';
-import { ModelVersionHistoryChart, TrainingBaselineChart, TrainingForecastChart } from '../src/ui/model-development-charts';
+import { ModelVersionHistoryChart, SkillBars, TrainingBaselineChart, TrainingForecastChart } from '../src/ui/model-development-charts';
 
 function seed(game: GameState) {
   return Object.values(game.slices.models.versions).find(model => model.companyId === game.playerCompanyId)!;
@@ -15,6 +15,33 @@ function child(game: GameState, parent: ModelVersion, id: string, name: string, 
   game.slices.models.versions[id] = model;
   return model;
 }
+
+test('skill bars draw each score to scale and write every number beside its bar', () => {
+  const rows = [
+    { id: 'conversation', label: 'Conversation', currentBps: 4000, minBps: 5125, maxBps: 5200 },
+    { id: 'documents', label: 'Documents', currentBps: 2100, minBps: 2010, maxBps: 2010 },
+    { id: 'coding', label: 'Coding', currentBps: 3000, minBps: 3000, maxBps: 3000 },
+    { id: 'errors', label: 'Confident errors', currentBps: 900, minBps: 700, maxBps: 700, lowerIsBetter: true },
+  ];
+  const html = renderToStaticMarkup(<SkillBars rows={rows} label="Expected skills" />);
+  assert.equal((html.match(/class="mdc-bar-row"/g) ?? []).length, rows.length);
+  // The bar ends at the lowest expected score, the paler part runs to the highest, and the tick marks the start.
+  assert.match(html, /data-bar-skill="conversation" data-change="gain"[^>]*>.*?style="--start:40%;--low:51\.25%;--high:52%"/);
+  assert.match(html, /Start <\/span>40.*?expected <\/span><strong>51\.25–52<\/strong>.*?Change <\/span>\+11\.25 to \+12/);
+  assert.match(html, /data-bar-skill="documents" data-change="loss"/);
+  assert.match(html, /data-bar-skill="coding" data-change="flat"/); assert.match(html, /No change/);
+  assert.match(html, /data-bar-skill="errors" data-change="gain"/, 'a lower score is the improvement where lower is better');
+  assert.match(html, /title="Conversation: start 40, expected 51\.25–52 \(\+11\.25 to \+12\)"/);
+  assert.match(html, /Possible range/);
+  assert.doesNotMatch(renderToStaticMarkup(<SkillBars rows={rows.slice(1)} label="Expected skills" />), /Possible range/, 'the key only names a range when one is drawn');
+
+  // Before there is a forecast, each bar is simply the saved score.
+  const pending = renderToStaticMarkup(<SkillBars rows={rows} pending label="Saved skills" />);
+  assert.match(pending, /data-pending="true"/);
+  assert.match(pending, /style="--start:40%;--low:40%;--high:40%"/);
+  assert.match(pending, /<strong>40<span class="visually-hidden"> out of 100<\/span><\/strong>/);
+  assert.doesNotMatch(pending, /mdc-bar-start|mdc-bar-change|Expected/);
+});
 
 test('the forecast separates stored starting values, forecast bounds, direction and unchanged scores', () => {
   const rows: DevelopmentMetricRow[] = [
@@ -37,7 +64,10 @@ test('the forecast separates stored starting values, forecast bounds, direction 
   assert.match(compact, /Conversation<\/th><td>40<\/td><td><strong>51.25–52<\/strong><\/td><td class="mdc-delta">\+11.25 to \+12/);
   assert.match(compact, /data-change="loss"/); assert.match(compact, /data-change="mixed"/);
   assert.equal((compact.match(/class="mdc-skill-row"/g) ?? []).length, rows.length);
-  assert.doesNotMatch(compact, /mdc-track/, 'The sidebar table retains exact scores without a duplicate graphic row.');
+  // The sidebar shows the same rows as bars first; the exact table stays one click away.
+  assert.equal((compact.match(/class="mdc-bar-row"/g) ?? []).length, rows.length);
+  assert.match(compact, /<table class="mdc-forecast-table" hidden="">/);
+  assert.match(compact, /aria-pressed="true"[^>]*>Bars<\/button>/);
   const blank = renderToStaticMarkup(<TrainingForecastChart rows={[]} />);
   assert.match(blank, /prepared data to see a forecast/);
   assert.doesNotMatch(blank, /mdc-track/);
