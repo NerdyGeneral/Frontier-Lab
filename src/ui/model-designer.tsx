@@ -27,6 +27,8 @@ import { useModelWorkspace } from './model-workspace-context';
 import { developmentGoalChecks, developmentGoalName } from './development-goals';
 import { DevelopmentGoalSummary } from './development-workspace';
 import { AISystemDesigner, AISystemMetricsView, aiSystemName } from './ai-system-designer';
+import { getDatasetContributions, getDesignChoiceContributions, getRivalBenchmarks, getSkillLimits, getTrainingCurve, getTrainingRunChecks, getTrainingTime, getTrainingValue } from '../modules/training-insights';
+import { DatasetContributionsView, DesignChoicesView, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingCurveView, TrainingValueView } from './training-insight-views';
 
 type DesignDomain = keyof ModelDesignSpec['dataMix'];
 type Family = ModelDesignSpec['family'];
@@ -52,6 +54,8 @@ const DESIGN_SECTIONS: readonly { id: DesignSection; label: string }[] = [
   { id: 'system', label: 'AI system' }, { id: 'mix', label: 'Data mix' }, { id: 'budget', label: 'Budget' },
 ];
 type ForecastSection = 'skills' | 'costs' | 'behavior';
+type SkillView = 'skills' | 'goal' | 'limits' | 'data' | 'choices' | 'progress' | 'rivals';
+type CostView = 'resources' | 'value' | 'checks' | 'plan';
 const FORECAST_SECTIONS: readonly { id: ForecastSection; label: string }[] = [
   { id: 'skills', label: 'Skills' }, { id: 'costs', label: 'Costs & time' }, { id: 'behavior', label: 'Behavior & system' },
 ];
@@ -393,9 +397,10 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
 export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean }) {
   const id = useId();
   const [activeSection, setActiveSection] = useState<ForecastSection>('skills');
-  const [skillView, setSkillView] = useState<'skills' | 'goal'>('skills');
+  const [chosenSkillView, setSkillView] = useState<SkillView>('skills');
   const [skillDisplay, setSkillDisplay] = useState<'bars' | 'table'>('bars');
-  const [costView, setCostView] = useState<'resources' | 'plan'>('resources');
+  const [behaviorDisplay, setBehaviorDisplay] = useState<'bars' | 'table'>('bars');
+  const [costView, setCostView] = useState<CostView>('resources');
   const [behaviorView, setBehaviorView] = useState<'responses' | 'system'>('responses');
   const goal = useModelWorkspace()?.developmentGoal;
   const design = getModelDesignForecast(game, game.playerCompanyId, baseModelId, packetIds, value);
@@ -431,15 +436,32 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const operatingRange = operatingBenefit && earnedOperating ? earnedOperating.minimum[operatingBenefit.key] === earnedOperating.maximum[operatingBenefit.key]
     ? score(earnedOperating.minimum[operatingBenefit.key]) + '%'
     : score(earnedOperating.minimum[operatingBenefit.key]) + '–' + score(earnedOperating.maximum[operatingBenefit.key]) + '%' : null;
+  const skillViews: readonly { id: SkillView; label: string }[] = [{ id: 'skills', label: 'Expected skills' }, ...(goal ? [{ id: 'goal' as const, label: 'Project target' }] : []),
+    { id: 'limits', label: 'What limits each skill' }, { id: 'data', label: 'What each dataset adds' }, { id: 'choices', label: 'What each design choice changes' },
+    { id: 'progress', label: 'Progress by checkpoint' }, { id: 'rivals', label: 'Against rival models' }];
+  const skillView = skillViews.some(view => view.id === chosenSkillView) ? chosenSkillView : 'skills';
+  const options = useMemo(() => ({ baseModelId, packetId: packetIds[0], packetIds, modelDesign: value, recipeId: `custom-model-${value.mode}` }), [baseModelId, packetIds, value]);
+  // Explanations are calculated only for the view on screen.
+  const insight = useMemo(() => !visiblePreview || activeSection !== 'skills' ? null
+    : skillView === 'limits' ? { limits: getSkillLimits(game, game.playerCompanyId, options) }
+      : skillView === 'data' ? { data: getDatasetContributions(game, game.playerCompanyId, options), domains: getTrainingCurve(game, game.playerCompanyId, options, CONTENT, 1).domains }
+        : skillView === 'choices' ? { choices: getDesignChoiceContributions(game, game.playerCompanyId, baseModelId, packetIds, value) }
+          : skillView === 'progress' ? { curve: getTrainingCurve(game, game.playerCompanyId, options) }
+            : skillView === 'rivals' ? { rivals: getRivalBenchmarks(game) } : null, [game, options, visiblePreview, activeSection, skillView, baseModelId, packetIds, value]);
+  const startScores = Object.fromEntries(DOMAINS.map(domain => [domain.id, startingScore(base, domain.id)])) as Record<DesignDomain, number>;
+  const expectedScores = preview ? { ...preview.capabilityRange.minimum, ...(preview.advancedCapabilityRange?.minimum ?? {}) } as Partial<Record<DesignDomain, number>> : {};
+  const learning = visiblePreview ? getTrainingValue(startScores, expectedScores, design.feeCents, design.workCUw) : null;
+  const activeMillions = value.system?.kind === 'experts' ? operating.activeParameterMillions : Math.round(value.parameterMillions * (10000 - value.sparsityBps) / 10000);
 
   return <section className="model-design-forecast" aria-label="Live forecast">
     {requiredResearch.length > 0 && <div className="model-design-research-needed"><LockKeyhole size={14} aria-hidden="true" /><div><strong>Research needed for this design</strong><DesignResearchRequirements game={game} ids={requiredResearch} /></div></div>}
     {showAdmissionReason && reason && <p className="model-design-warning" role="status"><strong>Before this run can start</strong>{humanizeDesignRequirement(reason.message)}</p>}
     <DesignTabs id={id} label="Model forecast sections" tabs={FORECAST_SECTIONS} value={activeSection} onChange={setActiveSection} />
     <div className="model-design-tabpanel" id={`${id}-panel-skills`} role="tabpanel" aria-labelledby={`${id}-tab-skills`} tabIndex={0} hidden={activeSection !== 'skills'}>
-    {goal && <label className="model-design-detail-choice" htmlFor={id + '-skill-view'}>Skill forecast<select id={id + '-skill-view'} value={skillView} onChange={event => setSkillView(event.target.value as 'skills' | 'goal')}><option value="skills">Expected skills</option><option value="goal">Project target</option></select></label>}
-    <div className="model-design-subpage" hidden={!!goal && skillView !== 'skills'}>
+    <label className="model-design-detail-choice" htmlFor={id + '-skill-view'}>Skill forecast<select id={id + '-skill-view'} value={skillView} onChange={event => setSkillView(event.target.value as SkillView)}>{skillViews.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}</select></label>
+    <div className="model-design-subpage" hidden={skillView !== 'skills'}>
     {!visiblePreview && <p className="model-design-forecast-caption">Choose prepared data to calculate expected skills.</p>}
+    {learning && <p className="tiv-lead"><strong>{learning.gainedBps ? `+${score(learning.gainedBps)} points` : 'No skill gains'}</strong><span>{learning.skillsGained ? `across ${learning.skillsGained} ${learning.skillsGained === 1 ? 'skill' : 'skills'}` : ''}{learning.lostBps ? ` · −${score(learning.lostBps)} across ${learning.skillsLost} that fall` : ' · no skill falls'}</span></p>}
     <div className="model-design-skill-display"><span>Skills · 0–100</span><SkillViewSwitch value={skillDisplay} onChange={setSkillDisplay} /></div>
     <div hidden={skillDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={value.mode === 'foundation' ? 'Reference' : 'Start'}
       label={visiblePreview ? 'Expected skills after training, on a 0–100 scale' : 'Skills of the saved model, on a 0–100 scale'}
@@ -469,20 +491,33 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     </table></div>
     <div className="model-design-operating-reading" aria-label="Operating forecast beside learned skills">
       {operatingBenefit && <p className="model-design-operating-payoff"><span>{operatingBenefit.label}</span><strong data-operating-benefit={operatingBenefit.key} title={operatingEvidenceReason?.message}>{operatingRange ?? (visiblePreview ? 'Check Data mix' : 'Needs prepared data')}</strong></p>}
-      {(value.system || value.sparsityBps > 0) && <p className="model-design-operating-costs"><span><strong>{operating.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })}</strong> CUw / 1,000 <abbr title="Standard request: 500 input tokens and 100 output tokens">standard requests</abbr></span><span><strong>{formatUnits(value.system ? operating.sessionMemoryMU : operating.residentMU)}</strong> MU {value.system ? '/ account' : 'model memory'}</span></p>}
+      <p className="model-design-operating-costs"><span><strong>{operating.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })}</strong> CUw / 1,000 <abbr title="Standard request: 500 input tokens and 100 output tokens">standard requests</abbr></span><span><strong>{formatUnits(value.system ? operating.sessionMemoryMU : operating.residentMU)}</strong> MU {value.system ? '/ account' : 'model memory'}</span>
+        <span><strong>{billions(activeMillions)}B</strong> active of {billions(value.parameterMillions)}B</span>{operating.latencyBps !== 10000 && <span><strong>{(operating.latencyBps / 10000).toFixed(2)}×</strong> response time</span>}</p>
       <p className="model-design-comparison-context">Change is vs the saved model, not the last edit.</p>
     </div>
     </div><div className="model-design-subpage" hidden={!goal || skillView !== 'goal'}><DevelopmentGoalSummary game={game} projected model={visiblePreview ? getAISystemForecastModel(value, design, {
       capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
     }) : undefined} /></div>
+    {skillView !== 'skills' && skillView !== 'goal' && <div className="model-design-subpage">
+      {!visiblePreview ? <p className="model-design-forecast-caption">Choose prepared data to see this explanation.</p>
+        : insight?.limits ? <SkillLimitsView rows={insight.limits} custom />
+          : insight?.data ? <DatasetContributionsView rows={insight.data} domains={insight.domains} />
+            : insight?.choices ? <DesignChoicesView rows={insight.choices} spec={value} domains={DOMAINS.map(domain => domain.id)} />
+              : insight?.curve ? <TrainingCurveView curve={insight.curve} />
+                : insight?.rivals ? <RivalComparisonView benchmarks={insight.rivals} expected={expectedScores} reliabilityBps={preview!.reliabilityRange.minimum} /> : null}
+    </div>}
     </div>
 
     <div className="model-design-tabpanel" id={`${id}-panel-behavior`} role="tabpanel" aria-labelledby={`${id}-tab-behavior`} tabIndex={0} hidden={activeSection !== 'behavior'}>
     <p className="model-design-forecast-profile">{aiSystemName(value.system)} · {customizationOptionName('objective', customization.objective)} · {customizationOptionName('behavior', customization.behavior)}</p>
     {design.systemMetrics && <label className="model-design-detail-choice" htmlFor={id + '-behavior-view'}>Response forecast<select id={id + '-behavior-view'} value={behaviorView} onChange={event => setBehaviorView(event.target.value as 'responses' | 'system')}><option value="responses">Reliability & responses</option><option value="system">Operating performance</option></select></label>}
     <div className="model-design-subpage" hidden={!!design.systemMetrics && behaviorView !== 'responses'}><section className="model-design-behavior" aria-labelledby={`${id}-behavior`}>
-      <h4 id={`${id}-behavior`}>Reliability and responses</h4>
-      <dl>{behaviorRows.map(row => <div key={row.label}>
+      <div className="model-design-skill-display"><h4 id={`${id}-behavior`}>Reliability and responses</h4><SkillViewSwitch value={behaviorDisplay} onChange={setBehaviorDisplay} /></div>
+      <div hidden={behaviorDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={value.mode === 'foundation' ? 'Reference' : 'Start'}
+        label="Reliability and response tendencies after training, on a 0–100 scale"
+        rows={behaviorRows.map(row => ({ id: row.label, label: row.label, lowerIsBetter: row.lower, currentBps: row.current ?? 0,
+          minBps: visiblePreview && row.minimum !== undefined ? row.minimum : row.current ?? 0, maxBps: visiblePreview && row.maximum !== undefined ? row.maximum : row.current ?? 0 }))} /></div>
+      <dl hidden={behaviorDisplay !== 'table'}>{behaviorRows.map(row => <div key={row.label}>
         <dt>{row.label}{row.lower && <small>Lower is better</small>}</dt>
         <dd>{row.current !== undefined && <span>{score(row.current)}% <span aria-hidden="true">→</span><span className="visually-hidden"> to </span></span>}
           <b>{visiblePreview && row.minimum !== undefined && row.maximum !== undefined ? (row.minimum === row.maximum ? score(row.minimum) : `${score(row.minimum)}–${score(row.maximum)}`) + '%' : '—'}</b>
@@ -497,7 +532,12 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     </div>
 
     <div className="model-design-tabpanel" id={`${id}-panel-costs`} role="tabpanel" aria-labelledby={`${id}-tab-costs`} tabIndex={0} hidden={activeSection !== 'costs'}>
-    <label className="model-design-detail-choice" htmlFor={id + '-cost-view'}>Cost forecast<select id={id + '-cost-view'} value={costView} onChange={event => setCostView(event.target.value as 'resources' | 'plan')}><option value="resources">Resource requirements</option><option value="plan">Stages & assumptions</option></select></label>
+    <label className="model-design-detail-choice" htmlFor={id + '-cost-view'}>Cost forecast<select id={id + '-cost-view'} value={costView} onChange={event => setCostView(event.target.value as CostView)}><option value="resources">Resource requirements</option><option value="value">Value & time</option><option value="checks">Run checks</option><option value="plan">Stages & assumptions</option></select></label>
+    {costView === 'value' && <div className="model-design-subpage">{visiblePreview
+      ? <TrainingValueView start={startScores} expected={expectedScores} feeCents={design.feeCents} workCUw={design.workCUw} time={getTrainingTime(game, game.playerCompanyId, design.workCUw)} />
+      : <p className="model-design-forecast-caption">Choose prepared data to compare cost with expected gains.</p>}</div>}
+    {costView === 'checks' && <div className="model-design-subpage"><RunChecksView checks={getTrainingRunChecks(game, game.playerCompanyId, { reason: reason ? { message: humanizeDesignRequirement(reason.message) } : undefined,
+      requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: true })} /></div>}
     <div className="model-design-subpage" hidden={costView !== 'resources'}><dl className="model-design-costs">
       <div><dt>Setup fee</dt><dd>{formatMoney(design.feeCents)}</dd></div>
       <div><dt>Training compute</dt><dd>{formatUnits(design.workCUw)} <span>CUw</span></dd></div>

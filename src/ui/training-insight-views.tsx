@@ -1,0 +1,265 @@
+'use client';
+
+import { useId, useState } from 'react';
+import type { GameState, ModelVersion } from '../contracts/types';
+import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
+import { DEFAULT_MODEL_CUSTOMIZATION } from '../content/model-customization';
+import { formatMoney, formatUnits } from '../core/math';
+import { formatWorkPoints } from '../modules/workforce-points';
+import {
+  getTrainingRunProgress, getTrainingValue, type DatasetContribution, type DesignChoiceContribution, type RivalBenchmarks, type RunCheck,
+  type SkillLimit, type SkillLimitRow, type SkillScores, type TrainingCurve, type TrainingTime,
+} from '../modules/training-insights';
+import { DESIGN_SKILL_NAMES } from './model-design-insights';
+import { customizationOptionName } from './model-design-draft';
+import { aiSystemName } from './ai-system-designer';
+import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
+
+const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const signed = (bps: number) => bps === 0 ? '0' : (bps > 0 ? '+' : '−') + score(Math.abs(bps));
+const skillName = (domain: DesignDomain) => DESIGN_SKILL_NAMES[domain];
+const weeks = (count: number) => count + (count === 1 ? ' week' : ' weeks');
+
+/** A sub-view chooser for the narrow forecast panel: a plain select, so every view
+ * stays reachable at any width. */
+export function InsightViewChoice<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly { id: T; label: string }[]; onChange: (value: T) => void;
+}) {
+  const id = useId();
+  return <label className="model-design-detail-choice" htmlFor={id}>{label}<select id={id} value={value} onChange={event => onChange(event.target.value as T)}>
+    {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+  </select></label>;
+}
+
+const LIMIT_LABELS: Record<SkillLimit, string> = {
+  coverage: 'Missing examples', quality: 'Data quality', ceiling: 'Model ceiling', target: 'Training target', 'not-trained': 'Not trained',
+};
+
+function limitNote(row: SkillLimitRow) {
+  if (row.limit === 'not-trained') return 'Not in this run';
+  if (row.limit === 'coverage') return `${formatUnits(row.relevantUnits)} of ${formatUnits(row.requiredUnits)} examples`;
+  if (row.limit === 'quality') return `${score(row.qualityBps)}% data quality`;
+  if (row.limit === 'target') return `Target ${score(row.targetBps)} of ceiling ${score(row.ceilingBps)}`;
+  return `At the ceiling, ${score(row.ceilingBps)}`;
+}
+
+/** What holds each skill back: the expected score, what complete data would give,
+ * and the largest remaining limit, in words. */
+export function SkillLimitsView({ rows, custom }: { rows: readonly SkillLimitRow[]; custom: boolean }) {
+  const [display, setDisplay] = useState<'bars' | 'table'>('bars');
+  const trained = rows.filter(row => row.trained);
+  const counts = new Map<SkillLimit, number>();
+  for (const row of trained) counts.set(row.limit, (counts.get(row.limit) ?? 0) + 1);
+  const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const headroom = trained.reduce((sum, row) => sum + row.completeDataBps - row.expectedBps, 0);
+  const bars: ScoreBarRow[] = rows.map(row => {
+    const more = row.completeDataBps > row.expectedBps;
+    return { id: row.domain, label: skillName(row.domain), note: limitNote(row), valueBps: row.expectedBps, reachBps: row.trained ? row.completeDataBps : undefined, markBps: row.trained ? row.ceilingBps : undefined,
+      title: `${skillName(row.domain)}: expected ${score(row.expectedBps)}${more ? `, ${score(row.completeDataBps)} with complete data` : ''}. Main limit: ${LIMIT_LABELS[row.limit].toLowerCase()}.`,
+      values: <><strong>{score(row.expectedBps)}</strong>{more && <><span className="mdc-score-arrow" aria-hidden="true">→</span><span className="visually-hidden">, with complete data </span>{score(row.completeDataBps)}</>}</>,
+      change: LIMIT_LABELS[row.limit], tone: row.limit === 'coverage' || row.limit === 'quality' ? 'mixed' : 'flat' };
+  });
+  return <section className="tiv-view" aria-label="What limits each skill">
+    <p className="tiv-lead">{main ? <><strong>{LIMIT_LABELS[main[0]]}</strong> limits {main[1]} of {trained.length} trained {trained.length === 1 ? 'skill' : 'skills'}</>
+      : <strong>This plan trains no skill</strong>}{headroom > 0 && <span>Complete data would add {score(headroom)} points in total.</span>}</p>
+    <div className="model-design-skill-display"><span>Skills · 0–100</span><SkillViewSwitch value={display} onChange={setDisplay} /></div>
+    <div hidden={display !== 'bars'}><ScoreBars rows={bars} label="Expected skills and the scores complete data would give, on a 0–100 scale" legend={{ value: 'Expected', reach: 'With complete data', mark: 'Design ceiling' }} /></div>
+    <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table tiv-table">
+      <caption className="visually-hidden">Expected score, score with complete data, matching examples, data quality and main limit for each skill</caption>
+      <thead><tr><th scope="col">Skill</th><th scope="col">Expected</th><th scope="col">Complete data</th><th scope="col">Examples</th><th scope="col">Quality</th><th scope="col">Limit</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.domain} data-limit-skill={row.domain} data-limit={row.limit}>
+        <th scope="row">{skillName(row.domain)}</th><td>{score(row.expectedBps)}</td><td>{row.trained ? score(row.completeDataBps) : '—'}</td>
+        <td>{score(row.coverageBps)}%</td><td>{row.relevantUnits ? score(row.qualityBps) + '%' : '—'}</td><td>{LIMIT_LABELS[row.limit]}</td>
+      </tr>)}</tbody>
+    </table></div>
+    <p className="model-design-help">Complete data means every required example for a skill at full quality. {custom
+      ? 'The target comes from the training budget and the skill’s share of the mix; the ceiling comes from model size, research and design choices.'
+      : 'This method sets a fixed target for each skill; the model family sets the ceiling.'} Examples count once per source.</p>
+  </section>;
+}
+
+function changeList(delta: SkillScores, domains: readonly DesignDomain[]) {
+  const items = domains.filter(domain => (delta[domain] ?? 0) !== 0).sort((a, b) => Math.abs(delta[b] ?? 0) - Math.abs(delta[a] ?? 0));
+  return items.map(domain => `${skillName(domain)} ${signed(delta[domain] ?? 0)}`).join(' · ');
+}
+
+/** What each selected dataset adds to the forecast with the others still selected. */
+export function DatasetContributionsView({ rows, domains }: { rows: readonly DatasetContribution[]; domains: readonly DesignDomain[] }) {
+  const total = (row: DatasetContribution) => domains.reduce((sum, domain) => sum + Math.max(0, row.deltaBps[domain] ?? 0), 0);
+  const best = [...rows].sort((a, b) => total(b) - total(a))[0];
+  return <section className="tiv-view" aria-label="What each dataset adds">
+    <p className="tiv-lead"><strong>{rows.length} {rows.length === 1 ? 'dataset' : 'datasets'}</strong>{best && total(best) > 0 && <span>Largest gain: {best.name} (+{score(total(best))} points)</span>}</p>
+    <ul className="tiv-list">{rows.map(row => {
+      const changes = changeList(row.deltaBps, domains);
+      return <li key={row.packetId}><strong>{row.name}</strong><small>{row.readyUnits.toLocaleString('en-US')} units · {score(row.qualityBps)}% quality</small>
+        <span>{changes ? 'Adds ' + changes : 'Adds nothing to these skills while the other selected data is included.'}</span></li>;
+    })}</ul>
+    <p className="model-design-help">Each line compares the forecast with and without that dataset. A source counts once, from its best-quality copy.</p>
+  </section>;
+}
+
+const CHOICE_FIELDS = { attention: 'Attention design', contextWindow: 'Context capacity', precision: 'Weight precision', objective: 'Training focus', behavior: 'Response style' } as const;
+
+/** What each non-default design choice changes, against the same design without it. */
+export function DesignChoicesView({ rows, spec, domains }: { rows: readonly DesignChoiceContribution[]; spec: ModelDesignSpec; domains: readonly DesignDomain[] }) {
+  const customization = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
+  const name = (row: DesignChoiceContribution) => row.id === 'system' ? aiSystemName(spec.system)
+    : row.id === 'sparsity' ? `${spec.sparsityBps / 100}% sparsity` : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
+  return <section className="tiv-view" aria-label="What each design choice changes">
+    <p className="tiv-lead"><strong>{rows.length ? `${rows.length} design ${rows.length === 1 ? 'choice' : 'choices'} change this forecast` : 'Default design choices'}</strong></p>
+    {rows.length ? <ul className="tiv-list">{rows.map(row => {
+      const costs = [
+        row.servingCUwPer1000Delta ? `Serving ${row.servingCUwPer1000Delta > 0 ? '+' : '−'}${Math.abs(row.servingCUwPer1000Delta).toLocaleString('en-US', { maximumFractionDigits: 4 })} CUw per 1,000 requests` : '',
+        row.residentMUDelta ? `Model memory ${row.residentMUDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(row.residentMUDelta))} MU` : '',
+        row.trainingMemoryDelta ? `Training memory ${row.trainingMemoryDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(row.trainingMemoryDelta))} MU` : '',
+        row.feeCentsDelta ? `Setup fee ${row.feeCentsDelta > 0 ? '+' : '−'}${formatMoney(Math.abs(row.feeCentsDelta))}` : '',
+        row.reliabilityDelta ? `Reliability ${signed(row.reliabilityDelta)}` : '',
+      ].filter(Boolean).join(' · ');
+      const changes = changeList(row.deltaBps, domains);
+      return <li key={row.id}><strong>{name(row)}</strong><span>{changes ? changes : 'No skill change with this data'}</span>{costs && <small>{costs}</small>}</li>;
+    })}</ul> : <p className="model-design-help">This design uses the default attention, context, precision, focus and response style, so there is nothing to compare.</p>}
+    <p className="model-design-help">Each line compares this design with the same design using the default for that one choice. Choices interact, so the lines need not add up.</p>
+  </section>;
+}
+
+/** One skill across the run, with the saved checkpoints marked. */
+export function TrainingCurveView({ curve, nowBps }: { curve: TrainingCurve; nowBps?: number }) {
+  const [choice, setChoice] = useState<string>('');
+  const [display, setDisplay] = useState<'chart' | 'table'>('chart');
+  const options = [...curve.domains.map(domain => ({ id: domain as string, label: skillName(domain) })), { id: 'reliability', label: 'Reliability' }];
+  const final = curve.points.at(-1);
+  const strongest = final && curve.points[0] ? curve.domains.reduce((best, domain) =>
+    (final.minimum[domain] ?? 0) - (curve.points[0].minimum[domain] ?? 0) > (final.minimum[best] ?? 0) - (curve.points[0].minimum[best] ?? 0) ? domain : best, curve.domains[0]) : curve.domains[0];
+  const selected = options.some(option => option.id === choice) ? choice : strongest;
+  const read = (point: TrainingCurve['points'][number]) => selected === 'reliability' ? point.reliability
+    : { minimum: point.minimum[selected as DesignDomain] ?? 0, maximum: point.maximum[selected as DesignDomain] ?? 0 };
+  const text = (point: TrainingCurve['points'][number]) => { const value = read(point); return value.minimum === value.maximum ? score(value.minimum) : score(value.minimum) + '–' + score(value.maximum); };
+  const label = options.find(option => option.id === selected)?.label ?? '';
+  const saved = curve.points.filter(point => point.checkpoint);
+  const id = useId();
+  return <section className="tiv-view" aria-label="Skills as training progresses">
+    <p className="tiv-lead">{saved.map((point, index) => <span key={point.atBps}>{index === saved.length - 1 ? 'Finished' : `Saved at ${point.atBps / 100}%`}: <strong>{text(point)}</strong></span>)}</p>
+    <div className="tiv-controls">
+      <label htmlFor={id}>Show<select id={id} value={selected} onChange={event => setChoice(event.target.value)}>{options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+      <div className="mdc-view-switch" role="group" aria-label="Show progress as">
+        <button type="button" aria-pressed={display === 'chart'} onClick={() => setDisplay('chart')}>Chart</button>
+        <button type="button" aria-pressed={display === 'table'} onClick={() => setDisplay('table')}>Table</button>
+      </div>
+    </div>
+    <div hidden={display !== 'chart'}><ProgressCurve label={`${label} from 0 to 100 as training work completes. ${saved.map(point => `${point.atBps / 100}%: ${text(point)}`).join('; ')}.`} nowBps={nowBps}
+      points={curve.points.map(point => ({ atBps: point.atBps, minBps: read(point).minimum, maxBps: read(point).maximum, checkpoint: point.checkpoint,
+        label: `${point.atBps === 10000 ? 'Finished model' : 'Saved checkpoint at ' + point.atBps / 100 + '%'}: ${label} ${text(point)}` }))} /></div>
+    <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table tiv-table">
+      <caption className="visually-hidden">{label} at each share of the training work</caption>
+      <thead><tr><th scope="col">Work done</th><th scope="col">{label}</th><th scope="col">Saved version</th></tr></thead>
+      <tbody>{curve.points.map(point => <tr key={point.atBps}><th scope="row">{point.atBps / 100}%</th><td>{text(point)}</td><td>{point.atBps === 10000 ? 'Finished model' : point.checkpoint ? 'Checkpoint' : '—'}</td></tr>)}</tbody>
+    </table></div>
+    <p className="model-design-help">Each point is the score a checkpoint saved at that share of the work would carry. Only the marked points are saved as model versions.</p>
+  </section>;
+}
+
+/** Your expected scores beside the strongest released rival model in each skill. */
+export function RivalComparisonView({ benchmarks, expected, reliabilityBps }: { benchmarks: RivalBenchmarks; expected: SkillScores; reliabilityBps: number }) {
+  if (!benchmarks.models) return <section className="tiv-view" aria-label="Against rival models"><p className="tiv-lead"><strong>No rival model to compare yet</strong></p>
+    <p className="model-design-help">Rival scores appear once a rival releases a model behind a public offer.</p></section>;
+  const items = [...(['conversation', 'documents', 'coding', 'tools'] as const).map(domain => ({ id: domain as string, label: skillName(domain), yours: expected[domain] ?? 0, rival: benchmarks.skills[domain] })),
+    { id: 'reliability', label: 'Reliability', yours: reliabilityBps, rival: benchmarks.reliability }];
+  const ahead = items.filter(item => item.rival && item.yours > item.rival.scoreBps).length;
+  const rows: ScoreBarRow[] = items.map(item => {
+    const gap = item.rival ? item.yours - item.rival.scoreBps : 0;
+    return { id: item.id, label: item.label, note: item.rival ? `${item.rival.modelName} · ${item.rival.companyName}` : 'No rival score', valueBps: item.yours, markBps: item.rival?.scoreBps,
+      title: `${item.label}: your forecast ${score(item.yours)}${item.rival ? `, best rival ${score(item.rival.scoreBps)} (${item.rival.modelName})` : ''}`,
+      values: <><strong>{score(item.yours)}</strong>{item.rival && <> <span className="tiv-vs">vs</span> {score(item.rival.scoreBps)}</>}</>,
+      change: !item.rival ? '' : gap === 0 ? 'Level' : gap > 0 ? `${signed(gap)} ahead` : `${signed(gap)} behind`, tone: !item.rival || gap === 0 ? 'flat' : gap > 0 ? 'gain' : 'loss' };
+  });
+  return <section className="tiv-view" aria-label="Against rival models">
+    <p className="tiv-lead"><strong>Ahead in {ahead} of {items.length}</strong><span>against the best released rival model in each measure</span></p>
+    <ScoreBars rows={rows} label="Your expected scores and the best rival score, on a 0–100 scale" legend={{ value: 'Your forecast', mark: 'Best rival' }} />
+    <p className="model-design-help">Rival scores are the saved scores of models behind rivals’ public offers. Rivals keep training, so these can rise.</p>
+  </section>;
+}
+
+/** Learning per unit of cost, and how long the run takes. */
+export function TrainingValueView({ start, expected, feeCents, workCUw, time }: { start: SkillScores; expected: SkillScores; feeCents: number; workCUw: number; time: TrainingTime }) {
+  const value = getTrainingValue(start, expected, feeCents, workCUw);
+  return <section className="tiv-view" aria-label="Value and time">
+    <p className="tiv-lead"><strong>{value.gainedBps ? `+${score(value.gainedBps)} points` : 'No skill gains'}</strong><span>{value.skillsGained ? `across ${value.skillsGained} ${value.skillsGained === 1 ? 'skill' : 'skills'}` : ''}{value.lostBps ? ` · −${score(value.lostBps)} across ${value.skillsLost} that fall` : ' · no skill falls'}</span></p>
+    <dl className="model-design-costs">
+      <div><dt>Setup fee per point gained</dt><dd>{value.feePerPointCents === null ? '—' : formatMoney(value.feePerPointCents)}</dd></div>
+      <div><dt>Compute per point gained</dt><dd>{value.workPerPoint === null ? '—' : formatUnits(value.workPerPoint)} <span>CUw</span></dd></div>
+      <div><dt>At current development share</dt><dd>{time.weeksNow === null ? 'No compute assigned' : weeks(time.weeksNow)} <span>{formatUnits(time.allocatedCU)} CU</span></dd></div>
+      <div><dt>With all lab compute</dt><dd>{time.weeksAllCompute === null ? 'No compute' : weeks(time.weeksAllCompute)} <span>{formatUnits(time.totalCU)} CU</span></dd></div>
+    </dl>
+    <p className="model-design-help">Points are expected skill points gained over the {Object.keys(start).length > 4 ? 'seven' : 'four'} skills, compared with the starting or reference model; where the forecast is a range, its low end is used. Weeks are nominal GPU time; staff, memory and other projects can add more. A smaller budget or more development compute shortens the run.</p>
+  </section>;
+}
+
+const CHECK_WORDS: Record<RunCheck['status'], string> = { ok: 'Ready', warning: 'Check', blocked: 'Blocked' };
+
+/** What could hold the run back, each with a status word. */
+export function RunChecksView({ checks }: { checks: readonly RunCheck[] }) {
+  const problems = checks.filter(check => check.status !== 'ok').length;
+  return <section className="tiv-view" aria-label="Run checks">
+    <p className="tiv-lead"><strong>{problems ? `${problems} ${problems === 1 ? 'thing' : 'things'} to check` : 'Nothing blocks this run'}</strong></p>
+    <ul className="tiv-checks">{checks.map(check => <li key={check.id} data-status={check.status}><strong>{CHECK_WORDS[check.status]}</strong><span>{check.label}</span></li>)}</ul>
+  </section>;
+}
+
+function scoreRows(domains: readonly DesignDomain[], from: { skills: SkillScores; reliabilityBps: number }, to: { skills: SkillScores; reliabilityBps: number }) {
+  return [...domains.map(domain => ({ id: domain as string, label: skillName(domain), currentBps: from.skills[domain] ?? 0, minBps: to.skills[domain] ?? 0, maxBps: to.skills[domain] ?? 0 })),
+    { id: 'reliability', label: 'Reliability', currentBps: from.reliabilityBps, minBps: to.reliabilityBps, maxBps: to.reliabilityBps }];
+}
+
+/** Live readout of a training run: progress, pace, finish estimate and scores. */
+export function TrainingRunProgressView({ game, runId, showBar = true }: { game: GameState; runId: string; showBar?: boolean }) {
+  const [view, setView] = useState<'scores' | 'curve'>('scores');
+  const progress = getTrainingRunProgress(game, runId);
+  if (!progress) return null;
+  const run = game.slices.models.trainingRuns[runId];
+  const status = progress.stage === 'complete' ? `Finished in Week ${progress.finishWeek}`
+    : run.status === 'paused' ? 'Paused · completed work is kept'
+      : progress.stage === 'design' ? `Architecture design: ${formatWorkPoints(progress.preparation.completed)} of ${formatWorkPoints(progress.preparation.required)} Research points`
+        : progress.stage === 'teacher' ? 'The teacher is generating examples before training starts'
+          : progress.weeksLeft === null ? 'No training work last week' : `About ${weeks(progress.weeksLeft)} left at last week’s pace · Week ${progress.finishWeek}`;
+  return <section className="tiv-view tiv-run" aria-label="Training progress">
+    <p className="tiv-lead"><strong>{score(progress.progressBps)}%</strong><span>{status}</span></p>
+    {showBar && <progress value={progress.progressBps} max={10000} aria-label="Training work completed" />}
+    <dl className="model-design-costs">
+      <div><dt>Training work</dt><dd>{formatUnits(progress.completedWork)} / {formatUnits(progress.requiredWork)} <span>CUw</span></dd></div>
+      <div><dt>Last week</dt><dd>{formatUnits(progress.lastWeekWork)} <span>CUw</span></dd></div>
+      <div><dt>Next saved checkpoint</dt><dd>{progress.nextCheckpoint ? `${progress.nextCheckpoint.atBps / 100}%${progress.nextCheckpoint.weeks !== null ? ' · ' + weeks(progress.nextCheckpoint.weeks) : ''}` : 'None left'}</dd></div>
+      <div><dt>Setup fee paid</dt><dd>{progress.setupFeeCents === null ? 'Not in recent ledger' : formatMoney(progress.setupFeeCents)}</dd></div>
+      <div><dt>Weeks running</dt><dd>{progress.weeksRunning}</dd></div>
+      <div><dt>Saved versions</dt><dd>{progress.savedCheckpoints}</dd></div>
+    </dl>
+    <InsightViewChoice label="Skills" value={view} onChange={setView} options={[{ id: 'scores', label: 'Now and at the finish' }, { id: 'curve', label: 'Across the run' }]} />
+    {view === 'scores' ? <><SkillBars baselineLabel="Now" resultLabel="At finish" rows={scoreRows(progress.domains, progress.now, progress.final)}
+      label="Scores a checkpoint would carry now and the scores at the finish, on a 0–100 scale" />
+    <p className="model-design-help">“Now” is what a checkpoint saved at this point would score; the bar is the finished model. The finish estimate assumes last week’s pace continues.</p></>
+      : <TrainingCurveView curve={progress.curve} nowBps={progress.stage === 'complete' ? undefined : progress.progressBps} />}
+  </section>;
+}
+
+/** The finished model's training record: what was planned, what it cost and what it gained. */
+export function TrainingRecordSummary({ game, model }: { game: GameState; model: ModelVersion }) {
+  const run = model.trainingRunId ? game.slices.models.trainingRuns[model.trainingRunId] : undefined;
+  const progress = run && run.status === 'complete' && run.outputModelId === model.id ? getTrainingRunProgress(game, run.id) : null;
+  if (!run || !progress) return null;
+  const actual = { ...model.capabilityBps, ...(model.advancedCapabilities ?? {}) };
+  const matches = progress.domains.every(domain => (progress.final.skills[domain] ?? 0) === (actual[domain] ?? 0)) && progress.final.reliabilityBps === model.reliabilityBps;
+  const value = getTrainingValue(progress.start.skills, progress.final.skills, progress.setupFeeCents ?? 0, run.requiredWork);
+  return <section className="tiv-view" aria-label="Training record">
+    <p className="tiv-lead"><strong>{value.gainedBps ? `+${score(value.gainedBps)} points` : 'No skill gains'}</strong><span>{value.lostBps ? `−${score(value.lostBps)} lost · ` : ''}{weeks(progress.weeksRunning)} of training · {matches ? 'matches its forecast' : 'differs from its plan'}</span></p>
+    <SkillBars rows={scoreRows(progress.domains, progress.start, { skills: actual, reliabilityBps: model.reliabilityBps })} baselineLabel="Before" resultLabel="Finished"
+      label="Scores before training and the finished scores, on a 0–100 scale" />
+    <dl className="model-design-costs">
+      <div><dt>Training work</dt><dd>{formatUnits(run.requiredWork)} <span>CUw</span></dd></div>
+      <div><dt>GPU work used</dt><dd>{formatUnits(run.physicalWork)} <span>CUw</span></dd></div>
+      <div><dt>Weeks</dt><dd>Week {run.startedWeek} to {run.completedWeek}</dd></div>
+      <div><dt>Setup fee</dt><dd>{progress.setupFeeCents === null ? 'Not in recent ledger' : formatMoney(progress.setupFeeCents)}</dd></div>
+      {value.feePerPointCents !== null && progress.setupFeeCents !== null && <div><dt>Fee per point gained</dt><dd>{formatMoney(value.feePerPointCents)}</dd></div>}
+      {value.workPerPoint !== null && <div><dt>Compute per point gained</dt><dd>{formatUnits(value.workPerPoint)} <span>CUw</span></dd></div>}
+    </dl>
+    <p className="model-design-help">“Before” is the {run.plan?.kind === 'foundation' ? 'new foundation’s starting point' : 'starting model'}. Evaluate the model to measure it on held-out tests.</p>
+  </section>;
+}
