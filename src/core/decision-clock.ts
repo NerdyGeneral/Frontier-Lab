@@ -76,71 +76,150 @@ export function decisionRunPreview(state: GameState, policy: DecisionClockPolicy
   return `Runs at your selected speed, for up to ${Math.max(0, until - state.week)} weeks. Stops when an enabled decision needs attention. Weekly bills and work continue normally.`;
 }
 
-/** Observe committed engine transitions only. This never skips work, issues a
- * command, invents evidence, or simulates a different outcome from Next week. */
-export function nextDecisionStop(before: GameState, after: GameState, policy: DecisionClockPolicy, startedWeek: number): DecisionStop | null {
-  const owner = after.playerCompanyId;
-  const company = after.slices.company.companies[owner];
-  if (isBankrupt(company)) return { reason: BANKRUPT_MESSAGE, target: '#save' };
-  if (company.arrearsCents) return { reason: `Cash crisis: bills are unpaid. You have until the end of Week ${company.crisis?.deadlineWeek ?? after.week} to clear them.`, target: '#business' };
-  if (company.cashCents < policy.cashReserveCents) return { reason: 'Cash reached your decision-run reserve. Review company spending.', target: '#business' };
-  const plan = Object.values(after.slices.models.developmentPlans ?? {}).find(p => ['review', 'blocked'].includes(p.status) && before.slices.models.developmentPlans?.[p.id]?.status !== p.status);
-  if (plan) return { reason: `${plan.name}: ${plan.message}`, target: '#development-plans' };
-  const finishedBrief = Object.values(after.slices.campaign.systemsBriefs ?? {}).find(p => p.status !== 'active' && before.slices.campaign.systemsBriefs?.[p.id]?.status === 'active');
-  if (finishedBrief) return { reason: `${finishedBrief.terms.client}: ${finishedBrief.feedback}`, target: '#customer-briefs' };
-  const finishedCustomer = Object.values(after.slices.campaign.customerBriefs ?? {}).find(p => p.status !== 'active' && before.slices.campaign.customerBriefs?.[p.id]?.status === 'active');
-  if (finishedCustomer) return { reason: finishedCustomer.feedback, target: '#customer-briefs' };
-  if (policy.research) {
-    const discovery = newlyCompleted(before.slices.research.projects, after.slices.research.projects, owner, before.week, after.week);
-    const architecture = newlyCompleted(before.slices.research.modelResearch ?? {}, after.slices.research.modelResearch ?? {}, owner, before.week, after.week);
-    const experiment = newlyCompleted(before.slices.campaign.progression?.experiments ?? {}, after.slices.campaign.progression?.experiments ?? {}, owner, before.week, after.week);
-    if (experiment) return { reason: 'A research experiment finished. Review its exact-model evidence and the next program stage.', target: '#research-experiment/' + encodeURIComponent(experiment) };
-    if (architecture) return { reason: 'Architecture research is ready to use. Review the new design options before continuing.', target: '#architecture-research' };
-    if (discovery) return { reason: 'Research is ready to use. Review the new design options before continuing.', target: '#research' };
-  }
-  if (policy.projects) {
-    // A delegated plan owns its intermediate handoffs. Its completion or blocked
-    // state above is the decision; stopping at every internal job defeats delegation.
-    const delegatedJobs = new Set(Object.values(after.slices.models.developmentPlans ?? {}).filter(p => p.status === 'running')
-      .flatMap(p => p.steps.flatMap(s => ['preparation-', 'training-', 'evaluation-'].map(prefix => prefix + s.commandId))));
-    const stages: Array<[Record<string, Work>, Record<string, Work>, string, string]> = [
-      [before.slices.data.preparationJobs, after.slices.data.preparationJobs, 'Data preparation finished.', '#data'],
-      [before.slices.models.trainingRuns, after.slices.models.trainingRuns, 'A model training run finished.', '#models'],
-      [before.slices.models.evaluationRuns, after.slices.models.evaluationRuns, 'A paid evaluation finished.', '#models'],
-    ];
-    for (const [previous, next, label, target] of stages) if (newlyCompleted(previous, next, owner, before.week, after.week, delegatedJobs))
-      return { reason: label + ' Review the result and choose the next step.', target };
-  }
-  if (policy.deadlines) {
-    const deadline = deadlineEntries(after).find(p => p.week > before.week && p.week <= after.week + 1);
-    if (deadline) return { reason: `${deadline.label} is due in Week ${deadline.week}. Review delivery before advancing.`, target: deadline.target };
-  }
-  if (policy.service) {
-    const service = Object.values(after.slices.products.lastUsage).find(u => u.week === after.week && u.paidAccounts > 0 && u.fulfillmentBps < 9500
-      && after.slices.products.offers[u.productId]?.companyId === owner
+/* Next decision stop rules.
+ *
+ * `nextDecisionStop` asks each rule in order and returns the first stop. A rule
+ * is data: an id, an order, the policy switch that enables it, and a pure check
+ * of one committed week (`state` is the week just settled, `context.before` the
+ * week before it). Rules observe committed engine transitions only. They never
+ * skip work, issue a command, invent evidence, or simulate a different outcome
+ * from Next week.
+ *
+ * A system adds rules by exporting its own `readonly DecisionStopRule[]` and
+ * listing it in `DECISION_STOP_RULES` below. The registry is assembled once, at
+ * module load, from static arrays, so the order is fixed and visible in one
+ * place. Use an order between the neighbours the new rule must follow and
+ * precede; the duration limit is always last. */
+
+/** The policy switches a rule can belong to; `always` rules cannot be turned off. */
+export type DecisionStopPolicyKey = 'projects' | 'research' | 'deadlines' | 'opportunities' | 'service';
+export interface DecisionStopContext {
+  /** The state before the committed week. */
+  before: GameState;
+  /** The week the decision run started, for duration limits. */
+  startedWeek: number;
+}
+export interface DecisionStopRule {
+  id: string;
+  /** Lower runs first. Orders are unique across the registry. */
+  order: number;
+  policy: DecisionStopPolicyKey | 'always';
+  check: (state: GameState, content: GameContent, policy: DecisionClockPolicy, context: DecisionStopContext) => DecisionStop | null;
+}
+
+const playerCompany = (state: GameState) => state.slices.company.companies[state.playerCompanyId];
+
+// A delegated plan owns its intermediate handoffs. Its completion or blocked
+// state is the decision; stopping at every internal job defeats delegation.
+function delegatedJobs(state: GameState): Set<string> {
+  return new Set(Object.values(state.slices.models.developmentPlans ?? {}).filter(p => p.status === 'running')
+    .flatMap(p => p.steps.flatMap(s => ['preparation-', 'training-', 'evaluation-'].map(prefix => prefix + s.commandId))));
+}
+
+function projectStage(id: string, order: number, label: string, target: string, jobs: (state: GameState) => Record<string, Work>): DecisionStopRule {
+  return { id, order, policy: 'projects', check: (state, _content, _policy, { before }) =>
+    newlyCompleted(jobs(before), jobs(state), state.playerCompanyId, before.week, state.week, delegatedJobs(state))
+      ? { reason: label + ' Review the result and choose the next step.', target } : null };
+}
+
+/** The rules that shipped before the registry, in their original order. */
+export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
+  { id: 'bankrupt', order: 100, policy: 'always', check: state => isBankrupt(playerCompany(state)) ? { reason: BANKRUPT_MESSAGE, target: '#save' } : null },
+  { id: 'cash-crisis', order: 200, policy: 'always', check: state => {
+    const company = playerCompany(state);
+    return company.arrearsCents ? { reason: `Cash crisis: bills are unpaid. You have until the end of Week ${company.crisis?.deadlineWeek ?? state.week} to clear them.`, target: '#business' } : null;
+  } },
+  { id: 'cash-reserve', order: 300, policy: 'always', check: (state, _content, policy) => playerCompany(state).cashCents < policy.cashReserveCents
+    ? { reason: 'Cash reached your decision-run reserve. Review company spending.', target: '#business' } : null },
+  { id: 'development-plan', order: 400, policy: 'always', check: (state, _content, _policy, { before }) => {
+    const plan = Object.values(state.slices.models.developmentPlans ?? {}).find(p => ['review', 'blocked'].includes(p.status) && before.slices.models.developmentPlans?.[p.id]?.status !== p.status);
+    return plan ? { reason: `${plan.name}: ${plan.message}`, target: '#development-plans' } : null;
+  } },
+  { id: 'systems-brief-finished', order: 500, policy: 'always', check: (state, _content, _policy, { before }) => {
+    const brief = Object.values(state.slices.campaign.systemsBriefs ?? {}).find(p => p.status !== 'active' && before.slices.campaign.systemsBriefs?.[p.id]?.status === 'active');
+    return brief ? { reason: `${brief.terms.client}: ${brief.feedback}`, target: '#customer-briefs' } : null;
+  } },
+  { id: 'customer-brief-finished', order: 600, policy: 'always', check: (state, _content, _policy, { before }) => {
+    const brief = Object.values(state.slices.campaign.customerBriefs ?? {}).find(p => p.status !== 'active' && before.slices.campaign.customerBriefs?.[p.id]?.status === 'active');
+    return brief ? { reason: brief.feedback, target: '#customer-briefs' } : null;
+  } },
+  { id: 'research-experiment', order: 700, policy: 'research', check: (state, _content, _policy, { before }) => {
+    const experiment = newlyCompleted(before.slices.campaign.progression?.experiments ?? {}, state.slices.campaign.progression?.experiments ?? {}, state.playerCompanyId, before.week, state.week);
+    return experiment ? { reason: 'A research experiment finished. Review its exact-model evidence and the next program stage.', target: '#research-experiment/' + encodeURIComponent(experiment) } : null;
+  } },
+  { id: 'architecture-research', order: 800, policy: 'research', check: (state, _content, _policy, { before }) =>
+    newlyCompleted(before.slices.research.modelResearch ?? {}, state.slices.research.modelResearch ?? {}, state.playerCompanyId, before.week, state.week)
+      ? { reason: 'Architecture research is ready to use. Review the new design options before continuing.', target: '#architecture-research' } : null },
+  { id: 'discovery', order: 900, policy: 'research', check: (state, _content, _policy, { before }) =>
+    newlyCompleted(before.slices.research.projects, state.slices.research.projects, state.playerCompanyId, before.week, state.week)
+      ? { reason: 'Research is ready to use. Review the new design options before continuing.', target: '#research' } : null },
+  projectStage('data-preparation', 1000, 'Data preparation finished.', '#data', state => state.slices.data.preparationJobs),
+  projectStage('training-run', 1100, 'A model training run finished.', '#models', state => state.slices.models.trainingRuns),
+  projectStage('evaluation-run', 1200, 'A paid evaluation finished.', '#models', state => state.slices.models.evaluationRuns),
+  { id: 'deadline', order: 1300, policy: 'deadlines', check: (state, _content, _policy, { before }) => {
+    const deadline = deadlineEntries(state).find(p => p.week > before.week && p.week <= state.week + 1);
+    return deadline ? { reason: `${deadline.label} is due in Week ${deadline.week}. Review delivery before advancing.`, target: deadline.target } : null;
+  } },
+  { id: 'product-service', order: 1400, policy: 'service', check: (state, _content, _policy, { before }) => {
+    const service = Object.values(state.slices.products.lastUsage).find(u => u.week === state.week && u.paidAccounts > 0 && u.fulfillmentBps < 9500
+      && state.slices.products.offers[u.productId]?.companyId === state.playerCompanyId
       && (before.slices.products.lastUsage[u.productId]?.fulfillmentBps ?? 10000) >= 9500);
-    if (service) return { reason: `${after.slices.products.offers[service.productId].name} delivered less than 95% of paid demand. Review capacity.`, target: '#capacity-forecast' };
-    const business = Object.values(after.slices.products.commercialContracts).find(contract => contract.companyId === owner
-      && contract.lastUsage?.week === after.week && contract.lastUsage.grossCents > 0 && contract.lastUsage.serviceBps < 9500
+    return service ? { reason: `${state.slices.products.offers[service.productId].name} delivered less than 95% of paid demand. Review capacity.`, target: '#capacity-forecast' } : null;
+  } },
+  { id: 'business-service', order: 1500, policy: 'service', check: (state, _content, _policy, { before }) => {
+    const business = Object.values(state.slices.products.commercialContracts).find(contract => contract.companyId === state.playerCompanyId
+      && contract.lastUsage?.week === state.week && contract.lastUsage.grossCents > 0 && contract.lastUsage.serviceBps < 9500
       && (before.slices.products.commercialContracts[contract.id]?.lastUsage?.serviceBps ?? 10000) >= 9500);
-    if (business) return { reason: `${BUSINESS_BY_ID[business.customerId].name} ${business.contractKind === 'customer-hosted' ? 'support' : 'private service'} fell below 95%. Review the customer commitment, staffing and capacity.`, target: '#business-commitments' };
-    const assured = Object.values(after.slices.products.assuranceContracts ?? {}).find(contract => contract.companyId === owner
-      && contract.lastUsage?.week === after.week && contract.lastUsage.grossCents > 0 && contract.lastUsage.serviceBps < 9500
+    return business ? { reason: `${BUSINESS_BY_ID[business.customerId].name} ${business.contractKind === 'customer-hosted' ? 'support' : 'private service'} fell below 95%. Review the customer commitment, staffing and capacity.`, target: '#business-commitments' } : null;
+  } },
+  { id: 'assured-service', order: 1600, policy: 'service', check: (state, _content, _policy, { before }) => {
+    const assured = Object.values(state.slices.products.assuranceContracts ?? {}).find(contract => contract.companyId === state.playerCompanyId
+      && contract.lastUsage?.week === state.week && contract.lastUsage.grossCents > 0 && contract.lastUsage.serviceBps < 9500
       && (before.slices.products.assuranceContracts?.[contract.id]?.lastUsage?.serviceBps ?? 10000) >= 9500);
-    if (assured) return { reason: `${ASSURANCE_BY_ID[assured.buyerId].name} assured API service fell below 95%. Review its support, qualification and reserved capacity.`, target: '#developer-api' };
-  }
-  if (policy.opportunities) {
-    const progression = after.slices.campaign.progression;
+    return assured ? { reason: `${ASSURANCE_BY_ID[assured.buyerId].name} assured API service fell below 95%. Review its support, qualification and reserved capacity.`, target: '#developer-api' } : null;
+  } },
+  { id: 'achievement', order: 1700, policy: 'opportunities', check: (state, _content, _policy, { before }) => {
+    const progression = state.slices.campaign.progression;
     const achievement = progression && (Object.entries(progression.chapters).some(([id, track]) => track?.achievement
       && !before.slices.campaign.progression?.chapters[id as keyof typeof progression.chapters]?.achievement)
       || Object.keys(progression.ambitions).some(id => !before.slices.campaign.progression?.ambitions[id as keyof typeof progression.ambitions]));
-    if (achievement) return { reason: 'Your company earned a chapter or ambition. Review its lasting benefits and choose the next direction.', target: '#campaign' };
-    const oldWindow = getMarketOpportunityView(before), nextWindow = getMarketOpportunityView(after);
-    if ((nextWindow.active && nextWindow.active.instanceId !== oldWindow.active?.instanceId)
-      || (nextWindow.upcoming && nextWindow.upcoming.instanceId !== oldWindow.upcoming?.instanceId))
-      return { reason: 'A market opportunity changed. Review its timing and customer demand.', target: '#market' };
-    if (after.week % 12 === 0 && company.earnedRevenueCents > 0) return { reason: 'The next customer commission window is ready to plan. Review the new offers.', target: '#customer-briefs' };
+    return achievement ? { reason: 'Your company earned a chapter or ambition. Review its lasting benefits and choose the next direction.', target: '#campaign' } : null;
+  } },
+  { id: 'market-opportunity', order: 1800, policy: 'opportunities', check: (state, _content, _policy, { before }) => {
+    const oldWindow = getMarketOpportunityView(before), nextWindow = getMarketOpportunityView(state);
+    return (nextWindow.active && nextWindow.active.instanceId !== oldWindow.active?.instanceId)
+      || (nextWindow.upcoming && nextWindow.upcoming.instanceId !== oldWindow.upcoming?.instanceId)
+      ? { reason: 'A market opportunity changed. Review its timing and customer demand.', target: '#market' } : null;
+  } },
+  { id: 'commission-window', order: 1900, policy: 'opportunities', check: state => state.week % 12 === 0 && playerCompany(state).earnedRevenueCents > 0
+    ? { reason: 'The next customer commission window is ready to plan. Review the new offers.', target: '#customer-briefs' } : null },
+  { id: 'run-duration', order: 10_000, policy: 'always', check: (state, _content, policy, { startedWeek }) => state.week - startedWeek >= policy.maxWeeks
+    ? { reason: `Completed ${policy.maxWeeks} weeks without another selected stop. Review the company before continuing.`, target: '#lab-projects' } : null },
+];
+
+/** Joins per-system rule lists into one ordered registry. Duplicate ids or
+ * orders are programming errors, so they fail at module load. */
+export function assembleDecisionStopRules(...groups: readonly (readonly DecisionStopRule[])[]): readonly DecisionStopRule[] {
+  const rules = groups.flat();
+  for (const [index, rule] of rules.entries()) {
+    const clash = rules.findIndex(other => other.id === rule.id || other.order === rule.order);
+    if (clash !== index) throw new Error(`Decision stop rule ${rule.id} repeats the id or order of ${rules[clash].id}.`);
   }
-  if (after.week - startedWeek >= policy.maxWeeks) return { reason: `Completed ${policy.maxWeeks} weeks without another selected stop. Review the company before continuing.`, target: '#lab-projects' };
+  return Object.freeze([...rules].sort((a, b) => a.order - b.order));
+}
+
+/** Every stop rule, in evaluation order. Add a system's rules here as another argument. */
+export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES);
+
+/** Observe committed engine transitions only. This never skips work, issues a
+ * command, invents evidence, or simulates a different outcome from Next week. */
+export function nextDecisionStop(before: GameState, after: GameState, policy: DecisionClockPolicy, startedWeek: number,
+  content: GameContent = CONTENT, rules: readonly DecisionStopRule[] = DECISION_STOP_RULES): DecisionStop | null {
+  const context: DecisionStopContext = { before, startedWeek };
+  for (const rule of rules) {
+    if (rule.policy !== 'always' && !policy[rule.policy]) continue;
+    const stop = rule.check(after, content, policy, context);
+    if (stop) return stop;
+  }
   return null;
 }
