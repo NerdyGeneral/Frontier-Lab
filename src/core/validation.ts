@@ -137,16 +137,16 @@ export function validateState(state: GameState, content: GameContent): Rejection
       record(c.lastWeek, 'Weekly totals'); integer(c.lastWeek.revenueCents, 'Weekly revenue'); integer(c.lastWeek.operatingExpenseCents, 'Weekly expense'); integer(c.lastWeek.cashChangeCents, 'Cash change', false);
       if (c.crisis !== undefined) {
         record(c.crisis, 'Cash crisis'); integer(c.crisis.sinceWeek, 'Crisis week'); integer(c.crisis.deadlineWeek, 'Crisis deadline');
-        if (key !== state.playerCompanyId || c.arrearsCents <= 0 || c.crisis.sinceWeek > state.week || c.crisis.deadlineWeek <= c.crisis.sinceWeek || c.crisis.deadlineWeek > c.crisis.sinceWeek + MAX_CRISIS_WEEKS) fail('Cash crisis record is invalid.');
+        if (c.arrearsCents <= 0 || c.crisis.sinceWeek > state.week || c.crisis.deadlineWeek <= c.crisis.sinceWeek || c.crisis.deadlineWeek > c.crisis.sinceWeek + MAX_CRISIS_WEEKS) fail('Cash crisis record is invalid.');
       }
       if (c.bankruptWeek !== undefined) {
         integer(c.bankruptWeek, 'Bankruptcy week');
-        if (key !== state.playerCompanyId || c.arrearsCents <= 0 || !c.crisis || c.bankruptWeek > state.week || c.bankruptWeek < c.crisis.deadlineWeek) fail('Bankruptcy record is invalid.');
+        if (c.arrearsCents <= 0 || !c.crisis || c.bankruptWeek > state.week || c.bankruptWeek < c.crisis.deadlineWeek) fail('Bankruptcy record is invalid.');
       }
       if (c.loan !== undefined) {
         record(c.loan, 'Emergency loan');
         for (const v of [c.loan.takenWeek, c.loan.principalCents, c.loan.weeklyPaymentCents, c.loan.remainingCents, c.loan.totalRepayableCents]) integer(v, 'Emergency loan value');
-        if (key !== state.playerCompanyId || c.loan.takenWeek > state.week || c.loan.remainingCents <= 0 || c.loan.weeklyPaymentCents <= 0
+        if (c.loan.takenWeek > state.week || c.loan.remainingCents <= 0 || c.loan.weeklyPaymentCents <= 0
           || c.loan.principalCents <= 0 || c.loan.remainingCents > c.loan.totalRepayableCents
           || c.loan.totalRepayableCents > c.loan.principalCents * MAX_LOAN_REPAYMENT_MULTIPLE) fail('Emergency loan record is invalid.');
       }

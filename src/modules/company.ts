@@ -273,11 +273,13 @@ export function createCompanyModule(content: GameContent): DomainModule {
         })) };
       },
       execute(state, context) {
-        const facts: LedgerFact[] = Object.values(state.slices.company.companies).map(company => ({
+        // A bankrupt company has stopped trading: it no longer pays overhead, wages or loan instalments.
+        const trading = Object.values(state.slices.company.companies).filter(company => !isBankrupt(company));
+        const facts: LedgerFact[] = trading.map(company => ({
           id: `${company.id}:overhead:${context.week}`, companyId: company.id, week: context.week, sourceId: 'founder-and-basic-overhead',
           category: 'overhead', amountCents: content.opening.overheadCentsPerWeek, label: 'Founder draw and basic overhead', kind: 'expense',
         }));
-        for (const company of Object.values(state.slices.company.companies)) {
+        for (const company of trading) {
           const loan = company.loan;
           if (!loan || loan.remainingCents <= 0 || loan.takenWeek >= context.week) continue;
           facts.push({ id: `${company.id}:loan-repayment:${context.week}`, companyId: company.id, week: context.week, sourceId: 'emergency-loan',
@@ -285,7 +287,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
         }
         for (const member of Object.values(state.slices.company.staff)) {
           const role = content.staff.find(definition => definition.id === member.role)!;
-          if (role.weeklyCents === 0) continue;
+          if (role.weeklyCents === 0 || isBankrupt(state.slices.company.companies[member.companyId])) continue;
           facts.push({ id: `${member.id}:payroll:${context.week}`, companyId: member.companyId, week: context.week, sourceId: member.id,
             category: 'operating', amountCents: careerSalary(member, role.weeklyCents, getEmployeeTeamSpecialty(state, member)), label: `${role.name} salary${member.readyWeek > context.week ? ' (onboarding)' : ''}`, kind: 'expense' });
         }
@@ -324,16 +326,18 @@ export function createCompanyModule(content: GameContent): DomainModule {
           next.postedFacts[fact.id] = true;
           next.ledger.push({ ...fact, paidCents, unpaidCents });
         }
-        // Loan repayments, old unpaid bills, and the recovery window. Only the player has a
-        // window; a rival with unpaid bills stops operating, as before.
+        // Loan repayments, old unpaid bills, and the recovery window, the same for every
+        // company. A rival's crisis is public news: the player sees when it starts and ends.
         const crisisMessages: NonNullable<DomainResult['messages']> = [];
         for (const company of Object.values(next.companies)) {
+          // A bankrupt company has left the market; its records stay as they were.
+          if (isBankrupt(company)) continue;
+          const player = company.id === state.playerCompanyId;
           const repayment = context.facts.find(fact => fact.id === `${company.id}:loan-repayment:${context.week}`);
           if (company.loan && repayment) {
             company.loan.remainingCents = Math.max(0, company.loan.remainingCents - repayment.amountCents);
-            if (company.loan.remainingCents === 0) { delete company.loan; if (company.id === state.playerCompanyId) crisisMessages.push({ category: 'finance', companyId: company.id, message: 'The emergency loan is fully repaid.' }); }
+            if (company.loan.remainingCents === 0) { delete company.loan; if (player) crisisMessages.push({ category: 'finance', companyId: company.id, message: 'The emergency loan is fully repaid.' }); }
           }
-          if (company.id !== state.playerCompanyId) continue;
           const settledCents = Math.min(company.cashCents, company.arrearsCents);
           if (settledCents > 0) {
             // Cash left after this week's bills pays down the older unpaid ones.
@@ -341,21 +345,27 @@ export function createCompanyModule(content: GameContent): DomainModule {
             company.lastWeek.cashChangeCents = checkedAdd(company.lastWeek.cashChangeCents, -settledCents);
             // No ledger line: those bills are already in the ledger from the week they were
             // charged, marked unpaid. The journal records that they are now settled.
-            crisisMessages.push({ category: 'finance', companyId: company.id, message: `${formatMoney(settledCents)} of earlier unpaid bills paid.` });
+            if (player) crisisMessages.push({ category: 'finance', companyId: company.id, message: `${formatMoney(settledCents)} of earlier unpaid bills paid.` });
           }
           if (company.arrearsCents > 0) {
             if (!company.crisis) {
               company.crisis = { sinceWeek: context.week, deadlineWeek: context.week + CRISIS_WEEKS };
-              crisisMessages.push({ category: 'finance', companyId: company.id, message: `Cash crisis: ${formatMoney(company.arrearsCents)} of bills went unpaid. You have until the end of Week ${company.crisis.deadlineWeek} to clear them by cutting costs or borrowing. Operations continue meanwhile.` });
+              crisisMessages.push(player
+                ? { category: 'finance', companyId: company.id, message: `Cash crisis: ${formatMoney(company.arrearsCents)} of bills went unpaid. You have until the end of Week ${company.crisis.deadlineWeek} to clear them by cutting costs or borrowing. Operations continue meanwhile.` }
+                : { category: 'market', public: true, companyId: company.id, message: `${company.name} has unpaid bills (${formatMoney(company.arrearsCents)}). It has until the end of Week ${company.crisis.deadlineWeek} to pay them or go bankrupt. It keeps serving customers meanwhile.` });
             } else if (context.week >= company.crisis.deadlineWeek) {
               company.bankruptWeek = context.week;
-              crisisMessages.push({ category: 'finance', companyId: company.id, message: `${formatMoney(company.arrearsCents)} of bills were still unpaid when the recovery window closed. ${BANKRUPT_MESSAGE}` });
-            } else {
+              crisisMessages.push(player
+                ? { category: 'finance', companyId: company.id, message: `${formatMoney(company.arrearsCents)} of bills were still unpaid when the recovery window closed. ${BANKRUPT_MESSAGE}` }
+                : { category: 'market', public: true, companyId: company.id, message: `${company.name} went bankrupt with ${formatMoney(company.arrearsCents)} of bills unpaid. It has stopped operating, and its customers will look for other providers.` });
+            } else if (player) {
               crisisMessages.push({ category: 'finance', companyId: company.id, message: `Cash crisis: ${formatMoney(company.arrearsCents)} still unpaid. ${company.crisis.deadlineWeek - context.week} week${company.crisis.deadlineWeek - context.week === 1 ? '' : 's'} left to clear it.` });
             }
           } else if (company.crisis) {
             delete company.crisis;
-            crisisMessages.push({ category: 'finance', companyId: company.id, message: 'The unpaid bills are cleared and the cash crisis is over.' });
+            crisisMessages.push(player
+              ? { category: 'finance', companyId: company.id, message: 'The unpaid bills are cleared and the cash crisis is over.' }
+              : { category: 'market', public: true, companyId: company.id, message: `${company.name} paid its unpaid bills and has recovered.` });
           }
         }
         next.ledger = next.ledger.slice(-200);

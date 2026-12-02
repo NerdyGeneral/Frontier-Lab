@@ -1,4 +1,4 @@
-import type { CommandPayload, DomainModule, DomainResult, GameContent, GameState, ModelVersion, ModuleContext, ProductOffer } from '../contracts/types';
+import type { CommandPayload, DomainModule, DomainResult, GameContent, GameState, ModelVersion, ModuleContext, ProductOffer, StaffMember } from '../contracts/types';
 import type { RivalCampaign, RivalCampaignKind } from '../contracts/market-dynamics';
 import type { RivalState } from '../contracts/wave2-market';
 import { RESOURCE_SCALE } from '../contracts/types';
@@ -6,6 +6,9 @@ import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { RIVAL_CAMPAIGN_RULES, RIVAL_TACTIC_RULES } from '../content/market-dynamics';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { getWeeklyBaseCost } from '../core/selectors';
+import { crisisAllows, inCashCrisis, isBankrupt } from '../core/cash-crisis';
+import { RIVAL_FINANCE_RULES } from '../content/rival-parity';
+import { careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
 import { createResearchModule, getResearchView } from './research';
@@ -175,6 +178,46 @@ function campaignAchieved(state: Readonly<GameState>, rival: RivalState, live: P
       || (demand.model.behavior?.confidentErrorBps ?? 1000) < (baseline.behavior?.confidentErrorBps ?? 1000));
 }
 
+/** The first crisis command, in the content's order, that applies to this rival and that
+ * its owner module accepts. Every one is on the crisis allow-list, and the engine still
+ * admits it through the same gates as the player's. There is no budget check: a company
+ * in a crisis has no spare cash, and these commands are how it gets out. */
+function rivalCrisisStep(state: Readonly<GameState>, ctx: ModuleContext, companyId: string, owners: readonly DomainModule[]): CommandPayload | undefined {
+  const fleet = state.slices.compute.fleets[companyId];
+  const candidate = (kind: typeof RIVAL_FINANCE_RULES.crisisOrder[number]): CommandPayload | undefined => {
+    switch (kind) {
+      case 'take_emergency_loan': return { kind };
+      case 'allocate_compute':
+        return fleet.allocation.development > 0 || fleet.allocation.research > 0 ? { kind, serving: fleet.allocation.serving, development: 0, research: 0 } : undefined;
+      case 'set_cloud_capacity': {
+        const step = RIVAL_FINANCE_RULES.crisisCloudStepCU;
+        const needed = Math.max(0, fleet.allocation.serving + fleet.allocation.development + fleet.allocation.research - fleet.ownedCU);
+        const cu = Math.max(RIVAL_FINANCE_RULES.crisisMinCloudCU, Math.ceil(needed / step) * step);
+        return cu < fleet.cloudCU ? { kind, cu } : undefined;
+      }
+      case 'dismiss_staff': {
+        const salary = (member: StaffMember) => careerSalary(member, ctx.content.staff.find(role => role.id === member.role)!.weeklyCents, getEmployeeTeamSpecialty(state, member));
+        const member = Object.values(state.slices.company.staff).filter(item => item.companyId === companyId && item.role !== 'commercial')
+          .sort((a, b) => salary(b) - salary(a) || a.id.localeCompare(b.id))[0];
+        return member ? { kind, staffId: member.id } : undefined;
+      }
+      case 'set_job_paused': {
+        const run = Object.values(state.slices.models.trainingRuns).filter(item => item.companyId === companyId && item.status !== 'complete' && item.status !== 'paused')
+          .sort((a, b) => a.id.localeCompare(b.id))[0];
+        return run ? { kind, jobId: run.id, paused: true } : undefined;
+      }
+    }
+  };
+  for (const kind of RIVAL_FINANCE_RULES.crisisOrder) {
+    const payload = candidate(kind);
+    if (!payload || !crisisAllows(payload, state, companyId)) continue;
+    const owner = owners.find(module => module.commandKinds?.includes(payload.kind));
+    const command = { id: `rival-preview-${companyId}-${ctx.week}`, companyId, issuedForWeek: ctx.week + 1, payload };
+    if (owner?.validateCommand && !owner.validateCommand(state, command, ctx.content)) return payload;
+  }
+  return undefined;
+}
+
 /** A campaign persists across review intervals. Each step is still an ordinary paid command. */
 function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const markets = structuredClone(state.slices.markets), commands: NonNullable<DomainResult['commands']> = [];
@@ -184,9 +227,15 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
   const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content)];
   for (const rival of Object.values(markets.rivals)) {
     const company = state.slices.company.companies[rival.companyId], fleet = state.slices.compute.fleets[rival.companyId];
-    if (company.arrearsCents > 0) {
-      rival.withdrawn = true; rival.publicActivity = 'Operations suspended after unpaid bills.';
+    // Only bankruptcy takes a rival out of the market. Inside its recovery window it
+    // keeps operating under the same rules as the player.
+    rival.withdrawn = isBankrupt(company);
+    if (rival.withdrawn || inCashCrisis(state, company.id)) {
+      rival.publicActivity = rival.withdrawn ? 'Stopped operating after going bankrupt.' : 'Cutting costs to clear unpaid bills.';
       if (rival.campaign) { rival.campaign.status = 'protecting-cash'; rival.campaign.lastDecisionWeek = ctx.week; rival.campaign.lastDecision = rival.publicActivity; }
+      // In a crisis the rival reviews its costs every week, one command at a time.
+      const step = rival.withdrawn || state.queuedCommands.some(command => command.companyId === company.id) ? undefined : rivalCrisisStep(state, ctx, company.id, owners);
+      if (step) { commands.push({ companyId: company.id, payload: step }); rival.lastActionWeek = ctx.week; }
       continue;
     }
     const financial = rivalOperatingBudget(state, company.id, ctx.content);

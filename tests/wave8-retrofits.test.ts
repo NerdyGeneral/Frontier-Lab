@@ -176,7 +176,10 @@ test('W8-F05: ownership, availability, research chronology, cash and arrears con
   assert.equal(validateFacilityRetrofitCommand(run.state, command()), undefined);
   const foreignRequester = structuredClone(run.state);
   // This isolated command check reaches ownership even if the historical rival has withdrawn.
+  // Since release 1.1 a rival withdraws by going bankrupt, so clear that record too.
   foreignRequester.slices.company.companies['rival-harbor'].arrearsCents = 0;
+  delete foreignRequester.slices.company.companies['rival-harbor'].bankruptWeek;
+  delete foreignRequester.slices.company.companies['rival-harbor'].crisis;
   assert.equal(validateFacilityRetrofitCommand(foreignRequester, command('rival-harbor'))?.code, 'NOT_READY');
   assert.equal(previewCommand(run.state, { kind: 'start_facility_retrofit', facilityId: 'colocation', retrofitKind: 'power-feed' }).accepted, false);
   const unfinished = structuredClone(run.state); unfinished.slices.compute.facilities[siteId].status = 'commissioning';

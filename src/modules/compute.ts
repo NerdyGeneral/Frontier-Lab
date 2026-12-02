@@ -1,4 +1,4 @@
-import { operationsSuspended } from '../core/cash-crisis';
+import { isBankrupt, operationsSuspended } from '../core/cash-crisis';
 import { WORK_POINT_LABELS } from './workforce-points';
 import { usesPassiveWorkforce } from './workforce';
 import { RESOURCE_SCALE } from '../contracts/types';
@@ -286,6 +286,8 @@ export function createComputeModule(content: GameContent): DomainModule {
         }
         const facts: LedgerFact[] = [];
         for (const fleet of Object.values(next.fleets)) {
+          // A bankrupt company has stopped operating; it no longer rents or upkeeps anything.
+          if (isBankrupt(state.slices.company.companies[fleet.companyId])) continue;
           const fact = (suffix: string, sourceId: string, amountCents: number, label: string, category: LedgerFact['category']) => {
             if (amountCents) facts.push({ id: `${fleet.companyId}:${suffix}:${context.week}`, companyId: fleet.companyId, week: context.week,
               sourceId, category, amountCents, label, kind: 'expense' });

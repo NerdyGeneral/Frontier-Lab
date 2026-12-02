@@ -154,12 +154,13 @@ test('a lab with paying customers keeps serving them through a crisis and its re
   assert.equal(operationsSuspended(first, owner), false);
 });
 
-test('a rival with unpaid bills still stops operating, as before', () => {
+test('a rival with unpaid bills is in the same recovery window as the player and keeps operating', () => {
   const state = createInitialState(), rival = Object.keys(state.slices.company.companies).find(id => id !== state.playerCompanyId)!;
   const forged = structuredClone(state);
   forged.slices.company.companies[rival].arrearsCents = 500;
-  assert.equal(operationsSuspended(forged, rival), true);
-  assert.equal(inCashCrisis(forged, rival), false);
+  assert.equal(operationsSuspended(forged, rival), false);
+  assert.equal(inCashCrisis(forged, rival), true);
+  assert.equal(inCashCrisis(forged), false, 'the player is not in a crisis');
   assert.equal(operationsSuspended(forged, forged.playerCompanyId), false);
 });
 
@@ -189,7 +190,8 @@ test('forged crisis, bankruptcy and loan records are rejected', () => {
     state => { player(state).loan = { takenWeek: state.week, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 5_000, totalRepayableCents: 5_000 }; },
     state => { player(state).loan = { takenWeek: state.week, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 131, totalRepayableCents: 130 }; },
     state => { player(state).loan = { takenWeek: state.week + 1, principalCents: 100, weeklyPaymentCents: 10, remainingCents: 100, totalRepayableCents: 130 }; },
-    state => { const rival = Object.keys(state.slices.company.companies).find(id => id !== state.playerCompanyId)!; state.slices.company.companies[rival].arrearsCents = 5; state.slices.company.companies[rival].crisis = { sinceWeek: state.week, deadlineWeek: state.week + CRISIS_WEEKS }; },
+    // Rivals may now hold crisis records, but within the same bounds as the player's.
+    state => { const rival = Object.keys(state.slices.company.companies).find(id => id !== state.playerCompanyId)!; state.slices.company.companies[rival].crisis = { sinceWeek: state.week, deadlineWeek: state.week + CRISIS_WEEKS }; },
   ];
   for (const [index, mutate] of mutations.entries()) {
     const forged = structuredClone(crisis); mutate(forged);
