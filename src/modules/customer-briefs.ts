@@ -19,6 +19,16 @@ const getModelId = (game: Readonly<GameState>, productId: string) => {
   return offer?.publicModelId ?? game.slices.products.deployments[offer?.deploymentId]?.modelId;
 };
 
+/** The UI and delivery settlement use the same new-model evidence requirements. */
+export function getBriefModelProgress(game: Readonly<GameState>, brief: CustomerBrief) {
+  const owner = game.playerCompanyId;
+  const runs = Object.values(game.slices.models.trainingRuns).filter(run => run.companyId === owner && run.startedWeek >= brief.startedWeek);
+  const trained = new Set(runs.filter(run => run.status === 'complete').map(run => run.outputModelId));
+  const tested = new Set(Object.values(game.slices.models.reports).filter(r => r.companyId === owner && trained.has(r.modelId) && r.heldOut
+    && r.week >= brief.startedWeek && !r.scenarioStart && isCapabilitySuite(r.suiteId) && r.basicChatEligible).map(r => r.modelId));
+  return { runs, trained, tested };
+}
+
 function computeBill(facts: readonly LedgerFact[], owner: string, week: number) {
   const ids = new Set(['cloud-rent', 'owned-fixed', 'owned-variable'].map(suffix => owner + ':' + suffix + ':' + week));
   return facts.filter(fact => fact.companyId === owner && fact.week === week && fact.kind === 'expense' && ids.has(fact.id))
@@ -176,10 +186,7 @@ function measureDelivery(game: Readonly<GameState>, ctx: ModuleContext, brief: C
     const percent = Math.min(mulDiv(project.completedWork, 100, project.requiredWork), mulDiv(project.completedStaff, 100, project.requiredStaff));
     return { qualifies: project.status === 'complete', feedback: name + ' · ' + percent + '% of both research requirements delivered.' };
   }
-  const runs = Object.values(game.slices.models.trainingRuns).filter(run => run.companyId === owner && run.startedWeek >= brief.startedWeek);
-  const trained = new Set(runs.filter(run => run.status === 'complete').map(run => run.outputModelId));
-  const tested = new Set(Object.values(game.slices.models.reports).filter(r => r.companyId === owner && trained.has(r.modelId) && r.heldOut
-    && r.week >= brief.startedWeek && !r.scenarioStart && isCapabilitySuite(r.suiteId) && r.basicChatEligible).map(r => r.modelId));
+  const { runs, trained, tested } = getBriefModelProgress(game, brief);
   if (brief.id === 'model-acceptance') return { qualifies: tested.size > 0, feedback: tested.size ? 'New model passed the held-out Basic Chat gate.'
     : trained.size ? 'Training complete. Run a capability evaluation on the new model.' : runs.length ? 'New training run in progress.' : 'Waiting for a newly started training run.' };
   const live = Object.values(game.slices.products.offers).some(p => p.companyId === owner && p.kind === 'basic-chat' && p.status === 'active' && tested.has(getModelId(game, p.id)));

@@ -1,0 +1,70 @@
+/* Model development is one workspace with retained drafts and a live forecast.
+   Navigate to the controls you need instead of expanding a long stacked form. */
+#lab-projects [hidden] { display: none !important; }
+.model-development-intent { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin: 0 0 .6rem; }
+#lab-projects .model-development-intent button { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; min-width: 0; min-height: 4.25rem; padding: .7rem .9rem; border: 1px solid var(--fl-control-border); border-radius: .5rem; background: var(--fl-panel); color: var(--fl-text); text-align: left; white-space: normal; }
+#lab-projects .model-development-intent strong { font-size: 1rem; }
+#lab-projects .model-development-intent span { font-size: .875rem; color: var(--fl-muted); line-height: 1.4; font-weight: 400; }
+#lab-projects .model-development-intent button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); color: var(--fl-accent); }
+.model-development-explanation { max-width: 110ch; color: var(--fl-muted); font-size: 1rem; line-height: 1.5; margin: .5rem 0 1rem; }
+.training-workspace-tabs { display: flex; flex-wrap: wrap; gap: .35rem; padding: .25rem 0 .65rem; margin-bottom: 1rem; border-bottom: 1px solid var(--fl-line); }
+#lab-projects .training-workspace-tabs button { min-height: 2.75rem; padding: .6rem 1rem; font-size: .9375rem; color: var(--fl-muted); border: 1px solid transparent; background: transparent; border-radius: .45rem; }
+#lab-projects .training-workspace-tabs button[aria-selected="true"] { color: var(--fl-accent); border-color: var(--fl-accent); background: var(--fl-selected); }
+#lab-projects :is(.training-workspace-tabs button, .model-development-intent button, .training-next-section):focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 3px; }
+#lab-projects .training-workspace-layout,
+.studio-mode[data-task-modal="true"] .studio-task-surface[data-mode="dialog"] #lab-projects .training-workspace-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(18rem, .85fr); gap: 1.25rem; align-items: start; }
+#lab-projects .training-workspace-layout > .studio-decision-summary { margin-top: 0; padding: 1rem; border: 1px solid var(--fl-line); border-radius: .6rem; background: var(--fl-panel); }
+#lab-projects .training-workspace-layout > .studio-decision-summary > .action-control { margin: .5rem 0; }
+#lab-projects .training-form-start { gap: .75rem; }
+#lab-projects .training-step { padding-bottom: .75rem; margin-bottom: .75rem; }
+#lab-projects .training-step-title { margin: .25rem 0 .7rem; font-size: 1.1rem; }
+#lab-projects .training-workspace-layout .development-workspace-header { padding: .75rem; }
+#lab-projects .training-workspace-layout .development-goal-selector { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .5rem; }
+#lab-projects .training-workspace-layout .development-workspace-header > .small-note { font-size: .875rem; line-height: 1.4; margin: .5rem 0; }
+#lab-projects .training-workspace-layout .development-goal-summary.is-compact { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; padding: .5rem .65rem; margin-top: .5rem; font-size: .875rem; }
+#lab-projects .training-workspace-layout .development-goal-summary.is-compact .development-goal-links { margin: 0; }
+#lab-projects .training-workspace-layout .development-goal-summary.is-compact .development-goal-checks { flex-basis: 100%; }
+#lab-projects .training-workspace-layout.custom-forecast > .studio-decision-summary .action-quote .action-explanation:not(.blocked-explanation) { display: none; }
+#lab-projects .training-workspace-layout > .studio-decision-summary > .small-note { font-size: .875rem; line-height: 1.45; }
+#lab-projects .training-workspace-layout .model-design-forecast { padding: .75rem; }
+.studio-mode :is(#compute, #lab-projects) .action-control > button:not(:disabled) { color: var(--fl-accent); border-color: var(--fl-accent); background: var(--fl-selected); font-weight: 650; min-height: 2.75rem; }
+#lab-projects .model-design-route { margin: .7rem 0; gap: .5rem; }
+#lab-projects .model-design-route button { min-height: 3.6rem; padding: .6rem; font-size: .9375rem; }
+#lab-projects .model-design-route small { font-size: .8125rem; }
+#lab-projects .training-mix .plain-fieldset { max-height: 17rem; overflow-y: auto; overscroll-behavior: contain; padding-right: .5rem; }
+#lab-projects .training-next-section { display: block; width: 100%; min-height: 2.75rem; margin-top: .85rem; padding: .65rem; color: var(--fl-accent); border: 1px solid var(--fl-control-border); background: var(--fl-selected); font-size: .9375rem; }
+#lab-projects .training-workspace-layout .model-designer { margin: 0; }
+#lab-projects .training-workspace-layout .model-designer-heading h3 { font-size: 1.2rem; }
+#lab-projects .training-workspace-layout .model-design-families { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+#lab-projects .training-workspace-layout .model-design-families button { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: .2rem; }
+#lab-projects .training-workspace-layout .training-form-controls { min-width: 0; }
+#lab-projects .training-workspace-layout :is(input, select) { max-width: 100%; min-width: 0; font-size: 1rem; }
+#lab-projects .studio-training-records { margin-top: 1rem; }
+#compute [hidden] { display: none !important; }
+.studio-mode #compute .studio-compute-choice > .studio-decision-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(18rem, .85fr); align-items: start; gap: 1.25rem; }
+.studio-mode #compute .studio-compute-choice .studio-decision-summary { margin-top: 0; padding: 1rem; border: 1px solid var(--fl-line); border-radius: .6rem; background: var(--fl-panel); }
+.studio-mode #compute .studio-compute-modes { margin: 0 0 1rem; }
+.studio-mode #compute .studio-compute-choice h3 { margin-top: .2rem; font-size: 1.1rem; }
+/* These working screens already identify the task. Keep surrounding navigation
+   available without another tall title-and-action stack above the controls. */
+.studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-workspace-heading { margin: 0 0 .7rem; }
+.studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-workspace-heading > :is(.studio-eyebrow, p) { display: none; }
+.studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-workspace-heading h1 { margin: .3rem 0 .65rem; font-size: 1.5rem; }
+.studio-mode[data-studio-panel="lab-projects"] .studio-workspace-title > button { display: none; }
+.studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-inspector { padding: 1rem 1.2rem; }
+.studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-inspector-top { margin-bottom: .3rem; }
+.studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-inspector-subtitle { margin: .3rem 0 .8rem; padding-bottom: .6rem; }
+@media (max-width: 900px) {
+  #lab-projects .training-workspace-layout,
+  .studio-mode[data-task-modal="true"] .studio-task-surface[data-mode="dialog"] #lab-projects .training-workspace-layout { grid-template-columns: minmax(0, 1fr); }
+  #lab-projects .training-workspace-layout > .studio-decision-summary { margin-top: .25rem; }
+  .studio-mode #compute .studio-compute-choice > .studio-decision-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .model-development-intent { grid-template-columns: minmax(0, 1fr); }
+  #lab-projects .model-development-intent button { min-height: 3.6rem; padding: .6rem .75rem; }
+  #lab-projects .training-workspace-tabs button { flex: 1 1 auto; padding: .55rem .65rem; }
+  #lab-projects .model-design-route { grid-template-columns: minmax(0, 1fr); }
+  #lab-projects .training-workspace-layout .development-goal-selector { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-inspector { padding: .8rem; }
+}

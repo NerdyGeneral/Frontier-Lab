@@ -49,11 +49,33 @@ test('the research shortcut uses the custom intent, and a fresh lab opens the ac
     <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
   </StudioTrainingSelectionProvider>);
   assert.match(html, /class="model-designer"/);
-  assert.doesNotMatch(html, /id="training-recipe"/);
-  assert.match(html, /data-persistent-summary="true"/);
-  assert.equal((html.match(/aria-label="Current decision summary"/g) ?? []).length, 1);
+  const designPanel = [...html.matchAll(/<section\b[^>]*role="tabpanel"[^>]*>/g)]
+    .find(match => /id="[^"]+-panel-training"/.test(match[0]))?.[0];
+  assert.ok(designPanel);
+  assert.doesNotMatch(designPanel, /hidden=""/, 'Opening the designer must reveal its controls.');
+  assert.match(html, /class="training-guided-editor" disabled="" hidden=""/, 'The inactive guided draft stays mounted without replacing the custom route.');
+  assert.equal((html.match(/aria-label="Training forecast and requirements"/g) ?? []).length, 1,
+    'The retained training form has one live forecast and command owner.');
+  assert.equal((html.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /aria-label="Current decision summary"/,
+    'The compact workspace does not duplicate the forecast in a second sticky summary.');
   assert.equal((html.match(/id="training-base"/g) ?? []).length, 1);
   assert.equal((html.match(/id="training-data"/g) ?? []).length, 1);
+});
+
+test('legacy automatic-custom drafts restore the exact saved design as the active training route', () => {
+  const game = createInitialState();
+  const manual = { ...savedManual(CONTENT.starterData.id), designRoute: null };
+  const before = JSON.stringify(manual);
+  const html = renderToStaticMarkup(<ModelWorkspaceProvider value={storedWorkspace(manual)}>
+    <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
+  </ModelWorkspaceProvider>);
+  assert.match(html, /class="model-designer"/);
+  assert.match(html, /class="training-guided-editor" disabled="" hidden=""/);
+  assert.match(html, /value="Saved analyst from browser"/);
+  assert.match(html, /value="137"/);
+  assert.match(html, /aria-valuetext="60 priority, 60% of training mix"/);
+  assert.equal(JSON.stringify(manual), before);
 });
 
 test('a research intent applies after durable restoration and preserves the saved name, priorities and budget', () => {
@@ -223,11 +245,14 @@ test('research requirements route the exact invention and explain named prerequi
 test('research offers one programs destination while keeping all discovery methods inspectable', () => {
   const game = createInitialState();
   const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenDesigner={noAction} />);
-  assert.match(textOnly(html), /Repeatable architecture research and paid systems experiments are available in Programs/);
-  assert.match(textOnly(html), /Open research programs/);
+  assert.match(html, /title="Programs develop architecture potential or test systems against harder workloads/);
+  assert.match(html, /aria-label="Open research programs"/);
   assert.doesNotMatch(html, /research-tree-architecture-program|Fund architecture level/);
   for (const id of ['M1', 'M6', 'M13']) assert.ok(html.includes(`aria-label="${id}:`));
-  assert.match(html, /aria-label="Review /);
+  assert.doesNotMatch(html, /class="research-tree-open-method"/);
+  const decision = html.split('class="research-decision-action"')[1];
+  assert.equal((decision.match(/data-studio-review="start_research"/g) ?? []).length, 1, 'Discovery inspection and its exact quoted action share one owner.');
+  assert.match(decision, /data-studio-action-flow="direct"/);
   assert.doesNotMatch(textOnly(html), /Research M\d/);
 });
 

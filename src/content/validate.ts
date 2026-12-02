@@ -9,8 +9,8 @@ const ROLES = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardwa
 const HARDWARE_IDS = ['general', 'memory-rich', 'training'];
 const CORE_IDS = Array.from({ length: 16 }, (_, index) => `R${index + 1}`);
 const PRIORITY_PARENTS: Readonly<Record<string, string>> = {
-  R1A: 'R1', R2A: 'R2', R3B: 'R3', R4B: 'R4', R4C: 'R4', R5A: 'R5', R6A: 'R6',
-  R7A: 'R7', R8A: 'R8', R9A: 'R9', R10A: 'R10', R11A: 'R11', R12A: 'R12',
+  R1A: 'R1', R1B: 'R1', R2A: 'R2', R3B: 'R3', R4B: 'R4', R4C: 'R4', R5A: 'R5', R6A: 'R6',
+  R7A: 'R7', R8A: 'R8', R8B: 'R8', R9A: 'R9', R10A: 'R10', R11A: 'R11', R12A: 'R12',
 };
 
 /**
@@ -340,7 +340,7 @@ export function validateContent(content: GameContent): string[] {
     integer(item.workCUw, `${path}.workCUw`, 1);
     coefficient(item.staffWeeks, `${path}.staffWeeks`);
     enumValue(item.role, staffIds, `${path}.role`);
-    if (item.implemented !== ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','R13','R14','R15','R16','R1A','R2A','R3B','R5A','R6A','R7A','R8A','R12A','R4B','R4C','R9A','R10A','R11A','S1','S2','S3','S4','S5','S6',...DESIGN_RESEARCH_IDS,...CUSTOMIZATION_RESEARCH_IDS,...AI_SYSTEM_RESEARCH_IDS].includes(String(item.id))) fail(`${path}.implemented`, 'research availability must match the implemented research programs');
+    if (item.implemented !== ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','R13','R14','R15','R16','R1A','R1B','R2A','R3B','R5A','R6A','R7A','R8A','R8B','R12A','R4B','R4C','R9A','R10A','R11A','S1','S2','S3','S4','S5','S6',...DESIGN_RESEARCH_IDS,...CUSTOMIZATION_RESEARCH_IDS,...AI_SYSTEM_RESEARCH_IDS].includes(String(item.id))) fail(`${path}.implemented`, 'research availability must match the implemented research programs');
     const requires = array(item.requires, `${path}.requires`);
     const validRequires: string[] = [];
     for (const [requireIndex, requirement] of requires.entries()) {
@@ -352,7 +352,7 @@ export function validateContent(content: GameContent): string[] {
   }
   sameMembers(roots, [...CORE_IDS, 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS], 'research.core');
   sameMembers(children, Object.keys(PRIORITY_PARENTS), 'research.prioritized');
-  if (research.length !== 35 + DESIGN_RESEARCH_IDS.length + CUSTOMIZATION_RESEARCH_IDS.length + AI_SYSTEM_RESEARCH_IDS.length) fail('research', 'missing or extra research programs');
+  if (research.length !== CORE_IDS.length + Object.keys(PRIORITY_PARENTS).length + 6 + DESIGN_RESEARCH_IDS.length + CUSTOMIZATION_RESEARCH_IDS.length + AI_SYSTEM_RESEARCH_IDS.length) fail('research', 'missing or extra research programs');
   for (const [researchId, item] of researchMap) {
     const requires = prerequisites.get(researchId) ?? [];
     for (const prerequisite of requires) {

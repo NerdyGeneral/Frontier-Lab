@@ -15,7 +15,7 @@ export type CapabilityDomain = keyof ModelVersion['capabilityBps'];
 export type CapabilityScores = ModelVersion['capabilityBps'];
 export type TrainingWorkspace = 'recompute' | 'large-batch';
 export type TrainingProfile = 'stable' | 'balanced' | 'ambitious';
-export type EvaluationSuiteId = import('./model-challenges').ModelChallengeSuiteId | 'advanced-capabilities-1' | 'basic-conversation-1' | 'expanded-capabilities-1' | 'behavior-cases-1' | 'independent-holdouts-1' | 'policy-boundaries-1';
+export type EvaluationSuiteId = import('./model-challenges').ModelChallengeSuiteId | 'workload-slices-1' | 'advanced-capabilities-1' | 'basic-conversation-1' | 'expanded-capabilities-1' | 'behavior-cases-1' | 'independent-holdouts-1' | 'policy-boundaries-1';
 export interface ModelBehavior { confidentErrorBps: number; falseRefusalBps: number }
 export interface DataProvenanceFields {
   synthetic?: SyntheticDataProvenance;
@@ -97,6 +97,7 @@ export interface ResearchProject {
   completedWeek?: number; availableWeek?: number; assistanceStaff?: number;
 }
 export interface ResearchSlice extends Wave4ResearchFields {
+  rivalLicenses?: Record<string, import('./rival-deals').RivalResearchLicense>;
   modelResearch?: Record<string, import('./model-research').ModelResearchProject>;
   completed: string[]; active: string[];
   completedByCompany: Record<string, string[]>;

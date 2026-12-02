@@ -5,7 +5,7 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { getInfrastructureBaseCost } from '../modules/compute-pools';
 import { getPayrollCents, getWorkforce } from '../modules/company';
-import { careerSalary } from '../modules/staff-careers';
+import { careerSalary, getEmployeeTeamSpecialty, teamSalary } from '../modules/staff-careers';
 import { checkedAdd, formatUnits, mulDiv } from './math';
 import { freezeDeep } from './canonical';
 
@@ -22,10 +22,16 @@ export function getKnownWeeklyBaseCost(state: GameState, content: GameContent = 
   companyId = state.playerCompanyId, commands = state.queuedCommands, week = state.week + 1,
 }: { companyId?: string; commands?: readonly GameCommand[]; week?: number } = {}): number {
   const fleet = state.slices.compute.fleets[companyId];
-  const salaries = new Map(Object.values(state.slices.company.staff).filter(member => member.companyId === companyId)
-    .map(member => [member.id, careerSalary(member, content.staff.find(role => role.id === member.role)!.weeklyCents)]));
+  const due = commands.filter(command => command.companyId === companyId && command.issuedForWeek <= week
+    && !Object.hasOwn(state.commandReceipts, command.id));
+  const pendingSpecialists = new Set(due.flatMap(({ payload }) => payload.kind === 'specialize_team' && payload.path === 'specialist' ? [payload.role] : []));
+  const members = Object.values(state.slices.company.staff).filter(member => member.companyId === companyId);
+  const salaries = new Map(members.map(member => [member.id, careerSalary(member, content.staff.find(role => role.id === member.role)!.weeklyCents, getEmployeeTeamSpecialty(state, member))]));
   const payroll = () => [...salaries.values()].reduce(checkedAdd, 0);
   const currentPayroll = payroll(), rent = (cu: number) => mulDiv(cu, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE);
+  for (const member of members) {
+    if (pendingSpecialists.has(member.role) && !getEmployeeTeamSpecialty(state, member)) salaries.set(member.id, teamSalary(salaries.get(member.id)!, 'specialist'));
+  }
   let cloudCU = fleet.cloudCU;
   const project = (payload: CommandPayload, id: string) => {
     if (payload.kind === 'apply_studio_plan') payload.commands.forEach((member, index) => project(member, `${id}:plan:${index}`));
@@ -33,11 +39,13 @@ export function getKnownWeeklyBaseCost(state: GameState, content: GameContent = 
     else if (payload.kind === 'set_batch_capacity') cloudCU = Math.max(cloudCU, payload.cloudCU);
     else if (payload.kind === 'hire_staff') {
       const role = content.staff.find(role => role.id === payload.role);
-      if (role) salaries.set(`staff:${id}`, role.weeklyCents);
+      if (role) {
+        const path = getEmployeeTeamSpecialty(state, { companyId, role: role.id }) ?? (pendingSpecialists.has(role.id) ? 'specialist' : undefined);
+        salaries.set(`staff:${id}`, teamSalary(role.weeklyCents, path));
+      }
     }
   };
-  for (const command of commands) if (command.companyId === companyId && command.issuedForWeek <= week
-    && !Object.hasOwn(state.commandReceipts, command.id)) project(command.payload, command.id);
+  for (const command of due) project(command.payload, command.id);
   return checkedAdd(getWeeklyBaseCost(state, content, companyId), checkedAdd(rent(cloudCU) - rent(fleet.cloudCU), payroll() - currentPayroll));
 }
 /** Last week's delivered recurring service, after credits. Briefs, agent jobs,

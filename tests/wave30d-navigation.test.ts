@@ -48,9 +48,10 @@ test('30D-N02 historical links keep their exact workbench after consolidation', 
   assert.deepEqual(getStudioScreenTarget('finance'), resolveStudioHash('#business'));
 });
 
-test('30D-N03 research map and market screen defaults do not overwrite legacy catalog links', () => {
+test('30D-N03 all discovery links use the canonical Research owner while market links keep their workbench', () => {
   assert.deepEqual(getStudioScreenTarget('research'), { screen: 'research', panel: null });
-  assert.deepEqual(resolveStudioHash('#research'), { screen: 'research', panel: 'research' });
+  assert.deepEqual(resolveStudioHash('#research'), { screen: 'research', panel: null });
+  assert.deepEqual(resolveStudioHash('#%72esearch'), resolveStudioHash('#research'));
   assert.deepEqual(resolveStudioHash('#studio-research-tree'), { screen: 'research', panel: null });
   assert.deepEqual(getStudioScreenTarget('market'), { screen: 'products', panel: 'product' });
   assert.deepEqual(resolveStudioHash('#market'), { screen: 'products', panel: 'market' });
@@ -61,7 +62,7 @@ test('30D-N04 every existing panel link remains addressable through its canonica
   for (const panel of Object.keys(STUDIO_PANEL_TITLES) as StudioPanelId[]) {
     const route = resolveStudioHash('#' + panel);
     assert.ok(route, panel + ' must retain its direct link');
-    assert.equal(route.panel, panel === 'development-plans' ? null : panel, panel + ' must select its canonical workbench');
+    assert.equal(route.panel, ['development-plans', 'research'].includes(panel) ? null : panel, panel + ' must select its canonical workbench');
     assert.equal(route.screen, getStudioDestinationForPanel(panel));
     assert.deepEqual(Object.keys(route).sort(), ['panel', 'screen'], 'Navigation must not encode a queued action');
   }

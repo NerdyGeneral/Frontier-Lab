@@ -11,8 +11,8 @@ import { collectResourceResult } from '../src/core/resources';
 import { assertWave2InfrastructureState } from '../src/core/wave2-infrastructure-validation';
 import { createCompanyModule } from '../src/modules/company';
 import { createComputeModule } from '../src/modules/compute';
-import { getComputePools, getInfrastructureBaseCost, getInfrastructureOperatingStaff, infrastructureOperationsId } from '../src/modules/compute-pools';
-import { getInfrastructureView } from '../src/modules/infrastructure';
+import { getComputePools, getInfrastructureBaseCost, getInfrastructureOperatingStaff, getSiteEnvelope, infrastructureOperationsId } from '../src/modules/compute-pools';
+import { getInfrastructureView, getRegionalFacilityForecast } from '../src/modules/infrastructure';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
@@ -67,6 +67,42 @@ function completedSite(): { state: GameState; capitalPaid: number } {
   }
   return { state, capitalPaid };
 }
+
+test('Regional expansion forecasts both climates, charges the quoted network stage and preserves the chosen region across saves', () => {
+  const early = submitCommand(initial(), { kind: 'start_facility', region: 'coastal-exchange' }, CONTENT);
+  assert.equal(early.accepted, false);
+  assert.match(early.reason?.message ?? '', /commission your first/i);
+
+  let { state } = completedSite();
+  const initialFixed = getInfrastructureBaseCost(state);
+  const solar = getRegionalFacilityForecast(state, 'solar-basin', 'training', 8);
+  const coastal = getRegionalFacilityForecast(state, 'coastal-exchange', 'training', 8);
+  assert.equal(solar.fixedCentsPerWeek, 16_800);
+  assert.equal(coastal.fixedCentsPerWeek, 31_200);
+  assert.ok(coastal.usableCU > solar.usableCU);
+  assert.ok(coastal.constructionWeeks < solar.constructionWeeks);
+  assert.ok(coastal.constructionCents < solar.constructionCents);
+
+  state = queue(state, { kind: 'start_facility', region: 'coastal-exchange' }, 'coastal');
+  const id = 'facility-coastal';
+  for (let offset = 0; offset < 24 && state.slices.compute.facilities[id]?.status !== 'active'; offset++) {
+    const site = state.slices.compute.facilities[id];
+    if (site?.status === 'building' && !site.stages[site.stageIndex].paidCents) {
+      state = queue(state, { kind: 'fund_facility_stage', facilityId: id });
+    }
+    state = step(state);
+  }
+  const site = state.slices.compute.facilities[id];
+  assert.equal(site.status, 'active');
+  assert.equal(site.region, 'coastal-exchange');
+  assert.equal(site.stages[4].paidCents, 200_000);
+  assert.equal(site.stages[4].elapsedWeeks, 1);
+  assert.equal(getSiteEnvelope(state, id).coolingLimit, coastal.coolingUnits);
+  assert.equal(getInfrastructureBaseCost(state), initialFixed + coastal.fixedCentsPerWeek);
+  const restored = deserializeState(serializeState(state), CONTENT);
+  assert.equal(restored.ok, true, restored.ok ? undefined : restored.error);
+  assert.equal(canonicalStateHash(restored.state), canonicalStateHash(state));
+});
 
 test('W2-INFRA-01: an eight-CU purchase waits six weeks, installs with one actual staff-week, and activates at the following boundary', () => {
   let state = step(queue(initial(), { kind: 'order_rack', hardwareId: 'general', location: 'colocation' }, 'rack-order'));

@@ -1,10 +1,9 @@
 'use client';
 
 import { formatWorkPoints } from '../modules/workforce-points';
-import { memo, useMemo, useState } from 'react';
-import Image from 'next/image';
+import { memo, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowUpRight, Building2, CheckCircle2, Cpu, Gauge, Layers3, Leaf, Server, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, Building2, CheckCircle2, Cpu, Gauge, Layers3, Leaf, MapPin, Server, TriangleAlert } from 'lucide-react';
 import type { CommandPayload, GameState } from '../contracts/types';
 import type { FacilityProfile, FacilitySpecialization, FacilitySpecializationPoolView, FacilitySpecializationSiteView } from '../contracts/wave28-facilities';
 import { CONTENT } from '../content/catalog';
@@ -13,6 +12,8 @@ import { getFacilitySpecializationView } from '../modules/facility-specializatio
 import { getWorkforce } from '../modules/workforce';
 import { ActionControl } from './components';
 import { ChipSuccessorWorkbench } from './chips-panel';
+import { WorkspaceTabs } from './workspace-views';
+import { RegionalExpansionMap } from './regional-expansion-map';
 
 export interface StudioCampusProps {
   game: GameState;
@@ -51,7 +52,7 @@ function Progress({ label, done, required, unit, whole = false }: { label: strin
 function PoolComparison({ current, proposed, chosen }: { current: FacilitySpecializationPoolView; proposed?: FacilitySpecializationPoolView; chosen: FacilityProfile }) {
   const next = proposed ?? current;
   return <article className="campus-pool">
-    <header><div><h4>{current.name}</h4><p>{current.rackCount} connected rack{current.rackCount === 1 ? '' : 's'} · {current.fastFabric ? 'Fast fabric installed' : 'Standard network'}</p><p>{current.architectures.join(' / ')} · {current.workloads.join(' / ')}</p></div><Server size={20} aria-hidden="true" /></header>
+
     <div className="campus-table-scroll"><table className="campus-table"><caption>{current.name}: current versus {profileName(chosen).toLowerCase()}</caption><thead><tr><th scope="col">Resource</th><th scope="col">Current</th><th scope="col">With profile</th></tr></thead><tbody>
       <tr><th scope="row">Usable GPU capacity</th><td>{formatUnits(current.capacityCU)} CU</td><td>{formatUnits(next.capacityCU)} CU</td></tr>
       <tr><th scope="row">Serving limit</th><td>{current.supportsServing ? formatUnits(current.servingCapacityCU) + ' CU' : 'Unsupported'}</td><td>{next.supportsServing ? formatUnits(next.servingCapacityCU) + ' CU' : 'Unsupported'}</td></tr>
@@ -60,42 +61,34 @@ function PoolComparison({ current, proposed, chosen }: { current: FacilitySpecia
       <tr><th scope="row">Eligible serving cost<span>per CUw of GPU work</span></th><td>{current.supportsServing ? formatMoney(current.servingVariableCentsPerCUw) : 'Unsupported'}</td><td>{next.supportsServing ? formatMoney(next.servingVariableCentsPerCUw) : 'Unsupported'}</td></tr>
       <tr><th scope="row">Compatible cross-rack training<span>includes hardware and network effects</span></th><td>{current.crossRackTrainingMultiplierBps > 0 ? multiplier(current.crossRackTrainingMultiplierBps) : 'Unavailable'}</td><td>{next.crossRackTrainingMultiplierBps > 0 ? multiplier(next.crossRackTrainingMultiplierBps) : 'Unavailable'}</td></tr>
     </tbody></table></div>
+    <aside className="campus-pool-context">
+    <header><div><h4>{current.name}</h4><p>{current.rackCount} connected rack{current.rackCount === 1 ? '' : 's'} · {current.fastFabric ? 'Fast fabric installed' : 'Standard network'}</p><p>{current.architectures.join(' / ')} · {current.workloads.join(' / ')}</p></div><Server size={20} aria-hidden="true" /></header>
     <div className="campus-coverage"><span>Staff {percent(current.staffCoverageBps)}</span><span>Power {percent(current.powerCoverageBps)}</span><span>Cooling {percent(current.coolingCoverageBps)}</span></div>
     {current.bottleneck && <p className="campus-blocker">{current.bottleneck}</p>}
     {current.crossRackTrainingMultiplierBps === 0 && <p className="campus-copy">Training across racks needs compatible training hardware and at least two active racks in this pool.</p>}
+    </aside>
   </article>;
 }
 
 function ProfileProject({ project, game, canAct, onQueue }: Pick<StudioCampusProps, 'game' | 'canAct' | 'onQueue'> & { project: FacilitySpecialization }) {
+  const id = useId().replaceAll(':', '');
+  const [view, setView] = useState<'progress' | 'resources'>('progress');
   const latest = project.grants.at(-1);
-  const progressing = project.status === 'building' && !project.paused
-    && game.slices.company.companies[project.companyId].arrearsCents === 0;
-  const staffProgress = progressing && latest?.week === game.week && latest.grantedStaff > 0
-    && project.completedStaff < project.requiredStaff;
-  const calendarOnly = progressing && project.completedStaff === project.requiredStaff
-    && project.completedWork === project.requiredWork && project.elapsedWeeks < project.requiredWeeks;
-  return <section className="campus-card" aria-labelledby={'campus-project-' + project.id}>
-    <header className="campus-card-heading"><div><span className="campus-kicker">Paid retrofit</span><h3 id={'campus-project-' + project.id}>{profileName(project.profile)}</h3><p>Funded Week {project.startedWeek} · {formatMoney(project.purchaseCents)} paid once.</p></div><span className="campus-status">{project.status === 'ready' ? 'Activates Week ' + project.readyWeek : project.paused ? 'Paused' : 'In progress'}</span></header>
-    <div className="campus-card-body">
-      <Progress label="Construction time" done={project.elapsedWeeks} required={project.requiredWeeks} unit="weeks" whole />
-      <Progress label="Infrastructure work" done={project.completedStaff} required={project.requiredStaff} unit="points" />
-      <Progress label="Compute for testing" done={project.completedWork} required={project.requiredWork} unit="CUw" />
-      <dl className="campus-facts"><Fact label="Memory needed in one pool">{formatUnits(project.requiredMemory)} MU</Fact><Fact label="GPU work completed">{formatUnits(project.physicalWork)} CUw</Fact></dl>
-      {project.status === 'ready' ? <Notice title={'Ready for Week ' + project.readyWeek}>Work is complete. The site switches to its new profile at the start of the week shown above.</Notice>
-        : staffProgress ? <Notice title="Infrastructure work progressing">This retrofit received {formatWorkPoints(latest.grantedStaff)} Operations points this week. It still needs {formatWorkPoints(project.requiredStaff - project.completedStaff)} points from your infrastructure team.</Notice>
-          : calendarOnly ? <Notice title="Construction time">Staff and GPU work are complete. Construction still needs {project.requiredWeeks - project.elapsedWeeks} more week{project.requiredWeeks - project.elapsedWeeks === 1 ? '' : 's'}. The current profile stays active until the new one is ready to start.</Notice>
-            : project.lastBottleneck ? <Notice warning title="Current blocker">{project.lastBottleneck}</Notice>
-              : <p className="campus-copy">The current profile stays active while you complete the upgrade’s staff work, GPU work, and construction time.</p>}
-      {latest && <details className="campus-details"><summary>Latest resources used · Week {latest.week}</summary><dl className="campus-facts">
-        <Fact label="Staff work supplied / needed">{formatWorkPoints(latest.grantedStaff)} / {formatWorkPoints(latest.requestedStaff)} points</Fact>
-        <Fact label="Compute supplied / needed">{formatUnits(latest.grantedWork)} / {formatUnits(latest.requestedWork)} CUw</Fact>
-        <Fact label="Memory supplied / needed">{formatUnits(latest.grantedMemory)} / {formatUnits(latest.requiredMemory)} MU</Fact>
-        <Fact label="Physical work">{formatUnits(latest.physicalWork)} CUw</Fact>
-        <Fact label="Connected pool">{latest.pool?.name ?? 'No hardware pool assigned'}</Fact>
-        <Fact label="Construction time">{latest.elapsed ? 'One week completed' : 'No progress this week'}</Fact>
-      </dl></details>}
-      {project.status === 'building' && <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'set_facility_specialization_paused', specializationId: project.id, paused: !project.paused }} label={project.paused ? 'Resume site retrofit' : 'Pause site retrofit'} />}
+  const progressing = project.status === 'building' && !project.paused && game.slices.company.companies[project.companyId].arrearsCents === 0;
+  const staffProgress = progressing && latest?.week === game.week && latest.grantedStaff > 0 && project.completedStaff < project.requiredStaff;
+  const calendarOnly = progressing && project.completedStaff === project.requiredStaff && project.completedWork === project.requiredWork && project.elapsedWeeks < project.requiredWeeks;
+  return <section className="campus-card campus-retrofit-workspace" aria-labelledby={'campus-project-' + project.id}>
+    <header className="campus-card-heading"><div><h3 id={'campus-project-' + project.id}>{profileName(project.profile)}</h3><p>Funded Week {project.startedWeek} · {formatMoney(project.purchaseCents)} paid once.</p></div><span className="campus-status">{project.status === 'ready' ? 'Activates Week ' + project.readyWeek : project.paused ? 'Paused' : 'In progress'}</span></header>
+    <div className="campus-card-body"><WorkspaceTabs id={id} label="Retrofit evidence views" items={[{ id: 'progress', label: 'Progress' }, { id: 'resources', label: 'Latest resources used' }]} value={view} onChange={setView} />
+      <div id={id + '-panel-progress'} role="tabpanel" aria-labelledby={id + '-tab-progress'} hidden={view !== 'progress'} tabIndex={0}>
+        <Progress label="Construction time" done={project.elapsedWeeks} required={project.requiredWeeks} unit="weeks" whole /><Progress label="Infrastructure work" done={project.completedStaff} required={project.requiredStaff} unit="points" /><Progress label="Compute for testing" done={project.completedWork} required={project.requiredWork} unit="CUw" />
+        {project.status === 'ready' ? <Notice title={'Ready for Week ' + project.readyWeek}>Work is complete. The site switches to its new profile at the start of the week shown above.</Notice> : staffProgress ? <Notice title="Infrastructure work progressing">This retrofit received {formatWorkPoints(latest.grantedStaff)} Operations points this week. It still needs {formatWorkPoints(project.requiredStaff - project.completedStaff)} points from your infrastructure team.</Notice> : calendarOnly ? <Notice title="Construction time">Staff and GPU work are complete. Construction still needs {project.requiredWeeks - project.elapsedWeeks} more week{project.requiredWeeks - project.elapsedWeeks === 1 ? '' : 's'}. The current profile stays active until the new one is ready to start.</Notice> : <p className="campus-copy">The current profile stays active while you complete the upgrade’s staff work, GPU work, and construction time.</p>}
+      </div>
+      <div id={id + '-panel-resources'} role="tabpanel" aria-labelledby={id + '-tab-resources'} hidden={view !== 'resources'} tabIndex={0}>
+        <dl className="campus-facts"><Fact label="Memory needed in one pool">{formatUnits(project.requiredMemory)} MU</Fact><Fact label="Total GPU work completed">{formatUnits(project.physicalWork)} CUw</Fact>{latest && <><Fact label={'Staff supplied / needed · Week ' + latest.week}>{formatWorkPoints(latest.grantedStaff)} / {formatWorkPoints(latest.requestedStaff)} points</Fact><Fact label="Compute supplied / needed">{formatUnits(latest.grantedWork)} / {formatUnits(latest.requestedWork)} CUw</Fact><Fact label="Memory supplied / needed">{formatUnits(latest.grantedMemory)} / {formatUnits(latest.requiredMemory)} MU</Fact><Fact label="Latest physical work">{formatUnits(latest.physicalWork)} CUw</Fact><Fact label="Connected pool">{latest.pool?.name ?? 'No hardware pool assigned'}</Fact><Fact label="Construction time">{latest.elapsed ? 'One week completed' : 'No progress this week'}</Fact></>}</dl>{!latest && <p className="campus-copy">This project has not received a weekly resource grant yet.</p>}
+      </div>
     </div>
+    {project.status === 'building' && <footer className="campus-decision"><ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'set_facility_specialization_paused', specializationId: project.id, paused: !project.paused }} label={project.paused ? 'Resume site retrofit' : 'Pause site retrofit'} /></footer>}
   </section>;
 }
 
@@ -118,39 +111,42 @@ function SiteOperatingFacts({ site, ...props }: StudioCampusProps & { site: Faci
   </div></section>;
 }
 
+type FacilityView = 'profile' | 'pools' | 'progress' | 'operations' | 'history';
 function FacilityWorkspace(props: StudioCampusProps) {
   const { game, canAct, onQueue, onOpenPanel } = props;
+  const id = useId().replaceAll(':', '');
   const view = useMemo(() => getFacilitySpecializationView(game, CONTENT), [game]);
   const [siteId, setSiteId] = useState(() => view.sites.find(site => site.commissioned)?.id ?? view.sites[0]?.id ?? '');
   const [drafts, setDrafts] = useState<Record<string, FacilityProfile>>({});
+  const [selectedView, setSelectedView] = useState<FacilityView>('profile');
+  const [poolSelections, setPoolSelections] = useState<Record<string, string>>({});
+  const [historySelections, setHistorySelections] = useState<Record<string, string>>({});
   const site = view.sites.find(item => item.id === siteId);
   const chosen = drafts[siteId] ?? 'serving';
   const definition = view.profiles.find(item => item.profile === chosen);
   const choice = site?.choices.find(item => item.profile === chosen);
-  const history = site?.history.filter(item => item.id !== site.active?.id && item.id !== site.pending?.id) ?? [];
-  return <div id="campus-facilities">
-    <div className="campus-toolbar"><label className="campus-field" htmlFor="campus-site">Owned site<select id="campus-site" value={siteId} onChange={event => setSiteId(event.target.value)} disabled={!view.sites.length}><option value="">{view.sites.length ? 'Choose a site to review' : 'Commission a site to begin'}</option>{siteId && !site && <option value={siteId}>Saved site is no longer present</option>}{view.sites.map(item => <option key={item.id} value={item.id}>{item.name} · {item.commissioned ? 'Commissioned' : 'Construction not complete'}</option>)}</select></label><span className={'campus-status' + (view.researched ? ' is-good' : '')}>{view.researched ? 'S5 researched' : 'S5 required'}</span></div>
+  const history = site?.history.filter(item => item.id !== site.pending?.id).sort((a, b) => b.startedWeek - a.startedWeek) ?? [];
+  const historyId = historySelections[siteId], record = historyId ? history.find(item => item.id === historyId) : site?.active ?? history[0];
+  const poolId = poolSelections[siteId], pool = poolId ? site?.pools.find(item => item.id === poolId) : site?.pools[0];
+  const views: { id: FacilityView; label: string }[] = [{ id: 'profile', label: 'Profile' }, { id: 'pools', label: 'Hardware comparison' }, { id: 'progress', label: 'Retrofit progress' }, { id: 'operations', label: 'Operations' }, { id: 'history', label: 'Paid history' }];
+  const panel = (value: FacilityView) => ({ id: id + '-panel-' + value, role: 'tabpanel', 'aria-labelledby': id + '-tab-' + value, hidden: selectedView !== value, tabIndex: 0 });
+  return <div id="campus-facilities" className="campus-facility-workspace">
+    <div className="campus-toolbar"><label className="campus-field" htmlFor="campus-site">Owned site<select id="campus-site" value={siteId} onChange={event => setSiteId(event.target.value)} disabled={!view.sites.length}><option value="">{view.sites.length ? 'Choose a site to review' : 'Commission a site to begin'}</option>{siteId && !site && <option value={siteId}>Saved site is no longer present</option>}{view.sites.map(item => <option key={item.id} value={item.id}>{item.name} · {item.commissioned ? 'Commissioned' : 'Construction not complete'}</option>)}</select></label><span className={'campus-status' + (view.researched ? ' is-good' : '')}>{view.researched ? 'S5 researched' : 'S5 required'}</span>{site && <span className="campus-current-profile">Current: <strong>{profileName(site.active?.profile)}</strong>{site.active ? ' · since Week ' + site.active.activatedWeek : ''}</span>}</div>
     {!view.researched && <Notice title="Research Facility specialization (S5)">{view.researchReason ?? 'Research unlocks site profiles. Choose one, then pay for and complete its upgrade.'} <CampusLink panel="research" onOpenPanel={onOpenPanel}>Open research</CampusLink></Notice>}
-    {!site ? <div className="campus-empty"><Building2 size={32} aria-hidden="true" /><h3>{siteId ? 'Choose a site to continue.' : 'Open your first data center.'}</h3><p>{siteId ? 'That site is no longer available. Choose another site to continue.' : 'Build and open your own data center, then choose a site profile. Cloud rentals and hardware sold to customers do not count.'}</p><CampusLink panel="infrastructure" onOpenPanel={onOpenPanel}>Open Infrastructure</CampusLink></div> : <div className="campus-layout">
-      <div className="campus-stack">
-        <section className="campus-card" aria-labelledby="campus-profile-heading"><header className="campus-card-heading"><div><span className="campus-kicker">One profile at a time</span><h3 id="campus-profile-heading">Make the site fit the work.</h3><p>{site.name} · {profileName(site.active?.profile)}{site.active ? ' since Week ' + site.active.activatedWeek : ''}</p></div><Building2 size={22} aria-hidden="true" /></header><div className="campus-card-body">
-          <fieldset className="campus-choices"><legend>Choose an operating profile</legend>{view.profiles.map(profile => <label key={profile.profile} className={'campus-choice' + (chosen === profile.profile ? ' is-selected' : '')}><input type="radio" name="campus-operating-profile" value={profile.profile} checked={chosen === profile.profile} onChange={() => setDrafts(current => ({ ...current, [siteId]: profile.profile }))} disabled={!canAct} /><span><strong>{profile.name}</strong><span className="campus-choice-benefit">{profile.benefit}</span><span className="campus-choice-tradeoff"><b>Tradeoff</b> {profile.tradeoff}</span></span>{profile.profile === 'serving' ? <Leaf size={20} aria-hidden="true" /> : <Layers3 size={20} aria-hidden="true" />}</label>)}</fieldset>
-          {definition && <dl className="campus-facts campus-investment"><Fact label="Profile retrofit fee">{formatMoney(definition.purchaseCents)}</Fact><Fact label="Minimum construction time">{definition.requiredWeeks} weeks</Fact><Fact label="Infrastructure effort">{formatWorkPoints(definition.requiredStaff)} points</Fact><Fact label="Compute for testing">{formatUnits(definition.requiredWork)} CUw</Fact><Fact label="Memory needed">{formatUnits(definition.requiredMemory)} MU</Fact><Fact label="Fixed upkeep change">None from the profile</Fact></dl>}
-          {!site.commissioned && <Notice warning title="Commissioning required">Finish building and opening this site in Infrastructure before buying a profile upgrade.</Notice>}
-          <ActionControl game={game} payload={choice?.payload ?? null} label={site.active ? 'Fund replacement profile' : 'Fund site profile'} canAct={canAct} onQueue={onQueue} emptyReason="Choose a site and profile to see the cost and requirements." />
-          <p className="campus-copy">Starting the upgrade locks in your choice. Changing profiles later costs another upgrade. The current profile keeps working until its replacement is ready to start.</p>
-        </div></section>
-        {site.pending && <ProfileProject project={site.pending} {...props} />}
-        <section className="campus-card" aria-labelledby="campus-pools-heading"><header className="campus-card-heading"><div><h3 id="campus-pools-heading">What changes in this site?</h3><p>Compare today’s usable hardware with your chosen profile.</p></div><Server size={22} aria-hidden="true" /></header><div className="campus-card-body campus-stack">
-          {site.pools.length ? site.pools.map(pool => <PoolComparison key={pool.id} current={pool} proposed={choice?.proposedPools.find(item => item.id === pool.id)} chosen={chosen} />) : <Notice>Install compatible racks at this site to use a profile’s bonuses. Profiles do not add GPUs or connect cloud memory.</Notice>}
-          <p className="campus-copy">These limits show how much each job type could use. Training and serving share the same GPUs, so they still compete for capacity. Jobs also need compatible hardware, networking, and enough memory.</p>
-        </div></section>
+    {site?.pending && <div className="campus-persistent-status" role="status"><strong>{profileName(site.pending.profile)} · {site.pending.status === 'ready' ? 'activates Week ' + site.pending.readyWeek : site.pending.paused ? 'paused' : 'in progress'}</strong><span>{site.pending.lastBottleneck || 'The current profile stays active until the paid retrofit finishes.'}</span><button type="button" onClick={() => setSelectedView('progress')}>Review retrofit</button></div>}
+    {!site ? <div className="campus-empty"><Building2 size={28} aria-hidden="true" /><h3>{siteId || view.sites.length ? 'Choose a site to continue.' : 'Open your first data center.'}</h3><p>{siteId ? 'That site is no longer available. Choose another site to continue.' : view.sites.length ? 'Select one of your owned sites to inspect or change its profile.' : 'Build and open your own data center, then choose a site profile. Cloud rentals and hardware sold to customers do not count.'}</p><CampusLink panel="infrastructure" onOpenPanel={onOpenPanel}>Open Infrastructure</CampusLink></div> : <>
+      <WorkspaceTabs id={id} label="Site profile views" items={views} value={selectedView} onChange={setSelectedView} />
+      <div className="campus-facility-view-body">
+        <div {...panel('profile')}><section className="campus-profile-decision" aria-labelledby="campus-profile-heading"><div><h3 id="campus-profile-heading">Choose the work this site favors</h3><fieldset className="campus-choices"><legend>One operating profile at a time</legend>{view.profiles.map(profile => <label key={profile.profile} className={'campus-choice' + (chosen === profile.profile ? ' is-selected' : '')}><input type="radio" name="campus-operating-profile" value={profile.profile} checked={chosen === profile.profile} onChange={() => setDrafts(current => ({ ...current, [siteId]: profile.profile }))} disabled={!canAct} /><span><strong>{profile.name}</strong><span className="campus-choice-benefit">{profile.benefit}</span><span className="campus-choice-tradeoff"><b>Tradeoff</b> {profile.tradeoff}</span></span>{profile.profile === 'serving' ? <Leaf size={18} aria-hidden="true" /> : <Layers3 size={18} aria-hidden="true" />}</label>)}</fieldset></div>
+          <div><h3>Cost and requirements</h3>{definition && <dl className="campus-facts campus-investment"><Fact label="Profile retrofit fee">{formatMoney(definition.purchaseCents)}</Fact><Fact label="Minimum construction time">{definition.requiredWeeks} weeks</Fact><Fact label="Infrastructure effort">{formatWorkPoints(definition.requiredStaff)} points</Fact><Fact label="Compute for testing">{formatUnits(definition.requiredWork)} CUw</Fact><Fact label="Memory needed">{formatUnits(definition.requiredMemory)} MU</Fact><Fact label="Fixed upkeep change">None from the profile</Fact></dl>}<p className="campus-copy">Starting the upgrade locks in your choice. Changing profiles later costs another upgrade. The current profile keeps working until its replacement is ready.</p>{!site.commissioned && <Notice warning title="Commissioning required">Finish building and opening this site in Infrastructure before buying a profile upgrade.</Notice>}<button type="button" className="campus-view-link" onClick={() => setSelectedView('pools')}>Compare current and proposed hardware</button></div>
+          <footer className="campus-decision"><ActionControl game={game} payload={choice?.payload ?? null} label={site.active ? 'Fund replacement profile' : 'Fund site profile'} canAct={canAct} onQueue={onQueue} emptyReason="Choose a site and profile to see the cost and requirements." /></footer>
+        </section></div>
+        <div {...panel('pools')}><label className="campus-field campus-record-chooser" htmlFor={id + '-pool'}>Connected hardware pool<select id={id + '-pool'} value={pool?.id ?? poolId ?? ''} onChange={event => setPoolSelections(previous => ({ ...previous, [siteId]: event.target.value }))}>{!site.pools.length && <option value="">No compatible installed pools</option>}{poolId && !pool && <option value={poolId}>Selected pool unavailable</option>}{site.pools.map(item => <option key={item.id} value={item.id}>{item.name} · {item.rackCount} racks</option>)}</select></label>{pool ? <PoolComparison current={pool} proposed={choice?.proposedPools.find(item => item.id === pool.id)} chosen={chosen} /> : <Notice>{poolId ? 'This exact pool is no longer available. Choose another pool to compare.' : 'Install compatible racks at this site to use a profile’s bonuses. Profiles do not add GPUs or connect cloud memory.'}</Notice>}<p className="campus-copy">These limits show what each job type could use. Training and serving share the same GPUs. Jobs still need compatible hardware, networking, and enough memory.</p></div>
+        <div {...panel('progress')}>{site.pending ? <ProfileProject key={site.pending.id} project={site.pending} {...props} /> : <p className="campus-empty-note">No site retrofit is in progress. Choose a profile to start a separately paid upgrade.</p>}</div>
+        <div {...panel('operations')}><SiteOperatingFacts site={site} {...props} /></div>
+        <div {...panel('history')}><label className="campus-field campus-record-chooser" htmlFor={id + '-history'}>Paid site profile<select id={id + '-history'} value={record?.id ?? historyId ?? ''} onChange={event => setHistorySelections(previous => ({ ...previous, [siteId]: event.target.value }))}>{!history.length && <option value="">No paid profile history</option>}{historyId && !record && <option value={historyId}>Selected profile unavailable</option>}{history.map(item => <option key={item.id} value={item.id}>{profileName(item.profile)} · funded Week {item.startedWeek} · {item.status}</option>)}</select></label>{record ? <section className="campus-card campus-profile-record" data-profile-id={record.id}><header className="campus-card-heading"><h3>{profileName(record.profile)}</h3><span className="campus-status">{record.status === 'active' ? 'Current profile' : record.status}</span></header><div className="campus-card-body"><dl className="campus-facts"><Fact label="Funded">Week {record.startedWeek}</Fact><Fact label="Active from">{record.activatedWeek === null ? 'Not activated' : 'Week ' + record.activatedWeek}</Fact><Fact label="Retired">{record.retiredWeek === null ? '—' : 'Week ' + record.retiredWeek}</Fact><Fact label="Retrofit payment">{formatMoney(record.purchaseCents)}</Fact><Fact label="Infrastructure work completed">{formatWorkPoints(record.completedStaff)} points</Fact><Fact label="Testing work completed">{formatUnits(record.completedWork)} CUw</Fact></dl><p className="campus-evidence-id">{record.id}</p></div></section> : <p className="campus-empty-note" role="status">{historyId ? 'This exact paid profile is unavailable. Choose another record.' : 'Completed site profiles and their paid history will appear here.'}</p>}</div>
       </div>
-      <aside className="campus-stack" aria-label="Site operations and upgrade history"><SiteOperatingFacts site={site} {...props} />
-        {site.active && <section className="campus-card"><header className="campus-card-heading"><div><span className="campus-kicker">Commissioned profile</span><h3>{profileName(site.active.profile)}</h3></div><CheckCircle2 size={22} aria-hidden="true" /></header><div className="campus-card-body"><dl className="campus-facts"><Fact label="Active since">Week {site.active.activatedWeek}</Fact><Fact label="Retrofit payment">{formatMoney(site.active.purchaseCents)}</Fact><Fact label="Infrastructure work completed">{formatWorkPoints(site.active.completedStaff)} points</Fact><Fact label="Testing work completed">{formatUnits(site.active.completedWork)} CUw</Fact></dl><p className="campus-evidence-id">{site.active.id}</p></div></section>}
-        {history.length > 0 && <details className="campus-details campus-history"><summary>Previous profiles ({history.length})</summary>{history.map(item => <article key={item.id}><h4>{profileName(item.profile)}</h4><p>{formatMoney(item.purchaseCents)} paid · active Week {item.activatedWeek ?? '—'}{item.retiredWeek !== null ? '–' + item.retiredWeek : ''}</p><span className="campus-evidence-id">{item.id}</span></article>)}</details>}
-      </aside>
-    </div>}
+    </>}
   </div>;
 }
 
@@ -163,13 +159,14 @@ const RetainedSilicon = memo(function RetainedSilicon(props: StudioCampusProps) 
 }, retainedCampusPropsEqual);
 
 function CampusContent(props: StudioCampusProps) {
-  const [tab, setTab] = useState<'facilities' | 'silicon'>('facilities');
+  const [tab, setTab] = useState<'facilities' | 'silicon' | 'expansion'>('facilities');
   const commissioned = Object.values(props.game.slices.compute.facilities).filter(site => site.companyId === props.game.playerCompanyId && site.status === 'active').length;
-  return <section id="campus" className="campus-workspace" aria-label="Campus workspace">
-    <div className="campus-intro"><div><span className="campus-kicker">Your hardware campus</span><h2>Build around the work that matters.</h2><p>Upgrade your data center or design a better chip. Compare the benefits, drawbacks, costs, and work before you start.</p><span className={'campus-status' + (commissioned ? ' is-good' : '')}>{commissioned ? commissioned + ' commissioned owned site' + (commissioned === 1 ? '' : 's') : 'Your Campus room appears when your first data center opens'}</span></div>{commissioned > 0 && <Image unoptimized className="campus-intro-art" src="/studio/campus-room-night.webp" width={1536} height={1024} loading="lazy" alt="" aria-hidden="true" />}</div>
-    <div className="campus-tabs" role="group" aria-label="Campus workspaces"><button type="button" aria-pressed={tab === 'facilities'} aria-controls="campus-facility-panel" onClick={() => setTab('facilities')}><Building2 size={16} aria-hidden="true" /> Site profiles</button><button type="button" aria-pressed={tab === 'silicon'} aria-controls="campus-silicon-panel" onClick={() => setTab('silicon')}><Cpu size={16} aria-hidden="true" /> Gen 2 silicon</button></div>
+  return <section id="campus" className="campus-workspace campus-desktop-workspace" data-campus-view={tab} aria-label="Campus workspace">
+    <header className="campus-compact-heading"><h2>Hardware campus</h2><span className={'campus-status' + (commissioned ? ' is-good' : '')}>{commissioned ? commissioned + ' commissioned owned site' + (commissioned === 1 ? '' : 's') : 'Commission your first owned data center to use site profiles'}</span></header>
+    <div className="campus-tabs" role="group" aria-label="Campus workspaces"><button type="button" aria-pressed={tab === 'facilities'} aria-controls="campus-facility-panel" onClick={() => setTab('facilities')}><Building2 size={16} aria-hidden="true" /> Site profiles</button><button type="button" aria-pressed={tab === 'silicon'} aria-controls="campus-silicon-panel" onClick={() => setTab('silicon')}><Cpu size={16} aria-hidden="true" /> Gen 2 silicon</button><button type="button" aria-pressed={tab === 'expansion'} aria-controls="campus-expansion-panel" onClick={() => setTab('expansion')}><MapPin size={16} aria-hidden="true" /> Expansion map</button></div>
     <div id="campus-facility-panel" hidden={tab !== 'facilities'}><RetainedFacilities {...props} active={tab === 'facilities'} /></div>
     <div id="campus-silicon-panel" hidden={tab !== 'silicon'}><RetainedSilicon {...props} active={tab === 'silicon'} /></div>
+    <div id="campus-expansion-panel" hidden={tab !== 'expansion'}>{tab === 'expansion' && <RegionalExpansionMap {...props} />}</div>
   </section>;
 }
 

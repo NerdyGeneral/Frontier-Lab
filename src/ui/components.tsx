@@ -65,6 +65,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'rename_company': return 'Rename company to “' + payload.name + '”';
     case 'allocate_compute': return 'Change compute allocation';
     case 'specialize_staff': return 'Choose career specialty';
+    case 'specialize_team': return 'Choose team specialization';
     case 'hire_staff': return 'Hire ' + ROLE_LABELS[payload.role].toLowerCase() + ' staff';
     case 'dismiss_staff': return 'Dismiss employee';
     case 'assign_founder': return 'Change founder assignments';
@@ -128,6 +129,8 @@ export function commandLabel(payload: CommandPayload): string {
     case 'set_chip_project_paused': return payload.paused ? 'Pause chip project' : 'Resume chip project';
     case 'order_chip_batch': return 'Order custom chip production';
     case 'accept_hardware_order': return 'Accept accelerator order';
+    case 'sell_rack_to_rival': return 'Offer rack to rival';
+    case 'license_research_to_rival': return 'License discovery';
     case 'install_fast_fabric': return 'Install fast fabric';
     case 'set_fabric_paused': return payload.paused ? 'Pause fabric installation' : 'Resume fabric installation';
   }
@@ -157,6 +160,7 @@ function actionKey(payload: CommandPayload): string {
     case 'requalify_assurance_contract': case 'cancel_assurance_contract': return payload.kind + ':' + payload.contractId;
     case 'hire_staff': return payload.kind + ':' + payload.role;
     case 'specialize_staff': return payload.kind + ':' + payload.staffId + ':' + payload.specialty;
+    case 'specialize_team': return payload.kind + ':' + payload.role + ':' + payload.path;
     case 'dismiss_staff':
     case 'set_staff_allocation': return payload.kind + ':' + payload.staffId;
     case 'prepare_data':
@@ -208,6 +212,8 @@ function actionKey(payload: CommandPayload): string {
     case 'set_chip_project_paused': return payload.kind + ':' + payload.designId;
     case 'order_chip_batch': return payload.kind + ':' + payload.designId + ':' + payload.location + ':' + (payload.foundry ?? 'standard');
     case 'accept_hardware_order': return payload.kind + ':' + payload.buyerId;
+    case 'sell_rack_to_rival': return payload.kind + ':' + payload.rackId;
+    case 'license_research_to_rival': return payload.kind + ':' + payload.projectId;
     case 'install_fast_fabric': return payload.kind + ':' + payload.location;
     case 'set_fabric_paused': return payload.kind + ':' + payload.fabricId;
     default: return payload.kind;

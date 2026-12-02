@@ -88,3 +88,7 @@
 .staff-career-paths h4, .staff-career-paths p { margin: 0; }
 .staff-career-paths > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px; border: 1px solid var(--fl-line); border-radius: 8px; }
 .staff-career-paths > div > span { color: var(--fl-muted); font-size: 13px; }
+.staff-team-specialization { margin-block: 14px; }
+.staff-team-specialization h3 { margin: 0; }
+.staff-team-progress { display: grid; gap: 6px; font-size: 14px; }
+.staff-team-progress progress { width: 100%; height: 6px; accent-color: var(--fl-accent); }

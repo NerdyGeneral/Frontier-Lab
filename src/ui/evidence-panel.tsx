@@ -6,6 +6,7 @@ import { formatUnits } from '../core/math';
 import { getEvidenceCheckView } from '../modules/retrieval-evidence';
 import { ActionControl, Metric, Metrics } from './components';
 import type { PanelProps } from './panels';
+import { ProductControlSection } from './product-control-section';
 
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 const count = (value: number) => value.toLocaleString('en-US');
@@ -13,7 +14,7 @@ const count = (value: number) => value.toLocaleString('en-US');
 export function EvidencePanel({ game, canAct, onQueue, productId }: PanelProps & { productId: string }) {
   const view = getEvidenceCheckView(game, productId), installation = view.installation, usage = view.usage;
   const needsRollout = !installation || installation.status === 'active' && !view.capturedInputsMatch;
-  return <details className="inline-details"><summary>Evidence links and withheld answers</summary>
+  return <ProductControlSection className="inline-details" title="Evidence links and withheld answers">
     <p className="small-note">Check answers against this product’s documents. If the sources do not support an answer, the model asks for clarification or withholds it. A citation can still be wrong, and these checks do not improve the model itself.</p>
     <p className="small-note">{view.status}</p>
     {!view.researched ? <p className="planned-note">Research Evidence links (R6A), then install the checker for an active document index.</p> : <>
@@ -42,10 +43,10 @@ export function EvidencePanel({ game, canAct, onQueue, productId }: PanelProps &
       <Metric label="Source freshness when checked">{percent(usage.freshnessBps)}</Metric>
       <Metric label="Estimated source support">{percent(usage.supportBps)}</Metric>
     </Metrics><p className="small-note">Only completed requests count here. The checking work is already included in this product’s compute use and GPU bill.</p></div>}
-    <details className="inline-details"><summary>Checking costs and customer tradeoffs</summary>
+    <ProductControlSection className="inline-details" title="Checking costs and customer tradeoffs">
       <p className="small-note">Installation requires 20 Design points and one development CUw. Each enabled query then adds 0.00002 CUw after routing and caching. Data upkeep, model inference, session memory, and index memory still apply.</p>
       <p className="small-note">Support depends on the installed evidence’s quality, document coverage, and actual upkeep freshness. Withholding reduces confidently wrong outputs but also leaves customers without answers. It adds up to {EVIDENCE_LINKS.maximumWithheldChurnBps / 100} percentage points of customer loss at renewal, scaled by the withheld share. A good trust week needs at least {EVIDENCE_LINKS.trustSupportFloorBps / 100}% of completed checks to have source support, alongside the normal service and reliability checks.</p>
       <p className="small-note">Completed subscription requests are billed under the product’s terms, including requests that end in clarification. Unsupported answers earn no extra success payment. Replacing the model or document index means installing a new checker. Existing private deployments and customer-hosted licenses keep their agreed terms.</p>
-    </details>
-  </details>;
+    </ProductControlSection>
+  </ProductControlSection>;
 }

@@ -224,6 +224,13 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       if (quote.upfrontCostCents + Math.max(0, quote.weeklyCostDeltaCents) * 8 > financial.budget) return false;
       action = payload; activity = label; return true;
     };
+    const incomingRack = Object.values(state.slices.compute.racks).find(rack => rack.companyId === company.id && rack.status === 'inventory'
+      && state.slices.compute.rivalRackSales?.[rack.id]?.settled);
+    if (incomingRack) {
+      const hasOperationsStaff = Object.values(state.slices.company.staff).some(member => member.companyId === company.id && member.role === 'infrastructure');
+      if (!hasOperationsStaff) propose({ kind: 'hire_staff', role: 'infrastructure' }, 'Hired operations staff to commission a purchased accelerator rack.');
+      if (hasOperationsStaff) propose({ kind: 'install_rack', rackId: incomingRack.id }, 'Started installation of a rack purchased from another lab.');
+    }
     const pressure = offers.filter(product => product.status === 'active').reduce((sum, product) => {
       const demand = productDemand(state, product, ctx.content, ctx.week + 1); return sum + demand.paidWork + demand.trialWork;
     }, 0);
@@ -244,7 +251,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     const needsCapacity = campaign.tactics ? failing || pressure > fleet.allocation.serving * 0.95
       || fleet.allocation.research < minimumResearch || fleet.allocation.development < minimumDevelopment : failing || desiredServing > fleet.allocation.serving;
     const plannedCapacity = desiredServing + minimumResearch + minimumDevelopment;
-    if (needsCapacity && plannedCapacity <= fleet.cloudCU + fleet.ownedCU) {
+    if (!action && needsCapacity && plannedCapacity <= fleet.cloudCU + fleet.ownedCU) {
       const remaining = fleet.cloudCU + fleet.ownedCU - desiredServing;
       const research = campaign.tactics ? Math.max(minimumResearch, Math.min(fleet.allocation.research, remaining - minimumDevelopment)) : Math.min(fleet.allocation.research, remaining);
       // Preserve the engineering budget, including a floor for already-paid

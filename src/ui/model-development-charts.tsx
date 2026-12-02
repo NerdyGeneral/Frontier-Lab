@@ -1,10 +1,11 @@
 'use client';
 
 import { useId, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { SCORE_SCALE, type GameState, type ModelVersion } from '../contracts/types';
 import { getModelDevelopmentRows, type DevelopmentMetricRow } from '../modules/model-development';
 import { modelProfileLabel } from './model-profile';
+import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 
 const score = (bps: number) => String(bps / SCORE_SCALE);
 const signed = (bps: number) => bps === 0 ? '0' : (bps > 0 ? '+' : '−') + score(Math.abs(bps));
@@ -47,14 +48,20 @@ function SkillPlotRow({ row }: { row: DevelopmentMetricRow }) {
   </li>;
 }
 
-export function TrainingForecastChart({ rows, baselineLabel = 'Starting score' }: {
+export function TrainingForecastChart({ rows, baselineLabel = 'Starting score', compact = false }: {
   rows: readonly DevelopmentMetricRow[];
   baselineLabel?: string;
+  compact?: boolean;
 }) {
   const title = useId();
-  return <section className="mdc-figure mdc-forecast" aria-labelledby={title}>
+  return <section className={'mdc-figure mdc-forecast' + (compact ? ' mdc-compact-forecast' : '')} aria-labelledby={title}>
     <header className="mdc-chart-head"><h3 id={title}>Expected skill changes</h3><span className="mdc-units">0–100</span></header>
-    {rows.length ? <>
+    {rows.length ? compact ? <table className="mdc-forecast-table"><caption className="visually-hidden">{baselineLabel} and expected skills after training, on a 0–100 scale.</caption>
+      <thead><tr><th scope="col">Skill</th><th scope="col">Start</th><th scope="col">Expected</th><th scope="col">Change</th></tr></thead>
+      <tbody>{rows.map(row => { const low = row.minBps - row.currentBps, high = row.maxBps - row.currentBps; return <tr key={row.id} className="mdc-skill-row" data-change={changeTone(row)}>
+        <th scope="row">{row.label}{row.lowerIsBetter && <small>Lower is better</small>}</th><td>{score(row.currentBps)}</td><td><strong>{scoreRange(row)}</strong></td><td className="mdc-delta">{low === 0 && high === 0 ? 'No change' : changeRange(low, high)}</td>
+      </tr>; })}</tbody>
+    </table> : <>
       <div className="mdc-legend" aria-hidden="true">
         <span><i className="mdc-key-start" />{baselineLabel}</span>
         <span><i className="mdc-key-range" />Forecast range</span>
@@ -121,9 +128,14 @@ function HistoryLine({ series }: { series: readonly SavedPoint[] }) {
   </div>;
 }
 
-export function ModelVersionHistoryChart({ game, model }: { game: GameState; model: ModelVersion }) {
-  const title = useId(), skillInput = useId();
+type ModelHistoryView = 'trend' | 'changes' | 'versions' | 'record';
+const VERSION_PAGE_SIZE = 8;
+
+export function ModelVersionHistoryChart({ game, model, trainingRecord }: { game: GameState; model: ModelVersion; trainingRecord?: ReactNode }) {
+  const title = useId(), skillInput = useId(), viewId = useId();
   const [selectedSkill, setSelectedSkill] = useState<DevelopmentMetricRow['id'] | null>(null);
+  const [chosenView, setChosenView] = useState<ModelHistoryView>('trend');
+  const [versionPages, setVersionPages] = useState<Record<string, number>>({});
   const lineage = savedLineage(game, model), previous = lineage.at(-2);
   const run = model.trainingRunId ? game.slices.models.trainingRuns[model.trainingRunId] : undefined;
   const kind = run?.plan?.kind;
@@ -139,14 +151,23 @@ export function ModelVersionHistoryChart({ game, model }: { game: GameState; mod
     return { version, scoreBps: saved?.minBps ?? current };
   });
   const plotted = series.slice(-8);
+  const views: { id: ModelHistoryView; label: string }[] = previous
+    ? [{ id: 'trend', label: 'Trend' }, { id: 'changes', label: 'Skill changes' }, { id: 'versions', label: 'Versions' }]
+    : [{ id: 'trend', label: 'Recorded scores' }];
+  if (trainingRecord) views.push({ id: 'record', label: 'Training record' });
+  const view = views.some(item => item.id === chosenView) ? chosenView : 'trend';
+  const page = Math.min(versionPages[model.id] ?? 0, Math.max(0, Math.ceil(series.length / VERSION_PAGE_SIZE) - 1));
+  const versionRows = [...series].reverse().slice(page * VERSION_PAGE_SIZE, (page + 1) * VERSION_PAGE_SIZE);
   return <section className="mdc-figure mdc-history" aria-labelledby={title}>
     <header className="mdc-chart-head"><h3 id={title}>Version history</h3><span className="mdc-units">{lineage.length} saved {lineage.length === 1 ? 'version' : 'versions'}</span></header>
-    {previous ? <>
-      <div className="mdc-history-controls"><label htmlFor={skillInput}>Show skill</label>
+    {views.length > 1 && <WorkspaceTabs id={viewId} label="Model history views" items={views} value={view} onChange={setChosenView} />}
+    {previous && <div className="mdc-history-controls" hidden={view !== 'trend' && view !== 'versions'}><label htmlFor={skillInput}>Show skill</label>
         <select id={skillInput} value={metric.id} onChange={event => setSelectedSkill(event.target.value as DevelopmentMetricRow['id'])}>
           {rows.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
         </select>
-      </div>
+      </div>}
+    <div className="mdc-history-view" id={viewId + '-panel-trend'} role={views.length > 1 ? 'tabpanel' : undefined} aria-labelledby={views.length > 1 ? viewId + '-tab-trend' : undefined} hidden={view !== 'trend'}>
+    {previous ? <>
       <div className="mdc-history-reading"><strong>{score(current)}<small> / 100</small></strong>
         <span data-change={changeTone(metric)}>
           {delta === 0 ? 'Unchanged' : signed(delta) + ' points'} from {previous.name}{metric.lowerIsBetter ? ' · Lower is better' : ''}
@@ -154,22 +175,31 @@ export function ModelVersionHistoryChart({ game, model }: { game: GameState; mod
       </div>
       <HistoryLine series={plotted} />
       <p className="mdc-caption">{plotted.length < lineage.length ? 'Last ' + plotted.length + ' versions' : 'Saved versions'} in this branch, oldest to newest.</p>
-      <details className="mdc-details"><summary>Skill changes from {previous.name}</summary>
+    </> : <>
+      <SavedScoreBars rows={rows} modelName={model.name} />
+      <p className="mdc-caption">{model.name} is the first recorded version of this branch. A follow-up run will add a version to compare.</p>
+    </>}
+    </div>
+    {previous && <>
+      <div className="mdc-history-view mdc-details" id={viewId + '-panel-changes'} role="tabpanel" aria-labelledby={viewId + '-tab-changes'} hidden={view !== 'changes'}>
+        <h4>Skill changes from {previous.name}</h4>
         <table><caption className="visually-hidden">Saved scores in {previous.name} and {model.name}</caption>
           <thead><tr><th scope="col">Skill</th><th scope="col">Previous</th><th scope="col">Current</th><th scope="col">Change</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.id}><th scope="row">{row.label}{row.lowerIsBetter && <small>Lower is better</small>}</th>
             <td>{score(row.currentBps)}</td><td>{score(row.minBps)}</td><td data-change={changeTone(row)}>{signed(row.minBps - row.currentBps)}</td></tr>)}</tbody>
         </table>
-      </details>
-      <details className="mdc-details"><summary>Version scores for {metric.label.toLowerCase()}</summary>
+      </div>
+      <div className="mdc-history-view mdc-details" id={viewId + '-panel-versions'} role="tabpanel" aria-labelledby={viewId + '-tab-versions'} hidden={view !== 'versions'}>
+        <h4>Version scores for {metric.label.toLowerCase()}</h4>
+        <p className="mdc-caption">Newest saved versions first. Only this model’s branch is included.</p>
+        <WorkspacePager label="Saved model versions" page={page} count={series.length} size={VERSION_PAGE_SIZE}
+          onChange={next => setVersionPages(previous => ({ ...previous, [model.id]: next }))} />
         <table><caption className="visually-hidden">{metric.label} by saved version</caption>
           <thead><tr><th scope="col">Version</th><th scope="col">Profile</th><th scope="col">Week</th><th scope="col">Score</th></tr></thead>
-          <tbody>{series.map(({ version, scoreBps }) => <tr key={version.id}><th scope="row">{version.name}</th><td>{modelProfileLabel(version)}</td><td>{version.createdWeek ?? '—'}</td><td>{score(scoreBps)}</td></tr>)}</tbody>
+          <tbody>{versionRows.map(({ version, scoreBps }) => <tr key={version.id}><th scope="row">{version.name}</th><td>{modelProfileLabel(version)}</td><td>{version.createdWeek ?? '—'}</td><td>{score(scoreBps)}</td></tr>)}</tbody>
         </table>
-      </details>
-    </> : <>
-      <SavedScoreBars rows={rows} modelName={model.name} />
-      <p className="mdc-caption">{model.name} is the first recorded version of this branch. A follow-up run will add a version to compare.</p>
+      </div>
     </>}
+    {trainingRecord && <div className="mdc-history-view" id={viewId + '-panel-record'} role="tabpanel" aria-labelledby={viewId + '-tab-record'} hidden={view !== 'record'}>{trainingRecord}</div>}
   </section>;
 }

@@ -1,4 +1,5 @@
 import { CONTENT } from '../content/catalog';
+import { getRegionalSiteTerms } from '../content/facility-regions';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { ComputePool, GameContent, GameState, HardwareDefinition, HardwareRack, StaffGrant, WorkCategory } from '../contracts/types';
 import type { WorkloadCompatibility } from '../contracts/wave4-hardware';
@@ -14,6 +15,15 @@ const installed = (rack: HardwareRack) => rack.status === 'installed' || rack.st
 
 export function infrastructureOperationsId(companyId: string): string { return `infrastructure:${companyId}:operations`; }
 
+export function getSiteOperatingStaff(installedCU: number, content: GameContent): number {
+  const { siteBaseStaff, siteStaffPer16CU } = content.infrastructure;
+  return checkedAdd(siteBaseStaff, mulDiv(installedCU, siteStaffPer16CU, 16 * RESOURCE_SCALE));
+}
+
+export function getResourceCoverage(available: number, demand: number): number {
+  return demand ? Math.min(RESOURCE_SCALE, mulDiv(available, RESOURCE_SCALE, demand)) : RESOURCE_SCALE;
+}
+
 export function getRackCapacity(rack: HardwareRack, content: GameContent = CONTENT): number {
   return rack.usableCU ?? content.infrastructure.rackCU;
 }
@@ -26,7 +36,8 @@ export function getRackHardware(state: Readonly<GameState>, rack: HardwareRack, 
     return standard;
   }
   const design = state.slices.compute.chipDesigns?.[rack.chipDesignId];
-  if (!design || design.companyId !== rack.companyId || design.status !== 'validated') throw new Error('Custom rack has no qualified owned chip design.');
+  const originalOwner = state.slices.compute.rivalRackSales?.[rack.id]?.sellerId ?? rack.companyId;
+  if (!design || design.companyId !== originalOwner || design.status !== 'validated') throw new Error('Custom rack has no qualified owned chip design.');
   const values = chipDesignValues(design);
   return { id: rack.hardwareId, name: design.name, purchaseCentsPerCU: values.purchaseCentsPerCU,
     cloudCentsPerCUWeek: 0, variableCentsPerCUw: values.variableCentsPerCUw,
@@ -64,7 +75,7 @@ export function getInfrastructureOperatingStaff(state: Readonly<GameState>, comp
   for (const site of Object.values(state.slices.compute.facilities)) {
     if (site.companyId !== companyId || site.status !== 'active') continue;
     const siteCU = racks.filter(rack => rack.location === site.id).reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack, content)), 0);
-    required = checkedAdd(required, checkedAdd(c.siteBaseStaff, mulDiv(siteCU, c.siteStaffPer16CU, 16 * RESOURCE_SCALE)));
+    required = checkedAdd(required, getSiteOperatingStaff(siteCU, content));
   }
   for (const fabric of Object.values(state.slices.compute.fabricProjects ?? {})) {
     if (fabric.companyId === companyId && fabric.status === 'active') required = checkedAdd(required, CHIP_RULES.fabricOperatingStaff);
@@ -80,23 +91,23 @@ function operatingCoverage(state: Readonly<GameState>, companyId: string, conten
     ? getWorkforce(state, companyId).capacity.infrastructure
     : staffGrants.find(grant => grant.requestId === infrastructureOperationsId(companyId))?.grants
       .find(grant => grant.role === 'infrastructure')?.staffWeeks ?? 0;
-  return Math.min(RESOURCE_SCALE, mulDiv(available, RESOURCE_SCALE, required));
+  return getResourceCoverage(available, required);
 }
 
 /** Power/cooling apply to nonparked racks, independently of staff coverage. */
 export function getSiteEnvelope(state: Readonly<GameState>, facilityId: string, content: GameContent = CONTENT) {
-  const c = content.infrastructure;
   const racks = Object.values(state.slices.compute.racks).filter(rack => rack.location === facilityId && rack.status === 'installed');
   const powerDemand = racks.reduce((sum, rack) => {
     const hardware = getRackHardware(state, rack, content);
     return checkedAdd(sum, mulDiv(getRackCapacity(rack, content), toUnits(hardware.powerPerCU), RESOURCE_SCALE));
   }, 0);
   const coolingDemand = powerDemand;
-  const companyId = state.slices.compute.facilities[facilityId]?.companyId;
+  const site = state.slices.compute.facilities[facilityId], companyId = site?.companyId;
+  const terms = getRegionalSiteTerms(content.infrastructure, site?.region);
   const extensions = companyId ? getActiveFacilityRetrofitEffects(state, companyId, facilityId) : null;
-  const powerLimit = Math.max(c.sitePowerUnits, extensions?.powerUnits ?? 0), coolingLimit = Math.max(c.siteCoolingUnits, extensions?.coolingUnits ?? 0);
-  const powerCoverage = powerDemand ? Math.min(RESOURCE_SCALE, mulDiv(powerLimit, RESOURCE_SCALE, powerDemand)) : RESOURCE_SCALE;
-  const coolingCoverage = coolingDemand ? Math.min(RESOURCE_SCALE, mulDiv(coolingLimit, RESOURCE_SCALE, coolingDemand)) : RESOURCE_SCALE;
+  const powerLimit = Math.max(terms.powerUnits, extensions?.powerUnits ?? 0), coolingLimit = Math.max(terms.coolingUnits, extensions?.coolingUnits ?? 0);
+  const powerCoverage = getResourceCoverage(powerLimit, powerDemand);
+  const coolingCoverage = getResourceCoverage(coolingLimit, coolingDemand);
   return { powerDemand, coolingDemand, powerLimit, coolingLimit, powerCoverage, coolingCoverage };
 }
 
@@ -236,7 +247,7 @@ export function getInfrastructureBaseCost(state: Readonly<GameState>, companyId 
     if (fabric.companyId === companyId && fabric.status === 'active') cost = checkedAdd(cost, CHIP_RULES.fabricFixedCentsPerWeek);
   }
   for (const site of Object.values(state.slices.compute.facilities)) {
-    if (site.companyId === companyId && site.status === 'active') cost = checkedAdd(cost, c.siteFixedCentsPerWeek);
+    if (site.companyId === companyId && site.status === 'active') cost = checkedAdd(cost, getRegionalSiteTerms(c, site.region).fixedCentsPerWeek);
   }
   cost = checkedAdd(cost, getActiveFacilityRetrofitEffects(state, companyId).weeklyCents);
   return cost;

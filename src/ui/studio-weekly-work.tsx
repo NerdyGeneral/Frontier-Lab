@@ -6,7 +6,7 @@ import type { GameState } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import type { StudioProject } from '../core/studio';
 import { STAFF_ROLES } from '../modules/workforce';
-import { careerOutput } from '../modules/staff-careers';
+import { careerOutput, getEmployeeTeamSpecialty } from '../modules/staff-careers';
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 
 interface WeeklyWorkProps {
@@ -84,7 +84,7 @@ export function StudioDeskContribution({ game }: { game: GameState }) {
   const role = employee?.role ?? focus;
   const career = employee?.career;
   const settledExperience = career && career.earnedWeek === game.week ? career.experience - career.lastEarned : career?.experience;
-  const amount = employee ? careerOutput(employee, settledExperience)[role] : founder[focus];
+  const amount = employee ? careerOutput(employee, settledExperience, getEmployeeTeamSpecialty(game, employee))[role] : founder[focus];
   const name = employee ? CONTENT.staff.find(item => item.id === role)!.name : 'Founder';
   const desk = employee ? role === 'ml' ? 'lab' : 'team' : 'founder';
   return <div key={game.week} className={'studio-desk-gain from-' + desk} aria-hidden="true">

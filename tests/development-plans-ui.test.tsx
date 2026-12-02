@@ -18,6 +18,7 @@ import { ActionControl, isQueued } from '../src/ui/components';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { CAREER_RANKS } from '../src/modules/staff-careers';
 import type { DevelopmentPlan } from '../src/contracts/development-plans';
+import { componentName, elements, find, invoke, retainedTrainingUi } from './helpers/retained-training-ui';
 
 const noAction = () => assert.fail('Rendering must not start work or advance time');
 const buttons = (html: string) => [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map(match => ({ attributes: match[1], text: match[2].replace(/<[^>]*>/g, '') }));
@@ -104,8 +105,21 @@ for (const action of ['pause', 'resume', 'revise', 'cancel'] as const) test(`que
   const before = canonicalStateHash(game);
   assert.ok(previewCommand(game, second).accepted);
   assert.ok(submitCommand(game, second, CONTENT, action + '-second').accepted);
-  const html = action === 'revise' ? renderToStaticMarkup(<DevelopmentPlanLimitEditor game={game} plan={plans[1]} canAct onQueue={noAction} />)
-    : renderToStaticMarkup(<DevelopmentPlanList game={game} canAct onQueue={noAction} filter="active" />);
+  let html: string;
+  if (action === 'revise') html = renderToStaticMarkup(<DevelopmentPlanLimitEditor game={game} plan={plans[1]} canAct onQueue={noAction} />);
+  else {
+    // The queue now renders one selected plan. Navigate to the exact second
+    // paid project before inspecting its command, preserving the old isolation check.
+    const ui = retainedTrainingUi(game);
+    const render = () => ui.render('development-plans-panel', 'DevelopmentPlanList', 'queue', { filter: 'active' });
+    let body = render();
+    invoke(find(body, element => element.type === 'button' && elements(element).some(node => node.type === 'strong' && node.props.children === plans[1].name)).props.onClick);
+    body = render();
+    const card = ui.renderElement('selected-plan', find(body, element => componentName(element) === 'PlanCard' && (element.props.plan as DevelopmentPlan).id === plans[1].id));
+    const control = find(card, element => componentName(element) === 'ActionControl' && (element.props.payload as CommandPayload).kind === second.kind);
+    assert.equal((control.props.payload as { planId: string }).planId, plans[1].id);
+    html = renderToStaticMarkup(control);
+  }
   const label = { pause: 'Pause plan', resume: 'Resume plan', revise: 'Save limits', cancel: 'Stop plan · keep outputs' }[action];
   const available = buttons(html).filter(button => button.text === label);
   assert.equal(available.length, 1, 'Only the unscheduled plan keeps its action label.');
@@ -137,7 +151,8 @@ test('running plan exposes one Run until a decision control and keeps paid stage
   const controls = buttons(html);
   assert.equal(controls.filter(button => button.text === 'Run until a decision').length, 1);
   assert.ok(controls.some(button => button.text === 'Pause plan'));
-  assert.ok(controls.some(button => button.text === 'Edit limits' && button.attributes.includes('aria-expanded="false"')));
+  assert.ok(controls.some(button => button.text === 'Edit limits' && button.attributes.includes('role="tab"')));
+  assert.match(html, /id="[^"]+-panel-plan"[^>]*hidden=""/, 'The builder remains mounted behind the Work queue.');
   assert.ok(controls.some(button => button.text === 'Stop plan · keep outputs'));
   assert.doesNotMatch(html, /development-plan-builder/);
   assert.equal(canonicalStateHash(game), before);
@@ -226,7 +241,7 @@ test('archived projects offer their saved evaluation, fall back to their exact m
     reviewReport: noAction, reviewResources: noAction, hireStaff: noAction, assignStaff: noAction };
   const render = () => renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><DevelopmentPlanList game={game} canAct onQueue={noAction} filter="complete" /></StudioTaskActionsProvider>);
   const report = render();
-  assert.match(report, /Archived project history \(1\)/); assert.match(report, /Review saved evaluation/);
+  assert.match(report, /aria-label="Archived project history"/); assert.doesNotMatch(report, /<details/); assert.match(report, /Review saved evaluation/);
   assert.doesNotMatch(report, /href="#models"|Review saved challenge report/);
   delete game.slices.models.reports[plan.reportId!];
   const model = render(); assert.match(model, /Review saved model/); assert.doesNotMatch(model, /Review saved evaluation|href="#models"/);
@@ -252,8 +267,9 @@ test('finished plan displays its actual evaluation and explicit release link wit
   const report = game.slices.models.reports[plan.reportId!], before = canonicalStateHash(game);
   const html = renderToStaticMarkup(<DevelopmentPlansPanel game={game} canAct onQueue={noAction} onRun={noAction} paused />);
   assert.match(html, /READY FOR YOUR DECISION/);
-  assert.ok(html.indexOf('READY FOR YOUR DECISION') < html.indexOf('development-plan-builder'), 'The latest completed result must precede the next-plan form.');
-  assert.match(html, /Plan another model/);
+  assert.match(html, /id="[^"]+-tab-history"[^>]*aria-selected="true"/, 'A completed project opens Saved results.');
+  assert.match(html, /id="[^"]+-panel-plan"[^>]*hidden=""/, 'The next-plan form stays mounted in its own workspace.');
+  assert.match(html, />Plan a model<\/button>/);
   assert.ok(html.includes(`${report.passedCases} / ${report.cases.length} held-out cases passed`));
   assert.match(html, /href="#models">Review model and report/);
   assert.match(html, /href="#product">Choose a release/);
@@ -274,7 +290,9 @@ test('challenge workbench keeps its stable panel id and exposes locked tiers wit
   assert.equal((html.match(/id="model-challenges"/g) ?? []).length, 1);
   assert.match(html, /No titles earned yet/); assert.match(html, /paid capability test/);
   const evaluations = buttons(html).filter(button => button.attributes.includes('data-studio-review="evaluate_model"'));
-  assert.equal(evaluations.length, 7); assert.ok(evaluations.every(button => button.attributes.includes('disabled')));
+  assert.equal(evaluations.length, 1); assert.ok(evaluations.every(button => button.attributes.includes('disabled')));
+  for (const id of ['challenge-applied-1', 'challenge-frontier-1', 'challenge-horizon-1', 'systems-cost-1', 'systems-memory-1', 'systems-retention-1', 'systems-verification-1']) assert.ok(html.includes('value="' + id + '"'));
+  assert.doesNotMatch(html, /<details\b/);
 });
 
 test('completed projects retain their own goal and route specialist releases without reading the current draft goal', () => {

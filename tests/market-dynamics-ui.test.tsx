@@ -6,7 +6,7 @@ import { RIVAL_TACTIC_RULES } from '../src/content/market-dynamics';
 import { createInitialState } from '../src/core/engine';
 import { initializeMarketOpportunities } from '../src/modules/market-opportunities';
 import { createRivalCampaign } from '../src/modules/rivals';
-import { MarketDynamicsPanel } from '../src/ui/market-dynamics-panel';
+import { MarketDynamicsPanel, RivalCampaignDetails } from '../src/ui/market-dynamics-panel';
 
 test('the market briefing exposes dates, demand limits and optional responses without hidden details', () => {
   const game = createInitialState(); initializeMarketOpportunities(game);
@@ -22,6 +22,15 @@ test('the market briefing exposes dates, demand limits and optional responses wi
   }
   assert.doesNotMatch(html, /<details|role="dialog"/);
   assert.doesNotMatch(html, /startingCash|reserveTarget/);
+  const rival = Object.values(game.slices.markets.rivals)[0];
+  rival.campaign!.lastDecision = 'Maintaining the current offer until the next improvement is affordable.';
+  rival.publicActivity = 'Current plan: dependable release. ' + rival.campaign!.lastDecision;
+  let activity = renderToStaticMarkup(<RivalCampaignDetails game={game} companyId={rival.companyId} />);
+  assert.equal(activity.split(rival.campaign!.lastDecision).length - 1, 1, 'A decision already contained in public activity appears once.');
+  assert.ok(activity.includes(rival.publicActivity), 'The fuller public activity retains its unique context.');
+  rival.campaign!.lastDecision = 'Funding a separate training run next week.';
+  activity = renderToStaticMarkup(<RivalCampaignDetails game={game} companyId={rival.companyId} />);
+  assert.ok(activity.includes(rival.campaign!.lastDecision) && activity.includes(rival.publicActivity), 'Different decisions and public activity both retain their facts.');
 });
 
 test('the market briefing does not reveal an unannounced future event or invent current demand', () => {

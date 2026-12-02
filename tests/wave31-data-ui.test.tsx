@@ -8,6 +8,8 @@ import { advanceWeek, canonicalStateHash, createInitialState, getGameView, submi
 import { formatMoney } from '../src/core/math';
 import { DataPanel } from '../src/ui/lab-panels';
 import { DataCatalog } from '../src/ui/data-catalog';
+import { SelectedPacket } from '../src/ui/data-workspace';
+import { getAvailableRoleCapacity } from '../src/modules/workforce';
 import { getUiCommandPreview } from '../src/ui/command-preview';
 import { StudioDataSelectionProvider, StudioTaskActionsProvider } from '../src/ui/studio-interaction-context';
 
@@ -38,7 +40,7 @@ test('W31-D01: the selected dataset retains its exact authoritative quote and on
     const quote = getUiCommandPreview(game, { kind: 'prepare_data', packetId: id }, CONTENT);
     assert.equal(quote.accepted, true);
     assert.match(html, /data-selected-packet="chosen-data"/);
-    assert.match(html, /<option value="chosen-data" selected="">Chosen dataset/);
+    assert.match(html, /data-data-choice="chosen-data" aria-pressed="true"/);
     assert.ok(textOnly(html).includes(quote.summary));
     if (quote.upfrontCostCents) assert.ok(textOnly(html).includes(formatMoney(quote.upfrontCostCents) + ' upfront'));
     assert.equal((html.match(/data-studio-review="prepare_data"/g) ?? []).length, 1);
@@ -73,7 +75,8 @@ test('W31-D03: scheduled, active and completed preparation show their actual dis
   assert.match(activeHtml, /Preparation in progress/);
   assert.match(activeHtml, /Selected dataset preparation progress/);
   assert.doesNotMatch(activeHtml, /Confirm to schedule preparation/);
-  assert.match(preparationButton(activeHtml), /disabled=""/);
+  assert.doesNotMatch(activeHtml, /data-studio-review="prepare_data"/);
+  assert.match(activeHtml, /data-studio-review="set_job_paused"/);
   const second = advanceWeek(first.state, CONTENT);
   assert.equal(second.accepted, true, second.reason?.message);
   const finishedHtml = render(second.state);
@@ -103,12 +106,13 @@ test('W31-D05: data tools and the catalog have direct entries with one purchase 
   assert.match(studio, /aria-label="Data workspace"/);
   assert.match(studio, /Data catalog · 14 sources/);
   assert.doesNotMatch(studio, /More data options/);
-  assert.match(studio, /<summary>Curate this dataset<\/summary>/);
+  assert.match(studio, />Improve<\/button>/);
+  assert.doesNotMatch(studio, /<details\b|<summary\b/);
   const catalog = renderToStaticMarkup(<DataCatalog game={game} catalogId={DATA_CATALOG[0].id} onSelect={noAction} canAct onQueue={noAction} />);
   assert.equal((catalog.match(/data-studio-review="buy_data"/g) ?? []).length, 1);
   for (const offer of DATA_CATALOG) assert.ok(textOnly(catalog).includes(offer.name), offer.name + ' is visible in the catalog');
   for (const html of [studio, classic]) {
-    assert.equal((html.match(/data-studio-review="curate_data"/g) ?? []).length, 1);
+    assert.equal((html.match(/data-studio-review="curate_data"/g) ?? []).length, 0, 'Quality tasks are a separate flat view');
     assert.equal((html.match(/data-studio-review="buy_data"/g) ?? []).length, 0, 'Purchases have their own direct catalog view');
     assert.match(html, /Data catalog · 14 sources/);
   }
@@ -146,7 +150,7 @@ test('W31-D07: a real stalled preparation describes the wait and keeps its recor
 test('W31-D08: researched cleanup stays reachable with only one unprepared dataset', () => {
   const game = createInitialState();
   game.slices.research.completedByCompany[game.playerCompanyId].push('R2A');
-  const html = render(game);
+  const html = renderToStaticMarkup(<SelectedPacket game={game} packet={game.slices.data.packets[CONTENT.starterData.id]} canAct onQueue={noAction} actions={actions} dataCapacity={getAvailableRoleCapacity(game, game.playerCompanyId, 'data')} selection={{ detail: 'quality', quality: 'deduplication', sourcePage: 0 }} onViews={noAction} />);
   assert.match(html, /Improve data quality/);
   assert.match(html, /Deduplication and processing cost/);
   assert.match(html, /Install deduplication system/);

@@ -1,5 +1,7 @@
 'use client';
 
+import { ProductControlSection, useProductControlSections } from './product-control-section';
+
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useMemo, useState } from 'react';
 import { CONTENT } from '../content/catalog';
@@ -69,7 +71,7 @@ function ScenarioDetails({ scenario, priorEarnedCents, horizonWeeks }: { scenari
       <Metric label="After extra rent and owned usage">{formatMoney(afterExtraCompute)}</Metric>
     </Metrics>
     <p className="small-note">This amount excludes existing cloud rent, staff pay, and fixed site costs. Extra cloud rent covers the full forecast period, even if the job finishes early. Count that rent once when several jobs share a plan. It continues until you change the reservation. Reducing rented compute lowers the bill; those savings are not job revenue.</p>
-    <details className="inline-details"><summary>Weekly delivery and cost details</summary>
+    <ProductControlSection className="inline-details" title={<>Weekly delivery and cost details</>}>
       <Metrics><Metric label="Cloud work share already within rent">{formatMoney(scenario.cloudWorkRentCents)}</Metric></Metrics>
       <p className="small-note">This is the job’s share of cloud rent you already pay. Usage costs are estimates before weekly rounding. The figures below cover remaining work only.</p>
       <div className="table-scroll"><table className="compact-table"><caption>{scenario.poolName}: conditional weekly delivery</caption><thead><tr><th>Week / pool</th><th>Requests</th><th>Physical GPU</th><th>Handling</th></tr></thead><tbody>
@@ -80,7 +82,7 @@ function ScenarioDetails({ scenario, priorEarnedCents, horizonWeeks }: { scenari
           <td>{formatWorkPoints(row.staffGranted)} / {formatWorkPoints(row.staffRequested)} points / week</td>
         </tr>)}
       </tbody></table></div>
-    </details>
+    </ProductControlSection>
   </>;
 }
 
@@ -92,6 +94,7 @@ type PlanningProps = PanelProps & {
 };
 
 export function BatchPlanningPanel({ options, poolId, onPoolChange, visible = true, game, canAct, onQueue }: PlanningProps) {
+  const flat = useProductControlSections();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<{ cloud: string; serving: string } | null>(null);
   const [comparison, setComparison] = useState<{ cloudCU: number; servingCU: number } | null>(null);
@@ -103,9 +106,9 @@ export function BatchPlanningPanel({ options, poolId, onPoolChange, visible = tr
   const cloudCU = comparison?.cloudCU ?? fleet.cloudCU, servingCU = comparison?.servingCU ?? fleet.allocation.serving;
   const changedInputs = parsedCloud !== cloudCU || parsedServing !== servingCU;
   const { jobId, productId, orderId, modelId, weeklyWorkCapCUw } = options;
-  const forecast = useMemo(() => open && visible ? getBatchPlacementForecast(game,
+  const forecast = useMemo(() => (flat || open) && visible ? getBatchPlacementForecast(game,
     { jobId, productId, orderId, modelId, weeklyWorkCapCUw, cloudCU, servingCU }, CONTENT) : null,
-  [open, visible, game, jobId, productId, orderId, modelId, weeklyWorkCapCUw, cloudCU, servingCU]);
+  [flat, open, visible, game, jobId, productId, orderId, modelId, weeklyWorkCapCUw, cloudCU, servingCU]);
   const selected = forecast?.scenarios.find(scenario => scenario.poolId === poolId) ?? forecast?.scenarios[0];
   const job = jobId ? game.slices.products.batchJobs?.[jobId] : undefined;
   const priorEarnedCents = job ? batchInvoiceAmount(job.terms, job.completedRequests) : 0;
@@ -113,7 +116,7 @@ export function BatchPlanningPanel({ options, poolId, onPoolChange, visible = tr
   const setCapacityDraft = (field: 'cloud' | 'serving', value: string) => setDraft(current => ({
     cloud: current?.cloud ?? unitsInput(fleet.cloudCU), serving: current?.serving ?? unitsInput(fleet.allocation.serving), [field]: value,
   }));
-  return <details className="inline-details" onToggle={event => setOpen(event.currentTarget.open)}><summary>Placement and cost forecast</summary>
+  return <ProductControlSection className="inline-details" onToggle={event => setOpen(event.currentTarget.open)} title={<>Placement and cost forecast</>}>
     <p className="small-note">See how a batch fits around current jobs, memory, and staff. Estimates assume those workloads stay the same. Comparing plans costs nothing.</p>
     <p className="small-note">Keep enough cash for weekly bills. This forecast assumes you can pay them throughout the job.</p>
     <label className="line-control" htmlFor={id + '-cloud'}>Total cloud reservation<span className="unit-input"><input id={id + '-cloud'} type="number" min="0" max={CONTENT.firstSale.maxCloudCU / U} step="1" value={cloudText} onChange={event => setCapacityDraft('cloud', event.target.value)} />CU</span></label>
@@ -151,9 +154,9 @@ export function BatchPlanningPanel({ options, poolId, onPoolChange, visible = tr
       {forecast.capacityPlanValid && !changedInputs && (cloudCU !== fleet.cloudCU || servingCU !== fleet.allocation.serving) && <ActionControl game={game}
         payload={{ kind: 'set_batch_capacity', cloudCU, servingCU }} label="Apply compared capacity" canAct={canAct} onQueue={onQueue} />}
       <p className="small-note">Apply capacity and GPU-pool changes separately. Capacity changes take effect next week and affect the whole company. Accept orders and resume paused jobs separately; other work can still use the same pool.</p>
-      <details className="inline-details"><summary>Forecast assumptions</summary><ul>{forecast.assumptions.map(assumption => <li key={assumption} className="small-note">{assumption}</li>)}</ul></details>
+      <ProductControlSection className="inline-details" title={<>Forecast assumptions</>}><ul>{forecast.assumptions.map(assumption => <li key={assumption} className="small-note">{assumption}</li>)}</ul></ProductControlSection>
     </>}
-  </details>;
+  </ProductControlSection>;
 }
 
 export function BatchJobPlanning({ job, visible, ...props }: PanelProps & { job: BatchJob; visible?: boolean }) {

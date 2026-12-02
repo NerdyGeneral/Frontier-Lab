@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, DomainModule, GameState, ResourceFrame, StaffMember, WorkRequest } from '../src/contracts/types';
-import { advanceWeek, submitCommand, validateState } from '../src/core/engine';
-import { getGameView } from '../src/core/selectors';
+import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
+import { getGameView, getKnownWeeklyBaseCost, getWeeklyBaseCost } from '../src/core/selectors';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { createCompanyModule } from '../src/modules/company';
 import { createComputeModule } from '../src/modules/compute';
@@ -131,4 +131,49 @@ test('a real starter-data job credits just the points the employee contributed',
   assert.equal(staff.career?.experience, Math.min(actual, careerOutput(staff).data));
   assert.equal(staff.career?.earnedWeek, game.week);
   assert.deepEqual(reload(game), game);
+});
+
+test('team specialization counts productive weeks once and settles either path through payroll and work grants', () => {
+  let game = withPassiveWorkforce(createPlayerOnlyState());
+  const owner = game.playerCompanyId;
+  const modules: DomainModule[] = [createCompanyModule(CONTENT), createComputeModule(CONTENT), {
+    id: 'team-project', owns: [], handlers: { reserve: () => ({ workRequests: [request(owner, 'team-work', 'data', 100)] }) },
+  }];
+  game = step(queue(game, { kind: 'hire_staff', role: 'data' }, 'team-a'), modules);
+  game = step(queue(game, { kind: 'hire_staff', role: 'data' }, 'team-b'), modules);
+  assert.equal(game.slices.company.teamCareers, undefined);
+  game = step(game);
+  assert.equal(game.slices.company.teamCareers, undefined, 'an idle week earns no team progress');
+  for (let i = 0; i < 7; i++) game = step(game, modules);
+  assert.equal(game.slices.company.teamCareers?.data?.productiveWeeks, 7, 'two ready employees count once per week');
+  const specialist = { kind: 'specialize_team', role: 'data', path: 'specialist' } as const;
+  const efficient = { ...specialist, path: 'efficient' } as const;
+  assert.equal(submitCommand(game, specialist, CONTENT).accepted, false);
+  game = step(game, modules);
+  assert.equal(game.slices.company.teamCareers?.data?.productiveWeeks, 8);
+  const current = getGameView(game).workforce.capacity.data - game.slices.company.lastStaff[owner].founderOutput!.data;
+  const payroll = getPayrollCents(game, owner, CONTENT);
+  assert.equal(previewCommand(game, specialist).weeklyCostDeltaCents, payroll / 10);
+  assert.equal(previewCommand(game, efficient).weeklyCostDeltaCents, -payroll / 10);
+
+  for (const choice of [specialist, efficient]) {
+    const higherOutput = choice.path === 'specialist';
+    const changed = queue(game, choice, 'team-path');
+    assert.equal(submitCommand(changed, higherOutput ? efficient : specialist, CONTENT).accepted, false);
+    assert.equal(getPayrollCents(changed, owner, CONTENT), payroll, 'queued paths do not change active payroll');
+    assert.equal(getKnownWeeklyBaseCost(changed) - getWeeklyBaseCost(changed), higherOutput ? payroll / 10 : 0);
+    const updated = step(reload(changed), modules);
+    assert.equal(updated.commandReceipts['team-path'].status, 'accepted');
+    assert.equal(updated.slices.company.teamCareers?.data?.specialty?.path, choice.path);
+    assert.equal(getPayrollCents(updated, owner, CONTENT), payroll * (higherOutput ? 11 : 9) / 10);
+    const salaryPaid = updated.slices.company.ledger.filter(f => f.week === updated.week && f.id.includes(':payroll:')).reduce((sum, f) => sum + f.amountCents, 0);
+    assert.equal(salaryPaid, getPayrollCents(updated, owner, CONTENT));
+    const available = updated.slices.company.lastStaff[owner];
+    assert.equal(available.capacity.data - available.founderOutput!.data, current * (higherOutput ? 1.25 : 1));
+    assert.equal(submitCommand(updated, choice, CONTENT).accepted, false);
+    assert.deepEqual(reload(updated), updated);
+    const newHire = previewCommand(updated, { kind: 'hire_staff', role: 'data' });
+    const base = CONTENT.staff.find(role => role.id === 'data')!.weeklyCents;
+    assert.equal(newHire.weeklyCostDeltaCents, base * (higherOutput ? 11 : 9) / 10, 'new hires follow the role’s specialization');
+  }
 });

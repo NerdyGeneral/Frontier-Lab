@@ -18,7 +18,11 @@ export interface ReleaseConfiguration {
   contractId: string;
   allowance: number;
   retrieval: { id: string; packetId: string; readyWeek: number | null } | null;
-  efficiency: { id: string; kind: string; modelId: string; secondaryModelId: string | null; routingProtocol?: 2; retrievalId: string | null; evidencePacketId: string | null; enabled: boolean; readyWeek: number | null }[];
+  efficiency: { id: string; kind: string; modelId: string; secondaryModelId: string | null; routingProtocol?: 2;
+    calibration?: import('./calibrated-routing').CalibratedRoutingBinding;
+    routingMode?: import('./calibrated-routing').ProductRoutingMode;
+    calibrationContext?: import('./calibrated-routing').RoutingWorkloadContext;
+    retrievalId: string | null; evidencePacketId: string | null; enabled: boolean; readyWeek: number | null }[];
 }
 
 /** Every review case represents the same fixed number of standard exchanges. */

@@ -1,11 +1,13 @@
 import type { FacilityPoolSpecialization } from './wave28-facilities';
 
+export type FacilityRegionId = 'solar-basin' | 'coastal-exchange';
+
 /** Wave 2 infrastructure contracts. Resource quantities use 1e9; money uses cents. */
 export type InfrastructureCommandPayload =
   | { kind: 'order_rack'; hardwareId: string; location: string }
   | { kind: 'install_rack'; rackId: string }
   | { kind: 'set_rack_parked'; rackId: string; parked: boolean }
-  | { kind: 'start_facility' }
+  | { kind: 'start_facility'; region?: FacilityRegionId }
   | { kind: 'fund_facility_stage'; facilityId: string }
   | { kind: 'set_facility_paused'; facilityId: string; paused: boolean };
 
@@ -45,6 +47,7 @@ export interface FacilityProject {
   id: string;
   companyId: string;
   name: string;
+  region?: FacilityRegionId;
   status: 'building' | 'commissioning' | 'active';
   paused: boolean;
   stageIndex: number;

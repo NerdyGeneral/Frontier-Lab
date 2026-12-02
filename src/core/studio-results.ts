@@ -1,5 +1,5 @@
 import { modelResearchQuoteForLevel, MODEL_RESEARCH_FOCUSES } from '../modules/model-research';
-import { canChooseStaffSpecialty, careerOutput, careerSalary, staffDisplayName } from '../modules/staff-careers';
+import { canChooseStaffSpecialty, careerOutput, careerSalary, getEmployeeTeamSpecialty, staffDisplayName } from '../modules/staff-careers';
 import { formatWorkPoints, getStaffPotentialOutput, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { systemsBriefDefinition } from '../content/systems-briefs';
@@ -192,11 +192,12 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
   for (const staff of Object.values(game.slices.company.staff)) {
     if (staff.companyId !== owner || staff.scenarioStart || !realWeek(staff.readyWeek)) continue;
     const definition = CONTENT.staff.find(item => item.id === staff.role);
+    const team = getEmployeeTeamSpecialty(game, staff);
     add({ key: resultKey('staff', staff.id, staff.readyWeek, staff.role), kind: 'staff', week: staff.readyWeek, sourceId: staff.id,
       title: 'Onboarding complete', summary: definition?.name ?? staff.role,
       details: [{ label: 'Role', value: definition?.name ?? staff.role }, { label: 'Hired', value: `Week ${staff.hiredWeek}` },
-        { label: 'Ready to work', value: `Week ${staff.readyWeek}` }, { label: 'Current weekly output', value: Object.entries(game.slices.company.passiveWorkforce ? careerOutput(staff) : getStaffPotentialOutput(staff.role, staff.assignedFte)).filter(([, amount]) => amount > 0).map(([role, amount]) => `${formatWorkPoints(amount)} ${WORK_POINT_LABELS[role as typeof staff.role]}`).join(' · ') + ' points / week' },
-        ...(definition ? [{ label: 'Weekly pay', value: `${formatMoney(careerSalary(staff, definition.weeklyCents))} / week` }] : [])],
+        { label: 'Ready to work', value: `Week ${staff.readyWeek}` }, { label: 'Current weekly output', value: Object.entries(game.slices.company.passiveWorkforce ? careerOutput(staff, staff.career?.experience, team) : getStaffPotentialOutput(staff.role, staff.assignedFte)).filter(([, amount]) => amount > 0).map(([role, amount]) => `${formatWorkPoints(amount)} ${WORK_POINT_LABELS[role as typeof staff.role]}`).join(' · ') + ' points / week' },
+        ...(definition ? [{ label: 'Weekly pay', value: `${formatMoney(careerSalary(staff, definition.weeklyCents, team))} / week` }] : [])],
       action: { label: 'View team output', target: { kind: 'staff', staffId: staff.id } },
     });
   }

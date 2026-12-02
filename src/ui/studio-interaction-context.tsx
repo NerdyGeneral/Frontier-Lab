@@ -71,6 +71,15 @@ const LaunchSelectionContext = createContext<StudioLaunchSelection | null>(null)
 export const StudioLaunchSelectionProvider = LaunchSelectionContext.Provider;
 export function useStudioLaunchSelection() { return useContext(LaunchSelectionContext); }
 
+/** A discovery opens its application once without replacing an existing model
+ * or product draft. Exact model/report navigation keeps its separate owner. */
+export type StudioResearchApplicationSelection =
+  | { intentId: number; researchId: 'R1B'; modelId?: string; returnProductId?: string }
+  | { intentId: number; researchId: 'R8B'; productKind: ProductKind; productId?: string };
+const ResearchApplicationContext = createContext<StudioResearchApplicationSelection | null>(null);
+export const StudioResearchApplicationProvider = ResearchApplicationContext.Provider;
+export function useStudioResearchApplicationSelection() { return useContext(ResearchApplicationContext); }
+
 /** An exact staffing request changes the retained People form once. A missing
  * employee stays unavailable until the player explicitly chooses another. */
 export interface StudioStaffingSelection {
@@ -98,6 +107,7 @@ export interface StudioTaskActions {
   assignStaff: (staffId?: string, reason?: string) => void;
   openTask?: (taskId: StudioTaskId) => void;
   openResearch?: (researchId: string) => void;
+  openResearchApplication?: (researchId: 'R1B' | 'R8B', modelId?: string, productId?: string) => void;
   openModelDesigner?: () => void;
   delegateTraining?: (training: DevelopmentTrainingOrder, project?: DevelopmentProjectDraft) => void;
   editTraining?: (blueprint: ModelBlueprint, project?: DevelopmentProjectDraft) => void;

@@ -8,7 +8,7 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import type { GameContent, GameState, RoleAllocation, StaffRole, WorkRequest } from '../contracts/types';
 import { checkedAdd } from '../core/math';
 import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
-import { careerOutput, careerSalary } from './staff-careers';
+import { careerOutput, careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { getEmployeeWorkOutput } from './workforce-points';
 
 export const STAFF_ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
@@ -54,7 +54,7 @@ function getEmployees(state: Readonly<GameState>, companyId: string, week: numbe
     if (member.readyWeek > week) { onboarding++; continue; }
     ready++;
     if (usesWorkPointProfiles(state)) {
-      const output = passive ? careerOutput(member) : getEmployeeWorkOutput(member, week);
+      const output = passive ? careerOutput(member, member.career?.experience, getEmployeeTeamSpecialty(state, member)) : getEmployeeWorkOutput(member, week);
       for (const role of STAFF_ROLES) capacity[role] = checkedAdd(capacity[role], output[role]);
     } else capacity[member.role] = checkedAdd(capacity[member.role], member.assignedFte);
   }
@@ -112,7 +112,7 @@ export function getPayrollCents(state: Readonly<GameState>, companyId: string, c
     if (member.companyId !== companyId) return total;
     const role = content.staff.find(definition => definition.id === member.role);
     if (!role) throw new Error('A staff member has an unknown salary definition.');
-    return checkedAdd(total, careerSalary(member, role.weeklyCents));
+    return checkedAdd(total, careerSalary(member, role.weeklyCents, getEmployeeTeamSpecialty(state, member)));
   }, 0);
 }
 

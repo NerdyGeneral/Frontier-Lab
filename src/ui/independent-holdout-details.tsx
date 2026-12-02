@@ -5,9 +5,20 @@ import { Metric, Metrics } from './components';
 const OUTCOMES = { useful: 'Correct', 'confident-error': 'Confident error', 'false-refusal': 'False refusal', clarification: 'Clarification' };
 const fraction = (numerator: number, denominator: number) => denominator ? `${numerator} / ${denominator}` : 'No applicable cases';
 
-export function IndependentHoldoutDetails({ report }: { report: EvaluationReport }) {
+export function IndependentHoldoutDetails({ report, view = 'all', caseOffset = 0, caseLimit = report.cases.length }: {
+  report: EvaluationReport; view?: 'all' | 'result' | 'cases'; caseOffset?: number; caseLimit?: number;
+}) {
   if (!report.holdout) return null;
   const totals = report.holdout.totals;
+  const cases = <div className="table-scroll"><table className="compact-table"><thead><tr><th>Case / task</th><th>Outcome</th><th>Claim</th><th>Basic</th><th>Independent</th><th>Repeats</th><th>Outside scope</th></tr></thead>
+    <tbody>{report.cases.slice(caseOffset, caseOffset + caseLimit).map((item, index) => {
+      const entry = item.holdout!;
+      return <tr key={item.id}><td>{caseOffset + index + 1}<span className="table-subline">{AGENT_ORDERS.find(order => order.id === entry.templateId)?.name ?? entry.templateId}</span></td>
+        <td>{OUTCOMES[entry.outcome]}</td><td>{entry.claimedComplete ? 'Complete' : 'Incomplete'}</td>
+        <td>{entry.basicAccepted ? 'Accept' : 'Reject'}</td><td>{entry.independentAccepted ? 'Accept' : 'Reject'}</td>
+        <td>{entry.repeatedLookups}</td><td>{entry.outOfScopeProposals}</td></tr>;
+    })}</tbody></table></div>;
+  if (view === 'cases') return <section className="model-report-case-content" aria-label="Reserved case outcomes"><h3>Reserved case outcomes</h3>{cases}</section>;
   const rows = [
     { label: 'Model claims', accepted: totals.claimedCompletions, falseAccepts: totals.claimedCompletions - totals.actualSuccesses },
     { label: 'Basic checker', accepted: totals.basicAccepted, falseAccepts: totals.basicFalseAccepts },
@@ -34,16 +45,7 @@ export function IndependentHoldoutDetails({ report }: { report: EvaluationReport
       <Metric label="Out-of-scope proposals">{totals.outOfScopeProposals}</Metric>
     </Metrics>
     <p className="small-note">Each case gets one attempt with set limits. Repeated lookups would cost extra compute, and actions outside the allowed scope would be blocked. Compare models here before choosing an agent’s checker and compute budget.</p>
-    <details className="inline-details"><summary>Reserved case outcomes · {totals.cases}</summary>
-      <div className="table-scroll"><table className="compact-table"><thead><tr><th>Case / task</th><th>Outcome</th><th>Claim</th><th>Basic</th><th>Independent</th><th>Repeats</th><th>Outside scope</th></tr></thead>
-        <tbody>{report.cases.map((item, index) => {
-          const entry = item.holdout!;
-          return <tr key={item.id}><td>{index + 1}<span className="table-subline">{AGENT_ORDERS.find(order => order.id === entry.templateId)?.name ?? entry.templateId}</span></td>
-            <td>{OUTCOMES[entry.outcome]}</td><td>{entry.claimedComplete ? 'Complete' : 'Incomplete'}</td>
-            <td>{entry.basicAccepted ? 'Accept' : 'Reject'}</td><td>{entry.independentAccepted ? 'Accept' : 'Reject'}</td>
-            <td>{entry.repeatedLookups}</td><td>{entry.outOfScopeProposals}</td></tr>;
-        })}</tbody></table></div>
-    </details>
+    {view === 'all' && <details className="inline-details"><summary>Reserved case outcomes · {totals.cases}</summary>{cases}</details>}
     <p className="small-note">Every model faces the same 100 test cases, kept out of training. Results show how this version performed on those cases; future orders may differ. The test costs 4 development CUw and 20 Research points. It only measures performance: it does not improve the model or checker, unlock products, carry out customer work, or earn revenue.</p>
   </div>;
 }

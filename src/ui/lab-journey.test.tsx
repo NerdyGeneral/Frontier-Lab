@@ -55,9 +55,9 @@ test('W30B-L01: exact data intent selects the requested packet on the first rend
   const html = renderToStaticMarkup(<StudioTaskActionsProvider value={actions}>
     <StudioDataSelectionProvider value={{ intentId: 1, packetId: exactId }}><DataPanel {...props(game)} /></StudioDataSelectionProvider>
   </StudioTaskActionsProvider>);
-  assert.equal(selectedValue(html, 'inspect-data'), exactId);
+  assert.match(html, /data-data-choice="selected-second-dataset" aria-pressed="true"/);
   assert.match(html, /data-selected-packet="selected-second-dataset"/);
-  assert.match(html, /Second exact dataset<\/h4>/);
+  assert.match(html, /Second exact dataset<\/h3>/);
   assert.match(html, /Needs preparation/);
   assert.match(html, /data-studio-primary-for="prepare-data">Prepare data<span[^>]*> · \$1,000<\/span><\/button>/);
   assert.equal(canonicalStateHash(game), before);
@@ -69,7 +69,8 @@ test('W30B-L02: missing, foreign, and unavailable data intents expose recovery w
   for (const packetId of ['missing-data', 'foreign-data', null]) {
     const html = renderToStaticMarkup(<StudioDataSelectionProvider value={{ intentId: 2, packetId,
       unavailableReason: packetId === null ? 'The requested preparation target is unavailable.' : undefined }}><DataPanel {...props(game)} /></StudioDataSelectionProvider>);
-    assert.equal(selectedValue(html, 'inspect-data'), '');
+    assert.match(html, /data-data-choice="starter-public" aria-pressed="false"/);
+    assert.doesNotMatch(html, /data-data-choice="[^"]+" aria-pressed="true"/);
     assert.match(html, /role="status"/);
     assert.doesNotMatch(html, /data-studio-primary-for="prepare-data"|Training-ready data|Foreign dataset/);
     if (packetId === null) assert.match(html, /The requested preparation target is unavailable\./);
@@ -85,8 +86,12 @@ test('W30B-L03: guided training uses the exact dataset and keeps one copy of eve
   assert.match(html, /data-training-packet="selected-second-dataset"/);
   assert.match(html, /Second exact dataset needs preparation first/);
   assert.match(html, />Prepare this dataset<\/button>/);
-  assert.match(html, /aria-pressed="true">Guided<\/button>/);
-  assert.match(html, /aria-label="Training purpose"/);
+  assert.match(html, /aria-pressed="true"[^>]*>Guided methods<\/button>/);
+  assert.equal((html.match(/aria-label="Training approach"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /aria-label="Training view"/);
+  assert.match(html, /<optgroup label="Conversation">/);
+  assert.match(html, /<optgroup label="Documents">/);
+  assert.doesNotMatch(html, /id="training-purpose"/, 'One grouped method selector replaces focus plus a filtered method selector.');
   assert.match(html, /Compare training experiments/);
   assert.doesNotMatch(html, /studio-training-experiments" hidden=""/);
   for (const id of ['training-recipe', 'training-base', 'training-data', 'training-profile']) {
@@ -110,13 +115,43 @@ test('W30B-L04: training never replaces a missing or foreign explicit dataset wi
   }
 });
 
-test('W30B-L05: Classic training keeps its full recipe list and original controls', () => {
-  const game = createInitialState(), html = renderToStaticMarkup(<LabPanel {...props(game)} />);
-  assert.match(html, /value="medium-foundation"/);
-  assert.match(html, /value="behavior-reliability"/);
-  assert.match(html, /Model design and training method/);
-  assert.doesNotMatch(html, /aria-label="Training view"|aria-label="Training purpose"|studio-training-experiments" hidden/);
-  assert.equal(selectedValue(html, 'training-data'), CONTENT.starterData.id);
+test('W30B-L05: Classic separates improvement and foundation recipes while preserving its selected inputs', () => {
+  const game = createInitialState(), before = canonicalStateHash(game);
+  const improvement = renderToStaticMarkup(<LabPanel {...props(game)} />);
+  // A real training-plan handoff selects the foundation operation without a
+  // Studio task wrapper or any change to the campaign. Both Classic modes keep
+  // their guided recipes, alongside the separate custom-design approach.
+  const foundation = renderToStaticMarkup(<StudioTrainingSelectionProvider value={{ intentId: 51, blueprint: {
+    id: 'classic-foundation', name: 'Classic foundation plan', suiteId: 'basic-conversation-1',
+    training: { kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'medium-foundation' },
+  } }}><LabPanel {...props(game)} /></StudioTrainingSelectionProvider>);
+  const operationStates = (html: string) => {
+    const group = html.match(/aria-label="Model development goal"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+    assert.ok(group);
+    assert.match(group, /Improve an existing model/); assert.match(group, /Build a new foundation/);
+    return [...group.matchAll(/<button\b[^>]*aria-pressed="(true|false)"/g)].map(match => match[1]);
+  };
+  assert.deepEqual(operationStates(improvement), ['true', 'false']);
+  assert.deepEqual(operationStates(foundation), ['false', 'true']);
+  const recipes = (html: string) => html.match(/<select\b[^>]*id="training-recipe"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? '';
+  assert.match(recipes(improvement), /value="compact-conversation-adaptation"/);
+  assert.match(recipes(improvement), /value="behavior-reliability"/);
+  assert.doesNotMatch(recipes(improvement), /value="(?:compact|medium|large)-foundation"/);
+  for (const id of ['compact-foundation', 'medium-foundation', 'large-foundation']) assert.ok(recipes(foundation).includes('value="' + id + '"'));
+  assert.doesNotMatch(recipes(foundation), /value="compact-conversation-adaptation"|value="behavior-reliability"/);
+  assert.equal(selectedValue(foundation, 'training-recipe'), 'medium-foundation');
+  assert.doesNotMatch(improvement, /id="training-architecture"/);
+  assert.match(foundation, /id="training-architecture"/);
+  for (const html of [improvement, foundation]) {
+    assert.match(html, /aria-label="Training approach"/); assert.match(html, /Custom design/); assert.match(html, /Guided methods/);
+    assert.equal(selectedValue(html, 'training-base'), CONTENT.seedModel.id);
+    assert.equal(selectedValue(html, 'training-data'), CONTENT.starterData.id);
+    assert.equal((html.match(/id="training-base"/g) ?? []).length, 1);
+    assert.equal((html.match(/id="training-data"/g) ?? []).length, 1);
+    assert.equal((html.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
+    assert.match(html, /id="training-profile"/);
+  }
+  assert.equal(canonicalStateHash(game), before);
 });
 
 test('W30B-L06: qualifying report handoff names the exact older candidate and report', () => {
@@ -198,19 +233,48 @@ test('Models opens the latest finished version from a saved company, and exposes
 });
 
 test('training setup separates the starting scores from a usable forecast and identifies the next step', () => {
-  const game = createInitialState();
+  const game = createInitialState(), before = canonicalStateHash(game), savedModel = structuredClone(game.slices.models.versions[CONTENT.seedModel.id]);
   const render = () => renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><LabPanel {...props(game)} /></StudioTaskActionsProvider>);
   const fresh = render();
-  const titles = ['Choose a starting version', 'Choose a training goal', 'Choose training data', 'Preview this run'];
-  assert.deepEqual(titles.map(title => fresh.indexOf(title)).sort((a, b) => a - b), titles.map(title => fresh.indexOf(title)));
-  for (const name of titles) assert.ok(fresh.includes(name));
+  // Configuration now has retained sections; the forecast is their one shared
+  // reading, so its position in a long sequence of headings is no longer the contract.
+  for (const section of ['training', 'data', 'plans']) {
+    const panel = [...fresh.matchAll(/<(?:div|section)\b[^>]*role="tabpanel"[^>]*>/g)]
+      .find(match => match[0].includes('-panel-' + section + '"'))?.[0];
+    assert.ok(panel, 'Every configuration section stays mounted.');
+    assert.equal(panel.includes('hidden=""'), section !== 'training');
+  }
+  assert.equal((fresh.match(/aria-label="Training forecast and requirements"/g) ?? []).length, 1);
+  assert.equal((fresh.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
+  assert.equal(selectedValue(fresh, 'training-base'), CONTENT.seedModel.id);
+  assert.equal(selectedValue(fresh, 'training-data'), CONTENT.starterData.id);
   assert.match(fresh, /Starting scores/);
+  assert.equal((fresh.match(/class="mdc-baseline-track"/g) ?? []).length, 5);
   assert.doesNotMatch(fresh, /Expected skill changes/);
   assert.match(fresh, /Prepare this dataset/);
+  assert.match(fresh.match(/<button\b[^>]*data-studio-primary-for="train-model"[^>]*>/)?.[0] ?? '', /disabled=""/);
+  assert.equal(canonicalStateHash(game), before);
   const data = game.slices.data.packets[CONTENT.starterData.id];
   data.prepared = true;
   data.readyUnits = data.rawUnits;
-  assert.match(render(), /Expected skill changes/);
+  const preparedHash = canonicalStateHash(game), prepared = render();
+  assert.match(prepared, /Expected skill changes/);
+  assert.match(prepared, /<th scope="col">Start<\/th><th scope="col">Expected<\/th><th scope="col">Change<\/th>/);
+  assert.doesNotMatch(prepared, /Starting scores|class="mdc-baseline-track"/);
+  const skillRows = [...prepared.matchAll(/<tr class="mdc-skill-row" data-change="[^"]+"><th scope="row">([^<]+)<\/th><td>([^<]+)<\/td><td><strong>([^<]+)<\/strong><\/td><td class="mdc-delta">([^<]+)<\/td><\/tr>/g)];
+  assert.deepEqual(skillRows.map(row => [row[1], Number(row[2])]), [
+    ['Conversation', savedModel.capabilityBps.conversation / 100],
+    ['Documents', savedModel.capabilityBps.documents / 100],
+    ['Coding', savedModel.capabilityBps.coding / 100],
+    ['Tool use', savedModel.capabilityBps.tools / 100],
+    ['Reliability', savedModel.reliabilityBps / 100],
+  ], 'Every forecast row keeps its exact saved starting score beside its separate expected result and change.');
+  assert.ok(skillRows.some(row => row[3] !== row[2] && row[4] !== 'No change'),
+    'Prepared data supplies a real expected improvement without changing the stored model.');
+  assert.equal(selectedValue(prepared, 'training-base'), CONTENT.seedModel.id);
+  assert.equal(selectedValue(prepared, 'training-data'), CONTENT.starterData.id);
+  assert.deepEqual(game.slices.models.versions[CONTENT.seedModel.id], savedModel);
+  assert.equal(canonicalStateHash(game), preparedHash, 'Viewing the live forecast does not train or queue a model.');
 });
 
 test('the training plan starts with a completed version, honors an explicit parent, and leaves an unavailable parent empty', () => {

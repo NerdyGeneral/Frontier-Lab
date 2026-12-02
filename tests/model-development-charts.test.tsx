@@ -32,6 +32,12 @@ test('the forecast separates stored starting values, forecast bounds, direction 
   assert.match(html, /Change −0.9 points/);
   assert.match(html, /No change/);
   assert.match(html, /data-change="mixed"/);
+  const compact = renderToStaticMarkup(<TrainingForecastChart rows={rows} compact />);
+  assert.match(compact, /<th scope="col">Start<\/th><th scope="col">Expected<\/th><th scope="col">Change<\/th>/);
+  assert.match(compact, /Conversation<\/th><td>40<\/td><td><strong>51.25–52<\/strong><\/td><td class="mdc-delta">\+11.25 to \+12/);
+  assert.match(compact, /data-change="loss"/); assert.match(compact, /data-change="mixed"/);
+  assert.equal((compact.match(/class="mdc-skill-row"/g) ?? []).length, rows.length);
+  assert.doesNotMatch(compact, /mdc-track/, 'The sidebar table retains exact scores without a duplicate graphic row.');
   const blank = renderToStaticMarkup(<TrainingForecastChart rows={[]} />);
   assert.match(blank, /prepared data to see a forecast/);
   assert.doesNotMatch(blank, /mdc-track/);

@@ -18,8 +18,9 @@ import { assertFeedbackCommand } from './wave10-feedback-validation';
 import { assertFeedbackReviewCommand } from './wave10-feedback-review-validation';
 import { assertWave27ApplianceCommand } from './wave27-appliance-validation';
 import { assertWave28FacilityCommand } from './wave28-facilities-validation';
+import { isFacilityRegion } from '../content/facility-regions';
 
-export const COMMAND_KINDS: readonly CommandPayload['kind'][] = ['configure_product_offer', 'retire_product', 'start_research_experiment', 'set_product_strategy', 'select_chapter', ...DEVELOPMENT_PLAN_COMMANDS, 'start_model_research', 'set_model_research_paused', 'accept_systems_brief', 'accept_customer_brief', 'start_facility_specialization', 'set_facility_specialization_paused', 'start_chip_successor', 'start_release_canary', 'stop_release_canary', 'accept_private_appliance_order', 'start_synthetic_generation', 'start_synthetic_review', 'set_synthetic_job_paused', 'apply_studio_plan', 'set_consumer_sessions', 'set_batch_capacity', 'set_batch_job_placement', 'install_batch_scheduler', 'accept_batch_job', 'set_batch_job_paused', 'cancel_batch_job', 'sign_assurance_contract', 'requalify_assurance_contract', 'cancel_assurance_contract', 'install_runtime_guardrail', 'set_runtime_guardrail_enabled', 'start_feedback_study', 'cancel_feedback_study', 'start_feedback_review', 'set_feedback_review_paused', 'rename_company', 'allocate_compute', 'hire_staff', 'specialize_staff', 'dismiss_staff', 'assign_founder', 'set_staff_allocation', 'set_cloud_capacity', 'prepare_data', 'start_training', 'evaluate_model', 'set_job_paused', 'deploy_product', 'set_product_terms', 'set_product_paused', 'buy_data', 'curate_data', 'deduplicate_data', 'start_research', 'set_research_paused', 'order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'fund_facility_stage', 'set_facility_paused', 'set_product_features', 'upgrade_product', 'start_agent_job', 'set_agent_job_paused', 'review_agent_job', 'recover_agent_job', 'cancel_agent_job', 'install_retrieval', 'sign_business_contract', 'set_business_renewal', 'create_model_variant', 'install_product_efficiency', 'set_product_efficiency_enabled', 'start_system_rollout', 'configure_research_assistant', 'start_chip_design', 'start_chip_prototype', 'set_chip_project_paused', 'order_chip_batch', 'accept_hardware_order', 'install_fast_fabric', 'set_fabric_paused', 'start_facility_retrofit', 'set_facility_retrofit_paused', 'start_rack_relocation', 'set_rack_relocation_paused', 'start_release_rehearsal', 'set_release_rehearsal_paused', 'start_prepared_release', 'set_prepared_release_paused', 'discard_prepared_release', 'promote_prepared_release', 'start_release_rollback'];
+export const COMMAND_KINDS: readonly CommandPayload['kind'][] = ['sell_rack_to_rival', 'license_research_to_rival', 'configure_product_offer', 'retire_product', 'start_research_experiment', 'set_product_strategy', 'select_chapter', ...DEVELOPMENT_PLAN_COMMANDS, 'start_model_research', 'set_model_research_paused', 'accept_systems_brief', 'accept_customer_brief', 'start_facility_specialization', 'set_facility_specialization_paused', 'start_chip_successor', 'start_release_canary', 'stop_release_canary', 'accept_private_appliance_order', 'start_synthetic_generation', 'start_synthetic_review', 'set_synthetic_job_paused', 'apply_studio_plan', 'set_consumer_sessions', 'set_batch_capacity', 'set_batch_job_placement', 'install_batch_scheduler', 'accept_batch_job', 'set_batch_job_paused', 'cancel_batch_job', 'sign_assurance_contract', 'requalify_assurance_contract', 'cancel_assurance_contract', 'install_runtime_guardrail', 'set_runtime_guardrail_enabled', 'start_feedback_study', 'cancel_feedback_study', 'start_feedback_review', 'set_feedback_review_paused', 'rename_company', 'allocate_compute', 'hire_staff', 'specialize_staff', 'specialize_team', 'dismiss_staff', 'assign_founder', 'set_staff_allocation', 'set_cloud_capacity', 'prepare_data', 'start_training', 'evaluate_model', 'set_job_paused', 'deploy_product', 'set_product_terms', 'set_product_paused', 'buy_data', 'curate_data', 'deduplicate_data', 'start_research', 'set_research_paused', 'order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'fund_facility_stage', 'set_facility_paused', 'set_product_features', 'upgrade_product', 'start_agent_job', 'set_agent_job_paused', 'review_agent_job', 'recover_agent_job', 'cancel_agent_job', 'install_retrieval', 'sign_business_contract', 'set_business_renewal', 'create_model_variant', 'install_product_efficiency', 'set_product_efficiency_enabled', 'start_system_rollout', 'configure_research_assistant', 'start_chip_design', 'start_chip_prototype', 'set_chip_project_paused', 'order_chip_batch', 'accept_hardware_order', 'install_fast_fabric', 'set_fabric_paused', 'start_facility_retrofit', 'set_facility_retrofit_paused', 'start_rack_relocation', 'set_rack_relocation_paused', 'start_release_rehearsal', 'set_release_rehearsal_paused', 'start_prepared_release', 'set_prepared_release_paused', 'discard_prepared_release', 'promote_prepared_release', 'start_release_rollback'];
 export const STAFF_ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
 export function assertCommandShape(payload: CommandPayload): void {
   if (!payload || typeof payload !== 'object' || !COMMAND_KINDS.includes(payload.kind)) throw new Error('Unknown command.');
@@ -100,6 +101,10 @@ export function assertCommandShape(payload: CommandPayload): void {
       id(payload.staffId);
       if (!['depth', 'breadth'].includes(payload.specialty) || Object.keys(payload).sort().join() !== 'kind,specialty,staffId') throw new Error('Choose an employee and one of their two career specialties.');
       break;
+    case 'specialize_team':
+      if (!STAFF_ROLES.includes(payload.role) || !['specialist', 'efficient'].includes(payload.path)
+        || Object.keys(payload).sort().join() !== 'kind,path,role') throw new Error('Choose a team and one of its two specializations.');
+      break;
     case 'dismiss_staff': id(payload.staffId); break;
     case 'assign_founder': if (!payload.allocations || Object.keys(payload.allocations).sort().join() !== [...STAFF_ROLES].sort().join()) throw new Error('All founder roles must be specified.'); STAFF_ROLES.forEach(r => number(payload.allocations[r])); break;
     case 'set_staff_allocation': id(payload.staffId); number(payload.fte); break;
@@ -115,7 +120,7 @@ export function assertCommandShape(payload: CommandPayload): void {
         if (payload.replay !== undefined) throw new Error('Choose one-skill replay or a two-skill curriculum, not both.');
       }
       break;
-    case 'evaluate_model': id(payload.modelId); if (payload.suiteId !== undefined && !['systems-cost-1','systems-memory-1','systems-retention-1','systems-verification-1','challenge-applied-1','challenge-frontier-1','challenge-horizon-1','advanced-capabilities-1','basic-conversation-1','expanded-capabilities-1','behavior-cases-1','independent-holdouts-1','policy-boundaries-1'].includes(payload.suiteId)) throw new Error('Invalid evaluation suite.'); break;
+    case 'evaluate_model': id(payload.modelId); if (payload.suiteId !== undefined && !['workload-slices-1','systems-cost-1','systems-memory-1','systems-retention-1','systems-verification-1','challenge-applied-1','challenge-frontier-1','challenge-horizon-1','advanced-capabilities-1','basic-conversation-1','expanded-capabilities-1','behavior-cases-1','independent-holdouts-1','policy-boundaries-1'].includes(payload.suiteId)) throw new Error('Invalid evaluation suite.'); break;
     case 'set_job_paused': id(payload.jobId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;
     case 'deploy_product': id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
     case 'set_product_terms': id(payload.productId); number(payload.priceCents); number(payload.allowance); break;
@@ -129,7 +134,9 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'order_rack': id(payload.hardwareId); id(payload.location); break;
     case 'install_rack': id(payload.rackId); break;
     case 'set_rack_parked': id(payload.rackId); if (typeof payload.parked !== 'boolean') throw new Error('Parking flag is invalid.'); break;
-    case 'start_facility': break;
+    case 'start_facility':
+      if (payload.region !== undefined && !isFacilityRegion(payload.region)) throw new Error('Unknown facility region.');
+      break;
     case 'start_facility_retrofit': id(payload.facilityId); if (!['power-feed', 'cooling-loop'].includes(payload.retrofitKind)) throw new Error('Unknown facility extension.'); break;
     case 'set_facility_retrofit_paused': id(payload.retrofitId); if (typeof payload.paused !== 'boolean') throw new Error('Facility extension pause flag is invalid.'); break;
     case 'start_rack_relocation': id(payload.rackId); id(payload.destination); break;
@@ -156,7 +163,18 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'sign_business_contract': id(payload.customerId); id(payload.modelId); if (!['private-hosted','customer-hosted'].includes(payload.contractKind)) throw new Error('Business hosting choice is invalid.'); if (payload.packetId !== undefined) id(payload.packetId); break;
     case 'set_business_renewal': id(payload.contractId); if (typeof payload.renew !== 'boolean') throw new Error('Renewal flag is invalid.'); break;
     case 'create_model_variant': id(payload.modelId); if (!['compression','memory-format'].includes(payload.variant)) throw new Error('Unknown deployment variant.'); break;
-    case 'install_product_efficiency': id(payload.productId); if (!['routing','prefix-cache','evidence-links'].includes(payload.method)) throw new Error('Unknown product efficiency method.'); if (payload.secondaryModelId !== undefined) id(payload.secondaryModelId); break;
+    case 'install_product_efficiency':
+      id(payload.productId);
+      if (!['routing','prefix-cache','evidence-links'].includes(payload.method)) throw new Error('Unknown product efficiency method.');
+      if (payload.secondaryModelId !== undefined) id(payload.secondaryModelId);
+      if (payload.calibration !== undefined) {
+        if (payload.method !== 'routing' || !payload.calibration || typeof payload.calibration !== 'object' || Array.isArray(payload.calibration)
+          || Object.keys(payload.calibration).sort().join() !== 'primaryReportId,qualityFloorBps,secondaryReportId') throw new Error('Choose paired workload reports and one quality floor for request routing.');
+        id(payload.calibration.primaryReportId); id(payload.calibration.secondaryReportId); number(payload.calibration.qualityFloorBps);
+        if (payload.calibration.qualityFloorBps > 10000) throw new Error('The routing quality floor must be between 0% and 100%.');
+        if (!payload.secondaryModelId) throw new Error('Calibrated routing needs the exact secondary model.');
+      }
+      break;
     case 'set_product_efficiency_enabled': id(payload.productId); if (!['routing','prefix-cache','evidence-links'].includes(payload.method) || typeof payload.enabled !== 'boolean') throw new Error('Invalid product efficiency choice.'); break;
     case 'start_system_rollout': if (!['run-supervisor','research-assistant','deduplication','capacity-forecast','adapter-bank','action-receipts','cost-accounting'].includes(payload.method)) throw new Error('Unknown system rollout.'); break;
     case 'configure_research_assistant': id(payload.modelId); number(payload.maxAssistedFte); if (payload.maxAssistedFte > 4_000_000_000 || typeof payload.enabled !== 'boolean') throw new Error('Research assistant scope is invalid.'); break;
@@ -177,6 +195,8 @@ export function assertCommandShape(payload: CommandPayload): void {
       if (!Object.hasOwn(HARDWARE_BUYERS, payload.buyerId) || !isChipFoundry(payload.foundry)
         || Object.keys(payload).sort().join() !== 'buyerId,designId,foundry,kind') throw new Error('Hardware buyer or foundry is invalid.');
       break;
+    case 'sell_rack_to_rival': id(payload.rackId); id(payload.rivalId); break;
+    case 'license_research_to_rival': id(payload.projectId); break;
     case 'install_fast_fabric': id(payload.location); break;
     case 'set_fabric_paused': id(payload.fabricId); if (typeof payload.paused !== 'boolean') throw new Error('Fabric pause flag is invalid.'); break;
   }

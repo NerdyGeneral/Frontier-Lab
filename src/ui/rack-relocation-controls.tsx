@@ -8,9 +8,11 @@ import { getRackRelocationView } from '../modules/rack-relocation';
 import { ActionControl, Metric, Metrics } from './components';
 import type { PanelProps } from './panels';
 
-export function RackRelocationControls(props: PanelProps & { rackId: string }) {
-  const { game, rackId, canAct } = props, view = getRackRelocationView(game, rackId);
-  const [selected, setSelected] = useState('colocation');
+export function RackRelocationControls(props: PanelProps & { rackId: string; destinationDraft?: string; onDestinationChange?: (destination: string) => void }) {
+  const { game, rackId, canAct, destinationDraft, onDestinationChange } = props, view = getRackRelocationView(game, rackId);
+  const [localDestination, setLocalDestination] = useState('colocation');
+  const selected = destinationDraft ?? localDestination;
+  const setSelected = onDestinationChange ?? setLocalDestination;
   const destination = view.destinations.some(item => item.id === selected) ? selected : view.destinations[0]?.id ?? '';
   const project = view.active;
   return <details className="inline-details"><summary>Relocate this rack{project ? ' · ' + (project.paused ? 'paused' : project.status === 'ready' ? 'commissioning' : 'in progress') : ''}</summary>
@@ -26,6 +28,6 @@ export function RackRelocationControls(props: PanelProps & { rackId: string }) {
       {destination ? <ActionControl {...props} payload={{ kind: 'start_rack_relocation', rackId, destination }} label="Fund rack relocation" /> : <p className="small-note">Finish opening a second location before moving this rack.</p>}
       <p className="small-note">{view.projects.length} / {RULES.maximumMovesPerRack} moves used. Rack upkeep switches to the new location when the move is complete. Site costs continue throughout.</p>
     </>}
-    {view.projects.some(item => item.status === 'complete') && <details className="inline-details"><summary>Completed moves</summary>{view.projects.filter(item => item.status === 'complete').map(item => <p className="small-note" key={item.id}>{view.locationName(item.sourceLocation)} → {view.locationName(item.destination)} · commissioned Week {item.completedWeek} · {formatMoney(item.paidCents)}</p>)}</details>}
+    {view.projects.some(item => item.status === 'complete') && <section aria-label="Completed rack moves"><h4>Completed moves</h4>{view.projects.filter(item => item.status === 'complete').map(item => <p className="small-note" key={item.id}>{view.locationName(item.sourceLocation)} → {view.locationName(item.destination)} · commissioned Week {item.completedWeek} · {formatMoney(item.paidCents)}</p>)}</section>}
   </details>;
 }

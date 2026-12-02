@@ -107,7 +107,8 @@ test('the acceptance test requires a new trained and evaluated model, even with 
 });
 
 test('a private hosting client pays for a smaller compute bill only while its contracted workload is delivered', () => {
-  const file = readFileSync(join(__dirname, 'fixtures', 'wave5-snapshot.json'), 'utf8');
+  const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
+  const file = readFileSync(join(directory, 'wave5-snapshot.json'), 'utf8');
   const loaded = deserializeState(file); assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
   let s = withPassiveWorkforce(loaded.state);
   assert.equal(previewCommand(s, accept('lean-service')).accepted, false, 'A weight license is ineligible.');

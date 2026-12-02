@@ -51,6 +51,7 @@ function retainedProductUi(lab: NaturalBusinessCampaign, kind: 'basic-chat' | 'd
   const queue = (payload: CommandPayload) => { submitted.push(lab.queue(payload)); };
   const context = {
     useStudioLaunchSelection: () => launch,
+    useStudioResearchApplicationSelection: () => null,
     useStudioTaskMode: () => null,
     useStudioTaskActions: () => null,
     useStudioCommandReview: () => intercepted ? (payload: CommandPayload, _label: string, quoted: GameState) => {
@@ -59,7 +60,7 @@ function retainedProductUi(lab: NaturalBusinessCampaign, kind: 'basic-chat' | 'd
     } : null,
   };
   const modules = new Map<string, Record<string, unknown>>();
-  function loadProduction(name: 'product-panels' | 'components'): Record<string, unknown> {
+  function loadProduction(name: 'product-panels' | 'product-workload-controls' | 'components'): Record<string, unknown> {
     const cached = modules.get(name); if (cached) return cached;
     const file = new URL('../src/ui/' + name + '.tsx', import.meta.url), require = createRequire(file);
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
@@ -67,7 +68,8 @@ function retainedProductUi(lab: NaturalBusinessCampaign, kind: 'basic-chat' | 'd
     } }).outputText;
     const module = { exports: {} as Record<string, unknown> }; modules.set(name, module.exports);
     new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks
-      : id === './studio-interaction-context' ? context : id === './components' ? loadProduction('components') : require(id), module, module.exports);
+      : id === './studio-interaction-context' ? context : id === './components' ? loadProduction('components')
+        : id === './product-workload-controls' ? loadProduction('product-workload-controls') : require(id), module, module.exports);
     return module.exports;
   }
   const components = loadProduction('product-panels');
@@ -93,6 +95,7 @@ function retainedProductUi(lab: NaturalBusinessCampaign, kind: 'basic-chat' | 'd
   }
   function picker() { return find(output, element => componentName(element) === 'ProductPortfolioPicker'); }
   function terms() { return renderComponent('new-terms', find(output, element => componentName(element) === 'TermsForm' && !element.props.current)); }
+  function managementTabs() { return find(output, element => componentName(element) === 'ProductSectionTabs'); }
   return {
     render, submitted,
     selected: () => picker().props.value,
@@ -109,6 +112,16 @@ function retainedProductUi(lab: NaturalBusinessCampaign, kind: 'basic-chat' | 'd
     hasMetric: (label: string) => elements(output).some(element => componentName(element) === 'Metric' && element.props.label === label),
     text: () => textContent(output),
     output: () => output,
+    section: (value: string) => { invoke(managementTabs().props.onChange, value); render(); },
+    activeSection: () => managementTabs().props.value,
+    model: (value: 'replacement' | 'release' | 'efficiency') => { invoke(find(output, element => componentName(element) === 'ProductModelChoices').props.onChange, value); render(); },
+    modelArea: () => find(output, element => componentName(element) === 'ProductModelChoices').props.value,
+    settings: (value: 'price' | 'audience' | 'responses' | 'guardrails') => { invoke(find(output, element => componentName(element) === 'ProductSettingsChoices').props.onChange, value); render(); },
+    handoff: (selection: StudioLaunchSelection) => { launch = selection; render(); },
+    managedForm: (name: 'TermsForm' | 'FeatureForm' | 'ConsumerSessions' | 'ReplaceModel' | 'ProductWorkloadControls' | 'ProductInvoiceHistory') => {
+      const element = find(output, item => componentName(item) === name && (name !== 'TermsForm' || !!item.props.current));
+      return renderComponent('managed:' + name + ':' + element.key, element);
+    },
   };
 }
 
@@ -166,6 +179,7 @@ test('first launch follows the created offer through the real intercepted action
   lab.queue({ kind: 'allocate_compute', serving: 2 * U, development: 0, research: 0 }); lab.step();
   const productId = 'product:' + commandId; ui.render();
   assert.equal(ui.selected(), productId);
+  assert.equal(ui.activeSection(), 'overview', 'A first launch opens its service summary when deployment commits.');
   assert.equal(lab.state.slices.products.offers[productId].name, 'First navigation offer');
   assert.equal(ui.hasMetric('Subscribed accounts'), false);
   lab.founder('commercial'); lab.queue({ kind: 'set_cloud_capacity', cu: 2 * U }); lab.step(); lab.autoCapacity = true;
@@ -246,4 +260,93 @@ test('Developer API launch selects its own new offer without taking over a Basic
   assert.equal(chat.selected(), 'new');
   assert.equal(chat.draft('basic-chat-offer-name'), 'Independent Chat draft');
   assert.deepEqual(validateState(lab.state), []);
+});
+
+test('paired Settings keep offer, price, answer and history drafts together across navigation without submitting changes', () => {
+  const lab = payingPortfolio(), ui = retainedProductUi(lab), before = canonicalStateHash(lab.state);
+  ui.render(); assert.equal(ui.activeSection(), 'overview'); ui.section('settings');
+  invoke(find(ui.managedForm('TermsForm'), element => element.props.id === 'basic-chat-price').props.onChange, { target: { value: '13.75' } });
+  invoke(find(ui.managedForm('ProductWorkloadControls'), element => element.type === 'input').props.onChange, { target: { value: 'Retained offer draft' } });
+  invoke(find(ui.managedForm('ProductWorkloadControls'), element => componentName(element) === 'ProductWorkloadPicker').props.onChange, 'responsive');
+  ui.settings('responses');
+  invoke(find(ui.managedForm('FeatureForm'), element => element.type === 'input' && element.props.type === 'checkbox').props.onChange, { target: { checked: true } });
+  invoke(find(ui.managedForm('ConsumerSessions'), element => element.props.id === 'chat-session-profile').props.onChange, { target: { value: 'brief' } });
+  const formNames = ['TermsForm', 'FeatureForm', 'ConsumerSessions', 'ProductWorkloadControls'] as const;
+  const payload = (name: typeof formNames[number]) => find(ui.managedForm(name), element => componentName(element) === 'ActionControl').props.payload;
+  const drafts = formNames.map(name => structuredClone(payload(name)));
+  for (const area of ['price', 'audience', 'responses', 'guardrails', 'price'] as const) {
+    ui.settings(area);
+    const views = elements(ui.output()).filter(element => String(element.props.className ?? '').split(' ').includes('product-settings-view'));
+    assert.equal(views.length, 4, 'Related decisions share a view while their real form owners stay mounted.');
+    assert.equal(views.filter(element => !element.props.hidden).length, 1);
+    assert.ok(String(views.find(element => !element.props.hidden)?.props.id).endsWith('-settings-' + area));
+    const shown = views.find(element => !element.props.hidden)!;
+    if (area === 'price') for (const name of ['TermsForm', 'ProductWorkloadControls']) assert.equal(elements(shown).filter(element => componentName(element) === name).length, 1);
+    if (area === 'responses') for (const name of ['FeatureForm', 'ConsumerSessions']) assert.equal(elements(shown).filter(element => componentName(element) === name).length, 1);
+    assert.deepEqual(formNames.map(name => payload(name)), drafts);
+  }
+  for (const section of ['model', 'billing', 'overview', 'settings']) {
+    ui.section(section); assert.equal(ui.activeSection(), section);
+    const panels = elements(ui.output()).filter(element => element.props.role === 'tabpanel');
+    assert.equal(panels.filter(element => !element.props.hidden).length, 1, 'Exactly one main page is exposed.');
+    assert.deepEqual(formNames.map(name => payload(name)), drafts);
+  }
+  assert.deepEqual(drafts[0], { kind: 'set_product_terms', productId: lab.offers()[0].id, priceCents: 1375, allowance: 100 });
+  assert.equal((drafts[1] as Extract<CommandPayload, { kind: 'set_product_features' }>).features.memory, true);
+  assert.equal((drafts[2] as Extract<CommandPayload, { kind: 'set_consumer_sessions' }>).profile, 'brief');
+  assert.deepEqual(drafts[3], { kind: 'configure_product_offer', productId: lab.offers()[0].id, name: 'Retained offer draft', workload: 'responsive' });
+  assert.equal(ui.submitted.length, 0);
+  assert.equal(canonicalStateHash(lab.state), before);
+  invoke(find(ui.managedForm('TermsForm'), element => element.props.id === 'basic-chat-price').props.onChange, { target: { value: '-1' } });
+  ui.settings('responses'); ui.settings('price');
+  ui.section('billing'); ui.section('settings');
+  assert.equal(payload('TermsForm'), null, 'Invalid retained input must remain invalid, never reset to a valid price.');
+});
+
+test('a replacement handoff opens Model once and keeps an unavailable exact target blocked', () => {
+  const lab = payingPortfolio(), ui = retainedProductUi(lab), before = canonicalStateHash(lab.state);
+  ui.render(); ui.section('billing');
+  ui.handoff({ intentId: 200, modelId: 'missing-result', reportId: 'missing-report' });
+  assert.equal(ui.activeSection(), 'model'); assert.equal(ui.modelArea(), 'replacement');
+  const replacement = ui.managedForm('ReplaceModel');
+  assert.equal(find(replacement, element => element.type === 'select').props.value, '');
+  assert.equal(find(replacement, element => componentName(element) === 'ActionControl').props.payload, null);
+  assert.match(textContent(replacement), /unavailable or has not completed its capability evaluation/);
+  ui.section('overview'); ui.render(); assert.equal(ui.activeSection(), 'overview', 'A consumed navigation intent cannot pull the player back.');
+  assert.equal(find(ui.managedForm('ReplaceModel'), element => componentName(element) === 'ActionControl').props.payload, null);
+  const current = lab.state.slices.products.deployments[lab.offers()[0].deploymentId].modelId;
+  ui.handoff({ intentId: 201, modelId: current }); assert.equal(ui.activeSection(), 'model');
+  assert.equal(find(ui.managedForm('ReplaceModel'), element => element.type === 'select').props.value, current);
+  assert.equal(ui.submitted.length, 0); assert.equal(canonicalStateHash(lab.state), before);
+});
+
+
+test('combined Billing keeps its usage, rules and exact anchored invoices together while Model drafts stay independent', () => {
+  const lab = payingPortfolio(); lab.step(6);
+  const ui = retainedProductUi(lab), before = canonicalStateHash(lab.state); ui.render(); ui.section('model');
+  invoke(find(ui.managedForm('ReplaceModel'), element => element.type === 'select').props.onChange, { target: { value: 'missing-exact-replacement' } });
+  for (const area of ['release', 'efficiency', 'replacement'] as const) {
+    ui.model(area); assert.equal(ui.modelArea(), area);
+    const bodies = elements(ui.output()).filter(element => element.props.className === 'product-model-view');
+    assert.equal(bodies.length, 3); assert.equal(bodies.filter(element => !element.props.hidden).length, 1);
+    assert.ok(bodies.every(element => element.props.tabIndex === 0));
+    assert.equal(find(ui.managedForm('ReplaceModel'), element => componentName(element) === 'ActionControl').props.payload, null);
+  }
+  ui.section('billing');
+  const invoices = () => ui.managedForm('ProductInvoiceHistory');
+  invoke(find(invoices(), element => element.type === 'button' && textContent(element) === 'Older').props.onClick);
+  const olderIds = () => elements(invoices()).filter(element => element.props['data-invoice-id']).map(element => element.props['data-invoice-id']);
+  const retainedIds = olderIds(); assert.ok(retainedIds.length > 0);
+  for (const section of ['overview', 'settings', 'model', 'billing']) {
+    ui.section(section);
+    const body = find(ui.output(), element => element.props.className === 'product-billing-workspace');
+    assert.equal(elements(body).filter(element => element.props.hidden).length, 0, 'Billing needs no second view selector.');
+    for (const name of ['ProductUsageMeter', 'ProductBillingRules', 'ProductInvoiceHistory']) assert.equal(elements(body).filter(element => componentName(element) === name).length, 1);
+    const history = find(ui.output(), element => componentName(element) === 'ProductInvoiceHistory');
+    assert.deepEqual(history.props.invoices, lab.state.slices.products.invoices.filter(invoice => invoice.productId === lab.offers()[0].id && invoice.companyId === lab.state.playerCompanyId));
+    assert.deepEqual(olderIds(), retainedIds, 'The invoice page remains anchored while other decisions are inspected.');
+  }
+  ui.section('model'); assert.equal(ui.modelArea(), 'replacement');
+  assert.equal(find(ui.managedForm('ReplaceModel'), element => componentName(element) === 'ActionControl').props.payload, null);
+  assert.equal(ui.submitted.length, 0); assert.equal(canonicalStateHash(lab.state), before);
 });

@@ -1,5 +1,7 @@
 'use client';
 
+import { ProductControlHistory, ProductControlSection } from './product-control-section';
+
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useState } from 'react';
 import { RELEASE_REHEARSAL_RULES as RULES, RELEASE_REHEARSAL_SCOPE } from '../content/wave9-rehearsals';
@@ -45,7 +47,7 @@ export function ReleaseRehearsalPanel({ productId, ...props }: PanelProps & { pr
   const [candidateId, setCandidateId] = useState('');
   const candidate = candidates.find(model => model.id === candidateId) ?? candidates[0];
   if (!product || (!facilityRetrofitResearchReady(game, game.playerCompanyId) && !history.length)) return null;
-  return <details className="inline-details"><summary>Rehearse a model release</summary>
+  return <ProductControlSection className="inline-details" title={<>Rehearse a model release</>}>
     <p className="small-note">Test a new model before preparing its launch. Customers keep using the current model while the comparison uses shared development compute and ML staff.</p>
     <p className="small-note">{RELEASE_REHEARSAL_SCOPE}</p>
     {!history.some(item => item.status !== 'complete') && <>
@@ -55,7 +57,11 @@ export function ReleaseRehearsalPanel({ productId, ...props }: PanelProps & { pr
       </select></label>
       <ActionControl game={game} payload={candidate ? { kind: 'start_release_rehearsal', productId, candidateModelId: candidate.id } : null} label="Compare models" canAct={canAct} onQueue={onQueue} emptyReason="The new model needs its own capability test, hosted-use rights, and enough connected memory. It must also meet this product’s launch requirements." />
     </>}
-    {history.map(rehearsal => <RehearsalReport {...props} rehearsal={rehearsal} key={rehearsal.id} />)}
+    <ProductControlHistory label="Inspect model comparison" records={history.map(rehearsal => ({
+      id: rehearsal.id,
+      label: `${game.slices.models.versions[rehearsal.candidateModelId]?.name ?? 'Model'} · Week ${rehearsal.startedWeek} · ${rehearsal.status}`,
+      content: <RehearsalReport {...props} rehearsal={rehearsal} />,
+    }))} />
     <p className="small-note">Uses 20 Design points and compute for both models. Pausing keeps your progress. Every comparison uses the same cases, even after renaming a model or restarting. You can keep up to {RULES.maximumPerProduct} comparisons per product. Old results no longer used by a release are replaced when space is needed.</p>
-  </details>;
+  </ProductControlSection>;
 }

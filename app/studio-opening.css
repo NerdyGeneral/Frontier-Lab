@@ -18,3 +18,13 @@
   .studio-opening-guide .studio-opening-kicker { align-items: flex-start; }
   .studio-task-footer-return { margin-right: 0; }
 }
+
+/* A mature company's home inspector keeps current decisions, not completed onboarding. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode[data-screen="studio"] .studio-home-next-move h2 { font-size: 21px; line-height: 1.25; margin-top: 6px; }
+  .studio-mode[data-screen="studio"] .studio-home-next-move > p { font-size: 14px; line-height: 1.4; margin: 8px 0 12px; }
+  .studio-mode[data-screen="studio"] .studio-home-next-move .studio-weekly-cost { margin-top: 12px; padding-top: 10px; }
+  .studio-mode[data-screen="studio"] .studio-inspector:has(.studio-home-next-move) .studio-brief-reminder { margin-bottom: 12px; padding: 10px 12px; }
+  .studio-mode[data-screen="studio"] .studio-inspector:has(.studio-home-next-move) .studio-brief-reminder h2 { margin: 6px 0 4px; }
+  .studio-mode[data-screen="studio"] .studio-inspector:has(.studio-home-next-move) .studio-brief-reminder p { margin: 5px 0; font-size: 14px; line-height: 1.4; }
+}

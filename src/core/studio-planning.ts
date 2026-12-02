@@ -76,6 +76,9 @@ function conflictReason(state: GameState): string | null {
 function requestLabel(state: GameState, taskId: string, content: GameContent): string {
   const s = state.slices;
   if (taskId === 'infrastructure-operations') return 'Infrastructure operations';
+  if (s.company.companies[taskId]) return 'Customer acquisition';
+  const retrieval = Object.values(s.products.retrievalInstalls).find(installation => installation.id === taskId);
+  if (retrieval) return `${retrieval.status === 'building' ? 'Build' : 'Maintain'} retrieval index · ${s.products.offers[retrieval.productId]?.name ?? 'Business Documents'}`;
   const contract = s.products.commercialContracts[taskId];
   if (contract) return `${BUSINESS_BY_ID[contract.customerId]?.name ?? 'Business customer'} ${contract.status === 'building' || contract.status === 'ready' ? 'delivery' : contract.contractKind === 'customer-hosted' ? 'support' : 'private hosting'}`;
   const assurance = s.products.assuranceContracts?.[taskId];

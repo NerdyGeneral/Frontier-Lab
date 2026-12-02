@@ -1,4 +1,5 @@
 import { CONNECTED_COMPANY_CONTENT_VERSION, containsConnectedCompanyFeatures } from './connected-company-version';
+import { containsEvidenceResearchFeatures } from './evidence-research-version';
 import { AI_SYSTEMS_CONTENT_VERSION, containsAISystemsFeatures } from './ai-systems-version';
 import { GAMEPLAY_POLISH_CONTENT_VERSION, containsGameplayPolishFeatures } from './gameplay-polish-version';
 import { MODEL_CUSTOMIZATION_CONTENT_VERSION, containsModelCustomizationFeatures } from './model-customization-version';
@@ -102,6 +103,7 @@ export function deserializeState(text: string, content: GameContent = CONTENT): 
     if (data?.format !== 'frontier-lab') return { ok: false, error: 'This snapshot format is not supported by this build.' };
     // Verify the original state before migration can add or replace any field.
     if (typeof data.checksum !== 'string' || canonicalStateHash(data.state) !== data.checksum) return { ok: false, error: 'The snapshot checksum does not match. Your current company has not changed.' };
+    if (data.contentVersion !== CONNECTED_COMPANY_CONTENT_VERSION && containsEvidenceResearchFeatures(data.state)) return { ok: false, error: 'Workload evaluation and calibrated routing do not belong to this historical save version.' };
     if (data.contentVersion !== CONNECTED_COMPANY_CONTENT_VERSION && containsConnectedCompanyFeatures(data.state)) return { ok: false, error: 'Connected Company records do not belong to this historical save version.' };
     if (![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(data.contentVersion) && containsAISystemsFeatures(data.state)) return { ok: false, error: 'AI Systems records do not belong to this historical save version.' };
     if (![GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(data.contentVersion) && containsGameplayPolishFeatures(data.state)) return { ok: false, error: 'Specialist commissions and varied campaign schedules do not belong to this historical save version.' };

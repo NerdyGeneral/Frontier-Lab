@@ -4,7 +4,8 @@ import type { FeedbackPaidUsage, FeedbackStudy, FeedbackWeekReceipt } from '../c
 import { feedbackPaidUsage, feedbackResearchReady, feedbackRowCounts, feedbackWeekSourceId } from '../modules/feedback';
 import { inheritedModelRights } from '../modules/model-runtime';
 import { activeEfficiency } from '../modules/product-efficiency';
-import { segmentForProduct } from '../modules/product-models';
+import { behaviorMeter, segmentForProduct } from '../modules/product-models';
+import { capturedCalibrationService } from '../modules/calibrated-routing';
 import { releaseModelFingerprint } from '../modules/release-rehearsals';
 import { canonicalStateHash } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
@@ -96,7 +97,8 @@ function assertPaidUsage(usage: FeedbackPaidUsage, row: FeedbackWeekReceipt, stu
     const binding = installation!.binding, primary = state.slices.models.versions[binding.primary.modelId];
     const primaryFalse = (primary.behavior ?? BASE_BEHAVIOR).falseRefusalBps;
     const secondaryFalse = binding.secondary ? (state.slices.models.versions[binding.secondary.modelId].behavior ?? BASE_BEHAVIOR).falseRefusalBps : primaryFalse;
-    const baseline = mulDiv(primaryFalse, 10000 - binding.secondaryShareBps, 10000) + mulDiv(secondaryFalse, binding.secondaryShareBps, 10000);
+    const baseline = binding.calibratedRouting ? behaviorMeter(capturedCalibrationService(state, binding.calibratedRouting), usage.errorBps).falseRefusalBps
+      : mulDiv(primaryFalse, 10000 - binding.secondaryShareBps, 10000) + mulDiv(secondaryFalse, binding.secondaryShareBps, 10000);
     const added = captured.checkingApplied ? mulDiv(Math.max(0, 10000 - usage.errorBps - baseline), RUNTIME_GUARDRAIL_PROFILES[captured.profile].allowedBlockBps, 10000) : 0;
     check(captured.baselineFalseRefusalBps === baseline && captured.addedFalseRefusalBps === added
       && usage.falseRefusalBps === baseline + added && (usage.paidCompletedExchanges === 0 || captured.checkingApplied),

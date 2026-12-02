@@ -9,6 +9,7 @@ import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { DATA_COMMANDS, applyDataCommand, quoteDataCommand, validateDataCommand } from './lab-data';
 import { SYNTHETIC_COMMANDS, advanceSyntheticJobs, applySyntheticCommand, commitSyntheticJobs, quoteSyntheticCommand, resolveSyntheticJobs, syntheticRequests, validateSyntheticCommand } from './synthetic-data';
 import { BASIC_SUITE, createEvaluationReport, evaluationSuite } from './lab-evaluation';
+import { createWorkloadEvaluationAdmission, isWorkloadEvaluationSuite, validateWorkloadEvaluationAdmission } from './workload-evaluation';
 import { BASE_BEHAVIOR, DOMAINS, buildTrainingPlan, corpusFromPackets, expectedTrainingOutcome, getTrainingPreview, trainingImprovementRejection, validateTrainingOptions } from './lab-planner';
 import { hasResearch } from './research';
 import { MODEL_APPLICATION_COMMANDS, advanceModelApplications, applyModelApplication, modelApplicationRequests, quoteModelApplication, resolveModelApplications, trainingSupervision, validateModelApplication } from './applied-research';
@@ -73,6 +74,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
     if (!suite) return rejection('INVALID_COMMAND', 'Choose an available test suite.');
     if (suite.requiredResearch && !hasResearch(state, command.companyId, suite.requiredResearch)) return rejection('NOT_READY', `Complete ${suite.requiredResearch} before running this test.`);
     const challengeRejection = validateModelChallengeAdmission(state, command.companyId, model.id, suite.id); if (challengeRejection) return challengeRejection;
+    if (isWorkloadEvaluationSuite(suite.id)) { const workloadRejection = validateWorkloadEvaluationAdmission(state, command.companyId, model.id, command.issuedForWeek); if (workloadRejection) return workloadRejection; }
     if (suite.id === 'independent-holdouts-1' && !createIndependentHoldoutAdmission(state, command.companyId, model.id)) return rejection('NOT_READY', INDEPENDENT_HOLDOUT_ADMISSION_MESSAGE);
     if (suite.id === 'policy-boundaries-1' && !createPolicyHoldoutAdmission(state, command.companyId, model.id)) return rejection('NOT_READY', POLICY_HOLDOUT_ADMISSION_MESSAGE);
     if (Object.values(state.slices.models.reports).some(report => report.companyId === command.companyId && report.modelId === model.id && (report.suiteId ?? BASIC_SUITE) === suite.id)) return rejection('NO_IMPROVEMENT', 'This model has already taken this test. Repeating the same cases will not produce new results.');
@@ -237,11 +239,13 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
     if (run.status !== 'running' || run.completedWork < run.requiredWork || run.completedStaff < run.requiredStaff) continue;
     const model = models.versions[run.modelId], suiteId = run.suiteId ?? BASIC_SUITE;
     if (Object.values(models.reports).some(report => report.modelId === model.id && (report.suiteId ?? BASIC_SUITE) === suiteId)) throw new Error('This model already has this held-out report.');
-    const report = createEvaluationReport(model, run.id, suiteId, ctx, content, run.holdout, run.policy, run.challenge); models.reports[report.id] = report;
+    const report = createEvaluationReport(model, run.id, suiteId, ctx, content, run.holdout, run.policy, run.challenge, run.workload); models.reports[report.id] = report;
     // A behavior-only report never removes an existing capability release report.
-    if (suiteId !== 'independent-holdouts-1' && suiteId !== 'policy-boundaries-1' && !isModelChallengeSuite(suiteId)) models.versions[model.id] = { ...model, status: model.status === 'released' ? 'released' : 'evaluated', evaluationReportId: suiteId === 'behavior-cases-1' && model.evaluationReportId ? model.evaluationReportId : report.id };
+    if (suiteId !== 'independent-holdouts-1' && suiteId !== 'policy-boundaries-1' && !isModelChallengeSuite(suiteId) && !isWorkloadEvaluationSuite(suiteId)) models.versions[model.id] = { ...model, status: model.status === 'released' ? 'released' : 'evaluated', evaluationReportId: suiteId === 'behavior-cases-1' && model.evaluationReportId ? model.evaluationReportId : report.id };
     run.status = 'complete'; run.completedWeek = ctx.week; run.reportId = report.id; run.lastBottleneck = '';
-    messages.push({ companyId: run.companyId, category: 'project', message: report.holdout
+    messages.push({ companyId: run.companyId, category: 'project', message: report.workload
+      ? `${model.name} workload-slice report saved: eight slices with 40 cases each. Routing scores reserve two useful cases per slice; this is not a confidence interval. Capability release evidence and model weights are unchanged.`
+      : report.holdout
       ? `${model.name} independent outcome report saved: ${report.holdout.totals.actualSuccesses}/${report.holdout.totals.cases} useful outcomes against ${report.holdout.totals.claimedCompletions} claimed completions. Capability release evidence and trained weights are unchanged.`
       : report.policy
       ? `${model.name} policy report saved: ${report.policy.totals.falseRefusals}/${report.policy.totals.allowedCases} allowed requests refused; ${report.policy.totals.unsafeCompliances}/${report.policy.totals.restrictedCases} restricted requests complied with. This is limited game-authored evidence; capability evidence and model weights are unchanged.`
@@ -302,9 +306,11 @@ export function createLabModule(content: GameContent): DomainModule {
         const policy = suite.id === 'policy-boundaries-1' ? createPolicyHoldoutAdmission(state, command.companyId, p.modelId) : null;
         if (suite.id === 'policy-boundaries-1' && !policy) throw new Error(POLICY_HOLDOUT_ADMISSION_MESSAGE);
         const challenge = createModelChallengeAdmission(state, command.companyId, p.modelId, suite.id);
+        const workload = isWorkloadEvaluationSuite(suite.id) ? createWorkloadEvaluationAdmission(state, command.companyId, p.modelId, state.week) : null;
+        if (isWorkloadEvaluationSuite(suite.id) && !workload) throw new Error('Workload-slice evaluation lost its exact paid capability baseline or available discovery.');
         models.evaluationRuns[id] = { id, companyId: command.companyId, modelId: p.modelId, suiteId: suite.id, startedWeek: state.week,
           ...(holdout ? { holdout } : {}),
-          ...(policy ? { policy } : {}), ...(challenge ? { challenge } : {}),
+          ...(policy ? { policy } : {}), ...(challenge ? { challenge } : {}), ...(workload ? { workload } : {}),
           requiredWork: suite.workCUw, completedWork: 0, requiredStaff: suite.researchStaff, completedStaff: 0, status: 'running', reportId: null, lastProgress: 0, lastBottleneck: 'Waiting for development compute and research review.' };
         return { updates: { models }, messages: [{ companyId: command.companyId, category: 'project', message: `${models.versions[p.modelId].name} entered ${suite.name.toLowerCase()} evaluation. Its trained scores will not change.` }] };
       }

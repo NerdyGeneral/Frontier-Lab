@@ -144,12 +144,13 @@ test('W31B-M05: named hire and assignment remain readable but disabled for an ob
 test('W31B-M06: the compute workbench offers two named entries backed by the original allocation and rental fields', () => {
   const game = createInitialState(), before = serializeState(game);
   const html = renderTask(null, <ComputePanel {...props(game)} />);
-  assert.match(html, /aria-label="Compute decision"/);
+  assert.match(html, /role="tablist" aria-label="Compute workspace"/);
+  assert.doesNotMatch(html, /aria-label="Compute decision"/);
   assert.match(html, />Allocate compute<\/button>/);
-  assert.match(html, />Rent or release compute<\/button>/);
+  assert.match(html, />Rent or release<\/button>/);
   const allocate = computeSection(html, 'Compute allocation'), rent = computeSection(html, 'Cloud capacity');
   assert.doesNotMatch(allocate.attributes, /hidden=/);
-  assert.doesNotMatch(rent.attributes, /hidden=/);
+  assert.match(rent.attributes, /hidden=""/);
   const allocationControl = namedControls(allocate.body, 'allocate-compute');
   const rentalControl = namedControls(rent.body, 'rent-compute');
   assert.equal(allocationControl.length, 1);
@@ -196,7 +197,7 @@ test('W31B-M08: an unchanged rental remains the disabled named rental command wh
   assert.equal(attribute(rentalControls[0], 'data-studio-review'), 'set_cloud_capacity');
   assert.equal(namedControls(rent.body, 'allocate-compute').length, 0);
   assert.match(allocate.attributes, /hidden=""/);
-  assert.match(textOnly(rent.body), /Rent is a weekly commitment/);
+  assert.match(textOnly(rent.body), /Weekly commitment/);
 });
 
 test('W31B-M09: observer compute tasks disable every retained editable field and both authoritative controls', () => {

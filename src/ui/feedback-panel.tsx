@@ -1,5 +1,7 @@
 'use client';
 
+import { ProductControlHistory, ProductControlSection } from './product-control-section';
+
 import { useState } from 'react';
 import { FEEDBACK_CONSENTS, FEEDBACK_ROW_LABELS, FEEDBACK_RULES as RULES, FEEDBACK_SAMPLING, FEEDBACK_SCOPE } from '../content/wave10-feedback';
 import type { FeedbackConsent, FeedbackSampling, FeedbackStudy } from '../contracts/wave10-feedback';
@@ -25,13 +27,13 @@ function StudyReceipt({ study, game, canAct, onQueue }: Pick<PanelProps, 'game' 
     </Metrics>
     <p className="small-note" role="status">{study.lastBottleneck}</p>
     {study.status === 'collecting' && <ActionControl game={game} payload={{ kind: 'cancel_feedback_study', studyId: study.id }} label="End study early" canAct={canAct} onQueue={onQueue} compact />}
-    <details className="inline-details"><summary>Weekly collection results</summary>
+    <ProductControlSection className="inline-details" title={<>Weekly collection results</>}>
       <div className="table-scroll"><table className="compact-table"><thead><tr><th>Week</th><th>Paid accounts</th><th>Completed paid responses</th><th>Opted-in accounts</th><th>Cases</th><th>Collection result</th></tr></thead><tbody>
         {study.weeks.map(row => <tr key={row.week}><td>{row.week}</td><td>{row.paidUsage.paidAccounts.toLocaleString()}</td><td>{row.paidUsage.paidCompletedExchanges.toLocaleString()}</td><td>{row.consentAccounts.toLocaleString()}</td><td>{row.outcomes.cases}</td><td>{FEEDBACK_ROW_LABELS[row.reason]}{row.paidUsage.guardrail && <span className="table-subline">{row.paidUsage.guardrail.profile} runtime checks</span>}</td></tr>)}
         {!study.weeks.length && <tr><td colSpan={6}>No serving week has been collected.</td></tr>}
       </tbody></table></div>
       <p className="small-note">Collection depends on paying customers who received service, with at most one example per participant each week. Missed requests and free trials do not count. Replacing the live model stops collection for this study.</p>
-    </details>
+    </ProductControlSection>
     {available && study.totalCases > 0 && <>
       <div className="table-scroll"><table className="compact-table"><thead><tr><th>Response breakdown (estimate)</th><th>Cases</th></tr></thead><tbody>
         <tr><td>Useful answer</td><td>{outcomes.useful}</td></tr><tr><td>Confident error</td><td>{outcomes.confidentError}</td></tr>
@@ -42,7 +44,7 @@ function StudyReceipt({ study, game, canAct, onQueue }: Pick<PanelProps, 'game' 
   </div>;
 }
 
-/** Parent supplies the single native Customer feedback disclosure for collection and paid review. */
+/** Parent selects the feedback workspace for collection and paid review. */
 export function FeedbackPanel({ productId, ...props }: PanelProps & { productId: string }) {
   const { game, canAct, onQueue } = props;
   const [sampling, setSampling] = useState<FeedbackSampling>('representative');
@@ -68,10 +70,13 @@ export function FeedbackPanel({ productId, ...props }: PanelProps & { productId:
       {game.slices.products.lastUsage[productId]?.week === game.week && <p className="small-note">At the most recent paid usage, these choices would permit {estimate.outcomes.cases} cases per week from {estimate.consentAccounts.toLocaleString()} customers who opted in and received service. A new study starts next week and collects future responses only.</p>}
       <ActionControl game={game} payload={{ kind: 'start_feedback_study', productId, sampling, consent }} label="Start four-week feedback study" canAct={canAct} onQueue={onQueue} />
     </>}
-    {history.map(study => <StudyReceipt {...props} study={study} key={study.id} />)}
-    <details className="inline-details"><summary>Study rules</summary>
+    <ProductControlHistory label="Inspect feedback study" records={history.map(study => ({
+      id: study.id, label: `Week ${study.startedWeek} · ${study.sampling === 'representative' ? 'Representative' : 'Failure-focused'} · ${study.status}`,
+      content: <StudyReceipt {...props} study={study} />,
+    }))} />
+    <ProductControlSection className="inline-details" title={<>Study rules</>}>
       <p className="small-note">{FEEDBACK_SCOPE}</p>
       <p className="small-note">Maximum {RULES.casesPerWeek} cases per week, {RULES.maximumCases} per study. You need at least 4 served customers for hosted-only consent, or 10 for distribution consent. The study’s four weeks keep counting down while service is paused. You can keep up to {RULES.maximumPerProduct} studies per product and {RULES.maximumHistory} across the company, including their source records.</p>
-    </details>
+    </ProductControlSection>
   </div>;
 }

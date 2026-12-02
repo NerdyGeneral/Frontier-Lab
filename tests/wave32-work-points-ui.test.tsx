@@ -189,7 +189,7 @@ test('W32-U08: observers can read employee output but cannot submit a point chan
 
 test('W32-U09: the team table displays generated and supplied points separately', () => {
   const game = ready(), html = renderDraft(game, assignmentDraft(game));
-  const table = html.match(/<summary>Team capacity by category<\/summary>[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)?.[1];
+  const table = html.match(/<caption[^>]*>Available and supplied team points<\/caption>[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)?.[1];
   assert.ok(table);
   const rows = Object.fromEntries([...table.matchAll(/<tr><th[^>]*>(.*?)<\/th><td>(.*?)<\/td><td>(.*?)<\/td><\/tr>/g)]
     .map(row => [textOnly(row[1]), [textOnly(row[2]), textOnly(row[3])]]));
@@ -218,4 +218,21 @@ test('career choices show the trade-off before unlocking and the permanent bonus
   assert.ok(specialized.includes('Senior · ' + paths[0]));
   assert.doesNotMatch(specialized, /Choose one permanent specialty/);
   assert.match(specialized, /38 points/);
+});
+
+test('People shows team progress, offers both permanent choices at eight weeks, and reflects the chosen output', () => {
+  let game = ready();
+  const employee = game.slices.company.staff['staff:points-ui-hire'];
+  const render = () => renderDraft(game, assignmentDraft(game));
+  assert.match(textOnly(render()), /0 \/ 8 productive weeks/);
+  assert.doesNotMatch(render(), /data-studio-review="specialize_team"/);
+  while (game.week < 8) game = step(game);
+  game.slices.company.teamCareers = { [employee.role]: { productiveWeeks: 8, lastProductiveWeek: game.week } };
+  assert.match(textOnly(render()), /Choose Specialist/);
+  assert.match(textOnly(render()), /Choose Efficient/);
+  game = step(queue(game, { kind: 'specialize_team', role: employee.role, path: 'specialist' }, 'pick-team-specialty'));
+  const applied = render();
+  assert.match(textOnly(applied), /Specialist since Week 9/);
+  assert.doesNotMatch(applied, /data-studio-review="specialize_team"/);
+  assert.equal(pointValues(elementByData(applied, 'data-selected-staff-output', employee.id))[employee.role], 37.5);
 });

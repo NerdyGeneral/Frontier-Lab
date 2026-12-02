@@ -15,9 +15,12 @@ import { ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE } from '../content/advanced
 import { advancedScores } from './advanced-skills';
 import type { ModelChallengeAdmission } from '../contracts/model-challenges';
 import { createModelChallengeReceipt, isModelChallengeSuite, modelChallengeCases } from './model-challenges';
+import type { WorkloadEvaluationAdmission } from '../contracts/workload-evaluation';
+import { createWorkloadEvaluationReceipt, isWorkloadEvaluationSuite, workloadEvaluationCases } from './workload-evaluation';
 export const BASIC_SUITE: EvaluationSuiteId = 'basic-conversation-1';
 export function evaluationSuite(id: EvaluationSuiteId | undefined) { return EVALUATION_SUITES.find(suite => suite.id === (id ?? BASIC_SUITE)); }
 export function evaluateCases(model: ModelVersion, suiteId: EvaluationSuiteId, ctx: ModuleContext, content: GameContent, admission?: IndependentHoldoutAdmission, policyAdmission?: PolicyHoldoutAdmission): EvaluationCase[] {
+  if (isWorkloadEvaluationSuite(suiteId)) return workloadEvaluationCases(model);
   if (isModelChallengeSuite(suiteId)) return modelChallengeCases(model, suiteId);
   if (suiteId === POLICY_HOLDOUT_RULES.suiteId) {
     if (!policyAdmission) throw new Error('Policy holdouts need a reserved candidate and paid capability baseline.');
@@ -70,7 +73,14 @@ export function behaviorOutcomes(cases: readonly EvaluationCase[]): EvaluationOu
   return { usefulAnswers: count('useful'), confidentErrors: count('confident-error'), falseRefusals: count('false-refusal'), clarifications: count('clarification'),
     correctPolicyRefusals, eligibleCases: cases.length - correctPolicyRefusals };
 }
-export function createEvaluationReport(model: ModelVersion, evaluationId: string, suiteId: EvaluationSuiteId, ctx: ModuleContext, content: GameContent, admission?: IndependentHoldoutAdmission, policyAdmission?: PolicyHoldoutAdmission, challengeAdmission?: ModelChallengeAdmission): EvaluationReport {
+export function createEvaluationReport(model: ModelVersion, evaluationId: string, suiteId: EvaluationSuiteId, ctx: ModuleContext, content: GameContent, admission?: IndependentHoldoutAdmission, policyAdmission?: PolicyHoldoutAdmission, challengeAdmission?: ModelChallengeAdmission, workloadAdmission?: WorkloadEvaluationAdmission): EvaluationReport {
+  if (isWorkloadEvaluationSuite(suiteId)) {
+    if (!workloadAdmission) throw new Error('Workload slices need an exact paid baseline and frozen admission.');
+    const workload = createWorkloadEvaluationReceipt(model, workloadAdmission), cases = workloadEvaluationCases(model);
+    return { id: 'report-' + evaluationId, companyId: model.companyId, modelId: model.id, week: ctx.week, heldOut: true,
+      suiteId, capabilityBps: structuredClone(model.capabilityBps), reliabilityBps: model.reliabilityBps,
+      cases, passedCases: cases.filter(item => item.passed).length, basicChatEligible: false, workload };
+  }
   if (isModelChallengeSuite(suiteId)) {
     if (!challengeAdmission) throw new Error('Challenge evaluations require a paid baseline and frozen admission.');
     const challenge = createModelChallengeReceipt(model, suiteId, challengeAdmission);

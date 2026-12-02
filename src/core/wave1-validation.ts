@@ -7,7 +7,7 @@ import { isModelChallengeSuite } from '../modules/model-challenges';
 import { STRATEGY_CONTENT_VERSION } from './strategy-version';
 import { MODEL_DESIGN_CONTENT_VERSION } from '../contracts/model-design';
 import { CAMPAIGN_ORIGINS, originStaffId } from '../content/campaign-origins';
-import { careerLevel, MAX_WEEKLY_EXPERIENCE } from '../modules/staff-careers';
+import { careerLevel, MAX_SPECIALIST_WEEKLY_EXPERIENCE, MAX_WEEKLY_EXPERIENCE, TEAM_SPECIALTY_WEEKS } from '../modules/staff-careers';
 import { WORKFORCE_POINTS_CONTENT_VERSION } from '../content/wave29';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { EVALUATION_SUITES, TRAINING_RECIPES } from '../content/wave2-lab';
@@ -64,6 +64,22 @@ export function assertWave1State(state: GameState, content: GameContent): void {
     check(CAMPAIGN_ORIGINS[origin].knowledge.every(id => state.slices.research.completedByCompany[state.playerCompanyId]?.includes(id)), 'Founding research is missing.');
   }
   record(company.staff, 'Staff'); record(company.founderAssignments, 'Founder assignments'); record(company.lastStaff, 'Staff grants');
+  if (company.teamCareers !== undefined) {
+    record(company.teamCareers, 'Team experience');
+    check(company.passiveWorkforce === true, 'Team experience requires current workforce rules.');
+    for (const [role, team] of Object.entries(company.teamCareers)) {
+      check(STAFF_ROLES.some(item => item === role), 'Team experience belongs to an unknown role.');
+      record(team, 'Team experience');
+      checkedInteger(team.productiveWeeks); pastWeek(team.lastProductiveWeek);
+      check(team.productiveWeeks >= 1 && team.productiveWeeks <= TEAM_SPECIALTY_WEEKS && team.productiveWeeks <= team.lastProductiveWeek, 'Invalid productive week count.');
+      if (team.specialty !== undefined) {
+        record(team.specialty, 'Team specialization');
+        pastWeek(team.specialty.week);
+        check(team.productiveWeeks === TEAM_SPECIALTY_WEEKS && team.specialty.week > team.lastProductiveWeek
+          && ['specialist', 'efficient'].includes(team.specialty.path), 'Invalid team specialization.');
+      }
+    }
+  }
   check(Object.keys(company.founderAssignments).sort().join() === Object.keys(company.companies).sort().join(), 'Each company needs founder assignments.');
   for (const [companyId, allocation] of Object.entries(company.founderAssignments)) {
     roleAllocation(allocation, true);
@@ -83,8 +99,10 @@ export function assertWave1State(state: GameState, content: GameContent): void {
       const career = s.career;
       check(company.passiveWorkforce === true && s.companyId === state.playerCompanyId && career !== null && typeof career === 'object', 'Invalid employee career record.');
       checkedInteger(career.experience); checkedInteger(career.lastEarned); pastWeek(career.earnedWeek);
-      check(career.earnedWeek >= Math.max(1, s.readyWeek) && career.lastEarned > 0 && career.lastEarned <= Math.min(career.experience, MAX_WEEKLY_EXPERIENCE)
-        && Math.ceil(career.experience / MAX_WEEKLY_EXPERIENCE) <= career.earnedWeek - Math.max(1, s.readyWeek) + 1
+      const team = company.teamCareers?.[s.role]?.specialty;
+      const maxWeekly = team?.path === 'specialist' && team.week <= career.earnedWeek ? MAX_SPECIALIST_WEEKLY_EXPERIENCE : MAX_WEEKLY_EXPERIENCE;
+      check(career.earnedWeek >= Math.max(1, s.readyWeek) && career.lastEarned > 0 && career.lastEarned <= Math.min(career.experience, maxWeekly)
+        && Math.ceil(career.experience / maxWeekly) <= career.earnedWeek - Math.max(1, s.readyWeek) + 1
         && (career.specialty === undefined || (['depth', 'breadth'].includes(career.specialty) && careerLevel(career.experience) > 0)), 'Invalid employee career progression.');
     }
     check(s.assignedFte <= RESOURCE_SCALE && s.assignedFte % (RESOURCE_SCALE / 4) === 0, 'Employee allocation must be 0–1 in quarter FTE increments.');

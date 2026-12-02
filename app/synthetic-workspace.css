@@ -1,0 +1,49 @@
+.synthetic-workspace > [hidden], .synthetic-workspace [hidden], .synthetic-compare [hidden] { display: none !important; }
+.synthetic-workspace .synthetic-stage { margin: 0; padding: 8px 0 0; border: 0; }
+.synthetic-workspace .synthetic-stage-heading { margin-bottom: 8px; }
+.synthetic-workspace .synthetic-step-number { display: none; }
+.synthetic-workspace .synthetic-stage-heading h3 { font-size: 17px; }
+.synthetic-workspace .synthetic-stage-heading p { font-size: 14px; }
+.studio-mode .studio-content .synthetic-panel :is(.synthetic-note, .synthetic-field, .synthetic-facts > div, .synthetic-callout, .synthetic-empty, .synthetic-gate, .synthetic-packet-option strong) { font-size: 14px; line-height: 1.45; }
+.studio-mode .studio-content .synthetic-panel :is(select, input, button) { font-size: 16px; min-height: 42px; }
+.studio-mode .studio-content .synthetic-panel input[type="checkbox"] { min-height: 18px; width: 18px; height: 18px; }
+.synthetic-panel .synthetic-packet-list { max-height: none; overflow: visible; }
+.synthetic-panel .synthetic-packet-option small { font-size: 13px; }
+.synthetic-panel .synthetic-corpus-picker legend { font-size: 14px; }
+.synthetic-panel .synthetic-provenance { font-size: 14px; }
+.synthetic-panel :is(.synthetic-fingerprint, .synthetic-id-list) { font-size: 13px; }
+.synthetic-panel .synthetic-rights dt, .synthetic-panel .synthetic-permission, .synthetic-panel .synthetic-status { font-size: 13px; }
+.synthetic-panel .synthetic-card-heading h4 { font-size: 16px; }
+.synthetic-panel .synthetic-card-heading p { font-size: 13px; }
+.synthetic-panel .synthetic-work-meter > div, .synthetic-panel .synthetic-audit-counts dt { font-size: 14px; }
+.synthetic-panel .synthetic-comparison-table :is(th,td,caption) { font-size: 14px; }
+.synthetic-panel .synthetic-comparison-scroll { margin-top: 7px; }
+.synthetic-panel .synthetic-mode-switch { margin-bottom: 8px; }
+.synthetic-panel .synthetic-eyebrow { font-size: 12px; }
+.synthetic-workspace .synthetic-batch-count { font-size: 23px; letter-spacing: -.3px; margin: 2px 0; }
+.synthetic-workspace .synthetic-batch-count small { display: inline; margin-left: 6px; font-size: 13px; }
+.synthetic-workspace .synthetic-facts { margin-top: 8px; gap: 6px; }
+.synthetic-workspace .synthetic-order-summary { padding: 12px; }
+.synthetic-workspace .synthetic-form-fields { gap: 9px; }
+.synthetic-workspace .synthetic-job-card { margin-top: 8px; padding: 12px; }
+.synthetic-workspace .synthetic-requirements h4 { font-size: 16px; }
+.synthetic-workspace .synthetic-batch-work { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.synthetic-workspace .synthetic-batch-work > p { grid-column: 1 / -1; }
+.synthetic-workspace .synthetic-batch-work > .synthetic-facts { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+@media (min-width: 1180px) and (min-height: 700px) {
+  .synthetic-workspace .synthetic-stage-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+  .synthetic-workspace .synthetic-stage-heading p { margin: 0; }
+  .synthetic-workspace .synthetic-generation-layout { grid-template-columns: 1fr 1fr; gap: 16px; }
+  .synthetic-workspace .synthetic-training-setup { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; align-items: start; }
+  .synthetic-workspace .synthetic-training-setup > .synthetic-two-up { display: flex; flex-direction: column; }
+  .synthetic-workspace .synthetic-training-setup > .synthetic-callout { margin: 0; }
+  .synthetic-workspace .synthetic-training-setup > :is(.synthetic-gate, .synthetic-note) { grid-column: 1 / -1; }
+  .synthetic-workspace .synthetic-training-setup > .action-control { margin-top: 6px; }
+  .synthetic-workspace .synthetic-audit-results { margin-top: 8px; padding-top: 8px; }
+  .synthetic-workspace .synthetic-audit-counts { margin-top: 6px; }
+  .synthetic-workspace .synthetic-rights { margin-top: 8px; padding-top: 7px; }
+}
+@media (max-width: 760px) {
+  .synthetic-workspace .synthetic-batch-work,
+  .synthetic-workspace .synthetic-batch-work > .synthetic-facts { display: block; }
+}

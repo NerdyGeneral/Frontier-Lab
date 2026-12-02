@@ -1,0 +1,73 @@
+/* Chip forms keep their mounted draft owners; scoped views bound each report. */
+.chips-workspace, .chip-successor-bounded { min-width: 0; }
+.chips-workspace [hidden], .chip-successor-bounded [hidden] { display: none !important; }
+.chips-workspace :is(button, a, select, input), .chip-successor-bounded :is(button, a, select, input) { font-size: 14px; }
+.chips-workspace :is(button, select, input, .campus-link), .chip-successor-bounded :is(button, select, input, .campus-link) { min-height: 44px; }
+.chips-workspace :is(select, input), .chip-successor-bounded :is(select, input) { font-size: 16px; }
+.chips-workspace :is(p, .metric, .metric dt, .metric dd, .action-explanation, .action-label-cost, .quote-remaining, .small-note), .chip-successor-bounded :is(p, .metric, .metric dt, .metric dd, .action-explanation, .action-label-cost, .quote-remaining, .small-note) { font-size: 14px; line-height: 1.4; }
+.chips-workspace .operations-card { padding: 14px; }
+.chips-workspace .chip-design-inventory h3 { margin: 0 0 10px; font-size: 16px; }
+.chips-workspace .chip-design-list { gap: 7px; }
+.chips-workspace .chip-design-list button { padding: 10px 11px; }
+.chips-workspace .chip-design-list button :is(strong, span, small) { font-size: 14px; line-height: 1.4; }
+.chips-workspace .chip-design-list button[aria-pressed="true"] strong { color: var(--fl-text); }
+.chips-workspace .chip-report-tabs, .chips-workspace .operations-workspace-tabs { margin: 10px 0 12px; gap: 5px; }
+.chip-action-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.chip-action-layout > div, .chip-action-rail { min-width: 0; }
+.chip-action-layout .line-control { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 0 0 11px; font-size: 14px; }
+.chip-action-layout .line-control :is(input, select) { width: 100%; max-width: 100%; min-width: 0; }
+.chip-action-rail { padding-left: 15px; border-left: 1px solid var(--fl-line); }
+.chip-action-rail h4 { font-size: 14px; line-height: 1.4; margin: 0 0 8px; }
+.chip-action-rail > * + * { margin-top: 10px; }
+.chip-action-rail .action-control { margin: 0; }
+.chip-action-rail .action-control > button { width: 100%; padding: 8px 11px; font-size: 14px; line-height: 1.4; white-space: normal; }
+.chip-production-workspace .focused-view-tabs, .chip-successor-bounded .focused-view-tabs { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 0 0 12px; border: 0; background: transparent; }
+.chip-production-workspace .focused-view-tabs button, .chip-successor-bounded .focused-view-tabs button { padding: 8px 11px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-panel); color: var(--fl-muted); font-size: 14px; min-height: 44px; }
+.chip-production-workspace .focused-view-tabs button[aria-selected="true"], .chip-successor-bounded .focused-view-tabs button[aria-selected="true"] { color: var(--fl-accent); background: var(--fl-raised); border-color: var(--fl-accent); }
+.chips-workspace .metrics, .chip-successor-bounded .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 14px; margin: 10px 0; }
+.chips-workspace .metric, .chip-successor-bounded .metric { display: block; margin: 0; min-width: 0; }
+.chips-workspace .metric dd, .chip-successor-bounded .metric dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.chips-workspace .chip-work-evidence .metrics, .chip-successor-bounded .chip-work-evidence .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.chips-workspace .compact-table, .chip-successor-bounded .compact-table { font-size: 14px; line-height: 1.4; }
+.chips-workspace .compact-table :is(th, td), .chip-successor-bounded .compact-table :is(th, td) { padding: 8px; }
+.chips-workspace .table-subline, .chip-successor-bounded .table-subline { font-size: 14px; line-height: 1.4; }
+.chip-production-workspace .chip-foundry-choice { padding: 4px 5px; background: transparent; border: 1px solid transparent; color: var(--fl-text); font-size: 14px; text-align: left; white-space: normal; }
+.chip-production-workspace .chip-foundry-choice[aria-pressed="true"] { border-color: var(--fl-accent); color: var(--fl-accent); }
+.chip-production-workspace .forecast-assumptions { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+.chip-production-workspace .forecast-assumptions li + li { margin-top: 8px; }
+.chip-successor-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px 14px; margin-bottom: 10px; font-size: 14px; line-height: 1.4; color: var(--fl-muted); }
+.chip-successor-bounded > .bottleneck { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
+.chip-successor-bounded > .bottleneck .campus-link { display: inline; min-height: auto; font-size: 14px; }
+.chip-successor-bounded h4 { font-size: 16px; margin: 0; }
+.chip-successor-bounded [role="tabpanel"] { min-width: 0; }
+.chip-successor-bounded .chip-design.operations-card { margin: 10px 0 0; padding: 0; border: 0; background: transparent; }
+.chip-successor-bounded #chips-successor-project { width: 100%; }
+.chip-successor-bounded > [role="tabpanel"] > .line-control { display: grid; gap: 5px; margin: 0 0 8px; font-size: 14px; }
+.chip-successor-choices { margin: 8px 0 0; padding: 0; border: 0; min-width: 0; }
+.chip-successor-choices legend { font-size: 14px; margin-bottom: 6px; }
+.chip-successor-choices label { display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; margin-top: 6px; border: 1px solid var(--fl-control-border); border-radius: 6px; min-height: 44px; }
+.chip-successor-choices input[type="radio"] { min-height: 0; width: 17px; height: 17px; margin: 2px 0 0; flex: 0 0 auto; }
+.chip-successor-choices strong, .chip-successor-choices small { display: block; font-size: 14px; line-height: 1.4; }
+.chip-successor-choices small { color: var(--fl-muted); margin-top: 3px; }
+.chip-workspace-links { display: flex; flex-wrap: wrap; gap: 7px 14px; margin-top: 12px; }
+.chip-successor-bounded .campus-link { font-size: 14px; min-height: 44px; }
+.chip-text-action { padding: 8px 10px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: transparent; color: var(--fl-accent); font-size: 14px; }
+@media (max-width: 999px), (max-height: 649px) {
+  .chip-action-layout { grid-template-columns: minmax(0, 1fr); gap: 15px; }
+  .chip-action-rail { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--fl-line); }
+}
+@media (max-width: 760px) {
+  .chips-workspace .chip-work-evidence .metrics, .chip-successor-bounded .chip-work-evidence .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chip-production-workspace .focused-view-tabs button, .chip-successor-bounded .focused-view-tabs button { flex: 1 0 auto; }
+}
+@media (max-width: 430px) {
+  .chips-workspace .metrics, .chip-successor-bounded .metrics { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Give the selected operation the width it needs without reducing readability. */
+@media (min-width: 1000px) {
+  .chips-workspace .chip-selected-layout { grid-template-columns: minmax(220px, .6fr) minmax(0, 2fr); }
+  .chip-production-workspace .line-control { grid-template-columns: minmax(95px, .45fr) minmax(0, 1fr); align-items: center; }
+}
+.chips-workspace .chip-report-tabs, .chip-successor-bounded .chip-report-tabs { padding: 0; margin: 8px 0 10px; border-bottom: 0; }
+.chips-workspace .chip-work-evidence, .chip-successor-bounded .chip-work-evidence, .chips-workspace .chip-foundry-comparison { margin-top: 0; padding-top: 0; border-top: 0; }

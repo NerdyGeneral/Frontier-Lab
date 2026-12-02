@@ -2,7 +2,10 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import type { CompanySlice, DomainModule, GameCommand, GameContent, GameState, LedgerFact, Rejection, RoleAllocation, StaffGrant } from '../contracts/types';
 import { checkedAdd, formatMoney } from '../core/math';
 import { compareStaffPriority, emptyRoleAllocation, getWeeklyStaffSupply, usesPassiveWorkforce, isQuarterFte, STAFF_ROLES } from './workforce';
-import { staffDisplayName, canChooseStaffSpecialty, CAREER_RANKS, careerLevel, careerSalary, SPECIALTY_BONUS, STAFF_CAREER_PATHS, settleStaffCareers } from './staff-careers';
+import {
+  staffDisplayName, canChooseStaffSpecialty, CAREER_RANKS, careerLevel, careerSalary, getEmployeeTeamSpecialty, SPECIALTY_BONUS,
+  STAFF_CAREER_PATHS, settleStaffCareers, teamOutput, teamSalary, teamSpecialtyForecast, TEAM_SPECIALTIES, TEAM_SPECIALTY_WEEKS,
+} from './staff-careers';
 import { formatWorkPoints, getEmployeeWorkOutput, getStaffPointProfile, WORK_POINT_LABELS } from './workforce-points';
 
 export { getPayrollCents, getWorkforce } from './workforce';
@@ -44,7 +47,7 @@ function periodicWeek(factId: string, namespaces: ReadonlySet<string>): number |
 export function createCompanyModule(content: GameContent): DomainModule {
   return {
     id: 'company', owns: ['company'],
-    commandKinds: ['rename_company', 'hire_staff', 'specialize_staff', 'dismiss_staff', 'assign_founder', 'set_staff_allocation'],
+    commandKinds: ['rename_company', 'hire_staff', 'specialize_staff', 'specialize_team', 'dismiss_staff', 'assign_founder', 'set_staff_allocation'],
     validateCommand(state, command) {
       const record = state.slices.company.companies[command.companyId];
       if (!record) return rejection('UNKNOWN_COMPANY', 'The company does not exist.');
@@ -73,6 +76,15 @@ export function createCompanyModule(content: GameContent): DomainModule {
           if (state.queuedCommands.some(c => c.id !== command.id && c.payload.kind === 'specialize_staff' && c.payload.staffId === member.id)) return rejection('ALREADY_ACTIVE', 'A career choice is already queued for this employee.');
           return;
         }
+        case 'specialize_team': {
+          if (!usesPassiveWorkforce(state, command.companyId)) return rejection('INVALID_COMMAND', 'Choose a team at your lab.');
+          const team = state.slices.company.teamCareers?.[payload.role];
+          if (team?.specialty) return rejection('ALREADY_ACTIVE', 'This team already chose a permanent specialization.');
+          if ((team?.productiveWeeks ?? 0) < TEAM_SPECIALTY_WEEKS) return rejection('NOT_READY', `This team needs ${TEAM_SPECIALTY_WEEKS} weeks of productive work.`);
+          if (!Object.values(state.slices.company.staff).some(member => member.companyId === command.companyId && member.role === payload.role && member.readyWeek <= state.week)) return rejection('NOT_READY', 'This team needs an employee who has finished onboarding.');
+          if (state.queuedCommands.some(c => c.id !== command.id && c.companyId === command.companyId && c.payload.kind === 'specialize_team' && c.payload.role === payload.role)) return rejection('ALREADY_ACTIVE', 'A specialization is already queued for this team.');
+          return;
+        }
         case 'dismiss_staff':
         case 'set_staff_allocation': {
           const member = Object.hasOwn(state.slices.company.staff, payload.staffId) ? state.slices.company.staff[payload.staffId] : undefined;
@@ -99,21 +111,35 @@ export function createCompanyModule(content: GameContent): DomainModule {
       const payload = command.payload;
       if (payload.kind === 'hire_staff') {
         const role = content.staff.find(definition => definition.id === payload.role);
-        if (role) return { upfrontCostCents: role.recruitmentCents, weeklyCostDeltaCents: role.weeklyCents,
-          summary: `${formatMoney(role.recruitmentCents)} recruiting, then ${formatMoney(role.weeklyCents)} per week from hiring. After ${role.onboardingWeeks} onboarding weeks, this specialist produces ${pointOutputSummary(getStaffPointProfile(role.id))} points per week. Active projects receive matching points each week.` };
+        if (role) {
+          const team = getEmployeeTeamSpecialty(state, { companyId: command.companyId, role: role.id });
+          const pay = teamSalary(role.weeklyCents, team);
+          return { upfrontCostCents: role.recruitmentCents, weeklyCostDeltaCents: pay,
+            summary: `${formatMoney(role.recruitmentCents)} recruiting, then ${formatMoney(pay)} per week from hiring. After ${role.onboardingWeeks} onboarding weeks, this specialist produces ${pointOutputSummary(teamOutput(getStaffPointProfile(role.id), team))} points per week. Active projects receive matching points each week.` };
+        }
       }
       if (payload.kind === 'specialize_staff') {
         const member = state.slices.company.staff[payload.staffId];
         if (member && STAFF_CAREER_PATHS[member.role]?.[payload.specialty]) {
           const path = STAFF_CAREER_PATHS[member.role][payload.specialty];
-          return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${path.name} adds ${SPECIALTY_BONUS} ${WORK_POINT_LABELS[path.role]} points every week from next week. This career choice is permanent.` };
+          const team = getEmployeeTeamSpecialty(state, member);
+          const points = SPECIALTY_BONUS * (team ? TEAM_SPECIALTIES[team].outputPercent / 100 : 1);
+          return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${path.name} adds ${points} ${WORK_POINT_LABELS[path.role]} points every week from next week. This career choice is permanent.` };
         }
+      }
+      if (payload.kind === 'specialize_team') {
+        const definition = content.staff.find(role => role.id === payload.role)!;
+        const current = teamSpecialtyForecast(state, payload.role, definition.weeklyCents);
+        const planned = teamSpecialtyForecast(state, payload.role, definition.weeklyCents, payload.path);
+        const name = TEAM_SPECIALTIES[payload.path].title;
+        return { upfrontCostCents: 0, weeklyCostDeltaCents: planned.payroll - current.payroll,
+          summary: `${name} specialization starts next week and is permanent. The team provides ${formatWorkPoints(planned.output)} total points and costs ${formatMoney(planned.payroll)} per week at current staffing.` };
       }
       if (payload.kind === 'dismiss_staff') {
         const member = state.slices.company.staff[payload.staffId];
         const role = content.staff.find(definition => definition.id === member?.role);
         if (role && member) {
-          const salary = careerSalary(member, role.weeklyCents);
+          const salary = careerSalary(member, role.weeklyCents, getEmployeeTeamSpecialty(state, member));
           return { upfrontCostCents: checkedAdd(salary, salary), weeklyCostDeltaCents: -salary,
             summary: `Dismissal costs ${formatMoney(salary * 2)}. Point output and the ${formatMoney(salary)} weekly salary end next week.` };
         }
@@ -159,11 +185,19 @@ export function createCompanyModule(content: GameContent): DomainModule {
           const member = next.staff[payload.staffId];
           member.career!.specialty = payload.specialty;
           const path = STAFF_CAREER_PATHS[member.role][payload.specialty];
-          return { updates: { company: next }, messages: [{ category: 'project', companyId: command.companyId, message: `${path.name} chosen. This employee now generates ${SPECIALTY_BONUS} extra ${WORK_POINT_LABELS[path.role]} points per week.` }] };
+          const team = getEmployeeTeamSpecialty(state, member);
+          const points = SPECIALTY_BONUS * (team ? TEAM_SPECIALTIES[team].outputPercent / 100 : 1);
+          return { updates: { company: next }, messages: [{ category: 'project', companyId: command.companyId, message: `${path.name} chosen. This employee now generates ${points} extra ${WORK_POINT_LABELS[path.role]} points per week.` }] };
+        }
+        case 'specialize_team': {
+          const team = next.teamCareers![payload.role]!;
+          team.specialty = { path: payload.path, week: state.week };
+          return { updates: { company: next }, messages: [{ category: 'project', companyId: command.companyId,
+            message: `The ${WORK_POINT_LABELS[payload.role]} team adopted its permanent ${TEAM_SPECIALTIES[payload.path].title.toLowerCase()} specialization.` }] };
         }
         case 'dismiss_staff': {
           const member = next.staff[payload.staffId], role = content.staff.find(definition => definition.id === member.role)!;
-          const salary = careerSalary(member, role.weeklyCents);
+          const salary = careerSalary(member, role.weeklyCents, getEmployeeTeamSpecialty(state, member));
           delete next.staff[payload.staffId];
           next.companies[command.companyId].activeStaff = readyCount(next, command.companyId, state.week);
           return { updates: { company: next }, facts: [expense(command, state.week, `dismiss:${command.id}`, checkedAdd(salary, salary), `Dismiss ${role.name}`)],
@@ -229,7 +263,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
           const role = content.staff.find(definition => definition.id === member.role)!;
           if (role.weeklyCents === 0) continue;
           facts.push({ id: `${member.id}:payroll:${context.week}`, companyId: member.companyId, week: context.week, sourceId: member.id,
-            category: 'operating', amountCents: careerSalary(member, role.weeklyCents), label: `${role.name} salary${member.readyWeek > context.week ? ' (onboarding)' : ''}`, kind: 'expense' });
+            category: 'operating', amountCents: careerSalary(member, role.weeklyCents, getEmployeeTeamSpecialty(state, member)), label: `${role.name} salary${member.readyWeek > context.week ? ' (onboarding)' : ''}`, kind: 'expense' });
         }
         return { facts };
       },
@@ -291,7 +325,9 @@ export function createCompanyModule(content: GameContent): DomainModule {
         const promotions = settleStaffCareers(next, state.playerCompanyId, context.week, context.resources).map(member => {
           const rank = CAREER_RANKS[careerLevel(member.career?.experience)];
           const definition = content.staff.find(role => role.id === member.role)!;
-          return { category: 'project' as const, companyId: member.companyId, message: `${staffDisplayName(member)} (${definition.name}) reached ${rank.name}. Starting next week, +${rank.primaryBonus} ${WORK_POINT_LABELS[member.role]} points and ${formatMoney(careerSalary(member, definition.weeklyCents))} weekly pay.${canChooseStaffSpecialty(member) ? ' Choose a specialty in Team output.' : ''}` };
+          const team = getEmployeeTeamSpecialty(state, member);
+          const points = rank.primaryBonus * (team ? TEAM_SPECIALTIES[team].outputPercent / 100 : 1);
+          return { category: 'project' as const, companyId: member.companyId, message: `${staffDisplayName(member)} (${definition.name}) reached ${rank.name}. Starting next week, +${points} ${WORK_POINT_LABELS[member.role]} points and ${formatMoney(careerSalary(member, definition.weeklyCents, team))} weekly pay.${canChooseStaffSpecialty(member) ? ' Choose a specialty in Team output.' : ''}` };
         });
         return { updates: { company: next }, messages: [...promotions, { category: 'finance', message: company.arrearsCents > 0
           ? 'Unpaid expenses recorded. The company clock has stopped.'

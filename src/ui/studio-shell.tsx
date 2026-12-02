@@ -18,15 +18,16 @@ import { getStudioJourney } from '../core/studio-journey';
 import type { StudioJourneyAction, StudioJourneyFocus } from '../core/studio-journey';
 import { getGameSectionVisibility } from './guide-links';
 import { getGameView } from '../core/selectors';
-import { actionCostLabel, commandLabel, isQueued, ROLE_LABELS } from './components';
+import { actionCostLabel, commandLabel, isQueued } from './components';
 import { StudioPlanner } from './studio-planner';
 import { DevelopmentPlanList, developmentPlanCounts } from './development-plans-panel';
 import { ResearchProgramsWorkspace } from './research-programs-workspace';
 import type { ResearchProgramsSelection } from './research-programs-workspace';
 import { StudioResearchTree } from './studio-research-tree';
+import { useStudioDesktopLayout } from './studio-desktop-layout';
+import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { createResearchTrainingSelection } from './research-training-intent';
-import { StudioResearchMethod } from './studio-research-method';
-import { getResearchMethodNavigation } from './research-method-navigation';
+import { getResearchApplicationNavigation, getResearchMethodNavigation } from './research-method-navigation';
 import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../core/studio-navigation';
 import { StudioNavigation, StudioResearchNavigation, StudioWorkspaceHeader, StudioCapacityNavigation, StudioLockedWorkbench, getStudioPanelLock } from './studio-navigation';
 import { StudioMenuDirectory } from './studio-menu-directory';
@@ -39,12 +40,11 @@ import type { StudioPlanDraft } from '../contracts/wave25-studio';
 import { createStudioEditorSubmission, createStudioTaskSession, getActiveStudioTask, getStudioSubmissionContext, getStudioTaskForPanel, isStudioPanelId, isStudioTaskReviewCurrent, resolveStudioIntent, STUDIO_PANEL_TITLES, STUDIO_TASKS, studioTaskReducer, trainingBaseUnavailableReason } from '../core/studio-tasks';
 import type { StudioCommandAcknowledgement, StudioIntent, StudioPanelId, StudioReturnTarget, StudioScreen, StudioSubmissionContext, StudioTaskEvent, StudioTaskId, StudioTaskOwner } from '../core/studio-tasks';
 import { StudioContextMenu, StudioInspector, StudioResultCard, StudioTaskSurface } from './studio-surfaces';
-import { DevelopmentNavigationProvider, StudioDevelopmentSelectionProvider, StudioCommandReviewProvider, StudioDataSelectionProvider, StudioLaunchSelectionProvider, StudioModelSelectionProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioTaskModeProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
-import type { StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
+import { DevelopmentNavigationProvider, StudioDevelopmentSelectionProvider, StudioCommandReviewProvider, StudioDataSelectionProvider, StudioLaunchSelectionProvider, StudioModelSelectionProvider, StudioResearchApplicationProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioTaskModeProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
+import type { StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioResearchApplicationSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
 import { StudioCommandReview } from './studio-command-review';
 import { getStudioCommandReviewReason } from './studio-command-flow';
 import { StudioCompanySummary } from './studio-company-summary';
-import { getStudioStaffingHelpTarget } from './studio-staffing';
 import { getUiCommandPreview } from './command-preview';
 import { activeDevelopmentPlan } from '../modules/development-plans';
 import { getCustomerBriefSpotlight } from '../modules/customer-briefs';
@@ -109,6 +109,12 @@ interface StudioShellProps {
   migrationNotice?: ReactNode;
 }
 
+function StudioStageJobs({ jobs, render }: { jobs: StudioProject[]; render: (project: StudioProject) => ReactNode }) {
+  const [requestedPage, setPage] = useState(0);
+  const page = Math.min(requestedPage, Math.max(0, Math.ceil(jobs.length / 2) - 1));
+  return <section className="studio-plan-stage-jobs" aria-label="Plan stage jobs"><h4>Stage jobs</h4><WorkspacePager label="Stage jobs" page={page} count={jobs.length} size={2} onChange={setPage} /><div className="studio-project-grid">{jobs.slice(page * 2, page * 2 + 2).map(render)}</div></section>;
+}
+
 function Status({ status }: { status: StudioStatus }) {
   const Icon = status === 'complete' ? CheckCircle2 : status === 'blocked' ? LockKeyhole : status === 'working' ? Activity : Circle;
   return <span className={'studio-status status-' + status}><Icon size={12} aria-hidden="true" />{STATUS_LABELS[status]}</span>;
@@ -136,7 +142,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [menusOpen, setMenusOpen] = useState(false);
   const [resultActionError, setResultActionError] = useState('');
   const [commandError, setCommandError] = useState('');
-  const taskModal = mode === 'studio' && !!task && task.owner !== 'planner' && !forceSaveOpen && !resultsOpen && !menusOpen;
+  const taskModal = mode === 'studio' && !!task && task.owner !== 'planner' && task.owner !== 'research' && !forceSaveOpen && !resultsOpen && !menusOpen;
   const surfaceModal = taskModal || resultsOpen;
   const commandReviewVisible = !!task?.review && (task.phase === 'review'
     || task.phase === 'submitting' && !!getStudioCommandReviewReason(task.review.payload));
@@ -150,6 +156,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [staffingSelection, setStaffingSelection] = useState<StudioStaffingSelection | null>(null);
   const [plannerContext, setPlannerContext] = useState<{ title: string; reason: string }>();
   const [researchSelection, setResearchSelection] = useState<{ intentId: number; researchId: string } | null>(null);
+  const [researchApplicationSelection, setResearchApplicationSelection] = useState<StudioResearchApplicationSelection | null>(null);
   const [programSelection, setProgramSelection] = useState<ResearchProgramsSelection>();
   const resultsReturnFocusRef = useRef<HTMLElement | null>(null);
   const [journeyFocus, setJourneyFocus] = useState<StudioJourneyFocus>({});
@@ -175,11 +182,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const initialNavigationIntent = useRef<StudioIntent | null>(null);
   const [pinned, setPinned] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>('active');
+  const [queueView, setQueueView] = useState<'jobs' | 'plans' | 'queued'>('jobs');
+  const [projectPages, setProjectPages] = useState<Record<string, number>>({});
+  const [queuedPage, setQueuedPage] = useState(0);
   const [projectTab, setProjectTab] = useState<'work' | 'plan'>('work');
   const workspaceVisits = useRef<{ epoch: number; targets: Partial<Record<Screen, StudioReturnTarget>> }>({ epoch: plannerEpoch, targets: {} });
   const [completion, setCompletion] = useState('');
   const inspectorRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLElement>(null);
+  useStudioDesktopLayout(shellRef, `${mode}:${screen}:${panel ?? ''}:${surfaceModal}`);
   const headerRef = useRef<HTMLElement>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
@@ -269,7 +280,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     dispatchTask({ type: 'resetCompany', companyEpoch: plannerEpoch });
     reviewedStates.current = {}; inFlight.current = null;
     setModelSelection(null); setDataSelection(null); setTrainingSelection(null); setDevelopmentSelection(null); setLaunchSelection(null);
-    setStaffingSelection(null); setPlannerContext(undefined); setResultsOpen(false); setMenusOpen(false); setResearchSelection(null); setProgramSelection(undefined);
+    setStaffingSelection(null); setPlannerContext(undefined); setResultsOpen(false); setMenusOpen(false); setResearchSelection(null); setResearchApplicationSelection(null); setProgramSelection(undefined);
     setResultActionError(''); setCommandError(''); setCompletion(''); previousAnnouncement.current = null;
     setJourneyFocus({}); setInspectedProjectId(null); setNavigationMessage('');
   }, [plannerEpoch]);
@@ -282,7 +293,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       workspaceVisits.current = { epoch: plannerEpoch, targets: {} };
       return;
     }
-    if (forceSaveOpen || menusOpen || resultsOpen || task && task.owner !== 'planner') return;
+    if (forceSaveOpen || menusOpen || resultsOpen || task && task.owner !== 'planner' && task.owner !== 'research') return;
     const canonical = getStudioScreenTarget(screen).screen;
     if (canonical === 'studio' || canonical === 'save') return;
     workspaceVisits.current.targets[canonical] = { screen: canonical, panel, projectTab };
@@ -332,6 +343,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const openPanel = useCallback((id: string, _legacyScreen?: Screen) => {
     if (!isStudioPanelId(id) || task?.phase === 'submitting') return;
     if (forceSaveOpen && id !== 'save') return;
+    if (id === 'research') { openResearchTree(); return; }
     if (id === 'capacity') { openPlannerWithContext(); return; }
     const destination: StudioReturnTarget = id === 'development-plans'
       ? { screen: 'projects', panel: null, projectTab: 'work' }
@@ -348,15 +360,23 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     setPanel(destination.panel);
     if (id === 'development-plans') {
       setProjectTab('work');
+      setQueueView('plans');
       const plans = developmentPlanCounts(game);
       setProjectFilter(plans.active > 0 || plans.complete === 0 ? 'active' : 'complete');
     }
   }, [panel, forceSaveOpen, task, taskSession.detour, screen, projectTab, openPlannerWithContext, game]);
 
   function openResearchPanel(panelId: string, researchId?: string) {
+    if (researchId === 'R1B' || researchId === 'R8B') { openResearchApplication(researchId); return; }
     const selection = createResearchTrainingSelection(panelId, researchId, nextIntentId.current);
     if (selection) { nextIntentId.current++; setTrainingSelection(selection); }
     openPanel(panelId, 'research');
+  }
+
+  function openResearchApplication(researchId: 'R1B' | 'R8B', modelId?: string, productId?: string) {
+    const target = getResearchApplicationNavigation(game, researchId, nextIntentId.current++, modelId, productId);
+    setResearchApplicationSelection(target.selection);
+    openPanel(target.panelId, 'research');
   }
 
   useEffect(() => {
@@ -364,6 +384,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       const target = resolveStudioHash(window.location.hash);
       if (!target || forceSaveOpen || task?.phase === 'submitting') return;
       if (target.intent) openNavigationIntent(target.intent);
+      else if (target.screen === 'research' && target.panel === null) openResearchTree();
       else if (window.location.hash === '#development-plans') openPanel('development-plans');
       else if (target.panel) openPanel(target.panel);
       else { dispatchTask({ type: 'close' }); setScreen(target.screen); setPanel(null); if (target.screen === 'projects') setProjectTab('work'); }
@@ -589,12 +610,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     const target = getResearchMethodNavigation(game, sections, researchId);
     if (target.kind === 'unavailable') { setNavigationMessage(target.reason); return; }
     setResearchSelection({ intentId: nextIntentId.current++, researchId });
-    if (target.kind === 'tree') {
-      if (mode === 'classic') setMode('studio');
-      openResearchTree(target.focusId);
-      return;
-    }
-    openResultTask('research-method', { kind: 'research-method', researchId });
+    if (mode === 'classic') setMode('studio');
+    onPause();
+    openResearchTree(target.focusId);
   }
 
   function openModelDesigner() {
@@ -632,7 +650,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function openResearchTree(focusId?: 'research-tree-details') {
     if (forceSaveOpen || task?.phase === 'submitting') return;
-    if (task && !taskSession.detour) dispatchTask({ type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
+    if (task?.owner === 'research') dispatchTask({ type: 'close' });
+    else if (!task && panel === 'lab-projects' && !taskSession.detour) {
+      // The ordinary Training bench owns the same retained fields as its
+      // focused task. Register that owner without changing its draft or intent.
+      taskReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dispatchTask({ type: 'open', task: 'train-model', returnTo: { screen, panel, projectTab } });
+      dispatchTask({ type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
+    }
+    else if (task && !taskSession.detour) dispatchTask({ type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
     else if (taskSession.detour && task) dispatchTask({ type: 'close' });
     setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setNavigationMessage(''); setScreen('research'); setPanel(null);
     requestAnimationFrame(() => {
@@ -670,6 +696,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (forceSaveOpen || busy || inFlight.current) return;
     setMenusOpen(false); setCommandError('');
     if (taskId === 'plan-week') { openPlanner(); return; }
+    if (taskId === 'research-method') {
+      if (intent?.kind === 'research-method') openResearchMethod(intent.researchId);
+      else { onPause(); openResearchTree(); }
+      return;
+    }
     const owner = STUDIO_TASKS[taskId].owner;
     if (getStudioPanelLock(owner, sections)) { openPanel(owner); return; }
     if (taskId === 'launch-basic-chat' && taskForPanel('product') === 'manage-basic-chat') { openPanel('product'); return; }
@@ -758,6 +789,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (!parent || forceSaveOpen || busy || inFlight.current) return;
     dispatchTask({ type: 'return' }); onPause();
     if (parent.owner === 'planner') { setScreen('operations'); setPanel('capacity'); }
+    else if (parent.owner === 'research') {
+      setScreen('research'); setPanel(null);
+      requestAnimationFrame(() => document.getElementById('studio-research-tree')?.focus({ preventScroll: true }));
+    }
     else { setPanel(parent.owner); setScreen(getStudioDestinationForPanel(parent.owner)); }
   }
 
@@ -801,13 +836,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (taskId === 'hire-staff') { hireStaff(); return; }
     if (taskId === 'assign-staff') { assignStaff(); return; }
     openResultTask(taskId, { kind: 'task', task: taskId });
-  }
-
-  function reviewResearchStaff(role: StaffRole) {
-    const target = getStudioStaffingHelpTarget(game, role);
-    openStaffing(target.mode, target.role, target.staffId,
-      target.mode === 'hire' ? 'Hire a ' + ROLE_LABELS[role].toLowerCase() + ' specialist for this research.'
-        : 'See who contributes to ' + ROLE_LABELS[role].toLowerCase() + ' work each week.');
   }
 
   function launchBasicChat(modelId: string, reportId?: string) {
@@ -857,7 +885,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function viewQueuedDecision() {
     if (forceSaveOpen || busy || task?.phase === 'submitting' || inFlight.current) return;
-    dispatchTask({ type: 'close' }); setScreen('projects'); setProjectTab('work'); setProjectFilter('active'); setPanel(null); setInspectedProjectId(null);
+    dispatchTask({ type: 'close' }); setScreen('projects'); setProjectTab('work'); setQueueView('queued'); setProjectFilter('active'); setPanel(null); setInspectedProjectId(null);
     if (taskSession.detour) dispatchTask({ type: 'clearDetour' });
     requestAnimationFrame(() => {
       const queue = document.getElementById('studio-work-queue');
@@ -943,9 +971,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (STUDIO_TASKS[ownerTask].owner === 'research') {
       const researchId = payload.kind === 'start_research' ? payload.researchId
         : payload.kind === 'set_research_paused' ? game.slices.research.projects[payload.projectId]?.researchId : undefined;
-      if (researchId) setResearchSelection({ intentId: nextIntentId.current++, researchId });
+      if (researchId && (screen !== 'research' || panel !== null)) setResearchSelection({ intentId: nextIntentId.current++, researchId });
     }
-    setPanel(STUDIO_TASKS[ownerTask].owner as StudioPanelId);
+    setPanel(STUDIO_TASKS[ownerTask].owner === 'research' ? null : STUDIO_TASKS[ownerTask].owner as StudioPanelId);
     setScreen(getStudioDestinationForPanel(STUDIO_TASKS[ownerTask].owner as StudioPanelId));
     onPause();
     if (requiresReview) {
@@ -968,8 +996,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openDataLibrary: () => developmentHandlers.current.openDataLibrary(),
   }), []);
 
-  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openModelDesigner, delegateTraining, editTraining });
-  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openModelDesigner, delegateTraining, editTraining };
+  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, openModelDesigner, delegateTraining, editTraining });
+  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, openModelDesigner, delegateTraining, editTraining };
   const taskActions = useMemo<StudioTaskActions>(() => ({
     prepareData: packetId => actionHandlers.current.prepareData(packetId),
     evaluateModel: modelId => actionHandlers.current.evaluateModel(modelId),
@@ -981,6 +1009,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     assignStaff: (staffId, reason) => actionHandlers.current.assignStaff(staffId, reason),
     openTask: taskId => actionHandlers.current.openTask?.(taskId),
     openResearch: researchId => actionHandlers.current.openResearch?.(researchId),
+    openResearchApplication: (researchId, modelId, productId) => actionHandlers.current.openResearchApplication?.(researchId, modelId, productId),
     openModelDesigner: () => actionHandlers.current.openModelDesigner?.(),
     delegateTraining: (training, project) => actionHandlers.current.delegateTraining?.(training, project),
     editTraining: (blueprint, project) => actionHandlers.current.editTraining?.(blueprint, project),
@@ -1005,7 +1034,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (id === 'lab') { event.preventDefault(); if (taskModal) closeTask(); else closePanel(); return; }
     if (id === 'planner' || id === 'studio-plan-workbench') { event.preventDefault(); openPlanner(); return; }
     if (id === 'development-plans') { event.preventDefault(); openPanel(id); return; }
-    if (target) { event.preventDefault(); if (target.panel) openPanel(target.panel); else selectScreen(target.screen); }
+    if (target) { event.preventDefault(); if (target.screen === 'research' && target.panel === null) openResearchTree(); else if (target.panel) openPanel(target.panel); else selectScreen(target.screen); }
   }
 
   function togglePin(id: string) {
@@ -1024,8 +1053,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const expandedStudio = studio.roomTier !== 'garage';
   const campusStudio = studio.roomTier === 'campus';
   const pendingCommands = game.queuedCommands.filter(command => command.companyId === game.playerCompanyId);
-  const queuedChanges = pendingCommands.filter(command => command.payload.kind !== 'start_development_plan');
+  const queuedChanges = pendingCommands;
   const filteredProjects = individualProjects.filter(project => projectMatches(project, projectFilter));
+  const projectPage = Math.min(projectPages[projectFilter] ?? 0, Math.max(0, Math.ceil(filteredProjects.length / 4) - 1));
+  const queuedDisplayPage = Math.min(queuedPage, Math.max(0, Math.ceil(queuedChanges.length / 5) - 1));
   const inspectedProject = inspectedProjectId ? studio.projects.find(project => project.id === inspectedProjectId) : null;
   const resultIntent: StudioIntent | null = inspectedProject?.status === 'complete' && inspectedProject.kind === 'training'
     ? { kind: 'training-result', runId: inspectedProject.id }
@@ -1051,14 +1082,14 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const staleReview = !!task?.review && !isStudioTaskReviewCurrent(task, revision.current.value);
   const reviewAccepted = !!task?.review && (task.phase === 'review' || task.phase === 'submitting') && getUiCommandPreview(game, task.review.payload, CONTENT).accepted;
   const reviewCost = task?.review ? actionCostLabel(getUiCommandPreview(game, task.review.payload, CONTENT)) : '';
-  const resumeDrafts = Object.values(taskSession.tasks).filter(record => record.owner !== 'planner' && record.owner !== taskSession.activeOwner && record.phase !== 'queued');
+  const resumeDrafts = Object.values(taskSession.tasks).filter(record => record.owner !== 'planner' && record.owner !== 'research' && record.owner !== taskSession.activeOwner && record.phase !== 'queued');
   const station = studio.stations.find(item => item.targetPanel === panel);
   // The engineering bench reflects shared team activity. Individual grants are not tracked.
   const hasEngineer = Object.values(game.slices.company.staff).some(member => member.companyId === game.playerCompanyId && member.role === 'ml' && member.readyWeek <= game.week);
   const engineerWorking = !paused && game.slices.company.lastStaff[game.playerCompanyId]?.granted.ml > 0
     && studio.stations.some(item => item.id === 'lab' && item.status === 'working');
   const panelLock = panel ? getStudioPanelLock(panel, sections) : null;
-  const methodTask = taskModal && task?.owner === 'research';
+  const researchActionError = task?.owner === 'research' && task.acknowledgement && task.acknowledgement.status !== 'accepted' ? task.acknowledgement.reason : undefined;
   const preferenceItems = [
     { id: 'results', label: 'Results', description: `${results?.unreadCount ?? 0} unreviewed outcomes`, disabled: forceSaveOpen || busy, onSelect: openResults },
     { id: 'save', label: 'Save & load', description: saveMessage, onSelect: () => openPanel('save') },
@@ -1115,8 +1146,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       }} />
       {screen === 'operations' && <StudioCapacityNavigation panel={panel} sections={sections} disabled={forceSaveOpen || task?.phase === 'submitting'} onSelect={id => id === 'capacity' ? openPlanner() : openPanel(id)} />}
       <section className="studio-research-heading studio-only" hidden={screen !== 'research'} aria-label="Research workspace">
-        <span className="studio-eyebrow">THE RESEARCH NOTEBOOK</span>
-        <div className="studio-project-heading"><div><h1>Find your next breakthrough.</h1><p>Choose a discovery, check what it needs, and put it to work.</p></div><span className="studio-research-count">{CONTENT.research.length}<small>discoveries</small></span></div>
+        <div className="studio-project-heading"><h1>Research</h1><span className="studio-research-count">{CONTENT.research.length}<small>discoveries</small></span></div>
         <StudioResearchNavigation panel={panel} activeTask={task?.task} sections={sections} disabled={forceSaveOpen || task?.phase === 'submitting'} onNavigate={navigateMenuTarget} />
       </section>
       <div className="studio-world studio-only">
@@ -1148,18 +1178,27 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             <button type="button" aria-pressed={projectTab === 'plan'} onClick={openPlanner}><SlidersHorizontal size={15} />Plan week</button>
           </div>
           <div hidden={projectTab !== 'work'}>
-            {queuedChanges.length > 0 && <section id="studio-work-queue" className="studio-command-queue" tabIndex={-1} aria-label="Changes queued for next week"><div className="studio-block-title"><h2>Queued for Week {game.week + 1}<small>{queuedChanges.length} change{queuedChanges.length === 1 ? '' : 's'}</small></h2><span>{formatMoney(queuedChanges.reduce((total, command) => total + (command.reservedCents ?? 0), 0))} reserved</span></div><ol>{queuedChanges.map((command, index) => <li key={command.id}><span className="studio-queue-number">{String(index + 1).padStart(2, '0')}</span><div><strong>{commandLabel(command.payload)}</strong><small>{command.payload.kind === 'apply_studio_plan' ? command.payload.commands.length + (command.payload.commands.length === 1 ? ' change' : ' changes') + ' · all changes must be possible for this plan to go ahead' : 'Checked when next week starts'}</small></div><span>{command.reservedCents ? formatMoney(command.reservedCents) : 'No upfront fee'}</span></li>)}</ol></section>}
-            <div className="studio-project-toolbar"><div className="studio-filter-row" role="group" aria-label="Filter projects">{(['active', 'blocked', 'complete'] as const).map(filter => <button type="button" key={filter} aria-pressed={projectFilter === filter} onClick={() => setProjectFilter(filter)}>{filter === 'active' ? 'Active' : filter === 'blocked' ? 'Blocked' : 'Complete'} <small>{projectCounts[filter]}</small></button>)}</div><button type="button" onClick={openPlanner}>Review capacity</button></div>
-            {ownDevelopmentPlans.some(plan => plan.status === 'review') && projectFilter !== 'complete' && <button type="button" className="studio-project-ready" onClick={() => setProjectFilter('complete')}>Review completed development plans ({ownDevelopmentPlans.filter(plan => plan.status === 'review').length})</button>}
-            {planCounts[projectFilter] > 0 && <DevelopmentNavigationProvider value={developmentNavigation}><StudioTaskActionsProvider value={taskActions}>
+            <WorkspaceTabs id="studio-work-queue-views" label="Work queue views" value={queueView} onChange={setQueueView} items={[{ id: 'jobs', label: 'Individual jobs' }, { id: 'plans', label: 'Development plans · ' + (planCounts.active + planCounts.complete) }, { id: 'queued', label: 'Queued changes · ' + queuedChanges.length }]} />
+            <div id="studio-work-queue-views-panel-queued" role="tabpanel" aria-labelledby="studio-work-queue-views-tab-queued" hidden={queueView !== 'queued'}>
+            {queuedChanges.length > 0 ? <section id="studio-work-queue" className="studio-command-queue" tabIndex={-1} aria-label="Changes queued for next week"><div className="studio-block-title"><h2>Queued for Week {game.week + 1}<small>{queuedChanges.length} change{queuedChanges.length === 1 ? '' : 's'}</small></h2><span>{formatMoney(queuedChanges.reduce((total, command) => total + (command.reservedCents ?? 0), 0))} reserved</span></div><WorkspacePager label="Queued changes" page={queuedDisplayPage} count={queuedChanges.length} size={5} onChange={setQueuedPage} /><ol start={queuedDisplayPage * 5 + 1}>{queuedChanges.slice(queuedDisplayPage * 5, queuedDisplayPage * 5 + 5).map((command, index) => <li key={command.id}><span className="studio-queue-number">{String(queuedDisplayPage * 5 + index + 1).padStart(2, '0')}</span><div><strong>{commandLabel(command.payload)}</strong><small>{command.payload.kind === 'apply_studio_plan' ? command.payload.commands.length + (command.payload.commands.length === 1 ? ' change' : ' changes') + ' · all changes must be possible for this plan to go ahead' : 'Checked when next week starts'}</small></div><span>{command.reservedCents ? formatMoney(command.reservedCents) : 'No upfront fee'}</span></li>)}</ol></section> : <p className="small-note">No changes are queued for next week.</p>}
+            </div>
+            <div hidden={queueView === 'queued'}>
+            <div className="studio-project-toolbar"><div className="studio-filter-row" role="group" aria-label="Filter projects">{(['active', 'blocked', 'complete'] as const).map(filter => <button type="button" key={filter} aria-pressed={projectFilter === filter} onClick={() => setProjectFilter(filter)}>{filter === 'active' ? 'Active' : filter === 'blocked' ? 'Blocked' : 'Complete'} <small>{queueView === 'plans' ? planCounts[filter] : individualProjects.filter(project => projectMatches(project, filter)).length}</small></button>)}</div><button type="button" onClick={openPlanner}>Review capacity</button></div>
+            {ownDevelopmentPlans.some(plan => plan.status === 'review') && (queueView !== 'plans' || projectFilter !== 'complete') && <button type="button" className="studio-project-ready" onClick={() => { setQueueView('plans'); setProjectFilter('complete'); }}>Review completed development plans ({ownDevelopmentPlans.filter(plan => plan.status === 'review').length})</button>}
+            <div id="studio-work-queue-views-panel-plans" role="tabpanel" aria-labelledby="studio-work-queue-views-tab-plans" hidden={queueView !== 'plans'}>
+            {planCounts[projectFilter] > 0 ? <DevelopmentNavigationProvider value={developmentNavigation}><StudioTaskActionsProvider value={taskActions}>
               <DevelopmentPlanList game={game} canAct={canAct} onQueue={onQueue} paused={paused} decisionRunActive={decisionRunActive} onRun={onRunToDecision} filter={projectFilter} blockedPlanIds={blockedPlanIds} renderStages={plan => {
                 const jobs = planStageJobs[plan.id] ?? [];
-                return jobs.length > 0 ? <details className="studio-plan-stage-jobs"><summary>Stage jobs ({jobs.length})</summary><div className="studio-project-grid">{jobs.map(project => projectCard(project, true))}</div></details> : null;
+                return jobs.length > 0 ? <StudioStageJobs jobs={jobs} render={project => projectCard(project, true)} /> : null;
               }} />
-            </StudioTaskActionsProvider></DevelopmentNavigationProvider>}
-            <div className="studio-project-grid">{filteredProjects.map(project => projectCard(project))}</div>
-            {projectCounts[projectFilter] === 0 && <div className="studio-empty-board"><ListTodo size={30} /><h2>{projectFilter === 'blocked' ? 'No blocked projects' : projectFilter === 'complete' ? 'No finished projects yet' : 'No projects running'}</h2><p>{projectFilter === 'blocked' ? 'Projects with a missing resource will appear here.' : 'Prepare data, develop a model, or begin a discovery. Individual jobs and delegated plans appear together here.'}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}</button></div>}
-            <div className="studio-workbench-shortcuts">{studio.stations.map(item => <button type="button" key={item.id} onClick={() => openPanel(item.targetPanel)}>{item.title}<ChevronRight size={13} /></button>)}</div>
+            </StudioTaskActionsProvider></DevelopmentNavigationProvider> : <p className="small-note">No {projectFilter === 'complete' ? 'completed' : projectFilter} development plans.</p>}
+            </div>
+            <div id="studio-work-queue-views-panel-jobs" role="tabpanel" aria-labelledby="studio-work-queue-views-tab-jobs" hidden={queueView !== 'jobs'}>
+            <WorkspacePager label="Individual projects" page={projectPage} count={filteredProjects.length} size={4} onChange={next => setProjectPages(previous => ({ ...previous, [projectFilter]: next }))} />
+            <div className="studio-project-grid">{filteredProjects.slice(projectPage * 4, projectPage * 4 + 4).map(project => projectCard(project))}</div>
+            {filteredProjects.length === 0 && projectCounts[projectFilter] > 0 && <p className="small-note">No individual jobs in this view. Check Development plans for delegated work.</p>}
+            {projectCounts[projectFilter] === 0 && <div className="studio-empty-board"><ListTodo size={30} /><h2>{projectFilter === 'blocked' ? 'No blocked projects' : projectFilter === 'complete' ? 'No finished projects yet' : 'No projects running'}</h2><p>{projectFilter === 'blocked' ? 'Projects with a missing resource will appear here.' : 'Prepare data, develop a model, or begin a discovery. Track individual jobs and delegated plans in their own views.'}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}</button></div>}
+            </div></div>
           </div>
         </section>}
       </div>
@@ -1170,7 +1209,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <StudioWorkbenchPanel panelId="planner" studioOnly><StudioPlanner key={plannerEpoch} game={game} paused={paused} canAct={canAct} onApplyPlan={onApplyPlan} context={plannerContext} /></StudioWorkbenchPanel>
       </div>
       <div className="studio-research-host studio-only" id="studio-research-tree" tabIndex={-1} hidden={screen !== 'research' || panel !== null}>
-        <StudioWorkbenchPanel panelId="research-tree" studioOnly><StudioResearchTree key={plannerEpoch} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openResearchPanel} selection={researchSelection} onOpenMethod={openResearchMethod} onOpenDesigner={openModelDesigner} catalogLock={getStudioPanelLock('research', sections)} /></StudioWorkbenchPanel>
+        <StudioWorkbenchPanel panelId="research-tree" studioOnly><StudioResearchTree key={plannerEpoch} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openResearchPanel} selection={researchSelection} onOpenDesigner={openModelDesigner} submissionError={researchActionError} catalogLock={getStudioPanelLock('research', sections)} /></StudioWorkbenchPanel>
       </div>
       <aside id="studio-inspector" className={'studio-inspector ' + ((panel || inspectedProject) && !taskModal ? 'has-selection' : '')} ref={inspectorRef} tabIndex={-1} aria-label={mode === 'studio' ? panel ? PANEL_TITLES[panel] + ' inspector' : 'Company workbench' : undefined}>
         <div className="studio-only" hidden={surfaceModal}>
@@ -1189,11 +1228,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {forceSaveOpen && <p className="studio-review-note">Finish or cancel loading this save to return to your lab.</p>}
             <div className="studio-inspector-title"><h2>{PANEL_TITLES[panel]}</h2>{station && <Status status={station.status} />}</div>
             {station && <p className={'studio-inspector-subtitle ' + (station.bottleneck ? 'has-blocker' : '')}>{station.bottleneck || station.detail}</p>}
-            {taskForPanel(panel) && !panelLock && !['people', 'compute', 'research-programs'].includes(panel) && <div className="studio-task-entry-actions">
-              {panel === 'people' ? <><button type="button" className="studio-primary studio-open-task" disabled={forceSaveOpen || busy} onClick={() => hireStaff()}>Hire staff<ArrowUpRight size={15} /></button><button type="button" className="studio-surface-button" disabled={forceSaveOpen || busy} onClick={() => assignStaff()}>Team output<ArrowUpRight size={15} /></button></>
-                : panel === 'compute' ? <><button type="button" className="studio-primary studio-open-task" disabled={forceSaveOpen || busy} onClick={() => openNamedTask('allocate-compute')}>Allocate compute<ArrowUpRight size={15} /></button><button type="button" className="studio-surface-button" disabled={forceSaveOpen || busy} onClick={() => openNamedTask('rent-compute')}>Rent or release compute<ArrowUpRight size={15} /></button></>
-                : <button type="button" className="studio-primary studio-open-task" disabled={forceSaveOpen || busy} onClick={() => openTask(taskForPanel(panel)!)}>{STUDIO_TASKS[taskForPanel(panel)!].title}<ArrowUpRight size={15} /></button>}
-            </div>}
             {panelLock && <StudioLockedWorkbench title={PANEL_TITLES[panel]} reason={panelLock} onResearch={() => openResearchTree()} onStudio={() => selectScreen('studio')} />}
 
           </> : inspectedProject ? <StudioInspector title={inspectedProject.title} status={<Status status={inspectedProject.status} />} description={inspectedProject.bottleneck || inspectedProject.detail} onClose={closePanel} actions={<><button type="button" className="studio-surface-button" onClick={() => inspectedProject.targetIntent ? openNavigationIntent(inspectedProject.targetIntent) : inspectedProject.targetTask ? openNamedTask(inspectedProject.targetTask) : openPanel(inspectedProject.targetPanel)}>Open project menu<ArrowUpRight size={15} /></button><button type="button" className="studio-surface-button" onClick={openPlanner}>Review people and compute</button>{inspectedProject.status !== 'complete' && <><button type="button" className="studio-surface-button" onClick={() => hireStaff(undefined, inspectedProject.bottleneck || inspectedProject.detail)}>Review hiring</button><button type="button" className="studio-surface-button" onClick={() => assignStaff(undefined, inspectedProject.bottleneck || inspectedProject.detail)}>View team output</button></>}</>}>
@@ -1201,20 +1235,20 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {resultIntent && <StudioResultCard title={inspectedProject.kind === 'training' ? 'Model ready' : 'Test complete'} identity={inspectedProject.title} summary={inspectedProject.kind === 'training' ? 'Your trained model is ready to inspect. Test it before choosing where to launch.' : 'See this model and its test results.'} action={{ label: inspectedProject.kind === 'training' ? 'View this model' : 'View this report', onClick: () => openEntity(resultIntent) }} />}
             {resultIntent?.kind === 'training-result' && <button type="button" className="studio-surface-button studio-surface-primary" onClick={() => openEntity(resultIntent, true)} disabled={busy}>Test this model<ArrowUpRight size={15} /></button>}
             {finishedModelId && !trainingBaseUnavailableReason(game, finishedModelId) && <button type="button" className="studio-surface-button" onClick={() => continueTraining(finishedModelId)} disabled={busy}>Continue training this version</button>}
-          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button><div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div><div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
+          </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button>{!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
         </div>
-        <StudioTaskModeProvider value={taskModal ? task.task : null}><StudioModelSelectionProvider value={modelSelection}>
+        <StudioTaskModeProvider value={taskModal ? task.task : null}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}>
         <DevelopmentNavigationProvider value={developmentNavigation}><StudioDataSelectionProvider value={dataSelection}><StudioTrainingSelectionProvider value={trainingSelection}><StudioDevelopmentSelectionProvider value={developmentSelection}><StudioLaunchSelectionProvider value={launchSelection}><StudioStaffingSelectionProvider value={staffingSelection}><StudioTaskActionsProvider value={mode === 'studio' ? taskActions : null}>
           <StudioTaskSurface docked={mode === 'studio'} id="studio-decision" className={'studio-desktop-task studio-task-' + (task?.task ?? 'inspect') + ' studio-task-phase-' + (task?.phase ?? 'inspect')} mode={surfaceModal ? 'dialog' : 'inline'} title={resultsOpen ? 'Results' : taskTitle} eyebrow={resultsOpen ? 'Your lab notebook' : commandReviewVisible ? 'Review your choice' : 'Make a plan'} description={resultsOpen ? 'Catch up on finished work and choose what to do next.' : task?.phase === 'editing' && !TASK_PRIMARY_ACTIONS[task.task] ? 'Choose your settings and schedule the action at the quoted cost.' : undefined}
             returnFocusRef={resultsOpen ? resultsReturnFocusRef : taskReturnFocusRef} fallbackFocusRef={inspectorRef} busy={resultsOpen ? false : taskBusy} closeDisabled={resultsOpen ? false : taskBusy || forceSaveOpen} onClose={resultsOpen ? closeResults : closeTask} closeLabel={resultsOpen ? 'Close Results' : 'Close and keep draft'}
-            onBack={resultsOpen ? closeResults : task?.phase === 'review' ? () => dispatchTask({ type: 'back' }) : closeTask} backLabel={resultsOpen ? task && task.owner !== 'planner' ? 'Back to ' + STUDIO_TASKS[task.task].title.toLowerCase() : 'Back to lab' : task?.phase === 'review' ? 'Back to setup' : detourParent ? returnLabel : 'Back'}
+            onBack={resultsOpen ? undefined : task?.phase === 'review' ? () => dispatchTask({ type: 'back' }) : detourParent ? closeTask : undefined} backLabel={task?.phase === 'review' ? 'Back to setup' : detourParent ? returnLabel : 'Back'}
+            utilities={task && !resultsOpen && !commandReviewVisible ? <button type="button" className="studio-surface-button studio-task-reset" onClick={resetTaskDraft} disabled={taskBusy}>Reset choices</button> : undefined}
             status={busyMessage || !isController || errorMessage ? <>{busyMessage && <span role="status" aria-live="polite">{busyMessage}</span>}{!isController && <span className="studio-task-warning">You can look around. To make changes, wait for the lab to load or take control from the other tab.</span>}{errorMessage && errorMessage !== (task?.acknowledgement?.status !== 'accepted' ? task?.acknowledgement?.reason : '') && <span role="alert" className="studio-task-warning">{errorMessage}</span>}</> : undefined}
             editingAction={taskModal && task && !commandReviewVisible ? {
               key: task.owner + ':' + task.instanceId + ':' + task.draftGeneration,
               actionKey: TASK_PRIMARY_ACTIONS[task.task],
             } : undefined}
-            footer={resultsOpen ? <><span className="small-note">Catch up here, then return to your work.</span><button type="button" className="studio-surface-button" onClick={closeResults}>{task && task.owner !== 'planner' ? 'Back to ' + STUDIO_TASKS[task.task].title.toLowerCase() : 'Close Results'}</button></> : <>
-              {task && !commandReviewVisible && <button type="button" className="studio-surface-button studio-task-reset" onClick={resetTaskDraft} disabled={taskBusy}>Reset choices</button>}
+            footer={resultsOpen ? undefined : <>
               {commandReviewVisible && task?.review && <button type="button" className="studio-surface-button studio-surface-primary" onClick={confirmTask} disabled={!canAct || !paused || taskBusy || staleReview || !reviewAccepted || !onSubmitTask}>{taskBusy ? 'Scheduling…' : commandLabel(task.review.payload)}{!taskBusy && reviewCost && <span className="action-label-cost"> · {reviewCost}</span>}<ChevronRight size={16} /></button>}
             </>}>
             {taskModal && acceptedCommand && !commandReviewVisible && <section className="studio-task-inline-status" role="status" aria-live="polite">
@@ -1229,8 +1263,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             </section>}
             {taskModal && commandError && <p className="error-message" role="alert">{commandError}</p>}
             <div className="studio-task-setup" hidden={resultsOpen || (taskModal && commandReviewVisible)}>
-              <div className="studio-content" hidden={methodTask}>{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
-              {methodTask && <StudioResearchMethod game={game} canAct={canAct} onQueue={onQueue} researchId={researchSelection?.researchId ?? null} onOpenMethod={openResearchMethod} onOpenPanel={openResearchPanel} onReviewResources={openPlanner} onReviewStaff={reviewResearchStaff} onReviewCompute={() => openNamedTask('allocate-compute')} onBrowse={() => openResearchTree()} />}
+              <div className="studio-content">{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>
             {taskModal && task?.phase === 'editing' && task.acknowledgement && task.acknowledgement.status !== 'accepted' && <p className="error-message" role="alert">{task.acknowledgement.reason}</p>}
@@ -1238,8 +1271,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
           </StudioTaskSurface>
         </StudioTaskActionsProvider></StudioStaffingSelectionProvider></StudioLaunchSelectionProvider></StudioDevelopmentSelectionProvider></StudioTrainingSelectionProvider></StudioDataSelectionProvider></DevelopmentNavigationProvider>
-        </StudioModelSelectionProvider></StudioTaskModeProvider>
-        {mode === 'studio' && panel && (screen === 'studio' || screen === 'projects') && <div className="studio-inspector-related"><span>Also in your studio</span>{['data', 'models', 'lab-projects'].includes(panel) && <><button type="button" onClick={() => openPanel('synthetic-data', 'research')}><Sparkles size={14} />Synthetic data<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel('model-corpus-compare', 'research')}><ClipboardCheck size={14} />Compare models & data<ChevronRight size={13} /></button></>}<button type="button" onClick={openPlanner}><SlidersHorizontal size={14} />Plan people & compute<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel(panel === 'people' ? 'compute' : 'people')}>{panel === 'people' ? <Server size={14} /> : <Users size={14} />}{panel === 'people' ? 'Compute allocation' : 'Staff & team output'}<ChevronRight size={13} /></button>{sections.infrastructure && <button type="button" onClick={() => openPanel('infrastructure')}><Server size={14} />Racks & facilities<ChevronRight size={13} /></button>}{sections.chips && <button type="button" onClick={() => openPanel('chips')}><FlaskConical size={14} />Chips & networking<ChevronRight size={13} /></button>}{sections.capacityForecast && <button type="button" onClick={() => openPanel('capacity-forecast')}><Activity size={14} />Capacity forecast<ChevronRight size={13} /></button>}</div>}
+        </StudioModelSelectionProvider></StudioResearchApplicationProvider></StudioTaskModeProvider>
+        {mode === 'studio' && panel && screen === 'studio' && <nav className="studio-inspector-related" aria-label="Related workspaces"><span>Related workspaces</span>{['data', 'models', 'lab-projects'].includes(panel) && <><button type="button" onClick={() => openPanel('synthetic-data', 'research')}><Sparkles size={14} />Synthetic data<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel('model-corpus-compare', 'research')}><ClipboardCheck size={14} />Compare models & data<ChevronRight size={13} /></button></>}<button type="button" onClick={openPlanner}><SlidersHorizontal size={14} />Plan people & compute<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel(panel === 'people' ? 'compute' : 'people')}>{panel === 'people' ? <Server size={14} /> : <Users size={14} />}{panel === 'people' ? 'Compute allocation' : 'Staff & team output'}<ChevronRight size={13} /></button>{sections.infrastructure && <button type="button" onClick={() => openPanel('infrastructure')}><Server size={14} />Racks & facilities<ChevronRight size={13} /></button>}{sections.chips && <button type="button" onClick={() => openPanel('chips')}><FlaskConical size={14} />Chips & networking<ChevronRight size={13} /></button>}{sections.capacityForecast && <button type="button" onClick={() => openPanel('capacity-forecast')}><Activity size={14} />Capacity forecast<ChevronRight size={13} /></button>}</nav>}
       </aside>
     </div>
     <footer className="studio-footer studio-only"><button type="button" data-save-kind={saveKind} aria-label={'Open save controls. ' + saveMessage} onClick={() => openPanel('save', 'save')}>{saveKind === 'waiting' || saveKind === 'dirty' || saveKind === 'saving' ? <Activity size={12} aria-hidden="true" /> : saveKind === 'failed' ? <LockKeyhole size={12} aria-hidden="true" /> : <Save size={12} aria-hidden="true" />}<span role="status" aria-live="polite" aria-atomic="true">{saveMessage}</span></button><span>The computers are expensive. The ambition is yours.</span><span>Studio {CONTENT.buildVersion} · {CONTENT.clock.secondsPerWeek}s / week</span></footer>

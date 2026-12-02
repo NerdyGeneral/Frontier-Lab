@@ -32,6 +32,27 @@ test('all operating designs and their locked controls remain visible without spe
   const html = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={spec} onChange={noAction} canAct showForecast={false} />);
   for (const label of ['Standard model', 'Expert network', 'Persistent-state model', 'Adaptive reasoning', 'Maximum reasoning passes', 'Candidate search', 'Answer checking', 'Stopping rule', 'Independent verification']) assert.ok(plain(html).includes(label), label);
   assert.match(html, /aria-label="AI operating design"/); assert.match(html, /Research needed for these choices/);
+  assert.match(plain(html), /Training stays at 24 CUw/);
+  assert.match(plain(html), /At a fixed training budget, learned scores can fall/);
+  assert.match(plain(html), /check Budget and Data mix/);
+  const choices = html.match(/<div class="ai-system-options"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(choices);
+  assert.equal((choices.match(/<button\b/g) ?? []).length, 4);
+  assert.doesNotMatch(choices, /<(?:span|small)\b/, 'The selector has four short choices, not four stacked descriptions.');
+  assert.equal((html.match(/class="model-design-help ai-system-selected-description"/g) ?? []).length, 1);
+  assert.equal((html.match(/id="[^"]+-(?:passes|search|verifier|stopping)"/g) ?? []).length, 4, 'Every adaptive control remains available together.');
+  const selectedDescription = html.match(/<p[^>]*class="model-design-help ai-system-selected-description"[^>]*>([\s\S]*?)<\/p>/)?.[1];
+  assert.ok(selectedDescription);
+  assert.match(plain(selectedDescription), /Extra passes can improve verified completion but lower learned scores/);
+  const controlHelp = [...html.matchAll(/<select id="([^"]+-(?:passes|search|verifier|stopping))" aria-describedby="([^"]+)"/g)];
+  assert.equal(controlHelp.length, 4);
+  for (const [, controlId, helpId] of controlHelp) {
+    assert.equal(helpId, controlId + '-help');
+    assert.ok(html.includes('<small id="' + helpId + '" hidden="">'), 'Each compact control retains its linked, nonvisual guidance.');
+  }
+  const stateful = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={{ ...spec, system: AI_SYSTEM_DEFAULTS.stateful }} onChange={noAction} canAct showForecast={false} />);
+  assert.match(plain(stateful), /128-fact test can overwhelm 16 slots; a standard model may retain more/);
+  assert.match(plain(stateful), /Research needed for these choices/);
   assert.equal(canonicalStateHash(game), before);
 });
 

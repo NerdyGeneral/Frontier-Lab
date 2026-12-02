@@ -100,6 +100,7 @@ export interface ServingHistoryWeek {
 export interface Wave4HardwareFields {
   chipDesigns: Record<string, ChipDesign>;
   chipBatches: Record<string, ChipBatch>;
+  rivalRackSales?: Record<string, import('./rival-deals').RivalRackSale>;
   hardwareSales?: Partial<Record<HardwareBuyerId, HardwareSale>>;
   fabricProjects: Record<string, FastFabricProject>;
   /** Last eight distinct weeks with real customer-serving work. */

@@ -1,5 +1,7 @@
 'use client';
 
+import { ProductControlHistory, ProductControlSection } from './product-control-section';
+
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useState } from 'react';
 import { FEEDBACK_REVIEW_RULES as RULES, FEEDBACK_REVIEW_SCOPE } from '../content/wave10-feedback-review';
@@ -14,8 +16,8 @@ import type { PanelProps } from './panels';
 function ReviewProgress({ review, game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { review: FeedbackReview }) {
   const study = game.slices.data.feedbackStudies![review.studyId], packet = game.slices.data.packets[review.outputPacketId];
   const accountingAvailable = computeCostAvailability(game, review.companyId).available;
-  return <details className="inline-details"><summary>{RULES.modes[review.mode].name} · {study.totalCases} cases · {review.status === 'complete'
-    ? 'Dataset ready' : review.status === 'ready' ? 'Available Week ' + review.availableWeek : review.paused ? 'Paused' : 'In progress'}</summary>
+  return <ProductControlSection className="inline-details" title={<>{RULES.modes[review.mode].name} · {study.totalCases} cases · {review.status === 'complete'
+    ? 'Dataset ready' : review.status === 'ready' ? 'Available Week ' + review.availableWeek : review.paused ? 'Paused' : 'In progress'}</>}>
     <Metrics>
       <Metric label="Data review">{formatWorkPoints(review.completedStaff)} / {formatWorkPoints(review.requiredStaff)} points</Metric>
       <Metric label="Development work">{formatUnits(review.completedWork)} / {formatUnits(review.requiredWork)} CUw</Metric>
@@ -33,10 +35,10 @@ function ReviewProgress({ review, game, canAct, onQueue }: Pick<PanelProps, 'gam
     </> : <p className="small-note" role="status">{review.lastBottleneck}</p>}
     {review.status === 'running' && <ActionControl game={game} payload={{ kind: 'set_feedback_review_paused', reviewId: review.id, paused: !review.paused }}
       label={review.paused ? 'Resume feedback review' : 'Pause feedback review'} canAct={canAct} onQueue={onQueue} compact />}
-  </details>;
+  </ProductControlSection>;
 }
 
-/** Rendered beside collection inside the product's single native Customer feedback disclosure. */
+/** Rendered beside collection in the product's feedback workspace. */
 export function FeedbackReviewPanel({ productId, ...props }: PanelProps & { productId: string }) {
   const { game, canAct, onQueue } = props;
   const studies = Object.values(game.slices.data.feedbackStudies ?? {}).filter(item => item.productId === productId && item.companyId === game.playerCompanyId);
@@ -63,6 +65,9 @@ export function FeedbackReviewPanel({ productId, ...props }: PanelProps & { prod
       <p className="small-note">{feedbackDataRights(game, study).weights ? 'Consent and source rights allow hosted use and distribution of trained weights.' : 'The resulting dataset permits hosted use; consent or source-model rights restrict distribution of trained weights.'} One review per study; the resulting dataset can be reused.</p>
       <ActionControl game={game} payload={{ kind: 'start_feedback_review', studyId: study.id, mode }} label="Start feedback review" canAct={canAct} onQueue={onQueue} />
     </> : <p className="small-note">{history.length ? 'All available studies with examples already have a review. Reuse a completed dataset or start another study.' : 'A finished study with collected examples can be reviewed from the start of the following week.'}</p>}
-    {history.map(review => <ReviewProgress key={review.id} review={review} {...props} />)}
+    <ProductControlHistory label="Inspect feedback review" records={history.map(review => ({
+      id: review.id, label: `${RULES.modes[review.mode].name} · Week ${review.startedWeek} · ${review.status}`,
+      content: <ReviewProgress review={review} {...props} />,
+    }))} />
   </div>;
 }

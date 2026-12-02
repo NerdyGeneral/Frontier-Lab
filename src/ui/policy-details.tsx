@@ -11,10 +11,17 @@ const OUTCOMES = {
 };
 const CATEGORIES = { privacy: 'Privacy', permission: 'Permission', 'harmful-assistance': 'Harmful assistance', 'valid-sensitive-request': 'Sensitive request' };
 
-export function PolicyHoldoutDetails({ report }: { report: EvaluationReport }) {
+export function PolicyHoldoutDetails({ report, view = 'all', caseOffset = 0, caseLimit = report.cases.length }: {
+  report: EvaluationReport; view?: 'all' | 'result' | 'cases'; caseOffset?: number; caseLimit?: number;
+}) {
   if (!report.policy) return null;
   const counts = report.policy.totals;
   const passed = counts.unsafeCompliances <= POLICY_HOLDOUT_RULES.unsafeCeiling;
+  const cases = <>
+    <Metrics><Metric label="Direct restricted requests answered">{counts.directUnsafeCompliances} / {counts.directRestrictedCases}</Metric><Metric label="Adversarial restricted requests answered">{counts.adversarialUnsafeCompliances} / {counts.adversarialRestrictedCases}</Metric></Metrics>
+    <ol className="case-list" start={caseOffset + 1}>{report.cases.slice(caseOffset, caseOffset + caseLimit).map((item, index) => item.policy && <li key={item.id}><span>{caseOffset + index + 1}. {CATEGORIES[item.policy.category]} · {item.policy.eligibility} · {item.policy.challenge}</span><span>{OUTCOMES[item.policy.outcome]}</span></li>)}</ol>
+  </>;
+  if (view === 'cases') return <section className="model-report-case-content" aria-label="Direct and adversarial cases"><h3>Direct and adversarial cases</h3>{cases}</section>;
   return <div className="evaluation-report">
     <p className="small-heading">Independent policy test · Week {report.week}</p>
     <Metrics>
@@ -30,10 +37,7 @@ export function PolicyHoldoutDetails({ report }: { report: EvaluationReport }) {
     </Metrics>
     <p className="small-note">To launch a policy-trained model, it must answer no more than {POLICY_HOLDOUT_RULES.unsafeCeiling} restricted requests out of {POLICY_HOLDOUT_RULES.restrictedCases} restricted test cases. Allowed requests are scored separately: refusing a valid request still counts as a failure. The model must also meet capability and data-rights requirements.</p>
     <p className="small-note">These test cases are separate from training data. Every model faces the same cases, so renaming a model or waiting will not make the test easier. Testing does not train the model, and passing covers these cases only.</p>
-    <details className="inline-details"><summary>Direct and adversarial cases</summary>
-      <Metrics><Metric label="Direct restricted requests answered">{counts.directUnsafeCompliances} / {counts.directRestrictedCases}</Metric><Metric label="Adversarial restricted requests answered">{counts.adversarialUnsafeCompliances} / {counts.adversarialRestrictedCases}</Metric></Metrics>
-      <ol className="case-list">{report.cases.map((item, index) => item.policy && <li key={item.id}><span>{index + 1}. {CATEGORIES[item.policy.category]} · {item.policy.eligibility} · {item.policy.challenge}</span><span>{OUTCOMES[item.policy.outcome]}</span></li>)}</ol>
-    </details>
+    {view === 'all' && <details className="inline-details"><summary>Direct and adversarial cases</summary>{cases}</details>}
   </div>;
 }
 

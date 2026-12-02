@@ -22,7 +22,8 @@ import { RELEASE_REHEARSAL_COMMANDS, validateReleaseRehearsalCommand, quoteRelea
 import { PREPARED_RELEASE_COMMANDS, validatePreparedRelease, quotePreparedRelease, applyPreparedRelease, preparedReleaseMutationReason, preparedReleaseRequests, advancePreparedReleases, resolvePreparedReleases, commitPreparedReleases } from './prepared-releases';
 import { CANARY_COMMANDS, validateCanaryCommand, quoteCanaryCommand, applyCanaryCommand, canaryMutationReason, commitCanaries, resolveCanaries } from './release-canary';
 import { executeCanaryUsage, getCanaryTrafficPlan } from './canary-traffic';
-import { PRODUCT_STRATEGY_COMMANDS, applyProductStrategy, quoteProductStrategy, routingSecondaryShareBps, validateProductStrategy } from './product-strategy';
+import { PRODUCT_STRATEGY_COMMANDS, applyProductStrategy, quoteProductStrategy, validateProductStrategy } from './product-strategy';
+import { resolveProductRouting } from './calibrated-routing';
 import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT, PRODUCT_WORKLOADS } from '../content/product-workloads';
 import { activePortfolio, blendWorkloadMeasures, createProductWorkloadReceipt, getProductWorkloadMeasure, isProductWorkloadId, productPortfolioShapeRejection, productRetirementObligationReason, validProductName, workloadErrorBps } from './product-workloads';
@@ -33,7 +34,7 @@ export function productWorkloadMeasure(state: Readonly<GameState>, product: Prod
   const measured = getProductWorkloadMeasure(primary, product.workload);
   const route = activeEfficiency(state, product.id, 'routing');
   if (!measured || !route?.secondaryModelId || route.secondaryModelId === primary.id) return measured;
-  return blendWorkloadMeasures(measured, getProductWorkloadMeasure(state.slices.models.versions[route.secondaryModelId], product.workload)!, routingSecondaryShareBps(product));
+  return blendWorkloadMeasures(measured, getProductWorkloadMeasure(state.slices.models.versions[route.secondaryModelId], product.workload)!, resolveProductRouting(state, product).secondaryShareBps);
 }
 export function productRequestMeter(state: Readonly<GameState>, product: ProductOffer, model: ModelVersion, retainedInput = 0) {
   const retrieval = getProductRetrieval(state, product.id);
@@ -46,17 +47,25 @@ export function productRequestMeter(state: Readonly<GameState>, product: Product
     return { ...plain, inputTokens, work: plain.work + extraInputWork + historyWork + (retrieval?.evidence.lookupWorkCUw ?? 0) * familyMultiplier(version), inputWork: mulDiv(sharedInputTokens * 200 * familyMultiplier(version), modelWorkBps(version), 10000) };
   };
   const primary = measured(model), routing = activeEfficiency(state, product.id, 'routing');
+  const resolution = resolveProductRouting(state, product);
   let work = primary.work, inputWork = primary.inputWork;
+  let inputTokens = primary.inputTokens, outputTokens = primary.outputTokens, internalTokens = primary.internalTokens;
   if (routing?.secondaryModelId) {
-    const secondary = measured(state.slices.models.versions[routing.secondaryModelId]), share = routingSecondaryShareBps(product);
-    work = mulDiv(primary.work, 10000 - share, 10000) + mulDiv(secondary.work, share, 10000) + ROUTING.overheadPerRequest;
-    inputWork = mulDiv(primary.inputWork, 10000 - share, 10000) + mulDiv(secondary.inputWork, share, 10000);
+    if (resolution.measurements && !retainedInput) {
+      work = resolution.measurements.modelWorkPerRequest + ROUTING.overheadPerRequest;
+      inputWork = resolution.measurements.inputWorkPerRequest;
+      ({ inputTokens, outputTokens, internalTokens } = resolution.measurements);
+    } else {
+      const secondary = measured(state.slices.models.versions[routing.secondaryModelId]), share = resolution.secondaryShareBps;
+      work = mulDiv(primary.work, 10000 - share, 10000) + mulDiv(secondary.work, share, 10000) + ROUTING.overheadPerRequest;
+      inputWork = mulDiv(primary.inputWork, 10000 - share, 10000) + mulDiv(secondary.inputWork, share, 10000);
+    }
   }
   if (cacheWarm(state, product)) work -= mulDiv(mulDiv(inputWork, PREFIX_CACHE.reusedInputShareBps, 10000), 10000 - PREFIX_CACHE.hitWorkBps, 10000);
   // Checking is additional request work; routing, model formats and prefix reuse cannot erase it.
   work = checkedAdd(work, evidenceWorkPerRequest(state, product.id));
   work = checkedAdd(work, runtimeGuardrailWorkPerRequest(state, product.id));
-  return { inputTokens: primary.inputTokens, outputTokens: primary.outputTokens, internalTokens: primary.internalTokens, sessionMemory: checkedAdd(primary.sessionMemory, productRoutingStateMemory(state, product)), work };
+  return { inputTokens, outputTokens, internalTokens, sessionMemory: checkedAdd(primary.sessionMemory, productRoutingStateMemory(state, product)), work };
 }
 /** A trial retains its completed request fraction when model or feature work changes. */
 export function trialAtMeter(trial: TrialBatch, workPerAccount: number): TrialBatch {
@@ -229,7 +238,9 @@ export function createProductsModule(content: GameContent): DomainModule {
       const summary = p.kind === 'deploy_product' ? 'Build a product with 20 Design points; it activates the following week.'
         : p.kind === 'upgrade_product' ? 'Replace the serving model using 20 Design points. Service pauses during deployment; subscriptions receive credits.'
         : p.kind === 'set_product_features' ? 'Apply options next week. Memory adds input tokens; long context increases tokens and session memory; reasoning adds internal tokens and task quality.'
-        : p.kind === 'set_product_terms' ? 'Change price and allowance next week. API price sets the reference bill for 600 standard requests; executed tokens determine revenue.'
+        : p.kind === 'set_product_terms' ? _state.slices.products.offers[p.productId]?.kind === 'developer-api'
+          ? 'Change the reference bill and request limit next week. The reference bill covers 600 standard requests; executed input, output and internal tokens determine API revenue.'
+          : 'Change the subscription price and included exchanges per account per week, starting next week. Total subscription revenue depends on paying accounts and service credits; the price is not a total revenue limit.'
         : p.kind === 'set_product_paused' && p.paused ? 'Pause service and acquisition. Unserved subscriptions receive full credits.' : 'Resume service and acquisition next week.';
       return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary };
     },

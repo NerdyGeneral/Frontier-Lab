@@ -271,8 +271,9 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
     batch.rackIds.forEach((rackId, index) => {
       check(rackId === `rack-${key.slice('chip-batch-'.length)}-${index + 1}` && !producedRacks.has(rackId), 'Production rack identity was duplicated.'); producedRacks.add(rackId);
       const rack = compute.racks[rackId];
-      check(rack && rack.companyId === batch.companyId && rack.chipDesignId === design!.id && rack.chipBatchId === key && rack.hardwareId === design!.id
-        && (rack.purchaseLocation ?? rack.location) === batch.location && rack.orderedWeek === batch.orderedWeek && rack.arrivalWeek === batch.arrivalWeek
+      const sale = compute.rivalRackSales?.[rackId];
+      check(rack && (sale?.sellerId ?? rack.companyId) === batch.companyId && rack.chipDesignId === design!.id && rack.chipBatchId === key && rack.hardwareId === design!.id
+        && (sale?.originalLocation ?? rack.purchaseLocation ?? rack.location) === batch.location && rack.orderedWeek === batch.orderedWeek && rack.arrivalWeek === batch.arrivalWeek
         && rack.usableCU === batch.usableCU / batch.racks && rack.purchaseCents === batch.purchaseCents / batch.racks, 'Produced rack does not match its paid batch.');
       check((batch.status === 'fabricating') === (rack.status === 'ordered'), 'Produced rack and batch delivery disagree.');
     });

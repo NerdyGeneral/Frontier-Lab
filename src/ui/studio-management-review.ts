@@ -7,6 +7,7 @@ import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-
 import { CHIP_RULES, chipSpecificationValues, chipPrototypeValues } from '../content/wave4-hardware';
 import { CHIP_FOUNDRIES, HARDWARE_BUYERS, chipProductionTerms } from '../content/silicon-market';
 import { FACILITY_RETROFITS } from '../content/wave8-retrofits';
+import { FACILITY_REGIONS, getRegionalConstructionStages, getRegionalSiteTerms } from '../content/facility-regions';
 import { PREPARED_RELEASE_RULES } from '../content/wave9-releases';
 import { RELEASE_REHEARSAL_RULES } from '../content/wave9-rehearsals';
 import { ASSURANCE_BUYERS, ASSURANCE_RULES } from '../content/wave13-assurance';
@@ -19,6 +20,7 @@ import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
 import { formatMoney, formatUnits, toUnits } from '../core/math';
 import { getAgentView } from '../modules/agents';
 import { getSystemsBriefOffers } from '../modules/systems-briefs';
+import { rackSalePrice } from '../modules/rival-deals';
 import { getModelResearchQuote } from '../modules/model-research';
 import { getComputePools } from '../modules/compute-pools';
 import { getQualifiedReleaseRehearsal } from '../modules/release-rehearsals';
@@ -340,8 +342,26 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       for (const key of ['serving', 'development', 'research'] as const) field(key, words(key) + ' CU: current → proposed', `${formatUnits(game.slices.compute.fleets[game.playerCompanyId].allocation[key])} → ${formatUnits(payload[key])}`); break;
     case 'set_batch_capacity': field('cloudCU', 'Cloud reservation', units(payload.cloudCU, 'CU')); field('servingCU', 'Serving allocation', units(payload.servingCU, 'CU')); break;
     case 'order_rack': add('Rack capacity', units(CONTENT.infrastructure.rackCU, 'CU')); add('Delivery and installation', `${CONTENT.infrastructure.deliveryWeeks} delivery weeks · ${staffEffort(CONTENT.infrastructure.installationStaffWeeks, 'infrastructure')} to install`); break;
+    case 'sell_rack_to_rival': {
+      const buyer = game.slices.company.companies[payload.rivalId];
+      const rack = owned(game.slices.compute.racks[payload.rackId]);
+      field('rivalId', 'Buyer', identity('rival', payload.rivalId, buyer?.name));
+      if (rack) add('Paid on transfer', formatMoney(rackSalePrice(rack)));
+      break;
+    }
     case 'install_rack': add('Installation effort', staffEffort(CONTENT.infrastructure.installationStaffWeeks, 'infrastructure')); break;
-    case 'start_facility': add('Site construction', CONTENT.infrastructure.stages.map(stage => `${stage.name}: ${formatMoney(stage.costCents)}`).join(' · ')); add('Capacity when built', units(CONTENT.infrastructure.siteSlotsCU, 'CU of rack slots; hardware purchased separately')); break;
+    case 'start_facility': {
+      const stages = getRegionalConstructionStages(CONTENT.infrastructure, payload.region);
+      if (payload.region) {
+        const { fixedCentsPerWeek, powerUnits, coolingUnits } = getRegionalSiteTerms(CONTENT.infrastructure, payload.region);
+        field('region', 'Region', FACILITY_REGIONS[payload.region].name);
+        add('Site overhead', formatMoney(fixedCentsPerWeek) + ' / week');
+        add('Utility limits', units(powerUnits, 'power units') + ' · ' + units(coolingUnits, 'cooling units'));
+      }
+      add('Site construction', stages.map(stage => `${stage.name}: ${formatMoney(stage.costCents)}`).join(' · '));
+      add('Capacity when built', units(CONTENT.infrastructure.siteSlotsCU, 'CU of rack slots; hardware purchased separately'));
+      break;
+    }
     case 'start_facility_retrofit': {
       const retrofit = FACILITY_RETROFITS.find(item => item.kind === payload.retrofitKind);
       if (retrofit) { field('retrofitKind', 'Extension', retrofit.name); add('Construction effort', `${retrofit.requiredWeeks} weeks · ${staffEffort(retrofit.requiredStaff, 'infrastructure')}`); add('Added site capacity', units(retrofit.envelopeUnits, retrofit.envelopeName.toLowerCase() + ' units')); add('Extension operation', `${formatMoney(retrofit.weeklyCents)} / week · ${staffEffort(retrofit.operatingStaff, 'infrastructure') + ' / week'}`); }
@@ -380,7 +400,19 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     }
     case 'install_fast_fabric': add('Installation effort', `${CHIP_RULES.fabricElapsedWeeks} weeks · ${staffEffort(CHIP_RULES.fabricStaff, 'infrastructure')} · ${units(CHIP_RULES.fabricWorkCUw, 'CUw')}`); add('Operating upkeep', `${formatMoney(CHIP_RULES.fabricFixedCentsPerWeek)} / week`); break;
     case 'create_model_variant': { const rule = VARIANT_RULES[payload.variant]; field('variant', 'Application', rule.name); add('Application effort', `${units(rule.work, 'CUw')} · ${staffEffort(rule.staff, 'ml')}`); notes.push('Creates a new version of the model. Test the new version before release; the original model’s test results do not carry over.'); break; }
-    case 'install_product_efficiency': { const rule = EFFICIENCY_RULES[payload.method]; field('method', 'Installation', rule.name); add('Installation effort', `${units(rule.work, 'CUw')} · ${staffEffort(rule.staff)}`); break; }
+    case 'install_product_efficiency': {
+      const rule = EFFICIENCY_RULES[payload.method]; field('method', 'Installation', rule.name); add('Installation effort', `${units(rule.work, 'CUw')} · ${staffEffort(rule.staff, 'ml')}`);
+      if (payload.calibration) {
+        handled.add('calibration');
+        add('Routing mode', 'Evidence calibrated'); add('Minimum secondary routing score', percent(payload.calibration.qualityFloorBps));
+        for (const [label, id] of [['Primary evidence', payload.calibration.primaryReportId], ['Secondary evidence', payload.calibration.secondaryReportId]] as const) {
+          const report = owned(game.slices.models.reports[id]);
+          add(label, report ? `${modelName(report.modelId)} · Week ${report.week} · ${id}` : `Unavailable report (${id})`);
+        }
+        notes.push('Captures these exact model versions, paid reports and quality floor. A different pair or floor requires a new installation. Unsupported work falls back to the primary, whose score can also be below the target. Both models stay resident.');
+      }
+      break;
+    }
     case 'start_system_rollout': { const rule = SYSTEM_RULES[payload.method]; field('method', 'System rollout', rule.name); add('Rollout effort', `${units(rule.work, 'CUw')} · ${staffEffort(rule.staff)}`); break; }
     case 'start_agent_job': {
       const board = getAgentView(game, game.playerCompanyId, CONTENT);

@@ -1,0 +1,55 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import type { GameState, ModelVersion } from '../contracts/types';
+import type { TrainingRecipe } from '../contracts/wave2-lab';
+import type { TrainingPreview } from '../modules/lab-planner';
+import type { TrainingDevelopment } from '../modules/model-development';
+import { formatMoney, formatUnits } from '../core/math';
+import { getAvailableRoleCapacity } from '../modules/workforce';
+import { formatWorkPoints } from '../modules/workforce-points';
+import { Metric, Metrics } from './components';
+import { TrainingBaselineChart, TrainingForecastChart } from './model-development-charts';
+import { ReplayReceiptDetails } from './replay-training-controls';
+import { TrainingCurriculumDetails } from './training-curriculum-controls';
+import { TrainingSelectViews, TrainingTaskViews } from './training-task-views';
+
+export function GuidedTrainingForecast({ game, base, recipe, forecast, development, retentionPending, baseRights, browseData, onChangeMethod, onEvaluate }: {
+  game: GameState; base?: ModelVersion; recipe: TrainingRecipe; forecast: TrainingPreview | null; development: TrainingDevelopment | null;
+  retentionPending: boolean; baseRights: { hosted: boolean; weights: boolean } | null; browseData: ReactNode;
+  onChangeMethod: () => void; onEvaluate?: () => void;
+}) {
+  const evidence = forecast ? [
+    { id: 'basis', label: 'Data and assumptions', content: <>
+      <Metrics><Metric label="Potential Design output">{formatWorkPoints(getAvailableRoleCapacity(game, game.playerCompanyId, 'ml'))} points / week</Metric><Metric label="Distinct data">{forecast.corpus.distinctUnits} units</Metric><Metric label="Broad data">{forecast.corpus.broadUnits} units</Metric></Metrics>
+      {forecast.notes.map(note => <p className="small-note" key={note}>{note}</p>)}
+    </> },
+    ...(forecast.replay ? [{ id: 'replay', label: 'Projected replay', content: <><ReplayReceiptDetails replay={forecast.replay} title="Projected replay" embedded /><p className="small-note">Candidate rights: hosted use {baseRights?.hosted && forecast.corpus.rights.hosted && forecast.replay.corpus.rights.hosted ? 'allowed' : 'unavailable'}; weight distribution {baseRights?.weights && forecast.corpus.rights.weights && forecast.replay.corpus.rights.weights ? 'allowed' : 'unavailable'}.</p></> }] : []),
+    ...(forecast.curriculum ? [{ id: 'curriculum', label: 'Projected curriculum', content: <><TrainingCurriculumDetails curriculum={forecast.curriculum} title="Projected curriculum" embedded /><p className="small-note">Candidate rights: hosted use {baseRights?.hosted && forecast.corpus.rights.hosted && forecast.curriculum.tracks.every(track => track.corpus.rights.hosted) ? 'allowed' : 'unavailable'}; weight distribution {baseRights?.weights && forecast.corpus.rights.weights && forecast.curriculum.tracks.every(track => track.corpus.rights.weights) ? 'allowed' : 'unavailable'}.</p></> }] : []),
+    ...(forecast.policy ? [{ id: 'policy', label: 'Refusal tradeoff', content: <>
+      <Metrics><Metric label="Distinct policy pairs">{forecast.policy.distinctPairs} / 100</Metric><Metric label="Pair quality">{forecast.policy.qualityBps / 100}%</Metric><Metric label="Unnecessary refusals after training">{forecast.policy.falseRefusalBps / 100}%</Metric><Metric label="Restricted compliance after training">{forecast.policy.unsafeComplianceBps / 100}%</Metric></Metrics>
+      <p className="small-note">Boundary discrimination takes more work and preserves more helpful answers. Conservative refusal blocks more restricted requests but refuses more allowed ones. Both have fixed targets; repeating or switching cannot stack gains. Capability and policy tests are separate.</p>
+    </> }] : []),
+  ] : [];
+  return <div className="guided-training-forecast">
+    {retentionPending && <p className="small-note" role="status">Test the base with Expanded capabilities and choose suitable replay data to calculate the full costs and skill estimates.</p>}
+    <TrainingTaskViews label="Training forecast views" items={[
+      { id: 'skills', label: 'Skills', content: <>
+        {base && <p className="training-forecast-context">{base.name}<span aria-hidden="true"> · </span>{recipe.name}</p>}
+        {development?.forecastUsable && !retentionPending && development.rows.length > 0
+          ? <TrainingForecastChart compact rows={development.rows} baselineLabel={recipe.kind === 'foundation' ? 'Reference model' : 'Starting version'} />
+          : base && <TrainingBaselineChart model={base} />}
+        <p className="training-outlook">{development?.explanation ?? 'Choose a starting model and prepared data to preview the next version.'}</p>
+        {development?.nextAction === 'data' && browseData}
+        {development?.nextAction === 'recipe' && <button type="button" className="training-text-action" onClick={onChangeMethod}>Change training method</button>}
+        {development?.nextAction === 'evaluate' && onEvaluate && <button type="button" className="training-text-action" onClick={onEvaluate}>Evaluate this version</button>}
+      </> },
+      { id: 'resources', label: 'Resources', content: <>
+        {forecast ? <Metrics><Metric label="Setup fee">{formatMoney(forecast.feeCents)}</Metric><Metric label={retentionPending ? 'Compute before replay' : 'Training compute'}>{formatUnits(forecast.workCUw)} CUw</Metric><Metric label="Memory needed">{formatUnits(forecast.memoryMU)} MU</Metric>{forecast.preparationStaff > 0 && <Metric label="Architecture design">{formatWorkPoints(forecast.preparationStaff)} Research points</Metric>}{forecast.checkpointOverheadWork > 0 && <Metric label="Checkpoint overhead">{formatUnits(forecast.checkpointOverheadWork)} CUw</Metric>}</Metrics>
+          : <p className="small-note">Choose a starting model and data to calculate the resources.</p>}
+        <p className="small-note">Staff contribute Design points automatically. Starting schedules work for next week and keeps the current live model in place. Test the finished version separately before release.</p>
+      </> },
+      { id: 'evidence', label: 'Evidence', content: evidence.length ? <TrainingSelectViews label="Inspect training evidence" items={evidence} /> : <p className="small-note">The selected model and data will supply this forecast’s evidence.</p> },
+    ]} />
+  </div>;
+}

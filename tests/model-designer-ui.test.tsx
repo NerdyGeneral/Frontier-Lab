@@ -9,7 +9,8 @@ import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
 import { LabPanel, ModelsPanel, ResearchPanel } from '../src/ui/lab-panels';
 import { ResearchProgramsWorkspace } from '../src/ui/research-programs-workspace';
 import { canonicalStateHash, deserializeState, getGameView } from '../src/core/index';
-import { StudioModelSelectionProvider } from '../src/ui/studio-interaction-context';
+import { StudioModelSelectionProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
+import { TrainingBudgetExplorer } from '../src/ui/training-budget-explorer';
 
 const draft = () => structuredClone(DEFAULT_MODEL_DESIGN);
 
@@ -55,23 +56,43 @@ function establishedLab() {
   return loaded.state;
 }
 
-test('the integrated lab keeps first training guided and presents the designer for an established company', () => {
+test('the integrated lab keeps first training guided and opens the custom designer when requested', () => {
   const onQueue = () => assert.fail('Rendering cannot commit a training command');
   const fresh = createInitialState();
   const opening = renderToStaticMarkup(<LabPanel game={fresh} view={getGameView(fresh)} canAct onQueue={onQueue} />);
-  assert.match(opening, /Design your own/);
-  assert.match(opening, /Training methods/);
+  assert.match(opening, /Custom design/);
+  assert.match(opening, /Guided methods/);
   assert.match(opening, /id="training-recipe"/);
   assert.doesNotMatch(opening, /class="model-designer"/);
 
   const game = establishedLab(), before = canonicalStateHash(game);
-  const html = renderToStaticMarkup(<LabPanel game={game} view={getGameView(game)} canAct onQueue={onQueue} />);
+  const html = renderToStaticMarkup(<StudioTrainingSelectionProvider value={{ intentId: 1, designer: 'custom' }}>
+    <LabPanel game={game} view={getGameView(game)} canAct onQueue={onQueue} />
+  </StudioTrainingSelectionProvider>);
   assert.match(html, /class="model-designer"/);
   assert.match(html, /class="model-design-forecast"/);
   assert.equal((html.match(/aria-label="[^"]+ priority"/g) ?? []).length, 7);
   for (const id of ['training-base', 'training-data']) assert.equal((html.match(new RegExp(`id="${id}"`, 'g')) ?? []).length, 1);
-  assert.doesNotMatch(html, /id="training-(recipe|profile|workspace|retention)"/);
+  assert.match(html, /class="training-guided-editor"[^>]*hidden/);
   assert.equal(canonicalStateHash(game), before);
+});
+
+test('training budget comparison has accessible choices and keeps design changes separate from forecasting', () => {
+  const game = establishedLab();
+  const packetIds = Object.values(game.slices.data.packets).filter(packet => packet.prepared && packet.readyUnits > 0 &&
+    (!packet.companyId || packet.companyId === game.playerCompanyId)).map(packet => packet.id);
+  const onApply = () => assert.fail('Rendering or inspecting the chart cannot change the draft');
+  const props = { game, baseModelId: CONTENT.seedModel.id, value: draft(), canAct: false, onApply };
+  const html = renderToStaticMarkup(<TrainingBudgetExplorer {...props} packetIds={packetIds} />);
+  assert.match(html, /<table>.*Predicted training results by budget/);
+  assert.equal((html.match(/aria-pressed=/g) ?? []).length, 5);
+  assert.match(html, /<button[^>]*disabled[^>]*>Use 24 CUw in draft/);
+  assert.match(html, /<button type="button">Project finish/);
+  assert.doesNotMatch(html, /NaN|Infinity/);
+
+  const empty = renderToStaticMarkup(<TrainingBudgetExplorer {...props} packetIds={[]} />);
+  assert.match(empty, /prepare training data/);
+  assert.doesNotMatch(empty, /<table>/);
 });
 
 test('advanced report cases have readable labels and remain separate from a release capability report', () => {

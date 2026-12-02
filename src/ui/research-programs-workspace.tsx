@@ -26,12 +26,11 @@ export function ResearchProgramsWorkspace({ selection, ...props }: ResearchProgr
     setConsumedSelection(selection.intentId);
     setProgramType(selection.programType);
   }
-  return <section id="research-programs" className="research-programs-workspace" aria-label="Research programs" tabIndex={-1}>
-    <header className="research-programs-intro"><h2>Research programs</h2><p className="small-note">Prove a finished system against published workloads, or invest in the potential of future model designs.</p></header>
-    <div className="systems-challenge-filter research-programs-types" role="group" aria-label="Research program type">
+  return <section id="research-programs" className="research-programs-workspace research-programs-viewport" aria-label="Research programs" tabIndex={-1}>
+    <header className="research-programs-intro"><h2>Research programs</h2><div className="systems-challenge-filter research-programs-types" role="group" aria-label="Research program type">
       <button type="button" aria-pressed={programType === 'systems'} aria-controls={id + '-systems'} onClick={() => setProgramType('systems')}><FlaskConical size={16} aria-hidden="true" />Systems experiments</button>
       <button type="button" aria-pressed={programType === 'architecture'} aria-controls={id + '-architecture'} onClick={() => setProgramType('architecture')}><Layers3 size={16} aria-hidden="true" />Architecture program</button>
-    </div>
+    </div></header>
     <div id={id + '-systems'} hidden={programType !== 'systems'}><ResearchProgramsPanel {...props} selection={selection?.programType === 'systems' && selection.experimentId ? { intentId: selection.intentId, experimentId: selection.experimentId } : undefined} /></div>
     <div id={id + '-architecture'} hidden={programType !== 'architecture'}><ModelResearchPanel {...props} /></div>
   </section>;

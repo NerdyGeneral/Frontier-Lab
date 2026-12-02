@@ -21,7 +21,8 @@ import type { CommandQuote, ComputeSlice, DomainResult, GameCommand, GameContent
 import type { ChipFoundry, ChipDesign, ChipForecast, ChipSpecification, ChipStageGrantProof, ChipSuccessor, ChipSuccessorImprovement, ChipWorkMeters, ServingHistoryWeek, Wave4HardwareFields } from '../contracts/wave4-hardware';
 import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
-import { getCompatibleComputePools, getComputePools, getPoolMultiplierBps, hasFastFabric, usesCrossRackTraining } from './compute-pools';
+import { getCompatibleComputePools, getComputePools, getPoolMultiplierBps, getSiteOperatingStaff, hasFastFabric, usesCrossRackTraining } from './compute-pools';
+import { getRegionalSiteTerms } from '../content/facility-regions';
 import { paidPolicyCapabilityBaseline, policyModelFingerprint } from './policy-holdouts';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { syncInfrastructureFleets } from './infrastructure';
@@ -474,8 +475,9 @@ export function chipPaybackForecast(state: Readonly<GameState>, design: ChipDesi
   const infraWage = content.staff.find(role => role.id === 'infrastructure')!.weeklyCents;
   const primaryOutput = (role: StaffRole) => [WORKFORCE_POINTS_CONTENT_VERSION, MODEL_DESIGN_CONTENT_VERSION, STRATEGY_CONTENT_VERSION, MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(state.contentVersion) ? getStaffPointProfile(role)[role] : U;
   const extensions = location === 'colocation' ? null : getActiveFacilityRetrofitEffects(state, design.companyId, location);
-  const operatingStaff = location === 'colocation' ? racks * c.colocationStaffPerRack : c.siteBaseStaff + mulDiv(usefulCU, c.siteStaffPer16CU, 16 * U) + extensions!.operatingStaff;
-  const fixed = location === 'colocation' ? racks * c.colocationCentsPerRackWeek : c.siteFixedCentsPerWeek + mulDiv(usefulCU, c.ownedMaintenanceCentsPerCUWeek, U) + extensions!.weeklyCents;
+  const operatingStaff = location === 'colocation' ? racks * c.colocationStaffPerRack : getSiteOperatingStaff(usefulCU, content) + extensions!.operatingStaff;
+  const siteOverhead = getRegionalSiteTerms(c, state.slices.compute.facilities[location]?.region).fixedCentsPerWeek;
+  const fixed = location === 'colocation' ? racks * c.colocationCentsPerRackWeek : siteOverhead + mulDiv(usefulCU, c.ownedMaintenanceCentsPerCUWeek, U) + extensions!.weeklyCents;
   const fabric = hasFastFabric(state, design.companyId, location) || design.spec.architecture === 'sparse';
   const weeklyFixedAndStaff = fixed + mulDiv(operatingStaff, infraWage, primaryOutput('infrastructure'))
     + (fabric ? CHIP_RULES.fabricFixedCentsPerWeek + mulDiv(CHIP_RULES.fabricOperatingStaff, infraWage, primaryOutput('infrastructure')) : 0);

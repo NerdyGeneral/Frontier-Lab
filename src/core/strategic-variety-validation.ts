@@ -25,9 +25,10 @@ function accepted(state: GameState, id: string, label: string, atWeek: number, e
 
 export function assertStrategicVarietyCommand(payload: CommandPayload): void {
   if (payload.kind === 'set_product_strategy') {
-    keys(payload, ['kind', 'productId', 'audience', 'routingPolicy'], 'Product strategy command');
+    keys(payload, ['kind', 'productId', 'audience', 'routingPolicy', ...(payload.routingMode !== undefined ? ['routingMode'] : [])], 'Product strategy command');
     identifier(payload.productId, 'Product strategy product');
     check(Object.hasOwn(PRODUCT_AUDIENCES, payload.audience) && Object.hasOwn(ROUTING_POLICIES, payload.routingPolicy), 'Choose an authored audience and routing policy.');
+    check(payload.routingMode === undefined || payload.routingMode === 'preset' || payload.routingMode === 'calibrated', 'Choose preset or evidence-calibrated routing.');
   } else if (payload.kind === 'select_chapter') {
     keys(payload, ['kind', 'chapterId'], 'Chapter selection command');
     check(Object.hasOwn(CHAPTERS, payload.chapterId), 'Choose an authored chapter.');

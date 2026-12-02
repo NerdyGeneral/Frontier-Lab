@@ -1,15 +1,13 @@
 'use client';
 
-import { ModelChallengeReportDetails } from './model-challenges-panel';
-
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import type { TrainingWorkspace } from '../contracts/wave2-lab';
 import { DESIGN_RECIPES, TRAINING_WORKSPACES } from '../content/model-designs';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { CapabilityDomain, CommandPayload, DataPacket, EvaluationSuiteId, GameState, TrainingProfile } from '../contracts/types';
 import { SCORE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
-import { DATA_CATALOG, EVALUATION_SUITES, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
+import { EVALUATION_SUITES, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
 import { VARIANT_RULES } from '../content/wave4-research';
 import { formatMoney, formatUnits } from '../core/index';
 import { getTrainingPreview, packetSources } from '../modules/lab-planner';
@@ -24,12 +22,10 @@ import { getAppliedResearchView } from '../modules/applied-research';
 import { ActionControl, Metric, Metrics, ROLE_LABELS, Section } from './components';
 import type { PanelProps } from './panels';
 import { researchApplicationLink } from './guide-links';
-import { DataQualityPanel } from './data-quality-panel';
-import { IndependentHoldoutDetails } from './independent-holdout-details';
-import { ModelVersionHistoryChart, TrainingBaselineChart, TrainingForecastChart } from './model-development-charts';
+import { ModelVersionHistoryChart } from './model-development-charts';
 import { trainingBaseUnavailableReason } from '../core/studio-tasks';
 import { useContinueTraining } from './studio-interaction-context';
-import { ModelPolicyDetails, PolicyHoldoutDetails } from './policy-details';
+import { ModelPolicyDetails } from './policy-details';
 import { modelAdapterReceipt } from '../modules/adapter-bank';
 import { REPLAY_FOCUS_DOMAINS } from '../content/wave15-replay';
 import type { ReplayTrainingChoice } from '../contracts/wave15-replay';
@@ -37,29 +33,34 @@ import type { TrainingCurriculumChoice } from '../contracts/wave17-curriculum';
 import { ReplayReceiptDetails, ReplayTrainingControls } from './replay-training-controls';
 import { TrainingCurriculumControls, TrainingCurriculumDetails } from './training-curriculum-controls';
 import { TrainingExperimentsPanel } from './training-experiments-panel';
+import { TrainingTaskViews } from './training-task-views';
+import { TrainingDatasetChoices } from './training-dataset-choices';
+import { TrainingWorkQueue } from './training-work-queue';
+import { GuidedTrainingForecast } from './guided-training-forecast';
 import { inheritedModelRights } from '../modules/model-runtime';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { eligibleModel } from '../modules/product-models';
 import { policyReleaseRejection } from '../modules/policy-holdouts';
-import { useOpenTrainingDataLibrary, useStudioDataSelection, useStudioModelSelection, useStudioTaskActions, useStudioTaskMode, useStudioTrainingSelection } from './studio-interaction-context';
+import { useOpenTrainingDataLibrary, useStudioModelSelection, useStudioResearchApplicationSelection, useStudioTaskActions, useStudioTaskMode, useStudioTrainingSelection } from './studio-interaction-context';
 import { StudioDecisionLayout } from './studio-decision-layout';
-import { latestTrainingBase, suggestedTrainingPacket, trainingGoal, TrainingGoalChoices, TrainingStepTitle } from './training-setup';
+import { latestTrainingBase, suggestedTrainingPacket, trainingGoal, TRAINING_GOALS, TrainingWorkspaceTabs, type TrainingWorkspacePage } from './training-setup';
 import { getTrainingDevelopment } from '../modules/model-development';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import { CUSTOM_MODEL_RECIPES } from '../contracts/model-design';
 import { getModelDesignForBase } from '../modules/model-design';
-import { ModelDesigner, ModelDesignForecast, ModelDesignDecisionSummary } from './model-designer';
+import { ModelDesigner, ModelDesignForecast } from './model-designer';
 import { applyModelDesignResearch, inheritModelDesignDraft } from './model-design-draft';
 import { ModelProfile } from './model-profile';
 import { AdvancedSkillsPanel } from './advanced-skills-panel';
 import { ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE, ADVANCED_SKILL_LABELS } from '../content/advanced-skills';
 import { DevelopmentWorkspaceHeader } from './development-workspace';
-import { DataCatalog } from './data-catalog';
 import type { AdvancedDomain } from '../contracts/advanced-skills';
+import { WORKLOAD_EVALUATION_SUITE } from '../content/workload-evaluation';
+import { WorkloadEvaluationWorkspace } from './workload-evaluation-panel';
+import { ModelEvaluationReport } from './model-evaluation-report';
+import { WorkspaceTabs } from './workspace-views';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
-const ALL_SCORE_LABELS = { ...SCORE_LABELS, ...ADVANCED_SKILL_LABELS };
-const BEHAVIOR_LABELS = { useful: 'Useful answer', 'confident-error': 'Confident error', 'false-refusal': 'False refusal', clarification: 'Clarification', 'correct-policy-refusal': 'Correct policy refusal' };
 const score = (value: number) => String(value / SCORE_SCALE);
 const ownPackets = (game: GameState): DataPacket[] => Object.values(game.slices.data.packets).filter(packet =>
   packet.companyId === game.playerCompanyId || (!packet.companyId && packet.id === CONTENT.starterData.id));
@@ -69,114 +70,22 @@ function suggestedDesignPacket(packets: DataPacket[], design: ModelDesignSpec) {
     * packet.readyUnits * packet.qualityBps;
   return packets.filter(packet => packet.prepared).sort((a, b) => relevance(b) - relevance(a) || a.id.localeCompare(b.id))[0] ?? packets[0];
 }
-export function DataPanel({ game, view, canAct, onQueue }: PanelProps) {
-  const packets = ownPackets(game);
-  const [packetId, setPacketId] = useState(CONTENT.starterData.id);
-  const [catalogId, setCatalogId] = useState(DATA_CATALOG[0].id);
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const selection = useStudioDataSelection();
-  const taskActions = useStudioTaskActions();
-  const [appliedIntent, setAppliedIntent] = useState<number | null>(null);
-  const [explicitSelection, setExplicitSelection] = useState(false);
-  const [selectionProblem, setSelectionProblem] = useState<string | undefined>();
-  const incoming = selection !== null && selection.intentId !== appliedIntent;
-  const incomingPacket = incoming && selection.view !== 'catalog';
-  const requestedId = incomingPacket ? selection.packetId : packetId;
-  const packet = packets.find(item => item.id === requestedId) ?? (incomingPacket || explicitSelection ? undefined : packets[0]);
-  const showCatalog = incoming ? selection.view === 'catalog' : catalogOpen;
-  // Consume navigation once; the existing local state owns later player edits.
-  if (incoming) {
-    if (selection.view !== 'catalog') {
-      setPacketId(selection.packetId ?? ''); setExplicitSelection(true); setSelectionProblem(selection.unavailableReason);
-    }
-    setCatalogOpen(selection.view === 'catalog'); setAppliedIntent(selection.intentId);
-  }
-  const choosePacket = (id: string) => { setPacketId(id); setExplicitSelection(true); setSelectionProblem(undefined); };
-  const dataTabs = <div className="data-workspace-tabs" role="group" aria-label="Data workspace">
-    <button type="button" aria-pressed={!showCatalog} onClick={() => setCatalogOpen(false)}>My datasets · {packets.length}</button>
-    <button type="button" aria-pressed={showCatalog} onClick={() => setCatalogOpen(true)}>Data catalog · {DATA_CATALOG.length} sources</button>
-  </div>;
-  if (showCatalog) return <Section title="Data" id="data">{dataTabs}<DataCatalog game={game} catalogId={catalogId} onSelect={setCatalogId} canAct={canAct} onQueue={onQueue} /></Section>;
-  if (!packet) return <Section title="Data" id="data">{dataTabs}
-    <p className="small-note" role={incoming || explicitSelection ? 'status' : undefined}>{(incoming ? selection.unavailableReason : selectionProblem)
-      ?? (incoming || explicitSelection ? 'This dataset is unavailable. Choose another to continue.' : 'Your lab has no training data yet.')}</p>
-    {packets.length > 0 && <label className="line-control wide-select" htmlFor="inspect-data">Choose a dataset<select id="inspect-data" value="" onChange={event => choosePacket(event.target.value)}><option value="">Select an available dataset</option>{packets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-  </Section>;
-  if (taskActions) {
-    const preparation = Object.values(game.slices.data.preparationJobs).find(job => job.companyId === game.playerCompanyId && job.packetId === packet.id && job.status !== 'complete');
-    const scheduled = game.queuedCommands.some(command => command.companyId === game.playerCompanyId && command.payload.kind === 'prepare_data' && command.payload.packetId === packet.id);
-    const dataCapacity = getAvailableRoleCapacity(game, game.playerCompanyId, 'data');
-    const waitingForStaff = !!preparation && (dataCapacity === 0 || (preparation.lastProgress === 0 && !!preparation.lastBottleneck));
-    const status = packet.prepared ? 'Ready for training' : preparation ? preparation.status === 'paused' ? 'Preparation paused' : waitingForStaff ? 'Waiting for Data points' : preparation.lastBottleneck ? 'Limited Data points' : preparation.lastProgress > 0 ? 'Preparation in progress' : 'Waiting to begin' : scheduled ? 'Scheduled' : 'Needs preparation';
-    return <Section title="Data" id="data" className="studio-data-task">{dataTabs}
-      <div className="studio-data-layout">
-        <div className="studio-data-setup">
-          <h3>Choose your dataset</h3>
-          <p className="small-note studio-data-intro">Prepare examples your model can learn from. Preparing data does not train a model.</p>
-          {packets.length > 1 && <label className="line-control wide-select" htmlFor="inspect-data">Dataset<select id="inspect-data" value={packet.id} onChange={event => choosePacket(event.target.value)}>{packets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-          <div className="studio-data-selected" data-selected-packet={packet.id}>
-            <h4>{packet.name}</h4>
-            <span className="studio-data-state" data-ready={packet.prepared}>{status}</span>
-            <Metrics><Metric label="Raw data">{packet.rawUnits} units</Metric><Metric label="Training-ready data">{packet.readyUnits} units</Metric><Metric label="Quality">{score(packet.qualityBps)} / 100</Metric></Metrics>
-          </div>
-          {packet.policy && <p className="small-note studio-data-license">{packet.policy.pairs} matched allowed/restricted pairs. These teach which requests to allow or refuse; they do not count as skill, general, or behavior data.</p>}
-          {packet.feedback && <p className="small-note studio-data-license">Customer feedback from a completed {packet.feedback.mode} review. The customers’ consent and model licenses still apply. Feedback trains specific skills; it does not add general data for a foundation model.</p>}
-          <details className="inline-details studio-data-details"><summary>Skills covered, sources, and licenses</summary>
-            <Metrics>{Object.entries(SCORE_LABELS).map(([domain, label]) => <Metric label={label + ' coverage'} key={domain}>{score(packet.coverageBps[domain as keyof typeof SCORE_LABELS])}%</Metric>)}{packet.advancedCoverageBps && ADVANCED_DOMAINS.map(domain => <Metric label={ADVANCED_SKILL_LABELS[domain] + ' coverage'} key={domain}>{score(packet.advancedCoverageBps![domain])}%</Metric>)}<Metric label="Behavior examples">{packet.behaviorUnits ?? 0} units</Metric><Metric label="General training data">{packet.broadUnits ?? 0} units</Metric><Metric label="Hosted use">{packet.rights.hosted ? 'Allowed' : 'Unavailable'}</Metric><Metric label="Weight distribution">{packet.rights.weights ? 'Allowed' : 'Unavailable'}</Metric><Metric label="Feedback reuse">{packet.rights.feedback ? 'Allowed' : 'Not included'}</Metric></Metrics>
-            <p className="small-note">{packet.parentPacketId ? 'Derived from ' + (game.slices.data.packets[packet.parentPacketId]?.name ?? 'an earlier dataset') + '. Its underlying sources remain the same.' : 'Each source counts once when you combine datasets.'}</p>
-            {packet.policy && <p className="small-note">These pairs contain {packet.policy.pairs * 2} labeled cases. Curation improves their quality without adding new pairs.</p>}
-          </details>
-          <section className="data-quality-options" aria-label="Data quality tools"><h4>Improve data quality</h4>
-            {packet.prepared && <details className="inline-details"><summary>Curate this dataset</summary><p className="small-note">Curation creates a better-quality version of this data. Research Data curation first.</p><ActionControl game={game} payload={{ kind: 'curate_data', packetId: packet.id }} label="Start curation" canAct={canAct} onQueue={onQueue} /></details>}
-            <DataQualityPanel game={game} packet={packet} canAct={canAct} onQueue={onQueue} />
-          </section>
-        </div>
-        <aside className="studio-data-summary" aria-label="Preparation cost and requirements">
-          <h3>{packet.prepared ? 'Ready to use' : 'Cost and requirements'}</h3>
-          {!packet.prepared && <ActionControl game={game} payload={{ kind: 'prepare_data', packetId: packet.id }} label="Prepare data" taskAction="prepare-data" canAct={canAct} onQueue={onQueue} />}
-          {packet.prepared ? <p className="small-note">Choose this dataset in a training plan. You can reuse it; copies and repeated runs do not add new examples.</p> : <>
-            <div className="studio-data-readiness" data-waiting={dataCapacity === 0}>
-              <strong>{dataCapacity > 0 ? 'Data points available' : 'Waiting for Data points'}</strong>
-              <p className="small-note">{dataCapacity > 0 ? 'Up to ' + formatWorkPoints(dataCapacity) + ' Data points per week. Your team contributes automatically.' : 'You can schedule this work now, but it will wait until your team produces Data points. Check when your next specialist finishes onboarding.'}</p>
-              <button type="button" className="studio-surface-button" onClick={taskActions.reviewResources}>Review staff plan</button>
-            </div>
-            {preparation && <div className="studio-data-progress"><p className="small-note">{formatWorkPoints(preparation.completedStaff)} of {formatWorkPoints(preparation.requiredStaff)} Data points complete.</p><progress value={preparation.completedStaff} max={preparation.requiredStaff} aria-label="Selected dataset preparation progress" />{preparation.lastBottleneck && preparation.status !== 'paused' && <p className="small-note">{preparation.lastBottleneck}</p>}</div>}
-            <div className="studio-data-next"><h4>What happens next</h4><p className="small-note">{preparation ? preparation.status === 'paused' ? 'This project is paused. Open the Training bench and resume it from the project list.' : waitingForStaff ? 'Check the staff plan. This project needs Data points to continue.' : 'The team’s Data points prepare this dataset each week. Use it for training once preparation finishes.' : scheduled ? 'Preparation is scheduled for Week ' + (game.week + 1) + '. Advance time when you are ready for staff to begin.' : 'Prepare data to schedule work for Week ' + (game.week + 1) + '. Data points are applied each week; the finished data is reusable for training.'}</p></div>
-          </>}
-        </aside>
-      </div>
-    </Section>;
-  }
-  return <Section title="Data" id="data">{dataTabs}
-    {packets.length > 1 && <label className="line-control wide-select" htmlFor="inspect-data">Dataset<select id="inspect-data" value={packet.id} onChange={event => choosePacket(event.target.value)}>{packets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-    <p className="small-heading">{packet.name}<span className="status-inline">{packet.prepared ? 'Ready' : 'Unprepared'}</span></p>
-    <Metrics><Metric label="Raw data">{packet.rawUnits} units</Metric><Metric label="Training-ready data">{packet.readyUnits} units</Metric><Metric label="Quality">{score(packet.qualityBps)} / 100</Metric></Metrics>
-    {!packet.prepared && <ActionControl game={game} payload={{ kind: 'prepare_data', packetId: packet.id }} label="Prepare data" canAct={canAct} onQueue={onQueue} />}
-    <p className="small-note">{packet.prepared ? 'You can reuse prepared data. Making copies or repeating a run does not add new examples.' : 'Your founder and ready specialists contribute Data points as the weeks pass.'}</p>
-    <details className="inline-details"><summary>Skills covered, sources, and licenses</summary>
-      <Metrics>{Object.entries(SCORE_LABELS).map(([domain, label]) => <Metric label={label + ' coverage'} key={domain}>{score(packet.coverageBps[domain as keyof typeof SCORE_LABELS])}%</Metric>)}{packet.advancedCoverageBps && ADVANCED_DOMAINS.map(domain => <Metric label={ADVANCED_SKILL_LABELS[domain] + ' coverage'} key={domain}>{score(packet.advancedCoverageBps![domain])}%</Metric>)}<Metric label="Behavior examples">{packet.behaviorUnits ?? 0} units</Metric><Metric label="General training data">{packet.broadUnits ?? 0} units</Metric><Metric label="Hosted use">{packet.rights.hosted ? 'Allowed' : 'Unavailable'}</Metric><Metric label="Weight distribution">{packet.rights.weights ? 'Allowed' : 'Unavailable'}</Metric><Metric label="Feedback reuse">{packet.rights.feedback ? 'Allowed' : 'Not included'}</Metric></Metrics>
-      <p className="small-note">{packet.parentPacketId ? 'Derived from ' + (game.slices.data.packets[packet.parentPacketId]?.name ?? 'an earlier dataset') + '. Its underlying sources remain the same.' : 'Each source counts once when you combine datasets.'}</p>
-    </details>
-    {packet.policy && <p className="small-note">{packet.policy.pairs} matched allowed/restricted pairs · {packet.policy.pairs * 2} labeled cases. Use these pairs to teach which requests to allow or refuse. They do not count as skill, general, or behavior training data. Curation improves their quality without adding new pairs.</p>}
-    {packet.feedback && <p className="small-note">Customer feedback from a completed {packet.feedback.mode} review. The customers’ consent and model licenses still apply after curation and training. Feedback helps train specific skills; it does not add general data for building a foundation model. <a href="#lab-projects">Train a candidate</a> to apply it.</p>}
-    {packet.prepared && <details className="inline-details"><summary>Curate this dataset</summary><p className="small-note">Curation creates a better-quality version of this data. Research Data curation first.</p><ActionControl game={game} payload={{ kind: 'curate_data', packetId: packet.id }} label="Start curation" canAct={canAct} onQueue={onQueue} /></details>}
-    <DataQualityPanel game={game} packet={packet} canAct={canAct} onQueue={onQueue} />
-
-  </Section>;
-}
+export { DataPanel } from './data-workspace';
 
 export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const modelWorkspace = useModelWorkspace();
+  const workspaceId = useId();
+  const [workspacePage, setWorkspacePage] = useState<TrainingWorkspacePage>('training');
   const [restoredDraftEpoch, setRestoredDraftEpoch] = useState(-1);
   const draftReady = !modelWorkspace || (modelWorkspace.ready && restoredDraftEpoch === modelWorkspace.epoch);
   const versions = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && !trainingBaseUnavailableReason(game, model.id));
   const packets = ownPackets(game);
   const applied = getAppliedResearchView(game, game.playerCompanyId, CONTENT);
   const [recipeId, setRecipeId] = useState(TRAINING_RECIPES[0].id);
-  const [designRoute, setDesignRoute] = useState<'custom' | 'methods' | null>(null);
+  const [designRoute, setDesignRoute] = useState<'custom' | 'methods' | null>('methods');
   const [designDraft, setDesignDraft] = useState<ModelDesignSpec | null>(null);
-  const hasCompletedModel = Object.values(game.slices.models.trainingRuns).some(run => run.companyId === game.playerCompanyId && run.status === 'complete');
-  const customMode = designRoute === 'custom' || (designRoute === null && hasCompletedModel);
+  const customMode = designRoute === 'custom';
+  const [visitedCustom, setVisitedCustom] = useState(false);
   const [baseId, setBaseId] = useState<string | null>(null);
   const [packetId, setPacketId] = useState<string | null>(null);
   const openDataLibrary = useOpenTrainingDataLibrary();
@@ -184,9 +93,9 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const selection = trainingSelection && 'packetId' in trainingSelection ? trainingSelection : null;
   const taskActions = useStudioTaskActions();
   const focusedTraining = useStudioTaskMode() === 'train-model';
+  if (focusedTraining && workspacePage === 'history') setWorkspacePage('training');
   const [trainingView, setTrainingView] = useState<'guided' | 'advanced'>('guided');
   const [designOpen, setDesignOpen] = useState(false);
-  const changeTrainingView = (mode: 'guided' | 'advanced') => { setTrainingView(mode); setDesignOpen(mode === 'advanced'); };
   const [appliedIntent, setAppliedIntent] = useState<number | null>(null);
   const [explicitPacket, setExplicitPacket] = useState(false);
   const [selectionProblem, setSelectionProblem] = useState<string | undefined>();
@@ -212,7 +121,11 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     const saved = modelWorkspace.manual;
     setProjectDraft(saved?.project ? structuredClone(saved.project) : null);
     if (saved) {
-      setRecipeId(saved.recipeId); setDesignRoute(saved.designRoute); setDesignDraft(saved.designDraft && structuredClone(saved.designDraft));
+      setRecipeId(saved.recipeId);
+      // Earlier workspaces could save a custom draft before a route was selected.
+      // Keep that exact design active when restoring those existing drafts.
+      setDesignRoute(saved.designRoute ?? (saved.designDraft ? 'custom' : 'methods'));
+      setDesignDraft(saved.designDraft && structuredClone(saved.designDraft));
       setBaseId(saved.baseId); setPacketId(saved.packetId); setExplicitPacket(saved.explicitPacket); setExtraPackets([...saved.extraPackets]);
       setProfile(saved.profile); setWorkspace(saved.workspace); setAutomated(saved.automated); setAsAdapter(saved.asAdapter);
       setRetentionMode(saved.retentionMode); setReplayChoice(structuredClone(saved.replayChoice)); setCurriculumChoice(structuredClone(saved.curriculumChoice));
@@ -222,7 +135,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     setRestoredDraftEpoch(modelWorkspace.epoch);
   }
   if (draftReady && trainingSelection && 'designer' in trainingSelection && trainingSelection.intentId !== appliedIntent) {
-    setDesignRoute('custom'); setAppliedIntent(trainingSelection.intentId);
+    setDesignRoute('custom'); setWorkspacePage('training'); setAppliedIntent(trainingSelection.intentId);
   }
   const savedDraftText = JSON.stringify({ recipeId, designRoute, designDraft, baseId, packetId, explicitPacket, extraPackets,
     profile, workspace, automated, asAdapter, retentionMode, replayChoice, curriculumChoice, architecture, teacherId,
@@ -232,6 +145,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   }, [savedDraftText, modelWorkspace?.ready, modelWorkspace?.epoch, modelWorkspace?.setDraft, restoredDraftEpoch]);
   const recipe = TRAINING_RECIPES.find(item => item.id === recipeId) ?? TRAINING_RECIPES[0];
   if (draftReady && trainingSelection && 'designResearchId' in trainingSelection && trainingSelection.intentId !== appliedIntent) {
+    setWorkspacePage('training');
     const designBase = (baseId === null ? latestTrainingBase(game, versions) : versions.find(model => model.id === baseId)) ?? CONTENT.seedModel;
     const custom = applyModelDesignResearch(designDraft ?? getModelDesignForBase(designBase), trainingSelection.designResearchId);
     if (custom) {
@@ -250,17 +164,19 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   }
   const incomingParent = draftReady && trainingSelection && 'baseModelId' in trainingSelection && trainingSelection.intentId !== appliedIntent ? trainingSelection : null;
   if (incomingParent) {
+    setWorkspacePage('training');
     setProjectDraft(null);
     setBaseId(incomingParent.baseModelId ?? '');
     const parent = versions.find(model => model.id === incomingParent.baseModelId);
     setDesignDraft(parent ? getModelDesignForBase(parent) : null);
-    setDesignRoute(parent?.trainingRunId ? 'custom' : 'methods');
+    setDesignRoute(parent?.modelDesign ? 'custom' : 'methods');
     if (recipe.kind === 'foundation' || recipe.kind === 'distillation') setRecipeId(CONTENT.firstTraining.id);
     setAsAdapter(false);
     setAppliedIntent(incomingParent.intentId);
   }
+  if (customMode && !visitedCustom && !incomingParent) setVisitedCustom(true);
   const methodRecipes = TRAINING_RECIPES.filter(item => !(CUSTOM_MODEL_RECIPES as readonly string[]).includes(item.id));
-  const visibleRecipes = taskActions && trainingView === 'guided' ? methodRecipes.filter(item => trainingGoal(item) === trainingGoal(recipe)) : methodRecipes;
+  const operationRecipes = methodRecipes.filter(item => (item.kind === 'foundation') === (recipe.kind === 'foundation'));
   const missingResearch = recipe.requiredResearch && !hasResearch(game, game.playerCompanyId, recipe.requiredResearch)
     ? CONTENT.research.find(item => item.id === recipe.requiredResearch)?.name ?? recipe.requiredResearch : undefined;
   const profileApplies = recipe.kind === 'adaptation' || recipe.kind === 'foundation';
@@ -352,10 +268,8 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const development = !customMode && choices && forecast ? getTrainingDevelopment(game, choices, forecast) : null;
   const retentionPending = !!((choices?.replay && !forecast?.replay) || (choices?.curriculum && !forecast?.curriculum));
   const baseRights = base ? inheritedModelRights(game, base.id, CONTENT) : null;
-  const active = view.labJobs.filter(job => job.status !== 'complete');
-  const completed = view.labJobs.filter(job => job.status === 'complete');
-  const runs = Object.values(game.slices.models.trainingRuns).filter(run => run.companyId === game.playerCompanyId);
   const applyExperiment = (options: TrainingOptions) => {
+    setWorkspacePage('training');
     choosePacket(options.packetId); setBaseId(options.baseModelId);
     setExtraPackets((options.packetIds ?? []).filter(id => id !== options.packetId));
     if (options.modelDesign) { setDesignRoute('custom'); setDesignDraft(structuredClone(options.modelDesign)); return; }
@@ -390,145 +304,147 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const browseData = canBrowseData && (openDataLibrary
     ? <button type="button" className="training-text-action" onClick={() => { if (base && baseId === null) setBaseId(base.id); openDataLibrary(); }}>Browse data catalog</button>
     : <a href="#data">Browse data catalog</a>);
-  return <Section title="Develop a model" id="lab-projects">
-    <DevelopmentWorkspaceHeader game={game} mode="manual" canAct={canAct}
-      onDelegate={draftReady && taskActions?.delegateTraining && payload?.kind === 'start_training' ? () => {
-        pinDraftInputs();
-        taskActions.delegateTraining?.(payload, projectDraft ? { ...projectDraft, objective: modelWorkspace ? modelWorkspace.developmentGoal ?? null : projectDraft.objective ?? null } : undefined);
-      } : undefined} />
-    <div className="model-design-route" role="group" aria-label="Training approach">
-      <button type="button" aria-pressed={customMode} onClick={() => { pinDraftInputs(); setDesignRoute('custom'); }}>Design your own<small>Shape architecture, skills and responses</small></button>
-      <button type="button" aria-pressed={!customMode} onClick={() => { pinDraftInputs(); setDesignRoute('methods'); }}>Training methods<small>Guided training and specialist methods</small></button>
+  const selectOperation = (mode: ModelDesignSpec['mode']) => {
+    pinDraftInputs();
+    if ((mode === 'foundation') === foundationMode) return;
+    const next = { ...modelDesign, mode };
+    setDesignDraft(mode === 'adaptation' && base ? inheritModelDesignDraft(next, base) : next);
+    setDesignRoute('custom');
+    setWorkspacePage('training');
+  };
+  const selectApproach = (route: 'custom' | 'methods') => {
+    pinDraftInputs();
+    if (route === 'custom') {
+      const next = { ...modelDesign, mode: foundationMode ? 'foundation' as const : 'adaptation' as const };
+      setDesignDraft(next.mode === 'adaptation' && base ? inheritModelDesignDraft(next, base) : next);
+    } else if ((recipe.kind === 'foundation') !== foundationMode) {
+      setRecipeId(foundationMode ? 'compact-foundation' : CONTENT.firstTraining.id);
+    }
+    setDesignRoute(route);
+  };
+  return <Section title="Develop a model" id="lab-projects" className="training-desktop-workspace training-consolidated-workspace">
+    <div className="model-development-intent" role="group" aria-label="Model development goal">
+      <button type="button" aria-pressed={!foundationMode} disabled={!canAct} onClick={() => selectOperation('adaptation')}><strong>Improve an existing model</strong><span>Train a new version. Keep the model’s architecture.</span></button>
+      <button type="button" aria-pressed={foundationMode} disabled={!canAct} onClick={() => selectOperation('foundation')}><strong>Build a new foundation</strong><span>Choose a new architecture, then train it.</span></button>
     </div>
-    <ModelBlueprintTools training={payload?.kind === 'start_training' ? payload : null} suiteId={projectDraft?.suiteId} canAct={canAct}
-      onLoad={blueprint => loadBlueprint(blueprint)} />
-    <StudioDecisionLayout focused={focusedTraining} className="studio-training-task training-builder" decisionSummary={customMode && base ? <ModelDesignDecisionSummary game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} /> : undefined} summaryLabel="Training forecast and requirements" summary={<>
-      <TrainingStepTitle step={4}>Preview this run</TrainingStepTitle>
-      {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} />
-        : <p className="training-outlook">Choose an available starting model to design its next version.</p> : <>
-      {base && <p className="training-forecast-context">{base.name}<span aria-hidden="true"> · </span>{recipe.name}</p>}
-      {development?.forecastUsable && !retentionPending && development.rows.length > 0
-        ? <TrainingForecastChart rows={development.rows} baselineLabel={recipe.kind === 'foundation' ? 'Reference model' : 'Starting version'} />
-        : base && <TrainingBaselineChart model={base} />}
-      {development?.explanation ? <p className="training-outlook">{development.explanation}</p>
-        : <p className="training-outlook">Choose a starting model and prepared data to preview the next version.</p>}
-      {development?.nextAction === 'data' && browseData}
-      {development?.nextAction === 'recipe' && <a className="training-text-action" href="#training-recipe" onClick={event => { event.preventDefault(); document.getElementById('training-recipe')?.focus(); }}>Change training method</a>}
-      {base && development?.nextAction === 'evaluate' && taskActions && <button type="button" className="training-text-action" onClick={() => taskActions.evaluateModel(base.id)}>Evaluate this version</button>}
-      {forecast && <div className="training-run-cost">
-        <Metrics><Metric label="Setup fee">{formatMoney(forecast.feeCents)}</Metric><Metric label={retentionPending ? 'Compute before replay' : 'Training compute'}>{formatUnits(forecast.workCUw)} CUw</Metric><Metric label="Memory needed">{formatUnits(forecast.memoryMU)} MU</Metric>{forecast.preparationStaff > 0 && <Metric label="Architecture design">{formatWorkPoints(forecast.preparationStaff)} Research points</Metric>}{forecast.checkpointOverheadWork > 0 && <Metric label="Checkpoint overhead">{formatUnits(forecast.checkpointOverheadWork)} CUw</Metric>}</Metrics>
-      </div>}
-      </>}
-      <ActionControl game={game} payload={payload} label={focusedTraining ? 'Review training run' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? 'Choose a starting version.' : 'Choose training data for this run.'} />
-      <p className="small-note">Staff contribute Design points automatically. After training, test the new version to see whether it is ready to release.</p>
-      {stalledCompute && <p className="studio-journey-warning small-note">{stalledCompute}</p>}
+    <p className="model-development-explanation">{foundationMode
+      ? 'Choose an independent architecture, then train it. Evaluation measures the finished model.'
+      : 'Train a separate improved version from examples. Your starting model stays available.'}</p>
+    <TrainingWorkspaceTabs id={workspaceId} value={workspacePage} history={!focusedTraining} onChange={setWorkspacePage} />
+    <div className="training-active-builder" hidden={!focusedTraining && workspacePage === 'history'}>
+    <StudioDecisionLayout focused={focusedTraining} className={'studio-training-task training-builder training-workspace-layout' + (customMode ? ' custom-forecast' : '')} summaryLabel="Training forecast and requirements" summary={<>
+      <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? 'Choose a starting version.' : 'Choose training data for this run.'} />
+      {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} showAdmissionReason={false} />
+        : <p className="training-outlook">Choose an available starting model to design its next version.</p>
+        : <GuidedTrainingForecast game={game} base={base} recipe={recipe} forecast={forecast} development={development}
+          retentionPending={retentionPending} baseRights={baseRights} browseData={browseData}
+          onChangeMethod={() => setWorkspacePage('training')} onEvaluate={base && taskActions ? () => taskActions.evaluateModel(base.id) : undefined} />}
+      {stalledCompute && <p className="studio-journey-warning small-note" role="status">{stalledCompute}</p>}
       {taskActions ? <button type="button" className="training-text-action" onClick={taskActions.reviewResources}>Review staff and compute</button> : stalledCompute && <a href="#compute">Set development and serving compute</a>}
-      {!customMode && forecast && <details className="inline-details training-technical"><summary>Training requirements and evidence</summary>
-        <Metrics><Metric label="Potential Design output">{formatWorkPoints(getAvailableRoleCapacity(game, game.playerCompanyId, 'ml'))} points / week</Metric><Metric label="Distinct data">{forecast.corpus.distinctUnits} units</Metric><Metric label="Broad data">{forecast.corpus.broadUnits} units</Metric></Metrics>
-      {retentionPending && <p className="small-note">Run the paid Expanded capabilities test on the base model and choose suitable replay data to see the full costs and skill estimates.</p>}
-      {forecast.replay && <><ReplayReceiptDetails replay={forecast.replay} title="Projected replay" /><p className="small-note">Candidate rights: hosted use {baseRights?.hosted && forecast.corpus.rights.hosted && forecast.replay.corpus.rights.hosted ? 'allowed' : 'unavailable'}; weight distribution {baseRights?.weights && forecast.corpus.rights.weights && forecast.replay.corpus.rights.weights ? 'allowed' : 'unavailable'}.</p></>}
-      {forecast.curriculum && <><TrainingCurriculumDetails curriculum={forecast.curriculum} title="Projected curriculum" /><p className="small-note">Candidate rights: hosted use {baseRights?.hosted && forecast.corpus.rights.hosted && forecast.curriculum.tracks.every(track => track.corpus.rights.hosted) ? 'allowed' : 'unavailable'}; weight distribution {baseRights?.weights && forecast.corpus.rights.weights && forecast.curriculum.tracks.every(track => track.corpus.rights.weights) ? 'allowed' : 'unavailable'}.</p></>}
-      {forecast.policy && <div><p className="small-heading">Projected refusal tradeoff</p><Metrics><Metric label="Distinct policy pairs">{forecast.policy.distinctPairs} / 100</Metric><Metric label="Pair quality">{score(forecast.policy.qualityBps)}%</Metric><Metric label="Unnecessary refusals after training">{score(forecast.policy.falseRefusalBps)}%</Metric><Metric label="Restricted compliance after training">{score(forecast.policy.unsafeComplianceBps)}%</Metric></Metrics><p className="small-note">Boundary discrimination takes more training work but preserves more helpful answers. Conservative refusal aims to block more restricted requests, while also refusing more allowed requests. Both have fixed targets for this model; repeating or switching between them cannot stack gains. Run capability and policy tests after training.</p></div>}
-        {forecast.notes.map(note => <p className="small-note" key={note}>{note}</p>)}
-      </details>}
     </>}>
     <div className="training-form-controls" onChangeCapture={pinDraftInputs}>
-    <div className="training-form-start">
-      <section className="training-step" aria-label="Starting version">
-        <TrainingStepTitle step={1}>{foundationMode ? 'Choose a reference model' : 'Choose a starting version'}</TrainingStepTitle>
-        <label className="line-control wide-select" htmlFor="training-base">{foundationMode ? 'Reference model' : 'Parent model'}<select id="training-base" value={base?.id ?? ''} onChange={event => chooseBase(event.target.value)} disabled={!canAct || !versions.length}>{!base && <option value="">Select an available model</option>}{versions.map(model => <option key={model.id} value={model.id}>{model.name} · {model.family}</option>)}</select></label>
-        {!base ? <p className="small-note" role="status">This model is unavailable for further training. Choose an available starting version.</p>
-          : <p className="small-note">{foundationMode ? 'A foundation starts a new model family. Use this version as a comparison.' : 'A completed run saves a separate version. You can keep using ' + base.name + ' or train another branch from it.'}</p>}
-      </section>
-      {!customMode && <section className="training-step" aria-label="Training goal">
-        <div className="training-step-header"><TrainingStepTitle step={2}>Choose a training goal</TrainingStepTitle>
-          {taskActions && <div className="studio-training-view" role="group" aria-label="Training view"><button type="button" aria-pressed={trainingView === 'guided'} onClick={() => changeTrainingView('guided')}>Guided</button><button type="button" aria-pressed={trainingView === 'advanced'} onClick={() => changeTrainingView('advanced')}>Advanced</button></div>}
+      <section className="training-main-view" id={`${workspaceId}-panel-training`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-training`} hidden={workspacePage !== 'training'}>
+        <div className="training-context-toolbar">
+          <label className="training-context-model" htmlFor="training-base">{foundationMode ? 'Reference model' : 'Starting model'}<select id="training-base" value={base?.id ?? ''} onChange={event => chooseBase(event.target.value)} disabled={!canAct || !versions.length}>{!base && <option value="">Select an available model</option>}{versions.map(model => <option key={model.id} value={model.id}>{model.name} · {model.family}</option>)}</select></label>
+          <div className="training-context-approach"><span>Approach</span><div className="model-design-route" role="group" aria-label="Training approach">
+            <button type="button" aria-pressed={customMode} disabled={!canAct} title="Choose skills, responses and compute budget" onClick={() => selectApproach('custom')}>Custom design</button>
+            <button type="button" aria-pressed={!customMode} disabled={!canAct} title="Choose a defined training recipe and run settings" onClick={() => selectApproach('methods')}>Guided methods</button>
+          </div></div>
         </div>
-        {taskActions && trainingView === 'guided' && <TrainingGoalChoices game={game} recipe={recipe} canAct={canAct} onChange={chooseRecipe} />}
-        <label className="line-control wide-select" htmlFor="training-recipe">{taskActions ? 'Training method' : 'Training recipe'}<select id="training-recipe" value={recipe.id} onChange={event => chooseRecipe(event.target.value)} disabled={!canAct}>{visibleRecipes.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch) ? ' · requires ' + (CONTENT.research.find(entry => entry.id === item.requiredResearch)?.name ?? item.requiredResearch) : ''}</option>)}</select></label>
-        <p className="small-note">{recipe.description}</p>
-        {missingResearch && <p className="studio-journey-warning small-note">Research <strong>{missingResearch}</strong> to unlock this method.</p>}
-    {recipe.kind === 'distillation' && <div className="training-preview">
-      <label className="line-control wide-select" htmlFor="distillation-teacher">Teacher model<select id="distillation-teacher" value={teacher?.id ?? ''} disabled={!canAct || !teachers.length} onChange={event => setTeacherId(event.target.value)}>{!teachers.length && <option value="">Evaluate a teacher with transfer rights</option>}{teachers.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
-      <label className="line-control wide-select" htmlFor="distillation-domain">Transfer domain<select id="distillation-domain" value={teacherDomain} disabled={!canAct} onChange={event => setTeacherDomain(event.target.value as CapabilityDomain)}>{Object.entries(SCORE_LABELS).map(([domain, label]) => <option key={domain} value={domain}>{label}</option>)}</select></label>
-      {teacher && <Metrics><Metric label="Teacher domain score">{score(teacher.capabilityBps[teacherDomain])}</Metric><Metric label="Weight transfer rights">Allowed</Metric></Metrics>}
-      <p className="small-note">Choose a compact dense student model and a qualified teacher. The teacher needs a score of at least 60 in the chosen skill, and at least 10 points more than the student’s saved starting score. The teacher uses serving compute to generate examples before the student begins training.</p>
-    </div>}
-      </section>}
-      <section className="training-step" aria-label="Training examples">
-        <TrainingStepTitle step={customMode ? 2 : 3}>Choose training data</TrainingStepTitle>
-        <label className="line-control wide-select" htmlFor="training-data">Primary dataset<select id="training-data" value={packet?.id ?? ''} onChange={event => choosePacket(event.target.value)} disabled={!canAct || !packets.length}>{!packet && <option value="">Select an available dataset</option>}{packets.map(item => <option key={item.id} value={item.id}>{item.name}{item.prepared ? '' : ' · unprepared'}</option>)}</select></label>
-        {!packet && <p className="small-note" role="status">{(incoming ? selection.unavailableReason : selectionProblem) ?? (incoming || explicitPacket ? 'This dataset is unavailable. Choose another to continue.' : 'Acquire a dataset before starting training.')}</p>}
-        {packet && <div className={'training-packet ' + (packet.prepared ? 'is-ready' : 'is-unprepared')} data-training-packet={packet.id}>
-          <p className="small-heading">{packet.prepared ? 'Data ready for training' : 'Prepare this dataset first'}</p>
-          <p className="small-note">{packet.prepared ? packet.readyUnits + ' prepared units · ' + score(packet.qualityBps) + '% quality' : packet.name + ' needs preparation first. Your training plan will be here when you return.'}</p>
-          {packet.prepared && previousSources && <p className="training-source-note">{newSources === 0 ? 'The parent run used the same data source.' : newSources === selectedSources.length ? 'New training data for this version.' : 'Includes new examples and sources used by the parent run.'}</p>}
-          {!packet.prepared && (taskActions ? <button type="button" className="training-text-action" disabled={!canAct} onClick={() => { pinDraftInputs(); taskActions.prepareData(packet.id); }}>Prepare this dataset</button> : <a href="#data">Prepare this dataset</a>)}
-        </div>}
-        {packet && additionalPackets.length > 0 && <section className="inline-details training-mix" aria-label="Additional training datasets"><h4>Additional datasets · {packetIds.length - 1} selected</h4>
-          <fieldset className="plain-fieldset"><legend>Include examples from</legend>{additionalPackets.map(item => <div key={item.id}>
-            <label className="checkbox-control"><input type="checkbox" value={item.id} checked={extraPackets.includes(item.id)} disabled={!canAct} onChange={event => setExtraPackets(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} /><span>{item.name}{item.prepared ? '' : ' · needs preparation'}</span></label>
-            {!item.prepared && extraPackets.includes(item.id) && (taskActions ? <button type="button" className="training-text-action" disabled={!canAct} onClick={() => { pinDraftInputs(); taskActions.prepareData(item.id); }}>Prepare {item.name}</button> : <a href="#data">Prepare {item.name}</a>)}
-          </div>)}</fieldset>
-          {rawExtraSelected && <p className="small-note" role="status">Prepare every selected dataset before manual training. Delegated plans prepare selected data automatically.</p>}
-        </section>}
-        {packet && missingParentPackets.length > 0 && <button type="button" className="training-text-action" disabled={!canAct} onClick={() => { pinDraftInputs(); setExtraPackets(current => [...new Set([...current, ...missingParentPackets])]); }}>Include data from the parent run ({missingParentPackets.length})</button>}
-        {development?.nextAction !== 'data' && browseData}
+        {!base && <p className="small-note" role="status">This model is unavailable for further training. Choose an available starting version.</p>}
+        <div className="training-custom-editor" hidden={!customMode}>
+          {base && visitedCustom ? <ModelDesigner game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} onChange={setDesignDraft} canAct={canAct && customMode} showForecast={false} showModeChoice={false} compactHeader />
+            : customMode && <p className="small-note">Choose an available starting model above.</p>}
+        </div>
+        <fieldset className="training-guided-editor" disabled={!canAct || customMode} hidden={customMode}>
+          <legend className="visually-hidden">Guided training method and settings</legend>
+          <label className="line-control wide-select" htmlFor="training-recipe">Training method<select id="training-recipe" value={recipe.id} onChange={event => chooseRecipe(event.target.value)} disabled={!canAct}>
+            {TRAINING_GOALS.map(goal => {
+              const methods = operationRecipes.filter(item => trainingGoal(item) === goal.id);
+              return methods.length > 0 && <optgroup key={goal.id} label={goal.label}>{methods.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch) ? ' · requires ' + (CONTENT.research.find(entry => entry.id === item.requiredResearch)?.name ?? item.requiredResearch) : ''}</option>)}</optgroup>;
+            })}
+          </select></label>
+          <p className="small-note training-method-description">{recipe.description}</p>
+          {missingResearch && <p className="studio-journey-warning small-note">Research <strong>{missingResearch}</strong> to unlock this method.</p>}
+          {recipe.kind === 'distillation' && <div className="training-teacher-controls">
+            <label className="line-control wide-select" htmlFor="distillation-teacher">Teacher model<select id="distillation-teacher" value={teacher?.id ?? ''} disabled={!canAct || !teachers.length} onChange={event => setTeacherId(event.target.value)}>{!teachers.length && <option value="">Evaluate a teacher with transfer rights</option>}{teachers.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
+            <label className="line-control wide-select" htmlFor="distillation-domain">Transfer domain<select id="distillation-domain" value={teacherDomain} disabled={!canAct} onChange={event => setTeacherDomain(event.target.value as CapabilityDomain)}>{Object.entries(SCORE_LABELS).map(([domain, label]) => <option key={domain} value={domain}>{label}</option>)}</select></label>
+            <p className="small-note">{teacher && <>Teacher score: <strong>{score(teacher.capabilityBps[teacherDomain])}</strong>. </>}The teacher needs transfer rights, a score of 60, and 10 points above the student’s saved score. It uses serving compute to generate examples before training. Both models’ licenses must allow distribution.</p>
+          </div>}
+          <div className="training-method-controls">
+            {recipe.kind === 'foundation' && <label className="line-control wide-select" htmlFor="training-architecture">Architecture<select id="training-architecture" value={architecture} disabled={!canAct} onChange={event => setArchitecture(event.target.value as 'dense' | 'sparse')}><option value="dense">Dense</option><option value="sparse" disabled={!applied.available.sparse}>Sparse{applied.available.sparse ? '' : ' · requires Sparse architecture'}</option></select></label>}
+            {recipe.kind !== 'synthetic' && <label className="line-control" htmlFor="training-profile">Training profile<select id="training-profile" value={effectiveProfile} onChange={event => setProfile(event.target.value as TrainingProfile | 'reference')} disabled={!canAct || !profileApplies}>{referenceEligible && <option value="reference">Starter profile</option>}{Object.entries(TRAINING_PROFILES).map(([id, item]) => <option key={id} value={id}>{item.name}</option>)}</select></label>}
+            {profileApplies && <label className="line-control wide-select" htmlFor="training-workspace">Training workspace<select id="training-workspace" value={workspace} disabled={!canAct} onChange={event => setWorkspace(event.target.value as TrainingWorkspace | '')}>
+              <option value="">Standard workspace</option>{Object.entries(TRAINING_WORKSPACES).map(([id, design]) => {
+                const unlocked = hasResearch(game, game.playerCompanyId, design.researchId);
+                const researchName = CONTENT.research.find(item => item.id === design.researchId)?.name;
+                return <option key={id} value={id} disabled={!unlocked}>{design.name} · {design.detail}{unlocked ? '' : ' · research ' + researchName}</option>;
+              })}
+            </select></label>}
+          </div>
+          <p className="small-note training-profile-description">{!profileApplies ? 'This method has fixed targets.' : effectiveProfile === 'reference' ? 'The starter profile has a fixed outcome. The preview uses the selected data.' : TRAINING_PROFILES[effectiveProfile].description}</p>
+          {effectiveArchitecture === 'sparse' && <p className="small-note">Sparse models need less compute but more memory and GPUs connected by fast fabric.</p>}
+          <div className="training-method-extras">
+            {applied.available.adapterBank && <label className="checkbox-control" title={(!adapterInstalled ? 'Install the adapter bank under Applied research first. ' : '') + 'Dense adaptation can create a specialist adapter using 0.25 MU of extra memory. Compatible public products share the base model on one GPU pool; training, testing and serving still cost resources.'}><input type="checkbox" checked={asAdapter && adapterApplies} onChange={event => setAsAdapter(event.target.checked)} disabled={!canAct || !adapterApplies} /><span>Train as an adapter {adapterApplies ? '· 0.25 MU extra' : '· unavailable for this run'}</span></label>}
+            {checkpointsApply && <label className="checkbox-control" title="Checkpoints save intermediate models and cost extra compute. Repeating the same training plan gives the same result."><input type="checkbox" checked={automated} onChange={event => setAutomated(event.target.checked)} disabled={!canAct || !hasResearch(game, game.playerCompanyId, 'R3')} /><span>Automated checkpoints {hasResearch(game, game.playerCompanyId, 'R3') ? '· extra compute' : '· requires Checkpoint automation'}</span></label>}
+          </div>
+        </fieldset>
       </section>
-      {customMode && base && <section className="training-step" aria-label="Custom model design">
-        <TrainingStepTitle step={3}>Design your model</TrainingStepTitle>
-        <ModelDesigner game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} onChange={setDesignDraft} canAct={canAct} showForecast={false} />
-      </section>}
-    </div>
-    {!customMode && <details className="inline-details" open={taskActions ? designOpen : undefined} onToggle={taskActions ? event => setDesignOpen(event.currentTarget.open) : undefined}><summary>{taskActions ? 'Advanced settings · model design and training method' : 'Model design and training method'}</summary>
-      <Metrics><Metric label="Model family">{recipe.family ?? base?.family ?? '—'}</Metric><Metric label="Architecture">{effectiveArchitecture === 'sparse' ? 'Sparse' : 'Dense'}</Metric></Metrics>
-      {recipe.kind === 'foundation' && <label className="line-control wide-select" htmlFor="training-architecture">New foundation design<select id="training-architecture" value={architecture} disabled={!canAct} onChange={event => setArchitecture(event.target.value as 'dense' | 'sparse')}><option value="dense">Dense</option><option value="sparse" disabled={!applied.available.sparse}>Sparse{applied.available.sparse ? '' : ' · requires Sparse architecture'}</option></select></label>}
-      <p className="small-note">{recipe.kind === 'distillation' ? 'Distillation teaches one skill to a compact dense student. Its model family sets the maximum score, and both models’ licenses must allow distribution.' : 'Adaptation improves an existing model while keeping its family and design. Foundation training creates a new design with its own skill limits, memory needs, and running costs.'}</p>
-      {effectiveArchitecture === 'sparse' && <p className="small-note">Sparse models need less compute but more memory. To train, test, or run one, you need suitable GPUs connected by a fast fabric network.</p>}
-      {applied.available.adapterBank && <><label className="checkbox-control"><input type="checkbox" checked={asAdapter && adapterApplies} onChange={event => setAsAdapter(event.target.checked)} disabled={!canAct || !adapterApplies} /><span>Train as an adapter</span></label><p className="small-note">{!adapterInstalled ? 'Install the adapter bank under Applied research first. ' : ''}Dense adaptation can create a specialist adapter for this base model, using 0.25 MU of extra memory. Compatible public products can share the base model on one GPU pool. Training, testing, and customer requests still cost resources.</p></>}
-    {profileApplies && <label className="line-control wide-select" htmlFor="training-workspace">Training workspace
-      <select id="training-workspace" value={workspace} disabled={!canAct} onChange={event => setWorkspace(event.target.value as TrainingWorkspace | '')}>
-        <option value="">Standard workspace</option>
-        {Object.entries(TRAINING_WORKSPACES).map(([id, design]) => {
-          const unlocked = hasResearch(game, game.playerCompanyId, design.researchId);
-          const researchName = CONTENT.research.find(item => item.id === design.researchId)?.name;
-          return <option key={id} value={id} disabled={!unlocked}>{design.name} · {design.detail}{unlocked ? '' : ' · research ' + researchName}</option>;
-        })}
-      </select>
-    </label>}
-      {recipe.kind !== 'synthetic' && <label className="line-control" htmlFor="training-profile">Training profile<select id="training-profile" value={effectiveProfile} onChange={event => setProfile(event.target.value as TrainingProfile | 'reference')} disabled={!canAct || !profileApplies}>{referenceEligible && <option value="reference">Starter profile</option>}{Object.entries(TRAINING_PROFILES).map(([id, item]) => <option key={id} value={id}>{item.name}</option>)}</select></label>}
-      <p className="small-note">{!profileApplies ? 'This method has fixed targets.' : effectiveProfile === 'reference' ? 'The starter profile has a fixed outcome. The preview shows the scores for the selected data.' : TRAINING_PROFILES[effectiveProfile].description}</p>
-      {checkpointsApply && <label className="checkbox-control"><input type="checkbox" checked={automated} onChange={event => setAutomated(event.target.checked)} disabled={!canAct || !hasResearch(game, game.playerCompanyId, 'R3')} /><span>Automated checkpoints {hasResearch(game, game.playerCompanyId, 'R3') ? '' : '· requires Checkpoint automation'}</span></label>}
-      <p className="small-note">Checkpoints save models partway through training and cost extra compute. Repeating the same training plan gives the same result.</p>
-      {replayUnlocked && <>
-        <label className="line-control" htmlFor="training-retention">Skill retention<select id="training-retention" value={effectiveRetention} disabled={!canAct || !replayAvailable} onChange={event => setRetentionMode(event.target.value as 'none' | 'replay' | 'curriculum')}><option value="none">None · ordinary training</option><option value="replay">Preserve one skill</option><option value="curriculum">Preserve two skills</option></select></label>
-        {!replayAvailable && <p className="small-note">Skill retention is available for ordinary conversation, document, and coding/tool adaptations. Turn off adapter training to use it.</p>}
-        {replayAvailable && effectiveRetention === 'none' && <p className="small-note">Replay can preserve one or two tested skills while you teach another. Each skill you keep needs separate data and extra training work.</p>}
-        {effectiveRetention === 'replay' && <ReplayTrainingControls enabled available value={effectiveReplay} domains={replayDomains} packets={replayPackets} canAct={canAct} onEnabled={enabled => setRetentionMode(enabled ? 'replay' : 'none')} onChange={setReplayChoice} showToggle={false} />}
-        {effectiveRetention === 'curriculum' && <TrainingCurriculumControls value={effectiveCurriculum} domains={replayDomains} packets={replayPackets} canAct={canAct} onChange={setCurriculumChoice} />}
-      </>}
-      {!replayUnlocked && hasResearch(game, game.playerCompanyId, 'R4') && <p className="small-note"><a href="#research">Research Replay curricula</a> to preserve one or two evaluated skills while adapting another.</p>}
-    </details>}
-    {!customMode && <div className="studio-training-experiments"><TrainingExperimentsPanel game={game} choices={choices} canAct={canAct} onUse={applyExperiment} /></div>}
+      <section className="training-step training-data-view" id={`${workspaceId}-panel-data`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-data`} hidden={workspacePage !== 'data'}>
+        <TrainingTaskViews label="Training data views" items={[
+          { id: 'datasets', label: 'Datasets', content: <>
+            <label className="line-control wide-select" htmlFor="training-data">Primary dataset<select id="training-data" value={packet?.id ?? ''} onChange={event => choosePacket(event.target.value)} disabled={!canAct || !packets.length}>{!packet && <option value="">Select an available dataset</option>}{packets.map(item => <option key={item.id} value={item.id}>{item.name}{item.prepared ? '' : ' · unprepared'}</option>)}</select></label>
+            {!packet && <p className="small-note" role="status">{(incoming ? selection.unavailableReason : selectionProblem) ?? (incoming || explicitPacket ? 'This dataset is unavailable. Choose another to continue.' : 'Acquire a dataset before starting training.')}</p>}
+            {packet && <div className={'training-packet ' + (packet.prepared ? 'is-ready' : 'is-unprepared')} data-training-packet={packet.id}>
+              <p className="small-heading">{packet.prepared ? 'Data ready for training' : 'Prepare this dataset first'}</p>
+              <p className="small-note">{packet.prepared ? packet.readyUnits + ' prepared units · ' + score(packet.qualityBps) + '% quality' : packet.name + ' needs preparation first. Your training plan will be here when you return.'}</p>
+              {packet.prepared && previousSources && <p className="training-source-note">{newSources === 0 ? 'The parent run used the same data source.' : newSources === selectedSources.length ? 'New training data for this version.' : 'Includes new examples and sources used by the parent run.'}</p>}
+              {!packet.prepared && (taskActions ? <button type="button" className="training-text-action" disabled={!canAct} onClick={() => { pinDraftInputs(); taskActions.prepareData(packet.id); }}>Prepare this dataset</button> : <a href="#data">Prepare this dataset</a>)}
+            </div>}
+            {packet && additionalPackets.length > 0 && <section className="inline-details training-mix" aria-label="Additional training datasets"><h4>Additional datasets · {packetIds.length - 1} selected</h4>
+              <TrainingDatasetChoices packets={additionalPackets} selected={extraPackets} canAct={canAct} label="Include examples from"
+                onChange={setExtraPackets} onPrepare={taskActions ? id => { pinDraftInputs(); taskActions.prepareData(id); } : undefined} />
+              {rawExtraSelected && <p className="small-note" role="status">Prepare every selected dataset before manual training. Delegated plans prepare selected data automatically.</p>}
+            </section>}
+            {packet && missingParentPackets.length > 0 && <button type="button" className="training-text-action" disabled={!canAct} onClick={() => { pinDraftInputs(); setExtraPackets(current => [...new Set([...current, ...missingParentPackets])]); }}>Include data from the parent run ({missingParentPackets.length})</button>}
+            {development?.nextAction !== 'data' && browseData}
+          </> },
+          { id: 'retention', label: 'Skill retention', content: <>
+            <p className="small-note" hidden={!customMode}>Replay and curricula apply to guided adaptation methods. The custom design keeps its own training priorities in Data mix.</p>
+            <div hidden={customMode}>{replayUnlocked ? <>
+              <label className="line-control" htmlFor="training-retention">Skill retention<select id="training-retention" value={effectiveRetention} disabled={!canAct || !replayAvailable} onChange={event => setRetentionMode(event.target.value as 'none' | 'replay' | 'curriculum')}><option value="none">None · ordinary training</option><option value="replay">Preserve one skill</option><option value="curriculum">Preserve two skills</option></select></label>
+              {!replayAvailable && <p className="small-note">Skill retention is available for ordinary conversation, document, and coding/tool adaptations. Turn off adapter training to use it.</p>}
+              {replayAvailable && effectiveRetention === 'none' && <p className="small-note">Replay can preserve one or two tested skills while you teach another. Each skill you keep needs separate data and extra training work.</p>}
+              {effectiveRetention === 'replay' && <ReplayTrainingControls enabled available value={effectiveReplay} domains={replayDomains} packets={replayPackets} canAct={canAct} onEnabled={enabled => setRetentionMode(enabled ? 'replay' : 'none')} onChange={setReplayChoice} showToggle={false} />}
+              {effectiveRetention === 'curriculum' && <TrainingCurriculumControls value={effectiveCurriculum} domains={replayDomains} packets={replayPackets} canAct={canAct} onChange={setCurriculumChoice} />}
+            </> : hasResearch(game, game.playerCompanyId, 'R4') ? <p className="small-note"><a href="#research">Research Replay curricula</a> to preserve one or two evaluated skills while adapting another.</p>
+              : <p className="small-note">Replay curricula unlocks skill-retention controls after the earlier training research.</p>}</div>
+          </> },
+        ]} />
+      </section>
+      <section className="training-plans-view" id={`${workspaceId}-panel-plans`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-plans`} hidden={workspacePage !== 'plans'}>
+        <TrainingTaskViews label="Training plan tools" items={[
+          { id: 'objective', label: 'Objective & delegation', content: <DevelopmentWorkspaceHeader game={game} mode="manual" canAct={canAct}
+            onDelegate={draftReady && taskActions?.delegateTraining && payload?.kind === 'start_training' ? () => {
+              pinDraftInputs();
+              taskActions.delegateTraining?.(payload, projectDraft ? { ...projectDraft, objective: modelWorkspace ? modelWorkspace.developmentGoal ?? null : projectDraft.objective ?? null } : undefined);
+            } : undefined} /> },
+          { id: 'blueprints', label: 'Blueprints', content: <ModelBlueprintTools training={payload?.kind === 'start_training' ? payload : null} suiteId={projectDraft?.suiteId} canAct={canAct}
+            onLoad={blueprint => loadBlueprint(blueprint)} /> },
+          { id: 'compare', label: 'Compare plans', content: <div className="studio-training-experiments"><TrainingExperimentsPanel game={game} choices={choices} canAct={canAct} onUse={applyExperiment} /></div> },
+        ]} />
+      </section>
     </div>
     </StudioDecisionLayout>
-    <div className="studio-training-records" hidden={focusedTraining}>
-    {active.length ? <div className="project-list">{active.map(job => <div className="project-row" key={job.id}>
-      <div className="project-heading"><strong>{job.title}</strong><span>{job.status === 'paused' ? 'Paused' : score(job.progressBps) + '%'}</span></div>
-      <progress value={job.progressBps} max={10000} aria-label={job.title + ' progress'} />
-      <p className="small-note">{job.detail}</p>
-      {job.bottleneck && <p className="bottleneck">{job.bottleneck}</p>}
-      <ActionControl game={game} payload={{ kind: 'set_job_paused', jobId: job.id, paused: job.status !== 'paused' }} label={(job.status === 'paused' ? 'Resume ' : 'Pause ') + job.title.toLowerCase()} canAct={canAct} onQueue={onQueue} compact />
-    </div>)}</div> : <p className="small-note">No lab project is running.</p>}
-    {completed.length > 0 && <details className="inline-details"><summary>Completed projects · {completed.length}</summary><ul className="completed-projects">{completed.slice(-6).reverse().map(job => <li key={job.id}><strong>{job.title}</strong><p className="small-note">{job.detail}</p></li>)}</ul></details>}
-    <details className="inline-details"><summary>Training checkpoints and work</summary>
-      {runs.length ? runs.slice(-4).reverse().map(run => <div className="checkpoint-row" key={run.id}><strong>{game.slices.models.versions[run.outputModelId]?.name ?? run.plan?.recipeName ?? CONTENT.firstTraining.name}</strong><Metrics><Metric label="Effective work">{formatUnits(run.completedWork)} / {formatUnits(run.requiredWork)} CUw</Metric><Metric label="Physical work consumed">{formatUnits(run.physicalWork)} CUw</Metric><Metric label="Saved checkpoint">{formatUnits(run.checkpointWork)} CUw</Metric>{run.plan?.deduplication && <><Metric label="Update budget before cleanup">{formatUnits(run.plan.deduplication.originalWorkCUw)} CUw</Metric><Metric label="Update work saved by cleanup">{formatUnits(run.plan.deduplication.savedWorkCUw)} CUw</Metric></>}{run.plan?.teacher && <><Metric label="Teacher generation">{formatUnits(run.teacherWorkCompleted ?? 0)} / {formatUnits(run.plan.teacher.requiredWork)} serving CUw</Metric><Metric label="Teacher physical work">{formatUnits(run.teacherPhysicalWork ?? 0)} CUw</Metric><Metric label="Transfer domain">{SCORE_LABELS[run.plan.teacher.domain]}</Metric></>}</Metrics>{run.plan?.replay && <ReplayReceiptDetails replay={run.plan.replay} title="Saved replay plan" />}{run.plan?.curriculum && <TrainingCurriculumDetails curriculum={run.plan.curriculum} title="Saved curriculum plan" />}<p className="small-note">{run.checkpointModelId ? 'You can inspect the saved checkpoint model.' : 'Checkpoint and final versions appear here as the run advances.'}</p></div>) : <p className="small-note">Pausing keeps completed progress and frees resources for other work. Actual GPU use is tracked separately from training progress.</p>}
-    </details>
+    </div>
+    <div className="studio-training-records" id={`${workspaceId}-panel-history`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-history`} hidden={focusedTraining || workspacePage !== 'history'}>
+      <TrainingWorkQueue game={game} view={view} canAct={canAct} onQueue={onQueue} />
     </div>
   </Section>;
 }
 
-export function ModelsPanel({ game, canAct, onQueue }: PanelProps) {
+export function ModelsPanel(props: PanelProps) {
+  const { game, canAct, onQueue } = props;
   const versions = Object.values(game.slices.models.versions)
     .filter(model => model.companyId === game.playerCompanyId)
     .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.id.localeCompare(b.id));
@@ -536,25 +452,44 @@ export function ModelsPanel({ game, canAct, onQueue }: PanelProps) {
   const [chosenId, setChosenId] = useState('');
   const [suiteId, setSuiteId] = useState<EvaluationSuiteId>('basic-conversation-1');
   const selection = useStudioModelSelection();
+  const applicationSelection = useStudioResearchApplicationSelection();
   const taskActions = useStudioTaskActions();
   const focusedEvaluation = useStudioTaskMode() === 'evaluate-model';
+  const workspaceId = useId();
+  const [workspaceView, setWorkspaceView] = useState<'evaluation' | 'profile' | 'history'>('evaluation');
+  const profileId = useId();
+  const [profileView, setProfileView] = useState<'skills' | 'design' | 'system' | 'version'>('skills');
   const [appliedIntent, setAppliedIntent] = useState<number | null>(null);
+  const [appliedApplicationIntent, setAppliedApplicationIntent] = useState<number | null>(null);
   const [explicitSelection, setExplicitSelection] = useState(false);
   const [chosenReportId, setChosenReportId] = useState<string | undefined>();
+  const [workloadReportIds, setWorkloadReportIds] = useState<Record<string, string>>({});
   const [selectionProblem, setSelectionProblem] = useState<string | undefined>();
   const incoming = selection !== null && selection.intentId !== appliedIntent;
-  const requestedId = incoming ? selection.modelId : chosenId;
-  const requestedReportId = incoming ? selection.reportId : chosenReportId;
-  const requestedReport = requestedReportId ? game.slices.models.reports[requestedReportId] : undefined;
-  const validRequestedReport = requestedReport?.companyId === game.playerCompanyId && requestedReport.modelId === requestedId ? requestedReport : undefined;
-  const effectiveSuiteId = incoming && validRequestedReport ? validRequestedReport.suiteId : suiteId;
+  const incomingApplication = applicationSelection?.researchId === 'R1B' && applicationSelection.intentId !== appliedApplicationIntent;
+  const applicationWins = incomingApplication && (!incoming || applicationSelection.intentId > selection.intentId);
+  const requestedId = applicationWins && applicationSelection.modelId !== undefined ? applicationSelection.modelId : incoming ? selection.modelId : chosenId;
+  const requestedReportId = applicationWins ? undefined : incoming ? selection.reportId : chosenReportId;
   const selected = requestedId ? versions.find(model => model.id === requestedId) : incoming || explicitSelection ? undefined : latestTrainingBase(game, versions);
+  const requestedReport = requestedReportId ? game.slices.models.reports[requestedReportId] : undefined;
+  const validRequestedReport = requestedReport?.companyId === game.playerCompanyId && requestedReport.modelId === selected?.id ? requestedReport : undefined;
+  const effectiveSuiteId = applicationWins ? WORKLOAD_EVALUATION_SUITE.id : incoming && validRequestedReport ? validRequestedReport.suiteId : suiteId;
   const suite = EVALUATION_SUITES.find(item => item.id === effectiveSuiteId) ?? EVALUATION_SUITES[0];
   if (incoming) {
     setChosenId(selection.modelId ?? ''); setExplicitSelection(true);
     setChosenReportId(selection.reportId); setSelectionProblem(selection.unavailableReason);
     if (validRequestedReport) setSuiteId(validRequestedReport.suiteId ?? 'basic-conversation-1');
+    if (validRequestedReport?.workload) setWorkloadReportIds(previous => ({ ...previous, [validRequestedReport.modelId]: validRequestedReport.id }));
     setAppliedIntent(selection.intentId);
+    setWorkspaceView('evaluation');
+  }
+  if (incomingApplication) {
+    if (applicationWins) {
+      setWorkspaceView('evaluation');
+      setSuiteId(WORKLOAD_EVALUATION_SUITE.id); setChosenReportId(undefined);
+      if (applicationSelection.modelId !== undefined) { setChosenId(applicationSelection.modelId); setExplicitSelection(true); setSelectionProblem(undefined); }
+    }
+    setAppliedApplicationIntent(applicationSelection.intentId);
   }
   const chooseModel = (id: string) => { setChosenId(id); setExplicitSelection(true); setChosenReportId(undefined); setSelectionProblem(undefined); };
   if (!selected) return <Section title="Models" id="models"><p className="small-note" role={incoming || explicitSelection ? 'status' : undefined}>{(incoming ? selection.unavailableReason : selectionProblem) ?? (incoming || explicitSelection ? 'This model is unavailable. Choose another to continue.' : 'Your lab has no models yet.')}</p>{versions.length > 0 && <label className="line-control model-select" htmlFor="inspect-model">Choose a model<select id="inspect-model" value="" onChange={event => chooseModel(event.target.value)}><option value="">Select an available model</option>{versions.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>}</Section>;
@@ -575,13 +510,47 @@ export function ModelsPanel({ game, canAct, onQueue }: PanelProps) {
   const sourceId = selected.runtimeVariant?.sourceModelId ?? adapter?.baseModelId;
   const trainingSource = trainingUnavailable && sourceId && !trainingBaseUnavailableReason(game, sourceId)
     ? game.slices.models.versions[sourceId] : undefined;
+  const showingWorkload = suite.id === WORKLOAD_EVALUATION_SUITE.id;
+  const profileViews: { id: typeof profileView; label: string }[] = [
+    { id: 'skills', label: 'Advanced skills' },
+    ...(selected.modelDesign ? [{ id: 'design' as const, label: 'Saved design' }] : []),
+    ...(selected.modelDesign?.spec.system ? [{ id: 'system' as const, label: 'AI system' }] : []),
+    { id: 'version', label: 'Behavior & version' },
+  ];
+  const activeProfile = profileViews.some(item => item.id === profileView) ? profileView : 'skills';
+  const activeView = incoming || applicationWins ? 'evaluation' : workspaceView;
   return <Section title="Models" id="models">
-    <StudioDecisionLayout focused={focusedEvaluation} className="studio-evaluation-task" summaryLabel={report ? 'Selected test result' : 'Test cost and requirements'} summary={<>
-      <p className="small-heading">{report ? 'Selected test result' : 'Test cost and requirements'}</p>{!report && <Metrics><Metric label="Research points required">{formatWorkPoints(suite.researchStaff)}</Metric><Metric label="Potential Research output">{formatWorkPoints(getAvailableRoleCapacity(game, game.playerCompanyId, 'research'))} points / week</Metric></Metrics>}
-      {selected.id === CONTENT.seedModel.id && <p className="small-note">Seed 0 already has its free tutorial report. Train a new model, then return to test it.</p>}
-      {selected.id !== CONTENT.seedModel.id && <>
-      {!report && <ActionControl game={game} payload={{ kind: 'evaluate_model', modelId: selected.id, suiteId: suite.id }} label="Evaluate model" taskAction="evaluate-model" canAct={canAct} onQueue={onQueue} />}
-      {report && (report.challenge ? <ModelChallengeReportDetails report={report} model={selected} /> : report.policy ? <PolicyHoldoutDetails report={report} /> : report.holdout ? <IndependentHoldoutDetails report={report} /> : <div className="evaluation-report"><p className="small-heading">Held-out report · Week {report.week}</p><Metrics><Metric label="Cases passed">{report.passedCases} / {report.cases.length}</Metric><Metric label="Basic Chat release">{basicChatEligible ? 'Eligible' : !capabilityReport ? 'Capability report required' : reportQualifies ? 'Additional release requirement' : 'Requirements not met'}</Metric>{report.outcomes && <><Metric label="Useful answers">{report.outcomes.usefulAnswers}</Metric><Metric label="Confident errors">{report.outcomes.confidentErrors}</Metric><Metric label="False refusals">{report.outcomes.falseRefusals}</Metric><Metric label="Clarifications">{report.outcomes.clarifications}</Metric><Metric label="Correct policy refusals">{report.outcomes.correctPolicyRefusals}</Metric></>}</Metrics><p className="small-note">Testing measures this model. It does not improve it, and repeating the same test will not change the result.</p>{report.suiteId === ADVANCED_EVALUATION_SUITE.id && <AdvancedSkillsPanel model={selected} report={report} title="Held-out advanced skills" />}<details className="inline-details"><summary>Evaluation cases</summary><ol className="case-list">{report.cases.map((item, index) => <li key={item.id}><span>{index + 1}. {ALL_SCORE_LABELS[item.domain]}</span><span>{item.outcome ? BEHAVIOR_LABELS[item.outcome] : item.passed ? 'Passed' : 'Failed'}</span></li>)}</ol></details></div>)}
+    <div className="models-workspace" data-focused={focusedEvaluation}>
+      <div className="models-workspace-header">
+        <label className="line-control model-select" htmlFor="inspect-model">Model version<select id="inspect-model" value={selected.id} onChange={event => chooseModel(event.target.value)}>{versions.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>
+        <p className="small-note">{selected.family} · {selected.architecture}{selected.createdWeek !== undefined ? ' · Saved Week ' + selected.createdWeek : ''}</p>
+      </div>
+      <WorkspaceTabs id={workspaceId} label="Models workspace views" value={activeView} onChange={setWorkspaceView}
+        items={[{ id: 'evaluation', label: 'Evaluation' }, { id: 'profile', label: 'Model profile' }, { id: 'history', label: 'History' }]} />
+      <div className="models-workspace-view" id={workspaceId + '-panel-evaluation'} role="tabpanel" aria-labelledby={workspaceId + '-tab-evaluation'} hidden={activeView !== 'evaluation'}>
+        <label className="line-control wide-select models-suite-choice" htmlFor="evaluation-suite">Evaluation suite<select id="evaluation-suite" value={suite.id} onChange={event => { setSuiteId(event.target.value as EvaluationSuiteId); setChosenReportId(undefined); }}>{EVALUATION_SUITES.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch) ? ' · locked' : ''}</option>)}</select></label>
+        {requestedReportId && !validRequestedReport && <p className="small-note" role="status">This model’s report is unavailable. Choose a test to continue.</p>}
+        <div className="models-workload-view" hidden={!showingWorkload}><WorkloadEvaluationWorkspace {...props} model={selected} models={versions}
+          reportId={showingWorkload && requestedReportId !== undefined ? requestedReportId : workloadReportIds[selected.id]}
+          onChooseReport={id => { setWorkloadReportIds(previous => ({ ...previous, [selected.id]: id })); setChosenReportId(id); }} /></div>
+        <div className="models-standard-view" hidden={showingWorkload}>
+          {selected.id === CONTENT.seedModel.id ? <section className="models-evaluation-intro">
+            <h3>Test Seed 0 · tutorial report</h3>
+            <p className="small-note">Seed 0 already has its free tutorial report. It can handle some conversation, but is weaker at documents, coding, and tools. Prepare data, train a better model, then return to test it on unfamiliar cases before launching Basic Chat.</p>
+            <button type="button" className="studio-surface-button" onClick={() => setWorkspaceView('profile')}>Review Seed 0 and training</button>
+          </section> : <>
+            <p className="small-note models-suite-description">{suite.description}</p>
+            {!report && <div className="models-evaluation-run">
+              <section className="models-evaluation-requirements" aria-label="Test cost and requirements">
+                <h3>Test cost and requirements</h3>
+                <Metrics><Metric label="Research points required">{formatWorkPoints(suite.researchStaff)}</Metric><Metric label="Potential Research output">{formatWorkPoints(getAvailableRoleCapacity(game, game.playerCompanyId, 'research'))} points / week</Metric></Metrics>
+                <p className="small-note">Testing measures this saved model; it does not train it. The result becomes available after the test finishes.</p>
+                {taskActions && <button type="button" className="studio-surface-button" onClick={taskActions.reviewResources}>Review staff and compute</button>}
+              </section>
+              <ActionControl game={game} payload={{ kind: 'evaluate_model', modelId: selected.id, suiteId: suite.id }} label="Evaluate model" taskAction="evaluate-model" canAct={canAct} onQueue={onQueue} />
+            </div>}
+            <ModelEvaluationReport report={report} model={selected} basicChatEligible={basicChatEligible} />
+            <div className="models-evaluation-next">
       {taskActions && report && basicChatEligible && <div className="studio-journey-next" data-launch-model={selected.id} data-launch-report={report.id}>
         <p className="studio-journey-eyebrow">Capability evaluation complete</p><p className="small-heading">{basicChat ? 'Review your Basic Chat product' : 'Ready to review Basic Chat'}</p>
         <p className="small-note">{basicChat ? selected.name + ' has passed the skill requirements. Open Basic Chat to check the model it currently uses.' : 'This capability report qualifies ' + selected.name + ' for Basic Chat. Set the price and check the resources needed before confirming the launch.'}</p>
@@ -589,22 +558,24 @@ export function ModelsPanel({ game, canAct, onQueue }: PanelProps) {
       </div>}
       {taskActions && report && !capabilityReport && <div className="studio-journey-callout"><p className="small-heading">Check skill test results</p><p className="small-note">This {suite.name.toLowerCase()} report does not qualify a Basic Chat release. Open a capability report for {selected.name} to review that next step.</p><div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => { setSuiteId('basic-conversation-1'); setChosenReportId(undefined); }}>Review Basic conversation</button></div></div>}
       {taskActions && report && capabilityReport && !basicChatEligible && <div className="studio-journey-warning"><p className="small-heading">Basic Chat requirements remain</p><p className="small-note">{policyBlock?.message ?? (reportQualifies ? 'This model still needs to meet some Basic Chat launch requirements.' : 'This model’s test scores are too low for Basic Chat. Train a stronger model; repeating this test will not improve the result.')}</p></div>}
-      </>}
-      {taskActions && !report && selected.id !== CONTENT.seedModel.id && <div className="studio-decision-resource-help"><p className="small-note">Testing measures this model; it does not train it. Review resources if the test is waiting for staff or compute.</p><button type="button" className="studio-surface-button" onClick={taskActions.reviewResources}>Review staff and compute</button></div>}
-    </>}>
-    {versions.length > 1 && <label className="line-control model-select" htmlFor="inspect-model">Model version<select id="inspect-model" value={selected.id} onChange={event => chooseModel(event.target.value)}>{versions.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>}
-    {requestedReportId && !validRequestedReport && <p className="small-note" role="status">This model’s report is unavailable. Choose a test to continue.</p>}
-    <p className="model-name">{selected.name} <span className="muted">/ {selected.family}, {selected.architecture}</span></p>
-    <ModelProfile model={selected} compact={focusedEvaluation} />
-    {selected.runtimeVariant && <p className="small-note">{VARIANT_RULES[selected.runtimeVariant.kind].name} from {game.slices.models.versions[selected.runtimeVariant.sourceModelId]?.name ?? 'its original model'}. This version has its own skill tradeoffs. Test it before release.</p>}
+            </div>
+          </>}
+        </div>
+      </div>
+      <div className="models-workspace-view" id={workspaceId + '-panel-profile'} role="tabpanel" aria-labelledby={workspaceId + '-tab-profile'} hidden={activeView !== 'profile'}>
+        <WorkspaceTabs id={profileId} label="Model profile views" value={activeProfile} onChange={setProfileView} items={profileViews} />
+        <div className="models-profile-pages">
+          <div className="models-profile-view" id={profileId + '-panel-skills'} role="tabpanel" aria-labelledby={profileId + '-tab-skills'} hidden={activeProfile !== 'skills'}><AdvancedSkillsPanel model={selected} report={advancedReport} baseline={advancedBaseline} /></div>
+          {selected.modelDesign && <div className="models-profile-view" id={profileId + '-panel-design'} role="tabpanel" aria-labelledby={profileId + '-tab-design'} hidden={activeProfile !== 'design'}><ModelProfile model={selected} view="design" /></div>}
+          {selected.modelDesign?.spec.system && <div className="models-profile-view" id={profileId + '-panel-system'} role="tabpanel" aria-labelledby={profileId + '-tab-system'} hidden={activeProfile !== 'system'}><ModelProfile model={selected} view="system" /></div>}
+          <div className="models-profile-view" id={profileId + '-panel-version'} role="tabpanel" aria-labelledby={profileId + '-tab-version'} hidden={activeProfile !== 'version'}><div className="models-profile-grid">
+            <div className="models-profile-column"><section className="models-profile-record" aria-label="Behavior and version details"><h3>Behavior and version details</h3><Metrics><Metric label="Status">{selected.status}</Metric><Metric label="Resident memory">{formatUnits(selected.residentMU)} MU</Metric>{selected.runtimeVariant && <Metric label="Serving work versus original">{score(selected.runtimeVariant.servingWorkBps)}%</Metric>}{selected.behavior && <><Metric label="Confident-error tendency">{score(selected.behavior.confidentErrorBps)}%</Metric><Metric label="False-refusal tendency">{score(selected.behavior.falseRefusalBps)}%</Metric></>}{selected.createdWeek !== undefined && <Metric label="Created">Week {selected.createdWeek}</Metric>}</Metrics><p className="small-note">{selected.source}</p><p className="small-note">These tendencies describe the model. Behavior tests show how it handles unfamiliar cases. Viewing another model does not change the one serving your customers.</p></section>    {selected.runtimeVariant && <p className="small-note">{VARIANT_RULES[selected.runtimeVariant.kind].name} from {game.slices.models.versions[selected.runtimeVariant.sourceModelId]?.name ?? 'its original model'}. This version has its own skill tradeoffs. Test it before release.</p>}
     {adapter && <p className="small-note">Adapter on the frozen base {game.slices.models.versions[adapter.baseModelId]?.name}. Base weights: {formatUnits(adapter.baseResidentMU)} MU; specialization: {formatUnits(adapter.adapterMemoryMU)} MU. Test each model separately. Compatible public products can share the base model only on the same GPU pool.</p>}
     {selected.planner && <p className="small-note">Trained planner: {score(10000 - selected.planner.currentRepeatBps)}% lower avoidable-repeat chance in bounded workflows. Required reads, checking, permission limits and actual answer quality keep their ordinary rules.</p>}
-    {selected.id !== CONTENT.seedModel.id && <>
-      <label className="line-control wide-select" htmlFor="evaluation-suite">Evaluation suite<select id="evaluation-suite" value={suite.id} onChange={event => { setSuiteId(event.target.value as EvaluationSuiteId); setChosenReportId(undefined); }} disabled={!canAct}>{EVALUATION_SUITES.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch) ? ' · locked' : ''}</option>)}</select></label>
-      <p className="small-note">{suite.description}</p>
-    </>}
-    <ModelVersionHistoryChart game={game} model={selected} />
-    {report?.suiteId !== ADVANCED_EVALUATION_SUITE.id && <AdvancedSkillsPanel model={selected} report={advancedReport} baseline={advancedBaseline} />}
+</div>
+            {selected.policy && <div className="models-profile-column"><ModelPolicyDetails game={game} model={selected} /></div>}
+          </div></div>
+        </div>
     {continueTraining && <div className="model-continue-training">
       {trainingUnavailable ? <>
         <p>{trainingUnavailable}</p>
@@ -614,15 +585,14 @@ export function ModelsPanel({ game, canAct, onQueue }: PanelProps) {
         <button type="button" className="studio-surface-button" onClick={() => continueTraining(selected.id)}>{selected.id === CONTENT.seedModel.id ? 'Train from Seed 0' : 'Continue training this model'}</button>
       </>}
     </div>}
-    {selected.id === CONTENT.seedModel.id && <details className="inline-details"><summary>Test Seed 0 · tutorial report</summary><p className="small-note">This starter report is free. Seed 0 can handle some conversation, but is weaker at documents, coding, and tools. Prepare data, train a better model, and test it on unfamiliar cases before launching Basic Chat.</p></details>}
-
-    <details className="inline-details studio-model-records" open={!focusedEvaluation}><summary>Model details and training history</summary>
-    <ModelPolicyDetails game={game} model={selected} />
-    {replay && <ReplayReceiptDetails replay={replay} title="Skill replay details" />}
-    {curriculum && <TrainingCurriculumDetails curriculum={curriculum} title="Training plan details" />}
-    <details className="inline-details"><summary>Behavior and version details</summary><Metrics><Metric label="Status">{selected.status}</Metric><Metric label="Resident memory">{formatUnits(selected.residentMU)} MU</Metric>{selected.runtimeVariant && <Metric label="Serving work versus original">{score(selected.runtimeVariant.servingWorkBps)}%</Metric>}{selected.behavior && <><Metric label="Confident-error tendency">{score(selected.behavior.confidentErrorBps)}%</Metric><Metric label="False-refusal tendency">{score(selected.behavior.falseRefusalBps)}%</Metric></>}{selected.createdWeek !== undefined && <Metric label="Created">Week {selected.createdWeek}</Metric>}</Metrics><p className="small-note">{selected.source}</p><p className="small-note">These tendencies describe the model. Behavior tests show how it handles unfamiliar cases. Viewing another model does not change the one serving your customers.</p></details>
-    </details>
-    </StudioDecisionLayout>
+      </div>
+      <div className="models-workspace-view" id={workspaceId + '-panel-history'} role="tabpanel" aria-labelledby={workspaceId + '-tab-history'} hidden={activeView !== 'history'}>
+        <ModelVersionHistoryChart game={game} model={selected} trainingRecord={replay || curriculum ? <>
+          {replay && <ReplayReceiptDetails replay={replay} title="Skill replay details" embedded />}
+          {curriculum && <TrainingCurriculumDetails curriculum={curriculum} title="Training plan details" embedded />}
+        </> : undefined} />
+      </div>
+    </div>
   </Section>;
 }
 

@@ -43,7 +43,7 @@ test('W30E-R01: missing assignments are explained before the review action witho
   const game = createPlayerOnlyState(), before = serializeState(game);
   const html = method(game), text = textOnly(html);
   assert.equal(previewCommand(game, { kind: 'start_research', researchId: 'R1' }).accepted, true);
-  assert.match(text, /Evaluation suite Unlocked What you gain/);
+  assert.match(text, /Evaluation suite Unlocked/);
   assert.doesNotMatch(text, /Ready to begin/);
   assert.match(text, /Research points each week 0 points \/ week · waiting for points/);
   assert.match(text, /Research compute limit 0 CU · compute work will wait/);
@@ -98,9 +98,9 @@ test('W30E-R04: entry-fee readiness accounts for reserved cash and does not char
   game.slices.company.companies[game.playerCompanyId].cashCents = 100_000;
   assert.match(textOnly(method(game, 'R3')), /\$1,000 available · \$1,500 needed/);
   assert.equal(previewCommand(game, { kind: 'start_research', researchId: 'R3' }).accepted, false);
-  const availableStrip = tree(game).split('class="research-tree-full-heading"')[0];
-  assert.match(availableStrip, /data-research-id="R1"/);
-  assert.doesNotMatch(availableStrip, /data-research-id="R3"/);
+  const choices = getStudioResearchTreeNodes(game).filter(node => node.status === 'available').map(node => node.id);
+  assert.ok(choices.includes('R1'));
+  assert.ok(!choices.includes('R3'));
   game = queue(game, { kind: 'start_research', researchId: 'R1' }, 'reserved-method');
   const html = method(game), text = textOnly(html);
   assert.match(text, /Entry fee · reserved \$1,000/);
@@ -109,13 +109,15 @@ test('W30E-R04: entry-fee readiness accounts for reserved cash and does not char
   assert.ok(html.match(/<button[^>]*data-studio-review="start_research"[^>]*>[\s\S]*?<\/button>/)?.[0].includes('disabled=""'));
 });
 
-test('W30E-R05: available cards show exact reachable methods and retain the complete map and list', () => {
+test('W30E-R05: available choices lead the bounded list and retain the complete map', () => {
   const game = createPlayerOnlyState(), before = serializeState(game), html = tree(game);
-  const strip = html.split('class="research-tree-full-heading"')[0];
-  assert.deepEqual([...strip.matchAll(/data-research-id="([^"]+)"/g)].map(match => match[1]), ['R1', 'R3', 'D1']);
-  assert.match(textOnly(strip), /Available now/);
-  assert.match(textOnly(strip), /Evaluation suite Unlock 100-case tests and model comparisons/);
-  assert.match(textOnly(strip), /Needs staff and compute/);
+  const list = html.split('class="research-tree-list-view"')[1].split('<aside')[0];
+  const available = [...list.matchAll(/class="research-tree-list-card status-available[\s\S]*?class="research-tree-list-id">([^<]+)</g)].map(match => match[1]);
+  assert.deepEqual(available, ['R1', 'R3', 'D1']);
+  assert.match(html, /<strong>3<\/strong> available/);
+  assert.match(textOnly(html), /Evaluation suite/);
+  assert.match(textOnly(html), /Needs staff and compute/);
+  assert.doesNotMatch(html, /class="research-available-now"/, 'The same discoveries are not repeated in a second header stack');
   assert.match(html, /research-tree-map-view/);
   assert.match(html, /research-tree-list-view/);
   for (const definition of CONTENT.research) assert.ok(html.includes('aria-label="' + definition.id + ':'), definition.id + ' remains in the full map');

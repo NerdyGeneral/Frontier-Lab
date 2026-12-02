@@ -1,6 +1,7 @@
 import { isModelCustomizationResearch } from './model-customization-version';
 import { isAISystemsResearch } from './ai-systems-version';
 import { AI_SYSTEM_RESEARCH_IDS } from '../content/ai-systems';
+import { isWorkloadEvaluationSuite } from '../modules/workload-evaluation';
 import { CUSTOMIZATION_RESEARCH_IDS } from '../content/model-customization-research';
 import { assertCustomTrainingRun, assertModelDesignInheritance } from './model-design-validation';
 import { isCustomTrainingRecipe } from '../modules/model-design-training';
@@ -341,6 +342,9 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     if (suiteId === 'behavior-cases-1') {
       for (const item of report.cases) check(['useful', 'confident-error', 'false-refusal', 'clarification', 'correct-policy-refusal'].includes(item.outcome ?? '') && item.passed === ['useful', 'correct-policy-refusal'].includes(item.outcome!), 'Behavior outcome and case result differ.');
       check(report.outcomes && same(report.outcomes, behaviorOutcomes(report.cases)) && report.outcomes.correctPolicyRefusals === 10 && report.outcomes.eligibleCases === 90, 'Behavior denominators or outcome counts do not reconcile.');
+    } else if (isWorkloadEvaluationSuite(suiteId)) {
+      check(report.outcomes === undefined && report.cases.every(item => ['useful', 'confident-error', 'false-refusal', 'clarification'].includes(item.outcome ?? '')
+        && item.passed === (item.outcome === 'useful')), 'Workload-slice outcomes do not match their useful-answer results.');
     } else check(report.outcomes === undefined && report.cases.every(item => item.outcome === undefined), 'Capability-only evidence has invented behavior counts.');
   }
   assertIndependentHoldoutsState(state, content);

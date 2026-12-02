@@ -14,10 +14,11 @@ export function modelProfileLabel(model: ModelVersion): string {
 }
 
 /** Render saved choices directly. Later research never rewrites this profile. */
-export function ModelProfile({ model, compact = false }: { model: ModelVersion; compact?: boolean }) {
+export function ModelProfile({ model, compact = false, view = 'all' }: { model: ModelVersion; compact?: boolean; view?: 'all' | 'design' | 'system' }) {
   const receipt = model.modelDesign;
   if (!receipt) return null;
   const { spec } = receipt, choices = spec.customization;
+  if (view === 'system') return spec.system ? <AISystemMetricsView metrics={getAISystemMetrics(model)} label="Saved operating profile" /> : null;
   return <section className={'model-profile' + (compact ? ' model-profile-compact' : '')} aria-label={'Model profile for ' + model.name}>
     <header><h3>Model profile</h3><span>{spec.mode === 'foundation' ? 'Foundation design' : 'Adaptation design'}</span></header>
     <p className="model-profile-purpose">{modelProfileLabel(model)}</p>
@@ -36,7 +37,7 @@ export function ModelProfile({ model, compact = false }: { model: ModelVersion; 
       <div><dt>Model memory</dt><dd>{formatUnits(model.residentMU)} MU</dd></div>
       <div><dt>Design run budget</dt><dd>{formatUnits(spec.computeBudgetCUw)} CUw</dd></div>
     </dl>
-    {spec.system && <AISystemMetricsView metrics={getAISystemMetrics(model)} label="Saved operating profile" />}
+    {view === 'all' && spec.system && <AISystemMetricsView metrics={getAISystemMetrics(model)} label="Saved operating profile" />}
     {!compact && <>
       <p className="model-profile-mix"><strong>Training priorities</strong> {Object.entries(spec.dataMix).filter(([, weight]) => weight > 0)
         .map(([domain, weight]) => SKILL_NAMES[domain as keyof typeof SKILL_NAMES] + ' ' + weight).join(' · ')}. Relative weights.</p>

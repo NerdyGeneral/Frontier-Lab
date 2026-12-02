@@ -1,0 +1,48 @@
+/* Private appliance delivery has one selected task page and paged invoices. */
+.appliance-desktop-workspace { min-width: 0; }
+.appliance-desktop-workspace .appliance-workspace-page[hidden] { display: none !important; }
+.appliance-desktop-workspace > .focused-view-tabs { margin: 0 0 12px; gap: 5px; }
+.appliance-desktop-workspace .focused-view-tabs button { min-height: 44px; padding: 8px 12px; }
+.appliance-desktop-workspace .release-desk-card { margin: 0; }
+.appliance-desktop-workspace .release-desk-card-heading { padding: 12px 16px; gap: 12px; }
+.appliance-desktop-workspace .release-desk-card-heading h3 { margin: 3px 0; font-size: 18px; }
+.appliance-desktop-workspace .release-desk-card-heading p { margin: 5px 0 0; font-size: 14px; line-height: 1.4; }
+.appliance-desktop-workspace .release-desk-card-body { padding: 12px 16px; }
+.appliance-desktop-workspace .release-desk-card-body > :first-child { margin-top: 0; }
+.appliance-order-grid, .appliance-buyer-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.appliance-order-grid > *, .appliance-buyer-grid > *, .appliance-workspace-page { min-width: 0; }
+.appliance-desktop-workspace .release-desk-form-grid { gap: 12px; }
+.appliance-desktop-workspace .release-desk-field { gap: 5px; }
+.appliance-desktop-workspace .release-desk-field select { min-height: 44px; }
+.appliance-desktop-workspace .release-desk-field small { font-size: 14px; line-height: 1.4; }
+.appliance-desktop-workspace .release-desk-facts { gap: 10px 16px; margin: 0 0 12px; }
+.appliance-desktop-workspace .release-desk-fact { padding: 0; min-width: 0; }
+.appliance-desktop-workspace .release-desk-fact dt { margin-bottom: 3px; font-size: 14px; line-height: 1.35; }
+.appliance-desktop-workspace .release-desk-fact dd { margin: 0; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.appliance-desktop-workspace .release-desk-fact dd small { margin-top: 3px; font-size: 14px; }
+.appliance-desktop-workspace .release-desk-copy { margin: 10px 0; font-size: 14px; line-height: 1.45; }
+.appliance-desktop-workspace .release-desk-notice { padding: 10px 12px; margin: 10px 0; }
+.appliance-desktop-workspace .release-desk-notice p { font-size: 14px; line-height: 1.4; margin: 4px 0 0; }
+.appliance-desktop-workspace .release-desk-links { margin-top: 10px; gap: 12px; }
+.appliance-desktop-workspace .release-desk-gates { margin: 12px 0 0; gap: 8px; }
+.appliance-desktop-workspace .release-desk-gates li { padding: 9px 10px; font-size: 14px; line-height: 1.4; }
+.appliance-desktop-workspace .release-desk-gates strong { margin-bottom: 3px; font-size: 14px; }
+.appliance-desktop-workspace .release-desk-steps { margin: 0 0 12px; }
+.appliance-desktop-workspace .release-desk-steps li { font-size: 14px; }
+.appliance-desktop-workspace .release-desk-steps small { font-size: 14px; margin-top: 4px; }
+.appliance-desktop-workspace .release-desk-progress { margin: 10px 0; }
+.appliance-desktop-workspace .release-desk-receipt { margin: 0 0 14px; padding: 12px; }
+.appliance-desktop-workspace .release-desk-receipt p { margin: 5px 0 0; font-size: 14px; }
+.appliance-desktop-workspace .release-desk-table :is(th, td) { padding: 8px 10px; font-size: 14px; }
+.appliance-desktop-workspace .focused-view-pager { margin-top: 10px; }
+.appliance-selected-capacity { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--fl-line); }
+.appliance-selected-capacity h4 { margin: 0 0 10px; font-size: 16px; }
+.appliance-selected-capacity .facts-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.appliance-desktop-workspace .action-control { margin: 12px 0 0; }
+.appliance-desktop-workspace .action-control > button { width: 100%; min-height: 44px; }
+.studio-mode .studio-content .appliance-desktop-workspace :is(button, input, select, .release-desk-fact dd) { font-size: 16px; }
+.studio-mode .studio-content .appliance-desktop-workspace :is(.action-explanation, .quote-costs, .quote-remaining, .release-desk-copy, .release-desk-field, .release-desk-field small, .release-desk-notice p, .release-desk-link, .release-desk-fact dt, .release-desk-fact dd small, .release-desk-gates li, .release-desk-gates strong, .release-desk-card-heading p, .release-desk-steps li, .release-desk-steps small, .release-desk-receipt p, th, td) { font-size: 14px; line-height: 1.4; }
+@media (max-width: 800px) {
+  .appliance-order-grid, .appliance-buyer-grid { grid-template-columns: minmax(0, 1fr); }
+  .appliance-desktop-workspace .release-desk-card-heading, .appliance-desktop-workspace .release-desk-card-body { padding: 12px; }
+}

@@ -92,9 +92,11 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, sections, dis
   const copy = canonical === 'save' ? undefined : HEADINGS[canonical];
   if (!copy) return null;
   const selectedLock = panel ? getStudioPanelLock(panel, sections) : null;
-  return <section className="studio-workspace-heading studio-only" aria-label={`${canonical} workspace`}>
+  const compact = true;
+  const title = compact ? isCapacityPanel(panel) ? 'Capacity' : canonical === 'operations' ? 'Operations' : canonical === 'company' ? 'Company' : canonical === 'projects' ? 'Projects' : 'Products' : copy.title;
+  return <section className={'studio-workspace-heading studio-only' + (compact ? ' is-compact' : '')} aria-label={`${canonical} workspace`}>
     <span className="studio-eyebrow">{copy.eyebrow}</span>
-    <div className="studio-workspace-title"><h1>{copy.title}</h1>{canonical === 'projects' && onDevelop && <button type="button" className="studio-primary" disabled={disabled} onClick={onDevelop}>Develop a model</button>}</div><p>{copy.detail}</p>
+    <div className="studio-workspace-title"><h1>{title}</h1>{canonical === 'projects' && panel !== 'lab-projects' && panel !== 'development-plans' && onDevelop && <button type="button" className="studio-primary" disabled={disabled} onClick={onDevelop}>Develop a model</button>}</div><p>{copy.detail}</p>
     <div className="studio-workspace-sections" role="group" aria-label={`${canonical} workspace sections`}>
       {getStudioWorkspaceSections(screen).map(item => {
         const locked = item.id === 'work' || item.id === 'plan' ? null : getStudioPanelLock(item.id, sections);

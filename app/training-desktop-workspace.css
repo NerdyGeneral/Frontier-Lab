@@ -1,0 +1,231 @@
+/* Training and delegated work use retained task pages and bounded record lists.
+   The shell supplies available desktop height; content is never clipped. */
+.training-task-views [hidden], .training-select-views [hidden], .training-work-queue [hidden],
+.development-desktop-workspace [hidden], .development-plan-queue [hidden] { display: none !important; }
+.training-task-views, .training-task-page, .training-select-views, .training-active-builder,
+.training-queue-index, .training-queue-detail, .development-desktop-workspace, .development-plan-queue { min-width: 0; min-height: 0; }
+.training-task-views > .focused-view-tabs { margin: 0 0 10px; padding-bottom: 8px; gap: 4px; }
+.training-task-views > .focused-view-tabs > button { min-height: 40px; padding: 6px 10px; }
+.training-select-views > .line-control { margin: 0 0 12px; }
+#lab-projects.training-desktop-workspace .model-development-intent { gap: 8px; margin-bottom: 6px; }
+#lab-projects.training-desktop-workspace .model-development-intent button { min-height: 44px; padding: 8px 12px; justify-content: center; }
+#lab-projects.training-desktop-workspace .model-development-intent button span { display: none; }
+#lab-projects.training-desktop-workspace .model-development-explanation { margin: 6px 0 10px; font-size: 14px; line-height: 1.4; }
+#lab-projects.training-desktop-workspace .training-workspace-tabs { margin-bottom: 10px; padding: 0 0 8px; }
+#lab-projects.training-desktop-workspace .training-workspace-tabs button { padding: 6px 12px; min-height: 42px; }
+#lab-projects.training-desktop-workspace .training-workspace-layout { gap: 16px; }
+#lab-projects.training-desktop-workspace .training-workspace-layout > .studio-decision-summary { padding: 12px; }
+#lab-projects.training-desktop-workspace .studio-decision-summary > .action-control { margin: 0 0 10px; }
+#lab-projects.training-desktop-workspace .studio-decision-summary > .action-control > button { width: 100%; min-height: 44px; }
+#lab-projects.training-desktop-workspace .training-step { padding: 0; margin: 0 0 10px; border: 0; }
+#lab-projects.training-desktop-workspace .training-step[aria-label="Starting version"] > h3,
+#lab-projects.training-desktop-workspace .training-step[aria-label="Starting version"] > .small-note:not([role="status"]) { display: none; }
+#lab-projects.training-desktop-workspace .training-step-header { justify-content: flex-end; margin: 4px 0 8px; }
+#lab-projects.training-desktop-workspace .training-step-header > h3 { display: none; }
+#lab-projects.training-desktop-workspace .line-control { display: grid; grid-template-columns: minmax(105px, .36fr) minmax(0, .64fr); gap: 8px 12px; align-items: center; margin-top: 8px; }
+#lab-projects.training-desktop-workspace .line-control > select { width: 100%; min-width: 0; min-height: 40px; }
+#lab-projects.training-desktop-workspace .model-design-route { margin: 8px 0; }
+#lab-projects.training-desktop-workspace .model-design-route button { min-height: 42px; padding: 7px 10px; }
+#lab-projects.training-desktop-workspace .model-design-route small { display: none; }
+#lab-projects.training-desktop-workspace .training-forecast-context { margin: 4px 0 8px; }
+#lab-projects.training-desktop-workspace .mdc-figure { margin: 6px 0; padding: 10px 12px; }
+#lab-projects.training-desktop-workspace .mdc-score-list { row-gap: 7px; }
+#lab-projects.training-desktop-workspace .mdc-skill-row { row-gap: 1px; }
+#lab-projects.training-desktop-workspace .training-outlook { margin: 8px 0; font-size: 14px; line-height: 1.4; }
+#lab-projects.training-desktop-workspace .training-run-settings > .training-task-views { margin-top: 0; }
+#lab-projects.training-desktop-workspace .training-run-settings .training-preview { padding: 0; border: 0; margin-top: 10px; }
+#lab-projects.training-desktop-workspace .training-run-settings .training-preview > .small-heading { margin-top: 8px; }
+#lab-projects.training-desktop-workspace .training-mix { margin-top: 10px; padding-top: 8px; }
+#lab-projects.training-desktop-workspace .training-mix > h4 { margin: 0 0 8px; }
+#lab-projects.training-desktop-workspace .training-mix .plain-fieldset { max-height: none; overflow: visible; padding-right: 0; }
+#lab-projects.training-desktop-workspace .training-packet { margin-top: 10px; padding: 10px 12px; }
+#lab-projects.training-desktop-workspace .studio-training-records { margin-top: 0; }
+.training-dataset-toolbar { display: flex; gap: 8px; align-items: end; margin-bottom: 8px; }
+.training-dataset-toolbar > label { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; font-size: 14px; }
+.training-dataset-toolbar input { width: 100%; min-width: 0; min-height: 40px; }
+.training-dataset-toolbar > button { min-height: 40px; flex: 0 0 auto; }
+.training-dataset-choices .plain-fieldset { margin: 0; padding: 0; border: 0; }
+.training-dataset-choices legend { font-size: 14px; margin-bottom: 5px; }
+.training-dataset-row { padding: 5px 0; border-bottom: 1px solid var(--fl-line); }
+.training-dataset-row .checkbox-control { margin: 0; align-items: start; }
+.training-dataset-row .checkbox-control > span { min-width: 0; }
+.training-dataset-row strong { font-size: 14px; font-weight: 550; }
+.training-dataset-row small { display: block; margin-top: 2px; font-size: 13px; color: var(--fl-muted); line-height: 1.35; }
+.training-dataset-row .training-text-action { margin: 3px 0 0 26px; min-height: 30px; padding: 2px 4px; }
+.training-dataset-choices .focused-view-pager { margin: 8px 0 0; }
+.training-experiment-selector { display: grid; gap: 8px; margin-top: 10px; }
+.training-experiment-selector label { display: grid; gap: 5px; }
+.training-experiment-selector select { min-width: 0; width: 100%; }
+.training-experiment-selector .guide-actions { margin: 0; }
+.training-experiment-workspace .training-task-views { margin-top: 10px; }
+.training-experiment-workspace .compact-table { margin-top: 0; font-size: 14px; }
+.training-experiment-workspace .compact-table :is(th, td) { padding: 6px; }
+.training-experiment-workspace .compact-table th:first-child { width: 36%; }
+.training-queue-layout { display: grid; grid-template-columns: minmax(190px, .42fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.training-queue-index [role="group"] { display: grid; gap: 6px; }
+.training-queue-index [role="group"] > button { display: grid; gap: 4px; padding: 10px 12px; min-width: 0; text-align: left; white-space: normal; }
+.training-queue-index [aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); }
+.training-queue-index [role="group"] > button > span { color: var(--fl-muted); font-size: 14px; }
+.training-queue-detail > h3 { margin: 0 0 10px; }
+.training-queue-detail .metrics, .guided-training-forecast .metrics, .training-task-page .model-training-receipt .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.training-queue-detail .metric, .guided-training-forecast .metric, .training-task-page .model-training-receipt .metric { display: grid; gap: 3px; margin: 0; }
+.training-queue-detail .metric dd, .guided-training-forecast .metric dd, .training-task-page .model-training-receipt .metric dd { text-align: left; margin: 0; }
+.training-queue-detail .guide-actions { margin-top: 12px; }
+.model-blueprint-library > h3 { margin: 10px 0 8px; }
+
+.studio-mode .studio-content :is(.training-desktop-workspace, .development-desktop-workspace, .development-plan-queue) :is(.small-note, .metric, .line-control, .action-explanation, .quote-remaining, .training-text-action, .compact-table, label, th, td) { font-size: 14px; line-height: 1.4; }
+.studio-mode .studio-content :is(.training-desktop-workspace, .development-desktop-workspace, .development-plan-queue) :is(button, input, select) { font-size: 16px; }
+.studio-mode .studio-content :is(.training-desktop-workspace, .development-desktop-workspace, .development-plan-queue) :is(h3, h4, .small-heading) { font-size: 16px; line-height: 1.3; }
+.studio-mode .studio-content :is(.training-desktop-workspace, .development-desktop-workspace, .development-plan-queue) .metric dd { font-size: 16px; }
+@media (max-height: 820px) and (min-width: 901px) {
+  #lab-projects.training-desktop-workspace .model-development-explanation { margin: 4px 0 7px; }
+  #lab-projects.training-desktop-workspace .training-workspace-tabs { margin-bottom: 8px; }
+  #lab-projects.training-desktop-workspace .mdc-score-list { row-gap: 5px; }
+  #lab-projects.training-desktop-workspace .mdc-legend { margin-block: 6px 8px; }
+  #lab-projects.training-desktop-workspace .studio-decision-summary { padding: 10px; }
+}
+@media (max-width: 700px) {
+  .training-queue-layout { grid-template-columns: minmax(0, 1fr); }
+  .training-queue-index [role="group"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #lab-projects.training-desktop-workspace .line-control { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .training-dataset-toolbar { flex-wrap: wrap; }
+}
+
+.training-active-builder[hidden], .development-retained-page[hidden], .development-retained-plan[hidden] { display: none !important; }
+.development-desktop-workspace > .focused-view-tabs { margin: 0 0 12px; }
+.development-desktop-workspace .development-schedule-row { display: grid; grid-template-columns: minmax(0, .65fr) minmax(0, 1fr); gap: 16px; align-items: start; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--fl-line); }
+.development-desktop-workspace .development-schedule-row .small-note { margin: 4px 0 0; }
+.development-desktop-workspace .development-schedule-row .action-control { margin: 0; }
+.development-desktop-workspace .development-schedule-row .action-control > button { width: 100%; min-height: 44px; }
+.development-desktop-workspace .form-grid { margin: 0; gap: 10px 14px; }
+.development-desktop-workspace .development-method { margin: 10px 0 0; }
+.development-desktop-workspace .development-method select { margin-top: 4px; }
+.development-desktop-workspace .development-method .small-note { margin-top: 5px; }
+.development-desktop-workspace :is(.development-responsibility, .development-evaluation-advice, .development-forecast, .development-feasibility) { margin: 12px 0 0; padding: 0; border: 0; }
+.development-desktop-workspace :is(.development-forecast, .development-feasibility) .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+.development-desktop-workspace :is(.development-forecast, .development-feasibility) .metric { margin: 0; }
+.development-desktop-workspace .development-imported-design { padding: 12px; margin: 10px 0; }
+.development-desktop-workspace .development-run-next { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 10px; padding: 8px 10px; }
+.development-plan-queue .development-plan-card { margin: 0; padding: 12px; }
+.development-plan-queue .development-plan-card > header { gap: 10px; }
+.development-plan-queue .development-plan-card h3 { margin: 3px 0 0; }
+.development-plan-queue .development-plan-message { margin: 10px 0; }
+.development-plan-queue .development-plan-main-actions { gap: 8px; margin: 10px 0; }
+.development-plan-queue .development-plan-main-actions .action-control { margin: 0; }
+.development-plan-queue .development-stages { margin: 10px 0; }
+.development-plan-queue .development-archive { margin: 0; padding: 0; border: 0; }
+.development-plan-queue .development-archive ol { margin: 10px 0 0; }
+.studio-mode .studio-content .development-desktop-workspace :is(input, select) { min-height: 40px; }
+@media (max-width: 700px) {
+  .development-desktop-workspace .development-schedule-row { grid-template-columns: minmax(0, 1fr); }
+  .training-task-views > .focused-view-tabs > button, .training-dataset-toolbar :is(input, button),
+  .studio-mode .studio-content .development-desktop-workspace :is(input, select),
+  #lab-projects.training-desktop-workspace :is(.line-control > select, .model-design-route button, .training-workspace-tabs button) { min-height: 44px; }
+}
+/* The forecast sidebar shares the viewport with the editable task. Exact
+   scores and deltas fit a table; the larger comparison chart remains elsewhere. */
+#lab-projects.training-desktop-workspace .studio-decision-summary .action-quote .action-explanation:not(.blocked-explanation) { display: none; }
+#lab-projects.training-desktop-workspace .studio-decision-summary .quote-costs { margin: 5px 0 2px; font-size: 16px; line-height: 1.35; }
+#lab-projects.training-desktop-workspace .studio-decision-summary .quote-remaining { margin: 2px 0 6px; }
+#lab-projects.training-desktop-workspace .studio-decision-summary > .action-control { margin-bottom: 8px; }
+#lab-projects.training-desktop-workspace .guided-training-forecast > .training-task-views > .focused-view-tabs { padding-bottom: 5px; margin-bottom: 6px; }
+#lab-projects.training-desktop-workspace .training-forecast-context { margin: 4px 0 6px; font-size: 14px; line-height: 1.35; }
+#lab-projects.training-desktop-workspace .mdc-compact-forecast { padding: 8px 10px; margin: 5px 0; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table { width: 100%; border-collapse: collapse; margin-top: 7px; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table .mdc-skill-row { display: table-row; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table :is(th, td) { padding: 6px 5px; border-top: 1px solid var(--fl-line); text-align: right; vertical-align: middle; line-height: 1.3; font-variant-numeric: tabular-nums; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table th:first-child { text-align: left; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table thead th { font-size: 14px; font-weight: 500; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table tbody th { font-size: 14px; font-weight: 500; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table tbody td { font-size: 16px; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table tbody .mdc-delta { min-width: 0; font-size: 14px; }
+#lab-projects.training-desktop-workspace .mdc-forecast-table th small { display: block; margin-top: 2px; color: var(--fl-muted); font-size: 12px; font-weight: 400; }
+#lab-projects.training-desktop-workspace .training-outlook { margin: 7px 0; font-size: 14px; line-height: 1.4; }
+#lab-projects.training-desktop-workspace .studio-decision-summary > .training-text-action { margin-top: 5px; min-height: 40px; }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  #lab-projects.training-desktop-workspace .model-design-route:has(> button:nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #lab-projects.training-desktop-workspace .training-forecast-context { display: none; }
+}
+
+/* Starting model, approach and the actual editor share one Training view. */
+#lab-projects.training-consolidated-workspace .training-context-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, .8fr); gap: 12px; margin: 0 0 8px; }
+#lab-projects.training-consolidated-workspace :is(.training-context-model, .training-context-approach) { display: grid; gap: 4px; min-width: 0; font-size: 14px; line-height: 1.3; }
+#lab-projects.training-consolidated-workspace .training-context-model > select { width: 100%; min-width: 0; min-height: 44px; }
+#lab-projects.training-consolidated-workspace .training-context-approach > .model-design-route { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 0; }
+#lab-projects.training-consolidated-workspace .training-context-approach .model-design-route button { min-height: 44px; padding: 5px 7px; font-size: 16px; white-space: nowrap; }
+#lab-projects.training-consolidated-workspace .training-guided-editor { border: 0; padding: 0; margin: 0; min-width: 0; }
+#lab-projects.training-consolidated-workspace .training-guided-editor > .line-control { margin-top: 0; }
+#lab-projects.training-consolidated-workspace .training-method-controls,
+#lab-projects.training-consolidated-workspace .training-teacher-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+#lab-projects.training-consolidated-workspace :is(.training-method-controls, .training-teacher-controls) > .line-control { grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; }
+#lab-projects.training-consolidated-workspace :is(.training-method-controls, .training-teacher-controls) select { min-height: 44px; width: 100%; }
+#lab-projects.training-consolidated-workspace .training-teacher-controls > .small-note { grid-column: 1 / -1; margin: 0 0 8px; }
+#lab-projects.training-consolidated-workspace .training-guided-editor .small-note { margin-block: 6px 8px; font-size: 14px; line-height: 1.4; }
+#lab-projects.training-consolidated-workspace .training-method-extras { display: grid; gap: 7px; margin-top: 8px; }
+#lab-projects.training-consolidated-workspace .training-method-extras .checkbox-control { margin: 0; font-size: 14px; line-height: 1.4; }
+#lab-projects.training-consolidated-workspace .model-designer-compact-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-bottom: 0; }
+#lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-name { grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; font-size: 14px; font-weight: 400; }
+#lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-name input { min-width: 0; min-height: 44px; width: 100%; }
+#lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-draft-tools { display: flex; flex-wrap: nowrap; gap: 4px; }
+#lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-draft-tools button { min-height: 44px; padding: 6px 8px; font-size: 16px; white-space: nowrap; }
+#lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-draft-tools > span { display: none; }
+.studio-mode .studio-content #lab-projects.training-consolidated-workspace :is(.training-context-model, .training-context-approach, .model-designer-compact-heading .model-design-name) { font-size: 14px; line-height: 1.3; }
+.studio-mode .studio-content #lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-draft-tools button { font-size: 16px; }
+@media (max-width: 760px) {
+  #lab-projects.training-consolidated-workspace .training-context-toolbar { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  #lab-projects.training-consolidated-workspace .model-designer-compact-heading { grid-template-columns: minmax(0, 1fr); }
+  #lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-draft-tools { flex-wrap: wrap; }
+}
+@media (max-width: 500px) {
+  #lab-projects.training-consolidated-workspace :is(.training-method-controls, .training-teacher-controls) { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The Studio bench and the docked task share the same editor geometry. Five
+   families belong on one desktop row; a wrapped final card adds a whole page
+   row without adding information. Smaller/zoomed layouts keep normal flow. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector { padding: 10px 16px; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector > .studio-only:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto; gap: 0 10px; margin-bottom: 4px; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector > .studio-only > :not(.studio-inspector-top):not(.studio-inspector-title):not(.studio-inspector-subtitle) { grid-column: 1 / -1; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector .studio-inspector-top { grid-column: 3; grid-row: 1; position: static; margin: 0; padding: 0; border: 0; background: transparent; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector-top > .studio-eyebrow { display: none; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector-top > .studio-close { width: 44px; height: 44px; min-height: 44px; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector .studio-inspector-title { grid-column: 1; grid-row: 1; justify-content: flex-start; min-height: 44px; padding: 0; margin: 0; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector .studio-inspector-title h2 { font-size: 20px; line-height: 1.3; margin: 0; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector .studio-inspector-subtitle { grid-column: 1 / -1; margin: 0 0 4px; padding: 0; border: 0; font-size: 14px; line-height: 1.35; }
+  .studio-mode[data-studio-panel="lab-projects"] .studio-inspector .studio-inspector-subtitle:not(.has-blocker) { grid-column: 2; grid-row: 1; align-self: center; text-align: right; margin: 0; }
+
+  #lab-projects.training-consolidated-workspace .model-development-explanation { margin: 4px 0 6px; }
+  #lab-projects.training-consolidated-workspace .training-workspace-tabs { min-height: 44px; margin-bottom: 8px; padding-bottom: 4px; }
+  #lab-projects.training-consolidated-workspace .training-workspace-tabs button { min-height: 44px; }
+  #lab-projects.training-consolidated-workspace .model-designer-compact-heading .model-design-name { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+  #lab-projects.training-consolidated-workspace .model-designer > .model-design-tabs { gap: 3px; margin-top: 5px; padding-bottom: 4px; }
+  #lab-projects.training-consolidated-workspace .model-designer > .model-design-tabs button { min-height: 44px; padding: 6px 7px; }
+  #lab-projects.training-consolidated-workspace .model-designer > .model-design-detail-choice { margin-block: 4px; }
+  #lab-projects.training-consolidated-workspace .model-designer .model-design-settings { margin-top: 0; }
+  #lab-projects.training-consolidated-workspace .model-designer .model-design-tabpanel { padding-block: 4px; }
+  /* The selected Architecture tab already provides this section's heading. */
+  #lab-projects.training-consolidated-workspace .model-design-tabpanel[aria-labelledby$="-tab-architecture"] > header { display: none; }
+  #lab-projects.training-consolidated-workspace .training-workspace-layout .model-design-families { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 4px 0 6px; }
+  #lab-projects.training-consolidated-workspace .model-designer .model-design-families button { min-height: 88px; padding: 7px 6px; gap: 2px; }
+  #lab-projects.training-consolidated-workspace .model-design-families :is(strong, span, small) { font-size: 14px; line-height: 1.35; margin: 0; }
+  #lab-projects.training-consolidated-workspace .model-designer .model-design-knobs { gap: 12px; margin-top: 8px; }
+  #lab-projects.training-consolidated-workspace .model-design-knobs .model-design-control-heading { min-height: 44px; align-items: center; }
+  #lab-projects.training-consolidated-workspace .model-design-knobs input[type="range"] { min-height: 44px; height: 44px; margin-block: 2px; }
+  #lab-projects.training-consolidated-workspace .model-design-knobs .model-design-help,
+  #lab-projects.training-consolidated-workspace .model-design-architecture-controls > .model-design-subpage > .model-design-help { margin-block: 4px; font-size: 14px; line-height: 1.35; }
+
+  #lab-projects.training-consolidated-workspace .training-data-view .training-packet.is-ready { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 12px; margin: 8px 0; padding: 8px 10px; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-packet.is-ready > p { margin: 0; line-height: 1.35; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-packet.is-ready > .training-source-note { grid-column: 1 / -1; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-toolbar > label { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-toolbar :is(input, button) { min-height: 44px; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-choices .plain-fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-choices legend { grid-column: 1 / -1; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-row { min-width: 0; padding: 4px 0; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-row .checkbox-control { min-height: 44px; padding-block: 0; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-row .checkbox-control input { min-height: 18px; width: 18px; height: 18px; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-row small { font-size: 14px; line-height: 1.35; }
+  #lab-projects.training-consolidated-workspace .training-data-view .training-dataset-row .training-text-action { min-height: 44px; }
+}

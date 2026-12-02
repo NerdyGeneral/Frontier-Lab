@@ -40,8 +40,7 @@ export function getStudioDestinationForPanel(panel: StudioPanelId): StudioCanoni
   return STUDIO_PANEL_DESTINATIONS[panel];
 }
 
-/** Screen selection and a historical panel hash have different meanings:
- * selecting Research opens the map; #research keeps the original catalog. */
+/** Canonical screens preserve their retained workspace navigation. */
 export function getStudioScreenTarget(screen: StudioScreen): StudioNavigationTarget {
   switch (screen) {
     case 'studio': case 'projects': case 'research': return { screen, panel: null };
@@ -60,6 +59,7 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   let id: string;
   try { id = decodeURIComponent(hash.startsWith('#') ? hash.slice(1) : hash); }
   catch { return null; }
+  if (id === 'research') return { screen: 'research', panel: null };
   if (id === 'architecture-research') return { screen: 'research', panel: 'research-programs', intent: { kind: 'task', task: 'architecture-research' } };
   if (id.startsWith('research-experiment/') && id.length > 'research-experiment/'.length) {
     return { screen: 'research', panel: 'research-programs', intent: { kind: 'research-experiment', experimentId: id.slice('research-experiment/'.length) } };

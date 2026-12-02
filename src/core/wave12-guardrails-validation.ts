@@ -12,6 +12,8 @@ import { behaviorMeter } from '../modules/product-models';
 import { activeRuntimeGuardrail, currentRuntimeGuardrail, measuredRuntimeGuardrailUsage, runtimeGuardrailAudit, runtimeGuardrailBaselineUnsafeBps, runtimeGuardrailBindingFingerprint, runtimeGuardrailEvidenceKey, runtimeGuardrailInputsMatch, runtimeGuardrailReceiptKey, runtimeGuardrailResearchReady, runtimeGuardrailRolloutMemory, runtimeGuardrailWorkId } from '../modules/runtime-guardrails';
 import { canonicalStateHash } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+import { capturedCalibrationService, measureCapturedCalibration } from '../modules/calibrated-routing';
+import { assertCalibratedRoutingBinding } from './calibrated-routing-validation';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (left: unknown, right: unknown): boolean => canonicalStateHash(left) === canonicalStateHash(right);
@@ -49,7 +51,7 @@ function assertModel(binding: RuntimeGuardrailModelBinding, installation: Runtim
 
 function assertBinding(binding: RuntimeGuardrailBinding, installation: RuntimeGuardrailInstallation, state: GameState, content: GameContent): void {
   record(binding, 'Runtime guardrail binding');
-  exactKeys(binding, ['productKind', 'primary', 'secondary', 'secondaryShareBps', 'features'], 'Runtime guardrail binding');
+  exactKeys(binding, ['productKind', 'primary', 'secondary', 'secondaryShareBps', 'features', ...(binding.calibratedRouting !== undefined ? ['calibratedRouting'] : [])], 'Runtime guardrail binding');
   check(['basic-chat', 'developer-api'].includes(binding.productKind)
     && state.slices.products.offers[installation.productId]?.kind === binding.productKind, 'Runtime guardrails are limited to the captured Chat or API product.');
   record(binding.features, 'Runtime guardrail features'); exactKeys(binding.features, ['memory', 'extendedContext', 'deepReasoning'], 'Runtime guardrail features');
@@ -61,7 +63,14 @@ function assertBinding(binding: RuntimeGuardrailBinding, installation: RuntimeGu
     check(binding.secondary.modelId !== binding.primary.modelId && primary.architecture === secondary.architecture,
       'Runtime guardrail routing must preserve two different models with compatible architectures.');
   }
-  check((binding.secondary ? Object.values(ROUTING_POLICIES).some(policy => policy.secondaryShareBps === binding.secondaryShareBps) : binding.secondaryShareBps === 0)
+  if (binding.calibratedRouting) {
+    assertCalibratedRoutingBinding(state, binding.calibratedRouting, installation.companyId, installation.startedWeek - 1);
+    check(binding.calibratedRouting.primaryModelId === binding.primary.modelId && binding.calibratedRouting.secondaryModelId === binding.secondary?.modelId
+      && binding.calibratedRouting.context.productKind === binding.productKind && same(binding.calibratedRouting.context.features, binding.features),
+    'Runtime guardrail calibration differs from its captured model pair and request context.');
+  }
+  check((binding.calibratedRouting ? binding.secondaryShareBps === measureCapturedCalibration(state, binding.calibratedRouting).secondaryShareBps
+    : binding.secondary ? Object.values(ROUTING_POLICIES).some(policy => policy.secondaryShareBps === binding.secondaryShareBps) : binding.secondaryShareBps === 0)
     && runtimeGuardrailBindingFingerprint(binding) === installation.bindingFingerprint, 'Runtime guardrail route share or exact input fingerprint changed.');
 }
 
@@ -256,7 +265,8 @@ export function assertRuntimeGuardrailUsage(state: GameState, usage: WeeklyUsage
     'Runtime guardrail completed checks have no corresponding executed checking work.');
   const binding = installation!.binding, primaryBehavior = behaviorMeter(state.slices.models.versions[binding.primary.modelId], meter.technicalErrorBps);
   const secondaryBehavior = binding.secondary && behaviorMeter(state.slices.models.versions[binding.secondary.modelId], meter.technicalErrorBps);
-  const expectedFalse = secondaryBehavior ? mulDiv(primaryBehavior.falseRefusalBps, 10000 - binding.secondaryShareBps, 10000)
+  const expectedFalse = binding.calibratedRouting ? behaviorMeter(capturedCalibrationService(state, binding.calibratedRouting), meter.technicalErrorBps).falseRefusalBps
+    : secondaryBehavior ? mulDiv(primaryBehavior.falseRefusalBps, 10000 - binding.secondaryShareBps, 10000)
     + mulDiv(secondaryBehavior.falseRefusalBps, binding.secondaryShareBps, 10000) : primaryBehavior.falseRefusalBps;
   check(meter.baselineFalseRefusalBps === expectedFalse, 'Runtime guardrail false-refusal baseline differs from its exact frozen models.');
   if (usage.week === state.week) {

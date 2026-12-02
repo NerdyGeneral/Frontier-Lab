@@ -1,7 +1,7 @@
 'use client';
 
 import { formatWorkPoints } from '../modules/workforce-points';
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CONTENT } from '../content/catalog';
 import { TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
@@ -14,6 +14,7 @@ import { inheritedModelRights } from '../modules/model-runtime';
 import { Metric, Metrics } from './components';
 import { ReplayReceiptDetails } from './replay-training-controls';
 import { TrainingCurriculumDetails } from './training-curriculum-controls';
+import { TrainingTaskViews } from './training-task-views';
 
 const LABELS: Record<CapabilityDomain, string> = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 const range = (low: number, high: number) => low === high ? String(low / 100) : `${low / 100}–${high / 100}`;
@@ -57,54 +58,60 @@ export function TrainingExperimentsPanel({ game, choices, canAct, onUse }: {
   canAct: boolean;
   onUse: (options: TrainingOptions) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const id = useId(), [selectedId, setSelectedId] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const nextId = useRef(1);
   const currentKey = choices ? canonicalStateHash(choices) : null;
   const alreadyCaptured = drafts.some(draft => draft.key === currentKey);
-  const comparisons = useMemo(() => open ? drafts.map(draft => compareDraft(game, draft)) : [], [game, drafts, open]);
+  const comparisons = useMemo(() => drafts.map(draft => compareDraft(game, draft)), [game, drafts]);
+  const selected = comparisons.find(draft => draft.id === selectedId) ?? comparisons[0];
   const capture = () => {
     if (!choices || drafts.length >= 3 || alreadyCaptured) return;
-    setDrafts([...drafts, { id: nextId.current++, key: canonicalStateHash(choices), options: structuredClone(choices) }]);
+    const capturedId = nextId.current++;
+    setDrafts([...drafts, { id: capturedId, key: canonicalStateHash(choices), options: structuredClone(choices) }]);
+    setSelectedId(capturedId);
   };
   const row = (label: string, value: (draft: ComparedDraft) => ReactNode) => <tr key={label}><th scope="row">{label}</th>{comparisons.map(draft => <td key={draft.id}>{value(draft)}</td>)}</tr>;
-  return <details className="inline-details" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Compare training experiments{drafts.length ? ` · ${drafts.length} designs` : ''}</summary>
-    {open && <>
-      <p className="small-note">Compare up to three training plans. Add your current choices, then change the data, method, or replay budget to try another. Comparing plans is free. Plans stay here until you reload or open another lab.</p>
+  const table = (caption: string, rows: ReactNode) => <div className="table-scroll"><table className="compact-table"><caption>{caption}</caption><thead><tr><th>Training choice</th>{comparisons.map(draft => <th key={draft.id}>Design {draft.id}</th>)}</tr></thead><tbody>{rows}</tbody></table></div>;
+  return <section className="training-experiment-workspace" aria-label="Compare training experiments">
+      <p className="small-note">Compare up to three plans without spending resources. Change the draft to add another; captured plans stay until this lab is closed or reloaded.</p>
       <button type="button" onClick={capture} disabled={!choices || drafts.length >= 3 || alreadyCaptured}>Add current plan</button>
       {alreadyCaptured && <p className="small-note">This plan is already in the comparison. Change a training choice to add another.</p>}
       {drafts.length >= 3 && <p className="small-note">Remove a design below to make room for another.</p>}
-      {comparisons.length > 0 && <>
-        <div className="table-scroll"><table className="compact-table"><caption>Compared training designs · current estimates</caption><thead><tr><th>Training choice</th>{comparisons.map(draft => <th key={draft.id}>Design {draft.id}</th>)}</tr></thead><tbody>
+      {selected && <>
+        <div className="training-experiment-selector"><label htmlFor={id + '-design'}>Inspect saved plan<select id={id + '-design'} value={selected.id} onChange={event => setSelectedId(Number(event.target.value))}>{comparisons.map(draft => <option key={draft.id} value={draft.id}>Design {draft.id} · {TRAINING_RECIPES.find(recipe => recipe.id === (draft.options.recipeId ?? CONTENT.firstTraining.id))?.name ?? 'Training'}</option>)}</select></label>
+          <div className="guide-actions"><button type="button" disabled={!canAct || !selected.available} onClick={() => onUse(structuredClone(selected.options))}>Use design {selected.id}</button><button type="button" onClick={() => setDrafts(current => current.filter(item => item.id !== selected.id))}>Remove design {selected.id}</button></div>
+        </div>
+        {selected.reason && <p className="bottleneck" role="status">{selected.reason}</p>}
+        <TrainingTaskViews label="Training comparison views" items={[
+          { id: 'skills', label: 'Skills', content: <>{table('Compared training designs · current estimates', <>
+            {(Object.keys(LABELS) as CapabilityDomain[]).map(domain => row(LABELS[domain], draft => draft.preview ? range(draft.preview.capabilityRange.minimum[domain], draft.preview.capabilityRange.maximum[domain]) : '—'))}
+            {row('Reliability', draft => draft.preview ? range(draft.preview.reliabilityRange.minimum, draft.preview.reliabilityRange.maximum) : '—')}
+            {row('Ready to start', draft => draft.reason ? 'Blocked · inspect plan' : 'Ready')}
+          </>)}<p className="small-note">Forecast only. Test each completed model before release; evaluation is a separate paid project.</p></> },
+          { id: 'resources', label: 'Resources', content: <>{table('Resources and rights by saved design', <>
           {row('Update work', draft => draft.preview ? `${formatUnits(draft.preview.workCUw)} CUw` : '—')}
           {row('Checkpoint work', draft => draft.preview ? `${formatUnits(draft.preview.checkpointOverheadWork)} CUw` : '—')}
           {row('Connected memory needed', draft => draft.preview ? `${formatUnits(draft.preview.memoryMU)} MU` : '—')}
           {row('Research preparation', draft => draft.preview ? `${formatWorkPoints(draft.preview.preparationStaff)} points` : '—')}
           {row('Recipe fee', draft => draft.preview ? formatMoney(draft.preview.feeCents) : '—')}
-          {(Object.keys(LABELS) as CapabilityDomain[]).map(domain => row(LABELS[domain], draft => draft.preview ? range(draft.preview.capabilityRange.minimum[domain], draft.preview.capabilityRange.maximum[domain]) : '—'))}
-          {row('Reliability', draft => draft.preview ? range(draft.preview.reliabilityRange.minimum, draft.preview.reliabilityRange.maximum) : '—')}
           {row('Hosted use', draft => draft.rights ? draft.rights.hosted ? 'Allowed' : 'Unavailable' : '—')}
           {row('Weight distribution', draft => draft.rights ? draft.rights.weights ? 'Allowed' : 'Unavailable' : '—')}
-          {row('Ready to start', draft => draft.reason ? 'Blocked · see details' : 'Ready')}
-        </tbody></table></div>
-        <p className="small-note">These ranges estimate training results; you will still need to test the model. Training work measures progress, while actual GPU use depends on your hardware. A teacher model uses extra compute, shown in the plan details. GPU rental, salaries, facility bills, and later tests cost extra. Other projects share your staff, memory, and compute.</p>
-        {comparisons.map(draft => <details className="inline-details" key={draft.id}>
-          <summary>Design {draft.id} · {TRAINING_RECIPES.find(recipe => recipe.id === (draft.options.recipeId ?? CONTENT.firstTraining.id))?.name ?? 'Training'} · {retentionLabel(draft.options)}</summary>
-          <p className="small-note">Base: {game.slices.models.versions[draft.options.baseModelId]?.name ?? 'Unavailable model'}. Primary data: {(draft.options.packetIds?.length ? draft.options.packetIds : [draft.options.packetId]).map(id => game.slices.data.packets[id]?.name ?? 'Unavailable dataset').join('; ')}.</p>
-          <p className="small-note">Profile: {draft.options.profile ? TRAINING_PROFILES[draft.options.profile].name : 'Reference opening'}. {draft.options.architecture ? `${draft.options.architecture === 'sparse' ? 'Sparse' : 'Dense'} foundation. ` : ''}{draft.options.asAdapter ? 'Adapter training. ' : ''}{draft.options.automatedCheckpoints ? 'Automated checkpoints included.' : 'Ordinary checkpoint schedule.'}</p>
-          {draft.options.teacherModelId && <p className="small-note">Teacher: {game.slices.models.versions[draft.options.teacherModelId]?.name ?? 'Unavailable model'} · {draft.options.teacherDomain ? LABELS[draft.options.teacherDomain] : 'Choose a transfer domain'}.</p>}
-          {draft.reason && <p className="bottleneck">{draft.reason}</p>}
-          <div className="guide-actions"><button type="button" disabled={!canAct || !draft.available} onClick={() => onUse(structuredClone(draft.options))}>Use design {draft.id}</button><button type="button" onClick={() => setDrafts(current => current.filter(item => item.id !== draft.id))}>Remove design {draft.id}</button></div>
-          {draft.preview && <>
-            <Metrics><Metric label="Distinct primary data">{draft.preview.corpus.distinctUnits} units</Metric><Metric label="Broad primary data">{draft.preview.corpus.broadUnits} units</Metric></Metrics>
-            {draft.preview.replay && <ReplayReceiptDetails replay={draft.preview.replay} title={`Design ${draft.id} replay`} />}
-            {draft.preview.curriculum && <TrainingCurriculumDetails curriculum={draft.preview.curriculum} title={`Design ${draft.id} curriculum`} />}
-            <details className="inline-details"><summary>Design {draft.id} estimates and details</summary>{draft.preview.notes.map((note, index) => <p className="small-note" key={index}>{note}</p>)}</details>
-          </>}
-        </details>)}
-        <p className="small-note">Use design copies these choices into the training menu. Check the cost, then choose Start training. Test each new model before release; testing costs extra.</p>
+          </>)}<p className="small-note">Work measures training progress. Physical GPU use depends on hardware; rent, salaries, facilities, teacher generation and later tests cost extra. Other projects share capacity.</p></> },
+          { id: 'plan', label: 'Plan details', content: <>
+            <h4>Design {selected.id} · {retentionLabel(selected.options)}</h4>
+            <p className="small-note">Base: {game.slices.models.versions[selected.options.baseModelId]?.name ?? 'Unavailable model'}. Primary data: {(selected.options.packetIds?.length ? selected.options.packetIds : [selected.options.packetId]).map(packetId => game.slices.data.packets[packetId]?.name ?? 'Unavailable dataset').join('; ')}.</p>
+            <p className="small-note">Profile: {selected.options.profile ? TRAINING_PROFILES[selected.options.profile].name : 'Reference opening'}. {selected.options.architecture ? `${selected.options.architecture === 'sparse' ? 'Sparse' : 'Dense'} foundation. ` : ''}{selected.options.asAdapter ? 'Adapter training. ' : ''}{selected.options.automatedCheckpoints ? 'Automated checkpoints included.' : 'Ordinary checkpoint schedule.'}</p>
+            {selected.options.teacherModelId && <p className="small-note">Teacher: {game.slices.models.versions[selected.options.teacherModelId]?.name ?? 'Unavailable model'} · {selected.options.teacherDomain ? LABELS[selected.options.teacherDomain] : 'Choose a transfer domain'}.</p>}
+            {selected.preview && <Metrics><Metric label="Distinct primary data">{selected.preview.corpus.distinctUnits} units</Metric><Metric label="Broad primary data">{selected.preview.corpus.broadUnits} units</Metric></Metrics>}
+            <p className="small-note">Use design copies these choices into your draft. It does not start training.</p>
+          </> },
+          { id: 'evidence', label: 'Evidence', content: selected.preview ? <>
+            {selected.preview.replay && <ReplayReceiptDetails replay={selected.preview.replay} title={`Design ${selected.id} replay`} embedded />}
+            {selected.preview.curriculum && <TrainingCurriculumDetails curriculum={selected.preview.curriculum} title={`Design ${selected.id} curriculum`} embedded />}
+            {selected.preview.notes.map((note, index) => <p className="small-note" key={index}>{note}</p>)}
+          </> : <p className="small-note">Resolve this plan’s missing model, data or evidence requirements to inspect its forecast.</p> },
+        ]} />
       </>}
-    </>}
-  </details>;
+  </section>;
 }

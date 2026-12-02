@@ -49,10 +49,16 @@ export function TrainingStepTitle({ step, children }: { step: number; children: 
   return <h3 className="training-step-title"><span className="training-step-number" aria-label={'Step ' + step}>{step}</span>{children}</h3>;
 }
 
-export function TrainingGoalChoices({ game, recipe, canAct, onChange }: { game: GameState; recipe: TrainingRecipe; canAct: boolean; onChange: (id: string) => void }) {
+export function TrainingGoalChoices({ game, recipe, canAct, onChange, foundation, compact = false }: { game: GameState; recipe: TrainingRecipe; canAct: boolean; onChange: (id: string) => void; foundation?: boolean; compact?: boolean }) {
   const active = trainingGoal(recipe);
+  const goals = TRAINING_GOALS.filter(goal => foundation === undefined || (goal.id === 'model') === foundation);
+  const methodsFor = (goalId: string) => TRAINING_RECIPES.filter(item => trainingGoal(item) === goalId);
+  const availableFor = (goalId: string) => methodsFor(goalId).find(item => !item.requiredResearch || hasResearch(game, game.playerCompanyId, item.requiredResearch));
+  if (compact) return <label className="line-control" htmlFor="training-purpose">Training focus<select id="training-purpose" value={active} disabled={!canAct} onChange={event => {
+    if (event.target.value !== active) onChange((availableFor(event.target.value) ?? methodsFor(event.target.value)[0]).id);
+  }}>{goals.map(goal => <option key={goal.id} value={goal.id}>{goal.label}{availableFor(goal.id) ? '' : ' · needs research'}</option>)}</select></label>;
   return <div className="training-goal-choices" role="group" aria-label="Training purpose">
-    {TRAINING_GOALS.map(goal => {
+    {goals.map(goal => {
       const methods = TRAINING_RECIPES.filter(item => trainingGoal(item) === goal.id);
       const available = methods.find(item => !item.requiredResearch || hasResearch(game, game.playerCompanyId, item.requiredResearch));
       return <button key={goal.id} type="button" aria-pressed={active === goal.id} disabled={!canAct}
@@ -60,5 +66,31 @@ export function TrainingGoalChoices({ game, recipe, canAct, onChange }: { game: 
         <goal.icon aria-hidden="true" strokeWidth={1.6} size={17} /><span>{goal.label}{!available && <small>Needs research</small>}</span>
       </button>;
     })}
+  </div>;
+}
+
+export type TrainingWorkspacePage = 'training' | 'data' | 'plans' | 'history';
+
+/** Flat, keyboard-accessible navigation. Panels stay mounted so changing the
+ * view cannot replace a saved draft or clear the model designer's undo stack. */
+export function TrainingWorkspaceTabs({ id, value, history, onChange }: {
+  id: string; value: TrainingWorkspacePage; history: boolean; onChange: (page: TrainingWorkspacePage) => void;
+}) {
+  const pages: { id: TrainingWorkspacePage; label: string }[] = [
+    { id: 'training', label: 'Training' }, { id: 'data', label: 'Data' },
+    { id: 'plans', label: 'Plans' },
+    ...(history ? [{ id: 'history' as const, label: 'Run history' }] : []),
+  ];
+  return <div className="training-workspace-tabs" role="tablist" aria-label="Model development sections">
+    {pages.map((page, index) => <button key={page.id} type="button" role="tab" id={`${id}-tab-${page.id}`}
+      aria-controls={`${id}-panel-${page.id}`} aria-selected={value === page.id} tabIndex={value === page.id ? 0 : -1}
+      onClick={() => onChange(page.id)} onKeyDown={event => {
+        const next = event.key === 'ArrowRight' ? (index + 1) % pages.length
+          : event.key === 'ArrowLeft' ? (index + pages.length - 1) % pages.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 : null;
+        if (next === null) return;
+        event.preventDefault(); onChange(pages[next].id);
+        (event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
+      }}>{page.label}</button>)}
   </div>;
 }

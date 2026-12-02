@@ -1,0 +1,84 @@
+/* Public subscriptions and signed contracts share a compact, retained workspace. */
+.business-management-workspace { container: business-workspace / inline-size; min-width: 0; }
+.business-management-workspace [hidden] { display: none !important; }
+.business-workspace-header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 1rem; margin: 1rem 0; }
+.business-workspace-header > div:first-child { min-width: 0; flex: 1 1 20rem; }
+.business-workspace-header h3 { margin: .2rem 0; font-size: 1.3rem; line-height: 1.35; overflow-wrap: anywhere; }
+.business-eyebrow { margin: 0; color: var(--fl-muted); font-size: .8125rem; }
+.business-status-actions { display: flex; flex-wrap: wrap; align-items: start; gap: .5rem .85rem; max-width: 34rem; }
+.business-status { display: inline-flex; padding: .25rem .65rem; border: 1px solid var(--fl-line); border-radius: 999px; background: var(--fl-raised); font-size: .8125rem; line-height: 1.4; text-transform: capitalize; }
+.business-status-actions .action-control { margin-top: 0; }
+.business-status-actions .action-explanation, .business-status-actions > div > .small-note { max-width: 35ch; }
+.business-workspace-kpis { margin: 1rem 0; padding: .9rem 1rem; border: 1px solid var(--fl-line); border-radius: .7rem; background: var(--fl-raised); }
+.business-workspace-kpis > .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.business-workspace-kpis .metric { display: flex; flex-direction: column; align-items: start; gap: .3rem; margin: 0; }
+.business-workspace-kpis .metric dt { color: var(--fl-muted); font-size: .8125rem; }
+.business-workspace-kpis .metric dd { text-align: left; font-size: 1.05rem; font-weight: 650; }
+.business-workspace-notice { margin: .75rem 0; padding: .75rem .9rem; border-left: 3px solid var(--fl-line); background: var(--fl-raised); font-size: .875rem; line-height: 1.5; }
+.business-workspace-tabs { display: flex; flex-wrap: wrap; gap: .25rem; padding: .35rem 0 .65rem; margin-bottom: 1rem; border-bottom: 1px solid var(--fl-line); }
+#business-commitments .business-workspace-tabs > button { display: inline-flex; justify-content: center; align-items: center; min-width: 0; min-height: 44px; padding: .55rem .75rem; border: 1px solid transparent; border-radius: .5rem; background: transparent; color: var(--fl-muted); font-size: 1rem; white-space: normal; }
+#business-commitments .business-workspace-tabs > button[aria-selected="true"] { border-color: var(--fl-line); background: var(--fl-raised); color: var(--fl-text); font-weight: 650; }
+.business-workspace-panel { min-width: 0; }
+.business-workspace-panel:focus-visible, #business-commitments :is(.business-workspace-tabs button, .business-view-choices button, .business-pagination button):focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 3px; }
+.business-workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.business-workspace-column { display: grid; gap: 1rem; min-width: 0; }
+.business-card, .business-management-workspace .product-control-section { min-width: 0; padding: 1rem; border: 1px solid var(--fl-line); border-radius: .7rem; background: var(--fl-panel); }
+.business-card:empty { display: none; }
+#business-commitments :is(.business-card, .product-control-section) :is(h3, h4) { margin: 0 0 .7rem; font-size: 1rem; line-height: 1.4; }
+#business-commitments :is(.business-card, .product-control-section) > h4:not(:first-child) { margin-top: 1rem; }
+#business-commitments :is(.small-note, .action-explanation, .quote-remaining, .metric, .compact-table) { font-size: .875rem; line-height: 1.5; }
+#business-commitments .metric { align-items: baseline; gap: .75rem; margin-top: .45rem; }
+#business-commitments .metric:first-child { margin-top: 0; }
+#business-commitments .metric :is(dt, dd) { min-width: 0; }
+#business-commitments .metric dd { white-space: normal; overflow-wrap: anywhere; }
+#business-commitments .metrics + .metrics { margin-top: .65rem; }
+#business-commitments .line-control { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem .75rem; margin-top: .85rem; align-items: center; font-size: 1rem; line-height: 1.4; }
+#business-commitments .line-control > :is(input, select, .unit-input) { width: 100%; min-width: 0; }
+#business-commitments .unit-input { display: flex; gap: .5rem; }
+#business-commitments .unit-input input { width: 100%; min-width: 0; }
+#business-commitments :is(input, select, button) { font-size: 1rem; }
+#business-commitments :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
+#business-commitments button { max-width: 100%; white-space: normal; }
+#business-commitments .action-control { margin-top: .9rem; }
+#business-commitments .business-status-actions .action-control { margin-top: 0; }
+#business-commitments .product-terms { margin-top: 0; }
+#business-commitments .product-strategy-panel { margin: 0; padding: 0; border: 0; background: transparent; }
+#business-commitments .product-control-section { margin-top: 0; }
+#business-commitments .product-control-section .product-control-section { margin-top: .9rem; padding: .85rem 0 0; border-width: 1px 0 0; border-radius: 0; }
+#business-commitments .product-service-choices { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .9rem; }
+.business-model-operations { margin-top: 1rem; }
+.business-view-choices { display: flex; flex-wrap: wrap; gap: .5rem; margin: .85rem 0 1rem; }
+#business-commitments :is(.business-view-choices, .product-service-choices) > button { padding: .5rem .75rem; border: 1px solid var(--fl-line); border-radius: .5rem; background: var(--fl-panel); }
+#business-commitments :is(.business-view-choices, .product-service-choices) > button[aria-pressed="true"] { background: var(--fl-raised); font-weight: 650; }
+#business-commitments .business-text-action { padding: .4rem 0; margin-top: .6rem; border: 0; background: transparent; color: var(--fl-accent); text-align: left; }
+.business-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .75rem 0; }
+.business-pagination span { color: var(--fl-muted); font-size: .875rem; }
+.business-contract-header { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+.business-contract-header h3 { margin: 0; font-size: 1.15rem; }
+.business-contract-summary { display: grid; gap: 1rem; padding: .9rem 0; }
+.business-contract-summary .action-control { margin-top: 0; }
+.business-contract-workspace > .small-note { margin-top: 0; }
+.business-contract-workspace > div > h3 { font-size: 1.125rem; margin-bottom: 1rem; }
+.business-contract-quote { margin-top: 1rem; }
+.business-contract-quote > .small-note:first-child { margin-top: 0; }
+#business-commitments .compact-table { margin-top: .65rem; }
+#business-commitments .compact-table :is(th, td) { padding: .5rem .4rem; font-size: .8125rem; }
+#business-commitments .compact-table :is(th, td):first-child { padding-left: 0; }
+#business-commitments .product-portfolio-picker { margin: 0; }
+#business-commitments .product-portfolio-picker .line-control { margin-top: 0; }
+
+@container business-workspace (min-width: 42rem) {
+  .business-workspace-kpis > .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #business-commitments .product-portfolio-picker .line-control { grid-template-columns: 8rem minmax(0, 1fr); }
+  .business-contract-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@container business-workspace (min-width: 52rem) {
+  .business-workspace-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .business-model-choice { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1.5rem; }
+  #business-commitments .business-new-offer .line-control { grid-template-columns: minmax(10rem, .4fr) minmax(0, .6fr); }
+}
+@media (max-width: 600px) {
+  #business-commitments .business-workspace-tabs > button { flex-grow: 1; }
+  .business-card, .business-management-workspace .product-control-section { padding: .85rem; }
+  .business-status-actions { max-width: 100%; }
+}

@@ -27,6 +27,37 @@ import "./strategy-development.css";
 import "./ai-systems.css";
 import "./connected-company.css";
 import "./workflow-refinement.css";
+import "./compute-allocation.css";
+import "./model-development-workspace.css";
+import "./capacity-forecast-workspace.css";
+import "./product-management-workspace.css";
+import "./resource-planner-workspace.css";
+import "./focused-workspaces.css";
+import "./focused-service-workspaces.css";
+import "./operations-workspace.css";
+import "./chips-workspace.css";
+import "./business-management-workspace.css";
+import "./workload-evidence.css";
+import "./finance-workspace.css";
+import "./market-workspace.css";
+import "./models-workspace.css";
+import "./release-workspace.css";
+import "./workspace-density.css";
+import "./desktop-fit.css";
+import "./research-desktop.css";
+import "./data-workspace.css";
+import "./training-desktop-workspace.css";
+import "./synthetic-workspace.css";
+import "./applied-research-workspace.css";
+import "./challenge-workspace.css";
+import "./chips-bounded-workspace.css";
+import "./appliance-workspace.css";
+import "./campus-desktop.css";
+import "./company-journal-workspace.css";
+import "./compute-workspace.css";
+import "./product-desktop-workspace.css";
+import "./guardrail-workspace.css";
+import "./product-release-workspace.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",

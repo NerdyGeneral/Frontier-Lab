@@ -38,6 +38,13 @@
 .studio-method-successors button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 9px 10px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-panel); color: var(--fl-text); text-align: left; }
 .studio-method-section li { margin: 14px 0; color: var(--fl-muted); }
 .studio-method-section li > span { display: block; }
+.studio-research-method .studio-method-application { padding: 16px; }
+.studio-research-method .studio-method-apply { color: var(--fl-on-accent); background: var(--fl-accent); border-color: var(--fl-accent); }
+.studio-research-method .studio-method-apply:hover { background: var(--fl-accent-hover); }
+.studio-method-application-projects { padding: 0; margin: 15px 0 0; list-style: none; }
+.studio-method-application-projects > li { border-top: 1px solid var(--fl-line); padding-top: 12px; }
+.studio-method-application-projects > li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.studio-method-application-projects > li > div > strong { color: var(--fl-text); }
 .studio-method-empty { padding: 22px 15px; border: 1px dashed var(--fl-line); border-radius: 10px; text-align: center; background: var(--fl-raised); }
 .studio-method-empty h3 { color: var(--fl-text); font: 650 26px/1.2 var(--fl-font); }
 @media (max-width: 600px) {

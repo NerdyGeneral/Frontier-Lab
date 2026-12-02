@@ -10,6 +10,7 @@ export interface StudioVisibleAction {
   label: string;
   disabled: boolean;
   reason: string;
+  inViewport?: boolean;
 }
 
 /** A named task promotes exactly one explicitly bound control. An unavailable,
@@ -55,8 +56,12 @@ export function StudioTaskPrimaryActions({ bodyRef, actionKey }: {
         if (!actionId) continue;
         current.set(actionId, button);
         const label = button.textContent?.trim() || 'Schedule action';
+        const box = button.getBoundingClientRect();
+        const bodyBox = body.getBoundingClientRect();
+        const inViewport = box.top >= Math.max(0, bodyBox.top) && box.bottom <= Math.min(window.innerHeight, bodyBox.bottom)
+          && box.left >= Math.max(0, bodyBox.left) && box.right <= Math.min(window.innerWidth, bodyBox.right);
         next.push({ id: actionId, actionKey: button.dataset.studioPrimaryFor, label,
-          disabled: button.disabled, reason: button.dataset.studioBlockedReason ?? '' });
+          disabled: button.disabled, reason: button.dataset.studioBlockedReason ?? '', inViewport });
       }
       buttons.current = current;
       setActions(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
@@ -66,17 +71,22 @@ export function StudioTaskPrimaryActions({ bodyRef, actionKey }: {
     observer.observe(body, { childList: true, subtree: true, characterData: true, attributes: true,
       attributeFilter: ['disabled', 'hidden', 'inert', 'aria-hidden', 'open', 'class', 'style', 'data-studio-primary-for', 'data-studio-action-id', 'data-studio-blocked-reason'] });
     window.addEventListener('resize', schedule);
+    body.addEventListener('scroll', schedule, true);
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    resize?.observe(body);
     update();
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', schedule);
+      body.removeEventListener('scroll', schedule, true);
+      resize?.disconnect();
       if (frame) cancelAnimationFrame(frame);
       buttons.current.clear();
     };
   }, [bodyRef, actionKey]);
 
   const selected = selectStudioPrimaryAction(actions, actionKey);
-  if (!selected) return null;
+  if (!selected || selected.inViewport) return null;
   const displayedReason = selected.reason === 'Wait until this lab is ready to make choices.'
     ? 'Lab is not ready for changes.' : selected.reason;
   return <div className="studio-task-primary-controls">

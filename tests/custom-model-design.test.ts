@@ -6,6 +6,7 @@ import { advanceWeek, createInitialState, previewCommand, submitCommand, validat
 import { serializeState, deserializeState } from '../src/core/snapshot';
 import { DEFAULT_MODEL_DESIGN, getModelDesignForecast, getModelDesignForBase } from '../src/modules/model-design';
 import { getTrainingPreview } from '../src/modules/lab-planner';
+import { getTrainingBudgetPoints, projectTrainingBudgetFinish } from '../src/modules/training-budget';
 import { canonicalStateHash } from '../src/core/canonical';
 import { requestMeter, taskScore } from '../src/modules/product-models';
 import { SEGMENT_BY_ID } from '../src/content/wave2-market';
@@ -37,6 +38,29 @@ function prepared(): GameState {
 function payload(spec: ModelDesignSpec, baseModelId = CONTENT.seedModel.id, packetId = CONTENT.starterData.id): CommandPayload & { kind: 'start_training' } {
   return { kind: 'start_training', baseModelId, packetId, packetIds: [packetId], recipeId: `custom-model-${spec.mode}`, modelDesign: spec };
 }
+
+test('budget exploration uses the actual quote, respects the budget limits and leaves the campaign untouched', () => {
+  const game = prepared(), before = canonicalStateHash(game), packetIds = [CONTENT.starterData.id];
+  const spec = { ...DEFAULT_MODEL_DESIGN, computeBudgetCUw: 8 * U };
+  const points = getTrainingBudgetPoints(game, spec, CONTENT.seedModel.id, packetIds);
+  assert.deepEqual(points.map(point => point.budgetCUw / U), [2, 4, 8, 16, 32]);
+  const point = points.find(item => item.budgetCUw === spec.computeBudgetCUw)!;
+  assert.deepEqual(point.options.modelDesign, spec);
+  assert.equal(point.feeCents, previewCommand(game, payload(spec)).upfrontCostCents);
+  const boundary = getTrainingBudgetPoints(game, { ...spec, computeBudgetCUw: 50000 * U }, CONTENT.seedModel.id, packetIds);
+  assert.deepEqual(boundary.map(item => item.budgetCUw / U), [12500, 25000, 50000]);
+  const legacy = getTrainingBudgetPoints(game, { ...spec, computeBudgetCUw: 1.25 * U }, CONTENT.seedModel.id, packetIds);
+  assert.deepEqual(legacy.map(item => item.budgetCUw / U), [1, 1.25, 3, 5]);
+  assert.deepEqual(getTrainingBudgetPoints(createInitialState(), spec, CONTENT.seedModel.id, packetIds), []);
+
+  const projection = projectTrainingBudgetFinish(game, point.options);
+  let result = projection.next();
+  while (!result.done) result = projection.next();
+  const commandId = 'command-' + game.nextId;
+  const actual = until(queue(game, payload(spec)), state => state.slices.models.trainingRuns['training-' + commandId]?.status === 'complete');
+  assert.deepEqual(result.value, { status: 'finished', week: actual.week, elapsed: actual.week - game.week });
+  assert.equal(canonicalStateHash(game), before);
+});
 
 test('model targets respond to actual compute, data balance and architecture without mutating the campaign', () => {
   const game = prepared(), before = canonicalStateHash(game), owner = game.playerCompanyId;

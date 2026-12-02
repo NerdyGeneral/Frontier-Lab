@@ -1,5 +1,6 @@
 import type { CapabilityDomain, CapabilityScores, ModelBehavior } from './wave2-lab';
 import type { JobStatus } from './wave1';
+import type { CalibratedRoutingBinding, ProductRoutingMode, ProductRoutingResolution, RoutingCalibrationConfig } from './calibrated-routing';
 
 export type ModelVariantKind = 'compression' | 'memory-format';
 export type ProductEfficiencyKind = 'routing' | 'prefix-cache' | 'evidence-links';
@@ -33,6 +34,10 @@ export interface ProductEfficiencyInstall {
   modelId: string; secondaryModelId?: string;
   /** New routes mix all seven skills. Omitted historical routes retain their saved rules. */
   routingProtocol?: 2;
+  /** Opt-in measured routing never changes the historical preset protocol. */
+  calibration?: CalibratedRoutingBinding;
+  calibrationFingerprint?: string;
+  routingMode?: ProductRoutingMode;
   /** Evidence checks capture their installed retrieval index and immutable packet. */
   retrievalId?: string; evidencePacketId?: string;
   startedWeek: number; requiredWork: number; completedWork: number;
@@ -61,7 +66,7 @@ export interface Wave4ResearchFields {
 }
 export type Wave4ResearchCommand =
   | { kind: 'create_model_variant'; modelId: string; variant: ModelVariantKind }
-  | { kind: 'install_product_efficiency'; productId: string; method: ProductEfficiencyKind; secondaryModelId?: string }
+  | { kind: 'install_product_efficiency'; productId: string; method: ProductEfficiencyKind; secondaryModelId?: string; calibration?: RoutingCalibrationConfig }
   | { kind: 'set_product_efficiency_enabled'; productId: string; method: ProductEfficiencyKind; enabled: boolean }
   | { kind: 'start_system_rollout'; method: SystemRolloutKind }
   | { kind: 'configure_research_assistant'; modelId: string; maxAssistedFte: number; enabled: boolean };
@@ -79,5 +84,6 @@ export interface ProductEfficiencyView {
   routingActive: boolean; cacheActive: boolean; cacheWarm: boolean;
   additionalMemoryMU: number; easyShareBps: number; cachedInputShareBps: number;
   effectiveScores: CapabilityScores; effectiveReliabilityBps: number; effectiveBehavior: ModelBehavior;
+  routingResolution: ProductRoutingResolution;
   summary: string;
 }

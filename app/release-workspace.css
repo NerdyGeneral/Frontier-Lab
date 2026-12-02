@@ -1,0 +1,121 @@
+/* Public release decisions stay visible while one bounded workspace is inspected. */
+.release-public-workspace { min-width: 0; }
+.release-public-workspace .release-desk-toolbar { margin-bottom: 12px; gap: 12px; }
+.release-public-workspace .release-desk-card-heading { padding: 14px 16px; }
+.release-public-workspace .release-desk-card-heading h3 { font-size: 17px; line-height: 1.4; }
+.release-public-workspace .release-desk-card-body { padding: 16px; }
+.release-public-workspace .release-desk-card-body > * + * { margin-top: 13px; }
+.release-public-workspace .release-desk-kicker { margin-bottom: 4px; }
+.release-public-workspace .release-desk-table th, .release-public-workspace .release-desk-table td { padding: 9px 11px; }
+.release-public-workspace .release-desk-copy { font-size: 14px; line-height: 1.6; }
+.release-public-workspace .release-desk-fact dd { font-size: 14px; }
+.release-public-workspace .release-desk-notice p { font-size: 14px; line-height: 1.55; }
+.release-decision { border: 1px solid var(--fl-line); border-radius: 9px; background: var(--fl-panel); padding: 15px 16px; margin-bottom: 14px; min-width: 0; }
+.release-decision-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .8fr); gap: 16px; align-items: start; }
+.release-decision-main > :only-child { grid-column: 1 / -1; }
+.release-decision h3 { font-size: 17px; line-height: 1.4; margin-bottom: 5px; }
+.release-decision p, .release-decision-result { font-size: 14px; line-height: 1.6; color: var(--fl-muted); }
+.release-decision .release-primary-action .action-control { margin-top: 0; }
+.release-decision .action-quote, .release-decision .action-explanation { font-size: 14px; line-height: 1.5; }
+.release-decision .release-decision-gate { color: var(--fl-warning); margin-top: 6px; }
+.release-current-incident, .release-return-window, .release-discard-action, .release-decision-result { margin-top: 11px; }
+.release-current-incident { display: grid; gap: 0; align-items: start; }
+.release-current-incident .release-desk-link { justify-self: start; }
+.release-return-window { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .8fr); gap: 14px; border-top: 1px solid var(--fl-warning-line); padding-top: 11px; }
+.release-return-window strong { font-size: 14px; color: var(--fl-warning); }
+.release-return-window .action-control { margin-top: 0; }
+.release-discard-action { border-top: 1px solid var(--fl-line); padding-top: 9px; }
+.release-discard-action > span { font-size: 14px; color: var(--fl-muted); }
+.release-discard-action .action-control { margin-top: 0; }
+.release-public-workspace .release-discard-action .action-control > button { width: auto; min-height: 44px; padding: 6px 12px; background: transparent; border-color: var(--fl-control-border); color: var(--fl-muted); }
+.release-discard-action .action-explanation, .release-discard-action .action-quote { margin-top: 4px; font-size: 14px; }
+.release-view-tabs { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px; margin: 0 0 14px; background: var(--fl-raised); border: 1px solid var(--fl-line); border-radius: 8px; }
+.release-desk .release-view-tabs button, .release-desk .release-live-choice button { min-height: 44px; padding: 7px 13px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--fl-muted); font-size: 14px; font-weight: 600; line-height: 1.4; }
+.release-desk .release-view-tabs button[aria-selected="true"], .release-desk .release-live-choice button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-panel); color: var(--fl-accent); }
+.release-public-workspace [role="tabpanel"] { min-width: 0; }
+.release-selected-report [role="tabpanel"] > * + * { margin-top: 13px; }
+.release-live-choice { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 11px; }
+.release-desk .release-view-link { border: 0; background: transparent; padding: 4px 0; color: var(--fl-accent); font-size: 14px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.release-test-gates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; border-top: 1px solid var(--fl-line); padding-top: 13px; }
+.release-history-layout { display: grid; grid-template-columns: minmax(190px, .65fr) minmax(0, 1.8fr); gap: 15px; align-items: start; }
+.release-record-browser, .release-record-evidence { min-width: 0; }
+.release-rehearsal-page[hidden] { display: none !important; }
+.release-desk-rehearsal > .release-view-tabs { margin-top: 9px; }
+.release-rehearsal-page > * + * { margin-top: 9px; }
+.release-record-list { display: grid; gap: 6px; }
+.release-desk .release-record-list button { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; text-align: left; padding: 11px 12px; border: 1px solid var(--fl-line); border-radius: 7px; background: var(--fl-panel); color: var(--fl-text); min-width: 0; }
+.release-desk .release-record-list button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-raised); }
+.release-record-list strong { font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.release-record-list span { font-size: 14px; line-height: 1.4; color: var(--fl-muted); }
+.release-record-pager { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 10px; font-size: 14px; color: var(--fl-muted); }
+.release-record-pager > span { margin-right: auto; }
+.release-desk .release-record-pager button { min-height: 44px; padding: 5px 8px; background: var(--fl-panel); border: 1px solid var(--fl-control-border); border-radius: 5px; color: var(--fl-text); font-size: 14px; }
+.release-desk .release-record-pager button:disabled { color: var(--fl-disabled-text); opacity: .65; }
+@media (max-width: 1050px) {
+  .release-decision-main { grid-template-columns: minmax(0, 1fr) minmax(245px, 1fr); }
+  .release-history-layout { grid-template-columns: minmax(180px, .7fr) minmax(0, 1.5fr); }
+}
+@media (max-width: 760px) {
+  .release-decision-main, .release-return-window, .release-current-incident, .release-history-layout { grid-template-columns: minmax(0, 1fr); }
+  .release-current-incident .release-desk-link { max-width: none; }
+  .release-discard-action { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .release-discard-action .action-control { flex: none; width: 100%; }
+  .release-record-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .release-test-gates { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .release-public-workspace .release-desk-form-grid.form-three { grid-template-columns: minmax(0, 1fr); }
+  .release-desk .release-view-tabs button { flex: 1 0 auto; min-height: 44px; }
+}
+@media (max-width: 430px) {
+  .release-decision, .release-public-workspace .release-desk-card-body { padding: 13px; }
+  .release-public-workspace .release-desk-card-heading { padding: 12px 13px; }
+  .release-public-workspace .release-desk-facts.facts-three { grid-template-columns: minmax(0, 1fr); }
+  .release-record-list { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Readability is part of the layout: keep Studio text and targets full size. */
+.studio-mode .release-workspace-intro { margin-bottom: 10px; }
+.studio-mode .release-workspace-intro .release-desk-modes button { min-height: 44px; font-size: 14px; }
+.studio-mode .release-public-workspace { font-size: 14px; }
+.studio-mode .release-public-workspace :is(.release-desk-field, .release-desk-field small, .release-desk-toolbar-meta, .release-desk-status, .release-desk-kicker, .release-desk-fact dt, .release-desk-fact dd, .release-desk-fact dd small, .release-desk-notice strong, .release-desk-notice p, .release-desk-card-heading p, .release-desk-copy, .release-desk-progress > div, .release-desk-progress strong, .release-desk-table, .release-desk-table caption, .release-desk-table thead th, .release-desk-table thead strong, .release-desk-table small, .release-desk-id, .action-quote, .action-explanation) { font-size: 14px; line-height: 1.5; }
+.studio-mode .release-public-workspace .release-desk-kicker { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.studio-mode .release-public-workspace :is(button, .release-desk-link) { min-height: 44px; font-size: 14px; }
+.studio-mode .release-public-workspace :is(input, select) { min-height: 44px; font-size: 16px; }
+.studio-mode .release-public-workspace .release-desk-notice { padding: 10px; }
+.studio-mode .release-public-workspace .action-quote { margin-top: 6px; }
+.studio-mode .release-public-workspace .release-view-tabs { margin-bottom: 12px; }
+
+/* Desktop release status occupies a side column, so choosing a model or report
+   does not push its command and the evidence below the screen. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .release-public-workspace { display: grid; grid-template-columns: minmax(320px, .85fr) minmax(0, 1.8fr); gap: 12px; align-items: start; }
+  .studio-mode .release-public-sidebar, .studio-mode .release-public-content { min-width: 0; }
+  .studio-mode .release-public-sidebar .release-desk-toolbar { display: grid; gap: 7px; margin-bottom: 10px; }
+  .studio-mode .release-public-sidebar .release-desk-product-select { min-width: 0; width: 100%; }
+  .studio-mode .release-public-sidebar .release-decision { padding: 12px; margin: 0; }
+  .studio-mode .release-public-sidebar .release-decision-main, .studio-mode .release-public-sidebar .release-return-window { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .studio-mode .release-public-sidebar .release-current-actions:empty { display: none; }
+  .studio-mode .release-public-sidebar .release-current-actions > :first-child { margin-top: 0; }
+  .studio-mode .release-public-sidebar .release-current-incident { margin-top: 6px; }
+  .studio-mode .release-public-sidebar .release-discard-action { margin-top: 7px; padding-top: 7px; }
+  .studio-mode .release-public-sidebar .action-control > button { width: 100%; }
+  .studio-mode .release-public-workspace .release-desk-card-heading { padding: 10px 12px; }
+  .studio-mode .release-public-workspace .release-desk-card-heading h3 { margin: 0; font-size: 17px; }
+  .studio-mode .release-public-workspace .release-desk-card-body { padding: 12px; }
+  .studio-mode .release-public-workspace .release-desk-card-body > * + *, .studio-mode .release-selected-report [role="tabpanel"] > * + * { margin-top: 9px; }
+  .studio-mode .release-public-workspace .release-desk-table th, .studio-mode .release-public-workspace .release-desk-table td { padding: 6px 8px; }
+  .studio-mode .release-public-workspace .release-desk-table caption { padding: 7px 8px; }
+  .studio-mode .release-public-workspace .release-view-tabs { margin-bottom: 9px; padding: 3px; }
+  .studio-mode .release-public-workspace .release-view-tabs button { min-height: 38px; padding: 6px 10px; }
+  .studio-mode .release-public-workspace .release-desk-facts { gap: 8px 12px; }
+  .studio-mode .release-public-workspace .release-desk-links { margin-top: 9px; }
+  .studio-mode .release-public-workspace .release-desk-kicker { margin-bottom: 1px; }
+  .studio-mode .release-workspace-intro .release-desk-modes { padding: 3px; }
+  .studio-mode .release-workspace-intro .release-desk-modes button { min-height: 38px; padding: 6px 10px; }
+  .studio-mode .release-public-workspace .release-live-choice { margin-bottom: 7px; }
+  .studio-mode .release-public-workspace .release-live-choice button { min-height: 38px; padding: 6px 10px; }
+  .studio-mode .release-selected-report .release-desk-kicker { display: none; }
+  .studio-mode .release-public-nav { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 9px; }
+  .studio-mode .release-public-nav > .release-view-tabs, .studio-mode .release-public-nav > .release-live-choice { margin: 0; }
+  .studio-mode .release-selected-report .release-desk-product-select { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; max-width: none; }
+  .studio-mode .release-report-split [role="tabpanel"] > * + * { margin-top: 9px; }
+}

@@ -1,0 +1,109 @@
+/* Paid evidence and routing share bounded, retained views. */
+.models-workload-view[hidden], .models-standard-view[hidden], .workload-evaluation-workspace [hidden], .calibrated-routing-workspace [hidden], .serving-efficiency-workspace [hidden] { display: none !important; }
+.evaluation-workspace-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1.25rem; margin-bottom: 1rem; }
+#models .evaluation-workspace-toolbar .line-control { display: grid; gap: .4rem; margin: 0; font-size: 1rem; }
+#models .evaluation-workspace-toolbar select { width: 100%; min-width: 0; min-height: 44px; font-size: 1rem; }
+.workload-evaluation-workspace { container: workload-evidence / inline-size; min-width: 0; }
+.workload-workspace-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .5rem 1.5rem; margin-bottom: .85rem; }
+.workload-workspace-heading > div { flex: 1 1 28rem; min-width: 0; }
+.workload-workspace-heading h3 { margin: 0 0 .35rem; font-size: 1.2rem; }
+.workload-workspace-heading p { margin: 0; font-size: .875rem; line-height: 1.5; color: var(--fl-muted); }
+.workload-pair-controls, .workload-evidence-identities, .calibration-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; align-items: start; }
+.workload-evidence-card { min-width: 0; padding: .9rem 1rem; border: 1px solid var(--fl-line); border-radius: .7rem; background: var(--fl-raised); }
+.workload-evidence-card h4 { margin: .15rem 0 .55rem; font-size: 1.05rem; line-height: 1.35; }
+.workload-kicker { margin: 0; color: var(--fl-muted); font-size: .8125rem; }
+.workload-field { display: grid; gap: .35rem; min-width: 0; margin: .55rem 0; font-size: 1rem; line-height: 1.4; }
+.workload-field > select, .workload-field > input { width: 100%; min-width: 0; min-height: 44px; padding: .5rem .6rem; font-size: 1rem; background: var(--fl-panel); color: var(--fl-text); border: 1px solid var(--fl-line); border-radius: .45rem; }
+.workload-field:first-child { margin-top: 0; }
+.workload-evidence-card .action-control { margin-top: .6rem; }
+.workload-evidence-card .action-control > button, .calibration-decision .action-control > button { min-height: 44px; width: 100%; white-space: normal; font-size: 1rem; text-align: center; }
+.workload-evidence-card .action-explanation { font-size: .875rem; line-height: 1.45; }
+.workload-ready { margin: .65rem 0 0; font-size: .8125rem; color: var(--fl-accent); }
+.workload-warning { padding: .65rem .8rem; border-left: 3px solid var(--fl-warn, #c9a96b); margin: .65rem 0; background: var(--fl-raised); color: var(--fl-text); font-size: .875rem; line-height: 1.5; }
+.workload-empty { padding: .65rem .8rem; border: 1px dashed var(--fl-line); font-size: .875rem; color: var(--fl-muted); line-height: 1.5; }
+.workload-comparison { margin-top: 1rem; min-width: 0; }
+.workload-comparison .focused-view-tabs { margin-bottom: .55rem; }
+.workload-comparison [role="tabpanel"]:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 4px; }
+.workload-table-scroll { max-width: 100%; overflow-x: auto; }
+.workload-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .875rem; line-height: 1.35; }
+.workload-table caption { padding: .25rem 0 .6rem; color: var(--fl-muted); text-align: left; font-size: .875rem; }
+.workload-table th, .workload-table td { border-bottom: 1px solid var(--fl-line); padding: .5rem .65rem; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+.workload-table thead th { color: var(--fl-muted); font-weight: 500; background: var(--fl-raised); }
+.workload-table th:first-child { width: 27%; }
+.workload-table td > :is(strong, span, small) { display: block; }
+.workload-table td strong { color: var(--fl-text); font-weight: 650; font-size: 1rem; }
+.workload-table td span { color: var(--fl-muted); font-size: .875rem; margin-top: .15rem; }
+.workload-table td small { color: var(--fl-muted); font-size: .8125rem; margin-top: .15rem; }
+.workload-results-table th:first-child { width: auto; }
+.workload-results-table thead tr:first-child > th:first-child { width: 25%; }
+.workload-results-table :is(th, td) { padding: .55rem .6rem; }
+.workload-results-table tbody th { font-weight: 500; }
+.workload-results-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.workload-results-table thead tr:first-child > th:not(:first-child), .workload-results-table tbody td:nth-child(2), .workload-results-table tbody td:nth-child(5) { border-left: 1px solid var(--fl-line); }
+.workload-results-table .workload-useful-score strong { font-size: 1rem; }
+.workload-comparison .small-note { margin: .65rem 0 0; font-size: .875rem; line-height: 1.5; }
+.workload-scope h3 { margin: .75rem 0 .5rem; font-size: 1.05rem; }
+.workload-scope > p { font-size: .875rem; line-height: 1.55; max-width: 95ch; }
+.workload-evidence-identities section { min-width: 0; padding: .9rem; border: 1px solid var(--fl-line); border-radius: .6rem; }
+.workload-evidence-identities h4 { margin: 0 0 .65rem; font-size: 1rem; }
+.workload-evidence-identities dl { margin: 0; font-size: .8125rem; }
+.workload-evidence-identities dl > div { margin-top: .5rem; }
+.workload-evidence-identities dt { color: var(--fl-muted); }
+.workload-evidence-identities dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
+.workload-progress > strong { font-size: .875rem; }
+.workload-progress progress { display: block; width: 100%; margin-top: .5rem; }
+.workload-text-action { min-height: 44px; padding: .4rem 0; background: transparent; border: 0; color: var(--fl-accent); font-size: 1rem; text-align: left; }
+.product-model-choices, .routing-mode-choices, .efficiency-method-choices { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 .9rem; }
+:is(.product-model-choices, .routing-mode-choices, .efficiency-method-choices) > button { min-height: 44px; padding: .5rem .8rem; font-size: 1rem; border: 1px solid var(--fl-line); border-radius: .5rem; color: var(--fl-muted); background: var(--fl-panel); }
+:is(.product-model-choices, .routing-mode-choices, .efficiency-method-choices) > button[aria-pressed="true"] { color: var(--fl-text); background: var(--fl-raised); font-weight: 650; }
+:is(.workload-evaluation-workspace, .calibrated-routing-workspace) :is(button, input, select):focus-visible, .product-model-choices > button:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 3px; }
+.calibrated-routing-workspace { container: calibrated-routing / inline-size; min-width: 0; }
+.calibration-status { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; padding: .65rem .8rem; border: 1px solid var(--fl-line); background: var(--fl-raised); border-radius: .5rem; margin: .7rem 0; }
+.calibration-status strong { font-size: .875rem; }
+.calibration-status span { font-size: .8125rem; color: var(--fl-muted); }
+.calibration-floor { margin: .75rem 0; }
+.calibration-floor > label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .4rem; font-size: 1rem; }
+.calibration-floor output { font-size: 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.calibration-floor input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--fl-accent); }
+.calibration-floor-limits { display: flex; justify-content: space-between; color: var(--fl-muted); font-size: .75rem; }
+.calibration-decision { min-width: 0; padding: .9rem 1rem; border: 1px solid var(--fl-line); background: var(--fl-raised); border-radius: .65rem; }
+.calibration-decision > h4 { margin: 0 0 .65rem; font-size: 1rem; }
+.calibration-decision .metrics { margin: .65rem 0; }
+.calibration-decision .metric { font-size: .875rem; }
+.calibration-baseline { display: block; font-size: .8125rem; font-weight: 400; color: var(--fl-muted); margin-top: .2rem; }
+.calibration-decision .action-control { margin: .75rem 0 0; }
+.calibration-decision .action-explanation { font-size: .875rem; line-height: 1.45; }
+.calibration-route-table th:first-child { width: 25%; }
+.calibration-route-table td { font-size: 1rem; }
+.calibration-route-table td strong { font-size: .875rem; }
+.calibration-route-table td span, .calibration-slice-share { font-size: .8125rem; }
+.calibration-slice-share { display: block; color: var(--fl-muted); margin-top: .2rem; font-weight: 400; }
+.calibration-route-table td[data-below="true"] { color: var(--fl-warn, #c9a96b); }
+.calibration-note { margin: .6rem 0; font-size: .875rem; line-height: 1.5; color: var(--fl-muted); }
+.calibration-evaluation-links { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
+.calibration-draft-label { color: var(--fl-accent); }
+.serving-efficiency-workspace > .small-note { margin-top: 0; }
+.serving-efficiency-workspace .system-application { margin-top: 0; }
+.strategy-serving-summary { padding: .8rem 0; margin: .6rem 0; border-top: 1px solid var(--fl-line); border-bottom: 1px solid var(--fl-line); }
+.strategy-serving-summary > .small-heading { margin: 0 0 .35rem; }
+.strategy-serving-summary > strong { font-size: 1rem; }
+.strategy-serving-summary > .workload-text-action { margin-top: 0; }
+
+/* Keep the decision legible inside Studio's otherwise compact workbench. */
+.studio-mode .studio-content :is(.workload-evaluation-workspace, .calibrated-routing-workspace) :is(.action-explanation, .quote-remaining, .small-note, .metric) { font-size: .875rem; line-height: 1.5; }
+.studio-mode .studio-content :is(.workload-evaluation-workspace, .calibrated-routing-workspace) .action-control > button { font-size: 1rem; min-height: 44px; }
+
+@media (max-width: 660px) {
+  .evaluation-workspace-toolbar, .workload-pair-controls, .workload-evidence-identities, .calibration-editor-grid { grid-template-columns: minmax(0, 1fr); }
+  .workload-table { min-width: 32rem; }
+  .workload-workspace-heading { gap: .35rem; }
+}
+@container calibrated-routing (max-width: 38rem) {
+  .calibration-editor-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container workload-evidence (max-width: 38rem) {
+  .workload-pair-controls, .workload-evidence-identities { grid-template-columns: minmax(0, 1fr); }
+}
+@container workload-evidence (max-width: 48rem) {
+  .workload-results-table { min-width: 48rem; }
+}

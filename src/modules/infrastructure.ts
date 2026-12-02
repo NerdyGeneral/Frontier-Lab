@@ -1,15 +1,17 @@
 import { formatWorkPoints } from './workforce-points';
 import { CONTENT } from '../content/catalog';
+import { FACILITY_REGIONS, getRegionalConstructionStages, getRegionalSiteTerms, isFacilityRegion } from '../content/facility-regions';
 import { CHIP_RULES } from '../content/wave4-hardware';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type {
   CommandQuote, ComputeSlice, DomainResult, GameCommand, GameContent, GameState,
   HardwareRack, LedgerFact, ModuleContext, Rejection, WorkRequest,
 } from '../contracts/types';
-import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
+import type { FacilityRegionId } from '../contracts/wave2-infrastructure';
+import { checkedAdd, formatMoney, formatUnits, mulDiv, toUnits } from '../core/math';
 import {
   getComputePools, getInfrastructureBaseCost, getInfrastructureOperatingStaff, getInstalledOwnedCU,
-  getRackCapacity, getRackHardware, getSiteEnvelope, hasFastFabric, infrastructureOperationsId, synchronizeFleetCapacity,
+  getRackCapacity, getRackHardware, getResourceCoverage, getSiteEnvelope, getSiteOperatingStaff, hasFastFabric, infrastructureOperationsId, synchronizeFleetCapacity,
 } from './compute-pools';
 import { getWorkforce } from './workforce';
 import { activeRackRelocation, committedRackSlots } from './rack-relocation';
@@ -17,6 +19,28 @@ import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 
 export { getComputePools, getInfrastructureBaseCost } from './compute-pools';
 export const INFRASTRUCTURE_COMMANDS = ['order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'fund_facility_stage', 'set_facility_paused'] as const;
+export function canBuildRegionalFacility(state: Readonly<GameState>, companyId = state.playerCompanyId): boolean {
+  return Object.values(state.slices.compute.facilities).some(site => site.companyId === companyId && site.status === 'active');
+}
+
+/** Estimate the on-site portion using the same coverage rules as installed hardware. */
+export function getRegionalFacilityForecast(state: Readonly<GameState>, region: FacilityRegionId, hardwareId: string, rackCount: number, content: GameContent = CONTENT) {
+  const c = content.infrastructure, terms = getRegionalSiteTerms(c, region);
+  const hardware = content.hardware.find(item => item.id === hardwareId) ?? content.hardware[0];
+  const nominalCU = Math.min(c.siteSlotsCU, rackCount * c.rackCU);
+  const utilityDemand = mulDiv(nominalCU, toUnits(hardware.powerPerCU), RESOURCE_SCALE);
+  const requiredStaff = getSiteOperatingStaff(nominalCU, content);
+  const totalStaff = checkedAdd(getInfrastructureOperatingStaff(state, state.playerCompanyId, content), requiredStaff);
+  const availableStaff = getWorkforce(state, state.playerCompanyId).capacity.infrastructure;
+  const utilityCoverage = Math.min(getResourceCoverage(terms.powerUnits, utilityDemand), getResourceCoverage(terms.coolingUnits, utilityDemand));
+  const staffCoverage = getResourceCoverage(availableStaff, totalStaff);
+  const usableCU = mulDiv(nominalCU, mulDiv(utilityCoverage, staffCoverage, RESOURCE_SCALE), RESOURCE_SCALE);
+  const stages = getRegionalConstructionStages(c, region);
+  return { ...terms, usableCU, requiredStaff, utilityDemand,
+    memoryMU: mulDiv(usableCU, hardware.memoryMUPerCU, RESOURCE_SCALE),
+    constructionCents: stages.reduce((total, stage) => total + stage.costCents, 0),
+    constructionWeeks: stages.reduce((total, stage) => total + stage.elapsedWeeks, 0) };
+}
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
 const installed = (rack: HardwareRack) => rack.status === 'installed' || rack.status === 'parked';
 const rackWorkId = (id: string) => `${id}:installation`;
@@ -58,6 +82,7 @@ export function validateInfrastructureCommand(state: Readonly<GameState>, comman
     const rack = own(state.slices.compute.racks, p.rackId);
     if (!rack || rack.companyId !== command.companyId) return reject('NOT_READY', 'Choose one of your hardware racks.');
     if (p.kind === 'install_rack') {
+      if (state.slices.compute.rivalRackSales?.[rack.id]?.settled === false || matchingQueued(state, command, other => other.payload.kind === 'sell_rack_to_rival' && other.payload.rackId === rack.id).length) return reject('ALREADY_ACTIVE', 'This rack is committed to a rival sale.');
       if (rack.status !== 'inventory') return reject('NOT_READY', 'Installation begins after the rack has arrived in inventory.');
       if (matchingQueued(state, command, other => other.payload.kind === 'install_rack' && other.payload.rackId === rack.id).length) return reject('ALREADY_ACTIVE', 'Installation is already queued for this rack.');
       return;
@@ -69,6 +94,8 @@ export function validateInfrastructureCommand(state: Readonly<GameState>, comman
     return;
   }
   if (p.kind === 'start_facility') {
+    if (p.region !== undefined && !isFacilityRegion(p.region)) return reject('INVALID_COMMAND', 'Choose a candidate region from the map.');
+    if (p.region && !canBuildRegionalFacility(state, command.companyId)) return reject('NOT_READY', 'Commission your first owned data center before expanding to another region.');
     const existing = Object.values(state.slices.compute.facilities).filter(site => site.companyId === command.companyId).length;
     if (existing + matchingQueued(state, command, other => other.payload.kind === 'start_facility').length >= c.maxFacilitiesPerCompany) return reject('CAPACITY_EXCEEDED', 'This company has reached the standard site limit.');
     return;
@@ -108,14 +135,16 @@ export function quoteInfrastructureCommand(state: Readonly<GameState>, command: 
   if (p.kind === 'set_rack_parked') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
     summary: p.parked ? 'Park this rack next week. It stops supplying compute and releases power/cooling demand; installed upkeep continues.' : 'Reactivate this rack next week, subject to site power, cooling, and operating staff.' };
   if (p.kind === 'start_facility') {
-    const total = c.stages.reduce((sum, stage) => sum + stage.costCents, 0);
-    const weeks = c.stages.reduce((sum, stage) => sum + stage.elapsedWeeks, 0);
-    const staff = c.stages.reduce((sum, stage) => sum + stage.staffWeeks, 0);
-    return { upfrontCostCents: c.stages[0].costCents, weeklyCostDeltaCents: 0,
-      summary: `Reserve a standard ${formatUnits(c.siteSlotsCU)}-slot site for ${formatMoney(c.stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(c.siteFixedCentsPerWeek)}/week; hardware is separate.` };
+    const stages = getRegionalConstructionStages(c, p.region), terms = getRegionalSiteTerms(c, p.region);
+    const total = stages.reduce((sum, stage) => sum + stage.costCents, 0);
+    const weeks = stages.reduce((sum, stage) => sum + stage.elapsedWeeks, 0);
+    const staff = stages.reduce((sum, stage) => sum + stage.staffWeeks, 0);
+    const name = p.region ? `${FACILITY_REGIONS[p.region].name} (${formatUnits(c.siteSlotsCU)} CU in rack slots)` : `a standard ${formatUnits(c.siteSlotsCU)}-slot site`;
+    return { upfrontCostCents: stages[0].costCents, weeklyCostDeltaCents: 0,
+      summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week; hardware is separate.` };
   }
   if (p.kind === 'fund_facility_stage') {
-    const site = state.slices.compute.facilities[p.facilityId], stage = c.stages[site.stageIndex];
+    const site = state.slices.compute.facilities[p.facilityId], stage = getRegionalConstructionStages(c, site.region)[site.stageIndex];
     return { upfrontCostCents: stage.costCents, weeklyCostDeltaCents: 0,
       summary: `Fund ${site.name}: ${stage.name} for ${formatMoney(stage.costCents)}. Completion needs ${stage.elapsedWeeks} elapsed weeks and ${formatWorkPoints(stage.staffWeeks)} Operations points. Both meters must finish.` };
   }
@@ -152,13 +181,15 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
   } else if (p.kind === 'start_facility') {
     const id = `facility-${command.id}`;
     const count = Object.values(next.facilities).filter(site => site.companyId === command.companyId).length;
-    next.facilities[id] = { id, companyId: command.companyId, name: `Site ${count + 1}`, status: 'building', paused: false, stageIndex: 0,
-      stages: c.stages.map((stage, i) => ({ paidCents: i === 0 ? stage.costCents : 0, paymentId: i === 0 ? `capital:${command.id}` : null, startedWeek: i === 0 ? state.week : null, elapsedWeeks: 0, completedStaff: 0, completedWeek: null })),
+    const stages = getRegionalConstructionStages(c, p.region);
+    const name = p.region ? `${FACILITY_REGIONS[p.region].name} · Site ${count + 1}` : `Site ${count + 1}`;
+    next.facilities[id] = { id, companyId: command.companyId, name, ...(p.region ? { region: p.region } : {}), status: 'building', paused: false, stageIndex: 0,
+      stages: stages.map((stage, i) => ({ paidCents: i === 0 ? stage.costCents : 0, paymentId: i === 0 ? `capital:${command.id}` : null, startedWeek: i === 0 ? state.week : null, elapsedWeeks: 0, completedStaff: 0, completedWeek: null })),
       startedWeek: state.week, readyWeek: null, lastBottleneck: 'Site reservation is funded; elapsed time and infrastructure work are required.' };
-    facts.push(capitalFact(command, state, id, c.stages[0].costCents, `${next.facilities[id].name}: ${c.stages[0].name}`));
+    facts.push(capitalFact(command, state, id, stages[0].costCents, `${name}: ${stages[0].name}`));
     message = `${next.facilities[id].name} reserved. Later stages each require a separate payment after their predecessor completes.`;
   } else if (p.kind === 'fund_facility_stage') {
-    const site = next.facilities[p.facilityId], stage = site.stages[site.stageIndex], definition = c.stages[site.stageIndex];
+    const site = next.facilities[p.facilityId], stage = site.stages[site.stageIndex], definition = getRegionalConstructionStages(c, site.region)[site.stageIndex];
     stage.paidCents = definition.costCents; stage.paymentId = `capital:${command.id}`; stage.startedWeek = state.week;
     site.lastBottleneck = `${definition.name} is funded; waiting for elapsed time and infrastructure work.`;
     facts.push(capitalFact(command, state, site.id, definition.costCents, `${site.name}: ${definition.name}`));
@@ -222,7 +253,7 @@ export function infrastructureRequests(state: Readonly<GameState>, content: Game
   }
   for (const site of Object.values(state.slices.compute.facilities)) {
     if (site.status !== 'building' || site.paused) continue;
-    const stage = site.stages[site.stageIndex], definition = content.infrastructure.stages[site.stageIndex];
+    const stage = site.stages[site.stageIndex], definition = getRegionalConstructionStages(content.infrastructure, site.region)[site.stageIndex];
     if (stage.paidCents) requests.push(request(siteWorkId(site.id), site.companyId, site.id, Math.max(0, definition.staffWeeks - stage.completedStaff), 15));
   }
   return requests;
@@ -239,7 +270,7 @@ export function advanceInfrastructure(state: Readonly<GameState>, context: Modul
   }
   for (const site of Object.values(next.facilities)) {
     if (site.status !== 'building' || site.paused) continue;
-    const stage = site.stages[site.stageIndex], definition = c.stages[site.stageIndex];
+    const stage = site.stages[site.stageIndex], definition = getRegionalConstructionStages(c, site.region)[site.stageIndex];
     if (!stage.paidCents) { site.lastBottleneck = `Fund ${definition.name} to continue construction.`; continue; }
     stage.elapsedWeeks = Math.min(definition.elapsedWeeks, stage.elapsedWeeks + 1);
     stage.completedStaff = checkedAdd(stage.completedStaff, Math.min(definition.staffWeeks - stage.completedStaff, staff(siteWorkId(site.id))));
@@ -259,12 +290,12 @@ export function resolveInfrastructure(state: Readonly<GameState>, context: Modul
   }
   for (const site of Object.values(next.facilities)) {
     if (site.status !== 'building' || site.paused) continue;
-    const stage = site.stages[site.stageIndex], definition = c.stages[site.stageIndex];
+    const stages = getRegionalConstructionStages(c, site.region), stage = site.stages[site.stageIndex], definition = stages[site.stageIndex];
     if (stage.paidCents !== definition.costCents || stage.elapsedWeeks < definition.elapsedWeeks || stage.completedStaff < definition.staffWeeks) continue;
     stage.completedWeek = context.week; site.stageIndex++;
-    if (site.stageIndex === c.stages.length) {
+    if (site.stageIndex === stages.length) {
       site.status = 'commissioning'; site.readyWeek = context.week + 1; site.lastBottleneck = 'Acceptance complete; commissioning occurs at the next weekly boundary.';
-    } else site.lastBottleneck = `Fund ${c.stages[site.stageIndex].name} to begin the next stage.`;
+    } else site.lastBottleneck = `Fund ${stages[site.stageIndex].name} to begin the next stage.`;
     messages.push({ category: 'project', companyId: site.companyId, message: `${site.name}: ${definition.name} complete. ${site.lastBottleneck}` });
   }
   return { updates: { compute: next }, messages };
@@ -280,20 +311,21 @@ export function getInfrastructureView(state: Readonly<GameState>, companyId = st
       installationProgressBps: mulDiv(rack.completedInstallStaff, 10_000, c.installationStaffWeeks),
       fixedCostCents: !installed(rack) ? 0 : rack.location === 'colocation' ? c.colocationCentsPerRackWeek : mulDiv(rackCU, c.ownedMaintenanceCentsPerCUWeek, RESOURCE_SCALE) };
   });
-  const totalCost = c.stages.reduce((sum, stage) => sum + stage.costCents, 0);
   const facilities = Object.values(state.slices.compute.facilities).filter(site => site.companyId === companyId).map(site => {
-    const definition = c.stages[site.stageIndex], paidCents = site.stages.reduce((sum, stage) => sum + stage.paidCents, 0);
+    const stages = getRegionalConstructionStages(c, site.region), terms = getRegionalSiteTerms(c, site.region);
+    const definition = stages[site.stageIndex], paidCents = site.stages.reduce((sum, stage) => sum + stage.paidCents, 0);
+    const totalCost = stages.reduce((sum, stage) => sum + stage.costCents, 0);
     const siteRacks = racks.filter(rack => rack.location === site.id);
     const envelope = getSiteEnvelope(state, site.id, content);
     return { ...site, stageName: definition?.name ?? (site.status === 'active' ? 'Operational' : 'Commissioning'),
       stageCostCents: definition?.costCents ?? 0, stageWeeks: definition?.elapsedWeeks ?? 0, stageStaffWeeks: definition?.staffWeeks ?? 0,
       paidCents, remainingCostCents: totalCost - paidCents,
-      elapsedWeeks: site.stages.reduce((sum, stage) => sum + stage.elapsedWeeks, 0), requiredWeeks: c.stages.reduce((sum, stage) => sum + stage.elapsedWeeks, 0),
-      completedStaff: site.stages.reduce((sum, stage) => sum + stage.completedStaff, 0), requiredStaff: c.stages.reduce((sum, stage) => sum + stage.staffWeeks, 0),
+      elapsedWeeks: site.stages.reduce((sum, stage) => sum + stage.elapsedWeeks, 0), requiredWeeks: stages.reduce((sum, stage) => sum + stage.elapsedWeeks, 0),
+      completedStaff: site.stages.reduce((sum, stage) => sum + stage.completedStaff, 0), requiredStaff: stages.reduce((sum, stage) => sum + stage.staffWeeks, 0),
       installedCU: siteRacks.filter(installed).reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack, content)), 0),
       activeCU: pools.filter(pool => pool.location === site.id).reduce((sum, pool) => sum + pool.capacityCU, 0),
       powerDemand: envelope.powerDemand, coolingDemand: envelope.coolingDemand, powerLimit: envelope.powerLimit, coolingLimit: envelope.coolingLimit,
-      fixedCostCents: (site.status === 'active' ? c.siteFixedCentsPerWeek : 0) + siteRacks.reduce((sum, rack) => sum + rack.fixedCostCents, 0)
+      fixedCostCents: (site.status === 'active' ? terms.fixedCentsPerWeek : 0) + siteRacks.reduce((sum, rack) => sum + rack.fixedCostCents, 0)
         + (hasFastFabric(state, companyId, site.id) ? CHIP_RULES.fabricFixedCentsPerWeek : 0)
         + getActiveFacilityRetrofitEffects(state, companyId, site.id).weeklyCents,
       canFund: site.status === 'building' && !site.stages[site.stageIndex].paidCents };

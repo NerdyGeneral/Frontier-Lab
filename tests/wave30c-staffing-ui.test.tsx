@@ -137,7 +137,8 @@ test('W30C-S09: Classic shares the passive staff experience and keeps recruitmen
   const game = hire(createPlayerOnlyState(), 'ml', 'classic-person');
   const html = renderToStaticMarkup(<PeoplePanel {...props(game)} />);
   assert.equal(html.split('id="hire-role"').length - 1, 1);
-  assert.match(html, /data-staff-output="staff:classic-person"/);
+  assert.doesNotMatch(html, /data-staff-output="staff:classic-person"|aria-label="Team weekly output"/);
+  assert.match(html, /Team output/);
   assert.match(html, /aria-label="Staffing decision"/);
   assert.doesNotMatch(html, /Quick assignments|set_staff_allocation|Review assignment/);
 });
@@ -169,5 +170,5 @@ test('W30C-S12: queued recruitment remains a next-week decision, not an already 
   assert.match(textOnly(html), /Queued for Week 1/);
   assert.equal(Object.keys(game.slices.company.staff).length, 0);
   assert.match(textOnly(html), /Ready employees 0 Onboarding 0/);
-  assert.match(textOnly(html), /Team capacity by category/);
+  assert.doesNotMatch(textOnly(html), /Team capacity by category/);
 });

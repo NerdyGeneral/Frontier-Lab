@@ -8,7 +8,7 @@ import { formatMoney, formatUnits } from '../core/index';
 import { ActionControl, Metric, Metrics } from './components';
 import type { PanelProps } from './panels';
 
-export function HardwareSalesPanel({ game, designs, canAct, onQueue }: PanelProps & { designs: ChipDesign[] }) {
+export function HardwareSalesPanel({ game, designs, canAct, onQueue, flat = false }: PanelProps & { designs: ChipDesign[]; flat?: boolean }) {
   const [buyerId, setBuyer] = useState<HardwareBuyerId>('relay-edge');
   const [designId, setDesign] = useState(designs[0].id);
   const [foundry, setFoundry] = useState<ChipFoundry>('express');
@@ -16,8 +16,9 @@ export function HardwareSalesPanel({ game, designs, canAct, onQueue }: PanelProp
   const orders = game.slices.compute.hardwareSales ?? {}, selected = orders[buyerId];
   const terms = chipProductionTerms(design, buyer.racks, CONTENT.infrastructure.rackCU, foundry);
   const fit = hardwareBuyerFit(design, buyerId, terms);
-  return <details className="inline-details">
-    <summary>Accelerator sales · {Object.values(orders).length} / {Object.keys(HARDWARE_BUYERS).length} buyer orders</summary>
+  const Container = flat ? 'section' : 'details';
+  return <Container className={flat ? 'chip-sales-workspace' : 'inline-details'}>
+    {flat ? <h3>Accelerator sales · {Object.values(orders).length} / {Object.keys(HARDWARE_BUYERS).length} buyer orders</h3> : <summary>Accelerator sales · {Object.values(orders).length} / {Object.keys(HARDWARE_BUYERS).length} buyer orders</summary>}
     <p className="small-note">Pay for production when you accept the order. The foundry ships directly to the buyer, who pays you on delivery. The order uses foundry slots, and these racks go to the buyer.</p>
     <label className="line-control wide-select" htmlFor="hardware-buyer">Buyer<select id="hardware-buyer" value={buyerId} onChange={event => setBuyer(event.target.value as HardwareBuyerId)}>
       {(Object.keys(HARDWARE_BUYERS) as HardwareBuyerId[]).map(id => <option key={id} value={id}>{HARDWARE_BUYERS[id].name}{orders[id] ? ' · order accepted' : ''}</option>)}
@@ -43,5 +44,5 @@ export function HardwareSalesPanel({ game, designs, canAct, onQueue }: PanelProp
       <strong>{HARDWARE_BUYERS[order.buyerId].name}</strong>
       <p className="small-note">{CHIP_FOUNDRIES[order.foundry].name} · {order.shippedWeek === null ? `Ships Week ${order.arrivalWeek}` : `Paid ${formatMoney(HARDWARE_BUYERS[order.buyerId].priceCents)} · Week ${order.shippedWeek}`}</p>
     </div>)}
-  </details>;
+  </Container>;
 }

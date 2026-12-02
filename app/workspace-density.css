@@ -1,0 +1,20 @@
+/* Keep the working surface near its navigation on screens with focused views. */
+.studio-mode:is([data-studio-panel="models"], [data-studio-panel="market"], [data-studio-panel="release-desk"], [data-studio-panel="business"]) .studio-inspector { padding: 1rem 1.2rem; }
+.studio-mode:is([data-studio-panel="models"], [data-studio-panel="market"], [data-studio-panel="release-desk"], [data-studio-panel="business"]) .studio-inspector-top { margin-bottom: .3rem; }
+.studio-mode:is([data-studio-panel="models"], [data-studio-panel="market"], [data-studio-panel="release-desk"], [data-studio-panel="business"]) .studio-inspector-subtitle { margin: .3rem 0 .8rem; padding-bottom: .6rem; font-size: .875rem; }
+/* The selected release has the incident and deadline in its persistent status. */
+.studio-mode[data-studio-panel="release-desk"] .studio-inspector-subtitle { display: none; }
+/* Model creation is distinct from training an inspected version. */
+.studio-mode[data-studio-panel="models"] .studio-workspace-heading.is-compact .studio-workspace-title > button { display: inline-flex; }
+
+/* Related destinations remain reachable without seven full-width rows. */
+.studio-mode .studio-inspector-related { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: 1rem; padding-top: .85rem; }
+.studio-mode .studio-inspector-related > span { flex-basis: 100%; margin: 0 0 .1rem; font-size: .75rem; }
+.studio-mode .studio-inspector-related button { width: auto; min-height: 2.75rem; padding: .5rem .7rem; margin: 0; font-size: .875rem; }
+.studio-mode .studio-inspector-related button + button { margin-top: 0; }
+.studio-mode .studio-inspector-related button > svg:last-child { display: none; }
+
+@media (max-width: 600px) {
+  .studio-mode:is([data-studio-panel="models"], [data-studio-panel="market"], [data-studio-panel="release-desk"], [data-studio-panel="business"]) .studio-inspector { padding: .8rem; }
+  .studio-mode .studio-inspector-related button { flex: 1 1 12rem; }
+}

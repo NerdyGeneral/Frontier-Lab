@@ -7,6 +7,7 @@ import { modelWorkBps } from './model-runtime';
 import { isCapabilitySuite } from './evaluation-classification';
 import { policyReleaseRejection } from './policy-holdouts';
 import { aiSystemSessionMemory } from './ai-systems';
+import { calibratedServiceMeasurement } from './calibrated-service';
 
 /** Shared public-model eligibility and standard request measurements. */
 export function familyMultiplier(model: ModelVersion): number { return FAMILY_SERVING_MULTIPLIER[model.family]; }
@@ -17,7 +18,7 @@ export function requestMeter(model: ModelVersion, features: ProductFeatures) {
   return { inputTokens, outputTokens, internalTokens, work: mulDiv((inputTokens * 200 + (outputTokens + internalTokens) * 1000) * familyMultiplier(model), modelWorkBps(model), 10000), sessionMemory: (features.extendedContext ? 80_000_000 : 20_000_000) + aiSystemSessionMemory(model) };
 }
 
-export function taskScore(model: ModelVersion, segment: SegmentDefinition, features: ProductFeatures, documentBonusBps = 0): number {
+function primaryTaskScore(model: ModelVersion, segment: SegmentDefinition, features: ProductFeatures, documentBonusBps = 0): number {
   const s = model.capabilityBps;
   const base = segment.market === 'developer' ? mulDiv(s.coding, 8000, 10000) + mulDiv(s.tools, 2000, 10000)
     : segment.market === 'business' ? mulDiv(s.documents, 8000, 10000) + mulDiv(s.conversation, 2000, 10000) : s.conversation;
@@ -27,19 +28,29 @@ export function taskScore(model: ModelVersion, segment: SegmentDefinition, featu
   const multimodal = advanced && segment.market === 'business' ? mulDiv(advanced.multimodal, 600, 10000) : 0;
   return Math.min(advanced ? 9900 : 9500, base + reasoning + context + multimodal + (segment.market === 'business' ? documentBonusBps : 0));
 }
+export function taskScore(model: ModelVersion, segment: SegmentDefinition, features: ProductFeatures, documentBonusBps = 0): number {
+  const base = primaryTaskScore(model, segment, features, documentBonusBps), calibrated = calibratedServiceMeasurement(model);
+  return calibrated ? Math.max(0, Math.min(10000, base + calibrated.selected.usefulAnswerBps - calibrated.primary.usefulAnswerBps)) : base;
+}
 export function executionErrorBps(model: ModelVersion, segment: SegmentDefinition = SEGMENT_BY_ID.regular, features: ProductFeatures = { ...DEFAULT_FEATURES }, documentBonusBps = 0): number {
-  const quality = taskScore(model, segment, features, documentBonusBps);
+  const calibrated = calibratedServiceMeasurement(model);
+  const quality = primaryTaskScore(model, segment, features, documentBonusBps);
   const probability = (difficulty: number) => mulDiv(Math.max(500, Math.min(9800, 5000 + quality - difficulty)), model.reliabilityBps, 10000);
   const success = segment.market === 'developer' ? mulDiv(probability(1000), 7000, 10000) + mulDiv(probability(3000), 3000, 10000)
     : segment.market === 'business' ? mulDiv(probability(0), 7000, 10000) + mulDiv(probability(2000), 3000, 10000) : probability(segment.difficultyBps);
-  return 10000 - success;
+  return calibrated ? Math.max(0, Math.min(10000, 10000 - success + calibrated.selected.technicalErrorBps - calibrated.primary.technicalErrorBps)) : 10000 - success;
 }
 export function segmentForProduct(kind: ProductKind): SegmentDefinition[] {
   return MARKET_SEGMENTS.filter(s => s.market === (kind === 'developer-api' ? 'developer' : kind === 'business-docs' ? 'business' : 'consumer'));
 }
 
 export function behaviorMeter(model: ModelVersion, technicalErrorBps: number) {
+  const calibrated = calibratedServiceMeasurement(model);
   const behavior = model.behavior ?? BASE_BEHAVIOR;
+  if (calibrated) return {
+    confidentErrorBps: Math.max(0, Math.min(technicalErrorBps, behavior.confidentErrorBps + calibrated.selected.confidentErrorBps - calibrated.primary.confidentErrorBps)),
+    falseRefusalBps: Math.max(0, Math.min(10000, behavior.falseRefusalBps + calibrated.selected.falseRefusalBps - calibrated.primary.falseRefusalBps)),
+  };
   return { confidentErrorBps: Math.min(technicalErrorBps, behavior.confidentErrorBps), falseRefusalBps: behavior.falseRefusalBps };
 }
 

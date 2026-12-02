@@ -1,0 +1,32 @@
+/* Working screens keep their navigation, without repeating the page title and
+   launch action above a workspace that is already open. */
+.studio-mode .studio-workspace-heading.is-compact { margin: 0 0 .75rem; padding-block: 0; }
+.studio-mode .studio-workspace-heading.is-compact > :is(.studio-eyebrow, p:not(.studio-navigation-lock-note)) { display: none; }
+.studio-mode .studio-workspace-heading.is-compact h1 { margin: .15rem 0 .65rem; font-size: 1.5rem; }
+.studio-mode .studio-workspace-heading.is-compact .studio-workspace-title > button { display: none; }
+.studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"], [data-studio-panel="capacity-forecast"], [data-studio-panel="compute-costs"], [data-studio-panel="business-commitments"], [data-studio-panel="agents"], [data-studio-panel="customer-briefs"], [data-studio-panel="infrastructure"], [data-studio-panel="chips"]) .studio-inspector { padding: 1rem 1.2rem; }
+.studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"], [data-studio-panel="capacity-forecast"], [data-studio-panel="compute-costs"], [data-studio-panel="business-commitments"], [data-studio-panel="agents"], [data-studio-panel="customer-briefs"], [data-studio-panel="infrastructure"], [data-studio-panel="chips"]) .studio-inspector-top { margin-bottom: .3rem; }
+.studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"], [data-studio-panel="capacity-forecast"], [data-studio-panel="compute-costs"], [data-studio-panel="business-commitments"], [data-studio-panel="agents"], [data-studio-panel="customer-briefs"], [data-studio-panel="infrastructure"], [data-studio-panel="chips"]) .studio-inspector-subtitle { margin: .3rem 0 .8rem; padding-bottom: .6rem; }
+.studio-mode[data-studio-panel="product"] .studio-inspector:has(#product > .product-management-workspace) > .studio-only > :is(.studio-inspector-title, .studio-task-entry-actions),
+.studio-mode[data-studio-panel="developer-api"] .studio-inspector:has(#developer-api > .product-management-workspace) > .studio-only > :is(.studio-inspector-title, .studio-task-entry-actions) { display: none; }
+.studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"]) :is(#product, #developer-api) > .product-portfolio-picker { margin: 0; }
+.studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"]) .product-portfolio-picker .line-control { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center; gap: 1rem; margin-top: 0; font-size: .875rem; }
+.studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"]) .product-portfolio-picker select { min-height: 2.75rem; width: 100%; font-size: 1rem; }
+.studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"]) .product-portfolio-picker .small-note { margin: .45rem 0 .7rem; font-size: .875rem; line-height: 1.45; }
+.studio-mode .product-management-kpis .metric dt { font-size: .875rem; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-task-return { justify-content: flex-end; gap: .5rem; margin: .25rem 0; padding: .35rem 0; border: 0; background: transparent; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-task-return > span,
+.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-workbench-shortcuts { display: none; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-task-return button { min-height: 2.25rem; padding: .4rem .6rem; font-size: .875rem; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner-host:not(:has(.studio-planner-context)) > .studio-task-return { display: none; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner { padding-top: .75rem; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner-heading { margin-bottom: .8rem; gap: 1rem; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner-heading h2 { margin-bottom: .35rem; font-size: 1.35rem; }
+.studio-mode[data-studio-panel="capacity"] .studio-planner-heading p { font-size: .875rem; line-height: 1.45; }
+
+@media (max-width: 600px) {
+  .studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"], [data-studio-panel="capacity-forecast"], [data-studio-panel="compute-costs"], [data-studio-panel="business-commitments"], [data-studio-panel="agents"], [data-studio-panel="customer-briefs"], [data-studio-panel="infrastructure"], [data-studio-panel="chips"]) .studio-inspector { padding: .8rem; }
+  .studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"]) .product-portfolio-picker .line-control { grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+}
+
+.studio-mode[data-studio-panel="business-commitments"] .studio-inspector:has(.business-management-workspace) > .studio-only > .studio-inspector-title { display: none; }

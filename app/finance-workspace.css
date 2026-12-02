@@ -1,0 +1,31 @@
+.finance-workspace { min-width: 0; }
+.finance-workspace [hidden] { display: none !important; }
+.finance-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.5rem; margin-bottom: .7rem; }
+.finance-summary > .metrics { display: flex; flex-wrap: wrap; gap: 1.2rem; margin: 0; width: auto; }
+.finance-summary .company-name { margin: 0; font-size: 1rem; font-weight: 600; }
+.finance-summary .metric { display: grid; gap: .2rem; }
+.finance-summary .funds dd { font-size: 1.35rem; font-weight: 600; }
+.finance-overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: .9rem; }
+.finance-card { padding: 1rem; border: 1px solid var(--line); border-radius: .65rem; }
+.finance-workspace h3 { margin: 0 0 .7rem; font-size: 1.05rem; line-height: 1.4; }
+.finance-card h3 span { display: block; margin-top: .25rem; font-size: 1rem; font-weight: 500; color: var(--muted); }
+.finance-runway { font-size: .875rem; line-height: 1.5; margin: 1rem 0 .5rem; }
+.finance-transactions-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.finance-transactions-heading > span { font-size: .875rem; color: var(--muted); }
+.finance-transactions { width: 100%; }
+.finance-transactions th { text-align: left; font-weight: 500; }
+.finance-transactions :is(td, th):not(:first-child) { white-space: nowrap; text-align: right; }
+.finance-name-form { max-width: 32rem; }
+.finance-workspace > [role="tabpanel"] { padding-top: .6rem; }
+.studio-mode .studio-content .finance-workspace :is(.metric, .small-note, .action-explanation, .focused-view-pager, .compact-table, label) { font-size: .875rem; line-height: 1.5; }
+.studio-mode .studio-content .finance-workspace .metric { margin-top: .6rem; }
+.studio-mode .studio-content .finance-workspace .small-note { margin-top: .6rem; }
+.studio-mode .studio-content .finance-workspace :is(input, button) { min-height: 2.75rem; font-size: 1rem; }
+.studio-mode .studio-content .finance-workspace .finance-name-form { gap: .5rem; }
+.studio-mode .studio-content .finance-transactions th[scope="row"] { color: var(--ink); }
+.studio-mode .studio-content .finance-transactions .table-subline { font-size: .8125rem; font-weight: 400; }
+@media (max-width: 760px) {
+  .finance-overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .finance-summary { align-items: start; }
+  .finance-summary > .metrics { width: 100%; }
+}

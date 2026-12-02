@@ -55,7 +55,7 @@ test('an early requirement detour returns to the same retained training task and
   assert.equal(session.detour, null);
 });
 
-test('prepared starter data restores the ordinary method task route while research prerequisites still apply', () => {
+test('prepared starter data keeps the exact tree route and removes only the catalog lock', () => {
   let game = createInitialState();
   const queued = submitCommand(game, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'requirement-test-prepare');
   assert.ok(queued.accepted, queued.reason?.message); game = queued.state;
@@ -64,7 +64,15 @@ test('prepared starter data restores the ordinary method task route while resear
   }
   assert.equal(game.slices.data.packets[CONTENT.starterData.id].prepared, true);
   const sections = getGameSectionVisibility(game, getGameView(game));
-  assert.deepEqual(getResearchMethodNavigation(game, sections, 'M8'), { kind: 'task', researchId: 'M8' });
+  assert.deepEqual(getResearchMethodNavigation(game, sections, 'M8'), { kind: 'tree', researchId: 'M8', catalogLock: null, focusId: 'research-tree-details' });
+  const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction}
+    catalogLock={null} selection={{ intentId: 2, researchId: 'M8' }} />);
+  const selected = html.match(/<aside[^>]*data-research-method="M8"[\s\S]*?<\/aside>/)?.[0];
+  assert.ok(selected);
+  assert.doesNotMatch(selected, /Before funding research|research-tree-open-method/);
+  const action = selected.split('class="research-decision-action"')[1];
+  assert.equal((action.match(/data-studio-review="start_research"/g) ?? []).length, 1);
+  assert.match(action, /disabled=""/, 'Opening the catalog cannot waive the exact method’s research prerequisites.');
   assert.equal(previewCommand(game, { kind: 'start_research', researchId: 'M8' }).accepted, false);
   assert.equal(getResearchMethodNavigation(game, sections, 'missing-method').kind, 'unavailable');
 });

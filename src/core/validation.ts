@@ -1,5 +1,9 @@
+import { assertRivalDealsState } from './rival-deals-validation';
 import { validateCompanyProgressionState } from './company-progression-validation';
 import { CONNECTED_COMPANY_CONTENT_VERSION, containsConnectedCompanyFeatures } from './connected-company-version';
+import { containsEvidenceResearchFeatures } from './evidence-research-version';
+import { assertWorkloadEvaluationState } from './workload-evaluation-validation';
+import { assertCalibratedRoutingState } from './calibrated-routing-validation';
 import { assertSystemsBriefsState } from './systems-brief-validation';
 import { AI_SYSTEMS_CONTENT_VERSION, containsAISystemsFeatures } from './ai-systems-version';
 import { GAMEPLAY_POLISH_CONTENT_VERSION, containsGameplayPolishFeatures } from './gameplay-polish-version';
@@ -75,6 +79,7 @@ export function assertSerializableStateValue(v: unknown, depth = 0): void {
 export function validateState(state: GameState, content: GameContent): Rejection[] {
   try {
     record(state, 'State'); assertSerializableStateValue(state);
+    if (content.version !== CONNECTED_COMPANY_CONTENT_VERSION && containsEvidenceResearchFeatures(state)) fail('Workload evaluation and calibrated routing were unavailable in this historical build.');
     if (content.version !== CONNECTED_COMPANY_CONTENT_VERSION && containsConnectedCompanyFeatures(state)) fail('Connected Company records were unavailable in this historical build.');
     if (![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsAISystemsFeatures(state)) fail('AI Systems records were unavailable in this historical build.');
     if (![GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version) && containsGameplayPolishFeatures(state)) fail('Specialist commissions and varied campaign schedules were unavailable in this historical build.');
@@ -186,12 +191,14 @@ export function validateState(state: GameState, content: GameContent): Rejection
     } else if (state.week > 0) fail('A settled week needs its report.');
     assertWave1State(state, content);
     assertWave2LabState(state, content);
+    assertWorkloadEvaluationState(state, content);
     assertAdvancedSkillsState(state);
     assertModelResearchState(state);
     assertDevelopmentPlansState(state, content);
     assertModelChallengesState(state, content);
     assertMarketDynamicsState(state);
     validateStrategicVarietyState(state);
+    assertRivalDealsState(state, content);
     assertWave2InfrastructureState(state, content);
     assertWave2MarketState(state, content);
     assertWave3AgentsState(state, content);
@@ -201,6 +208,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
     validateCompanyProgressionState(state, content);
     assertWave4HardwareState(state, content);
     assertWave4ResearchState(state, content);
+    assertCalibratedRoutingState(state);
     assertWave8RetrofitsState(state, content);
     assertWave28FacilityState(state, content);
     assertWave8RackRelocations(state, content);

@@ -58,8 +58,9 @@ test('developer and business handoffs keep existing offers visible, preselect th
 test('client progress shows earned demand access and the full repeat commitment before acceptance', () => {
   const game = published(), before = canonicalStateHash(game);
   const html = renderToStaticMarkup(<SystemsBriefsPanel game={game} canAct onQueue={noAction} />);
-  assert.match(html, /aria-label="Client relationships"/);
-  assert.match(plain(html), /Repeat client/); assert.match(plain(html), /12% acquisition weight/);
+  const relationships = renderToStaticMarkup(<SystemsBriefsPanel game={game} canAct onQueue={noAction} view="relationships" />);
+  assert.match(relationships, /aria-label="Client relationships"/);
+  assert.match(plain(relationships), /Repeat client/); assert.match(plain(relationships), /12% acquisition weight/);
   assert.match(plain(html), /3 consecutive delivery weeks/); assert.match(plain(html), /repeat commitment/);
   assert.equal(canonicalStateHash(game), before);
 });

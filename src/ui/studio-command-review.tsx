@@ -14,7 +14,7 @@ import { getStudioManagementReview } from './studio-management-review';
 import { StudioDecisionLayout } from './studio-decision-layout';
 import { getStudioCommandReviewReason } from './studio-command-flow';
 import { RESOURCE_SCALE } from '../contracts/types';
-import { staffDisplayName, careerOutput, careerSalary, STAFF_CAREER_PATHS } from '../modules/staff-careers';
+import { staffDisplayName, careerOutput, careerSalary, getEmployeeTeamSpecialty, STAFF_CAREER_PATHS, teamOutput, teamSalary, teamSpecialtyForecast, TEAM_SPECIALTIES } from '../modules/staff-careers';
 import { formatWorkPoints, getEmployeeWorkOutput, getStaffPotentialOutput, WORK_POINT_LABELS } from '../modules/workforce-points';
 
 export interface StudioCommandReviewProps {
@@ -99,21 +99,35 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     if (payload.productKind === 'developer-api') managementNotes.push('This sample bill sets your input and output token prices. Customers pay for tokens you process; reasoning tokens use the output price. You earn nothing from requests you cannot serve.');
   } else if (payload.kind === 'hire_staff') {
     const role = CONTENT.staff.find(item => item.id === payload.role);
+    const team = getEmployeeTeamSpecialty(game, { companyId: game.playerCompanyId, role: payload.role });
     if (role) summary.push({ label: 'Role', value: role.name },
       { label: 'Recruitment', value: formatMoney(role.recruitmentCents) },
-      { label: 'Weekly pay', value: formatMoney(role.weeklyCents) + ' / week from Week ' + (game.week + 1) },
+      { label: 'Weekly pay', value: formatMoney(teamSalary(role.weeklyCents, team)) + ' / week from Week ' + (game.week + 1) },
       { label: 'Onboarding', value: role.onboardingWeeks + ' weeks; ready in Week ' + (game.week + 1 + role.onboardingWeeks) },
-      { label: 'Weekly output after onboarding', value: Object.entries(getStaffPotentialOutput(role.id)).filter(([, amount]) => amount > 0).map(([id, amount]) => `${formatWorkPoints(amount)} ${WORK_POINT_LABELS[id as typeof role.id]}`).join(' · ') + ' points / week' });
+      { label: 'Weekly output after onboarding', value: Object.entries(teamOutput(getStaffPotentialOutput(role.id), team)).filter(([, amount]) => amount > 0).map(([id, amount]) => `${formatWorkPoints(amount)} ${WORK_POINT_LABELS[id as typeof role.id]}`).join(' · ') + ' points / week' });
   } else if (payload.kind === 'specialize_staff') {
     const member = game.slices.company.staff[payload.staffId];
     if (member?.companyId === game.playerCompanyId) {
       const path = STAFF_CAREER_PATHS[member.role][payload.specialty];
       const definition = CONTENT.staff.find(item => item.id === member.role)!;
-      const current = careerOutput(member)[path.role];
-      const planned = member.career ? careerOutput({ ...member, career: { ...member.career, specialty: payload.specialty } })[path.role] : current;
+      const team = getEmployeeTeamSpecialty(game, member);
+      const current = careerOutput(member, member.career?.experience, team)[path.role];
+      const planned = member.career ? careerOutput({ ...member, career: { ...member.career, specialty: payload.specialty } }, member.career.experience, team)[path.role] : current;
       summary.push({ label: 'Employee', value: staffDisplayName(member) + ' · ' + definition.name }, { label: 'Permanent specialty', value: path.name },
         { label: WORK_POINT_LABELS[path.role] + ' points per week', value: formatWorkPoints(current) + ' → ' + formatWorkPoints(planned) },
-        { label: 'Weekly pay', value: formatMoney(careerSalary(member, definition.weeklyCents)) });
+        { label: 'Weekly pay', value: formatMoney(careerSalary(member, definition.weeklyCents, team)) });
+    }
+  } else if (payload.kind === 'specialize_team') {
+    const role = CONTENT.staff.find(item => item.id === payload.role);
+    if (role) {
+      const active = getEmployeeTeamSpecialty(game, { companyId: game.playerCompanyId, role: role.id });
+      const current = teamSpecialtyForecast(game, role.id, role.weeklyCents, active);
+      const planned = teamSpecialtyForecast(game, role.id, role.weeklyCents, payload.path);
+      summary.push({ label: 'Team', value: WORK_POINT_LABELS[role.id] },
+        { label: 'Permanent specialization', value: TEAM_SPECIALTIES[payload.path].title },
+        { label: 'Weekly points', value: formatWorkPoints(current.output) + ' → ' + formatWorkPoints(planned.output) },
+        { label: 'Weekly payroll', value: formatMoney(current.payroll) + ' → ' + formatMoney(planned.payroll) },
+        { label: 'Starts', value: 'Week ' + (game.week + 1) });
     }
   } else if (payload.kind === 'set_staff_allocation') {
     const member = game.slices.company.staff[payload.staffId];
@@ -133,7 +147,7 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
       }
       if (own.readyWeek > game.week) summary.push({ label: 'Points available now', value: '0 during onboarding' });
     }
-    if (role && own) summary.push({ label: 'Weekly pay', value: formatMoney(careerSalary(own, role.weeklyCents)) + ' / week, even when idle' });
+    if (role && own) summary.push({ label: 'Weekly pay', value: formatMoney(careerSalary(own, role.weeklyCents, getEmployeeTeamSpecialty(game, own))) + ' / week, even when idle' });
   } else if (payload.kind === 'assign_founder') {
     const current = game.slices.company.founderAssignments[game.playerCompanyId];
     for (const role of CONTENT.staff) {

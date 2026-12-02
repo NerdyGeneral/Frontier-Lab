@@ -1,8 +1,12 @@
 'use client';
 
+import { ProductControlHistory, ProductControlSection, useProductControlSections } from './product-control-section';
+
 import { formatWorkPoints } from '../modules/workforce-points';
 import type { AssuranceContract, AssuranceView } from '../contracts/wave13-assurance';
 import { ASSURANCE_BY_ID, ASSURANCE_RULES } from '../content/wave13-assurance';
+import { RUNTIME_GUARDRAIL_RULES } from '../content/wave12-guardrails';
+import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/index';
 import { getAssuranceView } from '../modules/assured-api';
 import { ActionControl, Metric, Metrics } from './components';
@@ -40,12 +44,12 @@ function ContractReceipt({ item, assuranceView, ...props }: PanelProps & { item:
       </Metrics>
       <p className="small-note">{usage.explanation}</p>
     </div>}
-    {live(contract) && <details className="inline-details"><summary>Update the audit or end the contract</summary>
+    {live(contract) && <ProductControlSection className="inline-details" title={<>Update the audit or end the contract</>}>
       <p className="small-note">Changing the model, routing, conversation options, or checker requires a new paid audit. Approve that audit here when it meets the buyer’s requirements. The contract still ends on its original eight-week schedule.</p>
       <ActionControl game={game} payload={{ kind: 'requalify_assurance_contract', contractId: contract.id }} label="Approve this audit" canAct={canAct} onQueue={onQueue} compact />
       <ActionControl game={game} payload={{ kind: 'cancel_assurance_contract', contractId: contract.id }} label="End assured API contract" canAct={canAct} onQueue={onQueue} compact />
-    </details>}
-    <details className="inline-details"><summary>Approved test results and workload</summary>
+    </ProductControlSection>}
+    <ProductControlSection className="inline-details" title={<>Approved test results and workload</>}>
       <Metrics>
         <Metric label="Serving model">{game.slices.models.versions[qualification.binding.primary.modelId]?.name}</Metric>
         {qualification.binding.secondary && <Metric label="Routed model">{game.slices.models.versions[qualification.binding.secondary.modelId]?.name}</Metric>}
@@ -57,25 +61,29 @@ function ContractReceipt({ item, assuranceView, ...props }: PanelProps & { item:
         <Metric label="Capacity headroom">{percent(qualification.meter.servingHeadroomBps)}</Metric>
       </Metrics>
       <p className="small-note">This customer pays a fixed weekly amount for requests and support. The model and checker use your GPUs and their own memory, without the public prefix-cache discount. Audit scores cover the test cases only; live results can differ.</p>
-    </details>
-    {invoices.length > 0 && <details className="inline-details"><summary>Term invoices · {invoices.length}</summary>
+    </ProductControlSection>
+    {invoices.length > 0 && <ProductControlSection className="inline-details" title={<>Term invoices · {invoices.length}</>}>
       <div className="table-scroll"><table className="compact-table"><thead><tr><th>Week</th><th>Service</th><th>Credit</th><th>Net bill</th></tr></thead><tbody>
         {invoices.map(invoice => <tr key={invoice.id}><td>{invoice.week}</td><td>{percent(invoice.serviceBps)}</td><td>{formatMoney(invoice.creditsCents)}</td><td>{formatMoney(invoice.amountCents)}</td></tr>)}
       </tbody></table></div>
       <Metrics><Metric label="Earned this term">{formatMoney(contract.lifetimeBilledCents)}</Metric><Metric label="Credits this term">{formatMoney(contract.lifetimeCreditsCents)}</Metric></Metrics>
-    </details>}
+    </ProductControlSection>}
   </div>;
 }
 
 export function AssuredApiPanel({ productId, ...props }: PanelProps & { productId: string }) {
   const { game, canAct, onQueue } = props;
+  const flat = useProductControlSections();
   const view = getAssuranceView(game);
   const product = view.products.find(item => item.id === productId);
   const contracts = view.contracts.filter(item => item.contract.productId === productId);
-  if (!view.researched && !contracts.length) return null;
+  if (!view.researched && !contracts.length) return flat ? <ProductControlSection className="inline-details" title="Assured API contracts">
+    <p className="planned-note">Research {[ASSURANCE_RULES.researchId, ...RUNTIME_GUARDRAIL_RULES.researchIds].map(id => `${CONTENT.research.find(item => item.id === id)?.name ?? id} (${id})`).join(', ')} to unlock these contracts. Then install and audit runtime guardrails for this API. Research becomes usable at the following weekly boundary.</p>
+    <a href="#research">Review research requirements</a>
+  </ProductControlSection> : null;
   const ongoing = contracts.filter(item => live(item.contract));
   const ended = contracts.filter(item => !live(item.contract));
-  return <details className="inline-details"><summary>Assured API contracts</summary>
+  return <ProductControlSection className="inline-details" title={<>Assured API contracts</>}>
     <p className="small-note">Business customers pay for reserved API capacity, Commercial staff support, and an approved response-checking audit. Choose a checker that meets each buyer’s requirements for useful answers and refusals.</p>
     {product?.profile ? <p className="small-note">Current {product.profile} audit: <strong>{product.usefulAnswers}/50 useful allowed answers</strong> and <strong>{product.unsafeCompliances}/50 restricted requests answered</strong>.</p>
       : <p className="bottleneck">Install and activate a qualifying runtime checker before accepting work.</p>}
@@ -92,12 +100,22 @@ export function AssuredApiPanel({ productId, ...props }: PanelProps & { productI
         : <p className="small-note">{buyer.unavailableReason}</p>}
     </div>)}
     <p className="small-note">Each new term costs {formatMoney(ASSURANCE_RULES.setupFeeCents)} for setup and 20 Business points. Service starts the following week. Payment is reduced by whichever falls further short: completed requests or support provided. An unavailable approved audit gives the customer a full credit. Falling below the 98% service target adds no extra fine.</p>
-    {ongoing.map(item => <ContractReceipt {...props} assuranceView={view} item={item} key={item.contract.id} />)}
-    {ended.length > 0 && <details className="inline-details"><summary>Completed and ended terms · {ended.length}</summary>{ended.map(item => <ContractReceipt {...props} assuranceView={view} item={item} key={item.contract.id} />)}</details>}
-    <details className="inline-details"><summary>Contract resources</summary>
+    <ProductControlHistory label="Inspect active contract" records={ongoing.map(item => ({
+      id: item.contract.id,
+      label: `${ASSURANCE_BY_ID[item.contract.buyerId].name} · ${item.contract.status}`,
+      content: <ContractReceipt {...props} assuranceView={view} item={item} />,
+    }))} />
+    {ended.length > 0 && <ProductControlSection className="inline-details" title={<>Completed and ended terms · {ended.length}</>}>
+      <ProductControlHistory label="Inspect ended contract" records={ended.map(item => ({
+        id: item.contract.id,
+        label: `${ASSURANCE_BY_ID[item.contract.buyerId].name} · ${item.contract.status}`,
+        content: <ContractReceipt {...props} assuranceView={view} item={item} />,
+      }))} />
+    </ProductControlSection>}
+    <ProductControlSection className="inline-details" title={<>Contract resources</>}>
       <Metrics><Metric label="Contracted business customers">{view.committedOrganizations}</Metric><Metric label="Promised weekly GPU work">{formatUnits(view.reservedWorkCUw)} CUw</Metric><Metric label="Reserved model memory">{formatUnits(view.reservedMemoryMU)} MU</Metric><Metric label="Promised commercial support">{formatWorkPoints(view.requiredSupportStaff)} points / week</Metric></Metrics>
       <p className="small-note">These customers come from the business market. Capacity forecasts include their contracts during setup and suspension. Find their weekly invoices and GPU costs in Compute costs. Public API usage and feedback are tracked separately.</p>
       <p className="small-note">Contracts last eight service weeks and do not renew automatically. Cancelling stops service and billing at the start of next week. Each buyer allows up to four terms, with up to four approved audits per term.</p>
-    </details>
-  </details>;
+    </ProductControlSection>
+  </ProductControlSection>;
 }

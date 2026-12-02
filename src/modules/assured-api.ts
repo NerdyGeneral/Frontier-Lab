@@ -21,6 +21,7 @@ import { requestMeter } from './product-models';
 import { aiSystemSessionMemory } from './ai-systems';
 import { policyReleaseRejection } from './policy-holdouts';
 import { activeRuntimeGuardrail, runtimeGuardrailAudit, runtimeGuardrailResearchReady } from './runtime-guardrails';
+import { measureCapturedCalibration } from './calibrated-routing';
 
 export { ASSURANCE_COMMANDS };
 const records = (products: Readonly<ProductsSlice>): AssuranceContract[] => Object.values(products.assuranceContracts ?? {});
@@ -43,7 +44,8 @@ export function assuranceMeter(state: Readonly<GameState>, binding: RuntimeGuard
   const secondary = binding.secondary ? state.slices.models.versions[binding.secondary.modelId] : null;
   if (secondary && secondary.architecture !== primary.architecture) throw new Error('Assured API routes require compatible model architectures.');
   const secondaryWork = secondary ? requestMeter(secondary, binding.features).work : 0;
-  const baseWork = secondary ? checkedAdd(mulDiv(primaryMeter.work, 10000 - binding.secondaryShareBps, 10000), mulDiv(secondaryWork, binding.secondaryShareBps, 10000)) + ROUTING.overheadPerRequest : primaryMeter.work;
+  const baseWork = binding.calibratedRouting ? measureCapturedCalibration(state, binding.calibratedRouting).measurements.modelWorkPerRequest + ROUTING.overheadPerRequest
+    : secondary ? checkedAdd(mulDiv(primaryMeter.work, 10000 - binding.secondaryShareBps, 10000), mulDiv(secondaryWork, binding.secondaryShareBps, 10000)) + ROUTING.overheadPerRequest : primaryMeter.work;
   const checker = RUNTIME_GUARDRAIL_PROFILES[profile];
   return { inputTokensPerRequest: primaryMeter.inputTokens, outputTokensPerRequest: primaryMeter.outputTokens,
     internalTokensPerRequest: primaryMeter.internalTokens, workPerRequestCUw: checkedAdd(baseWork, checker.workPerRequestCUw),

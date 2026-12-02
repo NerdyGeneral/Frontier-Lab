@@ -16,6 +16,7 @@ import { behaviorMeter, eligibleModel, executionErrorBps, requestMeter, segmentF
 import { releaseGuardrailConfiguration } from './runtime-guardrails';
 import { productRoutingPolicy } from './product-strategy';
 import { getProductWorkloadMeasure, workloadErrorBps } from './product-workloads';
+import { installedRoutingMode, routingWorkloadContext } from './calibrated-routing';
 
 export const RELEASE_REHEARSAL_COMMANDS = ['start_release_rehearsal', 'set_release_rehearsal_paused'] as const;
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -41,9 +42,10 @@ export function releaseConfiguration(state: Readonly<GameState>, productId: stri
     allowance: state.slices.products.contracts[product.contractId].allowance,
     retrieval: retrieval?.status === 'active' ? { id: retrieval.id, packetId: retrieval.evidence.packetId, readyWeek: retrieval.readyWeek } : null,
     efficiency: Object.values(state.slices.products.efficiencyInstalls ?? {}).filter(item => item.productId === productId
-      && item.status === 'active' && item.modelId === modelId).map(item => ({ id: item.id, kind: item.kind,
+      && item.status === 'active' && (item.modelId === modelId || item.kind === 'routing' && installedRoutingMode(item) === 'calibrated')).map(item => ({ id: item.id, kind: item.kind,
       modelId: item.modelId, secondaryModelId: item.secondaryModelId ?? null, retrievalId: item.retrievalId ?? null,
       ...(item.kind === 'routing' && (item.routingProtocol === 2 || product.strategy) ? { routingProtocol: 2 as const } : {}),
+      ...(item.calibration ? { calibration: structuredClone(item.calibration), routingMode: installedRoutingMode(item), calibrationContext: routingWorkloadContext(state, product) } : {}),
       evidencePacketId: item.evidencePacketId ?? null, enabled: item.enabled, readyWeek: item.readyWeek })).sort((a, b) => a.id.localeCompare(b.id)) };
 }
 

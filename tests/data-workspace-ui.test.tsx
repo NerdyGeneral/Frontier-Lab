@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import * as React from 'react';
+import type { ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import type { CommandPayload, GameState } from '../src/contracts/types';
+import { CONTENT } from '../src/content/catalog';
+import { DATA_CATALOG } from '../src/content/wave2-lab';
+import { advanceWeek, canonicalStateHash, createInitialState, getGameView, submitCommand } from '../src/core/index';
+import { getUiCommandPreview } from '../src/ui/command-preview';
+import { DataPanel } from '../src/ui/data-workspace';
+import type { StudioDataSelection } from '../src/ui/studio-interaction-context';
+import { StudioDataSelectionProvider } from '../src/ui/studio-interaction-context';
+
+type Element = ReactElement<Record<string, unknown>>;
+type Component = (props: Record<string, unknown>) => unknown;
+const noAction = () => assert.fail('Inspection must not submit a game command.');
+function elements(node: unknown): Element[] { if (Array.isArray(node)) return node.flatMap(elements); if (!React.isValidElement(node)) return []; const element = node as Element; return [element, ...elements(element.props.children)]; }
+function name(element: Element) { return typeof element.type === 'function' ? element.type.name : element.type; }
+function find(node: unknown, predicate: (element: Element) => boolean) { const found = elements(node).find(predicate); assert.ok(found, 'Expected a production data control'); return found; }
+function invoke(callback: unknown, ...args: unknown[]) { assert.equal(typeof callback, 'function'); return Reflect.apply(callback as (...args: unknown[]) => unknown, undefined, args); }
+function child(node: unknown, component: string) { const item = find(node, element => name(element) === component); return (item.type as Component)(item.props); }
+function tab(node: unknown, label: string, value: string) { invoke(find(node, element => name(element) === 'WorkspaceTabs' && element.props.label === label).props.onChange, value); }
+function search(node: unknown, value: string) { invoke(find(node, element => element.type === 'input' && element.props.type === 'search').props.onChange, { target: { value } }); }
+function choose(node: unknown, id: string) { invoke(find(node, element => element.props['data-data-choice'] === id).props.onClick); }
+function markup(node: unknown) { return renderToStaticMarkup(node as React.ReactNode); }
+function selected(node: unknown) { return child(node, elements(node).some(element => name(element) === 'SelectedPacket') ? 'SelectedPacket' : 'SelectedCatalogItem'); }
+function action(node: unknown) { const body = elements(node).some(element => name(element) === 'PacketAction') ? child(node, 'PacketAction') : node; return find(body, element => name(element) === 'ActionControl'); }
+function improve(node: unknown, value: string) { invoke(find(child(selected(node), 'QualityTools'), element => element.type === 'select').props.onChange, { target: { value } }); }
+
+// Adapt only the production hook owner's retained frame and navigation input.
+// All selectors, view handlers and engine-backed action quotes stay real.
+function retainedData(initialGame: GameState, initialIntent: StudioDataSelection | null = null) {
+  let game = initialGame, intent = initialIntent, index = 0, changed = false;
+  const slots: unknown[] = [];
+  const hooks = { ...React, useEffect: () => undefined, useRef: (initial: unknown) => hooks.useState(() => ({ current: initial }))[0], useState: (initial: unknown): [unknown, (value: unknown) => void] => {
+    const slot = index++; if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? initial() : initial;
+    return [slots[slot], (value: unknown) => { const next = typeof value === 'function' ? value(slots[slot]) : value; if (!Object.is(next, slots[slot])) { slots[slot] = next; changed = true; } }];
+  } };
+  const file = new URL('../src/ui/data-workspace.tsx', import.meta.url), require = createRequire(file);
+  const source = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+  const module = { exports: {} as { DataPanel?: Component } };
+  new Function('require', 'module', 'exports', source)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context' ? { useStudioDataSelection: () => intent, useStudioTaskActions: () => null } : require(id), module, module.exports);
+  return { game: (next: GameState) => { game = next; }, intent: (next: StudioDataSelection) => { intent = next; }, render: () => {
+    for (let pass = 0; pass < 15; pass++) { index = 0; changed = false; const body = module.exports.DataPanel!({ game, view: getGameView(game), canAct: true, onQueue: noAction }); if (!changed) return body; }
+    assert.fail('One-shot data navigation must settle.');
+  } };
+}
+
+function populated() {
+  const game = createInitialState();
+  // UI-only library rows use the real catalog shapes; these are never submitted
+  // as fabricated purchase receipts or used to prove paid gameplay.
+  for (const item of DATA_CATALOG) game.slices.data.packets['display-' + item.id] = { ...structuredClone(item), id: 'display-' + item.id, catalogId: item.id, companyId: game.playerCompanyId, sourceIds: [item.id], prepared: true, readyUnits: item.rawUnits };
+  return game;
+}
+
+test('catalog and library are bounded, flat, and preserve every source across their pages', () => {
+  const opening = markup(retainedData(createInitialState()).render());
+  assert.doesNotMatch(opening, /aria-label="(?:Previous|Next) library datasets"/);
+  assert.match(opening, /1 result/);
+  const game = populated(), before = canonicalStateHash(game), ui = retainedData(game);
+  for (const area of ['library', 'catalog']) {
+    let body = ui.render(); tab(body, 'Data workspace', area); body = ui.render();
+    const seen = new Set<string>();
+    for (;;) {
+      const choices = elements(body).filter(element => element.props['data-data-choice']);
+      assert.ok(choices.length <= 4); choices.forEach(element => seen.add(element.props['data-data-choice'] as string));
+      const html = markup(body); assert.doesNotMatch(html, /<details\b|<summary\b|aria-expanded=/);
+      assert.equal([...html.matchAll(/data-selected-(?:packet|catalog)="/g)].length, 1);
+      const pager = child(body, 'DataPager'), next = find(pager, element => element.type === 'button' && String(element.props['aria-label']).startsWith('Next '));
+      if (next.props.disabled) break; invoke(next.props.onClick); body = ui.render();
+    }
+    assert.deepEqual([...seen].sort(), (area === 'catalog' ? DATA_CATALOG.map(item => item.id) : Object.values(game.slices.data.packets).filter(item => item.companyId === game.playerCompanyId || item.id === CONTENT.starterData.id).map(item => item.id)).sort());
+  }
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('catalog search, page and exact acquisition survive switching areas and a fresh game state', () => {
+  const game = createInitialState(), ui = retainedData(game, { intentId: 1, view: 'catalog' });
+  let body = ui.render(); search(body, '  reasoning  '); body = ui.render(); choose(body, 'advanced-reasoning-1');
+  body = ui.render(); const payload = action(selected(body)).props.payload as CommandPayload;
+  assert.deepEqual(payload, { kind: 'buy_data', catalogId: 'advanced-reasoning-1' });
+  assert.equal([...markup(body).matchAll(/data-skill="/g)].length, 7);
+  assert.match(markup(body), /data-skill="reasoning"><dt>Reasoning<\/dt><dd>100%/);
+  assert.match(markup(body), /Source permissions/);
+  assert.doesNotMatch(markup(body), /Catalog source details|Core skills|Advanced skills/);
+  search(body, 'no matching source'); body = ui.render();
+  assert.match(markup(body), /Selected item kept in view outside this search/);
+  assert.deepEqual(action(selected(body)).props.payload, payload);
+  tab(body, 'Data workspace', 'library'); body = ui.render(); tab(body, 'Data workspace', 'catalog');
+  const advanced = advanceWeek(game, CONTENT); assert.ok(advanced.accepted); ui.game(advanced.state); body = ui.render();
+  assert.equal(find(body, element => element.type === 'input').props.value, 'no matching source');
+  assert.equal(find(body, element => name(element) === 'SelectedCatalogItem').props.item && (find(body, element => name(element) === 'SelectedCatalogItem').props.item as { id: string }).id, 'advanced-reasoning-1');
+  assert.match(markup(body), /data-skill="reasoning"><dt>Reasoning<\/dt><dd>100%/);
+  search(body, ''); body = ui.render(); invoke(find(child(body, 'DataPager'), element => element.props['aria-label'] === 'Next catalog datasets').props.onClick);
+  body = ui.render(); tab(body, 'Data workspace', 'library'); body = ui.render(); tab(body, 'Data workspace', 'catalog'); body = ui.render();
+  assert.equal(find(body, element => name(element) === 'DataPager').props.page, 1);
+  assert.deepEqual(action(selected(body)).props.payload, payload);
+});
+
+test('one-shot exact dataset navigation never substitutes a missing or foreign packet and retains per-item quality choices', () => {
+  const game = populated(), ui = retainedData(game, { intentId: 1, packetId: 'display-specialist-coding-1' });
+  let body = ui.render(); tab(selected(body), 'Dataset details', 'quality'); body = ui.render();
+  improve(body, 'deduplication'); body = ui.render();
+  const originalSelection = find(body, element => name(element) === 'SelectedPacket').props.selection;
+  choose(body, CONTENT.starterData.id); body = ui.render();
+  assert.equal((find(body, element => name(element) === 'SelectedPacket').props.packet as { id: string }).id, CONTENT.starterData.id);
+  search(body, 'coding'); body = ui.render(); choose(body, 'display-specialist-coding-1'); body = ui.render();
+  assert.deepEqual(find(body, element => name(element) === 'SelectedPacket').props.selection, originalSelection);
+  game.slices.data.packets.foreign = { ...structuredClone(CONTENT.starterData), id: 'foreign', name: 'Private foreign packet', companyId: 'another-company' };
+  for (const id of ['missing', 'foreign']) {
+    ui.intent({ intentId: id === 'missing' ? 2 : 3, packetId: id }); body = ui.render();
+    const html = markup(body); assert.match(html, /This dataset is unavailable/);
+    assert.doesNotMatch(html, /data-selected-packet|data-studio-review="prepare_data"|Private foreign packet/);
+  }
+});
+
+test('flat quality tasks retain authoritative curation, installation, cleanup and preparation gates', () => {
+  const game = populated(), packetId = 'display-specialist-coding-1', ui = retainedData(game, { intentId: 1, packetId });
+  let body = ui.render(); tab(selected(body), 'Dataset details', 'quality'); body = ui.render();
+  const curate = action(selected(body)); assert.deepEqual(curate.props.payload, { kind: 'curate_data', packetId });
+  const quote = getUiCommandPreview(game, curate.props.payload as CommandPayload, CONTENT);
+  assert.equal(quote.accepted, false); assert.ok(markup(body).includes(quote.reason!.message));
+  improve(body, 'deduplication'); body = ui.render();
+  assert.deepEqual(action(selected(body)).props.payload, { kind: 'start_system_rollout', method: 'deduplication' });
+  assert.match(markup(body), /Future training-work saving/); assert.match(markup(body), /Open research pathways/);
+  assert.doesNotMatch(markup(body), /<details\b|<summary\b/);
+  const discovered = structuredClone(game); discovered.slices.research.completedByCompany[game.playerCompanyId].push('R2A'); ui.game(discovered); body = ui.render();
+  const installQuote = getUiCommandPreview(discovered, action(selected(body)).props.payload as CommandPayload, CONTENT);
+  assert.equal(installQuote.accepted, true); assert.ok(markup(body).includes(installQuote.summary));
+  tab(selected(body), 'Dataset details', 'sources'); body = ui.render();
+  assert.match(markup(body), /Hosted use/); assert.match(markup(body), /Weight distribution/); assert.match(markup(body), /Feedback reuse/);
+});
+
+test('dataset Details presents all seven exact skill coverages with three task views and no inner navigation', () => {
+  const game = createInitialState(), ui = retainedData(game), body = ui.render(), item = selected(body);
+  const tabs = find(item, element => name(element) === 'WorkspaceTabs');
+  assert.deepEqual(tabs.props.items, [{ id: 'overview', label: 'Details' }, { id: 'quality', label: 'Improve' }, { id: 'sources', label: 'Sources' }]);
+  const html = markup(body), packet = game.slices.data.packets[CONTENT.starterData.id];
+  const skills = { ...packet.coverageBps, reasoning: packet.advancedCoverageBps?.reasoning ?? 0, longContext: packet.advancedCoverageBps?.longContext ?? 0, multimodal: packet.advancedCoverageBps?.multimodal ?? 0 };
+  assert.equal([...html.matchAll(/data-skill="/g)].length, 7);
+  for (const [domain, value] of Object.entries(skills)) assert.match(html, new RegExp('data-skill="' + domain + '"><dt>[^<]+</dt><dd>' + value / 100 + '%'));
+  assert.match(html, /not a trained model score/);
+  assert.doesNotMatch(html, /Core skills|Advanced skills|data-skills-tab/);
+  assert.equal([...html.matchAll(/role="tablist"/g)].length, 2);
+  for (const [panel] of html.matchAll(/<div\b[^>]*role="tabpanel"[^>]*>/g)) assert.match(panel, /tabindex="0"/);
+});
+
+test('Sources keeps permissions beside paged exact lineage and retains its page across tasks and datasets', () => {
+  const game = createInitialState(), packetId = 'display-combined-source';
+  const sourceIds = DATA_CATALOG.slice(0, 7).map(item => item.id).sort();
+  // An authored display fixture exercises source selection, not paid acquisition.
+  game.slices.data.packets[packetId] = { ...structuredClone(CONTENT.starterData), id: packetId, name: 'Combined source display', companyId: game.playerCompanyId, sourceIds, prepared: true, readyUnits: CONTENT.starterData.rawUnits };
+  const before = canonicalStateHash(game), ui = retainedData(game, { intentId: 1, packetId });
+  let body = ui.render(); tab(selected(body), 'Dataset details', 'sources'); body = ui.render();
+  const seen = new Set<string>();
+  for (;;) {
+    const sources = child(selected(body), 'PacketSources');
+    const ids = elements(sources).filter(element => element.props['data-source-id']).map(element => element.props['data-source-id'] as string);
+    assert.ok(ids.length <= 3); ids.forEach(id => seen.add(id));
+    const html = markup(sources);
+    assert.match(html, /Hosted use/); assert.match(html, /Weight distribution/); assert.match(html, /Feedback reuse/);
+    assert.doesNotMatch(html, /role="tablist"|<details\b/);
+    const next = find(child(sources, 'DataPager'), element => element.props['aria-label'] === 'Next data sources');
+    if (next.props.disabled) break;
+    invoke(next.props.onClick); body = ui.render();
+  }
+  assert.deepEqual([...seen], sourceIds);
+  tab(selected(body), 'Dataset details', 'quality'); body = ui.render(); improve(body, 'deduplication'); body = ui.render();
+  tab(selected(body), 'Dataset details', 'overview'); body = ui.render();
+  choose(body, CONTENT.starterData.id); body = ui.render(); choose(body, packetId); body = ui.render();
+  tab(body, 'Data workspace', 'catalog'); body = ui.render(); tab(body, 'Data workspace', 'library'); body = ui.render();
+  tab(selected(body), 'Dataset details', 'sources'); body = ui.render();
+  assert.deepEqual(find(body, element => name(element) === 'SelectedPacket').props.selection, { detail: 'sources', quality: 'deduplication', sourcePage: 2 });
+  assert.deepEqual(elements(child(selected(body), 'PacketSources')).filter(element => element.props['data-source-id']).map(element => element.props['data-source-id']), [sourceIds[6]]);
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('queued and running preparation keep one validated current action plus real progress and staffing blockers', () => {
+  const opening = createInitialState(); opening.slices.company.founderAssignments[opening.playerCompanyId].data = 0;
+  const queued = submitCommand(opening, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'data-workspace-pausing'); assert.ok(queued.accepted);
+  const ui = retainedData(queued.state); let body = ui.render(), html = markup(body);
+  assert.match(html, /Queued for Week 1/); assert.match(html, /Waiting for Data points/);
+  const advanced = advanceWeek(queued.state, CONTENT); assert.ok(advanced.accepted); ui.game(advanced.state); body = ui.render(); html = markup(body);
+  assert.equal([...html.matchAll(/data-studio-review="/g)].length, 1);
+  const currentAction = action(selected(body)).props.payload as CommandPayload;
+  assert.equal(currentAction.kind, 'set_job_paused'); assert.equal(getUiCommandPreview(advanced.state, currentAction, CONTENT).accepted, true);
+  assert.match(html, /0 of 40 Data points complete/); assert.match(html, /This project needs Data points to continue/);
+  const paused = submitCommand(advanced.state, currentAction, CONTENT, 'data-workspace-pause'); assert.ok(paused.accepted);
+  const next = advanceWeek(paused.state, CONTENT); assert.ok(next.accepted); ui.game(next.state); body = ui.render();
+  assert.match(markup(body), /Preparation paused/); assert.match(markup(body), /Resume data preparation/);
+});
+
+test('observers can inspect without actions; unaffordable purchases preserve exact rejection and keyboard navigation', () => {
+  const game = createInitialState(); game.slices.company.companies[game.playerCompanyId].cashCents = 0;
+  const before = canonicalStateHash(game), html = renderToStaticMarkup(<StudioDataSelectionProvider value={{ intentId: 1, view: 'catalog' }}><DataPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} /></StudioDataSelectionProvider>);
+  for (const [button] of html.matchAll(/<button\b[^>]*data-studio-review="[^"]+"[^>]*>/g)) assert.match(button, /disabled=""/);
+  for (const [button] of html.matchAll(/<button\b[^>]*role="tab"[^>]*>/g)) assert.doesNotMatch(button, /disabled=""/);
+  const quote = getUiCommandPreview(game, { kind: 'buy_data', catalogId: DATA_CATALOG[0].id }, CONTENT); assert.equal(quote.accepted, false); assert.ok(html.includes(quote.reason!.message));
+  const ui = retainedData(game), body = ui.render(), tabs = child(body, 'WorkspaceTabs'), first = elements(tabs).find(item => item.type === 'button')!, focused: number[] = [];
+  invoke(first.props.onKeyDown, { key: 'End', preventDefault() {}, currentTarget: { parentElement: { querySelectorAll: () => [0, 1].map(index => ({ focus: () => focused.push(index) })) } } });
+  assert.deepEqual(focused, [1]); assert.ok(elements(ui.render()).some(item => name(item) === 'SelectedCatalogItem'));
+  assert.equal(canonicalStateHash(game), before);
+});

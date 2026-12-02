@@ -8,7 +8,8 @@ import type { FacilityPoolSpecialization, FacilitySpecialization, FacilitySpecia
 import { freezeDeep } from '../core/canonical';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
-import { getComputePools, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, getRackCapacity, getSiteEnvelope, hasFastFabric, poolSupportsWorkload } from './compute-pools';
+import { getComputePools, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, getRackCapacity, getSiteEnvelope, getSiteOperatingStaff, hasFastFabric, poolSupportsWorkload } from './compute-pools';
+import { getRegionalSiteTerms } from '../content/facility-regions';
 
 export const FACILITY_SPECIALIZATION_COMMANDS = ['start_facility_specialization', 'set_facility_specialization_paused'] as const;
 export const facilitySpecializationWorkId = (id: string) => 'facility-specialization-work:' + id;
@@ -202,8 +203,8 @@ export function getFacilitySpecializationView(state: Readonly<GameState>, conten
         installedRacks: racks.filter(rack => rack.status === 'installed').length, parkedRacks: racks.filter(rack => rack.status === 'parked').length,
         powerDemand: envelope.powerDemand, powerLimit: envelope.powerLimit, coolingDemand: envelope.coolingDemand, coolingLimit: envelope.coolingLimit,
         fixedWeeklyCents: mulDiv(nominal, content.infrastructure.ownedMaintenanceCentsPerCUWeek, U)
-          + (site.status === 'active' ? content.infrastructure.siteFixedCentsPerWeek : 0) + extensions.weeklyCents + (fabric ? CHIP_RULES.fabricFixedCentsPerWeek : 0),
-        requiredOperatingStaff: (site.status === 'active' ? content.infrastructure.siteBaseStaff + mulDiv(nominal, content.infrastructure.siteStaffPer16CU, 16 * U) : 0)
+          + (site.status === 'active' ? getRegionalSiteTerms(content.infrastructure, site.region).fixedCentsPerWeek : 0) + extensions.weeklyCents + (fabric ? CHIP_RULES.fabricFixedCentsPerWeek : 0),
+        requiredOperatingStaff: (site.status === 'active' ? getSiteOperatingStaff(nominal, content) : 0)
           + extensions.operatingStaff + (fabric ? CHIP_RULES.fabricOperatingStaff : 0),
         pools: sitePools.map(pool => poolView(pool, content)), choices: FACILITY_PROFILES.map(definition => {
           const payload: Extract<Wave28FacilityCommand, { kind: 'start_facility_specialization' }> = { kind: 'start_facility_specialization', facilityId: site.id, profile: definition.profile };

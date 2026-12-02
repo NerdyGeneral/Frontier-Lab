@@ -4,6 +4,7 @@ import type { CapabilityDomain, DataPacket } from '../contracts/types';
 import type { ReplayTrainingChoice, TrainingReplayReceipt } from '../contracts/wave15-replay';
 import { formatUnits } from '../core/math';
 import { Metric, Metrics } from './components';
+import { TrainingDatasetChoices } from './training-dataset-choices';
 
 const LABELS: Record<CapabilityDomain, string> = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 
@@ -21,14 +22,17 @@ export function ReplayTrainingControls({ enabled, available, value, domains, pac
       <label className="line-control" htmlFor="replay-domain">Skill to preserve<select id="replay-domain" value={value.domain} disabled={!canAct} onChange={event => onChange({ ...value, domain: event.target.value as CapabilityDomain })}>{domains.map(domain => <option key={domain} value={domain}>{LABELS[domain]}</option>)}</select></label>
       <label className="line-control" htmlFor="replay-share">Replay budget<select id="replay-share" value={value.shareBps} disabled={!canAct} onChange={event => onChange({ ...value, shareBps: Number(event.target.value) as 2500 | 5000 })}><option value={2500}>25% · lighter retention</option><option value={5000}>50% · stronger retention</option></select></label>
       <p className="small-note">This is the share of training spent on replay, before cleanup savings. A 25% budget adds one-third to normal training work; 50% doubles it. Each dataset gets its own cleanup saving.</p>
-      {packets.length > 0 ? <details className="inline-details"><summary>Replay data · {value.packetIds.length} selected</summary><fieldset className="plain-fieldset"><legend>Separate prepared replay data</legend>{packets.map(packet => <label className="checkbox-control" key={packet.id}><input type="checkbox" checked={value.packetIds.includes(packet.id)} disabled={!canAct} onChange={event => onChange({ ...value, packetIds: event.target.checked ? [...value.packetIds, packet.id] : value.packetIds.filter(id => id !== packet.id) })} /><span>{packet.name} · {packet.qualityBps / 100}% quality · {packet.coverageBps[value.domain] / 100}% coverage</span></label>)}</fieldset></details> : <p className="small-note">Prepare a different source for replay. You cannot reuse the main training data or another version of the same source.</p>}
+      {packets.length > 0 ? <TrainingDatasetChoices packets={packets} selected={value.packetIds} canAct={canAct} label="Separate prepared replay data"
+        onChange={packetIds => onChange({ ...value, packetIds })} describe={packet => `${packet.qualityBps / 100}% quality · ${packet.coverageBps[value.domain] / 100}% coverage`} />
+        : <p className="small-note">Prepare a different source for replay. You cannot reuse the main training data or another version of the same source.</p>}
       <p className="small-note">Better, more relevant data preserves more of the original skill, up to the base model’s score. Test each new model afterward. Repeating the same plan cannot stack gains or change the result at random.</p>
     </>}
   </div>;
 }
 
-export function ReplayReceiptDetails({ replay, title = 'Replay curriculum' }: { replay: TrainingReplayReceipt; title?: string }) {
-  return <details className="inline-details"><summary>{title} · {LABELS[replay.domain]}</summary>
+export function ReplayReceiptDetails({ replay, title = 'Replay curriculum', embedded = false }: { replay: TrainingReplayReceipt; title?: string; embedded?: boolean }) {
+  const Wrapper = embedded ? 'section' : 'details', Heading = embedded ? 'h3' : 'summary';
+  return <Wrapper className={embedded ? 'model-training-receipt' : 'inline-details'}><Heading>{title} · {LABELS[replay.domain]}</Heading>
     <Metrics>
       <Metric label="Base model’s tested skill">{replay.baselineScoreBps / 100}</Metric>
       <Metric label="Minimum skill after full training">{replay.preservationFloorBps / 100}</Metric>
@@ -42,5 +46,5 @@ export function ReplayReceiptDetails({ replay, title = 'Replay curriculum' }: { 
       {replay.deduplication && <Metric label="Replay work saved by cleanup">{formatUnits(replay.deduplication.savedWorkCUw)} CUw</Metric>}
     </Metrics>
     <p className="small-note">Training progress gradually earns this minimum score. If normal adaptation gives a better result, you keep that instead. The base model and both datasets must allow the intended use. Capability and policy tests cost extra.</p>
-  </details>;
+  </Wrapper>;
 }

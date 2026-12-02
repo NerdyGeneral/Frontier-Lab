@@ -3,6 +3,7 @@ import type { GameContent, GameState } from '../contracts/types';
 import { getComputePools, getInfrastructureOperatingStaff, getInstalledOwnedCU, getRackCapacity, getRackHardware, infrastructureOperationsId } from '../modules/compute-pools';
 import { checkedInteger, mulDiv } from './math';
 import { inboundRackRelocations } from '../modules/rack-relocation';
+import { getRegionalConstructionStages, isFacilityRegion } from '../content/facility-regions';
 
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
@@ -30,11 +31,17 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
   for (const [id, site] of Object.entries(compute.facilities)) {
     record(site, 'Facility'); identifier(id, 'Facility ID'); check(site.id === id && companyIds.has(site.companyId), 'Facility identity or ownership is invalid.');
     check(typeof site.name === 'string' && site.name.trim().length > 0 && site.name.length <= 48, 'Facility name is invalid.');
+    if (site.region !== undefined) {
+      check(isFacilityRegion(site.region), 'Facility region is invalid.');
+      check(Object.values(compute.facilities).some(previous => previous.id !== id && previous.companyId === site.companyId
+        && previous.status === 'active' && previous.readyWeek !== null && previous.readyWeek <= site.startedWeek), 'Regional expansion requires an earlier commissioned site.');
+    }
+    const stages = getRegionalConstructionStages(c, site.region);
     check(['building', 'commissioning', 'active'].includes(site.status) && typeof site.paused === 'boolean', 'Facility status is invalid.');
     past(site.startedWeek, 'Facility start'); checkedInteger(site.stageIndex, 'Facility stage'); note(site.lastBottleneck);
-    check(site.stageIndex <= c.stages.length && Array.isArray(site.stages) && site.stages.length === c.stages.length, 'Facility stage sequence is invalid.');
-    for (let index = 0; index < c.stages.length; index++) {
-      const stage = site.stages[index], definition = c.stages[index]; record(stage, 'Facility stage');
+    check(site.stageIndex <= stages.length && Array.isArray(site.stages) && site.stages.length === stages.length, 'Facility stage sequence is invalid.');
+    for (let index = 0; index < stages.length; index++) {
+      const stage = site.stages[index], definition = stages[index]; record(stage, 'Facility stage');
       for (const amount of [stage.paidCents, stage.elapsedWeeks, stage.completedStaff]) checkedInteger(amount, 'Facility stage meter');
       check(stage.elapsedWeeks <= definition.elapsedWeeks && stage.completedStaff <= definition.staffWeeks, 'Facility stage progress exceeds its authored requirement.');
       if (stage.paidCents === 0) {
@@ -57,9 +64,9 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
       } else check(stage.completedWeek === null, 'The current construction stage already has a completion boundary.');
     }
     if (site.status === 'building') {
-      check(site.stageIndex < c.stages.length && site.readyWeek === null, 'An unfinished facility has a commissioning boundary.');
+      check(site.stageIndex < stages.length && site.readyWeek === null, 'An unfinished facility has a commissioning boundary.');
     } else {
-      check(site.stageIndex === c.stages.length && !site.paused && site.readyWeek !== null, 'Completed facility has an invalid construction state.');
+      check(site.stageIndex === stages.length && !site.paused && site.readyWeek !== null, 'Completed facility has an invalid construction state.');
       const finished = site.stages.at(-1)!.completedWeek!;
       check(site.readyWeek === finished + 1, 'Facility commissioning must follow acceptance at the next boundary.');
       if (site.status === 'commissioning') check(site.readyWeek === state.week + 1, 'Facility commissioning is overdue or too distant.');
@@ -95,7 +102,7 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
     }
     check(rack.completedInstallStaff <= c.installationStaffWeeks, 'Rack installation work exceeds its requirement.');
     check(id.startsWith('rack-'), 'Hardware rack is missing its purchase command identity.');
-    if (!custom) payment(`capital:${id.slice(5)}`, rack.companyId, id, rack.purchaseCents);
+    if (!custom) payment(`capital:${id.slice(5)}`, compute.rivalRackSales?.[id]?.sellerId ?? rack.companyId, id, rack.purchaseCents);
     const fleet = compute.fleets[rack.companyId], deliveries = state.scheduled.filter(item => item.kind === 'equipment_delivery' && item.targetId === id);
     if (rack.status === 'ordered') {
       check(rack.arrivalWeek > state.week && deliveries.length === 1 && !fleet.deliveredEquipmentIds.includes(id) && !fleet.inventory[id], 'Ordered rack has an invalid delivery state.');

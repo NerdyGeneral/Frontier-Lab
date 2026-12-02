@@ -1,0 +1,193 @@
+/* One retained task at a time. Hidden views must stay hidden even when a
+   shared card or flex rule gives their contents a display value. */
+.models-workspace [hidden], .mdc-history [hidden] { display: none !important; }
+.models-workspace, .models-workspace-view, .models-profile-column,
+.model-evaluation-report-workspace, .models-report-view, .mdc-history-view { min-width: 0; }
+.models-workspace-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }
+.models-workspace-header > .line-control { flex: 1 1 360px; }
+.models-workspace-header > .small-note { flex: 0 1 auto; margin: 0; }
+.models-workspace .line-control { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 10px; margin: 0; }
+.models-workspace .line-control select { width: 100%; min-width: 0; max-width: 100%; min-height: 44px; }
+.models-workspace > .focused-view-tabs { margin-bottom: 16px; }
+.models-workspace .models-suite-choice { max-width: 760px; margin-bottom: 12px; }
+.models-workspace .models-suite-description { margin: 0 0 14px; max-width: 90ch; }
+.models-evaluation-run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.models-evaluation-requirements, .models-evaluation-intro { min-width: 0; padding: 16px; border: 1px solid var(--fl-line); border-radius: 10px; background: var(--fl-panel); }
+.models-evaluation-requirements > h3, .models-evaluation-intro > h3 { margin: 0 0 10px; }
+.models-evaluation-requirements > button { margin-top: 10px; }
+.models-evaluation-run > .action-control { margin-top: 0; }
+.model-evaluation-report-workspace > .focused-view-tabs { margin: 0 0 14px; }
+.models-report-view .evaluation-report { margin-top: 0; }
+.models-report-view .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px 24px; }
+.models-report-view .metric { margin: 0; }
+.models-report-view .case-list { margin: 8px 0 0; }
+.model-report-case-content > h3 { margin: 12px 0 8px; }
+.models-evaluation-next > :is(.studio-journey-next, .studio-journey-callout, .studio-journey-warning) { margin: 14px 0 0; padding: 12px 14px; }
+.models-evaluation-next .studio-journey-eyebrow { margin: 0 0 5px; }
+.models-evaluation-next .studio-journey-actions { margin-top: 10px; }
+.models-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
+.models-profile-column:empty { display: none; }
+.models-profile-grid :is(.model-profile, .advanced-skills-panel, .training-preview) { margin-top: 0; }
+.models-profile-record { padding: 16px; border: 1px solid var(--fl-line); border-radius: 10px; background: var(--fl-panel); }
+.models-profile-record > h3 { margin: 0 0 10px; }
+.models-workspace .model-continue-training { border-top: 1px solid var(--fl-line); padding-top: 14px; }
+.models-workspace .mdc-history { margin: 0; }
+.mdc-history > .focused-view-tabs { margin: 12px 0; }
+.mdc-history .mdc-details { border: 0; padding: 0; margin-top: 12px; }
+.mdc-history-view > h4 { margin: 0 0 8px; font-size: 16px; }
+.mdc-history .focused-view-pager, .models-report-view .focused-view-pager { margin: 10px 0; }
+.mdc-history .mdc-details table { margin-top: 10px; }
+.model-training-receipt > h3 { margin: 14px 0 10px; }
+.model-training-receipt + .model-training-receipt { border-top: 1px solid var(--fl-line); margin-top: 16px; }
+
+/* These selectors also beat the compact Studio defaults. Task labels, values
+   and instructions retain readable sizes in both the page and task dialog. */
+.models-workspace :is(.small-note, .metric, .line-control, .action-explanation, .quote-remaining, .action-quote, .case-list, th, td),
+.studio-mode .studio-content .models-workspace :is(.small-note, .metric, .line-control, .action-explanation, .quote-remaining, .action-quote, .case-list, th, td) { font-size: 14px; line-height: 1.45; }
+.models-workspace :is(button, input, select),
+.studio-mode .studio-content .models-workspace :is(button, input, select) { font-size: 16px; min-height: 44px; }
+.models-workspace :is(h3, h4, .small-heading),
+.studio-mode .studio-content .models-workspace :is(h3, h4, .small-heading) { font-size: 16px; line-height: 1.35; }
+.models-workspace .metric dd,
+.studio-mode .studio-content .models-workspace .metric dd { font-size: 16px; }
+.models-workspace .model-name,
+.studio-mode .studio-content .models-workspace .model-name { margin: 0 0 14px; font-size: 20px; }
+.models-workspace .mdc-history :is(.mdc-caption, .mdc-units, .mdc-history-reading > span, .mdc-details thead th, .mdc-details th small),
+.studio-mode .studio-content .models-workspace .mdc-history :is(.mdc-caption, .mdc-units, .mdc-history-reading > span, .mdc-details thead th, .mdc-details th small) { font-size: 14px; }
+.models-workspace .focused-view-tabs, .mdc-history .focused-view-tabs { flex-wrap: wrap; }
+.models-workspace .focused-view-tabs button, .mdc-history .focused-view-tabs button { min-height: 44px; white-space: normal; }
+.models-workspace .table-scroll { max-width: 100%; }
+@media (max-width: 700px) {
+  .models-evaluation-run { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .models-workspace .line-control { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .models-workspace-header > .line-control { flex-basis: 100%; }
+  .models-profile-grid { grid-template-columns: minmax(0, 1fr); }
+  .mdc-history .mdc-details { overflow-x: auto; }
+}
+
+/* Deep model details are separate retained pages, rather than another card stack. */
+.models-profile-pages > .models-profile-view[hidden], .model-designer [hidden], .model-design-forecast [hidden], .model-design-comparison-page[hidden] { display: none !important; }
+.models-profile-pages { margin-top: 12px; }
+.models-profile-pages :is(.model-profile, .advanced-skills-panel, .ai-system-metrics) { margin: 0; }
+.models-profile-pages .model-profile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; }
+.models-profile-pages .ai-system-metrics dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.models-profile-pages .advanced-skill-readings, .models-report-view .advanced-skill-readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.models-profile-pages .advanced-skill-reading, .models-report-view .advanced-skill-reading { margin: 0; padding: 10px; }
+.models-profile-pages .advanced-skill-reading .asset-summary, .models-report-view .advanced-skill-reading .asset-summary { flex-wrap: wrap; gap: 6px; }
+.models-workspace .model-continue-training { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 12px; padding-top: 10px; }
+.models-workspace .model-continue-training p { flex: 1 1 360px; margin: 0; font-size: 14px; line-height: 1.4; }
+.models-evaluation-next .studio-journey-next, .models-evaluation-next .studio-journey-callout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 16px; align-items: center; }
+.models-evaluation-next .studio-journey-eyebrow { display: none; }
+.models-evaluation-next :is(.small-heading, .small-note) { margin: 0; grid-column: 1; }
+.models-evaluation-next .studio-journey-actions { grid-column: 2; grid-row: 1 / 3; margin: 0; }
+.models-profile-pages .model-profile-grid dt, .models-profile-pages .model-profile-note, .models-profile-pages .model-profile-mix,
+.models-profile-pages .ai-system-metrics dt, .models-profile-pages .ai-system-metrics .model-design-help { font-size: 14px; line-height: 1.4; }
+.models-profile-pages :is(.model-profile-grid dd, .ai-system-metrics dd) { font-size: 16px; line-height: 1.35; }
+.model-design-detail-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
+.model-design-detail-choice select { min-height: 44px; min-width: 0; width: 100%; font-size: 16px; }
+.model-designer .model-design-section { padding-block: 8px; }
+.model-designer .model-design-section:first-of-type { margin-top: 4px; }
+.model-designer .model-design-mix-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.model-designer .model-design-mix-row { padding: 4px 0; }
+.model-designer .model-design-mix-label { flex-wrap: wrap; gap: 5px; }
+.model-designer .model-design-data-status { min-height: 0; }
+.model-designer .model-design-selection { margin-top: 10px; }
+.model-designer .model-design-comparison { margin: 10px 0 0; padding: 12px; }
+.model-design-comparison-heading { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.model-design-comparison-heading > strong { font-size: 14px; color: var(--fl-accent); }
+.model-design-comparison-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-top: 10px; }
+.model-design-comparison-toolbar > label { flex: 1 1 160px; display: grid; gap: 4px; font-size: 14px; }
+.model-design-comparison-toolbar select { min-height: 44px; min-width: 0; width: 100%; }
+.model-design-comparison-body > p { font-size: 14px; line-height: 1.4; margin: 8px 0; }
+.model-design-comparison-body table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.model-design-comparison-body :is(th, td) { padding: 6px 8px; border-top: 1px solid var(--fl-line); text-align: right; vertical-align: middle; }
+.model-design-comparison-body th:first-child { text-align: left; }
+.model-design-comparison-body th small { display: block; font-size: 12px; font-weight: 400; color: var(--fl-muted); }
+.model-design-comparison-body tbody td { font-size: 16px; font-variant-numeric: tabular-nums; }
+.model-design-comparison-body tbody td:last-child { font-size: 14px; }
+.model-design-comparison-body [data-change="gain"] td:last-child { color: var(--fl-success); }
+.model-design-comparison-body [data-change="loss"] td:last-child { color: var(--fl-warning); }
+.model-design-comparison-actions button { min-height: 44px; }
+.model-design-forecast .model-design-costs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 8px; padding: 10px 0; }
+.model-design-forecast .model-design-costs > div { display: block; }
+.model-design-forecast .model-design-costs dd { margin-top: 3px; text-align: left; }
+.model-design-forecast .model-design-scores { margin-block: 8px; gap: 8px; }
+.model-design-forecast .model-design-plan { margin-top: 6px; padding-top: 0; border-top: 0; }
+.studio-mode .studio-content :is(.model-designer, .model-design-forecast) :is(.model-design-detail-choice, .model-design-help, .model-design-data-status, .model-design-comparison-body > p, .model-design-comparison-heading > strong, .model-design-comparison-body th, .model-design-comparison-body td:last-child, .model-design-costs dt) { font-size: 14px; line-height: 1.4; }
+.studio-mode .studio-content :is(.model-designer, .model-design-forecast) :is(.model-design-detail-choice select, .model-design-comparison-toolbar select, .model-design-comparison-actions button, .model-design-comparison-body tbody td, .model-design-costs dd) { font-size: 16px; }
+
+/* The shared action owns price and admission. The forecast shows one compact
+   reading, keeping the seven exact skill estimates visible together. */
+.model-design-skill-table-scroll { min-width: 0; overflow-x: auto; }
+.model-design-skill-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.model-design-skill-table caption { text-align: left; margin-bottom: 6px; color: var(--fl-muted); }
+.model-design-skill-table :is(th, td) { padding: 3px 4px; border-bottom: 1px solid var(--fl-line); text-align: right; vertical-align: middle; line-height: 1.3; }
+.model-design-skill-table th:first-child { text-align: left; }
+.model-design-skill-table th { font-weight: 500; }
+.model-design-skill-table td { white-space: nowrap; }
+.model-design-skill-table [data-change="gain"] .model-design-skill-change { color: var(--fl-accent); }
+.model-design-skill-table [data-change="loss"] .model-design-skill-change { color: var(--fl-warning); }
+.model-design-operating-reading { display: grid; gap: 3px; margin-top: 2px; }
+.model-design-operating-reading p { margin: 0; font-size: 14px; line-height: 1.35; }
+.model-design-operating-payoff { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.model-design-operating-reading strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+.model-design-operating-costs { display: flex; flex-wrap: wrap; gap: 2px 9px; color: var(--fl-muted); }
+.model-design-operating-costs > span { white-space: nowrap; }
+.model-design-operating-costs abbr { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.model-design-comparison-context { color: var(--fl-muted); }
+.ai-system-metrics dt small { display: block; margin-top: 3px; font-size: 14px; }
+.studio-mode .studio-content .model-design-operating-reading :is(p, span, abbr) { font-size: 14px; line-height: 1.35; }
+.studio-mode .studio-content .model-design-operating-reading strong { font-size: 16px; line-height: 1.3; }
+.model-designer .ai-system-designer-compact .ai-system-options { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 6px; }
+.model-designer .ai-system-designer-compact .ai-system-options button { justify-content: center; align-items: center; min-height: 44px; padding: 6px; gap: 0; text-align: center; }
+.model-designer .ai-system-designer-compact .ai-system-options button strong { display: inline; font-size: 16px; line-height: 1.3; }
+.model-designer .ai-system-designer-compact .ai-system-options button strong svg { display: inline; margin-left: 3px; vertical-align: baseline; }
+.model-designer .ai-system-designer-compact .model-design-help { margin: 4px 0; font-size: 14px; line-height: 1.35; }
+.model-designer .ai-system-designer-compact .ai-system-controls { margin-top: 8px; padding: 0; gap: 10px 12px; }
+.model-designer .ai-system-designer-compact .ai-system-controls label { gap: 3px; font-size: 14px; line-height: 1.35; }
+.model-designer .ai-system-designer-compact .ai-system-controls small { font-size: 14px; line-height: 1.35; }
+.model-designer .ai-system-designer-compact .ai-system-controls select { min-height: 44px; padding-block: 7px; font-size: 16px; }
+.studio-mode .studio-content .model-designer .ai-system-designer-compact :is(.model-design-help, .ai-system-controls label, .ai-system-controls small) { font-size: 14px; line-height: 1.35; }
+@media (max-width: 620px) {
+  .model-designer .ai-system-designer-compact .ai-system-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.studio-mode .studio-content .model-design-forecast .model-design-forecast-header h3 { margin: 0; font-size: 16px; line-height: 1.3; }
+.studio-mode .studio-content .model-design-forecast .model-design-skill-table :is(caption, th, .model-design-skill-change) { font-size: 14px; line-height: 1.3; }
+.studio-mode .studio-content .model-design-forecast .model-design-skill-table td { font-size: 16px; line-height: 1.3; }
+.studio-mode .studio-content .model-design-forecast .model-design-skill-table .model-design-skill-change { font-size: 14px; }
+.studio-mode .studio-content .model-design-forecast > .model-design-tabs { margin-top: 6px; margin-bottom: 6px; }
+.studio-mode .studio-content .model-design-forecast .model-design-skill-table + .model-design-help,
+.studio-mode .studio-content .model-design-forecast .model-design-skill-table-scroll + .model-design-help { margin-top: 7px; font-size: 14px; line-height: 1.35; }
+@media (max-width: 760px) {
+  .models-profile-pages .model-profile-grid, .models-profile-pages .ai-system-metrics dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .models-profile-pages .advanced-skill-readings, .models-report-view .advanced-skill-readings { grid-template-columns: minmax(0, 1fr); }
+  .models-evaluation-next .studio-journey-next, .models-evaluation-next .studio-journey-callout { grid-template-columns: minmax(0, 1fr); }
+  .models-evaluation-next .studio-journey-actions { grid-column: 1; grid-row: auto; }
+}
+@media (max-width: 500px) {
+  .model-designer .model-design-mix-controls { grid-template-columns: minmax(0, 1fr); }
+  .model-design-comparison-body table { min-width: 440px; }
+}
+.studio-mode .studio-content .model-designer :is(button, input, select) { font-size: 16px; }
+.studio-mode .studio-content .model-designer :is(.model-customization-label h5, .model-customization-options button span, .model-design-purpose-presets strong, .model-design-families strong, .model-design-mix-label label) { font-size: 14px; }
+
+/* A custom draft shares the screen with its action and seven-skill forecast. */
+.model-designer .model-designer-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
+.model-designer .model-designer-heading h3 { margin: 0; font-size: 16px; line-height: 1.3; }
+.model-designer .model-designer-heading .model-design-draft-tools { margin: 0; gap: 6px; }
+.model-designer .model-design-fieldset { margin-top: 6px; }
+.model-designer .model-design-name { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.model-designer > .model-design-tabs { margin-top: 6px; padding-bottom: 5px; }
+.model-designer > .model-design-detail-choice { margin-block: 6px; }
+.model-designer .model-design-tabpanel { padding-top: 4px; }
+.model-designer .model-design-purpose-presets { margin-top: 8px; }
+.model-designer .model-design-purpose-presets button { min-height: 44px; padding: 7px 8px; }
+.studio-mode .studio-content .model-designer .model-designer-heading h3 { font-size: 16px; }
+#lab-projects .training-workspace-layout.custom-forecast > .studio-decision-summary > .action-control .quote-costs { display: none; }
+#lab-projects .training-workspace-layout.custom-forecast > .studio-decision-summary > .action-control .quote-remaining { margin-block: 4px 0; }
+#lab-projects .training-workspace-layout.custom-forecast .model-design-forecast { padding: 8px 10px; }
+#lab-projects .training-workspace-layout.custom-forecast .model-design-forecast > .model-design-tabs { margin-top: 0; margin-bottom: 4px; padding-bottom: 4px; }
+#lab-projects .training-workspace-layout.custom-forecast .model-design-forecast .model-design-help { margin-block: 5px 0; }
+@media (max-width: 600px) {
+  .model-designer .model-design-name { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}

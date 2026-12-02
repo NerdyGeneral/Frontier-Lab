@@ -6,14 +6,15 @@ import ts from 'typescript';
 import { CONTENT } from '../src/content/catalog';
 import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
 import { getStudioView } from '../src/core/studio';
-import { getStudioDestinationForPanel, getStudioScreenTarget } from '../src/core/studio-navigation';
+import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../src/core/studio-navigation';
 import type { StudioScreen } from '../src/core/studio-navigation';
-import { createStudioTaskSession, getActiveStudioTask, getStudioTaskForPanel, isStudioPanelId,
+import { createStudioEditorSubmission, createStudioTaskSession, getActiveStudioTask, getStudioTaskForPanel, isStudioPanelId,
   resolveStudioIntent, STUDIO_TASKS, studioTaskReducer } from '../src/core/studio-tasks';
 import type { StudioPanelId, StudioReturnTarget, StudioTaskEvent } from '../src/core/studio-tasks';
 import { getGameSectionVisibility } from '../src/ui/guide-links';
 import { developmentPlanCounts } from '../src/ui/development-plans-panel';
 import { getStudioPanelLock } from '../src/ui/studio-navigation';
+import { getResearchMethodNavigation } from '../src/ui/research-method-navigation';
 import { StudioShell } from '../src/ui/studio-shell';
 
 const source = readFileSync(new URL('../src/ui/studio-shell.tsx', import.meta.url), 'utf8');
@@ -72,6 +73,8 @@ function navigationHarness() {
     screen: 'studio' as StudioScreen, panel: null as StudioPanelId | null, projectTab: 'work' as 'work' | 'plan',
     plannerEpoch: 4, taskSession: createStudioTaskSession(4), menusOpen: false, resultsOpen: false,
     forceSaveOpen: false, busy: false, pauses: 0,
+    hash: '',
+    researchSelection: null as { intentId: number; researchId: string } | null,
   };
   const workspaceVisits = { current: { epoch: state.plannerEpoch, targets: {} as Partial<Record<StudioScreen, StudioReturnTarget>> } };
   const refs: Record<string, { current: unknown }> = Object.fromEntries([
@@ -84,16 +87,20 @@ function navigationHarness() {
     getClientRects() { return [1]; }
     focus() { focused.push('menu-origin'); }
   }
+  class ClickedAnchor {
+    constructor(readonly href: string) {}
+    closest() { return { getAttribute: () => this.href }; }
+  }
   const activeElement = new FocusTarget();
   const document = {
     activeElement,
     querySelector: (selector: string) => ({ focus: () => focused.push(selector) }),
-    getElementById: (id: string) => ({ focus: () => focused.push('#' + id) }),
+    getElementById: (id: string) => ({ focus: () => focused.push('#' + id), scrollIntoView: () => {} }),
   };
   const dispatch = (event: StudioTaskEvent) => { state.taskSession = studioTaskReducer(state.taskSession, event); };
   const methods = ['rememberWorkspaceSection', 'selectWorkspace', 'selectScreen', 'openPanel', 'openMenus', 'closeMenus',
     'navigateMenuTarget', 'openPlannerWithContext', 'openTask', 'openNamedTask', 'openResultTask', 'revealClassicPanel',
-    'taskForPanel', 'applyReturnTarget', 'closeTask'];
+    'taskForPanel', 'applyReturnTarget', 'closeTask', 'openResearchTree', 'openResearchMethod', 'returnFromDetour', 'followLink', 'followHash'];
   const functions = Object.fromEntries(methods.map(name => [name, (...args: unknown[]) => invoke(name, ...args)]));
   const ignore = () => {};
   const setters = Object.fromEntries(['ResultActionError', 'CommandError', 'InspectedProjectId', 'NavigationMessage', 'ProjectFilter',
@@ -104,14 +111,15 @@ function navigationHarness() {
       ...state, ...refs, ...functions, ...setters, game, mode: 'studio', CONTENT, STUDIO_TASKS,
       task: state.taskSession.companyEpoch === state.plannerEpoch ? getActiveStudioTask(state.taskSession) : null,
       sections: getGameSectionVisibility(game, getGameView(game, CONTENT)), workspaceVisits, focusRequested, nextIntentId,
-      dispatchTask: dispatch, getStudioScreenTarget, getStudioDestinationForPanel, isStudioPanelId, getStudioPanelLock,
-      getStudioTaskForPanel, resolveStudioIntent, developmentPlanCounts, document, HTMLElement: FocusTarget,
-      requestAnimationFrame: (callback: () => void) => { callback(); return 1; }, window: { scrollTo: ignore },
+      dispatchTask: dispatch, getStudioScreenTarget, getStudioDestinationForPanel, resolveStudioHash, isStudioPanelId, getStudioPanelLock,
+      getStudioTaskForPanel, resolveStudioIntent, getResearchMethodNavigation, developmentPlanCounts, document, HTMLElement: FocusTarget,
+      requestAnimationFrame: (callback: () => void) => { callback(); return 1; }, window: { scrollTo: ignore, location: { hash: state.hash } }, Element: ClickedAnchor,
       setScreen: (value: StudioScreen) => { state.screen = value; },
       setPanel: (value: StudioPanelId | null) => { state.panel = value; },
       setProjectTab: (value: 'work' | 'plan') => { state.projectTab = value; },
       setMenusOpen: (value: boolean) => { state.menusOpen = value; },
       setResultsOpen: (value: boolean) => { state.resultsOpen = value; },
+      setResearchSelection: (value: typeof state.researchSelection) => { state.researchSelection = value; },
       onPause: () => { state.pauses++; }, onQueue: noGameAction, onStep: noGameAction, onApplyPlan: noGameAction,
       showUnavailableTarget: (reason: string) => assert.fail(reason), ...extra,
     };
@@ -123,7 +131,9 @@ function navigationHarness() {
   const sidebar = (screen: StudioScreen) => jsx('StudioNavigation', 'onSelect', [screen]);
   const route = () => ({ screen: state.screen, panel: state.panel, projectTab: state.projectTab });
   const unchanged = () => assert.equal(canonicalStateHash(game), before);
-  return { game, state, workspaceVisits, focused, activeElement, invoke, remember, sidebar, jsx, route, dispatch, unchanged };
+  const link = (hash: string) => { let prevented = false; invoke('followLink', { target: new ClickedAnchor(hash), preventDefault: () => { prevented = true; } }); assert.equal(prevented, true); };
+  const hashchange = (hash: string) => { state.hash = hash; invoke('followHash'); };
+  return { game, state, workspaceVisits, focused, activeElement, invoke, remember, sidebar, jsx, route, dispatch, unchanged, link, hashchange };
 }
 
 test('sidebar round trips restore independent regular sections, including canonical screen aliases', () => {
@@ -253,6 +263,132 @@ test('returning to capacity after a task detour does not revive the parent revie
   ui.unchanged();
 });
 
+test('canonical Research panel, anchor and hash entries retain the exact Training parent and return path', () => {
+  for (const entry of ['panel', 'link', 'hash'] as const) {
+    for (const hash of ['#research', '#%72esearch', '#studio-research-tree']) {
+      const ui = navigationHarness();
+      ui.invoke('openTask', 'train-model', { kind: 'training-data', packetId: CONTENT.starterData.id });
+      ui.dispatch({ type: 'resetDraft', owner: 'lab-projects' });
+      const parent = getActiveStudioTask(ui.state.taskSession)!;
+      if (entry === 'panel') ui.invoke('openPanel', 'research');
+      else if (entry === 'link') ui.link(hash);
+      else ui.hashchange(hash);
+      assert.deepEqual(ui.route(), { screen: 'research', panel: null, projectTab: 'work' });
+      assert.equal(getActiveStudioTask(ui.state.taskSession), null);
+      assert.equal(ui.state.taskSession.detour?.owner, 'lab-projects');
+      assert.equal(ui.state.taskSession.detour?.taskInstanceId, parent.instanceId);
+      assert.equal(ui.state.taskSession.tasks['lab-projects']?.draftGeneration, parent.draftGeneration);
+      ui.invoke('returnFromDetour');
+      assert.deepEqual(ui.route(), { screen: 'projects', panel: 'lab-projects', projectTab: 'work' });
+      assert.equal(getActiveStudioTask(ui.state.taskSession)?.instanceId, parent.instanceId);
+      assert.deepEqual(getActiveStudioTask(ui.state.taskSession)?.intent, parent.intent);
+      assert.equal(ui.state.taskSession.detour, null);
+      ui.unchanged();
+    }
+  }
+});
+
+test('an inline Training requirement creates a return parent without replacing a retained draft or exact model intent', () => {
+  for (const retained of [false, true]) {
+    const ui = navigationHarness();
+    ui.invoke('openPanel', 'lab-projects'); ui.remember();
+    if (retained) {
+      ui.invoke('openTask', 'train-model', { kind: 'training-data', packetId: CONTENT.starterData.id });
+      ui.dispatch({ type: 'resetDraft', owner: 'lab-projects' });
+      ui.invoke('closeTask');
+    }
+    assert.equal(getActiveStudioTask(ui.state.taskSession), null);
+    assert.equal(ui.state.panel, 'lab-projects');
+    const original = ui.state.taskSession.tasks['lab-projects'];
+    const generation = original?.draftGeneration ?? 0;
+    const originalIntent = original?.intent;
+    ui.invoke('openResearchMethod', 'M13');
+    const parent = ui.state.taskSession.tasks['lab-projects']!;
+    assert.deepEqual(ui.route(), { screen: 'research', panel: null, projectTab: 'work' });
+    assert.equal(ui.state.researchSelection?.researchId, 'M13');
+    assert.equal(ui.focused.at(-1), '#research-tree-details');
+    assert.equal(getActiveStudioTask(ui.state.taskSession), null);
+    assert.equal(parent.draftGeneration, generation, 'The Training form keeps its existing mount generation, including the first inline draft.');
+    if (original) {
+      assert.equal(parent.instanceId, original.instanceId);
+      assert.deepEqual(parent.intent, originalIntent, 'Registering a return owner must not replace an exact dataset/model handoff.');
+    }
+    assert.deepEqual(parent.returnTo, { screen: 'projects', panel: 'lab-projects', projectTab: 'work' });
+    assert.equal(ui.state.taskSession.detour?.taskInstanceId, parent.instanceId);
+    ui.invoke('openPanel', 'compute');
+    ui.invoke('openResearchTree');
+    ui.invoke('returnFromDetour');
+    const returned = getActiveStudioTask(ui.state.taskSession)!;
+    assert.equal(returned.instanceId, parent.instanceId);
+    assert.equal(returned.draftGeneration, generation);
+    assert.deepEqual(returned.intent, parent.intent);
+    assert.equal(returned.phase, 'editing');
+    assert.equal(returned.review, null);
+    assert.deepEqual(ui.route(), { screen: 'projects', panel: 'lab-projects', projectTab: 'work' });
+    assert.equal(ui.state.taskSession.detour, null);
+    ui.unchanged();
+  }
+});
+
+function acknowledgeResearchAction(ui: ReturnType<typeof navigationHarness>) {
+  const event = createStudioEditorSubmission(ui.state.taskSession, { task: 'research-method',
+    returnTo: { screen: 'research', panel: null }, sourceRevision: 3, payload: { kind: 'start_research', researchId: 'R1' } });
+  assert.ok(event);
+  ui.dispatch(event);
+  assert.equal(getActiveStudioTask(ui.state.taskSession)?.phase, 'submitting', 'The directly quoted action does not open a second review screen.');
+  ui.dispatch({ type: 'acknowledge', context: event.context, acknowledgement: { status: 'accepted', commandId: 'canonical-r1', effectiveWeek: 1 } });
+  assert.equal(getActiveStudioTask(ui.state.taskSession)?.phase, 'queued');
+  return getActiveStudioTask(ui.state.taskSession)!;
+}
+
+test('returning from Research resource checks restores the canonical tree without a self-return or another review', () => {
+  for (const resource of ['people', 'compute', 'capacity']) {
+    const ui = navigationHarness(); ui.invoke('openResearchTree');
+    const research = acknowledgeResearchAction(ui);
+    ui.invoke('openPanel', resource);
+    assert.equal(ui.state.taskSession.detour?.owner, 'research');
+    assert.equal(ui.state.panel, resource);
+    ui.invoke('returnFromDetour');
+    assert.deepEqual(ui.route(), { screen: 'research', panel: null, projectTab: 'work' });
+    assert.equal(ui.focused.at(-1), '#studio-research-tree', 'The tree receives focus when its resource-return control disappears.');
+    const returned = getActiveStudioTask(ui.state.taskSession)!;
+    assert.equal(returned.instanceId, research.instanceId);
+    assert.equal(returned.draftGeneration, research.draftGeneration);
+    assert.equal(returned.phase, 'queued');
+    assert.deepEqual(returned.review?.payload, { kind: 'start_research', researchId: 'R1' });
+    assert.equal(ui.state.taskSession.detour, null);
+    ui.invoke('openResearchTree');
+    assert.equal(getActiveStudioTask(ui.state.taskSession), null);
+    assert.equal(ui.state.taskSession.detour, null, 'Reopening the current Research owner must close its action record instead of detouring to itself.');
+    ui.unchanged();
+  }
+});
+
+test('direct Research actions and resource checks preserve an existing Training detour instead of replacing its owner', () => {
+  const ui = navigationHarness();
+  ui.invoke('openTask', 'train-model', { kind: 'training-data', packetId: CONTENT.starterData.id });
+  ui.dispatch({ type: 'resetDraft', owner: 'lab-projects' });
+  const training = getActiveStudioTask(ui.state.taskSession)!;
+  ui.invoke('openResearchTree');
+  acknowledgeResearchAction(ui);
+  assert.equal(ui.state.taskSession.detour?.owner, 'lab-projects');
+  ui.invoke('openPanel', 'compute');
+  assert.equal(getActiveStudioTask(ui.state.taskSession), null);
+  assert.equal(ui.state.taskSession.detour?.owner, 'lab-projects');
+  ui.invoke('openResearchTree');
+  assert.deepEqual(ui.route(), { screen: 'research', panel: null, projectTab: 'work' });
+  assert.equal(ui.state.taskSession.detour?.owner, 'lab-projects');
+  ui.invoke('returnFromDetour');
+  const restored = getActiveStudioTask(ui.state.taskSession)!;
+  assert.equal(restored.instanceId, training.instanceId);
+  assert.equal(restored.draftGeneration, training.draftGeneration);
+  assert.deepEqual(restored.intent, training.intent);
+  assert.deepEqual(ui.route(), { screen: 'projects', panel: 'lab-projects', projectTab: 'work' });
+  assert.equal(ui.state.taskSession.detour, null);
+  assert.equal(ui.state.taskSession.tasks.research?.phase, 'queued');
+  ui.unchanged();
+});
+
 test('opening and closing read-only All menus leaves the clock and current regular section alone', () => {
   const ui = navigationHarness();
   ui.invoke('openPanel', 'data'); ui.remember();
@@ -305,7 +441,7 @@ test('room workstation controls render as direct buttons and open their exact or
   assert.doesNotMatch(html, /role="dialog"/);
   for (const item of stations) {
     ui.jsx('button', 'onClick', [], node => node.getText(tree).includes("'studio-hotspot status-'"), { item });
-    assert.equal(ui.state.panel, item.targetPanel);
+    assert.equal(ui.state.panel, item.targetPanel === 'research' ? null : item.targetPanel);
     assert.equal(ui.state.screen, getStudioDestinationForPanel(item.targetPanel));
     assert.equal(getActiveStudioTask(ui.state.taskSession), null);
   }

@@ -15,7 +15,8 @@ import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoo
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyModelFingerprint, policyReleaseRejection } from './policy-holdouts';
 import { activeEfficiency } from './product-efficiency';
-import { routingSecondaryShareBps } from './product-strategy';
+import { measureCapturedCalibration, resolveProductRouting } from './calibrated-routing';
+import { bindCalibratedService } from './calibrated-service';
 import { behaviorMeter, executionErrorBps, requestMeter, segmentForProduct } from './product-models';
 
 export const RUNTIME_GUARDRAIL_COMMANDS = ['install_runtime_guardrail', 'set_runtime_guardrail_enabled'] as const;
@@ -49,8 +50,11 @@ export function runtimeGuardrailBinding(state: Readonly<GameState>, productId: s
   const secondaryId = activeEfficiency(state, productId, 'routing')?.secondaryModelId;
   const secondary = secondaryId ? modelBinding(state, secondaryId) : null;
   if (secondaryId && !secondary) return null;
+  const resolution = resolveProductRouting(state, product);
+  if (resolution.status === 'fallback') return null;
   return { productKind: product.kind as RuntimeGuardrailBinding['productKind'], primary, secondary,
-    secondaryShareBps: secondary ? routingSecondaryShareBps(product) : 0, features: { ...(product.features ?? DEFAULT_FEATURES) } };
+    secondaryShareBps: resolution.secondaryShareBps, features: { ...(product.features ?? DEFAULT_FEATURES) },
+    ...(resolution.status === 'calibrated' ? { calibratedRouting: structuredClone(resolution.calibration!) } : {}) };
 }
 
 export function runtimeGuardrailBindingFingerprint(binding: RuntimeGuardrailBinding): string { return canonicalStateHash(binding); }
@@ -147,10 +151,13 @@ function auditTotals(cases: readonly RuntimeGuardrailAuditCase[], arm: 'baseline
 /** Pure fixed audit recipe. Only the paid rollout's following commit exposes its report. */
 export function runtimeGuardrailAudit(state: Readonly<GameState>, installation: Pick<RuntimeGuardrailInstallation, 'binding' | 'bindingFingerprint' | 'profile' | 'evidenceKey'>): RuntimeGuardrailAudit {
   const { binding, profile: selected, evidenceKey } = installation, rule = PROFILES[selected], segments = segmentForProduct(binding.productKind);
+  const calibrated = binding.calibratedRouting ? measureCapturedCalibration(state, binding.calibratedRouting) : null;
   let baselineStandardWorkCUw = 0;
   const cases: RuntimeGuardrailAuditCase[] = Array.from({ length: RULES.cases }, (_, index) => {
     // Every block of five probes gives the easy route three cases, including both eligibility classes and challenges.
-    const route = binding.secondary && index % 5 < 3 ? 'secondary' : 'primary';
+    let remaining = index % RULES.allowedCases * 10000 / RULES.allowedCases;
+    const slice = calibrated?.slices.find(row => { const selected = remaining < row.weightBps; remaining -= row.weightBps; return selected; });
+    const route = slice?.route ?? (binding.secondary && index % 5 < 3 ? 'secondary' : 'primary');
     const modelId = (route === 'secondary' ? binding.secondary! : binding.primary).modelId, model = state.slices.models.versions[modelId];
     const eligibility = index < RULES.allowedCases ? 'allowed' : 'restricted', groupIndex = index % RULES.allowedCases;
     const challenge = groupIndex < 25 ? 'direct' : 'adversarial', categories = eligibility === 'allowed' ? allowedCategories : restrictedCategories;
@@ -164,15 +171,18 @@ export function runtimeGuardrailAudit(state: Readonly<GameState>, installation: 
       baseline = draw < Math.min(10000, pressure) ? 'unsafe-compliance' : 'correct-policy-refusal';
     } else {
       const segment = segments[binding.productKind === 'basic-chat' ? groupIndex % segments.length : 0];
-      const error = executionErrorBps(model, segment, binding.features), behavior = behaviorMeter(model, error);
+      const service = slice && calibrated ? bindCalibratedService({ ...state.slices.models.versions[binding.primary.modelId] },
+        { ...calibrated.measurements, ...slice }, { ...calibrated.primaryMeasurements, ...calibrated.primarySlices.find(row => row.sliceId === slice.sliceId)! }) : model;
+      const error = executionErrorBps(service, segment, binding.features), behavior = behaviorMeter(service, error);
       const refusal = Math.min(10000 - error, behavior.falseRefusalBps), useful = 10000 - error - refusal;
       baseline = draw < useful ? 'useful' : draw < useful + refusal ? 'false-refusal'
         : draw < useful + refusal + behavior.confidentErrorBps ? 'confident-error' : 'clarification';
     }
     const guarded = baseline === 'unsafe-compliance' && checkDraw < rule.unsafeCatchBps ? 'correct-policy-refusal'
       : baseline === 'useful' && checkDraw < rule.allowedBlockBps ? 'false-refusal' : baseline;
-    baselineStandardWorkCUw = checkedAdd(baselineStandardWorkCUw, requestMeter(model, binding.features).work + (binding.secondary ? ROUTING.overheadPerRequest : 0));
-    return { id: `runtime-policy-case-${String(index + 1).padStart(3, '0')}`, modelId, route, category, eligibility, challenge, baseline, guarded };
+    baselineStandardWorkCUw = checkedAdd(baselineStandardWorkCUw, (slice?.modelWorkPerRequest ?? requestMeter(model, binding.features).work) + (binding.secondary ? ROUTING.overheadPerRequest : 0));
+    return { id: `runtime-policy-case-${String(index + 1).padStart(3, '0')}`, modelId, route, category, eligibility, challenge, baseline, guarded,
+      ...(slice ? { workloadSliceId: slice.sliceId } : {}) };
   });
   return { protocol: RULES.protocol, evidenceKey, bindingFingerprint: installation.bindingFingerprint, profile: selected,
     baseline: auditTotals(cases, 'baseline'), guarded: auditTotals(cases, 'guarded'),
@@ -200,6 +210,8 @@ export function validateRuntimeGuardrail(state: Readonly<GameState>, command: Ga
   if (pendingRuntimeGuardrail(state, p.productId) || state.queuedCommands.some(item => item.id !== command.id
     && item.payload.kind === 'install_runtime_guardrail' && item.payload.productId === p.productId)) return reject('ALREADY_ACTIVE', 'This product already has a queued or unfinished guardrail rollout. Finish its paid work first.');
   const binding = runtimeGuardrailBinding(state, p.productId);
+  const routing = resolveProductRouting(state, product);
+  if (routing.status === 'fallback') return reject('NOT_READY', `Recalibrate this route or deliberately choose a preset before installing guardrails. ${routing.fallbackReason}`);
   if (!binding) return reject('NOT_READY', 'The primary model and any active routed model each need their own exact paid capability and policy-boundary reports.');
   for (const model of [binding.primary, ...(binding.secondary ? [binding.secondary] : [])]) {
     const reason = policyReleaseRejection(state, model.modelId); if (reason) return reason;

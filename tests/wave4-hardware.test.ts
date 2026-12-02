@@ -10,6 +10,7 @@ import type { CommandPayload, DomainModule, GameContent, GameState, ResourceFram
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
+import { seedRivals } from '../src/core/wave2-state';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { collectResourceResult } from '../src/core/resources';
 import { assertWave4HardwareState } from '../src/core/wave4-hardware-validation';
@@ -433,4 +434,27 @@ test('W23-S02: memory-heavy inference and training buyers accept different quali
   const shipment = state.slices.compute.hardwareSales!['summit-research']!;
   while (state.week < shipment.arrivalWeek) state = step(state);
   assert.equal(company(state).lastWeek.revenueCents, HARDWARE_BUYERS['summit-research'].priceCents);
+});
+
+test('a rival installs a custom chip rack while retaining the seller’s original paid production evidence', () => {
+  let state = qualified();
+  state = queue(state, { kind: 'order_chip_batch', designId: design(state).id, racks: 1, location: 'colocation' }, 'custom-rival-stock');
+  for (let i = 0; i < 12 && state.slices.compute.chipBatches['chip-batch-custom-rival-stock']?.status !== 'delivered'; i++) state = step(state);
+  const batch = state.slices.compute.chipBatches['chip-batch-custom-rival-stock'];
+  assert.equal(batch.status, 'delivered');
+  const [rackId] = batch.rackIds, buyer = 'rival-atlas';
+  seedRivals(state, CONTENT);
+  assert.deepEqual(validateState(state), []);
+  state = queue(state, { kind: 'sell_rack_to_rival', rackId, rivalId: buyer }, 'transfer-custom-rack');
+  for (let i = 0; i < 28 && state.slices.compute.racks[rackId].status !== 'installed'; i++) {
+    const result = advanceWeek(state, CONTENT);
+    assert.equal(result.accepted, true, result.reason?.message);
+    state = result.state;
+  }
+  assert.equal(state.slices.compute.racks[rackId].status, 'installed');
+  assert.equal(state.slices.compute.racks[rackId].companyId, buyer);
+  assert.equal(state.slices.compute.fleets[buyer].ownedCU, batch.usableCU);
+  assert.equal(state.slices.compute.chipBatches[batch.id].companyId, state.playerCompanyId);
+  assert.equal(state.slices.compute.racks[rackId].chipDesignId, design(state).id);
+  assert.ok(deserializeState(serializeState(state)).ok);
 });

@@ -1,4 +1,5 @@
 import { CONNECTED_COMPANY_CONTENT_VERSION } from '../core/connected-company-version';
+import { isEvidenceResearch } from '../core/evidence-research-version';
 import { GAMEPLAY_POLISH_CONTENT_VERSION } from '../core/gameplay-polish-version';
 import { AI_SYSTEMS_CONTENT_VERSION, isAISystemsResearch } from '../core/ai-systems-version';
 import { MODEL_CUSTOMIZATION_CONTENT_VERSION, isModelCustomizationResearch } from '../core/model-customization-version';
@@ -14,6 +15,8 @@ import { hasCapabilityEvaluation, inheritedModelRights } from './model-runtime';
 import { getComputePools } from './compute-pools';
 import { getServingHistoryWeeks } from './chips';
 
+import { applyRivalLicense, applyRivalLicenseProgress, quoteRivalLicense, validateRivalLicense } from './rival-deals';
+
 const implemented = new Set<string>(IMPLEMENTED_RESEARCH_IDS);
 const workId = (id: string) => id + ':work';
 function completedFor(state: Readonly<GameState>, companyId: string): readonly string[] {
@@ -24,6 +27,7 @@ export function hasResearch(state: Readonly<GameState>, companyId: string, resea
   return completedFor(state, companyId).includes(researchId);
 }
 export function researchEvidenceGate(state: Readonly<GameState>, companyId: string, researchId: string, content: GameContent = CONTENT): string | null {
+  if (isEvidenceResearch(researchId) && content.version !== CONNECTED_COMPANY_CONTENT_VERSION) return 'Upgrade this campaign before researching workload evidence and calibrated routing.';
   const models = Object.values(state.slices.models.versions).filter(model => model.companyId === companyId);
   if (researchId === 'R13') {
     const students = models.filter(model => model.family === 'compact' && model.architecture === 'dense' && !model.runtimeVariant);
@@ -67,10 +71,12 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
 }
 function validate(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const company = state.slices.company.companies[command.companyId], p = command.payload;
+  if (p.kind === 'license_research_to_rival' && company) return validateRivalLicense(state, command, content);
   if (!company) return { code: 'UNKNOWN_COMPANY', message: 'The company does not exist.' };
   if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return validateModelResearch(state, command);
   if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return validateSystemApplication(state, command);
   if (p.kind === 'start_research') {
+    if (isEvidenceResearch(p.researchId) && content.version !== CONNECTED_COMPANY_CONTENT_VERSION) return { code: 'NOT_READY', message: 'Workload evidence research is unavailable in this historical build.' };
     if (isModelCustomizationResearch(p.researchId) && ![MODEL_CUSTOMIZATION_CONTENT_VERSION, GAMEPLAY_POLISH_CONTENT_VERSION, AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) return { code: 'NOT_READY', message: 'This model design discovery is unavailable in this historical build.' };
     if (isAISystemsResearch(p.researchId) && ![AI_SYSTEMS_CONTENT_VERSION, CONNECTED_COMPANY_CONTENT_VERSION].includes(content.version)) return { code: 'NOT_READY', message: 'AI systems research is unavailable in this historical build.' };
     if (company.arrearsCents) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
@@ -126,10 +132,11 @@ function advance(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
 }
 export function createResearchModule(content: GameContent): DomainModule {
   return {
-    id: 'research', owns: ['research'], commandKinds: ['start_research', 'set_research_paused', ...MODEL_RESEARCH_COMMANDS, ...SYSTEM_APPLICATION_COMMANDS],
+    id: 'research', owns: ['research'], commandKinds: ['start_research', 'set_research_paused', 'license_research_to_rival', ...MODEL_RESEARCH_COMMANDS, ...SYSTEM_APPLICATION_COMMANDS],
     validateCommand: (state, command) => validate(state, command, content),
     quoteCommand(state, command) {
       const p = command.payload;
+      if (p.kind === 'license_research_to_rival') return quoteRivalLicense(state, command, content);
       if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return quoteModelResearch(state, command);
       if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return quoteSystemApplication(command);
       if (p.kind !== 'start_research') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'This change takes effect next week. You keep completed research progress and do not pay the entry fee again.' };
@@ -138,6 +145,7 @@ export function createResearchModule(content: GameContent): DomainModule {
     },
     applyCommand(state, command) {
       const p = command.payload;
+      if (p.kind === 'license_research_to_rival') return applyRivalLicense(state, command, content);
       if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return applyModelResearch(state, command);
       if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return applySystemApplication(state, command);
       const research = structuredClone(state.slices.research);
@@ -185,6 +193,7 @@ export function createResearchModule(content: GameContent): DomainModule {
       execute: advance,
       resolve(state, ctx) {
         const research = structuredClone(state.slices.research), messages: NonNullable<DomainResult['messages']> = [];
+        const facts = applyRivalLicenseProgress(state, ctx, research);
         resolveSystemRollouts(research, ctx.week);
         messages.push(...resolveModelResearch(research, ctx.week));
         for (const project of Object.values(research.projects)) {
@@ -193,7 +202,7 @@ export function createResearchModule(content: GameContent): DomainModule {
           messages.push({ companyId: project.companyId, category: 'project', message: `${project.researchId} completed both research meters. Its method becomes available in week ${project.availableWeek}.` });
         }
         aliases(research, state.playerCompanyId);
-        return { updates: { research }, messages };
+        return { updates: { research }, messages, facts };
       },
     },
   };

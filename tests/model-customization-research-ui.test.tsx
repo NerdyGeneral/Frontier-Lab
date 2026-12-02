@@ -18,8 +18,8 @@ test('all thirteen customization choices remain visible and searchable in the fu
   const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenMethod={noAction} />);
   assert.match(html, /data-scope="all"/);
   assert.match(html, /aria-label="Research collection"/);
-  assert.match(textOnly(html), /All research 66 Model customization 13 AI systems 12/);
-  assert.ok(html.indexOf('aria-label="Research collection"') < html.indexOf('class="research-available-now"'), 'Collections remain reachable before the discovery cards');
+  assert.match(textOnly(html), /All research 68 Model customization 13 AI systems 12/);
+  assert.ok(html.indexOf('aria-label="Research collection"') < html.indexOf('class="research-tree-body"'), 'Collections remain reachable before the bounded discovery workspace');
   assert.doesNotMatch(html, /model-architecture-research-/, 'Repeatable programs live in their own workspace');
   assert.match(html, /type="search"/);
   for (const definition of CUSTOMIZATION_RESEARCH) {
@@ -40,8 +40,8 @@ test('a customization selection opens a compact four-pathway view with all exter
   assert.equal([...html.matchAll(/aria-label="M\d+:/g)].length, 13);
   assert.doesNotMatch(html, /aria-label="R1:/, 'External research remains linked rather than crowding the focused diagram');
   assert.match(html, /data-research-from="M4" data-research-to="M5"/);
-  assert.match(textOnly(html), /M4 Extended context/);
-  assert.match(textOnly(html), /R12 Enterprise operations/);
+  assert.match(textOnly(html), /M4 · Extended context/);
+  assert.match(textOnly(html), /R12 · Enterprise operations/);
   assert.match(html, /data-research-target="R1"/);
   assert.match(textOnly(html), /Open model designer/);
   assert.match(html, />Open model designer<\/button>/);

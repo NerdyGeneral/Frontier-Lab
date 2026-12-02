@@ -1,0 +1,36 @@
+/* Hosted release work: one retained task, exact status, one saved receipt. */
+.release-operations [hidden] { display: none !important; }
+.release-preparation[data-focused="true"] { margin: 0; min-width: 0; }
+.release-preparation[data-focused="true"] :is(.prepared-current-work, .prepared-current-actions, .prepared-release-history) { min-width: 0; }
+.release-preparation[data-focused="true"] :is(.prepared-release-current, .prepared-release-guide, .prepared-release-records):focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 4px; }
+.release-preparation[data-focused="true"] .prepared-release-record-id { overflow-wrap: anywhere; }
+.release-preparation[data-focused="true"] .prepared-release-history > h4 { margin: 0 0 10px; font-size: 15px; }
+.release-preparation[data-focused="true"] .prepared-release-history .receipt-row { border: 0; padding-block: 10px; }
+.release-preparation[data-focused="true"] .prepared-release-history .focused-view-pager { margin-top: 6px; }
+:is(.studio-mode .studio-content .product-management-workspace, #business-commitments) .release-operations > .product-service-choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+:is(.studio-mode .studio-content .product-management-workspace, #business-commitments) .release-operations > .product-service-choices > button { min-height: 44px; padding: 9px 12px; border: 1px solid var(--fl-control-border); border-radius: 6px; color: var(--fl-text); background: var(--fl-panel); font-size: 14px; line-height: 1.35; }
+:is(.studio-mode .studio-content .product-management-workspace, #business-commitments) .release-operations > .product-service-choices > button[aria-pressed="true"] { color: var(--fl-accent); background: var(--fl-selected); border-color: var(--fl-accent); font-weight: 650; }
+:is(.studio-mode .studio-content .product-management-workspace, #business-commitments) .release-operations > .product-service-choices > button:hover { color: var(--fl-text); background: var(--fl-raised); }
+:is(.studio-mode .studio-content .product-management-workspace, #business-commitments) .release-operations > .product-service-choices > button:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; }
+:is(.studio-mode .studio-content .product-management-workspace, #business-commitments) .release-preparation[data-focused="true"] :is(button, select) { min-height: 44px; font-size: 14px; }
+:is(.studio-mode .studio-content .product-management-workspace, #business-commitments) .release-preparation[data-focused="true"] :is(.small-note, .action-explanation, .quote-remaining, .quote-costs, .line-control, .bottleneck) { font-size: 14px; line-height: 1.4; }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-content .release-operations .product-release-status { padding: 8px 10px; margin: 0 0 8px; }
+  .studio-mode .studio-content .release-operations .product-release-status > strong { font-size: 14px; }
+  .studio-mode .studio-content .release-operations .product-release-status .small-note { margin: 3px 0 0; font-size: 14px; line-height: 1.4; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] :is(.prepared-current-grid, .prepared-new-grid) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; margin: 0; padding: 0; border: 0; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-current-work .project-heading { display: block; font-size: 15px; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-current-work .project-heading > span { display: block; margin-top: 3px; font-size: 14px; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-current-work .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 10px 0 0; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-current-work .metric { display: block; margin: 0; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-current-work .metric dt { font-size: 14px; line-height: 1.35; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-current-work .metric dd { margin: 3px 0 0; font-size: 15px; text-align: left; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-current-actions { padding-left: 20px; border-left: 1px solid var(--fl-line); }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] :is(.prepared-current-actions, .prepared-new-grid > div) > :first-child { margin-top: 0; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .action-control { margin-top: 10px; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .line-control { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 10px; margin: 0; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .line-control > select { width: 100%; max-width: none; padding: 8px; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-release-guide > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .studio-mode .studio-content .release-preparation[data-focused="true"] .prepared-release-guide .small-note { margin: 0; }
+}

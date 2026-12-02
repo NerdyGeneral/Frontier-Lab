@@ -22,6 +22,7 @@ export interface RuntimeGuardrailBinding {
   secondary: RuntimeGuardrailModelBinding | null;
   secondaryShareBps: number;
   features: ProductFeatures;
+  calibratedRouting?: import('./calibrated-routing').CalibratedRoutingBinding;
 }
 
 /** The same reserved case is observed before and after the authored runtime rule. */
@@ -34,6 +35,7 @@ export interface RuntimeGuardrailAuditCase {
   challenge: PolicyHoldoutCase['challenge'];
   baseline: PolicyHoldoutCase['outcome'];
   guarded: PolicyHoldoutCase['outcome'];
+  workloadSliceId?: import('./workload-evaluation').WorkloadSliceId;
 }
 
 export interface RuntimeGuardrailAudit {

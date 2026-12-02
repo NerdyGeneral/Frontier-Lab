@@ -1,0 +1,55 @@
+/* One retained guardrail task or paid report at a time; no clipped controls. */
+.runtime-guardrail-workspace { min-width: 0; }
+.runtime-guardrail-workspace [hidden] { display: none !important; }
+.runtime-guardrail-workspace > .product-control-heading { margin: 0 0 6px; }
+.runtime-guardrail-workspace :is(.small-note, .bottleneck, .action-explanation, .metric, .metric dt, .metric dd, .compact-table, .line-control) { font-size: 14px; line-height: 1.4; }
+.runtime-guardrail-workspace :is(.small-note, .bottleneck) { margin: 6px 0; }
+.runtime-guardrail-workspace :is(button, select) { min-height: 44px; }
+.runtime-guardrail-workspace button { font-size: 14px; }
+.runtime-guardrail-workspace select { min-width: 0; font-size: 16px; }
+.runtime-guardrail-workspace .focused-view-tabs { margin: 0 0 8px; padding: 0 0 5px; gap: 4px; }
+.runtime-guardrail-workspace .focused-view-tabs button { padding: 7px 12px; }
+.runtime-guardrail-workspace .product-control-heading { font-size: 15px; line-height: 1.3; }
+.runtime-guardrail-workspace .guardrail-current-state { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr); align-items: start; gap: 8px 20px; padding: 8px 0; border-bottom: 1px solid var(--fl-line); margin-bottom: 6px; }
+.guardrail-status-copy { min-width: 0; }
+.guardrail-status-copy strong { display: block; font-size: 14px; }
+.runtime-guardrail-workspace .guardrail-current-state:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.runtime-guardrail-workspace .guardrail-current-state .action-control { margin: 0; }
+.runtime-guardrail-workspace .guardrail-current-state .action-control button { margin: 0; }
+.runtime-guardrail-workspace .guardrail-state-stale { border-left: 3px solid var(--fl-warning); padding-left: 10px; }
+.guardrail-two-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 20px; }
+.guardrail-two-column > div { min-width: 0; }
+.runtime-guardrail-workspace .line-control { margin: 0 0 8px; }
+.runtime-guardrail-workspace .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 8px 0; }
+.runtime-guardrail-workspace .metric { display: block; min-width: 0; margin: 0; }
+.runtime-guardrail-workspace .metric dd { margin: 2px 0 0; text-align: left; overflow-wrap: anywhere; }
+.runtime-guardrail-workspace .guardrail-usage .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.runtime-guardrail-workspace .guardrail-setup .action-control { margin: 0; }
+.runtime-guardrail-workspace .guardrail-audit-picker { display: grid; grid-template-columns: auto minmax(200px, 1fr); align-items: center; gap: 12px; }
+.guardrail-audit-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.runtime-guardrail-workspace .guardrail-audit-heading .focused-view-tabs { margin: 0 0 5px; }
+.runtime-guardrail-workspace .compact-table { margin: 0; width: 100%; }
+.runtime-guardrail-workspace .compact-table :is(th, td) { padding: 5px 9px; }
+.runtime-guardrail-workspace .compact-table caption { text-align: left; padding: 0 9px 5px; font-size: 14px; color: var(--fl-muted); }
+.guardrail-cases-table td { vertical-align: top; }
+.guardrail-cases-table td span { display: block; color: var(--fl-muted); }
+.runtime-guardrail-workspace .guardrail-cases-table strong { font-weight: 600; }
+.runtime-guardrail-workspace .focused-view-pager { margin: 8px 0 0; font-size: 14px; }
+.runtime-guardrail-workspace .focused-view-pager button { padding: 7px 12px; }
+.guardrail-scope-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace :is(button, select) { min-height: 44px; }
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace button { font-size: 14px; }
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace select { font-size: 16px; }
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace .metric { margin: 0; }
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace .compact-table { margin: 0; }
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace .compact-table :is(th, td) { font-size: 14px; line-height: 1.4; padding: 5px 9px; }
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace .guardrail-audit-picker { grid-template-columns: auto minmax(200px, 1fr); margin: 0 0 8px; }
+  .studio-mode .studio-content .product-management-workspace .runtime-guardrail-workspace :is(.guardrail-current-state, .guardrail-setup) .action-control { margin: 0; }
+}
+@media (max-width: 800px) {
+  .guardrail-two-column, .guardrail-scope-grid, .runtime-guardrail-workspace .guardrail-current-state, .guardrail-audit-heading { grid-template-columns: minmax(0, 1fr); }
+  .runtime-guardrail-workspace .guardrail-usage .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .runtime-guardrail-workspace .guardrail-audit-picker { display: block; }
+  .runtime-guardrail-workspace .guardrail-audit-picker select { display: block; width: 100%; margin-top: 6px; }
+}

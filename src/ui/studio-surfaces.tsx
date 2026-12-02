@@ -17,6 +17,8 @@ export interface StudioTaskSurfaceProps {
   eyebrow?: string;
   /** Read-only clock, controller, save and operation status supplied by the shell. */
   status?: ReactNode;
+  /** Secondary task controls share the title row instead of consuming a footer. */
+  utilities?: ReactNode;
   footer?: ReactNode;
   editingAction?: { key: string; actionKey?: string };
   children: ReactNode;
@@ -126,7 +128,7 @@ function lockPageScroll(): () => void {
  * This component never changes the simulation clock or submits a command.
  */
 export function StudioTaskSurface({
-  mode, title, description, eyebrow, status, footer, editingAction, children, onClose, onBack,
+  mode, title, description, eyebrow, status, utilities, footer, editingAction, children, onClose, onBack,
   closeDisabled = false, busy = false, closeLabel = 'Close and keep draft', backLabel = 'Back',
   initialFocusRef, returnFocusRef, fallbackFocusRef, headingId, id, className = '', docked = false,
 }: StudioTaskSurfaceProps) {
@@ -274,6 +276,7 @@ export function StudioTaskSurface({
             {!docked && eyebrow && <span className="studio-surface-eyebrow">{eyebrow}</span>}
             <h2 id={titleId} className="studio-surface-heading" ref={headingRef} tabIndex={-1}>{title}</h2>
           </div>
+          {utilities && <div className="studio-surface-utilities">{utilities}</div>}
           <button type="button" className="studio-surface-button studio-surface-close"
             disabled={closeDisabled} onClick={() => onClose('close')}>
             <span>{closeLabel}</span><X size={17} aria-hidden="true" />
@@ -286,10 +289,10 @@ export function StudioTaskSurface({
       </header>
       <div className="studio-surface-body" ref={bodyRef} aria-busy={busy || undefined}>{children}</div>
       <footer className="studio-surface-footer" ref={footerRef} hidden={!shown || (!footer && !onBack && !editingAction)}>
-        <div className="studio-surface-back" hidden={!onBack}>
+        {onBack && <div className="studio-surface-back">
           <button type="button" className="studio-surface-button" disabled={busy || closeDisabled}
             onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />{backLabel}</button>
-        </div>
+        </div>}
         <div className="studio-surface-footer-content">{footer}{shown && editingAction && <StudioTaskPrimaryActions key={editingAction.key} bodyRef={bodyRef} actionKey={editingAction.actionKey} />}</div>
       </footer>
     </div>

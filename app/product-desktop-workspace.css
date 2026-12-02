@@ -1,0 +1,129 @@
+/* Related product decisions share a retained workspace; invoices stay bounded. */
+.product-settings-view, .product-model-view { min-width: 0; }
+.product-paired-settings, .product-billing-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
+.product-paired-settings > *, .product-billing-workspace > * { min-width: 0; }
+.product-billing-context { border-top: 1px solid var(--fl-line); margin-top: 12px; padding-top: 10px; }
+.product-billing-summary .product-usage-view > .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.product-billing-summary .product-usage-view > .metrics .metric { display: block; margin: 0; }
+.product-billing-summary .product-usage-view > .metrics .metric dd { margin-top: 3px; text-align: left; }
+.product-invoice-history .product-invoice-identity { overflow-wrap: anywhere; font-size: 12px; }
+.product-usage-view > h3 { font-size: 16px; margin: 0 0 10px; }
+.product-offer-retirement:empty { display: none; }
+.product-offer-retirement > div { margin-top: 12px; border-top: 1px solid var(--fl-line); padding-top: 8px; }
+.product-feature-options, .product-feature-decision, .product-history-options, .product-history-results, .product-strategy-positioning, .product-strategy-operation { min-width: 0; }
+.product-management-workspace .product-strategy-action { margin-top: 12px; }
+/* These selectors use a raised panel, so Studio's dark text for filled accent
+   buttons must not leak into their selected labels. */
+.product-management-workspace :is(.product-settings-choices, .product-model-choices, .product-service-choices, .routing-mode-choices, .efficiency-method-choices, .focused-view-choices) > button[aria-pressed="true"] { color: var(--fl-text); }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-content .product-hosted-workspace { min-height: 0; }
+  .studio-mode .studio-content .product-hosted-workspace > .product-portfolio-picker { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: 16px; margin-bottom: 9px; }
+  .studio-mode .studio-content .product-hosted-workspace > .product-portfolio-picker .line-control { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; margin: 0; font-size: 13px; }
+  .studio-mode .studio-content .product-hosted-workspace > .product-portfolio-picker select { min-height: 36px; padding: 6px 8px; font-size: 14px; width: 100%; }
+  .studio-mode .studio-content .product-hosted-workspace > .product-portfolio-picker .small-note { margin: 0; font-size: 13px; line-height: 1.35; }
+  .studio-mode .studio-content .product-hosted-workspace .product-management-workspace { margin-top: 0; }
+  .studio-mode .studio-content .product-management-header { flex-wrap: nowrap; align-items: center; gap: 12px; }
+  .studio-mode .studio-content .product-management-title h3 { font-size: 18px; line-height: 1.25; }
+  .studio-mode .studio-content .product-management-identity > .small-note { margin: 4px 0 0; font-size: 13px; }
+  .studio-mode .studio-content .product-management-status-actions { flex: 0 1 48%; max-width: 520px; }
+  .studio-mode .studio-content .product-management-status-actions > .action-control { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 0; }
+  .studio-mode .studio-content .product-management-status-actions > .action-control > button { min-height: 34px; width: auto; padding: 6px 10px; font-size: 13px; }
+  .studio-mode .studio-content .product-management-status-actions .action-explanation { max-width: none; margin: 0; font-size: 12px; line-height: 1.35; }
+  .studio-mode .studio-content .product-management-kpis { padding: 7px 12px; margin: 8px 0; border-radius: 6px; }
+  .studio-mode .studio-content .product-management-kpis > .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .studio-mode .studio-content .product-management-kpis .metric { gap: 3px; }
+  .studio-mode .studio-content .product-management-kpis .metric dt { font-size: 12px; }
+  .studio-mode .studio-content .product-management-kpis .metric dd { font-size: 15px; }
+  .studio-mode .studio-content .product-management-tabs { position: static; padding: 3px 0 6px; margin: 7px 0; gap: 3px; }
+  .studio-mode .studio-content .product-management-tabs > button { min-height: 34px; font-size: 14px; padding: 6px 11px; }
+  .studio-mode .studio-content .product-management-workspace :is(.product-settings-choices, .product-model-choices, .product-service-choices) { gap: 5px; margin-bottom: 8px; }
+  .studio-mode .studio-content .product-management-workspace :is(.product-settings-choices, .product-model-choices, .product-service-choices) > button { min-height: 33px; font-size: 13px; padding: 5px 10px; }
+  .studio-mode .studio-content .product-management-workspace .product-management-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .studio-mode .studio-content .product-management-workspace :is(.product-management-card, .product-control-section) { padding: 11px 13px; border-radius: 7px; }
+  .studio-mode .studio-content .product-management-workspace :is(.product-management-card, .product-control-section) :is(h3, h4, .product-control-heading) { font-size: 15px; line-height: 1.3; margin: 0 0 8px; }
+  .studio-mode .studio-content .product-management-workspace :is(.small-note, .action-explanation, .quote-remaining, .metric, .compact-table) { font-size: 14px; line-height: 1.4; }
+  .studio-mode .studio-content .product-management-workspace .small-note { margin: 7px 0 0; }
+  .studio-mode .studio-content .product-management-workspace .line-control { display: grid; grid-template-columns: minmax(120px, .38fr) minmax(0, .62fr); align-items: center; gap: 8px 12px; margin-top: 9px; font-size: 14px; }
+  .studio-mode .studio-content .product-management-workspace .line-control:first-child { margin-top: 0; }
+  .studio-mode .studio-content .product-management-workspace :is(input:not([type="checkbox"]), select) { min-height: 35px; padding: 6px 8px; font-size: 14px; }
+  .studio-mode .studio-content .product-management-workspace .metric { margin-top: 7px; }
+  .studio-mode .studio-content .product-management-workspace .metric:first-child { margin-top: 0; }
+  .studio-mode .studio-content .product-management-workspace .action-control { margin-top: 10px; }
+  .studio-mode .studio-content .product-management-workspace .action-control > button { min-height: 36px; font-size: 14px; padding: 7px 10px; }
+  .studio-mode .studio-content .product-management-workspace .action-quote > p { margin-top: 6px; }
+  .studio-mode .studio-content .product-management-workspace .compact-table { margin-top: 9px; }
+  .studio-mode .studio-content .product-management-workspace .compact-table :is(th, td) { font-size: 13px; line-height: 1.35; padding: 6px 8px; }
+  .studio-mode .studio-content .product-management-workspace .focused-view-pager { margin-top: 8px; font-size: 13px; }
+  .studio-mode .studio-content .product-management-workspace .focused-view-pager button { min-height: 33px; padding: 5px 10px; font-size: 13px; }
+  .studio-mode .studio-content .product-management-notice { padding: 6px 9px; margin: 7px 0; font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content .product-management-notice .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; gap: 10px; }
+  .studio-mode .studio-content .product-management-notice .metric { margin: 0; }
+  .studio-mode .studio-content .product-management-notice .bottleneck { margin: 4px 0 0; }
+
+  .studio-mode .studio-content .product-settings-price .studio-decision-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .studio-mode .studio-content .product-settings-price .studio-decision-summary { margin: 0; padding: 0; }
+  .studio-mode .studio-content .product-settings-price .studio-decision-summary .action-control { margin: 0; }
+  .studio-mode .studio-content .product-settings-offer .product-workload-choice > .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 9px 0; }
+  .studio-mode .studio-content .product-settings-offer .product-workload-choice .metric { display: block; margin: 0; }
+  .studio-mode .studio-content .product-settings-offer .product-workload-choice .metric dd { text-align: left; margin-top: 3px; }
+  .studio-mode .studio-content .product-settings-offer .product-offer-retirement:has(> div) { border-top: 1px solid var(--fl-line); margin-top: 10px; padding-top: 8px; }
+  .studio-mode .studio-content .product-settings-offer .product-offer-retirement > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 20px; border: 0; padding: 0; margin: 0; }
+  .studio-mode .studio-content .product-settings-offer .product-offer-retirement .action-control { margin-top: 0; }
+  .studio-mode .studio-content .product-management-workspace .feature-form, .studio-mode .studio-content .product-management-workspace .product-history-grid, .studio-mode .studio-content .product-management-workspace .product-strategy-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .studio-mode .studio-content .product-management-workspace .feature-form .checkbox-control { min-height: 30px; margin-top: 8px; font-size: 14px; }
+  .studio-mode .studio-content .product-management-workspace .feature-form .checkbox-control:first-child { margin-top: 0; }
+  .studio-mode .studio-content .product-management-workspace .feature-form .small-note { margin-top: 2px; }
+  .studio-mode .studio-content .product-management-workspace .product-feature-decision .training-preview { padding: 0; margin: 0; border: 0; }
+  .studio-mode .studio-content .product-management-workspace .product-history-results > .metrics, .studio-mode .studio-content .product-management-workspace .product-usage-card > .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .studio-mode .studio-content .product-management-workspace :is(.product-history-results, .product-usage-card) .metric { display: block; margin: 0; }
+  .studio-mode .studio-content .product-management-workspace :is(.product-history-results, .product-usage-card) .metric dt { font-size: 13px; line-height: 1.35; }
+  .studio-mode .studio-content .product-management-workspace :is(.product-history-results, .product-usage-card) .metric dd { text-align: left; margin-top: 4px; font-size: 15px; }
+  .studio-mode .studio-content .product-management-workspace .product-history-results .small-note, .studio-mode .studio-content .product-management-workspace .product-usage-card .small-note { font-size: 13px; }
+  .studio-mode .studio-content .product-management-workspace .product-settings-history > .product-management-card > .action-control, .studio-mode .studio-content .product-management-workspace .product-strategy-action > .action-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; }
+  .studio-mode .studio-content .product-management-workspace .product-settings-history > .product-management-card > .action-control > button, .studio-mode .studio-content .product-management-workspace .product-strategy-action > .action-control > button { grid-column: 2; grid-row: 1; width: auto; }
+  .studio-mode .studio-content .product-management-workspace .product-settings-history > .product-management-card > .action-control > :not(button), .studio-mode .studio-content .product-management-workspace .product-strategy-action > .action-control > :not(button) { grid-column: 1; grid-row: 1; }
+  .studio-mode .studio-content .product-management-workspace .product-strategy-layout { margin-top: 9px; }
+  .studio-mode .studio-content .product-management-workspace .strategy-serving-summary { padding: 0 0 9px; margin: 0 0 9px; border-top: 0; }
+  .studio-mode .studio-content .product-management-workspace .strategy-serving-summary .small-heading { margin: 0 0 4px; }
+  .studio-mode .studio-content .product-management-workspace .strategy-serving-summary > strong { font-size: 14px; }
+  .studio-mode .studio-content .product-management-workspace .product-strategy-positioning .compact-table caption { text-align: left; font-size: 13px; padding: 0 0 5px; }
+  .studio-mode .studio-content .product-management-workspace .product-strategy-action { margin-top: 9px; border-top: 1px solid var(--fl-line); padding-top: 2px; }
+  .studio-mode .studio-content .product-management-workspace .product-strategy-action .action-explanation { margin: 0; }
+  .studio-mode .studio-content .product-management-workspace .product-model-replacement { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 20px; }
+  .studio-mode .studio-content .product-management-workspace .product-model-view > .release-operations { margin-top: 0; }
+  .studio-mode .studio-content .product-management-workspace .product-release-panel > .product-control-section { margin-top: 7px; padding-top: 9px; }
+  .studio-mode .studio-content .product-management-workspace .product-invoice-history .compact-table { table-layout: fixed; }
+  .studio-mode .studio-content .product-management-workspace .product-invoice-history .compact-table :is(th, td):first-child { width: 8%; }
+  .studio-mode .studio-content .product-management-workspace .product-invoice-history .compact-table :is(th, td):nth-child(2) { width: 41%; }
+  .studio-mode .studio-content .product-management-workspace .product-invoice-history .compact-table :is(th, td):nth-child(n+3) { width: 17%; text-align: right; }
+}
+
+@container product-workspace (min-width: 52rem) {
+  .product-paired-settings, .product-billing-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .product-paired-settings .feature-form, .product-paired-settings .product-history-grid { display: block; }
+  .product-paired-settings .product-history-results { margin-top: 10px; }
+  .product-paired-settings .product-feature-options { display: grid; grid-template-columns: minmax(145px, .85fr) minmax(0, 1.4fr); gap: 10px 14px; align-items: center; }
+  .product-paired-settings .product-feature-options .checkbox-control { margin: 0; }
+  .product-paired-settings .product-feature-options .small-note { margin: 0; }
+}
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-content .product-paired-settings .product-settings-price .studio-decision-layout,
+  .studio-mode .studio-content .product-paired-settings .feature-form,
+  .studio-mode .studio-content .product-paired-settings .product-history-grid { display: block; }
+  .studio-mode .studio-content .product-paired-settings .product-settings-price .studio-decision-summary { margin-top: 10px; }
+  .studio-mode .studio-content .product-paired-settings .line-control { grid-template-columns: minmax(125px, .4fr) minmax(0, .6fr); }
+  .studio-mode .studio-content .product-paired-settings :is(input:not([type="checkbox"]), select) { min-height: 44px; font-size: 16px; }
+  .studio-mode .studio-content .product-paired-settings .action-control > button { min-height: 44px; }
+  .studio-mode .studio-content .product-paired-settings .product-feature-options :is(.checkbox-control, .small-note) { margin-top: 0; }
+  .studio-mode .studio-content .product-paired-settings .product-feature-decision { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--fl-line); }
+  .studio-mode .studio-content .product-paired-settings .product-feature-decision .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .studio-mode .studio-content .product-paired-settings .product-feature-decision .metric { display: block; margin: 0; }
+  .studio-mode .studio-content .product-paired-settings .product-feature-decision .metric dd { margin-top: 3px; text-align: left; }
+  .studio-mode .studio-content .product-paired-settings .product-history-results { margin-top: 12px; }
+  .studio-mode .studio-content .product-billing-summary .product-usage-view > .metrics .metric { margin: 0; }
+  .studio-mode .studio-content .product-billing-summary .product-usage-view > .metrics .metric dt { font-size: 13px; line-height: 1.35; }
+  .studio-mode .studio-content .product-billing-summary .product-usage-view > .metrics .metric dd { font-size: 15px; line-height: 1.35; }
+  .studio-mode .studio-content .product-billing-context h3 { font-size: 14px; margin: 0 0 6px; }
+}

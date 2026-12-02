@@ -1,15 +1,16 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { Brain, Cpu, Database, FlaskConical, Layers, LockKeyhole, SlidersHorizontal, Sparkles } from 'lucide-react';
+import type { CSSProperties, KeyboardEvent } from 'react';
+import { Brain, Cpu, Database, FlaskConical, Layers, LockKeyhole } from 'lucide-react';
 import { RESOURCE_SCALE as U, type GameState, type ModelVersion } from '../contracts/types';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { ModelCustomization } from '../contracts/model-customization';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { CONTENT } from '../content/catalog';
 import { MODEL_DESIGN_FAMILIES, getModelDesignForecast, getAISystemForecastModel } from '../modules/model-design';
-import { BASE_BEHAVIOR, getTrainingPreview } from '../modules/lab-planner';
+import { BASE_BEHAVIOR, buildTrainingPlan, getTrainingPreview } from '../modules/lab-planner';
+import { customSystemEvidenceRejection } from '../modules/model-design-training';
 import { getAISystemMetrics } from '../modules/ai-systems';
 import { hasResearch } from '../modules/research';
 import { formatMoney, formatUnits } from '../core/math';
@@ -19,6 +20,7 @@ import { canonicalStateHash } from '../core/canonical';
 import { useStudioTaskActions } from './studio-interaction-context';
 import { copyModelDesignCandidate, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign, type ModelDesignCandidate } from './model-design-insights';
 import { ModelDesignComparison } from './model-design-comparison';
+import { TrainingBudgetExplorer } from './training-budget-explorer';
 import { StudioDecisionLayout } from './studio-decision-layout';
 import { useModelWorkspace } from './model-workspace-context';
 import { developmentGoalChecks, developmentGoalName } from './development-goals';
@@ -39,11 +41,40 @@ const DOMAINS: readonly { id: DesignDomain; label: string; description: string; 
 const CORE_DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 const isCore = (id: DesignDomain): id is typeof CORE_DOMAINS[number] => (CORE_DOMAINS as readonly string[]).includes(id);
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
-const width = (bps: number) => `${Math.max(0, Math.min(10000, bps)) / 100}%`;
 const billions = (millions: number) => (millions / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const prettyFamily = (family: Family) => MODEL_DESIGN_FAMILIES[family].name;
 const mixTotal = (spec: ModelDesignSpec) => DOMAINS.reduce((sum, domain) => sum + spec.dataMix[domain.id], 0);
 const mixShare = (spec: ModelDesignSpec, domain: DesignDomain) => mixTotal(spec) > 0 ? spec.dataMix[domain] / mixTotal(spec) : 0;
+type DesignSection = 'learning' | 'architecture' | 'system' | 'mix' | 'budget' | 'compare';
+const DESIGN_SECTIONS: readonly { id: DesignSection; label: string }[] = [
+  { id: 'learning', label: 'Learning' }, { id: 'architecture', label: 'Architecture' },
+  { id: 'system', label: 'AI system' }, { id: 'mix', label: 'Data mix' }, { id: 'budget', label: 'Budget' },
+];
+type ForecastSection = 'skills' | 'costs' | 'behavior';
+const FORECAST_SECTIONS: readonly { id: ForecastSection; label: string }[] = [
+  { id: 'skills', label: 'Skills' }, { id: 'costs', label: 'Costs & time' }, { id: 'behavior', label: 'Behavior & system' },
+];
+
+/** A single visible workspace with automatic keyboard activation. Panels stay
+ * mounted so switching sections never drops a draft, comparison, or undo step. */
+function DesignTabs<T extends string>({ id, label, tabs, value, onChange }: {
+  id: string; label: string; tabs: readonly { id: T; label: string }[]; value: T; onChange: (value: T) => void;
+}) {
+  const buttons = useRef(new Map<T, HTMLButtonElement>());
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+      : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null;
+    if (next === null) return;
+    event.preventDefault(); onChange(tabs[next].id); buttons.current.get(tabs[next].id)?.focus();
+  };
+  return <div className="model-design-tabs" role="tablist" aria-label={label}>
+    {tabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={`${id}-tab-${tab.id}`}
+      ref={button => { if (button) buttons.current.set(tab.id, button); else buttons.current.delete(tab.id); }}
+      aria-selected={value === tab.id} aria-controls={`${id}-panel-${tab.id}`} tabIndex={value === tab.id ? 0 : -1}
+      onKeyDown={event => onKeyDown(event, index)} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
+  </div>;
+}
 
 /** Round the visible shares together, so their labels still total 100%. */
 function displayedShares(spec: ModelDesignSpec): Record<DesignDomain, number> {
@@ -133,10 +164,14 @@ export interface ModelDesignerProps {
   onChange: (spec: ModelDesignSpec) => void;
   canAct: boolean;
   showForecast?: boolean;
+  /** The containing training flow may already provide this operation choice. */
+  showModeChoice?: boolean;
+  /** The containing workbench already identifies this draft and its operation. */
+  compactHeader?: boolean;
 }
 
 /** Inputs are a draft owned by the training task. Nothing here changes campaign state. */
-export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, canAct, showForecast = true }: ModelDesignerProps) {
+export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, canAct, showForecast = true, showModeChoice = true, compactHeader = false }: ModelDesignerProps) {
   const id = useId();
   const base = game.slices.models.versions[baseModelId];
   const family = MODEL_DESIGN_FAMILIES[value.family];
@@ -144,7 +179,8 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const dataTotal = mixTotal(value);
   const visibleShares = displayedShares(value);
   const prepared = selectedPackets(game, packetIds);
-  const [openSection, setOpenSection] = useState<'learning' | 'architecture' | 'mix' | null>(value.mode === 'foundation' ? 'architecture' : null);
+  const [activeSection, setActiveSection] = useState<DesignSection>(value.mode === 'foundation' ? 'architecture' : 'learning');
+  const [detailViews, setDetailViews] = useState<Record<string, string>>({});
   const [undo, setUndo] = useState<ModelDesignSpec[]>([]);
   const [comparison, setComparison] = useState<ModelDesignCandidate | null>(null);
   const expectedValue = useRef(canonicalStateHash(value)), editGroup = useRef<string | null>(null);
@@ -165,8 +201,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
     const key = canonicalStateHash(value);
     if (key !== expectedValue.current) { setUndo([]); editGroup.current = null; expectedValue.current = key; }
   }, [value]);
-  useEffect(() => { if (value.mode === 'foundation') setOpenSection('architecture'); }, [value.mode]);
-  const toggleSection = (section: NonNullable<typeof openSection>, open: boolean) => setOpenSection(current => open ? section : current === section ? null : current);
+  useEffect(() => { setActiveSection(value.mode === 'foundation' ? 'architecture' : 'learning'); }, [value.mode]);
   const undoChange = () => {
     const previous = undo.at(-1); if (!previous) return;
     expectedValue.current = canonicalStateHash(previous); editGroup.current = null;
@@ -201,29 +236,39 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   };
   const setCustomization = (key: ModelCustomizationKey, next: string) => changed({ customization: { ...customization, [key]: next } });
 
+  const detailOptions = activeSection === 'learning' ? [{ id: 'templates', label: 'Starting templates' }, { id: 'responses', label: 'Learning & response style' }]
+    : activeSection === 'architecture' && foundations ? [{ id: 'shape', label: 'Size & shape' }, { id: 'attention', label: 'Attention design' }, { id: 'contextWindow', label: 'Context capacity' }, { id: 'precision', label: 'Weight precision' }]
+      : activeSection === 'mix' ? [{ id: 'core', label: 'Core skills' }, { id: 'advanced', label: 'Advanced skills' }] : [];
+  const detailView = detailViews[activeSection] ?? detailOptions[0]?.id;
   const controls = <section className="model-designer" aria-labelledby={`${id}-title`}>
-    <header className="model-designer-heading"><span className="model-designer-eyebrow"><SlidersHorizontal size={16} aria-hidden="true" />Custom model design</span>
-      <h3 id={`${id}-title`}>Design your next model</h3>
-    </header>
-    <div className="model-design-draft-tools"><button type="button" disabled={!canAct || !undo.length} onClick={undoChange}>Undo last change</button>
-      <button type="button" onClick={() => setComparison(copyModelDesignCandidate(candidate))}>{comparison ? 'Replace comparison' : 'Keep for comparison'}</button>
+    <header className={'model-designer-heading' + (compactHeader ? ' model-designer-compact-heading' : '')}>
+      <h3 id={`${id}-title`} className={compactHeader ? 'visually-hidden' : undefined}>{foundations ? 'New foundation design' : 'Next version settings'}</h3>
+      {compactHeader && <label className="model-design-name" htmlFor={`${id}-name`} hidden={activeSection === 'compare'}>New version name
+        <input id={`${id}-name`} value={value.name} disabled={!canAct} onChange={event => changed({ name: event.target.value }, 'name')} onBlur={() => { editGroup.current = null; }} maxLength={48} autoComplete="off" placeholder="Name your model" />
+      </label>}
+    <div className="model-design-draft-tools"><button type="button" aria-label={compactHeader ? 'Undo last change' : undefined} disabled={!canAct || !undo.length} onClick={undoChange}>{compactHeader ? 'Undo' : 'Undo last change'}</button>
+      <button type="button" onClick={() => setComparison(copyModelDesignCandidate(candidate))}>{comparison ? 'Replace comparison' : compactHeader ? 'Keep comparison' : 'Keep for comparison'}</button>
       {comparison && <span>Comparison kept: {comparison.spec.name}</span>}
     </div>
-    {comparison && <ModelDesignComparison game={game} saved={comparison} current={candidate} canAct={canAct} onClear={() => setComparison(null)} onRestore={() => applyChange(structuredClone(comparison.spec))} />}
+    </header>
 
-    <fieldset className="model-design-fieldset" disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
+    {(showModeChoice || !compactHeader) && <fieldset className="model-design-fieldset" hidden={activeSection === 'compare'} disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
       <legend className="visually-hidden">Model design controls</legend>
-      <div className="model-design-mode" role="group" aria-label="Custom training approach">
+      {showModeChoice && <div className="model-design-mode" role="group" aria-label="Custom training approach">
         <button type="button" aria-pressed={!foundations} onClick={() => setMode('adaptation')}><Brain size={18} aria-hidden="true" /><span>Improve this model<small>Keep its size and architecture</small></span></button>
         <button type="button" aria-pressed={foundations} onClick={() => setMode('foundation')}><Layers size={18} aria-hidden="true" /><span>Build a new foundation<small>Choose a new size and architecture</small></span></button>
-      </div>
-      <label className="model-design-name" htmlFor={`${id}-name`}>New version name
+      </div>}
+      {!compactHeader && <label className="model-design-name" htmlFor={`${id}-name`}>New version name
         <input id={`${id}-name`} value={value.name} onChange={event => changed({ name: event.target.value }, 'name')} maxLength={48} autoComplete="off" placeholder="Name your model" />
-      </label>
-
-      <section className="model-design-section" aria-labelledby={`${id}-purpose`}>
-        <header><Sparkles size={18} aria-hidden="true" /><h4 id={`${id}-purpose`}>Starting design</h4></header>
-        <p id={`${id}-template-help`} className="model-design-help">Apply a template to set the training mix, compute budget, learning focus and response style.{foundations ? ' A new foundation also takes its attention, context and precision choices.' : ' This model keeps its inherited hardware.'} Undo restores the previous design.</p>
+      </label>}
+    </fieldset>}
+    <DesignTabs id={id} label="Model design sections" tabs={comparison ? [...DESIGN_SECTIONS, { id: 'compare', label: 'Compare' }] : DESIGN_SECTIONS} value={activeSection} onChange={setActiveSection} />
+    {detailOptions.length > 0 && <label className="model-design-detail-choice" htmlFor={id + '-detail-view'}>{activeSection === 'mix' ? 'Training priorities' : activeSection === 'architecture' ? 'Architecture view' : 'Learning view'}<select id={id + '-detail-view'} value={detailView} onChange={event => setDetailViews(previous => ({ ...previous, [activeSection]: event.target.value }))}>{detailOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
+    {comparison && <div className="model-design-tabpanel" id={`${id}-panel-compare`} role="tabpanel" aria-labelledby={`${id}-tab-compare`} hidden={activeSection !== 'compare'}><ModelDesignComparison game={game} saved={comparison} current={candidate} canAct={canAct} onClear={() => { setComparison(null); if (activeSection === 'compare') setActiveSection(foundations ? 'architecture' : 'learning'); }} onRestore={() => applyChange(structuredClone(comparison.spec))} /></div>}
+    <fieldset className="model-design-fieldset model-design-settings" disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
+      <legend className="visually-hidden">Detailed model settings</legend>
+      <section className="model-design-section model-design-tabpanel" id={`${id}-panel-learning`} role="tabpanel" aria-labelledby={`${id}-tab-learning`} tabIndex={0} hidden={activeSection !== 'learning'}>
+        <div className="model-design-subpage" hidden={(detailViews.learning ?? 'templates') !== 'templates'}><p id={`${id}-template-help`} className="model-design-help">Templates set mix, budget, focus and response style.{foundations ? ' They also set attention, context and precision.' : ' Architecture stays inherited.'} Undo restores this draft.</p>
         <div className="model-design-purpose-presets" role="group" aria-label="Starting design templates" aria-describedby={`${id}-template-help`}>
           {MODEL_DESIGN_PURPOSES.map(purpose => {
             const next = applyModelDesignPurpose(value, purpose, base);
@@ -232,26 +277,23 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
               && MODEL_CUSTOMIZATION_KEYS.every(key => customization[key] === next.customization![key]);
             return <button type="button" key={purpose.id} title={purpose.description} aria-label={'Apply ' + purpose.name + ' starting design' + (locked.length ? ' · ' + locked.length + ' research ' + (locked.length === 1 ? 'unlock' : 'unlocks') + ' needed' : '')} aria-pressed={selected} onClick={() => applyChange(next)}>
               <strong>{purpose.name}</strong>
-              <span>Apply template</span>
               {locked.length > 0 && <small><LockKeyhole size={12} aria-hidden="true" />{locked.length} to research</small>}
             </button>;
           })}
         </div>
-        <details className="model-design-section-disclosure" open={openSection === 'learning'} onToggle={event => toggleSection('learning', event.currentTarget.open)}>
-          <summary><span>Learning & responses<small>{customizationOptionName('objective', customization.objective)} · {customizationOptionName('behavior', customization.behavior)}</small></span><b>8 choices</b></summary>
+        </div><div className="model-design-learning-choices model-design-subpage" aria-label="Learning and responses" hidden={(detailViews.learning ?? 'templates') !== 'responses'}>
           <CustomizationChoices game={game} field="objective" value={customization} onChange={setCustomization} />
           <CustomizationChoices game={game} field="behavior" value={customization} onChange={setCustomization} />
-        </details>
+        </div>
       </section>
 
-      <AISystemDesigner game={game} value={value.system} inherited={!foundations}
+      <div className="model-design-tabpanel" id={`${id}-panel-system`} role="tabpanel" aria-labelledby={`${id}-tab-system`} tabIndex={0} hidden={activeSection !== 'system'}><AISystemDesigner game={game} value={value.system} inherited={!foundations} trainingBudgetCUw={value.computeBudgetCUw}
         onChange={system => { const next = { ...value }; if (system) next.system = system; else delete next.system; if (system?.kind === 'experts') next.sparsityBps = 0; applyChange(next); }}
-        onNewFoundation={() => setMode('foundation')} />
+        onNewFoundation={() => setMode('foundation')} /></div>
 
-      <section className="model-design-section" aria-labelledby={`${id}-architecture`}>
+      <section className="model-design-section model-design-tabpanel" id={`${id}-panel-architecture`} role="tabpanel" aria-labelledby={`${id}-tab-architecture`} tabIndex={0} hidden={activeSection !== 'architecture'}>
         <header><Cpu size={18} aria-hidden="true" /><h4 id={`${id}-architecture`}>Architecture{!foundations && <small> · inherited</small>}</h4></header>
-        {foundations ? <details className="model-design-section-disclosure" open={openSection === 'architecture'} onToggle={event => toggleSection('architecture', event.currentTarget.open)}>
-          <summary><span>Size, attention, context & precision<small>{prettyFamily(value.family)} · {billions(value.parameterMillions)}B · {customizationOptionName('attention', customization.attention)} · {customizationOptionName('precision', customization.precision)}</small></span><b>Change</b></summary>
+        {foundations ? <div className="model-design-architecture-controls"><div className="model-design-subpage" hidden={(detailViews.architecture ?? 'shape') !== 'shape'}>
           <div className="model-design-families" role="group" aria-label="Model family">
             {(Object.keys(MODEL_DESIGN_FAMILIES) as Family[]).map(key => {
               const config = MODEL_DESIGN_FAMILIES[key];
@@ -276,27 +318,29 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
             <div className="model-design-control-heading"><label htmlFor={`${id}-sparsity`}>Sparsity</label><output htmlFor={`${id}-sparsity`}>{value.sparsityBps / 100}% skipped per token</output></div>
             {value.system?.kind === 'experts' && <p className="model-design-help">Expert routing chooses the active parameter share. Use the experts-per-request control above. Expert networks also need fast fabric and at least 16 CU in one compatible pool.</p>}
             <input id={`${id}-sparsity`} type="range" min={0} max={8000} step={500} value={value.sparsityBps} disabled={!foundations || value.system?.kind === 'experts'} aria-valuetext={`${value.sparsityBps / 100}% of parameters inactive per token`} onChange={event => changed({ sparsityBps: event.target.valueAsNumber }, 'sparsity')} />
-            <p className="model-design-help">Use less of the model per token. The forecast includes the compute, memory and skill tradeoffs.</p>
+            <p className="model-design-help">Sparsity can help a limited training budget; with enough training its score penalty can dominate. It adds memory and needs fast fabric.</p>
           </div>
         </div>
-        {(['attention', 'contextWindow', 'precision'] as const).map(field => <CustomizationChoices key={field} game={game} field={field} value={customization} inherited={!foundations} onChange={setCustomization} />)}
-        <p className="model-design-help">Locked choices remain visible for planning. Select one to preview its tradeoffs; complete the named research before starting the run.</p>
-        </details> : <div className="model-design-inherited-profile">
+        </div><div className="model-design-subpage" hidden={(detailViews.architecture ?? 'shape') === 'shape'}>{(['attention', 'contextWindow', 'precision'] as const).map(field => <div key={field} className="model-design-subpage" hidden={detailViews.architecture !== field}><CustomizationChoices game={game} field={field} value={customization} inherited={!foundations} onChange={setCustomization} /></div>)}
+        <p className="model-design-help">Locked choices remain visible for planning. Select one to preview its tradeoffs; complete the named research before starting the run.</p></div>
+        </div> : <div className="model-design-inherited-profile">
           <p>{base?.name ?? 'Selected model'} keeps its {prettyFamily(value.family).toLowerCase()} architecture.</p>
           <dl><div><dt>Size</dt><dd>{billions(value.parameterMillions)}B · {value.sparsityBps / 100}% sparse</dd></div>
             {(['attention', 'contextWindow', 'precision'] as const).map(field => <div key={field}><dt>{CUSTOMIZATION_LABELS[field]}</dt><dd>{customizationOptionName(field, customization[field])}</dd></div>)}</dl>
-          <p className="model-design-help">Choose Build a new foundation above to change the hardware.</p>
+          <p className="model-design-help">Start a new foundation to change size, attention, context capacity, or precision.</p>
         </div>}
       </section>
 
-      <details className="model-design-section model-design-section-disclosure" open={openSection === 'mix'} onToggle={event => toggleSection('mix', event.currentTarget.open)}>
-        <summary><span><span className="model-design-section-title"><Database size={18} aria-hidden="true" />Training mix</span><small>{focusSummary || 'Choose at least one priority'} · {prepared.length} prepared datasets</small>{missingData.length > 0 && <small className="model-design-missing-summary">Missing examples: {missingData.map(domain => domain.label).join(', ')}</small>}</span><b>7 skills</b></summary>
+      <section className="model-design-section model-design-tabpanel" id={`${id}-panel-mix`} role="tabpanel" aria-labelledby={`${id}-tab-mix`} tabIndex={0} hidden={activeSection !== 'mix'}>
+        <header><Database size={18} aria-hidden="true" /><h4>Training mix</h4></header>
+        <p className="model-design-help">{focusSummary || 'Choose at least one priority'} · {prepared.length} prepared datasets.</p>
+        {missingData.length > 0 && <p className="model-design-warning">Missing examples: {missingData.map(domain => domain.label).join(', ')}.</p>}
         <p className="model-design-help">Set relative priorities. Their shares always add up to 100% when at least one is above zero. A priority needs matching prepared examples to improve.</p>
         <div className="model-design-mix-bar" aria-hidden="true">{DOMAINS.map(domain => <span key={domain.id} style={{ width: `${mixShare(value, domain.id) * 100}%`, background: domain.color }} />)}</div>
         <div className="model-design-mix-controls">
           {DOMAINS.map(domain => {
             const covered = hasExamples(game, packetIds, domain.id), share = mixShare(value, domain.id);
-            return <div key={domain.id} className="model-design-mix-row" style={{ '--skill-color': domain.color } as CSSProperties}>
+            return <div key={domain.id} className="model-design-mix-row model-design-subpage" hidden={isCore(domain.id) !== ((detailViews.mix ?? 'core') === 'core')} style={{ '--skill-color': domain.color } as CSSProperties}>
               <div className="model-design-mix-label"><label htmlFor={`${id}-mix-${domain.id}`}><i aria-hidden="true" />{domain.label}</label>
                 <output htmlFor={`${id}-mix-${domain.id}`}>{visibleShares[domain.id]}% <span>of mix</span></output></div>
               <input id={`${id}-mix-${domain.id}`} type="range" min={0} max={100} step={1} value={value.dataMix[domain.id]} aria-label={`${domain.label} priority`} aria-valuetext={`${value.dataMix[domain.id]} priority, ${visibleShares[domain.id]}% of training mix`} aria-describedby={`${id}-help-${domain.id}`} onChange={event => changed({ dataMix: { ...value.dataMix, [domain.id]: event.target.valueAsNumber } }, 'mix-' + domain.id)} />
@@ -306,10 +350,12 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
         </div>
         {dataTotal === 0 && <p className="model-design-warning" role="status">Choose at least one training priority.</p>}
         <p className="model-design-selection"><strong>{prepared.length} prepared {prepared.length === 1 ? 'dataset' : 'datasets'} selected</strong>{prepared.length ? <span>{prepared.map(packet => packet.name).join(' · ')}</span> : <span>Choose prepared training data above, or acquire and prepare a specialist pack.</span>}</p>
-      </details>
+      </section>
 
-      <section className="model-design-section" aria-labelledby={`${id}-budget-heading`}>
-        <header><FlaskConical size={18} aria-hidden="true" /><h4 id={`${id}-budget-heading`}>Training budget</h4></header>
+    </fieldset>
+    <section className="model-design-section model-design-tabpanel" id={`${id}-panel-budget`} role="tabpanel" aria-labelledby={`${id}-tab-budget`} tabIndex={0} hidden={activeSection !== 'budget'}>
+      <header><FlaskConical size={18} aria-hidden="true" /><h4 id={`${id}-budget-heading`}>Training budget</h4></header>
+      <fieldset className="model-design-fieldset training-budget-controls" disabled={!canAct} aria-labelledby={`${id}-budget-heading`} onBlur={() => { editGroup.current = null; }}>
         <label className="model-design-budget" htmlFor={`${id}-budget`}>Training compute budget <span><input id={`${id}-budget`} type="number" min={1} max={50000} step={1} inputMode="numeric" value={value.computeBudgetCUw / U} onChange={event => setBudget(event.target.valueAsNumber)} /> CUw</span></label>
         <div className="model-design-presets" role="group" aria-label="Training budget starting points">
           {([{ label: 'Short run', multiplier: .5 }, { label: 'Standard run', multiplier: 1 }, { label: 'Long run', multiplier: 2 }] as const).map(preset => {
@@ -318,8 +364,10 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
           })}
         </div>
         <p className="model-design-help">This is work the run must actually complete. Larger budgets can improve learning, with diminishing returns. More work takes more time and operating cash.</p>
-      </section>
-    </fieldset>
+      </fieldset>
+      {activeSection === 'budget' && <TrainingBudgetExplorer game={game} baseModelId={baseModelId} packetIds={packetIds} value={value}
+        canAct={canAct} onApply={computeBudgetCUw => changed({ computeBudgetCUw })} />}
+    </section>
   </section>;
   return showForecast ? <StudioDecisionLayout className="model-design-workspace" decisionSummary={<ModelDesignDecisionSummary game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}
     summaryLabel="Custom model forecast" summary={<ModelDesignForecast game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}>{controls}</StudioDecisionLayout> : controls;
@@ -341,8 +389,13 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
   </div>;
 }
 
-export function ModelDesignForecast({ game, baseModelId, packetIds, value }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'>) {
+export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean }) {
   const id = useId();
+  const [activeSection, setActiveSection] = useState<ForecastSection>('skills');
+  const [skillView, setSkillView] = useState<'skills' | 'goal'>('skills');
+  const [costView, setCostView] = useState<'resources' | 'plan'>('resources');
+  const [behaviorView, setBehaviorView] = useState<'responses' | 'system'>('responses');
+  const goal = useModelWorkspace()?.developmentGoal;
   const design = getModelDesignForecast(game, game.playerCompanyId, baseModelId, packetIds, value);
   const base = game.slices.models.versions[baseModelId];
   const preview = useMemo(() => base && packetIds.length ? getTrainingPreview(game, game.playerCompanyId, {
@@ -362,29 +415,61 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value }: Pic
     { label: 'Confident errors', current: base?.behavior?.confidentErrorBps ?? BASE_BEHAVIOR.confidentErrorBps, minimum: preview?.behavior?.confidentErrorBps, maximum: preview?.behavior?.confidentErrorBps, lower: true },
     { label: 'Unnecessary refusals', current: base?.behavior?.falseRefusalBps ?? BASE_BEHAVIOR.falseRefusalBps, minimum: preview?.behavior?.falseRefusalBps, maximum: preview?.behavior?.falseRefusalBps, lower: true },
   ];
+  const operatingEvidenceReason = useMemo(() => base && packetIds.length && value.system ? customSystemEvidenceRejection(value,
+    buildTrainingPlan(game, game.playerCompanyId, { baseModelId, packetId: packetIds[0], packetIds, modelDesign: value,
+      recipeId: value.mode === 'foundation' ? 'custom-model-foundation' : 'custom-model-adaptation' }, CONTENT, true).plan) : undefined,
+  [game, base, baseModelId, packetIds, value]);
+  const earnedOperating = visiblePreview && !operatingEvidenceReason ? {
+    minimum: getAISystemMetrics(getAISystemForecastModel(value, design, { capabilityBps: preview.capabilityRange.minimum, advancedCapabilities: preview.advancedCapabilityRange?.minimum, reliabilityBps: preview.reliabilityRange.minimum })),
+    maximum: getAISystemMetrics(getAISystemForecastModel(value, design, { capabilityBps: preview.capabilityRange.maximum, advancedCapabilities: preview.advancedCapabilityRange?.maximum, reliabilityBps: preview.reliabilityRange.maximum })),
+  } : null;
+  const operating = earnedOperating?.minimum ?? design.systemMetrics ?? getAISystemMetrics(getAISystemForecastModel(value, design));
+  const operatingBenefit = value.system?.kind === 'stateful' ? { label: 'Case retention · 128 facts', key: 'retentionBps' as const }
+    : value.system?.kind === 'adaptive' ? { label: 'Verified-workload completion', key: 'verifiedCompletionBps' as const } : null;
+  const operatingRange = operatingBenefit && earnedOperating ? earnedOperating.minimum[operatingBenefit.key] === earnedOperating.maximum[operatingBenefit.key]
+    ? score(earnedOperating.minimum[operatingBenefit.key]) + '%'
+    : score(earnedOperating.minimum[operatingBenefit.key]) + '–' + score(earnedOperating.maximum[operatingBenefit.key]) + '%' : null;
 
-  return <section className="model-design-forecast" aria-labelledby={`${id}-forecast-title`}>
-    <header className="model-design-forecast-header"><div><span className="model-designer-eyebrow">Live forecast</span><h3 id={`${id}-forecast-title`}>{value.name.trim() || 'Your next model'}</h3></div><span className="model-design-family-tag">{prettyFamily(value.family)} · {billions(value.parameterMillions)}B</span></header>
-    <p className="model-design-forecast-profile">{aiSystemName(value.system)} · {customizationOptionName('objective', customization.objective)} · {customizationOptionName('behavior', customization.behavior)}</p>
+  return <section className="model-design-forecast" aria-label="Live forecast">
     {requiredResearch.length > 0 && <div className="model-design-research-needed"><LockKeyhole size={14} aria-hidden="true" /><div><strong>Research needed for this design</strong><DesignResearchRequirements game={game} ids={requiredResearch} /></div></div>}
-    <p className="model-design-forecast-caption">{visiblePreview ? 'Expected skills after this training run, using the selected data.' : 'Choose prepared data to calculate expected skills.'}</p>
-    <div className="model-design-forecast-legend"><span><i />Expected score</span><span><b />{value.mode === 'foundation' ? 'Reference model' : 'Starting score'}</span><span>0–100</span></div>
-    <dl className="model-design-scores">
+    {showAdmissionReason && reason && <p className="model-design-warning" role="status"><strong>Before this run can start</strong>{humanizeDesignRequirement(reason.message)}</p>}
+    <DesignTabs id={id} label="Model forecast sections" tabs={FORECAST_SECTIONS} value={activeSection} onChange={setActiveSection} />
+    <div className="model-design-tabpanel" id={`${id}-panel-skills`} role="tabpanel" aria-labelledby={`${id}-tab-skills`} tabIndex={0} hidden={activeSection !== 'skills'}>
+    {goal && <label className="model-design-detail-choice" htmlFor={id + '-skill-view'}>Skill forecast<select id={id + '-skill-view'} value={skillView} onChange={event => setSkillView(event.target.value as 'skills' | 'goal')}><option value="skills">Expected skills</option><option value="goal">Project target</option></select></label>}
+    <div className="model-design-subpage" hidden={!!goal && skillView !== 'skills'}>
+    {!visiblePreview && <p className="model-design-forecast-caption">Choose prepared data to calculate expected skills.</p>}
+    <div className="model-design-skill-table-scroll"><table className="model-design-skill-table">
+      <caption className="visually-hidden">Learned skills after training on a 0–100 scale. {value.mode === 'foundation' ? 'Reference compares the selected saved model; this foundation creates a separate lineage.' : 'Start is the saved model before training.'} Changes compare to that saved model, not the previous draft or last control position. Evaluate the finished model to measure results.</caption>
+      <thead><tr><th scope="col">Skill</th><th scope="col">{value.mode === 'foundation' ? 'Reference' : 'Start'}</th><th scope="col">Expected</th><th scope="col">{value.mode === 'foundation' ? 'vs Reference' : 'vs Start'}</th></tr></thead>
+      <tbody>
       {DOMAINS.map(domain => {
         const min = preview ? isCore(domain.id) ? preview.capabilityRange.minimum[domain.id] : preview.advancedCapabilityRange?.minimum[domain.id] ?? startingScore(base, domain.id) : 0;
         const max = preview ? isCore(domain.id) ? preview.capabilityRange.maximum[domain.id] : preview.advancedCapabilityRange?.maximum[domain.id] ?? min : 0;
         const start = startingScore(base, domain.id);
-        return <div key={domain.id} className="model-design-score-row">
-          <dt>{domain.label}</dt><dd><strong>{visiblePreview ? min === max ? score(min) : `${score(min)}–${score(max)}` : '—'}</strong>
-            <div className="model-design-score-track" aria-hidden="true" style={{ '--reference-score': width(start), '--forecast-score': visiblePreview ? width(max) : '0%' } as CSSProperties}><i /><b /></div>
-            <span className="visually-hidden">{visiblePreview ? ` out of 100. ${value.mode === 'foundation' ? 'Reference' : 'Starting'} score ${score(start)}.` : 'Waiting for prepared data.'}</span>
-          </dd>
-        </div>;
+        const low = min - start, high = max - start;
+        const signed = (amount: number) => amount === 0 ? '0' : (amount > 0 ? '+' : '−') + score(Math.abs(amount));
+        const change = low === 0 && high === 0 ? 'No change' : low === high ? signed(low) : signed(low) + ' to ' + signed(high);
+        const tone = !visiblePreview ? undefined : low === 0 && high === 0 ? 'flat' : low >= 0 ? 'gain' : high <= 0 ? 'loss' : 'mixed';
+        return <tr key={domain.id} data-skill={domain.id} data-change={tone}>
+          <th scope="row">{domain.label}</th><td>{score(start)}</td><td><strong>{visiblePreview ? min === max ? score(min) : `${score(min)}–${score(max)}` : '—'}</strong></td><td className="model-design-skill-change">{visiblePreview ? change : '—'}</td>
+        </tr>;
       })}
-    </dl>
-    <p className="model-design-help">{value.mode === 'foundation' ? 'A foundation creates a separate model lineage. Its marker compares the selected reference model.' : 'Further training starts from the selected version. Your data mix can improve one skill while leaving another behind.'} Run a paid evaluation to measure the finished version.</p>
+      </tbody>
+    </table></div>
+    <div className="model-design-operating-reading" aria-label="Operating forecast beside learned skills">
+      {operatingBenefit && <p className="model-design-operating-payoff"><span>{operatingBenefit.label}</span><strong data-operating-benefit={operatingBenefit.key} title={operatingEvidenceReason?.message}>{operatingRange ?? (visiblePreview ? 'Check Data mix' : 'Needs prepared data')}</strong></p>}
+      {(value.system || value.sparsityBps > 0) && <p className="model-design-operating-costs"><span><strong>{operating.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })}</strong> CUw / 1,000 <abbr title="Standard request: 500 input tokens and 100 output tokens">standard requests</abbr></span><span><strong>{formatUnits(value.system ? operating.sessionMemoryMU : operating.residentMU)}</strong> MU {value.system ? '/ account' : 'model memory'}</span></p>}
+      <p className="model-design-comparison-context">Change is vs the saved model, not the last edit.</p>
+    </div>
+    </div><div className="model-design-subpage" hidden={!goal || skillView !== 'goal'}><DevelopmentGoalSummary game={game} projected model={visiblePreview ? getAISystemForecastModel(value, design, {
+      capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
+    }) : undefined} /></div>
+    </div>
 
-    <section className="model-design-behavior" aria-labelledby={`${id}-behavior`}>
+    <div className="model-design-tabpanel" id={`${id}-panel-behavior`} role="tabpanel" aria-labelledby={`${id}-tab-behavior`} tabIndex={0} hidden={activeSection !== 'behavior'}>
+    <p className="model-design-forecast-profile">{aiSystemName(value.system)} · {customizationOptionName('objective', customization.objective)} · {customizationOptionName('behavior', customization.behavior)}</p>
+    {design.systemMetrics && <label className="model-design-detail-choice" htmlFor={id + '-behavior-view'}>Response forecast<select id={id + '-behavior-view'} value={behaviorView} onChange={event => setBehaviorView(event.target.value as 'responses' | 'system')}><option value="responses">Reliability & responses</option><option value="system">Operating performance</option></select></label>}
+    <div className="model-design-subpage" hidden={!!design.systemMetrics && behaviorView !== 'responses'}><section className="model-design-behavior" aria-labelledby={`${id}-behavior`}>
       <h4 id={`${id}-behavior`}>Reliability and responses</h4>
       <dl>{behaviorRows.map(row => <div key={row.label}>
         <dt>{row.label}{row.lower && <small>Lower is better</small>}</dt>
@@ -393,16 +478,16 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value }: Pic
         </dd>
       </div>)}</dl>
       <p className="model-design-help">Projected tendencies after the paid run. Response training needs suitable behavior examples; a paid behavior test measures unfamiliar cases.</p>
-    </section>
+    </section></div>
 
-    {design.systemMetrics && <AISystemMetricsView metrics={visiblePreview ? getAISystemMetrics(getAISystemForecastModel(value, design, {
+    {design.systemMetrics && <div className="model-design-subpage" hidden={behaviorView !== 'system'}><AISystemMetricsView metrics={visiblePreview ? getAISystemMetrics(getAISystemForecastModel(value, design, {
       capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
-    })) : design.systemMetrics} label={visiblePreview ? 'Expected operating performance' : 'Operating potential · data needed'} />}
-    <DevelopmentGoalSummary game={game} projected model={visiblePreview ? getAISystemForecastModel(value, design, {
-      capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
-    }) : undefined} />
+    })) : design.systemMetrics} label={visiblePreview ? 'Expected operating performance' : 'Operating potential · data needed'} /></div>}
+    </div>
 
-    <dl className="model-design-costs">
+    <div className="model-design-tabpanel" id={`${id}-panel-costs`} role="tabpanel" aria-labelledby={`${id}-tab-costs`} tabIndex={0} hidden={activeSection !== 'costs'}>
+    <label className="model-design-detail-choice" htmlFor={id + '-cost-view'}>Cost forecast<select id={id + '-cost-view'} value={costView} onChange={event => setCostView(event.target.value as 'resources' | 'plan')}><option value="resources">Resource requirements</option><option value="plan">Stages & assumptions</option></select></label>
+    <div className="model-design-subpage" hidden={costView !== 'resources'}><dl className="model-design-costs">
       <div><dt>Setup fee</dt><dd>{formatMoney(design.feeCents)}</dd></div>
       <div><dt>Training compute</dt><dd>{formatUnits(design.workCUw)} <span>CUw</span></dd></div>
       <div><dt>Training memory</dt><dd>{formatUnits(design.requiredMemory)} <span>MU</span></dd></div>
@@ -416,14 +501,14 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value }: Pic
     <p className="model-design-help">Evidence demand affects how much potential each skill earns. Sources count once. GPU time uses the current development allocation; staff, hardware and other jobs also affect completion.</p>
     {computeHint && <p className="model-design-compute-hint" role="status"><strong>Compute benefit check</strong>{computeHint}</p>}
     <div className="model-design-research-summary"><span>Architecture research <strong>Level {design.researchLevel}</strong></span><span>Design frontier rating <strong>{design.frontierRating.toLocaleString('en-US', { maximumFractionDigits: 1 })}</strong></span></div>
-    <details className="model-design-details"><summary>Training plan and tradeoffs</summary>
+    </div><section className="model-design-plan model-design-subpage" hidden={costView !== 'plan'} aria-label="Training plan and tradeoffs"><h4>Training plan and tradeoffs</h4>
       <ol className="model-design-timeline">
         <li><strong>Design</strong><span>{design.preparationStaff ? `${formatWorkPoints(design.preparationStaff)} Research points before GPU training.` : 'No architecture design work for this adaptation.'}</span></li>
         <li><strong>Train</strong><span>{nominalWeeks === null ? 'Assign development compute to begin GPU work.' : `${nominalWeeks} nominal ${nominalWeeks === 1 ? 'week' : 'weeks'} at ${formatUnits(allocation)} assigned development CU. Actual progress also depends on hardware, staff and other projects.`}</span></li>
         <li><strong>Evaluate</strong><span>Pay for capability and advanced skill tests on the completed version before judging its results.</span></li>
       </ol>
       {design.notes.length > 0 && <ul className="model-design-notes">{design.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
-    </details>
-    {reason && <p className="model-design-warning" role="status"><strong>Before this run can start</strong>{humanizeDesignRequirement(reason.message)}</p>}
+    </section>
+    </div>
   </section>;
 }

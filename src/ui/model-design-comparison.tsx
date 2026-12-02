@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { GameState } from '../contracts/types';
 import { getAISystemMetrics } from '../modules/ai-systems';
 import { getAISystemForecastModel } from '../modules/model-design';
@@ -14,6 +14,7 @@ export function ModelDesignComparison({ game, saved, current, canAct, onRestore,
   game: GameState; saved: ModelDesignCandidate; current: ModelDesignCandidate; canAct: boolean;
   onRestore: () => void; onClear: () => void;
 }) {
+  const id = useId(), [view, setView] = useState('skills');
   const pinned = useMemo(() => getDesignCandidateForecast(game, saved), [game, saved]);
   const edited = useMemo(() => getDesignCandidateForecast(game, current), [game, current]);
   const sameInputs = saved.baseModelId === current.baseModelId && [...saved.packetIds].sort().join('|') === [...current.packetIds].sort().join('|');
@@ -39,22 +40,31 @@ export function ModelDesignComparison({ game, saved, current, canAct, onRestore,
     { id: 'fee', name: 'Setup fee', saved: pinned.design.feeCents, current: edited.design.feeCents, lower: true, format: formatMoney },
   ];
   const changed = rows.filter(row => (row.id !== 'serving' || sameFamily) && row.saved !== null && row.current !== null && row.saved !== row.current).length;
-  return <details className="model-design-comparison">
-    <summary><span>Compare with {saved.spec.name || 'saved candidate'}</span><strong>{!ready ? 'Skills need prepared data' : changed ? `${changed} outcomes change` : 'Same forecast'}</strong></summary>
+  const views = [
+    { id: 'skills', label: 'Skills', rows: rows.filter(row => skills.some(skill => skill.id === row.id)) },
+    { id: 'resources', label: 'Training & memory', rows: rows.filter(row => ['memory', 'workspace', 'work', 'fee'].includes(row.id)) },
+    { id: 'system', label: 'Operating performance', rows: rows.filter(row => ['serving', 'request-cost', 'session-memory', 'retention', 'verified', 'latency'].includes(row.id)) },
+  ];
+  return <section className="model-design-comparison" aria-label="Saved design comparison">
+    <header className="model-design-comparison-heading"><h4>Compare with {saved.spec.name || 'saved candidate'}</h4><strong>{!ready ? 'Skills need prepared data' : changed ? `${changed} outcomes change` : 'Same forecast'}</strong></header>
     <div className="model-design-comparison-body">
-      <p>Saved candidate → current design. Both forecasts use the current lab and each candidate’s original starting model and datasets.</p>
-      <dl>{rows.map(row => {
-        const differentReference = row.id === 'serving' && !sameFamily;
-        const delta = differentReference || row.saved === null || row.current === null ? null : row.current - row.saved;
-        return <div key={row.id} data-change={delta === null || delta === 0 ? 'flat' : (delta > 0) !== row.lower ? 'gain' : 'loss'}>
-          <dt>{row.name}{row.lower && <small>{row.id === 'serving' ? 'Relative to each family’s reference' : 'Lower uses fewer resources'}</small>}</dt>
-          <dd><span>{row.saved === null ? '—' : row.format(row.saved)} <i aria-hidden="true">→</i> {row.current === null ? '—' : row.format(row.current)}</span>
-            <strong>{differentReference ? 'Different family references' : delta === null ? 'Choose prepared data' : signed(delta, row.format)}</strong></dd>
-        </div>;
-      })}</dl>
+      <div className="model-design-comparison-toolbar"><label htmlFor={id + '-view'}>Compare<select id={id + '-view'} value={view} onChange={event => setView(event.target.value)}>{views.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+        <div className="model-design-comparison-actions"><button type="button" onClick={onRestore} disabled={!canAct || !sameInputs}>Restore saved settings</button><button type="button" onClick={onClear}>Clear comparison</button></div>
+      </div>
+      <p>Current lab conditions, with each candidate’s original starting model and datasets.</p>
+      {views.map(item => <div className="model-design-comparison-page table-scroll" key={item.id} hidden={view !== item.id}>
+        <table><caption className="visually-hidden">{item.label} · saved candidate and current design</caption><thead><tr><th scope="col">Measure</th><th scope="col">Saved</th><th scope="col">Current</th><th scope="col">Change</th></tr></thead><tbody>{item.rows.map(row => {
+          const differentReference = row.id === 'serving' && !sameFamily;
+          const delta = differentReference || row.saved === null || row.current === null ? null : row.current - row.saved;
+          return <tr key={row.id} data-change={delta === null || delta === 0 ? 'flat' : (delta > 0) !== row.lower ? 'gain' : 'loss'}>
+            <th scope="row">{row.name}{row.lower && <small>{row.id === 'serving' ? 'Relative to each family’s reference' : 'Lower uses fewer resources'}</small>}</th>
+            <td>{row.saved === null ? '—' : row.format(row.saved)}</td><td>{row.current === null ? '—' : row.format(row.current)}</td>
+            <td>{differentReference ? 'Different family references' : delta === null ? 'Choose prepared data' : signed(delta, row.format)}</td>
+          </tr>;
+        })}</tbody></table>
+      </div>)}
       {(pinned.reason || edited.reason) && <p className="model-design-comparison-note">{pinned.reason && <>Saved candidate: {humanizeDesignRequirement(pinned.reason.message)} </>}{edited.reason && <>Current design: {humanizeDesignRequirement(edited.reason.message)}</>}</p>}
-      <div className="model-design-comparison-actions"><button type="button" onClick={onRestore} disabled={!canAct || !sameInputs}>Restore saved settings</button><button type="button" onClick={onClear}>Clear comparison</button></div>
       {!sameInputs && <p>Choose the saved starting model and datasets again to restore all of its settings. Comparing remains available.</p>}
     </div>
-  </details>;
+  </section>;
 }

@@ -41,7 +41,9 @@ test('STR-UI02: a first live product exposes audience positioning before efficie
   const html = renderToStaticMarkup(<ProductPanel {...props(game)} />);
   visiblyMounted(html, product.id + '-audience'); visiblyMounted(html, product.id + '-serving-policy');
   assert.match(html, /Value seekers/); assert.match(html, /Professional use/);
-  assert.match(html, /Economy · requires two-model routing/);
+  assert.match(html, /Current serving policy/); assert.match(html, /Primary model only/);
+  assert.match(html, /install request routing to unlock Economy, Balanced and Quality/);
+  assert.match(html, /Manage serving efficiency/);
   assert.match(html, /Apply product strategy/); assert.match(html, /Serving work \/ 1,000 exchanges/);
 });
 

@@ -13,6 +13,7 @@ import { adapterSharingSpec, assertAdapterSharingRequest, sharedAdapterKeys, sha
 import { FACILITY_RETROFIT_COMMANDS, validateFacilityRetrofitCommand, quoteFacilityRetrofitCommand, applyFacilityRetrofitCommand, facilityRetrofitCommit, facilityRetrofitRequests, advanceFacilityRetrofits, resolveFacilityRetrofits } from './facility-retrofits';
 import { RACK_RELOCATION_COMMANDS, validateRackRelocationCommand, quoteRackRelocationCommand, applyRackRelocationCommand, rackRelocationCommit, rackRelocationRequests, advanceRackRelocations, resolveRackRelocations } from './rack-relocation';
 import { applyHardwareSale, commitHardwareSales, quoteHardwareSale, validateHardwareSale } from './hardware-sales';
+import { applyRivalRackSale, quoteRivalRackSale, settleRivalRackSales, validateRivalRackSale } from './rival-deals';
 import { recordComputeCosts } from './compute-costs';
 import { FACILITY_SPECIALIZATION_COMMANDS, validateFacilitySpecializationCommand, quoteFacilitySpecializationCommand, applyFacilitySpecializationCommand,
   facilitySpecializationCommit, facilitySpecializationRequests, advanceFacilitySpecializations, resolveFacilitySpecializations } from './facility-specialization';
@@ -84,7 +85,7 @@ export function createComputeModule(content: GameContent): DomainModule {
   const cloudMemory = (cu: number) => mulDiv(cu, memoryPerCU, RESOURCE_SCALE);
   const cloudCost = (cu: number) => mulDiv(cu, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE);
   return {
-    id: 'compute', owns: ['compute'], commandKinds: ['allocate_compute', 'set_cloud_capacity', 'set_batch_capacity', ...INFRASTRUCTURE_COMMANDS, ...CHIP_COMMANDS, 'accept_hardware_order', ...FACILITY_RETROFIT_COMMANDS, ...RACK_RELOCATION_COMMANDS, ...FACILITY_SPECIALIZATION_COMMANDS],
+    id: 'compute', owns: ['compute'], commandKinds: ['allocate_compute', 'set_cloud_capacity', 'set_batch_capacity', ...INFRASTRUCTURE_COMMANDS, ...CHIP_COMMANDS, 'accept_hardware_order', 'sell_rack_to_rival', ...FACILITY_RETROFIT_COMMANDS, ...RACK_RELOCATION_COMMANDS, ...FACILITY_SPECIALIZATION_COMMANDS],
     validateCommand(state, command) {
       const company = state.slices.company.companies[command.companyId], fleet = state.slices.compute.fleets[command.companyId];
       if (!company || !fleet) return rejection('UNKNOWN_COMPANY', 'This company has no compute fleet.');
@@ -130,6 +131,7 @@ export function createComputeModule(content: GameContent): DomainModule {
         }
         return;
       }
+      if (payload.kind === 'sell_rack_to_rival') return validateRivalRackSale(state, command, content);
       if (payload.kind === 'accept_hardware_order') return validateHardwareSale(state, command, content);
       return (CHIP_COMMANDS as readonly string[]).includes(payload.kind) ? validateChipCommand(state, command, content) : validateInfrastructureCommand(state, command, content);
     },
@@ -146,6 +148,7 @@ export function createComputeModule(content: GameContent): DomainModule {
       }
       if (payload.kind === 'allocate_compute') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
         summary: 'Physical allocation ceilings change next week. Serving headroom fits inside its ceiling; owned pools remain subject to memory, staff, power, and cooling.' };
+      if (payload.kind === 'sell_rack_to_rival') return quoteRivalRackSale(state, command, content);
       if (payload.kind === 'accept_hardware_order') return quoteHardwareSale(state, command, content);
       return (CHIP_COMMANDS as readonly string[]).includes(payload.kind) ? quoteChipCommand(state, command, content) : quoteInfrastructureCommand(state, command, content);
     },
@@ -154,6 +157,7 @@ export function createComputeModule(content: GameContent): DomainModule {
       if ((FACILITY_SPECIALIZATION_COMMANDS as readonly string[]).includes(payload.kind)) return applyFacilitySpecializationCommand(state, command);
       if ((FACILITY_RETROFIT_COMMANDS as readonly string[]).includes(payload.kind)) return applyFacilityRetrofitCommand(state, command, content);
       if ((RACK_RELOCATION_COMMANDS as readonly string[]).includes(payload.kind)) return applyRackRelocationCommand(state, command, content);
+      if (payload.kind === 'sell_rack_to_rival') return applyRivalRackSale(state, command);
       if (payload.kind === 'accept_hardware_order') return applyHardwareSale(state, command, content);
       if (payload.kind !== 'allocate_compute' && payload.kind !== 'set_cloud_capacity' && payload.kind !== 'set_batch_capacity') return (CHIP_COMMANDS as readonly string[]).includes(payload.kind) ? applyChipCommand(state, command, content) : applyInfrastructureCommand(state, command, content);
       const next = structuredClone(state.slices.compute), fleet = next.fleets[command.companyId];
@@ -298,6 +302,7 @@ export function createComputeModule(content: GameContent): DomainModule {
           ...resolveFacilitySpecializations(state, context, compute)];
         return { ...result, updates: { compute }, messages: [...(result.messages ?? []), ...messages] };
       },
+      settle: settleRivalRackSales,
       plan(state, context) {
         const serving = recordCustomerServing(state, context);
         const metering = recordComputeCosts(state, context, serving.updates?.compute ?? state.slices.compute);

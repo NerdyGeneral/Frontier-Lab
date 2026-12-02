@@ -8,8 +8,12 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
   switch (payload.kind) {
     case 'retire_product':
       return 'This empty offer will be retired permanently. Its invoice history stays available, and the portfolio slot becomes free.';
+    case 'sell_rack_to_rival':
+      return 'The buyer takes ownership of this rack and can use its compute after installation.';
     case 'specialize_staff':
       return 'This career specialty is permanent for this employee.';
+    case 'specialize_team':
+      return 'This specialization applies permanently to this team, including future hires.';
     case 'dismiss_staff':
       return 'This employee and their earned experience leave your lab. Two weeks of severance are charged.';
     case 'discard_prepared_release':

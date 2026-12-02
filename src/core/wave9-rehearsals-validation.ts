@@ -11,6 +11,8 @@ import { rehearsalEvidenceKey, rehearsalReceiptKey, releaseModelFingerprint, rel
 import { canonicalStateHash } from './canonical';
 import { assertProductWorkloadReceipt } from '../modules/product-workloads';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+import { assertCalibratedRoutingBinding } from './calibrated-routing-validation';
+import { SESSION_PROFILES } from '../modules/consumer-sessions';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (a: unknown, b: unknown) => canonicalStateHash(a) === canonicalStateHash(b);
@@ -54,7 +56,19 @@ function assertConfiguration(configuration: ReleaseConfiguration, rehearsal: Rel
     // The collection key is product:kind; the durable installation ID identifies its admitted command.
     // A later rebuild may replace the live collection entry while this historical receipt remains.
     const installationCommand = item.id.startsWith('efficiency:') ? state.commandReceipts[item.id.slice('efficiency:'.length)] : undefined;
-    check(installationCommand?.status === 'accepted' && item.modelId === rehearsal.sourceModelId && typeof item.enabled === 'boolean', 'Captured efficiency identity changed.');
+    check(installationCommand?.status === 'accepted' && (item.modelId === rehearsal.sourceModelId || item.calibration && item.routingMode === 'calibrated') && typeof item.enabled === 'boolean', 'Captured efficiency identity changed.');
+    if (item.calibration !== undefined || item.routingMode !== undefined || item.calibrationContext !== undefined) {
+      check(item.kind === 'routing' && item.routingProtocol === 2 && !!item.calibration && !!item.calibrationContext
+        && (item.routingMode === 'calibrated' || item.routingMode === 'preset'), 'Captured calibration needs its exact routing binding, context and operating mode.');
+      assertCalibratedRoutingBinding(state, item.calibration!, rehearsal.companyId, installationCommand!.week - 1);
+      check(item.calibration!.primaryModelId === item.modelId && item.calibration!.secondaryModelId === item.secondaryModelId,
+        'Captured calibration model pair changed.');
+      const context = item.calibrationContext!;
+      check(Object.keys(context).sort().join() === ['productKind', 'features', 'workloadId', 'sessionProfile', 'retrievalId'].sort().join()
+        && context.productKind === configuration.productKind && same(context.features, configuration.features)
+        && context.workloadId === (configuration.workload?.id ?? null) && context.retrievalId === (configuration.retrieval?.id ?? null)
+        && (context.sessionProfile === null || Object.hasOwn(SESSION_PROFILES, context.sessionProfile)), 'Captured calibration workload context changed.');
+    }
     checkedInteger(item.readyWeek!, 'Captured efficiency availability'); check(item.readyWeek! <= rehearsal.startedWeek, 'Rehearsal captured unfinished serving work.');
     check(installationCommand!.week < item.readyWeek!, 'Captured efficiency was available before its installation command.');
     for (const value of [item.secondaryModelId, item.retrievalId, item.evidencePacketId]) if (value !== null) identifier(value, 'Captured efficiency reference');

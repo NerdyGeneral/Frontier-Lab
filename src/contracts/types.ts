@@ -52,6 +52,7 @@ export type WorkCategory = 'serving' | 'development' | 'research';
 export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATION' | 'CAPACITY_EXCEEDED' | 'UNKNOWN_COMPANY' | 'DUPLICATE_COMMAND' | 'INVALID_STATE' | 'INVALID_CONTENT' | 'INVALID_VERSION' | 'INSUFFICIENT_FUNDS' | 'ARREARS' | 'QUEUE_FULL' | 'FOREIGN_SLICE_WRITE' | 'DUPLICATE_MODULE' | 'INVALID_FACT' | 'INVARIANT_FAILED' | 'NOT_READY' | 'MISSING_STAFF' | 'MISSING_MEMORY' | 'ALREADY_ACTIVE' | 'NO_IMPROVEMENT';
 export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
+  | import('./rival-deals').RivalDealCommand
   | import('./company-progression').ResearchProgramCommand
   | import('./product-workloads').ProductPortfolioCommand
   | import('./systems-briefs').SystemsBriefCommand
@@ -86,6 +87,7 @@ export type CommandPayload =
   | { kind: 'allocate_compute'; serving: ResourceUnits; development: ResourceUnits; research: ResourceUnits }
   | { kind: 'hire_staff'; role: StaffRole }
   | { kind: 'specialize_staff'; staffId: string; specialty: StaffSpecialty }
+  | { kind: 'specialize_team'; role: StaffRole; path: import('./wave1').TeamSpecialty }
   | { kind: 'dismiss_staff'; staffId: string }
   | { kind: 'assign_founder'; allocations: RoleAllocation }
   | { kind: 'set_staff_allocation'; staffId: string; fte: ResourceUnits }

@@ -38,5 +38,5 @@ export interface ChapterProgress {
   completed: Partial<Record<ChapterId, ChapterAchievement>>;
 }
 export type StrategicVarietyCommand =
-  | { kind: 'set_product_strategy'; productId: string; audience: ProductAudience; routingPolicy: RoutingPolicy }
+  | { kind: 'set_product_strategy'; productId: string; audience: ProductAudience; routingPolicy: RoutingPolicy; routingMode?: import('./calibrated-routing').ProductRoutingMode }
   | { kind: 'select_chapter'; chapterId: ChapterId };

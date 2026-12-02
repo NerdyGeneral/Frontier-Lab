@@ -1,7 +1,7 @@
 'use client';
 
 import { formatWorkPoints } from '../modules/workforce-points';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CommandPayload, GameState, ProductFeatures, ProductKind } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -18,7 +18,10 @@ import { getProductView, productDemand, requestMeter } from '../modules/products
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import type { PanelProps } from './panels';
 import { ProductEfficiencyControls } from './applied-research-panel';
-import { MarketDynamicsPanel } from './market-dynamics-panel';
+import { MarketOpportunityPanel, RivalCampaignDetails } from './market-dynamics-panel';
+import { getMarketOpportunityView } from '../modules/market-opportunities';
+import { CompanyWorldPanel } from './company-progression-panel';
+import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { ProductStrategyControls } from './product-strategy-controls';
 import { ReleaseOperationsControls } from './release-operations-controls';
 import { FeedbackPanel } from './feedback-panel';
@@ -27,11 +30,13 @@ import { feedbackResearchReady } from '../modules/feedback';
 import { RuntimeGuardrailsPanel } from './runtime-guardrails-panel';
 import { AssuredApiPanel } from './assured-api-panel';
 import { BatchInferencePanel } from './batch-inference-panel';
-import { useStudioLaunchSelection, useStudioTaskActions, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions, useStudioTaskMode } from './studio-interaction-context';
 import { StudioDecisionLayout } from './studio-decision-layout';
 import { hasConnectedCompanyRules } from '../core/connected-company-version';
 import type { ProductWorkloadId } from '../contracts/product-workloads';
 import { ProductPortfolioPicker, ProductWorkloadControls, ProductWorkloadPicker, RetireProductControl } from './product-workload-controls';
+import { ProductControlSectionsProvider } from './product-control-section';
+import { CONSUMER_PRICE_BENCHMARKS, getProductGrowthInsights } from './product-growth-insights';
 
 type ProductDetails = ReturnType<typeof getProductView>;
 type PlayerProductKind = Extract<ProductKind, 'basic-chat' | 'developer-api'>;
@@ -106,8 +111,8 @@ function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps & { kind
     {!current && hasConnectedCompanyRules(game.contentVersion) && <><label className="line-control" htmlFor={kind + '-offer-name'}>Offer name<input id={kind + '-offer-name'} maxLength={48} value={offerName} placeholder={productName(kind)} onChange={event => setOfferName(event.target.value)} disabled={!canAct} /></label>
       <ProductWorkloadPicker game={game} value={workload} onChange={setWorkload} modelId={model?.id} id={kind + '-new-workload'} disabled={!canAct} /></>}
     <label className="line-control" htmlFor={kind + '-price'}>{isApi ? 'Reference bill / 600 requests' : 'Price / account / week'}<span className="unit-input"><span>$</span><input id={kind + '-price'} type="number" inputMode="decimal" min="1" max={isApi ? 1000 : 100} step="0.25" value={price} onChange={event => setPrice(event.target.value)} disabled={!canAct} /></span></label>
-    <label className="line-control" htmlFor={kind + '-allowance'}>{isApi ? 'Request limit / account / week' : 'Included exchanges'}<input id={kind + '-allowance'} type="number" inputMode="numeric" min="25" max={isApi ? 5000 : 500} step="25" value={allowance} onChange={event => setAllowance(event.target.value)} disabled={!canAct} /></label>
-    <p className="small-note">{isApi ? 'The reference bill sets input and output token rates. Bill only executed paid tokens; internal reasoning is billed at the output rate. Unserved requests create no charge.' : 'The weekly subscription includes exchanges up to the allowance. Unserved work receives proportional credits. Price and allowance affect conversion and retention.'}</p>
+    <label className="line-control" htmlFor={kind + '-allowance'}>{isApi ? 'Request limit / account / week' : 'Exchanges / account / week'}<input id={kind + '-allowance'} type="number" inputMode="numeric" min="25" max={isApi ? 5000 : 500} step="25" value={allowance} onChange={event => setAllowance(event.target.value)} disabled={!canAct} /></label>
+    <p className="small-note">{isApi ? 'Reference bill range: $1–$1,000; request limit: 25–5,000 per account per week. Bill only executed paid tokens; internal reasoning uses the output rate. Total revenue depends on usage.' : <>Basic Chat allows $1–$100 and 25–500 exchanges <strong>per account per week</strong>. Total revenue grows with paying accounts; unserved work receives credits. Consumer price benchmarks are {formatMoney(CONSUMER_PRICE_BENCHMARKS.minimumCents)}–{formatMoney(CONSUMER_PRICE_BENCHMARKS.maximumCents)} per week.</>}</p>
     </StudioDecisionLayout>
   </div>;
 }
@@ -116,16 +121,16 @@ function FeatureForm({ game, canAct, onQueue, current }: PanelProps & { current:
   const [features, setFeatures] = useState<ProductFeatures>({ ...current.features });
   const meter = requestMeter(current.model, features);
   const changed = (Object.keys(features) as (keyof ProductFeatures)[]).some(key => features[key] !== current.features[key]);
-  return <div className="feature-form">
+  return <div className="feature-form"><div className="product-feature-options">
     <label className="checkbox-control"><input type="checkbox" checked={features.memory} disabled={!canAct} onChange={event => setFeatures(value => ({ ...value, memory: event.target.checked }))} /><span>Conversation memory</span></label>
-    <p className="small-note">Adds 100 input tokens before the context multiplier. For regular, heavy, and professional consumers, conversion improves 5% and baseline churn falls 25%.</p>
+    <p className="small-note">Adds 100 input tokens before context scaling. Regular, heavy and professional consumers gain 5% conversion and 25% lower baseline churn.</p>
     <label className="checkbox-control"><input type="checkbox" checked={features.extendedContext} disabled={!canAct} onChange={event => setFeatures(value => ({ ...value, extendedContext: event.target.checked }))} /><span>Extended context</span></label>
-    <p className="small-note">Doubles input tokens and uses 4× session memory. Professional and developer work gains 5 effective task-score points.</p>
+    <p className="small-note">2× input tokens and 4× session memory; professional and developer work gains 5 effective task-score points.</p>
     <label className="checkbox-control"><input type="checkbox" checked={features.deepReasoning} disabled={!canAct} onChange={event => setFeatures(value => ({ ...value, deepReasoning: event.target.checked }))} /><span>Deep reasoning</span></label>
-    <p className="small-note">Adds 200 internal tokens and 10 effective task-score points. These options change how the product answers customers; they do not retrain the model.</p>
-    <div className="training-preview"><Metrics><Metric label="Input / output / internal tokens">{meter.inputTokens} / {meter.outputTokens} / {meter.internalTokens}</Metric><Metric label="Baseline work / request">{formatUnits(meter.work)} CUw</Metric><Metric label="Peak memory / active account">{formatUnits(meter.sessionMemory)} MU</Metric></Metrics></div>
+    <p className="small-note">Adds 200 internal tokens and 10 effective task-score points. These product options do not retrain the model.</p>
+    </div><div className="product-feature-decision"><div className="training-preview"><Metrics><Metric label="Input / output / internal tokens">{meter.inputTokens} / {meter.outputTokens} / {meter.internalTokens}</Metric><Metric label="Baseline work / request">{formatUnits(meter.work)} CUw</Metric><Metric label="Peak memory / active account">{formatUnits(meter.sessionMemory)} MU</Metric></Metrics></div>
     <ActionControl game={game} payload={{ kind: 'set_product_features', productId: current.product.id, features }} label="Apply product options" canAct={canAct} onQueue={onQueue} extraDisabled={!changed} />
-  </div>;
+  </div></div>;
 }
 
 function ConsumerSessions({ game, canAct, onQueue, current }: PanelProps & { current: ProductDetails }) {
@@ -140,19 +145,17 @@ function ConsumerSessions({ game, canAct, onQueue, current }: PanelProps & { cur
   const exchanges = planned.segments.reduce((sum, row) => sum + row.requestedExchanges, 0);
   const baseExchanges = planned.segments.reduce((sum, row) => sum + row.accounts * Math.min(SEGMENT_BY_ID[row.segmentId].exchanges, planned.contract.allowance), 0);
   const rules = choice === 'off' ? null : SESSION_PROFILES[choice];
-  return <details className="inline-details"><summary>Conversation history · {active === 'off' ? 'Off' : active === 'brief' ? 'Brief' : 'Extended'}</summary>
-    <p className="small-note">Remember past conversations for paying customers. Returning customers can ask more follow-ups within their allowance. With enough serving capacity, this history can improve answers and help customers stay.</p>
+  return <section className="product-management-card product-history-card" aria-labelledby={current.product.id + '-history-heading'}><h3 id={current.product.id + '-history-heading'}>Conversation history <span className="product-management-caption">{active === 'off' ? 'Off' : active === 'brief' ? 'Brief' : 'Extended'}</span></h3>
+    <div className="product-history-grid"><div className="product-history-options">
     <label className="line-control wide-select" htmlFor="chat-session-profile">History length<select id="chat-session-profile" value={choice} onChange={event => setDraft(event.target.value as typeof choice)} disabled={!canAct}>
       <option value="off">Off</option><option value="brief">Brief history · up to 400 tokens</option><option value="extended">Extended history · up to 1,200 tokens</option>
     </select></label>
-    {rules && <p className="small-note">Returning accounts request up to {(rules.repeatBps - 10000) / 100}% more exchanges and get up to {rules.churnReliefBps / 100}% lower baseline churn with full service. Model quality, price, and allowance still matter.</p>}
-    <Metrics><Metric label="Returning paid accounts">{count(returning)}</Metric><Metric label="Paid exchanges / without history">{count(exchanges)} / {count(baseExchanges)}</Metric>
-      <Metric label="History tokens / paid exchange">{count(planned.retainedInput)} tokens</Metric><Metric label="Extra serving work">{formatUnits(planned.paidWork - baseExchanges * planned.meter.work)} CUw</Metric>
-      <Metric label="Extra connected memory">{formatUnits(planned.historyMemory)} MU</Metric></Metrics>
-    {current.usage?.consumerSessions && <p className="small-note">Latest Chat service used {formatUnits(current.usage.tokens?.physicalWork ?? 0)} physical CUw and {formatMoney(current.usage.tokens?.ownedVariableCostCents ?? 0)} in owned GPU usage costs. Service credits were {formatMoney(current.usage.creditsCents)}. Cloud rental is billed separately.</p>}
-    <p className="small-note">Week {nextWeek} estimate uses your current customers and their history. New subscribers and trials start fresh. Turning history off clears it next week. Customers can also lose history when they receive no service. Prices stay the same, and missed service still earns credits.</p>
+    <p className="small-note">{rules ? <>Returning paid accounts: up to {(rules.repeatBps - 10000) / 100}% more exchanges within their allowance and {rules.churnReliefBps / 100}% lower baseline churn with full service.</> : 'Keep past conversations for returning paid accounts. Saved history uses extra serving compute and memory.'}</p>
+    </div><div className="product-history-results"><Metrics><Metric label="Returning paid accounts">{count(returning)}</Metric><Metric label="Paid exchanges / without history">{count(exchanges)} / {count(baseExchanges)}</Metric>
+      <Metric label="History tokens / paid exchange">{count(planned.retainedInput)} tokens</Metric><Metric label="Extra work / connected memory">{formatUnits(planned.paidWork - baseExchanges * planned.meter.work)} CUw / {formatUnits(planned.historyMemory)} MU</Metric></Metrics>
+    </div></div><p className="small-note">Week {nextWeek}: current-account estimate; new accounts start fresh. Turning history off clears it next week; no service can also erase it.</p>
     <ActionControl game={game} payload={{ kind: 'set_consumer_sessions', productId: current.product.id, profile: choice }} label="Set conversation history" canAct={canAct} onQueue={onQueue} extraDisabled={choice === active} />
-  </details>;
+  </section>;
 }
 
 export function ReplaceModel({ game, canAct, onQueue, current }: PanelProps & { current: ProductDetails }) {
@@ -178,12 +181,125 @@ export function ReplaceModel({ game, canAct, onQueue, current }: PanelProps & { 
   </div>;
 }
 
+export type ProductManagementSection = 'overview' | 'settings' | 'model' | 'billing' | 'services' | 'feedback';
+
+/** Navigation stays enabled for observers. All associated forms remain mounted. */
+export function ProductSectionTabs({ id, value, onChange, isApi = false, feedback = false }: {
+  id: string; value: ProductManagementSection; onChange: (value: ProductManagementSection) => void; isApi?: boolean; feedback?: boolean;
+}) {
+  const sections: { id: ProductManagementSection; label: string }[] = [
+    { id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' },
+    { id: 'model', label: 'Model' }, { id: 'billing', label: 'Billing' },
+    ...(isApi ? [{ id: 'services' as const, label: 'API services' }] : []),
+    ...(feedback ? [{ id: 'feedback' as const, label: 'Feedback' }] : []),
+  ];
+  return <div className="product-management-tabs" role="tablist" aria-label="Product management">
+    {sections.map((section, index) => <button type="button" key={section.id} role="tab" id={id + '-tab-' + section.id}
+      aria-controls={id + '-panel-' + section.id} aria-selected={value === section.id} tabIndex={value === section.id ? 0 : -1}
+      onClick={() => onChange(section.id)} onKeyDown={event => {
+        const next = event.key === 'ArrowRight' ? (index + 1) % sections.length : event.key === 'ArrowLeft' ? (index + sections.length - 1) % sections.length
+          : event.key === 'Home' ? 0 : event.key === 'End' ? sections.length - 1 : -1;
+        if (next < 0) return;
+        event.preventDefault(); onChange(sections[next].id);
+        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+      }}>{section.label}</button>)}
+  </div>;
+}
+
+export type ProductSettingsArea = 'price' | 'audience' | 'responses' | 'guardrails';
+export type ProductModelArea = 'replacement' | 'release' | 'efficiency';
+
+export function ProductSettingsChoices({ id, value, onChange, isApi = false }: {
+  id: string; value: ProductSettingsArea; onChange: (value: ProductSettingsArea) => void; isApi?: boolean;
+}) {
+  const choices: { id: ProductSettingsArea; label: string }[] = [
+    { id: 'price', label: 'Offer & price' }, { id: 'audience', label: 'Audience' },
+    { id: 'responses', label: isApi ? 'Responses' : 'Responses & history' }, { id: 'guardrails', label: 'Guardrails' },
+  ];
+  return <div className="product-settings-choices" role="group" aria-label="Settings area">
+    {choices.map((choice, index) => <button type="button" key={choice.id} id={id + '-settings-choice-' + choice.id}
+      aria-pressed={value === choice.id} aria-controls={id + '-settings-' + choice.id}
+      onClick={() => onChange(choice.id)} onKeyDown={event => {
+        const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % choices.length
+          : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + choices.length - 1) % choices.length
+          : event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : -1;
+        if (next < 0) return;
+        event.preventDefault(); onChange(choices[next].id);
+        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+      }}>{choice.label}</button>)}
+  </div>;
+}
+
+function ProductBillingRules({ isApi, compact = false }: { isApi: boolean; compact?: boolean }) {
+  return <section className={(compact ? 'product-billing-context' : 'product-management-card') + ' product-billing-rules'} aria-label={isApi ? 'API billing rules' : 'Consumer billing rules'}>
+    <h3>{isApi ? 'API billing rules' : 'Consumer billing rules'}</h3>
+    <p className="small-note">{isApi ? 'The reference bill for 600 requests sets input and output token rates. Bill only executed paid tokens; reasoning uses the output rate. The allowance caps requests per account.' : 'Subscriptions bill per account per week. The allowance limits use; unserved work earns proportional service credits.'} New subscribers pay the following week; free trials use shared compute without paying.</p>
+    {!compact && <p className="small-note">The game uses fictional token, GPU, and currency units.</p>}
+  </section>;
+}
+
+type ProductModelChoicesProps = { id: string } & (
+  | { separateReplacement: true; value: ProductModelArea; onChange: (value: ProductModelArea) => void }
+  | { separateReplacement?: false; value: 'release' | 'efficiency'; onChange: (value: 'release' | 'efficiency') => void }
+);
+
+export function ProductModelChoices(props: ProductModelChoicesProps) {
+  const { id, value } = props;
+  const items: { id: ProductModelArea; label: string }[] = props.separateReplacement
+    ? [{ id: 'replacement', label: 'Replacement' }, { id: 'release', label: 'Release' }, { id: 'efficiency', label: 'Serving efficiency' }]
+    : [{ id: 'release', label: 'Model & release' }, { id: 'efficiency', label: 'Serving efficiency' }];
+  const choose = (next: ProductModelArea) => { if (props.separateReplacement) props.onChange(next); else if (next !== 'replacement') props.onChange(next); };
+  return <div className="product-model-choices" role="group" aria-label="Model controls">{items.map((item, index) => <button type="button" key={item.id}
+    id={id + '-model-choice-' + item.id} aria-controls={id + '-model-' + item.id} aria-pressed={value === item.id}
+    onClick={() => choose(item.id)} onKeyDown={event => {
+      const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % items.length
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + items.length - 1) % items.length : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : -1;
+      if (next < 0) return;
+      event.preventDefault(); choose(items[next].id); event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+    }}>{item.label}</button>)}</div>;
+}
+
+/** Every retained invoice is reachable. New weekly invoices cannot replace an
+ * older page while it is being inspected. This is presentation state only. */
+export function ProductInvoiceHistory({ invoices }: { invoices: GameState['slices']['products']['invoices'] }) {
+  const [anchor, setAnchor] = useState<string>();
+  const rows = invoices.slice().reverse(), size = 4;
+  const start = anchor === undefined ? 0 : rows.findIndex(invoice => invoice.id === anchor);
+  return <section className="product-management-card product-invoice-history"><h3>Invoice history <span className="product-management-caption">{invoices.length} saved records</span></h3>
+    {start < 0 ? <p className="small-note" role="status">The exact invoice that anchored this page is no longer retained in the save. <button type="button" onClick={() => setAnchor(undefined)}>Show latest invoices</button></p>
+      : rows.length ? <div className="table-scroll"><table className="compact-table"><thead><tr><th scope="col">Week</th><th scope="col">Invoice</th><th scope="col">Accounts</th><th scope="col">Credits</th><th scope="col">Net bill</th></tr></thead><tbody>{rows.slice(start, start + size).map(invoice => <tr key={invoice.id} data-invoice-id={invoice.id}><th scope="row">{invoice.week}</th><td className="product-invoice-identity">{invoice.id}</td><td>{count(invoice.accounts)}</td><td>{formatMoney(invoice.creditsCents)}</td><td>{formatMoney(invoice.amountCents)}</td></tr>)}</tbody></table></div>
+        : <p className="small-note">Invoices begin when converted accounts enter a paid week.</p>}
+    {start >= 0 && rows.length > size && <nav className="focused-view-pager" aria-label="Product invoice pages"><button type="button" disabled={start === 0} onClick={() => setAnchor(rows[Math.max(0, start - size)]?.id)}>Newer</button><span aria-live="polite">{start + 1}–{Math.min(rows.length, start + size)} of {rows.length}</span><button type="button" disabled={start + size >= rows.length} onClick={() => setAnchor(rows[start + size]?.id)}>Older</button></nav>}
+  </section>;
+}
+
+function ProductUsageMeter({ current, isApi }: { current: ProductDetails; isApi: boolean }) {
+  const usage = current.usage;
+  return <section className="product-usage-view" aria-label="Product usage meter"><h3>{usage ? 'Usage meter · Week ' + usage.week : 'Usage meter'}</h3>
+    {usage ? <><Metrics>
+        <Metric label="Work · requested / served">{formatUnits(usage.requestedWork)} / {formatUnits(usage.executedWork)} CUw</Metric><Metric label="Requests and exchanges served">{count(usage.exchanges)}</Metric>
+        {usage.behavior && <><Metric label="Confident-error rate">{percent(usage.behavior.confidentErrorBps)}</Metric><Metric label="False-refusal rate">{percent(usage.behavior.falseRefusalBps)}</Metric></>}
+        <Metric label={isApi ? 'Gross token bill' : 'Gross subscription bill'}>{formatMoney(usage.grossBillCents)}</Metric>{!isApi && <Metric label="Service credits">{formatMoney(usage.creditsCents)}</Metric>}
+        {usage.tokens && <><Metric label="Paid tokens · input / output / internal">{count(usage.tokens.inputTokens)} / {count(usage.tokens.outputTokens)} / {count(usage.tokens.internalTokens)}</Metric><Metric label="Owned GPU running cost">{formatMoney(usage.tokens.ownedVariableCostCents)}</Metric></>}
+        {isApi && <><Metric label="Input / million tokens">{formatMoney(current.inputPriceCentsPerMillion)}</Metric><Metric label="Output and internal / million">{formatMoney(current.outputPriceCentsPerMillion)}</Metric></>}
+      </Metrics><p className="small-note">Work measures effective requests served; physical GPU work depends on hardware efficiency.</p></> : <><p className="small-note">The first completed service week creates a usage record.</p>{isApi && <Metrics><Metric label="Input / million tokens">{formatMoney(current.inputPriceCentsPerMillion)}</Metric><Metric label="Output and internal / million">{formatMoney(current.outputPriceCentsPerMillion)}</Metric></Metrics>}</>}
+  </section>;
+}
+
 function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
   const { game, view, canAct, onQueue, kind } = props;
   const launchSelection = useStudioLaunchSelection();
   const taskMode = useStudioTaskMode();
+  const applicationSelection = useStudioResearchApplicationSelection();
   const [selectedOfferId, setSelectedOfferId] = useState('');
   const [consumedLaunchIntent, setConsumedLaunchIntent] = useState<number | null>(null);
+  const [consumedApplicationIntent, setConsumedApplicationIntent] = useState<number | null>(null);
+  const [applicationTargetId, setApplicationTargetId] = useState<string | undefined>();
+  const workspaceId = useId();
+  const [workspaceSection, setWorkspaceSection] = useState<ProductManagementSection>('overview');
+  const [settingsArea, setSettingsArea] = useState<ProductSettingsArea>('price');
+  const [modelArea, setModelArea] = useState<ProductModelArea>('replacement');
+  const [apiService, setApiService] = useState<'contracts' | 'batch'>('contracts');
   const portfolio = Object.values(game.slices.products.offers).filter(item => item.companyId === game.playerCompanyId);
   const products = portfolio.filter(item => item.kind === kind);
   const knownOfferIds = useRef(new Set(products.map(item => item.id)));
@@ -195,95 +311,257 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
   const matchingLaunch = !!launchSelection && (launchSelection.productKind ?? 'basic-chat') === kind;
   const incomingLaunch = matchingLaunch && launchSelection.intentId !== consumedLaunchIntent;
   const handoffOfferId = selectedLiveProduct?.id ?? 'new';
+  const incomingApplication = applicationSelection?.researchId === 'R8B' && applicationSelection.productKind === kind && applicationSelection.intentId !== consumedApplicationIntent;
+  const applicationWins = incomingApplication && (!incomingLaunch || applicationSelection.intentId > launchSelection.intentId);
+  const applicationOfferId = incomingApplication ? applicationSelection.productId ?? handoffOfferId : handoffOfferId;
+  useEffect(() => {
+    if (!incomingApplication) return;
+    if (applicationWins) { setSelectedOfferId(applicationOfferId); setApplicationTargetId(applicationSelection.productId); setWorkspaceSection(applicationOfferId === 'new' ? 'overview' : 'model'); setModelArea('efficiency'); }
+    setConsumedApplicationIntent(applicationSelection.intentId);
+  }, [incomingApplication, applicationWins, applicationOfferId, applicationSelection]);
   useEffect(() => {
     if (incomingLaunch) {
-      setSelectedOfferId(handoffOfferId); setConsumedLaunchIntent(launchSelection.intentId);
+      if (!applicationWins) { setSelectedOfferId(handoffOfferId); setApplicationTargetId(undefined); setWorkspaceSection(handoffOfferId === 'new' ? 'overview' : 'model'); setModelArea('replacement'); }
+      setConsumedLaunchIntent(launchSelection.intentId);
     }
-  }, [incomingLaunch, handoffOfferId, launchSelection]);
+  }, [incomingLaunch, applicationWins, handoffOfferId, launchSelection]);
   useEffect(() => {
     knownOfferIds.current = new Set(products.map(item => item.id));
     if (!incomingLaunch && selectedOfferId === 'new' && createdOffer) setSelectedOfferId(createdOffer.id);
   }, [products, createdOffer, incomingLaunch, selectedOfferId]);
   const chooseOffer = (id: string) => {
     // Choosing New is an explicit draft, even immediately after another launch.
-    knownOfferIds.current = new Set(products.map(item => item.id)); setSelectedOfferId(id);
+    knownOfferIds.current = new Set(products.map(item => item.id)); setSelectedOfferId(id); setApplicationTargetId(undefined); setWorkspaceSection('overview');
   };
-  const effectiveOfferId = incomingLaunch ? handoffOfferId : selectedOfferId === 'new' && createdOffer ? createdOffer.id : selectedOfferId;
+  const effectiveOfferId = applicationWins ? applicationOfferId : incomingLaunch ? handoffOfferId : selectedOfferId === 'new' && createdOffer ? createdOffer.id : selectedOfferId;
+  const exactApplicationTarget = applicationWins ? applicationSelection.productId : incomingLaunch ? undefined : applicationTargetId;
+  const unavailableApplication = exactApplicationTarget && !products.some(item => item.id === exactApplicationTarget);
   const product = effectiveOfferId === 'new' ? undefined : products.find(item => item.id === effectiveOfferId) ?? products.find(item => item.retiredWeek === undefined) ?? products[0];
   const current = product ? getProductView(game, product.id, CONTENT) : undefined;
+  const growth = current ? getProductGrowthInsights(game, current) : null;
   const deployment = product ? game.slices.products.deployments[product.deploymentId] : undefined;
   const usage = current?.usage;
   const isApi = kind === 'developer-api';
   const focusedFirstLaunch = taskMode === 'launch-basic-chat' && !isApi && !current && portfolio.length === 0;
   const invoices = game.slices.products.invoices.filter(invoice => invoice.productId === product?.id && invoice.companyId === game.playerCompanyId);
+  const feedbackAvailable = !!product && (feedbackResearchReady(game, game.playerCompanyId)
+    || Object.values(game.slices.data.feedbackStudies ?? {}).some(study => study.productId === product.id));
+  const activeSection = (incomingLaunch || incomingApplication) && current ? 'model' : workspaceSection === 'feedback' && !feedbackAvailable ? 'overview' : workspaceSection;
+  const activeModelArea = applicationWins ? 'efficiency' : incomingLaunch ? 'replacement' : modelArea;
+  const researched = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
+  const releaseAvailable = researched.includes('R12') || Object.values(game.slices.products.releaseRehearsals ?? {}).some(item => item.productId === product?.id) || Object.values(game.slices.products.preparedReleases ?? {}).some(item => item.productId === product?.id);
+  const guardrailsAvailable = researched.includes('R1A') && researched.includes('R5') || Object.values(game.slices.products.runtimeGuardrails ?? {}).some(item => item.productId === product?.id);
+  const efficiencyAvailable = researched.includes('R8') || researched.includes('R8A') || Object.values(game.slices.products.efficiencyInstalls ?? {}).some(item => item.productId === product?.id);
+  if (unavailableApplication) return <Section title={productName(kind)} id={isApi ? 'developer-api' : 'product'}>
+    <p className="workload-warning" role="status">The requested product is unavailable. Choose an available offer explicitly to continue.</p>
+    <label className="workload-field" htmlFor={workspaceId + '-unavailable-offer'}>Available offers<select id={workspaceId + '-unavailable-offer'} value="" onChange={event => chooseOffer(event.target.value)}><option value="">Choose an offer</option>{products.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}<option value="new">Create a new offer</option></select></label>
+  </Section>;
   if (product?.retiredWeek !== undefined && current) return <Section title={productName(kind)} id={isApi ? 'developer-api' : 'product'}>
     <ProductPortfolioPicker game={game} kind={kind} value={product.id} onChange={chooseOffer} />
-    <h4>{product.name} · Retired Week {product.retiredWeek}</h4><p className="small-note">{current.model.name}. This archived offer has no remaining customers. Its model, terms and {invoices.length} recent invoices remain available for review.</p>
+    <h4>{product.name} · Retired Week {product.retiredWeek}</h4><p className="small-note">{current.model.name}. This archived offer has no remaining customers. Its model, terms and {invoices.length} saved invoices remain available for review.</p>
     <Metrics><Metric label="Last weekly revenue">{formatMoney(current.usage?.billedCents ?? 0)}</Metric><Metric label="Last subscription price">{formatMoney(current.contract.weeklyPriceCents)}</Metric></Metrics>
+    <ProductInvoiceHistory key={product.id + '-invoices'} invoices={invoices} />
   </Section>;
-  return <Section title={productName(kind)} id={isApi ? 'developer-api' : 'product'}>
+  return <Section title={productName(kind)} id={isApi ? 'developer-api' : 'product'} className={current && product ? 'product-hosted-workspace' : ''}>
     <ProductPortfolioPicker game={game} kind={kind} value={product?.id ?? 'new'} onChange={chooseOffer} />
-    {current && product ? <>
-      <p className="small-heading">{product.name} · {current.model.name}<span className="status-inline">{product.status === 'deploying' ? 'Deploying' : product.status === 'paused' ? 'Paused' : 'Live'}</span></p>
-      <ProductWorkloadControls key={product.id + '-workload-controls'} {...props} product={product} />
-      {product.status === 'deploying' && deployment && <div className="deployment-status"><Metrics><Metric label="Design deployment work">{formatWorkPoints(deployment.completedStaff)} / {formatWorkPoints(deployment.requiredStaff)} points</Metric>{deployment.readyWeek !== null && <Metric label="Activates">Week {deployment.readyWeek}</Metric>}</Metrics>{deployment.lastBottleneck && <p className="bottleneck">{deployment.lastBottleneck}</p>}</div>}
-      <Metrics><Metric label={isApi ? 'Developer accounts / next week' : 'Subscribed accounts / next week'}>{count(current.accounts)}</Metric><Metric label="Trials / next week">{count(current.trialAccounts)}</Metric><Metric label={isApi ? 'Reference bill / 600 requests' : 'Current subscription'}>{formatMoney(current.contract.weeklyPriceCents)}{isApi ? '' : ' / week'}</Metric><Metric label={isApi ? 'Request limit' : 'Included exchanges'}>{current.contract.allowance} / account</Metric></Metrics>
-      {product.status !== 'deploying' && <ProductStrategyControls {...props} productId={product.id} key={product.id + '-strategy'} />}
-      {usage && <div className="usage-summary"><p className="small-heading">Usage · Week {usage.week}</p><Metrics><Metric label="Billed accounts">{count(usage.paidAccounts)}</Metric><Metric label="Physical serving work">{formatUnits(usage.tokens?.physicalWork ?? usage.executedWork)} CUw</Metric><Metric label="Customer requests completed">{percent(usage.fulfillmentBps)}</Metric><Metric label="Technical errors">{percent(usage.errorBps)}</Metric><Metric label="Billed revenue">{formatMoney(usage.billedCents)}</Metric></Metrics>
-        <details className="inline-details"><summary>Usage meter and billing</summary><Metrics><Metric label="Requested baseline work">{formatUnits(usage.requestedWork)} CUw</Metric><Metric label="Effective work served">{formatUnits(usage.executedWork)} CUw</Metric>{usage.behavior && <><Metric label="Confident-error rate">{percent(usage.behavior.confidentErrorBps)}</Metric><Metric label="False-refusal rate">{percent(usage.behavior.falseRefusalBps)}</Metric></>}<Metric label="Requests and exchanges served">{count(usage.exchanges)}</Metric><Metric label={isApi ? 'Tokens billed' : 'Gross subscription bill'}>{formatMoney(usage.grossBillCents)}</Metric>{!isApi && <Metric label="Service credits">{formatMoney(usage.creditsCents)}</Metric>}{usage.tokens && <><Metric label="Paid input tokens">{count(usage.tokens.inputTokens)}</Metric><Metric label="Paid output tokens">{count(usage.tokens.outputTokens)}</Metric><Metric label="Paid internal tokens">{count(usage.tokens.internalTokens)}</Metric><Metric label="Owned GPU running cost">{formatMoney(usage.tokens.ownedVariableCostCents)}</Metric></>}</Metrics><p className="small-note">Trials use real serving capacity and generate no revenue. Failed answers still consume work. Physical GPU work depends on hardware efficiency; effective work measures the workload served.</p>{usage.behavior && <p className="small-note">Calibration redirects confident errors into clarification. Better behavior can improve retention and trust without increasing useful-answer capability.</p>}</details>
+    {current && product ? <ProductControlSectionsProvider value={true}><div className="product-management-workspace" key={product.id}>
+      <header className="product-management-header">
+        <div className="product-management-identity"><div className="product-management-title"><h3>{product.name}</h3><span className="product-status" data-status={product.status}>{product.status === 'deploying' ? 'Deploying' : product.status === 'paused' ? 'Paused' : 'Live'}</span></div>
+          <p className="small-note">{current.model.name} <span aria-hidden="true">·</span> {productName(kind)}</p>
+        </div>
+        {product.status !== 'deploying' && <div className="product-management-status-actions" aria-label="Product status actions">
+          <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: product.id, paused: product.status !== 'paused' }} label={product.status === 'paused' ? 'Resume ' + product.name : 'Pause ' + product.name} canAct={canAct} onQueue={onQueue} compact />
+        </div>}
+      </header>
+      <div className="product-management-kpis" hidden={activeSection !== 'overview'}><Metrics>
+        <Metric label={isApi ? 'Developer accounts / next week' : 'Subscribed accounts / next week'}>{count(current.accounts)}</Metric>
+        <Metric label="Trials / next week">{count(current.trialAccounts)}</Metric>
+        <Metric label={isApi ? 'Reference bill / 600 requests' : 'Price / account / week'}>{formatMoney(current.contract.weeklyPriceCents)}</Metric>
+        <Metric label={isApi ? 'Requests / account / week' : 'Exchanges / account / week'}>{count(current.contract.allowance)}</Metric>
+      </Metrics></div>
+      {product.status === 'paused' && <p className="product-management-notice" role="status">Customer service and acquisition are paused. Cloud, payroll, and installed hardware bills continue.</p>}
+      {product.status === 'deploying' && deployment && <div className="product-management-notice deployment-status" role="status"><Metrics><Metric label="Design deployment work">{formatWorkPoints(deployment.completedStaff)} / {formatWorkPoints(deployment.requiredStaff)} points</Metric>{deployment.readyWeek !== null && <Metric label="Activates">Week {deployment.readyWeek}</Metric>}</Metrics>{deployment.lastBottleneck && <p className="bottleneck">{deployment.lastBottleneck}</p>}</div>}
+      <ProductSectionTabs id={workspaceId} value={activeSection} onChange={setWorkspaceSection} isApi={isApi} feedback={feedbackAvailable} />
+
+      <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-overview'} aria-labelledby={workspaceId + '-tab-overview'} hidden={activeSection !== 'overview'} tabIndex={0}>
+        <div className="product-management-grid">
+          <section className="product-management-card"><h3>{usage ? 'Customer service · Week ' + usage.week : 'Customer service'}</h3>
+            {usage ? <><Metrics><Metric label="Billed revenue">{formatMoney(usage.billedCents)}</Metric><Metric label="Billed accounts">{count(usage.paidAccounts)}</Metric><Metric label="Customer requests completed">{percent(usage.fulfillmentBps)}</Metric><Metric label="Technical errors">{percent(usage.errorBps)}</Metric><Metric label="Physical serving work">{formatUnits(usage.tokens?.physicalWork ?? usage.executedWork)} CUw</Metric></Metrics>
+              {growth && <p className="small-note" data-product-growth="movement">Week {game.week}: {count(growth.newTrials)} new trials · {count(growth.newSubscribers)} subscriptions start next week{growth.departedSubscribers !== null ? ' · ' + count(growth.departedSubscribers) + ' left' : ''}.</p>}
+              <button type="button" className="product-management-link" onClick={() => setWorkspaceSection('billing')}>View usage and invoices</button></>
+              : <p className="small-note">Service results appear after the product runs for a week. Converted customers begin paying in the following week.</p>}
+          </section>
+          <section className="product-management-card"><h3>Serving demand · Week {game.week + 1}</h3><Metrics><Metric label="Baseline requested work">{formatUnits(current.forecastWork)} CUw</Metric><Metric label="Shared serving allocation">{formatUnits(growth?.servingAllocationCU ?? 0)} CU</Metric><Metric label="Memory needed / largest compatible pool">{formatUnits(current.memory)} / {formatUnits(growth?.largestPoolMemoryMU ?? 0)} MU</Metric></Metrics>
+            <p className={'small-note' + (growth?.constraint ? ' bottleneck' : '')} role={growth?.constraint ? 'status' : undefined} data-product-growth={growth?.constraint ? 'constraint' : growth?.priceNotice ? 'price' : 'factors'}>{growth?.constraint ?? growth?.priceNotice ?? 'New trials depend on reach, model fit, price, service, trust and competing offers.'}</p>
+            <p className="small-note">{CONTENT.firstSale.servingHeadroomBps / 100}% compute headroom; one compatible memory pool. Other jobs and live tests share these resources.</p>
+          </section>
+        </div>
+      </div>
+
+      <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-settings'} aria-labelledby={workspaceId + '-tab-settings'} hidden={activeSection !== 'settings'} tabIndex={0}>
+        <ProductSettingsChoices id={workspaceId} value={settingsArea} onChange={setSettingsArea} isApi={isApi} />
+        <div className="product-settings-view product-paired-settings product-settings-commercial" id={workspaceId + '-settings-price'} role="region" aria-labelledby={workspaceId + '-settings-choice-price'} hidden={settingsArea !== 'price'} tabIndex={0}>
+          <section className="product-management-card product-settings-price"><h3>Price and allowance</h3><TermsForm key={product.id + '-terms'} {...props} current={current} /><div className="product-offer-retirement"><RetireProductControl {...props} product={product} /></div></section>
+          <div className="product-management-card product-settings-offer"><ProductWorkloadControls key={product.id + '-workload-controls'} {...props} product={product} />{!hasConnectedCompanyRules(game.contentVersion) && <p className="small-note">This campaign retains its original offer identity and workload rules. Price, audience and response options remain available.</p>}</div>
+        </div>
+        <div className="product-settings-view product-settings-audience" id={workspaceId + '-settings-audience'} role="region" aria-labelledby={workspaceId + '-settings-choice-audience'} hidden={settingsArea !== 'audience'} tabIndex={0}>
+          {product.status !== 'deploying' ? <div className="product-management-card"><ProductStrategyControls {...props} productId={product.id} key={product.id + '-strategy'} onOpenServingEfficiency={() => { setWorkspaceSection('model'); setModelArea('efficiency'); }} /></div> : <p className="small-note">Audience choices become available when this offer finishes deployment.</p>}
+        </div>
+        <div className={'product-settings-view product-settings-responses' + (!isApi ? ' product-paired-settings' : '')} id={workspaceId + '-settings-responses'} role="region" aria-labelledby={workspaceId + '-settings-choice-responses'} hidden={settingsArea !== 'responses'} tabIndex={0}>
+          <section className="product-management-card"><h3>Conversation and reasoning</h3><FeatureForm key={product.id + '-features'} {...props} current={current} /></section>
+          {!isApi && (product.status !== 'deploying' ? <ConsumerSessions key={product.id + ':' + (product.sessionProfile ?? 'off')} {...props} current={current} /> : <section className="product-management-card"><h3>Conversation history</h3><p className="small-note">History choices become available when this offer finishes deployment.</p></section>)}
+        </div>
+        <div className="product-settings-view product-settings-guardrails" id={workspaceId + '-settings-guardrails'} role="region" aria-labelledby={workspaceId + '-settings-choice-guardrails'} hidden={settingsArea !== 'guardrails'} tabIndex={0}>
+          {guardrailsAvailable ? <RuntimeGuardrailsPanel {...props} productId={product.id} /> : <p className="small-note">Research Behavior cases (R1A) and Preference tuning (R5) before implementing runtime guardrails. <a href="#research">Review research</a>.</p>}
+        </div>
+      </div>
+
+      <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-model'} aria-labelledby={workspaceId + '-tab-model'} hidden={activeSection !== 'model'} tabIndex={0}>
+        <ProductModelChoices id={workspaceId} value={activeModelArea} onChange={setModelArea} separateReplacement />
+        <div className="product-model-view" id={workspaceId + '-model-replacement'} role="region" aria-labelledby={workspaceId + '-model-choice-replacement'} hidden={activeModelArea !== 'replacement'} tabIndex={0}>
+          <section className="product-management-card product-model-replacement"><div><h3>Replace the live model</h3><p className="small-note">Currently serving: <strong>{current.model.name}</strong>. Choose a separately tested model for this offer.</p></div><ReplaceModel key={product.id + '-replacement'} {...props} current={current} /></section>
+        </div>
+        <div className="product-model-view" id={workspaceId + '-model-release'} role="region" aria-labelledby={workspaceId + '-model-choice-release'} hidden={activeModelArea !== 'release'} tabIndex={0}>
+          {releaseAvailable ? <ReleaseOperationsControls {...props} productId={product.id} /> : <p className="small-note">Research Enterprise operations (R12) to compare models on a paid rehearsal and prepare a handover while your current model keeps serving. <a href="#research">Review research</a>.</p>}
+        </div>
+        <div className="product-model-view" id={workspaceId + '-model-efficiency'} role="region" aria-labelledby={workspaceId + '-model-choice-efficiency'} hidden={activeModelArea !== 'efficiency'} tabIndex={0}>
+          {efficiencyAvailable ? <ProductEfficiencyControls {...props} productId={product.id} /> : <p className="small-note">Research Request routing (R8) or Prefix cache (R8A) to improve serving efficiency. <a href="#research">Review research</a>.</p>}
+        </div>
+      </div>
+
+      <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-billing'} aria-labelledby={workspaceId + '-tab-billing'} hidden={activeSection !== 'billing'} tabIndex={0}>
+        <div className="product-billing-workspace">
+          <section className="product-management-card product-billing-summary"><ProductUsageMeter current={current} isApi={isApi} /><ProductBillingRules isApi={isApi} compact /></section>
+          <ProductInvoiceHistory key={product.id + '-invoices'} invoices={invoices} />
+        </div>
+      </div>
+
+      {isApi && <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-services'} aria-labelledby={workspaceId + '-tab-services'} hidden={activeSection !== 'services'} tabIndex={0}>
+        <div className="product-service-choices" role="group" aria-label="API service workflow"><button type="button" aria-pressed={apiService === 'contracts'} onClick={() => setApiService('contracts')}>Assured contracts</button><button type="button" aria-pressed={apiService === 'batch'} onClick={() => setApiService('batch')}>Batch inference</button></div>
+        <div className="product-service-panel" hidden={apiService !== 'contracts'}><AssuredApiPanel {...props} productId={product.id} /></div>
+        <div className="product-service-panel" hidden={apiService !== 'batch'}><BatchInferencePanel {...props} productId={product.id} /></div>
       </div>}
-      <details className="inline-details"><summary>{isApi ? 'Token rates and next-week demand' : 'Next-week serving demand'}</summary><Metrics><Metric label="Baseline requested work">{formatUnits(current.forecastWork)} CUw</Metric><Metric label="Resident and session memory">{formatUnits(current.memory)} MU</Metric><Metric label="Tokens / input, output, internal">{current.meter.inputTokens} / {current.meter.outputTokens} / {current.meter.internalTokens}</Metric>{isApi && <><Metric label="Input / million tokens">{formatMoney(current.inputPriceCentsPerMillion)}</Metric><Metric label="Output and internal / million">{formatMoney(current.outputPriceCentsPerMillion)}</Metric></>}</Metrics><p className="small-note">Forecast includes active accounts and trials. Serving reserves compute headroom and needs one connected pool with enough memory. Larger model families multiply baseline work: compact 1×, medium 2×, large 4×.</p></details>
-      <details className="inline-details"><summary>Price and allowance</summary><TermsForm key={product.id + '-terms'} {...props} current={current} /></details>
-      <details className="inline-details"><summary>Conversation and reasoning options</summary><FeatureForm key={product.id + '-features'} {...props} current={current} /></details>
-      {!isApi && product.status !== 'deploying' && <ConsumerSessions key={product.id + ':' + (product.sessionProfile ?? 'off')} {...props} current={current} />}
-      <details className="inline-details" open={matchingLaunch || undefined}><summary>Replace the live model</summary><ReplaceModel key={product.id + '-replacement'} {...props} current={current} /></details>
-      <ReleaseOperationsControls {...props} productId={product.id} />
-      <RuntimeGuardrailsPanel {...props} productId={product.id} />
-      {isApi && <AssuredApiPanel {...props} productId={product.id} />}
-      {isApi && <BatchInferencePanel {...props} productId={product.id} />}
-      {(feedbackResearchReady(game, game.playerCompanyId) || Object.values(game.slices.data.feedbackStudies ?? {}).some(study => study.productId === product.id)) && <details className="inline-details"><summary>Customer feedback</summary><FeedbackPanel {...props} productId={product.id} /><FeedbackReviewPanel {...props} productId={product.id} /></details>}
-      <ProductEfficiencyControls {...props} productId={product.id} />
-      {product.status !== 'deploying' && <details className="inline-details"><summary>Pause, resume or retire this offer</summary><p className="small-note">Pausing stops service and acquisition. Cloud, payroll, and installed hardware bills continue.</p><ActionControl game={game} payload={{ kind: 'set_product_paused', productId: product.id, paused: product.status !== 'paused' }} label={product.status === 'paused' ? 'Resume ' + product.name : 'Pause ' + product.name} canAct={canAct} onQueue={onQueue} /><RetireProductControl {...props} product={product} /></details>}
-      <details className="inline-details"><summary>Recent invoices</summary>{invoices.length ? <div className="table-scroll"><table className="compact-table"><thead><tr><th>Week</th><th>Accounts</th><th>Credits</th><th>Net bill</th></tr></thead><tbody>{invoices.slice(-6).reverse().map(invoice => <tr key={invoice.id}><td>{invoice.week}</td><td>{invoice.accounts}</td><td>{formatMoney(invoice.creditsCents)}</td><td>{formatMoney(invoice.amountCents)}</td></tr>)}</tbody></table></div> : <p className="small-note">Invoices begin when converted accounts enter a paid week.</p>}</details>
-    </> : <>
+      {feedbackAvailable && <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-feedback'} aria-labelledby={workspaceId + '-tab-feedback'} hidden={activeSection !== 'feedback'} tabIndex={0}>
+        <div className="product-management-grid"><FeedbackPanel {...props} productId={product.id} /><FeedbackReviewPanel {...props} productId={product.id} /></div>
+      </div>}
+    </div></ProductControlSectionsProvider> : <>
       {!isApi && portfolio.length === 0 && <div className="studio-first-launch-overview" hidden={focusedFirstLaunch}><Metrics><Metric label="Waiting for first access">{game.slices.markets.waitlistRemaining}</Metric><Metric label="Subscribed accounts">0</Metric></Metrics></div>}
       <p className="small-note" hidden={focusedFirstLaunch}>{portfolio.length > 0 ? `Create ${products.length ? 'another' : 'a'} ${productName(kind)} offer. Choose its model, price and customer workload. Existing offers keep their own customers and terms.` : isApi ? 'Serve developers through a metered API. The model needs a held-out capability report, coding 50, and reliability 80.' : 'Launch a tested conversation model, attract trial users, and turn them into paying customers.'}</p>
       {view.progress.trained || ownEvaluatedModels(game).length > 0 || (!isApi && launchSelection) ? <TermsForm {...props} /> : <p className="planned-note">Test your first model, then launch it.</p>}
       {isApi && <BatchInferencePanel {...props} />}
+      <ProductBillingRules isApi={isApi} />
     </>}
-    <details className="inline-details"><summary>{isApi ? 'API billing rules' : 'Consumer billing rules'}</summary><p className="small-note">{isApi ? 'Choose a reference price for 600 standard requests. It defines separate input and output token rates; output and internal reasoning tokens share the higher rate. Only executed paid tokens are invoiced. The allowance caps requests per account.' : 'Casual, regular, heavy, and professional consumers have different budgets, request volumes, and quality requirements. All use your Basic Chat subscription terms. Higher allowances permit more use; they do not force customers to use it.'}</p><p className="small-note">New subscribers begin using and paying the following week. Trials and paid traffic share serving capacity. The game uses fictional token, GPU, and currency units.</p></details>
   </Section>;
 }
 
 export function ProductPanel(props: PanelProps) { return <ProductSection {...props} kind="basic-chat" />; }
 export function DeveloperApiPanel(props: PanelProps) { return <ProductSection {...props} kind="developer-api" />; }
 
+type MarketRival = ReturnType<typeof getMarketView>['rivals'][number];
+
+/** Public offers are matched to the same ordered sources as getMarketView so
+ * inspection retains a stable offer ID when another release becomes public. */
+function MarketRivalRecord({ game, rival }: { game: GameState; rival: MarketRival }) {
+  const id = useId();
+  const [chosenOffers, setChosenOffers] = useState<Record<string, string>>({});
+  const [contractPages, setContractPages] = useState<Record<string, number>>({});
+  const sources = Object.values(game.slices.products.offers).filter(offer => offer.companyId === rival.companyId
+    && game.slices.models.versions[offer.publicModelId ?? game.slices.products.deployments[offer.deploymentId]?.modelId]?.status === 'released');
+  const offers = rival.products.map((offer, index) => ({ ...offer, id: sources[index].id }));
+  const chosenId = chosenOffers[rival.companyId] ?? offers[0]?.id ?? '';
+  const selected = offers.find(offer => offer.id === chosenId);
+  const page = Math.min(contractPages[rival.companyId] ?? 0, Math.max(0, Math.ceil(rival.commitments.length / 4) - 1));
+  return <div className="market-rival-record">
+    <div className="market-workspace-columns">
+      <section className="market-workspace-card"><h3>Plan and public activity</h3><RivalCampaignDetails game={game} companyId={rival.companyId} />
+        <p className="small-note">Review dates are announced intentions, not promised completion dates. Rivals fund staff, compute, research and delivery under the same operating rules.</p>
+      </section>
+      <section className="market-workspace-card"><h3>Published offers</h3>
+        {offers.length || chosenId ? <label className="market-record-picker" htmlFor={id + '-offer'}>Public offer<select id={id + '-offer'} value={chosenId} onChange={event => setChosenOffers(previous => ({ ...previous, [rival.companyId]: event.target.value }))}>
+          {chosenId && !selected && <option value={chosenId}>Selected offer unavailable</option>}
+          {offers.map(offer => <option key={offer.id} value={offer.id}>{offer.name} · {offer.kind === 'developer-api' ? 'API' : offer.kind === 'business-docs' ? 'Documents' : 'Chat'}</option>)}
+        </select></label> : <p className="small-note">No released public offer is visible for this company.</p>}
+        {selected ? <div className="market-published-offer" data-market-offer={selected.id}>
+          <p className="market-record-title"><strong>{selected.model}</strong><span>{selected.status === 'active' ? 'Active offer' : selected.status === 'paused' ? 'Paused offer' : 'Deployment in progress'}</span></p>
+          <Metrics><Metric label={selected.kind === 'developer-api' ? 'Reference API bill' : 'Published subscription'}>{formatMoney(selected.priceCents)} / week</Metric>
+            <Metric label="Accounts">{count(selected.accounts)}</Metric><Metric label="Included requests">{count(selected.allowance)} / week</Metric>
+            <Metric label="Last delivered">{selected.serviceBps !== undefined ? percent(selected.serviceBps) : 'Not reported'}</Metric>
+            <Metric label="Conversation / documents">{selected.capabilityBps.conversation / 100} / {selected.capabilityBps.documents / 100}</Metric>
+            <Metric label="Coding / tools">{selected.capabilityBps.coding / 100} / {selected.capabilityBps.tools / 100}</Metric><Metric label="Reliability">{percent(selected.reliabilityBps)}</Metric></Metrics>
+        </div> : chosenId ? <p className="small-note" role="status">The selected public offer is unavailable. Choose another published offer to inspect its terms.</p> : null}
+      </section>
+    </div>
+    <section className="market-workspace-card market-rival-contracts"><h3>Business commitments <span>{rival.commitments.length}</span></h3>
+      {rival.commitments.length ? <><div className="market-table-scroll"><table className="compact-table"><caption>{rival.name} · signed delivery and renewal terms</caption><thead><tr><th scope="col">Customer</th><th scope="col">Delivery</th><th scope="col">Status</th></tr></thead><tbody>{rival.commitments.slice(page * 4, (page + 1) * 4).map(contract => <tr key={contract.id}>
+        <th scope="row">{BUSINESS_BY_ID[contract.customerId].name}</th><td>{contract.contractKind === 'customer-hosted' ? 'Buyer-hosted license' : 'Private deployment'}</td><td>{contract.status === 'active' ? `Term ${contract.termIndex} · ends Week ${contract.termEndsWeek}` : 'Delivery in progress'}</td>
+      </tr>)}</tbody></table></div><WorkspacePager label="Rival commitments" page={page} count={rival.commitments.length} size={4} onChange={value => setContractPages(previous => ({ ...previous, [rival.companyId]: value }))} /></> : <p className="small-note">No building or active private-delivery commitments are public for this rival.</p>}
+    </section>
+  </div>;
+}
+
 export function MarketPanel({ game }: PanelProps) {
+  const id = useId();
+  const [view, setView] = useState<'overview' | 'customers' | 'rivals' | 'trust'>('overview');
+  const [segmentId, setSegmentId] = useState('regular');
+  const [rivalId, setRivalId] = useState<string | undefined>();
   const market = getMarketView(game, CONTENT);
+  const opportunityView = getMarketOpportunityView(game), opportunity = opportunityView.active ?? opportunityView.upcoming;
   const competitive = game.slices.campaign.rules === 'release';
-  const consumers = market.segments.filter(segment => segment.market === 'consumer');
-  const developer = market.segments.find(segment => segment.id === 'developers')!;
-  const business = market.segments.find(segment => segment.id === 'business')!;
-  return <Section title="Market and rivals" id="market">
-    <MarketDynamicsPanel game={game} />
-    <Metrics><Metric label="Company trust">{percent(market.trustBps)}</Metric></Metrics>
-    <details className="inline-details"><summary>How trust changes</summary><p className="small-note">Trust changes once per company per week on the 0–100 scale. Actual paid service that meets the fulfillment and reliability checks earns {((TRUST_PACING.goodWeekBps) / 100).toFixed(2)} points, or {((TRUST_PACING.calibratedGoodWeekBps) / 100).toFixed(2)} when every paid product’s model has reduced confident-error tendency. A poor paid-service week loses {((TRUST_PACING.poorWeekLossBps) / 100).toFixed(2)} points.</p><p className="small-note">Check each product’s delivered service and <a href="#models">model behavior</a>. An active document evidence checker also needs source support for at least {EVIDENCE_LINKS.trustSupportFloorBps / 100}% of completed requests. Withheld answers add customer friction. Adding more products does not multiply a company’s weekly trust gain.</p></details>
-    <table className="compact-table market-table"><caption>Consumer market</caption><thead><tr><th>Segment</th><th>Yours</th><th>Outside</th></tr></thead><tbody>{consumers.map(segment => <tr key={segment.id}><td>{segment.name.replace(' consumers', '')}<span className="table-subline">{segment.eligible ? 'Can attract these customers' : 'Requirements not met'} · {count(segment.population)} total</span></td><td>{count(segment.yours)}</td><td>{count(segment.outside)}</td></tr>)}</tbody></table>
-    <p className="small-note">{market.lastExplanation}</p>
-    <details className="inline-details"><summary>Consumer needs and workloads</summary>{consumers.map(segment => <div className="segment-row" key={segment.id}><p className="small-heading">{segment.name}</p><Metrics><Metric label="Reference budget">{formatMoney(segment.referencePriceCents)} / week</Metric><Metric label="Typical exchanges">{segment.exchanges} / week</Metric><Metric label="Conversation requirement">{segment.minConversationBps / 100}</Metric>{segment.minDocumentsBps > 0 && <Metric label="Document requirement">{segment.minDocumentsBps / 100}</Metric>}<Metric label="Reliability requirement">{segment.minReliabilityBps / 100}</Metric><Metric label="Execution-error tolerance">{percent(segment.errorToleranceBps)}</Metric></Metrics></div>)}<p className="small-note">Quality, service, price, allowance, and trust affect who joins and who stays. Available customers exclude anyone already paying or trying another provider.</p></details>
-    <details className="inline-details"><summary>Developer market</summary><Metrics><Metric label="Your developer accounts">{developer.yours}</Metric><Metric label="Outside / total accounts">{developer.outside} / {developer.population}</Metric><Metric label="Your API offer">{developer.eligible ? 'Eligible' : 'Requirements not met'}</Metric><Metric label="Typical requests">{developer.exchanges} / week</Metric><Metric label="Reference bill">{formatMoney(developer.referencePriceCents)} / week</Metric></Metrics><p className="small-note">Developer accounts form a separate market. Coding 50 and reliability 80 are required; API usage is billed by executed tokens.</p></details>
-    <details className="inline-details"><summary>Compare qualified offers</summary>
+  const segment = market.segments.find(item => item.id === segmentId)!;
+  const selectedRivalId = rivalId ?? market.rivals[0]?.companyId ?? '';
+  const rival = market.rivals.find(item => item.companyId === selectedRivalId);
+  const ownRank = segment.contenders.findIndex(offer => offer.companyId === game.playerCompanyId);
+  const responsePanel = segment.market === 'developer' ? 'developer-api' : segment.market === 'business' ? 'business-commitments' : 'product';
+  return <Section title="Market and rivals" id="market"><div className="market-workspace">
+    <div className="market-status-strip" aria-label="Current market status"><span>Company trust <strong>{percent(market.trustBps)}</strong></span><span>Public accounts <strong>{count(market.segments.reduce((sum, item) => sum + item.yours, 0))}</strong></span>
+      <span>{opportunity ? <><strong>{opportunity.name}</strong> · {opportunity.status === 'active' ? `Open through Week ${opportunity.endsWeek}` : `Opens Week ${opportunity.startsWeek}`}</> : opportunityView.nextAnnouncementWeek !== null ? `Next window announced Week ${opportunityView.nextAnnouncementWeek}` : 'No announced buying window'}</span>
+    </div>
+    <WorkspaceTabs id={id} label="Market views" value={view} onChange={setView} items={[{ id: 'overview', label: 'Overview' }, { id: 'customers', label: 'Customers' }, { id: 'rivals', label: 'Rivals' }, { id: 'trust', label: 'Trust & conditions' }]} />
+    <div className="market-workspace-view" role="tabpanel" id={id + '-panel-overview'} aria-labelledby={id + '-tab-overview'} hidden={view !== 'overview'} tabIndex={0}>
+      <div className="market-overview-layout">
+        <div className={opportunity ? 'market-workspace-card market-overview-opportunity' : 'market-overview-empty'}><MarketOpportunityPanel game={game} compactEmpty /></div>
+        <section className="market-workspace-card market-overview-customers"><header className="market-overview-heading"><h3>Customer markets</h3><p className="small-note">Choose a segment to inspect its needs and qualified suppliers.</p></header>
+          <div className="market-table-scroll"><table className="compact-table market-population-table"><caption className="visually-hidden">Finite customers · your accounts and available demand</caption><thead><tr><th scope="col">Segment</th><th scope="col">Population</th><th scope="col">Yours</th><th scope="col">Available</th><th scope="col">Your offer</th></tr></thead><tbody>{market.segments.map(item => <tr key={item.id}>
+            <th scope="row"><button type="button" className="market-segment-link" onClick={() => { setSegmentId(item.id); setView('customers'); }}>{item.name.replace(' consumers', '')}</button></th><td>{count(item.population)}</td><td>{count(item.yours)}</td><td>{count(item.outside)}</td><td>{item.eligible ? 'Qualifies' : 'Not qualified'}</td>
+          </tr>)}</tbody></table></div>
+          <p className="small-note">Available customers exclude current subscribers, trials, signed business commitments and customers returning next week.</p>
+        </section>
+      </div>
+      <p className="market-latest-note"><strong>Latest market update.</strong> {market.lastExplanation}</p>
+    </div>
+    <div className="market-workspace-view" role="tabpanel" id={id + '-panel-customers'} aria-labelledby={id + '-tab-customers'} hidden={view !== 'customers'} tabIndex={0}>
+      <label className="market-record-picker" htmlFor={id + '-segment'}>Customer segment<select id={id + '-segment'} value={segmentId} onChange={event => setSegmentId(event.target.value)}>{market.segments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <div className="market-workspace-columns">
+        <section className="market-workspace-card"><h3>{segment.name}</h3><p className="market-qualification">{segment.eligible ? 'Your offer qualifies for this segment' : 'Your offer does not currently qualify'}{ownRank >= 0 && <span>Rank {ownRank + 1} of {segment.contenders.length} qualified suppliers</span>}</p>
+          <Metrics><Metric label="Your accounts">{count(segment.yours)}</Metric><Metric label="Available / total">{count(segment.outside)} / {count(segment.population)}</Metric><Metric label="All paying / trial accounts">{count(segment.paying)} / {count(segment.trials)}</Metric>{segment.market === 'business' && <Metric label="Contracts · all suppliers">{count(segment.committed)}</Metric>}<Metric label="Returning next week">{count(segment.returning)}</Metric></Metrics>
+          <div className="market-table-scroll"><table className="compact-table market-offer-ranking"><caption>Qualified suppliers · current customer shortlist</caption><thead><tr><th scope="col">Rank</th><th scope="col">Supplier</th></tr></thead><tbody>{segment.contenders.map((offer, index) => <tr key={offer.companyId} data-player={offer.companyId === game.playerCompanyId || undefined}><td>{index + 1}</td><th scope="row">{offer.name}{offer.companyId === game.playerCompanyId && <span> · Your company</span>}</th></tr>)}</tbody></table></div>
+          {!segment.contenders.length && <p className="small-note">No supplier currently qualifies. The market is open to an eligible offer.</p>}
+        </section>
+        <section className="market-workspace-card"><h3>Needs and workload</h3><Metrics><Metric label={segment.market === 'developer' ? 'Reference bill' : 'Reference budget'}>{formatMoney(segment.referencePriceCents)} / week</Metric><Metric label={segment.market === 'consumer' ? 'Typical exchanges' : 'Typical requests'}>{count(segment.exchanges)} / week</Metric>
+          {segment.minConversationBps > 0 && <Metric label="Conversation requirement">{segment.minConversationBps / 100}</Metric>}{segment.minDocumentsBps > 0 && <Metric label="Document requirement">{segment.minDocumentsBps / 100}</Metric>}{segment.minCodingBps > 0 && <Metric label="Coding requirement">{segment.minCodingBps / 100}</Metric>}<Metric label="Reliability requirement">{percent(segment.minReliabilityBps)}</Metric><Metric label="Execution-error tolerance">{percent(segment.errorToleranceBps)}</Metric></Metrics>
+          <p className="small-note">{segment.market === 'developer' ? 'Developer accounts form a separate market. API usage is billed by executed tokens.' : segment.market === 'business' ? 'Businesses form a separate market. Research Retrieval for Business Documents, then Enterprise operations for private deployments and buyer-hosted licenses. Their delivery and support terms are managed under Business contracts.' : 'Quality, service, price, allowance and company trust affect who joins and who stays.'}</p>
+          <div className="market-dynamics-actions"><a href={'#' + responsePanel}>Review your offer</a><a href="#compute">Check serving capacity</a></div>
+        </section>
+      </div>
       <p className="small-note">{competitive ? 'Budget shoppers and developers give extra weight to the bill. Larger buyers favor task fit and reliability. Recent paid fulfillment affects the shortlist. Reach and available capacity still limit trial offers.' : 'This run uses classic competition. Prices, relevant capability, allowance and trust affect trial allocation.'}</p>
-      <table className="compact-table market-table"><caption>Offers customers are considering</caption><thead><tr><th scope="col">Segment</th><th scope="col">Your rank</th><th scope="col">Leading offer</th></tr></thead>
-        <tbody>{market.segments.map(segment => {
-          const own = segment.contenders.findIndex(offer => offer.companyId === game.playerCompanyId), first = segment.contenders[0];
-          return <tr key={segment.id}><th scope="row">{segment.name}</th><td>{own === -1 ? 'Unqualified' : `${own + 1} of ${segment.contenders.length}`}</td><td>{first?.name ?? 'Open'}</td></tr>;
-        })}</tbody>
-      </table>
-      {competitive && <p className="small-note">An eligible alternative can weaken generic business renewals. Named agreements stay with the signed supplier through delivery and renewal under their own terms.</p>}
-    </details>
-    <div className="rival-list">{market.rivals.map(rival => <details className="rival-row" key={rival.companyId}><summary>{rival.name}<span className="asset-summary">{rival.withdrawn ? 'Withdrawn' : rival.style === 'frontier' ? 'Frontier research' : rival.style === 'efficient' ? 'Low-cost API' : 'Enterprise licensing'}</span></summary><p className="small-note">{rival.publicActivity}</p>{rival.products.map((product, index) => <div className="rival-product" key={index}><p className="small-heading">{product.name} · {product.model}</p><Metrics><Metric label={product.kind === 'developer-api' ? 'Reference API bill' : 'Published subscription'}>{formatMoney(product.priceCents)} / week</Metric><Metric label="Accounts">{count(product.accounts)}</Metric><Metric label="Included requests">{count(product.allowance)} / week</Metric>{product.serviceBps !== undefined && <Metric label="Last delivered">{percent(product.serviceBps)}</Metric>}<Metric label="Conversation / documents">{product.capabilityBps.conversation / 100} / {product.capabilityBps.documents / 100}</Metric><Metric label="Coding / tools">{product.capabilityBps.coding / 100} / {product.capabilityBps.tools / 100}</Metric><Metric label="Reliability">{product.reliabilityBps / 100}</Metric></Metrics></div>)}{rival.commitments.map(contract => <p key={contract.id} className="small-note"><strong>{BUSINESS_BY_ID[contract.customerId].name}</strong> · {contract.contractKind === 'customer-hosted' ? 'Buyer-hosted license' : 'Private deployment'} · {contract.status === 'active' ? `Term ${contract.termIndex} · ends Week ${contract.termEndsWeek}` : 'Delivery in progress'}</p>)}</details>)}</div>
-    <p className="small-note">Rivals pay for staff, compute, and projects under the same operating rules. Public releases and prices are visible here.</p>
-    <details className="inline-details"><summary>Business organizations</summary><Metrics><Metric label="Your generic subscriptions">{business.yours}</Metric><Metric label="Customer contracts · all suppliers">{business.committed}</Metric><Metric label="Outside / total organizations">{business.outside} / {business.population}</Metric></Metrics><p className="small-note">Businesses form a separate market from consumers and developers. Available businesses exclude those already using or trying a provider. Research Retrieval to launch Business Documents, then Enterprise operations for private deployments and customer-hosted licenses. Review their delivery, capacity, and support needs under Business contracts.</p></details>
-  </Section>;
+      {competitive && segment.market === 'business' && <p className="small-note">An eligible alternative can weaken generic business renewals. Named agreements stay with the signed supplier through delivery and renewal under their own terms.</p>}
+    </div>
+    <div className="market-workspace-view" role="tabpanel" id={id + '-panel-rivals'} aria-labelledby={id + '-tab-rivals'} hidden={view !== 'rivals'} tabIndex={0}>
+      <label className="market-record-picker" htmlFor={id + '-rival'}>Rival company<select id={id + '-rival'} value={selectedRivalId} onChange={event => setRivalId(event.target.value)}>
+        {!market.rivals.length && !selectedRivalId && <option value="">No public rivals</option>}{selectedRivalId && !rival && <option value={selectedRivalId}>Selected rival unavailable</option>}{market.rivals.map(item => <option key={item.companyId} value={item.companyId}>{item.name} · {item.withdrawn ? 'Withdrawn' : item.style === 'frontier' ? 'Frontier research' : item.style === 'efficient' ? 'Low-cost API' : 'Enterprise licensing'}</option>)}
+      </select></label>
+      {rival ? <MarketRivalRecord game={game} rival={rival} /> : <p className="small-note" role="status">{selectedRivalId ? 'The selected rival is unavailable. Choose another public company.' : 'This campaign has no public rival companies to inspect.'}</p>}
+      <p className="small-note">You can compete on price, improve the offer, serve another audience, or keep a profitable niche. No response is required each week.</p>
+    </div>
+    <div className="market-workspace-view" role="tabpanel" id={id + '-panel-trust'} aria-labelledby={id + '-tab-trust'} hidden={view !== 'trust'} tabIndex={0}>
+      <div className="market-workspace-columns">
+        <section className="market-workspace-card"><h3>How trust changes</h3><p className="small-note">Trust changes once per company per week on the 0–100 scale. Adding products does not multiply the weekly gain.</p>
+          <Metrics><Metric label="Good paid-service week">+{(TRUST_PACING.goodWeekBps / 100).toFixed(2)} points</Metric><Metric label="All paid models reduce confident errors">+{(TRUST_PACING.calibratedGoodWeekBps / 100).toFixed(2)} points</Metric><Metric label="Poor paid-service week">−{(TRUST_PACING.poorWeekLossBps / 100).toFixed(2)} points</Metric></Metrics>
+          <p className="small-note">Gains require actual paid service that meets fulfillment and reliability checks. The larger gain requires reduced confident-error tendency on every paid product's model. Check delivered service and <a href="#models">model behavior</a>.</p>
+          <p className="small-note">An active document evidence checker also needs source support for at least {EVIDENCE_LINKS.trustSupportFloorBps / 100}% of completed requests. Withheld answers add customer friction.</p>
+        </section>
+        <section className="market-workspace-card"><h3>Campaign conditions</h3><CompanyWorldPanel game={game} /><p className="small-note">The market remains finite. A buying window changes the shopping rate among available customers; it does not add customers or guarantee sales.</p></section>
+      </div>
+    </div>
+  </div></Section>;
 }

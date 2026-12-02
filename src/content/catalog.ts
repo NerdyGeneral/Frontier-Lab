@@ -15,7 +15,7 @@ import type { GameContent } from '../contracts/types';
  */
 export const CONTENT: GameContent = {
   version: CONNECTED_COMPANY_CONTENT_VERSION,
-  buildVersion: '0.38.5',
+  buildVersion: '0.41.0',
   infrastructure: INFRASTRUCTURE_CONTENT,
   title: 'Frontier Lab',
   opening: {
@@ -176,6 +176,11 @@ export const CONTENT: GameContent = {
       description: "Test whether a model gives confident wrong answers, refuses valid requests or asks for clarification. Each 100-case test uses four development CUw and 20 Research points. Testing measures behavior without training the model.",
     },
     {
+      id: 'R1B', parentId: 'R1', name: 'Workload-slice evaluation', requires: ['R1', 'R1A'], feeCents: 250_000,
+      role: 'research', staffWeeks: 3, workCUw: 6_000_000_000, implemented: true,
+      description: "Compare models on 40 fixed cases in each of eight routine and demanding workload slices. Each test needs a paid capability baseline, 40 Research points and eight development CUw. It records the exact model without changing its skills or release evidence. Pair the reports to plan evidence-calibrated routing.",
+    },
+    {
       id: 'R2A', parentId: 'R2', name: 'Deduplication', requires: ['R2'], feeCents: 100_000,
       role: 'data', staffWeeks: 2, workCUw: 2_000_000_000, implemented: true,
       description: "Remove repeated data so future training can use up to 10% less update work. Setup takes 20 Design points and one development CUw. Unique examples, quality, licenses and training targets stay the same; runs already in progress keep their original costs.",
@@ -214,6 +219,11 @@ export const CONTENT: GameContent = {
       id: 'R8A', parentId: 'R8', name: 'Prefix cache', requires: ['R8'], feeCents: 100_000,
       role: 'ml', staffWeeks: 2, workCUw: 2_000_000_000, implemented: true,
       description: "Reuse repeated input for 20% of its usual input compute work. Each customer has a separate cache that uses memory. Output and reasoning within the same call still cost the usual amount. Test the method, then spend 20 Design points and one development CUw on setup.",
+    },
+    {
+      id: 'R8B', parentId: 'R8', name: 'Evidence-calibrated routing', requires: ['R8', 'R1B'], feeCents: 600_000,
+      role: 'ml', staffWeeks: 4, workCUw: 8_000_000_000, implemented: true,
+      description: "Use paired workload reports to set a minimum measured quality for cheaper-model routing. A stricter floor sends more requests to the primary model and usually costs more compute. Fund installation for the exact models, reports and floor. Both models stay in memory; unsupported or changed inputs fall back to the primary model.",
     },
     {
       id: 'R9A', parentId: 'R9', name: 'Action receipts', requires: ['R9'], feeCents: 100_000,
@@ -323,6 +333,6 @@ export const RESEARCH_GATES: Readonly<Record<string, readonly ResearchGate[]>> =
 };
 
 export const PRIORITIZED_APPLIED_RESEARCH_IDS = [
-  'R1A', 'R2A', 'R3B', 'R4B', 'R4C', 'R5A', 'R6A',
-  'R7A', 'R8A', 'R9A', 'R10A', 'R11A', 'R12A',
+  'R1A', 'R1B', 'R2A', 'R3B', 'R4B', 'R4C', 'R5A', 'R6A',
+  'R7A', 'R8A', 'R8B', 'R9A', 'R10A', 'R11A', 'R12A',
 ] as const;

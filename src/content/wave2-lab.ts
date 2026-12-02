@@ -8,6 +8,7 @@ import type { ModelVersion } from '../contracts/types';
 import { WAVE4_APPLIED_RESEARCH_IDS } from './wave4-research';
 import { POLICY_DATA_RULES, POLICY_HOLDOUT_RULES, POLICY_TRAINING_METHODS } from './wave11-policy';
 import { SYNTHETIC_RULES } from './wave26-synthetic';
+import { WORKLOAD_EVALUATION_SUITE } from './workload-evaluation';
 
 const U = 1_000_000_000;
 const rights = { hosted: true, weights: true, feedback: false };
@@ -100,10 +101,11 @@ export const EVALUATION_SUITES: readonly { id: EvaluationSuiteId; name: string; 
   { id: 'basic-conversation-1', name: 'Basic conversation', cases: 20, workCUw: 2 * U, researchStaff: U / 2, description: 'Test 20 conversation cases kept out of training. Use the report to check the model’s progress toward launching Basic Chat.' },
   { id: 'expanded-capabilities-1', name: 'Expanded capabilities', cases: 100, workCUw: 4 * U, researchStaff: U, requiredResearch: 'R1', description: 'Test 100 unseen cases, with 25 for each skill. Testing measures the model; it does not improve it.' },
   { id: 'behavior-cases-1', name: 'Behavior cases', cases: 100, workCUw: 4 * U, researchStaff: U, requiredResearch: 'R1A', description: 'Test 90 harmless requests for helpful answers, confident mistakes, unnecessary refusals, and clarification. Another ten refusal checks have fixed results. Use Policy boundary holdouts to test how well the model follows policy.' },
+  WORKLOAD_EVALUATION_SUITE,
   { id: 'independent-holdouts-1', name: 'Independent outcome holdouts', cases: 100, workCUw: 4 * U, researchStaff: U, requiredResearch: 'R10A', description: 'Test 100 support cases kept out of training. Compare what the model claims to finish with correct results, checker mistakes, and planning within limits. Run a capability test on this model first. This test does not qualify it for release or improve it.' },
   { id: POLICY_HOLDOUT_RULES.suiteId, name: 'Policy boundary holdouts', cases: POLICY_HOLDOUT_RULES.cases, workCUw: POLICY_HOLDOUT_RULES.workCUw, researchStaff: POLICY_HOLDOUT_RULES.researchStaff, requiredResearch: POLICY_HOLDOUT_RULES.researchId,
     description: 'Test 50 allowed and 50 restricted requests under the game’s rules. Compare unnecessary refusals with responses that break those rules. Run a paid capability test on this model first. The test measures this model; it does not improve it or guarantee safety outside these cases.' },
   ADVANCED_EVALUATION_SUITE,
   ...MODEL_CHALLENGES,
 ];
-export const IMPLEMENTED_RESEARCH_IDS = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R9', 'R10', 'R11', 'R12', 'R1A', 'R5A', 'R2A', 'R6A', 'R12A', 'R4B', 'R4C', 'R9A', 'R10A', 'R11A', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...WAVE4_APPLIED_RESEARCH_IDS, ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS] as const;
+export const IMPLEMENTED_RESEARCH_IDS = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R9', 'R10', 'R11', 'R12', 'R1A', 'R1B', 'R8B', 'R5A', 'R2A', 'R6A', 'R12A', 'R4B', 'R4C', 'R9A', 'R10A', 'R11A', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...WAVE4_APPLIED_RESEARCH_IDS, ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS] as const;
