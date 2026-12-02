@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./studio.css";
+import "./system-workspace.css";
 import "./research-tree.css";
 import "./synthetic-data.css";
 import "./release-desk.css";

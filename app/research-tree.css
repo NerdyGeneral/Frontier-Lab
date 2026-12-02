@@ -41,8 +41,6 @@
 .research-tree-context > div { display: flex; align-items: center; gap: 12px; }
 .research-tree-context a { display: inline-flex; gap: 5px; align-items: center; color: var(--rt-green); text-decoration: none; white-space: nowrap; }
 .research-tree .research-tree-context button { padding: 3px 0; border: 0; font-size: 10px; color: var(--rt-green); }
-.research-tree-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
-.research-tree-explorer { min-width: 0; }
 .research-tree-map-view { border: 1px solid var(--rt-line); border-radius: 9px; background: var(--fl-raised); overflow: hidden; }
 .research-tree-map-legend { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 12px 15px; background: var(--rt-cream); border-bottom: 1px solid var(--rt-line); font-size: 10px; color: var(--fl-muted); }
 .research-tree-map-legend > span { display: inline-flex; gap: 6px; align-items: center; }
@@ -101,9 +99,6 @@
 .research-tree-list-lane > h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--fl-text); }
 .research-tree-list-lane > h3 > span { margin-left: auto; font-size: 10px; color: var(--fl-muted); }
 .research-tree-list-lane > div { border: 1px solid var(--rt-line); border-radius: 8px; overflow: hidden; background: var(--rt-cream); }
-.research-tree-list-card { border-bottom: 1px solid var(--rt-line); padding: 0 13px 10px; }
-.research-tree-list-card:last-child { border-bottom: 0; }
-.research-tree-list-card.is-selected { background: var(--fl-selected); }
 .research-tree .research-tree-list-select { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto 15px; gap: 10px; align-items: center; border: 0; width: 100%; border-radius: 0; text-align: left; padding: 13px 0 9px; color: var(--rt-ink); white-space: normal; }
 .research-tree .research-tree-list-select[aria-pressed="true"] { background: transparent; color: var(--rt-ink); }
 .research-tree-list-id { font-size: 10px; font-weight: 600; color: var(--fl-muted); }
@@ -113,7 +108,6 @@
 .research-tree .research-tree-list-prerequisites button { border: 0; border-bottom: 1px dotted var(--fl-control-border); border-radius: 0; padding: 2px 0; font-size: 9px; color: var(--fl-text); }
 .research-tree-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 300px; gap: 12px; text-align: center; padding: 25px; color: var(--fl-muted); font-size: 12px; }
 .research-tree-empty strong { font: 650 23px/1.2 var(--fl-font); color: var(--rt-ink); }
-.research-tree-details { background: var(--rt-cream); border: 1px solid var(--fl-control-border); border-radius: 9px; min-width: 0; scroll-margin-top: 20px; }
 .research-tree-detail-heading { padding: 20px 22px; background: var(--fl-raised); border-bottom: 1px solid var(--fl-control-border); border-radius: 9px 9px 0 0; }
 .research-tree-detail-heading > div { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .research-tree-selected-id { font-size: 10px; font-weight: 700; color: var(--fl-muted); letter-spacing: .5px; }
@@ -294,7 +288,6 @@
 /* Compact decisions are the default; the full graph is an optional bounded view.
  * The available strip is useful for the map; Choices already ranks those discoveries first. */
 .research-tree[data-view="list"] .research-available-now { display: none; }
-.research-tree [hidden] { display: none !important; }
 .research-tree .research-tree-body { grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 16px; }
 .research-tree .research-tree-map-scroll { min-height: 320px; max-height: 560px; overflow: auto; overscroll-behavior: contain; }
 .research-tree .research-tree-lane-headings { position: sticky; top: 0; }
@@ -322,16 +315,9 @@
 .research-tree .research-tree-list-select .research-choice-pathway { font-size: 12px; margin-top: 0; margin-bottom: 3px; }
 .research-tree .research-tree-list-select .research-tree-status { font-size: 12px; }
 .research-tree .research-tree-list-id { font-size: 12px; }
-.research-decision-list { border: 1px solid var(--fl-control-border); border-radius: 8px; overflow: hidden; }
 .research-choice-pagination { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; }
 .research-choice-pagination > span { font-size: 13px; color: var(--fl-muted); }
 .research-tree .research-choice-pagination button { min-height: 38px; padding: 7px 12px; font-size: 14px; }
-.research-detail-tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--fl-control-border); }
-.research-tree .research-detail-tabs button { flex: 1; min-height: 40px; padding: 7px 8px; font-size: 13px; white-space: normal; border-color: transparent; }
-.research-tree .research-detail-tabs button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); color: var(--fl-text); }
-.research-tree .research-decision-action { padding: 12px 16px; border-top: 1px solid var(--fl-control-border); background: var(--fl-raised); border-radius: 0 0 8px 8px; }
-.research-decision-action > p { color: var(--fl-muted); font-size: 13px; line-height: 1.5; margin-bottom: 8px; }
-.research-decision-action > p strong { color: var(--fl-text); }
 .research-tree .research-decision-action button { min-height: 42px; font-size: 14px; width: 100%; justify-content: center; }
 .research-tree .research-decision-action .research-tree-gate { font-size: 13px; }
 .research-tree .research-decision-action .research-tree-gate strong { display: block; }
