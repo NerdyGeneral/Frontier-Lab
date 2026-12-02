@@ -37,6 +37,7 @@ import { TrainingTaskViews } from './training-task-views';
 import { TrainingDatasetChoices } from './training-dataset-choices';
 import { TrainingWorkQueue } from './training-work-queue';
 import { GuidedTrainingForecast } from './guided-training-forecast';
+import { TrainingRecordSummary } from './training-insight-views';
 import { inheritedModelRights } from '../modules/model-runtime';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { eligibleModel } from '../modules/product-models';
@@ -338,7 +339,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
         : <p className="training-outlook">Choose an available starting model to design its next version.</p>
         : <GuidedTrainingForecast game={game} base={base} recipe={recipe} forecast={forecast} development={development}
           retentionPending={retentionPending} baseRights={baseRights} browseData={browseData}
-          onChangeMethod={() => setWorkspacePage('training')} onEvaluate={base && taskActions ? () => taskActions.evaluateModel(base.id) : undefined} />}
+          options={choices} onChangeMethod={() => setWorkspacePage('training')} onEvaluate={base && taskActions ? () => taskActions.evaluateModel(base.id) : undefined} />}
       {stalledCompute && <p className="studio-journey-warning small-note" role="status">{stalledCompute}</p>}
       {taskActions ? <button type="button" className="training-text-action" onClick={taskActions.reviewResources}>Review staff and compute</button> : stalledCompute && <a href="#compute">Set development and serving compute</a>}
     </>}>
@@ -506,6 +507,8 @@ export function ModelsPanel(props: PanelProps) {
   const adapter = modelAdapterReceipt(game, selected.id);
   const replay = selected.trainingRunId ? game.slices.models.trainingRuns[selected.trainingRunId]?.plan?.replay : undefined;
   const curriculum = selected.trainingRunId ? game.slices.models.trainingRuns[selected.trainingRunId]?.plan?.curriculum : undefined;
+  const recordRun = selected.trainingRunId ? game.slices.models.trainingRuns[selected.trainingRunId] : undefined;
+  const finishedRecord = recordRun?.status === 'complete' && recordRun.outputModelId === selected.id;
   const trainingUnavailable = trainingBaseUnavailableReason(game, selected.id);
   const sourceId = selected.runtimeVariant?.sourceModelId ?? adapter?.baseModelId;
   const trainingSource = trainingUnavailable && sourceId && !trainingBaseUnavailableReason(game, sourceId)
@@ -587,7 +590,8 @@ export function ModelsPanel(props: PanelProps) {
     </div>}
       </div>
       <div className="models-workspace-view" id={workspaceId + '-panel-history'} role="tabpanel" aria-labelledby={workspaceId + '-tab-history'} hidden={activeView !== 'history'}>
-        <ModelVersionHistoryChart game={game} model={selected} trainingRecord={replay || curriculum ? <>
+        <ModelVersionHistoryChart game={game} model={selected} trainingRecord={finishedRecord || replay || curriculum ? <>
+          {finishedRecord && <TrainingRecordSummary game={game} model={selected} />}
           {replay && <ReplayReceiptDetails replay={replay} title="Skill replay details" embedded />}
           {curriculum && <TrainingCurriculumDetails curriculum={curriculum} title="Training plan details" embedded />}
         </> : undefined} />

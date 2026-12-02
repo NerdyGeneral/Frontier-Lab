@@ -10,6 +10,7 @@ import { TrainingCurriculumDetails } from './training-curriculum-controls';
 import { TrainingTaskViews } from './training-task-views';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { useStudioTaskActions } from './studio-interaction-context';
+import { TrainingRunProgressView } from './training-insight-views';
 
 type QueueView = 'active' | 'completed' | 'checkpoints';
 const PAGE_SIZE = 4;
@@ -54,10 +55,12 @@ export function TrainingWorkQueue({ game, view, canAct, onQueue }: PanelProps) {
               {job && <><p className="small-note">{job.detail}</p>{job.status !== 'complete' && <>
                 <progress value={job.progressBps} max={10000} aria-label={job.title + ' progress'} />
                 {job.bottleneck && <p className="bottleneck" role="status">{job.bottleneck}</p>}
+                {game.slices.models.trainingRuns[job.id] && <TrainingRunProgressView game={game} runId={job.id} showBar={false} />}
                 <ActionControl game={game} payload={{ kind: 'set_job_paused', jobId: job.id, paused: job.status !== 'paused' }} label={(job.status === 'paused' ? 'Resume ' : 'Pause ') + job.title.toLowerCase()} canAct={canAct} onQueue={onQueue} compact />
               </>}</>}
               {run && <>
                 <TrainingTaskViews label="Saved training record views" items={[
+                  { id: 'progress', label: 'Progress', content: <TrainingRunProgressView game={game} runId={run.id} /> },
                   { id: 'work', label: 'Work & checkpoints', content: <><Metrics>
                     <Metric label="Effective work">{formatUnits(run.completedWork)} / {formatUnits(run.requiredWork)} CUw</Metric>
                     <Metric label="Physical work consumed">{formatUnits(run.physicalWork)} CUw</Metric><Metric label="Saved checkpoint">{formatUnits(run.checkpointWork)} CUw</Metric>
