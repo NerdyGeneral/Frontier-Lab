@@ -7,6 +7,7 @@ import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { getCompatibleComputePools, getPoolMultiplierBps } from './compute-pools';
 import { hasCapabilityEvaluation, inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
 import { operationsSuspended } from '../core/cash-crisis';
+import { stampModelIdentity } from '../core/model-identity';
 
 const U = 1_000_000_000;
 const known = (state: Readonly<GameState>, companyId: string, id: string) => (state.slices.research.completedByCompany[companyId] ?? []).includes(id);
@@ -77,7 +78,7 @@ export function advanceModelApplications(models: GameState['slices']['models'], 
 }
 export function variantModel(state: Readonly<GameState>, run: ModelApplicationRun, week: number): ModelVersion {
   const source = state.slices.models.versions[run.sourceModelId], rule = VARIANT_RULES[run.variant];
-  return { id: run.outputModelId, companyId: run.companyId, name: source.name + (run.variant === 'compression' ? ' · compressed' : ' · compact memory'),
+  return stampModelIdentity({ id: run.outputModelId, companyId: run.companyId, name: source.name + (run.variant === 'compression' ? ' · compressed' : ' · compact memory'),
     family: source.family, architecture: source.architecture, status: 'checkpoint', capabilityBps: Object.fromEntries(Object.entries(source.capabilityBps).map(([domain, score]) => [domain, Math.max(0, score - rule.scorePenaltyBps)])) as ModelVersion['capabilityBps'],
     reliabilityBps: source.reliabilityBps, residentMU: mulDiv(source.residentMU, rule.memoryBps, 10000),
     source: `${rule.name} of ${source.name}. ${rule.scorePenaltyBps / 100}-point task penalty; evaluation is separate.`, parentModelId: source.id, createdWeek: week,
@@ -87,7 +88,7 @@ export function variantModel(state: Readonly<GameState>, run: ModelApplicationRu
     ...(source.advancedCapabilities ? { advancedCapabilities: { ...source.advancedCapabilities } } : {}),
     ...(source.modelDesign ? { modelDesign: structuredClone(source.modelDesign) } : {}),
     runtimeVariant: { kind: run.variant, applicationId: run.id, sourceModelId: source.id, servingWorkBps: rule.servingWorkBps },
-  };
+  });
 }
 export function resolveModelApplications(models: GameState['slices']['models'], state: Readonly<GameState>, ctx: ModuleContext): NonNullable<DomainResult['messages']> {
   const messages: NonNullable<DomainResult['messages']> = [];

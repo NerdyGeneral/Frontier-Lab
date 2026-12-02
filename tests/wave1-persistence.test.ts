@@ -111,8 +111,14 @@ test('a file saved by an earlier or later version is refused with a plain explan
 });
 
 test('a lab saved by the first 1.0.0-alpha.1 package still opens', () => {
-  // Those packages stored the rule set on the campaign; the field no longer exists.
-  const envelope = JSON.parse(serializeState(createInitialState()));
+  // Those packages stored the rule set on the campaign and had no stored model fingerprints.
+  const alpha1 = () => {
+    const envelope = JSON.parse(serializeState(createInitialState()));
+    envelope.contentVersion = envelope.state.contentVersion = envelope.state.buildVersion = '1.0.0-alpha.1';
+    for (const model of Object.values(envelope.state.slices.models.versions) as Record<string, unknown>[]) delete model.identityFingerprint;
+    return envelope;
+  };
+  const envelope = alpha1();
   envelope.state.slices.campaign.rules = 'release';
   envelope.checksum = canonicalStateHash(envelope.state);
   const opened = deserializeState(JSON.stringify(envelope));
@@ -122,9 +128,10 @@ test('a lab saved by the first 1.0.0-alpha.1 package still opens', () => {
     assert.deepEqual(opened.state, createInitialState());
   }
   // Any other value was never written by a 1.0 build and is refused.
-  envelope.state.slices.campaign.rules = 'classic';
-  envelope.checksum = canonicalStateHash(envelope.state);
-  assert.equal(deserializeState(JSON.stringify(envelope)).ok, false);
+  const forged = alpha1();
+  forged.state.slices.campaign.rules = 'classic';
+  forged.checksum = canonicalStateHash(forged.state);
+  assert.equal(deserializeState(JSON.stringify(forged)).ok, false);
 });
 
 test('empty, corrupt and unknown-version stored bytes block automatic replacement and remain exportable', () => {

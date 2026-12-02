@@ -37,6 +37,8 @@ import { assertWave26SyntheticState } from './wave26-synthetic-validation';
 import { assertWave27CanaryState } from './wave27-canary-validation';
 import { assertWave27ApplianceState } from './wave27-appliance-validation';
 import { assertWave28FacilityState } from './wave28-facilities-validation';
+import { isModelIdentityFingerprint } from './model-identity';
+import { isKnownOrRetired } from '../content/retired-ids';
 
 function fail(message: string): never { throw new Error(message); }
 function integer(v: unknown, label: string, nonnegative = true): void { if (typeof v !== 'number' || !Number.isSafeInteger(v) || (nonnegative && v < 0)) fail(label + ' must be a safe integer in range.'); }
@@ -74,6 +76,45 @@ export function assertQueuedCommand(command: GameState['queuedCommands'][number]
 // A saved crisis or loan keeps the terms it was given. These are hard limits on what any
 // version may have granted, not today's terms: changing the terms must not break a save.
 const MAX_CRISIS_WEEKS = 52, MAX_LOAN_REPAYMENT_MULTIPLE = 3;
+/** The per-area checks validateState runs after the shared ones, in order. Exported so the
+ * timing harness (tests/validation-timing.test.ts) can measure each one. */
+export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, content: GameContent) => void])[] = [
+  ['assertWave1State', (state, content) => assertWave1State(state, content)],
+  ['assertWave2LabState', (state, content) => assertWave2LabState(state, content)],
+  ['assertWorkloadEvaluationState', (state, content) => assertWorkloadEvaluationState(state, content)],
+  ['assertAdvancedSkillsState', state => assertAdvancedSkillsState(state)],
+  ['assertModelResearchState', state => assertModelResearchState(state)],
+  ['assertDevelopmentPlansState', (state, content) => assertDevelopmentPlansState(state, content)],
+  ['assertModelChallengesState', (state, content) => assertModelChallengesState(state, content)],
+  ['assertMarketDynamicsState', state => assertMarketDynamicsState(state)],
+  ['validateStrategicVarietyState', state => validateStrategicVarietyState(state)],
+  ['assertRivalDealsState', (state, content) => assertRivalDealsState(state, content)],
+  ['assertWave2InfrastructureState', (state, content) => assertWave2InfrastructureState(state, content)],
+  ['assertWave2MarketState', (state, content) => assertWave2MarketState(state, content)],
+  ['assertWave3AgentsState', (state, content) => assertWave3AgentsState(state, content)],
+  ['assertWave3CommerceState', (state, content) => assertWave3CommerceState(state, content)],
+  ['assertWave4CampaignState', (state, content) => assertWave4CampaignState(state, content)],
+  ['assertSystemsBriefsState', state => assertSystemsBriefsState(state)],
+  ['validateCompanyProgressionState', (state, content) => validateCompanyProgressionState(state, content)],
+  ['assertWave4HardwareState', (state, content) => assertWave4HardwareState(state, content)],
+  ['assertWave4ResearchState', (state, content) => assertWave4ResearchState(state, content)],
+  ['assertCalibratedRoutingState', state => assertCalibratedRoutingState(state)],
+  ['assertWave8RetrofitsState', (state, content) => assertWave8RetrofitsState(state, content)],
+  ['assertWave28FacilityState', (state, content) => assertWave28FacilityState(state, content)],
+  ['assertWave8RackRelocations', (state, content) => assertWave8RackRelocations(state, content)],
+  ['assertWave8ComputeCosts', (state, content) => assertWave8ComputeCosts(state, content)],
+  ['assertWave9ReleaseRehearsals', (state, content) => assertWave9ReleaseRehearsals(state, content)],
+  ['assertWave9PreparedReleases', (state, content) => assertWave9PreparedReleases(state, content)],
+  ['assertWave10Feedback', (state, content) => assertWave10Feedback(state, content)],
+  ['assertWave10FeedbackReviews', (state, content) => assertWave10FeedbackReviews(state, content)],
+  ['assertWave11PolicyReleases', state => assertWave11PolicyReleases(state)],
+  ['assertRuntimeGuardrails', (state, content) => assertRuntimeGuardrails(state, content)],
+  ['assertAssuranceState', (state, content) => assertAssuranceState(state, content)],
+  ['assertBatchState', (state, content) => assertBatchState(state, content)],
+  ['assertWave26SyntheticState', (state, content) => assertWave26SyntheticState(state, content)],
+  ['assertWave27CanaryState', (state, content) => assertWave27CanaryState(state, content)],
+  ['assertWave27ApplianceState', (state, content) => assertWave27ApplianceState(state, content)],
+];
 const STATE_KEYS = new Set(['schemaVersion', 'contentVersion', 'buildVersion', 'revision', 'week', 'nextId', 'seed', 'playerCompanyId', 'slices', 'queuedCommands', 'commandReceipts', 'scheduled', 'journal', 'lastTick']);
 export function validateState(state: GameState, content: GameContent): Rejection[] {
   try {
@@ -104,9 +145,10 @@ export function validateState(state: GameState, content: GameContent): Rejection
       }
       if (c.loan !== undefined) {
         record(c.loan, 'Emergency loan');
-        for (const v of [c.loan.takenWeek, c.loan.principalCents, c.loan.weeklyPaymentCents, c.loan.remainingCents]) integer(v, 'Emergency loan value');
+        for (const v of [c.loan.takenWeek, c.loan.principalCents, c.loan.weeklyPaymentCents, c.loan.remainingCents, c.loan.totalRepayableCents]) integer(v, 'Emergency loan value');
         if (key !== state.playerCompanyId || c.loan.takenWeek > state.week || c.loan.remainingCents <= 0 || c.loan.weeklyPaymentCents <= 0
-          || c.loan.principalCents <= 0 || c.loan.remainingCents > c.loan.principalCents * MAX_LOAN_REPAYMENT_MULTIPLE) fail('Emergency loan record is invalid.');
+          || c.loan.principalCents <= 0 || c.loan.remainingCents > c.loan.totalRepayableCents
+          || c.loan.totalRepayableCents > c.loan.principalCents * MAX_LOAN_REPAYMENT_MULTIPLE) fail('Emergency loan record is invalid.');
       }
     }
     for (const [key, v] of Object.entries(cs.postedFacts)) { id(key, 'Fact ID'); if (v !== true) fail('Invalid fact receipt.'); }
@@ -138,6 +180,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
       text(m.name, 'Model name'); text(m.source, 'Model source'); choice(m.family, ['edge', 'compact', 'medium', 'large', 'frontier'], 'Model family'); choice(m.architecture, ['dense', 'sparse'], 'Model architecture');
       scores(m.capabilityBps, 'Model capabilities'); integer(m.reliabilityBps, 'Model reliability'); if (m.reliabilityBps > 10000) fail('Model reliability exceeds its scale.');
       integer(m.residentMU, 'Model memory');
+      if (!isModelIdentityFingerprint(m.identityFingerprint)) fail('Model identity fingerprint is missing or invalid.');
     }
     record(state.slices.data.packets, 'Data packets');
     for (const [key, d] of Object.entries(state.slices.data.packets)) {
@@ -148,7 +191,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
     }
     ids(state.slices.research.completed, 'Completed research'); ids(state.slices.research.active, 'Research projects');
     const researchIds = new Set(content.research.map(r => r.id));
-    if ([...state.slices.research.completed, ...state.slices.research.active].some(r => !researchIds.has(r))) fail('Research reference is unknown.');
+    if ([...state.slices.research.completed, ...state.slices.research.active].some(r => !isKnownOrRetired('research', r, researchIds))) fail('Research reference is unknown.');
     ids(state.slices.products.activeIds, 'Product IDs'); ids(state.slices.agents.activeJobIds, 'Agent IDs'); ids(state.slices.markets.activeRivalIds, 'Rival IDs');
     integer(state.slices.markets.payingConsumers, 'Paying customers'); integer(state.slices.markets.waitlistRemaining, 'Waitlist');
     ids(state.slices.campaign.milestones, 'Milestones'); record(state.slices.campaign.endingStreaks, 'Ending streaks'); for (const key of ['frontier', 'platform', 'specialist'] as const) integer(state.slices.campaign.endingStreaks[key], 'Ending streak');
@@ -179,41 +222,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
       if (t.phases.length !== PHASES.length) fail('Weekly report needs all seven phases.');
       for (let index = 0; index < PHASES.length; index++) { const phase = t.phases[index]; if (phase.phase !== PHASES[index]) fail('Weekly phase order is invalid.'); integer(phase.facts, 'Phase facts'); integer(phase.events, 'Phase events'); }
     } else if (state.week > 0) fail('A settled week needs its report.');
-    assertWave1State(state, content);
-    assertWave2LabState(state, content);
-    assertWorkloadEvaluationState(state, content);
-    assertAdvancedSkillsState(state);
-    assertModelResearchState(state);
-    assertDevelopmentPlansState(state, content);
-    assertModelChallengesState(state, content);
-    assertMarketDynamicsState(state);
-    validateStrategicVarietyState(state);
-    assertRivalDealsState(state, content);
-    assertWave2InfrastructureState(state, content);
-    assertWave2MarketState(state, content);
-    assertWave3AgentsState(state, content);
-    assertWave3CommerceState(state, content);
-    assertWave4CampaignState(state, content);
-    assertSystemsBriefsState(state);
-    validateCompanyProgressionState(state, content);
-    assertWave4HardwareState(state, content);
-    assertWave4ResearchState(state, content);
-    assertCalibratedRoutingState(state);
-    assertWave8RetrofitsState(state, content);
-    assertWave28FacilityState(state, content);
-    assertWave8RackRelocations(state, content);
-    assertWave8ComputeCosts(state, content);
-    assertWave9ReleaseRehearsals(state, content);
-    assertWave9PreparedReleases(state, content);
-    assertWave10Feedback(state, content);
-    assertWave10FeedbackReviews(state, content);
-    assertWave11PolicyReleases(state);
-    assertRuntimeGuardrails(state, content);
-    assertAssuranceState(state, content);
-    assertBatchState(state, content);
-    assertWave26SyntheticState(state, content);
-    assertWave27CanaryState(state, content);
-    assertWave27ApplianceState(state, content);
+    for (const [, check] of STATE_VALIDATORS) check(state, content);
     return [];
   } catch (e) { return [{ code: 'INVALID_STATE', message: e instanceof Error ? e.message : 'The snapshot is not valid.' }]; }
 }

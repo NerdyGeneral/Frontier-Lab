@@ -5,7 +5,7 @@ import { canonicalStateHash } from '../src/core/canonical';
 import { advanceWeek, submitCommand, validateState } from '../src/core/engine';
 import { deserializeState } from '../src/core/snapshot';
 import { getComputePools, getPoolWorkCostRate } from '../src/modules/compute-pools';
-import { assertFacilityTariffGrant, assertFacilityTariffPool, facilityTariffBinding, validatedFacilityRate } from '../src/modules/facility-tariffs';
+import { MAX_WORK_MULTIPLIER_BPS, assertFacilityTariffGrant, assertFacilityTariffPool, assertWorkReceiptBounds, facilityTariffBinding, validatedFacilityRate } from '../src/modules/facility-tariffs';
 import { rehearsalReceiptKey } from '../src/modules/release-rehearsals';
 import { runtimeGuardrailReceiptKey } from '../src/modules/runtime-guardrails';
 import { batchReceiptKey } from '../src/modules/batch-inference';
@@ -81,4 +81,43 @@ test('W28-T03: removing paid facility proof from an actual rehearsal cannot rest
   const imported = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: forged.schemaVersion,
     contentVersion: forged.contentVersion, checksum: canonicalStateHash(forged), state: forged }));
   assert.equal(imported.ok, false);
+});
+
+test('W28-T04: a historical receipt keeps the rate it was charged when base rates or discounts change later', () => {
+  const fixture = getFacilityFixture(), original = fixture.servingActive, current = fixture.trainingActive;
+  const pool = getComputePools(original).find(item => item.location === fixture.facilityId)!;
+  const charged = { hardwareId: pool.hardwareId, ownership: pool.ownership, rateCentsPerCUw: getPoolWorkCostRate(pool, inference), ...facilityTariffBinding(pool, inference) };
+  // Re-pricing the same interval against a doubled or halved base rate returns what was paid.
+  for (const base of [pool.variableCentsPerCUw * 2, Math.floor(pool.variableCentsPerCUw / 2)]) {
+    assert.equal(validatedFacilityRate(current, charged, current.playerCompanyId, base, original.week, fixture.trainingReady.week, inference, pool.id), charged.rateCentsPerCUw);
+  }
+  assert.doesNotThrow(() => assertFacilityTariffGrant(current, charged, current.playerCompanyId, pool.id, original.week, inference,
+    { ...CONTENT, hardware: CONTENT.hardware.map(item => ({ ...item, variableCentsPerCUw: item.variableCentsPerCUw * 3 })) }));
+  const cloud = { hardwareId: 'general', ownership: 'cloud' as const, rateCentsPerCUw: CONTENT.opening.rentCentsPerCUWeek };
+  assert.equal(validatedFacilityRate(current, cloud, current.playerCompanyId, CONTENT.opening.rentCentsPerCUWeek + 500, current.week, current.week, inference, 'general-cloud'), cloud.rateCentsPerCUw);
+  // The proof still matters: the profile must cover the whole interval, and the rate must be a non-negative integer.
+  assert.throws(() => validatedFacilityRate(current, charged, current.playerCompanyId, pool.variableCentsPerCUw, original.week, current.week, inference, pool.id));
+  for (const rateCentsPerCUw of [-1, 1.5, Number.NaN]) {
+    assert.throws(() => validatedFacilityRate(current, { ...cloud, rateCentsPerCUw }, current.playerCompanyId, CONTENT.opening.rentCentsPerCUWeek, current.week, current.week, inference, 'general-cloud'), /rate is invalid/);
+  }
+  const stripped = { hardwareId: pool.hardwareId, ownership: pool.ownership, rateCentsPerCUw: pool.variableCentsPerCUw * 2 };
+  assert.throws(() => assertFacilityTariffGrant(current, stripped, current.playerCompanyId, pool.id, original.week, inference), /missing/);
+});
+
+test('W28-T05: work receipt bounds check the conversion limits and the integer reconciliation only', () => {
+  const receipt = { multiplierBps: 12_500, rateCentsPerCUw: 7_500, physicalCUw: 8_000, effectiveCUw: 10_000, conversionRemainder: 0, grants: 2 };
+  assert.doesNotThrow(() => assertWorkReceiptBounds(receipt));
+  assert.doesNotThrow(() => assertWorkReceiptBounds({ ...receipt, multiplierBps: 3, physicalCUw: 7, effectiveCUw: 0, conversionRemainder: 21 }));
+  assert.doesNotThrow(() => assertWorkReceiptBounds({ ...receipt, rateCentsPerCUw: 0 }), 'a free tariff is history, not a forgery');
+  assert.doesNotThrow(() => assertWorkReceiptBounds({ ...receipt, multiplierBps: MAX_WORK_MULTIPLIER_BPS, physicalCUw: 1, effectiveCUw: 10, conversionRemainder: 0 }));
+  const single = { ...receipt, grants: undefined };
+  assert.doesNotThrow(() => assertWorkReceiptBounds(single), 'a receipt without a grant count is one grant');
+  for (const [label, forged] of [
+    ['zero conversion', { ...receipt, multiplierBps: 0, effectiveCUw: 0 }],
+    ['conversion above 10x', { ...receipt, multiplierBps: MAX_WORK_MULTIPLIER_BPS + 1, physicalCUw: 10_000, effectiveCUw: 100_001 }],
+    ['negative rate', { ...receipt, rateCentsPerCUw: -1 }],
+    ['fractional rate', { ...receipt, rateCentsPerCUw: 7_500.5 }],
+    ['inflated useful work', { ...receipt, effectiveCUw: 10_001 }],
+    ['remainder beyond the grants', { ...receipt, physicalCUw: 8_002, conversionRemainder: 25_000 }],
+  ] as const) assert.throws(() => assertWorkReceiptBounds(forged), Error, label);
 });

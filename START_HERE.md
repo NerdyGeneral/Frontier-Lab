@@ -206,9 +206,15 @@ The interface never changes the state directly. It reads views and submits comma
 
 `serializeState` and `deserializeState` (`src/core/snapshot.ts`) write and read a JSON envelope
 with a checksum. Saves over 2 MB are gzip-compressed and must then fit in 2 MB; the decoded limit
-is 32 MiB. A save loads only if its format, checksum, schema version (`SCHEMA_VERSION` = 6) and
-content version (`1.0.0-alpha.1`) match and it passes full validation. Older saves are refused
-with a plain message and never converted.
+is 32 MiB. A save loads only if its format, checksum and schema version (`SCHEMA_VERSION` = 6)
+match, its content version is the current one (`1.0.0-alpha.2`) or an earlier one that the
+migrations table can upgrade, and the upgraded state passes full validation.
+
+Migrations live in `src/core/migrations.ts`: an ordered list of steps, each a pure function that
+upgrades a state from one content version to the next and fills the fields that version added.
+The loader walks the chain from the save's version to the current one, refuses a save when the
+chain has a gap, stamps the new version fields and then validates. The first step upgrades
+`1.0.0-alpha.1`. Saves from before 1.0 have no step and are still refused with a plain message.
 
 In the browser, `src/persistence/wave0-browser.ts` keeps the current and previous save under
 `frontier-lab.v1.save` and `frontier-lab.v1.previous`, one writing tab at a time. A pre-1.0 save

@@ -1,6 +1,7 @@
 import type { GameContent, GameState, MarketSegmentId, ModelVersion, ProductKind, StaffRole } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { MARKET_SEGMENTS, DEFAULT_FEATURES } from '../content/wave2-market';
+import { stampModelIdentity } from './model-identity';
 
 const zeroRoles = () => ({ research: 0, ml: 0, data: 0, infrastructure: 0, commercial: 0, hardware: 0 });
 export const RIVAL_STARTS = [
@@ -18,7 +19,7 @@ export function seedRivals(state: GameState, content: GameContent): void {
     for (const [index, role] of seed.roles.entries()) { const id = companyId + '-staff-' + index; state.slices.company.staff[id] = { id, companyId, role, hiredWeek: week, readyWeek: week, assignedFte: RESOURCE_SCALE, scenarioStart: true }; }
     state.slices.compute.fleets[companyId] = { companyId, cloudCU: seed.cu * RESOURCE_SCALE, ownedCU: 0, memoryMU: seed.cu * 2 * RESOURCE_SCALE, occupiedMemoryMU: 0, allocation: { serving: (seed.cu === 16 ? 12 : 6) * RESOURCE_SCALE, development: (seed.cu === 16 ? 2 : 1) * RESOURCE_SCALE, research: (seed.cu === 16 ? 2 : 1) * RESOURCE_SCALE }, lastWork: { serving: 0, development: 0, research: 0 }, reservedCU: 0, deliveredEquipmentIds: [], inventory: {}, lastBottleneck: '', lastReservedMemoryMU: 0, lastGrants: [], variableCostCarry: 0 };
     const modelId = companyId + '-model-1', reportId = companyId + '-baseline-report';
-    const model: ModelVersion = { id: modelId, name: seed.name + ' v1', companyId, family: seed.family, architecture: 'dense', status: 'released', capabilityBps: { ...seed.scores }, reliabilityBps: seed.reliability, residentMU: (seed.family === 'medium' ? 8 : 2) * RESOURCE_SCALE, source: 'Authored competitor starting release', evaluationReportId: reportId, createdWeek: week, scenarioStart: true, behavior: { confidentErrorBps: 1000, falseRefusalBps: 700 }, foundationAnchor: { ...seed.scores } };
+    const model: ModelVersion = stampModelIdentity({ id: modelId, name: seed.name + ' v1', companyId, family: seed.family, architecture: 'dense', status: 'released', capabilityBps: { ...seed.scores }, reliabilityBps: seed.reliability, residentMU: (seed.family === 'medium' ? 8 : 2) * RESOURCE_SCALE, source: 'Authored competitor starting release', evaluationReportId: reportId, createdWeek: week, scenarioStart: true, behavior: { confidentErrorBps: 1000, falseRefusalBps: 700 }, foundationAnchor: { ...seed.scores } });
     state.slices.models.versions[modelId] = model;
     const cases = Array.from({ length: 20 }, (_, i) => ({ id: reportId + '-case-' + i, domain: (['conversation','documents','coding','tools'] as const)[i % 4], difficultyBps: i % 5 * 1000, passed: i % 5 !== 4 }));
     state.slices.models.reports[reportId] = { id: reportId, companyId, modelId, week, heldOut: true, scenarioStart: true, suiteId: 'basic-conversation-1', capabilityBps: { ...model.capabilityBps }, reliabilityBps: model.reliabilityBps, cases, passedCases: 16, basicChatEligible: model.capabilityBps.conversation >= content.firstSale.minConversationBps && model.reliabilityBps >= content.firstSale.minReliabilityBps };
