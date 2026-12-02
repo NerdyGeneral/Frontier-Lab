@@ -73,7 +73,7 @@ export interface WeekSample {
   counts: { commandReceipts: number; journal: number; ledger: number; postedFacts: number; reports: number; modelVersions: number; queuedCommands: number; trainingRuns: number; evaluationRuns: number };
   /** Largest single objects/arrays in the state by number of keys or elements. */
   largestRecords: RecordSize[];
-  /** Same, grouped by path pattern (record ids replaced by `*`), summed over instances. */
+  /** Same, grouped by path pattern (record ids replaced by `*`), summed over instances; four times as many as largestRecords. */
   largestPatterns: RecordSize[];
   /** Serialized JSON characters of each top-level section of the state. */
   sectionChars: Record<string, number>;
@@ -340,7 +340,9 @@ export class CampaignBot {
     const spare = this.discretionaryCU();
     const researchShare = researching ? (developing ? Math.max(1, Math.floor(spare / 3)) : Math.max(1, spare)) : 0;
     const development = lean || !developing ? 0 : Math.max(this.launched() ? 1 : 4, spare - researchShare) * U;
-    const research = lean || !researching ? 0 : Math.min(16, Math.max(researchShare, this.company.cashCents > 20_000_000 ? 2 : 1)) * U;
+    // Research is cheap next to serving and unlocks most systems: keep a small floor once there is cash for it.
+    const researchFloor = this.company.cashCents > 20_000_000 ? 4 : this.company.cashCents > 10_000_000 ? 2 : 1;
+    const research = lean || !researching ? 0 : Math.min(16, Math.max(researchShare, researchFloor)) * U;
     const serving = Math.ceil(work / U) * U;
     const owned = this.fleet.ownedCU;
     let wantCloud = Math.min(CONTENT.firstSale.maxCloudCU, Math.max(2 * U, Math.ceil(Math.max(0, serving + development + research - owned) / U) * U, Math.ceil(memory / (2 * U)) * U));
@@ -819,7 +821,7 @@ export class CampaignBot {
       if (key === 'slices') for (const [slice, data] of Object.entries(state.slices)) sectionChars['slices.' + slice] = JSON.stringify(data).length;
       else sectionChars[key] = JSON.stringify(value ?? null).length;
     }
-    const { records, patterns } = measureRecords(state, this.options.topRecords);
+    const { records, patterns } = measureRecords(state, this.options.topRecords, 4 * this.options.topRecords);
     return {
       week: state.week, tickMs: median(window), saveChars, saveGzipBytes,
       cashCents: this.company.cashCents, revenueCents: this.company.lastWeek.revenueCents, expenseCents: this.company.lastWeek.operatingExpenseCents,
@@ -841,7 +843,7 @@ function isRecordKey(key: string, siblings: number): boolean {
 }
 
 /** Walk the state and list the largest objects/arrays, singly and grouped by path pattern. */
-export function measureRecords(state: unknown, top = 15): { records: RecordSize[]; patterns: RecordSize[] } {
+export function measureRecords(state: unknown, top = 15, topPatterns = top): { records: RecordSize[]; patterns: RecordSize[] } {
   const records: RecordSize[] = [];
   const patterns = new Map<string, number>();
   const walk = (value: unknown, path: string, pattern: string) => {
@@ -856,6 +858,6 @@ export function measureRecords(state: unknown, top = 15): { records: RecordSize[
     }
   };
   walk(state, '', '');
-  const largest = (list: RecordSize[]) => list.filter(item => item.path).sort((a, b) => b.size - a.size || a.path.localeCompare(b.path)).slice(0, top);
-  return { records: largest(records), patterns: largest([...patterns].map(([path, size]) => ({ path, size }))) };
+  const largest = (list: RecordSize[], count: number) => list.filter(item => item.path).sort((a, b) => b.size - a.size || a.path.localeCompare(b.path)).slice(0, count);
+  return { records: largest(records, top), patterns: largest([...patterns].map(([path, size]) => ({ path, size })), topPatterns) };
 }

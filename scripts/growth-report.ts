@@ -52,7 +52,7 @@ function growthTable(samples: WeekSample[], pick: (sample: WeekSample) => Record
       // Unbounded: still present at the end, still rising over the second half, and never flat at a cap.
       const tail = points.slice(Math.floor(points.length / 2));
       const flat = tail.length > 2 && tail.every(p => p.size === tail[0].size);
-      return { path, final: final.size, rate, verdict: !lastSeen ? 'dropped' : flat ? 'capped/flat' : rate > 0.5 ? 'growing' : rate < -0.5 ? 'shrinking' : 'steady' };
+      return { path, final: final.size, rate, verdict: !lastSeen ? 'left the top list' : flat ? 'capped/flat' : rate > 0.5 ? 'growing' : rate < -0.5 ? 'shrinking' : 'steady' };
     })
     .filter(row => row.final >= 50)
     .sort((a, b) => b.rate - a.rate || b.final - a.final)
@@ -81,7 +81,7 @@ function report(run: BotRun, seconds: number): string {
     out.push('', `## Largest records at week ${last.week}`, '', '| Path | Keys/elements |', '|---|---:|');
     for (const r of last.largestRecords) out.push(`| \`${r.path}\` | ${r.size.toLocaleString('en-US')} |`);
     out.push('', `## Largest record patterns at week ${last.week} (ids replaced by \`*\`, summed over instances)`, '', '| Pattern | Total entries |', '|---|---:|');
-    for (const r of last.largestPatterns) out.push(`| \`${r.path}\` | ${r.size.toLocaleString('en-US')} |`);
+    for (const r of last.largestPatterns.slice(0, 25)) out.push(`| \`${r.path}\` | ${r.size.toLocaleString('en-US')} |`);
     const first = samples[0];
     out.push('', '## Serialized size by section (characters of JSON)', '', `| Section | Week ${first.week} | Week ${last.week} | Growth per 100 weeks (2nd half) |`, '|---|---:|---:|---:|');
     const sections = Object.keys(last.sectionChars).sort((a, b) => last.sectionChars[b] - last.sectionChars[a]);
@@ -90,7 +90,7 @@ function report(run: BotRun, seconds: number): string {
       out.push(`| \`${key}\` | ${(first.sectionChars[key] ?? 0).toLocaleString('en-US')} | ${last.sectionChars[key].toLocaleString('en-US')} | ${ratePer100(points).toFixed(0)} |`);
     }
     out.push('', '## What grows without bound', '');
-    out.push('Ranked by growth over the second half of the run. "capped/flat" means the record stopped growing (a cap is already in place); "growing" records have no visible bound.', '');
+    out.push('Ranked by growth over the second half of the run (least-squares slope of the samples from week ${Math.round(samples[Math.floor(samples.length / 2)].week)} on). "capped/flat" means the record stopped growing (a cap is already in place); "growing" records have no visible bound; "left the top list" means it was no longer among the largest records sampled.', '');
     out.push(growthTable(samples, s => s.largestPatterns, 'By path pattern (total entries across instances)'), '');
     out.push(growthTable(samples, s => s.largestRecords, 'Single records'), '');
   }
