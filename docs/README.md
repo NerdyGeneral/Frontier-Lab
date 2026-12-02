@@ -10,6 +10,7 @@ Current documents:
 | [EXPANSION_DESIGN.md](EXPANSION_DESIGN.md) | The roadmap: model slots, evidence gates, write-back, the six acts and the release order |
 | [expansion-design.html](expansion-design.html) | Visual companion to the expansion design (open in a browser) |
 | [expansion/](expansion/README.md) | Build specifications for expansion releases 1.1 to 1.7, with the decisions each one needs |
+| [validator-audit/](validator-audit/PLAN.md) | Inventory of the 406 validator checks that tie saves to today's balance tables, the plan to remove them in 13 batches, and the defects found on the way |
 | [PLAYER_COPY.md](PLAYER_COPY.md) | How to word player-facing text: labels, help, reviews, blocked states |
 
 Other folders:
