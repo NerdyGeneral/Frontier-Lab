@@ -26,5 +26,9 @@ time('validateState', 7, () => { validateState(start, CONTENT); });
 time('previewCommand (rename)', 7, () => { previewCommand(start, { kind: 'rename_company', name: 'Bench' }, CONTENT); });
 time('submitCommand (rename)', 7, () => { const result = submitCommand(start, { kind: 'rename_company', name: 'Bench' }, CONTENT); if (!result.accepted) throw new Error(result.reason?.message); });
 time('serializeState', 5, () => { serializeState(start, CONTENT); });
+// The same week repeated gives a stable figure; consecutive weeks show the spread.
+time('advanceWeek (same week, repeated)', 11, () => { const tick = advanceWeek(start, CONTENT); if (!tick.accepted) throw new Error(tick.reason?.message); });
 let state = start;
-time('advanceWeek (8 consecutive weeks)', 8, () => { const tick = advanceWeek(state, CONTENT); if (!tick.accepted) throw new Error(tick.reason?.message); state = tick.state; });
+const began = performance.now();
+for (let week = 0; week < 16; week++) { const tick = advanceWeek(state, CONTENT); if (!tick.accepted) throw new Error(tick.reason?.message); state = tick.state; }
+console.log('advanceWeek (16 consecutive weeks)'.padEnd(34) + ((performance.now() - began) / 16).toFixed(1).padStart(8) + ' ms mean');

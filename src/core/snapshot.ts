@@ -22,6 +22,7 @@ import { migrateWave23State, migrateWave26State, migrateWave27State, migrateWave
 import { CONTENT } from '../content/catalog';
 import { canonicalStateHash } from './canonical';
 import { validateState } from './validation';
+import { knownValid, rememberValid } from './engine-mode';
 import { gzipSync } from 'fflate';
 import { decodeBase64, encodeBase64, gunzipBounded } from './bounded-gzip';
 import { LEGACY_CONTENT_VERSION, LEGACY_SCHEMA_VERSION, migrateWave0State, migrateWave1State, migrateWave2State, migrateWave3State, migrateWave4State, migrateWave5State, migrateWave6State, migrateWave7State, migrateWave8State, migrateWave9State, migrateWave10State, migrateWave11State, migrateWave12State, migrateWave13State, migrateWave14State, migrateWave15State, migrateWave16State, migrateWave17State, migrateWave18State, migrateWave19State, migrateWave21State, WAVE1_CONTENT_VERSION, WAVE2_CONTENT_VERSION, WAVE3_CONTENT_VERSION, WAVE4_CONTENT_VERSION, WAVE5_CONTENT_VERSION, WAVE6_CONTENT_VERSION, WAVE7_CONTENT_VERSION, WAVE8_CONTENT_VERSION, WAVE9_CONTENT_VERSION, WAVE10_CONTENT_VERSION, WAVE11_CONTENT_VERSION, WAVE12_CONTENT_VERSION, WAVE13_CONTENT_VERSION, WAVE14_CONTENT_VERSION, WAVE15_CONTENT_VERSION, WAVE16_CONTENT_VERSION, WAVE17_CONTENT_VERSION, WAVE18_CONTENT_VERSION, WAVE19_CONTENT_VERSION } from './migration';
@@ -71,7 +72,7 @@ export function assertSnapshotCapacity(state: GameState, content: GameContent = 
 }
 
 export function serializeState(state: GameState, content: GameContent = CONTENT, options: { compress?: boolean } = {}): string {
-  const invalid = validateState(state, content); if (invalid.length) throw new Error(invalid[0].message);
+  const invalid = knownValid(state, content) ? [] : validateState(state, content); if (invalid.length) throw new Error(invalid[0].message);
   const envelope = snapshotEnvelope(state, content, canonicalStateHash(state));
   const compact = JSON.stringify(envelope), bytes = decodedSnapshotBytes(compact);
   if (bytes.byteLength > MAX_SNAPSHOT_BYTES) return compressedSnapshot(bytes);
@@ -89,7 +90,14 @@ export function serializeState(state: GameState, content: GameContent = CONTENT,
     return text;
   }
 }
+/** Load a save. A state returned from here has passed full validation against
+ * `content`, including one upgraded from an older version, and is remembered as such. */
 export function deserializeState(text: string, content: GameContent = CONTENT): SnapshotResult {
+  const result = parseSnapshot(text, content);
+  if (result.ok && !knownValid(result.state, content) && validateState(result.state, content).length === 0) rememberValid(result.state, content);
+  return result;
+}
+function parseSnapshot(text: string, content: GameContent): SnapshotResult {
   try {
     if (typeof text !== 'string' || text.length > MAX_SNAPSHOT_BYTES || new TextEncoder().encode(text).byteLength > MAX_SNAPSHOT_BYTES) return { ok: false, error: 'Choose a Frontier Lab snapshot smaller than 2 MB.' };
     let data = JSON.parse(text);
@@ -148,6 +156,6 @@ export function deserializeState(text: string, content: GameContent = CONTENT): 
     if (content.version === CONNECTED_COMPANY_CONTENT_VERSION && data.schemaVersion === 5 && data.contentVersion === AI_SYSTEMS_CONTENT_VERSION) return migrateAISystemsState(data.state, content);
     if (data.schemaVersion !== SCHEMA_VERSION || data.contentVersion !== content.version) return { ok: false, error: 'This snapshot schema or content version is not supported by this build.' };
     const errors = validateState(data.state, content); if (errors.length) return { ok: false, error: errors[0].message };
-    return { ok: true, state: data.state as GameState };
+    return { ok: true, state: rememberValid(data.state as GameState, content) };
   } catch { return { ok: false, error: 'This file is not a valid Frontier Lab snapshot.' }; }
 }

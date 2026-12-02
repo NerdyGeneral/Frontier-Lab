@@ -13,21 +13,25 @@ export function canReuseReadSnapshot(value: unknown): boolean {
 
 /** Private to one engine operation. applyResult replaces each written slice
  * with an owned clone, so its identity is a safe lifetime for a frozen view.
- * Mutable coordinator fields are copied on every read, including random draws,
- * queue changes and receipts made without changing the public revision. */
+ * The small mutable coordinator fields (journal, queue, schedule, counters) are
+ * copied on every read. */
 export function createReadSnapshot(): (state: GameState) => Readonly<GameState> {
-  const slices = new WeakMap<object, object>();
-  return state => {
-    const { slices: current, ...coordinator } = state;
-    const snapshot: GameState = { ...structuredClone(coordinator), slices: { ...current } };
-    for (const key of Object.keys(current) as SliceKey[]) {
-      let copy = slices.get(current[key]);
-      if (!copy) {
-        copy = freezeDeep(structuredClone(current[key]));
-        if (canReuseReadSnapshot(copy)) slices.set(current[key], copy);
-      }
-      Object.assign(snapshot.slices, { [key]: copy });
+  const copies = new WeakMap<object, object>();
+  const frozenCopy = <T extends object>(source: T): T => {
+    let copy = copies.get(source);
+    if (!copy) {
+      copy = freezeDeep(structuredClone(source));
+      if (canReuseReadSnapshot(copy)) copies.set(source, copy);
     }
+    return copy as T;
+  };
+  return state => {
+    // Saved randomness and command receipts are the two large coordinator records.
+    // The engine replaces them rather than editing them in place (see `receipt` in
+    // engine.ts), so their identity is as safe a cache key as a slice's.
+    const { slices: current, random, commandReceipts, ...coordinator } = state;
+    const snapshot: GameState = { ...structuredClone(coordinator), random: frozenCopy(random), commandReceipts: frozenCopy(commandReceipts), slices: { ...current } };
+    for (const key of Object.keys(current) as SliceKey[]) Object.assign(snapshot.slices, { [key]: frozenCopy(current[key]) });
     return freezeDeep(snapshot);
   };
 }

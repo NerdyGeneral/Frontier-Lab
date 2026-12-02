@@ -8,7 +8,7 @@ import { RUNTIME_GUARDRAIL_PROFILES as PROFILES, RUNTIME_GUARDRAIL_RULES as RULE
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductOffer, ProductsSlice, Rejection, WeeklyUsage, WorkRequest } from '../contracts/types';
 import type { PolicyHoldoutCase, PolicyHoldoutTotals } from '../contracts/wave11-policy';
 import type { RuntimeGuardrailAudit, RuntimeGuardrailAuditCase, RuntimeGuardrailBinding, RuntimeGuardrailConfiguration, RuntimeGuardrailInstallation, RuntimeGuardrailModelBinding, RuntimeGuardrailProfile, RuntimeGuardrailUsage, RuntimeGuardrailView, RuntimeGuardrailWorkReceipt } from '../contracts/wave12-guardrails';
-import { canonicalStateHash, hashText } from '../core/canonical';
+import { canonicalStateHash, hashText, rememberFor } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
@@ -37,6 +37,9 @@ export function runtimeGuardrailResearchReady(state: Readonly<GameState>, compan
 }
 
 function modelBinding(state: Readonly<GameState>, modelId: string): RuntimeGuardrailModelBinding | null {
+  return rememberFor(state.slices.models, `guardrail-model:${state.week}:${state.seed}:${modelId}`, () => findModelBinding(state, modelId));
+}
+function findModelBinding(state: Readonly<GameState>, modelId: string): RuntimeGuardrailModelBinding | null {
   const model = state.slices.models.versions[modelId], report = policyHoldoutReport(state, modelId);
   if (!model || !report?.policy || !paidPolicyCapabilityBaseline(state, model, report.policy.baselineReportId, state.week)) return null;
   return { modelId, modelFingerprint: policyModelFingerprint(model), capabilityReportId: report.policy.baselineReportId, policyReportId: report.id };

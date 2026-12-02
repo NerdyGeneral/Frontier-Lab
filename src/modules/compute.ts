@@ -175,7 +175,10 @@ export function createComputeModule(content: GameContent): DomainModule {
           : `Cloud reservation changed to ${formatUnits(payload.cu)} CU / ${formatUnits(cloudMemory(payload.cu))} MU. Rent is ${formatMoney(cloudCost(payload.cu))} per week.` }] };
     },
     grantResources(state, context) {
-      const next = structuredClone(state.slices.compute);
+      // Granting only rewrites the fleets. Forecasts call this many times a week (the
+      // market searches for how many trials fit), so the cost reports and other large
+      // records are shared rather than copied; the engine copies an update it adopts.
+      const next = { ...state.slices.compute, fleets: structuredClone(state.slices.compute.fleets) };
       const categories = new Map<string, Allocation>(), pools = new Map<string, PoolBudget[]>();
       for (const fleet of Object.values(next.fleets)) {
         fleet.reservedCU = 0; fleet.occupiedMemoryMU = 0; fleet.lastReservedMemoryMU = 0; fleet.lastGrants = []; fleet.lastBottleneck = '';

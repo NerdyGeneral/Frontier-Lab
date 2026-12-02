@@ -2,7 +2,7 @@ import type { EvaluationCase, EvaluationReport, GameState, ModelVersion, Rejecti
 import type { PolicyHoldoutAdmission, PolicyHoldoutCase, PolicyHoldoutReport, PolicyHoldoutTotals } from '../contracts/wave11-policy';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, POLICY_HOLDOUT_RULES as RULES } from '../content/wave11-policy';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
-import { canonicalStateHash, hashText } from '../core/canonical';
+import { canonicalStateHash, hashText, rememberFor } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
 
@@ -103,7 +103,13 @@ export function createPolicyHoldoutResult(model: ModelVersion, admission: Policy
 }
 
 /** Only a completed paid test of this immutable version can satisfy a new policy-trained candidate's release requirement. */
+/** The model's exact paid policy report, if it still matches the model and its evidence.
+ * It depends only on the models slice, the week and the seed, so one read snapshot
+ * answers repeated questions about the same model once. */
 export function policyHoldoutReport(state: Readonly<GameState>, modelId: string): EvaluationReport | undefined {
+  return rememberFor(state.slices.models, `policy-report:${state.week}:${state.seed}:${modelId}`, () => findPolicyHoldoutReport(state, modelId));
+}
+function findPolicyHoldoutReport(state: Readonly<GameState>, modelId: string): EvaluationReport | undefined {
   const model = state.slices.models.versions[modelId];
   if (!model) return;
   return Object.values(state.slices.models.reports).find(report => {
