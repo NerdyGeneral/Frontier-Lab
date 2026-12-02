@@ -25,58 +25,21 @@ merge into an existing discovery, cut, or defer to a later release).
 
 ## Decisions needed before building
 
-These are the questions the specs most need answered. Each spec gives a recommendation.
+Every decision the author must make before a release is built is in
+[DECISIONS.md](DECISIONS.md): all open questions and design-doc disagreements from the seven specs,
+and the places where the specs disagree with each other (106 in all; 54 adopted in the design doc
+pending confirmation, 52 open). The ten to settle first:
 
-**1.1**
-1. Incidents: a seeded weekly draw with the expected rate shown (recommended), or the Standalone's
-   predictable build-up.
-2. Slot work: tagged as "operations" inside serving compute (recommended), or a fourth compute
-   category as the design document says.
-3. Whether 1.1 may assume no 1.0 saves need converting.
-
-**1.2**
-1. Fold the Standalone's era-1 technologies into the existing 68 discoveries and add no new era-1
-   nodes (recommended).
-2. The era-3 gate threshold (proposed 4,000 basis points on the frontier report).
-3. Whether rivals can meet the era-3 hardware tier at all; if they cannot, they never reach era 3.
-
-**1.3**
-1. Chip and model fit for custom chips only (recommended), or for rented and catalogue hardware too.
-2. What switches on wear and energy pricing.
-3. Whether rival fabs wait for a later release.
-
-**1.4**
-1. Whether corruption is stored with the world state or with the fleet.
-2. Whether certification gates hosting at regional sites.
-3. Price levels at Act IV revenue.
-
-**1.5**
-1. The money scale for megaprojects.
-2. Moving research eras 4–6 out of this release.
-3. Whether construction waits for materials or refuses to start.
-
-**1.6**
-1. Whether the player may command a rogue model that was their own.
-2. Whether a defecting commander flips a whole theatre.
-3. Whether rivals ever advance.
-
-**1.7**
-1. Whether Act III opens on any one company goal.
-2. The pace of the endings (proposed 12–22 weeks).
-3. Space prices relative to planetary prices.
-
-## Known disagreements between the specs
-
-The specs were written in parallel and reconciled only partly. Before building, settle:
-
-- **Money conversion.** 1.1, 1.3 and 1.5 convert Standalone dollars to cents at different rates, so
-  late-game prices do not line up (space in 1.7 is priced well below planetary work in 1.5).
-- **Slot schema.** 1.3 and 1.4 found that the design document's slot schema lacks a planning
-  dimension and a sandbox gate; each records the adapter it assumed.
-- **Sandboxes.** No release in the design document's order owns the sandbox mechanism; 1.3 defines
-  one because it needs it first.
-- **Rival behaviour.** Only the markets module may propose rival commands, and rival research
-  follows fixed lists; every spec that gives rivals new behaviour has to extend that planner.
+1. **X-01** One money conversion (1 Standalone dollar = 100 cents) and a price ladder by act — adopted.
+2. **X-02** One slot schema for every release — adopted.
+3. **X-09** How saves cross releases: a migrations table, or the 1.0 fresh start — open.
+4. **X-05** 1.4's governance statistics as the common model statistics; corruption stored in `world` — adopted.
+5. **X-04** Who builds research eras 4 to 7 — open.
+6. **X-03** Release 1.3 owns sandbox runs — adopted.
+7. **X-07** What opens Act III: 13 profitable weeks (1.3) or any company goal (1.7) — open.
+8. **R1-Q2** Incidents as a seeded weekly draw — open.
+9. **X-06** Rival behaviour extended through an ordered list of plan steps — adopted.
+10. **X-08** Energy priced or rationed for war production — open.
 
 ## Engine work the specs found necessary
 

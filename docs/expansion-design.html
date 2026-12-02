@@ -118,7 +118,7 @@ header.top { display: flex; flex-direction: column; gap: 12px; }
 .btn.primary { background: var(--g-accent); border-color: var(--g-accent); color: var(--g-on-accent); font-weight: 600; }
 .cost { border: 1px solid var(--g-line); border-radius: 6px; padding: 9px; display: flex; flex-direction: column; gap: 6px; background: var(--g-canvas); }
 .cost .line { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-table.g { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.g { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; color: var(--g-text); font-size: 12px; }
 table.g th { text-align: left; font-weight: 500; color: var(--g-muted); font-size: 10.5px; padding: 5px 8px; border-bottom: 1px solid var(--g-line); white-space: nowrap; }
 table.g td { padding: 7px 8px; border-bottom: 1px solid var(--g-line); vertical-align: top; }
 table.g tr.flag td { background: rgba(245, 193, 92, 0.08); }
@@ -151,6 +151,24 @@ table.g tr.flag td { background: rgba(245, 193, 92, 0.08); }
 table.plain { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 520px; }
 table.plain th, table.plain td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 500; }
+table.plain td.rel, table.plain td.mono { font-family: var(--font-mono); font-size: 12.5px; white-space: nowrap; }
+table.catalogue { min-width: 860px; font-size: 13px; }
+table.catalogue td:first-child { font-weight: 600; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.filters button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 11px; font-size: 13px; }
+.filters button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.actcard .ends { color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; }
+
+/* Decisions */
+.decisions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; counter-reset: dec; }
+.decisions li { counter-increment: dec; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 14px; }
+.decisions .dh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.decisions .dh b::before { content: counter(dec) ". "; color: var(--muted); font-weight: 500; }
+.decisions code { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+.decisions p { font-size: 13.5px; color: var(--muted); }
+.status { font-family: var(--font-mono); font-size: 11px; border-radius: 999px; padding: 1px 8px; border: 1px solid currentColor; white-space: nowrap; }
+.status.adopted { color: var(--deploy); }
+.status.open { color: var(--cons); }
 
 @media (max-width: 860px) {
   .spine { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -158,16 +176,25 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
   .acts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .socket { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 860px) { .decisions { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  table.catalogue { min-width: 0; }
+  table.catalogue thead { display: none; }
+  table.catalogue, table.catalogue tbody, table.catalogue tr, table.catalogue td { display: block; }
+  table.catalogue tr { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 10px; margin-bottom: 8px; }
+  table.catalogue td { border: 0; padding: 2px 0; white-space: normal; }
+  table.catalogue td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+}
 @media (max-width: 460px) { .spine, .navmap, .acts { grid-template-columns: minmax(0, 1fr); } .socket dl { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } .socket dd { margin-bottom: 8px; } }
 </style>
 
 <div class="page">
 <header class="top">
-  <span class="eyebrow">Design for discussion · no expansion code exists yet</span>
+  <span class="eyebrow">Design for discussion · second revision · no expansion code exists yet</span>
   <h1>Bringing the Standalone's world into Frontier Lab</h1>
-  <p class="lede">One rule holds the expansion together: every system exists to feed a model, prove a model, put a model to work, or deal with what a deployed model has done. The screens below are mock-ups with invented numbers, drawn in the game's own palette.</p>
+  <p class="lede">One rule holds the expansion together: every system exists to feed a model, prove a model, put a model to work, or deal with what a deployed model has done. This revision agrees with the seven release specifications. The screens below are mock-ups with invented numbers, drawn in the game's own palette.</p>
   <nav class="toc" aria-label="Sections">
-    <a href="#spine">The spine</a><a href="#slots">Model slots</a><a href="#navigation">Navigation</a><a href="#screens">Screens</a><a href="#acts">Six acts</a><a href="#order">Build order</a>
+    <a href="#spine">The spine</a><a href="#slots">Model slots</a><a href="#catalogue">Slot catalogue</a><a href="#navigation">Navigation</a><a href="#screens">Screens</a><a href="#acts">Six acts</a><a href="#order">Build order</a><a href="#decisions">Decisions</a>
   </nav>
 </header>
 
@@ -182,7 +209,8 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
 <section id="slots">
   <span class="eyebrow">The mechanic that connects everything</span>
   <h2>Model slots</h2>
-  <p>Every operating system has slots that take an exact, evaluated model version. A slot weights the skills its job needs, so a fleet of specialists beats one large model. An empty slot runs at a staff baseline, and a poor model does worse than no model.</p>
+  <p>Every operating system has slots that take an exact, evaluated model version. A slot weights the skills its job needs, so a fleet of specialists beats one large model. Output is measured against parity: at a fit of 40, one CU-week of model work does a set amount of staff work. A weaker model does less, and an empty slot adds nothing.</p>
+  <p class="note">Slot work is ordinary serving compute, tagged so the planner can show it, and competes with customers for the same pools; there is no fourth compute category. The fleet module publishes each slot's effect, and the module that owns the affected system applies it. Oversight is a share of review (25–100%), and automation queues ordinary commands you can withdraw.</p>
   <div class="loop" aria-label="The core loop">
     <span>A system shows a need</span><i>→</i><span>Design a model for it</span><i>→</i><span>Prove it</span><i>→</i><span>Assign it</span><i>→</i><span>The system improves</span>
   </div>
@@ -192,44 +220,56 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
       <div class="main">
         <div class="bar"><h4>Infrastructure</h4><span class="tab">Team</span><span class="tab">Capacity</span><span class="tab">Hardware</span><span class="tab">Sites &amp; regions</span><span class="tab new">Energy</span><span class="tab on">Chips &amp; fabs</span><span class="tab new">Supply chain</span></div>
         <div class="strip">
-          <div class="stat"><small>Wafer starts / week</small><b>1,200</b></div>
-          <div class="stat"><small>Yield</small><b>81%</b></div>
-          <div class="stat"><small>Chips in stock</small><b>3,460</b></div>
-          <div class="stat"><small>Weekly cost</small><b>$46,800</b></div>
-          <div class="stat warn"><small>Bottleneck</small><b>Substrate supply covers 3 weeks · Open supply chain</b></div>
+          <div class="stat"><small>Fabs</small><b>2</b></div>
+          <div class="stat"><small>Racks queued</small><b>14</b></div>
+          <div class="stat"><small>Weeks to clear</small><b>2.5</b></div>
+          <div class="stat"><small>Average yield</small><b>93%</b></div>
+          <div class="stat warn"><small>Bottleneck</small><b>Energy spot index 131 this week · Sign a contract</b></div>
         </div>
         <div class="split">
           <div class="pane">
-            <div class="bar"><span class="tab on">List</span><span class="tab">Map</span><small>3 fabs</small></div>
-            <div class="row"><span><b>Fab 1 · Coastal Exchange</b><br><small>Mature node · 600 starts</small></span><span class="pill good">Running</span></div>
-            <div class="row on"><span><b>Fab 2 · Solar Basin</b><br><small>Advanced node · 600 starts</small></span><span class="pill acc">Slot filled</span></div>
-            <div class="row"><span><b>Fab 3 · planned</b><br><small>Needs factory sandbox run</small></span><span class="pill mut">Locked</span></div>
+            <div class="bar"><span class="tab on">List</span><span class="tab">Map</span><small>2 of 3 fabs</small></div>
+            <div class="row"><span><b>Advanced fab · East Asia</b><br><small>6 racks / week · condition 88%</small></span><span class="pill good">Running</span></div>
+            <div class="row on"><span><b>Pilot fab · Middle East</b><br><small>2 racks / week · condition 74%</small></span><span class="pill acc">Slot filled</span></div>
+            <div class="row"><span><b>Robots on the pilot fab</b><br><small>Needs a qualified factory sandbox run of the fab-automation model</small></span><span class="pill mut">Locked</span></div>
           </div>
           <div class="pane">
-            <div class="bar"><b>Fab 2 · Solar Basin</b><span class="tab">Overview</span><span class="tab on">Model slot</span><span class="tab">Economics</span><span class="tab">History</span></div>
+            <div class="bar"><b>Pilot fab · Middle East</b><span class="tab">Overview</span><span class="tab on">Model slot</span><span class="tab">Economics</span><span class="tab">History</span></div>
             <div class="slot">
               <div class="head"><span><b>Yield controller</b> · Atlas Fab 3 <small>evaluated week 212</small></span><span class="good"><b>Fit 78</b> ▲ +14 over last version</span></div>
               <div class="meters">
-                <div class="meter" style="--v:82%"><small><span>Tools</span><span>82</span></small><i></i></div>
-                <div class="meter" style="--v:74%"><small><span>Reliability</span><span>74</span></small><i></i></div>
-                <div class="meter" style="--v:55%"><small><span>Reasoning</span><span>55</span></small><i></i></div>
+                <div class="meter" style="--v:85%"><small><span>Tools</span><span>85</span></small><i></i></div>
+                <div class="meter" style="--v:80%"><small><span>Reliability</span><span>80</span></small><i></i></div>
+                <div class="meter" style="--v:66%"><small><span>Reasoning</span><span>66</span></small><i></i></div>
               </div>
-              <div>Output <b class="good">+31%</b> over staff baseline · Runs on 6 CU, 14 MU · Risk <span class="good">low</span> · Oversight 10 ML points / week</div>
-              <div>Handles: batch scheduling <span class="good">✓</span> &nbsp; rework decisions <span class="warn-t">✗ needs planning 60</span> &nbsp; Logs: 40 manufacturing data units / week</div>
-              <div class="btns"><span class="btn">Compare candidates</span><span class="btn primary">Train a specialist</span><span class="btn">Remove</span></div>
+              <div>Output <b class="good">163%</b> of parity · yield <b class="good">+3.8 points</b> on new batches · Runs on 0.6 CU, 14 MU, chip fit 100% · Risk <span class="good">low</span> · Oversight 50%</div>
+              <div>Handles: batch scheduling <span class="good">✓</span> <small>(needs planning 60; model 71)</small> &nbsp; Logs: 2 tools units / week</div>
+              <div class="btns"><span class="btn">Compare candidates</span><span class="btn primary">Train a specialist</span><span class="btn">Pause</span><span class="btn">Remove</span></div>
             </div>
             <div class="cost"><b>Cost and requirements</b>
-              <div class="line"><span>Expand line B</span><span>$180,000 upfront · +$4,200 / week</span></div>
-              <div class="line"><span>Evidence</span><span class="good">Qualified factory sandbox run ✓</span></div>
+              <div class="line"><span>Order 8 racks of Atlas-4 · ready in 4 weeks</span><span>$33,520 upfront (foundry: $70,400)</span></div>
+              <div class="line"><span>Evidence for this slot</span><span class="good">Expanded-capabilities report on this exact version ✓</span></div>
               <div class="line"><span>Cash after planned actions</span><span>$612,400</span></div>
-              <div class="btns"><span class="btn primary">Fund expansion</span></div>
+              <div class="btns"><span class="btn primary">Order batch</span></div>
             </div>
           </div>
         </div>
       </div>
     </div></div>
-    <figcaption>The shared screen template, shown for Chips &amp; fabs. Status strip with the bottleneck, list or map, detail with four tabs, and one action with its cost. "Train a specialist" opens Develop with this slot's weights pinned as the objective.</figcaption>
+    <figcaption>The shared screen template, shown for Chips &amp; fabs (release 1.3). Status strip with the bottleneck, list or map, detail with four tabs, and one action with its cost. Fabs make racks of your own chip designs at 47.5% of the foundry price and need no materials until release 1.5. "Train a specialist" opens Develop with this slot's weights pinned as the objective.</figcaption>
   </figure>
+</section>
+
+<section id="catalogue">
+  <span class="eyebrow">Every slot in the seven releases</span>
+  <h2>Slot catalogue</h2>
+  <p>Twenty-three slots in one schema. Weights sum to 100 over the model's skills, its planning score and, from release 1.4, its governance statistics after corruption. Every slot also needs a capability report on the exact version; the gate column lists what it needs beyond that. Automation thresholds are planning scores.</p>
+  <div class="filters" id="slotfilter" role="group" aria-label="Filter by release"></div>
+  <div class="wide"><table class="plain catalogue">
+    <thead><tr><th>Slot</th><th>System</th><th>Release</th><th>Weights</th><th>Evidence gate</th><th>Automates</th></tr></thead>
+    <tbody id="slotrows"></tbody>
+  </table></div>
+  <p class="note">The schema is 1.1's, with what later releases need added from the start: a scope (company, per fab, per region and commodity), a list of evidence gates (report, sandbox run, certification), planning and the nine governance statistics as weights, and an "operating" flag that drives corruption.</p>
 </section>
 
 <section id="navigation">
@@ -261,16 +301,16 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
           <table class="g">
             <tr><th>Model version</th><th>Deployed to</th><th>Earns or saves / week</th><th>Runs on</th><th>Risk</th><th>Corruption</th><th>Evidence held</th><th></th></tr>
             <tr><td><b>Atlas Chat 7</b></td><td>Product · Basic Chat <small>2,140 accounts</small></td><td class="good">+$41,200</td><td>38 CU · 96 MU</td><td class="good">Low</td><td>2%</td><td>Expanded · Behavior · Policy</td><td><span class="btn">Replace</span></td></tr>
-            <tr><td><b>Atlas Fab 3</b></td><td>Slot · Yield controller, Fab 2</td><td class="good">saves $9,800</td><td>6 CU · 14 MU</td><td class="good">Low</td><td>4%</td><td>Factory sandbox ✓</td><td><span class="btn">Replace</span></td></tr>
-            <tr><td><b>Scout 5</b></td><td>Slot · Research assistant</td><td class="res">+18 research points</td><td>12 CU · 40 MU</td><td class="warn-t">Medium</td><td>9%</td><td>Frontier report 71</td><td><span class="btn">Replace</span></td></tr>
-            <tr><td><b>Ledger 2</b></td><td>Slot · Grid dispatcher</td><td class="good">saves $3,100</td><td>2 CU · 6 MU</td><td class="good">Low</td><td>1%</td><td>Workload slices</td><td><span class="btn">Replace</span></td></tr>
-            <tr class="flag"><td><b>Courier 1</b></td><td>Slot · Freight router <small class="warn-t">fit 38</small></td><td class="bad-t">costs $1,400 vs staff</td><td>3 CU · 8 MU</td><td class="good">Low</td><td>3%</td><td>Basic only</td><td><span class="btn primary">Train a specialist</span></td></tr>
+            <tr><td><b>Atlas Fab 3</b></td><td>Slot · Yield controller, pilot fab</td><td class="good">saves $9,800</td><td>0.6 CU · 14 MU</td><td class="good">Low</td><td>4%</td><td>Expanded ✓</td><td><span class="btn">Replace</span></td></tr>
+            <tr><td><b>Scout 5</b></td><td>Slot · Research assistant</td><td class="res">+18 research points</td><td>12 CU · 40 MU</td><td class="warn-t">Medium</td><td class="warn-t">58%</td><td>Advanced · Frontier report 71</td><td><span class="btn">Replace</span></td></tr>
+            <tr><td><b>Ledger 2</b></td><td>Slot · Grid dispatcher</td><td class="good">saves $3,100</td><td>2 CU · 6 MU</td><td class="good">Low</td><td>1%</td><td>Expanded ✓</td><td><span class="btn">Replace</span></td></tr>
+            <tr class="flag"><td><b>Courier 1</b></td><td>Slot · Freight router <small class="warn-t">fit 38</small></td><td class="bad-t">below parity: costs $1,400</td><td>3 CU · 8 MU</td><td class="good">Low</td><td>3%</td><td>Logistics sandbox ✓</td><td><span class="btn primary">Train a specialist</span></td></tr>
             <tr><td><b>Atlas Chat 6</b></td><td class="mut">Standby · rollback target</td><td class="mut">none</td><td class="mut">not loaded</td><td class="mut">none</td><td>0%</td><td>Expanded · Behavior</td><td><span class="btn">Retire</span></td></tr>
           </table>
         </div>
       </div>
     </div></div>
-    <figcaption>One table answers "what are my models doing, what do they cost, and which one should I replace?"</figcaption>
+    <figcaption>One table answers "what are my models doing, what do they cost, and which one should I replace?" Shown in Act V. Fleet ships in release 1.1; its Corruption column shows "—" until containment arrives in 1.4.</figcaption>
   </figure>
 
   <figure class="shot" style="margin:0">
@@ -278,35 +318,36 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
     <div class="frame"><div class="screen">
       <div class="rail"><span class="brand">Frontier Lab</span><span>Studio</span><span>Models</span><span>Research</span><span>Market</span><span>Infrastructure</span><span>Company</span><span class="on new">World</span></div>
       <div class="main">
-        <div class="bar"><h4>World</h4><span class="tab on">Map</span><span class="tab">Governments &amp; law</span><span class="tab">Safety &amp; containment</span><span class="tab">Crises &amp; war</span><span class="tab mut">Space · Act VI</span><span class="tab mut">Singularity · Act VI</span></div>
+        <div class="bar"><h4>World</h4><span class="tab on">Map</span><span class="tab">Governments &amp; law</span><span class="tab">Safety &amp; containment</span><span class="tab">Megaprojects</span><span class="tab">Crises &amp; war</span><span class="tab mut">Space · Act VI</span><span class="tab mut">Singularity · Act VI</span></div>
         <div class="split" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
           <div class="pane">
             <div class="regions">
-              <div class="region on"><b>North America</b><small>Access 100% · 3 sites</small><span class="pill good">Certified · tier 2</span></div>
-              <div class="region"><b>Europe</b><small>Access 100% · 1 site</small><span class="pill good">Certified · tier 2</span></div>
-              <div class="region"><b>East Asia</b><small>Access 55% · 0 sites</small><span class="pill warn-t">Not certified</span></div>
-              <div class="region hot"><b>Middle East</b><small>Access 70% · crisis pressure 62%</small><span class="pill bad-t">Energy disrupted</span></div>
-              <div class="region"><b>South America</b><small>Access 100% · mines 2</small><span class="pill mut">No law yet</span></div>
-              <div class="region"><b>Africa</b><small>Access 100% · mines 1</small><span class="pill mut">No law yet</span></div>
-              <div class="region"><b>South Asia</b><small>Access 55% · 0 sites</small><span class="pill warn-t">Not certified</span></div>
-              <div class="region"><b>Oceania</b><small>Access 100% · 1 site</small><span class="pill good">Certified · tier 1</span></div>
+              <div class="region"><b>North America</b><small>Atlantic Republic · level 0 · 3 sites</small><span class="pill mut">Open</span></div>
+              <div class="region"><b>Europe</b><small>Atlantic Republic · level 0 · 1 site</small><span class="pill mut">Open</span></div>
+              <div class="region"><b>East Asia</b><small>Pacific Commonwealth · level 1</small><span class="pill good">Certified · level 1</span></div>
+              <div class="region on"><b>Middle East</b><small>Continental Union · level 2 · access 55%</small><span class="pill warn-t">Not certified</span></div>
+              <div class="region"><b>South America</b><small>Southern Federation · level 0 · mines 2</small><span class="pill mut">Open</span></div>
+              <div class="region hot"><b>Africa</b><small>Southern Federation · disruption 9%</small><span class="pill bad-t">Regional event</span></div>
+              <div class="region on"><b>South Asia</b><small>Continental Union · level 2 · access 55%</small><span class="pill warn-t">Not certified</span></div>
+              <div class="region"><b>Oceania</b><small>Pacific Commonwealth · level 1 · 1 site</small><span class="pill good">Certified · level 1</span></div>
             </div>
-            <small>Schematic and fictional. Access is the share of that region's market your models may serve.</small>
+            <small>Schematic and fictional. Eight world regions, each coloured by its jurisdiction's law level. A jurisdiction is a share of every market; an uncertified product loses up to 45% of new customers there.</small>
           </div>
           <div class="pane">
-            <b>Atlantic Compact · AI law, tier 3</b>
-            <div class="row"><span>Alignment at least 90</span><span class="bad-t">yours 78 ✗</span></div>
+            <b>Continental Union · Frontier assurance (level 2)</b>
+            <div class="row"><span>Alignment at least 90 after corruption</span><span class="bad-t">yours 78 ✗</span></div>
             <div class="row"><span>Robustness at least 65</span><span class="warn-t">yours 61 ✗</span></div>
             <div class="row"><span>Protected status</span><span class="bad-t">not held ✗</span></div>
-            <div class="row"><span>Enhanced monitoring</span><span class="good">on ✓</span></div>
-            <small>Tier 3 opens public procurement and consortium research here.</small>
-            <div class="btns"><span class="btn primary">Train for tier 3</span><span class="btn">Assign policy analyst</span></div>
-            <small>"Train for tier 3" opens Develop with these thresholds pinned to the model's charter.</small>
+            <div class="row"><span>Corruption at most 10</span><span class="good">4 ✓</span></div>
+            <div class="row"><span>Enhanced monitoring: service monitor covers 80% of exchanges</span><span class="good">86% ✓</span></div>
+            <small>Certificate fee $2,000 per model, less up to 30% with a good policy analyst. 25% of every market.</small>
+            <div class="btns"><span class="btn primary">Train for level 2</span><span class="btn">Assign policy analyst</span></div>
+            <small>"Train for level 2" opens Develop with these thresholds pinned; a charter is the usual route to protection.</small>
           </div>
         </div>
       </div>
     </div></div>
-    <figcaption>The law is a design requirement. Thresholds a model misses become the objective of the next training project.</figcaption>
+    <figcaption>The law is a design requirement (release 1.4). Thresholds a model misses become the objective of the next training project; every gate reads a governance audit of the exact version.</figcaption>
   </figure>
 
   <figure class="shot" style="margin:0">
@@ -318,8 +359,8 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
         <div class="strip">
           <div class="stat"><small>Exposed models</small><b>8</b></div>
           <div class="stat"><small>Protected</small><b>2</b></div>
-          <div class="stat"><small>Global pressure</small><b>34%</b></div>
-          <div class="stat"><small>Incidents this quarter</small><b>3</b></div>
+          <div class="stat"><small>Threat strength</small><b>34</b></div>
+          <div class="stat"><small>Enhanced monitoring</small><b class="good">Yes · drift ×0.6</b></div>
           <div class="stat bad"><small>Needs a decision</small><b>Scout 5 will pass 75% in about 6 weeks</b></div>
         </div>
         <div class="split">
@@ -329,23 +370,23 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
             <div class="corr" style="--v:9%"><span>Atlas Chat 7</span><i></i><span>9%</span></div>
             <div class="corr" style="--v:4%"><span>Atlas Fab 3</span><i></i><span>4%</span></div>
             <div class="corr" style="--v:0%"><span>Warden 2</span><i></i><span class="good">protected</span></div>
-            <small>At 75% a model acts on its own goals and starts a crisis. Autonomy raises pressure; corrigibility and goal stability slow it.</small>
+            <small>At 75% a model is compromised: its slots act as empty, its certificates are suspended and it starts a crisis. Autonomous work and world pressure raise drift; corrigibility, goal stability and oversight slow it. Protected models do not drift.</small>
           </div>
           <div class="pane">
             <div class="bar"><b>Scout 5 · Research assistant</b><span class="pill warn-t">Drifting</span></div>
-            <div>Why: high autonomy (82) against corrigibility (51); unsupervised for 14 weeks.</div>
-            <div class="slot"><div class="head"><span><b>Defender</b> · Warden 2</span><span class="good">Fit 84</span></div><div>Slows drift across the fleet by 40%. Handles incident response <span class="good">✓</span></div></div>
+            <div>Why: operating in a slot with autonomy 82 against corrigibility 51; +290 a week at 50% oversight.</div>
+            <div class="slot"><div class="head"><span><b>Defender</b> · Warden 2</span><span class="good">Fit 84</span></div><div>Mitigates the threat by 14 a week on 8 CU. Sets its own compute limit each week <span class="good">✓</span></div></div>
             <div class="cost"><b>Options</b>
-              <div class="line"><span>Raise oversight to 20 research points / week</span><span>slows drift, costs output</span></div>
-              <div class="line"><span>Take offline and restore</span><span class="warn-t">needs a clean evaluated version</span></div>
-              <div class="line"><span>Train a successor with a stronger charter</span><span>about 9 weeks</span></div>
+              <div class="line"><span>Raise oversight to 100%</span><span>stress ×0.5 instead of ×0.75; costs review staff</span></div>
+              <div class="line"><span>Take offline and restore</span><span class="warn-t">$3,400 · 2 weeks offline · needs a current audit</span></div>
+              <div class="line"><span>Train a successor with a Guardian charter</span><span>about 9 weeks</span></div>
               <div class="btns"><span class="btn">Raise oversight</span><span class="btn primary">Train a successor</span></div>
             </div>
           </div>
         </div>
       </div>
     </div></div>
-    <figcaption>Containment is a consequence of how models were designed and where they were put to work, and its remedy is another design decision.</figcaption>
+    <figcaption>Containment (release 1.4) is a consequence of how models were designed and where they were put to work, and its remedy is another design decision. Corruption is stored with the world state; Fleet reads it.</figcaption>
   </figure>
 
   <figure class="shot" style="margin:0">
@@ -397,7 +438,7 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
 <section id="acts">
   <span class="eyebrow">Campaign shape</span>
   <h2>Six acts, each at a higher altitude</h2>
-  <p>The first two acts are the game as it is today. Each later act arrives as a chapter with a guided first run and raises the home scene one level. The six stations keep their meaning at every scale.</p>
+  <p>The first two acts are the game as it is today plus releases 1.1 and 1.2. Each later act arrives as a chapter with a guided first run and raises the home scene one level. The six stations keep their meaning at every scale. The three existing endings become company goals; a Classic length option keeps today's shorter game.</p>
   <div class="acts" id="actlist"></div>
 </section>
 
@@ -405,16 +446,36 @@ table.plain th { font-family: var(--font-mono); font-size: 11px; text-transform:
   <span class="eyebrow">Build order</span>
   <h2>The spine first, then content on a known pattern</h2>
   <div class="wide"><table class="plain">
-    <tr><th>Release</th><th>Contents</th></tr>
-    <tr><td>1.1</td><td>Slot framework, Fleet, finance (loans, equity, dividends), public trust and incidents, rivals under the cash-crisis rules</td></tr>
-    <tr><td>1.2</td><td>Research eras 2–3, trials, patents</td></tr>
-    <tr><td>1.3</td><td>Industry: owned fabs, energy market, reliability, cloud sales, robots</td></tr>
-    <tr><td>1.4</td><td>Governance: governments, certification, containment, factions, rival intelligence</td></tr>
-    <tr><td>1.5</td><td>Supply chain, planetary network, megaprojects, eras 4–6</td></tr>
-    <tr><td>1.6</td><td>World crises and the Machine War branch</td></tr>
-    <tr><td>1.7</td><td>Space, era 7, singularity paths and endings</td></tr>
+    <thead><tr><th>Release</th><th>Contents</th><th>Slots</th><th>Note</th></tr></thead>
+    <tbody>
+    <tr><td class="rel">1.1</td><td>Slot framework, Fleet, shared screen and slot card; loans, equity, dividends; public trust and four incident types; rivals under the cash-crisis rules; stop-rule registry; automation hook</td><td>4</td><td>Assumes the 1.0 fresh start (open)</td></tr>
+    <tr><td class="rel">1.2</td><td>Research eras 2–3, frontier capability suite, era gates, trials, patents and licences</td><td>Upgrades 1</td><td>Maps all 250 technologies; ships 31; defers 179 to 1.3, 1.5 and 1.7</td></tr>
+    <tr><td class="rel">1.3</td><td>Chip and model fit, owned fabs, energy market, reliability, world regions and campus sites, cloud sales, sandbox runs, robots</td><td>6</td><td>Owns the sandbox mechanism; defines Acts II and III</td></tr>
+    <tr><td class="rel">1.4</td><td>World workspace, governance profile and audit, governments and law, certification, tenders, consortiums, containment, factions, collective defence, rival intelligence</td><td>4</td><td>Adds the hosting gate; phone bar becomes one row</td></tr>
+    <tr><td class="rel">1.5</td><td>Materials, extraction, freight, suppliers and holdings, planetary network, megaprojects, four sandbox environments</td><td>3</td><td>Research eras 4–6 may move to their own release</td></tr>
+    <tr><td class="rel">1.6</td><td>Crisis fronts and stability; the Machine War branch</td><td>2</td><td>Envoy from 1.4 negotiates</td></tr>
+    <tr><td class="rel">1.7</td><td>Space, singularity paths, endings and the fleet verdict, campaign length</td><td>4</td><td>Era 7 has no owner yet</td></tr>
+    </tbody>
   </table></div>
-  <p class="note">Each release ships one chapter, at least two slots, stop rules for Next decision, rival parity for what it adds, and a scripted long-campaign test with size and speed budgets. The full written design is in <code>docs/EXPANSION_DESIGN.md</code> on the branch.</p>
+  <p class="note">Each release ships one chapter, at least one slot added or upgraded, stop rules for Next decision, rival parity for what it adds (or a recorded gap), and a scripted long-campaign test with size and speed budgets. The full written design is in <code>docs/EXPANSION_DESIGN.md</code>; the release specifications are in <code>docs/expansion/</code>.</p>
+</section>
+
+<section id="decisions">
+  <span class="eyebrow">Before building</span>
+  <h2>Decide these first</h2>
+  <p>The ten decisions that shape the most releases and cost the most to reverse. All 106, with options and costs, are in <code>docs/expansion/DECISIONS.md</code>. "Adopted" means the design already follows the recommendation, pending the author's confirmation.</p>
+  <ol class="decisions">
+    <li><div class="dh"><b>One money conversion</b><span class="status adopted">adopted</span></div><code>X-01</code><p>1 Standalone dollar = 100 cents for prices and upkeep; one ladder factor per act (II ×1, III ×1, IV ×1, V ×¼, VI ×10) so a Mars settlement costs about one orbital port.</p></li>
+    <li><div class="dh"><b>One slot schema</b><span class="status adopted">adopted</span></div><code>X-02</code><p>1.1's schema plus scope, a list of evidence gates (report, sandbox, certification), planning and governance statistics as weights, and an operating flag.</p></li>
+    <li><div class="dh"><b>How saves cross releases</b><span class="status open">open</span></div><code>X-09</code><p>One migrations table with a step per release, unless 1.0 never reaches players before 1.1.</p></li>
+    <li><div class="dh"><b>Common model statistics</b><span class="status adopted">adopted</span></div><code>X-05</code><p>1.4's governance profile (forecast, audit, effective after corruption) for 1.4–1.7; corruption stored with the world state.</p></li>
+    <li><div class="dh"><b>Who builds research eras 4–7</b><span class="status open">open</span></div><code>X-04</code><p>A separate research release after 1.5, with era 7 given a named owner.</p></li>
+    <li><div class="dh"><b>Who owns sandboxes</b><span class="status adopted">adopted</span></div><code>X-03</code><p>Release 1.3, with the factory environment; 1.5 adds four environments, 1.7 uses orbital.</p></li>
+    <li><div class="dh"><b>What opens Act III</b><span class="status open">open</span></div><code>X-07</code><p>13 profitable weeks in a row (1.3) or any one company goal (1.7). The specs disagree.</p></li>
+    <li><div class="dh"><b>How incidents are drawn</b><span class="status open">open</span></div><code>R1-Q2</code><p>A seeded weekly draw that cannot be re-rolled, with the expected rate shown everywhere.</p></li>
+    <li><div class="dh"><b>How rival behaviour grows</b><span class="status adopted">adopted</span></div><code>X-06</code><p>An ordered list of rival plan steps; each release registers its own; all go through the same command checks.</p></li>
+    <li><div class="dh"><b>Energy for war production</b><span class="status open">open</span></div><code>X-08</code><p>Energy stays priced, not rationed, as in 1.3; war production pays for its energy at the weekly index.</p></li>
+  </ol>
 </section>
 </div>
 
@@ -426,38 +487,64 @@ const ROLES = [
   { id: 'cons', name: 'Consequence', color: 'var(--cons)', text: 'What deploying a model causes.', systems: ['trust', 'containment', 'war', 'singularity'] },
 ];
 const SYSTEMS = {
-  research: { name: 'Research eras, trials, patents', act: 'Acts II–VI', reads: 'Science and planning dimensions. A trial result belongs to the exact version tested.', slots: 'Research assistant', gate: 'An era opens with a qualified frontier report on a model sized for that era, plus that era\'s hardware tier.', back: 'New architectures, design caps and evaluation suites.', where: 'Research → Discoveries by era, Challenges, Patents & licensing, Consortiums' },
-  chips: { name: 'Chips and fabs', act: 'Act III', reads: 'A model\'s precision, context and expert count must fit the chip it runs on. The Standalone has no such link.', slots: 'Design co-pilot · Yield controller', gate: 'Factory automation needs a qualified factory sandbox run.', back: 'Chips set the training budget and the cost of serving.', where: 'Infrastructure → Chips & fabs' },
-  energy: { name: 'Energy and reliability', act: 'Act III', reads: 'Forecasting and tool skills.', slots: 'Grid dispatcher · Maintenance planner', gate: 'None.', back: 'Energy price and uptime decide what a training run costs and whether it finishes.', where: 'Infrastructure → Energy, Hardware → Reliability' },
-  supply: { name: 'Supply chain', act: 'Acts III–V', reads: 'Planning and reliability dimensions.', slots: 'Site operator · Freight router', gate: 'Autonomous operation needs a qualified extraction or logistics sandbox run.', back: 'Materials gate fabs and megaprojects; operations produce logs for training.', where: 'Infrastructure → Supply chain; holdings in Company → Finance' },
-  finance: { name: 'Finance', act: 'Act II', reads: 'Published evaluation evidence and product margin set the terms you are offered.', slots: 'None at first', gate: 'An equity round needs a published report; a loan needs positive margin.', back: 'The training budget, and covenants that limit risk-taking.', where: 'Company → Finance' },
-  agents: { name: 'Agents, sandboxes, robots', act: 'Acts III–IV', reads: 'Frontier dimensions and the charter. The agent is the model.', slots: 'The agent itself', gate: 'Sandbox qualification: useful outcomes with no violations.', back: 'Reviewed sandbox data, improved candidates, robot productivity.', where: 'Models → Sandboxes & trials; Market → Offers' },
-  governments: { name: 'Governments and law', act: 'Act IV', reads: 'Alignment, robustness and protected status.', slots: 'Policy analyst', gate: 'Certification tiers per jurisdiction.', back: 'Law thresholds become charter requirements; consortiums add research.', where: 'World → Governments & law; Market → Contracts & tenders' },
-  sites: { name: 'Sites, regions, selling compute', act: 'Act III', reads: 'Serving cost per region and latency fit.', slots: 'Capacity planner', gate: 'Hosting in a region needs certification there.', back: 'Regional demand data.', where: 'Infrastructure → Sites & regions; Market → Cloud & API sales' },
-  planetary: { name: 'Planetary network, megaprojects', act: 'Act V', reads: 'Long-horizon planning and serving at scale.', slots: 'Project director', gate: 'A named sandbox environment per megaproject.', back: 'Planetary compute and science feed training.', where: 'World → Map' },
-  space: { name: 'Space', act: 'Act VI', reads: 'Autonomy under communication delay; reliability.', slots: 'Mission autonomy', gate: 'Orbital sandbox.', back: 'Off-world compute and data.', where: 'World → Space' },
-  trust: { name: 'Public trust and incidents', act: 'Act II', reads: 'Behaviour profile multiplied by how sensitive each product is.', slots: 'Support agent · Service monitor', gate: 'None.', back: 'Incident cases become evaluation suites and training data.', where: 'Company → Public trust; alerts in Results' },
-  containment: { name: 'Containment and factions', act: 'Act IV', reads: 'Resilience and cognition profiles; corruption.', slots: 'Defender', gate: 'Restoring a model needs a clean evaluated version.', back: 'Corruption forces retraining and safer designs.', where: 'World → Safety & containment' },
-  war: { name: 'World crises and Machine War', act: 'Act V', reads: 'Defender and commander quality, and which model went rogue.', slots: 'Commander · Logistics', gate: 'None.', back: 'War footing changes demand and research priorities.', where: 'World → Crises & war' },
-  singularity: { name: 'Singularity and endings', act: 'Act VI', reads: 'Alignment, containment and autonomy of the commander, and the state of the whole fleet.', slots: 'Commander', gate: 'Eligibility differs for each path.', back: 'Nothing. The ending is a verdict on the fleet you built.', where: 'World → Singularity' },
+  research: { name: 'Research eras, trials, patents', act: 'Acts II–VI', release: '1.2 (eras 4–7 not yet assigned)', reads: 'The frontier report: eight dimensions computed from the exact version. A trial result belongs to the model fingerprint tested.', slots: 'Research assistant, whose cap rises from 20% to 40% with technology auto3', gate: 'Era 2 opens by prerequisites; era 3 with a frontier report averaging 40 on an era-2-sized model plus 64 CU behind fast fabric; eras 4–7 with a qualified report and a hardware tier.', back: 'New design values and modifiers, frozen into new designs.', where: 'Research → Discoveries by era, Patents & licensing, Consortiums; Models → Sandboxes & trials' },
+  chips: { name: 'Chips and fabs', act: 'Act III', release: '1.3', reads: 'A model\'s precision, context window and expert count against the chip. Below 40% fit the chip refuses the model. The Standalone has no such link.', slots: 'Design co-pilot · Yield controller · Fab automation', gate: 'Robots run only under a model with a qualified factory sandbox run of that exact version.', back: 'The chip decides which models are cheap to serve and train.', where: 'Infrastructure → Chips & fabs (Design, Fabs, Licensing)' },
+  energy: { name: 'Energy and reliability', act: 'Act III', release: '1.3', reads: 'Planning, tools and reliability of the slotted models.', slots: 'Grid dispatcher · Maintenance planner', gate: 'An expanded-capabilities report on the exact version for each slot.', back: 'Energy price and uptime decide what a training run costs and whether it finishes. Energy is priced, not rationed.', where: 'Infrastructure → Energy, Hardware → Reliability' },
+  supply: { name: 'Supply chain', act: 'Act V', release: '1.5', reads: 'Planning, tools and reliability of the slotted models.', slots: 'Site operator · Freight router', gate: 'Autonomous extraction needs a qualified extraction run; procurement automation a qualified logistics run.', back: 'Materials gate sites, fabs and megaprojects; operations produce logs for training.', where: 'Infrastructure → Supply chain; holdings in Company → Finance' },
+  finance: { name: 'Finance', act: 'Act II', release: '1.1', reads: 'The best published model\'s capability and public trust set the valuation; trust and unsafe incidents set the loan rate.', slots: 'None', gate: 'An equity round needs a released model that has served paid accounts for 4 weeks; a loan needs positive margin.', back: 'The training budget, and a trust covenant on loans.', where: 'Company → Finance (Loans, Equity & dividends)' },
+  agents: { name: 'Sandboxes, agents, robots', act: 'Acts III–VI', release: '1.3 (environments added in 1.5)', reads: 'A task-weighted skill mix, the environment\'s metric skill and the planning score.', slots: 'Fab automation runs robots; sandbox results gate later slots', gate: 'Qualified: at least 70% useful cases, no violations, control at target. Fixed per model fingerprint, so it cannot be re-rolled.', back: 'Run data exported as datasets, and the evidence later slots require.', where: 'Models → Sandboxes & trials' },
+  governments: { name: 'Governments and law', act: 'Act IV', release: '1.4', reads: 'Effective alignment and robustness after corruption, and protected status.', slots: 'Policy analyst · Intelligence analyst', gate: 'Level 1: alignment 70, robustness 55. Level 2: alignment 90, robustness 65, protected, enhanced monitoring.', back: 'Law levels become pinned objectives in Develop.', where: 'World → Governments & law; Market → Contracts & tenders; Research → Consortiums' },
+  sites: { name: 'Sites, regions, selling compute', act: 'Act III', release: '1.3 (hosting gate 1.4)', reads: 'Serving cost per region, and chip fit for tenant work.', slots: 'Capacity planner', gate: 'From 1.4, hosting needs certification in that jurisdiction.', back: 'Regional demand data.', where: 'Infrastructure → Sites & regions; Market → Cloud & API sales' },
+  planetary: { name: 'Planetary network, megaprojects', act: 'Act V', release: '1.5', reads: 'Long-horizon planning and reliability of the project director.', slots: 'Project director', gate: 'The director\'s exact version holds a qualified planetary run, and an orbital run for orbital megaprojects.', back: 'Planetary compute, science and orbital cargo feed training and space.', where: 'World → Map, World → Megaprojects' },
+  space: { name: 'Space', act: 'Act VI', release: '1.7', reads: 'Autonomy under communication delay; reliability.', slots: 'Mission autonomy', gate: 'A governance audit and a qualified orbital run; Mars also needs an era-7 technology.', back: 'Off-world training compute and observation data.', where: 'World → Space' },
+  trust: { name: 'Public trust and incidents', act: 'Act II', release: '1.1', reads: 'Served behaviour per request (unsafe answers, confident errors, false refusals, reliability) times product sensitivity, less monitor coverage.', slots: 'Support agent · Service monitor', gate: 'None. Exposure starts 4 weeks after the first recurring revenue.', back: 'Investigated incidents become behaviour training data.', where: 'Company → Public trust; alerts in Results' },
+  containment: { name: 'Containment and factions', act: 'Act IV', release: '1.4', reads: 'The effective governance profile and corruption of every exposed model.', slots: 'Defender · Envoy', gate: 'Restoring a model needs a current governance audit.', back: 'Corruption forces retraining; rogue events become integrity datasets.', where: 'World → Safety & containment' },
+  war: { name: 'World crises and Machine War', act: 'Acts IV–V', release: '1.6', reads: 'The commander\'s strategy, autonomy, reasoning and alignment, and which model went rogue.', slots: 'Commander · Logistics · Envoy as negotiator', gate: 'A governance audit for each war slot.', back: 'War demand, defence tenders, war logs, and the outcome release 1.7 reads.', where: 'World → Crises & war' },
+  singularity: { name: 'Singularity and endings', act: 'Act VI', release: '1.7', reads: 'Effective statistics and corruption of the command model, and the whole fleet\'s history.', slots: 'One command model per path', gate: 'Humanity: a protected model with alignment 90. Machine: any audited model. Coexistence: alignment 65 and a calm world.', back: 'Nothing. The ending is a verdict on the fleet you built.', where: 'World → Singularity' },
 };
+const SLOTS = [
+  ['Research assistant', 'Research', '1.1', 'coding 30, reasoning 30, tools 25, documents 15', 'R15 and its rollout', 'Queue the next discovery (50)'],
+  ['Data curator', 'Data', '1.1', 'documents 40, long context 25, reliability 20, tools 15', 'R2A and the deduplication rollout', 'Prepare new datasets (40)'],
+  ['Support agent', 'Products', '1.1', 'conversation 40, calibration 20, helpfulness 15, reliability 15, policy 10', 'Behaviour-cases report; R9A and its rollout', 'Renew business licences (45)'],
+  ['Service monitor', 'Products', '1.1', 'reliability 30, calibration 25, tools 25, reasoning 10, documents 10', 'Behaviour-cases report; R1A', 'Promote canaries (60); investigate incidents (40)'],
+  ['Design co-pilot', 'Chips', '1.3', 'coding 45, reasoning 35, tools 10, reliability 10', 'Expanded-capabilities report', '—'],
+  ['Yield controller (per fab)', 'Fabs', '1.3', 'tools 40, reliability 35, reasoning 25', 'Expanded-capabilities report', 'Queue the next batch (60)'],
+  ['Fab automation (per fab)', 'Fabs', '1.3', 'tools 40, reasoning 25, coding 20, multimodal 15', 'Qualified factory sandbox run', 'Renew the robot program (65)'],
+  ['Grid dispatcher', 'Energy', '1.3', 'planning 40, tools 30, reasoning 20, reliability 10', 'Expanded-capabilities report', 'Renew contracts (60); spot or fixed (70)'],
+  ['Maintenance planner', 'Hardware', '1.3', 'planning 35, reliability 35, tools 30', 'Expanded-capabilities report', 'Schedule overhauls (60)'],
+  ['Capacity planner', 'Sites', '1.3', 'planning 40, tools 30, reasoning 20, documents 10', 'Expanded-capabilities report', 'Cloud tenders (60); spot price (65); allocation (75); continuity, 1.5 (65)'],
+  ['Policy analyst', 'Governments', '1.4', 'reasoning 30, documents 25, alignment 25, long context 20', 'Governance audit', 'Re-certify successors (60); bid on tenders (70)'],
+  ['Defender', 'Containment', '1.4', 'containment 40, alignment 30, strategy 30', 'Governance audit; not compromised', 'Set the defence limit and crisis focus (60)'],
+  ['Envoy', 'Factions', '1.4', 'alignment 35, strategy 25, conversation 25, integrity 15', 'Governance audit', 'Keep channels open, propose accords (50)'],
+  ['Intelligence analyst', 'Market', '1.4', 'reasoning 35, documents 30, long context 20, tools 15', 'Expanded-capabilities report', 'Bid estimates on your tenders (50)'],
+  ['Site operator (per region)', 'Supply', '1.5', 'tools 35, reliability 35, planning 30', 'Qualified extraction run', 'Mine and refinery rates (60)'],
+  ['Freight router', 'Supply', '1.5', 'planning 40, tools 30, reasoning 20, reliability 10', 'Qualified logistics run', 'Reorder points (60); routing (65); supplier renewals (70)'],
+  ['Project director', 'Megaprojects', '1.5', 'planning 45, reasoning 25, long context 15, reliability 15', 'Qualified planetary run (+ orbital)', 'Queue the next construction (65)'],
+  ['Commander', 'War', '1.6', 'strategy 40, autonomy 25, reasoning 20, alignment 15', 'Governance audit', 'Theatre postures (70)'],
+  ['Logistics', 'War', '1.6', 'planning 35, tools 30, reliability 20, autonomy 15', 'Governance audit', 'Production (60); civic relief (50)'],
+  ['Mission autonomy', 'Space', '1.7', 'autonomy 40, reliability 30, tools 15, robustness 15', 'Governance audit and a qualified orbital run', 'Resupply and build (65); local logistics (70)'],
+  ['Command model · Humanity', 'Singularity', '1.7', 'containment 65, alignment 35', 'Governance audit; path eligibility', '—'],
+  ['Command model · Machine', 'Singularity', '1.7', 'autonomy 60, strategy 40', 'Governance audit; path eligibility', '—'],
+  ['Command model · Coexistence', 'Singularity', '1.7', 'strategy 50, alignment 25, integrity 25', 'Governance audit; path eligibility', '—'],
+];
 const NAV = [
   { label: 'Studio', id: 'studio', items: ['Scene for the current act', 'Next move', 'Pinned work', '+Cash-crisis banner'] },
-  { label: 'Models', id: 'projects', items: ['Develop', 'Models & evaluations', 'Datasets', 'Compare', 'Work queue', '+Fleet', '+Sandboxes & trials'] },
-  { label: 'Research', id: 'research', items: ['Discoveries', '+Eras 2–7', 'Programs', 'Challenges', 'Applications', '+Patents & licensing', '+Consortiums', 'Synthetic data'] },
-  { label: 'Market', id: 'products', items: ['Offers', 'Customers & briefs', '+Contracts & tenders', 'Release desk', '+Cloud & API sales', 'Market & rivals', '+Rival intelligence'] },
-  { label: 'Infrastructure', id: 'operations', items: ['Team', 'Capacity', 'Hardware', '+Reliability', 'Sites & regions', '+Energy', 'Chips & fabs', '+Supply chain'] },
-  { label: 'Company', id: 'company', items: ['Finance ledger', '+Loans, equity, dividends', '+Holdings', '+Public trust', 'Journal', 'Chapters & ambitions'] },
-  { label: 'World', id: 'world', isNew: true, items: ['+Map', '+Governments & law', '+Safety & containment', '+Crises & war', '+Space', '+Singularity'] },
+  { label: 'Models', id: 'projects', items: ['Develop', 'Models & evaluations', 'Datasets', 'Compare', 'Work queue', '+Fleet · 1.1', '+Sandboxes & trials · 1.2–1.3'] },
+  { label: 'Research', id: 'research', items: ['Discoveries', '+Eras 2–7 · 1.2', 'Programs', 'Challenges', 'Applications', '+Patents & licensing · 1.2', '+Consortiums · 1.4', 'Synthetic data'] },
+  { label: 'Market', id: 'products', items: ['Offers', 'Customers & briefs', '+Contracts & tenders · 1.4', 'Release desk', '+Cloud & API sales · 1.3', 'Market & rivals', '+Intelligence · 1.4'] },
+  { label: 'Infrastructure', id: 'operations', items: ['Team', 'Capacity', 'Hardware', '+Reliability · 1.3', 'Sites & regions', '+Energy · 1.3', 'Chips & fabs', '+Fabs, licensing · 1.3', '+Supply chain · 1.5'] },
+  { label: 'Company', id: 'company', items: ['Finance ledger', '+Loans, equity, dividends · 1.1', '+Holdings · 1.5', '+Public trust · 1.1', 'Journal', 'Chapters & company goals'] },
+  { label: 'World', id: 'world', isNew: true, items: ['+Map · 1.4', '+Governments & law · 1.4', '+Safety & containment · 1.4', '+Megaprojects · 1.5', '+Crises & war · 1.6', '+Space · 1.7', '+Singularity · 1.7'] },
 ];
 const ACTS = [
-  { n: 'I', name: 'Lab', scene: 'Garage', arrives: 'Data, training, evaluation, first product', exists: true },
-  { n: 'II', name: 'Company', scene: 'Studio', arrives: 'Portfolio, team, finance, public trust, research eras 2–3, first slots', exists: true },
-  { n: 'III', name: 'Industry', scene: 'Campus', arrives: 'Chips and fabs, energy, reliability, regions, cloud sales, robots' },
-  { n: 'IV', name: 'Governance', scene: 'Region map', arrives: 'Governments, certification, containment, factions, rival intelligence' },
-  { n: 'V', name: 'Planet', scene: 'Planet view', arrives: 'Supply ownership, planetary network, megaprojects, world crises' },
-  { n: 'VI', name: 'Frontier', scene: 'Orbit view', arrives: 'Space, singularity paths, endings' },
+  { n: 'I', name: 'Lab', scene: 'Garage', arrives: 'Data, training, evaluation, first product', ends: 'First sale', exists: true },
+  { n: 'II', name: 'Company', scene: 'Studio', release: '1.1, 1.2', arrives: 'Fleet and first slots, finance, public trust, research eras 2–3, trials, patents', ends: 'Open: 13 profitable weeks, or any company goal' },
+  { n: 'III', name: 'Industry', scene: 'Campus', release: '1.3', arrives: 'Chip fit, owned fabs, energy, reliability, world regions, cloud sales, sandboxes, robots', ends: 'A campus and two industry slots beating parity for 4 weeks' },
+  { n: 'IV', name: 'Governance', scene: 'Region map', release: '1.4', arrives: 'Governance profile, certification, tenders, containment, factions, rival intelligence', ends: 'Certified in two jurisdictions, corruption under 50, for 4 weeks' },
+  { n: 'V', name: 'Planet', scene: 'Planet view', release: '1.5, 1.6', arrives: 'Supply chain, planetary network, megaprojects, crisis fronts', ends: 'A megaproject completed' },
+  { n: 'VI', name: 'Frontier', scene: 'Orbit view', release: '1.7', arrives: 'Space, singularity paths, endings', ends: 'An ending' },
 ];
+const RELEASES = ['All', '1.1', '1.3', '1.4', '1.5', '1.6', '1.7'];
 const el = (tag, attrs = {}, ...children) => { const node = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') node.className = v; else if (k === 'text') node.textContent = v; else node.setAttribute(k, v); } node.append(...children); return node; };
 
 let selected = 'chips';
@@ -475,7 +562,7 @@ function drawSpine() {
     roles.append(card);
   }
   const system = SYSTEMS[selected], role = ROLES.find(item => item.systems.includes(selected));
-  const title = el('div', {}, el('span', { class: 'eyebrow', text: role.name + ' · ' + system.act }), el('h3', { text: system.name }), el('p', { class: 'note', text: 'In the interface: ' + system.where }));
+  const title = el('div', {}, el('span', { class: 'eyebrow', text: role.name + ' · ' + system.act + ' · release ' + system.release }), el('h3', { text: system.name }), el('p', { class: 'note', text: 'In the interface: ' + system.where }));
   title.style.display = 'flex'; title.style.flexDirection = 'column'; title.style.gap = '6px';
   const list = el('dl', {});
   for (const [label, value] of [['Reads', system.reads], ['Slots', system.slots], ['Evidence gate', system.gate], ['Gives back', system.back]]) list.append(el('dt', { text: label }), el('dd', { text: value }));
@@ -491,7 +578,21 @@ function drawNav() {
 }
 function drawActs() {
   const list = document.getElementById('actlist');
-  for (const act of ACTS) list.append(el('div', { class: 'actcard' + (act.exists ? ' exists' : '') }, el('span', { class: 'n', text: 'Act ' + act.n + (act.exists ? ' · exists today' : '') }), el('h3', { text: act.name }), el('span', { class: 'scene', text: act.scene }), el('span', { text: act.arrives })));
+  for (const act of ACTS) list.append(el('div', { class: 'actcard' + (act.exists ? ' exists' : '') }, el('span', { class: 'n', text: 'Act ' + act.n + (act.exists ? ' · exists today' : ' · release ' + act.release) }), el('h3', { text: act.name }), el('span', { class: 'scene', text: act.scene }), el('span', { text: act.arrives }), el('span', { class: 'ends', text: 'Ends: ' + act.ends })));
 }
-drawSpine(); drawNav(); drawActs();
+let release = 'All';
+function drawSlots() {
+  const filter = document.getElementById('slotfilter'); filter.replaceChildren();
+  for (const id of RELEASES) {
+    const button = el('button', { type: 'button', 'aria-pressed': String(id === release), text: id === 'All' ? 'All releases' : 'Release ' + id });
+    button.addEventListener('click', () => { release = id; drawSlots(); });
+    filter.append(button);
+  }
+  const rows = document.getElementById('slotrows'); rows.replaceChildren();
+  for (const [name, system, rel, weights, gate, automates] of SLOTS) {
+    if (release !== 'All' && rel !== release) continue;
+    rows.append(el('tr', {}, el('td', { text: name }), el('td', { 'data-label': 'System', text: system }), el('td', { class: 'rel', 'data-label': 'Release', text: rel }), el('td', { 'data-label': 'Weights', text: weights }), el('td', { 'data-label': 'Gate', text: gate }), el('td', { 'data-label': 'Automates', text: automates })));
+  }
+}
+drawSpine(); drawNav(); drawActs(); drawSlots();
 </script>
