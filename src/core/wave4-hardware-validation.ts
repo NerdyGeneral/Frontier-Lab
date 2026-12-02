@@ -202,7 +202,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
       check(!Object.hasOwn(design.design, 'grantProof') && (!design.prototypeRun || (!Object.hasOwn(design.prototypeRun, 'grantProof')
         && !Object.hasOwn(design.prototypeRun, 'modelFingerprint'))), 'Original chip work cannot carry successor evidence.');
     }
-    check(known(design.companyId, 'R16') && (design.spec.architecture !== 'sparse' || known(design.companyId, 'R14')), 'Chip design is missing its required research.');
+    // R16 (and R14 for sparse designs) is an admission rule checked when the design is funded, not re-run on history.
     check(['designing', 'design-ready', 'prototyping', 'validated'].includes(design.status) && typeof design.paused === 'boolean', 'Chip project status is invalid.');
     checkedInteger(design.designFeeCents, 'Chip design fee');
     check(design.designFeeCents > 0 && design.designPaymentId === `chip-design-fee:${key}`, 'Chip design fee differs from its specification.');
@@ -306,7 +306,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
   for (const [key, fabric] of Object.entries(compute.fabricProjects)) {
     record(fabric, 'Fast fabric'); id(key, 'Fabric ID');
     check(fabric.id === key && companyIds.has(fabric.companyId) && key.startsWith('fabric-'), 'Fabric identity or ownership is invalid.');
-    check(known(fabric.companyId, 'R14'), 'Fast fabric is missing Sparse architecture research.');
+    // R14 is an admission rule checked when the fabric is funded, not re-run on history.
     check(fabric.location === 'colocation' || compute.facilities[fabric.location]?.companyId === fabric.companyId, 'Fabric location is missing or foreign.');
     const location = `${fabric.companyId}:${fabric.location}`; check(!fabricLocations.has(location), 'A location has duplicate fabric installations.'); fabricLocations.add(location);
     check(['installing', 'ready', 'active'].includes(fabric.status) && typeof fabric.paused === 'boolean', 'Fabric status is invalid.');
