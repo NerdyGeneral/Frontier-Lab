@@ -17,7 +17,7 @@ import type { ModelRuntimeVariant, Wave4ResearchCommand } from './wave4-research
 import type { Wave4CampaignFields } from './wave4-campaign';
 import type { PlannerTrait } from './wave7-agents';
 import type { SharedAdapterMemory } from './wave7-adapters';
-import type { ModelPolicy } from './wave11-policy';
+import type { ModelPolicy, ModelPolicyFields } from './wave11-policy';
 import type { FacilityRetrofitCommand, FacilityRetrofitSliceFields } from './wave8-retrofits';
 import type { RackRelocationCommand, RackRelocationSliceFields } from './wave8-relocation';
 import type { Wave8ComputeCostFields } from './wave8-costs';
@@ -117,7 +117,7 @@ export interface LedgerEntry extends LedgerFact { paidCents: MoneyCents; unpaidC
 export interface CompanySlice extends WorkforceFields { companies: Record<string, CompanyRecord>; ledger: LedgerEntry[]; postedFacts: Record<string, true> }
 export interface ComputeFleet extends ComputeWave1Fields, ComputeInfrastructureFields { companyId: string; cloudCU: ResourceUnits; ownedCU: ResourceUnits; memoryMU: ResourceUnits; occupiedMemoryMU: ResourceUnits; allocation: Allocation; lastWork: Allocation; reservedCU: ResourceUnits; deliveredEquipmentIds: string[]; inventory: Record<string, { cu: number; memoryMU: number; arrivedWeek: number }> }
 export interface ComputeSlice extends Wave28FacilityFields, InfrastructureSliceFields, Wave4HardwareFields, FacilityRetrofitSliceFields, RackRelocationSliceFields, Wave8ComputeCostFields { fleets: Record<string, ComputeFleet> }
-export interface ModelVersion extends ModelWave1Fields { modelDesign?: import('./model-design').ModelDesignReceipt; advancedCapabilities?: AdvancedScores; id: string; name: string; companyId: string; family: import('./model-design').ModelFamily; architecture: 'dense' | 'sparse'; status: 'checkpoint' | 'evaluated' | 'released'; capabilityBps: { conversation: number; documents: number; coding: number; tools: number }; reliabilityBps: number; residentMU: number; source: string; behavior?: ModelBehavior; foundationAnchor?: CapabilityScores; scenarioStart?: boolean; runtimeVariant?: ModelRuntimeVariant; planner?: PlannerTrait; policy?: ModelPolicy;
+export interface ModelVersion extends ModelWave1Fields, ModelPolicyFields { modelDesign?: import('./model-design').ModelDesignReceipt; advancedCapabilities?: AdvancedScores; id: string; name: string; companyId: string; family: import('./model-design').ModelFamily; architecture: 'dense' | 'sparse'; status: 'checkpoint' | 'evaluated' | 'released'; capabilityBps: { conversation: number; documents: number; coding: number; tools: number }; reliabilityBps: number; residentMU: number; source: string; behavior?: ModelBehavior; foundationAnchor?: CapabilityScores; scenarioStart?: boolean; runtimeVariant?: ModelRuntimeVariant; planner?: PlannerTrait; policy?: ModelPolicy;
   /** The model's identity, fixed once when the version is created (8 hex characters). Evidence binds to this stored value, so a later formula change never alters it. */
   identityFingerprint: string }
 export interface DataPacket extends DataProvenanceFields { advancedCoverageBps?: AdvancedScores; id: string; name: string; rawUnits: number; readyUnits: number; qualityBps: number; coverageBps: { conversation: number; documents: number; coding: number; tools: number }; rights: { hosted: boolean; weights: boolean; feedback: boolean }; prepared: boolean }

@@ -3,27 +3,26 @@ import type { GameContent, GameState, Rejection } from '../contracts/types';
 import type { EvaluatedReleaseIdentity } from '../contracts/wave27-canary';
 import { canonicalStateHash } from '../core/canonical';
 import { inheritedModelRights } from './model-runtime';
-import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyModelFingerprint, policyReleaseRejection } from './policy-holdouts';
+import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
 
 const reject = (message: string): Rejection => ({ code: 'NOT_READY', message });
 
-/** Captured report IDs remain valid when another evaluation is later completed. */
+/** Captured report IDs remain valid when another evaluation is later completed. The model is
+ * compared by its stored identity and the policy report by the model's stored pointer, so a
+ * formula change never makes a captured release look different. */
 export function evaluatedReleaseIdentityReason(state: Readonly<GameState>, identity: EvaluatedReleaseIdentity,
   content: GameContent = CONTENT, atWeek = state.week): Rejection | undefined {
   const model = state.slices.models.versions[identity.modelId];
   if (!model || model.status === 'checkpoint') return reject('Choose a completed owned model version with paid release evidence.');
-  if (identity.modelFingerprint !== policyModelFingerprint(model)
+  if (identity.modelFingerprint !== model.identityFingerprint
     || identity.runtimeSourceModelId !== (model.runtimeVariant?.sourceModelId ?? null)
     || identity.runtimeFingerprint !== (model.runtimeVariant ? canonicalStateHash(model.runtimeVariant) : null)) return reject('The captured model or runtime identity changed.');
   if (!paidPolicyCapabilityBaseline(state, model, identity.capabilityReportId, atWeek)) return reject('This exact model needs a completed paid capability report before release.');
   const policyReason = policyReleaseRejection(state, model.id); if (policyReason) return policyReason;
   if (model.policy) {
-    // Validate the captured paid report itself. Later evaluations, or canonical
-    // key ordering after reload, cannot silently replace its evidence identity.
-    const scoped: Readonly<GameState> = { ...state, slices: { ...state.slices, models: { ...state.slices.models,
-      reports: Object.fromEntries(Object.entries(state.slices.models.reports).filter(([id, report]) => report.modelId !== model.id
-        || !report.policy || id === identity.policyReportId)) } } };
-    const report = policyHoldoutReport(scoped, model.id);
+    // The captured report must be the model's own paid report. A model has one policy report,
+    // which its stored pointer names, so a later evaluation cannot replace it.
+    const report = policyHoldoutReport(state, model.id);
     if (!report || report.id !== identity.policyReportId || report.week > atWeek) return reject('The captured policy-trained model needs its exact paid policy report.');
   } else if (identity.policyReportId !== null) return reject('An ordinary model cannot invent policy qualification.');
   const rights = inheritedModelRights(state, model.id, content);
@@ -36,7 +35,7 @@ export function getEvaluatedReleaseIdentity(state: Readonly<GameState>, modelId:
   const report = Object.values(state.slices.models.reports).filter(item => paidPolicyCapabilityBaseline(state, model, item.id, atWeek))
     .sort((a, b) => a.week - b.week || a.id.localeCompare(b.id))[0];
   if (!report) return null;
-  const identity: EvaluatedReleaseIdentity = { modelId, modelFingerprint: policyModelFingerprint(model), capabilityReportId: report.id,
+  const identity: EvaluatedReleaseIdentity = { modelId, modelFingerprint: model.identityFingerprint, capabilityReportId: report.id,
     policyReportId: model.policy ? policyHoldoutReport(state, modelId)?.id ?? null : null,
     runtimeSourceModelId: model.runtimeVariant?.sourceModelId ?? null,
     runtimeFingerprint: model.runtimeVariant ? canonicalStateHash(model.runtimeVariant) : null,

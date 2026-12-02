@@ -239,7 +239,9 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
     if (Object.values(models.reports).some(report => report.modelId === model.id && (report.suiteId ?? BASIC_SUITE) === suiteId)) throw new Error('This model already has this held-out report.');
     const report = createEvaluationReport(model, run.id, suiteId, ctx, content, run.holdout, run.policy, run.challenge, run.workload); models.reports[report.id] = report;
     // A behavior-only report never removes an existing capability release report.
-    if (suiteId !== 'independent-holdouts-1' && suiteId !== 'policy-boundaries-1' && !isModelChallengeSuite(suiteId) && !isWorkloadEvaluationSuite(suiteId)) models.versions[model.id] = { ...model, status: model.status === 'released' ? 'released' : 'evaluated', evaluationReportId: suiteId === 'behavior-cases-1' && model.evaluationReportId ? model.evaluationReportId : report.id };
+    // The model keeps a pointer to its paid policy report; commercial gates read that report.
+    if (report.policy) models.versions[model.id] = { ...model, policyReportId: report.id };
+    else if (suiteId !== 'independent-holdouts-1' && !isModelChallengeSuite(suiteId) && !isWorkloadEvaluationSuite(suiteId)) models.versions[model.id] = { ...model, status: model.status === 'released' ? 'released' : 'evaluated', evaluationReportId: suiteId === 'behavior-cases-1' && model.evaluationReportId ? model.evaluationReportId : report.id };
     run.status = 'complete'; run.completedWeek = ctx.week; run.reportId = report.id; run.lastBottleneck = '';
     messages.push({ companyId: run.companyId, category: 'project', message: report.workload
       ? `${model.name} workload-slice report saved: eight slices with 40 cases each. Routing scores reserve two useful cases per slice; this is not a confidence interval. Capability release evidence and model weights are unchanged.`
