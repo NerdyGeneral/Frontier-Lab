@@ -111,6 +111,17 @@ export function getSiteEnvelope(state: Readonly<GameState>, facilityId: string, 
   return { powerDemand, coolingDemand, powerLimit, coolingLimit, powerCoverage, coolingCoverage };
 }
 
+/** Names the limit that binds a pool: the lowest of staff, power and cooling coverage, or
+ * an empty string when none is below 100%. On a tie, staff is named before power and power
+ * before cooling. */
+export function bindingLimitMessage(staffCoverage: number, powerCoverage: number, coolingCoverage: number, capacityCU: number): string {
+  const tightest = Math.min(staffCoverage, powerCoverage, coolingCoverage);
+  if (tightest >= RESOURCE_SCALE) return '';
+  if (staffCoverage === tightest) return `Infrastructure staff coverage limits this pool to ${formatUnits(capacityCU)} CU.`;
+  if (powerCoverage === tightest) return 'The site power envelope limits active capacity. Park equipment or use another site.';
+  return 'The site cooling envelope limits active capacity. Park equipment or use another site.';
+}
+
 /** A job must fit one connected pool; cloud, sites and hardware classes do not lend memory to each other. */
 export function getComputePools(
   state: Readonly<GameState>, companyId = state.playerCompanyId, content: GameContent = CONTENT,
@@ -151,12 +162,9 @@ export function getComputePools(
     const largestRackCU = Math.max(0, ...live.map(rack => getRackCapacity(rack, content)));
     const capacityCU = mulDiv(liveCU, availability, RESOURCE_SCALE);
     const memoryMU = mulDiv(capacityCU, hardware.memoryMUPerCU, RESOURCE_SCALE);
-    let bottleneck = '';
-    if (!commissioned) bottleneck = 'Waiting for site commissioning.';
-    else if (!liveRacks) bottleneck = 'All racks in this pool are parked; installed upkeep continues.';
-    else if (staffCoverage < RESOURCE_SCALE) bottleneck = `Infrastructure staff coverage limits this pool to ${formatUnits(capacityCU)} CU.`;
-    else if (envelope.powerCoverage < RESOURCE_SCALE) bottleneck = 'The site power envelope limits active capacity. Park equipment or use another site.';
-    else if (envelope.coolingCoverage < RESOURCE_SCALE) bottleneck = 'The site cooling envelope limits active capacity. Park equipment or use another site.';
+    const bottleneck = !commissioned ? 'Waiting for site commissioning.'
+      : !liveRacks ? 'All racks in this pool are parked; installed upkeep continues.'
+        : bindingLimitMessage(staffCoverage, envelope.powerCoverage, envelope.coolingCoverage, capacityCU);
     pools.push({
       id, companyId, name: `${hardware.name} · ${site?.name ?? 'Colocation'}`, ownership: 'owned', location: first.location, hardwareId: first.hardwareId,
       nominalCU: racks.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack, content)), 0), capacityCU, memoryMU, rackCount: liveRacks,
