@@ -67,17 +67,15 @@ test('W0-C01: opening catalog and initial state preserve the authored values', (
 });
 
 test('W0-C02: catalog retains existing programs and adds measured workload research alongside customization and AI systems', () => {
-  const parents = CONTENT.research.filter((item) => !item.parentId && item.id.startsWith('R'));
-  const children = CONTENT.research.filter((item) => item.parentId);
-  assert.equal(parents.length, 16);
-  assert.equal(children.length, 15);
-  assert.deepEqual(CONTENT.research.filter(item => item.id.startsWith('S')).map(item => item.id).sort(), ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']);
-  assert.equal(CONTENT.research.length, 70); // 68 before the training studio's T1 and T6
-  assert.deepEqual(CONTENT.research.filter(item => item.id.startsWith('M')).map(item => item.id), ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'M13']);
-  assert.deepEqual(children.map((item) => item.id).sort(), [
-    'R1A', 'R1B', 'R2A', 'R3B', 'R4B', 'R4C', 'R5A', 'R6A', 'R7A', 'R8A', 'R8B', 'R9A', 'R10A', 'R11A', 'R12A',
-  ].sort());
-  assert.deepEqual(CONTENT.research.filter(item => item.implemented).map(item => item.id).sort(), ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','R13','R14','R15','R16','R1A','R1B','R2A','R3B','R5A','R6A','R7A','R8A','R8B','R12A','R4B','R4C','R9A','R10A','R11A','S1','S2','S3','S4','S5','S6','D1','D2','D3','D4','D5','D6','M1','M2','M3','M4','M5','M6','M7','M8','M9','M10','M11','M12','M13','A1','A2','A3','A4','A5','A6','A7','A8','A9','A10','A11','A12','T1','T6'].sort());
+  // The programs the engine names are all present and implemented. Content may add more,
+  // so this checks the required programs rather than a fixed count.
+  const ids = CONTENT.research.map(item => item.id), byId = new Map(CONTENT.research.map(item => [item.id, item]));
+  assert.equal(new Set(ids).size, ids.length);
+  const roots = ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','R13','R14','R15','R16','S1','S2','S3','S4','S5','S6','D1','D2','D3','D4','D5','D6',
+    'M1','M2','M3','M4','M5','M6','M7','M8','M9','M10','M11','M12','M13','A1','A2','A3','A4','A5','A6','A7','A8','A9','A10','A11','A12','T1','T6'];
+  const children: Record<string, string> = { R1A: 'R1', R1B: 'R1', R2A: 'R2', R3B: 'R3', R4B: 'R4', R4C: 'R4', R5A: 'R5', R6A: 'R6', R7A: 'R7', R8A: 'R8', R8B: 'R8', R9A: 'R9', R10A: 'R10', R11A: 'R11', R12A: 'R12' };
+  for (const id of roots) assert.ok(byId.get(id)?.implemented && byId.get(id)!.parentId === undefined, id);
+  for (const [id, parent] of Object.entries(children)) assert.ok(byId.get(id)?.implemented && byId.get(id)!.parentId === parent, id);
   assert.equal(CONTENT.staff.find((item) => item.id === 'hardware')?.availableOnResearchEntry, 'R16');
 });
 

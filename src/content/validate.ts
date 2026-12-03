@@ -6,13 +6,20 @@ import type { GameContent } from '../contracts/types';
 
 type RecordValue = Record<string, unknown>;
 const RESOURCE_SCALE = 1_000_000_000;
-const ROLES = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
-const HARDWARE_IDS = ['general', 'memory-rich', 'training'];
+// What the engine names directly, so content must keep it. Content may add to each list:
+// a new role, hardware kind, research program or applied branch is accepted when it is
+// well-formed and consistent with the rest of the catalog.
+const REQUIRED_ROLES = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
+const REQUIRED_HARDWARE_IDS = ['general'];
 const CORE_IDS = Array.from({ length: 16 }, (_, index) => `R${index + 1}`);
-const PRIORITY_PARENTS: Readonly<Record<string, string>> = {
+const REQUIRED_PARENTS: Readonly<Record<string, string>> = {
   R1A: 'R1', R1B: 'R1', R2A: 'R2', R3B: 'R3', R4B: 'R4', R4C: 'R4', R5A: 'R5', R6A: 'R6',
   R7A: 'R7', R8A: 'R8', R8B: 'R8', R9A: 'R9', R10A: 'R10', R11A: 'R11', R12A: 'R12',
 };
+const REQUIRED_ROOTS = [...CORE_IDS, 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS, ...STUDIO_RESEARCH_IDS];
+/** Hard bounds on authored lists; not balance numbers. */
+const MAX_FACILITY_STAGES = 16, MAX_CLOCK_SPEEDS = 8, MAX_CLOCK_SPEED = 100;
+const MODEL_FAMILIES = ['edge', 'compact', 'medium', 'large', 'frontier'], MODEL_ARCHITECTURES = ['dense', 'sparse'], MODEL_STATUSES = ['checkpoint', 'evaluated', 'released'];
 
 /**
  * Validates authored content before it can initialize a company.
@@ -85,15 +92,11 @@ export function validateContent(content: GameContent): string[] {
       fail(path, `must be one of ${choices.join(', ')}`);
     }
   };
-  const sameMembers = (actual: readonly string[], expected: readonly string[], path: string) => {
+  const includesAll = (actual: readonly string[], required: readonly string[], path: string) => {
     const actualSet = new Set(actual);
-    for (const expectedId of expected) {
-      if (!actualSet.has(expectedId)) fail(path, `missing ${expectedId}`);
+    for (const requiredId of required) {
+      if (!actualSet.has(requiredId)) fail(path, `missing ${requiredId}`);
     }
-    for (const actualId of actualSet) {
-      if (!expected.includes(actualId)) fail(path, `unexpected ${actualId}`);
-    }
-    if (actual.length !== expected.length) fail(path, `must contain exactly ${expected.length} entries`);
   };
   const registeredIds = new Map<string, string>();
   const register = (value: unknown, path: string): value is string => {
@@ -136,8 +139,9 @@ export function validateContent(content: GameContent): string[] {
   const clock = object(root.clock, 'clock');
   integer(clock.secondsPerWeek, 'clock.secondsPerWeek', 1);
   const speeds = array(clock.speeds, 'clock.speeds');
-  if (speeds.length !== 3 || speeds.some((speed, index) => speed !== [1, 2, 5][index])) {
-    fail('clock.speeds', 'Wave 0 speeds must be [1, 2, 5]');
+  if (speeds.length < 1 || speeds.length > MAX_CLOCK_SPEEDS || speeds.some((speed, index) => typeof speed !== 'number' || !Number.isSafeInteger(speed)
+    || speed < 1 || speed > MAX_CLOCK_SPEED || (index > 0 && speed <= (speeds[index - 1] as number)))) {
+    fail('clock.speeds', `must be 1 to ${MAX_CLOCK_SPEEDS} ascending whole-number speeds from 1 to ${MAX_CLOCK_SPEED}`);
   }
 
   const model = object(root.seedModel, 'seedModel');
@@ -145,9 +149,9 @@ export function validateContent(content: GameContent): string[] {
   text(model.name, 'seedModel.name', 80);
   id(model.companyId, 'seedModel.companyId');
   if (model.companyId !== opening.companyId) fail('seedModel.companyId', 'must reference the opening company');
-  enumValue(model.family, ['compact'], 'seedModel.family');
-  enumValue(model.architecture, ['dense'], 'seedModel.architecture');
-  enumValue(model.status, ['checkpoint'], 'seedModel.status');
+  enumValue(model.family, MODEL_FAMILIES, 'seedModel.family');
+  enumValue(model.architecture, MODEL_ARCHITECTURES, 'seedModel.architecture');
+  enumValue(model.status, MODEL_STATUSES, 'seedModel.status');
   const capabilities = scores(model.capabilityBps, 'seedModel.capabilityBps');
   score(model.reliabilityBps, 'seedModel.reliabilityBps');
   if (integer(model.residentMU, 'seedModel.residentMU', 1)
@@ -219,24 +223,17 @@ export function validateContent(content: GameContent): string[] {
   for (const [index, role] of staff.entries()) {
     const path = `staff[${index}]`;
     if (register(role.id, `${path}.id`)) staffIds.push(role.id);
-    enumValue(role.id, ROLES, `${path}.id`);
     text(role.name, `${path}.name`, 80);
     const salaryValid = integer(role.weeklyCents, `${path}.weeklyCents`, 1);
     const recruitmentValid = integer(role.recruitmentCents, `${path}.recruitmentCents`, 1);
     integer(role.onboardingWeeks, `${path}.onboardingWeeks`, 1);
-    if (salaryValid && recruitmentValid
-      && BigInt(role.recruitmentCents as number) !== BigInt(role.weeklyCents as number) * BigInt(5)) {
-      fail(`${path}.recruitmentCents`, 'must equal five weeks of salary');
+    if (salaryValid && recruitmentValid && (role.recruitmentCents as number) < (role.weeklyCents as number)) {
+      fail(`${path}.recruitmentCents`, 'must be at least one week of salary');
     }
+    // Any role may be research-gated; the gate must name a known program (checked below).
     if (role.availableOnResearchEntry !== undefined) id(role.availableOnResearchEntry, `${path}.availableOnResearchEntry`);
-    if (role.id === 'hardware' && role.availableOnResearchEntry !== 'R16') {
-      fail(`${path}.availableOnResearchEntry`, 'hardware specialists must unlock on entry to R16');
-    }
-    if (role.id !== 'hardware' && role.availableOnResearchEntry !== undefined) {
-      fail(`${path}.availableOnResearchEntry`, 'only hardware specialists are research-gated in the opening catalog');
-    }
   }
-  sameMembers(staffIds, ROLES, 'staff');
+  includesAll(staffIds, REQUIRED_ROLES, 'staff');
 
   const hardware = array(root.hardware, 'hardware').map((value, index) => object(value, `hardware[${index}]`));
   const hardwareIds: string[] = [];
@@ -249,7 +246,7 @@ export function validateContent(content: GameContent): string[] {
     }
     for (const key of ['trainingMultiplier', 'servingMultiplier', 'powerPerCU']) coefficient(item[key], `${path}.${key}`);
   }
-  sameMembers(hardwareIds, HARDWARE_IDS, 'hardware');
+  includesAll(hardwareIds, REQUIRED_HARDWARE_IDS, 'hardware');
   const generalHardware = hardware.find(item => item.id === 'general');
   if (generalHardware) {
     if (opening.rentCentsPerCUWeek !== generalHardware.cloudCentsPerCUWeek) {
@@ -271,7 +268,6 @@ export function validateContent(content: GameContent): string[] {
     return true;
   };
   const rackValid = boundedInfrastructureInteger(infrastructure.rackCU, 'infrastructure.rackCU', 8 * RESOURCE_SCALE);
-  if (rackValid && infrastructure.rackCU !== 8 * RESOURCE_SCALE) fail('infrastructure.rackCU', 'this wave installs whole eight-CU racks');
   boundedInfrastructureInteger(infrastructure.deliveryWeeks, 'infrastructure.deliveryWeeks', 104);
   boundedInfrastructureInteger(infrastructure.installationStaffWeeks, 'infrastructure.installationStaffWeeks', 16 * RESOURCE_SCALE);
   const rackLimitValid = boundedInfrastructureInteger(infrastructure.maxRacksPerCompany, 'infrastructure.maxRacksPerCompany', 64);
@@ -284,16 +280,20 @@ export function validateContent(content: GameContent): string[] {
   }
   const slotsValid = boundedInfrastructureInteger(infrastructure.siteSlotsCU, 'infrastructure.siteSlotsCU', 64 * RESOURCE_SCALE);
   if (slotsValid && rackValid && (infrastructure.siteSlotsCU as number) % (infrastructure.rackCU as number) !== 0) {
-    fail('infrastructure.siteSlotsCU', 'must hold a whole number of eight-CU racks');
+    fail('infrastructure.siteSlotsCU', 'must hold a whole number of racks');
   }
   for (const key of ['sitePowerUnits', 'siteCoolingUnits']) boundedInfrastructureInteger(infrastructure[key], `infrastructure.${key}`, 256 * RESOURCE_SCALE);
   const fabricValid = boundedInfrastructureInteger(infrastructure.crossRackTrainingBps, 'infrastructure.crossRackTrainingBps', 10_000);
-  const stageIds = ['reservation', 'preparation', 'shell', 'power-cooling', 'network-storage', 'acceptance'];
+  // A standard facility is built in one or more sequential stages, each with its own id.
   const stages = array(infrastructure.stages, 'infrastructure.stages');
-  if (stages.length !== stageIds.length) fail('infrastructure.stages', 'must contain the six sequential standard-facility stages');
+  if (stages.length < 1 || stages.length > MAX_FACILITY_STAGES) fail('infrastructure.stages', `must contain 1 to ${MAX_FACILITY_STAGES} sequential standard-facility stages`);
+  const stageIds = new Set<string>();
   for (const [index, value] of stages.entries()) {
     const path = `infrastructure.stages[${index}]`, stage = object(value, path);
-    if (!id(stage.id, `${path}.id`) || stage.id !== stageIds[index]) fail(`${path}.id`, `must be ${stageIds[index] ?? 'a supported standard stage'} in this sequence`);
+    if (id(stage.id, `${path}.id`)) {
+      if (stageIds.has(stage.id)) fail(`${path}.id`, `duplicate stage ${stage.id}`);
+      stageIds.add(stage.id);
+    }
     text(stage.name, `${path}.name`, 80);
     boundedInfrastructureInteger(stage.costCents, `${path}.costCents`, 100_000_000);
     boundedInfrastructureInteger(stage.elapsedWeeks, `${path}.elapsedWeeks`, 104);
@@ -313,7 +313,7 @@ export function validateContent(content: GameContent): string[] {
     }
     if (rackValid && typeof item.purchaseCentsPerCU === 'number' && Number.isSafeInteger(item.purchaseCentsPerCU) && item.purchaseCentsPerCU > 0
       && BigInt(infrastructure.rackCU as number) * BigInt(item.purchaseCentsPerCU) / BigInt(RESOURCE_SCALE) > BigInt(Number.MAX_SAFE_INTEGER)) {
-      fail(`hardware[${index}].purchaseCentsPerCU`, 'an eight-CU rack purchase exceeds safe money precision');
+      fail(`hardware[${index}].purchaseCentsPerCU`, 'a rack purchase exceeds safe money precision');
     }
     if (rackValid && rackLimitValid && typeof item.memoryMUPerCU === 'number' && Number.isSafeInteger(item.memoryMUPerCU) && item.memoryMUPerCU > 0
       && BigInt(infrastructure.rackCU as number) * BigInt(infrastructure.maxRacksPerCompany as number) * BigInt(item.memoryMUPerCU) / BigInt(RESOURCE_SCALE) > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -341,7 +341,7 @@ export function validateContent(content: GameContent): string[] {
     integer(item.workCUw, `${path}.workCUw`, 1);
     coefficient(item.staffWeeks, `${path}.staffWeeks`);
     enumValue(item.role, staffIds, `${path}.role`);
-    if (item.implemented !== ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','R13','R14','R15','R16','R1A','R1B','R2A','R3B','R5A','R6A','R7A','R8A','R8B','R12A','R4B','R4C','R9A','R10A','R11A','S1','S2','S3','S4','S5','S6',...DESIGN_RESEARCH_IDS,...CUSTOMIZATION_RESEARCH_IDS,...AI_SYSTEM_RESEARCH_IDS,...STUDIO_RESEARCH_IDS].includes(String(item.id))) fail(`${path}.implemented`, 'research availability must match the implemented research programs');
+    if (typeof item.implemented !== 'boolean') fail(`${path}.implemented`, 'must be a boolean');
     const requires = array(item.requires, `${path}.requires`);
     const validRequires: string[] = [];
     for (const [requireIndex, requirement] of requires.entries()) {
@@ -351,9 +351,9 @@ export function validateContent(content: GameContent): string[] {
     if (validId) prerequisites.set(item.id as string, validRequires);
     if (item.parentId !== undefined) id(item.parentId, `${path}.parentId`);
   }
-  sameMembers(roots, [...CORE_IDS, 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS, ...STUDIO_RESEARCH_IDS], 'research.core');
-  sameMembers(children, Object.keys(PRIORITY_PARENTS), 'research.prioritized');
-  if (research.length !== CORE_IDS.length + Object.keys(PRIORITY_PARENTS).length + 6 + DESIGN_RESEARCH_IDS.length + CUSTOMIZATION_RESEARCH_IDS.length + AI_SYSTEM_RESEARCH_IDS.length + STUDIO_RESEARCH_IDS.length) fail('research', 'missing or extra research programs');
+  // The programs the engine names must be present in their place; any others may be added.
+  includesAll(roots, REQUIRED_ROOTS, 'research.core');
+  includesAll(children, Object.keys(REQUIRED_PARENTS), 'research.prioritized');
   for (const [researchId, item] of researchMap) {
     const requires = prerequisites.get(researchId) ?? [];
     for (const prerequisite of requires) {
@@ -362,12 +362,13 @@ export function validateContent(content: GameContent): string[] {
     }
     if (item.parentId !== undefined) {
       const parent = item.parentId;
-      if (typeof parent !== 'string' || !CORE_IDS.includes(parent) || !researchMap.has(parent)) {
+      // An applied branch hangs off a top-level program and requires it.
+      if (typeof parent !== 'string' || !researchMap.has(parent) || researchMap.get(parent)!.parentId !== undefined) {
         fail(`research.${researchId}.parentId`, 'must reference an existing core research program');
       } else if (!requires.includes(parent)) {
         fail(`research.${researchId}.requires`, 'must include its parent program');
       }
-      if (PRIORITY_PARENTS[researchId] !== parent) {
+      if (Object.hasOwn(REQUIRED_PARENTS, researchId) && REQUIRED_PARENTS[researchId] !== parent) {
         fail(`research.${researchId}.parentId`, 'does not match the prioritized applied-research catalog');
       }
     }
@@ -419,22 +420,23 @@ export function validateContent(content: GameContent): string[] {
   const unreachable = researchIds.filter(researchId => !reachable.has(researchId));
   if (unreachable.length) fail('research', `unreachable prerequisites or role unlocks: ${unreachable.join(', ')}`);
 
+  // The roadmap lists consecutive waves from 0; the last is current and the others complete.
   const roadmap = array(root.roadmap, 'roadmap');
-  const waves = new Set<number>();
+  const waves = new Set<number>(), latest = roadmap.length - 1;
   for (const [index, value] of roadmap.entries()) {
     const item = object(value, `roadmap[${index}]`);
     const path = `roadmap[${index}]`;
     if (integer(item.wave, `${path}.wave`)) {
       if (waves.has(item.wave)) fail(`${path}.wave`, 'duplicate roadmap wave');
       waves.add(item.wave);
-      if (item.wave > 30) fail(`${path}.wave`, 'The roadmap contains waves 0 through 30');
+      if (item.wave > latest) fail(`${path}.wave`, `The roadmap contains waves 0 through ${latest}`);
     }
     text(item.title, `${path}.title`, 80);
     text(item.description, `${path}.description`);
-    enumValue(item.status, item.wave === 30 ? ['current'] : ['complete'], `${path}.status`);
+    enumValue(item.status, item.wave === latest ? ['current'] : ['complete'], `${path}.status`);
   }
-  if (roadmap.length !== 31 || waves.size !== 31) {
-    fail('roadmap', 'must include each wave from 0 through 30 exactly once');
+  if (roadmap.length < 1 || waves.size !== roadmap.length) {
+    fail('roadmap', `must include each wave from 0 through ${Math.max(0, latest)} exactly once`);
   }
   return errors;
 }

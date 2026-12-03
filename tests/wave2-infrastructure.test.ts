@@ -317,7 +317,8 @@ test('W2-INFRA-13: content rejects malformed fixed-point quantities, unsupported
   assert.deepEqual(validateContent(CONTENT), []);
   const cases: [string, (content: GameContent) => void][] = [
     ['infrastructure', content => { content.infrastructure = null as unknown as GameContent['infrastructure']; }],
-    ['infrastructure.rackCU', content => { content.infrastructure.rackCU = 4 * U; }],
+    // Any whole rack size up to eight CU is accepted; larger racks exceed the supported bound.
+    ['infrastructure.rackCU', content => { content.infrastructure.rackCU = 9 * U; }],
     ['infrastructure.deliveryWeeks', content => { content.infrastructure.deliveryWeeks = 0; }],
     ['infrastructure.installationStaffWeeks', content => { content.infrastructure.installationStaffWeeks = 0.5; }],
     ['infrastructure.maxRacksPerCompany', content => { content.infrastructure.maxRacksPerCompany = 65; }],
@@ -337,12 +338,14 @@ test('W2-INFRA-13: content rejects malformed fixed-point quantities, unsupported
   }
 });
 
-test('W2-INFRA-14: content requires six ordered stages with positive fees and independent elapsed/staff requirements', () => {
+test('W2-INFRA-14: content requires one or more uniquely named stages with positive fees and independent elapsed/staff requirements', () => {
   const cases: [string, (content: GameContent) => void][] = [
-    ['infrastructure.stages', content => { content.infrastructure.stages.pop(); }],
+    // The number and order of stages are content; an empty or oversized list is not.
+    ['infrastructure.stages', content => { content.infrastructure.stages = []; }],
+    ['infrastructure.stages', content => { content.infrastructure.stages = Array.from({ length: 17 }, (_, index) => ({ ...content.infrastructure.stages[0], id: 'stage-' + index })); }],
     ['infrastructure.stages', content => { content.infrastructure.stages = null as unknown as GameContent['infrastructure']['stages']; }],
     ['infrastructure.stages[1].id', content => { content.infrastructure.stages[1].id = 'reservation'; }],
-    ['infrastructure.stages[2].id', content => { [content.infrastructure.stages[2], content.infrastructure.stages[3]] = [content.infrastructure.stages[3], content.infrastructure.stages[2]]; }],
+    ['infrastructure.stages[2].id', content => { content.infrastructure.stages[2].id = 'power & cooling'; }],
     ['infrastructure.stages[3].costCents', content => { content.infrastructure.stages[3].costCents = -1; }],
     ['infrastructure.stages[4].elapsedWeeks', content => { content.infrastructure.stages[4].elapsedWeeks = 0; }],
     ['infrastructure.stages[5].staffWeeks', content => { content.infrastructure.stages[5].staffWeeks = 0.25; }],
