@@ -76,7 +76,7 @@ function assertQualification(state: GameState, contract: AssuranceContract, qual
   // The audit itself is reconciled by the guardrail validator; the qualification compares only its stored fingerprint.
   check(qualification.binding.productKind === 'developer-api' && same(qualification.binding, installation!.binding)
     && qualification.bindingFingerprint === installation!.bindingFingerprint && qualification.profile === installation!.profile
-    && qualification.evidenceKey === installation!.evidenceKey && qualification.auditFingerprint === auditFingerprint(installation!.audit),
+    && qualification.evidenceKey === installation!.evidenceKey && qualification.auditFingerprint === canonicalStateHash(installation!.audit),
   'Assurance qualification changed its exact paid model, actual route, runtime profile, features or finite audit.');
   check(qualification.usefulAnswers === installation!.audit!.guarded.usefulAnswers
     && qualification.unsafeCompliances === installation!.audit!.guarded.unsafeCompliances
@@ -100,14 +100,6 @@ function assertQualification(state: GameState, contract: AssuranceContract, qual
   'Assurance tenant meter changed routed work, checker overhead, headroom or its separate uncached resident workspace.');
 }
 
-/** The stored audit's fingerprint, computed once per audit object for one validation pass. */
-const auditFingerprints = new WeakMap<object, string>();
-function auditFingerprint(audit: unknown): string {
-  if (!audit || typeof audit !== 'object') return canonicalStateHash(audit);
-  let value = auditFingerprints.get(audit);
-  if (value === undefined) { value = canonicalStateHash(audit); auditFingerprints.set(audit, value); }
-  return value;
-}
 
 function assertOnboarding(state: GameState, contract: AssuranceContract): void {
   for (const value of [contract.requiredOnboardingStaff, contract.completedOnboardingStaff, contract.onboardingGrantCount, contract.onboardingWeeklyCap]) checkedInteger(value, 'Assurance onboarding quantity');
