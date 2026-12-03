@@ -1,4 +1,5 @@
 import { RESOURCE_SCALE } from '../contracts/types';
+import { standardHardware } from '../content/retired-ids';
 import type { GameContent, GameState } from '../contracts/types';
 import { getInstalledOwnedCU, getRackFootprintCU, getRackHardware } from '../modules/compute-pools';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
@@ -97,7 +98,7 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
     for (const amount of [rack.usableCU, rack.memoryMU, rack.requiredInstallStaff]) checkedInteger(amount, 'Rack capacity or installation requirement');
     check(rack.usableCU > 0, 'Rack capacity is invalid.');
     if (!custom) {
-      check(content.hardware.some(item => item.id === rack.hardwareId), 'Rack hardware class is not executable.');
+      check(!!standardHardware(content, rack.hardwareId), 'Rack hardware class is not executable.');
       check(rack.chipBatchId === undefined, 'A standard rack cannot declare custom production evidence.');
     } else {
       check(!!rack.chipBatchId, 'Custom hardware is missing its production batch.');

@@ -1,4 +1,5 @@
 import { assertFacilityTariffGrant, assertWorkReceiptBounds, validatedFacilityRate } from '../modules/facility-tariffs';
+import { standardHardware } from '../content/retired-ids';
 import { CONTENT } from '../content/catalog';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { BATCH_ORDER_BY_ID, BATCH_RULES as RULES } from '../content/wave14-batch';
@@ -65,7 +66,7 @@ function assertTariff(state: GameState, target: BatchScheduler | BatchJob, recei
   }
   check(receipt.ownership === 'owned' && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, target.companyId, receipt.rateCentsPerCUw, receipt.firstWeek, receipt.lastWeek, request),
     'Batch owned hardware ownership or variable tariff proof is invalid.');
-  if (content.hardware.some(item => item.id === receipt.hardwareId)) return;
+  if (standardHardware(content, receipt.hardwareId)) return;
   const design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
   check(job && design?.companyId === target.companyId && design.status === 'validated' && design.spec.target === 'inference'
     && design.spec.architecture === (target as BatchJob).model.architecture && design.prototypeRun?.readyWeek !== null

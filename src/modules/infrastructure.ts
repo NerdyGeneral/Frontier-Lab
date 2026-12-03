@@ -63,8 +63,8 @@ export function syncInfrastructureFleets(state: Readonly<GameState>, compute: Co
 export function validateInfrastructureCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const p = command.payload, c = content.infrastructure;
   if (p.kind === 'order_rack') {
-    if (!['general', 'memory-rich', 'training'].includes(p.hardwareId) || !content.hardware.some(item => item.id === p.hardwareId)) {
-      return reject('NOT_READY', 'Choose a general, memory-rich, or training rack. Order custom silicon through a qualified chip design.');
+    if (!content.hardware.some(item => item.id === p.hardwareId)) {
+      return reject('NOT_READY', 'Choose a listed standard rack. Order custom silicon through a qualified chip design.');
     }
     const site = own(state.slices.compute.facilities, p.location);
     if (p.location !== 'colocation' && (!site || site.companyId !== command.companyId)) return reject('NOT_READY', 'Choose colocation or one of your construction sites.');

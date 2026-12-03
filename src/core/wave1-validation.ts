@@ -52,7 +52,7 @@ export function assertWave1State(state: GameState, content: GameContent): void {
   check(!Object.hasOwn(company, 'passiveWorkforce') || (company.passiveWorkforce === true), 'These workforce campaign rules do not belong to this build.');
   const origin = state.slices.campaign.origin;
   if (origin !== undefined) {
-    check(Object.hasOwn(CAMPAIGN_ORIGINS, origin), 'Campaign origin is invalid.');
+    check(isKnownOrRetired('origins', origin, Object.keys(CAMPAIGN_ORIGINS)), 'Campaign origin is invalid.');
     // The saved seed drives replay; the content default is only one possible
     // opening. New labs also use randomized or caller-supplied base seeds.
     // Retain the origin suffix and the same base-seed bounds as validateContent.

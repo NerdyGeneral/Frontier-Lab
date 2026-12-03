@@ -1,4 +1,5 @@
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
+import { standardHardware } from '../content/retired-ids';
 import type { CommandPayload, GameContent, GameState, JobStatus } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
@@ -220,7 +221,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   }
   for (const rack of mine(state.slices.compute.racks)) {
     const delivered = rack.status !== 'ordered', installed = rack.status === 'installed' || rack.status === 'parked';
-    projects.push({ id: rack.id, title: `${content.hardware.find(item => item.id === rack.hardwareId)?.name ?? 'Custom'} rack`, kind: 'rack',
+    projects.push({ id: rack.id, title: `${standardHardware(content, rack.hardwareId)?.name ?? 'Custom'} rack`, kind: 'rack',
       status: installed ? 'complete' : rack.status === 'installing' && rack.readyWeek === null
         ? jobStatus('running', rack.completedInstallStaff, rack.lastBottleneck) : 'waiting',
       progressBps: installed ? 10000 : delivered ? percent(rack.completedInstallStaff, rack.requiredInstallStaff) : 0,

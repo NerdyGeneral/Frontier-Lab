@@ -1,7 +1,6 @@
 import type { EvaluationCase, EvaluationReport, GameState, ModelVersion, Rejection } from '../contracts/types';
 import type { ModelChallengeAdmission, ModelChallengeReceipt, ModelChallengeTier } from '../contracts/model-challenges';
 import { CHALLENGE_SKILLS, CHALLENGE_SKILL_NAMES, MODEL_CHALLENGES, modelChallengeCaseDefinition, modelChallengeDefinition } from '../content/model-challenges';
-import { CAMPAIGN_ORIGINS } from '../content/campaign-origins';
 import { canonicalStateHash } from '../core/canonical';
 import { advancedScores } from './advanced-skills';
 import { isCapabilitySuite } from './evaluation-classification';
@@ -35,7 +34,7 @@ export function validateModelChallengeAdmission(state: Readonly<GameState>, comp
   const reject = (message: string): Rejection => ({ code: 'NOT_READY', message });
   const model = state.slices.models.versions[modelId];
   if (!model || model.companyId !== companyId || (model.createdWeek ?? 0) > atWeek) return reject('Choose an owned, available model for this challenge.');
-  const foundedWithMethod = companyId === state.playerCompanyId && CAMPAIGN_ORIGINS[state.slices.campaign.origin ?? 'garage'].knowledge.includes(tier.requiredResearch);
+  const foundedWithMethod = companyId === state.playerCompanyId && state.slices.campaign.foundingKnowledge.includes(tier.requiredResearch);
   if (!foundedWithMethod && !Object.values(state.slices.research.projects).some(project => project.companyId === companyId && project.researchId === tier.requiredResearch
     && project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= atWeek)) return reject('Complete Evaluation suite (R1) before entering research challenges.');
   if (!Object.values(state.slices.models.reports).some(report => report.companyId === companyId && report.modelId === modelId && isCapabilitySuite(report.suiteId) && isPaidChallengeReport(state, report, atWeek)))

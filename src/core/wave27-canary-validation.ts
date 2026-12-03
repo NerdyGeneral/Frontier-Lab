@@ -1,7 +1,7 @@
 import { validatedFacilityRate } from '../modules/facility-tariffs';
 import { CANARY_RULES as RULES } from '../content/wave27-canary';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
-import { isKnownOrRetired } from '../content/retired-ids';
+import { isKnownOrRetired, standardHardware } from '../content/retired-ids';
 import { MARKET_HARD_LIMITS } from './wave2-market-validation';
 import type { GameContent, GameState, WeeklyUsage } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -120,7 +120,7 @@ function assertCohort(state: GameState, canary: CanaryRelease, receipt: CanaryUs
     if (row.ownership === 'cloud') check(row.hardwareId === 'general' && row.multiplierBps === 10000 && row.rateCentsPerCUw === validatedFacilityRate(state, row, canary.companyId, content.opening.rentCentsPerCUWeek, receipt.week, receipt.week, { category: 'serving' }, row.poolId), 'Canary cloud work changed its authored tariff.');
     else {
       // Owned work keeps the conversion and tariff it was granted at.
-      const hardware = content.hardware.find(item => item.id === row.hardwareId);
+      const hardware = standardHardware(content, row.hardwareId);
       check(row.multiplierBps > 0 && row.rateCentsPerCUw === validatedFacilityRate(state, row, canary.companyId, hardware?.variableCentsPerCUw ?? row.rateCentsPerCUw, receipt.week, receipt.week, { category: 'serving' }, row.poolId), 'Canary owned work changed its qualified hardware conversion or tariff.');
     }
   } else check(!Object.hasOwn(row, 'facilityTariff') && row.physicalWorkCUw === 0 && row.effectiveWorkCUw === 0 && row.ownership === null && row.multiplierBps === 0 && row.rateCentsPerCUw === 0, 'Canary work has no hardware provenance.');

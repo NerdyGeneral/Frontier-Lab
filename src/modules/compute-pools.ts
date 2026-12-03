@@ -1,4 +1,5 @@
 import { CONTENT } from '../content/catalog';
+import { standardHardware } from '../content/retired-ids';
 import { getRegionalSiteTerms } from '../content/facility-regions';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { ComputePool, GameContent, GameState, HardwareDefinition, HardwareRack, StaffGrant, WorkCategory } from '../contracts/types';
@@ -41,7 +42,7 @@ export function getRackFootprintCU(state: Readonly<GameState>, rack: HardwareRac
 /** Custom profiles are derived from the paid, qualified design rather than editable rack stats. */
 export function getRackHardware(state: Readonly<GameState>, rack: HardwareRack, content: GameContent = CONTENT): HardwareDefinition {
   if (!rack.chipDesignId) {
-    const standard = content.hardware.find(item => item.id === rack.hardwareId);
+    const standard = standardHardware(content, rack.hardwareId);
     if (!standard) throw new Error('Rack hardware is missing from content.');
     return standard;
   }

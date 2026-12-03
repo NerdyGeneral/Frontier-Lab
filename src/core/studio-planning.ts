@@ -1,4 +1,5 @@
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
+import { standardHardware } from '../content/retired-ids';
 import { CONTENT } from '../content/catalog';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { ASSURANCE_BY_ID } from '../content/wave13-assurance';
@@ -93,7 +94,7 @@ function requestLabel(state: GameState, taskId: string, content: GameContent): s
   const deployment = s.products.deployments[taskId]; if (deployment) return `Deploy ${s.products.offers[deployment.productId]?.name ?? 'model'}`;
   const facility = s.compute.facilities[taskId]; if (facility) return facility.name;
   const profile = s.compute.facilitySpecializations?.[taskId]; if (profile) return (s.compute.facilities[profile.facilityId]?.name ?? 'Owned site') + ' · ' + profile.profile + ' profile';
-  const rack = s.compute.racks[taskId]; if (rack) return `Install ${content.hardware.find(item => item.id === rack.hardwareId)?.name ?? 'custom'} rack`;
+  const rack = s.compute.racks[taskId]; if (rack) return `Install ${standardHardware(content, rack.hardwareId)?.name ?? 'custom'} rack`;
   const chip = s.compute.chipDesigns[taskId]; if (chip) return chip.name;
   const batch = s.products.batchJobs?.[taskId]; if (batch) return batch.terms.name;
   return taskId;

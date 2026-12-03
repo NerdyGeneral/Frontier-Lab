@@ -18,7 +18,8 @@ export function availableFoundrySlots(state: Readonly<GameState>, foundry: ChipF
     if (command.id === excludeCommandId) continue;
     const payload = command.payload;
     if (payload.kind === 'order_chip_batch' && payload.foundry === foundry) queued += payload.racks;
-    if (payload.kind === 'accept_hardware_order' && payload.foundry === foundry) queued += HARDWARE_BUYERS[payload.buyerId].racks;
+    // A queued order for a buyer retired since it was queued is refused when it falls due; it reserves nothing.
+    if (payload.kind === 'accept_hardware_order' && payload.foundry === foundry && Object.hasOwn(HARDWARE_BUYERS, payload.buyerId)) queued += HARDWARE_BUYERS[payload.buyerId].racks;
     if (payload.kind === 'accept_private_appliance_order' && payload.foundry === foundry) queued += PRIVATE_APPLIANCE_BUYER.racks;
   }
   return Math.max(0, limit - internal - external - appliances - queued);

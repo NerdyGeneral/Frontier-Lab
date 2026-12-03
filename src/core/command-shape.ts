@@ -11,6 +11,7 @@ import { assertAssuranceCommand } from './wave13-assurance-validation';
 import { assertBatchCommand } from './wave14-batch-validation';
 import type { CommandPayload, StaffRole } from '../contracts/types';
 import { HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
+import { isKnownOrRetired } from '../content/retired-ids';
 import { AGENT_TOOLS } from '../content/wave3-agents';
 import { STUDIO_PLAN_KINDS, STUDIO_PLAN_MAX_COMMANDS, STUDIO_PLAN_MAX_HIRES, STUDIO_PLAN_MAX_HIRES_PER_ROLE } from '../contracts/wave25-studio';
 import { assertFeedbackCommand } from './wave10-feedback-validation';
@@ -223,7 +224,8 @@ export function assertCommandShape(payload: CommandPayload): void {
       break;
     case 'accept_hardware_order':
       id(payload.designId);
-      if (!Object.hasOwn(HARDWARE_BUYERS, payload.buyerId) || !isChipFoundry(payload.foundry)
+      // A retired buyer passes the shape check so a save that queued it still loads; the order is then refused.
+      if (typeof payload.buyerId !== 'string' || !isKnownOrRetired('buyers', payload.buyerId, Object.keys(HARDWARE_BUYERS)) || !isChipFoundry(payload.foundry)
         || Object.keys(payload).sort().join() !== 'buyerId,designId,foundry,kind') throw new Error('Hardware buyer or foundry is invalid.');
       break;
     case 'sell_rack_to_rival': id(payload.rackId); id(payload.rivalId); break;

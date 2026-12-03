@@ -1,4 +1,5 @@
 import { assertFacilityTariffGrant, assertWorkReceiptBounds, validatedFacilityRate } from '../modules/facility-tariffs';
+import { standardHardware } from '../content/retired-ids';
 import { CONTENT } from '../content/catalog';
 import { RUNTIME_GUARDRAIL_RULES as RULES } from '../content/wave12-guardrails';
 import type { CommandPayload, GameContent, GameState, WeeklyUsage } from '../contracts/types';
@@ -101,7 +102,7 @@ function assertReceipt(receipt: RuntimeGuardrailWorkReceipt, key: string, instal
   }
   check(receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, installation.companyId, receipt.rateCentsPerCUw, receipt.firstWeek, receipt.lastWeek, request),
     'Runtime guardrail owned GPU variable tariff proof is invalid.');
-  if (content.hardware.some(item => item.id === receipt.hardwareId)) return;
+  if (standardHardware(content, receipt.hardwareId)) return;
   const design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
   check(design?.companyId === installation.companyId && design.status === 'validated' && design.spec.target === 'inference'
     && design.spec.architecture === state.slices.models.versions[installation.binding.primary.modelId].architecture

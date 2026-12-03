@@ -1,4 +1,5 @@
 import { MAX_WORK_MULTIPLIER_BPS, validatedFacilityRate } from '../modules/facility-tariffs';
+import { standardHardware } from '../content/retired-ids';
 import { CONTENT } from '../content/catalog';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { ASSURANCE_BY_ID, ASSURANCE_RULES as RULES } from '../content/wave13-assurance';
@@ -158,7 +159,7 @@ function assertReceipt(state: GameState, contract: AssuranceContract, usage: Ass
     check(location === 'colocation' || state.slices.compute.facilities[location]?.companyId === contract.companyId, 'Assurance owned GPUs came from a foreign location.');
     check(receipt!.rateCentsPerCUw === validatedFacilityRate(state, receipt!, contract.companyId, receipt!.rateCentsPerCUw, usage.week, usage.week, { category: 'serving' }, receipt!.poolId),
       'Assurance owned GPU variable tariff proof is invalid.');
-    if (!content.hardware.some(item => item.id === receipt!.hardwareId)) {
+    if (!standardHardware(content, receipt!.hardwareId)) {
       const design = state.slices.compute.chipDesigns?.[receipt!.hardwareId];
       check(design?.companyId === contract.companyId && design.status === 'validated' && design.spec.target === 'inference'
         && design.spec.architecture === meter.executionHints.modelArchitecture && design.prototypeRun?.readyWeek !== null

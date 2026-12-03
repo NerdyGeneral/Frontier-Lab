@@ -1,4 +1,5 @@
 import { assertFacilityTariffGrant, validatedFacilityRate } from '../modules/facility-tariffs';
+import { standardHardware } from '../content/retired-ids';
 import { RELEASE_REHEARSAL_RULES as RULES } from '../content/wave9-rehearsals';
 import { ROUTING_POLICIES } from '../content/strategic-variety';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
@@ -114,7 +115,7 @@ function assertReceipt(receipt: RehearsalWorkReceipt, key: string, rehearsal: Re
       'Rehearsal cloud conversion or reservation tariff changed.');
   } else {
     // An owned receipt keeps the conversion and tariff it was granted at; only its source must resolve.
-    const hardware = content.hardware.find(item => item.id === receipt.hardwareId), design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
+    const hardware = standardHardware(content, receipt.hardwareId), design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
     if (!hardware) check(design?.companyId === rehearsal.companyId && design.status === 'validated' && design.spec.target === 'inference'
       && design.prototypeRun?.readyWeek !== null && design.prototypeRun?.readyWeek !== undefined && design.prototypeRun.readyWeek <= receipt.firstWeek,
     'Rehearsal custom hardware lacks an available qualified inference design.');

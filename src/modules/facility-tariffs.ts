@@ -1,4 +1,5 @@
 import { CONTENT } from '../content/catalog';
+import { standardHardware } from '../content/retired-ids';
 import { chipDesignValues } from '../content/wave4-hardware';
 import type { ComputePool, GameContent, GameState } from '../contracts/types';
 import type { FacilityWorkRequest } from '../contracts/wave28-facilities';
@@ -48,7 +49,7 @@ export function assertFacilityTariffGrant(state: Readonly<GameState>,
   receipt: FacilityTariffFields & { ownership: 'cloud' | 'owned'; hardwareId: string; rateCentsPerCUw: number },
   companyId: string, poolId: string, week: number, request: FacilityWorkRequest, content: GameContent = CONTENT): void {
   assertFacilityTariffPool(receipt, poolId);
-  const hardware = content.hardware.find(item => item.id === receipt.hardwareId);
+  const hardware = standardHardware(content, receipt.hardwareId);
   const design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
   // Today's base rate is only a reference for whether the pool was discounted at that week.
   const base = receipt.ownership === 'cloud' ? content.opening.rentCentsPerCUWeek

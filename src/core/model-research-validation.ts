@@ -1,5 +1,4 @@
 import type { GameState } from '../contracts/types';
-import { CAMPAIGN_ORIGINS } from '../content/campaign-origins';
 import { checkedInteger } from './math';
 import { MODEL_RESEARCH_FOCUSES, MODEL_RESEARCH_PREREQUISITE } from '../modules/model-research';
 
@@ -48,7 +47,7 @@ export function assertModelResearchState(state: GameState): void {
     const known = state.slices.research.completedByCompany[project.companyId] ?? [];
     check(known.includes(MODEL_RESEARCH_PREREQUISITE), 'Architecture research began without evaluation methods.');
     if (project.companyId === state.playerCompanyId) {
-      const founding = CAMPAIGN_ORIGINS[state.slices.campaign.origin ?? 'garage'].knowledge.includes(MODEL_RESEARCH_PREREQUISITE);
+      const founding = state.slices.campaign.foundingKnowledge.includes(MODEL_RESEARCH_PREREQUISITE);
       check(founding || Object.values(state.slices.research.projects).some(prerequisite => prerequisite.companyId === project.companyId
         && prerequisite.researchId === MODEL_RESEARCH_PREREQUISITE && prerequisite.status === 'complete'
         && prerequisite.availableWeek !== undefined && prerequisite.availableWeek <= project.startedWeek), 'Architecture research began before its prerequisite became available.');

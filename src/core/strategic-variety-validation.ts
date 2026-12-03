@@ -1,4 +1,5 @@
 import type { CommandPayload, GameState } from '../contracts/types';
+import { RETIRED_IDS, isKnownOrRetired } from '../content/retired-ids';
 import type { ChapterId, ChapterProof } from '../contracts/strategic-variety';
 import { CHAPTERS, PRODUCT_AUDIENCES, ROUTING_POLICIES } from '../content/strategic-variety';
 import { hasCompletedModelTraining } from '../modules/campaign-progress';
@@ -109,9 +110,9 @@ export function validateStrategicVarietyState(state: GameState): void {
   integer(chapters.streak, 'Chapter consecutive weeks', 0, chapters.requiredWeeks);
   check(chapters.streak === chapters.progress.length && (!chapters.progress.length || chapters.progress.at(-1)!.week <= state.week), 'Chapter streak differs from its earned proof.');
   record(chapters.completed, 'Completed chapters');
-  check(Object.keys(chapters.completed).length <= Object.keys(CHAPTERS).length, 'Completed chapter history exceeds the authored chapters.');
+  check(Object.keys(chapters.completed).length <= Object.keys(CHAPTERS).length + RETIRED_IDS.chapters.length, 'Completed chapter history exceeds the authored chapters.');
   for (const [chapterId, achievement] of Object.entries(chapters.completed)) {
-    check(Object.hasOwn(CHAPTERS, chapterId), 'Completed chapter is unknown.');
+    check(isKnownOrRetired('chapters', chapterId, Object.keys(CHAPTERS)), 'Completed chapter is unknown.');
     record(achievement, 'Chapter achievement'); keys(achievement!, ['id', 'selectedWeek', 'selectionCommandId', 'completedWeek', 'requiredWeeks', 'proof'], 'Chapter achievement');
     check(achievement!.id === chapterId, 'Chapter achievement identity changed.');
     integer(achievement!.selectedWeek, 'Earned chapter selection', 0, state.week);

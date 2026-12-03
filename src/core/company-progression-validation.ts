@@ -1,4 +1,5 @@
 import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyChapterProof, ResearchExperimentTerms } from '../contracts/company-progression';
+import { isKnownOrRetired } from '../content/retired-ids';
 import type { ChapterId } from '../contracts/strategic-variety';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import { COMPANY_AMBITION_HISTORY_LIMIT, COMPANY_AMBITION_IDS, COMPANY_WORLDS, RESEARCH_PROGRAM_IDS } from '../content/company-progression';
@@ -92,7 +93,7 @@ function experimentTerms(state: GameState, terms: ResearchExperimentTerms, start
   check(terms.worldId === state.slices.campaign.progression!.worldId && terms.origin === (state.slices.campaign.origin ?? 'garage'),
     'Experiment cost or workload differs from its frozen protocol and earned benefits.');
   check(Array.isArray(terms.chapterIds) && new Set(terms.chapterIds).size === terms.chapterIds.length
-    && terms.chapterIds.every(id => Object.hasOwn(CHAPTERS, id) && (companyChapterEarnedWeek(state, id) ?? Number.MAX_SAFE_INTEGER) < startedWeek),
+    && terms.chapterIds.every(id => isKnownOrRetired('chapters', id, Object.keys(CHAPTERS)) && (companyChapterEarnedWeek(state, id) ?? Number.MAX_SAFE_INTEGER) < startedWeek),
   'Experiment cost or workload differs from its frozen protocol and earned benefits.');
   for (const key of ['feeCents', 'requiredWork', 'requiredStaff', 'concurrentSessions', 'maximumServingMicroCUw', 'maximumMemoryMU', 'maximumLatencyBps'] as const)
     integer(terms[key], 'Experiment ' + key, 1);
@@ -131,7 +132,7 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
   // The world is chosen once, when the progression starts, and kept: adding a world never moves a campaign.
   check(typeof progression.worldId === 'string' && Object.hasOwn(COMPANY_WORLDS, progression.worldId), 'Company world is not an authored world.');
   record(progression.chapters, 'Background chapters');
-  check(Object.keys(progression.chapters).every(id => Object.hasOwn(CHAPTERS, id)), 'Unknown background chapter.');
+  check(Object.keys(progression.chapters).every(id => isKnownOrRetired('chapters', id, Object.keys(CHAPTERS))), 'Unknown background chapter.');
   for (const [id, track] of Object.entries(progression.chapters)) {
     record(track, 'Background chapter track'); keys(track, ['requiredWeeks', 'progress', 'achievement'], 'Background chapter track');
     integer(track.requiredWeeks, 'Background chapter required weeks', 1, CHAPTER_WEEK_LIMIT);
