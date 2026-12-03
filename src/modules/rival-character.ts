@@ -9,7 +9,7 @@ import { getModelCommerceRights } from './business';
 import { commercialReleaseRejection } from './commercial-models';
 import { paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
 import { evaluationSuite } from './lab-evaluation';
-import { getResearchView } from './research';
+import { getResearchView, hasResearch } from './research';
 import { getMeasuredCharacterAudit, hasMeasuredCharacterProbe } from './studio-character-test';
 import { effectiveStudioSkill } from './studio-quirks';
 
@@ -53,7 +53,8 @@ export function proposeRivalCharacterStep(state: Readonly<GameState>, rival: Riv
 }
 
 /** Prefer an already measured conduct premium when the customer is available. */
-export function proposeRivalNorthlineStep(state: Readonly<GameState>, rival: RivalState, live: ModelVersion, content: GameContent, propose: Propose): boolean {
+export function proposeRivalNorthlineStep(state: Readonly<GameState>, rival: RivalState, live: ModelVersion, content: GameContent,
+  financial: { budget: number; reserve: number }, propose: Propose): boolean {
   const customer = BUSINESS_BY_ID['northline-operations'], contract = state.slices.products.commercialContracts['business:' + customer.id];
   if (contract && ['building', 'ready', 'active'].includes(contract.status)) {
     return contract.companyId === rival.companyId && !contract.autoRenew
@@ -70,7 +71,28 @@ export function proposeRivalNorthlineStep(state: Readonly<GameState>, rival: Riv
   }).sort((a, b) => b.alignment - a.alignment || a.model.id.localeCompare(b.model.id))[0]?.model;
   const candidate = premium ?? live;
   if (!qualifies(candidate)) return false;
-  if (!rivalCharacterReady(state, rival, candidate)) return proposeRivalCharacterStep(state, rival, candidate, content, propose);
+  if (!rivalCharacterReady(state, rival, candidate)) {
+    // Starting releases can earn the ordinary rate while cash is tight. A new
+    // release still needs exact evidence, and only an earned audit can add a premium.
+    const programCost = characterProgramSetupCost(state, rival.companyId, content);
+    if (!candidate.scenarioStart || financial.budget >= financial.reserve + programCost + customer.licenseSetupCents)
+      return proposeRivalCharacterStep(state, rival, candidate, content, propose);
+  }
   return propose({ kind: 'sign_business_contract', customerId: customer.id, contractKind: 'customer-hosted', modelId: candidate.id },
     premium ? `Pursuing an audited conduct premium with ${customer.name}.` : `Pursuing a paid, qualified license with ${customer.name}.`, true);
+}
+
+function characterProgramSetupCost(state: Readonly<GameState>, owner: string, content: GameContent): number {
+  const paid = new Set(Object.values(state.slices.research.projects).filter(project => project.companyId === owner).map(project => project.researchId));
+  const missing = new Map<string, number>();
+  const visit = (id: string) => {
+    if (paid.has(id) || missing.has(id) || hasResearch(state, owner, id)) return;
+    const definition = content.research.find(item => item.id === id);
+    if (!definition) return;
+    missing.set(id, definition.feeCents);
+    definition.requires.forEach(visit);
+  };
+  visit(CHARACTER_AUDIT_SUITE.requiredResearch);
+  visit(PROBE_SUITE.requiredResearch);
+  return [...missing.values()].reduce((sum, cost) => sum + cost, 0);
 }
