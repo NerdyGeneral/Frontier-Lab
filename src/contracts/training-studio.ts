@@ -55,7 +55,8 @@ export interface StudioCharacterSpec {
 }
 /** Run choices are saved in the design (decision 8). */
 export interface StudioRunSpec {
-  version: 1;
+  /** Version 1 keeps the original State-space coding fit for already authorized work. */
+  version: 1 | 2;
   checkpoints: StudioCheckpointSchedule;
   /** Risk profile: extra work for a higher or steadier result. */
   profile: StudioRunProfile;

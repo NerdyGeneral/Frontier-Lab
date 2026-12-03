@@ -5,7 +5,7 @@ import { buildStudioCharter, characterProfileForModel, inheritStudioCharter, stu
 import { buildStudioCharterTerms, charterServingWorkBps } from './studio-charter-training';
 import { getCorpusEvidence } from './lab-planner';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { GameState, ModelVersion, Rejection } from '../contracts/types';
+import type { CommandPayload, GameState, ModelVersion, Rejection } from '../contracts/types';
 import type { CapabilityScores } from '../contracts/wave2-lab';
 import type { AdvancedScores } from '../contracts/advanced-skills';
 import type { DesignDomain, ModelDesignSpec, ModelFamily } from '../contracts/model-design';
@@ -14,7 +14,7 @@ import type { StudioCurriculumSpec, StudioReceipt } from '../contracts/training-
 import type { AISystemMetrics, AISystemReceipt } from '../contracts/ai-systems';
 import { mulDiv } from '../core/math';
 import { customizationHardwareMatches, customizationShapeRejection, customizationUnavailableReason, getCustomizationResearchIds } from './model-customization';
-import { backboneDefinition, getStudioCustomizationEffects, getStudioEffects, isNeutralStudioArchitecture, legacyStudioFields, studioArchitectureProblem, studioArchitectureReceipt, studioArchitectureResearchIds } from './studio-architecture';
+import { backboneDefinition, getStudioCustomizationEffects, getStudioEffects, isNeutralStudioArchitecture, legacyStudioFields, studioArchitectureProblem, studioArchitectureReceipt, studioArchitectureResearchIds, withBackbone, withCurrentStudioTrainingDesign } from './studio-architecture';
 import { applyStageFinishing, buildStageReceipts, effectiveBudget, parentLossBps, stageKind, stageName, stagedFee, studioCompressionReceipt, studioCurriculumProblem, studioModelResidentMU, studioServingWorkBps, studioStageCeiling } from './studio-curriculum';
 import { branchFee, branchReceipt, branchRejection, studioRunMemory, studioRunReceipt, studioRunWork } from './studio-run';
 import { RED_TEAM_RULES, REPLAY_STAGE_RULES } from '../content/training-studio-curriculum';
@@ -22,7 +22,7 @@ import { runProfile, runWorkspace } from '../content/training-studio-run';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { studioCompressionTeacher, distillationTargetBps, teacherSkillScore } from './studio-teacher';
 import { CONTENT } from '../content/catalog';
-import { DEFAULT_STUDIO_ARCHITECTURE } from '../content/training-studio-architecture';
+import { DEFAULT_STUDIO_ARCHITECTURE, STATE_SPACE_CODING_FIT } from '../content/training-studio-architecture';
 import { CHECKPOINT_SCHEDULE_RESEARCH, DEFAULT_STUDIO_CHARACTER, DEFAULT_STUDIO_CURRICULUM, DEFAULT_STUDIO_RUN, SPECIALISE_RULES } from '../content/training-studio-curriculum';
 import { getModelFamilyGate, getModelResearchFocus, getModelResearchLevel, modelResearchBonusBps } from './model-research';
 import { aiSystemShapeRejection, aiSystemUnavailableReason, createAISystemReceipt, getAISystemMetrics } from './ai-systems';
@@ -63,15 +63,32 @@ export function withStudioDefaults<T extends Omit<ModelDesignSpec, 'architecture
 const familyCeiling: Record<ModelFamily, number> = { edge: 6600, compact: 7600, medium: 8800, large: 9600, frontier: 9950 };
 export { FAMILY_SERVING_MULTIPLIER } from '../content/model-designs';
 
+/** Promote only newly submitted orders, before quoting and saving them in the queue. */
+export function withCurrentStudioTrainingPayload(payload: CommandPayload): CommandPayload {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+  if (payload.kind === 'start_training') return withCurrentStudioTrainingOrder(payload);
+  if (payload.kind === 'start_development_plan' && payload.training) {
+    const training = withCurrentStudioTrainingOrder(payload.training);
+    return training === payload.training ? payload : { ...payload, training };
+  }
+  return payload;
+}
+
+export function withCurrentStudioTrainingOrder<T extends { modelDesign?: ModelDesignSpec }>(order: T): T {
+  if (!order.modelDesign) return order;
+  const modelDesign = withCurrentStudioTrainingDesign(order.modelDesign);
+  return modelDesign === order.modelDesign ? order : { ...order, modelDesign };
+}
+
 export function getModelDesignForBase(base: ModelVersion): ModelDesignSpec {
   const existing = base.modelDesign?.spec;
   const family = MODEL_DESIGN_FAMILIES[base.family];
   const design = withStudioDefaults(structuredClone(existing ?? DEFAULT_MODEL_DESIGN));
-  return { ...design, architecture: { ...design.architecture, transferFromModelId: null }, character: { ...design.character, version: 2, charter: null }, curriculum: structuredClone(DEFAULT_STUDIO_CURRICULUM), run: { ...DEFAULT_STUDIO_RUN },
+  return withCurrentStudioTrainingDesign({ ...design, architecture: { ...design.architecture, transferFromModelId: null }, character: { ...design.character, version: 2, charter: null }, curriculum: structuredClone(DEFAULT_STUDIO_CURRICULUM), run: { ...DEFAULT_STUDIO_RUN },
     name: base.name.slice(0, 30) + ' improved', mode: 'adaptation',
     family: base.family, parameterMillions: existing?.parameterMillions ?? family.defaultMillions,
     sparsityBps: existing?.sparsityBps ?? (base.architecture === 'sparse' ? 5000 : 0),
-    computeBudgetCUw: existing?.computeBudgetCUw ?? family.defaultComputeCUw };
+    computeBudgetCUw: existing?.computeBudgetCUw ?? family.defaultComputeCUw });
 }
 export function modelDesignShapeRejection(spec: unknown): Rejection | undefined {
   const invalid = (message: string): Rejection => ({ code: 'INVALID_COMMAND', message });
@@ -223,6 +240,13 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const learnedReliabilityBps = systemEffects ? Math.min(9950, originalReliability + systemEffects.reliabilityDeltaBps) : originalReliability;
   const computeRatio = effectiveBudgetCUw / U / ((spec.mode === 'foundation' ? 10 : 3) * sizeB + 2) / (1 - sparse * 0.55) / researchEfficiency / ((effects?.computeIntensityBps ?? 10000) / 10000) / ((systemEffects?.computeIntensityBps ?? 10000) / 10000) / (charterEffects.computeIntensityBps / 10000);
   const computeFit = Math.min(1, Math.log2(1 + computeRatio) / 2.5);
+  let codingFit = computeFit;
+  if (spec.dataMix.coding > 0 && spec.architecture.backbone === STATE_SPACE_CODING_FIT.backbone && spec.run.version === STATE_SPACE_CODING_FIT.runVersion) {
+    // Price coding against the matching attention design so discounted training cannot raise its fit.
+    const referenceIntensity = getStudioEffects(withBackbone(spec, STATE_SPACE_CODING_FIT.reference), scales).computeIntensityBps;
+    const codingRatio = computeRatio * Math.min(1, studioEffects.computeIntensityBps / referenceIntensity);
+    codingFit = Math.min(1, Math.log2(1 + codingRatio) / 2.5);
+  }
   const sizeFit = Math.min(1, 0.70 + 0.30 * Math.log2(1 + spec.parameterMillions / family.minMillions) / Math.log2(1 + family.maxMillions / family.minMillions));
   const ceiling = Math.round(capacity * sizeFit);
   const learnedCeilings = Object.fromEntries(DESIGN_DOMAINS.map(domain => {
@@ -237,7 +261,8 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
     const focus = 0.58 + 0.42 * Math.min(1.2, Math.sqrt(share * 7));
     const domainCeiling = learnedCeilings[domain];
     // The ambitious profile adds its bonus to every trained skill, capped at the ceiling.
-    const targetBeforeRetrieval = Math.min(domainCeiling, Math.round(domainCeiling * (0.28 + 0.72 * computeFit) * focus * (1 - sparse * 0.08)) + runReceipt.targetBonusBps);
+    const fit = domain === 'coding' ? codingFit : computeFit;
+    const targetBeforeRetrieval = Math.min(domainCeiling, Math.round(domainCeiling * (0.28 + 0.72 * fit) * focus * (1 - sparse * 0.08)) + runReceipt.targetBonusBps);
     const target = retrievalNative && (domain === 'reasoning' || domain === 'coding')
       ? mulDiv(targetBeforeRetrieval, scaleStudioEffect(RETRIEVAL_NATIVE.targetBps[domain], scales.T16), 10000, 'nearest') : targetBeforeRetrieval;
     const prior = domain in (base?.capabilityBps ?? {}) ? base!.capabilityBps[domain as keyof CapabilityScores] : base?.advancedCapabilities?.[domain as keyof AdvancedScores] ?? 0;

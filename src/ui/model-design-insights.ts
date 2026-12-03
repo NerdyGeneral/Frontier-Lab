@@ -2,6 +2,7 @@ import { RESOURCE_SCALE as U, type GameState } from '../contracts/types';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import { CONTENT } from '../content/catalog';
 import { getModelDesignForecast } from '../modules/model-design';
+import { withCurrentStudioTrainingDesign } from '../modules/studio-architecture';
 import { getTrainingPreview } from '../modules/lab-planner';
 
 export interface ModelDesignCandidate { spec: ModelDesignSpec; baseModelId: string; packetIds: string[] }
@@ -18,7 +19,8 @@ export function humanizeDesignRequirement(message: string): string {
 
 /** Both candidates use the ordinary calculator and their own saved inputs. */
 export function getDesignCandidateForecast(game: GameState, candidate: ModelDesignCandidate) {
-  const { spec, baseModelId, packetIds } = candidate;
+  const { baseModelId, packetIds } = candidate;
+  const spec = withCurrentStudioTrainingDesign(candidate.spec);
   const design = getModelDesignForecast(game, game.playerCompanyId, baseModelId, packetIds, spec);
   const preview = game.slices.models.versions[baseModelId] && packetIds.length ? getTrainingPreview(game, game.playerCompanyId, {
     baseModelId, packetId: packetIds[0], packetIds, recipeId: `custom-model-${spec.mode}`, modelDesign: spec,

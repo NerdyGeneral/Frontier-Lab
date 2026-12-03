@@ -1,4 +1,5 @@
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
+import { withCurrentStudioTrainingPayload } from '../modules/model-design';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
 import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION } from '../contracts/types';
 import type { CommandPayload, CommandQuote, DiagnosticResult, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Phase, PhaseRecord, PreviewResult, Rejection, ResourceFrame, SliceKey, SubmitResult, TickResult } from '../contracts/types';
@@ -175,13 +176,13 @@ export function previewCommand(state: GameState, payload: CommandPayload, conten
   const f = state.slices.compute.fleets[state.playerCompanyId];
   const weekly = getWeeklyBaseCost(state, content);
   let r: Rejection | undefined, quote: CommandQuote = { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: '' };
-  const command = { id: 'preview', companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload };
+  const command = { id: 'preview', companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload: withCurrentStudioTrainingPayload(payload) };
   const modules = createDefaultModules(content);
   try { const assessment = assessCommand(state, command, content, modules); r = assessment.rejection; if (!r || r.code === 'INSUFFICIENT_FUNDS') quote = assessment.quote ?? quote; } catch (e) { r = reason(e); }
   const cashAfterCommitmentsCents = state.slices.company.companies[state.playerCompanyId].cashCents - reservedCash(state) - quote.upfrontCostCents;
   // Known bills only: current costs, queued increases and this action's own weekly cost. Revenue is not assumed.
   const leavesBillsUnpaid = !r && !inCashCrisis(state) && cashAfterCommitmentsCents - getKnownWeeklyBaseCost(state, content) - Math.max(0, quote.weeklyCostDeltaCents) < 0;
-  return { accepted: !r, ...(r ? { reason: r } : {}), ...(leavesBillsUnpaid ? { leavesBillsUnpaid } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents, availableCU: f.cloudCU + f.ownedCU, ...(payload.kind === 'allocate_compute' ? { allocation: { serving: payload.serving, development: payload.development, research: payload.research } } : {}) };
+  return { accepted: !r, ...(r ? { reason: r } : {}), ...(leavesBillsUnpaid ? { leavesBillsUnpaid } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents, availableCU: f.cloudCU + f.ownedCU, ...(payload?.kind === 'allocate_compute' ? { allocation: { serving: payload.serving, development: payload.development, research: payload.research } } : {}) };
 }
 export function submitCommand(state: GameState, payload: CommandPayload, content: GameContent = CONTENT, explicitId?: string): SubmitResult {
   try {
@@ -190,7 +191,7 @@ export function submitCommand(state: GameState, payload: CommandPayload, content
     if (typeof id !== 'string' || !id.length || id.length > 80 || ['__proto__', 'constructor', 'prototype'].includes(id)) return { state, accepted: false, reason: { code: 'INVALID_COMMAND', message: 'The command ID is invalid or too long.' } };
     if (Object.hasOwn(state.commandReceipts, id) || state.queuedCommands.some(c => c.id === id)) return { state, accepted: false, reason: { code: 'DUPLICATE_COMMAND', message: 'This command has already been queued or applied.' } };
     if (state.queuedCommands.length >= 128) return { state, accepted: false, reason: { code: 'QUEUE_FULL', message: 'Apply the queued changes before adding more.' } };
-    const command: GameCommand = { id, companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload: structuredClone(payload) };
+    const command: GameCommand = { id, companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload: structuredClone(withCurrentStudioTrainingPayload(payload)) };
     const modules = createDefaultModules(content);
     const assessment = assessCommand(state, command, content, modules); if (assessment.rejection) return { state, accepted: false, reason: assessment.rejection };
     const quote = assessment.quote!; command.reservedCents = quote.upfrontCostCents;
@@ -244,7 +245,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           if (phase !== 'plan' || !m.owns.includes('markets')) throw new EngineError('FOREIGN_SLICE_WRITE', 'Only the market planner may propose rival commands.');
           for (const planned of result.commands) {
             if (planned.companyId === next.playerCompanyId || !next.slices.markets.rivals[planned.companyId] || next.queuedCommands.length >= 128) continue;
-            const command: GameCommand = { id: 'rival-command-' + next.nextId, companyId: planned.companyId, issuedForWeek: next.week + 1, payload: structuredClone(planned.payload) };
+            const command: GameCommand = { id: 'rival-command-' + next.nextId, companyId: planned.companyId, issuedForWeek: next.week + 1, payload: structuredClone(withCurrentStudioTrainingPayload(planned.payload)) };
             const assessment = assessCommand(next, command, content, modules);
             if (assessment.rejection) continue;
             command.reservedCents = assessment.quote!.upfrontCostCents;

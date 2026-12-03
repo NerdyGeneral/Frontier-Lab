@@ -2,7 +2,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import { CHARTER_TEMPLATES } from './training-studio-character';
 import type { StudioRunSpec } from '../contracts/training-studio';
-import { DEFAULT_STUDIO_ARCHITECTURE } from './training-studio-architecture';
+import { DEFAULT_STUDIO_ARCHITECTURE, STATE_SPACE_CODING_FIT } from './training-studio-architecture';
 import { DEFAULT_STUDIO_RUN } from './training-studio-curriculum';
 
 /* Complete builds for the designer's simple view (docs/MODEL_AND_AI_DESIGN.md section 15).
@@ -10,7 +10,7 @@ import { DEFAULT_STUDIO_RUN } from './training-studio-curriculum';
 
 /** Every template uses the balanced profile, the standard workspace and normal priority. */
 const charter = (id: typeof CHARTER_TEMPLATES[number]['id']) => CHARTER_TEMPLATES.find(item => item.id === id)!.weights;
-const run = (checkpoints: StudioRunSpec['checkpoints']): StudioRunSpec => ({ ...DEFAULT_STUDIO_RUN, checkpoints });
+const run = (checkpoints: StudioRunSpec['checkpoints'], version = DEFAULT_STUDIO_RUN.version): StudioRunSpec => ({ ...DEFAULT_STUDIO_RUN, checkpoints, version });
 
 export interface StudioTemplate {
   id: 'starter' | 'coder' | 'guardian' | 'enterprise' | 'support' | 'analyst' | 'verified' | 'edge' | 'volume-chat' | 'tool-agent';
@@ -58,7 +58,7 @@ export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [
       system: { version: 1, kind: 'stateful', stateSlots: 256, memory: 'selective', repair: false },
       architecture: { ...DEFAULT_STUDIO_ARCHITECTURE, backbone: 'state-space', attentionShareBps: 0, layers: 24, heads: 16, contextK: 1024 },
       curriculum: { version: 1, schedule: 'even', stages: [{ kind: 'broad', shareBps: 7500, focus: null, strengthBps: 0, teacherModelId: null }, { kind: 'align', shareBps: 2500, focus: null, strengthBps: 0, teacherModelId: null }] },
-      character: { version: 2, cautionBps: 2000, charter: charter('verifier') }, run: run('stage-ends') } },
+      character: { version: 2, cautionBps: 2000, charter: charter('verifier') }, run: run('stage-ends', STATE_SPACE_CODING_FIT.runVersion) } },
   { id: 'edge', name: 'Edge model', note: 'A tiny 4-bit recurrent model finished with compression for small machines. It trades skill for low memory and serving work.',
     design: { family: 'edge', parameterMillions: 2000, sparsityBps: 0, computeBudgetCUw: 30 * U,
       dataMix: { conversation: 55, documents: 25, coding: 10, tools: 10, reasoning: 0, longContext: 0, multimodal: 0 },
@@ -84,7 +84,7 @@ export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [
       architecture: { ...DEFAULT_STUDIO_ARCHITECTURE, backbone: 'state-space', attentionShareBps: 0, layers: 24, heads: 16, contextK: 32 },
       curriculum: { version: 1, schedule: 'efficient', stages: [{ kind: 'broad', shareBps: 8000, focus: null, strengthBps: 0, teacherModelId: null },
         { kind: 'compress', shareBps: 2000, focus: null, strengthBps: 0, teacherModelId: null }] },
-      character: { version: 2, cautionBps: -3000, charter: null }, run: run('midpoint') } },
+      character: { version: 2, cautionBps: -3000, charter: null }, run: run('midpoint', STATE_SPACE_CODING_FIT.runVersion) } },
   { id: 'guardian', name: 'Assured guardian', note: 'Small, carefully finished and red-teamed: the most reliable answers, fewest confident errors and unsafe answers, at the cost of skill and more refusals.',
     design: { family: 'compact', parameterMillions: 8000, sparsityBps: 0, computeBudgetCUw: 300 * U,
       dataMix: { conversation: 40, documents: 40, coding: 0, tools: 20, reasoning: 0, longContext: 0, multimodal: 0 },

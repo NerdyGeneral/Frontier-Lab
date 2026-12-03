@@ -8,6 +8,7 @@ import type { GameState, ModelVersion } from '../src/contracts/types';
 import { canonicalStateHash } from '../src/core/canonical';
 import { assertDevelopmentPlansState } from '../src/core/development-plan-validation';
 import { advanceWeek, validateState } from '../src/core/engine';
+import { createDefaultModules } from '../src/core/foundation-modules';
 import { getAISystemMetrics } from '../src/modules/ai-systems';
 import { developmentObjectiveProofId } from '../src/modules/development-projects';
 import { getTrainingPreview, type TrainingPreview } from '../src/modules/lab-planner';
@@ -130,9 +131,13 @@ test('an actual alpha.7 lab keeps paid evidence, training forecasts, authorizati
   const assurance = state.slices.products.assuranceContracts![expected.assureId];
   assert.equal(assurance.characterRequirements, null);
   for (const qualification of assurance.qualifications) assert.deepEqual(qualification.characterAudits, []);
+  // Match the original alpha.7 replay with fresh rival choices paused. Previously
+  // queued commands and the market still run in both versions.
+  const withoutNewRivalPlans = createDefaultModules(CONTENT).map(module => module.id === 'markets'
+    ? { ...module, handlers: { ...module.handlers, plan: () => ({}) } } : module);
   assert.deepEqual(paymentTerms(state, expected.businessId, expected.assureId), expected.payments[0]);
   for (const payment of expected.payments.slice(1)) {
-    const tick = advanceWeek(state);
+    const tick = advanceWeek(state, CONTENT, withoutNewRivalPlans, { recover: false });
     assert.ok(tick.accepted, tick.reason?.message);
     state = tick.state;
     assert.deepEqual(paymentTerms(state, expected.businessId, expected.assureId), payment);

@@ -4,7 +4,7 @@ import type { ModelCustomization } from '../contracts/model-customization';
 import type { StudioArchitectureReceipt, StudioArchitectureSpec, StudioBackbone, StudioCharacterSpec, StudioEffects } from '../contracts/training-studio';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { BACKBONES, CONTEXT_COST_KEYS, CONTEXT_FEATURE_RULES, CONTEXT_STEPS, DEFAULT_STUDIO_ARCHITECTURE, HEAD_STEPS, HYBRID_RULES, LAYER_STEPS, LEGACY_CONTEXT_K,
-  type BackboneDefinition, type StudioEffectRow } from '../content/training-studio-architecture';
+  STATE_SPACE_CODING_FIT, type BackboneDefinition, type StudioEffectRow } from '../content/training-studio-architecture';
 import { CAUTION_RULES, LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { RETRIEVAL_NATIVE, TRANSFER_RULES } from '../content/training-studio-experimental-design';
 import { mulDiv } from '../core/math';
@@ -210,7 +210,13 @@ export function withBackbone<T extends ModelDesignSpec>(spec: T, backbone: Studi
   if (!definition.usesAttention && next.customization && next.customization.attention !== 'standard') next.customization = { ...next.customization, attention: 'standard' };
   if (!definition.allowsExperts && next.system?.kind === 'experts') delete next.system;
   if (backbone === 'recurrent') next.architecture.retrievalNative = false;
-  return next;
+  return withCurrentStudioTrainingDesign(next);
+}
+
+/** A fresh draft uses current scoring. Saved plans and pending orders keep their recorded version. */
+export function withCurrentStudioTrainingDesign<T extends ModelDesignSpec>(spec: T): T {
+  if (spec.architecture?.backbone !== STATE_SPACE_CODING_FIT.backbone || spec.run?.version !== 1) return spec;
+  return { ...spec, run: { ...spec.run, version: STATE_SPACE_CODING_FIT.runVersion } };
 }
 /** Multipliers the caution dial applies to the lineage's behaviour anchor. */
 export function cautionMultipliers(cautionBps: number): { confidentErrorBps: number; falseRefusalBps: number } {
