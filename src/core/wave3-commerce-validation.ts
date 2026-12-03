@@ -66,6 +66,13 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
   check(Object.keys(products.retrievalInstalls).length <= Object.keys(products.offers).length, 'Retrieval indexes outnumber their products.');
   const past = (week: number) => { checkedInteger(week); check(week <= state.week, 'Commercial activity comes from a future week.'); };
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Commercial record has an unknown company.');
+  // Looked up once: every posted workload proof, and the ledger by fact id.
+  const workloadFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-workload:'));
+  const workloadProofsOf = (companyId: string, contractId: string, generation: number) => {
+    const prefix = `business-workload:${companyId}:${contractId}:${generation}:`;
+    return workloadFacts.filter(id => id.startsWith(prefix));
+  };
+  const ledger = new Map(company.ledger.map(entry => [entry.id, entry]));
   const evidence = (snapshot: RetrievalEvidence, companyId: string) => {
     record(snapshot, 'Retrieval evidence'); id(snapshot.packetId);
     check(Array.isArray(snapshot.sourceIds) && snapshot.sourceIds.length > 0 && snapshot.sourceIds.length <= 10000, 'Retrieval evidence has no bounded source identities.');
@@ -115,7 +122,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       && ['private-hosted', 'customer-hosted'].includes(contract.contractKind), 'Commercial contract has an unknown, duplicate or incompatible customer.');
     ownCompany(contract.companyId); id(contract.modelId); id(contract.setupFactId); note(contract.lastBottleneck); past(contract.signedWeek);
     const model = models.versions[contract.modelId], hosted = contract.contractKind === 'private-hosted';
-    const workloadProofs = Object.keys(company.postedFacts).filter(id => id.startsWith(`business-workload:${contract.companyId}:${contract.id}:${contract.generation}:`));
+    const workloadProofs = workloadProofsOf(contract.companyId, contract.id, contract.generation);
     check(workloadProofs.length === (contract.workload ? 1 : 0), 'Private workload promise was removed or duplicated after acceptance.');
     if (contract.workload) {
       assertProductWorkloadReceipt(contract.workload, state); check(contract.workload.selectedWeek === contract.signedWeek, 'Private workload changed after its accepted contract.');
@@ -135,7 +142,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
     check(contract.setupFactId.startsWith('business-setup:') && company.postedFacts[contract.setupFactId], 'Commercial delivery has no posted setup expense.');
     // The setup fee and weekly price are what was signed; the ledger and invoices must agree with them.
     check(contract.setupFeeCents >= 0 && contract.weeklyPriceCents >= 0, 'Commercial setup cost or fixed weekly fee is invalid.');
-    const setup = company.ledger.find(entry => entry.id === contract.setupFactId);
+    const setup = ledger.get(contract.setupFactId);
     if (setup) check(setup.companyId === contract.companyId && setup.sourceId === contract.id && setup.kind === 'expense' && setup.category === 'operating' && setup.amountCents === contract.setupFeeCents && setup.week === contract.signedWeek, 'Commercial setup proof differs from its expense ledger.');
     check(contract.requiredDeliveryStaff > 0 && contract.completedDeliveryStaff <= contract.requiredDeliveryStaff
       && contract.supportStaffPerWeek <= LIMITS.staffPerOrganization && contract.dataStaffPerWeek <= LIMITS.staffPerOrganization, 'Commercial delivery or support workload was changed.');
@@ -216,7 +223,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       check(company.postedFacts[commercialWorkloadProofId({ id: invoice.contractId, companyId: invoice.companyId, modelId: invoice.modelId,
         generation: invoice.generation, workload: invoice.workload, weeklyPriceCents: invoice.grossCents })] === true, 'Invoice changed its frozen premium-workload agreement.');
     }
-    check(Object.keys(company.postedFacts).some(id => id.startsWith(`business-workload:${invoice.companyId}:${invoice.contractId}:${invoice.generation}:`)) === !!invoice.workload, 'Invoice dropped its accepted customer workload.');
+    check((workloadProofsOf(invoice.companyId, invoice.contractId, invoice.generation).length > 0) === !!invoice.workload, 'Invoice dropped its accepted customer workload.');
     check(typeof invoice.customerId === 'string' && knownCustomer(invoice.customerId) && invoice.contractId === 'business:' + invoice.customerId && current
       && ['private-hosted', 'customer-hosted'].includes(invoice.contractKind) && models.versions[invoice.modelId]?.companyId === invoice.companyId, 'Commercial invoice lost its finite buyer, model or company.');
     for (const number of [invoice.generation, invoice.termIndex, invoice.grossCents, invoice.creditsCents, invoice.amountCents]) checkedInteger(number); bps(invoice.serviceBps);
@@ -236,7 +243,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
         && invoice.week < current.readyWeek! + invoice.termIndex * current.termWeeks, 'Invoice changed its fixed model, license mode, owner or term.');
       if (current.lastUsage?.week === invoice.week) check(invoice.amountCents === current.lastUsage.billedCents && invoice.creditsCents === current.lastUsage.creditsCents && invoice.serviceBps === current.lastUsage.serviceBps, 'Commercial invoice differs from its executed service.');
     }
-    const entry = company.ledger.find(entry => entry.id === invoice.id);
+    const entry = ledger.get(invoice.id);
     if (entry) check(entry.companyId === invoice.companyId && entry.sourceId === invoice.contractId && entry.kind === 'receipt' && entry.category === 'revenue' && entry.amountCents === invoice.amountCents && entry.week === invoice.week, 'Commercial invoice and company financial ledger disagree.');
   }
   for (const contract of Object.values(products.commercialContracts)) {
