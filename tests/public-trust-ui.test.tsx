@@ -64,3 +64,18 @@ test('the response task starts with an actionable incident ahead of a newer sett
   assert.match(html, /Respond by Week 14/);
   assert.match(html, /data-studio-review="respond_to_incident"/);
 });
+
+test('an older exact incident is selected on its own list page', () => {
+  const { game, open, resolved } = incidents();
+  for (let index = 0; index < 8; index++) {
+    const id = `more-recent-${index}`;
+    game.slices.fleet.incidents[id] = { ...resolved, id };
+  }
+  const html = renderToStaticMarkup(<StudioTaskModeProvider value="respond-incident">
+    <StudioIncidentSelectionProvider value={{ intentId: 1, incidentId: open.id }}>
+      <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
+    </StudioIncidentSelectionProvider>
+  </StudioTaskModeProvider>);
+  assert.match(html, /9–10 of 10/);
+  assert.match(html, /Respond by Week 14/);
+});

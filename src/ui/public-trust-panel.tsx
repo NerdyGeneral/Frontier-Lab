@@ -119,10 +119,12 @@ export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
 
   const filtered = overview.incidents.filter(incident => (filterStatus === 'all' || incident.status === filterStatus)
     && (filterType === 'all' || incident.type === filterType));
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / INCIDENTS_PER_PAGE) - 1));
+  const exactIndex = chosen?.exact ? filtered.findIndex(incident => incident.id === chosen.id) : -1;
+  const currentPage = exactIndex >= 0 ? Math.floor(exactIndex / INCIDENTS_PER_PAGE)
+    : Math.min(page, Math.max(0, Math.ceil(filtered.length / INCIDENTS_PER_PAGE) - 1));
   const visible = filtered.slice(currentPage * INCIDENTS_PER_PAGE, (currentPage + 1) * INCIDENTS_PER_PAGE);
-  const missingExact = chosen?.exact && !overview.incidents.some(incident => incident.id === chosen.id);
-  const selected = missingExact ? undefined : visible.find(incident => incident.id === (chosen?.id ?? nextResponse?.id)) ?? visible[0];
+  const missingExact = chosen?.exact && exactIndex < 0;
+  const selected = chosen?.exact ? filtered[exactIndex] : visible.find(incident => incident.id === (chosen?.id ?? nextResponse?.id)) ?? visible[0];
   const selectedModel = selected && game.slices.models.versions[selected.source.modelId];
   const status: SystemWorkspaceStatusItem[] = [
     { id: 'trust', label: 'Public trust', value: percent(overview.trustBps) },
@@ -184,7 +186,7 @@ export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
       </div>}
       groups={[{ id: 'recorded', items: visible.map(incident => ({ id: incident.id, title: INCIDENT_TYPES[incident.type].name,
         meta: `${sourceName(game, incident.source)} · Week ${incident.week}`, badge: INCIDENT_STATUS[incident.status] })) }]}
-      selectedId={selected?.id ?? null} onSelect={id => { setChosen({ id, exact: false }); setActiveTab(isResponseTask ? 'response' : 'overview'); }}
+      selectedId={selected?.id ?? null} onSelect={id => { setChosen({ id, exact: false }); setPage(currentPage); setActiveTab(isResponseTask ? 'response' : 'overview'); }}
       listFooter={<WorkspacePager label="Incidents" page={currentPage} count={filtered.length} size={INCIDENTS_PER_PAGE}
         onChange={next => { setPage(next); setChosen(null); }} />}
       empty={<p>{overview.incidents.length ? 'No incidents match these filters.' : 'No incidents recorded.'}</p>}
