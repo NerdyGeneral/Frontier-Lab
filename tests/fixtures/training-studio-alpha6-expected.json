@@ -1,0 +1,433 @@
+{
+  "modelId": "model-stage4-previous-build-command-2",
+  "activeId": "training-stage4-previous-build-command-4",
+  "queuedId": "stage4-previous-build-extension-command-2",
+  "developmentPlanId": "development-stage4-previous-build-extension-command-1",
+  "developmentProof": "development-objective:company-player:development-stage4-previous-build-extension-command-1:95119f0d",
+  "workloadFingerprint": "75ada806",
+  "reportId": "report-evaluation-stage4-previous-build-command-3",
+  "model": {
+    "capabilityBps": {"conversation": 4814, "documents": 4249, "coding": 1000, "tools": 4500},
+    "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+    "reliabilityBps": 9090,
+    "behavior": {"confidentErrorBps": 1150, "falseRefusalBps": 700},
+    "policy": null,
+    "residentMU": 1700000000,
+    "metrics": {
+      "kind": "standard",
+      "servingCUwPer1000": 0.144,
+      "residentMU": 1700000000,
+      "sessionMemoryMU": 20000000,
+      "retentionBps": 637,
+      "verifiedCompletionBps": 1613,
+      "latencyBps": 8500,
+      "routingQualityBps": 10000,
+      "activeParameterMillions": 4000,
+      "stateCapacity": 0
+    }
+  },
+  "activeCurve": {
+    "domains": ["conversation", "documents", "coding", "tools", "reasoning", "longContext", "multimodal"],
+    "requiredWork": 120000000000,
+    "points": [
+      {
+        "atBps": 0,
+        "work": 0,
+        "checkpoint": false,
+        "minimum": {"conversation": 2000, "documents": 2000, "coding": 1000, "tools": 1000, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2000, "documents": 2000, "coding": 1000, "tools": 1000, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7000, "maximum": 7000}
+      },
+      {
+        "atBps": 1000,
+        "work": 12000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 2560, "documents": 2460, "coding": 1000, "tools": 1649, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2560, "documents": 2460, "coding": 1000, "tools": 1649, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7299, "maximum": 7299}
+      },
+      {
+        "atBps": 2000,
+        "work": 24000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 3119, "documents": 2920, "coding": 1000, "tools": 2297, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 3119, "documents": 2920, "coding": 1000, "tools": 2297, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7597, "maximum": 7597}
+      },
+      {
+        "atBps": 3000,
+        "work": 36000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 3679, "documents": 3379, "coding": 1000, "tools": 2946, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 3679, "documents": 3379, "coding": 1000, "tools": 2946, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7896, "maximum": 7896}
+      },
+      {
+        "atBps": 4000,
+        "work": 48000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 4238, "documents": 3839, "coding": 1000, "tools": 3594, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 4238, "documents": 3839, "coding": 1000, "tools": 3594, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8194, "maximum": 8194}
+      },
+      {
+        "atBps": 5000,
+        "work": 60000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 4798, "documents": 4299, "coding": 1000, "tools": 4243, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 4798, "documents": 4299, "coding": 1000, "tools": 4243, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8493, "maximum": 8493}
+      },
+      {
+        "atBps": 5500,
+        "work": 66000000000,
+        "checkpoint": true,
+        "minimum": {"conversation": 5078, "documents": 4529, "coding": 1000, "tools": 4567, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 5078, "documents": 4529, "coding": 1000, "tools": 4567, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8642, "maximum": 8642}
+      },
+      {
+        "atBps": 6000,
+        "work": 72000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 5221, "documents": 4609, "coding": 1000, "tools": 4681, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 5221, "documents": 4609, "coding": 1000, "tools": 4681, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8713, "maximum": 8713}
+      },
+      {
+        "atBps": 7000,
+        "work": 84000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 5518, "documents": 4770, "coding": 1000, "tools": 4908, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 5518, "documents": 4770, "coding": 1000, "tools": 4908, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8860, "maximum": 8860}
+      },
+      {
+        "atBps": 8000,
+        "work": 96000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 5826, "documents": 4931, "coding": 1000, "tools": 5135, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 5826, "documents": 4931, "coding": 1000, "tools": 5135, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 9011, "maximum": 9011}
+      },
+      {
+        "atBps": 8500,
+        "work": 102000000000,
+        "checkpoint": true,
+        "minimum": {"conversation": 5985, "documents": 5012, "coding": 1000, "tools": 5248, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 5985, "documents": 5012, "coding": 1000, "tools": 5248, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 9089, "maximum": 9089}
+      },
+      {
+        "atBps": 9000,
+        "work": 108000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 6076, "documents": 5081, "coding": 1000, "tools": 5345, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 6076, "documents": 5081, "coding": 1000, "tools": 5345, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 9137, "maximum": 9137}
+      },
+      {
+        "atBps": 10000,
+        "work": 120000000000,
+        "checkpoint": true,
+        "minimum": {"conversation": 6259, "documents": 5219, "coding": 1000, "tools": 5540, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 6259, "documents": 5219, "coding": 1000, "tools": 5540, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 9233, "maximum": 9233}
+      }
+    ]
+  },
+  "activeNow": {"skills": {"conversation": 3492, "documents": 3226, "coding": 1000, "tools": 2730, "reasoning": 0, "longContext": 0, "multimodal": 0}, "reliabilityBps": 7796},
+  "activeFinal": {"skills": {"conversation": 6259, "documents": 5219, "coding": 1000, "tools": 5540, "reasoning": 0, "longContext": 0, "multimodal": 0}, "reliabilityBps": 9233},
+  "activeStageResults": [
+    {
+      "startWork": 0,
+      "endWork": 66000000000,
+      "feeCents": 73205,
+      "after": {
+        "skills": {"conversation": 5078, "documents": 4529, "coding": 1000, "tools": 4567, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 8642,
+        "behavior": {"confidentErrorBps": 1150, "falseRefusalBps": 700},
+        "unsafeComplianceBps": 1200
+      }
+    },
+    {
+      "startWork": 66000000000,
+      "endWork": 102000000000,
+      "feeCents": 39930,
+      "after": {
+        "skills": {"conversation": 5985, "documents": 5012, "coding": 1000, "tools": 5248, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 9089,
+        "behavior": {"confidentErrorBps": 953, "falseRefusalBps": 820},
+        "unsafeComplianceBps": 1200
+      }
+    },
+    {
+      "startWork": 102000000000,
+      "endWork": 120000000000,
+      "feeCents": 19965,
+      "after": {
+        "skills": {"conversation": 6259, "documents": 5219, "coding": 1000, "tools": 5540, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 9233,
+        "behavior": {"confidentErrorBps": 953, "falseRefusalBps": 943},
+        "unsafeComplianceBps": 720
+      }
+    }
+  ],
+  "queuedPreview": {
+    "workCUw": 30000000000,
+    "memoryMU": 3240000000,
+    "preparationStaff": 1000000000,
+    "feeCents": 115500,
+    "checkpointOverheadWork": 0,
+    "capabilityRange": {"minimum": {"conversation": 3741, "documents": 3513, "coding": 1000, "tools": 3555}, "maximum": {"conversation": 3741, "documents": 3513, "coding": 1000, "tools": 3555}},
+    "reliabilityRange": {"minimum": 9090, "maximum": 9090},
+    "advancedCapabilityRange": {"minimum": {"reasoning": 0, "longContext": 0, "multimodal": 0}, "maximum": {"reasoning": 0, "longContext": 0, "multimodal": 0}},
+    "behavior": {"confidentErrorBps": 1100, "falseRefusalBps": 700}
+  },
+  "queuedCurve": {
+    "domains": ["conversation", "documents", "coding", "tools", "reasoning", "longContext", "multimodal"],
+    "requiredWork": 30000000000,
+    "points": [
+      {
+        "atBps": 0,
+        "work": 0,
+        "checkpoint": false,
+        "minimum": {"conversation": 2000, "documents": 2000, "coding": 1000, "tools": 1000, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2000, "documents": 2000, "coding": 1000, "tools": 1000, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7000, "maximum": 7000}
+      },
+      {
+        "atBps": 1000,
+        "work": 3000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 2174, "documents": 2151, "coding": 1000, "tools": 1255, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2174, "documents": 2151, "coding": 1000, "tools": 1255, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7209, "maximum": 7209}
+      },
+      {
+        "atBps": 2000,
+        "work": 6000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 2348, "documents": 2303, "coding": 1000, "tools": 1511, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2348, "documents": 2303, "coding": 1000, "tools": 1511, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7418, "maximum": 7418}
+      },
+      {
+        "atBps": 3000,
+        "work": 9000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 2522, "documents": 2454, "coding": 1000, "tools": 1766, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2522, "documents": 2454, "coding": 1000, "tools": 1766, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7627, "maximum": 7627}
+      },
+      {
+        "atBps": 4000,
+        "work": 12000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 2697, "documents": 2605, "coding": 1000, "tools": 2022, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2697, "documents": 2605, "coding": 1000, "tools": 2022, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 7836, "maximum": 7836}
+      },
+      {
+        "atBps": 5000,
+        "work": 15000000000,
+        "checkpoint": true,
+        "minimum": {"conversation": 2871, "documents": 2757, "coding": 1000, "tools": 2277, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 2871, "documents": 2757, "coding": 1000, "tools": 2277, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8045, "maximum": 8045}
+      },
+      {
+        "atBps": 6000,
+        "work": 18000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 3045, "documents": 2908, "coding": 1000, "tools": 2533, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 3045, "documents": 2908, "coding": 1000, "tools": 2533, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8254, "maximum": 8254}
+      },
+      {
+        "atBps": 7000,
+        "work": 21000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 3219, "documents": 3059, "coding": 1000, "tools": 2788, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 3219, "documents": 3059, "coding": 1000, "tools": 2788, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8463, "maximum": 8463}
+      },
+      {
+        "atBps": 8000,
+        "work": 24000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 3393, "documents": 3211, "coding": 1000, "tools": 3044, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 3393, "documents": 3211, "coding": 1000, "tools": 3044, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8672, "maximum": 8672}
+      },
+      {
+        "atBps": 9000,
+        "work": 27000000000,
+        "checkpoint": false,
+        "minimum": {"conversation": 3567, "documents": 3362, "coding": 1000, "tools": 3299, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 3567, "documents": 3362, "coding": 1000, "tools": 3299, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 8881, "maximum": 8881}
+      },
+      {
+        "atBps": 10000,
+        "work": 30000000000,
+        "checkpoint": true,
+        "minimum": {"conversation": 3741, "documents": 3513, "coding": 1000, "tools": 3555, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "maximum": {"conversation": 3741, "documents": 3513, "coding": 1000, "tools": 3555, "reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliability": {"minimum": 9090, "maximum": 9090}
+      }
+    ]
+  },
+  "activeResult": {
+    "completedWeek": 649,
+    "identity": "custom-design-4ceb83db",
+    "model": {
+      "capabilityBps": {"conversation": 6259, "documents": 5219, "coding": 1000, "tools": 5540},
+      "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+      "reliabilityBps": 9233,
+      "behavior": {"confidentErrorBps": 953, "falseRefusalBps": 943},
+      "policy": {"protocol": "policy-boundaries-v1", "baselineUnsafeComplianceBps": 1200, "currentUnsafeComplianceBps": 720},
+      "residentMU": 1700000000,
+      "metrics": {
+        "kind": "standard",
+        "servingCUwPer1000": 0.144,
+        "residentMU": 1700000000,
+        "sessionMemoryMU": 20000000,
+        "retentionBps": 782,
+        "verifiedCompletionBps": 1974,
+        "latencyBps": 8500,
+        "routingQualityBps": 10000,
+        "activeParameterMillions": 4000,
+        "stateCapacity": 0
+      }
+    },
+    "checkpoints": [
+      {
+        "capabilityBps": {"conversation": 5078, "documents": 4529, "coding": 1000, "tools": 4567},
+        "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 8642,
+        "behavior": {"confidentErrorBps": 1150, "falseRefusalBps": 700},
+        "policy": null,
+        "residentMU": 1700000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.144,
+          "residentMU": 1700000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 679,
+          "verifiedCompletionBps": 1553,
+          "latencyBps": 8500,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      },
+      {
+        "capabilityBps": {"conversation": 5985, "documents": 5012, "coding": 1000, "tools": 5248},
+        "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 9089,
+        "behavior": {"confidentErrorBps": 953, "falseRefusalBps": 820},
+        "policy": null,
+        "residentMU": 1700000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.144,
+          "residentMU": 1700000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 751,
+          "verifiedCompletionBps": 1850,
+          "latencyBps": 8500,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      },
+      {
+        "capabilityBps": {"conversation": 6259, "documents": 5219, "coding": 1000, "tools": 5540},
+        "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 9233,
+        "behavior": {"confidentErrorBps": 953, "falseRefusalBps": 943},
+        "policy": {"protocol": "policy-boundaries-v1", "baselineUnsafeComplianceBps": 1200, "currentUnsafeComplianceBps": 720},
+        "residentMU": 1700000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.144,
+          "residentMU": 1700000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 782,
+          "verifiedCompletionBps": 1974,
+          "latencyBps": 8500,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      }
+    ]
+  },
+  "queuedResult": {
+    "completedWeek": 650,
+    "identity": "custom-design-860a7384",
+    "model": {
+      "capabilityBps": {"conversation": 3741, "documents": 3513, "coding": 1000, "tools": 3555},
+      "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+      "reliabilityBps": 9090,
+      "behavior": {"confidentErrorBps": 1100, "falseRefusalBps": 700},
+      "policy": null,
+      "residentMU": 1440000000,
+      "metrics": {
+        "kind": "standard",
+        "servingCUwPer1000": 0.128,
+        "residentMU": 1440000000,
+        "sessionMemoryMU": 20000000,
+        "retentionBps": 526,
+        "verifiedCompletionBps": 1312,
+        "latencyBps": 7500,
+        "routingQualityBps": 10000,
+        "activeParameterMillions": 4000,
+        "stateCapacity": 0
+      }
+    },
+    "checkpoints": [
+      {
+        "capabilityBps": {"conversation": 2871, "documents": 2757, "coding": 1000, "tools": 2277},
+        "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 8045,
+        "behavior": {"confidentErrorBps": 1100, "falseRefusalBps": 700},
+        "policy": null,
+        "residentMU": 1440000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.128,
+          "residentMU": 1440000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 413,
+          "verifiedCompletionBps": 801,
+          "latencyBps": 7500,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      },
+      {
+        "capabilityBps": {"conversation": 3741, "documents": 3513, "coding": 1000, "tools": 3555},
+        "advancedCapabilities": {"reasoning": 0, "longContext": 0, "multimodal": 0},
+        "reliabilityBps": 9090,
+        "behavior": {"confidentErrorBps": 1100, "falseRefusalBps": 700},
+        "policy": null,
+        "residentMU": 1440000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.128,
+          "residentMU": 1440000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 526,
+          "verifiedCompletionBps": 1312,
+          "latencyBps": 7500,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      }
+    ]
+  }
+}

@@ -1971,6 +1971,55 @@ from the design above:
   "Prototype" tag; none is buildable in this stage.
 - **Rivals** keep transformer designs (their use of backbones is stage 7).
 
+### 17.4 Stage 4 as built
+
+Training Studio now has Reinforce, Distil and compress, optional evaluated teachers, and three
+new learning schedules. The simple view offers Reinforced, Distillation and Efficient recipes.
+Coding partner gains Reinforce. Tool agent uses the large adaptive design with an independent
+checker. Edge model and High-volume chat finish with compression, and High-volume chat uses
+Efficient. Tool agent uses its existing adaptive system until the charter and character
+statistics arrive in stage 5.
+
+- **Reinforce.** T7 uses the prerequisites in the research table. A run needs prepared examples
+  for weighted reasoning or tool use and 100 reviewed behavior cases. The reasoning and tool
+  ceilings rise, the conversation ceiling falls, and the confident-error effect is earned during
+  the stage. Red-team and an independently checked adaptive design suppress that penalty. Coding
+  partner at the section 15.3 evidence assumptions gives coding 80.39 and confident errors 10.6%.
+  The 10.6% is the specified ×1.10 scaled to a 15% share. The earlier example prints 10.5%.
+- **Compression.** T8 follows the research table and requires R13 and R7. The workspace is
+  sized for the design at the start of the run. A checkpoint earns only the serving and resident
+  memory savings completed by that point. Continued training keeps previous savings against that
+  model's uncompressed basis, so repeating the same compression cannot multiply the saving.
+  With section 5.10's Edge model assumptions, no compression, 10% and 20% give conversation
+  44.15, 41.62 and 39.11, serving work 7,872, 7,203 and 6,534 bps and resident memory 0.288,
+  0.274 and 0.259 MU (rounded).
+- **Teachers.** An owned model needs a held-out test measuring the selected skill and training
+  rights that allow its weights to transfer. Advanced skills use their own held-out report.
+  Compression uses the existing guided target rule and limits the boost to the chosen skill.
+  It uses the existing serving meter immediately before finishing, after the preceding development
+  work and any checkpoint overhead due there. Checkpoints saved at or before that boundary keep
+  their original teacher provenance. The guided method's own qualification rules stay with that
+  recipe.
+- **Schedules.** Early and Late reshape learned work before the evidence limit. Their target
+  change applies to weighted skills after the finishing-stage target changes, capped at the saved
+  ceiling. Efficient counts 18% more compute toward fit for the same paid work and adds two
+  points of variance to the existing fixed core-skill result range. The advanced and reliability
+  curves use the schedule's progress shape and keep the existing variance rules.
+- **Synthetic data.** S1 still generates and reviews data, and S2 trains with it. A qualified
+  synthetic-trained model can teach from new licensed source data. Synthetic packets and
+  synthetic-derived feedback remain ineligible as sources. Jobs freeze their generation and
+  resulting quality when started. Packets carry the generation. The 8% decay per generation
+  after the first uses a 60% quality floor, and the ban on an ancestor teaching its student
+  continues to apply.
+- **Saved records.** The curriculum stores its schedule, and every stage and stage receipt
+  stores a nullable teacher choice. The existing teacher receipt and meters hold the selected
+  skill and paid generation work. Stage receipts store the confident-error multiplier, and the
+  studio receipt stores compression terms if the lineage has them. Alpha.7 backfills old
+  curricula with Even, null teacher and compression terms, and a neutral confident-error
+  multiplier. Earlier synthetic jobs and packets were generation 1 under their admission
+  rules. The backfills copy existing quality, and earlier training, workload and project
+  fingerprints retain their original values.
+
 ---
 
 ## 18. Decisions for the author
