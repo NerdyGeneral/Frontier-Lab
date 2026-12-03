@@ -13,7 +13,7 @@ import {
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { customizationOptionName } from './model-design-draft';
 import { aiSystemName } from './ai-system-designer';
-import { CHECKPOINT_SCHEDULES, runProfile, runWorkspace } from '../content/training-studio-run';
+import { runProfile, runWorkspace } from '../content/training-studio-run';
 import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
 
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -120,7 +120,6 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
                   : row.id === 'stage-replay' ? `Replay stage: ${(stageRow('replay')?.shareBps ?? 0) / 100}% of the budget at ${(stageRow('replay')?.strengthBps ?? 0) / 100}% strength`
                     : row.id === 'profile' ? `Risk profile: ${runProfile(spec.run.profile).name}`
                       : row.id === 'workspace' ? `Workspace: ${runWorkspace(spec.run.workspace).name}`
-                        : row.id === 'checkpoints' ? `Checkpoints: ${CHECKPOINT_SCHEDULES.find(item => item.id === spec.run.checkpoints)?.name.toLowerCase()}`
                           : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
   return <section className="tiv-view" aria-label="What each design choice changes">
     <p className="tiv-lead"><strong>{rows.length ? `${rows.length} design ${rows.length === 1 ? 'choice' : 'choices'} change this forecast` : 'Default design choices'}</strong></p>
@@ -256,6 +255,7 @@ export function TrainingRunProgressView({ game, runId, showBar = true }: { game:
     <dl className="model-design-costs">
       <div><dt>Training work</dt><dd>{formatUnits(progress.completedWork)} / {formatUnits(progress.requiredWork)} <span>CUw</span></dd></div>
       {progress.trainingStage && <div><dt>Training stage</dt><dd>{progress.trainingStage.name} <span>· {progress.trainingStage.index + 1} of {progress.trainingStage.count}</span></dd></div>}
+      {progress.runChoices && <div><dt>Run choices</dt><dd>{progress.runChoices}</dd></div>}
       <div><dt>Last week</dt><dd>{formatUnits(progress.lastWeekWork)} <span>CUw</span></dd></div>
       <div><dt>Next saved checkpoint</dt><dd>{progress.nextCheckpoint ? `${progress.nextCheckpoint.atBps / 100}%${progress.nextCheckpoint.weeks !== null ? ' · ' + weeks(progress.nextCheckpoint.weeks) : ''}` : 'None left'}</dd></div>
       <div><dt>Setup fee paid</dt><dd>{progress.setupFeeCents === null ? 'Not in recent ledger' : formatMoney(progress.setupFeeCents)}</dd></div>

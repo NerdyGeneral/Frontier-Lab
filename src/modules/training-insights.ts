@@ -11,7 +11,7 @@ import { withCaution, withContextK } from './studio-architecture';
 import { stageIndexAt, stageName } from './studio-curriculum';
 import { DEFAULT_STUDIO_ARCHITECTURE } from '../content/training-studio-architecture';
 import { DEFAULT_STUDIO_RUN, RED_TEAM_RULES } from '../content/training-studio-curriculum';
-import { RUSH_RULES } from '../content/training-studio-run';
+import { RUSH_RULES, runProfile, runWorkspace } from '../content/training-studio-run';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
 import type { StudioStageSpec } from '../contracts/training-studio';
 import type { ModelBehavior } from '../contracts/wave2-lab';
@@ -158,7 +158,7 @@ export function getDatasetContributions(state: Readonly<GameState>, companyId: s
 }
 
 export type DesignChoiceId = 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align'
-  | 'stage-red-team' | 'stage-replay' | 'profile' | 'workspace' | 'checkpoints';
+  | 'stage-red-team' | 'stage-replay' | 'profile' | 'workspace';
 export interface DesignChoiceContribution {
   id: DesignChoiceId;
   deltaBps: SkillScores;
@@ -208,10 +208,9 @@ export function getDesignChoiceContributions(state: Readonly<GameState>, company
     const stages = spec.curriculum.stages.filter(item => item !== stage).map((item, index) => index === 0 ? { ...item, shareBps: item.shareBps + stage.shareBps } : item);
     variants.push({ id: `stage-${stage.kind}` as DesignChoiceId, spec: { ...spec, curriculum: { version: 1, stages } } });
   }
-  // Run choices: the risk profile against balanced, the workspace against standard, and the checkpoint schedule against midpoint.
+  // Run choices: the risk profile against balanced and the workspace against standard.
   if (spec.run.profile !== DEFAULT_STUDIO_RUN.profile) variants.push({ id: 'profile', spec: { ...spec, run: { ...spec.run, profile: DEFAULT_STUDIO_RUN.profile } } });
   if (spec.run.workspace !== DEFAULT_STUDIO_RUN.workspace) variants.push({ id: 'workspace', spec: { ...spec, run: { ...spec.run, workspace: DEFAULT_STUDIO_RUN.workspace } } });
-  if (spec.run.checkpoints !== DEFAULT_STUDIO_RUN.checkpoints) variants.push({ id: 'checkpoints', spec: { ...spec, run: { ...spec.run, checkpoints: DEFAULT_STUDIO_RUN.checkpoints } } });
   if (foundation && spec.system) { const next = { ...spec }; delete next.system; variants.push({ id: 'system', spec: next }); }
   if (foundation && spec.sparsityBps > 0) variants.push({ id: 'sparsity', spec: { ...spec, sparsityBps: 0 } });
   return variants.map(variant => ({ id: variant.id, ...difference(current, evaluateDesign(state, companyId, baseModelId, packetIds, variant.spec, content)) }));
@@ -313,6 +312,8 @@ export interface TrainingRunProgress {
   weeksRunning: number;
   /** The stage of a staged custom run that holds its completed work. Null for a one-stage run. */
   trainingStage: { index: number; count: number; name: string } | null;
+  /** A custom run's run choices that differ from the defaults, in words; null otherwise. */
+  runChoices: string | null;
 }
 
 /** A running (or finished) training run: progress, pace, a finish estimate at last
@@ -344,7 +345,13 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
     now: scoresAt(run, run.completedWork, content), final: scoresAt(run, run.requiredWork, content), start: scoresAt(run, 0, content), domains,
     nextCheckpoint: next && run.status !== 'complete' ? { ...next, weeks: pace > 0 ? Math.ceil((next.work - run.completedWork) / pace) : null } : null,
     savedCheckpoints: run.checkpointModelIds?.length ?? (run.checkpointModelId ? 1 : 0), setupFeeCents: fact ? fact.amountCents : null,
-    weeksRunning: Math.max(0, (run.completedWeek ?? state.week) - run.startedWeek), trainingStage: runStage(run) };
+    weeksRunning: Math.max(0, (run.completedWeek ?? state.week) - run.startedWeek), trainingStage: runStage(run), runChoices: runChoices(run) };
+}
+function runChoices(run: TrainingRun): string | null {
+  const spec = run.plan?.modelDesign?.spec; if (!spec) return null;
+  const parts = [spec.run.profile !== 'balanced' ? `${runProfile(spec.run.profile).name} profile` : '', spec.run.workspace !== 'standard' ? `${runWorkspace(spec.run.workspace).name} workspace` : '',
+    spec.run.checkpoints === 'every-10' ? 'checkpoints every 10%' : '', spec.run.priority === 'rush' ? 'Rush priority' : '', spec.run.branch ? 'Branch from a checkpoint' : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }
 function runStage(run: TrainingRun): TrainingRunProgress['trainingStage'] {
   const stages = run.plan?.modelDesign?.studio.stages;
