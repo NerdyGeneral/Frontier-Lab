@@ -14,7 +14,7 @@ import { stampModelIdentity } from '../core/model-identity';
  */
 /** Saves from this content version load as they are; saves from earlier versions load only through the steps in src/core/migrations.ts. */
 export const CONTENT_VERSION = '1.0.0-alpha.10';
-export const BUILD_VERSION = '1.0.0-alpha.10';
+export const BUILD_VERSION = '1.0.0-alpha.10.1';
 
 export const CONTENT: GameContent = {
   version: CONTENT_VERSION,
