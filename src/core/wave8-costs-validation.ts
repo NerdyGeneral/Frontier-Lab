@@ -2,7 +2,7 @@ import type { ComputePool, GameContent, GameState, LedgerFact, ResourceGrant, Wo
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ComputeCostReport, Wave8ComputeCostFields } from '../contracts/wave8-costs';
 import { COMPUTE_COST_RULES as RULES } from '../content/wave8-costs';
-import { computeCostFact } from '../modules/compute-costs';
+import { computeCostFact, computeCostOperatingExpense } from '../modules/compute-costs';
 import { facilityWorkClass, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload } from '../modules/compute-pools';
 import { MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
 import { batchPlacementAtWeek } from '../modules/batch-inference';
@@ -18,7 +18,7 @@ const text = (value: unknown): void => check(typeof value === 'string' && value.
 const categories = ['serving', 'development', 'research'];
 const roles = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
 /** Report protocols this build can read. */
-const SUPPORTED_PROTOCOLS: readonly string[] = ['compute-costs-1'];
+const SUPPORTED_PROTOCOLS: readonly string[] = ['compute-costs-1', 'compute-costs-2'];
 /** Hard limits no content version goes below, so lowering a table value never breaks a save. */
 const LIMITS = { historyWeeks: 8, requests: 4096, facts: 4096, pools: 256 };
 const historyWeeks = Math.max(RULES.historyWeeks, LIMITS.historyWeeks), maximumRequests = Math.max(RULES.maximumRequestsPerReport, LIMITS.requests);
@@ -248,7 +248,7 @@ function assertAttribution(report: ComputeCostReport, cloudCents: number, fixedC
     t.companyOperatingCents, t.capitalOutlayCents]) checkedInteger(value, 'Compute cost total');
   checkedInteger(t.operatingSurplusCents, 'Compute cost operating surplus', false);
   const revenue = sum(report.ledgerFacts.filter(fact => fact.kind === 'receipt' && fact.category === 'revenue').map(fact => fact.amountCents));
-  const operating = sum(report.ledgerFacts.filter(fact => fact.kind === 'expense' && fact.category !== 'capital').map(fact => fact.amountCents));
+  const operating = sum(report.ledgerFacts.filter(fact => computeCostOperatingExpense(fact, report.protocol)).map(fact => fact.amountCents));
   const capital = sum(report.ledgerFacts.filter(fact => fact.kind === 'expense' && fact.category === 'capital').map(fact => fact.amountCents));
   check(t.cloudRentCents === cloudCents && t.ownedFixedCents === fixedCents && t.ownedVariableCents === variableCents
     && t.attributedCloudRentCents === attributedCloud && t.attributedOwnedVariableCents === attributedOwned && t.attributedComputeCents === attributedCloud + attributedOwned

@@ -1,7 +1,6 @@
 import {
   AUTOMATIONS, BEHAVIOR_SCORE_MULTIPLIER, DIMENSION_RULES, OUTPUT_CURVE, PLANNING_RULES, REVIEW_RULES,
-  SAFETY_WEIGHTS, SERVICE_FAILURE_RELIABILITY_BPS, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_EFFECT_RULES,
-  SUPPORT_SLOT_INCIDENT_RATES,
+  SAFETY_WEIGHTS, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_EFFECT_RULES,
 } from '../content/slots';
 import type { AutomationId, SlotDefinition, SlotDimension, SlotId } from '../content/slots';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
@@ -18,6 +17,7 @@ import { BASE_BEHAVIOR } from './lab-planner';
 import { modelWorkBps } from './model-runtime';
 import { getMeasuredCharacterAudit } from './studio-character-test';
 import { getAvailableRoleCapacity, getWeeklyStaffSupply } from './workforce';
+import { incidentOversightRiskBps, supportIncidentRates } from './incidents';
 
 const BPS = 10_000;
 const MICRO = 1_000_000;
@@ -138,9 +138,7 @@ export function slotReviewFactorBps(safetyBps: number): number {
   return Math.min(REVIEW_RULES.maxFactorBps, BPS + Math.max(0, REVIEW_RULES.safeThresholdBps - safetyBps) * REVIEW_RULES.slopePerBps);
 }
 
-export function slotOversightRiskBps(oversightBps: number): number {
-  return BPS - mulDiv(BPS - REVIEW_RULES.residualRiskAtFullReviewBps, oversightBps, BPS);
-}
+export const slotOversightRiskBps = incidentOversightRiskBps;
 
 export function slotFootprint(slot: SlotDefinition, model: ModelVersion, outputBps: number, safetyBps: number,
   demandUnits: number, scaleCU: number, oversightBps: number) {
@@ -166,24 +164,12 @@ export function slotExecutedOutput(demandUnits: number, executedCUw: number, foo
 
 export function slotRiskMicro(slot: SlotDefinition, model: ModelVersion, safetyBps: number, oversightBps: number,
   executedCUw: number, outputUnits: number): number {
-  const oversightRiskBps = slotOversightRiskBps(oversightBps);
   if (slot.riskOutcome === 'fault') {
+    const oversightRiskBps = slotOversightRiskBps(oversightBps);
     const riskBps = mulDiv(mulDiv(BPS - safetyBps, slot.safetySensitivityBps, BPS), oversightRiskBps, BPS);
     return Math.min(MICRO, mulDiv(mulDiv(executedCUw, riskBps, BPS), slot.faultsPerCUwAtFullRiskMicro, U));
   }
-  const behavior = behaviorRates(model);
-  const rates = {
-    unsafeCompliance: behavior.unsafeCompliance,
-    confidentError: behavior.confidentErrorBps,
-    falseRefusal: behavior.falseRefusalBps,
-    serviceFailure: Math.max(0, SERVICE_FAILURE_RELIABILITY_BPS - model.reliabilityBps),
-  };
-  const exchanges = mulDiv(outputUnits, SLOT_EFFECT_RULES.support.exchangesPerAccount, 1);
-  return Object.entries(SUPPORT_SLOT_INCIDENT_RATES).reduce((total, [kind, { thresholdBps, numerator, denominator }]) => {
-    const ip10m = mulDiv(Math.max(0, rates[kind as keyof typeof rates] - thresholdBps), numerator, denominator);
-    const exposedMicro = mulDiv(exchanges, ip10m, 10);
-    return checkedAdd(total, mulDiv(mulDiv(exposedMicro, slot.safetySensitivityBps, BPS), oversightRiskBps, BPS));
-  }, 0);
+  return Object.values(supportIncidentRates(model, outputUnits, oversightBps)).reduce(checkedAdd, 0);
 }
 
 export function slotLogs(slot: SlotDefinition, fitBps: number, executedCUw: number, logCarry = 0, fault = false) {

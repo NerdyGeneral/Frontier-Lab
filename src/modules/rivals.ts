@@ -7,7 +7,10 @@ import { RIVAL_CAMPAIGN_RULES, RIVAL_TACTIC_RULES } from '../content/market-dyna
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { getWeeklyBaseCost } from '../core/selectors';
 import { crisisAllows, inCashCrisis, isBankrupt } from '../core/cash-crisis';
-import { RIVAL_FINANCE_RULES } from '../content/rival-parity';
+import { RIVAL_FINANCE_RULES, RIVAL_SLOT_RESEARCH } from '../content/rival-parity';
+import { nextEquityRoundQuote } from '../core/finance';
+import { createFleetModule } from './fleet';
+import { proposeRivalFinanceAndResponse, proposeRivalSlotStep } from './rival-fleet';
 import { careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
@@ -211,6 +214,15 @@ function rivalCrisisStep(state: Readonly<GameState>, ctx: ModuleContext, company
           .sort((a, b) => a.id.localeCompare(b.id))[0];
         return run ? { kind, jobId: run.id, paused: true } : undefined;
       }
+      case 'clear_model_slot': {
+        const slot = Object.values(state.slices.fleet.assignments).filter(item => item.companyId === companyId)
+          .sort((a, b) => b.scaleCU - a.scaleCU || a.id.localeCompare(b.id))[0];
+        return slot ? { kind, slotId: slot.slotId } : undefined;
+      }
+      case 'raise_equity_round': {
+        const equity = nextEquityRoundQuote(state, companyId, ctx.content);
+        return equity && !equity.reason ? { kind, roundId: equity.roundId } : undefined;
+      }
     }
   };
   for (const kind of RIVAL_FINANCE_RULES.crisisOrder) {
@@ -229,7 +241,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
   const messages: NonNullable<DomainResult['messages']> = [];
   const announcement = marketOpportunityAnnouncement(state, ctx.week);
   if (announcement) messages.push({ category: 'market', message: announcement });
-  const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content)];
+  const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content), createFleetModule()];
   for (const rival of Object.values(markets.rivals)) {
     const company = state.slices.company.companies[rival.companyId], fleet = state.slices.compute.fleets[rival.companyId];
     // Only bankruptcy takes a rival out of the market. Inside its recovery window it
@@ -264,7 +276,8 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       if (owner.validateCommand(state, command, ctx.content)) return false;
       const quote = owner.quoteCommand(state, command, ctx.content);
       // Include eight weeks of a new recurring obligation; ordinary overhead remains reserved.
-      if (quote.upfrontCostCents + Math.max(0, quote.weeklyCostDeltaCents) * 8 > financial.budget) return false;
+      const newCapital = payload.kind === 'take_term_loan' ? payload.amountCents : 0;
+      if (quote.upfrontCostCents + Math.max(0, quote.weeklyCostDeltaCents) * 8 > financial.budget + newCapital) return false;
       action = payload; activity = label; return true;
     };
     const incomingRack = Object.values(state.slices.compute.racks).find(rack => rack.companyId === company.id && rack.status === 'inventory'
@@ -332,6 +345,9 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       if (target < fleet.cloudCU && allocated > target + fleet.ownedCU) propose({ kind: 'allocate_compute', serving: Math.min(fleet.allocation.serving, desiredServing), development: RESOURCE_SCALE, research: RESOURCE_SCALE }, 'Reduced idle allocations before releasing cloud capacity.');
       else if (target < fleet.cloudCU) propose({ kind: 'set_cloud_capacity', cu: target }, 'Released idle cloud capacity to reduce ongoing costs.');
     }
+    if (!action) proposeRivalFinanceAndResponse(state, company.id, ctx.content, financial, campaign.status === 'protecting-cash', propose);
+    if (!action && !unfinished && live && campaign.status === 'pursuing' && financial.budget >= financial.base * 2)
+      proposeRivalSlotStep(state, rival, ctx.content, financial.budget, propose);
     if (!action && live && campaign.kind === 'enterprise-service' && campaign.status !== 'protecting-cash')
       proposeRivalNorthlineStep(state, rival, productDemand(state, live, ctx.content, ctx.week).model, ctx.content, financial, propose);
     if (!action && campaign.status === 'pursuing' && live) {
@@ -405,7 +421,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
         const priority = campaign.tactics?.focus === 'efficiency' ? ['R7', 'R1A', 'R5A', 'R5']
           : campaign.tactics?.focus === 'reach' || campaign.kind === 'value-expansion' ? ['R5', 'R1A', 'R5A'] : ['R1A', 'R5A', 'R5'];
         const options = getResearchView(state, company.id, ctx.content).filter(research => research.status === 'available');
-        for (const id of priority) if (options.some(research => research.id === id) && propose({ kind: 'start_research', researchId: id }, 'Funded the next research prerequisite for its announced model campaign.', true)) break;
+        for (const id of new Set([...RIVAL_SLOT_RESEARCH[rival.style], ...priority])) if (options.some(research => research.id === id) && propose({ kind: 'start_research', researchId: id }, 'Funded the next research prerequisite for its announced model campaign.', true)) break;
       }
       if (!action) {
         const packet = Object.values(state.slices.data.packets).find(item => item.companyId === company.id && item.prepared && (item.behaviorUnits ?? 0) >= 100);

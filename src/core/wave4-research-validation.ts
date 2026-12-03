@@ -1,9 +1,9 @@
 import { FAMILY_SERVING_MULTIPLIER } from '../modules/model-design';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import type { GameContent, GameState, ModelVersion } from '../contracts/types';
-import { ASSISTANCE, EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
+import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { canonicalEqual } from './canonical';
-import { checkedInteger, mulDiv } from './math';
+import { checkedInteger } from './math';
 import { hasCapabilityEvaluation, inheritedModelRights, modelWorkBps } from '../modules/model-runtime';
 import { systemApplied, variantModel } from '../modules/applied-research';
 
@@ -26,7 +26,7 @@ function fixedModel(model: ModelVersion) {
 /** Saved applications reconcile to authored costs, immutable sources, paid rollout work and finite effects. */
 export function assertWave4ResearchState(state: GameState, content: GameContent): void {
   const { models, products, research, company } = state.slices;
-  record(models.applicationRuns, 'Model applications'); record(products.efficiencyInstalls, 'Product efficiency installations'); record(research.systemRollouts, 'System rollouts'); record(research.assistantsByCompany, 'Research assistants');
+  record(models.applicationRuns, 'Model applications'); record(products.efficiencyInstalls, 'Product efficiency installations'); record(research.systemRollouts, 'System rollouts');
   const past = (week: number) => { checkedInteger(week); check(week <= state.week, 'Application activity comes from a future week.'); };
   const owns = (owner: string) => check(Object.hasOwn(company.companies, owner), 'Application has an unknown company.');
   const researched = (owner: string, method: string, startedWeek: number) => {
@@ -110,18 +110,43 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
     const rule = SYSTEM_RULES[rollout.method]; check(rule, 'System rollout method is unknown.'); researched(rollout.companyId, rule.research, rollout.startedWeek); implementation(rollout, rule.work, rule.staff);
     const pair = rollout.companyId + ':' + rollout.method; check(!systems.has(pair), 'System rollout was duplicated.'); systems.add(pair);
   }
-  for (const [owner, assistant] of Object.entries(research.assistantsByCompany)) {
-    record(assistant, 'Research assistant'); owns(owner); check(owner === assistant.companyId && systemApplied(state, owner, 'research-assistant'), 'Research assistant has no owned active rollout.');
+  record(research.legacyAssistants, 'Legacy research assistant history');
+  record(research.legacyAssistantCommands, 'Legacy research assistant queue proofs');
+  check(!Object.hasOwn(research, 'assistantsByCompany'), 'Legacy research assistance was not migrated.');
+  for (const [owner, { assistant, migratedWeek, reportId }] of Object.entries(research.legacyAssistants)) {
+    record(assistant, 'Legacy research assistant'); owns(owner); past(migratedWeek);
+    check(owner === assistant.companyId && systemApplied(state, owner, 'research-assistant'), 'Legacy research assistant has no owned active rollout.');
     const model = models.versions[assistant.modelId];
-    check(model && model.companyId === owner && hasCapabilityEvaluation(state, model.id) && model.capabilityBps.coding >= 6500 && model.capabilityBps.tools >= 6000, 'Research assistant lacks its evaluated coding/tool model.');
+    const report = models.reports[reportId];
+    check(model?.companyId === owner && report?.modelId === model.id && report.companyId === owner
+      && report.heldOut && report.week <= migratedWeek && isCapabilitySuite(report.suiteId),
+    'Legacy research assistant lacks its exact evaluated model.');
     past(assistant.lastWeek); note(assistant.lastBottleneck); check(typeof assistant.enabled === 'boolean', 'Research assistant enabled flag is invalid.');
     for (const value of [assistant.maxAssistedFte, assistant.requestedWork, assistant.executedWork, assistant.physicalWork, assistant.reviewStaff, assistant.assistedStaff, assistant.bonusStaff]) checkedInteger(value);
-    check(assistant.maxAssistedFte >= U / 4 && assistant.maxAssistedFte <= ASSISTANCE.maximumFte && assistant.maxAssistedFte % (U / 4) === 0, 'Research assistance exceeds its configured FTE bounds.');
-    const workPerFte = mulDiv(ASSISTANCE.workPerFte, modelWorkBps(model), 10000);
-    check(assistant.executedWork <= assistant.requestedWork && assistant.requestedWork <= mulDiv(assistant.maxAssistedFte, workPerFte, U) && assistant.reviewStaff <= mulDiv(assistant.maxAssistedFte, ASSISTANCE.reviewPerFte, U), 'Research assistant exceeded its paid inference/review demand.');
+    check(assistant.lastWeek <= migratedWeek && assistant.maxAssistedFte >= U / 4 && assistant.maxAssistedFte <= 4 * U
+      && assistant.maxAssistedFte % (U / 4) === 0, 'Legacy research assistance exceeds its time or staffing bounds.');
+    check(assistant.executedWork <= assistant.requestedWork && assistant.reviewStaff <= assistant.maxAssistedFte / 10,
+      'Research assistant exceeded its paid inference or review demand.');
     check((assistant.executedWork === 0) === (assistant.physicalWork === 0), 'Research assistant used free or phantom physical work.');
-    check(assistant.assistedStaff <= Math.min(assistant.maxAssistedFte, mulDiv(assistant.executedWork, U, workPerFte), mulDiv(assistant.reviewStaff, U, ASSISTANCE.reviewPerFte)) && assistant.bonusStaff <= mulDiv(assistant.assistedStaff, ASSISTANCE.bonusBps, 10000), 'Research staff bonus exceeds actual inference and reviewed assistance.');
+    check(assistant.assistedStaff <= Math.min(assistant.maxAssistedFte, assistant.reviewStaff * 10)
+      && assistant.bonusStaff <= Math.floor(assistant.assistedStaff / 5), 'Research staff bonus exceeds reviewed assistance.');
     if (!assistant.enabled) check(assistant.assistedStaff === 0 && assistant.bonusStaff === 0 && assistant.executedWork === 0 && assistant.reviewStaff === 0, 'Disabled assistance created progress.');
   }
-  for (const project of Object.values(research.projects)) if ((project.assistanceStaff ?? 0) > 0) check(systemApplied(state, project.companyId, 'research-assistant') && !!research.assistantsByCompany[project.companyId], 'Assisted research has no implemented assistant.');
+  check(Object.keys(research.legacyAssistantCommands).length <= 128, 'Legacy research assistant queue proofs exceed the old queue limit.');
+  for (const [commandId, proof] of Object.entries(research.legacyAssistantCommands)) {
+    id(commandId); owns(proof.companyId); checkedInteger(proof.issuedForWeek);
+    check(proof.issuedForWeek > 0 && proof.payload.kind === 'configure_research_assistant'
+      && models.versions[proof.payload.modelId]?.companyId === proof.companyId, 'Legacy research assistant queue proof is invalid.');
+    const receipt = state.commandReceipts[commandId];
+    if (receipt) check(receipt.week === proof.issuedForWeek, 'Legacy research assistant command resolved at the wrong week.');
+  }
+  for (const command of state.queuedCommands) {
+    if (command.payload.kind !== 'configure_research_assistant') continue;
+    const proof = research.legacyAssistantCommands[command.id];
+    check(proof?.companyId === command.companyId && proof.issuedForWeek === command.issuedForWeek
+      && same(proof.payload, command.payload), 'New research assistant configurations must use the model slot.');
+  }
+  for (const project of Object.values(research.projects)) if ((project.assistanceStaff ?? 0) > 0) {
+    check(systemApplied(state, project.companyId, 'research-assistant'), 'Assisted research has no implemented rollout.');
+  }
 }

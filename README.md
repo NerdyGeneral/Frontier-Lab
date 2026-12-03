@@ -6,6 +6,10 @@ customers and cash) week by week against rival labs that play by the same rules.
 deterministic weekly simulation written in TypeScript with a React interface; this is version
 1.0.0-alpha.11.
 
+Expansion 1.1 adds a Fleet workspace for evaluated models that assist with research, data,
+customer support, and monitoring. The Company workspace tracks public trust, incident responses,
+loans, equity, and dividends. The guided Company chapter opens after the first paid customer.
+
 ## Run it
 
 You need Node.js 22.13 or later.
@@ -35,8 +39,9 @@ That one file holds the whole game (script, styles and artwork). Open it in a br
 it makes no network requests. Its saves belong to the browser it is opened in, so use
 Save > Download save to move a lab between browsers or computers.
 
-Build again after changing the source. The game saves in the browser; use the Save menu to
-download a save file or load one. Saves from versions before 1.0 are not opened.
+Build again after changing the source. The game saves in the browser. Use the Save menu to
+load a 1.0 alpha save or download a copy. Alpha.11 imports existing research assistants as Fleet
+assignments and preserves their measurements and queued changes.
 
 ## Test and check
 

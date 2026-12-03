@@ -14,7 +14,7 @@ import { makeBankrupt } from './fixtures/bankrupt';
  * pin that order and show each rule still produces its stop, and that the
  * evaluator returns it, in the situation the original code handled. */
 
-const QUIET: DecisionClockPolicy = { ...DEFAULT_DECISION_CLOCK_POLICY, cashReserveCents: 0, maxWeeks: 1000, projects: false, research: false, deadlines: false, opportunities: false, service: false };
+const QUIET: DecisionClockPolicy = { ...DEFAULT_DECISION_CLOCK_POLICY, cashReserveCents: 0, maxWeeks: 1000, projects: false, research: false, deadlines: false, opportunities: false, service: false, incidents: false };
 const only = (rule: DecisionStopRule): DecisionClockPolicy => rule.policy === 'always' ? QUIET : { ...QUIET, [rule.policy]: true };
 const ruleById = (id: string) => { const rule = DECISION_STOP_RULES.find(item => item.id === id); assert.ok(rule, id); return rule; };
 // Synthetic records carry only the fields the stop rules read.
@@ -40,7 +40,7 @@ function assertStop(id: string, before: GameState, after: GameState, expected: P
   if (rule.policy !== 'always') assert.equal(nextDecisionStop(before, after, { ...used, [rule.policy]: false }, startedWeek), null, id + ' follows its switch');
 }
 
-test('the registry keeps the original stop order, switches and a final duration limit', () => {
+test('the registry keeps the original stop order, adds Expansion stops and ends at the duration limit', () => {
   assert.deepEqual(DECISION_STOP_RULES.map(rule => [rule.id, rule.policy]), [
     ['bankrupt', 'always'], ['cash-crisis', 'always'], ['cash-reserve', 'always'], ['development-plan', 'always'],
     ['systems-brief-finished', 'always'], ['customer-brief-finished', 'always'],
@@ -49,13 +49,31 @@ test('the registry keeps the original stop order, switches and a final duration 
     ['deadline', 'deadlines'],
     ['product-service', 'service'], ['business-service', 'service'], ['assured-service', 'service'],
     ['achievement', 'opportunities'], ['market-opportunity', 'opportunities'], ['commission-window', 'opportunities'],
+    ['incident-new', 'incidents'], ['incident-deadline', 'deadlines'],
+    ['slot-first-output', 'projects'], ['slot-stalled', 'projects'], ['automation-blocked', 'projects'],
+    ['covenant-strike', 'always'], ['equity-open', 'opportunities'], ['rival-distress', 'opportunities'],
     ['run-duration', 'always'],
   ]);
-  assert.deepEqual(DECISION_STOP_RULES.map(rule => rule.id), CORE_DECISION_STOP_RULES.map(rule => rule.id));
+  const coreIds = new Set(CORE_DECISION_STOP_RULES.map(rule => rule.id));
+  assert.deepEqual(DECISION_STOP_RULES.filter(rule => coreIds.has(rule.id)).map(rule => rule.id), [...coreIds]);
   assert.ok(Object.isFrozen(DECISION_STOP_RULES));
   const orders = DECISION_STOP_RULES.map(rule => rule.order);
   assert.deepEqual(orders, [...orders].sort((a, b) => a - b));
   assert.equal(DECISION_STOP_RULES.at(-1)!.order, Math.max(...orders));
+});
+
+test('new incidents and approaching response deadlines obey independent switches', () => {
+  const before = createInitialState(), opened = structuredClone(before), owner = before.playerCompanyId;
+  opened.week = 1;
+  opened.slices.fleet.incidents.example = loose({
+    id: 'example', companyId: owner, week: 1, status: 'open', respondByWeek: 5, type: 'unsafe-answer',
+  });
+  assertStop('incident-new', before, opened, { target: '#public-trust/example' });
+  const prior = structuredClone(opened), due = structuredClone(opened);
+  prior.week = 3;
+  due.week = 4;
+  assertStop('incident-deadline', prior, due, { target: '#public-trust/example' });
+  assert.equal(nextDecisionStop(due, { ...due, week: 5 }, { ...QUIET, deadlines: true }, due.week), null);
 });
 
 test('per-system rule lists join by order, and a repeated id or order is refused', () => {

@@ -2,10 +2,10 @@ import { formatWorkPoints } from './workforce-points';
 import type { DomainResult, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, Rejection, ResearchSlice, TrainingRun, WorkRequest } from '../contracts/types';
 import type { AppliedResearchView, ModelApplicationRun, SystemRolloutKind } from '../contracts/wave4-research';
 import { CONTENT } from '../content/catalog';
-import { ASSISTANCE, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
+import { SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { getCompatibleComputePools, getPoolMultiplierBps } from './compute-pools';
-import { hasCapabilityEvaluation, inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
+import { hasCapabilityEvaluation, inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { operationsSuspended } from '../core/cash-crisis';
 import { stampModelIdentity } from '../core/model-identity';
 
@@ -15,7 +15,7 @@ const error = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejectio
 const runId = (id: string) => 'application-work:' + id;
 const systemId = (id: string) => 'system-work:' + id;
 export const MODEL_APPLICATION_COMMANDS = ['create_model_variant'] as const;
-export const SYSTEM_APPLICATION_COMMANDS = ['start_system_rollout', 'configure_research_assistant'] as const;
+export const SYSTEM_APPLICATION_COMMANDS = ['start_system_rollout'] as const;
 
 export function getAppliedResearchView(state: Readonly<GameState>, companyId: string, content: GameContent = CONTENT): AppliedResearchView {
   const k = (id: string) => known(state, companyId, id);
@@ -26,7 +26,10 @@ export function getAppliedResearchView(state: Readonly<GameState>, companyId: st
       servingWorkBps: model.runtimeVariant!.servingWorkBps, residentMU: model.residentMU, evaluated: hasCapabilityEvaluation(state, model.id),
     })),
     rollouts: Object.values(state.slices.research.systemRollouts ?? {}).filter(rollout => rollout.companyId === companyId),
-    assistant: state.slices.research.assistantsByCompany?.[companyId] ?? null,
+    researchAssistantSlot: {
+      assignment: state.slices.fleet.assignments[companyId + ':research-assistant'] ?? null,
+      receipt: state.slices.fleet.receipts[companyId + ':research-assistant'] ?? null,
+    },
     available: { compression: k('R7'), memoryFormat: k('R7A'), routing: k('R8'), prefixCache: k('R8A'), supervisor: k('R3B'), assistant: k('R15'), distillation: k('R13'), sparse: k('R14'), deduplication: k('R2A'), evidenceLinks: k('R6A'), capacityForecast: k('R12A'), adapterBank: k('R4B'), actionReceipts: k('R9A'), independentHoldouts: k('R10A'), budgetedPlanner: k('R11A') },
     teachers: Object.values(state.slices.models.versions).filter(model => model.companyId === companyId && hasCapabilityEvaluation(state, model.id)).map(model => ({
       id: model.id, name: model.name, capabilityBps: { ...model.capabilityBps }, reliabilityBps: model.reliabilityBps, transferRights: inheritedModelRights(state, model.id, content).weights,
@@ -114,32 +117,22 @@ export function validateSystemApplication(state: Readonly<GameState>, command: G
     if (systemRollout(state, command.companyId, p.method) || state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && other.payload.kind === p.kind && other.payload.method === p.method)) return error('This company already has this rollout or a queued start.', 'ALREADY_ACTIVE');
     return;
   }
-  if (p.kind === 'configure_research_assistant') {
-    if (!systemApplied(state, command.companyId, 'research-assistant')) return error('Finish the research-assistant rollout and wait for activation.');
-    const model = state.slices.models.versions[p.modelId];
-    if (!model || model.companyId !== command.companyId || !hasCapabilityEvaluation(state, model.id) || model.capabilityBps.coding < 6500 || model.capabilityBps.tools < 6000) return error('Choose your evaluated coding 65 / tools 60 model for reviewed research assistance.');
-    if (!Number.isSafeInteger(p.maxAssistedFte) || p.maxAssistedFte < U / 4 || p.maxAssistedFte > ASSISTANCE.maximumFte || p.maxAssistedFte % (U / 4)) return error('Choose 5–80 assisted Research points in steps of 5.', 'INVALID_COMMAND');
-    if (typeof p.enabled !== 'boolean') return error('The assistant enabled choice must be explicit.', 'INVALID_COMMAND');
-    return;
-  }
   return error('Choose a supported research application.', 'INVALID_COMMAND');
 }
 export function quoteSystemApplication(command: GameCommand) {
   const p = command.payload;
-  if (p.kind === 'start_system_rollout') { const rule = SYSTEM_RULES[p.method]; return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${rule.name} rollout: ${formatWorkPoints(rule.staff)} Design points and ${formatUnits(rule.work)} development CUw; activates next boundary. Payroll and compute are separate.` }; }
-  return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'Reviewed assistance adds at most 20% to Research points actually applied to work. Each 20 assisted Research points needs 0.25 baseline serving CUw, model memory and 2 Business review points; research compute remains fully required.' };
+  if (p.kind !== 'start_system_rollout') throw new Error('Expected a research system rollout.');
+  const rule = SYSTEM_RULES[p.method];
+  return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `${rule.name} rollout: ${formatWorkPoints(rule.staff)} Design points and ${formatUnits(rule.work)} development CUw; activates next boundary. Payroll and compute are separate.` };
 }
 export function applySystemApplication(state: Readonly<GameState>, command: GameCommand): DomainResult {
-  const p = command.payload, research = structuredClone(state.slices.research);
-  if (p.kind === 'start_system_rollout') {
-    const rule = SYSTEM_RULES[p.method], id = 'system-rollout:' + command.id;
-    research.systemRollouts[id] = { id, companyId: command.companyId, method: p.method, startedWeek: state.week, requiredWork: rule.work, completedWork: 0, requiredStaff: rule.staff, completedStaff: 0, status: 'building', readyWeek: null, lastBottleneck: 'Waiting for ML staff and development work.' };
-  } else if (p.kind === 'configure_research_assistant') {
-    const old = research.assistantsByCompany[command.companyId];
-    research.assistantsByCompany[command.companyId] = { companyId: command.companyId, modelId: p.modelId, enabled: p.enabled, maxAssistedFte: p.maxAssistedFte,
-      lastWeek: state.week, requestedWork: 0, executedWork: 0, physicalWork: 0, reviewStaff: 0, assistedStaff: 0, bonusStaff: 0, lastBottleneck: p.enabled ? 'Waiting for eligible research, serving capacity and human review.' : 'Disabled by you.', ...(old && !p.enabled ? { lastWeek: old.lastWeek } : {}) };
-  }
-  return { updates: { research }, messages: [{ category: 'project', companyId: command.companyId, message: p.kind === 'start_system_rollout' ? 'Research application rollout started; both implementation meters must finish.' : 'Research-assistant configuration updated for subsequent resource grants.' }] };
+  const p = command.payload;
+  if (p.kind !== 'start_system_rollout') return {};
+  const research = structuredClone(state.slices.research), rule = SYSTEM_RULES[p.method], id = 'system-rollout:' + command.id;
+  research.systemRollouts[id] = { id, companyId: command.companyId, method: p.method, startedWeek: state.week, requiredWork: rule.work,
+    completedWork: 0, requiredStaff: rule.staff, completedStaff: 0, status: 'building', readyWeek: null, lastBottleneck: 'Waiting for ML staff and development work.' };
+  return { updates: { research }, messages: [{ category: 'project', companyId: command.companyId,
+    message: 'Research application rollout started; both implementation meters must finish.' }] };
 }
 export function commitSystemRollouts(research: ResearchSlice, week: number): void {
   for (const rollout of Object.values(research.systemRollouts ?? {})) if (rollout.status === 'ready' && rollout.readyWeek! <= week) { rollout.status = 'active'; rollout.lastBottleneck = ''; }
@@ -177,42 +170,4 @@ export function trainingSupervision(state: Readonly<GameState>, run: TrainingRun
   }, 0);
   const maximum = Math.max(1, Math.min(work, ceiling));
   return { staffDemand: [{ role: 'ml', staffWeeks: staff }], supervision: { role: 'ml', workPerStaffWeek: Math.max(1, mulDiv(maximum, U, staff, 'ceil')) } };
-}
-export function researchAssistantRequests(state: Readonly<GameState>): WorkRequest[] {
-  const requests: WorkRequest[] = [];
-  for (const assistant of Object.values(state.slices.research.assistantsByCompany ?? {})) {
-    if (!assistant.enabled) continue;
-    const projects = Object.values(state.slices.research.projects).filter(project => project.researchId !== 'R15');
-    const trials = Object.values(state.slices.research.trials).filter(trial => trial.modelId !== assistant.modelId);
-    const eligible = [...projects, ...trials].filter(project => project.companyId === assistant.companyId && project.status === 'running' && project.role === 'research')
-      .reduce((sum, project) => checkedAdd(sum, project.requiredStaff - project.completedStaff), 0);
-    const assisted = Math.min(assistant.maxAssistedFte, eligible);
-    if (!assisted) continue;
-    const model = state.slices.models.versions[assistant.modelId];
-    const work = mulDiv(mulDiv(assisted, ASSISTANCE.workPerFte, U), modelWorkBps(model), 10000);
-    requests.push({ id: 'research-assistant:' + assistant.companyId, companyId: assistant.companyId, taskId: assistant.modelId, category: 'serving', normalizedWorkCUw: work,
-      memoryMU: model.residentMU, ...modelExecutionHints(model), priority: 45, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: mulDiv(assisted, ASSISTANCE.reviewPerFte, U) }] });
-  }
-  return requests;
-}
-/** Distribute a bounded boost only after real staff, inference, and human review grants. */
-export function applyResearchAssistance(research: ResearchSlice, state: Readonly<GameState>, ctx: ModuleContext, ordinaryGrants: Record<string, number>): void {
-  for (const assistant of Object.values(research.assistantsByCompany ?? {})) {
-    assistant.lastWeek = ctx.week; assistant.requestedWork = 0; assistant.executedWork = 0; assistant.physicalWork = 0; assistant.reviewStaff = 0; assistant.assistedStaff = 0; assistant.bonusStaff = 0;
-    if (!assistant.enabled) { assistant.lastBottleneck = 'Disabled by you.'; continue; }
-    const id = 'research-assistant:' + assistant.companyId, request = ctx.resources.requests.find(r => r.id === id);
-    const compute = ctx.resources.computeGrants.find(g => g.requestId === id), review = ctx.resources.staffGrants.find(g => g.requestId === id)?.grants.find(g => g.role === 'commercial')?.staffWeeks ?? 0;
-    const model = state.slices.models.versions[assistant.modelId], workPerFte = mulDiv(ASSISTANCE.workPerFte, modelWorkBps(model), 10000);
-    let eligible = Math.min(assistant.maxAssistedFte, mulDiv(compute?.hardwareEffectiveCUw ?? 0, U, workPerFte), mulDiv(review, U, ASSISTANCE.reviewPerFte));
-    assistant.requestedWork = request?.normalizedWorkCUw ?? 0; assistant.executedWork = compute?.hardwareEffectiveCUw ?? 0; assistant.physicalWork = compute?.physicalCUw ?? 0; assistant.reviewStaff = review;
-    const projects = Object.values(research.projects).filter(project => project.researchId !== 'R15').sort((a, b) => a.id.localeCompare(b.id));
-    const trials = Object.values(research.trials).filter(trial => trial.modelId !== assistant.modelId).sort((a, b) => a.id.localeCompare(b.id));
-    for (const project of [...projects, ...trials]) {
-      if (project.companyId !== assistant.companyId || project.status !== 'running' || project.role !== 'research') continue;
-      const used = Math.min(eligible, ordinaryGrants[project.id] ?? 0), bonus = Math.min(project.requiredStaff - project.completedStaff, mulDiv(used, ASSISTANCE.bonusBps, 10000));
-      eligible -= used; assistant.assistedStaff = checkedAdd(assistant.assistedStaff, used); assistant.bonusStaff = checkedAdd(assistant.bonusStaff, bonus);
-      project.completedStaff = checkedAdd(project.completedStaff, bonus); project.assistanceStaff = checkedAdd(project.assistanceStaff ?? 0, bonus);
-    }
-    assistant.lastBottleneck = !request ? 'No eligible research staff work remains.' : !assistant.assistedStaff ? 'Real research staff, serving work and commercial review must all be available.' : assistant.executedWork < assistant.requestedWork ? 'Serving capacity limits assistance.' : '';
-  }
 }

@@ -9,7 +9,6 @@ export function initializeWave4Fields(state: GameState): void {
   state.slices.models.applicationRuns ??= {};
   state.slices.products.efficiencyInstalls ??= {};
   state.slices.research.systemRollouts ??= {};
-  state.slices.research.assistantsByCompany ??= {};
   state.slices.campaign.history ??= [];
   state.slices.campaign.endings ??= {};
 }

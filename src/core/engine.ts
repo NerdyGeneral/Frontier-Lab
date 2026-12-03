@@ -1,6 +1,7 @@
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { withCurrentStudioTrainingPayload } from '../modules/model-design';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
+import { advanceSlotAutomation } from '../modules/slot-automation';
 import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION, SLICE_KEYS } from '../contracts/types';
 import type { CommandPayload, CommandQuote, DiagnosticResult, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Phase, PhaseRecord, PreviewResult, Rejection, ResourceFrame, SliceKey, SubmitResult, TickResult } from '../contracts/types';
 import { initializeOrigin } from './campaign-origins';
@@ -8,6 +9,7 @@ import { initializeCompanyProgression } from '../modules/progression-state';
 import type { CampaignOrigin } from '../contracts/wave4-campaign';
 import { initializeWave2Fields } from './wave2-state';
 import { withPassiveWorkforce } from '../modules/workforce';
+import { emptyCompanyFinance } from '../contracts/finance';
 import { emptyFleetSlice } from '../modules/fleet';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
@@ -35,12 +37,12 @@ export function createInitialState(content: GameContent = CONTENT, origin: Campa
     schemaVersion: SCHEMA_VERSION, contentVersion: content.version, buildVersion: content.buildVersion,
     revision: 0, week: 0, nextId: 2, seed: o.seed, playerCompanyId: o.companyId,
     slices: {
-      company: { companies: { [o.companyId]: { id: o.companyId, name: o.companyName, cashCents: o.cashCents, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: 0, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } } }, ledger: [], postedFacts: {}, staff: {}, founderAssignments: { [o.companyId]: { research: 0, ml: 0, data: RESOURCE_SCALE, infrastructure: 0, commercial: 0, hardware: 0 } }, lastStaff: {} },
+      company: { companies: { [o.companyId]: { id: o.companyId, name: o.companyName, cashCents: o.cashCents, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: 0, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, finance: emptyCompanyFinance(), lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } } }, ledger: [], postedFacts: {}, staff: {}, founderAssignments: { [o.companyId]: { research: 0, ml: 0, data: RESOURCE_SCALE, infrastructure: 0, commercial: 0, hardware: 0 } }, lastStaff: {} },
       compute: { fleets: { [o.companyId]: { companyId: o.companyId, cloudCU: o.cloudCU, ownedCU: 0, memoryMU: o.memoryMU, occupiedMemoryMU: 0, allocation: structuredClone(o.allocation), lastWork: { serving: 0, development: 0, research: 0 }, lastOperationsWork: 0, reservedCU: 0, deliveredEquipmentIds: [], inventory: {}, lastBottleneck: '', lastReservedMemoryMU: 0, lastGrants: [], variableCostCarry: 0 } }, racks: {}, facilities: {}, chipDesigns: {}, chipBatches: {}, fabricProjects: {}, servingHistory: {} },
       fleet: emptyFleetSlice(),
       models: { versions: { [content.seedModel.id]: stampModelIdentity(structuredClone(content.seedModel)) }, trainingRuns: {}, evaluationRuns: {}, reports: {}, applicationRuns: {}, characterTests: {}, studioModelExperiments: {} },
-      data: { packets: { [content.starterData.id]: structuredClone(content.starterData) }, preparationJobs: {} },
-      research: { completed: [], active: [], completedByCompany: {}, projects: {}, systemRollouts: {}, assistantsByCompany: {}, experiments: {}, trials: {} }, products: { activeIds: [], offers: {}, deployments: {}, contracts: {}, lastUsage: {}, invoices: [], retrievalInstalls: {}, commercialContracts: {}, commercialInvoices: [], efficiencyInstalls: {}, studioNativeStores: {} },
+      data: { packets: { [content.starterData.id]: structuredClone(content.starterData) }, preparationJobs: {}, operationalLogs: {} },
+      research: { completed: [], active: [], completedByCompany: {}, projects: {}, systemRollouts: {}, legacyAssistants: {}, legacyAssistantCommands: {}, experiments: {}, trials: {} }, products: { activeIds: [], offers: {}, deployments: {}, contracts: {}, lastUsage: {}, invoices: [], retrievalInstalls: {}, commercialContracts: {}, commercialInvoices: [], efficiencyInstalls: {}, studioNativeStores: {} },
       markets: { companyTrustBps: {}, carries: {}, shopperCarry: {}, rivals: {}, returnedNextWeek: {}, payingConsumers: 0, waitlistRemaining: o.waitlist, activeRivalIds: [], trials: [], cohorts: [], trustBps: 5000, acquisitionCarry: 0, conversionCarry: 0, churnCarry: 0, reachCarry: 0, nextTrialId: 1, lastGained: 0, lastLost: 0, lastTrialCount: 0, lastExplanation: 'A one-time waitlist is ready when Basic Chat launches.' }, agents: { activeJobIds: [], jobs: {}, actionReceipts: {}, invoices: [], claims: {}, totalsByCompany: {} },
       campaign: { milestones: ['company-founded'], endingStreaks: { frontier: 0, platform: 0, specialist: 0 }, history: [], endings: {}, foundingKnowledge: [] },
     },
@@ -77,7 +79,9 @@ function commandQuote(state: Readonly<GameState>, command: GameCommand, content:
   return quote;
 }
 interface CommandAssessment { rejection?: Rejection; quote?: CommandQuote }
-function assessCommand(state: GameState, command: GameCommand, content: GameContent, modules: readonly DomainModule[], availableCash?: number, pendingDue?: readonly GameCommand[]): CommandAssessment {
+const copyCommandState = (state: GameState) => freezeDeep(structuredClone(state));
+function assessCommand(state: GameState, command: GameCommand, content: GameContent, modules: readonly DomainModule[],
+  availableCash?: number, pendingDue?: readonly GameCommand[], readState = copyCommandState): CommandAssessment {
   const rejected = (rejection: Rejection): CommandAssessment => ({ rejection });
   const malformed = validatePayload(command.payload); if (malformed) return rejected(malformed);
   const planAdmission = developmentStageAdmission(state, command, content, availableCash, pendingDue); if (planAdmission) return rejected(planAdmission);
@@ -103,11 +107,11 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   if (!owner?.applyCommand) return rejected({ code: 'INVALID_COMMAND', message: 'This action has no registered implementation.' });
   // One immutable read view and one checked quote per assessment. This is never
   // retained across public calls; every submission still revalidates admission.
-  const snapshot = freezeDeep(structuredClone(state));
+  const snapshot = readState(state);
   const reusable = canReuseReadSnapshot(snapshot);
   const rejection = owner.validateCommand?.(snapshot, structuredClone(command), content);
   if (rejection) return rejected(rejection);
-  const quote = commandQuote(reusable ? snapshot : freezeDeep(structuredClone(state)), command, content, modules);
+  const quote = commandQuote(reusable ? snapshot : readState(state), command, content, modules);
   const authorizedStage = developmentPlanForCommand(state, command.id)?.steps.find(step => step.commandId === command.id);
   if (authorizedStage && authorizedStage.feeCents !== quote.upfrontCostCents) return rejected({ code: 'NOT_READY', message: 'The stage fee changed after scheduling. Review the plan limits and resume to use the new quote.' });
   const available = availableCash ?? state.slices.company.companies[command.companyId].cashCents - reservedCash(state, command.companyId);
@@ -228,7 +232,13 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     const next = structuredClone(state); next.week = checkedAdd(next.week, 1); next.revision = checkedAdd(next.revision, 1);
     const facts: LedgerFact[] = [], phases: PhaseRecord[] = [], readSnapshot = createReadSnapshot();
     const resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] };
-    const contextFor = (m: DomainModule, phase: Phase): ModuleContext => freezeDeep({ week: next.week, phase, content: structuredClone(content), facts: structuredClone(facts), resources: structuredClone(resources), random: { draw: (key: string) => drawOnce(next.seed, m.id + ':' + key) } });
+    // Catalog values are constant for the week. Plain immutable data can be
+    // shared across module contexts while facts and resource grants evolve.
+    const contentCopy = freezeDeep(structuredClone(content));
+    const sharedContent = canReuseReadSnapshot(contentCopy) ? contentCopy : undefined;
+    const contextFor = (m: DomainModule, phase: Phase): ModuleContext => freezeDeep({ week: next.week, phase,
+      content: sharedContent ?? structuredClone(content), facts: structuredClone(facts), resources: structuredClone(resources),
+      random: { draw: (key: string) => drawOnce(next.seed, m.id + ':' + key) } });
     for (const phase of PHASES) {
       const beforeFacts = facts.length, beforeEvents = next.nextId;
       // Fleet bases its requests on the ordinary staff demand collected during reserve.
@@ -250,7 +260,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           for (const planned of result.commands) {
             if (planned.companyId === next.playerCompanyId || !next.slices.markets.rivals[planned.companyId] || next.queuedCommands.length >= 128) continue;
             const command: GameCommand = { id: 'rival-command-' + next.nextId, companyId: planned.companyId, issuedForWeek: next.week + 1, payload: structuredClone(withCurrentStudioTrainingPayload(planned.payload)) };
-            const assessment = assessCommand(next, command, content, modules);
+            const assessment = assessCommand(next, command, content, modules, undefined, undefined, readSnapshot);
             if (assessment.rejection) continue;
             command.reservedCents = assessment.quote!.upfrontCostCents;
             next.nextId = checkedAdd(next.nextId, 1); next.queuedCommands.push(command);
@@ -300,7 +310,7 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           const candidate: GameState = { ...next, slices: { ...next.slices }, journal: [...next.journal], scheduled: [...next.scheduled] };
           const factsBefore = facts.length;
           try {
-            const assessment = assessCommand(next, command, content, modules, available, due.slice(index + 1));
+            const assessment = assessCommand(next, command, content, modules, available, due.slice(index + 1), readSnapshot);
             if (assessment.rejection) { receipt(next, { id: command.id, week: next.week, status: 'rejected', reason: assessment.rejection }); if (command.companyId === next.playerCompanyId) event(next, 'command', assessment.rejection.message); continue; }
             const owner = modules.find(m => m.commandKinds?.includes(command.payload.kind))!;
             const quote = assessment.quote!;
@@ -322,6 +332,8 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     }
     try { advanceDevelopmentPlans(next, content, command => assessCommand(next, command, content, modules), message => event(next, 'project', message)); }
     catch (error) { throw failedIn(error, 'development-plans', 'commit'); }
+    try { advanceSlotAutomation(next, content, command => assessCommand(next, command, content, modules)); }
+    catch (error) { throw failedIn(error, 'fleet', 'plan'); }
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };
     const errors = validateState(next, content); if (errors.length) throw failedIn(new EngineError('INVARIANT_FAILED', errors[0].message), 'engine', 'validation');

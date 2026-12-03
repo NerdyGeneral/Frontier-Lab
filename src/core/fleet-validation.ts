@@ -1,8 +1,12 @@
 import { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
-import type { SlotAssignment } from '../contracts/fleet';
+import type { IncidentRecord, SlotAssignment } from '../contracts/fleet';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameState } from '../contracts/types';
+import { INCIDENT_RULES, INCIDENT_TYPE_IDS } from '../content/incidents';
+import { SLOT_EFFECT_RULES } from '../content/slots';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
+import { isMigratedResearchAssistantAssignment } from '../modules/legacy-research-assistant';
+import { assertSlotAutomationLog } from '../modules/slot-automation';
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -32,8 +36,8 @@ function checkAssignment(state: GameState, key: string, slot: SlotAssignment): v
     && Object.hasOwn(state.slices.company.companies, slot.companyId) && SLOT_IDS.includes(slot.slotId) && slot.siteId === null,
   'Fleet slot identity or scope is invalid.');
   check(count(slot.assignedWeek, state.week) && (slot.status === 'active' || slot.status === 'paused')
-    && slot.commandId && state.commandReceipts[slot.commandId]?.status === 'accepted'
-    && state.commandReceipts[slot.commandId]?.week === slot.assignedWeek, 'Fleet slot must have an accepted assignment.');
+    && (isMigratedResearchAssistantAssignment(state, slot) || (slot.commandId && state.commandReceipts[slot.commandId]?.status === 'accepted'
+      && state.commandReceipts[slot.commandId]?.week === slot.assignedWeek)), 'Fleet slot must have an accepted assignment.');
   checkModelReport(state, slot.companyId, slot.modelId, slot.reportId, slot.assignedWeek);
   check(count(slot.scaleCU, 64 * U) && slot.scaleCU >= U / 4 && slot.scaleCU % (U / 4) === 0
     && [2500, 5000, 7500, 10000].includes(slot.oversightBps)
@@ -57,6 +61,51 @@ function checkAssignment(state: GameState, key: string, slot: SlotAssignment): v
   }
 }
 
+function checkIncident(state: GameState, key: string, row: IncidentRecord): void {
+  check(record(row) && key === row.id && Object.hasOwn(state.slices.company.companies, row.companyId)
+    && INCIDENT_TYPE_IDS.includes(row.type) && count(row.week, state.week), 'Incident identity, company, type or week is invalid.');
+  const prefix = `incident:${row.companyId}:${row.week}:${row.type}:`;
+  const index = key.startsWith(prefix) ? key.slice(prefix.length) : '';
+  check(/^\d+$/.test(index) && String(Number(index)) === index && count(Number(index), INCIDENT_RULES.maxPerTypePerWeek - 1), 'Incident draw index is invalid.');
+  check(count(row.respondByWeek, row.week + 12) && row.respondByWeek > row.week && count(row.responseCostCents, 10_000_000)
+    && count(row.trustLossBps, INCIDENT_RULES.maxTrustLossPerWeekBps) && count(row.trustRecoveredBps, row.trustLossBps)
+    && count(row.caseUnits, 50_000), 'Incident response window or terms are invalid.');
+  const source = row.source;
+  check(record(source) && state.slices.models.versions[source.modelId]?.companyId === row.companyId, 'Incident source has no owned model.');
+  if (source.kind === 'product') check(state.slices.products.offers[source.productId]?.companyId === row.companyId, 'Incident source has no owned product.');
+  else check(source.kind === 'slot' && source.slotId === 'support-agent' && source.assignmentId === assignmentKey(row.companyId, source.slotId),
+    'Incident source is an invalid model slot.');
+
+  const { status, resolvedWeek, investigation, compensation } = row;
+  if (status === 'open' || status === 'investigating') check(resolvedWeek === null, 'An open incident has a resolution.');
+  else check(count(resolvedWeek, state.week) && resolvedWeek > row.week, 'An incident resolution week is invalid.');
+  if (status !== 'investigated') check(row.caseUnits === 0, 'Only a completed investigation can produce behavior cases.');
+  if (status !== 'investigated' && status !== 'compensated') check(row.trustRecoveredBps === 0, 'An unresolved or unattended incident restored trust.');
+
+  if (status === 'investigating' || status === 'investigated') {
+    check(investigation && record(investigation) && compensation === null && count(investigation.startedWeek, Math.min(state.week, row.respondByWeek))
+      && investigation.startedWeek > row.week && count(investigation.requiredStaff) && investigation.requiredStaff > 0
+      && count(investigation.completedStaff, investigation.requiredStaff), 'Incident investigation terms are invalid.');
+    const admission = state.commandReceipts[investigation.commandId];
+    check(admission?.status === 'accepted' && admission.week === investigation.startedWeek, 'An incident investigation was not authorized.');
+    if (status === 'investigating') check(investigation.completedStaff < investigation.requiredStaff, 'A completed investigation is still open.');
+    else check(resolvedWeek! > investigation.startedWeek && investigation.completedStaff === investigation.requiredStaff && row.caseUnits > 0,
+      'An investigation skipped its staff work or case report.');
+  } else if (status === 'compensated') {
+    check(compensation && record(compensation) && investigation === null && resolvedWeek! <= row.respondByWeek && count(compensation.costCents, 20_000_000),
+      'Incident compensation terms are invalid.');
+    const admission = state.commandReceipts[compensation.commandId];
+    check(admission?.status === 'accepted' && admission.week === resolvedWeek, 'Incident compensation was not authorized.');
+    const charge = state.slices.company.ledger.find(fact => fact.id === `compensation:${compensation.commandId}`);
+    if (charge) check(charge.kind === 'expense' && charge.companyId === row.companyId && charge.week === resolvedWeek
+      && charge.sourceId === row.id && charge.amountCents === compensation.costCents, 'Incident compensation differs from its charge.');
+  } else {
+    check(investigation === null && compensation === null
+      && (status === 'open' && row.respondByWeek >= state.week || status === 'closed' && resolvedWeek! > row.respondByWeek),
+    'An incident window or response status is invalid.');
+  }
+}
+
 export function assertFleetState(state: GameState): void {
   const { fleet } = state.slices;
   const fields = ['assignments', 'receipts', 'incidents', 'automationLog', 'archive'] as const;
@@ -64,12 +113,20 @@ export function assertFleetState(state: GameState): void {
   for (const key of ['assignments', 'receipts', 'incidents'] as const) {
     check(record(fleet[key]), `Fleet ${key} must be a record.`);
   }
-  check(!Object.keys(fleet.incidents).length, 'Fleet incident records must be empty.');
-  check(Array.isArray(fleet.automationLog) && !fleet.automationLog.length, 'Fleet automation log must be empty.');
+  const incidentCounts = new Map<string, number>();
+  for (const [key, incident] of Object.entries(fleet.incidents)) {
+    checkIncident(state, key, incident);
+    const next = (incidentCounts.get(incident.companyId) ?? 0) + 1;
+    check(next <= INCIDENT_RULES.maxIncidentsPerCompany, 'Fleet incident history exceeds its company limit.');
+    incidentCounts.set(incident.companyId, next);
+  }
+  assertSlotAutomationLog(state);
   check(Array.isArray(fleet.archive) && fleet.archive.length <= 320, 'Fleet archive exceeds its history limit.');
   for (const [key, assignment] of Object.entries(fleet.assignments)) {
     checkAssignment(state, key, assignment);
-    check(assignment.status !== 'active' || fleet.receipts[key]?.week === state.week, 'Active Fleet slot needs this week’s receipt.');
+    check(assignment.status !== 'active' || fleet.receipts[key]?.week === state.week
+      || (assignment.assignedWeek === state.week && isMigratedResearchAssistantAssignment(state, assignment)),
+    'Active Fleet slot needs this week’s receipt.');
   }
   for (const [key, receipt] of Object.entries(fleet.receipts)) {
     const slot = fleet.assignments[key];
@@ -89,6 +146,20 @@ export function assertFleetState(state: GameState): void {
     let remaining = receipt.outputUnits;
     const targets = new Set<string>();
     for (const effect of receipt.effects) {
+      check(record(effect), 'A Fleet effect must be a record.');
+      if (effect.kind === 'support-coverage' || effect.kind === 'monitor-coverage') {
+        const offer = state.slices.products.offers[effect.productId];
+        check(offer?.companyId === slot.companyId && !targets.has(effect.productId) && receipt.outputUnits > 0, 'Fleet product effect has no provisioned owned target.');
+        targets.add(effect.productId);
+        if (effect.kind === 'support-coverage') {
+          check(slot.slotId === 'support-agent' && SLOT_EFFECT_RULES.support.productKinds.some(kind => kind === offer.kind)
+            && count(effect.accounts) && count(effect.coveredAccounts, Math.min(effect.accounts, remaining)) && effect.coveredAccounts > 0
+            && count(effect.reliefBps, SLOT_EFFECT_RULES.support.maxChurnReliefBps), 'Fleet support coverage exceeds its target or funded output.');
+          remaining -= effect.coveredAccounts;
+        } else check(slot.slotId === 'service-monitor' && count(effect.coverageBps, 10000) && effect.coverageBps > 0
+          && count(effect.reductionBps, SLOT_EFFECT_RULES.monitor.maxReductionBps), 'Fleet monitoring coverage or reduction is invalid.');
+        continue;
+      }
       const research = effect.kind === 'research-staff', data = effect.kind === 'data-staff';
       check((research && slot.slotId === 'research-assistant') || (data && slot.slotId === 'data-curator'),
         'Fleet effect scope is invalid.');

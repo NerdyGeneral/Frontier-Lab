@@ -1,0 +1,143 @@
+{
+  "498": [
+    {
+      "companyId": "rival-atlas",
+      "payload": {
+        "kind": "set_product_strategy",
+        "productId": "rival-atlas-product",
+        "audience": "broad",
+        "routingPolicy": "balanced"
+      }
+    }
+  ],
+  "500": [
+    {
+      "companyId": "rival-atlas",
+      "payload": {
+        "kind": "set_product_terms",
+        "productId": "rival-atlas-product",
+        "priceCents": 1140,
+        "allowance": 100
+      }
+    }
+  ],
+  "502": [
+    {
+      "companyId": "rival-atlas",
+      "payload": {
+        "kind": "curate_data",
+        "packetId": "rival-atlas-starter-data"
+      }
+    }
+  ],
+  "504": [
+    {
+      "companyId": "rival-atlas",
+      "payload": {
+        "kind": "buy_data",
+        "catalogId": "advanced-longContext-1"
+      }
+    }
+  ],
+  "506": [
+    {
+      "companyId": "rival-atlas",
+      "payload": {
+        "kind": "prepare_data",
+        "packetId": "data-rival-atlas-advanced-longContext-1"
+      }
+    }
+  ],
+  "508": [
+    {
+      "companyId": "rival-atlas",
+      "payload": {
+        "kind": "curate_data",
+        "packetId": "data-rival-atlas-advanced-longContext-1"
+      }
+    }
+  ],
+  "510": [
+    {
+      "companyId": "rival-atlas",
+      "payload": {
+        "kind": "start_training",
+        "baseModelId": "rival-atlas-model-1",
+        "packetId": "rival-atlas-starter-data",
+        "packetIds": [
+          "rival-atlas-starter-data",
+          "curated-rival-command-2902",
+          "data-rival-atlas-advanced-longContext-1",
+          "curated-rival-command-2934"
+        ],
+        "recipeId": "custom-model-foundation",
+        "modelDesign": {
+          "name": "Continuity operating model",
+          "mode": "foundation",
+          "family": "compact",
+          "parameterMillions": 8000,
+          "sparsityBps": 0,
+          "computeBudgetCUw": 640000000000,
+          "dataMix": {
+            "conversation": 10,
+            "documents": 35,
+            "coding": 5,
+            "tools": 5,
+            "reasoning": 0,
+            "longContext": 45,
+            "multimodal": 0
+          },
+          "customization": {
+            "version": 1,
+            "attention": "standard",
+            "contextWindow": "extended",
+            "precision": "full",
+            "objective": "generalist",
+            "behavior": "balanced"
+          },
+          "system": {
+            "version": 1,
+            "kind": "stateful",
+            "stateSlots": 256,
+            "memory": "selective",
+            "repair": true
+          },
+          "architecture": {
+            "version": 1,
+            "backbone": "transformer",
+            "attentionShareBps": 10000,
+            "layers": 24,
+            "heads": 16,
+            "contextK": 128
+          },
+          "curriculum": {
+            "version": 1,
+            "schedule": "even",
+            "stages": [
+              {
+                "kind": "broad",
+                "shareBps": 10000,
+                "focus": null,
+                "strengthBps": 0,
+                "teacherModelId": null
+              }
+            ]
+          },
+          "character": {
+            "version": 2,
+            "cautionBps": 0,
+            "charter": null
+          },
+          "run": {
+            "version": 1,
+            "checkpoints": "midpoint",
+            "profile": "balanced",
+            "workspace": "standard",
+            "priority": "normal",
+            "branch": false
+          }
+        }
+      }
+    }
+  ]
+}

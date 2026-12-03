@@ -1,4 +1,5 @@
 import type { CommandPayload, CompanyRecord, GameContent, GameState } from '../contracts/types';
+import { DIVIDEND_RULES } from '../content/finance';
 import { checkedAdd } from './math';
 import { getKnownWeeklyBaseCost } from './selectors';
 
@@ -41,7 +42,7 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
   switch (payload.kind) {
     case 'rename_company': case 'dismiss_staff': case 'set_staff_allocation': case 'assign_founder': case 'allocate_compute':
     case 'sell_rack_to_rival': case 'license_research_to_rival': case 'stop_release_canary': case 'retire_product':
-    case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan': case 'clear_model_slot':
+    case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan': case 'clear_model_slot': case 'raise_equity_round':
       return true;
     case 'configure_model_slot': {
       const slot = state.slices.fleet.assignments[`${companyId}:${payload.slotId}`];
@@ -50,6 +51,9 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
     case 'set_cloud_capacity': return payload.cu <= state.slices.compute.fleets[companyId].cloudCU;
     case 'set_rack_parked': return payload.parked === true;
     case 'set_product_efficiency_enabled': case 'set_runtime_guardrail_enabled': return payload.enabled === false;
+    case 'set_slot_automation': return payload.enabled === false;
+    case 'respond_to_incident': return payload.response === 'investigate';
+    case 'take_term_loan': case 'repay_term_loan': case 'pay_dividend': case 'assign_model_slot': case 'package_operational_logs': return false;
     case 'apply_studio_plan': return payload.commands.every(member => crisisAllows(member as CommandPayload, state, companyId));
     // Ending an assurance contract early can carry a penalty, so it waits for the crisis to end.
     case 'cancel_assurance_contract': return false;
@@ -72,11 +76,15 @@ export function emergencyLoanTerms(state: GameState, content: GameContent, compa
 }
 
 /** Why the emergency loan is unavailable, or null when it can be drawn. */
-export function emergencyLoanBlocker(state: Readonly<GameState>, companyId: string): string | null {
+export function emergencyLoanBlocker(state: Readonly<GameState>, companyId: string, atWeek = state.week + 1): string | null {
   const company = state.slices.company.companies[companyId];
   if (!company) return 'The company does not exist.';
   if (isBankrupt(company)) return BANKRUPT_MESSAGE;
   if (company.loan && company.loan.remainingCents > 0) return 'The emergency loan is still being repaid. Only one can be open at a time.';
+  if (company.finance?.termLoan) return 'The term loan is still being repaid. Only one loan can be open at a time.';
   if (company.arrearsCents <= 0) return 'An emergency loan is offered only while bills are unpaid.';
+  const dividend = company.finance?.dividends.at(-1);
+  if (dividend && atWeek - dividend.week < DIVIDEND_RULES.emergencyLoanCooldownWeeks)
+    return `Emergency borrowing is available from Week ${dividend.week + DIVIDEND_RULES.emergencyLoanCooldownWeeks}, after the dividend cooldown.`;
   return null;
 }

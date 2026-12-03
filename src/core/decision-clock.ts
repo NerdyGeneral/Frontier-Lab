@@ -5,6 +5,7 @@ import { ASSURANCE_BY_ID } from '../content/wave13-assurance';
 import { getKnownWeeklyBaseCost } from './selectors';
 import { getMarketOpportunityView } from '../modules/market-opportunities';
 import { BANKRUPT_MESSAGE, isBankrupt } from './cash-crisis';
+import { EXPANSION_DECISION_RULES } from './expansion-decision-rules';
 
 export interface DecisionClockPolicy {
   cashReserveCents: number;
@@ -14,10 +15,11 @@ export interface DecisionClockPolicy {
   deadlines: boolean;
   opportunities: boolean;
   service: boolean;
+  incidents: boolean;
 }
 export const DEFAULT_DECISION_CLOCK_POLICY: DecisionClockPolicy = {
   cashReserveCents: 500_000, maxWeeks: 24,
-  projects: true, research: true, deadlines: true, opportunities: true, service: true,
+  projects: true, research: true, deadlines: true, opportunities: true, service: true, incidents: true,
 };
 export interface DecisionStop { reason: string; target: string }
 
@@ -53,7 +55,7 @@ export function decisionStartGuard(state: GameState, policy: DecisionClockPolicy
   if (due) return { reason: `${due.label} is due in Week ${due.week}. Review delivery, then use Next week when ready.`, target: due.target };
   return null;
 }
-function deadlineEntries(state: GameState): Array<{ id: string; week: number; label: string; target: string }> {
+function deadlineEntries(state: GameState): Array<{ id: string; week: number; label: string; target: string; incident?: true }> {
   const plans = Object.values(state.slices.models.developmentPlans ?? {}).filter(p => p.companyId === state.playerCompanyId && !['review', 'cancelled'].includes(p.status));
   const chosenWindows = new Set(Object.values(state.slices.campaign.systemsBriefs ?? {}).map(order => order.terms.windowIndex));
   return [
@@ -67,6 +69,8 @@ function deadlineEntries(state: GameState): Array<{ id: string; week: number; la
     }),
     ...Object.values(state.slices.campaign.customerBriefs ?? {}).filter(p => p.status === 'active').map(p => ({ id: p.id, week: p.deadlineWeek, label: 'Customer commission', target: '#customer-briefs' })),
     ...Object.values(state.slices.campaign.systemsBriefs ?? {}).filter(p => p.status === 'active').map(p => ({ id: p.id, week: p.deadlineWeek, label: p.terms.client, target: '#customer-briefs' })),
+    ...Object.values(state.slices.fleet.incidents).filter(item => item.companyId === state.playerCompanyId && item.status === 'open'
+      && item.respondByWeek > state.week).map(item => ({ id: item.id, week: item.respondByWeek, label: 'An incident response', target: '#public-trust/' + encodeURIComponent(item.id), incident: true as const })),
   ];
 }
 
@@ -92,7 +96,7 @@ export function decisionRunPreview(state: GameState, policy: DecisionClockPolicy
  * precede; the duration limit is always last. */
 
 /** The policy switches a rule can belong to; `always` rules cannot be turned off. */
-export type DecisionStopPolicyKey = 'projects' | 'research' | 'deadlines' | 'opportunities' | 'service';
+export type DecisionStopPolicyKey = 'projects' | 'research' | 'deadlines' | 'opportunities' | 'service' | 'incidents';
 export interface DecisionStopContext {
   /** The state before the committed week. */
   before: GameState;
@@ -157,7 +161,7 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
   projectStage('training-run', 1100, 'A model training run finished.', '#models', state => state.slices.models.trainingRuns),
   projectStage('evaluation-run', 1200, 'A paid evaluation finished.', '#models', state => state.slices.models.evaluationRuns),
   { id: 'deadline', order: 1300, policy: 'deadlines', check: (state, _content, _policy, { before }) => {
-    const deadline = deadlineEntries(state).find(p => p.week > before.week && p.week <= state.week + 1);
+    const deadline = deadlineEntries(state).find(p => !p.incident && p.week > before.week && p.week <= state.week + 1);
     return deadline ? { reason: `${deadline.label} is due in Week ${deadline.week}. Review delivery before advancing.`, target: deadline.target } : null;
   } },
   { id: 'product-service', order: 1400, policy: 'service', check: (state, _content, _policy, { before }) => {
@@ -209,7 +213,7 @@ export function assembleDecisionStopRules(...groups: readonly (readonly Decision
 }
 
 /** Every stop rule, in evaluation order. Add a system's rules here as another argument. */
-export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES);
+export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES, EXPANSION_DECISION_RULES);
 
 /** Observe committed engine transitions only. This never skips work, issues a
  * command, invents evidence, or simulates a different outcome from Next week. */

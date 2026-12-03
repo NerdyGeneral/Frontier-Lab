@@ -65,22 +65,34 @@ export interface ResearchAssistant {
   lastWeek: number; requestedWork: number; executedWork: number; physicalWork: number;
   reviewStaff: number; assistedStaff: number; bonusStaff: number; lastBottleneck: string;
 }
+export type LegacyResearchAssistantCommand = { kind: 'configure_research_assistant'; modelId: string; maxAssistedFte: number; enabled: boolean };
+export interface LegacyResearchAssistantHistory {
+  assistant: ResearchAssistant;
+  reportId: string;
+  migratedWeek: number;
+}
+export interface LegacyResearchAssistantQueueProof {
+  companyId: string;
+  issuedForWeek: number;
+  payload: LegacyResearchAssistantCommand;
+}
 export interface Wave4ResearchFields {
   systemRollouts: Record<string, SystemRollout>;
-  assistantsByCompany: Record<string, ResearchAssistant>;
+  legacyAssistants: Record<string, LegacyResearchAssistantHistory>;
+  legacyAssistantCommands: Record<string, LegacyResearchAssistantQueueProof>;
 }
 export type Wave4ResearchCommand =
   | { kind: 'create_model_variant'; modelId: string; variant: ModelVariantKind }
   | { kind: 'install_product_efficiency'; productId: string; method: ProductEfficiencyKind; secondaryModelId?: string; calibration?: RoutingCalibrationConfig }
   | { kind: 'set_product_efficiency_enabled'; productId: string; method: ProductEfficiencyKind; enabled: boolean }
   | { kind: 'start_system_rollout'; method: SystemRolloutKind }
-  | { kind: 'configure_research_assistant'; modelId: string; maxAssistedFte: number; enabled: boolean };
+  | LegacyResearchAssistantCommand;
 
 export interface AppliedResearchView {
   applications: ModelApplicationRun[];
   variants: { id: string; name: string; kind: ModelVariantKind; sourceName: string; servingWorkBps: number; residentMU: number; evaluated: boolean }[];
   rollouts: SystemRollout[];
-  assistant: ResearchAssistant | null;
+  researchAssistantSlot: { assignment: import('./fleet').SlotAssignment | null; receipt: import('./fleet').SlotReceipt | null };
   available: { compression: boolean; memoryFormat: boolean; routing: boolean; prefixCache: boolean; supervisor: boolean; assistant: boolean; distillation: boolean; sparse: boolean; deduplication: boolean; evidenceLinks: boolean; capacityForecast: boolean; adapterBank: boolean; actionReceipts: boolean; independentHoldouts: boolean; budgetedPlanner: boolean };
   teachers: { id: string; name: string; capabilityBps: CapabilityScores; reliabilityBps: number; transferRights: boolean }[];
 }

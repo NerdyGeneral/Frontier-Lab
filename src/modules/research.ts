@@ -6,7 +6,7 @@ import type { ResearchProject, ResearchSlice, ResearchViewItem } from '../contra
 import { CONTENT } from '../content/catalog';
 import { STUDIO_RESEARCH_EVIDENCE } from '../content/training-studio-research';
 import { checkedAdd, formatUnits, mulDiv, toUnits } from '../core/math';
-import { SYSTEM_APPLICATION_COMMANDS, advanceSystemRollouts, applyResearchAssistance, applySystemApplication, commitSystemRollouts, quoteSystemApplication, researchAssistantRequests, resolveSystemRollouts, systemApplicationRequests, validateSystemApplication } from './applied-research';
+import { SYSTEM_APPLICATION_COMMANDS, advanceSystemRollouts, applySystemApplication, commitSystemRollouts, quoteSystemApplication, resolveSystemRollouts, systemApplicationRequests, validateSystemApplication } from './applied-research';
 import { hasCapabilityEvaluation, inheritedModelRights } from './model-runtime';
 import { getComputePools } from './compute-pools';
 import { getServingHistoryWeeks } from './chips';
@@ -118,7 +118,7 @@ function requests(state: Readonly<GameState>): WorkRequest[] {
     normalizedWorkCUw: project.requiredWork - project.completedWork, memoryMU: 0, workloadKind: 'general', priority: 50, poolId: 'auto',
     staffDemand: [{ role: project.role, staffWeeks: project.requiredStaff - project.completedStaff }],
   }));
-  return [...ordinary, ...modelResearchRequests(state), ...systemApplicationRequests(state), ...studioTrialRequests(state), ...researchAssistantRequests(state)];
+  return [...ordinary, ...modelResearchRequests(state), ...systemApplicationRequests(state), ...studioTrialRequests(state)];
 }
 function advance(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const research = structuredClone(state.slices.research);
@@ -138,8 +138,25 @@ function advance(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     project.lastBottleneck = reasons.join(' ');
   }
   advanceStudioTrials(research, ctx, ordinaryGrants);
-  applyResearchAssistance(research, state, ctx, ordinaryGrants);
   return { updates: { research } };
+}
+
+function applyResearchSlotEffects(research: ResearchSlice, state: Readonly<GameState>, week: number): void {
+  for (const receipt of Object.values(state.slices.fleet.receipts)) {
+    if (receipt.week !== week) continue;
+    const assignment = state.slices.fleet.assignments[receipt.assignmentId];
+    if (assignment.slotId !== 'research-assistant') continue;
+    for (const effect of receipt.effects) {
+      if (effect.kind !== 'research-staff') continue;
+      const project = research.projects[effect.projectId];
+      if (!project || project.companyId !== assignment.companyId || project.status !== 'running' || project.role !== 'research'
+        || project.researchId === 'R15' || effect.staffWeeks > project.requiredStaff - project.completedStaff) {
+        throw new Error('Research assistant effect exceeds its eligible research work.');
+      }
+      project.completedStaff = checkedAdd(project.completedStaff, effect.staffWeeks);
+      project.assistanceStaff = checkedAdd(project.assistanceStaff ?? 0, effect.staffWeeks);
+    }
+  }
 }
 export function createResearchModule(content: GameContent): DomainModule {
   return {
@@ -215,6 +232,7 @@ export function createResearchModule(content: GameContent): DomainModule {
       execute: advance,
       resolve(state, ctx) {
         const research = structuredClone(state.slices.research), messages: NonNullable<DomainResult['messages']> = [];
+        applyResearchSlotEffects(research, state, ctx.week);
         const facts = applyRivalLicenseProgress(state, ctx, research);
         resolveSystemRollouts(research, ctx.week);
         messages.push(...resolveModelResearch(research, ctx.week));

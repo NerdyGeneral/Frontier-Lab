@@ -43,6 +43,7 @@ import { validateStudioExperiments } from './studio-experiments-validation';
 import { assertStudioModelExperiments } from './studio-model-experiment-validation';
 import { assertStudioCommercialAssignments } from './studio-commercial-validation';
 import { assertStudioNativeStores } from '../modules/studio-native-serving';
+import { assertFinanceState } from './finance-validation';
 import { assertFleetState } from './fleet-validation';
 
 function fail(message: string): never { throw new Error(message); }
@@ -86,6 +87,7 @@ const MAX_CRISIS_WEEKS = 52, MAX_LOAN_REPAYMENT_MULTIPLE = 3;
 export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, content: GameContent) => void])[] = [
   ['assertWave1State', (state, content) => assertWave1State(state, content)],
   ['assertFleetState', assertFleetState],
+  ['assertFinanceState', assertFinanceState],
   ['assertWave2LabState', (state, content) => assertWave2LabState(state, content)],
   ['validateStudioExperiments', state => validateStudioExperiments(state)],
   ['assertStudioModelExperiments', state => assertStudioModelExperiments(state)],

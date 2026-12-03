@@ -19,6 +19,8 @@ import { assertFeedbackReviewCommand } from './wave10-feedback-review-validation
 import { assertWave27ApplianceCommand } from './wave27-appliance-validation';
 import { assertWave28FacilityCommand } from './wave28-facilities-validation';
 import { isFacilityRegion } from '../content/facility-regions';
+import { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
+import { OPERATIONAL_LOG_SOURCES } from '../contracts/operational-logs';
 
 /** Every command kind, once. The type checker requires an entry for each kind of
  * CommandPayload and refuses any other, and assertCommandShape's switch must handle each
@@ -48,6 +50,8 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   set_release_rehearsal_paused: true, start_prepared_release: true, set_prepared_release_paused: true, discard_prepared_release: true,
   promote_prepared_release: true, start_release_rollback: true,
   assign_model_slot: true, clear_model_slot: true, set_slot_paused: true, configure_model_slot: true,
+  set_slot_automation: true, respond_to_incident: true, package_operational_logs: true,
+  take_term_loan: true, repay_term_loan: true, raise_equity_round: true, pay_dividend: true,
 };
 export const COMMAND_KINDS: readonly CommandPayload['kind'][] = Object.keys(COMMAND_KIND_TABLE) as CommandPayload['kind'][];
 /** A command kind with no shape check is refused; the type checker also flags it. */
@@ -60,6 +64,39 @@ export function assertCommandShape(payload: CommandPayload): void {
   const number = (v: unknown) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Command quantity must be a nonnegative safe integer.'); };
   const id = (v: unknown) => { if (typeof v !== 'string' || !v.trim() || v.length > 160 || ['__proto__', 'constructor', 'prototype'].includes(v)) throw new Error('Command identifier is invalid.'); };
   switch (payload.kind) {
+    case 'set_slot_automation': {
+      const fields = ['kind', 'slotId', 'automationId', 'enabled'];
+      if (Object.hasOwn(payload, 'targetResearchId')) { id(payload.targetResearchId); fields.push('targetResearchId'); }
+      if (Object.hasOwn(payload, 'maxFeeCents')) { number(payload.maxFeeCents); fields.push('maxFeeCents'); }
+      if (!SLOT_IDS.includes(payload.slotId) || !AUTOMATION_IDS.includes(payload.automationId) || typeof payload.enabled !== 'boolean'
+        || !payload.enabled && fields.length > 4 || Object.keys(payload).sort().join() !== fields.sort().join())
+        throw new Error('Choose a slot, its automation, and the relevant settings.');
+      break;
+    }
+    case 'respond_to_incident':
+      id(payload.incidentId);
+      if (Object.keys(payload).sort().join() !== 'incidentId,kind,response' || !['investigate', 'compensate'].includes(payload.response))
+        throw new Error('Choose an incident and a valid response.');
+      break;
+    case 'package_operational_logs':
+      if (Object.keys(payload).sort().join() !== 'kind,source' || !OPERATIONAL_LOG_SOURCES.includes(payload.source)) throw new Error('Choose an operational log source.');
+      break;
+    case 'take_term_loan':
+      number(payload.amountCents);
+      if (Object.keys(payload).sort().join() !== 'amountCents,kind,termWeeks' || ![52, 104].includes(payload.termWeeks))
+        throw new Error('Choose a loan amount and an available term.');
+      break;
+    case 'repay_term_loan':
+      if (Object.keys(payload).length !== 1) throw new Error('This action repays the full term loan balance.');
+      break;
+    case 'raise_equity_round':
+      id(payload.roundId);
+      if (Object.keys(payload).sort().join() !== 'kind,roundId') throw new Error('Choose an equity round.');
+      break;
+    case 'pay_dividend':
+      number(payload.amountCents);
+      if (Object.keys(payload).sort().join() !== 'amountCents,kind') throw new Error('Choose the dividend amount.');
+      break;
     case 'assign_model_slot':
       id(payload.slotId);
       id(payload.modelId);

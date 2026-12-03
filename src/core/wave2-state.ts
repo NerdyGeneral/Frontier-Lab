@@ -1,5 +1,6 @@
 import type { GameContent, GameState, MarketSegmentId, ModelVersion, ProductKind, StaffRole } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
+import { emptyCompanyFinance } from '../contracts/finance';
 import { MARKET_SEGMENTS, DEFAULT_FEATURES } from '../content/wave2-market';
 import { stampModelIdentity } from './model-identity';
 
@@ -14,7 +15,7 @@ export function seedRivals(state: GameState, content: GameContent): void {
   for (const seed of RIVAL_STARTS) {
     const companyId = 'rival-' + seed.id; if (state.slices.company.companies[companyId]) continue;
     const week = state.week;
-    state.slices.company.companies[companyId] = { id: companyId, name: seed.name, cashCents: seed.cash, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: seed.roles.length, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } };
+    state.slices.company.companies[companyId] = { id: companyId, name: seed.name, cashCents: seed.cash, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: seed.roles.length, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, finance: emptyCompanyFinance(), lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } };
     state.slices.company.founderAssignments[companyId] = { ...zeroRoles(), research: RESOURCE_SCALE };
     for (const [index, role] of seed.roles.entries()) { const id = companyId + '-staff-' + index; state.slices.company.staff[id] = { id, companyId, role, hiredWeek: week, readyWeek: week, assignedFte: RESOURCE_SCALE, scenarioStart: true }; }
     state.slices.compute.fleets[companyId] = { companyId, cloudCU: seed.cu * RESOURCE_SCALE, ownedCU: 0, memoryMU: seed.cu * 2 * RESOURCE_SCALE, occupiedMemoryMU: 0, allocation: { serving: (seed.cu === 16 ? 12 : 6) * RESOURCE_SCALE, development: (seed.cu === 16 ? 2 : 1) * RESOURCE_SCALE, research: (seed.cu === 16 ? 2 : 1) * RESOURCE_SCALE }, lastWork: { serving: 0, development: 0, research: 0 }, lastOperationsWork: 0, reservedCU: 0, deliveredEquipmentIds: [], inventory: {}, lastBottleneck: '', lastReservedMemoryMU: 0, lastGrants: [], variableCostCarry: 0 };

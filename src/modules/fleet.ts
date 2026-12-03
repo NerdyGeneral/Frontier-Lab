@@ -1,14 +1,19 @@
 import { AUTOMATIONS, REVIEW_RULES, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
+import { INCIDENT_RESPONSES, INCIDENT_RULES, INCIDENT_TYPES } from '../content/incidents';
 import { FLEET_COMMANDS } from '../contracts/fleet';
-import type { FleetCommand, FleetSlice, SlotAssignment, SlotEffect, SlotId, SlotOversightBps } from '../contracts/fleet';
+import type { FleetCommand, FleetSlice, IncidentRecord, SlotAssignment, SlotEffect, SlotId, SlotOversightBps } from '../contracts/fleet';
 import type { CommandQuote, DomainModule, DomainResult, GameCommand, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { isBankrupt } from '../core/cash-crisis';
-import { checkedAdd, formatUnits } from '../core/math';
+import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { modelExecutionHints } from './model-runtime';
+import { legacyAssistantAssignment, legacyAssistantCapabilityReport, validateLegacyAssistantCommand } from './legacy-research-assistant';
 import { slotDemand, slotEligibility, slotExecutedOutput, slotForecast, slotForecastForDemand, slotLogs, slotRiskMicro,
-  slotStaffEffectUnits, slotUnlockReason } from './slot-math';
+  slotMonitorCoverage, slotStaffEffectUnits, slotSupportReliefBps, slotUnlockReason } from './slot-math';
 import type { SlotForecast } from './slot-math';
 import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
+import { drawPublicIncidents } from './incidents';
+import { applyIncidentResponse, quoteIncidentResponse, validateIncidentResponse } from './incident-response';
+import { applySlotAutomationCommand, quoteSlotAutomationCommand, validateSlotAutomationCommand } from './slot-automation-command';
 
 export function emptyFleetSlice(): FleetSlice {
   return { assignments: {}, receipts: {}, incidents: {}, automationLog: [], archive: [] };
@@ -24,13 +29,17 @@ function isFleetPayload(payload: GameCommand['payload']): payload is FleetComman
   return FLEET_COMMANDS.some(kind => payload.kind === kind);
 }
 
-function validateFleetCommand(state: Readonly<GameState>, command: GameCommand): Rejection | undefined {
+function validateFleetCommand(state: Readonly<GameState>, command: GameCommand, content: import('../contracts/types').GameContent): Rejection | undefined {
   const { companyId, payload } = command;
+  if (payload.kind === 'configure_research_assistant') return validateLegacyAssistantCommand(state, command);
   if (!isFleetPayload(payload)) return rejected('INVALID_COMMAND', 'Choose a model slot command.');
+  if (payload.kind === 'respond_to_incident') return validateIncidentResponse(state, command);
+  if (payload.kind === 'set_slot_automation') return validateSlotAutomationCommand(state, command, content);
   if (!Object.hasOwn(SLOT_DEFINITIONS, payload.slotId)) return rejected('INVALID_COMMAND', 'Choose an available model slot.');
   const slot = SLOT_DEFINITIONS[payload.slotId], assignment = existingAssignment(state, companyId, slot.id);
   if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === companyId
-    && isFleetPayload(other.payload) && other.payload.slotId === slot.id)) {
+    && ((isFleetPayload(other.payload) && 'slotId' in other.payload && other.payload.slotId === slot.id)
+      || (slot.id === 'research-assistant' && other.payload.kind === 'configure_research_assistant')))) {
     return rejected('ALREADY_ACTIVE', 'This slot already has a queued change.');
   }
   if (payload.kind === 'assign_model_slot' || payload.kind === 'configure_model_slot') {
@@ -76,8 +85,14 @@ function forecastSummary(slotId: SlotId, forecast: SlotForecast): string {
   return `Fit ${percent(forecast.fitBps)}. Forecast ${output} using ${formatUnits(forecast.needCUw)} CU-weeks, ${formatUnits(forecast.memoryMU)} MU, and ${formatWorkPoints(forecast.oversightStaff)} ${WORK_POINT_LABELS[slot.oversightRole]} points for review. Expected ${slot.riskOutcome === 'fault' ? 'faults' : 'incidents'} per year ${risk}.${automation ? ` Qualifies for ${automation}.` : ''}`;
 }
 
-function quoteFleetCommand(state: Readonly<GameState>, { companyId, payload }: GameCommand): CommandQuote {
+function quoteFleetCommand(state: Readonly<GameState>, command: GameCommand): CommandQuote {
+  const { companyId, payload } = command;
+  if (payload.kind === 'configure_research_assistant') {
+    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'Apply the saved research assistant setup to its model slot.' };
+  }
   if (!isFleetPayload(payload)) throw new Error('Expected a model slot command.');
+  if (payload.kind === 'respond_to_incident') return quoteIncidentResponse(state, command);
+  if (payload.kind === 'set_slot_automation') return quoteSlotAutomationCommand(state, command);
   const slot = SLOT_DEFINITIONS[payload.slotId], assignment = existingAssignment(state, companyId, slot.id);
   const forecast = (modelId: string, reportId: string, scaleCU: number, oversightBps: number) =>
     slotForecast(state, companyId, slot.id, modelId, reportId, scaleCU, oversightBps)!;
@@ -123,8 +138,21 @@ function archiveAssignment(fleet: FleetSlice, assignment: SlotAssignment, week: 
   fleet.archive = fleet.archive.slice(-320);
 }
 
-function applyFleetCommand(state: Readonly<GameState>, { companyId, id: commandId, payload }: GameCommand): DomainResult {
+function applyFleetCommand(state: Readonly<GameState>, command: GameCommand): DomainResult {
+  const { companyId, id: commandId, payload } = command;
+  if (payload.kind === 'configure_research_assistant') {
+    const report = legacyAssistantCapabilityReport(state, companyId, payload.modelId);
+    if (!report) throw new Error('The saved research assistant lost its exact capability report.');
+    const fleet = structuredClone(state.slices.fleet), key = slotAssignmentId(companyId, 'research-assistant');
+    const previous = fleet.assignments[key];
+    if (previous) archiveAssignment(fleet, previous, state.week);
+    fleet.assignments[key] = legacyAssistantAssignment(companyId, state.week, commandId, payload, report.id, previous);
+    delete fleet.receipts[key];
+    return { updates: { fleet }, messages: [{ category: 'project', companyId, message: 'Saved research assistance moved to its model slot.' }] };
+  }
   if (!isFleetPayload(payload)) return {};
+  if (payload.kind === 'respond_to_incident') return applyIncidentResponse(state, command);
+  if (payload.kind === 'set_slot_automation') return applySlotAutomationCommand(state, command);
   const fleet = structuredClone(state.slices.fleet), key = slotAssignmentId(companyId, payload.slotId);
   const assignment = fleet.assignments[key], slot = SLOT_DEFINITIONS[payload.slotId];
   const week = state.week;
@@ -178,8 +206,18 @@ function reserve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
       supervision: { role: slot.oversightRole, workPerStaffWeek: forecast.workPerStaffWeek },
     });
   }
+  const { role, maxStaffPerWeek, requestPriority } = INCIDENT_RESPONSES.investigate;
+  for (const incident of Object.values(state.slices.fleet.incidents)) {
+    if (incident.status !== 'investigating' || isBankrupt(state.slices.company.companies[incident.companyId])) continue;
+    const terms = incident.investigation!;
+    workRequests.push({ id: investigationRequestId(incident.id), taskId: incident.id, companyId: incident.companyId, category: 'development', poolId: 'auto',
+      normalizedWorkCUw: 0, memoryMU: 0, priority: requestPriority,
+      staffDemand: [{ role, staffWeeks: Math.min(maxStaffPerWeek, terms.requiredStaff - terms.completedStaff) }] });
+  }
   return { workRequests };
 }
+
+const investigationRequestId = (incidentId: string): string => `incident-investigation:${incidentId}`;
 
 function staffEffects(state: Readonly<GameState>, ctx: ModuleContext, assignment: SlotAssignment, outputUnits: number): SlotEffect[] {
   if (!outputUnits || (assignment.slotId !== 'research-assistant' && assignment.slotId !== 'data-curator')) return [];
@@ -203,8 +241,40 @@ function staffEffects(state: Readonly<GameState>, ctx: ModuleContext, assignment
   return effects;
 }
 
+function productEffects(state: Readonly<GameState>, ctx: ModuleContext, assignment: SlotAssignment, outputUnits: number, outputBps: number): SlotEffect[] {
+  if (!outputUnits || (assignment.slotId !== 'support-agent' && assignment.slotId !== 'service-monitor')) return [];
+  const { companyId, slotId } = assignment, effects: SlotEffect[] = [];
+  const offers = Object.values(state.slices.products.offers).filter(offer => offer.companyId === companyId).sort((a, b) => a.id.localeCompare(b.id));
+  const accounts = new Map<string, number>();
+  if (slotId === 'support-agent') for (const cohort of state.slices.markets.cohorts) {
+    if (cohort.companyId === companyId && cohort.activeWeek <= ctx.week)
+      accounts.set(cohort.productId, checkedAdd(accounts.get(cohort.productId) ?? 0, cohort.count));
+  }
+  let remaining = outputUnits;
+  for (const offer of offers) {
+    if (!remaining) break;
+    if (slotId === 'support-agent') {
+      if (offer.status !== 'active' || !SLOT_EFFECT_RULES.support.productKinds.some(kind => kind === offer.kind)) continue;
+      const count = accounts.get(offer.id) ?? 0;
+      const coveredAccounts = Math.min(count, remaining);
+      if (!coveredAccounts) continue;
+      effects.push({ kind: 'support-coverage', productId: offer.id, coveredAccounts, accounts: count, reliefBps: slotSupportReliefBps(coveredAccounts, count) });
+      remaining -= coveredAccounts;
+    } else {
+      const usage = state.slices.products.lastUsage[offer.id];
+      if (usage?.week !== ctx.week - 1 || !usage.exchanges) continue;
+      const coveredExchanges = Math.min(usage.exchanges, remaining);
+      const coverage = slotMonitorCoverage(coveredExchanges, usage.exchanges, outputBps);
+      if (coverage.coverageBps) effects.push({ kind: 'monitor-coverage', productId: offer.id, ...coverage });
+      remaining -= coveredExchanges;
+    }
+  }
+  return effects;
+}
+
 function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  if (!Object.keys(state.slices.fleet.assignments).length) return {};
+  const researching = Object.values(state.slices.fleet.incidents).filter(incident => incident.status === 'investigating');
+  if (!Object.keys(state.slices.fleet.assignments).length && !researching.length) return {};
   const fleet = structuredClone(state.slices.fleet);
   const ordinaryRequests = ctx.resources.requests.filter(request => request.workClass !== 'operations');
   for (const assignment of Object.values(fleet.assignments)) {
@@ -223,7 +293,8 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     const fault = slot.riskOutcome === 'fault' && executedCUw > 0
       && Math.floor(ctx.random.draw(`slot-fault:${id}:${ctx.week}`) * 1_000_000) < riskMicro;
     const outputUnits = fault ? 0 : output;
-    const effects = staffEffects(state, ctx, assignment, outputUnits);
+    const effects = assignment.slotId === 'support-agent' || assignment.slotId === 'service-monitor'
+      ? productEffects(state, ctx, assignment, outputUnits, forecast.outputBps) : staffEffects(state, ctx, assignment, outputUnits);
     const { logUnits, logCarry, logQualityBps } = slotLogs(slot, forecast.fitBps, executedCUw, assignment.logCarry, fault);
     const grantReason = state.slices.compute.fleets[companyId].lastGrants.find(row => row.requestId === requestId)?.reason;
     const bottleneck = !active ? 'Paused' : !demandUnits ? 'No eligible work this week.'
@@ -243,22 +314,95 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     totals.faults = checkedAdd(totals.faults, Number(fault));
     totals.logUnits = checkedAdd(totals.logUnits, logUnits);
   }
+  for (const incident of researching) {
+    const terms = fleet.incidents[incident.id].investigation!;
+    const granted = ctx.resources.staffGrants.find(grant => grant.requestId === investigationRequestId(incident.id))
+      ?.grants.find(grant => grant.role === INCIDENT_RESPONSES.investigate.role)?.staffWeeks ?? 0;
+    terms.completedStaff = Math.min(terms.requiredStaff, checkedAdd(terms.completedStaff, granted));
+  }
   return { updates: { fleet } };
 }
 
-function pauseBankruptAssignments(state: Readonly<GameState>): DomainResult {
+function commit(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const paused = Object.values(state.slices.fleet.assignments).filter(assignment => assignment.status === 'active'
     && isBankrupt(state.slices.company.companies[assignment.companyId]));
-  if (!paused.length) return {};
+  const overdue = Object.values(state.slices.fleet.incidents).filter(incident => incident.status === 'open' && incident.respondByWeek < ctx.week);
+  const expired = Object.values(state.slices.fleet.incidents).filter(incident => incident.resolvedWeek !== null
+    && incident.week + INCIDENT_RULES.retentionWeeks < ctx.week);
+  if (!paused.length && !overdue.length && !expired.length) return {};
   const fleet = structuredClone(state.slices.fleet);
   for (const assignment of paused) fleet.assignments[assignment.id].status = 'paused';
+  for (const incident of overdue) {
+    fleet.incidents[incident.id].status = 'closed';
+    fleet.incidents[incident.id].resolvedWeek = ctx.week;
+  }
+  for (const incident of expired) delete fleet.incidents[incident.id];
+  return { updates: { fleet } };
+}
+
+function resolve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
+  const completed = Object.values(state.slices.fleet.incidents).filter(incident => incident.status === 'investigating'
+    && incident.investigation!.completedStaff >= incident.investigation!.requiredStaff);
+  const drawn = drawPublicIncidents(state, ctx);
+  if (!completed.length && !drawn.length) return {};
+  const fleet = structuredClone(state.slices.fleet);
+  for (const incident of completed) {
+    const result = fleet.incidents[incident.id];
+    result.status = 'investigated';
+    result.resolvedWeek = ctx.week;
+    result.trustRecoveredBps = mulDiv(incident.trustLossBps, INCIDENT_RESPONSES.investigate.recoveryShareBps, 10000);
+    result.caseUnits = INCIDENT_TYPES[incident.type].caseUnits;
+  }
+  const messages: NonNullable<DomainResult['messages']> = [];
+  for (const incident of drawn) {
+    fleet.incidents[incident.id] = incident;
+    if (incident.source.kind === 'slot') {
+      const totals = fleet.assignments[incident.source.assignmentId].totals;
+      totals.incidents = checkedAdd(totals.incidents, 1);
+    }
+    messages.push({ companyId: incident.companyId, public: incident.companyId !== state.playerCompanyId, category: 'market',
+      message: `${INCIDENT_TYPES[incident.type].name} at ${state.slices.company.companies[incident.companyId].name}.` });
+  }
+  return { updates: { fleet }, messages };
+}
+
+function settle(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
+  const costs = new Map<string, { count: number; amountCents: number }>();
+  for (const incident of Object.values(state.slices.fleet.incidents)) {
+    if (incident.week !== ctx.week) continue;
+    const cost = costs.get(incident.companyId) ?? { count: 0, amountCents: 0 };
+    cost.count++;
+    cost.amountCents = checkedAdd(cost.amountCents, incident.responseCostCents);
+    costs.set(incident.companyId, cost);
+  }
+  return { facts: [...costs].map(([companyId, { count, amountCents }]) => ({ id: `${companyId}:incident-response:${ctx.week}`,
+    companyId, amountCents, week: ctx.week, sourceId: 'public-incidents', category: 'operating', kind: 'expense', label: `Incident response (${count})` })) };
+}
+
+/** Trim after Lab, settlement and Markets have read every incident resolved this week. */
+function pruneIncidentHistory(state: Readonly<GameState>): DomainResult {
+  const byCompany = new Map<string, IncidentRecord[]>();
+  for (const incident of Object.values(state.slices.fleet.incidents)) {
+    const incidents = byCompany.get(incident.companyId) ?? [];
+    incidents.push(incident);
+    byCompany.set(incident.companyId, incidents);
+  }
+  const expired: IncidentRecord[] = [];
+  for (const records of byCompany.values()) {
+    const excess = records.length - INCIDENT_RULES.maxIncidentsPerCompany;
+    if (excess > 0) expired.push(...records.filter(incident => incident.status !== 'open')
+      .sort((a, b) => a.week - b.week || a.id.localeCompare(b.id)).slice(0, excess));
+  }
+  if (!expired.length) return {};
+  const fleet = structuredClone(state.slices.fleet);
+  for (const incident of expired) delete fleet.incidents[incident.id];
   return { updates: { fleet } };
 }
 
 export function createFleetModule(): DomainModule {
   return {
-    id: 'fleet', owns: ['fleet'], commandKinds: FLEET_COMMANDS,
+    id: 'fleet', owns: ['fleet'], commandKinds: [...FLEET_COMMANDS, 'configure_research_assistant'],
     validateCommand: validateFleetCommand, quoteCommand: quoteFleetCommand, applyCommand: applyFleetCommand,
-    handlers: { commit: pauseBankruptAssignments, reserve, execute },
+    handlers: { commit, reserve, execute, resolve, settle, plan: pruneIncidentHistory },
   };
 }

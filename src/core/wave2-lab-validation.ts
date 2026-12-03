@@ -14,6 +14,7 @@ import type { ModelPolicy } from '../contracts/wave11-policy';
 import type { TrainingPlan } from '../contracts/wave2-lab';
 import { DATA_CATALOG, EVALUATION_SUITES, FAMILY_DESIGNS, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
 import { canonicalStateHash, canonicalEqual } from './canonical';
+import { assertOperationalLogs } from './operational-log-validation';
 import { checkedInteger, mulDiv } from './math';
 import { BASE_BEHAVIOR, DOMAINS, packetSources } from '../modules/lab-planner';
 import { BASIC_SUITE, behaviorOutcomes } from '../modules/lab-evaluation';
@@ -79,6 +80,7 @@ function plannerBounds(value: unknown): boolean {
 /** Validates frozen laboratory plans, source identity, evidence-only reports and company-scoped knowledge. */
 export function assertWave2LabState(state: GameState, content: GameContent): void {
   const { company, data, models, research } = state.slices;
+  assertOperationalLogs(state);
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Lab record has an unknown company.');
   const past = (week: number) => { checkedInteger(week); check(week <= state.week, 'Lab record comes from a future week.'); };
   for (const packet of Object.values(data.packets)) {
@@ -240,6 +242,8 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     check(run.evidence.companyId === run.companyId && same(run.evidence.sourceIds, corpus.sourceIds) && run.evidence.readyUnits === corpus.distinctUnits
       && run.evidence.rawUnits === corpus.distinctUnits && same(run.evidence.rights, corpus.rights), 'Saved training evidence differs from its admitted corpus.');
     check(run.evidence.policy === undefined, 'Aggregate training evidence claimed to be an original policy-label packet.');
+    const operationsSource = corpus.packetIds.length === 1 ? data.packets[run.packetId]?.operationalLog : undefined;
+    check(same(run.evidence.operationalLog ?? null, operationsSource ?? null), 'Training evidence changed its operational log lineage.');
     assertTrainingCurriculum(state, run);
     if (plan.curriculum === undefined) assertTrainingReplay(state, run);
     const identity = storedOrdinaryTrainingIdentity(state, run, plan);

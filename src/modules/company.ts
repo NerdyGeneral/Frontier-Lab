@@ -2,6 +2,7 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import type { CompanySlice, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection, RoleAllocation, StaffGrant } from '../contracts/types';
 import { checkedAdd, formatMoney } from '../core/math';
 import { BANKRUPT_MESSAGE, CRISIS_WEEKS, emergencyLoanBlocker, emergencyLoanTerms, isBankrupt, operationsSuspended } from '../core/cash-crisis';
+import { FINANCE_COMMANDS, applyFinanceCommand, isFinanceCommand, quoteFinanceCommand, settleCompanyFinance, termLoanFacts, validateFinanceCommand } from '../core/finance';
 import { compareStaffPriority, emptyRoleAllocation, getWeeklyStaffSupply, usesPassiveWorkforce, isQuarterFte, STAFF_ROLES } from './workforce';
 import {
   staffDisplayName, canChooseStaffSpecialty, CAREER_RANKS, careerLevel, careerSalary, getEmployeeTeamSpecialty, SPECIALTY_BONUS,
@@ -28,7 +29,8 @@ function pointOutputSummary(output: RoleAllocation): string {
 function periodicNamespaces(state: Readonly<GameState>): Set<string> {
   const namespaces = new Set<string>();
   for (const companyId of Object.keys(state.slices.company.companies)) {
-    for (const suffix of ['overhead', 'cloud-rent', 'owned-fixed', 'owned-variable', 'loan-repayment']) namespaces.add(`${companyId}:${suffix}`);
+    for (const suffix of ['overhead', 'cloud-rent', 'owned-fixed', 'owned-variable', 'loan-repayment', 'term-loan-interest', 'term-loan-principal', 'incident-response'])
+      namespaces.add(`${companyId}:${suffix}`);
   }
   for (const member of Object.values(state.slices.company.staff)) namespaces.add(`${member.id}:payroll`);
   for (const product of Object.values(state.slices.products.offers)) namespaces.add(`invoice:${product.id}`);
@@ -48,16 +50,17 @@ function periodicWeek(factId: string, namespaces: ReadonlySet<string>): number |
 export function createCompanyModule(content: GameContent): DomainModule {
   return {
     id: 'company', owns: ['company'],
-    commandKinds: ['take_emergency_loan', 'rename_company', 'hire_staff', 'specialize_staff', 'specialize_team', 'dismiss_staff', 'assign_founder', 'set_staff_allocation'],
+    commandKinds: ['take_emergency_loan', 'rename_company', 'hire_staff', 'specialize_staff', 'specialize_team', 'dismiss_staff', 'assign_founder', 'set_staff_allocation', ...FINANCE_COMMANDS],
     validateCommand(state, command) {
       const record = state.slices.company.companies[command.companyId];
       if (!record) return rejection('UNKNOWN_COMPANY', 'The company does not exist.');
       if (operationsSuspended(state, command.companyId)) return rejection(isBankrupt(record) ? 'BANKRUPT' : 'ARREARS', isBankrupt(record) ? BANKRUPT_MESSAGE : 'Company changes are paused while bills are unpaid.');
+      if (isFinanceCommand(command)) return validateFinanceCommand(state, command, content);
       const payload = command.payload;
       switch (payload.kind) {
         case 'take_emergency_loan': {
-          const blocker = emergencyLoanBlocker(state, command.companyId);
-          return blocker ? rejection(record.arrearsCents > 0 ? 'ALREADY_ACTIVE' : 'NOT_READY', blocker) : undefined;
+          const blocker = emergencyLoanBlocker(state, command.companyId, command.issuedForWeek);
+          return blocker ? rejection(record.loan || record.finance?.termLoan ? 'ALREADY_ACTIVE' : 'NOT_READY', blocker) : undefined;
         }
         case 'rename_company':
           if (typeof payload.name !== 'string' || !payload.name.trim() || payload.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) {
@@ -113,6 +116,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
       }
     },
     quoteCommand(state, command) {
+      if (isFinanceCommand(command)) return quoteFinanceCommand(state, command, content);
       const payload = command.payload;
       if (payload.kind === 'hire_staff') {
         const role = content.staff.find(definition => definition.id === payload.role);
@@ -171,6 +175,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
             : `Founder assignments change next week. Share ${formatWorkPoints(state.slices.company.companies[command.companyId].founderFte)} points across the founder’s whole week; unused output does not carry over.` };
     },
     applyCommand(state, command) {
+      if (isFinanceCommand(command)) return applyFinanceCommand(state, command, content);
       const next = structuredClone(state.slices.company), payload = command.payload;
       // Old saves may contain queued assignment commands, including inside a
       // paid hiring/compute plan. Acknowledge those commands without throttling
@@ -280,6 +285,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
           category: 'overhead', amountCents: content.opening.overheadCentsPerWeek, label: 'Founder draw and basic overhead', kind: 'expense',
         }));
         for (const company of trading) {
+          facts.push(...termLoanFacts(company, context.week));
           const loan = company.loan;
           if (!loan || loan.remainingCents <= 0 || loan.takenWeek >= context.week) continue;
           facts.push({ id: `${company.id}:loan-repayment:${context.week}`, companyId: company.id, week: context.week, sourceId: 'emergency-loan',
@@ -332,6 +338,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
         for (const company of Object.values(next.companies)) {
           // A bankrupt company has left the market; its records stay as they were.
           if (isBankrupt(company)) continue;
+          crisisMessages.push(...settleCompanyFinance(company, state, context.week, context.facts));
           const player = company.id === state.playerCompanyId;
           const repayment = context.facts.find(fact => fact.id === `${company.id}:loan-repayment:${context.week}`);
           if (company.loan && repayment) {

@@ -129,6 +129,13 @@ export function commandLabel(payload: CommandPayload): string {
     case 'clear_model_slot': return 'Clear model slot';
     case 'set_slot_paused': return payload.paused ? 'Pause model slot' : 'Resume model slot';
     case 'configure_model_slot': return 'Configure model slot';
+    case 'set_slot_automation': return payload.enabled ? 'Enable slot automation' : 'Disable slot automation';
+    case 'respond_to_incident': return payload.response === 'investigate' ? 'Investigate incident' : 'Compensate customers';
+    case 'package_operational_logs': return 'Package operational logs';
+    case 'take_term_loan': return 'Take a term loan';
+    case 'repay_term_loan': return 'Repay the term loan';
+    case 'raise_equity_round': return 'Raise an equity round';
+    case 'pay_dividend': return 'Pay a dividend';
     case 'start_chip_design': return 'Start chip design “' + payload.name + '”';
     case 'start_chip_prototype': return 'Build and validate chip prototype';
     case 'set_chip_project_paused': return payload.paused ? 'Pause chip project' : 'Resume chip project';
@@ -149,6 +156,11 @@ export function commandLabel(payload: CommandPayload): string {
 /** This only groups pending UI actions; admission remains in the engine. */
 function actionKey(payload: CommandPayload): string {
   switch (payload.kind) {
+    case 'assign_model_slot': case 'clear_model_slot': case 'set_slot_paused': case 'configure_model_slot': return payload.kind + ':' + payload.slotId;
+    case 'set_slot_automation': return [payload.kind, payload.slotId, payload.automationId].join(':');
+    case 'respond_to_incident': return payload.kind + ':' + payload.incidentId;
+    case 'package_operational_logs': return payload.kind + ':' + payload.source;
+    case 'raise_equity_round': return payload.kind + ':' + payload.roundId;
     case 'start_technology_trial': return [payload.kind, payload.researchId, payload.modelId, payload.method].join(':');
     case 'set_technology_trial_paused': return [payload.kind, payload.trialId].join(':');
     case 'abandon_studio_experiment': return [payload.kind, payload.researchId].join(':');

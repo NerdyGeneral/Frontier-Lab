@@ -189,6 +189,33 @@
 .studio-weekly-work header { justify-content: space-between; }
 .studio-weekly-work h2 { margin: 0; font-size: 15px; line-height: 1.4; }
 .studio-weekly-work h2 svg { color: var(--fl-accent); }
+.company-guide header > span { color: var(--fl-muted); font-size: 13px; }
+.company-guide ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+  gap: 8px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.studio-mode .company-guide button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: start;
+  width: 100%;
+  height: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--fl-line);
+  border-radius: 6px;
+  background: var(--fl-canvas);
+  color: var(--fl-accent);
+  text-align: left;
+}
+.studio-mode .company-guide button:is(:hover, :focus-visible) { border-color: var(--fl-accent); }
+.company-guide button span { display: grid; gap: 3px; }
+.company-guide strong { color: var(--fl-text); font-size: 14px; }
+.company-guide small { color: var(--fl-muted); font-size: 12px; line-height: 1.4; }
 .studio-work-week, .studio-work-matched, .studio-work-note {
   font-size: 13px; line-height: 1.5; color: var(--fl-muted);
 }

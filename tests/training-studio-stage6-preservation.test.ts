@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { CONTENT } from '../src/content/catalog';
-import type { GameState, ModelVersion } from '../src/contracts/types';
+import type { GameState, ModelVersion, PlannedCommand } from '../src/contracts/types';
 import { canonicalStateHash } from '../src/core/canonical';
 import { advanceWeek, validateState } from '../src/core/engine';
+import { createDefaultModules } from '../src/core/foundation-modules';
 import { getAISystemMetrics } from '../src/modules/ai-systems';
 import { developmentObjectiveProofId } from '../src/modules/development-projects';
 import { getTrainingPreview, type TrainingPreview } from '../src/modules/lab-planner';
@@ -15,6 +16,7 @@ import { getTrueCharacterProfile } from '../src/modules/studio-quirks';
 import { getStageForecast, getTrainingCurve, getTrainingRunProgress, type TrainingRunProgress } from '../src/modules/training-insights';
 import { getPaidWorkloadReport, workloadModelFingerprint } from '../src/modules/workload-evaluation';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
+import { researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws } from './fixtures/research-assistant-preservation';
 
 const fixtures = join(__dirname, 'fixtures');
 
@@ -92,8 +94,10 @@ test('an actual alpha.8 lab keeps charters, quirks, paid contracts and unfinishe
   assert.ok(blueprint?.training.modelDesign?.character.charter);
   assert.deepEqual(originalFields(loaded.workspace, envelope.workspace), envelope.workspace);
   let state = loaded.state;
+  const priorResearch = researchWithoutEmptyLegacyAssistants(original, state);
   for (const key of Object.keys(original.slices) as (keyof GameState['slices'])[]) {
-    assert.deepEqual(originalFields(state.slices[key], original.slices[key]), original.slices[key], key);
+    const prior = key === 'research' ? priorResearch : original.slices[key];
+    assert.deepEqual(originalFields(state.slices[key], prior), prior, key);
   }
   assert.deepEqual(originalFields(state.queuedCommands, original.queuedCommands), original.queuedCommands);
 
@@ -134,8 +138,13 @@ test('an actual alpha.8 lab keeps charters, quirks, paid contracts and unfinishe
   assert.ok(expected.assuranceTerms);
   assert.deepEqual(state.slices.products.assuranceContracts![expected.assuranceId].characterRequirements, expected.assuranceTerms);
   assert.deepEqual(paidTerms(state, expected.businessId, expected.assuranceId), expected.payments[0]);
+  // The same alpha.8 build recorded these rival choices while writing the cash oracle.
+  // Replay them through normal command admission alongside the saved Studio work.
+  const rivalPlans = JSON.parse(readFileSync(join(fixtures, 'training-studio-alpha8-rival-plans.json'), 'utf8')) as Partial<Record<number, PlannedCommand[]>>;
+  const historicalModules = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
+    ? { ...module, handlers: { ...module.handlers, plan: (snapshot: Readonly<GameState>) => ({ commands: rivalPlans[snapshot.week] ?? [] }) } } : module);
   for (const payment of expected.payments.slice(1)) {
-    const tick = advanceWeek(state);
+    const tick = advanceWeek(state, CONTENT, historicalModules, { recover: false });
     assert.ok(tick.accepted, tick.reason?.message);
     state = tick.state;
     assert.deepEqual(paidTerms(state, expected.businessId, expected.assuranceId), payment);

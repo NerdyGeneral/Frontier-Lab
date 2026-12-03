@@ -8,7 +8,8 @@ import { hasResearch } from './research';
 import { packetOwnedBy, packetSources } from './lab-planner';
 import { createDeduplicationReceipt, dataProcessingProfile, deduplicationRollout } from './data-quality';
 import { policyDataProvenance } from './policy-training';
-export const DATA_COMMANDS = ['buy_data', 'prepare_data', 'curate_data', 'deduplicate_data'] as const;
+import { applyOperationalLogPackage, quoteOperationalLogPackage, validateOperationalLogPackage } from './operational-logs';
+export const DATA_COMMANDS = ['buy_data', 'prepare_data', 'curate_data', 'deduplicate_data', 'package_operational_logs'] as const;
 function sourceKey(packet: DataPacket): string { return canonicalStateHash(packetSources(packet)); }
 export function preparationTerms(packet: DataPacket, content: GameContent): { feeCents: number; staff: number } {
   const catalog = DATA_CATALOG.find(item => item.id === packet.catalogId);
@@ -16,6 +17,7 @@ export function preparationTerms(packet: DataPacket, content: GameContent): { fe
 }
 export function validateDataCommand(state: Readonly<GameState>, command: GameCommand): Rejection | undefined {
   const p = command.payload;
+  if (p.kind === 'package_operational_logs') return validateOperationalLogPackage(state, command);
   const queued = (predicate: (other: GameCommand) => boolean) => state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && predicate(other));
   if (p.kind === 'buy_data') {
     const catalog = DATA_CATALOG.find(item => item.id === p.catalogId);
@@ -57,6 +59,7 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
 }
 export function quoteDataCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): CommandQuote {
   const p = command.payload;
+  if (p.kind === 'package_operational_logs') return quoteOperationalLogPackage(state, command);
   if (p.kind === 'buy_data') {
     const item = DATA_CATALOG.find(catalog => catalog.id === p.catalogId)!;
     return { upfrontCostCents: item.feeCents, weeklyCostDeltaCents: 0, summary: `Buy ${item.rawUnits} raw data units at quality ${item.qualityBps / 100}. Preparation then takes ${formatWorkPoints(item.preparationStaff)} Data points. You pay the purchase fee once.` };
@@ -71,7 +74,9 @@ export function quoteDataCommand(state: Readonly<GameState>, command: GameComman
   return { upfrontCostCents: terms.feeCents, weeklyCostDeltaCents: 0, summary: `Prepare this dataset with ${formatWorkPoints(terms.staff)} Data points. Pay the fee once, then reuse the prepared data for training.` };
 }
 export function applyDataCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): DomainResult {
-  const p = command.payload, data = structuredClone(state.slices.data);
+  const p = command.payload;
+  if (p.kind === 'package_operational_logs') return applyOperationalLogPackage(state, command);
+  const data = structuredClone(state.slices.data);
   if (p.kind === 'buy_data') {
     const item = DATA_CATALOG.find(catalog => catalog.id === p.catalogId)!;
     const packet: DataPacket = { id: `data-${command.companyId}-${item.id}`, name: item.name, companyId: command.companyId, catalogId: item.id,

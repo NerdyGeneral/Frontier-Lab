@@ -15,6 +15,7 @@ import { getTrueCharacterProfile } from '../src/modules/studio-quirks';
 import { getTrainingRunProgress } from '../src/modules/training-insights';
 import { workloadModelFingerprint } from '../src/modules/workload-evaluation';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
+import { researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws } from './fixtures/research-assistant-preservation';
 
 const fixtures = join(__dirname, 'fixtures');
 const cases = [
@@ -25,7 +26,7 @@ const cases = [
 type Scenario = typeof cases[number];
 
 // Preserve pending commands and the real economy. Only new rival choices depend on Stage 7 policy.
-const withoutNewRivalPlans = createDefaultModules(CONTENT).map(module => module.id === 'markets'
+const withoutNewRivalPlans = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
   ? { ...module, handlers: { ...module.handlers, plan: () => ({}) } } : module);
 
 function oldFields(current: unknown, original: unknown): unknown {
@@ -90,8 +91,10 @@ test('real alpha.9 saves keep paid experiments, contracts, retrieval upkeep and 
     assert.equal(loaded.migratedFrom, '1.0.0-alpha.9');
     assert.deepEqual(oldFields(loaded.workspace, envelope.workspace), envelope.workspace);
     let state = loaded.state;
+    const priorResearch = researchWithoutEmptyLegacyAssistants(original, state);
     for (const key of Object.keys(original.slices) as (keyof GameState['slices'])[]) {
-      assert.deepEqual(oldFields(state.slices[key], original.slices[key]), original.slices[key], key);
+      const prior = key === 'research' ? priorResearch : original.slices[key];
+      assert.deepEqual(oldFields(state.slices[key], prior), prior, key);
     }
     for (const key of ['queuedCommands', 'commandReceipts', 'scheduled'] as const) {
       assert.deepEqual(oldFields(state[key], original[key]), original[key], key);

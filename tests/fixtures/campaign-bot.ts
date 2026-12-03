@@ -503,7 +503,8 @@ export class CampaignBot {
     for (const role of this.rotate(['ml', 'research', 'data', 'infrastructure', 'commercial'] as StaffRole[])) if (this.staff().filter(member => member.role === role).length >= 2) moves.push({ kind: 'specialize_team', role, path: this.week % 2 ? 'specialist' : 'efficient' });
     for (const method of this.rotate(['run-supervisor', 'deduplication', 'capacity-forecast', 'adapter-bank', 'action-receipts', 'cost-accounting', 'research-assistant'] as const)) moves.push({ kind: 'start_system_rollout', method });
     if (best) {
-      moves.push({ kind: 'configure_research_assistant', modelId: best.id, maxAssistedFte: U, enabled: true });
+      if (best.evaluationReportId) moves.push({ kind: 'assign_model_slot', slotId: 'research-assistant', modelId: best.id,
+        reportId: best.evaluationReportId, scaleCU: U / 4, oversightBps: 5000 });
       for (const variant of ['compression', 'memory-format'] as const) moves.push({ kind: 'create_model_variant', modelId: best.id, variant });
     }
     for (const chapterId of Object.keys(CHAPTERS) as ChapterId[]) moves.push({ kind: 'select_chapter', chapterId });

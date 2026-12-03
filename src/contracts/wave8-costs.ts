@@ -18,7 +18,7 @@ export interface ComputeCostTarget {
 
 /** Only facts posted in this settled week, and this company's own resource frame. */
 export interface ComputeCostSnapshot {
-  protocol: 'compute-costs-1';
+  protocol: 'compute-costs-1' | 'compute-costs-2';
   id: string;
   companyId: string;
   week: number;

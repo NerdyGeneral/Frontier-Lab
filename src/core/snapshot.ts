@@ -15,6 +15,7 @@ export const OLD_SAVE_MESSAGE = 'This save comes from a version before 1.0 and c
 export const MAX_SNAPSHOT_BYTES = 2_000_000;
 export const MAX_DECODED_SNAPSHOT_BYTES = 32 * 1024 * 1024;
 const COMPRESSED_FORMAT = 'frontier-lab-compressed';
+const LARGE_RAW_SNAPSHOT_BYTES = 256 * 1024;
 const snapshotEncoder = new TextEncoder();
 export class SnapshotTooLargeError extends Error {
   constructor(bound: 'encoded' | 'decoded' = 'encoded') {
@@ -70,8 +71,8 @@ export function serializeState(state: GameState, content: GameContent = CONTENT,
       if (!(error instanceof SnapshotTooLargeError)) throw error;
     }
   }
-  // An uncompressed save is written with indentation while that still fits.
-  const pretty = JSON.stringify(envelope, null, 2);
+  // Large saves stay readable while spending less of the file on indentation.
+  const pretty = JSON.stringify(envelope, null, bytes.byteLength > LARGE_RAW_SNAPSHOT_BYTES ? 1 : 2);
   return snapshotEncoder.encode(pretty).byteLength <= MAX_SNAPSHOT_BYTES ? pretty : compact;
 }
 /** Load a save. The format and checksum must pass. A save from this content version, or

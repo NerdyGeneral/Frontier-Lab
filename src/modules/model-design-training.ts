@@ -135,6 +135,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     coverageBps: Object.fromEntries(DOMAINS.map(domain => [domain, corpus.distinctUnits ? Math.min(10000, mulDiv(corpus.relevantUnits[domain], 10000, corpus.distinctUnits * U)) : 0])) as CapabilityScores,
   };
   delete evidence.deduplication; delete evidence.feedback; delete evidence.policy; delete evidence.synthetic; delete evidence.advancedCoverageBps;
+  if (corpus.packetIds.length > 1) delete evidence.operationalLog;
   const recipe: TrainingRecipe = { id: `custom-model-${spec.mode}`, name: spec.name.trim(), kind: spec.mode,
     ...(foundation ? { family: spec.family } : {}), workCUw: forecast.workCUw, feeCents: forecast.feeCents,
     preparationStaff: forecast.preparationStaff, targets: forecast.targets, relevantUnits: forecast.requiredEvidence / U,

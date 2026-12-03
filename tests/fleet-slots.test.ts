@@ -64,6 +64,9 @@ test('data curator uses the exact capability report, serving budget, and data gr
   assert.equal(receipt().fault, false);
   assert.deepEqual(receipt().effects, [{ kind: 'data-staff', jobId: Object.keys(lab.state.slices.data.preparationJobs)[0],
     staffWeeks: 5 * U / 16 }]);
+  assert.equal(Object.values(lab.state.slices.data.preparationJobs)[0].completedStaff, 25 * U / 16);
+  const logs = lab.state.slices.data.operationalLogs[companyId].documents!;
+  assert.deepEqual(logs, { units: receipt().logUnits, qualityUnits: receipt().logUnits * receipt().logQualityBps, lastWeek: lab.week });
   assert.ok(receipt().riskMicro > 0);
   const understaffed = withManualStaffing(structuredClone(beforeExecution));
   delete understaffed.slices.company.lastStaff[companyId].founderOutput;

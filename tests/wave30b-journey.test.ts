@@ -7,12 +7,26 @@ import { createInitialState, submitCommand } from '../src/core/engine';
 import { serializeState } from '../src/core/snapshot';
 import { freezeDeep } from '../src/core/canonical';
 import { getStudioView } from '../src/core/studio';
-import { getStudioJourney } from '../src/core/studio-journey';
+import { getCompanyJourney, getStudioJourney } from '../src/core/studio-journey';
 import type { StudioJourneyFocus } from '../src/core/studio-journey';
 import { fixtureState, founder, queue, step } from './fixtures/wave25-studio';
 import { withManualStaffing } from './fixtures/player-only';
 
 const journey = (game: GameState, focus: StudioJourneyFocus = {}) => getStudioJourney(game, focus, getStudioView(game).projects);
+
+test('the Company guide opens after the first paid customer and follows recorded milestones', () => {
+  const game = createInitialState();
+  assert.deepEqual(getCompanyJourney(game, false), []);
+  game.slices.campaign.milestones.push('first-paid-customer');
+  assert.deepEqual(getCompanyJourney(game, true).map(step => [step.id, step.complete, step.target]), [
+    ['fleet', true, { kind: 'panel', panel: 'fleet' }],
+    ['slot', false, { kind: 'panel', panel: 'fleet' }],
+    ['trust', false, { kind: 'panel', panel: 'public-trust' }],
+    ['capital', false, { kind: 'panel', panel: 'business' }],
+  ]);
+  game.slices.campaign.milestones.push('first-slot-output', 'public-trust-stable', 'first-equity-round');
+  assert.deepEqual(getCompanyJourney(game, false).map(step => step.complete), [false, true, true, true]);
+});
 function accepted(game: GameState, payload: CommandPayload, id: string) {
   const result = submitCommand(game, payload, CONTENT, id);
   assert.equal(result.accepted, true, result.reason?.message);

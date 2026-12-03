@@ -269,6 +269,7 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
   // selected source receipt is frozen separately from aggregate evidence.
   delete evidence.policy;
   delete evidence.synthetic;
+  if (corpus.packetIds.length > 1) delete evidence.operationalLog;
   return { plan, recipe, requiredWork, requiredMemory: mulDiv(plan.residentMU * (recipe.kind === 'foundation' ? 3 : 2), workspace?.memoryBps ?? 10000, 10000, 'ceil'), anchorScores,
     anchorReliabilityBps: ['calibration', 'planning', 'policy', 'synthetic'].includes(recipe.kind) ? base.reliabilityBps : (base.foundationAnchor || recipe.kind === 'foundation' ? 7000 : root.reliabilityBps), evidence };
 }

@@ -9,17 +9,21 @@ import { careerSalary, getEmployeeTeamSpecialty, teamSalary } from '../modules/s
 import { teacherStartOverhead, teacherStartWork } from '../modules/studio-teacher';
 import { checkedAdd, formatUnits, mulDiv } from './math';
 import { freezeDeep } from './canonical';
+import { getDebtServiceCents } from './finance';
+export { getDebtServiceCents } from './finance';
 
-export function reservedCash(state: GameState, companyId = state.playerCompanyId): number {
+export function reservedCash(state: Readonly<GameState>, companyId = state.playerCompanyId): number {
   return state.queuedCommands.filter(c => c.companyId === companyId).reduce((sum, c) => checkedAdd(sum, c.reservedCents ?? 0), 0);
 }
-export function getWeeklyBaseCost(state: GameState, content: GameContent = CONTENT, companyId = state.playerCompanyId): number {
-  return checkedAdd(checkedAdd(mulDiv(state.slices.compute.fleets[companyId].cloudCU, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE), content.opening.overheadCentsPerWeek), checkedAdd(getPayrollCents(state, companyId, content), getInfrastructureBaseCost(state, companyId, content)));
+export function getWeeklyBaseCost(state: Readonly<GameState>, content: GameContent = CONTENT, companyId = state.playerCompanyId, week = state.week + 1): number {
+  const rent = mulDiv(state.slices.compute.fleets[companyId].cloudCU, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE);
+  return [rent, content.opening.overheadCentsPerWeek, getPayrollCents(state, companyId, content), getInfrastructureBaseCost(state, companyId, content),
+    getDebtServiceCents(state, companyId, week)].reduce(checkedAdd, 0);
 }
 /** Count current bills and pending increases without executing work or forecasting
  * revenue. Pending savings can still fail admission, so they count only after
  * application. Commit callers pass only remaining commands to avoid double counts. */
-export function getKnownWeeklyBaseCost(state: GameState, content: GameContent = CONTENT, {
+export function getKnownWeeklyBaseCost(state: Readonly<GameState>, content: GameContent = CONTENT, {
   companyId = state.playerCompanyId, commands = state.queuedCommands, week = state.week + 1,
 }: { companyId?: string; commands?: readonly GameCommand[]; week?: number } = {}): number {
   const fleet = state.slices.compute.fleets[companyId];
@@ -47,19 +51,16 @@ export function getKnownWeeklyBaseCost(state: GameState, content: GameContent = 
     }
   };
   for (const command of due) project(command.payload, command.id);
-  // An outstanding emergency loan is a bill like any other until it is repaid.
-  const loan = state.slices.company.companies[companyId]?.loan;
-  const repayment = loan ? Math.min(loan.weeklyPaymentCents, loan.remainingCents) : 0;
-  return checkedAdd(checkedAdd(getWeeklyBaseCost(state, content, companyId), repayment), checkedAdd(rent(cloudCU) - rent(fleet.cloudCU), payroll() - currentPayroll));
+  return checkedAdd(getWeeklyBaseCost(state, content, companyId, week), checkedAdd(rent(cloudCU) - rent(fleet.cloudCU), payroll() - currentPayroll));
 }
 /** Last week's delivered recurring service, after credits. Briefs, agent jobs,
  * batch deliveries and hardware/appliance sales remain cash receipts, but their
  * one-time payments cannot fund every future week. Invoice histories also keep
  * this estimate independent of the company ledger's bounded display history. */
-export function getRecentRecurringRevenueCents(state: Readonly<GameState>, companyId = state.playerCompanyId): number {
+export function getRecentRecurringRevenueCents(state: Readonly<GameState>, companyId = state.playerCompanyId, week = state.week): number {
   const products = state.slices.products;
   return [...products.invoices, ...products.commercialInvoices, ...(products.assuranceInvoices ?? [])]
-    .filter(invoice => invoice.companyId === companyId && invoice.week === state.week)
+    .filter(invoice => invoice.companyId === companyId && invoice.week === week)
     .reduce((total, invoice) => checkedAdd(total, invoice.amountCents), 0);
 }
 export function trainingRunProgress(run: TrainingRun) {

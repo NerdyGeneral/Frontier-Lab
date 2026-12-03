@@ -11,6 +11,31 @@ import { modelScoreHighlights } from './model-score-highlights';
 import { getModelDevelopmentRows } from '../modules/model-development';
 import { trainingRunProgress } from './selectors';
 import { formatUnits } from './math';
+import type { StudioIntent } from './studio-tasks';
+
+interface CompanyJourneyStep {
+  id: string;
+  title: string;
+  detail: string;
+  complete: boolean;
+  target: StudioIntent;
+}
+
+export function getCompanyJourney(game: GameState, fleetVisited: boolean): CompanyJourneyStep[] {
+  const milestones = game.slices.campaign.milestones;
+  if (!milestones.includes('first-paid-customer')) return [];
+  const achieved = (id: string) => milestones.includes(id);
+  return [
+    { id: 'fleet', title: 'Read your Fleet', detail: 'Compare evaluated models for four operating roles.',
+      complete: fleetVisited, target: { kind: 'panel', panel: 'fleet' } },
+    { id: 'slot', title: 'Put a model to work', detail: 'Assign a model and deliver the first useful output.',
+      complete: achieved('first-slot-output'), target: { kind: 'panel', panel: 'fleet' } },
+    { id: 'trust', title: 'Check public trust', detail: 'Respond to an incident or operate the Fleet for 12 weeks without one.',
+      complete: achieved('first-incident-response') || achieved('public-trust-stable'), target: { kind: 'panel', panel: 'public-trust' } },
+    { id: 'capital', title: 'Fund the next stage', detail: 'Close a term loan or an equity round.',
+      complete: achieved('first-term-loan') || achieved('first-equity-round'), target: { kind: 'panel', panel: 'business' } },
+  ];
+}
 
 /** Session-only navigation focus. Accepted decisions refer to their actual
  * command IDs; this is never serialized into the simulation or its saves. */

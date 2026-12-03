@@ -2,14 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { DATA_CATALOG } from '../src/content/wave2-lab';
-import { ASSISTANCE, PREFIX_CACHE, ROUTING } from '../src/content/wave4-research';
+import { PREFIX_CACHE, ROUTING } from '../src/content/wave4-research';
 import type { CommandPayload, GameState, ModelVersion, ProductKind } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
+import { drawOnce } from '../src/core/random';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { createCompanyModule } from '../src/modules/company';
 import { createComputeModule } from '../src/modules/compute';
+import { createFleetModule } from '../src/modules/fleet';
 import { createLabModule } from '../src/modules/lab';
 import { createResearchModule, researchEvidenceGate } from '../src/modules/research';
 import { createProductsModule, productDemand, productRequestMeter, requestMeter } from '../src/modules/products';
@@ -22,7 +24,7 @@ import { getComputePools } from '../src/modules/compute-pools';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
-const modules = [createCompanyModule(CONTENT), createComputeModule(CONTENT), createLabModule(CONTENT), createResearchModule(CONTENT), createProductsModule(CONTENT)];
+const modules = [createCompanyModule(CONTENT), createComputeModule(CONTENT), createFleetModule(), createLabModule(CONTENT), createResearchModule(CONTENT), createProductsModule(CONTENT)];
 const company = (state: GameState) => state.slices.company.companies[state.playerCompanyId];
 const fleet = (state: GameState) => state.slices.compute.fleets[state.playerCompanyId];
 const seed = (state: GameState) => state.slices.models.versions[CONTENT.seedModel.id];
@@ -206,15 +208,31 @@ test('W4-R08: paid run supervision scales real training work with coverage and n
 
 test('W4-R09: research assistant needs real researcher effort, serving work and review; research compute is not discounted', () => {
   let state = initial(); removeKnowledge(state, 'R14'); state = paidSystem(state, 'research-assistant');
-  state = queue(state, { kind: 'configure_research_assistant', modelId: seed(state).id, maxAssistedFte: U, enabled: true });
+  const owner = state.playerCompanyId, slotId = owner + ':research-assistant', model = seed(state);
+  const faultKey = `fleet:slot-fault:${slotId}:${state.week + 1}`;
+  state.seed = ['review-a', 'review-b', 'review-c', 'review-d', 'review-e'].find(value => drawOnce(value, faultKey) > 0.5)!;
+  assert.ok(state.seed);
+  state = queue(state, { kind: 'assign_model_slot', slotId: 'research-assistant', modelId: model.id,
+    reportId: model.evaluationReportId!, scaleCU: U / 4, oversightBps: 5000 });
   state = queue(state, { kind: 'start_research', researchId: 'R14' }, 'assisted'); state = step(state);
-  const projectId = 'research-assisted', assistant = state.slices.research.assistantsByCompany[state.playerCompanyId];
-  assert.equal(assistant.executedWork, ASSISTANCE.workPerFte); assert.equal(assistant.reviewStaff, ASSISTANCE.reviewPerFte); assert.equal(assistant.assistedStaff, U); assert.equal(assistant.bonusStaff, U / 5);
-  assert.equal(state.slices.research.projects[projectId].completedStaff, 3.7 * U, 'The team generates 70 Research points and the capped assistant adds four.'); assert.equal(state.slices.research.projects[projectId].completedWork, 4 * U);
-  state.slices.company.staff.sales.assignedFte = 0; state = step(state); assert.equal(state.slices.research.assistantsByCompany[state.playerCompanyId].bonusStaff, 0);
-  state.slices.company.staff.sales.assignedFte = U; state = step(queue(state, { kind: 'allocate_compute', serving: 4 * U, development: 24 * U, research: 0 }));
+  const projectId = 'research-assisted', assistant = state.slices.fleet.receipts[slotId];
+  const effect = assistant.effects.find(value => value.kind === 'research-staff' && value.projectId === projectId);
+  assert.ok(assistant.executedCUw > 0 && assistant.oversightStaff > 0);
+  assert.ok(effect?.kind === 'research-staff' && effect.staffWeeks > 0 && effect.staffWeeks <= 0.7 * U);
+  assert.equal(state.slices.research.projects[projectId].assistanceStaff, effect.staffWeeks);
+  assert.equal(state.slices.research.projects[projectId].completedStaff, 3.5 * U + effect.staffWeeks);
+  assert.equal(state.slices.research.projects[projectId].completedWork, 4 * U);
+  for (const member of Object.values(state.slices.company.staff)) member.assignedFte = 0;
+  state.slices.company.founderAssignments[owner] = { ...emptyRoleAllocation(), research: U };
+  state = step(state);
+  assert.equal(state.slices.fleet.receipts[slotId].executedCUw, 0);
+  assert.equal(state.slices.research.projects[projectId].assistanceStaff, effect.staffWeeks);
+  for (const member of Object.values(state.slices.company.staff)) member.assignedFte = U;
+  state = step(queue(state, { kind: 'allocate_compute', serving: 4 * U, development: 24 * U, research: 0 }));
   const frozenWork = state.slices.research.projects[projectId].completedWork; state = until(state, s => s.slices.research.projects[projectId].completedStaff === 8 * U);
   assert.equal(state.slices.research.projects[projectId].completedWork, frozenWork); assert.equal(state.slices.research.projects[projectId].status, 'running'); assert.equal(state.slices.research.completed.includes('R14'), false);
+  state = step(queue(state, { kind: 'clear_model_slot', slotId: 'research-assistant' }));
+  assert.ok(state.slices.research.projects[projectId].assistanceStaff! >= effect.staffWeeks);
 });
 
 test('W4-R10: application snapshots round-trip deterministically and reject forged costs, penalties, cache timing and bonus claims', () => {

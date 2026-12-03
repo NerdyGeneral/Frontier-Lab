@@ -253,15 +253,6 @@ export const SLOT_EFFECT_RULES = {
   stalledWeeksBeforeStop: 2,
 } as const;
 
-/** Forecast inputs from the authored public incident table (1.1 §7.8). */
-export const SUPPORT_SLOT_INCIDENT_RATES = {
-  unsafeCompliance: { thresholdBps: 200, numerator: 5, denominator: 1_000 },
-  confidentError: { thresholdBps: 300, numerator: 6, denominator: 700 },
-  falseRefusal: { thresholdBps: 500, numerator: 4, denominator: 200 },
-  serviceFailure: { thresholdBps: 0, numerator: 5, denominator: 1_000 },
-} as const;
-export const SERVICE_FAILURE_RELIABILITY_BPS = 9_000;
-
 export interface AutomationDefinition {
   id: AutomationId;
   slotId: SlotId;
@@ -285,6 +276,7 @@ export const AUTOMATIONS: Readonly<Record<AutomationId, AutomationDefinition>> =
 export const AUTOMATION_RULES = {
   baseActBps: 5_000,
   actSlopePerBps: 2,
+  renewMinimumServiceBps: 9_500,
   /** One automated command per assignment per week. */
   maxCommandsPerAssignmentPerWeek: 1,
   /** Cash guard: cash - reserved - fee >= weeks x known weekly cost. */

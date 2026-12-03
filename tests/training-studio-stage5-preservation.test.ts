@@ -15,6 +15,7 @@ import { getTrainingPreview, type TrainingPreview } from '../src/modules/lab-pla
 import { getStageForecast, getTrainingCurve, getTrainingRunProgress, type TrainingRunProgress } from '../src/modules/training-insights';
 import { getPaidWorkloadReport, workloadModelFingerprint } from '../src/modules/workload-evaluation';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
+import { researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws } from './fixtures/research-assistant-preservation';
 
 const fixtures = join(__dirname, 'fixtures');
 
@@ -82,8 +83,10 @@ test('an actual alpha.7 lab keeps paid evidence, training forecasts, authorizati
   const loaded = deserializePortableSave(text);
   assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
   assert.equal(loaded.migratedFrom, '1.0.0-alpha.7');
+  const priorResearch = researchWithoutEmptyLegacyAssistants(old, loaded.state);
   for (const key of Object.keys(old.slices) as (keyof GameState['slices'])[]) {
-    assert.deepEqual(fieldsFromOriginal(loaded.state.slices[key], old.slices[key]), old.slices[key], key);
+    const prior = key === 'research' ? priorResearch : old.slices[key];
+    assert.deepEqual(fieldsFromOriginal(loaded.state.slices[key], prior), prior, key);
   }
   assert.deepEqual(fieldsFromOriginal(loaded.state.queuedCommands, old.queuedCommands), old.queuedCommands);
   assert.ok(loaded.workspace?.blueprints[0]?.training.modelDesign);
@@ -133,7 +136,7 @@ test('an actual alpha.7 lab keeps paid evidence, training forecasts, authorizati
   for (const qualification of assurance.qualifications) assert.deepEqual(qualification.characterAudits, []);
   // Match the original alpha.7 replay with fresh rival choices paused. Previously
   // queued commands and the market still run in both versions.
-  const withoutNewRivalPlans = createDefaultModules(CONTENT).map(module => module.id === 'markets'
+  const withoutNewRivalPlans = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
     ? { ...module, handlers: { ...module.handlers, plan: () => ({}) } } : module);
   assert.deepEqual(paymentTerms(state, expected.businessId, expected.assureId), expected.payments[0]);
   for (const payment of expected.payments.slice(1)) {

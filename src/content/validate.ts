@@ -2,6 +2,7 @@ import { DESIGN_RESEARCH_IDS } from './model-designs';
 import { CUSTOMIZATION_RESEARCH_IDS } from './model-customization-research';
 import { AI_SYSTEM_RESEARCH_IDS } from './ai-systems';
 import { STUDIO_RESEARCH_IDS } from './training-studio-research';
+import { INCIDENT_TYPE_IDS, INCIDENT_TYPES } from './incidents';
 import { AUTOMATIONS, AUTOMATION_IDS, DIMENSION_RULES, OUTPUT_CURVE, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_IDS } from './slots';
 import { EVALUATION_SUITES } from './wave2-lab';
 import { SYSTEM_RULES } from './wave4-research';
@@ -498,6 +499,19 @@ export function validateContent(content: GameContent): string[] {
     integer(output, `slotOutputCurve[${index}].output`, 1);
     const previous = OUTPUT_CURVE[index - 1];
     if (previous && (fit <= previous[0] || output < previous[1])) fail(`slotOutputCurve[${index}]`, 'fit must increase and output cannot fall');
+  }
+
+  includesAll(Object.keys(INCIDENT_TYPES), INCIDENT_TYPE_IDS, 'incidentTypes');
+  for (const [key, definition] of Object.entries(INCIDENT_TYPES)) {
+    const path = `incidentTypes.${key}`;
+    if (definition.id !== key) fail(path, 'must have a matching catalog key');
+    text(definition.name, `${path}.name`);
+    score(definition.thresholdBps, `${path}.thresholdBps`);
+    integer(definition.numerator, `${path}.numerator`);
+    integer(definition.denominator, `${path}.denominator`, 1);
+    score(definition.trustLossBps, `${path}.trustLossBps`);
+    integer(definition.responseCostCents, `${path}.responseCostCents`, 1);
+    integer(definition.caseUnits, `${path}.caseUnits`, 1);
   }
 
   // The roadmap lists consecutive waves from 0; the last is current and the others complete.

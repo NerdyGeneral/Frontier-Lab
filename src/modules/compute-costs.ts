@@ -41,6 +41,11 @@ export function computeCostFact(snapshot: Pick<ComputeCostSnapshot, 'companyId' 
   return found[0] ?? null;
 }
 
+/** The first protocol retains its original totals. Financing stays in the ledger in both versions. */
+export function computeCostOperatingExpense(fact: LedgerFact, protocol: ComputeCostSnapshot['protocol']): boolean {
+  return fact.kind === 'expense' && fact.category !== 'capital' && (protocol === 'compute-costs-1' || fact.category !== 'financing');
+}
+
 /** Recompute every derived number solely from the saved historical evidence. */
 export function calculateComputeCostReport(snapshot: ComputeCostSnapshot): ComputeCostReport {
   const pools = new Map(snapshot.pools.map(pool => [pool.id, pool]));
@@ -102,7 +107,7 @@ export function calculateComputeCostReport(snapshot: ComputeCostSnapshot): Compu
   const sharedComputeCents = sum([ownedFixedCents, sharedCarryCents, unallocatedCloudCents]);
   const totalComputeCents = sum([cloudRentCents, ownedFixedCents, ownedVariableCents]);
   const companyRevenueCents = sum(snapshot.ledgerFacts.filter(fact => fact.kind === 'receipt' && fact.category === 'revenue').map(fact => fact.amountCents));
-  const companyOperatingCents = sum(snapshot.ledgerFacts.filter(fact => fact.kind === 'expense' && fact.category !== 'capital').map(fact => fact.amountCents));
+  const companyOperatingCents = sum(snapshot.ledgerFacts.filter(fact => computeCostOperatingExpense(fact, snapshot.protocol)).map(fact => fact.amountCents));
   const capitalOutlayCents = sum(snapshot.ledgerFacts.filter(fact => fact.kind === 'expense' && fact.category === 'capital').map(fact => fact.amountCents));
   const totals: ComputeCostTotals = { cloudRentCents, ownedFixedCents, ownedVariableCents, attributedCloudRentCents, attributedOwnedVariableCents,
     attributedComputeCents, unallocatedCloudCents, sharedCarryCents, sharedComputeCents, totalComputeCents, companyRevenueCents,
@@ -201,7 +206,8 @@ export function recordComputeCosts(state: Readonly<GameState>, context: ModuleCo
     const variableCostCarryIn = Number(BigInt(variableCents) * BigInt(U) + BigInt(variableCostCarryOut) - rawVariableNumerator);
     checkedInteger(variableCostCarryIn, 'Recorded owned-cost carry');
     if (variableCostCarryIn >= U) throw new Error('Recorded owned-cost carry exceeds a fractional cent.');
-    const report = calculateComputeCostReport({ protocol: RULES.protocol, id: `compute-cost:${companyId}:${context.week}`, companyId, week: context.week,
+    const protocol = ledgerFacts.some(fact => fact.kind === 'expense' && fact.category === 'financing') ? 'compute-costs-2' : RULES.protocol;
+    const report = calculateComputeCostReport({ protocol, id: `compute-cost:${companyId}:${context.week}`, companyId, week: context.week,
       rolloutId: computeCostAvailability(state, companyId).rollout!.id, cloudRentCentsPerCUWeek: context.content.opening.rentCentsPerCUWeek,
       pools, resources, ledgerFacts, variableCostCarryIn, variableCostCarryOut, targets: targetsFor(state, companyId, resources.requests, ledgerFacts) });
     const previous = next.costReports[companyId] ?? [], existing = previous.find(item => item.week === context.week);

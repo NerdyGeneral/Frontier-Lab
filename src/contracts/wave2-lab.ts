@@ -18,6 +18,7 @@ export type TrainingProfile = 'stable' | 'balanced' | 'ambitious';
 export type EvaluationSuiteId = import('./model-challenges').ModelChallengeSuiteId | import('./studio-character-test').StudioCharacterSuiteId | 'workload-slices-1' | 'advanced-capabilities-1' | 'basic-conversation-1' | 'expanded-capabilities-1' | 'behavior-cases-1' | 'independent-holdouts-1' | 'policy-boundaries-1';
 export interface ModelBehavior { confidentErrorBps: number; falseRefusalBps: number }
 export interface DataProvenanceFields {
+  operationalLog?: import('./operational-logs').OperationalLogProvenance;
   synthetic?: SyntheticDataProvenance;
   policy?: PolicyDataProvenance;
   feedback?: FeedbackDataProvenance;

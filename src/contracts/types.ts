@@ -31,6 +31,8 @@ import type { BatchCommand } from './wave14-batch';
 import type { ReplayTrainingChoice } from './wave15-replay';
 import type { TrainingCurriculumChoice } from './wave17-curriculum';
 import type { FleetCommand, FleetSlice } from './fleet';
+import type { CompanyFinance, FinanceCommand } from './finance';
+import type { PackageOperationalLogsCommand } from './operational-logs';
 export * from './wave1';
 export * from './wave2-lab';
 export * from './wave2-market';
@@ -54,6 +56,8 @@ export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATIO
 export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
   | FleetCommand
+  | FinanceCommand
+  | PackageOperationalLogsCommand
   | import('./studio-experiments').StudioExperimentCommand
   | import('./studio-model-experiments').StudioModelExperimentCommand
   | import('./rival-deals').RivalDealCommand
@@ -108,6 +112,7 @@ export interface GameCommand { id: string; companyId: CompanyId; issuedForWeek: 
 export interface CommandReceipt { id: string; week: number; status: 'accepted' | 'rejected'; reason?: Rejection }
 export interface Allocation { serving: ResourceUnits; development: ResourceUnits; research: ResourceUnits }
 export interface CompanyRecord { id: string; name: string; cashCents: MoneyCents; arrearsCents: MoneyCents; founderOwnershipBps: number; founderFte: ResourceUnits; activeStaff: number; earnedRevenueCents: MoneyCents; totalOperatingExpenseCents: MoneyCents; lastWeek: { revenueCents: number; operatingExpenseCents: number; cashChangeCents: number };
+  finance: CompanyFinance;
   /** Set while the player has unpaid bills: the run ends if they are still unpaid after `deadlineWeek` settles. */
   crisis?: { sinceWeek: number; deadlineWeek: number };
   /** The week the recovery window closed with bills still unpaid. The run is over. */

@@ -8,6 +8,7 @@ import { trainingEvidenceFingerprint } from './replay-curriculum';
 import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, Rejection, TrainingRun, WorkRequest } from '../contracts/types';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { DATA_COMMANDS, applyDataCommand, quoteDataCommand, validateDataCommand } from './lab-data';
+import { resolveFleetData } from './operational-logs';
 import { SYNTHETIC_COMMANDS, advanceSyntheticJobs, applySyntheticCommand, commitSyntheticJobs, quoteSyntheticCommand, resolveSyntheticJobs, syntheticRequests, validateSyntheticCommand } from './synthetic-data';
 import { BASIC_SUITE, createEvaluationReport, evaluationSuite } from './lab-evaluation';
 import { createWorkloadEvaluationAdmission, isWorkloadEvaluationSuite, validateWorkloadEvaluationAdmission } from './workload-evaluation';
@@ -244,6 +245,7 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
 }
 function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: GameContent): DomainResult {
   const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models), messages: NonNullable<DomainResult['messages']> = [];
+  messages.push(...resolveFleetData(data, state, ctx.week));
   messages.push(...resolveModelApplications(models, state, ctx));
   messages.push(...resolveStudioModelExperiments(models, state, ctx));
   messages.push(...resolveFeedback(state, ctx, data), ...resolveFeedbackReviews(state, ctx, data));
