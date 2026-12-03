@@ -17,6 +17,9 @@ export interface ReleasePreparationWork {
   requiredStaff: number;
   completedStaff: number;
   requiredMemory: number;
+  /** Development work and ML staff the preparation may receive in one week, as set when it started. */
+  weeklyWorkCap: number;
+  weeklyStaffCap: number;
   paused: boolean;
   completedWeek: number | null;
   availableWeek: number | null;

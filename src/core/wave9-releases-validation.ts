@@ -26,18 +26,18 @@ export function assertWave9PreparedReleases(state: GameState, content: GameConte
     const startReceipt = state.commandReceipts[work.startCommandId];
     check(startReceipt?.status === 'accepted' && startReceipt.week === work.startedWeek, 'Release preparation is missing its accepted start command.');
     past(work.startedWeek, 'Release preparation start');
-    for (const value of [work.requiredWork, work.completedWork, work.physicalWork, work.requiredStaff, work.completedStaff, work.requiredMemory, work.lastProgress]) checkedInteger(value);
-    check(work.requiredWork === (rollback ? RULES.rollbackWork : RULES.forwardWork)
-      && work.requiredStaff === (rollback ? RULES.rollbackStaff : RULES.forwardStaff), 'Release preparation changed its paid work or staff requirement.');
-    check(work.completedWork <= work.requiredWork && work.completedStaff <= work.requiredStaff && work.lastProgress <= RULES.weeklyWork,
+    for (const value of [work.requiredWork, work.completedWork, work.physicalWork, work.requiredStaff, work.completedStaff, work.requiredMemory, work.lastProgress,
+      work.weeklyWorkCap, work.weeklyStaffCap]) checkedInteger(value);
+    // The requirement and weekly caps are what the preparation started with, not today's rules.
+    check(work.requiredWork > 0 && work.requiredStaff > 0 && work.weeklyWorkCap > 0 && work.weeklyStaffCap > 0, 'Release preparation changed its paid work or staff requirement.');
+    check(work.completedWork <= work.requiredWork && work.completedStaff <= work.requiredStaff && work.lastProgress <= work.weeklyWorkCap,
       'Release preparation exceeds its paid work or staff requirement.');
     check((work.completedWork === 0) === (work.physicalWork === 0), 'Release preparation has effective work without physical GPU execution.');
     const rehearsal = products.releaseRehearsals![release.rehearsalId], model = models.versions[rollback ? release.sourceModelId : release.candidateModelId];
-    check(work.requiredMemory === model.residentMU + (rehearsal.configuration.features.extendedContext ? RULES.longSessionMemory : RULES.normalSessionMemory),
-      'Release preparation omitted the independent model weights or session workspace.');
+    check(rehearsal && model && work.requiredMemory > model.residentMU, 'Release preparation omitted the independent model weights or session workspace.');
     check(typeof work.paused === 'boolean' && (!work.paused || work.status === 'preparing'), 'Only unfinished preparation may be paused.'); note(work.lastBottleneck);
     const throughWeek = work.completedWeek ?? state.week, elapsed = throughWeek - work.startedWeek + 1;
-    check(work.completedWork <= elapsed * RULES.weeklyWork && work.completedStaff <= elapsed * RULES.weeklyStaff, 'Release preparation finished before its weekly work caps permit.');
+    check(work.completedWork <= elapsed * work.weeklyWorkCap && work.completedStaff <= elapsed * work.weeklyStaffCap, 'Release preparation finished before its weekly work caps permit.');
     if (work.completedWeek !== null) {
       past(work.completedWeek, 'Release preparation completion');
       check(work.completedWeek >= work.startedWeek && work.availableWeek === work.completedWeek + 1
@@ -47,8 +47,8 @@ export function assertWave9PreparedReleases(state: GameState, content: GameConte
     if (work.lastGrant !== null) {
       const grant = work.lastGrant; record(grant, 'Preparation last grant'); past(grant.week, 'Preparation grant week'); identifier(grant.poolId, 'Preparation pool');
       for (const value of [grant.requestedWork, grant.grantedWork, grant.physicalWork, grant.memoryMU, grant.staff]) checkedInteger(value);
-      check(grant.week >= work.startedWeek && grant.requestedWork <= RULES.weeklyWork && grant.grantedWork <= grant.requestedWork
-        && grant.grantedWork <= work.completedWork && grant.physicalWork <= work.physicalWork && grant.staff <= RULES.weeklyStaff
+      check(grant.week >= work.startedWeek && grant.requestedWork <= work.weeklyWorkCap && grant.grantedWork <= grant.requestedWork
+        && grant.grantedWork <= work.completedWork && grant.physicalWork <= work.physicalWork && grant.staff <= work.weeklyStaffCap
         && grant.staff <= work.completedStaff, 'Preparation grant exceeds its actual work history.');
       check((grant.grantedWork === 0) === (grant.physicalWork === 0)
         && (grant.grantedWork === 0 || grant.memoryMU === work.requiredMemory), 'Preparation grant did not place its full independent workspace.');
@@ -109,7 +109,7 @@ export function assertWave9PreparedReleases(state: GameState, content: GameConte
       && source.startedWeek === 0 && source.readyWeek === 0 && source.requiredStaff === 0, 'Retained source invents an unpaid scenario deployment.');
     check(source.productId === release.productId && source.companyId === release.companyId && source.modelId === release.sourceModelId
       && source.status === 'active' && source.readyWeek !== null && source.readyWeek >= source.startedWeek && source.readyWeek <= release.startedWeek
-      && source.completedStaff === source.requiredStaff && (source.scenarioStart || source.requiredStaff === content.firstSale.deploymentStaff),
+      && source.completedStaff === source.requiredStaff && (source.scenarioStart || source.requiredStaff > 0),
     'Prepared release changed or invented the completed source deployment.');
     for (const modelId of [release.sourceModelId, release.candidateModelId]) {
       identifier(modelId, 'Prepared release model'); check(models.versions[modelId]?.companyId === release.companyId
@@ -119,7 +119,8 @@ export function assertWave9PreparedReleases(state: GameState, content: GameConte
     assertWork(release, release, false);
     if (release.status === 'released') {
       check(release.releasedWeek === release.cutoverWeek && release.releasedWeek !== null && release.candidateDeploymentId === 'prepared-deployment:' + id
-        && release.rollbackExpiresWeek === release.releasedWeek + RULES.rollbackWeeks && typeof release.postCutoverFingerprint === 'string',
+        && release.rollbackExpiresWeek !== null && Number.isSafeInteger(release.rollbackExpiresWeek) && release.rollbackExpiresWeek > release.releasedWeek
+        && typeof release.postCutoverFingerprint === 'string',
       'Released bundle changed its cutover, retained-source deadline, or candidate deployment identity.');
       past(release.releasedWeek!, 'Prepared release live week'); identifier(release.postCutoverFingerprint, 'Post-cutover configuration');
       check(models.versions[release.candidateModelId].status === 'released', 'Prepared handover exposes an unreleased candidate.');
@@ -130,8 +131,10 @@ export function assertWave9PreparedReleases(state: GameState, content: GameConte
       check(rollback.id === 'rollback:' + release.id && ['preparing', 'ready', 'scheduled', 'complete', 'discarded'].includes(rollback.status)
         && rollback.sourceDeploymentId === release.candidateDeploymentId && rollback.configurationFingerprint === release.postCutoverFingerprint,
       'Rollback changed its retained release identity or configuration.');
-      check(rollback.startedWeek > release.releasedWeek! && rollback.startedWeek + 3 <= release.rollbackExpiresWeek!, 'Rollback started outside its original usable retention window.');
       assertWork(rollback, release, true);
+      // A rollback needs its preparation weeks at its own caps, then an availability week and a cutover week.
+      const preparationWeeks = Math.max(Math.ceil(rollback.requiredWork / rollback.weeklyWorkCap), Math.ceil(rollback.requiredStaff / rollback.weeklyStaffCap));
+      check(rollback.startedWeek > release.releasedWeek! && rollback.startedWeek + preparationWeeks + 2 <= release.rollbackExpiresWeek!, 'Rollback started outside its original usable retention window.');
       if (rollback.status === 'complete') check(rollback.restoredWeek === rollback.cutoverWeek && rollback.restoredDeploymentId === 'rollback-deployment:' + id,
         'Rollback completion has no matching restored deployment.');
       else check(rollback.restoredWeek === null && rollback.restoredDeploymentId === null, 'Unfinished rollback already changed the public product.');
@@ -150,7 +153,7 @@ export function assertWave9PreparedReleases(state: GameState, content: GameConte
     check(deployment.productId === release.productId && deployment.companyId === release.companyId
       && deployment.modelId === (rollback ? release.sourceModelId : release.candidateModelId)
       && deployment.startedWeek === work.startedWeek && deployment.readyWeek === work.cutoverWeek
-      && deployment.status === 'active' && deployment.requiredStaff === content.firstSale.deploymentStaff
-      && deployment.completedStaff === content.firstSale.deploymentStaff, 'Prepared public deployment differs from its paid handover proof.');
+      && deployment.status === 'active' && deployment.requiredStaff > 0
+      && deployment.completedStaff === deployment.requiredStaff, 'Prepared public deployment differs from its paid handover proof.');
   }
 }

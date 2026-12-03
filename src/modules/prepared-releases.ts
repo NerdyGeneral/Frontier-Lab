@@ -124,7 +124,7 @@ export function quotePreparedRelease(state: Readonly<GameState>, command: GameCo
 function newWork(state: Readonly<GameState>, productId: string, modelId: string, rollback: boolean, commandId: string): ReleasePreparationWork {
   return { startCommandId: commandId, startedWeek: state.week, requiredWork: rollback ? RULES.rollbackWork : RULES.forwardWork, completedWork: 0, physicalWork: 0,
     requiredStaff: rollback ? RULES.rollbackStaff : RULES.forwardStaff, completedStaff: 0, requiredMemory: releasePreparationMemory(state, productId, modelId),
-    paused: false, completedWeek: null, availableWeek: null, promotionCommandId: null, promotionWeek: null, cutoverWeek: null,
+    weeklyWorkCap: RULES.weeklyWork, weeklyStaffCap: RULES.weeklyStaff, paused: false, completedWeek: null, availableWeek: null, promotionCommandId: null, promotionWeek: null, cutoverWeek: null,
     lastProgress: 0, lastBottleneck: 'Waiting for ML staff and connected development compute.', lastGrant: null };
 }
 
@@ -165,9 +165,9 @@ export function preparedReleaseRequests(state: Readonly<GameState>, _content: Ga
     const rollback = work !== release, model = state.slices.models.versions[rollback ? release.sourceModelId : release.candidateModelId];
     const remainingWork = work.requiredWork - work.completedWork;
     requests.push({ id: (rollback ? 'rollback-work:' : 'release-work:') + release.id, companyId: release.companyId, taskId: release.id,
-      category: 'development', normalizedWorkCUw: Math.min(RULES.weeklyWork, remainingWork), memoryMU: remainingWork > 0 ? work.requiredMemory : 0,
+      category: 'development', normalizedWorkCUw: Math.min(work.weeklyWorkCap, remainingWork), memoryMU: remainingWork > 0 ? work.requiredMemory : 0,
       ...modelExecutionHints(model), priority: RULES.requestPriority, poolId: 'auto',
-      staffDemand: [{ role: 'ml', staffWeeks: Math.min(RULES.weeklyStaff, work.requiredStaff - work.completedStaff) }] });
+      staffDemand: [{ role: 'ml', staffWeeks: Math.min(work.weeklyStaffCap, work.requiredStaff - work.completedStaff) }] });
   }
   return requests;
 }
@@ -182,7 +182,7 @@ export function advancePreparedReleases(products: ProductsSlice, ctx: ModuleCont
     const grant = ctx.resources.computeGrants.find(item => item.requestId === requestId);
     const staff = ctx.resources.staffGrants.find(item => item.requestId === requestId)?.grants.find(item => item.role === 'ml')?.staffWeeks ?? 0;
     const performed = Math.min(work.requiredWork - work.completedWork, grant?.hardwareEffectiveCUw ?? 0);
-    work.lastGrant = { week: ctx.week, requestedWork: Math.min(RULES.weeklyWork, work.requiredWork - work.completedWork),
+    work.lastGrant = { week: ctx.week, requestedWork: Math.min(work.weeklyWorkCap, work.requiredWork - work.completedWork),
       grantedWork: performed, physicalWork: grant?.physicalCUw ?? 0, memoryMU: grant?.memoryMU ?? 0, poolId: grant?.poolId ?? 'general-cloud', staff };
     work.completedWork = checkedAdd(work.completedWork, performed); work.physicalWork = checkedAdd(work.physicalWork, grant?.physicalCUw ?? 0);
     work.completedStaff = Math.min(work.requiredStaff, checkedAdd(work.completedStaff, staff)); work.lastProgress = performed;

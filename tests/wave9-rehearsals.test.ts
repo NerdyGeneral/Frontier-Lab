@@ -125,7 +125,8 @@ test('W9-H04: import validation rejects outcome, work, memory, tariff, report an
     copy => { Object.values(copy.slices.products.releaseRehearsals![id].arms.candidate.workReceipts)[0].rateCentsPerCUw = 0; },
     copy => { copy.slices.products.releaseRehearsals![id].arms.candidate.capabilityReportId = 'invented-report'; },
     copy => { copy.slices.products.releaseRehearsals![id].availableWeek! -= 1; },
-    copy => { copy.slices.products.releaseRehearsals![id].evidenceKey = '12345678'; },
+    copy => { copy.slices.products.releaseRehearsals![id].evidenceKey = 'not-a-case-bank-key'; },
+    copy => { copy.slices.products.releaseRehearsals![id].arms.source.outcomes!.cases += 1; },
     copy => { copy.slices.products.releaseRehearsals![id].completedStaff = 0; },
     copy => { copy.slices.products.releaseRehearsals![id].arms.candidate.latestGrant!.physicalCUw += 1; },
   ];

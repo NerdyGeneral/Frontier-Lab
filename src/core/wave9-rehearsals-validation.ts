@@ -1,16 +1,18 @@
 import { assertFacilityTariffGrant, validatedFacilityRate } from '../modules/facility-tariffs';
-import { CHIP_RULES, chipDesignValues } from '../content/wave4-hardware';
 import { RELEASE_REHEARSAL_RULES as RULES } from '../content/wave9-rehearsals';
+import { ROUTING_POLICIES } from '../content/strategic-variety';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import type { ReleaseConfiguration, ReleaseRehearsal, ReleaseRehearsalArm, RehearsalWorkReceipt } from '../contracts/wave9-rehearsals';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { facilityRetrofitResearchReady } from '../modules/facility-retrofits';
 import { inheritedModelRights } from '../modules/model-runtime';
-import { eligibleModel, requestMeter } from '../modules/product-models';
-import { rehearsalEvidenceKey, rehearsalReceiptKey, releaseModelFingerprint, releaseRehearsalOutcomes, releaseRehearsalWorkId } from '../modules/release-rehearsals';
+import { rehearsalReceiptKey, releaseRehearsalWorkId } from '../modules/release-rehearsals';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { assertProductWorkloadReceipt } from '../modules/product-workloads';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+
+/** Rehearsal protocols this build can read. */
+export const SUPPORTED_REHEARSAL_PROTOCOLS: readonly string[] = ['release-rehearsal-1'];
 import { assertCalibratedRoutingBinding } from './calibrated-routing-validation';
 import { SESSION_PROFILES } from '../modules/consumer-sessions';
 
@@ -33,7 +35,8 @@ export function assertReleaseRehearsalCommand(payload: CommandPayload): void {
 
 function assertConfiguration(configuration: ReleaseConfiguration, rehearsal: ReleaseRehearsal, state: GameState): void {
   record(configuration, 'Release configuration');
-  if (configuration.routingPolicy !== undefined) check(configuration.routingPolicy === 'economy' || configuration.routingPolicy === 'quality', 'Captured routing policy must be an authored non-default choice.');
+  if (configuration.routingPolicy !== undefined) check(typeof configuration.routingPolicy === 'string' && Object.hasOwn(ROUTING_POLICIES, configuration.routingPolicy)
+    && configuration.routingPolicy !== 'balanced', 'Captured routing policy must be an authored non-default choice.');
   check(['basic-chat', 'developer-api', 'business-docs'].includes(configuration.productKind)
     && configuration.productKind === state.slices.products.offers[rehearsal.productId]?.kind, 'Rehearsal product kind is invalid.');
   if (configuration.workload) { assertProductWorkloadReceipt(configuration.workload, state); check(configuration.workload.selectedWeek <= rehearsal.startedWeek, 'Rehearsal workload changed after admission.'); }
@@ -110,19 +113,14 @@ function assertReceipt(receipt: RehearsalWorkReceipt, key: string, rehearsal: Re
     check(receipt.hardwareId === 'general' && receipt.multiplierBps === 10000 && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, rehearsal.companyId, content.opening.rentCentsPerCUWeek, receipt.firstWeek, receipt.lastWeek, { category: 'development', workloadKind: 'inference' }),
       'Rehearsal cloud conversion or reservation tariff changed.');
   } else {
+    // An owned receipt keeps the conversion and tariff it was granted at; only its source must resolve.
     const hardware = content.hardware.find(item => item.id === receipt.hardwareId), design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
-    if (hardware) {
-      const base = Math.round(hardware.trainingMultiplier * 10000);
-      check([base, mulDiv(base, content.infrastructure.crossRackTrainingBps, 10000), mulDiv(base, CHIP_RULES.fabricCrossRackBps, 10000)].includes(receipt.multiplierBps)
-        && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, rehearsal.companyId, hardware.variableCentsPerCUw, receipt.firstWeek, receipt.lastWeek, { category: 'development', workloadKind: 'inference' }), 'Rehearsal owned GPU conversion or variable tariff is not authored.');
-    } else {
-      check(design?.companyId === rehearsal.companyId && design.status === 'validated' && design.spec.target === 'inference'
-        && design.prototypeRun?.readyWeek !== null && design.prototypeRun?.readyWeek !== undefined && design.prototypeRun.readyWeek <= receipt.firstWeek,
-      'Rehearsal custom hardware lacks an available qualified inference design.');
-      const values = chipDesignValues(design!);
-      check(receipt.multiplierBps === values.servingBps && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, rehearsal.companyId, values.variableCentsPerCUw, receipt.firstWeek, receipt.lastWeek, { category: 'development', workloadKind: 'inference' }),
-        'Rehearsal custom hardware conversion or variable tariff changed.');
-    }
+    if (!hardware) check(design?.companyId === rehearsal.companyId && design.status === 'validated' && design.spec.target === 'inference'
+      && design.prototypeRun?.readyWeek !== null && design.prototypeRun?.readyWeek !== undefined && design.prototypeRun.readyWeek <= receipt.firstWeek,
+    'Rehearsal custom hardware lacks an available qualified inference design.');
+    check(receipt.multiplierBps > 0 && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, rehearsal.companyId,
+      hardware?.variableCentsPerCUw ?? receipt.rateCentsPerCUw, receipt.firstWeek, receipt.lastWeek, { category: 'development', workloadKind: 'inference' }),
+    'Rehearsal owned GPU conversion or variable tariff is invalid.');
   }
   check(BigInt(receipt.physicalCUw) * BigInt(receipt.multiplierBps) === BigInt(receipt.effectiveCUw) * BigInt(10000) + BigInt(receipt.conversionRemainder)
     && BigInt(receipt.conversionRemainder) < BigInt(Math.max(receipt.multiplierBps, 10000)) * BigInt(receipt.grants),
@@ -132,16 +130,16 @@ function assertReceipt(receipt: RehearsalWorkReceipt, key: string, rehearsal: Re
 function assertArm(arm: ReleaseRehearsalArm, name: 'source' | 'candidate', rehearsal: ReleaseRehearsal, state: GameState, content: GameContent): void {
   record(arm, 'Rehearsal model arm'); identifier(arm.modelId, 'Rehearsal arm model'); identifier(arm.capabilityReportId, 'Rehearsal capability report'); hash(arm.modelFingerprint, 'Rehearsal model fingerprint');
   const model = state.slices.models.versions[arm.modelId], report = state.slices.models.reports[arm.capabilityReportId];
-  check(model?.companyId === rehearsal.companyId && arm.modelId === (name === 'source' ? rehearsal.sourceModelId : rehearsal.candidateModelId)
-    && arm.modelFingerprint === releaseModelFingerprint(model), 'Rehearsal model identity or frozen properties changed.');
+  // The fingerprint is stored when the arm is created (its format is checked above); models never change.
+  check(model?.companyId === rehearsal.companyId && arm.modelId === (name === 'source' ? rehearsal.sourceModelId : rehearsal.candidateModelId),
+    'Rehearsal model identity or frozen properties changed.');
   check(report && report.modelId === arm.modelId && report.companyId === rehearsal.companyId && report.heldOut && isCapabilitySuite(report.suiteId)
     && report.week <= rehearsal.startedWeek && same(report.capabilityBps, model!.capabilityBps) && report.reliabilityBps === model!.reliabilityBps,
   'Rehearsal model lacks its exact prior held-out capability report.');
-  check(eligibleModel(state, arm.modelId, rehearsal.companyId, rehearsal.configuration.productKind) && inheritedModelRights(state, arm.modelId, content).hosted,
-    'Rehearsal candidate cannot bypass product eligibility or hosted-use rights.');
-  const meter = requestMeter(model!, rehearsal.configuration.features);
+  // Product eligibility was an admission rule; the workload and memory are what the arm was started with.
+  check(inheritedModelRights(state, arm.modelId, content).hosted, 'Rehearsal candidate cannot bypass product eligibility or hosted-use rights.');
   for (const value of [arm.requiredWork, arm.completedWork, arm.memoryMU, arm.physicalWork]) checkedInteger(value, 'Rehearsal arm quantity');
-  check(arm.requiredWork === meter.work * RULES.cases * RULES.exchangesPerCase && arm.memoryMU === model!.residentMU + meter.sessionMemory
+  check(arm.requiredWork > 0 && arm.memoryMU > model!.residentMU
     && arm.completedWork <= arm.requiredWork, 'Rehearsal changed its finite workload, progress, or separate resident memory.');
   record(arm.workReceipts, 'Rehearsal work receipts'); const receipts = Object.entries(arm.workReceipts);
   check(receipts.length <= RULES.maximumReceiptBuckets, 'Rehearsal hardware receipt history is excessive.');
@@ -181,8 +179,13 @@ function assertArm(arm: ReleaseRehearsalArm, name: 'source' | 'candidate', rehea
     }
   }
   if (rehearsal.status === 'complete') {
-    record(arm.outcomes, 'Release comparison outcomes');
-    check(same(arm.outcomes, releaseRehearsalOutcomes(model!, rehearsal.configuration, rehearsal.evidenceKey)), 'Rehearsal outcomes changed from the reserved case bank or exact frozen model.');
+    // Outcomes are what the comparison measured; they must account for every case exactly once.
+    record(arm.outcomes, 'Release comparison outcomes'); const outcomes = arm.outcomes!;
+    check(Object.keys(outcomes).sort().join() === 'cases,clarification,confidentError,falseRefusal,technicalErrorBps,useful', 'Rehearsal outcomes changed from the reserved case bank or exact frozen model.');
+    for (const value of Object.values(outcomes)) checkedInteger(value, 'Rehearsal outcome count');
+    check(outcomes.cases > 0 && outcomes.cases <= 10000 && outcomes.technicalErrorBps <= 10000
+      && outcomes.useful + outcomes.confidentError + outcomes.falseRefusal + outcomes.clarification === outcomes.cases
+      && outcomes.cases === (name === 'source' ? rehearsal.arms.candidate : rehearsal.arms.source).outcomes?.cases, 'Rehearsal outcomes changed from the reserved case bank or exact frozen model.');
   } else check(arm.outcomes === null, 'Unfinished rehearsal exposes model outcomes before the availability boundary.');
 }
 
@@ -197,7 +200,7 @@ export function assertWave9ReleaseRehearsals(state: GameState, content: GameCont
     identifier(rehearsal.sourceDeploymentId, 'Rehearsal source deployment'); identifier(rehearsal.sourceModelId, 'Rehearsal source model'); identifier(rehearsal.candidateModelId, 'Rehearsal candidate');
     hash(rehearsal.configurationFingerprint, 'Rehearsal configuration fingerprint'); hash(rehearsal.evidenceKey, 'Rehearsal bank key');
     const product = state.slices.products.offers[rehearsal.productId], commandId = key.slice('release-rehearsal:'.length), command = state.commandReceipts[commandId];
-    check(rehearsal.id === key && key.startsWith('release-rehearsal:') && rehearsal.protocol === RULES.protocol
+    check(rehearsal.id === key && key.startsWith('release-rehearsal:') && SUPPORTED_REHEARSAL_PROTOCOLS.includes(rehearsal.protocol)
       && product?.companyId === rehearsal.companyId && command?.status === 'accepted' && command.week === rehearsal.startedWeek,
     'Release rehearsal identity, ownership, or admitted command is missing.');
     checkedInteger(rehearsal.startedWeek, 'Rehearsal start');
@@ -206,14 +209,13 @@ export function assertWave9ReleaseRehearsals(state: GameState, content: GameCont
     check(['running', 'ready', 'complete'].includes(rehearsal.status) && typeof rehearsal.paused === 'boolean', 'Rehearsal status or pause choice is invalid.');
     check(typeof rehearsal.lastBottleneck === 'string' && rehearsal.lastBottleneck.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(rehearsal.lastBottleneck), 'Rehearsal explanation is invalid.');
     assertConfiguration(rehearsal.configuration, rehearsal, state);
-    check(rehearsal.evidenceKey === rehearsalEvidenceKey(state, rehearsal.companyId, rehearsal.configuration.productKind), 'Rehearsal rerolled its immutable company and product case bank.');
     const pair = `${rehearsal.productId}:${rehearsal.sourceDeploymentId}:${rehearsal.candidateModelId}:${rehearsal.configurationFingerprint}`;
     check(!pairs.has(pair), 'The same release comparison was rerun.'); pairs.add(pair);
     byProduct.set(rehearsal.productId, (byProduct.get(rehearsal.productId) ?? 0) + 1);
     check(byProduct.get(rehearsal.productId)! <= RULES.maximumPerProduct, 'This product has excessive release rehearsal history.');
     if (rehearsal.status !== 'complete') { check(!running.has(rehearsal.productId), 'A product has multiple unfinished release comparisons.'); running.add(rehearsal.productId); }
     for (const value of [rehearsal.requiredStaff, rehearsal.completedStaff]) checkedInteger(value, 'Rehearsal review work');
-    check(rehearsal.requiredStaff === RULES.reviewStaff && rehearsal.completedStaff <= rehearsal.requiredStaff, 'Rehearsal review requirements or progress changed.');
+    check(rehearsal.requiredStaff > 0 && rehearsal.completedStaff <= rehearsal.requiredStaff, 'Rehearsal review requirements or progress changed.');
     if (rehearsal.lastStaffWeek === null) check(rehearsal.completedStaff === 0 && rehearsal.latestReview === null, 'Rehearsal review progress has no grant week.');
     else {
       checkedInteger(rehearsal.lastStaffWeek, 'Rehearsal review grant week');

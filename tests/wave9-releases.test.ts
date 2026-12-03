@@ -186,7 +186,12 @@ test('W9-P08: saved proof rejects free preparation, changed workspace, missing r
   bad(state => { state.slices.products.preparedReleases![id].requiredMemory = 0; });
   bad(state => { delete state.slices.products.releaseRehearsals![state.slices.products.preparedReleases![id].rehearsalId]; });
   bad(state => { state.slices.products.preparedReleases![id].cutoverWeek!--; });
-  bad(state => { state.slices.products.preparedReleases![id].rollbackExpiresWeek!++; });
+  bad(state => { const saved = state.slices.products.preparedReleases![id]; saved.rollbackExpiresWeek = saved.releasedWeek; });
+  bad(state => { state.slices.products.preparedReleases![id].weeklyWorkCap = 0; });
+  bad(state => { state.slices.products.preparedReleases![id].weeklyStaffCap = U / 4; });
+  // The rollback deadline is the one stored at cutover: a save made when the window was longer is history, not fabrication.
+  const longer = structuredClone(run.state); longer.slices.products.preparedReleases![id].rollbackExpiresWeek! += 2;
+  assert.doesNotThrow(() => assertWave9PreparedReleases(longer, CONTENT));
   bad(state => { delete state.commandReceipts[state.slices.products.preparedReleases![id].promotionCommandId!]; });
   bad(state => { delete state.slices.products.preparedReleases; });
   bad(state => { (state.slices.products as unknown as { preparedReleases: unknown }).preparedReleases = null; });
