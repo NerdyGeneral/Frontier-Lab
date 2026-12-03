@@ -39,6 +39,10 @@ import { assertWave27ApplianceState } from './wave27-appliance-validation';
 import { assertWave28FacilityState } from './wave28-facilities-validation';
 import { isModelIdentityFingerprint } from './model-identity';
 import { isKnownOrRetired } from '../content/retired-ids';
+import { validateStudioExperiments } from './studio-experiments-validation';
+import { assertStudioModelExperiments } from './studio-model-experiment-validation';
+import { assertStudioCommercialAssignments } from './studio-commercial-validation';
+import { assertStudioNativeStores } from '../modules/studio-native-serving';
 
 function fail(message: string): never { throw new Error(message); }
 function integer(v: unknown, label: string, nonnegative = true): void { if (typeof v !== 'number' || !Number.isSafeInteger(v) || (nonnegative && v < 0)) fail(label + ' must be a safe integer in range.'); }
@@ -81,6 +85,10 @@ const MAX_CRISIS_WEEKS = 52, MAX_LOAN_REPAYMENT_MULTIPLE = 3;
 export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, content: GameContent) => void])[] = [
   ['assertWave1State', (state, content) => assertWave1State(state, content)],
   ['assertWave2LabState', (state, content) => assertWave2LabState(state, content)],
+  ['validateStudioExperiments', state => validateStudioExperiments(state)],
+  ['assertStudioModelExperiments', state => assertStudioModelExperiments(state)],
+  ['assertStudioCommercialAssignments', state => assertStudioCommercialAssignments(state)],
+  ['assertStudioNativeStores', state => assertStudioNativeStores(state)],
   ['assertWorkloadEvaluationState', (state, content) => assertWorkloadEvaluationState(state, content)],
   ['assertAdvancedSkillsState', state => assertAdvancedSkillsState(state)],
   ['assertModelResearchState', state => assertModelResearchState(state)],

@@ -7,7 +7,7 @@ import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { formatMoney, formatUnits } from '../core/math';
 import { getSystemsModelMeasures, isPaidChallengeReport } from './model-challenges';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { getSystemsClientRelationships } from './systems-client-relationships';
 
 export function getSystemsBriefOrders(state: Readonly<GameState>): SystemsBriefOrder[] {
@@ -119,7 +119,7 @@ function modelRejection(state: Readonly<GameState>, modelId: string, terms: Syst
   const missing = systemsBriefRequirements(model, terms);
   if (missing.length) return `Needs ${missing.join(', ')}.`;
   if (!inheritedModelRights(state, modelId, content).hosted) return 'The selected model does not have rights for hosted client work.';
-  const policy = policyReleaseRejection(state, modelId); if (policy) return policy.message;
+  const policy = commercialReleaseRejection(state, modelId); if (policy) return policy.message;
   if (!systemsBriefReport(state, modelId, terms, atWeek)) return 'Pass this offer’s paid systems challenge with the exact selected model first.';
   return null;
 }

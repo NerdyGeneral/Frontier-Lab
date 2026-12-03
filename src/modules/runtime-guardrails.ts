@@ -12,7 +12,8 @@ import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
-import { adversarialPolicyUnsafeBps, paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
+import { adversarialPolicyUnsafeBps, paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { activeEfficiency } from './product-efficiency';
 import { measureCapturedCalibration, resolveProductRouting } from './calibrated-routing';
 import { bindCalibratedService } from './calibrated-service';
@@ -264,7 +265,7 @@ export function validateRuntimeGuardrail(state: Readonly<GameState>, command: Ga
   if (routing.status === 'fallback') return reject('NOT_READY', `Recalibrate this route or deliberately choose a preset before installing guardrails. ${routing.fallbackReason}`);
   if (!binding) return reject('NOT_READY', 'The primary model and any active routed model each need their own exact paid capability and policy-boundary reports.');
   for (const model of [binding.primary, ...(binding.secondary ? [binding.secondary] : [])]) {
-    const reason = policyReleaseRejection(state, model.modelId); if (reason) return reason;
+    const reason = commercialReleaseRejection(state, model.modelId); if (reason) return reason;
     if (!inheritedModelRights(state, model.modelId, content).hosted) return reject('NOT_READY', 'Every checked route must retain hosted-use rights.');
   }
   if (current?.profile === p.profile && current.bindingFingerprint === runtimeGuardrailBindingFingerprint(binding)) return reject('ALREADY_ACTIVE', 'This exact profile and source already have a paid installation. Use its operating toggle.');

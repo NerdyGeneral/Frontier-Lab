@@ -9,7 +9,9 @@ import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
 import { inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
-import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
+import { paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
+import { nativeStoreMemory } from './studio-native-serving';
 
 export { BATCH_COMMANDS };
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -39,7 +41,7 @@ export function batchPaidProductInvoice(state: Readonly<GameState>, productId: s
 
 export function batchModelBinding(state: Readonly<GameState>, modelId: string, content: GameContent = CONTENT): BatchModelBinding | null {
   const model = state.slices.models.versions[modelId];
-  if (!model || model.status === 'checkpoint' || policyReleaseRejection(state, modelId) || !inheritedModelRights(state, modelId, content).hosted) return null;
+  if (!model || model.status === 'checkpoint' || commercialReleaseRejection(state, modelId) || !inheritedModelRights(state, modelId, content).hosted) return null;
   const report = Object.values(state.slices.models.reports).filter(item => paidPolicyCapabilityBaseline(state, model, item.id, state.week))
     .sort((a, b) => b.week - a.week || a.id.localeCompare(b.id))[0];
   if (!report) return null;
@@ -53,7 +55,7 @@ export function batchMeter(state: Readonly<GameState>, modelId: string, orderId:
   const family = FAMILY_SERVING_MULTIPLIER[model.family];
   return { inputTokensPerRequest: order.inputTokensPerRequest, outputTokensPerRequest: order.outputTokensPerRequest,
     workPerRequestCUw: mulDiv((order.inputTokensPerRequest * 200 + order.outputTokensPerRequest * 1000) * family, modelWorkBps(model), 10000),
-    memoryMU: checkedAdd(model.residentMU, RULES.jobWorkspaceMU), executionHints: modelExecutionHints(model) };
+    memoryMU: checkedAdd(model.residentMU + nativeStoreMemory(model), RULES.jobWorkspaceMU), executionHints: modelExecutionHints(model) };
 }
 
 export function batchPlacementRejection(state: Readonly<GameState>, companyId: string, meter: BatchMeter, poolId: string, content: GameContent = CONTENT): Rejection | undefined {
@@ -131,6 +133,7 @@ export function validateBatchCommand(state: Readonly<GameState>, command: GameCo
   const queued = state.queuedCommands.filter(item => item.id !== command.id && item.payload.kind === 'accept_batch_job');
   if (history.length + queued.length >= RULES.maximumJobs || owned.length + queued.filter(item => item.companyId === command.companyId).length >= RULES.maximumJobsPerCompany
     || owned.filter(item => item.orderId === p.orderId).length + queued.filter(item => item.companyId === command.companyId && item.payload.kind === 'accept_batch_job' && item.payload.orderId === p.orderId).length >= RULES.maximumClaimsPerOrder) return reject('CAPACITY_EXCEEDED', 'These customers offer three finite orders of each type, nine per company. Completed or cancelled claims remain in the retained history.');
+  const releaseRejection = commercialReleaseRejection(state, p.modelId); if (releaseRejection) return releaseRejection;
   if (!batchModelEligible(state, p.modelId, p.orderId, command.companyId, content)) return reject('NOT_READY', `${order.name} needs an owned model with its exact paid capability report, hosted-use rights, normal commercial policy admission, ${order.domain} score at least ${order.minimumScoreBps / 100} and reliability at least ${order.minimumReliabilityBps / 100}.`);
   const meter = batchMeter(state, p.modelId, p.orderId);
   const placement = batchPlacementRejection(state, command.companyId, meter, p.poolId ?? 'auto', content);

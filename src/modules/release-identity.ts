@@ -3,7 +3,8 @@ import type { GameContent, GameState, Rejection } from '../contracts/types';
 import type { EvaluatedReleaseIdentity } from '../contracts/wave27-canary';
 import { canonicalStateHash } from '../core/canonical';
 import { inheritedModelRights } from './model-runtime';
-import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
+import { paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 
 const reject = (message: string): Rejection => ({ code: 'NOT_READY', message });
 
@@ -18,7 +19,7 @@ export function evaluatedReleaseIdentityReason(state: Readonly<GameState>, ident
     || identity.runtimeSourceModelId !== (model.runtimeVariant?.sourceModelId ?? null)
     || identity.runtimeFingerprint !== (model.runtimeVariant ? canonicalStateHash(model.runtimeVariant) : null)) return reject('The captured model or runtime identity changed.');
   if (!paidPolicyCapabilityBaseline(state, model, identity.capabilityReportId, atWeek)) return reject('This exact model needs a completed paid capability report before release.');
-  const policyReason = policyReleaseRejection(state, model.id); if (policyReason) return policyReason;
+  const policyReason = commercialReleaseRejection(state, model.id); if (policyReason) return policyReason;
   if (model.policy) {
     // The captured report must be the model's own paid report. A model has one policy report,
     // which its stored pointer names, so a later evaluation cannot replace it.

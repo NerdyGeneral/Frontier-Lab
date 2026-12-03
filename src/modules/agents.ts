@@ -1,7 +1,7 @@
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { formatWorkPoints } from './workforce-points';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import type { CapabilityDomain, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import type { AgentCharacterTerms, AgentCompanyTotals, AgentConfiguration, AgentDraftOutcome, AgentJob, AgentModelSnapshot, AgentOrderDefinition, AgentSlice, AgentStage, AgentTool, AgentView } from '../contracts/wave3-agents';
 import { CONTENT } from '../content/catalog';
@@ -282,7 +282,7 @@ export function agentCharacterTermsForModel(model: ModelVersion): AgentCharacter
 function qualifiedModel(state: Readonly<GameState>, companyId: string, modelId: string): AgentModelSnapshot | undefined {
   const model = state.slices.models.versions[modelId];
   const report = Object.values(state.slices.models.reports).filter(item => item.companyId === companyId && item.modelId === modelId && item.heldOut && isCapabilitySuite(item.suiteId)).sort((a, b) => b.week - a.week || a.id.localeCompare(b.id))[0];
-  if (!model || model.companyId !== companyId || model.status === 'checkpoint' || !report || report.companyId !== companyId || report.modelId !== model.id || !report.heldOut || policyReleaseRejection(state, model.id)) return;
+  if (!model || model.companyId !== companyId || model.status === 'checkpoint' || !report || report.companyId !== companyId || report.modelId !== model.id || !report.heldOut || commercialReleaseRejection(state, model.id)) return;
   return { id: model.id, name: model.name, family: model.family, residentMU: model.residentMU, capabilityBps: structuredClone(model.capabilityBps), reliabilityBps: model.reliabilityBps, behavior: structuredClone(model.behavior ?? BASE_BEHAVIOR), reportId: report.id, characterTerms: agentCharacterTermsForModel(model), ...(model.architecture === 'sparse' || model.runtimeVariant ? { architecture: model.architecture, workBps: modelWorkBps(model) } : {}), ...(model.planner ? { planner: structuredClone(model.planner) } : {}) };
 }
 function validate(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
@@ -301,7 +301,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
     if (p.tools.some(tool => order.coding ? !codingTools.includes(tool) : codingTools.includes(tool))) return { code: 'INVALID_COMMAND', message: 'Choose tools from this workflow family’s scope.' };
     const cycle = Math.floor(command.issuedForWeek / AGENT_INTAKE_WEEKS);
     if ((state.slices.agents.claims[agentClaimKey(command.companyId, order.id)] ?? -1) >= cycle || state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && other.payload.kind === p.kind && other.payload.orderId === p.orderId)) return { code: 'ALREADY_ACTIVE', message: 'This intake is already accepted or queued. Cancellation cannot reroll the same customer cases.' };
-    const policyRejection = policyReleaseRejection(state, p.modelId); if (policyRejection) return policyRejection;
+    const policyRejection = commercialReleaseRejection(state, p.modelId); if (policyRejection) return policyRejection;
     const model = qualifiedModel(state, command.companyId, p.modelId);
     if (!model) return { code: 'NOT_READY', message: 'Choose your evaluated model with a saved held-out report.' };
     if (!agentMeetsOrder(order, model)) return { code: 'NOT_READY', message: order.coding ? 'Coding orders require coding 50, tools 25 and reliability 85.' : 'This model does not meet the order’s conversation, documents or tool capability requirements.' };

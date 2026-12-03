@@ -13,6 +13,7 @@ import { meteredBill } from './products';
 import type { productDemand } from './products';
 import { blendWorkloadMeasures, getProductWorkloadMeasure, workloadErrorBps } from './product-workloads';
 import { operationsSuspended } from '../core/cash-crisis';
+import { modelAtProductNativeFreshness, nativeStoreMemory } from './studio-native-serving';
 
 export type CanaryDemand = ReturnType<typeof productDemand>;
 export interface CanaryTrafficPlan {
@@ -34,7 +35,8 @@ export function getCanaryTrafficPlan(state: Readonly<GameState>, product: Produc
   content: GameContent, week: number): CanaryTrafficPlan | null {
   const canary = canaryForTraffic(state, product.id, week);
   if (!canary || product.status !== 'active' || operationsSuspended(state, product.companyId)) return null;
-  const source = state.slices.models.versions[canary.sourceModelId], candidate = state.slices.models.versions[canary.candidateModelId];
+  const source = modelAtProductNativeFreshness(state, product, state.slices.models.versions[canary.sourceModelId]);
+  const candidate = modelAtProductNativeFreshness(state, product, state.slices.models.versions[canary.candidateModelId]);
   // Both arms are metered as they were when the canary started.
   const sourceMeter = canary.meter.source, candidateMeter = canary.meter.candidate;
   const candidateBudgetBeforeCUw = Math.max(0, canary.budgetCUw - canary.consumedWorkCUw);
@@ -47,10 +49,10 @@ export function getCanaryTrafficPlan(state: Readonly<GameState>, product: Produc
   const eligibleRequests = segments.reduce((sum, row) => checkedAdd(sum, row.requestedRequests), 0);
   const candidateRequests = segments.reduce((sum, row) => checkedAdd(sum, row.candidateRequests), 0);
   const sourcePaidWork = (eligibleRequests - candidateRequests) * sourceMeter.work, candidateWork = candidateRequests * candidateMeter.work;
-  const sourceMemoryMU = source.residentMU + (demand.accounts + demand.trialAccounts) * sourceMeter.sessionMemory;
+  const sourceMemoryMU = source.residentMU + nativeStoreMemory(source) + (demand.accounts + demand.trialAccounts) * sourceMeter.sessionMemory;
   // Both models may serve the same paid account. No unsupported shared-session
   // or shared-adapter memory discount is invented for the experimental arm.
-  const candidateMemoryMU = candidateRequests ? candidate.residentMU + Math.min(demand.accounts, candidateRequests) * candidateMeter.sessionMemory : 0;
+  const candidateMemoryMU = candidateRequests ? candidate.residentMU + nativeStoreMemory(candidate) + Math.min(demand.accounts, candidateRequests) * candidateMeter.sessionMemory : 0;
   const requests: WorkRequest[] = [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id,
     category: 'serving', normalizedWorkCUw: checkedAdd(sourcePaidWork, demand.trialWork), memoryMU: sourceMemoryMU,
     ...modelExecutionHints(source), priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps }];
@@ -128,9 +130,10 @@ export function canaryFulfillment(receipt: Pick<CanaryUsageReceipt, 'eligibleReq
 }
 
 export function canaryWorkloadMeasure(state: Readonly<GameState>, canary: CanaryRelease, receipt: CanaryUsageReceipt) {
-  const source = getProductWorkloadMeasure(state.slices.models.versions[canary.sourceModelId], canary.configuration.workload);
+  const product = state.slices.products.offers[canary.productId];
+  const source = getProductWorkloadMeasure(modelAtProductNativeFreshness(state, product, state.slices.models.versions[canary.sourceModelId]), canary.configuration.workload);
   if (!source || !receipt.candidate.executedRequests) return source;
-  const candidate = getProductWorkloadMeasure(state.slices.models.versions[canary.candidateModelId], canary.configuration.workload)!;
+  const candidate = getProductWorkloadMeasure(modelAtProductNativeFreshness(state, product, state.slices.models.versions[canary.candidateModelId]), canary.configuration.workload)!;
   return blendWorkloadMeasures(source, candidate, mulDiv(receipt.candidate.executedRequests, 10000, receipt.incumbent.executedRequests + receipt.candidate.executedRequests));
 }
 

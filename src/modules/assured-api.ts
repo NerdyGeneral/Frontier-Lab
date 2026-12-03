@@ -18,11 +18,12 @@ import { infrastructureRequests } from './infrastructure';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { requestMeter } from './product-models';
 import { aiSystemSessionMemory } from './ai-systems';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { activeRuntimeGuardrail, runtimeGuardrailAuditReconciles, runtimeGuardrailResearchReady } from './runtime-guardrails';
 import { measureCapturedCalibration } from './calibrated-routing';
 import { operationsSuspended } from '../core/cash-crisis';
 import { getMeasuredCharacterAudit } from './studio-character-test';
+import { nativeStoreMemory } from './studio-native-serving';
 
 export { ASSURANCE_COMMANDS };
 const records = (products: Readonly<ProductsSlice>): AssuranceContract[] => Object.values(products.assuranceContracts ?? {});
@@ -53,7 +54,7 @@ export function assuranceMeter(state: Readonly<GameState>, binding: RuntimeGuard
   return { inputTokensPerRequest: primaryMeter.inputTokens, outputTokensPerRequest: primaryMeter.outputTokens,
     internalTokensPerRequest: primaryMeter.internalTokens, workPerRequestCUw: checkedAdd(baseWork, checker.workPerRequestCUw),
     guardrailWorkPerRequestCUw: checker.workPerRequestCUw,
-    reservedMemoryMU: checkedAdd(checkedAdd(primary.residentMU, secondary?.residentMU ?? 0), checkedAdd(primaryMeter.sessionMemory,
+    reservedMemoryMU: checkedAdd(checkedAdd(primary.residentMU + nativeStoreMemory(primary), (secondary?.residentMU ?? 0) + nativeStoreMemory(secondary ?? undefined)), checkedAdd(primaryMeter.sessionMemory,
       checkedAdd(checker.memoryMU, secondary && secondary.id !== primary.id ? aiSystemSessionMemory(secondary) : 0))),
     servingHeadroomBps: RULES.servingHeadroomBps, executionHints: { ...modelExecutionHints(primary),
       ...(secondary && ['edge', 'compact', 'medium', 'large', 'frontier'].indexOf(secondary.family) > ['edge', 'compact', 'medium', 'large', 'frontier'].indexOf(primary.family) ? { modelFamily: secondary.family } : {}),
@@ -188,7 +189,7 @@ function productQualificationRejection(state: Readonly<GameState>, productId: st
   const characterReason = assuranceCharacterQualification(state, installation.binding, characterRequirements).reason;
   if (characterReason) return reject('NOT_READY', characterReason);
   for (const binding of [installation.binding.primary, ...(installation.binding.secondary ? [installation.binding.secondary] : [])]) {
-    const policy = policyReleaseRejection(state, binding.modelId); if (policy) return policy;
+    const policy = commercialReleaseRejection(state, binding.modelId); if (policy) return policy;
     if (!inheritedModelRights(state, binding.modelId, content).hosted) return reject('NOT_READY', 'Every accepted route needs inherited company-hosted use rights.');
   }
 }

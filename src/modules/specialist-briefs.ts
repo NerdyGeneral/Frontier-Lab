@@ -8,7 +8,7 @@ import { canonicalStateHash } from '../core/canonical';
 import { formatUnits } from '../core/math';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { requestMeter } from './product-models';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { BASE_BEHAVIOR } from './lab-planner';
 
 export const isSpecialistBrief = (id: string): id is SpecialistBriefId => (SPECIALIST_BRIEF_IDS as readonly string[]).includes(id);
@@ -49,7 +49,7 @@ export function isPaidBriefReport(state: Readonly<GameState>, report: Evaluation
 export function getSpecialistBriefCandidate(state: Readonly<GameState>, id: SpecialistBriefId): BriefBinding | null {
   const rule = SPECIALIST_BRIEF_RULES[id], needsAdvanced = specialistNeedsAdvancedReport(rule);
   const models = Object.values(state.slices.models.versions).filter(model => model.companyId === state.playerCompanyId && !model.scenarioStart
-    && !specialistModelRequirements(model, id) && !policyReleaseRejection(state, model.id) && inheritedModelRights(state, model.id, CONTENT).hosted)
+    && !specialistModelRequirements(model, id) && !commercialReleaseRejection(state, model.id) && inheritedModelRights(state, model.id, CONTENT).hosted)
     .sort((a, b) => specialistBriefMeter(a, id).weeklyWorkCUw - specialistBriefMeter(b, id).weeklyWorkCUw || a.residentMU - b.residentMU || a.id.localeCompare(b.id));
   for (const model of models) {
     const reports = Object.values(state.slices.models.reports).filter(report => report.modelId === model.id).sort((a, b) => a.week - b.week || a.id.localeCompare(b.id));

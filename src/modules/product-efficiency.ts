@@ -3,7 +3,7 @@ import { formatWorkPoints } from './workforce-points';
 import type { DomainResult, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, ProductOffer, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
 import type { ProductEfficiencyInstall, ProductEfficiencyKind, ProductEfficiencyView } from '../contracts/wave4-research';
 import { EFFICIENCY_RULES, PREFIX_CACHE, ROUTING } from '../content/wave4-research';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { getCompatibleComputePools, poolSupportsWorkload } from './compute-pools';
@@ -18,6 +18,7 @@ import { bindCalibratedService } from './calibrated-service';
 import { behaviorMeter, bindRoutedCharacterBehavior, executionErrorBps, hasSensitiveCharacterBehavior, segmentForProduct, sensitiveCharacterTraffic } from './product-models';
 import { effectiveStudioSkill } from './studio-quirks';
 import { operationsSuspended } from '../core/cash-crisis';
+import { modelAtProductNativeFreshness, nativeStoreMemory } from './studio-native-serving';
 
 const U = 1_000_000_000;
 export const PRODUCT_EFFICIENCY_COMMANDS = ['install_product_efficiency', 'set_product_efficiency_enabled'] as const;
@@ -32,11 +33,13 @@ export function activeEfficiency(state: Readonly<GameState>, productId: string, 
   if (method === 'routing') return product ? activeRoutingInstallation(state, product) : null;
   return installation?.status === 'active' && installation.enabled && state.slices.products.deployments[product?.deploymentId]?.modelId === installation.modelId ? installation : null;
 }
-export function routedModel(state: Readonly<GameState>, product: ProductOffer, base: ModelVersion): ModelVersion {
+export function routedModel(state: Readonly<GameState>, product: ProductOffer, primary: ModelVersion): ModelVersion {
+  const base = modelAtProductNativeFreshness(state, product, primary);
   const routing = activeEfficiency(state, product.id, 'routing');
   if (!routing?.secondaryModelId) return base;
   const resolution = resolveProductRouting(state, product);
-  const secondary = state.slices.models.versions[routing.secondaryModelId], easy = resolution.secondaryShareBps;
+  const secondaryVersion = state.slices.models.versions[routing.secondaryModelId];
+  const secondary = secondaryVersion && modelAtProductNativeFreshness(state, product, secondaryVersion), easy = resolution.secondaryShareBps;
   if (resolution.measurements && resolution.primaryMeasurements) {
     const model = bindCalibratedService({ ...base }, resolution.measurements, resolution.primaryMeasurements);
     return secondary ? bindRoutedCharacterBehavior(model, base, secondary, easy) : model;
@@ -76,7 +79,8 @@ export function cacheWarm(state: Readonly<GameState>, product: ProductOffer): bo
 export function productEfficiencyMemory(state: Readonly<GameState>, product: ProductOffer, tenants: number): number {
   const route = activeEfficiency(state, product.id, 'routing'), cache = activeEfficiency(state, product.id, 'prefix-cache');
   const primaryModelId = state.slices.products.deployments[product.deploymentId]?.modelId;
-  return (route?.secondaryModelId && route.secondaryModelId !== primaryModelId ? state.slices.models.versions[route.secondaryModelId]?.residentMU ?? 0 : 0) + (cache ? PREFIX_CACHE.memoryMU + tenants * PREFIX_CACHE.tenantMemoryMU : 0);
+  const secondary = route?.secondaryModelId && route.secondaryModelId !== primaryModelId ? state.slices.models.versions[route.secondaryModelId] : undefined;
+  return (secondary?.residentMU ?? 0) + nativeStoreMemory(secondary) + (cache ? PREFIX_CACHE.memoryMU + tenants * PREFIX_CACHE.tenantMemoryMU : 0);
 }
 /** Routed models retain separate operating state even when their request session is shared. */
 export function productRoutingStateMemory(state: Readonly<GameState>, product: ProductOffer, tenants = 1): number {
@@ -102,7 +106,7 @@ export function getProductEfficiencyView(state: Readonly<GameState>, productId: 
     routingResolution, summary: [routingSummary, cacheActive ? warm ? 'Warm tenant-scoped prefixes reduce work for the eligible reused half of input. Output, internal reasoning and token bills retain their ordinary rates.' : 'The cache is empty or invalidated. Real service must warm it before a later week can use cached input.' : 'No prefix cache is active.'].join(' ') };
 }
 function modelEligibleForProduct(state: Readonly<GameState>, model: ModelVersion, product: ProductOffer): boolean {
-  if (model.companyId !== product.companyId || !hasCapabilityEvaluation(state, model.id) || policyReleaseRejection(state, model.id)) return false;
+  if (model.companyId !== product.companyId || !hasCapabilityEvaluation(state, model.id) || commercialReleaseRejection(state, model.id)) return false;
   return product.kind === 'developer-api' ? effectiveStudioSkill(model, 'coding') >= 5000 && model.reliabilityBps >= 8000
     : product.kind === 'business-docs' ? effectiveStudioSkill(model, 'documents') >= 5500 && model.reliabilityBps >= 9000
       : effectiveStudioSkill(model, 'conversation') >= 4500 && model.reliabilityBps >= 6500;
@@ -139,11 +143,15 @@ export function validateProductEfficiency(state: Readonly<GameState>, command: G
   if (p.method !== 'routing' && (p.secondaryModelId !== undefined || p.calibration !== undefined)) return { code: 'INVALID_COMMAND', message: 'Only request routing selects a second model or calibration evidence.' };
   if (p.method === 'routing') {
     const secondary = p.secondaryModelId ? state.slices.models.versions[p.secondaryModelId] : undefined;
-    if (secondary) { const policyRejection = policyReleaseRejection(state, secondary.id); if (policyRejection) return policyRejection; }
+    if (secondary) { const policyRejection = commercialReleaseRejection(state, secondary.id); if (policyRejection) return policyRejection; }
     if (!secondary || secondary.id === primary.id || secondary.architecture !== primary.architecture || !modelEligibleForProduct(state, secondary, product) || !inheritedModelRights(state, secondary.id, content).hosted) return { code: 'NOT_READY', message: 'Choose a different evaluated, commercially eligible model with the same architecture for the easy-request route.' };
     const scale = (model: ModelVersion) => (FAMILY_SERVING_MULTIPLIER[model.family]) * modelWorkBps(model);
     if (scale(secondary) >= scale(primary)) return { code: 'NO_IMPROVEMENT', message: 'The easy-request model must use less serving work than the main model.' };
-    if (!getCompatibleComputePools(state, command.companyId, modelExecutionHints(primary), content).some(pool => poolSupportsWorkload(pool, modelExecutionHints(secondary)) && pool.memoryMU >= primary.residentMU + secondary.residentMU)) return { code: 'MISSING_MEMORY', message: 'Keep a connected inference-compatible pool with room for both resident model versions; sparse routes also require fast fabric.' };
+    const storeMemory = nativeStoreMemory(primary) + nativeStoreMemory(secondary);
+    const residentMU = primary.residentMU + secondary.residentMU + storeMemory;
+    if (!getCompatibleComputePools(state, command.companyId, modelExecutionHints(primary), content).some(pool => poolSupportsWorkload(pool, modelExecutionHints(secondary)) && pool.memoryMU >= residentMU)) return { code: 'MISSING_MEMORY', message: storeMemory
+      ? 'Keep a connected inference-compatible pool with room for both model versions and their retrieval stores.'
+      : 'Keep a connected inference-compatible pool with room for both resident model versions; sparse routes also require fast fabric.' };
     if (p.calibration) {
       if (!(state.slices.research.completedByCompany[command.companyId] ?? []).includes(CALIBRATED_ROUTING_RESEARCH)) return { code: 'NOT_READY', message: 'Complete Evidence-calibrated routing (R8B) before installing a measured routing policy.' };
       const preview = previewCalibratedRouting(state, product.id, secondary.id, p.calibration);

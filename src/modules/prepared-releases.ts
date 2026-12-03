@@ -5,6 +5,7 @@ import { PREPARED_RELEASE_RULES as RULES } from '../content/wave9-releases';
 import { checkedAdd } from '../core/math';
 import { modelExecutionHints } from './model-runtime';
 import { getQualifiedReleaseRehearsal, releaseCandidateReason, releaseConfigurationFingerprint } from './release-rehearsals';
+import { nativeStoreMemory } from './studio-native-serving';
 
 export const PREPARED_RELEASE_COMMANDS = ['start_prepared_release', 'set_prepared_release_paused', 'discard_prepared_release', 'promote_prepared_release', 'start_release_rollback'] as const;
 const pendingStatuses = ['preparing', 'ready', 'scheduled'];
@@ -49,7 +50,7 @@ function pendingInstallation(state: Readonly<GameState>, productId: string): boo
 
 export function releasePreparationMemory(state: Readonly<GameState>, productId: string, modelId: string): number {
   const product = state.slices.products.offers[productId], model = state.slices.models.versions[modelId];
-  return checkedAdd(model.residentMU, product.features?.extendedContext ? RULES.longSessionMemory : RULES.normalSessionMemory);
+  return checkedAdd(model.residentMU + nativeStoreMemory(model), product.features?.extendedContext ? RULES.longSessionMemory : RULES.normalSessionMemory);
 }
 
 function sourceReason(state: Readonly<GameState>, release: PreparedRelease, rollback: boolean, content: GameContent): Rejection | undefined {

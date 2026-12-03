@@ -1,5 +1,6 @@
 import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariffs';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
+import { nativeStoreMemory } from './studio-native-serving';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES } from '../content/wave2-market';
 import { RELEASE_REHEARSAL_RULES as RULES } from '../content/wave9-rehearsals';
@@ -64,7 +65,7 @@ export function rehearsalCapabilityReport(state: Readonly<GameState>, modelId: s
 
 /** Normal product gates are repeated for the exact candidate; a rehearsal cannot confer release rights. */
 export function releaseCandidateReason(state: Readonly<GameState>, companyId: string, productId: string, candidateId: string, content: GameContent = CONTENT): Rejection | undefined {
-  const policyRejection = policyReleaseRejection(state, candidateId); if (policyRejection) return policyRejection;
+  const policyRejection = commercialReleaseRejection(state, candidateId); if (policyRejection) return policyRejection;
   const company = state.slices.company.companies[companyId], product = state.slices.products.offers[productId];
   if (!company) return reject('UNKNOWN_COMPANY', 'This company does not exist.');
   if (operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
@@ -76,7 +77,7 @@ export function releaseCandidateReason(state: Readonly<GameState>, companyId: st
   if (!candidate || candidate.companyId !== companyId || !eligibleModel(state, candidateId, companyId, product.kind)
     || !rehearsalCapabilityReport(state, candidateId)) return reject('NOT_READY', 'Evaluate this exact candidate on a held-out capability suite and meet this product’s release thresholds first.');
   if (!inheritedModelRights(state, candidateId, content).hosted) return reject('NOT_READY', 'This candidate’s training evidence does not permit hosted commercial use.');
-  const memory = checkedAdd(candidate.residentMU, requestMeter(candidate, product.features ?? DEFAULT_FEATURES).sessionMemory);
+  const memory = checkedAdd(candidate.residentMU + nativeStoreMemory(candidate), requestMeter(candidate, product.features ?? DEFAULT_FEATURES).sessionMemory);
   if (!getCompatibleComputePools(state, companyId, modelExecutionHints(candidate), content).some(pool => pool.memoryMU >= memory)) {
     return reject('MISSING_MEMORY', 'Provide an inference-compatible connected pool for the candidate’s full resident model and session workspace. Sparse models require fast fabric.');
   }
@@ -147,7 +148,7 @@ export function validateReleaseRehearsalCommand(state: Readonly<GameState>, comm
     const product = state.slices.products.offers[p.productId], deployment = state.slices.products.deployments[product.deploymentId];
     const source = state.slices.models.versions[deployment.modelId];
     if (!rehearsalCapabilityReport(state, source.id) || !inheritedModelRights(state, source.id, content).hosted) return reject('NOT_READY', 'The current model also needs its own held-out capability report and hosted rights.');
-    const sourceMemory = source.residentMU + requestMeter(source, product.features ?? DEFAULT_FEATURES).sessionMemory;
+    const sourceMemory = source.residentMU + nativeStoreMemory(source) + requestMeter(source, product.features ?? DEFAULT_FEATURES).sessionMemory;
     if (!getCompatibleComputePools(state, command.companyId, modelExecutionHints(source), content).some(pool => pool.memoryMU >= sourceMemory)) return reject('MISSING_MEMORY', 'Provide a connected pool for the current model’s separate rehearsal copy and session workspace.');
     if (records(state.slices.products).some(item => item.productId === product.id && (item.status !== 'complete'
       || (item.candidateModelId === p.candidateModelId && currentBinding(state, item))))
@@ -184,7 +185,7 @@ function newArm(state: Readonly<GameState>, modelId: string, configuration: Rele
   const model = state.slices.models.versions[modelId], meter = requestMeter(model, configuration.features);
   return { modelId, modelFingerprint: releaseModelFingerprint(model), capabilityReportId: rehearsalCapabilityReport(state, modelId)!.id,
     requiredWork: checkedInteger(meter.work * RULES.cases * RULES.exchangesPerCase), completedWork: 0,
-    memoryMU: checkedAdd(model.residentMU, meter.sessionMemory), physicalWork: 0, workReceipts: {}, latestGrant: null, outcomes: null };
+    memoryMU: checkedAdd(model.residentMU + nativeStoreMemory(model), meter.sessionMemory), physicalWork: 0, workReceipts: {}, latestGrant: null, outcomes: null };
 }
 
 export function applyReleaseRehearsalCommand(state: Readonly<GameState>, command: GameCommand, _content: GameContent = CONTENT): DomainResult {

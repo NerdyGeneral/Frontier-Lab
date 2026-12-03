@@ -15,9 +15,10 @@ import { reservedCash } from '../core/selectors';
 import { applyBusinessCommand, outsideBusinessOrganizations } from './business';
 import { availableFoundrySlots } from './hardware-sales';
 import { inheritedModelRights, modelWorkBps } from './model-runtime';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { getEvaluatedReleaseIdentity } from './release-identity';
 import { operationsSuspended } from '../core/cash-crisis';
+import { nativeStoreMemory } from './studio-native-serving';
 
 export { PRIVATE_APPLIANCE_COMMANDS } from '../content/wave27-appliance';
 export const privateApplianceOrderId = () => 'private-appliance:' + BUYER.id;
@@ -42,7 +43,7 @@ function modelReasons(state: Readonly<GameState>, modelId: string, companyId: st
   if (model.architecture !== BUYER.architecture || !(RULES.supportedFamilies as readonly string[]).includes(model.family)) reasons.push('This configuration supports a dense compact or medium model.');
   if (model.capabilityBps.documents < BUYER.minimumScoreBps || model.reliabilityBps < BUYER.minimumReliabilityBps) reasons.push(`Cedar Records requires documents ${BUYER.minimumScoreBps / 100} and reliability ${BUYER.minimumReliabilityBps / 100}.`);
   if (!inheritedModelRights(state, modelId, content).weights) reasons.push('Weight distribution rights are required throughout this model’s training lineage.');
-  const policy = policyReleaseRejection(state, modelId);
+  const policy = commercialReleaseRejection(state, modelId);
   if (policy) reasons.push(policy.message);
   else if (!getEvaluatedReleaseIdentity(state, modelId, content)) reasons.push('Complete a paid capability evaluation of this exact model and runtime before offering it.');
   return reasons;
@@ -69,7 +70,7 @@ export function privateApplianceConfiguration(state: Readonly<GameState>, option
   return { release: structuredClone(release), designId: design.id, designFingerprint: privateApplianceDesignFingerprint(design), foundry: options.foundry, racks: BUYER.racks,
     attemptedCU: terms.attemptedCU, usableCU: terms.usableCU, memoryMU: mulDiv(terms.usableCU, hardware.memoryMUPerCU, U), yieldBps: terms.yieldBps,
     weeklyWorkCUw: BUYER.weeklyRequests * workPerRequest, weeklyCapacityCUw: mulDiv(terms.usableCU, hardware.servingBps, 10_000),
-    requiredMemoryMU: checkedAdd(model.residentMU, RULES.sessionMemoryMU), leadWeeks: terms.leadWeeks, fabricationCostCents: terms.costCents };
+    requiredMemoryMU: checkedAdd(model.residentMU + nativeStoreMemory(model), RULES.sessionMemoryMU), leadWeeks: terms.leadWeeks, fabricationCostCents: terms.costCents };
 }
 
 function configurationReasons(configuration: PrivateApplianceConfiguration): string[] {

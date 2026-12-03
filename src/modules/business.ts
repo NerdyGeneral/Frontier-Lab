@@ -10,9 +10,10 @@ import { inheritedModelRights, modelExecutionHints, modelWorkBps } from './model
 import type { BusinessAdmissionContext, BusinessConductRule, BusinessCustomerDefinition, BusinessView, CommercialContract, CommercialInvoice, CommercialServiceTerms, CommercialUsage, RetrievalEvidence, RetrievalInstallation } from '../contracts/wave3-commerce';
 import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { getMeasuredCharacterAudit } from './studio-character-test';
 import { effectiveStudioSkill } from './studio-quirks';
+import { modelAtNativeFreshness, nativeStoreMemory } from './studio-native-serving';
 import { BUSINESS_BY_ID, BUSINESS_CUSTOMERS, COMMERCE_COMMANDS, COMMERCE_RULES as RULES } from '../content/wave3-commerce';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
@@ -156,9 +157,9 @@ function newContract(state: Readonly<GameState>, command: GameCommand, content: 
     termWeeksServed: 0, termServiceBpsTotal: 0, breachWeeks: 0, endedWeek: null, lastBottleneck: 'Delivery of the fixed model and its integration needs Design points.',
     evidence, rights: getModelCommerceRights(state, model.id, content), weeklyPriceCents, conductPremium, ...(workload ? { workload } : {}),
     weeklyRequests: hosted ? customer.weeklyRequests : 0, reservedWorkCUw: hosted ? customer.weeklyRequests * work : 0,
-    reservedMemoryMU: hosted ? checkedAdd(model.residentMU, checkedAdd(evidence!.indexMemoryMU, checkedAdd(RULES.privateSessionMemoryMU, aiSystemSessionMemory(model)))) : 0,
+    reservedMemoryMU: hosted ? checkedAdd(model.residentMU + nativeStoreMemory(model), checkedAdd(evidence!.indexMemoryMU, checkedAdd(RULES.privateSessionMemoryMU, aiSystemSessionMemory(model)))) : 0,
     servingHeadroomBps: hosted ? RULES.servingHeadroomBps : 0, inputTokensPerRequest: input, outputTokensPerRequest: output, workPerRequestCUw: work,
-    dataStaffPerWeek: hosted ? RULES.retrievalDataStaffPerOrganization : 0, supportStaffPerWeek: RULES.supportStaffPerOrganization,
+    dataStaffPerWeek: hosted ? RULES.retrievalDataStaffPerOrganization + (model.modelDesign?.studio.retrievalNative?.upkeepStaff ?? 0) : 0, supportStaffPerWeek: RULES.supportStaffPerOrganization,
     lifetimeBilledCents: previous?.companyId === command.companyId ? previous.lifetimeBilledCents : 0,
     lifetimeCreditsCents: previous?.companyId === command.companyId ? previous.lifetimeCreditsCents : 0, lastUsage: null };
 }
@@ -210,7 +211,7 @@ export function validateBusinessCommand(state: Readonly<GameState>, command: Gam
   const model = state.slices.models.versions[p.modelId];
   if (!model || model.companyId !== command.companyId || !modelHasCommercialEvaluation(state, model.id)
     || effectiveStudioSkill(model, customer.domain) < customer.minimumScoreBps || model.reliabilityBps < customer.minimumReliabilityBps) return rejection('NOT_READY', `${customer.name} needs an owned evaluated ${customer.domain} score of ${customer.minimumScoreBps / 100} and reliability of ${customer.minimumReliabilityBps / 100}.`);
-  const policyRejection = policyReleaseRejection(state, model.id); if (policyRejection) return policyRejection;
+  const policyRejection = commercialReleaseRejection(state, model.id); if (policyRejection) return policyRejection;
   if (p.workload) {
     const measured = getProductWorkloadMeasure(model, createProductWorkloadReceipt(p.workload, command.issuedForWeek))!;
     if (measured.fitBps < 10000) return rejection('NOT_READY', productWorkloadExplanation(measured) + ' Meet the operating promise before signing its premium contract.');
@@ -362,9 +363,10 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
     const grant = hosted ? ctx.resources.computeGrants.find(grant => grant.requestId === requestId) : undefined;
     const executed = grant?.hardwareEffectiveCUw ?? 0, dataGranted = staff(requestId, 'data'), supportGranted = staff(requestId, 'commercial');
     const fulfillment = hosted ? proportion(executed, contract.reservedWorkCUw) : 10000, freshness = proportion(dataGranted, contract.dataStaffPerWeek);
-    const workload = getProductWorkloadMeasure(state.slices.models.versions[contract.modelId], contract.workload);
+    const model = modelAtNativeFreshness(state.slices.models.versions[contract.modelId], freshness);
+    const workload = getProductWorkloadMeasure(model, contract.workload);
     const service = Math.min(fulfillment, freshness, proportion(supportGranted, contract.supportStaffPerWeek), workload?.fitBps ?? 10000);
-    const model = state.slices.models.versions[contract.modelId], bonus = hosted ? mulDiv(contract.evidence!.documentBonusBps, freshness, 10000) : 0;
+    const bonus = hosted ? mulDiv(contract.evidence!.documentBonusBps, freshness, 10000) : 0;
     const score = Math.min(9500, mulDiv(effectiveStudioSkill(model, 'documents'), 8000, 10000) + mulDiv(effectiveStudioSkill(model, 'conversation'), 2000, 10000) + bonus);
     const probability = (difficulty: number) => mulDiv(Math.max(500, Math.min(9800, 5000 + score - difficulty)), model.reliabilityBps, 10000);
     const error = hosted ? workloadErrorBps(10000 - mulDiv(probability(0), 7000, 10000) - mulDiv(probability(2000), 3000, 10000), workload) : null;

@@ -5,7 +5,7 @@ import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, b
 export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentForProduct, behaviorMeter } from './product-models';
 import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate } from './compute-pools';
 import { checkedAdd, mulDiv } from '../core/math';
@@ -27,14 +27,16 @@ import { resolveProductRouting } from './calibrated-routing';
 import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT, PRODUCT_WORKLOADS } from '../content/product-workloads';
 import { activePortfolio, blendWorkloadMeasures, createProductWorkloadReceipt, getProductWorkloadMeasure, isProductWorkloadId, productPortfolioShapeRejection, productRetirementObligationReason, validProductName, workloadErrorBps } from './product-workloads';
 import { operationsSuspended } from '../core/cash-crisis';
+import { captureNativeProductStores, modelAtProductNativeFreshness, nativeProductStoreRequests, nativeStoreMemory } from './studio-native-serving';
 
 export function featureConfig(product: ProductOffer): ProductFeatures { return product.features ?? { ...DEFAULT_FEATURES }; }
 export function productWorkloadMeasure(state: Readonly<GameState>, product: ProductOffer) {
   const primary = state.slices.models.versions[state.slices.products.deployments[product.deploymentId].modelId];
-  const measured = getProductWorkloadMeasure(primary, product.workload);
+  const measured = getProductWorkloadMeasure(modelAtProductNativeFreshness(state, product, primary), product.workload);
   const route = activeEfficiency(state, product.id, 'routing');
   if (!measured || !route?.secondaryModelId || route.secondaryModelId === primary.id) return measured;
-  return blendWorkloadMeasures(measured, getProductWorkloadMeasure(state.slices.models.versions[route.secondaryModelId], product.workload)!, resolveProductRouting(state, product).secondaryShareBps);
+  const alternate = modelAtProductNativeFreshness(state, product, state.slices.models.versions[route.secondaryModelId]);
+  return blendWorkloadMeasures(measured, getProductWorkloadMeasure(alternate, product.workload)!, resolveProductRouting(state, product).secondaryShareBps);
 }
 export function productRequestMeter(state: Readonly<GameState>, product: ProductOffer, model: ModelVersion, retainedInput = 0) {
   const retrieval = getProductRetrieval(state, product.id);
@@ -123,7 +125,8 @@ export function productDemand(state: Readonly<GameState>, product: ProductOffer,
   if (profile) for (const row of segments) row.requestedWork = row.requestedExchanges * paidMeter.work;
   const paidWork = segments.reduce((n, row) => checkedAdd(n, row.requestedWork), 0);
   const trialWork = trials.reduce((sum, t) => checkedAdd(sum, t.requiredWork - t.workCompleted), 0);
-  const memory = checkedAdd(checkedAdd(checkedAdd(model.residentMU, (accounts + trialAccounts) * meter.sessionMemory), retrieval?.evidence.indexMemoryMU ?? 0), checkedAdd(productEfficiencyMemory(state, product, accounts + trialAccounts), runtimeGuardrailMemory(state, product.id)));
+  const modelMemory = checkedAdd(model.residentMU, nativeStoreMemory(primaryModel));
+  const memory = checkedAdd(checkedAdd(checkedAdd(modelMemory, (accounts + trialAccounts) * meter.sessionMemory), retrieval?.evidence.indexMemoryMU ?? 0), checkedAdd(productEfficiencyMemory(state, product, accounts + trialAccounts), runtimeGuardrailMemory(state, product.id)));
   return { contract, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory), segments, retrieval, documentBonusBps, workload };
 }
 export function standardServingRequests(state: Readonly<GameState>, content: GameContent, week: number): WorkRequest[] {
@@ -202,12 +205,15 @@ export function createProductsModule(content: GameContent): DomainModule {
           }
           if (termsError(p.priceCents, p.allowance, kind) || (p.features && featureError(p.features))) return { code: 'INVALID_COMMAND', message: 'Check the price, allowance, and product options.' };
         }
-        const policyRejection = policyReleaseRejection(state, p.modelId); if (policyRejection) return policyRejection;
+        const policyRejection = commercialReleaseRejection(state, p.modelId); if (policyRejection) return policyRejection;
         if (!eligibleModel(state, p.modelId, command.companyId, kind)) return { code: 'NOT_READY', message: kind === 'developer-api' ? 'The API needs an evaluated coding score of 50 and reliability of 80.' : kind === 'business-docs' ? 'Business Documents requires R6 Retrieval Systems and evaluated documents 55 / reliability 90.' : 'Basic Chat needs an evaluated conversation score of 45 and reliability of 65.' };
         const model = state.slices.models.versions[p.modelId];
         if (!inheritedModelRights(state, model.id, content).hosted) return { code: 'NOT_READY', message: 'The training evidence does not permit hosted commercial use.' };
         const contextReason = (p.kind === 'deploy_product' ? p.features : offer?.features)?.extendedContext ? extendedContextRejection(model) : undefined; if (contextReason) return { code: 'NOT_READY', message: contextReason };
-        if (!getCompatibleComputePools(state, command.companyId, modelExecutionHints(model), content).some(pool => pool.memoryMU >= model.residentMU)) return { code: 'MISSING_MEMORY', message: 'Provide an inference-compatible connected pool large enough to host this model. Sparse models also require fast fabric.' };
+        const storeMemory = nativeStoreMemory(model);
+        if (!getCompatibleComputePools(state, command.companyId, modelExecutionHints(model), content).some(pool => pool.memoryMU >= model.residentMU + storeMemory)) return { code: 'MISSING_MEMORY', message: storeMemory
+          ? 'Provide an inference-compatible connected pool with room for this model and its native retrieval store.'
+          : 'Provide an inference-compatible connected pool large enough to host this model. Sparse models also require fast fabric.' };
       } else if (p.kind === 'set_product_terms' || p.kind === 'set_product_paused' || p.kind === 'set_product_features') {
         const offer = state.slices.products.offers[p.productId];
         if (!offer || offer.companyId !== command.companyId) return { code: 'INVALID_COMMAND', message: 'Choose a product belonging to this company.' };
@@ -305,11 +311,12 @@ export function createProductsModule(content: GameContent): DomainModule {
         const reservingState = { ...state, slices: { ...state.slices, products: reservingProducts } };
         const workRequests: WorkRequest[] = [...businessRequests(reservingState, ctx.week), ...productEfficiencyRequests(reservingState), ...releaseRehearsalRequests(reservingState, content), ...preparedReleaseRequests(reservingState, content), ...runtimeGuardrailRequests(reservingState), ...assuranceRequests(reservingState, ctx.week), ...batchRequests(reservingState, ctx.week)];
         for (const d of Object.values(state.slices.products.deployments)) if (d.status === 'building') workRequests.push({ id: 'deploy-work:' + d.id, companyId: d.companyId, taskId: d.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(RESOURCE_SCALE, d.requiredStaff - d.completedStaff) }] });
-        workRequests.push(...standardServingRequests(reservingState, content, ctx.week));
+        workRequests.push(...nativeProductStoreRequests(reservingState, ctx.week), ...standardServingRequests(reservingState, content, ctx.week));
         return { ...commercial, workRequests };
       },
       execute(state, ctx) {
         const products = businessExecute(state, ctx).updates!.products!;
+        products.studioNativeStores = captureNativeProductStores(state, ctx);
         advanceProductEfficiency(products, ctx);
         advanceReleaseRehearsals(state, ctx, products);
         advancePreparedReleases(products, ctx);

@@ -5,7 +5,7 @@ import { mulDiv } from '../core/math';
 import { BASE_BEHAVIOR } from './lab-planner';
 import { modelWorkBps } from './model-runtime';
 import { isCapabilitySuite } from './evaluation-classification';
-import { policyReleaseRejection } from './policy-holdouts';
+import { commercialReleaseRejection } from './commercial-models';
 import { aiSystemSessionMemory } from './ai-systems';
 import { calibratedServiceMeasurement } from './calibrated-service';
 import { CONTEXT_FEATURE_RULES } from '../content/training-studio-architecture';
@@ -91,7 +91,7 @@ export function behaviorMeter(model: ModelVersion, technicalErrorBps: number, se
 
 export function eligibleModel(state: Readonly<GameState>, modelId: string, companyId: string, kind: ProductKind) {
   const model = state.slices.models.versions[modelId];
-  if (!model || model.companyId !== companyId || policyReleaseRejection(state, model.id)) return false;
+  if (!model || model.companyId !== companyId || commercialReleaseRejection(state, model.id)) return false;
   const reports = Object.values(state.slices.models.reports).filter(r => r.modelId === model.id && r.companyId === companyId && isCapabilitySuite(r.suiteId));
   if (!reports.length) return false;
   if (kind === 'developer-api') return effectiveStudioSkill(model, 'coding') >= 5000 && model.reliabilityBps >= 8000;

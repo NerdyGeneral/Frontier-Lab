@@ -5,7 +5,7 @@ import type { CommandPayload, EvaluationReport, GameState, TrainingRun } from '.
 import { evaluationSuite } from '../modules/lab-evaluation';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { eligibleModel } from '../modules/product-models';
-import { policyReleaseRejection } from '../modules/policy-holdouts';
+import { commercialReleaseRejection } from '../modules/commercial-models';
 import type { StudioProject } from './studio';
 import { modelScoreHighlights } from './model-score-highlights';
 import { getModelDevelopmentRows } from '../modules/model-development';
@@ -204,7 +204,7 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
       detail: `${model.name} passed its skill test. Open Basic Chat to review the serving model and release requirements.`,
       candidateId: model.id, reportId: report.id, primary: { label: 'Open existing Basic Chat', action: { kind: 'product' } } };
     const eligible = eligibleModel(game, model.id, owner, 'basic-chat');
-    const policyReason = policyReleaseRejection(game, model.id)?.message;
+    const policyReason = commercialReleaseRejection(game, model.id)?.message;
     return { stage: 'launch', status: eligible ? 'ready' : 'blocked', title: eligible ? `${model.name} passed the Basic Chat skill requirements` : 'Check what this model needs to launch',
       detail: eligible ? ['Set a price and chat allowance, then check the launch costs.', firstTrialCapacity()?.detail].filter(Boolean).join(' ')
         : policyReason ?? 'This model is not ready for Basic Chat yet. Open the launch menu to see what it needs.',
