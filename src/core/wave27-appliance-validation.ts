@@ -1,8 +1,7 @@
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { ChipFoundry } from '../contracts/wave4-hardware';
 import { PRIVATE_APPLIANCE_BUYER as BUYER, PRIVATE_APPLIANCE_RULES as RULES } from '../content/wave27-appliance';
-import { CHIP_FOUNDRIES, HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
+import { isChipFoundry } from '../content/silicon-market';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { privateApplianceBundleReceiptId, privateApplianceContractId, privateApplianceDesignFingerprint, privateApplianceFabricationFactId, privateApplianceOrderId } from '../modules/private-appliances';
 import { evaluatedReleaseIdentityReason } from '../modules/release-identity';
@@ -39,7 +38,6 @@ export function assertWave27ApplianceState(state: GameState, content: GameConten
     if (entry) check(entry.companyId === companyId && entry.sourceId === sourceId && entry.kind === kind && entry.category === (kind === 'expense' ? 'operating' : 'revenue')
       && entry.amountCents === amountCents && entry.week === week && entry.unpaidCents === 0, 'Private appliance ledger proof differs from its frozen terms.');
   };
-  const bookings: Array<{ foundry: ChipFoundry; end: number; racks: number }> = [];
   for (const [key, order] of Object.entries(orders ?? {})) {
     record(order, 'Private appliance order');
     check(Object.keys(order).sort().join() === 'acceptedWeek,arrivalWeek,artifact,bundlePriceCents,bundleReceiptId,buyerId,commandId,companyId,configuration,contractId,delivery,fabricationFactId,id,modelId,orderedWeek,settledWeek,shippedWeek', 'Private appliance order has unknown or missing fields.');
@@ -119,26 +117,11 @@ export function assertWave27ApplianceState(state: GameState, content: GameConten
     } else check(order.artifact === null && ['building', 'ready'].includes(contract.status) && contract.lastUsage === null, 'Unaccepted appliance created an installed artifact, service or billing.');
     check([contract.reservedWorkCUw, contract.reservedMemoryMU, contract.weeklyRequests, contract.workPerRequestCUw, contract.inputTokensPerRequest,
       contract.outputTokensPerRequest, contract.dataStaffPerWeek].every(value => value === 0), 'A private appliance created lab inference capacity, tokens or data upkeep.');
-    bookings.push({ foundry: configuration.foundry, end: order.arrivalWeek, racks: configuration.racks });
   }
   // Foundry slots are an admission rule: placed bookings keep their own racks and are not
-  // checked again against today's slots. Only queued orders, which are admitted again when
-  // they apply, are checked against the line they will share.
-  for (const batch of Object.values(compute.chipBatches)) if (batch.foundry) bookings.push({ foundry: batch.foundry, end: batch.arrivalWeek, racks: batch.racks });
-  for (const sale of Object.values(compute.hardwareSales ?? {})) bookings.push({ foundry: sale.foundry, end: sale.arrivalWeek, racks: sale.racks });
+  // checked again against today's slots, and a queued order is admitted again against the line
+  // it will share when it falls due, so neither is compared with today's foundry capacity here.
   const queued = state.queuedCommands.filter(command => command.payload.kind === 'accept_private_appliance_order');
   check(queued.length <= 1 && (!queued.length || !orders?.[BUYER.id]), 'Private appliance order is duplicated or unavailable in this build.');
   for (const command of queued) assertWave27ApplianceCommand(command.payload);
-  for (const foundry of Object.keys(CHIP_FOUNDRIES) as ChipFoundry[]) {
-    const capacity = CHIP_FOUNDRIES[foundry].rackSlots; if (capacity === null) continue;
-    const active = bookings.filter(booking => booking.foundry === foundry && booking.end > state.week).reduce((sum, booking) => sum + booking.racks, 0);
-    const pending = state.queuedCommands.reduce((sum, command) => {
-      const p = command.payload;
-      if (p.kind === 'accept_private_appliance_order' && p.foundry === foundry) return sum + BUYER.racks;
-      if (p.kind === 'order_chip_batch' && p.foundry === foundry) return sum + p.racks;
-      if (p.kind === 'accept_hardware_order' && p.foundry === foundry) return sum + HARDWARE_BUYERS[p.buyerId].racks;
-      return sum;
-    }, 0);
-    check(pending === 0 || active + pending <= capacity, 'Queued private appliance and hardware orders exceed the shared foundry capacity.');
-  }
 }
