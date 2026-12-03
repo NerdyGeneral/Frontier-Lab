@@ -20,6 +20,7 @@ import { createComputeModule } from '../src/modules/compute';
 import { createLabModule } from '../src/modules/lab';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
+import { SYSTEMS_BRIEFS } from '../src/content/systems-briefs';
 
 const modules = [createCompanyModule(CONTENT), createComputeModule(CONTENT), createLabModule(CONTENT)];
 function step(state: GameState): GameState {
@@ -559,4 +560,46 @@ test('planning pins customer terms and exposes missing capacity and acceptance-w
   const unavailable = developmentFeasibility(game, chosen, CONTENT);
   assert.equal(unavailable.nominalWeeks, null); assert.equal(unavailable.operatingHighCents, null);
   assert.ok(unavailable.issues.some(issue => /no assigned staff or compute/.test(issue)));
+});
+
+test('a plan keeps the stage fees it paid and its pinned customer terms when prices and the brief table change', () => {
+  let game = initial(); const chosen = spec(game); game = finish(start(game, chosen));
+  const preparation = plan(game).steps.find(item => item.payload.kind === 'prepare_data')!;
+  assert.ok(preparation.feeCents > 0, 'the plan paid a preparation fee');
+  // Dearer preparation: the paid stage keeps its fee, and a new plan is quoted the new price.
+  const dearer = { ...CONTENT, preparation: { ...CONTENT.preparation, feeCents: CONTENT.preparation.feeCents * 3 } };
+  assert.deepEqual(validateState(game, dearer), [], 'a paid stage fee is history, not today\'s price');
+  const fresh = initial();
+  assert.ok(developmentQuote(fresh, chosen, dearer).totalFeeCents > developmentQuote(fresh, chosen, CONTENT).totalFeeCents);
+  // A pinned customer objective keeps the offer terms the player saw.
+  let pinnedGame = initial(true);
+  pinnedGame.slices.compute.fleets[pinnedGame.playerCompanyId].allocation = { serving: 0, development: 14 * U, research: 2 * U };
+  pinnedGame = queue(pinnedGame, { kind: 'start_research', researchId: 'R1' }, 'pinned-research');
+  for (let i = 0; i < 20 && !hasResearch(pinnedGame, pinnedGame.playerCompanyId, 'R1'); i++) {
+    const result = advanceWeek(pinnedGame, CONTENT, [...modules, createResearchModule(CONTENT)]); assert.ok(result.accepted, result.reason?.message); pinnedGame = result.state;
+  }
+  const objective = pinDevelopmentGoal(pinnedGame, { kind: 'renewable-brief', id: 'bounded-memory' });
+  if (objective?.kind !== 'renewable-brief') throw new Error('Expected pinned customer terms.');
+  pinnedGame = step(queue(pinnedGame, { kind: 'start_development_plan', ...spec(pinnedGame), objective }, 'pinned'));
+  const pinnedPlan = (state: GameState) => state.slices.models.developmentPlans!['development-pinned'];
+  assert.deepEqual(pinnedPlan(pinnedGame).objective, objective);
+  const definition = SYSTEMS_BRIEFS.find(item => item.id === 'bounded-memory')! as { feeCents: number; requestsPerWeek: number }, saved = { ...definition };
+  try {
+    definition.feeCents += 50_000; definition.requestsPerWeek += 1000;
+    assert.deepEqual(validateState(pinnedGame), [], 'pinned terms are history, not today\'s table');
+    const repinned = pinDevelopmentGoal(pinnedGame, { kind: 'renewable-brief', id: 'bounded-memory' });
+    assert.ok(repinned?.kind === 'renewable-brief' && repinned.terms.feeCents > objective.terms.feeCents, 'a new pin uses the new table');
+    pinnedGame = step(pinnedGame);
+    assert.deepEqual(pinnedPlan(pinnedGame).objective, objective);
+  } finally { Object.assign(definition, saved); }
+  // Shape and bounds of pinned terms, and their link to the authorization proof, are still enforced.
+  for (const mutate of [
+    (terms: Record<string, unknown>) => { terms.reliabilityBps = 10001; },
+    (terms: Record<string, unknown>) => { terms.qualifyingWeeks = 0; },
+    (terms: Record<string, unknown>) => { (terms.feeCents as number)++; },
+  ]) {
+    const forged = structuredClone(pinnedGame), pin = pinnedPlan(forged).objective!;
+    if (pin.kind !== 'renewable-brief') throw new Error('Expected pinned customer terms.');
+    mutate(pin.terms as unknown as Record<string, unknown>); assert.throws(() => assertDevelopmentPlansState(forged));
+  }
 });

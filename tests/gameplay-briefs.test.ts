@@ -2,16 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { DEFAULT_MODEL_CUSTOMIZATION } from '../src/content/model-customization';
-import { CUSTOMER_BRIEFS } from '../src/content/customer-briefs';
-import { SPECIALIST_BRIEF_IDS, type SpecialistBriefId } from '../src/contracts/customer-briefs';
+import { CUSTOMER_BRIEFS, SPECIALIST_BRIEF_RULES } from '../src/content/customer-briefs';
+import { SPECIALIST_BRIEF_IDS, type CustomerBrief, type SpecialistBriefId } from '../src/contracts/customer-briefs';
 import type { ModelDesignSpec } from '../src/contracts/model-design';
 import type { ModelCustomization } from '../src/contracts/model-customization';
 import { RESOURCE_SCALE as U, type GameState } from '../src/contracts/types';
 import { previewCommand, validateState } from '../src/core/engine';
 import { serializeState, deserializeState } from '../src/core/snapshot';
+import { canonicalStateHash } from '../src/core/canonical';
+import { backfillAlpha5Briefs } from '../src/core/migrations-alpha5-briefs';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { briefPaymentId } from '../src/modules/customer-briefs';
-import { getSpecialistBriefCandidate, specialistBriefMeter, specialistBriefProofId, specialistModelRequirements } from '../src/modules/specialist-briefs';
+import { getSpecialistBriefCandidate, specialistBriefMeter, specialistBriefProofId, specialistBriefWorkRequest, specialistModelRequirements } from '../src/modules/specialist-briefs';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
 import { withLegacyStudioFields } from '../src/modules/studio-architecture';
@@ -107,4 +109,49 @@ test('specialist limits distinguish memory, serving work, advanced evidence and 
   for (const [id, report] of Object.entries(noEvidence.slices.models.reports)) if (report.suiteId === 'advanced-capabilities-1') delete noEvidence.slices.models.reports[id];
   assert.equal(getSpecialistBriefCandidate(noEvidence, 'visual-documents'), null);
   assert.equal(getSpecialistBriefCandidate(noEvidence, 'long-context-review'), null);
+});
+
+test('a signed specialist brief keeps its requirements, client workload and proofs when the specialist rules change', () => {
+  const run = new NaturalBusinessCampaign(ready().state, 'specialist-history');
+  run.queue({ kind: 'accept_customer_brief', briefId: 'compact-efficiency' }); run.step();
+  const signed = structuredClone(run.state.slices.campaign.customerBriefs!['compact-efficiency']!);
+  assert.equal(signed.status, 'active'); assert.equal(signed.qualifyingWeeks, 1);
+  assert.deepEqual(signed.specialist!.requirements, SPECIALIST_BRIEF_RULES['compact-efficiency']);
+  const model = run.state.slices.models.versions[signed.targetId!], storedWork = specialistBriefMeter(model, 'compact-efficiency', signed.specialist!.requirements).weeklyWorkCUw;
+  const rule = SPECIALIST_BRIEF_RULES['compact-efficiency'], saved = structuredClone(rule);
+  try {
+    // A client who now wants three times the traffic from a far stronger, smaller model.
+    Object.assign(rule, { minimumScores: { conversation: 9900 }, reliabilityBps: 9900, residentMU: 1, workPerThousandCUw: 1, requestsPerWeek: rule.requestsPerWeek * 3, extendedContext: true });
+    assert.ok(specialistModelRequirements(model, 'compact-efficiency'), 'the model no longer meets today\'s rules');
+    assert.equal(getSpecialistBriefCandidate(run.state, 'compact-efficiency'), null, 'a new brief would be signed under the new rules');
+    assert.deepEqual(validateState(run.state), [], 'the signed brief is history, not today\'s rules');
+    assert.equal(specialistBriefWorkRequest(run.state, signed)!.normalizedWorkCUw, storedWork);
+    assert.notEqual(specialistBriefMeter(model, 'compact-efficiency').weeklyWorkCUw, storedWork);
+    run.step();
+    const complete = run.state.slices.campaign.customerBriefs!['compact-efficiency']!;
+    assert.equal(complete.status, 'completed'); assert.deepEqual(complete.specialist!.requirements, signed.specialist!.requirements);
+    assert.equal(complete.specialist!.proofIdentity, signed.specialist!.proofIdentity);
+    for (const week of [undefined, ...complete.specialist!.deliveryWeeks]) assert.equal(run.state.slices.company.postedFacts[specialistBriefProofId(run.state, complete, week)], true);
+    assert.equal(run.state.slices.company.ledger.find(fact => fact.id === briefPaymentId(run.state.playerCompanyId, 'compact-efficiency'))!.amountCents, signed.feeCents);
+    assert.deepEqual(validateState(run.state), []);
+  } finally { for (const key of Object.keys(rule)) delete (rule as unknown as Record<string, unknown>)[key]; Object.assign(rule, saved); }
+  // Edits that break the stored requirements or their link to the proofs are still refused.
+  for (const mutate of [
+    (state: GameState) => { state.slices.campaign.customerBriefs!['compact-efficiency']!.specialist!.proofIdentity = '00000000'; },
+    (state: GameState) => { state.slices.campaign.customerBriefs!['compact-efficiency']!.specialist!.requirements.minimumScores = { conversation: 10001 }; },
+    (state: GameState) => { state.slices.campaign.customerBriefs!['compact-efficiency']!.specialist!.requirements.minimumScores = { multimodal: 1000 }; },
+    (state: GameState) => { delete (state.slices.campaign.customerBriefs!['compact-efficiency']!.specialist as Partial<NonNullable<CustomerBrief['specialist']>>).requirements; },
+  ]) { const forged = structuredClone(run.state); mutate(forged); assert.ok(validateState(forged).length, mutate.toString()); }
+  // An alpha.4 save is filled with the frozen alpha.4 rule and the identity its admission proof already carries.
+  const old = structuredClone(run.state);
+  for (const record of Object.values(old.slices.campaign.customerBriefs!) as Partial<CustomerBrief>[]) {
+    delete record.feeCents; delete record.requiredWeeks;
+    const specialist = record.specialist as Partial<NonNullable<CustomerBrief['specialist']>> | undefined;
+    if (specialist) { delete specialist.requirements; delete specialist.proofIdentity; }
+  }
+  backfillAlpha5Briefs(old);
+  assert.deepEqual(old.slices.campaign.customerBriefs, run.state.slices.campaign.customerBriefs);
+  old.contentVersion = old.buildVersion = '1.0.0-alpha.4';
+  const loaded = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: old.schemaVersion, contentVersion: old.contentVersion, checksum: canonicalStateHash(old), state: old }));
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
 });
