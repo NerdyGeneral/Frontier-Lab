@@ -153,7 +153,7 @@ export function isNeutralStudioArchitecture(architecture: StudioArchitectureSpec
  * all of it, so it is left out and every identity admitted before stage 3 is unchanged. */
 export function architectureIdentity(architecture: StudioArchitectureSpec): Partial<StudioArchitectureSpec> {
   if (architecture.backbone !== 'transformer') return architecture;
-  const { attentionShareBps: _share, ...rest } = architecture;
+  const rest: Partial<StudioArchitectureSpec> = { ...architecture }; delete rest.attentionShareBps;
   return rest;
 }
 /** Research the backbone, the network shape and the 1M window need (other context and caution
