@@ -13,6 +13,10 @@ import { getServingHistoryWeeks } from './chips';
 
 import { applyRivalLicense, applyRivalLicenseProgress, quoteRivalLicense, validateRivalLicense } from './rival-deals';
 import { operationsSuspended } from '../core/cash-crisis';
+import { isPaidChallengeReport } from './model-challenges';
+import { STUDIO_EXPERIMENT_COMMANDS, advanceStudioTrials, applyStudioExperimentCommand, availableExperimentDiscount, commitStudioTrials, discoverStudioExperiment,
+  quoteStudioExperimentCommand, resolveStudioTrials, studioTrialRequests, validateStudioExperimentCommand } from './experiments';
+import { isStudioExperimentId } from './experimental-models';
 
 const workId = (id: string) => id + ':work';
 function completedFor(state: Readonly<GameState>, companyId: string): readonly string[] {
@@ -40,7 +44,8 @@ export function researchEvidenceGate(state: Readonly<GameState>, companyId: stri
   if (researchId === 'R16' && getServingHistoryWeeks(state, companyId) < 8) return 'Use your GPUs to serve customers for eight weeks before researching chip feasibility.';
   const studio = STUDIO_RESEARCH_EVIDENCE[researchId];
   if (studio && !Object.values(state.slices.models.reports).some(report => report.companyId === companyId && !report.scenarioStart && report.week <= state.week
-    && report.suiteId === studio.suiteId && (report.advancedCapabilities?.[studio.domain] ?? 0) >= studio.minimumBps)) return studio.message;
+    && report.suiteId === studio.suiteId && (report.advancedCapabilities?.[studio.domain] ?? 0) >= studio.minimumBps
+    && (researchId !== 'T5' || isPaidChallengeReport(state, report, state.week)))) return studio.message;
   return null;
 }
 function aliases(research: ResearchSlice, playerCompanyId: string): void {
@@ -48,7 +53,12 @@ function aliases(research: ResearchSlice, playerCompanyId: string): void {
   research.active = Object.values(research.projects).filter(project => project.companyId === playerCompanyId
     && !research.completed.includes(project.researchId)).map(project => project.researchId).sort();
 }
+function discoveryStaff(state: Readonly<GameState>, companyId: string, researchId: string, baseStaff: number, week: number) {
+  const source = availableExperimentDiscount(state.slices.research, companyId, researchId, week);
+  return { requiredStaff: source ? mulDiv(baseStaff, 10000 - source.failureTerms.staffDiscountBps, 10000, 'ceil') : baseStaff, source };
+}
 export function getResearchView(state: Readonly<GameState>, companyId: string, content: GameContent = CONTENT): ResearchViewItem[] {
+  const discountedProjects = new Set(Object.values(state.slices.research.experiments).map(experiment => experiment.discount?.projectId));
   return content.research.map(definition => {
     const project = Object.values(state.slices.research.projects ?? {}).find(item => item.companyId === companyId && item.researchId === definition.id) ?? null;
     const missingPrerequisites = definition.requires.filter(id => !hasResearch(state, companyId, id));
@@ -58,12 +68,15 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
     const status: ResearchViewItem['status'] = hasResearch(state, companyId, definition.id) ? 'complete'
       : project?.status === 'complete' ? 'pending' : project?.status ?? (!available ? 'planned' : missingPrerequisites.length ? 'locked' : 'available');
     const progressBps = project ? Math.min(10000, mulDiv(project.completedWork, 5000, project.requiredWork) + mulDiv(project.completedStaff, 5000, project.requiredStaff)) : 0;
+    const baseStaff = toUnits(definition.staffWeeks);
+    const requiredStaff = project ? discountedProjects.has(project.id) ? project.requiredStaff : baseStaff
+      : discoveryStaff(state, companyId, definition.id, baseStaff, state.week + 1).requiredStaff;
     return {
       id: definition.id, name: definition.name, description: definition.description,
       ...(definition.parentId ? { parentId: definition.parentId } : {}),
       implemented: available, status, prerequisiteNames: definition.requires.map(id => content.research.find(item => item.id === id)?.name ?? id),
       missingPrerequisites, feeCents: definition.feeCents, requiredWork: definition.workCUw,
-      requiredStaff: toUnits(definition.staffWeeks), role: definition.role, progressBps, project,
+      requiredStaff, role: definition.role, progressBps, project,
     };
   });
 }
@@ -71,6 +84,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
   const company = state.slices.company.companies[command.companyId], p = command.payload;
   if (p.kind === 'license_research_to_rival' && company) return validateRivalLicense(state, command, content);
   if (!company) return { code: 'UNKNOWN_COMPANY', message: 'The company does not exist.' };
+  if ((STUDIO_EXPERIMENT_COMMANDS as readonly string[]).includes(p.kind)) return validateStudioExperimentCommand(state, command);
   if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return validateModelResearch(state, command);
   if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return validateSystemApplication(state, command);
   if (p.kind === 'start_research') {
@@ -104,7 +118,7 @@ function requests(state: Readonly<GameState>): WorkRequest[] {
     normalizedWorkCUw: project.requiredWork - project.completedWork, memoryMU: 0, workloadKind: 'general', priority: 50, poolId: 'auto',
     staffDemand: [{ role: project.role, staffWeeks: project.requiredStaff - project.completedStaff }],
   }));
-  return [...ordinary, ...modelResearchRequests(state), ...systemApplicationRequests(state), ...researchAssistantRequests(state)];
+  return [...ordinary, ...modelResearchRequests(state), ...systemApplicationRequests(state), ...studioTrialRequests(state), ...researchAssistantRequests(state)];
 }
 function advance(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const research = structuredClone(state.slices.research);
@@ -123,24 +137,29 @@ function advance(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     if (project.completedStaff < project.requiredStaff && !staff) reasons.push(`Generate ${WORK_POINT_LABELS[project.role]} points.`);
     project.lastBottleneck = reasons.join(' ');
   }
+  advanceStudioTrials(research, ctx, ordinaryGrants);
   applyResearchAssistance(research, state, ctx, ordinaryGrants);
   return { updates: { research } };
 }
 export function createResearchModule(content: GameContent): DomainModule {
   return {
-    id: 'research', owns: ['research'], commandKinds: ['start_research', 'set_research_paused', 'license_research_to_rival', ...MODEL_RESEARCH_COMMANDS, ...SYSTEM_APPLICATION_COMMANDS],
+    id: 'research', owns: ['research'], commandKinds: ['start_research', 'set_research_paused', 'license_research_to_rival', ...MODEL_RESEARCH_COMMANDS, ...SYSTEM_APPLICATION_COMMANDS, ...STUDIO_EXPERIMENT_COMMANDS],
     validateCommand: (state, command) => validate(state, command, content),
     quoteCommand(state, command) {
       const p = command.payload;
+      if ((STUDIO_EXPERIMENT_COMMANDS as readonly string[]).includes(p.kind)) return quoteStudioExperimentCommand(state, command, content);
       if (p.kind === 'license_research_to_rival') return quoteRivalLicense(state, command, content);
       if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return quoteModelResearch(state, command);
       if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return quoteSystemApplication(command);
       if (p.kind !== 'start_research') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'This change takes effect next week. You keep completed research progress and do not pay the entry fee again.' };
       const definition = content.research.find(item => item.id === p.researchId)!;
-      return { upfrontCostCents: definition.feeCents, weeklyCostDeltaCents: 0, summary: `${definition.name}: ${formatWorkPoints(toUnits(definition.staffWeeks))} ${WORK_POINT_LABELS[definition.role]} points and ${formatUnits(definition.workCUw)} research CUw. Complete both point work and compute, then the discovery unlocks the following week.` };
+      const { requiredStaff, source } = discoveryStaff(state, command.companyId, definition.id, toUnits(definition.staffWeeks), command.issuedForWeek);
+      const discount = source ? ` Earlier Trial logs save ${source.failureTerms.staffDiscountBps / 100}% of the staff work on this discovery.` : '';
+      return { upfrontCostCents: definition.feeCents, weeklyCostDeltaCents: 0, summary: `${definition.name}: ${formatWorkPoints(requiredStaff)} ${WORK_POINT_LABELS[definition.role]} points and ${formatUnits(definition.workCUw)} research CUw. Complete both point work and compute, then the discovery unlocks the following week.${discount}` };
     },
     applyCommand(state, command) {
       const p = command.payload;
+      if ((STUDIO_EXPERIMENT_COMMANDS as readonly string[]).includes(p.kind)) return applyStudioExperimentCommand(state, command, content);
       if (p.kind === 'license_research_to_rival') return applyRivalLicense(state, command, content);
       if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return applyModelResearch(state, command);
       if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return applySystemApplication(state, command);
@@ -148,12 +167,15 @@ export function createResearchModule(content: GameContent): DomainModule {
       research.projects ??= {}; research.completedByCompany ??= {};
       if (p.kind === 'start_research') {
         const definition = content.research.find(item => item.id === p.researchId)!;
+        const baseStaff = toUnits(definition.staffWeeks);
+        const { requiredStaff, source } = discoveryStaff(state, command.companyId, definition.id, baseStaff, state.week);
         const project: ResearchProject = {
           id: 'research-' + command.id, companyId: command.companyId, researchId: definition.id,
           startedWeek: state.week, requiredWork: definition.workCUw, completedWork: 0,
-          requiredStaff: toUnits(definition.staffWeeks), completedStaff: 0, role: definition.role,
+          requiredStaff, completedStaff: 0, role: definition.role,
           status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for research compute and relevant staff.', feeCents: definition.feeCents,
         };
+        if (source) research.experiments[`${source.companyId}:${source.researchId}`].discount = { projectId: project.id, requiredStaffBeforeDiscount: baseStaff };
         research.projects[project.id] = project; aliases(research, state.playerCompanyId);
         return { updates: { research }, facts: [{ id: project.id + ':fee', companyId: command.companyId, week: state.week, sourceId: project.id,
           category: 'operating', amountCents: project.feeCents, label: definition.name + ' research', kind: 'expense' },
@@ -175,12 +197,16 @@ export function createResearchModule(content: GameContent): DomainModule {
         const research = structuredClone(state.slices.research), messages: NonNullable<DomainResult['messages']> = [];
         commitSystemRollouts(research, ctx.week);
         messages.push(...commitModelResearch(research, ctx.week));
+        messages.push(...commitStudioTrials(research, state, ctx.week));
         for (const project of Object.values(research.projects)) {
           if (project.status !== 'complete' || project.availableWeek === undefined || project.availableWeek > ctx.week) continue;
           const known = research.completedByCompany[project.companyId] ??= [];
           if (known.includes(project.researchId)) continue;
           known.push(project.researchId); known.sort();
-          messages.push({ companyId: project.companyId, category: 'project', message: `${content.research.find(item => item.id === project.researchId)?.name ?? project.researchId} is now available for new projects. Existing assets keep their saved requirements.` });
+          const name = content.research.find(item => item.id === project.researchId)?.name ?? project.researchId;
+          messages.push({ companyId: project.companyId, category: 'project', message: isStudioExperimentId(project.researchId)
+            ? `${name} is available for internal prototypes. Prove it in a paid trial before release.`
+            : `${name} is now available for new projects. Existing assets keep their saved requirements.` });
         }
         aliases(research, state.playerCompanyId);
         return { updates: { research }, messages };
@@ -195,8 +221,10 @@ export function createResearchModule(content: GameContent): DomainModule {
         for (const project of Object.values(research.projects)) {
           if (project.status !== 'running' || project.completedWork < project.requiredWork || project.completedStaff < project.requiredStaff) continue;
           project.status = 'complete'; project.completedWeek = ctx.week; project.availableWeek = ctx.week + 1; project.lastBottleneck = '';
+          discoverStudioExperiment(research, project, ctx);
           messages.push({ companyId: project.companyId, category: 'project', message: `${project.researchId} completed both research meters. Its method becomes available in week ${project.availableWeek}.` });
         }
+        messages.push(...resolveStudioTrials(research, ctx));
         aliases(research, state.playerCompanyId);
         return { updates: { research }, messages, facts };
       },

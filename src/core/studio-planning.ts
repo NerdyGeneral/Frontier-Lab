@@ -1,6 +1,7 @@
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { standardHardware } from '../content/retired-ids';
 import { CONTENT } from '../content/catalog';
+import { STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { ASSURANCE_BY_ID } from '../content/wave13-assurance';
 import type { DomainModule, GameContent, GameState, ModuleContext, ResourceFrame, SubmitResult } from '../contracts/types';
@@ -91,6 +92,7 @@ function requestLabel(state: GameState, taskId: string, content: GameContent): s
   const synthetic = s.data.syntheticJobs?.[taskId];
   if (synthetic) return `${synthetic.phase === 'generating' ? 'Generate' : synthetic.phase === 'reviewing' ? 'Review' : 'Audit'} ${synthetic.domain} synthetic data`;
   const research = s.research.projects[taskId]; if (research) return content.research.find(item => item.id === research.researchId)?.name ?? research.researchId;
+  const trial = s.research.trials[taskId]; if (trial) return `${STUDIO_TRIAL_METHODS[trial.method].name} · ${STUDIO_EXPERIMENTS[trial.researchId].name}`;
   const deployment = s.products.deployments[taskId]; if (deployment) return `Deploy ${s.products.offers[deployment.productId]?.name ?? 'model'}`;
   const facility = s.compute.facilities[taskId]; if (facility) return facility.name;
   const profile = s.compute.facilitySpecializations?.[taskId]; if (profile) return (s.compute.facilities[profile.facilityId]?.name ?? 'Owned site') + ' · ' + profile.profile + ' profile';

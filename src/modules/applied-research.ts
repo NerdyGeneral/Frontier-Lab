@@ -182,7 +182,10 @@ export function researchAssistantRequests(state: Readonly<GameState>): WorkReque
   const requests: WorkRequest[] = [];
   for (const assistant of Object.values(state.slices.research.assistantsByCompany ?? {})) {
     if (!assistant.enabled) continue;
-    const eligible = Object.values(state.slices.research.projects).filter(project => project.companyId === assistant.companyId && project.status === 'running' && project.role === 'research' && project.researchId !== 'R15').reduce((sum, project) => checkedAdd(sum, project.requiredStaff - project.completedStaff), 0);
+    const projects = Object.values(state.slices.research.projects).filter(project => project.researchId !== 'R15');
+    const trials = Object.values(state.slices.research.trials).filter(trial => trial.modelId !== assistant.modelId);
+    const eligible = [...projects, ...trials].filter(project => project.companyId === assistant.companyId && project.status === 'running' && project.role === 'research')
+      .reduce((sum, project) => checkedAdd(sum, project.requiredStaff - project.completedStaff), 0);
     const assisted = Math.min(assistant.maxAssistedFte, eligible);
     if (!assisted) continue;
     const model = state.slices.models.versions[assistant.modelId];
@@ -202,8 +205,10 @@ export function applyResearchAssistance(research: ResearchSlice, state: Readonly
     const model = state.slices.models.versions[assistant.modelId], workPerFte = mulDiv(ASSISTANCE.workPerFte, modelWorkBps(model), 10000);
     let eligible = Math.min(assistant.maxAssistedFte, mulDiv(compute?.hardwareEffectiveCUw ?? 0, U, workPerFte), mulDiv(review, U, ASSISTANCE.reviewPerFte));
     assistant.requestedWork = request?.normalizedWorkCUw ?? 0; assistant.executedWork = compute?.hardwareEffectiveCUw ?? 0; assistant.physicalWork = compute?.physicalCUw ?? 0; assistant.reviewStaff = review;
-    for (const project of Object.values(research.projects).sort((a, b) => a.id.localeCompare(b.id))) {
-      if (project.companyId !== assistant.companyId || project.status !== 'running' || project.role !== 'research' || project.researchId === 'R15') continue;
+    const projects = Object.values(research.projects).filter(project => project.researchId !== 'R15').sort((a, b) => a.id.localeCompare(b.id));
+    const trials = Object.values(research.trials).filter(trial => trial.modelId !== assistant.modelId).sort((a, b) => a.id.localeCompare(b.id));
+    for (const project of [...projects, ...trials]) {
+      if (project.companyId !== assistant.companyId || project.status !== 'running' || project.role !== 'research') continue;
       const used = Math.min(eligible, ordinaryGrants[project.id] ?? 0), bonus = Math.min(project.requiredStaff - project.completedStaff, mulDiv(used, ASSISTANCE.bonusBps, 10000));
       eligible -= used; assistant.assistedStaff = checkedAdd(assistant.assistedStaff, used); assistant.bonusStaff = checkedAdd(assistant.bonusStaff, bonus);
       project.completedStaff = checkedAdd(project.completedStaff, bonus); project.assistanceStaff = checkedAdd(project.assistanceStaff ?? 0, bonus);
