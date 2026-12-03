@@ -87,3 +87,7 @@
 .studio-backbone-table th small { color: var(--fl-muted); font-weight: 500; }
 .studio-backbone-table tr[data-current] th { color: var(--fl-accent); }
 .studio-backbone-table td, .studio-backbone-table th { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.studio-mode .model-designer .studio-backbone-card, .model-designer .studio-backbone-card { font-size: 13px; line-height: 1.45; color: var(--fl-text); }
+.studio-mode .model-designer .studio-backbone-card strong, .model-designer .studio-backbone-card strong { color: var(--fl-text); font-size: 15px; }
+.studio-mode .model-designer .studio-backbone-card .studio-backbone-summary { font-size: 13px; }
+.studio-mode .model-designer .studio-backbone-card .studio-backbone-facts { font-size: 12.5px; }

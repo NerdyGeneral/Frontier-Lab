@@ -5,7 +5,7 @@ import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../con
 import { AI_SYSTEM_DEFAULTS } from '../content/ai-systems';
 import { MODEL_DESIGN_FAMILIES, getModelDesignForBase } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
-import { withCaution, withContextK, withLegacyStudioFields } from '../modules/studio-architecture';
+import { backboneDefinition, withCaution, withContextK, withLegacyStudioFields } from '../modules/studio-architecture';
 import { LEGACY_CONTEXT_K } from '../content/training-studio-architecture';
 import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { STUDIO_TEMPLATES, type StudioTemplate } from '../content/training-studio-templates';
@@ -155,6 +155,8 @@ export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSp
   pair('Size class', MODEL_DESIGN_FAMILIES[before.family].name, MODEL_DESIGN_FAMILIES[after.family].name);
   pair('Parameters', before.parameterMillions / 1000 + 'B', after.parameterMillions / 1000 + 'B');
   pair('Sparsity', before.sparsityBps / 100 + '%', after.sparsityBps / 100 + '%');
+  const backbone = (spec: ModelDesignSpec) => (backboneDefinition(spec.architecture.backbone)?.name ?? spec.architecture.backbone) + (spec.architecture.backbone === 'hybrid' ? ` ${spec.architecture.attentionShareBps / 100}% attention` : '');
+  pair('Backbone', backbone(before), backbone(after));
   pair('Layers', String(before.architecture.layers), String(after.architecture.layers));
   pair('Attention heads', String(before.architecture.heads), String(after.architecture.heads));
   pair('Context window', contextLabel(before.architecture.contextK), contextLabel(after.architecture.contextK));
