@@ -41,6 +41,30 @@ export interface CanaryUsageReceipt {
   paidAccounts: number; trialAccounts: number;
   grossBillCents: number; creditsCents: number; billedCents: number; billCarryIn: number; billCarryOut: number;
 }
+/** Per-request work, session memory and tokens of one model under the canary's features, as
+ * metered when the canary started. */
+export interface CanaryRequestMeter { work: number; sessionMemory: number; inputTokens: number; outputTokens: number; internalTokens: number }
+/** The stop and qualification thresholds a canary started with. A running canary finishes under
+ * them, and a finished one is judged by them, whatever the rules say later. */
+export interface CanaryThresholds {
+  regressionBps: number; maximumCostRatioBps: number; minimumFulfillmentBps: number;
+  severeConfidentErrorBps: number; severeMinimumSamples: number; maximumObservations: number;
+}
+/** What the automatic rule decided after one observation, and the numbers it read. The display
+ * message is derived from these and is never stored here or compared. */
+export interface CanaryRecordedDecision {
+  status: 'collecting' | 'qualified' | 'stopped';
+  /** An automatic stop reason; null unless stopped. */
+  code: 'regression' | 'severe-incident' | 'headroom' | 'budget' | 'insufficient-sample' | null;
+  severity: 'notice' | 'major' | 'severe';
+  /** Cumulative cohort comparison after this observation. */
+  assessment: CanaryAssessment;
+  /** Request fulfillment of the candidate cohort and service of the incumbent this week. */
+  candidateFulfillmentBps: number; incumbentServiceBps: number;
+  /** Candidate allowance left after this observation. */
+  remainingBudgetCUw: number;
+}
+export interface CanaryObservation extends CanaryUsageReceipt { decision: CanaryRecordedDecision }
 export interface CanaryIncident {
   id: string; week: number; code: CanaryStopCode; severity: 'notice' | 'major' | 'severe';
   productId: string; modelId: string; deploymentId: string;
@@ -54,10 +78,14 @@ export interface CanaryRelease {
   configuration: ReleaseConfiguration; configurationFingerprint: string;
   productKind: ProductKind; features: ProductFeatures; priceCents: number; allowance: number;
   evidenceKey: string; shareBps: 100 | 500 | 1000; sampleFloor: number; budgetCUw: number;
+  /** Request meters of the incumbent and candidate, and the API token prices, as of the start. */
+  meter: { source: CanaryRequestMeter; candidate: CanaryRequestMeter };
+  prices: { inputCentsPerMillion: number; outputCentsPerMillion: number };
+  qualificationThresholds: CanaryThresholds;
   startedWeek: number; availableWeek: number; status: CanaryStatus;
   qualifiedWeek: number | null; stoppedWeek: number | null; stopCommandId: string | null; stopCode: CanaryStopCode | null;
   promotedWeek: number | null; consumedWorkCUw: number;
-  observations: CanaryUsageReceipt[]; incident: CanaryIncident | null;
+  observations: CanaryObservation[]; incident: CanaryIncident | null;
   lastMessage: string;
 }
 export interface Wave27CanaryFields { canaryReleases?: Record<string, CanaryRelease> }
@@ -68,7 +96,7 @@ export interface CanaryReleaseChoice {
 export interface CanaryViewRecord extends CanaryRelease {
   productName: string; sourceName: string; candidateName: string;
   activeShareBps: number; remainingBudgetCUw: number; candidateSamples: number; incumbentSamples: number;
-  latest: CanaryUsageReceipt | null; canStop: boolean; canPromote: boolean; promotionReason: string | null;
+  latest: CanaryObservation | null; canStop: boolean; canPromote: boolean; promotionReason: string | null;
   assessment: CanaryAssessment;
 }
 export interface CanaryAssessment {

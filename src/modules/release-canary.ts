@@ -1,7 +1,8 @@
 import { CONTENT } from '../content/catalog';
 import { CANARY_RULES as RULES } from '../content/wave27-canary';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductsSlice, Rejection } from '../contracts/types';
-import type { CanaryAssessment, CanaryCommand, CanaryIncident, CanaryRelease, CanaryStopCode, CanaryView } from '../contracts/wave27-canary';
+import type { CanaryAssessment, CanaryCommand, CanaryIncident, CanaryObservation, CanaryRecordedDecision, CanaryRelease, CanaryRequestMeter, CanaryStopCode, CanaryThresholds, CanaryUsageReceipt, CanaryView } from '../contracts/wave27-canary';
+import type { ModelVersion, ProductFeatures } from '../contracts/types';
 import { canonicalStateHash, freezeDeep } from '../core/canonical';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { activeEfficiency } from './product-efficiency';
@@ -109,6 +110,18 @@ export function quoteCanaryCommand(_state: Readonly<GameState>, command: GameCom
     summary: `${formatMoney(RULES.setupFeeCents)} telemetry setup; at most ${p.shareBps / 100}% of eligible paid requests, a ${p.sampleFloor}-request floor in each cohort, and ${formatUnits(p.budgetCUw)} candidate CUw allowance. The allowance is a hard work limit, not a cash prepayment. Normal serving tariffs and one customer invoice continue.` }
     : { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'Stop experimental traffic at the next command boundary and send all public requests to the incumbent. Retain observed outcomes and the original invoice history.' };
 }
+/** The request meter a canary stores for one model when it starts. */
+export function canaryRequestMeter(model: ModelVersion, features: ProductFeatures): CanaryRequestMeter {
+  const { work, sessionMemory, inputTokens, outputTokens, internalTokens } = requestMeter(model, features);
+  return { work, sessionMemory, inputTokens, outputTokens, internalTokens };
+}
+/** API token prices per million derived from the weekly price when the canary starts. */
+export const canaryTokenPrices = (priceCents: number) => ({ inputCentsPerMillion: mulDiv(priceCents, 5, 3), outputCentsPerMillion: mulDiv(priceCents, 25, 3) });
+/** Today's stop and qualification thresholds, copied onto a canary when it starts. */
+export function canaryThresholds(): CanaryThresholds {
+  return { regressionBps: RULES.regressionBps, maximumCostRatioBps: RULES.maximumCostRatioBps, minimumFulfillmentBps: RULES.minimumFulfillmentBps,
+    severeConfidentErrorBps: RULES.severeConfidentErrorBps, severeMinimumSamples: RULES.severeMinimumSamples, maximumObservations: RULES.maximumObservations };
+}
 function stop(canary: CanaryRelease, code: CanaryStopCode, message: string, week: number, routingWeek: number, severity: CanaryIncident['severity'] = 'major'): void {
   canary.status = 'stopped'; canary.stoppedWeek = week; canary.stopCode = code; canary.lastMessage = message;
   const assessment = assessCanary(canary);
@@ -134,6 +147,9 @@ export function applyCanaryCommand(state: Readonly<GameState>, command: GameComm
     configuration, configurationFingerprint: canaryConfigurationFingerprint(state, product.id), productKind: product.kind,
     features: { ...configuration.features }, priceCents: products.contracts[product.contractId].weeklyPriceCents, allowance: configuration.allowance,
     evidenceKey: canaryEvidenceKey(state, command.companyId, product.id), shareBps: p.shareBps, sampleFloor: p.sampleFloor, budgetCUw: p.budgetCUw,
+    meter: { source: canaryRequestMeter(state.slices.models.versions[release.sourceModelId], configuration.features),
+      candidate: canaryRequestMeter(state.slices.models.versions[release.candidateModelId], configuration.features) },
+    prices: canaryTokenPrices(products.contracts[product.contractId].weeklyPriceCents), qualificationThresholds: canaryThresholds(),
     startedWeek: state.week, availableWeek: state.week + 1, status: 'scheduled', qualifiedWeek: null, stoppedWeek: null,
     stopCommandId: null, stopCode: null, promotedWeek: null, consumedWorkCUw: 0, observations: [], incident: null,
     lastMessage: 'Paid telemetry is ready. The fixed candidate cohort begins at the following weekly boundary.' };
@@ -143,56 +159,101 @@ export function applyCanaryCommand(state: Readonly<GameState>, command: GameComm
     messages: [{ category: 'project', companyId: command.companyId, message: quoteCanaryCommand(state, command).summary }] };
 }
 
-/** Match the incumbent's observed segment mix to the candidate's samples. A
- * cheap/easy segment cannot hide a regression in another paid workload. */
-export function assessCanary(canary: CanaryRelease): CanaryAssessment {
-  const bySegment = new Map<string, { source: { count: number; useful: number; confident: number; refusal: number }; candidate: { count: number; useful: number; confident: number; refusal: number } }>();
-  let sourceCost = 0, candidateCost = 0;
-  for (const receipt of canary.observations) {
-    sourceCost += receipt.incumbent.attributedComputeCents; candidateCost += receipt.candidate.attributedComputeCents;
-    for (const arm of ['incumbent', 'candidate'] as const) for (const segment of receipt[arm].segments) {
-      const entry = bySegment.get(segment.segmentId) ?? { source: { count: 0, useful: 0, confident: 0, refusal: 0 }, candidate: { count: 0, useful: 0, confident: 0, refusal: 0 } };
-      const row = arm === 'incumbent' ? entry.source : entry.candidate;
-      row.count += segment.executedRequests; row.useful += segment.outcomes.useful; row.confident += segment.outcomes.confidentError; row.refusal += segment.outcomes.falseRefusal;
-      bySegment.set(segment.segmentId, entry);
-    }
+type CanaryTally = { count: number; useful: number; confident: number; refusal: number };
+interface CanaryAccumulator { bySegment: Map<string, { source: CanaryTally; candidate: CanaryTally }>; sourceCost: number; candidateCost: number }
+const newAccumulator = (): CanaryAccumulator => ({ bySegment: new Map(), sourceCost: 0, candidateCost: 0 });
+function addToAssessment(totals: CanaryAccumulator, receipt: CanaryUsageReceipt): void {
+  totals.sourceCost += receipt.incumbent.attributedComputeCents; totals.candidateCost += receipt.candidate.attributedComputeCents;
+  for (const arm of ['incumbent', 'candidate'] as const) for (const segment of receipt[arm].segments) {
+    const entry = totals.bySegment.get(segment.segmentId) ?? { source: { count: 0, useful: 0, confident: 0, refusal: 0 }, candidate: { count: 0, useful: 0, confident: 0, refusal: 0 } };
+    const row = arm === 'incumbent' ? entry.source : entry.candidate;
+    row.count += segment.executedRequests; row.useful += segment.outcomes.useful; row.confident += segment.outcomes.confidentError; row.refusal += segment.outcomes.falseRefusal;
+    totals.bySegment.set(segment.segmentId, entry);
   }
-  const rows = [...bySegment.values()], candidateSamples = rows.reduce((sum, row) => sum + row.candidate.count, 0), incumbentSamples = rows.reduce((sum, row) => sum + row.source.count, 0);
+}
+function assessmentOf(totals: CanaryAccumulator, sampleFloor: number): CanaryAssessment {
+  const { sourceCost, candidateCost } = totals;
+  const rows = [...totals.bySegment.values()], candidateSamples = rows.reduce((sum, row) => sum + row.candidate.count, 0), incumbentSamples = rows.reduce((sum, row) => sum + row.source.count, 0);
   const candidateRate = (key: 'useful' | 'confident' | 'refusal') => candidateSamples ? mulDiv(rows.reduce((sum, row) => sum + row.candidate[key], 0), 10000, candidateSamples) : 0;
   const sourceRate = (key: 'useful' | 'confident' | 'refusal') => candidateSamples ? Number(rows.reduce((sum, row) => sum + (row.source.count
     ? BigInt(row.source[key]) * BigInt(row.candidate.count) * BigInt(10000) / BigInt(row.source.count) : BigInt(0)), BigInt(0)) / BigInt(candidateSamples)) : 0;
-  return { candidateSamples, incumbentSamples, sufficient: candidateSamples >= canary.sampleFloor && incumbentSamples >= canary.sampleFloor && rows.every(row => !row.candidate.count || row.source.count > 0),
+  return { candidateSamples, incumbentSamples, sufficient: candidateSamples >= sampleFloor && incumbentSamples >= sampleFloor && rows.every(row => !row.candidate.count || row.source.count > 0),
     candidateUsefulBps: candidateRate('useful'), incumbentUsefulBps: sourceRate('useful'),
     candidateConfidentErrorBps: candidateRate('confident'), incumbentConfidentErrorBps: sourceRate('confident'),
     candidateFalseRefusalBps: candidateRate('refusal'), incumbentFalseRefusalBps: sourceRate('refusal'),
     costRatioBps: sourceCost && candidateSamples && incumbentSamples ? Number(BigInt(candidateCost) * BigInt(incumbentSamples) * BigInt(10000) / (BigInt(sourceCost) * BigInt(candidateSamples))) : null };
 }
-export interface CanaryDecision { status: 'collecting' | 'qualified' | 'stopped'; code: CanaryStopCode | null; severity: CanaryIncident['severity']; message: string }
-/** The live resolver and imported-save validator use the same ordered stop rule. */
-export function automaticCanaryDecision(state: Readonly<GameState>, canary: CanaryRelease): CanaryDecision {
-  const receipt = canary.observations.at(-1), assessment = assessCanary(canary);
-  const stopped = (code: CanaryStopCode, message: string, severity: CanaryIncident['severity'] = 'major'): CanaryDecision => ({ status: 'stopped', code, message, severity });
-  if (receipt) {
-    const candidate = receipt.candidate, sourceService = receipt.sourceRequestedWorkCUw ? mulDiv(receipt.sourceEffectiveWorkCUw, 10000, receipt.sourceRequestedWorkCUw) : 10000;
-    if (candidate.requestedRequests >= RULES.severeMinimumSamples && candidate.fulfillmentBps < 5000
-      || candidate.executedRequests >= RULES.severeMinimumSamples && candidate.confidentErrorBps >= RULES.severeConfidentErrorBps)
-      return stopped('severe-incident', 'Severe candidate availability or confident-error incident. Experimental traffic stops and the incumbent receives all new requests next week.', 'severe');
-    if (candidate.requestedRequests && candidate.fulfillmentBps < RULES.minimumFulfillmentBps || sourceService < RULES.minimumFulfillmentBps)
-      return stopped('headroom', 'The actual serving grants did not preserve 98% fulfillment. Experimental traffic stops; all new requests return to the incumbent next week.');
-    if (assessment.sufficient) {
-      const regressions = [assessment.incumbentUsefulBps - assessment.candidateUsefulBps >= RULES.regressionBps ? 'useful answers' : '',
-        assessment.candidateConfidentErrorBps - assessment.incumbentConfidentErrorBps >= RULES.regressionBps ? 'confident errors' : '',
-        assessment.candidateFalseRefusalBps - assessment.incumbentFalseRefusalBps >= RULES.regressionBps ? 'false refusals' : '',
-        assessment.costRatioBps !== null && assessment.costRatioBps > RULES.maximumCostRatioBps ? 'GPU tariff cost per completed request' : ''].filter(Boolean);
-      return regressions.length ? stopped('regression', `Canary regression in ${regressions.join(', ')}. The incumbent receives all new requests next week; the existing invoice settles this week’s actual work once.`)
-        : { status: 'qualified', code: null, severity: 'notice', message: 'Both cohorts met the sample floor without triggering the stop rules. Canary traffic ends next week; choose the existing prepared handover to promote the candidate.' };
-    }
-    if (canary.budgetCUw - canary.consumedWorkCUw < requestMeter(state.slices.models.versions[canary.candidateModelId], canary.features).work)
-      return stopped('budget', 'The candidate work allowance ended before sufficient evidence. Full rollout stays paused and all new requests return to the incumbent next week.', 'notice');
-    if (canary.observations.length >= RULES.maximumObservations)
-      return stopped('insufficient-sample', 'Eight observation weeks ended without the required sample. Full rollout stays paused; all new requests return to the incumbent next week.', 'notice');
+
+/** Match the incumbent's observed segment mix to the candidate's samples. A
+ * cheap/easy segment cannot hide a regression in another paid workload. */
+export function assessCanary(canary: Pick<CanaryRelease, 'observations' | 'sampleFloor'>): CanaryAssessment {
+  const totals = newAccumulator();
+  for (const receipt of canary.observations) addToAssessment(totals, receipt);
+  return assessmentOf(totals, canary.sampleFloor);
+}
+/** The cumulative assessment after each observation, in one pass. */
+export function canaryAssessmentSteps(canary: Pick<CanaryRelease, 'observations' | 'sampleFloor'>): CanaryAssessment[] {
+  const totals = newAccumulator();
+  return canary.observations.map(receipt => { addToAssessment(totals, receipt); return assessmentOf(totals, canary.sampleFloor); });
+}
+/** Incumbent service this week, in basis points of its requested work. */
+export const canaryIncumbentServiceBps = (receipt: CanaryUsageReceipt) => receipt.sourceRequestedWorkCUw ? mulDiv(receipt.sourceEffectiveWorkCUw, 10000, receipt.sourceRequestedWorkCUw) : 10000;
+/** Which quality or cost measures regressed, by the canary's own thresholds. */
+export function canaryRegressions(assessment: CanaryAssessment, thresholds: CanaryThresholds): string[] {
+  return [assessment.incumbentUsefulBps - assessment.candidateUsefulBps >= thresholds.regressionBps ? 'useful answers' : '',
+    assessment.candidateConfidentErrorBps - assessment.incumbentConfidentErrorBps >= thresholds.regressionBps ? 'confident errors' : '',
+    assessment.candidateFalseRefusalBps - assessment.incumbentFalseRefusalBps >= thresholds.regressionBps ? 'false refusals' : '',
+    assessment.costRatioBps !== null && assessment.costRatioBps > thresholds.maximumCostRatioBps ? 'GPU tariff cost per completed request' : ''].filter(Boolean);
+}
+export const canaryStopSeverity = (code: CanaryStopCode): CanaryIncident['severity'] =>
+  code === 'severe-incident' ? 'severe' : code === 'budget' || code === 'insufficient-sample' || code === 'manual' ? 'notice' : 'major';
+type AutomaticStopCode = NonNullable<CanaryRecordedDecision['code']>;
+type DecisionNumbers = Pick<CanaryRecordedDecision, 'assessment' | 'candidateFulfillmentBps' | 'incumbentServiceBps' | 'remainingBudgetCUw'>;
+/** The automatic stop conditions that hold for one observation, read from the numbers recorded
+ * with it and the canary's own thresholds and meter. Several may hold at once; the live rule
+ * takes the first, in this order. */
+export function canaryStopConditions(canary: Pick<CanaryRelease, 'qualificationThresholds' | 'meter'>, receipt: CanaryUsageReceipt,
+  numbers: DecisionNumbers, observationCount: number): AutomaticStopCode[] {
+  const thresholds = canary.qualificationThresholds, candidate = receipt.candidate, conditions: AutomaticStopCode[] = [];
+  if (candidate.requestedRequests >= thresholds.severeMinimumSamples && numbers.candidateFulfillmentBps < 5000
+    || candidate.executedRequests >= thresholds.severeMinimumSamples && candidate.confidentErrorBps >= thresholds.severeConfidentErrorBps) conditions.push('severe-incident');
+  if (candidate.requestedRequests && numbers.candidateFulfillmentBps < thresholds.minimumFulfillmentBps || numbers.incumbentServiceBps < thresholds.minimumFulfillmentBps) conditions.push('headroom');
+  if (numbers.assessment.sufficient) { if (canaryRegressions(numbers.assessment, thresholds).length) conditions.push('regression'); }
+  else {
+    if (numbers.remainingBudgetCUw < canary.meter.candidate.work) conditions.push('budget');
+    if (observationCount >= thresholds.maximumObservations) conditions.push('insufficient-sample');
   }
-  return { status: 'collecting', code: null, severity: 'notice', message: `Collecting evidence: ${assessment.candidateSamples}/${canary.sampleFloor} candidate and ${assessment.incumbentSamples}/${canary.sampleFloor} incumbent completed requests. Full rollout stays paused.` };
+  return conditions;
+}
+/** The live rule: what to decide after the canary's latest observation, under its stored
+ * thresholds and meter. Null before the first observation. */
+export function decideCanary(canary: CanaryRelease, assessment: CanaryAssessment = assessCanary(canary)): CanaryRecordedDecision | null {
+  const receipt = canary.observations.at(-1); if (!receipt) return null;
+  const numbers: DecisionNumbers = { assessment, candidateFulfillmentBps: receipt.candidate.fulfillmentBps, incumbentServiceBps: canaryIncumbentServiceBps(receipt),
+    remainingBudgetCUw: canary.budgetCUw - canary.consumedWorkCUw };
+  const code = canaryStopConditions(canary, receipt, numbers, canary.observations.length)[0];
+  if (code) return { status: 'stopped', code, severity: canaryStopSeverity(code), ...numbers };
+  return { status: assessment.sufficient ? 'qualified' : 'collecting', code: null, severity: 'notice', ...numbers };
+}
+/** Player-facing wording for a decision. Display only: a save never stores it for comparison. */
+export function canaryDecisionMessage(canary: Pick<CanaryRelease, 'sampleFloor' | 'qualificationThresholds'>,
+  decision: Pick<CanaryRecordedDecision, 'status' | 'code' | 'assessment'> | null, assessment?: CanaryAssessment): string {
+  const measured = decision?.assessment ?? assessment;
+  if (!decision || decision.status === 'collecting') return `Collecting evidence: ${measured?.candidateSamples ?? 0}/${canary.sampleFloor} candidate and ${measured?.incumbentSamples ?? 0}/${canary.sampleFloor} incumbent completed requests. Full rollout stays paused.`;
+  if (decision.status === 'qualified') return 'Both cohorts met the sample floor without triggering the stop rules. Canary traffic ends next week; choose the existing prepared handover to promote the candidate.';
+  switch (decision.code) {
+    case 'severe-incident': return 'Severe candidate availability or confident-error incident. Experimental traffic stops and the incumbent receives all new requests next week.';
+    case 'headroom': return `The actual serving grants did not preserve ${canary.qualificationThresholds.minimumFulfillmentBps / 100}% fulfillment. Experimental traffic stops; all new requests return to the incumbent next week.`;
+    case 'regression': return `Canary regression in ${canaryRegressions(decision.assessment, canary.qualificationThresholds).join(', ')}. The incumbent receives all new requests next week; the existing invoice settles this week’s actual work once.`;
+    case 'budget': return 'The candidate work allowance ended before sufficient evidence. Full rollout stays paused and all new requests return to the incumbent next week.';
+    default: return `${canary.qualificationThresholds.maximumObservations === 8 ? 'Eight' : canary.qualificationThresholds.maximumObservations} observation weeks ended without the required sample. Full rollout stays paused; all new requests return to the incumbent next week.`;
+  }
+}
+export interface CanaryDecision { status: 'collecting' | 'qualified' | 'stopped'; code: CanaryStopCode | null; severity: CanaryIncident['severity']; message: string }
+/** The decision after the canary's latest observation, with its display message. */
+export function automaticCanaryDecision(_state: Readonly<GameState>, canary: CanaryRelease): CanaryDecision {
+  const assessment = assessCanary(canary), decision = decideCanary(canary, assessment);
+  return { status: decision?.status ?? 'collecting', code: decision?.code ?? null, severity: decision?.severity ?? 'notice', message: canaryDecisionMessage(canary, decision, assessment) };
 }
 function bindingReason(state: Readonly<GameState>, canary: CanaryRelease, content: GameContent): string | null {
   const product = state.slices.products.offers[canary.productId];
@@ -223,10 +284,13 @@ export function resolveCanaries(state: Readonly<GameState>, products: ProductsSl
     if (!receipt) { stop(canary, 'configuration', 'Experimental traffic stopped because the product is no longer eligible or active.', ctx.week, ctx.week + 1); }
     else {
       if (canary.observations.some(item => item.week === ctx.week)) throw new Error('A canary observation cannot be settled twice.');
-      canary.observations.push(structuredClone(receipt)); canary.consumedWorkCUw = checkedAdd(canary.consumedWorkCUw, receipt.candidate.effectiveWorkCUw);
-      const decision = automaticCanaryDecision(state, canary);
-      if (decision.status === 'stopped') stop(canary, decision.code!, decision.message, ctx.week, ctx.week + 1, decision.severity);
-      else { canary.status = decision.status; if (decision.status === 'qualified') canary.qualifiedWeek = ctx.week; canary.lastMessage = decision.message; }
+      // The decision is recorded with the observation it was made on, under the canary's own thresholds.
+      const observation = structuredClone(receipt) as CanaryObservation;
+      canary.observations.push(observation); canary.consumedWorkCUw = checkedAdd(canary.consumedWorkCUw, receipt.candidate.effectiveWorkCUw);
+      const decision = decideCanary(canary)!, message = canaryDecisionMessage(canary, decision);
+      observation.decision = decision;
+      if (decision.status === 'stopped') stop(canary, decision.code!, message, ctx.week, ctx.week + 1, decision.severity);
+      else { canary.status = decision.status; if (decision.status === 'qualified') canary.qualifiedWeek = ctx.week; canary.lastMessage = message; }
     }
     if (canary.status !== 'collecting') messages.push({ category: 'project', companyId: canary.companyId, message: canary.lastMessage });
   }

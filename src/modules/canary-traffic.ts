@@ -3,12 +3,12 @@ import { CANARY_RULES as RULES } from '../content/wave27-canary';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
 import type { GameContent, GameState, ModelVersion, ModuleContext, ProductOffer, ResourceGrant, WeeklyUsage, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { CanaryCohortReceipt, CanaryOutcomes, CanaryRelease, CanarySegmentReceipt, CanaryUsageReceipt } from '../contracts/wave27-canary';
+import type { CanaryCohortReceipt, CanaryOutcomes, CanaryRelease, CanaryRequestMeter, CanarySegmentReceipt, CanaryUsageReceipt } from '../contracts/wave27-canary';
 import { hashText } from '../core/canonical';
 import { checkedAdd, mulDiv } from '../core/math';
 import { getComputePools, getPoolWorkCostRate, getPoolMultiplierBps } from './compute-pools';
 import { modelExecutionHints } from './model-runtime';
-import { behaviorMeter, executionErrorBps, requestMeter } from './product-models';
+import { behaviorMeter, executionErrorBps } from './product-models';
 import { meteredBill } from './products';
 import type { productDemand } from './products';
 import { blendWorkloadMeasures, getProductWorkloadMeasure, workloadErrorBps } from './product-workloads';
@@ -17,7 +17,7 @@ import { operationsSuspended } from '../core/cash-crisis';
 export type CanaryDemand = ReturnType<typeof productDemand>;
 export interface CanaryTrafficPlan {
   canary: CanaryRelease; source: ModelVersion; candidate: ModelVersion;
-  sourceMeter: ReturnType<typeof requestMeter>; candidateMeter: ReturnType<typeof requestMeter>;
+  sourceMeter: CanaryRequestMeter; candidateMeter: CanaryRequestMeter;
   segments: { segmentId: CanarySegmentReceipt['segmentId']; accounts: number; requestedRequests: number; candidateRequests: number }[];
   sourcePaidWork: number; candidateWork: number; sourceMemoryMU: number; candidateMemoryMU: number;
   eligibleRequests: number; candidateBudgetBeforeCUw: number; requests: WorkRequest[];
@@ -35,7 +35,8 @@ export function getCanaryTrafficPlan(state: Readonly<GameState>, product: Produc
   const canary = canaryForTraffic(state, product.id, week);
   if (!canary || product.status !== 'active' || operationsSuspended(state, product.companyId)) return null;
   const source = state.slices.models.versions[canary.sourceModelId], candidate = state.slices.models.versions[canary.candidateModelId];
-  const sourceMeter = requestMeter(source, canary.features), candidateMeter = requestMeter(candidate, canary.features);
+  // Both arms are metered as they were when the canary started.
+  const sourceMeter = canary.meter.source, candidateMeter = canary.meter.candidate;
   const candidateBudgetBeforeCUw = Math.max(0, canary.budgetCUw - canary.consumedWorkCUw);
   let budgetRequests = Math.floor(candidateBudgetBeforeCUw / candidateMeter.work);
   const segments = demand.segments.map(row => {
@@ -148,7 +149,7 @@ export function executeCanaryUsage(state: Readonly<GameState>, product: ProductO
   const partial = { eligibleRequests: plan.eligibleRequests, incumbent, candidate };
   const fulfillmentBps = canaryFulfillment(partial, plan.sourceMeter.work, plan.candidateMeter.work);
   const inputTokens = checkedAdd(incumbent.inputTokens, candidate.inputTokens), outputTokens = checkedAdd(incumbent.outputTokens, candidate.outputTokens), internalTokens = checkedAdd(incumbent.internalTokens, candidate.internalTokens);
-  const inputPrice = mulDiv(demand.contract.weeklyPriceCents, 5, 3), outputPrice = mulDiv(demand.contract.weeklyPriceCents, 25, 3);
+  const inputPrice = plan.canary.prices.inputCentsPerMillion, outputPrice = plan.canary.prices.outputCentsPerMillion;
   const billCarryIn = product.kind === 'developer-api' ? demand.contract.tokenBillRemainder ?? 0 : 0;
   const bill = meteredBill(inputTokens, outputTokens, internalTokens, inputPrice, outputPrice, billCarryIn);
   const grossBillCents = product.kind === 'developer-api' ? bill.cents : demand.accounts * demand.contract.weeklyPriceCents;

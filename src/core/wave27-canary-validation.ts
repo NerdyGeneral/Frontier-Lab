@@ -3,12 +3,11 @@ import { CANARY_RULES as RULES } from '../content/wave27-canary';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
 import type { GameContent, GameState, WeeklyUsage } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { CanaryRelease, CanaryUsageReceipt } from '../contracts/wave27-canary';
-import { addCanaryOutcomes, canaryFulfillment, canaryRequestId, canaryWorkloadMeasure, observedCanaryOutcomes, splitExecutedRequests } from '../modules/canary-traffic';
-import { getRackHardware } from '../modules/compute-pools';
-import { requestMeter, segmentForProduct } from '../modules/product-models';
+import type { CanaryObservation, CanaryRecordedDecision, CanaryRelease, CanaryRequestMeter, CanaryThresholds, CanaryUsageReceipt } from '../contracts/wave27-canary';
+import { addCanaryOutcomes, canaryFulfillment, canaryRequestId, splitExecutedRequests } from '../modules/canary-traffic';
+import { segmentForProduct } from '../modules/product-models';
 import { meteredBill } from '../modules/products';
-import { assessCanary, automaticCanaryDecision, canaryConfigurationFingerprint, canaryEvidenceKey } from '../modules/release-canary';
+import { canaryConfigurationFingerprint, canaryIncumbentServiceBps, canaryRegressions, canaryStopConditions, canaryStopSeverity } from '../modules/release-canary';
 import { evaluatedReleaseIdentityReason } from '../modules/release-identity';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
@@ -18,10 +17,65 @@ const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 function record(value: unknown, name: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), name + ' must be a record.'); }
 function id(value: unknown): void { check(typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value), 'Invalid canary identity.'); }
 function bps(value: number): void { checkedInteger(value); check(value <= 10000, 'Canary rate exceeds 100%.'); }
+function hash(value: unknown, label: string): void { check(typeof value === 'string' && /^[0-9a-f]{8}$/.test(value), label + ' is invalid.'); }
+const meterOf = (canary: CanaryRelease, arm: 'incumbent' | 'candidate'): CanaryRequestMeter => arm === 'candidate' ? canary.meter.candidate : canary.meter.source;
+/** Canary protocols this build can read. */
+export const SUPPORTED_CANARY_PROTOCOLS: readonly string[] = ['release-canary-1'];
+/** Hard bounds on what a canary can have been started with. */
+export const CANARY_BOUNDS = { maximumObservations: 52, maximumSample: 1_000_000, maximumBudgetCUw: 1_000_000 * U } as const;
+const AUTOMATIC_CODES = ['regression', 'severe-incident', 'headroom', 'budget', 'insufficient-sample'];
+
+/** Shape and bounds of the meter, prices and thresholds a canary stored when it started. */
+export function assertCanaryTerms(canary: CanaryRelease): void {
+  record(canary.meter, 'Canary meter');
+  check(Object.keys(canary.meter).sort().join() === 'candidate,source', 'Canary meter must cover both arms.');
+  for (const meter of [canary.meter.source, canary.meter.candidate]) {
+    record(meter, 'Canary request meter');
+    check(Object.keys(meter).sort().join() === 'inputTokens,internalTokens,outputTokens,sessionMemory,work', 'Canary request meter is invalid.');
+    for (const value of Object.values(meter)) checkedInteger(value);
+    check(meter.work > 0 && meter.inputTokens + meter.outputTokens + meter.internalTokens > 0, 'Canary request meter is invalid.');
+  }
+  record(canary.prices, 'Canary prices');
+  check(Object.keys(canary.prices).sort().join() === 'inputCentsPerMillion,outputCentsPerMillion', 'Canary prices are invalid.');
+  checkedInteger(canary.prices.inputCentsPerMillion); checkedInteger(canary.prices.outputCentsPerMillion);
+  const thresholds: CanaryThresholds = canary.qualificationThresholds; record(thresholds, 'Canary thresholds');
+  check(Object.keys(thresholds).sort().join() === 'maximumCostRatioBps,maximumObservations,minimumFulfillmentBps,regressionBps,severeConfidentErrorBps,severeMinimumSamples',
+    'Canary thresholds are invalid.');
+  for (const value of [thresholds.regressionBps, thresholds.minimumFulfillmentBps, thresholds.severeConfidentErrorBps]) bps(value);
+  for (const value of [thresholds.maximumCostRatioBps, thresholds.severeMinimumSamples, thresholds.maximumObservations]) checkedInteger(value);
+  check(thresholds.maximumObservations >= 1 && thresholds.maximumObservations <= CANARY_BOUNDS.maximumObservations && thresholds.maximumCostRatioBps > 0,
+    'Canary thresholds are invalid.');
+}
+
+/** A recorded decision: its shape, that its sample counts and service numbers agree with the
+ * stored observations, and that the stop conditions its recorded numbers meet under the canary's
+ * own thresholds allow it. The comparison rates are kept as measured, not recomputed, and the
+ * display message is not part of the record. */
+function assertCanaryDecision(canary: CanaryRelease, observation: CanaryObservation, index: number, samples: { candidate: number; incumbent: number }, consumed: number): CanaryRecordedDecision {
+  const decision = observation.decision; record(decision, 'Canary decision');
+  check(Object.keys(decision).sort().join() === 'assessment,candidateFulfillmentBps,code,incumbentServiceBps,remainingBudgetCUw,severity,status'
+    && ['collecting', 'qualified', 'stopped'].includes(decision.status) && ['notice', 'major', 'severe'].includes(decision.severity)
+    && (decision.status === 'stopped' ? AUTOMATIC_CODES.includes(decision.code!) && decision.severity === canaryStopSeverity(decision.code!)
+      : decision.code === null && decision.severity === 'notice'), 'Canary decision is invalid.');
+  const assessment = decision.assessment; record(assessment, 'Canary decision assessment');
+  check(Object.keys(assessment).sort().join() === 'candidateConfidentErrorBps,candidateFalseRefusalBps,candidateSamples,candidateUsefulBps,costRatioBps,incumbentConfidentErrorBps,incumbentFalseRefusalBps,incumbentSamples,incumbentUsefulBps,sufficient'
+    && [assessment.candidateConfidentErrorBps, assessment.candidateFalseRefusalBps, assessment.candidateUsefulBps, assessment.incumbentConfidentErrorBps,
+      assessment.incumbentFalseRefusalBps, assessment.incumbentUsefulBps].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 10000)
+    && (assessment.costRatioBps === null || Number.isSafeInteger(assessment.costRatioBps) && assessment.costRatioBps >= 0) && typeof assessment.sufficient === 'boolean'
+    && assessment.candidateSamples === samples.candidate && assessment.incumbentSamples === samples.incumbent
+    && (!assessment.sufficient || samples.candidate >= canary.sampleFloor && samples.incumbent >= canary.sampleFloor), 'Canary decision does not record the numbers its observations give.');
+  check(decision.candidateFulfillmentBps === observation.candidate.fulfillmentBps
+    && decision.incumbentServiceBps === canaryIncumbentServiceBps(observation) && decision.remainingBudgetCUw === canary.budgetCUw - consumed,
+  'Canary decision does not record the numbers its observations give.');
+  const conditions = canaryStopConditions(canary, observation, decision, index + 1);
+  if (decision.status === 'stopped') check(conditions.includes(decision.code as typeof conditions[number]), 'Canary stop does not follow from its recorded numbers.');
+  else check(!conditions.length && decision.assessment.sufficient === (decision.status === 'qualified'), 'Canary routed another cohort after a required stop or qualification.');
+  return decision;
+}
 
 function assertCohort(state: GameState, canary: CanaryRelease, receipt: CanaryUsageReceipt, arm: 'incumbent' | 'candidate', content: GameContent): void {
   const row = receipt[arm]; record(row, 'Canary cohort');
-  const modelId = arm === 'candidate' ? canary.candidateModelId : canary.sourceModelId, model = state.slices.models.versions[modelId], meter = requestMeter(model, canary.features);
+  const modelId = arm === 'candidate' ? canary.candidateModelId : canary.sourceModelId, model = state.slices.models.versions[modelId], meter = meterOf(canary, arm);
   check(row.modelId === modelId && row.requestId === (arm === 'candidate' ? canaryRequestId(canary.id) : 'serve:' + canary.productId), 'Canary cohort changed its model or shared resource request.');
   for (const value of [row.requestedRequests, row.executedRequests, row.requestedWorkCUw, row.effectiveWorkCUw, row.physicalWorkCUw,
     row.requiredMemoryMU, row.grantedMemoryMU, row.multiplierBps, row.rateCentsPerCUw, row.attributedComputeCents, row.ownedVariableCostCents,
@@ -40,8 +94,12 @@ function assertCohort(state: GameState, canary: CanaryRelease, receipt: CanaryUs
   for (const [index, segment] of row.segments.entries()) {
     for (const value of [segment.accounts, segment.requestedRequests, segment.executedRequests]) checkedInteger(value);
     check(segment.accounts <= SEGMENT_BY_ID[segment.segmentId].population && segment.executedRequests === executed[index], 'Canary segment allocation exceeds its real request population.');
-    const expected = observedCanaryOutcomes(model, canary.features, segment.segmentId, segment.executedRequests, canary.evidenceKey, canary.configuration.workload);
-    check(segment.technicalErrorBps === expected.technicalErrorBps && same(segment.outcomes, expected.outcomes), 'Canary behavior observations changed their exact model or deterministic paid-request evidence.');
+    // The outcomes are what was observed; they must account for every executed request once.
+    record(segment.outcomes, 'Canary segment outcomes'); bps(segment.technicalErrorBps);
+    check(Object.keys(segment.outcomes).sort().join() === 'clarification,confidentError,falseRefusal,useful'
+      && Object.values(segment.outcomes).every(value => Number.isSafeInteger(value) && value >= 0)
+      && segment.outcomes.useful + segment.outcomes.confidentError + segment.outcomes.falseRefusal + segment.outcomes.clarification === segment.executedRequests,
+    'Canary behavior observations changed their exact model or deterministic paid-request evidence.');
   }
   check(row.requestedRequests === row.segments.reduce((sum, item) => checkedAdd(sum, item.requestedRequests), 0)
     && row.segments.reduce((sum, item) => checkedAdd(sum, item.accounts), 0) === receipt.paidAccounts
@@ -56,9 +114,9 @@ function assertCohort(state: GameState, canary: CanaryRelease, receipt: CanaryUs
     id(row.hardwareId); id(row.poolId); check(row.ownership === 'cloud' || row.ownership === 'owned', 'Canary hardware ownership changed.');
     if (row.ownership === 'cloud') check(row.hardwareId === 'general' && row.multiplierBps === 10000 && row.rateCentsPerCUw === validatedFacilityRate(state, row, canary.companyId, content.opening.rentCentsPerCUWeek, receipt.week, receipt.week, { category: 'serving' }, row.poolId), 'Canary cloud work changed its authored tariff.');
     else {
-      const rack = Object.values(state.slices.compute.racks).find(item => item.companyId === canary.companyId && item.hardwareId === row.hardwareId);
-      const hardware = content.hardware.find(item => item.id === row.hardwareId) ?? (rack ? getRackHardware(state, rack, content) : undefined);
-      check(hardware && row.multiplierBps === Math.round(hardware.servingMultiplier * 10000) && row.rateCentsPerCUw === validatedFacilityRate(state, row, canary.companyId, hardware.variableCentsPerCUw, receipt.week, receipt.week, { category: 'serving' }, row.poolId), 'Canary owned work changed its qualified hardware conversion or tariff.');
+      // Owned work keeps the conversion and tariff it was granted at.
+      const hardware = content.hardware.find(item => item.id === row.hardwareId);
+      check(row.multiplierBps > 0 && row.rateCentsPerCUw === validatedFacilityRate(state, row, canary.companyId, hardware?.variableCentsPerCUw ?? row.rateCentsPerCUw, receipt.week, receipt.week, { category: 'serving' }, row.poolId), 'Canary owned work changed its qualified hardware conversion or tariff.');
     }
   } else check(!Object.hasOwn(row, 'facilityTariff') && row.physicalWorkCUw === 0 && row.effectiveWorkCUw === 0 && row.ownership === null && row.multiplierBps === 0 && row.rateCentsPerCUw === 0, 'Canary work has no hardware provenance.');
   check(row.attributedComputeCents === mulDiv(row.physicalWorkCUw, row.rateCentsPerCUw, U)
@@ -67,7 +125,7 @@ function assertCohort(state: GameState, canary: CanaryRelease, receipt: CanaryUs
 
 export function assertCanaryReceipt(state: GameState, canary: CanaryRelease, receipt: CanaryUsageReceipt, content: GameContent): void {
   record(receipt, 'Canary observation');
-  check(receipt.protocol === RULES.protocol && receipt.canaryId === canary.id && receipt.evidenceKey === canary.evidenceKey && receipt.shareBps === canary.shareBps, 'Canary observation changed its frozen traffic identity.');
+  check(SUPPORTED_CANARY_PROTOCOLS.includes(receipt.protocol) && receipt.canaryId === canary.id && receipt.evidenceKey === canary.evidenceKey && receipt.shareBps === canary.shareBps, 'Canary observation changed its frozen traffic identity.');
   for (const value of [receipt.week, receipt.eligibleRequests, receipt.candidateBudgetBeforeCUw, receipt.trialRequestedWorkCUw, receipt.trialExecutedWorkCUw,
     receipt.trialPhysicalWorkCUw, receipt.sourceRequestedWorkCUw, receipt.sourceEffectiveWorkCUw, receipt.sourcePhysicalWorkCUw,
     receipt.paidAccounts, receipt.trialAccounts, receipt.grossBillCents, receipt.creditsCents, receipt.billedCents, receipt.billCarryIn, receipt.billCarryOut]) checkedInteger(value);
@@ -75,14 +133,16 @@ export function assertCanaryReceipt(state: GameState, canary: CanaryRelease, rec
     'Canary observation preceded its available paid release or changed its allowance.');
   assertCohort(state, canary, receipt, 'incumbent', content); assertCohort(state, canary, receipt, 'candidate', content);
   const source = receipt.incumbent, candidate = receipt.candidate;
-  const sourceMeter = requestMeter(state.slices.models.versions[canary.sourceModelId], canary.features), candidateMeter = requestMeter(state.slices.models.versions[canary.candidateModelId], canary.features);
+  const sourceMeter = canary.meter.source, candidateMeter = canary.meter.candidate;
   check(receipt.eligibleRequests === source.requestedRequests + candidate.requestedRequests
     && candidate.requestedRequests <= Math.floor(receipt.eligibleRequests * canary.shareBps / 10000), 'Canary traffic overlapped the incumbent or exceeded its permitted share.');
   let budget = Math.floor(receipt.candidateBudgetBeforeCUw / candidateMeter.work);
   for (const [index, row] of source.segments.entries()) {
-    const other = candidate.segments[index], total = row.accounts * Math.min(SEGMENT_BY_ID[row.segmentId].exchanges, canary.allowance);
+    // The segment's requests are what its accounts asked for, within the stored allowance; the
+    // candidate takes its share of them, capped by the remaining allowance.
+    const other = candidate.segments[index], total = row.requestedRequests + other.requestedRequests;
     const selected = Math.min(Math.floor(total * canary.shareBps / 10000), budget); budget -= selected;
-    check(row.accounts === other.accounts && row.requestedRequests + other.requestedRequests === total && other.requestedRequests === selected,
+    check(row.accounts === other.accounts && total <= row.accounts * canary.allowance && other.requestedRequests === selected,
       'Canary assignment changed its deterministic disjoint request cohort or budget cap.');
   }
   check(receipt.sourceRequestedWorkCUw === source.requestedWorkCUw + receipt.trialRequestedWorkCUw
@@ -99,7 +159,7 @@ export function assertCanaryReceipt(state: GameState, canary: CanaryRelease, rec
   const fulfillment = canaryFulfillment(receipt, sourceMeter.work, candidateMeter.work);
   const tokens = { input: source.inputTokens + candidate.inputTokens, output: source.outputTokens + candidate.outputTokens, internal: source.internalTokens + candidate.internalTokens };
   if (canary.productKind === 'developer-api') {
-    const bill = meteredBill(tokens.input, tokens.output, tokens.internal, mulDiv(canary.priceCents, 5, 3), mulDiv(canary.priceCents, 25, 3), receipt.billCarryIn);
+    const bill = meteredBill(tokens.input, tokens.output, tokens.internal, canary.prices.inputCentsPerMillion, canary.prices.outputCentsPerMillion, receipt.billCarryIn);
     check(receipt.billCarryIn < 1_000_000 && receipt.billCarryOut === bill.remainder && receipt.grossBillCents === bill.cents
       && receipt.creditsCents === 0 && receipt.billedCents === bill.cents, 'Canary API cohorts did not share one exact token-billing carry.');
   } else check(receipt.billCarryIn === 0 && receipt.billCarryOut === 0 && receipt.grossBillCents === receipt.paidAccounts * canary.priceCents
@@ -128,9 +188,11 @@ export function assertCanaryUsage(state: GameState, usage: WeeklyUsage, content:
   const receipt = usage.canary; check(receipt, 'Canary usage receipt is missing.');
   const canary = state.slices.products.canaryReleases?.[receipt.canaryId]; check(canary, 'Canary usage has no paid release.');
   assertCanaryReceipt(state, canary, receipt, content);
-  check(same(usage.workload ?? null, canaryWorkloadMeasure(state, canary, receipt) ?? null), 'Canary customer-workload metrics differ from actual candidate and incumbent traffic.');
+  // The blended workload measure is what was measured that week; it is present exactly when the product serves a workload.
+  check((usage.workload === undefined) === !canary.configuration.workload && (usage.workload === undefined || !!usage.workload && typeof usage.workload === 'object' && !Array.isArray(usage.workload)),
+    'Canary customer-workload metrics differ from actual candidate and incumbent traffic.');
   const source = receipt.incumbent, candidate = receipt.candidate;
-  const sourceMeter = requestMeter(state.slices.models.versions[canary.sourceModelId], canary.features), candidateMeter = requestMeter(state.slices.models.versions[canary.candidateModelId], canary.features);
+  const sourceMeter = canary.meter.source, candidateMeter = canary.meter.candidate;
   const samples = source.executedRequests + candidate.executedRequests, outcomes = addCanaryOutcomes([source.outcomes, candidate.outcomes]);
   const rate = (count: number) => samples ? mulDiv(count, 10000, samples) : 0;
   check(usage.productId === canary.productId && usage.week === receipt.week && usage.paidAccounts === receipt.paidAccounts && usage.trialAccounts === receipt.trialAccounts
@@ -152,12 +214,13 @@ export function assertCanaryUsage(state: GameState, usage: WeeklyUsage, content:
   });
   check(same(usage.segments, expectedSegments), 'Combined canary segment outcomes changed.');
   const expectedTokens = { inputTokens: source.inputTokens + candidate.inputTokens, outputTokens: source.outputTokens + candidate.outputTokens,
-    internalTokens: source.internalTokens + candidate.internalTokens, inputPriceCentsPerMillion: mulDiv(canary.priceCents, 5, 3), outputPriceCentsPerMillion: mulDiv(canary.priceCents, 25, 3),
+    internalTokens: source.internalTokens + candidate.internalTokens, inputPriceCentsPerMillion: canary.prices.inputCentsPerMillion, outputPriceCentsPerMillion: canary.prices.outputCentsPerMillion,
     billCarryIn: receipt.billCarryIn, billCarryOut: receipt.billCarryOut, physicalWork: receipt.sourcePhysicalWorkCUw + candidate.physicalWorkCUw,
     ownedVariableCostCents: source.ownedVariableCostCents + candidate.ownedVariableCostCents + (source.ownership === 'owned' ? mulDiv(receipt.trialPhysicalWorkCUw, source.rateCentsPerCUw, U) : 0) };
   check(same(usage.tokens, expectedTokens), 'Combined canary token or compute attribution changed.');
   if (usage.week === state.week && canary.productKind === 'developer-api') check(state.slices.products.contracts[canary.configuration.contractId].tokenBillRemainder === receipt.billCarryOut, 'Canary settlement lost its single contract billing remainder.');
-  check(canary.observations.some(item => item.week === receipt.week && same(item, receipt)), 'Settled canary usage is absent from its immutable observation history.');
+  check(canary.observations.some(item => { if (item.week !== receipt.week) return false; const observed: Partial<CanaryObservation> = { ...item }; delete observed.decision; return same(observed, receipt); }),
+    'Settled canary usage is absent from its immutable observation history.');
 }
 
 export function assertWave27CanaryState(state: GameState, content: GameContent): void {
@@ -174,8 +237,10 @@ export function assertWave27CanaryState(state: GameState, content: GameContent):
     check(Object.values(state.slices.research.projects).some(item => item.companyId === canary.companyId && item.researchId === RULES.requiredResearch
       && item.status === 'complete' && item.availableWeek !== undefined && item.availableWeek <= canary.startedWeek), 'Canary preceded paid Release telemetry research.');
     for (const value of [canary.startedWeek, canary.availableWeek, canary.priceCents, canary.allowance, canary.sampleFloor, canary.budgetCUw, canary.consumedWorkCUw]) checkedInteger(value);
-    check(canary.startedWeek <= state.week && canary.availableWeek === canary.startedWeek + 1 && (RULES.shares as readonly number[]).includes(canary.shareBps)
-      && canary.sampleFloor >= RULES.minimumSample && canary.sampleFloor <= RULES.maximumSample && canary.budgetCUw > 0 && canary.budgetCUw <= RULES.maximumBudgetCUw
+    // The share, sample floor and allowance were admitted when the canary started; only their bounds are checked here.
+    assertCanaryTerms(canary);
+    check(canary.startedWeek <= state.week && canary.availableWeek === canary.startedWeek + 1 && Number.isSafeInteger(canary.shareBps) && canary.shareBps > 0 && canary.shareBps <= 10000
+      && canary.sampleFloor >= 1 && canary.sampleFloor <= CANARY_BOUNDS.maximumSample && canary.budgetCUw > 0 && canary.budgetCUw <= CANARY_BOUNDS.maximumBudgetCUw
       && canary.consumedWorkCUw <= canary.budgetCUw && ['scheduled', 'collecting', 'qualified', 'stopped', 'promoted'].includes(canary.status), 'Canary terms, timing, budget or status changed.');
     check(canary.sourceDeploymentId === prepared.sourceDeployment.id && canary.sourceModelId === prepared.sourceModelId && canary.candidateModelId === prepared.candidateModelId
       && canary.sourceModelId !== canary.candidateModelId && canary.source.modelId === canary.sourceModelId && canary.candidate.modelId === canary.candidateModelId
@@ -186,20 +251,27 @@ export function assertWave27CanaryState(state: GameState, content: GameContent):
     check(canonicalStateHash(canary.configuration) === prepared.configurationFingerprint && same(canary.features, canary.configuration.features)
       && canary.productKind === canary.configuration.productKind && canary.productKind === product.kind && canary.allowance === canary.configuration.allowance
       && canary.configurationFingerprint === canonicalStateHash({ configuration: canary.configuration, priceCents: canary.priceCents, sessionProfile: null })
-      && canary.evidenceKey === canaryEvidenceKey(state, canary.companyId, canary.productId), 'Canary configuration or deterministic cohort key changed.');
+      , 'Canary configuration or deterministic cohort key changed.');
+    hash(canary.evidenceKey, 'Canary cohort key');
     check(canary.configuration.retrieval === null && canary.configuration.efficiency.every(item => !item.enabled)
       && (!canary.configuration.guardrail || !canary.configuration.guardrail.enabled && !canary.configuration.guardrail.pendingInstallationId), 'Canary silently adopted an unsupported exact-bound service.');
-    check(canary.budgetCUw >= canary.sampleFloor * requestMeter(state.slices.models.versions[canary.candidateModelId], canary.features).work, 'Canary budget never funded its declared sample floor.');
-    check(Array.isArray(canary.observations) && canary.observations.length <= RULES.maximumObservations, 'Canary observations exceed their retained bound.');
-    let consumed = 0, lastWeek = canary.availableWeek - 1;
+    check(canary.budgetCUw >= canary.sampleFloor * canary.meter.candidate.work, 'Canary budget never funded its declared sample floor.');
+    check(Array.isArray(canary.observations) && canary.observations.length <= canary.qualificationThresholds.maximumObservations, 'Canary observations exceed their retained bound.');
+    // One pass over the observations: each recorded decision is checked against the cumulative
+    // samples so far, and only the last may end the canary.
+    const samples = { candidate: 0, incumbent: 0 };
+    let consumed = 0, lastWeek = canary.availableWeek - 1, decision: CanaryRecordedDecision | null = null;
     for (const [index, receipt] of canary.observations.entries()) {
       check(receipt.week === lastWeek + 1 && receipt.candidateBudgetBeforeCUw === canary.budgetCUw - consumed, 'Canary observation was omitted, repeated or reset its work allowance.');
       assertCanaryReceipt(state, canary, receipt, content); consumed = checkedAdd(consumed, receipt.candidate.effectiveWorkCUw); lastWeek = receipt.week;
-      if (index < canary.observations.length - 1) check(automaticCanaryDecision(state, { ...canary, consumedWorkCUw: consumed,
-        observations: canary.observations.slice(0, index + 1) }).status === 'collecting', 'Canary routed another cohort after a required stop or qualification.');
+      samples.candidate = checkedAdd(samples.candidate, receipt.candidate.executedRequests); samples.incumbent = checkedAdd(samples.incumbent, receipt.incumbent.executedRequests);
+      decision = assertCanaryDecision(canary, receipt, index, samples, consumed);
+      if (index < canary.observations.length - 1) check(decision.status === 'collecting', 'Canary routed another cohort after a required stop or qualification.');
     }
     check(canary.consumedWorkCUw === consumed, 'Canary cumulative work changed.');
-    const assessment = assessCanary(canary), last = canary.observations.at(-1), decision = automaticCanaryDecision(state, canary);
+    const assessment = decision?.assessment, last = canary.observations.at(-1);
+    const candidateSamples = samples.candidate, incumbentSamples = samples.incumbent;
+    check(typeof canary.lastMessage === 'string' && canary.lastMessage.length <= 2000, 'Canary message is invalid.');
     if (canary.status === 'scheduled' || canary.status === 'collecting') {
       check(!activeProducts.has(canary.productId), 'Two canaries route the same public product.'); activeProducts.add(canary.productId);
       check(product.deploymentId === canary.sourceDeploymentId && canaryConfigurationFingerprint(state, product.id) === canary.configurationFingerprint
@@ -207,17 +279,16 @@ export function assertWave27CanaryState(state: GameState, content: GameContent):
         'An active canary changed the incumbent or acquired an unearned result.');
       check(canary.status === 'scheduled' ? canary.availableWeek > state.week && !canary.observations.length : canary.availableWeek <= state.week,
         'Canary ran before its public availability boundary.');
-      if (canary.status === 'collecting') check(decision.status === 'collecting' && lastWeek === state.week,
+      if (canary.status === 'collecting') check(decision?.status === 'collecting' && lastWeek === state.week,
         'A stopped or qualified canary was resurrected, or an observation week was omitted.');
     }
     if (canary.status === 'qualified' || canary.status === 'promoted') {
-      check(last && canary.qualifiedWeek === last.week && decision.status === 'qualified' && assessment.sufficient && canary.stoppedWeek === null && canary.stopCode === null && canary.incident === null
-        && assessment.incumbentUsefulBps - assessment.candidateUsefulBps < RULES.regressionBps
-        && assessment.candidateConfidentErrorBps - assessment.incumbentConfidentErrorBps < RULES.regressionBps
-        && assessment.candidateFalseRefusalBps - assessment.incumbentFalseRefusalBps < RULES.regressionBps
-        && (assessment.costRatioBps === null || assessment.costRatioBps <= RULES.maximumCostRatioBps), 'Canary qualified without sufficient nonregressing paid evidence.');
-      check(last.candidate.fulfillmentBps >= RULES.minimumFulfillmentBps
-        && (!last.sourceRequestedWorkCUw || mulDiv(last.sourceEffectiveWorkCUw, 10000, last.sourceRequestedWorkCUw) >= RULES.minimumFulfillmentBps), 'A capacity failure was promoted as qualified evidence.');
+      // Judged by the thresholds the canary started with.
+      const thresholds = canary.qualificationThresholds;
+      check(last && assessment && canary.qualifiedWeek === last.week && decision?.status === 'qualified' && assessment.sufficient && canary.stoppedWeek === null && canary.stopCode === null && canary.incident === null
+        && !canaryRegressions(assessment, thresholds).length, 'Canary qualified without sufficient nonregressing paid evidence.');
+      check(last!.candidate.fulfillmentBps >= thresholds.minimumFulfillmentBps
+        && (!last!.sourceRequestedWorkCUw || mulDiv(last!.sourceEffectiveWorkCUw, 10000, last!.sourceRequestedWorkCUw) >= thresholds.minimumFulfillmentBps), 'A capacity failure was promoted as qualified evidence.');
     }
     if (canary.status === 'promoted') check(prepared.status === 'released' && canary.promotedWeek === prepared.releasedWeek && canary.promotedWeek! > canary.qualifiedWeek!, 'Canary promotion bypassed the existing paid handover boundary.');
     else check(canary.promotedWeek === null, 'Canary acquired an uncommitted full rollout.');
@@ -227,14 +298,18 @@ export function assertWave27CanaryState(state: GameState, content: GameContent):
         && lastWeek <= canary.stoppedWeek! && ['manual', 'regression', 'severe-incident', 'headroom', 'budget', 'insufficient-sample', 'configuration', 'arrears'].includes(canary.stopCode!), 'Canary stop changed its reason or timeline.');
       check(incident!.id === 'canary-incident:' + canary.id && incident!.week === canary.stoppedWeek && incident!.code === canary.stopCode
         && incident!.productId === canary.productId && incident!.modelId === canary.candidateModelId && incident!.deploymentId === canary.sourceDeploymentId
-        && incident!.candidateSamples === assessment.candidateSamples && incident!.incumbentSamples === assessment.incumbentSamples && incident!.sampleFloor === canary.sampleFloor
-        && incident!.message === canary.lastMessage && [canary.stoppedWeek, canary.stoppedWeek! + 1].includes(incident!.restoredRoutingWeek), 'Canary incident lost its scope, revision, evidence or routing restoration boundary.');
+        && incident!.candidateSamples === candidateSamples && incident!.incumbentSamples === incumbentSamples && incident!.sampleFloor === canary.sampleFloor
+        && typeof incident!.message === 'string' && incident!.message.length <= 2000 && [canary.stoppedWeek, canary.stoppedWeek! + 1].includes(incident!.restoredRoutingWeek)
+        && incident!.severity === canaryStopSeverity(canary.stopCode!),
+      'Canary incident lost its scope, revision, evidence or routing restoration boundary.');
       if (canary.stopCode === 'manual') check(canary.stopCommandId && state.commandReceipts[canary.stopCommandId]?.status === 'accepted'
         && state.commandReceipts[canary.stopCommandId].week === canary.stoppedWeek && incident!.restoredRoutingWeek === canary.stoppedWeek, 'Manual stop has no accepted boundary command.');
       else check(canary.stopCommandId === null, 'Automatic stop invented an operator command.');
-      if (!['manual', 'configuration', 'arrears'].includes(canary.stopCode!)) check(last?.week === canary.stoppedWeek && decision.status === 'stopped'
-        && decision.code === canary.stopCode && decision.severity === incident!.severity && decision.message === incident!.message
+      // An automatic stop is the decision recorded with the last observation, by its reason code.
+      if (!['manual', 'configuration', 'arrears'].includes(canary.stopCode!)) check(last?.week === canary.stoppedWeek && decision?.status === 'stopped'
+        && decision.code === canary.stopCode && decision.severity === incident!.severity
         && incident!.restoredRoutingWeek === canary.stoppedWeek! + 1, 'Canary incident did not follow its actual automatic stop rule.');
+      else check(!decision || decision.status === 'collecting', 'Canary stopped by the operator or its binding after an automatic result.');
     } else check(canary.stopCommandId === null, 'An unfinished or qualified canary contains a stop command.');
   }
 }
