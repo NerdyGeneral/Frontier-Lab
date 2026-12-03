@@ -17,7 +17,7 @@ import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
 import { CautionDial, ContextWindowChoices, NetworkShapeChoices, StagePlanEditor } from './studio-design-controls';
-import { StudioStageStrip, WhatChanged, useDesignEdits } from './studio-stage-strip';
+import { StudioStageStrip, WhatChanged, type DesignEdit } from './studio-stage-strip';
 import { cautionText, contextName } from './training-insight-views';
 import { studioResearchIds } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
@@ -440,6 +440,17 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
     <span>{value.curriculum.stages.length > 1 ? `${value.curriculum.stages.length} stages · ` : ''}{formatMoney(forecast.design.feeCents)} setup · {formatUnits(forecast.design.workCUw)} CUw · {formatUnits(forecast.design.requiredMemory)} MU training memory · {weeks === null ? 'assign development compute' : `${weeks} nominal GPU ${weeks === 1 ? 'week' : 'weeks'}`}</span>
     {forecast.reason && <small title={humanizeDesignRequirement(forecast.reason.message)}>{humanizeDesignRequirement(forecast.reason.message)}</small>}
   </div>;
+}
+
+/* Kept beside the forecast so it uses the same React instance as the component. */
+/** The last five changes to a draft, recorded as the forecast sees them (an undo is a change too). */
+function useDesignEdits(value: ModelDesignSpec): readonly DesignEdit[] {
+  const [history, setHistory] = useState<{ last: ModelDesignSpec; edits: DesignEdit[] }>(() => ({ last: value, edits: [] }));
+  if (history.last !== value && !canonicalEqual(history.last, value)) {
+    const next = { last: value, edits: [...history.edits, { before: history.last, after: value }].slice(-5) };
+    setHistory(next); return next.edits;
+  }
+  return history.edits;
 }
 
 export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean }) {

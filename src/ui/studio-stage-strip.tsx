@@ -5,7 +5,6 @@ import type { CSSProperties } from 'react';
 import type { GameState } from '../contracts/types';
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
 import { formatMoney, formatUnits } from '../core/math';
-import { canonicalEqual } from '../core/canonical';
 import { getDesignEditEffect, type DesignDifference, type StageForecast } from '../modules/training-insights';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { SkillBars, SkillViewSwitch } from './model-development-charts';
@@ -68,15 +67,6 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
 }
 
 export interface DesignEdit { before: ModelDesignSpec; after: ModelDesignSpec }
-/** The last five changes to a draft, recorded as the forecast sees them (an undo is a change too). */
-export function useDesignEdits(value: ModelDesignSpec): readonly DesignEdit[] {
-  const [history, setHistory] = useState<{ last: ModelDesignSpec; edits: DesignEdit[] }>(() => ({ last: value, edits: [] }));
-  if (history.last !== value && !canonicalEqual(history.last, value)) {
-    const next = { last: value, edits: [...history.edits, { before: history.last, after: value }].slice(-5) };
-    setHistory(next); return next.edits;
-  }
-  return history.edits;
-}
 function effectText(effect: DesignDifference, domains: readonly DesignDomain[]): { text: string; tone: 'gain' | 'loss' | 'flat' }[] {
   const items: { text: string; tone: 'gain' | 'loss' | 'flat' }[] = [];
   for (const domain of domains) { const delta = effect.deltaBps[domain] ?? 0; if (delta) items.push({ text: `${DESIGN_SKILL_NAMES[domain]} ${signed(delta)}`, tone: delta > 0 ? 'gain' : 'loss' }); }
