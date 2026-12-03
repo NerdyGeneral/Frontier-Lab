@@ -2054,10 +2054,12 @@ has been measured. G1 unlocks charter training, G2 unlocks the audit, and T11 un
   0.360 for Enterprise documents, 0.408 for Assured guardian and 0.052 for Support desk. These
   use the single 4% serving multiplier earned by charter training.
 - **Commercial and operational terms.** Newly signed business contracts use the audited
-  alignment for any conduct premium and keep the rate in their signed terms. New assurance
-  signatures require the buyer's measured character minimums alongside the existing policy and
+  alignment for any conduct premium. The premium applies after the existing workload price
+  adjustment and the resulting rate is signed. New assurance signatures require the buyer's
+  measured character minimums for each accepted route model alongside the existing policy and
   guardrail evidence. Requalifying an existing contract follows its signed terms. Agent jobs
-  store their overreach, staff review, planner and applicable skill factors at intake. Adversarial
+  store their overreach, approval review, planner and applicable skill factors at intake. A
+  stronger existing planner trait still takes precedence on bounded repeat lookups. Adversarial
   policy cases store the threshold used by their run and by the report that guardrail audits
   depend on.
 - **Quirks.** A completed new custom run can get a quirk from its immutable fingerprint. The
@@ -2065,8 +2067,10 @@ has been measured. G1 unlocks charter training, G2 unlocks the audit, and T11 un
   checkpoint or completed adaptation inherits a starting model's existing quirk. Revealing one
   records the source and week and adds a Results entry, while its consequences already apply
   to relevant traffic and work. The market uses the effective Hidden talent score for relevant
-  work while the recorded training scores stay the same. Earlier checkpoints keep their own
-  recorded forecasts.
+  work while the recorded training scores stay the same. Agreeable errors affect professional
+  and business public traffic, including matching release and guardrail observations. Private
+  hosted contracts use their existing technical-error meter. Earlier checkpoints keep their
+  own recorded forecasts.
 - **Saved records.** Alpha.8 has its own migration list. Older custom designs keep version 1
   of their Character choices while gaining a null charter. That keeps the rules for already
   authorized, queued and running designs. New drafts use version 2. Older model receipts gain
