@@ -40,7 +40,9 @@ function scenario(behavior: ModelBehavior = { confidentErrorBps: 1000, falseRefu
 }
 function snapshotModel(state: GameState): AgentModelSnapshot {
   const model = state.slices.models.versions[CONTENT.seedModel.id];
-  return { id: model.id, name: model.name, family: model.family, residentMU: model.residentMU, capabilityBps: { ...model.capabilityBps }, reliabilityBps: model.reliabilityBps, behavior: { ...model.behavior! }, reportId: model.evaluationReportId! };
+  return { id: model.id, name: model.name, family: model.family, residentMU: model.residentMU,
+    capabilityBps: { ...model.capabilityBps }, reliabilityBps: model.reliabilityBps, behavior: { ...model.behavior! },
+    reportId: model.evaluationReportId!, characterTerms: null };
 }
 function chooseEvidence(state: GameState, configuration: AgentConfiguration, predicate: (job: Pick<AgentJob, 'model' | 'configuration' | 'terms' | 'evidenceKey'>) => boolean, template = AGENT_ORDERS[0]): GameState {
   const hasRecovery = !!systemRollout(state, state.playerCompanyId, 'action-receipts');

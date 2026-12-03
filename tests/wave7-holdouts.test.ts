@@ -117,7 +117,7 @@ test('W7-H03: every reserved case compares real draft and checker behavior with 
   const { run, report } = completedCompany(), totals = report.holdout!.totals;
   const model: AgentModelSnapshot = { id: run.model.id, name: run.model.name, family: run.model.family, residentMU: run.model.residentMU,
     capabilityBps: run.model.capabilityBps, reliabilityBps: run.model.reliabilityBps, behavior: run.model.behavior ?? BASE_BEHAVIOR,
-    architecture: run.model.architecture, workBps: modelWorkBps(run.model), reportId: report.holdout!.baselineReportId };
+    architecture: run.model.architecture, workBps: modelWorkBps(run.model), reportId: report.holdout!.baselineReportId, characterTerms: null };
   for (const [index, item] of report.cases.entries()) {
     const terms = AGENT_ORDERS[index % AGENT_ORDERS.length], configuration: AgentConfiguration = { mode: 'bounded', verification: 'basic',
       tools: [...terms.readTools, terms.actionTool], maxSteps: 24, maxRetries: 0, workBudget: 32 * U };
