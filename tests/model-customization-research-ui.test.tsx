@@ -18,7 +18,7 @@ test('all thirteen customization choices remain visible and searchable in the fu
   const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenMethod={noAction} />);
   assert.match(html, /data-scope="all"/);
   assert.match(html, /aria-label="Research collection"/);
-  assert.match(textOnly(html), /All research 72 Model customization 13 AI systems 12/);
+  assert.match(textOnly(html), /All research 76 Model customization 13 AI systems 12/);
   assert.ok(html.indexOf('aria-label="Research collection"') < html.indexOf('class="research-tree-body"'), 'Collections remain reachable before the bounded discovery workspace');
   assert.doesNotMatch(html, /model-architecture-research-/, 'Repeatable programs live in their own workspace');
   assert.match(html, /type="search"/);

@@ -56,7 +56,7 @@ test('a new lab offers the three complete builds in the simple view, and a build
 test('stepped context, the caution dial and the network shape show every step with its research', () => {
   const game = createInitialState();
   const context = renderToStaticMarkup(<ContextWindowChoices game={game} value={foundation()} onChange={noAction} />);
-  assert.equal((context.match(/<button/g) ?? []).length, 7);
+  assert.equal((context.match(/<button/g) ?? []).length, 8, 'eight steps, 8K to 1M');
   assert.match(button(context, 'Standard context, 32K tokens"'), /aria-pressed="true"/);
   assert.match(context, /aria-label="64K tokens · Requires Extended context"/);
   assert.match(context, /aria-label="Ultra context, 512K tokens · Requires Ultra-long context"/);
