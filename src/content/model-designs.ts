@@ -1,7 +1,10 @@
 import type { ResearchDefinition } from '../contracts/types';
+import type { ModelFamily } from '../contracts/model-design';
 import type { TrainingRecipe, TrainingWorkspace } from '../contracts/wave2-lab';
 
 const U = 1_000_000_000;
+
+export const FAMILY_SERVING_MULTIPLIER: Record<ModelFamily, number> = { edge: 0.5, compact: 1, medium: 2, large: 4, frontier: 8 };
 
 export const DESIGN_RESEARCH: ResearchDefinition[] = [
   { id: 'D1', name: 'Support dialogue', requires: [], feeCents: 85_000, role: 'research', staffWeeks: 1, workCUw: 2 * U, implemented: true,

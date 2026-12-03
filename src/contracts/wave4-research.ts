@@ -1,4 +1,5 @@
 import type { CapabilityDomain, CapabilityScores, ModelBehavior } from './wave2-lab';
+import type { DesignDomain } from './model-design';
 import type { JobStatus } from './wave1';
 import type { CalibratedRoutingBinding, ProductRoutingMode, ProductRoutingResolution, RoutingCalibrationConfig } from './calibrated-routing';
 
@@ -22,8 +23,8 @@ export interface ModelApplicationRun {
 }
 export interface Wave4ModelFields { applicationRuns: Record<string, ModelApplicationRun> }
 
-export interface DistillationTeacher {
-  modelId: string; domain: CapabilityDomain; scoreBps: number; studentAnchorBps: number;
+export interface DistillationTeacher<Domain extends DesignDomain = CapabilityDomain> {
+  modelId: string; domain: Domain; scoreBps: number; studentAnchorBps: number;
   requiredWork: number; residentMU: number;
   rights: { hosted: boolean; weights: boolean };
 }

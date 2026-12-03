@@ -18,6 +18,8 @@ import { createPolicyHoldoutAdmission, POLICY_HOLDOUT_ADMISSION_MESSAGE } from '
 import { FEEDBACK_COMMANDS, applyFeedbackCommand, quoteFeedbackCommand, resolveFeedback, validateFeedbackCommand } from './feedback';
 import { FEEDBACK_REVIEW_COMMANDS, advanceFeedbackReviews, applyFeedbackReviewCommand, commitFeedbackReviews, feedbackReviewRequests, quoteFeedbackReviewCommand, resolveFeedbackReviews, validateFeedbackReviewCommand } from './feedback-review';
 import { stampModelIdentity } from '../core/model-identity';
+import { studioModelDesignAt, studioModelResidentMU } from './studio-curriculum';
+import { teacherWorkPending, trainingWorkBeforeTeacher } from './studio-teacher';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
@@ -103,13 +105,14 @@ function labRequests(state: Readonly<GameState>, content: GameContent): WorkRequ
       requests.push({ id: workId(run.id), companyId: run.companyId, taskId: run.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 35, poolId: 'auto', staffDemand: [{ role: 'research', staffWeeks: preparation }] });
       continue;
     }
-    if (run.plan?.teacher && (run.teacherWorkCompleted ?? 0) < run.plan.teacher.requiredWork) {
+    const teacherWork = teacherWorkPending(run);
+    if (teacherWork > 0 && run.plan?.teacher) {
       const teacher = state.slices.models.versions[run.plan.teacher.modelId];
-      requests.push({ id: 'teacher-work:' + run.id, companyId: run.companyId, taskId: run.id, category: 'serving', normalizedWorkCUw: run.plan.teacher.requiredWork - (run.teacherWorkCompleted ?? 0), memoryMU: run.plan.teacher.residentMU, priority: 30, poolId: 'auto', ...modelExecutionHints(teacher) });
+      requests.push({ id: 'teacher-work:' + run.id, companyId: run.companyId, taskId: run.id, category: 'serving', normalizedWorkCUw: teacherWork, memoryMU: run.plan.teacher.residentMU, priority: 30, poolId: 'auto', ...modelExecutionHints(teacher) });
       continue;
     }
     // A recurrent run cannot spread across a large pool: its stored weekly cap limits each week's grant.
-    const remaining = run.requiredWork - run.completedWork + overheadRemaining(run), cap = run.plan?.modelDesign?.studio.architecture?.weeklyTrainingCapCUw ?? null;
+    const remaining = trainingWorkBeforeTeacher(run) ?? run.requiredWork - run.completedWork + overheadRemaining(run), cap = run.plan?.modelDesign?.studio.architecture?.weeklyTrainingCapCUw ?? null;
     const work = cap === null ? remaining : Math.min(remaining, cap);
     // A rushed custom run keeps the priority it was admitted with; serving (0) and deployments (10) still come first.
     requests.push({ id: workId(run.id), companyId: run.companyId, taskId: run.id, category: 'development', normalizedWorkCUw: work, memoryMU: work ? run.requiredMemory : 0, priority: run.plan?.modelDesign?.studio.run.requestPriority ?? 40, poolId: 'auto',
@@ -160,11 +163,12 @@ function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResul
       if ((computeGranted(ctx, run.id)?.hardwareEffectiveCUw ?? 0) > 0) throw new Error('Foundation compute cannot precede design preparation.');
       continue;
     }
-    if (run.plan?.teacher && (run.teacherWorkCompleted ?? 0) < run.plan.teacher.requiredWork) {
+    if (teacherWorkPending(run) > 0) {
       const teacher = ctx.resources.computeGrants.find(grant => grant.requestId === 'teacher-work:' + run.id);
       run.teacherWorkCompleted = checkedAdd(run.teacherWorkCompleted ?? 0, teacher?.hardwareEffectiveCUw ?? 0); run.teacherPhysicalWork = checkedAdd(run.teacherPhysicalWork ?? 0, teacher?.physicalCUw ?? 0);
       run.lastProgress = teacher?.hardwareEffectiveCUw ?? 0;
-      run.lastBottleneck = run.lastProgress ? 'Teacher generation is separate from student training; parameter updates begin after it finishes.' : 'Allocate serving capacity with the teacher’s connected model memory.';
+      run.lastBottleneck = run.lastProgress ? (run.plan?.modelDesign ? 'The teacher is generating examples. Distil and compress begins when they are ready.'
+        : 'Teacher generation is separate from student training; parameter updates begin after it finishes.') : 'Allocate serving capacity with the teacher’s connected model memory.';
       continue;
     }
     const grant = computeGranted(ctx, run.id), work = grant?.hardwareEffectiveCUw ?? 0;
@@ -196,8 +200,8 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
     name: run.plan?.modelDesign ? `${run.plan.modelDesign.spec.name.trim()}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}` : `${label} ${ordinal}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}`,
     companyId: run.companyId, family: run.plan?.family ?? base.family, architecture: run.plan?.architecture ?? base.architecture,
     ...(!run.plan?.advanced && run.plan?.kind !== 'foundation' && base.advancedCapabilities ? { advancedCapabilities: structuredClone(base.advancedCapabilities) } : {}),
-    ...(run.plan?.modelDesign ? { modelDesign: structuredClone(run.plan.modelDesign) } : run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation' && base.modelDesign ? { modelDesign: structuredClone(base.modelDesign) } : {}),
-    status: 'checkpoint', ...expectedTrainingOutcome(run, work, content), residentMU: run.plan?.residentMU ?? base.residentMU,
+    ...(run.plan?.modelDesign ? { modelDesign: structuredClone(studioModelDesignAt(run.plan.modelDesign, work)) } : run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation' && base.modelDesign ? { modelDesign: structuredClone(base.modelDesign) } : {}),
+    status: 'checkpoint', ...expectedTrainingOutcome(run, work, content), residentMU: studioModelResidentMU(run.plan?.residentMU ?? base.residentMU, run.plan?.modelDesign?.studio, work),
     source: `${run.plan?.recipeName ?? content.firstTraining.name}: ${formatUnits(work)} of ${formatUnits(run.requiredWork)} useful CUw. ${run.plan?.checkpointOverheadRequired ? 'Optional checkpoint overhead is metered separately. ' : ''}Evaluation is separate.`,
     parentModelId: run.baseModelId, trainingRunId: run.id, trainingEvidenceId: run.plan ? trainingEvidenceFingerprint(run.plan) : corpusFromPackets([run.evidence]).fingerprint,
     createdWeek: week, ...(run.plan ? { foundationAnchor: structuredClone(run.plan.foundationAnchor) } : {}),
@@ -215,7 +219,7 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
     messages.push({ companyId: job.companyId, category: 'project', message: `${packet.name} is ready: ${packet.readyUnits} reusable units at quality ${packet.qualityBps / 100}.${job.kind === 'deduplicate' ? ' Repeated processing is removed; evidence, targets and existing training budgets are unchanged.' : job.kind === 'curate' ? ' Its source lineage is unchanged.' : ''}` });
   }
   for (const run of Object.values(models.trainingRuns)) {
-    if (run.status !== 'running' || (run.preparationCompleted ?? 0) < (run.plan?.preparationRequired ?? 0) || (run.teacherWorkCompleted ?? 0) < (run.plan?.teacher?.requiredWork ?? 0)) continue;
+    if (run.status !== 'running' || (run.preparationCompleted ?? 0) < (run.plan?.preparationRequired ?? 0)) continue;
     const checkpoints = run.plan?.checkpoints ?? [{ atBps: 5000, overheadWork: 0 }, { atBps: 10000, overheadWork: 0 }];
     let overheadTarget = 0;
     for (const point of checkpoints) {
@@ -228,7 +232,7 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
       if (run.plan) (run.checkpointModelIds ??= []).push(checkpoint.id);
       messages.push({ companyId: run.companyId, category: 'project', message: `${checkpoint.name} saved as an immutable model version.` });
     }
-    if (run.completedWork < run.requiredWork || overheadRemaining(run) > 0) continue;
+    if (run.completedWork < run.requiredWork || overheadRemaining(run) > 0 || teacherWorkPending(run) > 0) continue;
     const model = makeModel(state, run, run.requiredWork, ctx.week, content, 10000);
     if (Object.hasOwn(models.versions, model.id)) throw new Error('Completed model version already exists.');
     models.versions[model.id] = model; run.status = 'complete'; run.completedWeek = ctx.week;

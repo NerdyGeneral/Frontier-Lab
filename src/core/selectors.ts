@@ -6,6 +6,7 @@ import { CONTENT } from '../content/catalog';
 import { getInfrastructureBaseCost } from '../modules/compute-pools';
 import { getPayrollCents, getWorkforce } from '../modules/company';
 import { careerSalary, getEmployeeTeamSpecialty, teamSalary } from '../modules/staff-careers';
+import { teacherStartOverhead, teacherStartWork } from '../modules/studio-teacher';
 import { checkedAdd, formatUnits, mulDiv } from './math';
 import { freezeDeep } from './canonical';
 
@@ -64,11 +65,15 @@ export function getRecentRecurringRevenueCents(state: Readonly<GameState>, compa
 export function trainingRunProgress(run: TrainingRun) {
   const design = run.plan?.preparationRequired ?? 0;
   const teacher = run.plan?.teacher?.requiredWork ?? 0;
+  const beforeTeacher = teacher ? teacherStartWork(run) + teacherStartOverhead(run) : 0;
+  const trainingDone = run.completedWork + (run.checkpointOverheadCompleted ?? 0);
+  const trainingTotal = run.requiredWork + (run.plan?.checkpointOverheadRequired ?? 0);
   const stages = [
     ...(design ? [{ name: 'Design foundation', done: run.preparationCompleted ?? 0, total: design, format: formatWorkPoints, unit: 'Research points' }] : []),
+    ...(beforeTeacher ? [{ name: 'Train before compression', done: Math.min(beforeTeacher, trainingDone), total: beforeTeacher, format: formatUnits, unit: 'development CUw' }] : []),
     ...(teacher ? [{ name: 'Generate teacher examples', done: run.teacherWorkCompleted ?? 0, total: teacher, format: formatUnits, unit: 'serving CUw' }] : []),
-    { name: 'Train new version', done: run.completedWork + (run.checkpointOverheadCompleted ?? 0),
-      total: run.requiredWork + (run.plan?.checkpointOverheadRequired ?? 0), format: formatUnits, unit: 'development CUw' },
+    { name: beforeTeacher ? 'Distil and compress' : 'Train new version', done: Math.max(0, trainingDone - beforeTeacher),
+      total: trainingTotal - beforeTeacher, format: formatUnits, unit: 'development CUw' },
   ];
   const index = stages.findIndex(stage => stage.done < stage.total);
   const current = index < 0 ? stages.length - 1 : index, stage = stages[current];

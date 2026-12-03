@@ -1,5 +1,6 @@
 import type { ModelVariantKind, ProductEfficiencyKind, SystemRolloutKind } from '../contracts/wave4-research';
 const U = 1_000_000_000;
+export const DISTILLATION_RULES = { researchId: 'R13', minimumDomainScoreBps: 6000, minimumStudentLeadBps: 1000, targetMarginBps: 500, teacherBaseWorkCUw: 4 * U } as const;
 /** Authored simulation coefficients; these are not real hardware/model benchmarks. */
 export const VARIANT_RULES: Record<ModelVariantKind, { name: string; research: string; work: number; staff: number; servingWorkBps: number; memoryBps: number; scorePenaltyBps: number }> = {
   compression: { name: 'Compressed deployment', research: 'R7', work: 2 * U, staff: 2 * U, servingWorkBps: 8000, memoryBps: 10000, scorePenaltyBps: 300 },

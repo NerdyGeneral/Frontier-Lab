@@ -6,6 +6,7 @@ import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, mulDiv } from '../core/math';
 import { finiteOutcome } from './lab-math';
 import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, targetAt } from './studio-curriculum';
+import { teacherStartWork } from './training-teacher-work';
 
 export const emptyAdvancedScores = (): AdvancedScores => ({ reasoning: 0, longContext: 0, multimodal: 0 });
 export const advancedScores = (model: Pick<ModelVersion, 'advancedCapabilities'>): AdvancedScores => ({ ...emptyAdvancedScores(), ...model.advancedCapabilities });
@@ -70,5 +71,10 @@ export function advancedTrainingOutcome(run: TrainingRun, work: number): Advance
     relevantEvidence: receipt.corpus.relevantUnits[domain], requiredEvidence: stages ? mulDiv(receipt.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : receipt.requiredEvidence,
     qualityBps: receipt.corpus.qualityBps[domain],
   });
+  const taught = ADVANCED_DOMAINS.find(domain => domain === run.plan?.teacher?.domain);
+  if (!receipt.foundation && taught && design?.spec.dataMix[taught] === 0) {
+    const parent = receipt.anchors[taught];
+    scores[taught] = work > teacherStartWork(run) ? Math.max(parent, scores[taught]) : parent;
+  }
   return scores;
 }

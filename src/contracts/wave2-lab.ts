@@ -73,7 +73,7 @@ export interface TrainingPlan {
   adapter?: AdapterTrainingReceipt;
   planner?: PlannerTrait;
   recipeName: string; kind: TrainingRecipe['kind']; profile: TrainingProfile; profileApplied: boolean;
-  family: ModelVersion['family']; architecture: 'dense' | 'sparse'; residentMU: number; teacher?: DistillationTeacher;
+  family: ModelVersion['family']; architecture: 'dense' | 'sparse'; residentMU: number; teacher?: DistillationTeacher<import('./model-design').DesignDomain>;
   lineageId: string; identity: string; corpus: CorpusEvidence;
   targets: CapabilityScores; ceilings: CapabilityScores; savedAdjustments: CapabilityScores;
   requiredEvidence: number; reliabilityTargetBps: number;

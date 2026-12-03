@@ -3,6 +3,7 @@ import { RIVAL_STARTS } from '../core/wave2-state';
 import { SPARSE_DESIGN } from '../content/wave4-research';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
+import { trainingTeacherForModel } from './training-teacher-work';
 
 export function modelWorkBps(model: ModelVersion): number {
   return mulDiv(model.modelDesign?.servingWorkBps ?? (model.architecture === 'sparse' ? SPARSE_DESIGN.servingWorkBps : 10000), model.runtimeVariant?.servingWorkBps ?? 10000, 10000);
@@ -34,7 +35,8 @@ export function inheritedModelRights(state: Readonly<GameState>, modelId: string
     const inherited = run.plan?.kind === 'foundation' && run.plan.foundationRights === 'independent'
       ? { hosted: true, weights: true } : visit(run.baseModelId, next);
     const rights = run.plan?.corpus.rights ?? run.evidence.rights;
-    const teacher = run.plan?.teacher ? visit(run.plan.teacher.modelId, next) : { hosted: true, weights: true };
+    const teaching = trainingTeacherForModel(run, model.id);
+    const teacher = teaching ? visit(teaching.modelId, next) : { hosted: true, weights: true };
     const replay = run.plan?.replay?.corpus.rights ?? { hosted: true, weights: true };
     const curriculum = run.plan?.curriculum?.tracks ?? [];
     return { hosted: inherited.hosted && rights.hosted && teacher.hosted && replay.hosted && curriculum.every(track => track.corpus.rights.hosted),
