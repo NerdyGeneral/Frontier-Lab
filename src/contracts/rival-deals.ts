@@ -20,6 +20,8 @@ export interface RivalResearchLicense {
   buyerId: string;
   sellerId: string;
   startedWeek: number;
+  /** Weeks of paid use the license was sold for, fixed at signing. */
+  termWeeks: number;
   royaltyCents: number;
   payments: { week: number; computeBonus: number; staffBonus: number }[];
 }

@@ -4,7 +4,6 @@ import { useId, useState } from 'react';
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { CONTENT } from '../content/catalog';
 import { getRackCapacity } from '../modules/compute-pools';
-import { LICENSE_WEEKS } from '../modules/rival-deals';
 import { ActionControl } from './components';
 import type { PanelProps } from './panels';
 
@@ -58,7 +57,7 @@ export function RivalResearchLicenseControl({ game, canAct, onQueue, researchId 
     {receipts.length > 0 && <ul>{receipts.map(license => {
       const project = game.slices.research.projects[license.projectId];
       const paid = license.payments.length * license.royaltyCents;
-      const lastWeek = license.startedWeek + LICENSE_WEEKS - 1;
+      const lastWeek = license.startedWeek + license.termWeeks - 1;
       const gain = license.payments.reduce((sum, payment) => sum + payment.computeBonus, 0);
       return <li key={license.projectId}>{game.slices.company.companies[license.buyerId].name} · {formatMoney(paid)} earned
         {' · '}{formatUnits(gain)} bonus CUw{' · '}{project.status === 'complete' ? 'Research completed' : game.week >= lastWeek ? 'Term ended' : 'Through Week ' + lastWeek}.</li>;

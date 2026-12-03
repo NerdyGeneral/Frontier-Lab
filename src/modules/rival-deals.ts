@@ -5,8 +5,11 @@ import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getWeeklyBaseCost } from '../core/selectors';
 import { getRackCapacity } from './compute-pools';
 import { operationsSuspended } from '../core/cash-crisis';
+import { RIVAL_DEAL_RULES } from '../content/rival-deals';
 
-export const LICENSE_WEEKS = 4;
+/** Term of a research license signed when this module loaded; prefer RIVAL_DEAL_RULES.licenseWeeks.
+ * A signed license keeps its own `termWeeks`. */
+export const LICENSE_WEEKS = RIVAL_DEAL_RULES.licenseWeeks;
 export const rackSalePrice = (rack: HardwareRack) => mulDiv(rack.purchaseCents, 7, 10);
 export const licenseRoyalty = (feeCents: number) => Math.max(10_000, Math.floor(feeCents / 4));
 
@@ -135,7 +138,7 @@ export function quoteRivalLicense(state: Readonly<GameState>, command: GameComma
   if (command.payload.kind !== 'license_research_to_rival') throw new Error('Expected a rival research license.');
   const project = state.slices.research.projects[command.payload.projectId];
   const method = content.research.find(item => item.id === project.researchId)!;
-  return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `License ${method.name} to ${state.slices.company.companies[project.companyId].name} for ${LICENSE_WEEKS} weeks at ${formatMoney(licenseRoyalty(method.feeCents))} per week of paid use. The license can add up to 50% more research progress to work they perform. Payments require actual extra progress and available buyer cash.` };
+  return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: `License ${method.name} to ${state.slices.company.companies[project.companyId].name} for ${RIVAL_DEAL_RULES.licenseWeeks} weeks at ${formatMoney(licenseRoyalty(method.feeCents))} per week of paid use. The license can add up to 50% more research progress to work they perform. Payments require actual extra progress and available buyer cash.` };
 }
 
 export function applyRivalLicense(state: Readonly<GameState>, command: GameCommand, content: GameContent): DomainResult {
@@ -143,8 +146,8 @@ export function applyRivalLicense(state: Readonly<GameState>, command: GameComma
   const research = structuredClone(state.slices.research), project = research.projects[command.payload.projectId];
   const method = content.research.find(item => item.id === project.researchId)!;
   (research.rivalLicenses ??= {})[project.id] = { commandId: command.id, projectId: project.id, researchId: project.researchId,
-    buyerId: project.companyId, sellerId: command.companyId, royaltyCents: licenseRoyalty(method.feeCents), startedWeek: state.week, payments: [] };
-  return { updates: { research }, messages: [{ companyId: command.companyId, category: 'market', message: `${method.name} licensed for four weeks. Royalties are due when the rival gains usable research progress.` }] };
+    buyerId: project.companyId, sellerId: command.companyId, royaltyCents: licenseRoyalty(method.feeCents), startedWeek: state.week, termWeeks: RIVAL_DEAL_RULES.licenseWeeks, payments: [] };
+  return { updates: { research }, messages: [{ companyId: command.companyId, category: 'market', message: `${method.name} licensed for ${RIVAL_DEAL_RULES.licenseWeeks} weeks. Royalties are due when the rival gains usable research progress.` }] };
 }
 
 export function rivalLicenseFactIds(license: RivalResearchLicense, week: number) {
@@ -155,7 +158,7 @@ export function rivalLicenseFactIds(license: RivalResearchLicense, week: number)
 export function applyRivalLicenseProgress(state: Readonly<GameState>, ctx: ModuleContext, research: ResearchSlice): LedgerFact[] {
   const facts: LedgerFact[] = [];
   for (const license of Object.values(research.rivalLicenses ?? {})) {
-    if (ctx.week < license.startedWeek || ctx.week >= license.startedWeek + LICENSE_WEEKS || license.payments.some(payment => payment.week === ctx.week)) continue;
+    if (ctx.week < license.startedWeek || ctx.week >= license.startedWeek + license.termWeeks || license.payments.some(payment => payment.week === ctx.week)) continue;
     const project = research.projects[license.projectId];
     if (project.status !== 'running' || buyerBudget(state, license.buyerId, ctx.content, [...ctx.facts, ...facts]) < license.royaltyCents) continue;
     const requestId = project.id + ':work';

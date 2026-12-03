@@ -46,8 +46,8 @@ export function captureCampaignWeek(state: Readonly<GameState>, content: GameCon
     specialists.set(contract.modelId, BUSINESS_BY_ID[contract.customerId].domain);
     // A successful renewal proves the previous full term. Resetting the current
     // term's billing counters must not erase the relationship's earned maturity.
-    if ((contract.termWeeksServed >= 4 || contract.termIndex > 1) && usage.serviceBps >= BUSINESS_BY_ID[contract.customerId].slaBps
-      && contract.termServiceBpsTotal >= contract.termWeeksServed * BUSINESS_BY_ID[contract.customerId].slaBps) sustainedContracts++;
+    if ((contract.termWeeksServed >= 4 || contract.termIndex > 1) && usage.serviceBps >= contract.slaBps
+      && contract.termServiceBpsTotal >= contract.termWeeksServed * contract.slaBps) sustainedContracts++;
   }
   let frontierModelId: string | null = null, frontierScoreBps = 0, frontierReliabilityBps = 0, frontierBehaviorTested = false;
   let specialistModelId: string | null = null, specialistScoreBps = 0, specialistReliabilityBps = 0;

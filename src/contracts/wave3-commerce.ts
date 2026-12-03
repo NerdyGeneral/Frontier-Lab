@@ -12,6 +12,8 @@ export interface RetrievalInstallation {
   status: 'building' | 'ready' | 'active'; readyWeek: number | null;
   lastUpkeepWeek: number | null; lastUpkeepRequired: number; lastUpkeepGranted: number;
   lastFreshnessBps: number; lastBottleneck: string;
+  /** Data staff each served organization needs per week, fixed when the index was installed. */
+  dataStaffPerOrganization: number;
 }
 export interface BusinessCustomerDefinition {
   id: string; name: string; description: string; domain: 'documents' | 'coding';
@@ -27,7 +29,25 @@ export interface CommercialUsage {
   fulfillmentBps: number; serviceBps: number; technicalErrorBps: number | null;
   grossCents: number; creditsCents: number; billedCents: number; explanation: string;
 }
-export interface CommercialContract {
+/** Service terms fixed when a contract is signed. The live rules (term length, renewal, SLA
+ * credits, breach counting and termination) read these, never the customer table, so a
+ * table change only affects contracts signed after it. Adding a term: add it here, give it
+ * a bound in COMMERCIAL_TERM_BOUNDS (src/core/wave3-commerce-validation.ts), set it in
+ * commercialServiceTerms (src/modules/business.ts) and fill it for older saves in
+ * src/core/migrations-alpha4-contracts.ts (or that version's successor). */
+export interface CommercialServiceTerms {
+  /** Weeks in each term, including renewals. */
+  termWeeks: number;
+  /** Average service a term must reach to renew; a week below it adds the SLA penalty. */
+  slaBps: number;
+  /** Extra credit, as a share of the weekly fee, for a week below slaBps. */
+  slaPenaltyBps: number;
+  /** A week below this service counts as a breach week. */
+  breachServiceBps: number;
+  /** Consecutive breach weeks that end the contract. */
+  breachLimit: number;
+}
+export interface CommercialContract extends CommercialServiceTerms {
   workload?: import('./product-workloads').ProductWorkloadReceipt;
   id: string; customerId: string; companyId: string; modelId: string;
   contractKind: CommercialContractKind; generation: number; signedWeek: number;

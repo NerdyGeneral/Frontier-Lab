@@ -6,7 +6,7 @@ import { CONTENT } from '../content/catalog';
 import { assuranceCapacityRequests, assuranceQueuedCapacityRequests, assuranceOrganizationCount } from './assured-api';
 import { isCapabilitySuite } from './evaluation-classification';
 import { inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
-import type { BusinessAdmissionContext, BusinessView, CommercialContract, CommercialInvoice, CommercialUsage, RetrievalEvidence } from '../contracts/wave3-commerce';
+import type { BusinessAdmissionContext, BusinessCustomerDefinition, BusinessView, CommercialContract, CommercialInvoice, CommercialServiceTerms, CommercialUsage, RetrievalEvidence, RetrievalInstallation } from '../contracts/wave3-commerce';
 import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { policyReleaseRejection } from './policy-holdouts';
@@ -27,10 +27,22 @@ export function commercialWorkloadProofId(contract: Pick<CommercialContract, 'id
 const family = (model: GameState['slices']['models']['versions'][string]): number => FAMILY_SERVING_MULTIPLIER[model.family];
 const rejection = (code: Rejection['code'], message: string): Rejection => ({ code, message });
 const proportion = (granted: number, required: number): number => required ? Math.min(10000, mulDiv(granted, 10000, required)) : 10000;
+/** The customer's name for messages; a customer later removed from the board keeps its contract. */
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const countText = (count: number): string => NUMBER_WORDS[count] ?? String(count);
+/** "twelve-week" for a stored term of 12 weeks. */
+const weeksText = (weeks: number): string => countText(weeks) + '-week';
+const customerName = (customerId: string): string => BUSINESS_BY_ID[customerId]?.name ?? 'The customer';
 const ownPacket = (state: Readonly<GameState>, packetId: string, companyId: string) => {
   const packet = state.slices.data.packets[packetId];
   return packet && (packet.companyId ?? state.playerCompanyId) === companyId && packet.prepared && packet.readyUnits > 0 && packet.rights.hosted ? packet : null;
 };
+
+/** The service terms a contract signed today with this customer keeps for its whole life. */
+export function commercialServiceTerms(customer: BusinessCustomerDefinition): CommercialServiceTerms {
+  return { termWeeks: customer.termWeeks, slaBps: customer.slaBps, slaPenaltyBps: RULES.slaPenaltyBps,
+    breachServiceBps: RULES.breachServiceBps, breachLimit: RULES.consecutiveBreaches };
+}
 
 /** The seed and authored scenario models have commercial rights. Derived models inherit every ancestor's restrictions. */
 export function getModelCommerceRights(state: Readonly<GameState>, modelId: string, content: GameContent): { hosted: boolean; weights: boolean } {
@@ -49,6 +61,11 @@ export function retrievalEvidence(state: Readonly<GameState>, packetId: string, 
     documentCoverageBps: packet.coverageBps.documents,
     documentBonusBps: mulDiv(mulDiv(RULES.retrievalMaximumDocumentBonusBps, packet.qualityBps, 10000), packet.coverageBps.documents, 10000),
     extraInputTokens: RULES.retrievalInputTokens, lookupWorkCUw: RULES.retrievalLookupWorkCUw, indexMemoryMU: RULES.retrievalIndexMemoryMU };
+}
+
+/** Data staff an installed index needs this week: its served organizations times its stored rate. */
+export function retrievalUpkeepStaff(state: Readonly<GameState>, installation: RetrievalInstallation, week: number): number {
+  return retrievalOrganizationCount(state, installation.productId, week) * installation.dataStaffPerOrganization;
 }
 
 /** A cancelled customer returns to the outside market at the next boundary, once only. */
@@ -100,7 +117,7 @@ export function getBusinessView(state: Readonly<GameState>, content: GameContent
     committedOrganizations: active.length, outsideOrganizations,
     reservedWorkCUw: active.reduce((n, c) => checkedAdd(n, c.reservedWorkCUw), 0),
     reservedMemoryMU: active.reduce((n, c) => checkedAdd(n, c.reservedMemoryMU), 0),
-    requiredDataStaff: active.reduce((n, c) => n + c.dataStaffPerWeek, 0) + installations.filter(i => i.status === 'active').reduce((n, i) => n + retrievalOrganizationCount(state, i.productId, state.week + 1) * RULES.retrievalDataStaffPerOrganization, 0),
+    requiredDataStaff: active.reduce((n, c) => n + c.dataStaffPerWeek, 0) + installations.filter(i => i.status === 'active').reduce((n, i) => n + retrievalUpkeepStaff(state, i, state.week + 1), 0),
     requiredSupportStaff: active.reduce((n, c) => n + c.supportStaffPerWeek, 0),
   };
 }
@@ -116,7 +133,7 @@ function newContract(state: Readonly<GameState>, command: GameCommand, content: 
   return { id, customerId: customer.id, companyId: command.companyId, modelId: model.id, contractKind: p.contractKind,
     generation: (previous?.generation ?? 0) + 1, signedWeek: state.week,
     setupFeeCents: hosted ? customer.hostedSetupCents : customer.licenseSetupCents, setupFactId: 'business-setup:' + command.id,
-    status: 'building', requiredDeliveryStaff: hosted ? RULES.privateDeploymentStaff : RULES.licenseDeliveryStaff,
+    status: 'building', requiredDeliveryStaff: hosted ? RULES.privateDeploymentStaff : RULES.licenseDeliveryStaff, ...commercialServiceTerms(customer),
     completedDeliveryStaff: 0, readyWeek: null, termStartedWeek: null, termEndsWeek: null, termIndex: 0, autoRenew: false,
     termWeeksServed: 0, termServiceBpsTotal: 0, breachWeeks: 0, endedWeek: null, lastBottleneck: 'Delivery of the fixed model and its integration needs Design points.',
     evidence, rights: getModelCommerceRights(state, model.id, content), weeklyPriceCents: workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents,
@@ -211,11 +228,14 @@ export function quoteBusinessCommand(state: Readonly<GameState>, command: GameCo
   if (p.kind === 'accept_private_appliance_order') return quotePrivateApplianceOrder(state, command, content);
   if (p.kind === 'install_retrieval') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
     summary: 'Install a frozen document index with 40 Design points. Each served organization then needs 2 Data points per week; retrieval adds 500 input tokens and lookup work per request, plus 1 MU. Model weights stay fixed.' };
-  if (p.kind === 'set_business_renewal') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.renew ? 'Enable renewal after a full twelve-week term if delivered service meets this customer’s SLA.' : 'End this agreement at its twelve-week term boundary.' };
+  if (p.kind === 'set_business_renewal') {
+    const weeks = state.slices.products.commercialContracts?.[p.contractId]?.termWeeks, term = weeks ? weeksText(weeks) : 'current';
+    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.renew ? `Enable renewal after a full ${term} term if delivered service meets this customer’s SLA.` : `End this agreement at its ${term} term boundary.` };
+  }
   const contract = newContract(state, command, content), hosted = contract.contractKind === 'private-hosted';
   return { upfrontCostCents: contract.setupFeeCents, weeklyCostDeltaCents: 0,
-    summary: hosted ? `Pay ${formatMoney(contract.setupFeeCents)} setup and deliver 80 Design points. Reserve ${formatUnits(contract.reservedWorkCUw)} CUw/week plus 10% headroom and ${formatUnits(contract.reservedMemoryMU)} MU. A twelve-week term bills ${formatMoney(contract.weeklyPriceCents)}/week after service credits; 2 Data and 5 Business points per week are required.`
-      : `Pay ${formatMoney(contract.setupFeeCents)} delivery setup and deliver 40 Design points. License these evaluated weights for twelve weeks at ${formatMoney(contract.weeklyPriceCents)}/week with 5 Business points per week. The buyer supplies runtime compute; no company inference capacity or token bill is created.` };
+    summary: hosted ? `Pay ${formatMoney(contract.setupFeeCents)} setup and deliver 80 Design points. Reserve ${formatUnits(contract.reservedWorkCUw)} CUw/week plus 10% headroom and ${formatUnits(contract.reservedMemoryMU)} MU. A ${weeksText(contract.termWeeks)} term bills ${formatMoney(contract.weeklyPriceCents)}/week after service credits; 2 Data and 5 Business points per week are required.`
+      : `Pay ${formatMoney(contract.setupFeeCents)} delivery setup and deliver 40 Design points. License these evaluated weights for ${weeksText(contract.termWeeks).replace('-week', ' weeks')} at ${formatMoney(contract.weeklyPriceCents)}/week with 5 Business points per week. The buyer supplies runtime compute; no company inference capacity or token bill is created.` };
 }
 
 export function applyBusinessCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): DomainResult {
@@ -224,7 +244,8 @@ export function applyBusinessCommand(state: Readonly<GameState>, command: GameCo
   if (p.kind === 'install_retrieval') {
     products.retrievalInstalls[p.productId] = { id: 'retrieval:' + p.productId, companyId: command.companyId, productId: p.productId,
       evidence: retrievalEvidence(state, p.packetId, command.companyId)!, startedWeek: state.week, requiredStaff: RULES.retrievalInstallStaff, completedStaff: 0,
-      status: 'building', readyWeek: null, lastUpkeepWeek: null, lastUpkeepRequired: 0, lastUpkeepGranted: 0, lastFreshnessBps: 0, lastBottleneck: 'Waiting for ML staff to build the document index.' };
+      status: 'building', readyWeek: null, lastUpkeepWeek: null, lastUpkeepRequired: 0, lastUpkeepGranted: 0, lastFreshnessBps: 0, lastBottleneck: 'Waiting for ML staff to build the document index.',
+      dataStaffPerOrganization: RULES.retrievalDataStaffPerOrganization };
     return { updates: { products }, messages: [{ category: 'project', companyId: command.companyId, message: 'Retrieval installation started. Its prepared evidence is frozen; future upkeep and inference costs belong to this product.' }] };
   }
   if (p.kind === 'set_business_renewal') {
@@ -233,11 +254,11 @@ export function applyBusinessCommand(state: Readonly<GameState>, command: GameCo
   }
   const contract = newContract(state, command, content); products.commercialContracts[contract.id] = contract;
   const facts: NonNullable<DomainResult['facts']> = [{ id: contract.setupFactId, companyId: command.companyId, week: state.week, sourceId: contract.id, category: 'operating', amountCents: contract.setupFeeCents,
-    label: BUSINESS_BY_ID[contract.customerId].name + (contract.contractKind === 'private-hosted' ? ': private deployment setup' : ': weight delivery setup'), kind: 'expense' }];
+    label: customerName(contract.customerId) + (contract.contractKind === 'private-hosted' ? ': private deployment setup' : ': weight delivery setup'), kind: 'expense' }];
   if (contract.workload) facts.push({ id: commercialWorkloadProofId(contract), companyId: command.companyId, week: state.week, sourceId: contract.id,
     category: 'operating', kind: 'expense', amountCents: 0, label: 'Accepted fixed customer workload and premium fee' });
   return { updates: { products }, facts,
-    messages: [{ category: 'project', companyId: command.companyId, message: `${BUSINESS_BY_ID[contract.customerId].name} signed. Delivery must finish before the twelve-week term and weekly billing begin.` }] };
+    messages: [{ category: 'project', companyId: command.companyId, message: `${customerName(contract.customerId)} signed. Delivery must finish before the ${weeksText(contract.termWeeks)} term and weekly billing begin.` }] };
 }
 
 export function businessCommit(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
@@ -248,10 +269,9 @@ export function businessCommit(state: Readonly<GameState>, ctx: ModuleContext): 
     messages.push({ category: 'delivery', companyId: installation.companyId, message: 'Document retrieval is live. Its benefit now depends on weekly data upkeep.' });
   }
   for (const contract of Object.values(products.commercialContracts)) {
-    const customer = BUSINESS_BY_ID[contract.customerId];
     if (contract.status === 'ready' && contract.readyWeek! <= ctx.week) {
-      contract.status = 'active'; contract.termStartedWeek = ctx.week; contract.termEndsWeek = ctx.week + customer.termWeeks; contract.termIndex = 1;
-      contract.lastBottleneck = ''; messages.push({ category: 'delivery', companyId: contract.companyId, message: `${customer.name}: delivery accepted. The twelve-week ${contract.contractKind === 'private-hosted' ? 'private service' : 'customer-hosted license'} term begins.` });
+      contract.status = 'active'; contract.termStartedWeek = ctx.week; contract.termEndsWeek = ctx.week + contract.termWeeks; contract.termIndex = 1;
+      contract.lastBottleneck = ''; messages.push({ category: 'delivery', companyId: contract.companyId, message: `${customerName(contract.customerId)}: delivery accepted. The ${weeksText(contract.termWeeks)} ${contract.contractKind === 'private-hosted' ? 'private service' : 'customer-hosted license'} term begins.` });
     }
   }
   messages.push(...acceptPrivateAppliances(products, ctx.week));
@@ -262,15 +282,14 @@ export function businessCommit(state: Readonly<GameState>, ctx: ModuleContext): 
 export function businessTermBoundary(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const products = structuredClone(state.slices.products), messages: NonNullable<DomainResult['messages']> = [];
   for (const contract of Object.values(products.commercialContracts)) {
-    const customer = BUSINESS_BY_ID[contract.customerId];
     if (contract.status === 'active' && contract.termEndsWeek! <= ctx.week) {
       const average = contract.termWeeksServed ? Math.floor(contract.termServiceBpsTotal / contract.termWeeksServed) : 0;
-      if (contract.autoRenew && contract.termWeeksServed === customer.termWeeks && average >= customer.slaBps && contract.breachWeeks === 0) {
-        contract.termIndex++; contract.termStartedWeek = ctx.week; contract.termEndsWeek = ctx.week + customer.termWeeks; contract.termWeeksServed = 0; contract.termServiceBpsTotal = 0;
-        messages.push({ category: 'market', companyId: contract.companyId, message: `${customer.name} renewed for twelve weeks after meeting its service commitment.` });
+      if (contract.autoRenew && contract.termWeeksServed === contract.termWeeks && average >= contract.slaBps && contract.breachWeeks === 0) {
+        contract.termIndex++; contract.termStartedWeek = ctx.week; contract.termEndsWeek = ctx.week + contract.termWeeks; contract.termWeeksServed = 0; contract.termServiceBpsTotal = 0;
+        messages.push({ category: 'market', companyId: contract.companyId, message: `${customerName(contract.customerId)} renewed for ${weeksText(contract.termWeeks).replace('-week', ' weeks')} after meeting its service commitment.` });
       } else {
         contract.status = 'expired'; contract.endedWeek = ctx.week; contract.lastBottleneck = contract.autoRenew ? 'Renewal declined: the completed term missed its service commitment.' : 'The fixed term ended with renewal disabled.';
-        messages.push({ category: 'market', companyId: contract.companyId, message: customer.name + ': ' + contract.lastBottleneck });
+        messages.push({ category: 'market', companyId: contract.companyId, message: customerName(contract.customerId) + ': ' + contract.lastBottleneck });
       }
     }
   }
@@ -281,7 +300,7 @@ export function businessRequests(state: Readonly<GameState>, week: number): Work
   const requests: WorkRequest[] = [];
   for (const installation of Object.values(state.slices.products.retrievalInstalls)) {
     if (installation.status === 'building') requests.push({ id: 'retrieval-build:' + installation.id, companyId: installation.companyId, taskId: installation.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(U, installation.requiredStaff - installation.completedStaff) }] });
-    else if (installation.status === 'active' && state.slices.products.offers[installation.productId].status === 'active') requests.push({ id: 'retrieval-upkeep:' + installation.id, companyId: installation.companyId, taskId: installation.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 5, poolId: 'auto', staffDemand: [{ role: 'data', staffWeeks: retrievalOrganizationCount(state, installation.productId, week) * RULES.retrievalDataStaffPerOrganization }] });
+    else if (installation.status === 'active' && state.slices.products.offers[installation.productId].status === 'active') requests.push({ id: 'retrieval-upkeep:' + installation.id, companyId: installation.companyId, taskId: installation.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 5, poolId: 'auto', staffDemand: [{ role: 'data', staffWeeks: retrievalUpkeepStaff(state, installation, week) }] });
   }
   for (const contract of Object.values(state.slices.products.commercialContracts)) {
     if (contract.status === 'building' && privateApplianceDeliveryAvailable(state.slices.products, contract.id)) requests.push({ id: 'business-delivery:' + contract.id, companyId: contract.companyId, taskId: contract.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(U, contract.requiredDeliveryStaff - contract.completedDeliveryStaff) }] });
@@ -290,8 +309,11 @@ export function businessRequests(state: Readonly<GameState>, week: number): Work
   return requests;
 }
 
-export function businessCredits(gross: number, serviceBps: number, slaBps: number): number {
-  return Math.min(gross, mulDiv(gross, 10000 - serviceBps, 10000, 'nearest') + (serviceBps < slaBps ? mulDiv(gross, RULES.slaPenaltyBps, 10000, 'nearest') : 0));
+/** Credits for one week: the unserved share of the fee, plus the SLA penalty when service is
+ * below the SLA. A signed contract passes its stored penalty; the default (today's penalty)
+ * is for callers pricing a contract that is not signed yet. */
+export function businessCredits(gross: number, serviceBps: number, slaBps: number, slaPenaltyBps: number = RULES.slaPenaltyBps): number {
+  return Math.min(gross, mulDiv(gross, 10000 - serviceBps, 10000, 'nearest') + (serviceBps < slaBps ? mulDiv(gross, slaPenaltyBps, 10000, 'nearest') : 0));
 }
 export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const products = structuredClone(state.slices.products);
@@ -302,7 +324,7 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
       installation.lastBottleneck = granted ? '' : 'Building the index needs Design points.';
     } else if (installation.status === 'active') {
       const active = products.offers[installation.productId].status === 'active';
-      installation.lastUpkeepWeek = ctx.week; installation.lastUpkeepRequired = active ? retrievalOrganizationCount(state, installation.productId, ctx.week) * RULES.retrievalDataStaffPerOrganization : 0;
+      installation.lastUpkeepWeek = ctx.week; installation.lastUpkeepRequired = active ? retrievalUpkeepStaff(state, installation, ctx.week) : 0;
       installation.lastUpkeepGranted = staff('retrieval-upkeep:' + installation.id, 'data'); installation.lastFreshnessBps = active ? proportion(installation.lastUpkeepGranted, installation.lastUpkeepRequired) : 0;
       installation.lastBottleneck = !active ? 'Product service is paused.' : installation.lastFreshnessBps < 10000 ? 'Data upkeep is short; the document-quality benefit scales down with fresh evidence.' : '';
     }
@@ -326,7 +348,7 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
     const score = Math.min(9500, mulDiv(model.capabilityBps.documents, 8000, 10000) + mulDiv(model.capabilityBps.conversation, 2000, 10000) + bonus);
     const probability = (difficulty: number) => mulDiv(Math.max(500, Math.min(9800, 5000 + score - difficulty)), model.reliabilityBps, 10000);
     const error = hosted ? workloadErrorBps(10000 - mulDiv(probability(0), 7000, 10000) - mulDiv(probability(2000), 3000, 10000), workload) : null;
-    const gross = contract.weeklyPriceCents, credits = businessCredits(gross, service, BUSINESS_BY_ID[contract.customerId].slaBps);
+    const gross = contract.weeklyPriceCents, credits = businessCredits(gross, service, contract.slaBps, contract.slaPenaltyBps);
     const shortages = [fulfillment < 10000 ? 'serving capacity' : '', freshness < 10000 ? 'data upkeep' : '', supportGranted < contract.supportStaffPerWeek ? 'support staff' : ''].filter(Boolean);
     const usage: CommercialUsage = { week: ctx.week, requestedWorkCUw: contract.reservedWorkCUw, executedWorkCUw: executed, physicalWorkCUw: grant?.physicalCUw ?? 0,
       inputTokens: hosted ? mulDiv(executed, contract.inputTokensPerRequest, contract.workPerRequestCUw) : 0, outputTokens: hosted ? mulDiv(executed, contract.outputTokensPerRequest, contract.workPerRequestCUw) : 0,
@@ -336,7 +358,7 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
       explanation: (shortages.length ? `Service shortfall: ${shortages.join(', ')}. Unmet service receives credits and SLA penalties.` : hosted ? 'Fixed private workload served with current evidence and support.' : 'Fixed weights delivered; support available. The customer pays for and operates its own inference compute.')
         + (workload ? ' ' + productWorkloadExplanation(workload) : '') };
     contract.lastUsage = usage; contract.termWeeksServed++; contract.termServiceBpsTotal = checkedAdd(contract.termServiceBpsTotal, service);
-    contract.breachWeeks = service < RULES.breachServiceBps ? contract.breachWeeks + 1 : 0; contract.lastBottleneck = shortages.length ? usage.explanation : '';
+    contract.breachWeeks = service < contract.breachServiceBps ? contract.breachWeeks + 1 : 0; contract.lastBottleneck = shortages.length ? usage.explanation : '';
   }
   return { updates: { products } };
 }
@@ -350,10 +372,11 @@ export function businessResolve(state: Readonly<GameState>, ctx: ModuleContext):
   for (const contract of Object.values(products.commercialContracts)) {
     if (contract.status === 'building' && contract.completedDeliveryStaff === contract.requiredDeliveryStaff) {
       contract.status = 'ready'; contract.readyWeek = ctx.week + 1; contract.lastBottleneck = '';
-      messages.push({ category: 'project', companyId: contract.companyId, message: `${BUSINESS_BY_ID[contract.customerId].name}: fixed-model delivery completed. Its term begins next week.` });
-    } else if (contract.status === 'active' && contract.breachWeeks >= RULES.consecutiveBreaches) {
-      contract.status = 'terminated'; contract.endedWeek = ctx.week; contract.lastBottleneck = 'Customer terminated after two consecutive weeks below 90% service.';
-      messages.push({ category: 'market', companyId: contract.companyId, message: BUSINESS_BY_ID[contract.customerId].name + ': ' + contract.lastBottleneck });
+      messages.push({ category: 'project', companyId: contract.companyId, message: `${customerName(contract.customerId)}: fixed-model delivery completed. Its term begins next week.` });
+    } else if (contract.status === 'active' && contract.breachWeeks >= contract.breachLimit) {
+      contract.status = 'terminated'; contract.endedWeek = ctx.week;
+      contract.lastBottleneck = `Customer terminated after ${contract.breachLimit === 1 ? 'a week' : countText(contract.breachLimit) + ' consecutive weeks'} below ${contract.breachServiceBps / 100}% service.`;
+      messages.push({ category: 'market', companyId: contract.companyId, message: customerName(contract.customerId) + ': ' + contract.lastBottleneck });
     }
   }
   return { updates: { products }, messages };
@@ -372,7 +395,7 @@ export function businessSettle(state: Readonly<GameState>, ctx: ModuleContext): 
       ...(contract.workload ? { workload: structuredClone(contract.workload) } : {}) };
     products.commercialInvoices.push(invoice); contract.lifetimeBilledCents = checkedAdd(contract.lifetimeBilledCents, invoice.amountCents); contract.lifetimeCreditsCents = checkedAdd(contract.lifetimeCreditsCents, invoice.creditsCents);
     facts.push({ id, companyId: contract.companyId, week: ctx.week, sourceId: contract.id, category: 'revenue', amountCents: invoice.amountCents,
-      label: BUSINESS_BY_ID[contract.customerId].name + (contract.contractKind === 'private-hosted' ? ': private service after SLA credits' : ': fixed-model license and support after credits'), kind: 'receipt' });
+      label: customerName(contract.customerId) + (contract.contractKind === 'private-hosted' ? ': private service after SLA credits' : ': fixed-model license and support after credits'), kind: 'receipt' });
   }
   products.commercialInvoices = products.commercialInvoices.slice(-RULES.invoiceHistoryLimit);
   return { updates: { products }, facts };
