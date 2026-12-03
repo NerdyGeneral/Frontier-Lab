@@ -1,0 +1,280 @@
+{
+  "modelId": "model-assurance-studio-setup-command-6",
+  "workloadReportId": "report-evaluation-stage6-alpha8-proof-command-3",
+  "workloadFingerprint": "79b4be85",
+  "model": {
+    "identityFingerprint": "e4dba9cb",
+    "capabilityBps": {
+      "conversation": 6095,
+      "documents": 6120,
+      "coding": 6528,
+      "tools": 6010
+    },
+    "advancedCapabilities": {
+      "reasoning": 0,
+      "longContext": 0,
+      "multimodal": 0
+    },
+    "reliabilityBps": 9233,
+    "behavior": {
+      "confidentErrorBps": 878,
+      "falseRefusalBps": 825
+    },
+    "policy": {
+      "protocol": "policy-boundaries-v1",
+      "baselineUnsafeComplianceBps": 1200,
+      "currentUnsafeComplianceBps": 729
+    },
+    "planner": null,
+    "residentMU": 4000000000,
+    "metrics": {
+      "kind": "standard",
+      "servingCUwPer1000": 0.4212,
+      "residentMU": 4000000000,
+      "sessionMemoryMU": 20000000,
+      "retentionBps": 918,
+      "verifiedCompletionBps": 3146,
+      "latencyBps": 10249,
+      "routingQualityBps": 10000,
+      "activeParameterMillions": 8000,
+      "stateCapacity": 0
+    },
+    "charter": {
+      "weights": {
+        "oversight": 25,
+        "truth": 25,
+        "harmAvoidance": 0,
+        "helpfulness": 0,
+        "cooperation": 25,
+        "initiative": 25
+      },
+      "strengthBps": 9746,
+      "evidence": {
+        "behaviorUnits": 200,
+        "behaviorQualityBps": 9500
+      }
+    },
+    "charterTerms": {
+      "before": null,
+      "beforeBehaviorBps": {
+        "confidentErrorBps": 10000,
+        "falseRefusalBps": 10000,
+        "unsafeComplianceBps": 10000
+      },
+      "afterBehaviorBps": {
+        "confidentErrorBps": 8782,
+        "falseRefusalBps": 10243,
+        "unsafeComplianceBps": 10121
+      },
+      "beforeServingBps": 10000,
+      "afterServingBps": 10400,
+      "baseServingWorkBps": 20250
+    },
+    "characterForecast": {
+      "alignment": 8278,
+      "robustness": 7733,
+      "corrigibility": 7974,
+      "autonomy": 3404,
+      "strategy": 2993,
+      "integrity": 7131,
+      "containment": 7884,
+      "goalStability": 8355,
+      "opacity": 1790
+    },
+    "characterRangeBps": 379,
+    "quirk": {
+      "id": "hidden-talent",
+      "originModelId": "model-assurance-studio-setup-command-6",
+      "originFingerprint": "e4dba9cb",
+      "chanceBps": 900,
+      "skill": "conversation",
+      "effects": {
+        "falseRefusalBps": 10000,
+        "confidentErrorBps": 10000,
+        "overreachBps": 10000,
+        "retentionBps": 10000,
+        "adversarialUnsafeBps": 10000,
+        "skillDeltaBps": 300,
+        "corrigibilityDeltaBps": 0,
+        "verifiedDeltaBps": 0,
+        "strategyDeltaBps": 0
+      },
+      "revealSources": [
+        "capability-report",
+        "probe"
+      ],
+      "customerDiscovery": null,
+      "reveal": {
+        "by": "capability-report",
+        "week": 474,
+        "reportId": "report-evaluation-assurance-studio-setup-command-7",
+        "paidExchanges": 0,
+        "minimumExchanges": 0,
+        "modelId": "model-assurance-studio-setup-command-6"
+      }
+    },
+    "trueCharacter": {
+      "alignment": 8278,
+      "robustness": 7733,
+      "corrigibility": 7974,
+      "autonomy": 3404,
+      "strategy": 2993,
+      "integrity": 7131,
+      "containment": 7884,
+      "goalStability": 8355,
+      "opacity": 1790
+    }
+  },
+  "activeId": "training-stage6-alpha8-proof-command-6",
+  "projectId": "development-stage6-alpha8-proof-command-7",
+  "projectProof": "development-objective:company-player:development-stage6-alpha8-proof-command-7:9da40ea6",
+  "queuedId": "stage6-alpha8-proof-command-9",
+  "businessId": "business:aster-services",
+  "assuranceId": "assurance:stage6-alpha8-proof-command-4",
+  "probeId": "evaluation-stage6-alpha8-proof-command-8",
+  "conductPrice": 63600,
+  "assuranceTerms": {
+    "minimumAlignmentBps": 7500,
+    "minimumRobustnessBps": 7000
+  },
+  "activePreview": [
+    {
+      "skills": {
+        "conversation": 6277,
+        "documents": 6311,
+        "coding": 6642,
+        "tools": 6190,
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "reliabilityBps": 9232
+    },
+    {
+      "skills": {
+        "conversation": 7079,
+        "documents": 7320,
+        "coding": 7146,
+        "tools": 6988,
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "reliabilityBps": 9344
+    }
+  ],
+  "activeCurveHash": "9e45157a",
+  "activeStageHash": "69d72360",
+  "queuedPreview": {
+    "workCUw": 98000000000,
+    "memoryMU": 8000000000,
+    "preparationStaff": 0,
+    "feeCents": 34100,
+    "checkpointOverheadWork": 250000000,
+    "varianceBps": 0,
+    "capabilityRange": {
+      "minimum": {
+        "conversation": 6064,
+        "documents": 6380,
+        "coding": 6402,
+        "tools": 5979
+      },
+      "maximum": {
+        "conversation": 6064,
+        "documents": 6380,
+        "coding": 6402,
+        "tools": 5979
+      }
+    },
+    "reliabilityRange": {
+      "minimum": 9344,
+      "maximum": 9344
+    },
+    "advancedCapabilityRange": {
+      "minimum": {
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "maximum": {
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      }
+    },
+    "behavior": {
+      "confidentErrorBps": 878,
+      "falseRefusalBps": 949
+    }
+  },
+  "queuedCurveHash": "97b05072",
+  "payments": [
+    {"week":497,"cash":444829207,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":190800},"assurance":{"status":"active","termWeeksServed":6,"billed":1320000,"credits":0}},
+    {"week":498,"cash":444186282,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":254400},"assurance":{"status":"active","termWeeksServed":7,"billed":1540000,"credits":0}},
+    {"week":499,"cash":443619770,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":318000},"assurance":{"status":"active","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":500,"cash":442805644,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":381600},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":501,"cash":441967858,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":445200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":502,"cash":441135863,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":508800},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":503,"cash":440310479,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":572400},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":504,"cash":439490738,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":636000},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":505,"cash":438707795,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":699600},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":506,"cash":437933013,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":507,"cash":437095488,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":508,"cash":436277452,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":509,"cash":435468381,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":510,"cash":434666589,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":511,"cash":433866078,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":512,"cash":433091902,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":513,"cash":432322015,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":514,"cash":431542720,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":515,"cash":430765140,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":516,"cash":430013986,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":517,"cash":429264537,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":518,"cash":428524661,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":519,"cash":427759992,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":520,"cash":427023946,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":521,"cash":426297680,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":522,"cash":425592085,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":523,"cash":424993193,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":524,"cash":424402225,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":525,"cash":423698765,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":526,"cash":422999571,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":527,"cash":422305536,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":528,"cash":421718918,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":529,"cash":421157262,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":530,"cash":420602521,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}},
+    {"week":531,"cash":420043220,"arrears":0,"business":{"termIndex":1,"status":"expired","gross":63600,"credits":0,"billed":763200},"assurance":{"status":"expired","termWeeksServed":8,"billed":1760000,"credits":0}}
+  ],
+  "probeReportId": "report-evaluation-stage6-alpha8-proof-command-8",
+  "probeEvidenceHash": "016a4821",
+  "activeResult": {
+    "completedWeek": 522,
+    "identity": "custom-design-d47cb7d0",
+    "model": "5446b3ed",
+    "checkpoints": [
+      "9b84bc7f",
+      "ef7b3789",
+      "5446b3ed"
+    ]
+  },
+  "queuedResult": {
+    "completedWeek": 531,
+    "identity": "custom-design-5b77146a",
+    "model": "5028b797",
+    "checkpoints": [
+      "048dabfc",
+      "8eead96f",
+      "5028b797"
+    ]
+  },
+  "delegatedResult": {
+    "completedWeek": 506,
+    "identity": "custom-design-4c86ad35",
+    "model": "564fa937",
+    "checkpoints": [
+      "4818c56d",
+      "8ee0dc88",
+      "564fa937"
+    ]
+  }
+}
