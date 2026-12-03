@@ -53,7 +53,11 @@ function retainedUi(game: GameState) {
       if (!Object.is(next, owner.slots[index])) { owner.slots[index] = next; owner.changed = true; }
     }];
   }
-  const hooks = { ...React, useState, useId: () => useState(() => 'models-test-' + frames.size + '-' + active!.index)[0] };
+  const hooks = {
+    ...React, useState,
+    useId: () => useState(() => 'models-test-' + frames.size + '-' + active!.index)[0],
+    useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
+  };
   const context = {
     useStudioModelSelection: () => modelSelection, useStudioResearchApplicationSelection: () => application,
     useStudioTaskMode: () => 'evaluate-model', useContinueTraining: () => (modelId: string) => continued.push(modelId),
