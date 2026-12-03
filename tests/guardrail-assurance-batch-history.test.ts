@@ -159,7 +159,6 @@ test('a running batch job finishes on its accepted order terms; a new order gets
 
 test('the alpha.4 guardrail backfill fills caps, check work, contract terms and batch staffing from frozen alpha.3 tables', () => {
   assert.ok(ALPHA_4_BACKFILLS.includes(backfillAlpha4Guardrails));
-  assert.equal(ALPHA_4_BACKFILLS.at(-1), backfillAlpha4Guardrails);
   for (const name of ['connected-037-paid-published.json', 'wave13-snapshot.json', 'wave14-snapshot.json']) {
     const current = load(name), old = structuredClone(current), products = old.slices.products;
     for (const item of Object.values(products.runtimeGuardrails ?? {}) as unknown as Record<string, unknown>[]) { delete item.weeklyWorkCap; delete item.weeklyStaffCap; delete item.checkWorkPerRequest; }

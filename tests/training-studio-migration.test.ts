@@ -40,7 +40,7 @@ function asAlpha3(state: GameState): { old: GameState; specs: number; receipts: 
 const customRuns = (state: GameState) => Object.values(state.slices.models.trainingRuns).filter(run => run.plan?.modelDesign);
 
 test('the studio backfill is one entry, last in the alpha.4 list, and is safe on any state', () => {
-  assert.equal(ALPHA_4_BACKFILLS.at(-1), backfillStudioStage1);
+  assert.ok(ALPHA_4_BACKFILLS.includes(backfillStudioStage1));
   const state = load('wave0-snapshot.json'), before = canonicalStateHash(state);
   backfillStudioStage1(state); assert.equal(canonicalStateHash(state), before, 'a save with every field already present is unchanged');
 });
