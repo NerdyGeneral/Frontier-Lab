@@ -49,7 +49,7 @@ function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 
   const investigation = incident.investigation;
   return <div className="trust-response">
     {incident.status === 'open' && <>
-      <p className="trust-response-deadline"><strong>Respond by Week {incident.respondByWeek}.</strong> {weeksLeft > 0 ? `${weeksLeft} ${weeksLeft === 1 ? 'week' : 'weeks'} remaining.` : 'The response window ends this week.'}</p>
+      <p className="trust-response-deadline"><strong>Respond by Week {incident.respondByWeek}.</strong> {weeksLeft > 0 ? `${weeksLeft} ${weeksLeft === 1 ? 'week' : 'weeks'} remaining.` : 'The response window has closed.'}</p>
       <div className="trust-response-options">
         <section className="finance-card" aria-label="Investigation option">
           <h4>Investigate</h4>
@@ -86,16 +86,26 @@ export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
   const overview = getPublicTrustOverview(game);
   const selection = useStudioIncidentSelection();
   const taskMode = useStudioTaskMode();
+  const isResponseTask = taskMode === 'respond-incident';
+  const nextResponseIndex = isResponseTask ? overview.incidents.findIndex(incident => incident.status === 'open' && incident.respondByWeek > game.week) : -1;
+  const nextResponse = overview.incidents[nextResponseIndex];
+  const responsePage = Math.max(0, Math.floor(nextResponseIndex / INCIDENTS_PER_PAGE));
   const [chosen, setChosen] = useState<{ id: string; exact: boolean } | null>(null);
   const [consumedIntent, setConsumedIntent] = useState<number | null>(null);
   const [lastTaskMode, setLastTaskMode] = useState(taskMode);
   const [filterStatus, setFilterStatus] = useState<IncidentRecord['status'] | 'all'>('all');
   const [filterType, setFilterType] = useState<IncidentTypeId | 'all'>('all');
-  const [page, setPage] = useState(0);
-  const [activeTab, setActiveTab] = useState(taskMode === 'respond-incident' ? 'response' : 'overview');
+  const [page, setPage] = useState(responsePage);
+  const [activeTab, setActiveTab] = useState(isResponseTask ? 'response' : 'overview');
   if (taskMode !== lastTaskMode) {
     setLastTaskMode(taskMode);
-    if (taskMode === 'respond-incident') setActiveTab('response');
+    if (isResponseTask) {
+      setActiveTab('response');
+      setChosen(null);
+      setFilterStatus('all');
+      setFilterType('all');
+      setPage(responsePage);
+    }
   }
   if (selection && selection.intentId !== consumedIntent) {
     const index = overview.incidents.findIndex(incident => incident.id === selection.incidentId);
@@ -104,7 +114,7 @@ export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
     setFilterStatus('all');
     setFilterType('all');
     setPage(Math.max(0, Math.floor(index / INCIDENTS_PER_PAGE)));
-    setActiveTab(taskMode === 'respond-incident' ? 'response' : 'overview');
+    setActiveTab(isResponseTask ? 'response' : 'overview');
   }
 
   const filtered = overview.incidents.filter(incident => (filterStatus === 'all' || incident.status === filterStatus)
@@ -112,7 +122,7 @@ export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
   const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / INCIDENTS_PER_PAGE) - 1));
   const visible = filtered.slice(currentPage * INCIDENTS_PER_PAGE, (currentPage + 1) * INCIDENTS_PER_PAGE);
   const missingExact = chosen?.exact && !overview.incidents.some(incident => incident.id === chosen.id);
-  const selected = missingExact ? undefined : visible.find(incident => incident.id === chosen?.id) ?? visible[0];
+  const selected = missingExact ? undefined : visible.find(incident => incident.id === (chosen?.id ?? nextResponse?.id)) ?? visible[0];
   const selectedModel = selected && game.slices.models.versions[selected.source.modelId];
   const status: SystemWorkspaceStatusItem[] = [
     { id: 'trust', label: 'Public trust', value: percent(overview.trustBps) },
@@ -174,7 +184,7 @@ export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
       </div>}
       groups={[{ id: 'recorded', items: visible.map(incident => ({ id: incident.id, title: INCIDENT_TYPES[incident.type].name,
         meta: `${sourceName(game, incident.source)} · Week ${incident.week}`, badge: INCIDENT_STATUS[incident.status] })) }]}
-      selectedId={selected?.id ?? null} onSelect={id => { setChosen({ id, exact: false }); setActiveTab(taskMode === 'respond-incident' ? 'response' : 'overview'); }}
+      selectedId={selected?.id ?? null} onSelect={id => { setChosen({ id, exact: false }); setActiveTab(isResponseTask ? 'response' : 'overview'); }}
       listFooter={<WorkspacePager label="Incidents" page={currentPage} count={filtered.length} size={INCIDENTS_PER_PAGE}
         onChange={next => { setPage(next); setChosen(null); }} />}
       empty={<p>{overview.incidents.length ? 'No incidents match these filters.' : 'No incidents recorded.'}</p>}

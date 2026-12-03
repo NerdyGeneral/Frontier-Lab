@@ -55,3 +55,12 @@ test('resolved incident responses show their settlement and an unavailable deep 
   assert.match(unavailable, /This incident is unavailable in the current lab/);
   assert.doesNotMatch(unavailable, /data-studio-review="respond_to_incident"/);
 });
+
+test('the response task starts with an actionable incident ahead of a newer settled one', () => {
+  const { game } = incidents();
+  const html = renderToStaticMarkup(<StudioTaskModeProvider value="respond-incident">
+    <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
+  </StudioTaskModeProvider>);
+  assert.match(html, /Respond by Week 14/);
+  assert.match(html, /data-studio-review="respond_to_incident"/);
+});
