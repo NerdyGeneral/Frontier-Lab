@@ -6,6 +6,7 @@ export const SYNTHETIC_RULES = {
   catalogId: 'audited-synthetic', recipeId: 'targeted-synthetic',
   candidateUnits: 100, minimumSourceUnits: 100, minimumTeacherScoreBps: 6000,
   minimumSourceQualityBps: 6000, minimumTeacherReliabilityBps: 6000,
+  qualityDecayPerGenerationBps: 800, minimumGenerationQualityBps: 6000,
   generationFeeCents: 150_000, reviewFeeCents: 50_000, trainingFeeCents: 100_000,
   generationBaseWork: 8 * U, generationWorkPerMlWeek: 16 * U,
   reviewStaff: 2 * U, auditStaff: U, auditWork: 2 * U, auditMemory: U,

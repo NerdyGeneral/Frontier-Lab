@@ -88,7 +88,7 @@ function SyntheticGeneration({ game, canAct, onQueue, view }: SyntheticPanelProp
       </div>
       <section id={`${tabId}-panel-requirements`} role="tabpanel" aria-labelledby={`${tabId}-tab-requirements`} className="synthetic-requirements" hidden={detail !== 'requirements'}>
         <h4>Teacher and data requirements</h4>
-        <p className="synthetic-note">The teacher needs a paid capability evaluation, weight-transfer rights, a score in the target skill of at least {score(SYNTHETIC_RULES.minimumTeacherScoreBps)} / 100 and reliability of at least {score(SYNTHETIC_RULES.minimumTeacherReliabilityBps)} / 100. Neither it nor its earlier models may have used synthetic training.</p>
+        <p className="synthetic-note">The teacher needs a paid capability evaluation, weight-transfer rights, a score in the target skill of at least {score(SYNTHETIC_RULES.minimumTeacherScoreBps)} / 100 and reliability of at least {score(SYNTHETIC_RULES.minimumTeacherReliabilityBps)} / 100. Each generation of synthetic training in the teacher’s ancestry lowers the expected data quality.</p>
         <p className="synthetic-note">The licensed source needs at least {SYNTHETIC_RULES.minimumSourceUnits} prepared units at {score(SYNTHETIC_RULES.minimumSourceQualityBps)}% quality. You cannot use reserved test cases, policy cases, or audit cases as source data.</p>
         <p className="synthetic-note">Each original source can produce one batch per target skill. Curating it again or choosing another teacher does not reset that limit. The finished data keeps its teacher’s history and must follow both the source and teacher licenses.</p>
         {preview?.rights && <RightsSummary rights={preview.rights} />}
@@ -101,6 +101,10 @@ function SyntheticGeneration({ game, canAct, onQueue, view }: SyntheticPanelProp
           <div><dt>Development work</dt><dd>{preview ? formatUnits(preview.requiredWork) + ' CUw' : 'Select teacher'}</dd></div>
           <div><dt>GPU workspace</dt><dd>{preview ? formatUnits(preview.memoryMU) + ' MU' : 'Select teacher'}</dd></div>
           <div><dt>Later review fee</dt><dd>{formatMoney(view.costs.reviewFeeCents)}</dd></div>
+          {preview?.output && <>
+            <div><dt>Data generation</dt><dd>{preview.output.dataGeneration}</dd></div>
+            <div><dt>Expected quality</dt><dd>{score(preview.output.resultQualityBps)}%</dd></div>
+          </>}
         </dl>
         <p className="synthetic-note">Generation uses ML staff and development GPUs. Pay for review and an audit before using the new cases for training.</p>
         <ActionControl game={game} payload={options ? { kind: 'start_synthetic_generation', ...options } : null} label="Generate training cases" canAct={canAct} onQueue={onQueue} emptyReason="Choose one of your teacher models and licensed source data to see the cost." />
@@ -164,6 +168,7 @@ function SyntheticJobCard({ job, detail, onDetail, game, canAct, onQueue }: Synt
         <div><dt>Data source IDs</dt><dd>{job.sourceIds.join(', ')}</dd></div>
         <div><dt>Source fingerprint</dt><dd>{job.sourceFingerprint}</dd></div>
         {audit && <div><dt>Audit fingerprint</dt><dd>{audit.fingerprint}</dd></div>}
+        <div><dt>Data generation</dt><dd>{job.dataGeneration}</dd></div>
       </dl>
     </section>
   </article>;
@@ -204,7 +209,7 @@ function TargetedTraining({ game, canAct, onQueue, view, runs }: SyntheticPanelP
         </select>
       </label>
     </div>
-    {packet && <div className="synthetic-callout"><strong>{DOMAIN_NAMES[packet.domain]} curriculum · {packet.acceptedUnits} accepted units</strong><p>Teacher: {packet.teacherName} · quality: {score(packet.qualityBps)}%. This reviewed data determines the target skill and teacher history.</p>{baseRights && <><p>The new model must follow the licenses for both its base model and this data.</p><RightsSummary includeFeedback={false} rights={{ hosted: baseRights.hosted && packet.rights.hosted, weights: baseRights.weights && packet.rights.weights, feedback: packet.rights.feedback }} /></>}</div>}
+    {packet && <div className="synthetic-callout"><strong>{DOMAIN_NAMES[packet.domain]} curriculum · {packet.acceptedUnits} accepted units</strong><p>Teacher: {packet.teacherName} · quality: {score(packet.qualityBps)}% · generation {packet.dataGeneration}. This reviewed data determines the target skill and teacher history.</p>{baseRights && <><p>The new model must follow the licenses for both its base model and this data.</p><RightsSummary includeFeedback={false} rights={{ hosted: baseRights.hosted && packet.rights.hosted, weights: baseRights.weights && packet.rights.weights, feedback: packet.rights.feedback }} /></>}</div>}
     <dl className="synthetic-facts">
       <div><dt>Training fee</dt><dd>{formatMoney(view.costs.trainingFeeCents)}</dd></div>
       <div><dt>Development update work</dt><dd>{formatUnits(preview?.workCUw ?? view.costs.trainingWork)} CUw</dd></div>

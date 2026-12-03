@@ -46,6 +46,27 @@ export function modelUsesSyntheticData(state: Readonly<GameState>, modelId: stri
     return !!run?.plan?.synthetic || (run?.plan?.corpus.packetIds ?? []).some(packetId => !!state.slices.data.packets[packetId]?.synthetic);
   });
 }
+/** A derived model keeps the deepest synthetic data generation in its ancestry. */
+export function syntheticDataGeneration(state: Readonly<GameState>, teacherLineage: readonly string[]): number {
+  let depth = 0;
+  for (const id of teacherLineage) {
+    const model = state.slices.models.versions[id];
+    const run = model?.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
+    for (const packetId of run?.plan?.corpus.packetIds ?? []) {
+      depth = Math.max(depth, state.slices.data.packets[packetId]?.synthetic?.generation ?? 0);
+    }
+  }
+  return depth + 1;
+}
+export function syntheticGenerationQualityBps(baseQualityBps: number, dataGeneration: number): number {
+  const multiplier = Math.max(0, 10000 - RULES.qualityDecayPerGenerationBps * (dataGeneration - 1));
+  return Math.max(RULES.minimumGenerationQualityBps, mulDiv(baseQualityBps, multiplier, 10000));
+}
+export function syntheticPacketTerms(state: Readonly<GameState>, teacher: ModelVersion, source: DataPacket, domain: CapabilityDomain, teacherLineage = syntheticModelAncestry(state, teacher.id)) {
+  const dataGeneration = syntheticDataGeneration(state, teacherLineage);
+  const baseQualityBps = Math.min(teacher.capabilityBps[domain], teacher.reliabilityBps, source.qualityBps);
+  return { dataGeneration, resultQualityBps: syntheticGenerationQualityBps(baseQualityBps, dataGeneration) };
+}
 export function paidSyntheticTeacherReport(state: Readonly<GameState>, modelId: string) {
   const model = state.slices.models.versions[modelId];
   return Object.values(state.slices.models.reports).filter(report => model && report.companyId === model.companyId && report.modelId === modelId
@@ -62,7 +83,6 @@ export function syntheticTeacherReason(state: Readonly<GameState>, companyId: st
   if (model.reliabilityBps < RULES.minimumTeacherReliabilityBps) return 'The teacher needs reliability of at least 60 before generating reviewed examples.';
   const rights = inheritedModelRights(state, model.id, content);
   if (!rights.hosted || !rights.weights) return 'The teacher and its full ancestry must permit hosted use and weight transfer.';
-  if (modelUsesSyntheticData(state, model.id)) return 'A synthetic-trained teacher or descendant cannot generate another synthetic teaching loop.';
   if (domain && model.capabilityBps[domain] < RULES.minimumTeacherScoreBps) return 'The teacher needs at least 60 capability in the selected target domain.';
   return null;
 }
@@ -91,8 +111,8 @@ export function syntheticRights(state: Readonly<GameState>, job: Pick<SyntheticJ
 /** Fixed authored audit bank, separate from every final model-evaluation bank.
  * Repeated sources cannot reroll which candidates were quarantined. */
 export function syntheticAudit(job: SyntheticJob): SyntheticAudit {
-  const qualityBps = Math.min(job.teacherScoreBps, job.teacherReliabilityBps, job.sourceQualityBps);
-  const unique = RULES.candidateUnits - RULES.sourceOverlapUnits - RULES.holdoutOverlapUnits;
+  const qualityBps = job.resultQualityBps;
+  const unique = job.candidateUnits - RULES.sourceOverlapUnits - RULES.holdoutOverlapUnits;
   const acceptedUnits = mulDiv(unique, qualityBps, 10000);
   const ordered = Array.from({ length: unique }, (_, index) => ({ index,
     order: canonicalStateHash({ protocol: RULES.auditProtocol, sourceKey: job.sourceKey, index }) }))
@@ -113,5 +133,6 @@ export function syntheticDataPacket(job: SyntheticJob): DataPacket {
     qualityBps: job.audit.qualityBps, coverageBps: { conversation: 0, documents: 0, coding: 0, tools: 0, [job.domain]: 10000 },
     rights: { ...job.rights }, prepared: true, sourceIds: [`synthetic-source:${job.sourceKey}`], revision: 0, broadUnits: 0, behaviorUnits: 0,
     synthetic: { protocol: RULES.protocol, jobId: job.id, teacherModelId: job.teacherModelId, teacherFingerprint: job.teacherFingerprint,
-      sourcePacketId: job.sourcePacketId, sourceIds: [...job.sourceIds], sourceKey: job.sourceKey, domain: job.domain, auditFingerprint: job.audit.fingerprint } };
+      sourcePacketId: job.sourcePacketId, sourceIds: [...job.sourceIds], sourceKey: job.sourceKey, domain: job.domain, auditFingerprint: job.audit.fingerprint,
+      generation: job.dataGeneration } };
 }

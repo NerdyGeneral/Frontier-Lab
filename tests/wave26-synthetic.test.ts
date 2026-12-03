@@ -12,7 +12,7 @@ import { getStudioView } from '../src/core/studio';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { getSyntheticView, previewSyntheticGeneration, syntheticWorkId } from '../src/modules/synthetic-data';
-import { paidSyntheticTeacherReport, syntheticRights, syntheticSourceReason, syntheticTeacherReason } from '../src/modules/synthetic-evidence';
+import { paidSyntheticTeacherReport, syntheticGenerationQualityBps, syntheticRights, syntheticSourceReason, syntheticTeacherReason } from '../src/modules/synthetic-evidence';
 import { buildTrainingPlan, expectedTrainingOutcome, getCorpusEvidence, getTrainingPreview } from '../src/modules/lab-planner';
 import { inheritedModelRights } from '../src/modules/model-runtime';
 import { getAvailableRoleCapacity } from '../src/modules/workforce';
@@ -270,16 +270,77 @@ test('W26-S08: only a separate student may use audited evidence through S2, with
   assert.match(syntheticSourceReason(recursiveSource, state.playerCompanyId, f.packetId)!, /Synthetic/);
   assert.equal(previewCommand(f.trained, payload).accepted, false);
   assert.equal(previewCommand(f.trained, { ...payload, baseModelId: f.modelId }).accepted, false);
-  assert.match(syntheticTeacherReason(f.evaluated, state.playerCompanyId, f.modelId, f.domain)!, /synthetic|reliability/i);
+  assert.match(syntheticTeacherReason(f.evaluated, state.playerCompanyId, f.modelId, f.domain)!, /selected target domain/);
   const inherited = structuredClone(state), teacherChild = inherited.slices.models.versions[CONTENT.seedModel.id];
   teacherChild.parentModelId = f.teacherModelId;
   assert.equal(previewCommand(inherited, payload).accepted, false, 'Teacher descendants cannot teach themselves through a different model ID.');
+});
+
+test('a qualified descendant generates a lower-quality second-generation packet with licensed source data', () => {
+  const f = getSyntheticFixture(), run = new NaturalBusinessCampaign(f.evaluated, 'synthetic-decay');
+  const first = run.state.slices.data.packets[f.packetId];
+  assert.equal(first.synthetic!.generation, 1);
+  const corpus = Object.values(run.state.slices.data.packets).filter(packet =>
+    packet.companyId === run.state.playerCompanyId && packet.prepared && packet.rights.weights);
+  const broad = corpus.filter(packet => packet.catalogId === 'broad-corpus-1').sort((a, b) => b.qualityBps - a.qualityBps)[0];
+  const coding = corpus.find(packet => packet.catalogId === 'specialist-coding-1')!;
+  const documents = corpus.find(packet => packet.catalogId === 'specialist-documents-1')!;
+  const starter = CONTENT.starterData.id;
+  run.queue({ kind: 'allocate_compute', serving: 120 * U, development: 48 * U, research: 8 * U });
+  run.step();
+  const teacherModelId = run.train({ baseModelId: f.modelId, recipeId: 'medium-foundation', packetId: broad.id,
+    packetIds: [broad.id, starter, coding.id, documents.id] });
+  run.evaluate(teacherModelId, 'expanded-capabilities-1');
+
+  const options = { teacherModelId, sourcePacketId: starter, domain: f.domain };
+  const teacher = run.state.slices.models.versions[teacherModelId];
+  const source = run.state.slices.data.packets[starter];
+  const baseQuality = Math.min(teacher.capabilityBps[f.domain], teacher.reliabilityBps, source.qualityBps);
+  const expectedQuality = Math.floor(baseQuality * (10000 - RULES.qualityDecayPerGenerationBps) / 10000);
+  assert.ok(expectedQuality > RULES.minimumGenerationQualityBps);
+  const preview = previewSyntheticGeneration(run.state, options);
+  assert.ok(preview.accepted, preview.reason ?? '');
+  assert.deepEqual(preview.output, { dataGeneration: first.synthetic!.generation + 1, resultQualityBps: expectedQuality });
+
+  const jobId = 'synthetic-job:' + run.queue({ kind: 'start_synthetic_generation', ...options });
+  run.until(state => state.slices.data.syntheticJobs?.[jobId]?.phase === 'awaiting-review', 12, 'second-generation teacher work');
+  run.queue({ kind: 'start_synthetic_review', jobId });
+  run.until(state => state.slices.data.syntheticJobs?.[jobId]?.phase === 'complete', 12, 'second-generation review and audit');
+  const state = restored(run.state), job = state.slices.data.syntheticJobs![jobId], packet = state.slices.data.packets[job.outputPacketId];
+  assert.equal(packet.synthetic!.generation, 2);
+  assert.equal(packet.qualityBps, expectedQuality);
+  assert.equal(job.audit!.qualityBps, expectedQuality);
+  assert.equal(packet.readyUnits, Math.floor((job.candidateUnits - job.audit!.sourceOverlapUnits - job.audit!.holdoutOverlapUnits) * expectedQuality / 10000));
+  assert.ok(syntheticSourceReason(state, state.playerCompanyId, packet.id));
+  assert.equal(syntheticGenerationQualityBps(baseQuality, 1), baseQuality);
+  assert.equal(syntheticGenerationQualityBps(baseQuality, 100), RULES.minimumGenerationQualityBps);
+});
+
+test('alpha.6 synthetic jobs keep their quality, fingerprints, packets and student history', () => {
+  const f = getSyntheticFixture();
+  for (const current of [f.generating, f.evaluated]) {
+    const previous = structuredClone(current);
+    previous.contentVersion = '1.0.0-alpha.6';
+    previous.buildVersion = '1.0.0-alpha.6';
+    const job = previous.slices.data.syntheticJobs![f.jobId];
+    Reflect.deleteProperty(job, 'dataGeneration');
+    Reflect.deleteProperty(job, 'resultQualityBps');
+    const packet = previous.slices.data.packets[f.packetId];
+    if (packet?.synthetic) Reflect.deleteProperty(packet.synthetic, 'generation');
+    const upgraded = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: previous.schemaVersion,
+      contentVersion: previous.contentVersion, checksum: canonicalStateHash(previous), state: previous }));
+    assert.ok(upgraded.ok, upgraded.ok ? '' : upgraded.error);
+    assert.deepEqual(upgraded.state.slices.data, current.slices.data);
+    assert.deepEqual(upgraded.state.slices.models, current.slices.models);
+  }
 });
 
 test('W26-S09: correctly checksummed imports cannot forge paid work, audit acceptance, source provenance or synthetic targets', () => {
   const f = getSyntheticFixture();
   const activeCases: Array<[string, (state: GameState) => void]> = [
     ['unknown domain and missing score', state => { const job = state.slices.data.syntheticJobs![f.jobId]; (job as unknown as { domain: string }).domain = 'unknown'; Reflect.deleteProperty(job, 'teacherScoreBps'); }],
+    ['invented teacher generation', state => { state.slices.data.syntheticJobs![f.jobId].dataGeneration++; }],
+    ['missing fixed result quality', state => { Reflect.deleteProperty(state.slices.data.syntheticJobs![f.jobId], 'resultQualityBps'); }],
     ['unpaid generation', state => { delete state.slices.company.postedFacts['synthetic-fee:' + f.jobId.slice('synthetic-job:'.length)]; }],
     ['invented effective work', state => { state.slices.data.syntheticJobs![f.jobId].generation.completedWork++; }],
     ['unpaid ML supervision', state => { state.slices.data.syntheticJobs![f.jobId].generationStaffGranted = 0; }],

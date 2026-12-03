@@ -4,7 +4,7 @@ import type { DataPacket, GameContent, GameState, TrainingRun } from '../contrac
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { SyntheticComputeMeter, SyntheticJob, SyntheticStaffMeter } from '../contracts/wave26-synthetic';
 import { syntheticReceiptKey, syntheticWorkId } from '../modules/synthetic-data';
-import { SYNTHETIC_DOMAINS, syntheticModelAncestry, syntheticRights, syntheticSourceIds } from '../modules/synthetic-evidence';
+import { SYNTHETIC_DOMAINS, syntheticDataGeneration, syntheticModelAncestry, syntheticRights, syntheticSourceIds } from '../modules/synthetic-evidence';
 import { DOMAINS } from '../modules/lab-planner';
 import { canonicalEqual, canonicalStateHash } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
@@ -101,9 +101,13 @@ export function assertWave26SyntheticState(state: GameState, content: GameConten
   for (const [key, job] of entries) {
     record(job, 'Synthetic job'); id(key); id(job.companyId); id(job.teacherModelId); id(job.sourcePacketId); id(job.outputPacketId);
     check(SYNTHETIC_DOMAINS.includes(job.domain), 'Synthetic target domain is unknown.');
-    for (const value of [job.teacherScoreBps, job.teacherReliabilityBps, job.sourceQualityBps]) {
+    for (const value of [job.teacherScoreBps, job.teacherReliabilityBps, job.sourceQualityBps, job.resultQualityBps]) {
       checkedInteger(value); check(value <= 10000, 'Synthetic frozen quality is outside its valid range.');
     }
+    checkedInteger(job.dataGeneration);
+    check(job.dataGeneration > 0 && job.dataGeneration <= MAX_JOBS
+      && job.resultQualityBps > 0 && job.resultQualityBps <= Math.min(job.teacherScoreBps, job.teacherReliabilityBps, job.sourceQualityBps),
+    'Synthetic generation or its fixed quality is outside its bounds.');
     for (const value of [job.candidateUnits, job.sourceUnits, job.generationWorkPerMlWeek, job.weeklyStaffCap, job.minimumAccepted]) checkedInteger(value);
     check(job.candidateUnits > 0 && job.generationWorkPerMlWeek > 0 && job.weeklyStaffCap > 0 && job.minimumAccepted > 0 && job.minimumAccepted <= job.candidateUnits,
       'Synthetic job terms are outside their bounds.');
@@ -119,6 +123,7 @@ export function assertWave26SyntheticState(state: GameState, content: GameConten
     check(same(job.sourceIds, syntheticSourceIds(source)) && job.sourceIds.length > 0 && job.sourceUnits === source.readyUnits
       && teacherReport && teacherReport.modelId === teacher.id && teacherReport.companyId === job.companyId && teacherReport.week <= job.startedWeek
       && same(job.teacherLineageIds, syntheticModelAncestry(state, teacher.id))
+      && job.dataGeneration === syntheticDataGeneration(state, job.teacherLineageIds)
       && job.teacherScoreBps === teacher.capabilityBps[job.domain] && job.teacherReliabilityBps === teacher.reliabilityBps && job.sourceQualityBps === source.qualityBps
       && same(job.rights, syntheticRights(state, job, content)), 'Synthetic lineage, audit inputs or restrictive rights changed.');
     for (const sourceId of job.sourceIds) { const identity = `${job.companyId}:${job.domain}:${sourceId}`; check(!consumed.has(identity), 'Repeated or overlapping source units were minted by another synthetic job.'); consumed.add(identity); }
@@ -161,7 +166,7 @@ function assertAudit(job: SyntheticJob): void {
   const audit = job.audit; record(audit, 'Synthetic audit');
   hash(audit!.fingerprint); id(audit!.bankId); check(typeof audit!.protocol === 'string', 'Synthetic audit protocol is invalid.');
   for (const value of [audit!.acceptedUnits, audit!.sourceOverlapUnits, audit!.holdoutOverlapUnits, audit!.qualityRejectedUnits, audit!.qualityBps]) checkedInteger(value);
-  check(audit!.qualityBps <= Math.min(job.teacherScoreBps, job.teacherReliabilityBps, job.sourceQualityBps)
+  check(audit!.qualityBps === job.resultQualityBps
     && audit!.acceptedUnits + audit!.sourceOverlapUnits + audit!.holdoutOverlapUnits + audit!.qualityRejectedUnits === job.candidateUnits
     && Array.isArray(audit!.acceptedCaseIds) && audit!.acceptedCaseIds.length === audit!.acceptedUnits && new Set(audit!.acceptedCaseIds).size === audit!.acceptedUnits
     && Array.isArray(audit!.quarantinedCaseIds) && audit!.quarantinedCaseIds.length === job.candidateUnits - audit!.acceptedUnits
@@ -180,7 +185,8 @@ function assertSyntheticPacket(packet: DataPacket | undefined, job: SyntheticJob
     && same(packet.sourceIds, [`synthetic-source:${job.sourceKey}`]) && DOMAINS.every(domain => packet.coverageBps[domain] === (domain === job.domain ? 10000 : 0))
     && provenance.jobId === job.id && provenance.teacherModelId === job.teacherModelId && provenance.teacherFingerprint === job.teacherFingerprint
     && provenance.sourcePacketId === job.sourcePacketId && same(provenance.sourceIds, job.sourceIds) && provenance.sourceKey === job.sourceKey
-    && provenance.domain === job.domain && provenance.auditFingerprint === job.audit.fingerprint, 'Synthetic data changed its accepted units, rights or quarantine.');
+    && provenance.domain === job.domain && provenance.auditFingerprint === job.audit.fingerprint
+    && provenance.generation === job.dataGeneration, 'Synthetic data changed its accepted units, rights or quarantine.');
 }
 export function assertSyntheticTraining(state: GameState, run: TrainingRun): void {
   const plan = run.plan; if (!plan) return;

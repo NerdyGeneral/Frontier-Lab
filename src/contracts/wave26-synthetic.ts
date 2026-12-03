@@ -25,6 +25,7 @@ export interface SyntheticAudit {
 export interface SyntheticDataProvenance {
   protocol: 'targeted-synthetic-1'; jobId: string; teacherModelId: string; teacherFingerprint: string;
   sourcePacketId: string; sourceIds: string[]; sourceKey: string; domain: CapabilityDomain; auditFingerprint: string;
+  generation: number;
 }
 export interface SyntheticTrainingReceipt {
   packetId: string; jobId: string; teacherModelId: string; domain: CapabilityDomain;
@@ -37,6 +38,10 @@ export interface SyntheticJob extends SyntheticGenerationOptions {
   sourceIds: string[]; sourceKey: string; sourceFingerprint: string; sourceUnits: number;
   teacherFingerprint: string; teacherReportId: string; teacherLineageIds: string[];
   teacherScoreBps: number; teacherReliabilityBps: number; sourceQualityBps: number; rights: DataPacket['rights'];
+  /** One more than the deepest synthetic packet in the teacher's ancestry, fixed at admission. */
+  dataGeneration: number;
+  /** The quality the audit will use after applying generation decay, fixed at admission. */
+  resultQualityBps: number;
   candidateUnits: number; generation: SyntheticComputeMeter; review: SyntheticStaffMeter;
   auditCompute: SyntheticComputeMeter; auditStaff: SyntheticStaffMeter;
   generationStaffGranted: number; generationStaffGrantCount: number;
@@ -53,6 +58,7 @@ export interface SyntheticGenerationPreview {
   accepted: boolean; reason: string | null; sourceKey: string | null; candidateUnits: number;
   generationFeeCents: number; reviewFeeCents: number; requiredWork: number; memoryMU: number;
   reviewStaff: number; auditStaff: number; auditWork: number; rights: DataPacket['rights'] | null;
+  output: Pick<SyntheticJob, 'dataGeneration' | 'resultQualityBps'> | null;
 }
 export interface SyntheticJobView extends SyntheticJob {
   teacherName: string; sourceName: string; progressBps: number; generationFeeCents: number; reviewFeeCents: number;
@@ -63,6 +69,6 @@ export interface SyntheticView {
   teachers: { id: string; name: string; capabilityBps: CapabilityScores; reliabilityBps: number; residentMU: number; transferRights: boolean; eligibleDomains: CapabilityDomain[]; reason: string | null }[];
   sources: { id: string; name: string; readyUnits: number; qualityBps: number; coverageBps: CapabilityScores; rights: DataPacket['rights']; sourceIds: string[]; eligible: boolean; reason: string | null }[];
   jobs: SyntheticJobView[];
-  packets: { id: string; name: string; jobId: string; domain: CapabilityDomain; teacherModelId: string; teacherName: string; acceptedUnits: number; qualityBps: number; rights: DataPacket['rights']; auditFingerprint: string }[];
+  packets: { id: string; name: string; jobId: string; domain: CapabilityDomain; teacherModelId: string; teacherName: string; acceptedUnits: number; qualityBps: number; dataGeneration: number; rights: DataPacket['rights']; auditFingerprint: string }[];
   costs: { generationFeeCents: number; reviewFeeCents: number; trainingFeeCents: number; reviewStaff: number; auditStaff: number; auditWork: number; trainingWork: number };
 }

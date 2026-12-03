@@ -10,7 +10,7 @@ import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '..
 import { getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, usesCrossRackTraining } from './compute-pools';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { hasResearch } from './research';
-import { SYNTHETIC_DOMAINS, paidSyntheticTeacherReport, syntheticAudit, syntheticDataPacket, syntheticGenerationTerms, syntheticModelAncestry,
+import { SYNTHETIC_DOMAINS, paidSyntheticTeacherReport, syntheticAudit, syntheticDataPacket, syntheticGenerationTerms, syntheticModelAncestry, syntheticPacketTerms,
   syntheticRights, syntheticSourceFingerprint, syntheticSourceIds, syntheticSourceKey, syntheticSourceReason, syntheticTeacherFingerprint, syntheticTeacherReason } from './synthetic-evidence';
 
 export const SYNTHETIC_COMMANDS = ['start_synthetic_generation', 'start_synthetic_review', 'set_synthetic_job_paused'] as const;
@@ -56,7 +56,8 @@ export function previewSyntheticGeneration(state: Readonly<GameState>, options: 
   const terms = teacher ? syntheticGenerationTerms(teacher) : { requiredWork: 0, memoryMU: 0 };
   return freezeDeep({ accepted: !rejection, reason: rejection?.message ?? null, sourceKey: source ? syntheticSourceKey(state.playerCompanyId, source, options.domain) : null,
     candidateUnits: RULES.candidateUnits, generationFeeCents: RULES.generationFeeCents, reviewFeeCents: RULES.reviewFeeCents, ...terms,
-    reviewStaff: RULES.reviewStaff, auditStaff: RULES.auditStaff, auditWork: RULES.auditWork, rights: teacher && source ? syntheticRights(state, options, content) : null });
+    reviewStaff: RULES.reviewStaff, auditStaff: RULES.auditStaff, auditWork: RULES.auditWork, rights: teacher && source ? syntheticRights(state, options, content) : null,
+    output: !rejection ? syntheticPacketTerms(state, teacher, source, options.domain) : null });
 }
 export function quoteSyntheticCommand(state: Readonly<GameState>, command: GameCommand): CommandQuote {
   const p = command.payload;
@@ -73,6 +74,7 @@ export function applySyntheticCommand(state: Readonly<GameState>, command: GameC
   const p = command.payload, data = structuredClone(state.slices.data); let amountCents = 0, label = '';
   if (p.kind === 'start_synthetic_generation') {
     const teacher = state.slices.models.versions[p.teacherModelId], source = data.packets[p.sourcePacketId], terms = syntheticGenerationTerms(teacher);
+    const teacherLineageIds = syntheticModelAncestry(state, teacher.id);
     const id = `synthetic-job:${command.id}`;
     data.syntheticJobs ??= {};
     data.syntheticJobs[id] = { id, companyId: command.companyId, protocol: RULES.protocol, phase: 'generating', paused: false,
@@ -81,8 +83,9 @@ export function applySyntheticCommand(state: Readonly<GameState>, command: GameC
       sourceIds: syntheticSourceIds(source), sourceKey: syntheticSourceKey(command.companyId, source, p.domain),
       sourceFingerprint: syntheticSourceFingerprint(source), sourceUnits: source.readyUnits,
       teacherFingerprint: syntheticTeacherFingerprint(teacher), teacherReportId: paidSyntheticTeacherReport(state, teacher.id)!.id,
-      teacherLineageIds: syntheticModelAncestry(state, teacher.id), teacherScoreBps: teacher.capabilityBps[p.domain], teacherReliabilityBps: teacher.reliabilityBps,
+      teacherLineageIds, teacherScoreBps: teacher.capabilityBps[p.domain], teacherReliabilityBps: teacher.reliabilityBps,
       sourceQualityBps: source.qualityBps, rights: syntheticRights(state, p, content), candidateUnits: RULES.candidateUnits,
+      ...syntheticPacketTerms(state, teacher, source, p.domain, teacherLineageIds),
       generation: computeMeter(terms.requiredWork, terms.memoryMU), review: staffMeter('data', RULES.reviewStaff),
       auditCompute: computeMeter(RULES.auditWork, RULES.auditMemory), auditStaff: staffMeter('research', RULES.auditStaff),
       generationStaffGranted: 0, generationStaffGrantCount: 0, audit: null, lastProgress: 0,
@@ -222,7 +225,8 @@ export function getSyntheticView(state: Readonly<GameState>, companyId = state.p
       canReview: canGenerate && job.phase === 'awaiting-review', reviewReason: job.phase === 'awaiting-review' ? null : 'Finish generation before starting its one paid review.' })),
     packets: ownJobs.filter(job => job.phase === 'complete').map(job => ({ id: job.outputPacketId, name: state.slices.data.packets[job.outputPacketId].name,
       jobId: job.id, domain: job.domain, teacherModelId: job.teacherModelId, teacherName: state.slices.models.versions[job.teacherModelId].name,
-      acceptedUnits: job.audit!.acceptedUnits, qualityBps: job.audit!.qualityBps, rights: { ...job.rights }, auditFingerprint: job.audit!.fingerprint })),
+      acceptedUnits: job.audit!.acceptedUnits, qualityBps: job.audit!.qualityBps, dataGeneration: job.dataGeneration,
+      rights: { ...job.rights }, auditFingerprint: job.audit!.fingerprint })),
     costs: { generationFeeCents: RULES.generationFeeCents, reviewFeeCents: RULES.reviewFeeCents, trainingFeeCents: RULES.trainingFeeCents,
       reviewStaff: RULES.reviewStaff, auditStaff: RULES.auditStaff, auditWork: RULES.auditWork, trainingWork: RULES.trainingWork } });
 }

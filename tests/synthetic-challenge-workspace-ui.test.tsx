@@ -64,6 +64,12 @@ test('synthetic stages and generation details retain the exact teacher, source a
   generation = ui.render('synthetic-data-panel', 'SyntheticGeneration', generationProps);
   assert.equal(find(generation, item => name(item) === 'WorkspaceTabs').props.value, 'requirements');
   assert.deepEqual(find(generation, item => name(item) === 'ActionControl').props.payload, expected);
+  change('synthetic-source', 'starter-public');
+  generation = ui.render('synthetic-data-panel', 'SyntheticGeneration', generationProps);
+  const facts = find(generation, item => item.props.className === 'synthetic-facts');
+  const factValues = elements(facts).filter(item => item.type === 'dt' || item.type === 'dd').map(item => item.props.children);
+  assert.deepEqual(factValues.slice(-4, -2), ['Data generation', 1]);
+  assert.match(renderToStaticMarkup(facts), /<dt>Expected quality<\/dt><dd>\d+(\.\d+)?%<\/dd>/);
   assert.equal(canonicalStateHash(game), before);
 });
 
