@@ -1,4 +1,7 @@
 import type { GameState } from '../contracts/types';
+import { backfillAlpha7LearningSchedule } from './migrations-alpha7-learning-schedule';
+import { backfillAlpha7StageTerms } from './migrations-alpha7-stage-terms';
+import { backfillSyntheticGenerations } from './migrations-alpha7-synthetic';
 
 /** What the 1.0.0-alpha.6 to 1.0.0-alpha.7 step fills in. A playable 1.0.0-alpha.6
  * build has been given out, so its step is closed: every saved field added after it
@@ -10,4 +13,7 @@ import type { GameState } from '../contracts/types';
  * A released version's step never changes. Once a build with this version has been
  * given to a player, new saved fields need the next version and a new list. */
 export const ALPHA_7_BACKFILLS: readonly ((state: GameState) => void)[] = [
+  backfillAlpha7LearningSchedule,
+  backfillAlpha7StageTerms,
+  backfillSyntheticGenerations,
 ];

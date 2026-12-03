@@ -12,8 +12,8 @@ export interface StageKindDefinition {
   /** Player name in a new foundation, and in an adaptation where it differs. */
   name: string; adaptationName: string;
   researchId: string | null;
-  /** 'first': must be stage 1. 'after-learning': needs an earlier learning stage. */
-  position: 'first' | 'after-learning';
+  /** The position a stage may take in the curriculum. */
+  position: 'first' | 'after-learning' | 'last';
   /** Which runs may use the stage. */
   modes: readonly ModelDesignSpec['mode'][];
   /** Share of this stage's compute that counts toward compute fit. */
@@ -39,6 +39,12 @@ export const STAGE_KINDS: readonly StageKindDefinition[] = [
   { id: 'replay', name: 'Replay', adaptationName: 'Replay', researchId: 'T9', position: 'after-learning', modes: ['adaptation'],
     learnWeightBps: 10000, fullAtShareBps: 10000, minShareBps: 1000, maxShareBps: 5000,
     description: 'Rehearse what the model already knows, so a new focus does not wear down an old skill. Learning is slower.' },
+  { id: 'reinforce', name: 'Reinforce', adaptationName: 'Reinforce', researchId: 'T7', position: 'after-learning', modes: ['foundation', 'adaptation'],
+    learnWeightBps: 8000, fullAtShareBps: 2500, minShareBps: 1000, maxShareBps: 4000,
+    description: 'Reward completed tasks. Raises reasoning and tool-use capacity, lowers conversation capacity and can increase confident errors.' },
+  { id: 'compress', name: 'Distil and compress', adaptationName: 'Distil and compress', researchId: 'T8', position: 'last', modes: ['foundation', 'adaptation'],
+    learnWeightBps: 2000, fullAtShareBps: 2000, minShareBps: 1000, maxShareBps: 3000,
+    description: 'Finish with a model that needs less memory and is cheaper to serve. You can use a teacher to improve one skill.' },
 ];
 
 /** Red-team at stage strength k (full at a 15% share): unsafe answers x (10000 - 4000k/10000), unnecessary
@@ -49,6 +55,14 @@ export const RED_TEAM_RULES = { unsafeReductionBps: 4000, falseRefusalIncreaseBp
  * parentLossBps x (10000 - 2r)/10000 of a falling skill's drop instead of parentLossBps (a quarter).
  * Needs a paid Expanded capabilities report on the starting model. */
 export const REPLAY_STAGE_RULES = { maxStrengthBps: 5000, stepBps: 500, learnWeightLossBps: 4000, parentLossBps: 2500, lossReductionPerStrength: 2, reportSuiteId: 'expanded-capabilities-1' } as const;
+
+export const REINFORCE_RULES = {
+  ceilingBps: { reasoning: 10600, tools: 10600, conversation: 9700 },
+  confidentErrorBps: 11000,
+  requiredBehaviorUnits: 100,
+} as const;
+
+export const COMPRESS_RULES = { ceilingBps: 9400, servingWorkBps: 8300, residentMemoryBps: 9000 } as const;
 
 export const STAGE_RULES = {
   maxStages: 4, minShareBps: 1000, shareStepBps: 500, totalShareBps: 10000,
@@ -80,7 +94,7 @@ export const CAUTION_RULES = {
   expressive: { confidentErrorBps: 5000, falseRefusalBps: -5500 },
 } as const satisfies { stepBps: number; maxBps: number; careful: Record<keyof ModelBehavior, number>; expressive: Record<keyof ModelBehavior, number> };
 
-export const DEFAULT_STUDIO_CURRICULUM: StudioCurriculumSpec = { version: 1, stages: [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0 }] };
+export const DEFAULT_STUDIO_CURRICULUM: StudioCurriculumSpec = { version: 1, schedule: 'even', stages: [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0, teacherModelId: null }] };
 export const DEFAULT_STUDIO_CHARACTER: StudioCharacterSpec = { version: 1, cautionBps: 0 };
 export const DEFAULT_STUDIO_RUN: StudioRunSpec = { version: 1, checkpoints: 'midpoint', profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false };
 /** Stage-end checkpoints need staged training; every 10% needs checkpoint automation. */

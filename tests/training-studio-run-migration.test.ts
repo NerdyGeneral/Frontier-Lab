@@ -111,7 +111,7 @@ test('an alpha.4 run in progress finishes on the plan it was admitted with', () 
 test('a design and queued command this build makes at neutral run values equal what the backfill gives an alpha.4 save', () => {
   const fixture = getCustomizationReadyFixture(['T1']), run = new NaturalBusinessCampaign(fixture.state, 'studio-run-backfill');
   const spec = { ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Neutral run layer', mode: 'foundation' as const, computeBudgetCUw: 24 * U,
-    curriculum: { version: 1 as const, stages: [{ kind: 'broad' as const, shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'specialise' as const, shareBps: 3000, focus: 'conversation' as const, strengthBps: 0 }] } };
+    curriculum: { version: 1 as const, schedule: 'even' as const, stages: [{ kind: 'broad' as const, shareBps: 7000, focus: null, strengthBps: 0, teacherModelId: null }, { kind: 'specialise' as const, shareBps: 3000, focus: 'conversation' as const, strengthBps: 0, teacherModelId: null }] } };
   const payload = { baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: 'custom-model-foundation', modelDesign: { ...spec, curriculum: structuredClone(DEFAULT_MODEL_DESIGN.curriculum) } };
   run.train(payload);
   run.queue({ kind: 'start_training', ...payload, modelDesign: { ...payload.modelDesign, name: 'Queued neutral run', computeBudgetCUw: 25 * U } });

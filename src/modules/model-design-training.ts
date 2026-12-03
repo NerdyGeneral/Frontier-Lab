@@ -15,7 +15,9 @@ import { architectureIdentity, isNeutralStudioArchitecture, withBackboneConfiden
 import { stageKind, studioCheckpoints } from './studio-curriculum';
 import { branchRejection, studioProfileDraw } from './studio-run';
 import { policyEvidenceFromPackets } from './policy-training';
-import { DEFAULT_STUDIO_CURRICULUM, DEFAULT_STUDIO_RUN, LEGACY_CAUTION_BPS, RED_TEAM_RULES } from '../content/training-studio-curriculum';
+import { DEFAULT_STUDIO_CURRICULUM, DEFAULT_STUDIO_RUN, LEGACY_CAUTION_BPS, RED_TEAM_RULES, REINFORCE_RULES } from '../content/training-studio-curriculum';
+import { createDistillationTeacher, isCoreSkill, studioCompressionTeacher } from './studio-teacher';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { runProfile } from '../content/training-studio-run';
 
 function rootModel(state: Readonly<GameState>, model: ModelVersion): ModelVersion {
@@ -36,9 +38,11 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
   // Studio choices join the identity only where they differ from what the design meant before the
   // studio, so every identity admitted before it is unchanged. The workspace, priority and a branch
   // change time and fee, not the result, so they stay out: the same plan cannot be run twice.
+  const stages = curriculum.stages.map(({ teacherModelId, ...stage }) => teacherModelId === null ? stage : { ...stage, teacherModelId });
   const studio = {
     ...(!isNeutralStudioArchitecture(architecture, spec.customization) ? { architecture: architectureIdentity(architecture) } : {}),
-    ...(!canonicalEqual(curriculum, DEFAULT_STUDIO_CURRICULUM) ? { stages: curriculum.stages } : {}),
+    ...(!canonicalEqual(curriculum.stages, DEFAULT_STUDIO_CURRICULUM.stages) ? { stages } : {}),
+    ...(curriculum.schedule !== 'even' ? { learningSchedule: curriculum.schedule } : {}),
     ...(character.cautionBps !== LEGACY_CAUTION_BPS[spec.customization?.behavior ?? 'balanced'] ? { cautionBps: character.cautionBps } : {}),
     ...(run.checkpoints !== DEFAULT_STUDIO_RUN.checkpoints ? { checkpoints: run.checkpoints } : {}),
     ...(run.profile && run.profile !== DEFAULT_STUDIO_RUN.profile ? { profile: run.profile } : {}),
@@ -55,7 +59,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
   const base = state.slices.models.versions[options.baseModelId] ?? content.seedModel;
   const spec = structuredClone(modelDesignShapeRejection(options.modelDesign) ? getModelDesignForBase(base) : options.modelDesign!);
   const packetIds = options.packetIds?.length ? options.packetIds : [options.packetId];
-  const forecast = getModelDesignForecast(state, companyId, options.baseModelId, packetIds, spec, atWeek);
+  const forecast = getModelDesignForecast(state, companyId, options.baseModelId, packetIds, spec, atWeek, content);
   const corpus = getCorpusEvidence(state, companyId, packetIds), foundation = spec.mode === 'foundation';
   const independentFoundation = foundation && foundationRights === 'independent';
   const root = rootModel(state, base);
@@ -81,13 +85,17 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
   const identity = customDesignIdentity(state, companyId, base, spec, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
   // The risk profile's result is fixed by the plan's result: the identity with the checkpoint
   // schedule left at its default, so changing only when versions are saved cannot re-roll it.
-  const profile = runProfile(spec.run.profile), resultIdentity = spec.run.checkpoints === DEFAULT_STUDIO_RUN.checkpoints ? identity
+  const profile = runProfile(spec.run.profile), varianceBps = profile.varianceBps + LEARNING_SCHEDULES[spec.curriculum.schedule].extraVarianceBps;
+  const resultIdentity = spec.run.checkpoints === DEFAULT_STUDIO_RUN.checkpoints ? identity
     : customDesignIdentity(state, companyId, base, { ...spec, run: { ...spec.run, checkpoints: DEFAULT_STUDIO_RUN.checkpoints } }, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
-  const savedAdjustments = Object.fromEntries(DOMAINS.map(domain => [domain, studioProfileDraw(state.seed, resultIdentity, domain, profile.varianceBps)])) as CapabilityScores;
+  const savedAdjustments = Object.fromEntries(DOMAINS.map(domain => [domain, studioProfileDraw(state.seed, resultIdentity, domain, varianceBps)])) as CapabilityScores;
   const foundationAnchor: CapabilityScores = foundation ? { conversation: 2000, documents: 2000, coding: 1000, tools: 1000 }
     : structuredClone(base.foundationAnchor ?? root.capabilityBps);
+  const { teacher } = studioCompressionTeacher(state, companyId, spec, content, atWeek);
   const plan: TrainingPlan = {
     modelDesign: receipt, advanced,
+    ...(teacher ? { teacher: createDistillationTeacher(state, teacher.model, teacher.domain,
+      isCoreSkill(teacher.domain) ? foundationAnchor[teacher.domain] : advanced.anchors[teacher.domain], content) } : {}),
     ...(independentFoundation ? { foundationRights: 'independent' as const } : {}),
     recipeName: spec.name.trim(), kind: spec.mode, profile: spec.run.profile, profileApplied: spec.run.profile !== DEFAULT_STUDIO_RUN.profile,
     family: spec.family, architecture: spec.sparsityBps || spec.system?.kind === 'experts' ? 'sparse' : 'dense', residentMU: forecast.residentMU,
@@ -101,7 +109,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     ...(!foundation ? { parentScores: { capabilityBps: structuredClone(base.capabilityBps), reliabilityBps: base.reliabilityBps } } : {}),
     ...(!foundation && base.policy ? { inheritedPolicy: structuredClone(base.policy) } : {}),
     ...(!foundation && base.planner ? { planner: structuredClone(base.planner) } : {}),
-    nominalFocusWorkCUw: forecast.workCUw, focusWorkCUw: forecast.workCUw, varianceBps: profile.varianceBps, feeCents: forecast.feeCents,
+    nominalFocusWorkCUw: forecast.workCUw, focusWorkCUw: forecast.workCUw, varianceBps, feeCents: forecast.feeCents,
   };
   const selected = state.slices.data.packets[options.packetId] ?? content.starterData;
   const evidence = { ...structuredClone(selected), companyId, name: corpus.packetIds.length > 1 ? 'Custom design training corpus' : selected.name,
@@ -134,6 +142,16 @@ export function customSystemEvidenceRejection(spec: NonNullable<TrainingOptions[
     return { code: 'NOT_READY', message: 'Train the independent checker with at least 100 reviewed behavior cases plus a positive tool-use weight and prepared tool examples.' };
 }
 
+/** Reinforce needs prepared examples of the tasks that it rewards. */
+export function customReinforceEvidenceRejection(spec: ModelDesignSpec, plan: TrainingPlan): Rejection | undefined {
+  if (!spec.curriculum.stages.some(stage => stage.kind === 'reinforce')) return;
+  const { tools, reasoning } = spec.dataMix;
+  if (plan.corpus.behaviorUnits < REINFORCE_RULES.requiredBehaviorUnits
+    || !(tools > 0 && plan.corpus.relevantUnits.tools > 0 || reasoning > 0 && (plan.advanced?.corpus.relevantUnits.reasoning ?? 0) > 0)) {
+    return { code: 'NOT_READY', message: `Reinforce needs a positive reasoning or tool-use weight with prepared examples, plus ${REINFORCE_RULES.requiredBehaviorUnits} reviewed behavior cases.` };
+  }
+}
+
 export function validateCustomTrainingOptions(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent, commandId?: string): Rejection | undefined {
   const spec = options.modelDesign;
   const shape = modelDesignShapeRejection(spec); if (shape) return shape;
@@ -141,13 +159,14 @@ export function validateCustomTrainingOptions(state: Readonly<GameState>, compan
   if (options.profile !== undefined || options.workspace !== undefined || options.replay !== undefined || options.curriculum !== undefined
     || options.asAdapter || options.automatedCheckpoints || options.teacherModelId !== undefined || options.teacherDomain !== undefined
     || options.continueFromParent !== undefined || options.architecture !== undefined) return { code: 'INVALID_COMMAND', message: 'The custom design already sets architecture, compute and skill balance. Use the design controls for this run.' };
-  const invalid = modelDesignRejection(state, companyId, options.baseModelId, spec!); if (invalid) return invalid;
+  const invalid = modelDesignRejection(state, companyId, options.baseModelId, spec!, state.week, content); if (invalid) return invalid;
   const ids = options.packetIds?.length ? options.packetIds : [options.packetId];
   if (!ids.includes(options.packetId) || new Set(ids).size !== ids.length || ids.length > 32) return { code: 'INVALID_COMMAND', message: 'Choose up to 32 distinct datasets including the primary dataset.' };
   if (ids.some(id => { const p = state.slices.data.packets[id]; return !p || !p.prepared || !p.readyUnits || !packetOwnedBy(p, companyId, state.playerCompanyId); })) return { code: 'NOT_READY', message: 'Prepare each selected dataset before training this design.' };
   const planned = buildCustomTrainingPlan(state, companyId, options, content);
   if (spec!.customization && spec!.customization.behavior !== 'balanced' && planned.plan.corpus.behaviorUnits < 100)
     return { code: 'NOT_READY', message: 'Choose at least 100 reviewed behavior cases before training a careful or expressive model.' };
+  const reinforce = customReinforceEvidenceRejection(spec!, planned.plan); if (reinforce) return reinforce;
   const align = spec!.curriculum.stages.find(stage => stage.kind === 'align');
   if (align && planned.plan.corpus.behaviorUnits < 100) return { code: 'NOT_READY', message: `Choose at least 100 reviewed behavior cases before training an ${stageKind('align')!.name} stage.` };
   if (spec!.curriculum.stages.some(stage => stage.kind === 'red-team')

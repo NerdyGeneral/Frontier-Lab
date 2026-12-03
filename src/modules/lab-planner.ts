@@ -2,7 +2,7 @@ import type { ModelDesignSpec } from '../contracts/model-design';
 import type { AdvancedScores } from '../contracts/advanced-skills';
 import { advancedTrainingOutcome } from './advanced-skills';
 import { buildCustomTrainingPlan, validateCustomTrainingOptions, isCustomTrainingRecipe } from './model-design-training';
-import { getModelDesignForecast, FAMILY_SERVING_MULTIPLIER } from './model-design';
+import { getModelDesignForecast } from './model-design';
 import { TRAINING_WORKSPACES } from '../content/model-designs';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { DataPacket, GameContent, GameState, ModelVersion, Rejection, TrainingRun } from '../contracts/types';
@@ -12,11 +12,11 @@ import { getAvailableRoleCapacity } from './workforce';
 import { FAMILY_DESIGNS, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
 import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, mulDiv } from '../core/math';
-import { finiteOutcome } from './lab-math';
+import { finiteOutcome, scheduledLearningProgress } from './lab-math';
 import { customizationBehaviorOutcome } from './model-customization';
 import { hasResearch } from './research';
-import { SPARSE_DESIGN } from '../content/wave4-research';
-import { hasCapabilityEvaluation, inheritedModelRights, modelWorkBps } from './model-runtime';
+import { DISTILLATION_RULES, SPARSE_DESIGN } from '../content/wave4-research';
+import { hasCapabilityEvaluation, inheritedModelRights } from './model-runtime';
 import { getCompatibleComputePools } from './compute-pools';
 import { trainingDeduplicationReceipt } from './data-quality';
 import { getAdapterTrainingReceipt, validateAdapterTrainingOption } from './adapter-bank';
@@ -30,9 +30,10 @@ import { applyReplayOutcome, createTrainingReplayReceipt, replayAdmissionIdentit
 import type { TrainingCurriculumChoice, TrainingCurriculumReceipt } from '../contracts/wave17-curriculum';
 import { applyCurriculumOutcome, createTrainingCurriculumReceipt, curriculumAdmissionIdentity, curriculumChoiceRejection, validateCurriculumTrainingOption } from './training-curriculum';
 import { createSyntheticTrainingReceipt, validateSyntheticTraining } from './synthetic-training';
-import type { StudioStageReceipt } from '../contracts/training-studio';
+import type { StudioLearningSchedule, StudioStageReceipt } from '../contracts/training-studio';
 import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, studioBehaviorOutcome, targetAt } from './studio-curriculum';
 import { rushRejection } from './studio-run';
+import { createDistillationTeacher, distillationTargetBps, teacherStartWork } from './studio-teacher';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 export const BASE_BEHAVIOR: ModelBehavior = { confidentErrorBps: 1000, falseRefusalBps: 700 };
@@ -41,13 +42,14 @@ export interface TrainingOptions { modelDesign?: ModelDesignSpec; baseModelId: s
 export interface TrainingPreview {
   advancedCapabilityRange?: { minimum: AdvancedScores; maximum: AdvancedScores };
   recipeId: string; recipeName: string; workCUw: number; memoryMU: number; preparationStaff: number;
-  feeCents: number; checkpointOverheadWork: number;
+  feeCents: number; checkpointOverheadWork: number; varianceBps: number;
   capabilityRange: { minimum: CapabilityScores; maximum: CapabilityScores };
   reliabilityRange: { minimum: number; maximum: number };
   behavior?: ModelBehavior; plannerRepeatBps?: number;
   policy?: { distinctPairs: number; qualityBps: number; unsafeComplianceBps: number; falseRefusalBps: number };
   replay?: TrainingReplayReceipt;
   curriculum?: TrainingCurriculumReceipt;
+  teacher?: TrainingPlan['teacher'];
   /** Unsafe answers of the finished model, when its plan trains or inherits a policy. */
   unsafeComplianceBps?: number;
   corpus: CorpusEvidence; notes: string[]; reason?: Rejection;
@@ -179,7 +181,7 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
   const targets = trainedProperties ? structuredClone(recipe.targets) : structuredClone(base.capabilityBps);
   const synthetic = recipe.kind === 'synthetic' ? createSyntheticTrainingReceipt(state, base, options.packetId) : undefined;
   if (synthetic) targets[synthetic.domain] = synthetic.targetBps;
-  if (recipe.kind === 'distillation') { anchorScores[teacherDomain] = foundationAnchor[teacherDomain]; targets[teacherDomain] = Math.min(design.ceilings[teacherDomain], Math.max(0, (teacher?.capabilityBps[teacherDomain] ?? 0) - 500)); }
+  if (recipe.kind === 'distillation') { anchorScores[teacherDomain] = foundationAnchor[teacherDomain]; targets[teacherDomain] = distillationTargetBps(teacher?.capabilityBps[teacherDomain] ?? 0, design.ceilings[teacherDomain]); }
   const efficient = recipe.kind === 'adaptation' && hasResearch(state, companyId, 'R4');
   let requiredWork = mulDiv(recipe.workCUw, profileData.workMultiplierBps, 10000, 'ceil');
   if (efficient) requiredWork = mulDiv(requiredWork, 7500, 10000, 'ceil');
@@ -222,7 +224,7 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
   const plan: TrainingPlan = {
     ...(foundationRights ? { foundationRights } : {}),
     recipeName: recipe.name, kind: recipe.kind, profile, profileApplied: trainedProperties && !!options.profile, family, architecture, residentMU: adapter ? adapter.baseResidentMU + adapter.adapterMemoryMU : inheritsDesign ? base.residentMU : architecture === 'sparse' ? mulDiv(design.residentMU, SPARSE_DESIGN.residentMemoryBps, 10000) : design.residentMU,
-    ...(teacher ? { teacher: { modelId: teacher.id, domain: teacherDomain, scoreBps: teacher.capabilityBps[teacherDomain], studentAnchorBps: foundationAnchor[teacherDomain], requiredWork: mulDiv(4 * U * FAMILY_SERVING_MULTIPLIER[teacher.family], modelWorkBps(teacher), 10000), residentMU: teacher.residentMU, rights: inheritedModelRights(state, teacher.id, content) } } : {}),
+    ...(teacher ? { teacher: createDistillationTeacher(state, teacher, teacherDomain, foundationAnchor[teacherDomain], content) } : {}),
     lineageId: recipe.kind === 'foundation' ? 'foundation-' + identity : (lineageId(state, base) ?? base.id), identity, corpus,
     targets, ceilings: structuredClone(design.ceilings), savedAdjustments, requiredEvidence: recipe.relevantUnits * U,
     reliabilityTargetBps: ['calibration', 'planning', 'policy', 'synthetic'].includes(recipe.kind) ? base.reliabilityBps : recipe.reliabilityTargetBps,
@@ -260,10 +262,13 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
 }
 /** New evidence sets an absolute attainable score. Preserve three quarters of
  * the difference when a new focus would otherwise erase the parent's skill. */
-export function continuedScore(parent: number, attainable: number, work: number, requiredWork: number, lossBps?: number): number {
+export function continuedScore(parent: number, attainable: number, work: number, requiredWork: number, lossBps?: number, schedule?: StudioLearningSchedule): number {
   // A custom plan stores its loss share (a quarter, less with a replay stage); 2500 is exactly 1/4.
   const change = attainable >= parent ? attainable - parent : lossBps === undefined ? mulDiv(parent - attainable, 1, 4, 'nearest') : mulDiv(parent - attainable, lossBps, 10000, 'nearest');
-  const portion = mulDiv(change, Math.min(work, requiredWork), requiredWork, 'nearest');
+  const completed = Math.min(work, requiredWork);
+  const portion = schedule === 'early' || schedule === 'late'
+    ? mulDiv(change, scheduledLearningProgress(mulDiv(completed, U, requiredWork), schedule), U, 'nearest')
+    : mulDiv(change, completed, requiredWork, 'nearest');
   return attainable >= parent ? parent + portion : parent - portion;
 }
 
@@ -281,7 +286,7 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
       relevantEvidence: run.evidence.readyUnits * U, requiredEvidence: content.firstTraining.relevantUnits * U, qualityBps: run.evidence.qualityBps });
     return { capabilityBps, reliabilityBps };
   }
-  const scoringWork = plan.parentScores ? run.requiredWork : work;
+  const scoringWork = plan.parentScores ? run.requiredWork : work, schedule = plan.modelDesign?.spec.curriculum.schedule;
   // A staged custom run learns through its learning stages and earns each finishing change as its
   // stage completes; at the end of the run every score equals the single-stage formula's forecast.
   const stages = studioStages(plan), learned = stages ? learnedProgress(stages, scoringWork) : { work: scoringWork, total: run.requiredWork };
@@ -289,22 +294,24 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   if (plan.kind === 'adaptation' || plan.kind === 'foundation' || plan.kind === 'distillation' || plan.kind === 'synthetic') for (const domain of DOMAINS.filter(domain => (plan.kind !== 'distillation' || domain === plan.teacher?.domain) && (plan.kind !== 'synthetic' || domain === plan.synthetic?.domain))) {
     const finalTarget = Math.max(0, Math.min(10000, plan.targets[domain] + plan.savedAdjustments[domain]));
     capabilityBps[domain] = finiteOutcome({ anchorBps: run.anchorScores[domain], targetBps: stages ? targetAt(finalTarget, stages, domain, work) : finalTarget,
-      completedWork: learned.work, requiredWork: learned.total, relevantEvidence: plan.corpus.relevantUnits[domain],
+      completedWork: learned.work, requiredWork: learned.total, relevantEvidence: plan.corpus.relevantUnits[domain], schedule,
       requiredEvidence: stages ? mulDiv(plan.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: plan.ceilings[domain] });
   }
   const lossBps = plan.modelDesign?.studio.parentLossBps;
   if (plan.parentScores) for (const domain of DOMAINS) {
-    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], continued.work, continued.total, lossBps);
+    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], continued.work, continued.total, lossBps, schedule);
   }
   if (plan.modelDesign && plan.parentScores) for (const domain of DOMAINS) {
-    if (plan.modelDesign.spec.dataMix[domain] === 0) capabilityBps[domain] = plan.parentScores.capabilityBps[domain];
+    if (plan.modelDesign.spec.dataMix[domain] !== 0) continue;
+    const parent = plan.parentScores.capabilityBps[domain];
+    capabilityBps[domain] = plan.teacher?.domain === domain && work > teacherStartWork(run) ? Math.max(parent, capabilityBps[domain]) : parent;
   }
   capabilityBps = applyReplayOutcome(plan.replay, capabilityBps, work, run.requiredWork);
   capabilityBps = applyCurriculumOutcome(plan.curriculum, capabilityBps, work, run.requiredWork);
   let reliabilityBps = ['calibration', 'planning', 'policy', 'synthetic'].includes(plan.kind) ? run.anchorReliabilityBps : finiteOutcome({ anchorBps: run.anchorReliabilityBps,
-    targetBps: stages ? targetAt(plan.reliabilityTargetBps, stages, 'reliability', work) : plan.reliabilityTargetBps, completedWork: learned.work, requiredWork: learned.total,
+    targetBps: stages ? targetAt(plan.reliabilityTargetBps, stages, 'reliability', work) : plan.reliabilityTargetBps, completedWork: learned.work, requiredWork: learned.total, schedule,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });
-  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, continued.work, continued.total, lossBps);
+  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, continued.work, continued.total, lossBps, schedule);
   const behavior = structuredClone(plan.behaviorTarget);
   if (plan.kind === 'calibration') behavior.confidentErrorBps = finiteOutcome({ anchorBps: plan.behaviorAnchor.confidentErrorBps, targetBps: plan.behaviorTarget.confidentErrorBps, completedWork: work, requiredWork: run.requiredWork,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });
@@ -315,10 +322,12 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   if (policyOutcome) behavior.falseRefusalBps = policyOutcome.falseRefusalBps;
   const customizedBehavior = customizationBehaviorOutcome(run, work);
   if (customizedBehavior) Object.assign(behavior, customizedBehavior);
-  // A red-team stage moves refusals and unsafe answers as it completes.
-  const red = stages ? studioBehaviorOutcome(stages, behavior, plan.inheritedPolicy, work) : undefined;
-  if (red) behavior.falseRefusalBps = red.falseRefusalBps;
-  const policy = policyOutcome?.policy ?? red?.policy ?? plan.inheritedPolicy;
+  const studioBehavior = stages ? studioBehaviorOutcome(stages, behavior, plan.inheritedPolicy, work) : undefined;
+  if (studioBehavior) {
+    behavior.confidentErrorBps = studioBehavior.confidentErrorBps;
+    behavior.falseRefusalBps = studioBehavior.falseRefusalBps;
+  }
+  const policy = policyOutcome?.policy ?? studioBehavior?.policy ?? plan.inheritedPolicy;
   const advancedCapabilities = advancedTrainingOutcome(run, work);
   return { ...(advancedCapabilities ? { advancedCapabilities } : {}), capabilityBps, reliabilityBps, behavior, ...(planner ? { planner } : {}), ...(policy ? { policy: structuredClone(policy) } : {}) };
 }
@@ -381,7 +390,7 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
     if (!teacher || teacher.companyId !== companyId || !hasCapabilityEvaluation(state, teacher.id) || !domain || !DOMAINS.includes(domain)) return { code: 'NOT_READY', message: 'Choose one of your tested teacher models and a skill to teach.' };
     const anchor = (base.foundationAnchor ?? anchorModel(state, base).capabilityBps)[domain];
     if (!inheritedModelRights(state, teacher.id, content).weights) return { code: 'NOT_READY', message: 'The teacher’s license and all its earlier model licenses must allow weight transfer. A license to host the model alone is not enough for distillation.' };
-    if (teacher.capabilityBps[domain] < 6000 || teacher.capabilityBps[domain] < anchor + 1000) return { code: 'NOT_READY', message: 'The teacher needs at least 60 in the chosen skill and a ten-point lead over the student’s saved starting score.' };
+    if (teacher.capabilityBps[domain] < DISTILLATION_RULES.minimumDomainScoreBps || teacher.capabilityBps[domain] < anchor + DISTILLATION_RULES.minimumStudentLeadBps) return { code: 'NOT_READY', message: 'The teacher needs at least 60 in the chosen skill and a ten-point lead over the student’s saved starting score.' };
   } else if (options.teacherModelId !== undefined || options.teacherDomain !== undefined) return { code: 'INVALID_COMMAND', message: 'Choose a teacher and target skill only for distillation.' };
   if (recipe.requiredResearch && !hasResearch(state, companyId, recipe.requiredResearch)) return { code: 'NOT_READY', message: `Complete ${recipe.requiredResearch} before using this training method.` };
   if (recipe.kind === 'policy' && POLICY_RESEARCH_IDS.some(id => !hasResearch(state, companyId, id))) return { code: 'NOT_READY', message: 'Complete Preference tuning R5 and Behavior evaluation R1A before training policy boundaries.' };
@@ -455,13 +464,13 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   if (p.policy && low.policy) notes.push(`The ${p.policy.distinctPairs} unique policy pairs at ${p.policy.qualityBps / 100}% quality give ${(low.policy.currentUnsafeComplianceBps / 100).toFixed(2)}% chance of accepting restricted requests and ${((low.behavior?.falseRefusalBps ?? BASE_BEHAVIOR.falseRefusalBps) / 100).toFixed(2)}% chance of refusing allowed requests after full training. These are game estimates. Skill scores, reliability, confidence, and serving costs stay the same. Run a paid policy test before release.`);
   if (p.inheritedPolicy) notes.push('This model keeps its base model’s trained policy. Run its own paid capability and policy tests before release.');
   if (p.adapter) notes.push(`The adapter uses the base model ${baseName(state, p.adapter.baseModelId)} plus 0.25 MU of extra model memory. Running it alone needs ${p.residentMU / U} MU. Compatible public adapters can share the base only on the same serving GPU pool. Customer requests and conversation memory still use their usual resources.`);
-  if (p.teacher) notes.push(`Teacher generation requires ${p.teacher.requiredWork / U} serving CUw and ${p.teacher.residentMU / U} MU before student training starts. Distribution must be allowed by both models’ licenses, including the models they were trained from.`);
+  if (p.teacher) notes.push(`Teacher generation requires ${p.teacher.requiredWork / U} serving CUw and ${p.teacher.residentMU / U} MU ${p.modelDesign ? 'before Distil and compress' : 'before student training starts'}. Distribution must be allowed by both models’ licenses, including the models they were trained from.`);
   if (p.architecture === 'sparse' && !p.modelDesign) notes.push('Sparse models use 70% of a dense model’s training work and 65% of its serving work, but need 150% of its model memory. You must use a connected GPU pool with fast fabric.');
   const base = state.slices.models.versions[options.baseModelId];
   const reason = validateTrainingOptions(state, companyId, options, content) ?? (base && trainingImprovementRejection(base, expectedTrainingOutcome(fake, planned.requiredWork, content), p.kind));
   return { recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
-    checkpointOverheadWork: p.checkpointOverheadRequired, capabilityRange: { minimum: low.capabilityBps, maximum: high.capabilityBps }, reliabilityRange: { minimum: low.reliabilityBps, maximum: high.reliabilityBps },
+    checkpointOverheadWork: p.checkpointOverheadRequired, varianceBps: p.varianceBps, capabilityRange: { minimum: low.capabilityBps, maximum: high.capabilityBps }, reliabilityRange: { minimum: low.reliabilityBps, maximum: high.reliabilityBps },
     ...(low.advancedCapabilities && high.advancedCapabilities ? { advancedCapabilityRange: { minimum: low.advancedCapabilities, maximum: high.advancedCapabilities } } : {}),
-    corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.policy ? { unsafeComplianceBps: low.policy.currentUnsafeComplianceBps } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };
+    corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.policy ? { unsafeComplianceBps: low.policy.currentUnsafeComplianceBps } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.teacher ? { teacher: p.teacher } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };
 }
 function baseName(state: Readonly<GameState>, modelId: string): string { return state.slices.models.versions[modelId]?.name ?? modelId; }

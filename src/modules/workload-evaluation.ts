@@ -9,6 +9,7 @@ import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { isCapabilitySuite } from './evaluation-classification';
 import { isPaidChallengeReport } from './model-challenges';
 import { modelWorkBps } from './model-runtime';
+import { alpha6CurriculumFingerprintTerms } from './studio-curriculum';
 import { completedEvaluationRun, policyModelFingerprint } from './policy-holdouts';
 
 export { WORKLOAD_SLICES } from '../content/workload-evaluation';
@@ -19,8 +20,22 @@ export const isWorkloadEvaluationSuite = (suiteId: string | undefined) => suiteI
 /** Display name, evaluation pointer and release status can change independently
  * of paid evidence. Intrinsic skills, policy and operating design cannot. */
 export function workloadModelFingerprint(model: ModelVersion): string {
-  return canonicalStateHash({ policyIdentity: policyModelFingerprint(model), advanced: advancedScores(model),
-    workBps: modelWorkBps(model), modelDesign: model.modelDesign ?? null });
+  const design = model.modelDesign;
+  // Neutral Stage 4 defaults are backfilled onto old models. Keep the workload identity those
+  // models already earned, including any calibration that names that identity.
+  let modelDesign: unknown = design ?? null;
+  const curriculum = design && alpha6CurriculumFingerprintTerms(design.spec.curriculum);
+  if (design && curriculum && design.studio.compression === null) {
+    const { version, effects, stages: receipts, effectiveBudgetCUw, run, parentLossBps, architecture } = design.studio;
+    const stages = receipts.map((stage, index) => ({
+      ...curriculum.stages[index], startWork: stage.startWork, endWork: stage.endWork, learnWeightBps: stage.learnWeightBps,
+      kBps: stage.kBps, evidenceBps: stage.evidenceBps, targetDeltaBps: stage.targetDeltaBps, reliabilityDeltaBps: stage.reliabilityDeltaBps,
+      behaviorBps: { falseRefusalBps: stage.behaviorBps.falseRefusalBps, unsafeComplianceBps: stage.behaviorBps.unsafeComplianceBps },
+    }));
+    modelDesign = { ...design, spec: { ...design.spec, curriculum },
+      studio: { version, effects, stages, effectiveBudgetCUw, run, parentLossBps, architecture } };
+  }
+  return canonicalStateHash({ policyIdentity: policyModelFingerprint(model), advanced: advancedScores(model), workBps: modelWorkBps(model), modelDesign });
 }
 
 /** Workload evidence protocols this build reads: the protocol number, and the fingerprint of the

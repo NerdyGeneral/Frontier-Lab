@@ -16,6 +16,7 @@ import { preparationTerms } from './lab-data';
 import { trainingSupervision } from './applied-research';
 import { getSystemsBriefOffers, isCanonicalSystemsBriefTerms } from './systems-briefs';
 import { hasResearch } from './research';
+import { alpha6CurriculumFingerprintTerms } from './studio-curriculum';
 
 export const unfinishedDevelopmentPlans = (state: Readonly<GameState>, companyId = state.playerCompanyId) =>
   Object.values(state.slices.models.developmentPlans ?? {}).filter(plan => plan.companyId === companyId && !['review', 'cancelled'].includes(plan.status));
@@ -94,8 +95,12 @@ export function limitDevelopmentRequests(state: Readonly<GameState>, requests: W
 }
 
 export const developmentArchiveProofId = (archive: DevelopmentPlanArchive) => `development-archive:${archive.companyId}:${archive.id}:${canonicalStateHash(archive)}`;
-export const developmentObjectiveProofId = (plan: Pick<DevelopmentPlan, 'id' | 'companyId' | 'objective' | 'training' | 'suiteId'>) =>
-  `development-objective:${plan.companyId}:${plan.id}:${canonicalStateHash({ objective: plan.objective, training: plan.training, suiteId: plan.suiteId })}`;
+export function developmentObjectiveProofId(plan: Pick<DevelopmentPlan, 'id' | 'companyId' | 'objective' | 'training' | 'suiteId'>): string {
+  const design = plan.training.modelDesign;
+  const curriculum = design && alpha6CurriculumFingerprintTerms(design.curriculum);
+  const training = curriculum ? { ...plan.training, modelDesign: { ...design, curriculum } } : plan.training;
+  return `development-objective:${plan.companyId}:${plan.id}:${canonicalStateHash({ objective: plan.objective, training, suiteId: plan.suiteId })}`;
+}
 
 export function developmentFeasibility(state: Readonly<GameState>, spec: DevelopmentPlanSpec, content: GameContent) {
   const prepared = structuredClone(state), owner = state.playerCompanyId, share = developmentCapacityShare(spec);

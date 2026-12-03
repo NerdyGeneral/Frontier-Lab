@@ -58,7 +58,7 @@ test('an alpha.3 save loads, gains the neutral studio fields, validates and keep
     for (const run of customRuns(state)) {
       const plan = run.plan!, receipt = plan.modelDesign!, spec = receipt.spec;
       // The neutral values: one broad stage over the whole run, the tier's own window and caution.
-      assert.deepEqual(spec.curriculum, { version: 1, stages: [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0 }] });
+      assert.deepEqual(spec.curriculum, { version: 1, schedule: 'even', stages: [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0, teacherModelId: null }] });
       assert.deepEqual([spec.architecture.layers, spec.architecture.heads, spec.run.checkpoints], [24, 16, 'midpoint']);
       assert.deepEqual(receipt.studio.stages.map(item => [item.startWork, item.endWork]), [[0, run.requiredWork]]);
       assert.equal(receipt.studio.effectiveBudgetCUw, spec.computeBudgetCUw);
@@ -128,7 +128,7 @@ test('the designer opens an older lab with a neutral draft whose forecast is val
   const state = load('wave16-snapshot.json'), owner = state.playerCompanyId;
   const model = Object.values(state.slices.models.versions).filter(item => item.companyId === owner && !item.runtimeVariant).sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.id.localeCompare(b.id))[0];
   const draft = getModelDesignForBase(model);
-  assert.deepEqual(draft.curriculum.stages, [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0 }]);
+  assert.deepEqual(draft.curriculum.stages, [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0, teacherModelId: null }]);
   const packets = Object.values(state.slices.data.packets).filter(packet => (packet.companyId ?? owner) === owner && packet.prepared).map(packet => packet.id);
   const preview = getTrainingPreview(state, owner, { baseModelId: model.id, packetId: packets[0], packetIds: packets.slice(0, 3), modelDesign: draft, recipeId: 'custom-model-adaptation' }, CONTENT);
   assert.ok(preview.capabilityRange.minimum.conversation > 0);

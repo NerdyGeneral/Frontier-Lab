@@ -20,7 +20,7 @@ import { withCaution } from '../src/modules/studio-architecture';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
 
-const stage = (kind: StudioStageSpec['kind'], shareBps: number, focus: StudioStageSpec['focus'] = null, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus, strengthBps });
+const stage = (kind: StudioStageSpec['kind'], shareBps: number, focus: StudioStageSpec['focus'] = null, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus, strengthBps, teacherModelId: null });
 const run = (patch: Partial<StudioRunSpec> = {}): StudioRunSpec => ({ ...DEFAULT_STUDIO_RUN, ...patch });
 function design(patch: Partial<ModelDesignSpec> = {}): ModelDesignSpec {
   return { ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Run layer test', mode: 'foundation', ...patch };
@@ -34,7 +34,7 @@ test('defaults reproduce the design exactly: balanced, standard, normal, no bran
   assert.equal(result.workCUw, spec.computeBudgetCUw, 'the work is the budget');
   assert.deepEqual(result.studio.run, { profileWorkBps: 10000, targetBonusBps: 0, workspaceWorkBps: 10000, workspaceMemoryBps: 10000, requestPriority: 40, branch: null });
   assert.equal(result.studio.parentLossBps, 2500, 'an adaptation keeps losing a quarter of a falling skill');
-  assert.deepEqual(result.studio.stages.map(item => item.behaviorBps), [{ falseRefusalBps: 10000, unsafeComplianceBps: 10000 }]);
+  assert.deepEqual(result.studio.stages.map(item => item.behaviorBps), [{ confidentErrorBps: 10000, falseRefusalBps: 10000, unsafeComplianceBps: 10000 }]);
   // A run record from before the Run layer (only `checkpoints`) gives the same identity: new choices join it only when they differ.
   const game = createInitialState(), base = game.slices.models.versions[CONTENT.seedModel.id];
   const identity = (value: ModelDesignSpec) => customDesignIdentity(game, game.playerCompanyId, base, value, true, 0, undefined, 'corpus', 'advanced');
@@ -50,7 +50,7 @@ test('defaults reproduce the design exactly: balanced, standard, normal, no bran
 
 test('workspace: scores unchanged; only time and memory move (section 7.3)', () => {
   const spec = design({ family: 'medium', parameterMillions: 16000, computeBudgetCUw: 600 * U,
-    curriculum: { version: 1, stages: [stage('broad', 6500), stage('align', 2500), stage('specialise', 1000, 'documents', 5000)] }, run: run({ checkpoints: 'stage-ends' }) });
+    curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 6500), stage('align', 2500), stage('specialise', 1000, 'documents', 5000)] }, run: run({ checkpoints: 'stage-ends' }) });
   const standard = forecast(spec), recompute = forecast({ ...spec, run: run({ checkpoints: 'stage-ends', workspace: 'recompute' }) }), large = forecast({ ...spec, run: run({ checkpoints: 'stage-ends', workspace: 'large-batch' }) });
   for (const other of [recompute, large]) {
     assert.deepEqual([other.targets, other.advancedTargets, other.ceilings, other.reliabilityTargetBps, other.feeCents, other.residentMU, other.servingWorkBps],
@@ -126,7 +126,7 @@ test('red-team: the section 5.5 worked example and the stage strength rule (sect
   assert.deepEqual(result.studio.stages.map(item => item.kBps), [5500, 10000, 10000]);
   assert.equal(result.studio.effectiveBudgetCUw, 210 * U, '300 x (5500 x 10000 + 3000 x 3500 + 1500 x 3000) / 1e8');
   assert.equal(result.feeCents, 187_000, '170,000 x 1.10');
-  assert.deepEqual(result.studio.stages[2].behaviorBps, { falseRefusalBps: 11500, unsafeComplianceBps: 6000 });
+  assert.deepEqual(result.studio.stages[2].behaviorBps, { confidentErrorBps: 10000, falseRefusalBps: 11500, unsafeComplianceBps: 6000 });
   // Unsafe answers 12.0% -> 7.2% at the end of the red-team stage; none of it before the stage begins.
   const stages = result.studio.stages, behavior = { confidentErrorBps: 1000, falseRefusalBps: 1036 };
   assert.equal(studioBehaviorOutcome(stages, behavior, undefined, 300 * U)!.policy!.currentUnsafeComplianceBps, 720);
@@ -138,11 +138,11 @@ test('red-team: the section 5.5 worked example and the stage strength rule (sect
   assert.deepEqual(studioBehaviorOutcome(stages, behavior, inherited, 300 * U)!.policy, { ...inherited, currentUnsafeComplianceBps: 360 });
   // Strength scales linearly below 15%: a 10% stage is two thirds strength.
   assert.equal(stageStrength(stage('red-team', 1000)), 6666);
-  assert.deepEqual(stageBehaviorBps(stage('red-team', 1000)), { falseRefusalBps: 11000, unsafeComplianceBps: 7334 });
-  assert.deepEqual(stageBehaviorBps(stage('red-team', 3000)), { falseRefusalBps: 11500, unsafeComplianceBps: 6000 }, 'capped at full strength');
+  assert.deepEqual(stageBehaviorBps(stage('red-team', 1000)), { confidentErrorBps: 10000, falseRefusalBps: 11000, unsafeComplianceBps: 7334 });
+  assert.deepEqual(stageBehaviorBps(stage('red-team', 3000)), { confidentErrorBps: 10000, falseRefusalBps: 11500, unsafeComplianceBps: 6000 }, 'capped at full strength');
   assert.equal(stageLearnWeight(stage('red-team', 1000)), 3000);
   for (const bad of [[stage('red-team', 10000)], [stage('broad', 9500), stage('red-team', 500)], [stage('broad', 6500), stage('red-team', 3500)], [stage('broad', 9000), stage('red-team', 1000, 'coding')],
-    [stage('broad', 9000), stage('red-team', 1000, null, 500)]]) assert.ok(modelDesignShapeRejection(design({ curriculum: { version: 1, stages: bad } })), JSON.stringify(bad));
+    [stage('broad', 9000), stage('red-team', 1000, null, 500)]]) assert.ok(modelDesignShapeRejection(design({ curriculum: { version: 1, schedule: 'even', stages: bad } })), JSON.stringify(bad));
 });
 
 test('replay: the section 5.8 worked example, adaptations only (section 5.8)', () => {
@@ -157,10 +157,10 @@ test('replay: the section 5.8 worked example, adaptations only (section 5.8)', (
   assert.equal(effectiveBudget(100 * U, [stage('broad', 7000), stage('replay', 3000, null, 5000)]), 88 * U);
   assert.equal(REPLAY_STAGE_RULES.maxStrengthBps, 5000);
   const adaptation = { ...design(), mode: 'adaptation' as const };
-  assert.equal(modelDesignShapeRejection({ ...adaptation, curriculum: { version: 1, stages: [stage('broad', 7000), stage('replay', 3000, null, 2500)] } }), undefined);
-  assert.match(modelDesignShapeRejection(design({ curriculum: { version: 1, stages: [stage('broad', 7000), stage('replay', 3000, null, 2500)] } }))?.message ?? '', /improving an existing model/);
-  for (const strength of [5500, 2501, -500]) assert.ok(modelDesignShapeRejection({ ...adaptation, curriculum: { version: 1, stages: [stage('broad', 7000), stage('replay', 3000, null, strength)] } }), String(strength));
-  assert.ok(modelDesignShapeRejection({ ...adaptation, curriculum: { version: 1, stages: [stage('broad', 4000), stage('replay', 6000, null, 2500)] } }), 'replay is at most 50%');
+  assert.equal(modelDesignShapeRejection({ ...adaptation, curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 7000), stage('replay', 3000, null, 2500)] } }), undefined);
+  assert.match(modelDesignShapeRejection(design({ curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 7000), stage('replay', 3000, null, 2500)] } }))?.message ?? '', /improving an existing model/);
+  for (const strength of [5500, 2501, -500]) assert.ok(modelDesignShapeRejection({ ...adaptation, curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 7000), stage('replay', 3000, null, strength)] } }), String(strength));
+  assert.ok(modelDesignShapeRejection({ ...adaptation, curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 4000), stage('replay', 6000, null, 2500)] } }), 'replay is at most 50%');
 });
 
 test('branch fee: the remaining share of the fee, at least 20% (section 7.6)', () => {
@@ -176,8 +176,8 @@ test('branch fee: the remaining share of the fee, at least 20% (section 7.6)', (
 test('unlocks: replay, red-team, workspaces and rush need research and evidence, never cash alone', () => {
   const game = createInitialState(), owner = game.playerCompanyId;
   const reject = (spec: ModelDesignSpec) => modelDesignRejection(game, owner, CONTENT.seedModel.id, spec)?.message ?? '';
-  assert.match(reject(design({ curriculum: { version: 1, stages: [stage('broad', 9000), stage('red-team', 1000)] } })), /T10/);
-  assert.match(reject({ ...design(), mode: 'adaptation', curriculum: { version: 1, stages: [stage('broad', 7000), stage('replay', 3000, null, 2500)] } }), /T9/);
+  assert.match(reject(design({ curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 9000), stage('red-team', 1000)] } })), /T10/);
+  assert.match(reject({ ...design(), mode: 'adaptation', curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 7000), stage('replay', 3000, null, 2500)] } }), /T9/);
   assert.match(reject(design({ run: run({ workspace: 'recompute' }) })), /D5/);
   assert.match(reject(design({ run: run({ workspace: 'large-batch' }) })), /D6/);
   for (const id of ['T9', 'T10']) assert.ok(CONTENT.research.some(item => item.id === id && item.implemented), id);
@@ -190,7 +190,7 @@ test('red-team evidence: a policy boundary report and 100 policy contrast pairs;
   const fixture = getCustomizationReadyFixture(['T1', 'T10', 'M12']);
   const campaign = new NaturalBusinessCampaign(fixture.state, 'studio-red-team'), owner = campaign.state.playerCompanyId;
   const spec = withCaution(design({ name: 'Red-teamed guardian', computeBudgetCUw: 48 * U, dataMix: { conversation: 40, documents: 40, coding: 0, tools: 20, reasoning: 0, longContext: 0, multimodal: 0 },
-    curriculum: { version: 1, stages: [stage('broad', 5500), stage('align', 3000), stage('red-team', 1500)] }, run: run({ checkpoints: 'stage-ends' }) }), 3000);
+    curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 5500), stage('align', 3000), stage('red-team', 1500)] }, run: run({ checkpoints: 'stage-ends' }) }), 3000);
   const payload = { kind: 'start_training' as const, baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: 'custom-model-foundation', modelDesign: spec };
   // Without a policy boundary report on any of the lab's models, red-team stays locked.
   const unreported = structuredClone(campaign.state);
@@ -294,13 +294,13 @@ test('rush: one per company, needs a released product, goes ahead of evaluations
 test('branching: a checkpoint branch pays the remaining share of its fee, keeps its datasets, and has two uses', () => {
   const fixture = getCustomizationReadyFixture(['T1']);
   const campaign = new NaturalBusinessCampaign(fixture.state, 'studio-branch'), owner = campaign.state.playerCompanyId;
-  const source = design({ name: 'Branch source', computeBudgetCUw: 40 * U, curriculum: { version: 1, stages: [stage('broad', 6500), stage('align', 3500)] }, run: run({ checkpoints: 'stage-ends' }) });
+  const source = design({ name: 'Branch source', computeBudgetCUw: 40 * U, curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 6500), stage('align', 3500)] }, run: run({ checkpoints: 'stage-ends' }) });
   const sourceId = 'training-' + campaign.queue({ kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: 'custom-model-foundation', modelDesign: source });
   const checkpointId = 'checkpoint-' + sourceId + '-6500';
   campaign.until(state => !!state.slices.models.versions[checkpointId], 60, 'stage-end checkpoint');
   const checkpoint = campaign.state.slices.models.versions[checkpointId];
   const branchDesign = (name: string, budget: number, stages: StudioStageSpec[]): ModelDesignSpec => ({ ...structuredClone(checkpoint.modelDesign!.spec), name, mode: 'adaptation', computeBudgetCUw: budget * U,
-    curriculum: { version: 1, stages }, run: run({ branch: true, checkpoints: 'stage-ends' }) });
+    curriculum: { version: 1, schedule: 'even', stages }, run: run({ branch: true, checkpoints: 'stage-ends' }) });
   const payload = (spec: ModelDesignSpec, packetIds = [fixture.packetId]) => ({ kind: 'start_training' as const, baseModelId: checkpointId, packetId: packetIds[0], packetIds, recipeId: 'custom-model-adaptation', modelDesign: spec });
   const first = branchDesign('Branch A', 14, [stage('broad', 4000), stage('align', 6000)]);
   const full = getModelDesignForecast(campaign.state, owner, checkpointId, [fixture.packetId], { ...first, run: run({ checkpoints: 'stage-ends' }) });

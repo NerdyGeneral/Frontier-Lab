@@ -11,8 +11,9 @@ import type { ModelCustomizationEffects } from './model-customization';
 export type StudioBackbone = 'transformer' | 'state-space' | 'recurrent' | 'hybrid';
 /** `broad` is "Broad training" in a new foundation and "Continued training" in an adaptation:
  * the same learning stage named by the design's mode. */
-export type StudioStageKind = 'broad' | 'specialise' | 'align' | 'red-team' | 'replay';
+export type StudioStageKind = 'broad' | 'specialise' | 'align' | 'red-team' | 'replay' | 'reinforce' | 'compress';
 export type StudioCheckpointSchedule = 'midpoint' | 'stage-ends' | 'every-10';
+export type StudioLearningSchedule = 'even' | 'early' | 'late' | 'efficient';
 /** Run layer (stage 2): how the lab pays for and schedules the run. */
 export type StudioRunProfile = 'stable' | 'balanced' | 'ambitious';
 export type StudioRunWorkspace = 'standard' | 'recompute' | 'large-batch';
@@ -33,12 +34,14 @@ export interface StudioStageSpec {
   kind: StudioStageKind;
   /** Share of the run's budget, step 500, at least 1000; all stages total 10000. */
   shareBps: number;
-  /** Specialise: the skill it pushes. Null for every other kind. */
+  /** The skill to specialize in or learn from a teacher. Null otherwise. */
   focus: DesignDomain | null;
   /** Specialise: 0..10000 step 500. Replay: 0..5000 step 500. 0 for every other kind. */
   strengthBps: number;
+  /** Owned teacher for a Compress stage, or null. */
+  teacherModelId: string | null;
 }
-export interface StudioCurriculumSpec { version: 1; stages: StudioStageSpec[] }
+export interface StudioCurriculumSpec { version: 1; schedule: StudioLearningSchedule; stages: StudioStageSpec[] }
 export interface StudioCharacterSpec {
   version: 1;
   /** Response style from -10000 (expressive) to 10000 (careful), step 1000. Its research tier is `customization.behavior`. */
@@ -77,9 +80,8 @@ export interface StudioStageReceipt extends StudioStageSpec {
   targetDeltaBps: Record<DesignDomain, number>;
   /** Change this stage makes to the reliability target, earned as the stage completes. */
   reliabilityDeltaBps: number;
-  /** Multipliers this stage applies to unnecessary refusals and to unsafe answers of the finished
-   * model (red-team), earned as the stage completes. 10000 for every other kind. */
-  behaviorBps: { falseRefusalBps: number; unsafeComplianceBps: number };
+  /** Behavior multipliers earned as the stage completes. 10000 is neutral. */
+  behaviorBps: { confidentErrorBps: number; falseRefusalBps: number; unsafeComplianceBps: number };
 }
 /** The run choices as admitted: every multiplier the run paid or earns, frozen with the plan. */
 export interface StudioRunReceipt {
@@ -112,6 +114,15 @@ export interface StudioArchitectureReceipt {
   /** Task bonus per long-context point that the Extended context feature gives, in bps. */
   contextFeatureBonusBps: number;
 }
+/** Serving and resident memory terms for a compressed lineage, frozen with each version. */
+export interface StudioCompressionReceipt {
+  uncompressedResidentMU: number;
+  uncompressedServingWorkBps: number;
+  startMemoryBps: number;
+  startServingBps: number;
+  endMemoryBps: number;
+  endServingBps: number;
+}
 export interface StudioReceipt {
   version: 1;
   effects: StudioEffects;
@@ -124,4 +135,5 @@ export interface StudioReceipt {
   parentLossBps: number;
   /** The backbone's stored serving, memory, response time and training limits (stage 3). */
   architecture: StudioArchitectureReceipt;
+  compression: StudioCompressionReceipt | null;
 }

@@ -1,3 +1,4 @@
+import { studioModelResidentMU, studioServingWorkBps } from '../modules/studio-curriculum';
 import type { GameState, ModelVersion, TrainingRun } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CapabilityScores, CorpusEvidence, ModelBehavior, TrainingPlan, TrainingRecipe } from '../contracts/wave2-lab';
@@ -8,6 +9,7 @@ import { checkedInteger, mulDiv } from './math';
 import { DOMAINS, ordinaryTrainingIdentity, packetSources } from '../modules/lab-planner';
 import { replayAdmissionIdentity } from '../modules/replay-curriculum';
 import { curriculumAdmissionIdentity } from '../modules/training-curriculum';
+import { isCoreSkill } from '../modules/studio-teacher';
 
 /* A training plan is the record of what was admitted: the work, targets, ceilings, evidence and
  * fee fixed when the run started. These checks never rebuild a plan from today's recipe, profile,
@@ -58,7 +60,7 @@ export function assertTrainingPlanBounds(run: TrainingRun, plan: TrainingPlan): 
     'Training work does not reconcile with its focus, replay and curriculum work.');
   // Targets: profile adjustments stay within the variance fixed at admission.
   bps(plan.varianceBps, 'Profile variance');
-  check(plan.profileApplied || plan.varianceBps === 0, 'Training without a profile has a profile variance.');
+  check(plan.profileApplied || plan.modelDesign?.spec.curriculum.schedule === 'efficient' || plan.varianceBps === 0, 'Training without a profile has a profile variance.');
   assertScores(plan.targets, 'Training targets'); assertScores(plan.ceilings, 'Training ceilings'); assertScores(plan.foundationAnchor, 'Training foundation anchor');
   record(plan.savedAdjustments, 'Saved profile adjustments');
   for (const domain of DOMAINS) {
@@ -105,8 +107,19 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
     checkedInteger(value); check(value > 0 && value <= 100000, 'Training studio backbone value is outside its bounds.');
   }
   check(architecture.contextK === null || (Number.isSafeInteger(architecture.contextK) && architecture.contextK > 0 && architecture.contextK <= 1_000_000), 'Training studio context window is invalid.');
-  check(studio.effectiveBudgetCUw > 0 && studio.effectiveBudgetCUw <= mulDiv(run.requiredWork, 10000, Math.max(1, mulDiv(studio.run.profileWorkBps, studio.run.workspaceWorkBps, 10000)), 'ceil'),
-    'Effective training budget exceeds the run\'s work.');
+  check(studio.effectiveBudgetCUw > 0, 'Effective training budget must be positive.');
+  if (studio.compression !== null) {
+    const terms = studio.compression;
+    record(terms, 'Training compression');
+    count(terms.uncompressedResidentMU, 'Uncompressed model memory');
+    count(terms.uncompressedServingWorkBps, 'Uncompressed serving work');
+    for (const multiplier of [terms.startMemoryBps, terms.startServingBps, terms.endMemoryBps, terms.endServingBps]) bps(multiplier, 'Compression multiplier');
+    check(terms.uncompressedResidentMU > 0 && terms.uncompressedServingWorkBps > 0 && terms.endMemoryBps > 0 && terms.endServingBps > 0
+      && terms.endMemoryBps <= terms.startMemoryBps && terms.endServingBps <= terms.startServingBps, 'Training compression terms are outside their bounds.');
+    const plan = run.plan;
+    if (plan?.modelDesign) check(plan.residentMU === studioModelResidentMU(plan.residentMU, studio, run.requiredWork)
+      && plan.modelDesign.servingWorkBps === studioServingWorkBps(terms), 'Training compression differs from the saved model requirements.');
+  }
   check(Array.isArray(studio.stages) && studio.stages.length >= 1 && studio.stages.length <= 4, 'Training stage table is invalid.');
   let start = 0;
   for (const stage of studio.stages) {
@@ -120,7 +133,7 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
       checkedInteger(value, 'stage change', false); check(Math.abs(value) <= 10000, 'Training stage change is outside its bounds.');
     }
     record(stage.behaviorBps, 'Training stage behavior change');
-    for (const value of [stage.behaviorBps.falseRefusalBps, stage.behaviorBps.unsafeComplianceBps]) { checkedInteger(value); check(value > 0 && value <= 100000, 'Training stage behavior change is outside its bounds.'); }
+    for (const value of [stage.behaviorBps.confidentErrorBps, stage.behaviorBps.falseRefusalBps, stage.behaviorBps.unsafeComplianceBps]) { checkedInteger(value); check(value > 0 && value <= 100000, 'Training stage behavior change is outside its bounds.'); }
     start = stage.endWork;
   }
   check(start === run.requiredWork, 'Training stages do not end at the run\'s work.');
@@ -169,7 +182,7 @@ export function storedOrdinaryTrainingIdentity(state: Readonly<GameState>, run: 
   const recipe = { id: run.recipeId, kind: plan.kind, family: plan.family } as TrainingRecipe;
   const ordinary = ordinaryTrainingIdentity(state, run.companyId, { baseModelId: run.baseModelId, packetId: run.packetId,
     profile: plan.profileApplied ? plan.profile : undefined, architecture: plan.architecture,
-    ...(plan.teacher ? { teacherModelId: plan.teacher.modelId, teacherDomain: plan.teacher.domain } : {}) }, recipe, plan.corpus, plan.foundationRights);
+    ...(plan.teacher && isCoreSkill(plan.teacher.domain) ? { teacherModelId: plan.teacher.modelId, teacherDomain: plan.teacher.domain } : {}) }, recipe, plan.corpus, plan.foundationRights);
   if (plan.replay) return { ordinary, identity: replayAdmissionIdentity(ordinary, plan.replay, plan.replay.corpus) };
   if (plan.curriculum) return { ordinary, identity: curriculumAdmissionIdentity(ordinary, { shareBps: plan.curriculum.shareBps,
     tracks: plan.curriculum.tracks.map(track => ({ domain: track.domain, packetIds: track.corpus.packetIds })) as TrainingCurriculumChoice['tracks'] },
@@ -193,7 +206,7 @@ export function assertTrainingAdmissionAndFee(state: Readonly<GameState>, run: T
 
 /** A model trained by a run never scores above what its plan could reach: the plan's ceilings,
  * or a score the run started from (anchor, continued parent, replay baseline). */
-export function assertTrainedModelBounds(model: ModelVersion, run: TrainingRun, plan: TrainingPlan): void {
+export function assertTrainedModelBounds(model: ModelVersion, run: TrainingRun, plan: TrainingPlan, work: number): void {
   assertScores(model.capabilityBps, 'Model capability'); bps(model.reliabilityBps, 'Model reliability');
   if (model.behavior) assertBehavior(model.behavior, 'Model behavior');
   for (const domain of DOMAINS) {
@@ -202,7 +215,7 @@ export function assertTrainedModelBounds(model: ModelVersion, run: TrainingRun, 
       ...(plan.curriculum?.tracks ?? []).filter(track => track.domain === domain).map(track => track.baselineScoreBps));
     check(model.capabilityBps[domain] <= reachable, 'Model capability exceeds its frozen plan ceiling.');
   }
-  check(model.family === plan.family && model.architecture === plan.architecture && model.residentMU === plan.residentMU
+  check(model.family === plan.family && model.architecture === plan.architecture && model.residentMU === studioModelResidentMU(plan.residentMU, plan.modelDesign?.studio, work)
     && model.parentModelId === run.baseModelId, 'Model has a different design from its frozen plan.');
   check(same(model.foundationAnchor, plan.foundationAnchor), 'Model lost its lineage anchor.');
 }

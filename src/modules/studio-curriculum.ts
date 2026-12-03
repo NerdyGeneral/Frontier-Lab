@@ -1,7 +1,8 @@
-import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
-import type { StudioCurriculumSpec, StudioReceipt, StudioRunSpec, StudioStageReceipt, StudioStageSpec } from '../contracts/training-studio';
-import { RED_TEAM_RULES, REPLAY_STAGE_RULES, SPECIALISE_RULES, STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
+import type { DesignDomain, ModelDesignReceipt, ModelDesignSpec } from '../contracts/model-design';
+import type { StudioCompressionReceipt, StudioCurriculumSpec, StudioReceipt, StudioRunSpec, StudioStageReceipt, StudioStageSpec } from '../contracts/training-studio';
+import { COMPRESS_RULES, RED_TEAM_RULES, REINFORCE_RULES, REPLAY_STAGE_RULES, SPECIALISE_RULES, STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
 import { CHECKPOINT_SCHEDULES, EVERY_10_CHECKPOINTS, RUN_PRIORITIES, RUN_PROFILES, RUN_WORKSPACES } from '../content/training-studio-run';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { mulDiv } from '../core/math';
 import type { ModelBehavior } from '../contracts/wave2-lab';
 import type { ModelPolicy } from '../contracts/wave11-policy';
@@ -35,15 +36,18 @@ export function studioRunProblem(run: unknown, mode: ModelDesignSpec['mode']): s
 export function studioCurriculumProblem(curriculum: unknown, run: unknown, dataMix: ModelDesignSpec['dataMix'], mode: ModelDesignSpec['mode'] = 'foundation'): string | undefined {
   const c = curriculum as StudioCurriculumSpec;
   const runProblem = studioRunProblem(run, mode); if (runProblem) return runProblem;
-  if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== 'stages,version' || c.version !== 1 || !Array.isArray(c.stages)
+  if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== 'schedule,stages,version' || c.version !== 1 || !Array.isArray(c.stages)
     || c.stages.length < 1 || c.stages.length > STAGE_RULES.maxStages) return 'Plan one to four training stages.';
+  if (typeof c.schedule !== 'string' || !Object.hasOwn(LEARNING_SCHEDULES, c.schedule)) return 'Choose a learning schedule.';
   const seen = new Set<string>(); let total = 0;
   for (const [index, stage] of c.stages.entries()) {
-    if (!stage || typeof stage !== 'object' || Array.isArray(stage) || Object.keys(stage).sort().join() !== 'focus,kind,shareBps,strengthBps') return 'Each stage needs a kind, share, focus and strength.';
+    if (!stage || typeof stage !== 'object' || Array.isArray(stage) || Object.keys(stage).sort().join() !== 'focus,kind,shareBps,strengthBps,teacherModelId') return 'Each stage needs a kind, share, focus, strength and teacher choice.';
     const kind = stageKind(stage.kind);
     if (!kind || seen.has(stage.kind)) return 'Use each kind of stage at most once.';
     seen.add(stage.kind);
     if ((kind.position === 'first') !== (index === 0)) return 'Start with broad training; the other stages come after it.';
+    if (kind.position === 'last' && index !== c.stages.length - 1) return 'Distil and compress must finish the run.';
+    if (stage.kind !== 'compress' && stage.teacherModelId !== null) return 'Only Distil and compress can use a teacher.';
     if (!kind.modes.includes(mode)) return `${kind.name} is only for improving an existing model.`;
     if (!Number.isSafeInteger(stage.shareBps) || stage.shareBps % STAGE_RULES.shareStepBps !== 0 || stage.shareBps < kind.minShareBps || stage.shareBps > kind.maxShareBps)
       return `Give ${kind.name} ${kind.minShareBps / 100}–${kind.maxShareBps / 100}% of the budget in 5% steps.`;
@@ -55,7 +59,10 @@ export function studioCurriculumProblem(curriculum: unknown, run: unknown, dataM
     } else if (stage.kind === 'replay') {
       if (stage.focus !== null || !Number.isSafeInteger(stage.strengthBps) || stage.strengthBps < 0 || stage.strengthBps > REPLAY_STAGE_RULES.maxStrengthBps || stage.strengthBps % REPLAY_STAGE_RULES.stepBps !== 0)
         return 'Set the replay strength from 0% to 50% in 5% steps.';
-    } else if (stage.focus !== null || stage.strengthBps !== 0) return 'Only a specialize stage has a focus skill, and only specialize and replay stages have a strength.';
+    } else if (stage.kind === 'compress' && stage.teacherModelId !== null) {
+      if (typeof stage.teacherModelId !== 'string' || !stage.teacherModelId || !stage.focus || !DOMAINS.includes(stage.focus) || stage.strengthBps !== 0)
+        return 'Choose a teacher and the skill it will teach.';
+    } else if (stage.focus !== null || stage.strengthBps !== 0) return 'Choose a focus for Specialize or a teacher. Only Specialize and Replay have a strength.';
   }
   if (total !== STAGE_RULES.totalShareBps) return 'Stage shares must add up to 100%.';
 }
@@ -78,11 +85,27 @@ export function parentLossBps(stages: readonly Pick<StudioStageSpec, 'kind' | 's
   const replay = stages.find(stage => stage.kind === 'replay');
   return replay ? mulDiv(REPLAY_STAGE_RULES.parentLossBps, 10000 - REPLAY_STAGE_RULES.lossReductionPerStrength * replay.strengthBps, 10000) : REPLAY_STAGE_RULES.parentLossBps;
 }
-/** The multipliers a red-team stage applies to refusals and unsafe answers at its strength. */
-export function stageBehaviorBps(stage: Pick<StudioStageSpec, 'kind' | 'shareBps'>): StudioStageReceipt['behaviorBps'] {
-  if (stage.kind !== 'red-team') return { falseRefusalBps: 10000, unsafeComplianceBps: 10000 };
+/** Scale a content multiplier from neutral to its full effect. */
+export function scaledStageMultiplier(multiplier: number, strengthBps: number): number {
+  const delta = multiplier - 10000;
+  return 10000 + Math.sign(delta) * mulDiv(Math.abs(delta), strengthBps, 10000, 'nearest');
+}
+export function studioStageCeiling(stages: readonly StudioStageSpec[], domain: DesignDomain, ceiling: number): number {
+  return stages.reduce((value, stage) => {
+    const fullMultiplier = stage.kind === 'reinforce' ? (REINFORCE_RULES.ceilingBps as Partial<Record<DesignDomain, number>>)[domain]
+      : stage.kind === 'compress' ? COMPRESS_RULES.ceilingBps : undefined;
+    return fullMultiplier ? Math.min(9950, mulDiv(value, scaledStageMultiplier(fullMultiplier, stageStrength(stage)), 10000, 'nearest')) : value;
+  }, ceiling);
+}
+/** Red-team and an independently checked adaptive system suppress the Reinforce error penalty. */
+export function stageBehaviorBps(stage: StudioStageSpec, checked = false): StudioStageReceipt['behaviorBps'] {
+  const neutral = { confidentErrorBps: 10000, falseRefusalBps: 10000, unsafeComplianceBps: 10000 };
+  if (stage.kind === 'reinforce' && !checked)
+    return { ...neutral, confidentErrorBps: scaledStageMultiplier(REINFORCE_RULES.confidentErrorBps, stageStrength(stage)) };
+  if (stage.kind !== 'red-team') return neutral;
   const k = stageStrength(stage);
-  return { falseRefusalBps: 10000 + mulDiv(RED_TEAM_RULES.falseRefusalIncreaseBps, k, 10000, 'nearest'), unsafeComplianceBps: 10000 - mulDiv(RED_TEAM_RULES.unsafeReductionBps, k, 10000, 'nearest') };
+  return { ...neutral, falseRefusalBps: scaledStageMultiplier(10000 + RED_TEAM_RULES.falseRefusalIncreaseBps, k),
+    unsafeComplianceBps: scaledStageMultiplier(10000 - RED_TEAM_RULES.unsafeReductionBps, k) };
 }
 /** Each stage after the first costs 5% of the design fee in changeover work. */
 export function stagedFee(feeCents: number, stageCount: number): number {
@@ -125,13 +148,14 @@ export function applyStageFinishing(stages: readonly StudioStageSpec[], dataMix:
 
 /** The stage table frozen at admission. Boundaries round up like checkpoint thresholds, so a
  * stage-end checkpoint holds exactly its completed stages; the last stage ends at the run's work. */
-export function buildStageReceipts(stages: readonly StudioStageSpec[], requiredWork: number, finishing: FinishingResult['stages']): StudioStageReceipt[] {
+export function buildStageReceipts(stages: readonly StudioStageSpec[], requiredWork: number, finishing: FinishingResult['stages'], independentChecker = false): StudioStageReceipt[] {
   let cumulative = 0, start = 0;
+  const checked = independentChecker || stages.some(stage => stage.kind === 'red-team');
   return stages.map((stage, index) => {
     cumulative += stage.shareBps;
     const endWork = mulDiv(requiredWork, cumulative, 10000, 'ceil'), receipt: StudioStageReceipt = { ...structuredClone(stage), startWork: start, endWork,
       learnWeightBps: stageLearnWeight(stage), kBps: finishing[index].kBps, evidenceBps: finishing[index].evidenceBps,
-      targetDeltaBps: { ...finishing[index].targetDeltaBps }, reliabilityDeltaBps: finishing[index].reliabilityDeltaBps, behaviorBps: stageBehaviorBps(stage) };
+      targetDeltaBps: { ...finishing[index].targetDeltaBps }, reliabilityDeltaBps: finishing[index].reliabilityDeltaBps, behaviorBps: stageBehaviorBps(stage, checked) };
     start = endWork; return receipt;
   });
 }
@@ -154,7 +178,7 @@ export function studioCheckpoints(schedule: StudioRunSpec['checkpoints'], stages
 export function isSingleStageReceipt(receipt: Pick<StudioReceipt, 'stages'>): boolean {
   const [stage] = receipt.stages;
   return receipt.stages.length === 1 && stage.learnWeightBps === 10000 && stage.evidenceBps === 10000 && stage.reliabilityDeltaBps === 0
-    && Object.values(stage.targetDeltaBps).every(value => value === 0) && stage.behaviorBps.falseRefusalBps === 10000 && stage.behaviorBps.unsafeComplianceBps === 10000;
+    && Object.values(stage.targetDeltaBps).every(value => value === 0) && stage.behaviorBps.confidentErrorBps === 10000 && stage.behaviorBps.falseRefusalBps === 10000 && stage.behaviorBps.unsafeComplianceBps === 10000;
 }
 /** Share of one stage completed at `work`, in bps. */
 export function stageFraction(stage: Pick<StudioStageReceipt, 'startWork' | 'endWork'>, work: number): number {
@@ -195,16 +219,64 @@ export const emptyStageDeltas = zeroDomains;
  * as that stage completes, applied to the behavior the run earns otherwise and to the policy it
  * inherits (or the untrained baseline). No policy record is made before a red-team stage begins. */
 export function studioBehaviorOutcome(stages: readonly StudioStageReceipt[], behavior: ModelBehavior, inherited: ModelPolicy | undefined, work: number):
-  { falseRefusalBps: number; policy: ModelPolicy | undefined } | undefined {
-  const red = stages.filter(stage => stage.behaviorBps.falseRefusalBps !== 10000 || stage.behaviorBps.unsafeComplianceBps !== 10000);
-  if (!red.length) return;
-  let falseRefusalBps = behavior.falseRefusalBps, unsafe = inherited?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, started = false;
-  for (const stage of red) {
+  (ModelBehavior & { policy: ModelPolicy | undefined }) | undefined {
+  const changing = stages.filter(stage => Object.values(stage.behaviorBps).some(value => value !== 10000));
+  if (!changing.length) return;
+  let confidentErrorBps = behavior.confidentErrorBps, falseRefusalBps = behavior.falseRefusalBps, unsafe = inherited?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, started = false;
+  for (const stage of changing) {
     const fraction = stageFraction(stage, work);
-    if (fraction > 0 && work > stage.startWork) started = true;
-    const earned = (multiplier: number) => multiplier >= 10000 ? 10000 + mulDiv(multiplier - 10000, fraction, 10000, 'nearest') : 10000 - mulDiv(10000 - multiplier, fraction, 10000, 'nearest');
+    if (stage.kind === 'red-team' && fraction > 0 && work > stage.startWork) started = true;
+    const earned = (multiplier: number) => scaledStageMultiplier(multiplier, fraction);
+    confidentErrorBps = Math.min(10000, mulDiv(confidentErrorBps, earned(stage.behaviorBps.confidentErrorBps), 10000, 'nearest'));
     falseRefusalBps = Math.min(10000, mulDiv(falseRefusalBps, earned(stage.behaviorBps.falseRefusalBps), 10000, 'nearest'));
     unsafe = mulDiv(unsafe, earned(stage.behaviorBps.unsafeComplianceBps), 10000, 'nearest');
   }
-  return { falseRefusalBps, policy: started ? { protocol: POLICY_PROTOCOL, baselineUnsafeComplianceBps: inherited?.baselineUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, currentUnsafeComplianceBps: unsafe } : inherited };
+  return { confidentErrorBps, falseRefusalBps, policy: started ? { protocol: POLICY_PROTOCOL, baselineUnsafeComplianceBps: inherited?.baselineUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, currentUnsafeComplianceBps: unsafe } : inherited };
+}
+
+/** Continued training keeps previous compression. A new Compress stage can improve on it up to
+ * its own strength, measured against the uncompressed design just once. */
+export function studioCompressionReceipt(stages: readonly StudioStageSpec[], residentMU: number, servingWorkBps: number,
+  inherited: StudioCompressionReceipt | null | undefined): StudioCompressionReceipt | null {
+  const stage = stages.find(stage => stage.kind === 'compress');
+  if (!stage && !inherited) return null;
+  const startMemoryBps = inherited?.endMemoryBps ?? 10000, startServingBps = inherited?.endServingBps ?? 10000;
+  const strength = stage ? stageStrength(stage) : 0;
+  return { uncompressedResidentMU: residentMU, uncompressedServingWorkBps: servingWorkBps, startMemoryBps, startServingBps,
+    endMemoryBps: Math.min(startMemoryBps, scaledStageMultiplier(COMPRESS_RULES.residentMemoryBps, strength)),
+    endServingBps: Math.min(startServingBps, scaledStageMultiplier(COMPRESS_RULES.servingWorkBps, strength)) };
+}
+
+function compressionAt(studio: Pick<StudioReceipt, 'compression' | 'stages'>, work: number): StudioCompressionReceipt | null {
+  const terms = studio.compression, stage = studio.stages.find(stage => stage.kind === 'compress');
+  if (!terms || !stage || work >= stage.endWork) return terms;
+  const fraction = stageFraction(stage, work);
+  return { ...terms,
+    endMemoryBps: terms.startMemoryBps - mulDiv(terms.startMemoryBps - terms.endMemoryBps, fraction, 10000, 'nearest'),
+    endServingBps: terms.startServingBps - mulDiv(terms.startServingBps - terms.endServingBps, fraction, 10000, 'nearest') };
+}
+
+export function studioModelResidentMU(residentMU: number, studio: StudioReceipt | undefined, work: number): number {
+  const terms = studio && compressionAt(studio, work);
+  return terms ? mulDiv(terms.uncompressedResidentMU, terms.endMemoryBps, 10000, 'ceil') : residentMU;
+}
+
+export function studioServingWorkBps(terms: StudioCompressionReceipt): number {
+  return Math.max(500, mulDiv(terms.uncompressedServingWorkBps, terms.endServingBps, 10000, 'nearest'));
+}
+
+/** The design as of a checkpoint, including only the serving reduction it earned. */
+export function studioModelDesignAt(design: ModelDesignReceipt, work: number): ModelDesignReceipt {
+  const terms = compressionAt(design.studio, work);
+  return !terms || terms === design.studio.compression ? design
+    : { ...design, servingWorkBps: studioServingWorkBps(terms), studio: { ...design.studio, compression: terms } };
+}
+
+/** The alpha.6 representation for curricula which use only choices that build could save.
+ * Evidence and authorizations already sealed with that representation keep their fingerprints. */
+export function alpha6CurriculumFingerprintTerms(curriculum: StudioCurriculumSpec) {
+  if (curriculum.schedule !== 'even' || curriculum.stages.some(stage =>
+    stage.kind === 'reinforce' || stage.kind === 'compress' || stage.teacherModelId !== null)) return undefined;
+  return { version: curriculum.version, stages: curriculum.stages.map(({ kind, shareBps, focus, strengthBps }) =>
+    ({ kind, shareBps, focus, strengthBps })) };
 }

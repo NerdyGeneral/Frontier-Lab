@@ -4,6 +4,8 @@ import type { ModelDesignSpec } from '../contracts/model-design';
 import type { TrainingPlan } from '../contracts/wave2-lab';
 import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
 import { modelDesignShapeRejection } from '../modules/model-design';
+import { assertStudioTeacher } from './studio-teacher-validation';
+import { studioModelDesignAt } from '../modules/studio-curriculum';
 import { withBackboneConfidentErrors } from '../modules/studio-architecture';
 import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
@@ -23,7 +25,7 @@ function rootModel(state: GameState, model: ModelVersion): ModelVersion {
  * design forecast and its research and evidence gates are admission rules; they are not re-run
  * against a saved run. The plan is checked for shape, bounds and agreement with its base model,
  * its corpus, its admission command and its posted fee. */
-export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _content: GameContent, identities: Set<string>): void {
+export function assertCustomTrainingRun(state: GameState, run: TrainingRun, content: GameContent, identities: Set<string>): void {
   const plan = run.plan, spec = plan?.modelDesign?.spec;
   check(plan && spec && isCustomTrainingRecipe(run.recipeId) && !modelDesignShapeRejection(spec), 'Custom training needs a valid immutable model design.');
   assertTrainingPlanBounds(run, plan!);
@@ -31,10 +33,11 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
   const base = state.slices.models.versions[run.baseModelId], foundation = spec!.mode === 'foundation';
   check(base && base.companyId === run.companyId && state.slices.data.packets[run.packetId]?.companyId === run.companyId, 'Custom training has no base model or primary evidence of its own.');
   check(run.recipeId === `custom-model-${spec!.mode}` && plan!.kind === spec!.mode && plan!.family === spec!.family && plan!.profile === spec!.run.profile
-    && plan!.profileApplied === (spec!.run.profile !== 'balanced') && plan!.deduplication === undefined && plan!.replay === undefined && plan!.curriculum === undefined && plan!.adapter === undefined && plan!.teacher === undefined
+    && plan!.profileApplied === (spec!.run.profile !== 'balanced') && plan!.deduplication === undefined && plan!.replay === undefined && plan!.curriculum === undefined && plan!.adapter === undefined
     && plan!.synthetic === undefined && plan!.policy === undefined && plan!.workspace === undefined,
   'Custom training changed its design mode or added an ordinary training method.');
   assertStudioPlan(state, run, spec!, plan!);
+  assertStudioTeacher(state, run, content);
   check(plan!.recipeName === spec!.name.trim() && same(plan!.ceilings, plan!.modelDesign!.ceilings) && plan!.requiredEvidence === plan!.modelDesign!.requiredEvidence
     && DOMAINS.every(domain => plan!.targets[domain] <= plan!.ceilings[domain]), 'Custom model targets exceed the ceilings of their saved design.');
   for (const method of plan!.methods) check(typeof method === 'string' && hasResearch(state, run.companyId, method), 'Custom training applied unavailable research.');
@@ -73,14 +76,14 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
   check(prep <= plan!.preparationRequired && (prep === plan!.preparationRequired || run.completedWork === 0), 'Custom training began before architecture preparation finished.');
   check(run.completedWork <= run.requiredWork, 'Custom training progress exceeds its frozen requirement.');
   const overheadDone = run.checkpointOverheadCompleted ?? 0; checkedInteger(overheadDone);
-  check(overheadDone <= plan!.checkpointOverheadRequired && run.teacherWorkCompleted === undefined && run.teacherPhysicalWork === undefined, 'Custom training invented checkpoint or teacher work.');
+  check(overheadDone <= plan!.checkpointOverheadRequired, 'Custom training invented checkpoint work.');
   const checkpointIds = run.checkpointModelIds ?? [];
   check(new Set(checkpointIds).size === checkpointIds.length && checkpointIds.every(id => state.slices.models.versions[id]?.trainingRunId === run.id), 'Custom training checkpoint identity is invalid.');
   for (const point of plan!.checkpoints) {
     const work = mulDiv(run.requiredWork, point.atBps, 10000, 'ceil');
     const id = point.atBps === 10000 ? run.outputModelId : 'checkpoint-' + run.id + (point.atBps === 5000 ? '' : '-' + point.atBps);
     const model = state.slices.models.versions[id];
-    if (model) check(work <= run.completedWork && same(model.modelDesign, plan!.modelDesign), 'Custom checkpoint changed its engineering design or earned work.');
+    if (model) check(work <= run.completedWork && same(model.modelDesign, studioModelDesignAt(plan!.modelDesign!, work)), 'Custom checkpoint changed its engineering design or earned work.');
   }
   if (run.status === 'complete') check(prep === plan!.preparationRequired && run.completedWork === run.requiredWork, 'Completed custom training skipped architecture work.');
 }
@@ -89,13 +92,30 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
  * changes added to a score within 0-100. Checked against the saved design only. */
 function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignSpec, plan: TrainingPlan): void {
   const stages = plan.modelDesign!.studio.stages, runReceipt = plan.modelDesign!.studio.run;
-  check(stages.length === spec.curriculum.stages.length && stages.every((stage, index) => same({ kind: stage.kind, shareBps: stage.shareBps, focus: stage.focus, strengthBps: stage.strengthBps },
+  check(stages.length === spec.curriculum.stages.length && stages.every((stage, index) => same({ kind: stage.kind, shareBps: stage.shareBps, focus: stage.focus, strengthBps: stage.strengthBps, teacherModelId: stage.teacherModelId },
     spec.curriculum.stages[index])), 'Custom training stages differ from its saved design.');
-  check(plan.modelDesign!.studio.effectiveBudgetCUw <= spec.computeBudgetCUw, 'Custom training counts more compute toward fit than its budget.');
+  const efficient = spec.curriculum.schedule === 'efficient';
+  check(plan.modelDesign!.studio.effectiveBudgetCUw <= spec.computeBudgetCUw * (efficient ? 2 : 1), 'Custom training counts more compute toward fit than its budget allows.');
+  const compression = plan.modelDesign!.studio.compression;
+  const inherited = spec.mode === 'adaptation' ? state.slices.models.versions[run.baseModelId]?.modelDesign?.studio.compression : null;
+  const compresses = stages.some(stage => stage.kind === 'compress');
+  check(!!compression === (compresses || !!inherited), 'Custom training compression differs from its design or starting model.');
+  if (compression) {
+    check(compression.startMemoryBps === (inherited?.endMemoryBps ?? 10000) && compression.startServingBps === (inherited?.endServingBps ?? 10000),
+      'Custom training lost its starting compression.');
+    if (!compresses) check(compression.startMemoryBps === compression.endMemoryBps && compression.startServingBps === compression.endServingBps, 'Training without compression changed its inherited compression.');
+  }
   let cumulative = 0;
   for (const [index, stage] of stages.entries()) {
     cumulative += stage.shareBps;
     check(stage.endWork === mulDiv(run.requiredWork, cumulative, 10000, 'ceil'), 'Custom training stage boundary differs from its saved share.');
+    if (stage.kind === 'reinforce') {
+      check(plan.corpus.behaviorUnits > 0 && (spec.dataMix.tools > 0 && plan.corpus.relevantUnits.tools > 0
+        || spec.dataMix.reasoning > 0 && (plan.advanced?.corpus.relevantUnits.reasoning ?? 0) > 0), 'Reinforce was admitted without task examples and reviewed behavior evidence.');
+    }
+    if (stage.kind !== 'reinforce' || spec.system?.kind === 'adaptive' && spec.system.verifier === 'independent' || stages.some(item => item.kind === 'red-team'))
+      check(stage.behaviorBps.confidentErrorBps === 10000, 'Custom training added a confident-error penalty without unchecked Reinforce.');
+    else check(stage.behaviorBps.confidentErrorBps >= 10000, 'Unchecked Reinforce lowered confident errors.');
     if (stage.kind !== 'specialise') check(stage.evidenceBps === 10000, 'Only a specialize stage changes the evidence a skill needs.');
     check(index > 0 || (stage.kind === 'broad' && stage.reliabilityDeltaBps === 0 && Object.values(stage.targetDeltaBps).every(value => value === 0)), 'Broad training changes no finished target.');
   }
@@ -117,7 +137,7 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
   // profile has no target bonus or variance; a rushed run is still granted after serving and deployments.
   check(run.requiredWork === mulDiv(mulDiv(spec.computeBudgetCUw, runReceipt.profileWorkBps, 10000, 'ceil'), runReceipt.workspaceWorkBps, 10000, 'ceil'),
     'Custom training work differs from its budget and saved run choices.');
-  if (spec.run.profile === 'balanced') check(runReceipt.profileWorkBps === 10000 && runReceipt.targetBonusBps === 0 && plan.varianceBps === 0, 'A balanced custom run gained a profile change.');
+  if (spec.run.profile === 'balanced') check(runReceipt.profileWorkBps === 10000 && runReceipt.targetBonusBps === 0 && (efficient || plan.varianceBps === 0), 'A balanced custom run gained a profile change.');
   if (spec.run.workspace === 'standard') check(runReceipt.workspaceWorkBps === 10000 && runReceipt.workspaceMemoryBps === 10000, 'A standard workspace changed work or memory.');
   if (spec.run.priority === 'rush') check(runReceipt.requestPriority > 10, 'A rushed run went ahead of serving or deployments.');
   else check(runReceipt.requestPriority >= 30, 'A run at normal priority went ahead of evaluations or data preparation.');
@@ -142,7 +162,9 @@ export function assertModelDesignInheritance(state: GameState): void {
     if (model.family === 'edge' || model.family === 'frontier') check(model.modelDesign && (model.trainingRunId || model.runtimeVariant), 'Edge and frontier models require a paid researched design.');
     const parent = model.runtimeVariant ? state.slices.models.versions[model.runtimeVariant.sourceModelId] : model.parentModelId ? state.slices.models.versions[model.parentModelId] : undefined;
     const run = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
-    const expected = run?.plan?.modelDesign ?? (model.runtimeVariant || (run && run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation') ? parent?.modelDesign : undefined);
+    // Versions from a custom run are checked against their own checkpoint in assertCustomTrainingRun.
+    if (run?.plan?.modelDesign && !model.runtimeVariant) continue;
+    const expected = model.runtimeVariant || (run && run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation') ? parent?.modelDesign : undefined;
     check(same(model.modelDesign ?? null, expected ?? null), 'Model engineering choices differ from its paid design or parent.');
   }
 }

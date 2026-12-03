@@ -2,9 +2,9 @@ import type { ResearchDefinition } from '../contracts/types';
 
 const U = 1_000_000_000;
 
-/* Training studio research of stages 1 to 3 (docs/MODEL_AND_AI_DESIGN.md section 7, research table).
+/* Training studio research of stages 1 to 4 (docs/MODEL_AND_AI_DESIGN.md section 7, research table).
  * Research unlocks a choice in future paid designs; it never changes an existing model. */
-export const STUDIO_RESEARCH_IDS = ['T1', 'T6', 'T9', 'T10', 'T2', 'T3', 'T4', 'T15'] as const;
+export const STUDIO_RESEARCH_IDS = ['T1', 'T6', 'T9', 'T10', 'T2', 'T3', 'T4', 'T15', 'T7', 'T8', 'T14'] as const;
 /** Research that also needs a measured result on one of the company's own models (never cash alone). */
 export const STUDIO_RESEARCH_EVIDENCE: Readonly<Record<string, { suiteId: string; domain: 'longContext' | 'reasoning'; minimumBps: number; message: string }>> = {
   T2: { suiteId: 'advanced-capabilities-1', domain: 'longContext', minimumBps: 4000,
@@ -27,4 +27,10 @@ export const STUDIO_RESEARCH: ResearchDefinition[] = [
     description: 'Mix transformer and state-space layers and choose how much attention to keep. 25% attention is enough to keep exact recall; less is cheaper. The setup fee is 15% higher.' },
   { id: 'T15', name: 'Million-token context', requires: ['M5', 'A6'], feeCents: 700_000, role: 'ml', staffWeeks: 5, workCUw: 14 * U, implemented: true,
     description: 'A 1M-token context window for new foundations. State-space and recurrent backbones pay half its cost; Extended context products earn a larger long-context bonus from it.' },
+  { id: 'T7', name: 'Reinforced stages', requires: ['M9', 'A9', 'R10A'], feeCents: 1_200_000, role: 'ml', staffWeeks: 6, workCUw: 18 * U, implemented: true,
+    description: 'Reward finished tasks after broad training. Raise reasoning and tool-use capacity at the cost of conversation. Confident errors can increase unless you add a Red-team stage or an independent checker.' },
+  { id: 'T8', name: 'Distil and compress stages', requires: ['R13', 'R7'], feeCents: 600_000, role: 'ml', staffWeeks: 4, workCUw: 10 * U, implemented: true,
+    description: 'Finish a run with a smaller model that needs less memory and costs less to serve. An evaluated teacher can help protect one skill.' },
+  { id: 'T14', name: 'Efficient schedule', requires: ['D6', 'R12A'], feeCents: 1_000_000, role: 'ml', staffWeeks: 5, workCUw: 16 * U, implemented: true,
+    description: 'Get 18% more training benefit from the same compute, with results that can vary 2 points more.' },
 ];

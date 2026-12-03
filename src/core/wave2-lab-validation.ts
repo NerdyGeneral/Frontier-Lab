@@ -26,6 +26,7 @@ import { assertTrainingReplay } from './wave15-replay-validation';
 import { assertTrainingCurriculum } from './wave17-curriculum-validation';
 import { trainingEvidenceFingerprint } from '../modules/replay-curriculum';
 import { assertSyntheticTraining } from './wave26-synthetic-validation';
+import { isCoreSkill } from '../modules/studio-teacher';
 import { CAPABILITY_TRAINING_KINDS, assertFrozenCorpus, assertTrainedModelBounds, assertTrainingAdmissionAndFee, assertTrainingPlanBounds, storedOrdinaryTrainingIdentity } from './training-plan-validation';
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
@@ -228,7 +229,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     assertTrainingAdmissionAndFee(state, run, plan, plan.kind === 'policy' || plan.replay !== undefined || plan.curriculum !== undefined);
     if (plan.kind !== 'foundation') check(same(plan.foundationAnchor, base.foundationAnchor ?? lineageRootModel(base, state).capabilityBps), 'Training compounded a previous gain into its saved anchor.');
     const anchor = plan.foundationAnchor, expectedAnchors = structuredClone(trainsCapabilities ? anchor : base.capabilityBps);
-    if (plan.kind === 'distillation' && plan.teacher) expectedAnchors[plan.teacher.domain] = anchor[plan.teacher.domain];
+    if (plan.kind === 'distillation' && plan.teacher && isCoreSkill(plan.teacher.domain)) expectedAnchors[plan.teacher.domain] = anchor[plan.teacher.domain];
     check(same(run.anchorScores, expectedAnchors), 'Training compounded a previous gain into its saved anchor.');
     for (const domain of DOMAINS) {
       const trained = trainsCapabilities || (plan.kind === 'distillation' && plan.teacher?.domain === domain) || (plan.kind === 'synthetic' && plan.synthetic?.domain === domain);
@@ -239,7 +240,8 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     if (plan.kind === 'distillation') {
       check(plan.teacher && plan.family === 'compact' && plan.architecture === 'dense', 'Distillation lost its compact teacher/student configuration.');
       const teacher = plan.teacher!, model = models.versions[teacher.modelId];
-      check(model && model.companyId === run.companyId && hasCapabilityEvaluation(state, model.id) && DOMAINS.includes(teacher.domain), 'Distillation teacher is missing, foreign or unevaluated.');
+      if (!isCoreSkill(teacher.domain)) throw new Error('Guided distillation needs a core teacher skill.');
+      check(model && model.companyId === run.companyId && hasCapabilityEvaluation(state, model.id), 'Distillation teacher is missing, foreign or unevaluated.');
       const rights = inheritedModelRights(state, teacher.modelId, content);
       check(same(teacher.rights, rights) && rights.weights && teacher.scoreBps === model.capabilityBps[teacher.domain] && teacher.studentAnchorBps === anchor[teacher.domain]
         && plan.targets[teacher.domain] <= teacher.scoreBps, 'Distillation transferred a teacher score it does not have or laundered rights.');
@@ -320,7 +322,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     check((run.checkpointOverheadCompleted ?? 0) >= owed, 'Checkpoint model was saved without paying its overhead.');
     // The scores are what the run produced when the checkpoint was saved. They are history and
     // are not re-run through today's training formula; they only have to stay within the plan.
-    assertTrainedModelBounds(model, run, plan);
+    assertTrainedModelBounds(model, run, plan, work);
     check(!!model.planner === !!plan.planner && (plan.kind === 'planning' ? model.planner!.baselineRepeatBps === plan.planner!.baselineRepeatBps
       && model.planner!.currentRepeatBps >= plan.planner!.currentRepeatBps : same(model.planner ?? null, plan.planner ?? null)), 'Model planning trait differs from its frozen plan.');
     check(plan.kind === 'policy' ? !!model.policy === !!plan.policy && (!model.policy || (model.policy.baselineUnsafeComplianceBps === plan.policy!.baselineUnsafeComplianceBps

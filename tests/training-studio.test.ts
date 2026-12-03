@@ -22,11 +22,11 @@ import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
 
 const DOMAINS = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'] as const;
-const stage = (kind: StudioStageSpec['kind'], shareBps: number, focus: StudioStageSpec['focus'] = null, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus, strengthBps });
+const stage = (kind: StudioStageSpec['kind'], shareBps: number, focus: StudioStageSpec['focus'] = null, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus, strengthBps, teacherModelId: null });
 function design(patch: Partial<ModelDesignSpec> = {}): ModelDesignSpec {
   return { ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Studio test', mode: 'foundation', ...patch };
 }
-const staged = (stages: StudioStageSpec[], patch: Partial<ModelDesignSpec> = {}) => design({ ...patch, curriculum: { version: 1, stages } });
+const staged = (stages: StudioStageSpec[], patch: Partial<ModelDesignSpec> = {}) => design({ ...patch, curriculum: { version: 1, schedule: 'even', stages } });
 const flat = (value: number) => Object.fromEntries(DOMAINS.map(domain => [domain, value])) as Record<typeof DOMAINS[number], number>;
 
 test('neutral studio values compose exactly the customization effects of every saved profile', () => {
@@ -159,8 +159,8 @@ test('stage plans: shape rules reject every malformed plan', () => {
     [stage('broad', 6000), stage('align', 2000), stage('align', 2000)], [stage('broad', 7000), stage('specialise', 3000, 'reasoning', 5000)],
     [stage('broad', 7000), stage('specialise', 3000, null, 5000)], [stage('broad', 7000), stage('specialise', 3000, 'coding', 2501)],
     [stage('broad', 7000), stage('specialise', 3000, 'coding', 10500)], [stage('broad', 10000, null, 500)],
-  ]) assert.ok(modelDesignShapeRejection({ ...design(), dataMix: mix, curriculum: { version: 1, stages } }), JSON.stringify(stages));
-  assert.ok(modelDesignShapeRejection({ ...design(), curriculum: { version: 1, stages: [{ ...stage('broad', 10000), extra: 1 } as StudioStageSpec] } }));
+  ]) assert.ok(modelDesignShapeRejection({ ...design(), dataMix: mix, curriculum: { version: 1, schedule: 'even', stages } }), JSON.stringify(stages));
+  assert.ok(modelDesignShapeRejection({ ...design(), curriculum: { version: 1, schedule: 'even', stages: [{ ...stage('broad', 10000), extra: 1 } as StudioStageSpec] } }));
   assert.ok(modelDesignShapeRejection({ ...design(), run: { version: 1, checkpoints: 'every-10' as 'midpoint' } }));
   for (const template of STUDIO_TEMPLATES) assert.equal(modelDesignShapeRejection({ ...template.design, name: template.name, mode: 'foundation' }), undefined, template.name);
 });
@@ -207,7 +207,7 @@ test('a staged run learns, saves a checkpoint at each stage end, pauses across t
     dataMix: { conversation: 40, documents: 40, coding: 0, tools: 20, reasoning: 0, longContext: 0, multimodal: 0 }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } }), 3000);
   const payload = { baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: 'custom-model-foundation', modelDesign: spec };
   const preview = getTrainingPreview(run.state, owner, payload, CONTENT); assert.equal(preview.reason, undefined, preview.reason?.message);
-  const unstaged = getTrainingPreview(run.state, owner, { ...payload, modelDesign: { ...spec, curriculum: { version: 1, stages: [stage('broad', 10000)] }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'midpoint' } } }, CONTENT);
+  const unstaged = getTrainingPreview(run.state, owner, { ...payload, modelDesign: { ...spec, curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 10000)] }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'midpoint' } } }, CONTENT);
   assert.ok(preview.reliabilityRange.minimum > unstaged.reliabilityRange.minimum, 'align raises reliability');
   const planned = buildCustomTrainingPlan(run.state, owner, payload, CONTENT);
   assert.deepEqual(planned.plan.checkpoints, [{ atBps: 7000, overheadWork: 0 }, { atBps: 10000, overheadWork: 0 }]);
