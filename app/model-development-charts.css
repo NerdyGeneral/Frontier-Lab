@@ -126,6 +126,12 @@
 .mdc-view-switch button { min-height: 28px; padding: 2px 10px; font-size: .8125rem; border-radius: 0; }
 .mdc-view-switch button:first-child { border-radius: 6px 0 0 6px; }
 .mdc-view-switch button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+@media (min-width: 1180px) and (hover: hover) {
+  .studio-mode .mdc-view-switch button[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--fl-accent-hover);
+    border-color: var(--fl-accent);
+  }
+}
 .model-design-skill-display { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; color: var(--fl-muted, #a7b8cf); font-size: .8125rem; }
 /* In a narrow panel the bar gets a line of its own, so it keeps its full length. */
 @container mdc-bars (max-width: 480px) {
