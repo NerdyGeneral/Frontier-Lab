@@ -108,8 +108,8 @@ Missing one of these is the classic mistake. The type checker catches only the o
 | # | List | File | If you miss it |
 | --- | --- | --- | --- |
 | 11 | `CommandPayload` union | `src/contracts/types.ts` | Type errors everywhere (caught) |
-| 12 | `COMMAND_KINDS` (literal kinds, spelled out) | `src/core/command-shape.ts` | Every submission rejected: "This command is not available." |
-| 13 | A `case` in `assertCommandShape`, calling your shape check (see `assertBatchCommand`) | `src/core/command-shape.ts` | Malformed payloads pass silently: the switch has no default |
+| 12 | An entry in `COMMAND_KIND_TABLE` (`COMMAND_KINDS` is derived from it) | `src/core/command-shape.ts` | Type error: the table must cover `CommandPayload` exactly (caught) |
+| 13 | A `case` in `assertCommandShape`, calling your shape check (see `assertBatchCommand`) | `src/core/command-shape.ts` | Type error at the switch's default (caught); at run time the command is refused |
 | 14 | Owner module `commandKinds` and the routing in validate/quote/apply | e.g. `src/modules/products.ts` | "This action has no registered implementation." |
 | 15 | Cash-crisis allow-list `crisisAllows` | `src/core/cash-crisis.ts` | See step 16 |
 | 16 | `commandLabel` | `src/ui/components.tsx` | Type error: the function has no default return (caught) |
