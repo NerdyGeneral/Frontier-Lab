@@ -12,11 +12,13 @@ import { stageIndexAt, stageName } from './studio-curriculum';
 import { BACKBONES, DEFAULT_STUDIO_ARCHITECTURE, HYBRID_RULES } from '../content/training-studio-architecture';
 import { DEFAULT_STUDIO_RUN, RED_TEAM_RULES } from '../content/training-studio-curriculum';
 import { runProfile, runWorkspace } from '../content/training-studio-run';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
 import type { StudioBackbone, StudioStageSpec } from '../contracts/training-studio';
 import type { ModelBehavior } from '../contracts/wave2-lab';
 import { getAISystemMetrics } from './ai-systems';
 import { getComputePools } from './compute-pools';
+import { teacherWorkPending } from './studio-teacher';
 
 /**
  * Read-only explanations of a training plan. Every number here comes from the same
@@ -37,8 +39,8 @@ function previewRuns(state: Readonly<GameState>, companyId: string, options: Tra
   const run: TrainingRun = { id: 'preview', companyId, baseModelId: options.baseModelId, packetId: options.packetId, outputModelId: 'preview-model', recipeId: planned.recipe.id, startedWeek: state.week,
     requiredWork: planned.requiredWork, completedWork: 0, physicalWork: 0, requiredMemory: planned.requiredMemory, status: 'running', checkpointWork: 0, checkpointModelId: null,
     anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps, evidence: planned.evidence, lastProgress: 0, lastBottleneck: '', plan };
-  // The plan's own frozen variance: a guided profile, or a custom design's risk profile.
-  const variance = plan.profileApplied && ['adaptation', 'foundation'].includes(plan.kind) ? plan.varianceBps : 0;
+  // The plan's own frozen variance includes both the risk profile and the learning schedule.
+  const variance = plan.varianceBps;
   const low = structuredClone(run), high = structuredClone(run);
   for (const domain of DOMAINS) { low.plan!.savedAdjustments[domain] = -variance; high.plan!.savedAdjustments[domain] = variance; }
   return { low, high, requiredWork: planned.requiredWork, trainedDomains: plan.advanced ? [...CORE, ...ADVANCED] : [...CORE] };
@@ -158,7 +160,7 @@ export function getDatasetContributions(state: Readonly<GameState>, companyId: s
 }
 
 export type DesignChoiceId = 'backbone' | 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align'
-  | 'stage-red-team' | 'stage-replay' | 'profile' | 'workspace';
+  | 'stage-red-team' | 'stage-replay' | 'stage-reinforce' | 'stage-compress' | 'schedule' | 'profile' | 'workspace';
 export interface DesignChoiceContribution {
   id: DesignChoiceId;
   deltaBps: SkillScores;
@@ -169,10 +171,12 @@ export interface DesignChoiceContribution {
   unsafeComplianceDelta: number;
   /** Change in training work (CUw, including checkpoint overhead). */
   workDelta: number;
+  /** Change in serving work a teacher must complete for the run. */
+  teacherWorkDelta: number;
   /** Change in response time, in bps of a standard model's (the workload fits read it). */
   responseTimeDelta: number;
 }
-interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeBps: number; work: number; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; latencyBps: number; domains: DesignDomain[] }
+interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeBps: number; work: number; teacherWork: number; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; latencyBps: number; domains: DesignDomain[] }
 /** The finished model of a design at its lowest forecast, with its costs. */
 function evaluateDesign(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], design: ModelDesignSpec, content: GameContent): DesignEvaluation {
   const runs = previewRuns(state, companyId, { baseModelId, packetId: packetIds[0], packetIds: [...packetIds], recipeId: `custom-model-${design.mode}`, modelDesign: design }, content);
@@ -180,7 +184,7 @@ function evaluateDesign(state: Readonly<GameState>, companyId: string, baseModel
   const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design), metrics = getAISystemMetrics(getAISystemForecastModel(design, forecast));
   return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR,
     unsafeBps: outcome.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, work: runs.requiredWork + (runs.low.plan?.checkpointOverheadRequired ?? 0),
-    forecast, serving: metrics.servingCUwPer1000, latencyBps: metrics.latencyBps, domains: runs.trainedDomains };
+    teacherWork: runs.low.plan?.teacher?.requiredWork ?? 0, forecast, serving: metrics.servingCUwPer1000, latencyBps: metrics.latencyBps, domains: runs.trainedDomains };
 }
 export type DesignDifference = Omit<DesignChoiceContribution, 'id'>;
 function difference(current: DesignEvaluation, without: DesignEvaluation): DesignDifference {
@@ -189,7 +193,8 @@ function difference(current: DesignEvaluation, without: DesignEvaluation): Desig
     trainingMemoryDelta: current.forecast.requiredMemory - without.forecast.requiredMemory, feeCentsDelta: current.forecast.feeCents - without.forecast.feeCents,
     reliabilityDelta: current.reliabilityBps - without.reliabilityBps,
     confidentErrorDelta: current.behavior.confidentErrorBps - without.behavior.confidentErrorBps, falseRefusalDelta: current.behavior.falseRefusalBps - without.behavior.falseRefusalBps,
-    unsafeComplianceDelta: current.unsafeBps - without.unsafeBps, workDelta: current.work - without.work, responseTimeDelta: current.latencyBps - without.latencyBps };
+    unsafeComplianceDelta: current.unsafeBps - without.unsafeBps, workDelta: current.work - without.work,
+    teacherWorkDelta: current.teacherWork - without.teacherWork, responseTimeDelta: current.latencyBps - without.latencyBps };
 }
 
 /** Each non-default design choice compared with the same design without it. A stage is compared
@@ -210,8 +215,9 @@ export function getDesignChoiceContributions(state: Readonly<GameState>, company
     variants.push({ id: 'shape', spec: { ...spec, architecture: { ...spec.architecture, layers: DEFAULT_STUDIO_ARCHITECTURE.layers, heads: DEFAULT_STUDIO_ARCHITECTURE.heads } } });
   for (const stage of spec.curriculum.stages.slice(1)) {
     const stages = spec.curriculum.stages.filter(item => item !== stage).map((item, index) => index === 0 ? { ...item, shareBps: item.shareBps + stage.shareBps } : item);
-    variants.push({ id: `stage-${stage.kind}` as DesignChoiceId, spec: { ...spec, curriculum: { version: 1, stages } } });
+    variants.push({ id: `stage-${stage.kind}` as DesignChoiceId, spec: { ...spec, curriculum: { ...spec.curriculum, stages } } });
   }
+  if (spec.curriculum.schedule !== 'even') variants.push({ id: 'schedule', spec: { ...spec, curriculum: { ...spec.curriculum, schedule: 'even' } } });
   // Run choices: the risk profile against balanced and the workspace against standard.
   if (spec.run.profile !== DEFAULT_STUDIO_RUN.profile) variants.push({ id: 'profile', spec: { ...spec, run: { ...spec.run, profile: DEFAULT_STUDIO_RUN.profile } } });
   if (spec.run.workspace !== DEFAULT_STUDIO_RUN.workspace) variants.push({ id: 'workspace', spec: { ...spec, run: { ...spec.run, workspace: DEFAULT_STUDIO_RUN.workspace } } });
@@ -259,6 +265,7 @@ export function getBackboneComparison(state: Readonly<GameState>, companyId: str
 export interface StageForecastRow {
   kind: StudioStageSpec['kind']; name: string; shareBps: number; focus: DesignDomain | null; strengthBps: number;
   startWork: number; endWork: number; feeCents: number; weeksNow: number | null;
+  teacher: { name: string; domain: DesignDomain; requiredWork: number; residentMU: number } | null;
   /** A saved model version is made when this stage ends. */
   checkpoint: boolean;
   /** The scores and behavior after this stage, at its lowest forecast. */
@@ -279,8 +286,11 @@ export function getStageForecast(state: Readonly<GameState>, companyId: string, 
   let feeLeft = plan.feeCents;
   return { domains: runs.trainedDomains, start: at(0), stages: stages.map((stage, index) => {
     const feeCents = index === stages.length - 1 ? feeLeft : mulDiv(plan.feeCents, stage.shareBps, 10000); feeLeft -= feeCents;
+    const teacher = stage.kind === 'compress' ? plan.teacher : undefined;
     return { kind: stage.kind, name: stageName(stage.kind, spec.mode), shareBps: stage.shareBps, focus: stage.focus, strengthBps: stage.strengthBps,
       startWork: stage.startWork, endWork: stage.endWork, feeCents, weeksNow: getTrainingTime(state, companyId, stage.endWork - stage.startWork).weeksNow,
+      teacher: teacher ? { name: state.slices.models.versions[teacher.modelId]?.name ?? 'Teacher model', domain: teacher.domain,
+        requiredWork: teacher.requiredWork, residentMU: teacher.residentMU } : null,
       checkpoint: saved.has(stage.endWork) || stage.endWork === runs.requiredWork, after: at(stage.endWork) };
   }) };
 }
@@ -355,7 +365,7 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
   const run = state.slices.models.trainingRuns[runId];
   if (!run) return null;
   const preparation = { completed: run.preparationCompleted ?? 0, required: run.plan?.preparationRequired ?? 0 };
-  const teacherLeft = (run.plan?.teacher?.requiredWork ?? 0) - (run.teacherWorkCompleted ?? 0);
+  const teacherLeft = teacherWorkPending(run);
   const stage = run.status === 'complete' ? 'complete' : preparation.completed < preparation.required ? 'design' : teacherLeft > 0 ? 'teacher' : 'training';
   const overhead = (run.plan?.checkpointOverheadRequired ?? 0) - (run.checkpointOverheadCompleted ?? 0);
   const remaining = Math.max(0, run.requiredWork - run.completedWork) + Math.max(0, overhead);
@@ -383,7 +393,8 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
 function runChoices(run: TrainingRun): string | null {
   const spec = run.plan?.modelDesign?.spec; if (!spec) return null;
   const parts = [spec.run.profile !== 'balanced' ? `${runProfile(spec.run.profile).name} profile` : '', spec.run.workspace !== 'standard' ? `${runWorkspace(spec.run.workspace).name} workspace` : '',
-    spec.run.checkpoints === 'every-10' ? 'checkpoints every 10%' : '', spec.run.priority === 'rush' ? 'Rush priority' : '', spec.run.branch ? 'Branch from a checkpoint' : ''].filter(Boolean);
+    spec.run.checkpoints === 'every-10' ? 'checkpoints every 10%' : '', spec.run.priority === 'rush' ? 'Rush priority' : '', spec.run.branch ? 'Branch from a checkpoint' : '',
+    spec.curriculum.schedule !== 'even' ? `${LEARNING_SCHEDULES[spec.curriculum.schedule].name} learning schedule` : ''].filter(Boolean);
   return parts.length ? parts.join(' · ') : null;
 }
 function runStage(run: TrainingRun): TrainingRunProgress['trainingStage'] {
@@ -406,7 +417,7 @@ export function getTrainingTime(state: Readonly<GameState>, companyId: string, w
   return { allocatedCU, totalCU, weeksNow: weeks(allocatedCU), weeksAllCompute: weeks(totalCU) };
 }
 
-export type RunCheckId ='admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result' | 'priority' | 'red-team' | 'weekly-cap';
+export type RunCheckId ='admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result' | 'priority' | 'red-team' | 'weekly-cap' | 'teacher';
 export interface RunCheck { id: RunCheckId; status: 'ok' | 'warning' | 'blocked'; label: string }
 
 /** Plain checks of what could hold a planned run back: everything is read from the
@@ -417,6 +428,7 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   design?: ModelDesignSpec; varianceBps?: number;
   /** The run's training work, for the recurrent weekly cap. */
   workCUw?: number;
+  teacher?: { requiredWork: number; residentMU: number } | null;
 }): RunCheck[] {
   const fleet = state.slices.compute.fleets[companyId];
   const company = state.slices.company.companies[companyId];
@@ -445,10 +457,15 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   }
   if (input.design?.curriculum.stages.some(stage => stage.kind === 'red-team')) checks.push({ id: 'red-team', status: 'warning',
     label: `A red-teamed model has a trained policy: before customers use it, it needs its own passing policy boundary report. The run needs ${RED_TEAM_RULES.requiredPolicyPairs} policy contrast pairs.` });
+  if (input.teacher) {
+    const assigned = fleet?.allocation.serving ?? 0, fits = largestPool >= input.teacher.residentMU;
+    checks.push({ id: 'teacher', status: assigned > 0 && fits ? 'ok' : 'warning',
+      label: `Just before compression, the teacher needs ${input.teacher.requiredWork / U} serving CUw and ${input.teacher.residentMU / U} MU.${assigned ? '' : ' Assign serving compute to generate its examples.'}${fits ? '' : ' Connect enough GPU memory for the teacher.'}` });
+  }
   if (input.preparationStaff > 0) checks.push({ id: 'staff', status: 'ok', label: 'Architecture design uses Research points before GPU training starts.' });
   checks.push((company?.cashCents ?? 0) >= input.feeCents ? { id: 'cash', status: 'ok', label: 'Cash covers the setup fee.' }
     : { id: 'cash', status: 'blocked', label: 'Cash does not cover the setup fee.' });
   checks.push(input.fixedResult ? { id: 'result', status: 'ok', label: 'The result is fixed by the plan: the finished model gets exactly the expected scores.' }
-    : { id: 'result', status: 'warning', label: `This training profile has a range${input.varianceBps ? ` of ±${input.varianceBps / 100} points per skill` : ''}: the finished model lands somewhere inside the shown range, fixed for this plan.` });
+    : { id: 'result', status: 'warning', label: `This ${input.design?.curriculum.schedule === 'efficient' ? 'training plan' : 'training profile'} has a range${input.varianceBps ? ` of ±${input.varianceBps / 100} points per skill` : ''}: the finished model lands somewhere inside the shown range, fixed for this plan.` });
   return checks;
 }

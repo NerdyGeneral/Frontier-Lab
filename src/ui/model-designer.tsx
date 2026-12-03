@@ -20,6 +20,7 @@ import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, appl
 import { CautionDial, ContextWindowChoices, NetworkShapeChoices, RunChoices, StagePlanEditor, runSummary } from './studio-design-controls';
 import { BackboneChoices } from './studio-backbone-controls';
 import { runProfile } from '../content/training-studio-run';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { DEFAULT_STUDIO_RUN } from '../content/training-studio-curriculum';
 import { mulDiv } from '../core/math';
 import { StudioStageStrip, WhatChanged, type DesignEdit } from './studio-stage-strip';
@@ -273,6 +274,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
       : activeSection === 'mix' ? [{ id: 'core', label: 'Core skills' }, { id: 'advanced', label: 'Advanced skills' }]
         : activeSection === 'budget' ? [{ id: 'budget', label: 'Training budget' }, { id: 'run', label: 'Run choices' }] : [];
   const chosenDetail = detailViews[activeSection], detailView = detailOptions.some(option => option.id === chosenDetail) ? chosenDetail : detailOptions[0]?.id;
+  const draftResearch = lockedDesignResearch(game, value);
   const controls = <section className="model-designer" aria-labelledby={`${id}-title`}>
     <header className={'model-designer-heading' + (compactHeader ? ' model-designer-compact-heading' : '')}>
       <h3 id={`${id}-title`} className={compactHeader ? 'visually-hidden' : undefined}>{foundations ? 'New foundation design' : 'Next version settings'}</h3>
@@ -312,13 +314,18 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
             const next = applyStudioTemplate(value, template, base), locked = lockedDesignResearch(game, next);
             const selected = canonicalEqual({ ...next, name: value.name }, value);
             const stages = next.curriculum.stages.map(item => stageName(item.kind, next.mode) + ' ' + item.shareBps / 100 + '%').join(' · ');
-            return <button type="button" key={template.id} title={template.note} aria-pressed={selected} onClick={() => applyChange(next)}
+            const researchNeeded = locked.length ? humanizeDesignRequirement(`Complete ${locked.join(', ')} to train this build.`) : undefined;
+            return <button type="button" key={template.id} title={[template.note, researchNeeded].filter(Boolean).join('\n')} aria-pressed={selected} onClick={() => applyChange(next)}
+              aria-describedby={researchNeeded ? `${id}-build-${template.id}` : undefined}
               aria-label={'Apply ' + template.name + ' build' + (locked.length ? ' · ' + locked.length + ' research ' + (locked.length === 1 ? 'unlock' : 'unlocks') + ' needed' : '')}>
               <strong>{template.name}</strong><span>{stages}</span>
               {locked.length > 0 && <small><LockKeyhole size={12} aria-hidden="true" />{locked.length} to research</small>}
+              {next.curriculum.schedule !== 'even' && <small>{LEARNING_SCHEDULES[next.curriculum.schedule].name} learning schedule</small>}
+              {researchNeeded && <span id={`${id}-build-${template.id}`} className="visually-hidden">{researchNeeded}</span>}
             </button>;
           })}
         </div>
+        {draftResearch.length > 0 && <p className="model-design-help">{humanizeDesignRequirement(`Complete ${draftResearch.join(', ')} to train this draft.`)}</p>}
         <h5 className="studio-template-heading">Starting points</h5>
         <p id={`${id}-template-help`} className="model-design-help">Templates set mix, budget, focus and response style.{foundations ? ' They also set attention, context and precision.' : ' Architecture stays inherited.'} Undo restores this draft.</p>
         <div className="model-design-purpose-presets" role="group" aria-label="Starting design templates" aria-describedby={`${id}-template-help`}>
@@ -336,6 +343,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
         </div><div className="model-design-subpage" hidden={detailView !== 'stages' || activeSection !== 'learning'}>
           <StagePlanEditor game={game} value={value} advanced={advanced} onChange={next => applyChange(next)} />
           {!advanced && value.curriculum.stages.length > 1 && <p className="model-design-help">Switch to Advanced to change the share of each stage, the specialize focus and strength, and when checkpoints are saved.</p>}
+          {!advanced && value.curriculum.stages.some(stage => stage.kind === 'compress') && <p className="model-design-help">Switch to Advanced to choose a teacher for Distil and compress.</p>}
         </div><div className="model-design-learning-choices model-design-subpage" aria-label="Learning and responses" hidden={detailView !== 'responses' || activeSection !== 'learning'}>
           <CustomizationChoices game={game} field="objective" value={customization} onChange={setCustomization} />
           <CautionDial game={game} value={value} onChange={next => applyChange(next, 'caution')} />
@@ -487,6 +495,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const allocation = game.slices.compute.fleets[game.playerCompanyId]?.allocation.development ?? 0;
   const nominalWeeks = allocation > 0 ? Math.max(1, Math.ceil(design.workCUw / allocation)) : null;
   const reason = design.reason ?? preview?.reason;
+  const varianceBps = preview?.varianceBps ?? (runProfile(value.run.profile).varianceBps + LEARNING_SCHEDULES[value.curriculum.schedule].extraVarianceBps);
   const anyPrepared = selectedPackets(game, packetIds).length > 0;
   const visiblePreview = !!preview && anyPrepared;
   const customization = value.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
@@ -622,8 +631,8 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
         time={getTrainingTime(game, game.playerCompanyId, design.workCUw + preview.checkpointOverheadWork, design.studio.architecture.weeklyTrainingCapCUw)} workParts={workParts} />
       : <p className="model-design-forecast-caption">Choose prepared data to compare cost with expected gains.</p>}</div>}
     {costView === 'checks' && <div className="model-design-subpage"><RunChecksView checks={getTrainingRunChecks(game, game.playerCompanyId, { reason: reason ? { message: humanizeDesignRequirement(reason.message) } : undefined,
-      requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: runProfile(value.run.profile).varianceBps === 0,
-      varianceBps: runProfile(value.run.profile).varianceBps, design: value, workCUw: design.workCUw + (preview?.checkpointOverheadWork ?? 0) })} /></div>}
+      requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: varianceBps === 0,
+      varianceBps, design: value, workCUw: design.workCUw + (preview?.checkpointOverheadWork ?? 0), teacher: preview?.teacher })} /></div>}
     <div className="model-design-subpage" hidden={costView !== 'resources'}><dl className="model-design-costs">
       <div><dt>Setup fee</dt><dd>{formatMoney(design.feeCents)}</dd></div>
       <div><dt>Training compute</dt><dd>{formatUnits(design.workCUw)} <span>CUw</span></dd></div>
@@ -635,6 +644,11 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
       <div><dt>Distinct prepared data</dt><dd>{visiblePreview ? preview.corpus.distinctUnits.toLocaleString() : '—'} <span>units</span></dd></div>
       <div><dt>Nominal GPU training</dt><dd>{nominalWeeks === null ? 'No compute assigned' : `${nominalWeeks} ${nominalWeeks === 1 ? 'week' : 'weeks'}`}</dd></div>
       <div><dt>Run choices</dt><dd className="studio-run-dd">{runSummary(value)}</dd></div>
+      {value.curriculum.schedule !== 'even' && <div><dt>Learning schedule</dt><dd>{LEARNING_SCHEDULES[value.curriculum.schedule].name}</dd></div>}
+      {preview?.teacher && <>
+        <div><dt>Teacher generation</dt><dd>{formatUnits(preview.teacher.requiredWork)} <span>serving CUw</span></dd></div>
+        <div><dt>Teacher memory</dt><dd>{formatUnits(preview.teacher.residentMU)} <span>MU</span></dd></div>
+      </>}
     </dl>
     <p className="model-design-help">Evidence demand affects how much potential each skill earns. Sources count once. GPU time uses the current development allocation; staff, hardware and other jobs also affect completion.</p>
     {computeHint && <p className="model-design-compute-hint" role="status"><strong>Compute benefit check</strong>{computeHint}</p>}
@@ -643,6 +657,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
       <ol className="model-design-timeline">
         <li><strong>Design</strong><span>{design.preparationStaff ? `${formatWorkPoints(design.preparationStaff)} Research points before GPU training.` : 'No architecture design work for this adaptation.'}</span></li>
         <li><strong>Train</strong><span>{nominalWeeks === null ? 'Assign development compute to begin GPU work.' : `${nominalWeeks} nominal ${nominalWeeks === 1 ? 'week' : 'weeks'} at ${formatUnits(allocation)} assigned development CU. Actual progress also depends on hardware, staff and other projects.`}</span></li>
+        {preview?.teacher && <li><strong>Generate teaching examples</strong><span>Before the final stage, the teacher needs {formatUnits(preview.teacher.requiredWork)} serving CUw and {formatUnits(preview.teacher.residentMU)} MU.</span></li>}
         <li><strong>Evaluate</strong><span>Pay for capability and advanced skill tests on the completed version before judging its results.</span></li>
       </ol>
       {design.notes.length > 0 && <ul className="model-design-notes">{design.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}

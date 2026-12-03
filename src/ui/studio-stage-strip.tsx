@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import type { GameState } from '../contracts/types';
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
 import { formatMoney, formatUnits } from '../core/math';
+import { stageKind } from '../modules/studio-curriculum';
 import { getDesignEditEffect, type DesignDifference, type StageForecast } from '../modules/training-insights';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { SkillBars, SkillViewSwitch } from './model-development-charts';
@@ -58,7 +59,9 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
         : stage.kind === 'specialise' ? `Specialize pushes ${DESIGN_SKILL_NAMES[stage.focus ?? 'coding'].toLowerCase()} at ${stage.strengthBps / 100}% strength.`
           : stage.kind === 'red-team' ? 'Red-team attacks the model and teaches it from what breaks: fewer unsafe answers, a few more unnecessary refusals.'
             : stage.kind === 'replay' ? `Replay rehearses old skills at ${stage.strengthBps / 100}% strength, so the new focus wears them down less.`
-              : 'Align finishes reliability, the top skill and the response style; it builds few new skills.'} Setup fee share {formatMoney(stage.feeCents)}.</p>
+              : stage.kind === 'align' ? 'Align finishes reliability, the top skill and the response style; it builds few new skills.'
+                : stageKind(stage.kind)?.description} Setup fee share {formatMoney(stage.feeCents)}.</p>
+      {stage.teacher && <p className="model-design-help">{stage.teacher.name} teaches {DESIGN_SKILL_NAMES[stage.teacher.domain].toLowerCase()} before this stage. It needs {formatUnits(stage.teacher.requiredWork)} serving CUw and {formatUnits(stage.teacher.residentMU)} MU.</p>}
       <div hidden={display !== 'bars'}><SkillBars baselineLabel={selected === 0 ? 'Start' : 'Before'} resultLabel="After" label={`Scores before and after ${stage.name}, on a 0–100 scale`} rows={rows} /></div>
       <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table">
         <caption className="visually-hidden">Scores before and after {stage.name}, on a 0–100 scale.</caption>
@@ -80,6 +83,8 @@ function effectText(effect: DesignDifference, domains: readonly DesignDomain[]):
   if (effect.falseRefusalDelta) items.push({ text: `Unnecessary refusals ${signed(effect.falseRefusalDelta)}`, tone: effect.falseRefusalDelta < 0 ? 'gain' : 'loss' });
   if (effect.feeCentsDelta) items.push({ text: `Setup fee ${effect.feeCentsDelta > 0 ? '+' : '−'}${formatMoney(Math.abs(effect.feeCentsDelta))}`, tone: effect.feeCentsDelta < 0 ? 'gain' : 'loss' });
   if (effect.trainingMemoryDelta) items.push({ text: `Training memory ${effect.trainingMemoryDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(effect.trainingMemoryDelta))} MU`, tone: effect.trainingMemoryDelta < 0 ? 'gain' : 'loss' });
+  if (effect.residentMUDelta) items.push({ text: `Model memory ${effect.residentMUDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(effect.residentMUDelta))} MU`, tone: effect.residentMUDelta < 0 ? 'gain' : 'loss' });
+  if (effect.teacherWorkDelta) items.push({ text: `Teacher work ${effect.teacherWorkDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(effect.teacherWorkDelta))} serving CUw`, tone: effect.teacherWorkDelta < 0 ? 'gain' : 'loss' });
   if (effect.responseTimeDelta) items.push({ text: `Response time ${effect.responseTimeDelta > 0 ? '+' : '−'}${Math.abs(effect.responseTimeDelta) / 100}%`, tone: effect.responseTimeDelta < 0 ? 'gain' : 'loss' });
   if (Math.abs(effect.servingCUwPer1000Delta) >= 0.0001) items.push({ text: `Serving ${effect.servingCUwPer1000Delta > 0 ? '+' : '−'}${Math.abs(effect.servingCUwPer1000Delta).toLocaleString('en-US', { maximumFractionDigits: 4 })} CUw per 1,000 requests`, tone: effect.servingCUwPer1000Delta < 0 ? 'gain' : 'loss' });
   return items;
@@ -88,7 +93,7 @@ function effectText(effect: DesignDifference, domains: readonly DesignDomain[]):
 /** The last edits to this draft and what each one changed, newest first. */
 export function WhatChanged({ game, baseModelId, packetIds, edits, domains }: { game: GameState; baseModelId: string; packetIds: readonly string[]; edits: readonly DesignEdit[]; domains: readonly DesignDomain[] }) {
   const id = useId();
-  const recent = useMemo(() => edits.slice(-5).reverse().map(edit => ({ labels: describeDesignEdit(edit.before, edit.after),
+  const recent = useMemo(() => edits.slice(-5).reverse().map(edit => ({ labels: describeDesignEdit(edit.before, edit.after, modelId => game.slices.models.versions[modelId]?.name),
     effect: getDesignEditEffect(game, game.playerCompanyId, baseModelId, packetIds, edit.before, edit.after) })), [game, baseModelId, packetIds, edits]);
   return <section className="studio-what-changed" aria-labelledby={`${id}-title`}>
     <h4 id={`${id}-title`}>What changed</h4>

@@ -10,9 +10,11 @@ import { LEGACY_CONTEXT_K } from '../content/training-studio-architecture';
 import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { STUDIO_TEMPLATES, type StudioTemplate } from '../content/training-studio-templates';
 import { STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { branchSource } from '../modules/studio-run';
 import type { GameState } from '../contracts/types';
 import type { StudioStageSpec } from '../contracts/training-studio';
+import { DESIGN_SKILL_NAMES } from './model-design-insights';
 
 export const MODEL_CUSTOMIZATION_KEYS = ['attention', 'contextWindow', 'precision', 'objective', 'behavior'] as const;
 export type ModelCustomizationKey = typeof MODEL_CUSTOMIZATION_KEYS[number];
@@ -103,8 +105,9 @@ export function applyModelDesignResearch(draft: ModelDesignSpec, researchId: str
     return key === 'contextWindow' ? withContextK(next, LEGACY_CONTEXT_K[customization.contextWindow])
       : key === 'behavior' ? withCaution(next, LEGACY_CAUTION_BPS[customization.behavior]) : next;
   }
-  if (researchId === 'T1') return { ...structuredClone(draft), curriculum: { version: 1, stages: [
-    { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { ...draft.run, checkpoints: 'stage-ends' } };
+  if (researchId === 'T1') return { ...structuredClone(draft), curriculum: { ...draft.curriculum, stages: [
+    { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0, teacherModelId: null },
+    { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0, teacherModelId: null }] }, run: { ...draft.run, checkpoints: 'stage-ends' } };
   if (researchId === 'T6') return { ...structuredClone(draft), mode: 'foundation', architecture: { ...draft.architecture, layers: 64 } };
   return null;
 }
@@ -138,7 +141,7 @@ export function branchDraft(game: GameState, draft: ModelDesignSpec, baseModelId
   let rest = 10000 - stages.reduce((sum, item) => sum + item.shareBps, 0);
   while (rest < STAGE_RULES.minShareBps && stages.length) { const largest = stages.reduce((a, b) => b.shareBps > a.shareBps ? b : a); largest.shareBps -= step; rest += step; }
   return { ...draft, computeBudgetCUw: Math.max(U, Math.round(sourceSpec.computeBudgetCUw * remaining / 10000 / U) * U),
-    curriculum: { version: 1, stages: [{ kind: 'broad', shareBps: rest, focus: null, strengthBps: 0 }, ...stages] },
+    curriculum: { ...draft.curriculum, stages: [{ kind: 'broad', shareBps: rest, focus: null, strengthBps: 0, teacherModelId: null }, ...stages] },
     run: { ...draft.run, branch: true, checkpoints: stages.length ? draft.run.checkpoints : draft.run.checkpoints === 'stage-ends' ? 'midpoint' : draft.run.checkpoints } };
 }
 
@@ -148,7 +151,7 @@ const stagesLabel = (spec: ModelDesignSpec) => spec.curriculum.stages.map(item =
   + (item.kind === 'specialise' && item.focus ? ` (${item.focus === 'longContext' ? 'long context' : item.focus === 'tools' ? 'tool use' : item.focus}, ${item.strengthBps / 100}%)` : '')).join(', ');
 /** One edit to a draft in words, for example "Layers 24 → 48". Several settings changed by one
  * action (a template) are named together. */
-export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSpec): string[] {
+export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSpec, teacherName?: (id: string) => string | undefined): string[] {
   const labels: string[] = [];
   const pair = (label: string, from: string, to: string) => { if (from !== to) labels.push(`${label} ${from} → ${to}`); };
   pair('Mode', before.mode === 'foundation' ? 'new foundation' : 'improve', after.mode === 'foundation' ? 'new foundation' : 'improve');
@@ -163,7 +166,15 @@ export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSp
   for (const key of ['attention', 'precision', 'objective'] as const) pair(key === 'attention' ? 'Attention' : key === 'precision' ? 'Precision' : 'Training focus',
     customizationOptionName(key, (before.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]), customizationOptionName(key, (after.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]));
   pair('Caution', cautionLabel(before.character.cautionBps), cautionLabel(after.character.cautionBps));
-  if (JSON.stringify(before.curriculum) !== JSON.stringify(after.curriculum)) pair('Stages:', stagesLabel(before), stagesLabel(after));
+  if (JSON.stringify(before.curriculum.stages) !== JSON.stringify(after.curriculum.stages)) pair('Stages:', stagesLabel(before), stagesLabel(after));
+  pair('Learning schedule', LEARNING_SCHEDULES[before.curriculum.schedule].name, LEARNING_SCHEDULES[after.curriculum.schedule].name);
+  const teacher = (spec: ModelDesignSpec) => spec.curriculum.stages.find(item => item.teacherModelId);
+  const previousTeacher = teacher(before), nextTeacher = teacher(after);
+  if (previousTeacher?.teacherModelId !== nextTeacher?.teacherModelId) {
+    const name = (id: string | null | undefined) => id ? teacherName?.(id) ?? 'selected model' : 'none';
+    pair('Teacher model', name(previousTeacher?.teacherModelId), name(nextTeacher?.teacherModelId));
+  }
+  if (previousTeacher?.focus !== nextTeacher?.focus) pair('Teacher skill', previousTeacher?.focus ? DESIGN_SKILL_NAMES[previousTeacher.focus] : 'none', nextTeacher?.focus ? DESIGN_SKILL_NAMES[nextTeacher.focus] : 'none');
   const checkpoints = (spec: ModelDesignSpec) => spec.run.checkpoints === 'midpoint' ? 'at 50%' : spec.run.checkpoints === 'every-10' ? 'every 10%' : 'at stage ends';
   pair('Checkpoints', checkpoints(before), checkpoints(after));
   pair('Risk profile', before.run.profile, after.run.profile);

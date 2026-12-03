@@ -2,6 +2,7 @@
 
 import { CONTENT } from '../content/catalog';
 import { TRAINING_WORKSPACES } from '../content/model-designs';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { EVALUATION_SUITES, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
 import type { CommandPayload, GameState } from '../contracts/types';
 import { getUiCommandPreview } from './command-preview';
@@ -9,6 +10,8 @@ import { commandLabel, Metric, Quote } from './components';
 import { formatMoney, formatUnits } from '../core/math';
 import { modelScoreHighlights } from '../core/model-score-highlights';
 import { getTrainingDevelopment } from '../modules/model-development';
+import { getTrainingPreview } from '../modules/lab-planner';
+import { stageName } from '../modules/studio-curriculum';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { getStudioManagementReview } from './studio-management-review';
 import { StudioDecisionLayout } from './studio-decision-layout';
@@ -16,6 +19,7 @@ import { getStudioCommandReviewReason } from './studio-command-flow';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { staffDisplayName, careerOutput, careerSalary, getEmployeeTeamSpecialty, STAFF_CAREER_PATHS, teamOutput, teamSalary, teamSpecialtyForecast, TEAM_SPECIALTIES } from '../modules/staff-careers';
 import { formatWorkPoints, getEmployeeWorkOutput, getStaffPotentialOutput, WORK_POINT_LABELS } from '../modules/workforce-points';
+import { DESIGN_SKILL_NAMES } from './model-design-insights';
 
 export interface StudioCommandReviewProps {
   game: GameState;
@@ -55,8 +59,10 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
       { label: 'Primary dataset', value: dataName(payload.packetId) });
     const additional = [...new Set(payload.packetIds ?? [])].filter(id => id !== payload.packetId);
     if (additional.length) summary.push({ label: 'Additional primary data', value: additional.map(dataName).join(', ') });
+    const compression = payload.modelDesign?.curriculum.stages.find(stage => stage.kind === 'compress');
+    const forecast = preview.accepted && compression?.teacherModelId ? getTrainingPreview(game, game.playerCompanyId, payload) : undefined;
     if (preview.accepted) {
-      const development = getTrainingDevelopment(game, payload);
+      const development = getTrainingDevelopment(game, payload, forecast);
       if (development.forecastUsable) {
         const highlights = modelScoreHighlights(development.rows);
         if (highlights.gain) summary.push({ label: recipe?.kind === 'foundation' ? 'Projected advantage over reference' : 'Projected improvement', value: highlights.gain });
@@ -68,6 +74,13 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
       const design = payload.modelDesign;
       summary.push({ label: 'Custom model', value: design.name }, { label: 'Architecture', value: `${design.family} · ${design.parameterMillions / 1000}B parameters · ${design.sparsityBps / 100}% sparse` },
         { label: 'Compute budget', value: `${formatUnits(design.computeBudgetCUw)} CUw` }, { label: 'Training balance', value: Object.entries(design.dataMix).filter(([, weight]) => weight > 0).map(([skill, weight]) => `${skill === 'longContext' ? 'Long context' : skill} ${weight}`).join(' · ') });
+      if (compression || design.curriculum.stages.some(stage => stage.kind === 'reinforce')) summary.push({ label: 'Training stages',
+        value: design.curriculum.stages.map(stage => `${stageName(stage.kind, design.mode)} ${stage.shareBps / 100}%`).join(' · ') });
+      if (design.curriculum.schedule !== 'even') summary.push({ label: 'Learning schedule', value: LEARNING_SCHEDULES[design.curriculum.schedule].name });
+      if (compression?.teacherModelId && compression.focus) summary.push({ label: 'Teacher model', value: modelName(compression.teacherModelId) },
+        { label: 'Teacher skill', value: DESIGN_SKILL_NAMES[compression.focus] });
+      if (forecast?.teacher) summary.push({ label: 'Teacher generation',
+        value: `${formatUnits(forecast.teacher.requiredWork)} serving CUw and ${formatUnits(forecast.teacher.residentMU)} MU before compression` });
       managementNotes.push('These weights set the relative training balance. Your prepared data and the paid compute determine the earned results; existing models do not change.');
     }
     if (payload.teacherModelId) summary.push({ label: 'Teacher model', value: modelName(payload.teacherModelId) });

@@ -20,7 +20,7 @@ import { DesignChoicesView, RunChecksView, TrainingValueView } from '../src/ui/t
 
 const noAction = () => undefined;
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-const stage = (kind: StudioStageSpec['kind'], shareBps: number, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus: null, strengthBps });
+const stage = (kind: StudioStageSpec['kind'], shareBps: number, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus: null, strengthBps, teacherModelId: null });
 const run = (patch: Partial<StudioRunSpec> = {}): StudioRunSpec => ({ ...DEFAULT_STUDIO_RUN, ...patch });
 const foundation = (patch: Partial<ModelDesignSpec> = {}): ModelDesignSpec => ({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Run draft', mode: 'foundation', ...patch });
 function button(html: string, label: string): string {
@@ -63,12 +63,12 @@ test('the stage editor offers red-team to every run and replay only when improvi
   assert.doesNotMatch(html, /Replay stage plan/);
   const adaptation = renderToStaticMarkup(<StagePlanEditor game={game} value={{ ...foundation(), mode: 'adaptation' }} advanced={false} onChange={noAction} />);
   assert.match(adaptation, /aria-label="Replay stage plan · Requires Staged training and Replay stages"/);
-  const replay = { ...foundation(), mode: 'adaptation' as const, curriculum: { version: 1 as const, stages: [stage('broad', 7000), stage('replay', 3000, 2500)] } };
+  const replay = { ...foundation(), mode: 'adaptation' as const, curriculum: { version: 1 as const, schedule: 'even' as const, stages: [stage('broad', 7000), stage('replay', 3000, 2500)] } };
   const rows = renderToStaticMarkup(<StagePlanEditor game={game} value={replay} advanced onChange={noAction} />);
   assert.match(text(rows), /2\. Replay/); assert.match(rows, /aria-valuetext="25% replay"/); assert.match(rows, /max="50" step="5"/);
   assert.match(text(rows), /Only 80% of this stage’s compute builds skills/);
   assert.match(button(rows, 'Replay stage plan'), /aria-pressed="true"/);
-  const red = renderToStaticMarkup(<StagePlanEditor game={game} value={foundation({ curriculum: { version: 1, stages: [stage('broad', 6500), stage('align', 2500), stage('red-team', 1000)] }, run: run({ checkpoints: 'stage-ends' }) })} advanced onChange={noAction} />);
+  const red = renderToStaticMarkup(<StagePlanEditor game={game} value={foundation({ curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 6500), stage('align', 2500), stage('red-team', 1000)] }, run: run({ checkpoints: 'stage-ends' }) })} advanced onChange={noAction} />);
   assert.match(text(red), /3\. Red-team .*10%/); assert.match(text(red), /unsafe answers fall by 40%/);
   assert.match(red, /aria-label="Every 10% · Requires Checkpoint automation"/, 'the stage editor offers the same checkpoint choices');
 });
@@ -87,7 +87,7 @@ test('the designer lists Enterprise documents and keeps the run layer in its own
 
 test('readouts: the stage strip shows unsafe answers for a red-team stage, choices name the run rows, value splits the work', () => {
   const game = prepared(), packetIds = [CONTENT.starterData.id];
-  const spec = withCaution(foundation({ curriculum: { version: 1, stages: [stage('broad', 6500), stage('align', 2500), stage('red-team', 1000)] }, run: run({ checkpoints: 'stage-ends' }) }), 3000);
+  const spec = withCaution(foundation({ curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 6500), stage('align', 2500), stage('red-team', 1000)] }, run: run({ checkpoints: 'stage-ends' }) }), 3000);
   const options = { baseModelId: CONTENT.seedModel.id, packetId: packetIds[0], packetIds, recipeId: 'custom-model-foundation', modelDesign: spec };
   const forecast = getStageForecast(game, game.playerCompanyId, options)!;
   assert.equal(forecast.stages[1].after.unsafeComplianceBps, 1200); assert.equal(forecast.stages[2].after.unsafeComplianceBps, 880, 'a two-thirds red-team stage: 12.0% to 8.8%');
@@ -109,7 +109,7 @@ test('readouts: the stage strip shows unsafe answers for a red-team stage, choic
 test('run checks name the workspace, warn about a rush and a red-team policy report, with a word beside every status', () => {
   const game = prepared();
   const checks = getTrainingRunChecks(game, game.playerCompanyId, { requiredMemory: 6 * U, feeCents: 0, preparationStaff: 0, fixedResult: false, varianceBps: 500,
-    design: foundation({ curriculum: { version: 1, stages: [stage('broad', 9000), stage('red-team', 1000)] }, run: run({ workspace: 'recompute', priority: 'rush', profile: 'ambitious' }) }) });
+    design: foundation({ curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 9000), stage('red-team', 1000)] }, run: run({ workspace: 'recompute', priority: 'rush', profile: 'ambitious' }) }) });
   assert.match(checks.find(item => item.id === 'memory')!.label, /with the recompute workspace/);
   assert.ok(checks.some(item => item.id === 'priority'));
   assert.equal(checks.find(item => item.id === 'red-team')!.status, 'warning');

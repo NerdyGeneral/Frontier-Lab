@@ -3,6 +3,8 @@ import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { DEFAULT_STUDIO_RUN } from '../src/content/training-studio-curriculum';
+import { STAGE_FOUR_RECIPES } from '../src/content/training-studio-recipes';
+import { LEARNING_SCHEDULES } from '../src/content/training-studio-schedule';
 import { RESOURCE_SCALE as U, type GameState } from '../src/contracts/types';
 import type { ModelDesignSpec } from '../src/contracts/model-design';
 import { STUDIO_TEMPLATES } from '../src/content/training-studio-templates';
@@ -15,6 +17,7 @@ import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
 import { applyStudioTemplate, describeDesignEdit } from '../src/ui/model-design-draft';
 import { CautionDial, ContextWindowChoices, NetworkShapeChoices, StagePlanEditor } from '../src/ui/studio-design-controls';
 import { StudioStageStrip, WhatChanged } from '../src/ui/studio-stage-strip';
+import { StudioCommandReview } from '../src/ui/studio-command-review';
 import { DesignChoicesView } from '../src/ui/training-insight-views';
 
 const noAction = () => undefined;
@@ -25,7 +28,8 @@ function button(html: string, label: string): string {
   assert.ok(found, 'Missing button: ' + label); return found;
 }
 const foundation = (patch: Partial<ModelDesignSpec> = {}): ModelDesignSpec => ({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Studio draft', mode: 'foundation', ...patch });
-const staged = (): ModelDesignSpec => withCaution(foundation({ curriculum: { version: 1, stages: [{ kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] },
+const researchName = (id: string) => CONTENT.research.find(item => item.id === id)!.name;
+const staged = (): ModelDesignSpec => withCaution(foundation({ curriculum: { version: 1, schedule: 'even', stages: [{ kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0, teacherModelId: null }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0, teacherModelId: null }] },
   run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } }), 3000);
 let preparedGame: GameState | null = null;
 /** A new lab whose starter dataset is prepared through ordinary commands. */
@@ -49,7 +53,7 @@ test('a new lab offers the three complete builds in the simple view, and a build
   assert.match(html, /<button[^>]*aria-pressed="true"[^>]*>Simple<\/button>/, 'the simple view is the default');
   assert.doesNotMatch(html, /Layers &amp; attention heads/, 'the network shape waits in the advanced view');
   assert.doesNotMatch(html, /aria-label="Stage settings"/);
-  assert.equal(starter.name, 'Studio draft'); assert.deepEqual(starter.curriculum.stages, [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0 }]);
+  assert.equal(starter.name, 'Studio draft'); assert.deepEqual(starter.curriculum.stages, [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0, teacherModelId: null }]);
   assert.equal(canonicalStateHash(game), before);
 });
 
@@ -77,7 +81,7 @@ test('the stage editor offers plans in the simple view and every share, focus an
   assert.match(simple, /aria-label="Align stage plan · Requires Staged training"/);
   assert.match(text(simple), /Research needed for more than one stage: Staged training/);
   assert.doesNotMatch(simple, /Stage settings/);
-  const specialise = foundation({ curriculum: { version: 1, stages: [{ kind: 'broad', shareBps: 5500, focus: null, strengthBps: 0 }, { kind: 'specialise', shareBps: 1500, focus: 'conversation', strengthBps: 5000 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } });
+  const specialise = foundation({ curriculum: { version: 1, schedule: 'even', stages: [{ kind: 'broad', shareBps: 5500, focus: null, strengthBps: 0, teacherModelId: null }, { kind: 'specialise', shareBps: 1500, focus: 'conversation', strengthBps: 5000, teacherModelId: null }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0, teacherModelId: null }] }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } });
   const advanced = renderToStaticMarkup(<StagePlanEditor game={game} value={specialise} advanced onChange={noAction} />);
   assert.match(advanced, /aria-label="Stage settings"/);
   assert.match(text(advanced), /1\. Broad training 55% · the rest of the budget/);
@@ -129,4 +133,65 @@ test('what changed names each edit and its effect with signs and words, and choi
   const choices = text(renderToStaticMarkup(<DesignChoicesView rows={rows} spec={spec} domains={['conversation', 'documents', 'coding', 'tools']} />));
   assert.match(choices, /Align stage: 30% of the budget/); assert.match(choices, /Caution: \+30% \(more careful\)/);
   assert.match(choices, /Confident errors −\d/);
+});
+
+test('new labs can see Stage 4 plans and learning schedules with their unlocks', () => {
+  const game = createInitialState(), before = canonicalStateHash(game);
+  const simple = renderToStaticMarkup(<StagePlanEditor game={game} value={foundation()} advanced={false} onChange={noAction} />);
+  for (const [label, research] of [['Reinforced', 'T7'], ['Distillation', 'T8'], ['Efficient', 'T14']]) {
+    assert.match(button(simple, `${label} stage plan · Requires`), /data-locked="true"/);
+    assert.ok(text(simple).includes(researchName(research)));
+  }
+  for (const schedule of Object.values(LEARNING_SCHEDULES)) {
+    const reason = schedule.researchId ? ` · Complete ${researchName(schedule.researchId)}` : '';
+    assert.ok(simple.includes(`>${schedule.name}${reason}</option>`));
+  }
+  assert.match(simple, /Learning schedule<select/);
+  assert.doesNotMatch(simple, /Add stage<select|Teacher model<select/);
+  const designs = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={foundation()} onChange={noAction} canAct showForecast={false} />);
+  assert.match(designs, /aria-label="Apply Tool agent build · [^"]+research unlocks needed"/);
+  for (const name of ['Edge model', 'High-volume chat']) assert.ok(STUDIO_TEMPLATES.find(template => template.name === name)?.design.curriculum.stages.some(item => item.kind === 'compress'));
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('advanced compression keeps the teacher and its locked skills visible with the reason', () => {
+  const game = createInitialState(), before = canonicalStateHash(game);
+  const stages = STAGE_FOUR_RECIPES.distillation.foundation.map(item => ({ ...item, focus: null, strengthBps: 0, teacherModelId: null }));
+  const spec = foundation({ curriculum: { version: 1, schedule: 'even', stages } });
+  const advanced = renderToStaticMarkup(<StagePlanEditor game={game} value={spec} advanced onChange={noAction} />);
+  assert.match(advanced, /Add stage<select/);
+  assert.match(advanced, /aria-label="Remove Distil and compress stage"/);
+  assert.match(advanced, /Teacher model<select/);
+  assert.match(advanced, /value="" selected="">No teacher/);
+  assert.ok(text(advanced).includes(researchName('R13')));
+  const withTeacher = foundation({ curriculum: { ...spec.curriculum, stages: [stages[0], { ...stages[1], focus: 'reasoning', teacherModelId: CONTENT.seedModel.id }] } });
+  const selected = renderToStaticMarkup(<StagePlanEditor game={game} value={withTeacher} advanced onChange={noAction} />);
+  assert.match(selected, /Teacher skill<select/);
+  assert.match(selected, /value="reasoning" disabled="" selected="">Reasoning/);
+  const review = text(renderToStaticMarkup(<StudioCommandReview game={game}
+    payload={{ kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'custom-model-foundation', modelDesign: withTeacher }}
+    label="Start training" stale={false} onRefresh={noAction} canRefresh={false} busy={false} />));
+  assert.match(review, /Training stages Broad training .*Distil and compress/);
+  assert.match(review, /Teacher model.*Teacher skill Reasoning/);
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('forecasts show compression resource tradeoffs and the learning schedule in existing readouts', () => {
+  const game = prepared(), packetIds = [CONTENT.starterData.id];
+  const stages = STAGE_FOUR_RECIPES.distillation.foundation.map(item => ({ ...item, focus: null, strengthBps: 0, teacherModelId: null }));
+  const spec = foundation({ curriculum: { version: 1, schedule: 'late', stages } });
+  const options = { baseModelId: CONTENT.seedModel.id, packetId: packetIds[0], packetIds, recipeId: 'custom-model-foundation', modelDesign: spec };
+  const forecast = getStageForecast(game, game.playerCompanyId, options)!;
+  const html = renderToStaticMarkup(<StudioStageStrip forecast={forecast} mode="foundation" />);
+  assert.match(html, /aria-label="Distil and compress: [^%]+% of the budget/);
+  assert.match(text(html), /After distil and compress · 0–100/);
+  assert.match(html, /<table/);
+
+  const rows = getDesignChoiceContributions(game, game.playerCompanyId, CONTENT.seedModel.id, packetIds, spec);
+  const compress = rows.find(row => row.id === 'stage-compress');
+  assert.ok(compress && compress.residentMUDelta < 0 && compress.servingCUwPer1000Delta < 0);
+  const choices = text(renderToStaticMarkup(<DesignChoicesView rows={rows} spec={spec} domains={forecast.domains} />));
+  assert.match(choices, /Distil and compress stage.*Serving −.*Model memory −/);
+  assert.match(choices, /Learning schedule: Late gains/);
+  assert.deepEqual(describeDesignEdit({ ...spec, curriculum: { ...spec.curriculum, schedule: 'even' } }, spec), ['Learning schedule Even → Late gains']);
 });

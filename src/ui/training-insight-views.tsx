@@ -14,6 +14,7 @@ import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { customizationOptionName } from './model-design-draft';
 import { aiSystemName } from './ai-system-designer';
 import { runProfile, runWorkspace } from '../content/training-studio-run';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { backboneDefinition } from '../modules/studio-architecture';
 import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
 
@@ -123,9 +124,12 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
               : row.id === 'stage-align' ? `Align stage: ${(stageRow('align')?.shareBps ?? 0) / 100}% of the budget`
                 : row.id === 'stage-red-team' ? `Red-team stage: ${(stageRow('red-team')?.shareBps ?? 0) / 100}% of the budget`
                   : row.id === 'stage-replay' ? `Replay stage: ${(stageRow('replay')?.shareBps ?? 0) / 100}% of the budget at ${(stageRow('replay')?.strengthBps ?? 0) / 100}% strength`
-                    : row.id === 'profile' ? `Risk profile: ${runProfile(spec.run.profile).name}`
-                      : row.id === 'workspace' ? `Workspace: ${runWorkspace(spec.run.workspace).name}`
-                          : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
+                    : row.id === 'stage-reinforce' ? `Reinforce stage: ${(stageRow('reinforce')?.shareBps ?? 0) / 100}% of the budget`
+                      : row.id === 'stage-compress' ? `Distil and compress stage: ${(stageRow('compress')?.shareBps ?? 0) / 100}% of the budget`
+                        : row.id === 'schedule' ? `Learning schedule: ${LEARNING_SCHEDULES[spec.curriculum.schedule].name}`
+                          : row.id === 'profile' ? `Risk profile: ${runProfile(spec.run.profile).name}`
+                            : row.id === 'workspace' ? `Workspace: ${runWorkspace(spec.run.workspace).name}`
+                              : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
   return <section className="tiv-view" aria-label="What each design choice changes">
     <p className="tiv-lead"><strong>{rows.length ? `${rows.length} design ${rows.length === 1 ? 'choice' : 'choices'} change this forecast` : 'Default design choices'}</strong></p>
     {rows.length ? <ul className="tiv-list">{rows.map(row => {
@@ -139,6 +143,7 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
         row.falseRefusalDelta ? `Unnecessary refusals ${signed(row.falseRefusalDelta)} points` : '',
         row.unsafeComplianceDelta ? `Unsafe answers ${signed(row.unsafeComplianceDelta)} points` : '',
         row.workDelta ? `Training work ${row.workDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(row.workDelta))} CUw` : '',
+        row.teacherWorkDelta ? `Teacher work ${row.teacherWorkDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(row.teacherWorkDelta))} serving CUw` : '',
         row.responseTimeDelta ? `Response time ${row.responseTimeDelta > 0 ? '+' : '−'}${Math.abs(row.responseTimeDelta) / 100}% (${row.responseTimeDelta > 0 ? 'slower' : 'faster'})` : '',
       ].filter(Boolean).join(' · ');
       const changes = changeList(row.deltaBps, domains);
@@ -253,7 +258,7 @@ export function TrainingRunProgressView({ game, runId, showBar = true }: { game:
   const status = progress.stage === 'complete' ? `Finished in Week ${progress.finishWeek}`
     : run.status === 'paused' ? 'Paused · completed work is kept'
       : progress.stage === 'design' ? `Architecture design: ${formatWorkPoints(progress.preparation.completed)} of ${formatWorkPoints(progress.preparation.required)} Research points`
-        : progress.stage === 'teacher' ? 'The teacher is generating examples before training starts'
+        : progress.stage === 'teacher' ? run.plan?.modelDesign ? 'The teacher is generating examples before the final stage' : 'The teacher is generating examples before training starts'
           : progress.weeksLeft === null ? 'No training work last week' : `About ${weeks(progress.weeksLeft)} left at last week’s pace · Week ${progress.finishWeek}`;
   return <section className="tiv-view tiv-run" aria-label="Training progress">
     <p className="tiv-lead"><strong>{score(progress.progressBps)}%</strong><span>{status}</span></p>

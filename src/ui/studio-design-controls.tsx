@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { LockKeyhole, Minus, Plus } from 'lucide-react';
 import type { GameState } from '../contracts/types';
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
@@ -8,12 +8,15 @@ import type { StudioStageSpec } from '../contracts/training-studio';
 import { CONTENT } from '../content/catalog';
 import { MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { CONTEXT_STEPS, HEAD_STEPS, LAYER_STEPS } from '../content/training-studio-architecture';
-import { CAUTION_RULES, REPLAY_STAGE_RULES, SPECIALISE_RULES, STAGE_KINDS } from '../content/training-studio-curriculum';
+import { CAUTION_RULES, REINFORCE_RULES, REPLAY_STAGE_RULES, SPECIALISE_RULES, STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
+import { STAGE_FOUR_RECIPES } from '../content/training-studio-recipes';
 import { BRANCH_RULES, CHECKPOINT_SCHEDULES, RUN_PRIORITIES, RUN_PROFILES, RUN_WORKSPACES, runPriority, runProfile, runWorkspace } from '../content/training-studio-run';
+import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { branchSource, branchesFrom, branchFeeShareBps, rushRejection } from '../modules/studio-run';
 import { branchDraft } from './model-design-draft';
 import { hasResearch } from '../modules/research';
 import { stageLearnWeight, stageName, topWeightedSkill } from '../modules/studio-curriculum';
+import { studioTeacherOptions } from '../modules/studio-teacher';
 import { withCaution, withContextK } from '../modules/studio-architecture';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { cautionText } from './training-insight-views';
@@ -24,7 +27,7 @@ import { cautionText } from './training-insight-views';
 
 const researchName = (id: string) => CONTENT.research.find(item => item.id === id)?.name ?? id;
 const known = (game: GameState, id: string | null | undefined) => !id || hasResearch(game, game.playerCompanyId, id);
-const stage = (kind: StudioStageSpec['kind'], shareBps: number, focus: DesignDomain | null = null, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus, strengthBps });
+const stage = (kind: StudioStageSpec['kind'], shareBps: number, focus: DesignDomain | null = null, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus, strengthBps, teacherModelId: null });
 
 /** Context window in steps. The legacy windows keep their names (Standard, Extended, Ultra). */
 export function ContextWindowChoices({ game, value, inherited = false, onChange }: { game: GameState; value: ModelDesignSpec; inherited?: boolean; onChange: (next: ModelDesignSpec) => void }) {
@@ -97,18 +100,58 @@ export function NetworkShapeChoices({ game, value, inherited = false, onChange }
   </div>;
 }
 
-type Recipe = 'one' | 'specialise' | 'align' | 'both' | 'red-team' | 'replay';
-function recipeStages(recipe: Recipe, focus: DesignDomain): StudioStageSpec[] {
-  return recipe === 'one' ? [stage('broad', 10000)] : recipe === 'specialise' ? [stage('broad', 7500), stage('specialise', 2500, focus, 5000)]
+type Recipe = 'one' | 'specialise' | 'align' | 'both' | 'red-team' | 'replay' | keyof typeof STAGE_FOUR_RECIPES | 'efficient';
+function recipeStages(recipe: Recipe, value: ModelDesignSpec): StudioStageSpec[] {
+  if (recipe === 'distillation' || recipe === 'reinforced') return STAGE_FOUR_RECIPES[recipe][value.mode].map(item => stage(item.kind, item.shareBps));
+  const focus = topWeightedSkill(value.dataMix);
+  return recipe === 'one' || recipe === 'efficient' ? [stage('broad', 10000)] : recipe === 'specialise' ? [stage('broad', 7500), stage('specialise', 2500, focus, 5000)]
     : recipe === 'align' ? [stage('broad', 7000), stage('align', 3000)] : recipe === 'red-team' ? [stage('broad', 6500), stage('align', 2500), stage('red-team', 1000)]
       : recipe === 'replay' ? [stage('broad', 7000), stage('replay', 3000, null, 2500)] : [stage('broad', 5500), stage('specialise', 1500, focus, 5000), stage('align', 3000)];
 }
-const RECIPE_KINDS: Readonly<Record<Recipe, string>> = { one: '', specialise: 'specialise', align: 'align', both: 'align,specialise', 'red-team': 'align,red-team', replay: 'replay' };
+const RECIPE_KINDS: Readonly<Record<Exclude<Recipe, 'efficient'>, string>> = { one: '', specialise: 'specialise', align: 'align', both: 'align,specialise', 'red-team': 'align,red-team', replay: 'replay', distillation: 'compress', reinforced: 'red-team,reinforce' };
 /** The recipe a stage plan matches by its kinds, or null for a plan edited beyond the recipes. */
-const recipeOf = (stages: readonly StudioStageSpec[]): Recipe | null => {
+const recipeOf = ({ stages, schedule }: ModelDesignSpec['curriculum']): Recipe | null => {
   const kinds = stages.map(item => item.kind).filter(kind => kind !== 'broad').sort().join();
-  return (Object.keys(RECIPE_KINDS) as Recipe[]).find(recipe => RECIPE_KINDS[recipe] === kinds) ?? null;
+  if (kinds === '' && schedule === 'efficient') return 'efficient';
+  return (Object.keys(RECIPE_KINDS) as (keyof typeof RECIPE_KINDS)[]).find(recipe => RECIPE_KINDS[recipe] === kinds) ?? null;
 };
+
+function LearningScheduleChoice({ game, value, onChange }: { game: GameState; value: ModelDesignSpec; onChange: (next: ModelDesignSpec) => void }) {
+  const id = useId(), selected = LEARNING_SCHEDULES[value.curriculum.schedule];
+  return <div>
+    <label className="model-design-detail-choice" htmlFor={`${id}-schedule`}>Learning schedule<select id={`${id}-schedule`} value={selected.id}
+      aria-describedby={`${id}-schedule-help`} onChange={event => onChange({ ...value, curriculum: { ...value.curriculum, schedule: event.target.value as ModelDesignSpec['curriculum']['schedule'] } })}>
+      {Object.values(LEARNING_SCHEDULES).map(item => <option key={item.id} value={item.id}>{item.name}{item.researchId && !known(game, item.researchId) ? ` · Complete ${researchName(item.researchId)}` : ''}</option>)}
+    </select></label>
+    <p id={`${id}-schedule-help`} className="model-design-help">{selected.description} {selected.researchId && !known(game, selected.researchId) && `Complete ${researchName(selected.researchId)} to start a run with this schedule.`}</p>
+  </div>;
+}
+
+function CompressionTeacherChoices({ game, item, onChange }: { game: GameState; item: StudioStageSpec; onChange: (next: StudioStageSpec) => void }) {
+  const id = useId();
+  const options = useMemo(() => studioTeacherOptions(game, game.playerCompanyId, CONTENT), [game]);
+  const selected = options.find(teacher => teacher.id === item.teacherModelId);
+  const research = known(game, 'R13');
+  function chooseTeacher(teacherId: string) {
+    const teacher = options.find(option => option.id === teacherId);
+    const skill = teacher?.skills.find(option => option.domain === item.focus && !option.reason) ?? teacher?.skills.find(option => !option.reason);
+    onChange({ ...item, teacherModelId: teacher?.id ?? null, focus: skill?.domain ?? null });
+  }
+  return <div className="studio-stage-fields studio-compression-teacher">
+    <label htmlFor={`${id}-teacher`}>Teacher model<select id={`${id}-teacher`} value={item.teacherModelId ?? ''} onChange={event => chooseTeacher(event.target.value)} aria-describedby={`${id}-teacher-help`}>
+      <option value="">No teacher</option>
+      {item.teacherModelId && !selected && <option value={item.teacherModelId} disabled>Unavailable model</option>}
+      {options.map(teacher => <option key={teacher.id} value={teacher.id} disabled={!research || !!teacher.reason}>{teacher.name}{teacher.reason ? ` · ${teacher.reason}` : ''}</option>)}
+    </select></label>
+    {selected && <label htmlFor={`${id}-teacher-skill`}>Teacher skill<select id={`${id}-teacher-skill`} value={item.focus ?? ''} onChange={event => onChange({ ...item, focus: event.target.value as DesignDomain })}>
+      {!item.focus && <option value="" disabled>Choose a skill</option>}
+      {selected.skills.map(skill => <option key={skill.domain} value={skill.domain} disabled={!!skill.reason}>{DESIGN_SKILL_NAMES[skill.domain]} · {skill.reason ?? skill.scoreBps / 100}</option>)}
+    </select></label>}
+    <p id={`${id}-teacher-help`} className="model-design-help">{!research ? `Complete ${researchName('R13')} to use a teacher.` : selected?.reason ?? (options.some(teacher => !teacher.reason)
+      ? 'A teacher uses serving compute just before compression and can improve the chosen skill.'
+      : 'Evaluate one of your models whose weights you can redistribute to use it as a teacher.')}</p>
+  </div>;
+}
 
 /** When the run saves model versions: at 50% and the end, at every stage end, or every 10%. */
 export function CheckpointChoices({ game, value, onChange }: { game: GameState; value: ModelDesignSpec; onChange: (next: ModelDesignSpec) => void }) {
@@ -128,7 +171,7 @@ export function CheckpointChoices({ game, value, onChange }: { game: GameState; 
 export function StagePlanEditor({ game, value, advanced, onChange }: { game: GameState; value: ModelDesignSpec; advanced: boolean; onChange: (next: ModelDesignSpec) => void }) {
   const id = useId(), stages = value.curriculum.stages, staged = known(game, 'T1');
   const weighted = (Object.keys(value.dataMix) as DesignDomain[]).filter(domain => value.dataMix[domain] > 0);
-  const setStages = (next: StudioStageSpec[]) => onChange({ ...value, curriculum: { version: 1, stages: next },
+  const setStages = (next: StudioStageSpec[], schedule = value.curriculum.schedule) => onChange({ ...value, curriculum: { ...value.curriculum, stages: next, schedule },
     run: next.length === 1 && value.run.checkpoints === 'stage-ends' ? { ...value.run, checkpoints: 'midpoint' } : value.run.checkpoints === 'midpoint' && stages.length === 1 && next.length > 1 ? { ...value.run, checkpoints: 'stage-ends' } : value.run });
   const recipes: readonly { id: Recipe; name: string; note: string; research: string }[] = [
     { id: 'one', name: 'One stage', note: `${stageName('broad', value.mode)} only`, research: '' },
@@ -137,8 +180,20 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
     { id: 'both', name: 'Specialize and align', note: 'Three stages', research: 'T1' },
     { id: 'red-team', name: 'Align and red-team', note: 'Fewer unsafe answers', research: 'T10' },
     ...(value.mode === 'adaptation' ? [{ id: 'replay' as const, name: 'Replay', note: 'Keep old skills', research: 'T9' }] : []),
+    { id: 'distillation', name: 'Distillation', note: 'Smaller, cheaper model', research: 'T8' },
+    { id: 'reinforced', name: 'Reinforced', note: 'Reward completed tasks and red-team', research: 'T7' },
+    { id: 'efficient', name: 'Efficient', note: 'More learning from the budget', research: 'T14' },
   ];
-  const current = recipeOf(stages);
+  const current = recipeOf(value.curriculum);
+  const availableStages = STAGE_KINDS.filter(kind => kind.id !== 'broad' && kind.modes.includes(value.mode) && !stages.some(item => item.kind === kind.id));
+  const addStage = (kind: typeof STAGE_KINDS[number]) => {
+    const next = [{ ...stages[0], shareBps: stages[0].shareBps - kind.minShareBps }, ...stages.slice(1)];
+    const compress = next.findIndex(item => item.kind === 'compress');
+    const initial = recipeStages(kind.id === 'specialise' || kind.id === 'replay' ? kind.id : 'one', value).find(item => item.kind === kind.id);
+    next.splice(compress < 0 ? next.length : compress, 0, stage(kind.id, kind.minShareBps, initial?.focus, initial?.strengthBps));
+    setStages(next);
+  };
+  const removeStage = (item: StudioStageSpec) => setStages([{ ...stages[0], shareBps: stages[0].shareBps + item.shareBps }, ...stages.slice(1).filter(other => other !== item)]);
   const share = (index: number, delta: number) => {
     const next = stages.map(item => ({ ...item })), kind = STAGE_KINDS.find(item => item.id === next[index].kind)!;
     const target = Math.max(kind.minShareBps, Math.min(kind.maxShareBps, next[index].shareBps + delta)), moved = target - next[index].shareBps;
@@ -149,10 +204,14 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
     <h5 id={`${id}-title`} className="visually-hidden">Training stages</h5>
     <div className="model-customization-options studio-recipes" role="group" aria-label="Training stage plans">
       {recipes.map(recipe => {
-        const missing = [...(recipe.id !== 'one' ? ['T1'] : []), ...(recipe.research && recipe.research !== 'T1' ? [recipe.research] : [])].filter(item => !known(game, item)), locked = missing.length > 0;
+        const candidate = recipeStages(recipe.id, value);
+        const missing = [...new Set([...(candidate.length > 1 ? ['T1'] : []), recipe.research,
+          ...candidate.map(item => STAGE_KINDS.find(kind => kind.id === item.kind)?.researchId ?? '')])].filter(item => !known(game, item)), locked = missing.length > 0;
+        const added = recipe.id === 'distillation' || recipe.id === 'reinforced' || recipe.id === 'efficient';
+        const schedule = recipe.id === 'efficient' ? 'efficient' : recipe.id === 'one' && current === 'efficient' ? 'even' : value.curriculum.schedule;
         return <button key={recipe.id} type="button" aria-pressed={current === recipe.id} data-locked={locked}
-          aria-label={recipe.name + ' stage plan' + (locked ? ' · Requires ' + missing.map(researchName).join(' and ') : '')} onClick={() => setStages(recipeStages(recipe.id, topWeightedSkill(value.dataMix)))}>
-          <span>{recipe.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span><small>{locked ? 'Research needed' : recipe.note}</small>
+          aria-label={recipe.name + ' stage plan' + (locked ? ' · Requires ' + missing.map(researchName).join(' and ') : '')} onClick={() => setStages(candidate, schedule)}>
+          <span>{recipe.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span><small>{locked ? added ? `Complete ${missing.map(researchName).join(' and ')}` : 'Research needed' : recipe.note}</small>
         </button>;
       })}
     </div>
@@ -164,7 +223,7 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
         <div className="studio-stage-row-head"><strong>{index + 1}. {stageName(item.kind, value.mode)}</strong>
           {index > 0 ? <span className="studio-stepper"><button type="button" aria-label={'Five points less for ' + kind.name} onClick={() => share(index, -500)} disabled={item.shareBps <= kind.minShareBps}><Minus size={14} aria-hidden="true" /></button>
             <output aria-live="polite">{item.shareBps / 100}%</output>
-            <button type="button" aria-label={'Five points more for ' + kind.name} onClick={() => share(index, 500)} disabled={item.shareBps >= kind.maxShareBps}><Plus size={14} aria-hidden="true" /></button></span>
+            <button type="button" aria-label={'Five points more for ' + kind.name} onClick={() => share(index, 500)} disabled={item.shareBps >= kind.maxShareBps || stages[0].shareBps <= STAGE_RULES.minShareBps}><Plus size={14} aria-hidden="true" /></button></span>
             : <span>{item.shareBps / 100}% · the rest of the budget</span>}</div>
         {item.kind === 'specialise' && <div className="studio-stage-fields">
           <label htmlFor={`${id}-focus`}>Focus skill<select id={`${id}-focus`} value={item.focus ?? ''} onChange={event => setStages(stages.map(other => other === item ? { ...other, focus: event.target.value as DesignDomain } : other))}>
@@ -182,9 +241,23 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
               onChange={event => setStages(stages.map(other => other === item ? { ...other, strengthBps: Math.round(event.target.valueAsNumber / 5) * 500 } : other))} /></label>
           <p className="model-design-help">At 25% a falling skill loses an eighth of the gap instead of a quarter; at 50% it keeps its score. Only {stageLearnWeight(item) / 100}% of this stage’s compute builds skills. Needs a paid Expanded capabilities report on the starting model.</p>
         </div>}
+        {item.kind === 'reinforce' && <p className="model-design-help">{kind.description} Prepare reasoning or tool-use examples with a positive training weight for that skill, along with {REINFORCE_RULES.requiredBehaviorUnits} reviewed behavior cases.</p>}
+        {item.kind === 'compress' && <><p className="model-design-help">{kind.description}</p><CompressionTeacherChoices game={game} item={item}
+          onChange={next => setStages(stages.map(other => other === item ? next : other))} /></>}
+        {index > 0 && <div className="model-design-draft-tools"><button type="button" aria-label={`Remove ${kind.name} stage`} onClick={() => removeStage(item)}>Remove stage</button></div>}
       </li>;
     })}</ol>}
+    {advanced && <label className="model-design-detail-choice" htmlFor={`${id}-add-stage`}>Add stage<select id={`${id}-add-stage`} value="" onChange={event => {
+      const kind = availableStages.find(option => option.id === event.target.value); if (kind) addStage(kind);
+    }}>
+      <option value="">{stages.length >= STAGE_RULES.maxStages ? 'Maximum stages reached' : 'Choose a stage'}</option>
+      {availableStages.map(kind => {
+        const missing = [!staged ? 'T1' : null, known(game, kind.researchId) ? null : kind.researchId].filter((item): item is string => !!item);
+        return <option key={kind.id} value={kind.id} disabled={stages.length >= STAGE_RULES.maxStages || stages[0].shareBps < STAGE_RULES.minShareBps + kind.minShareBps}>{kind.name}{missing.length ? ` · Complete ${[...new Set(missing)].map(researchName).join(' and ')}` : ''}</option>;
+      })}
+    </select></label>}
     {advanced && stages.length > 1 && <CheckpointChoices game={game} value={value} onChange={onChange} />}
+    <LearningScheduleChoice game={game} value={value} onChange={onChange} />
   </div>;
 }
 

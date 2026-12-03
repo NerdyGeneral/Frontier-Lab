@@ -11,10 +11,10 @@ import { TrainingTaskViews } from './training-task-views';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { useStudioTaskActions } from './studio-interaction-context';
 import { TrainingRunProgressView } from './training-insight-views';
+import { DESIGN_SKILL_NAMES } from './model-design-insights';
 
 type QueueView = 'active' | 'completed' | 'checkpoints';
 const PAGE_SIZE = 4;
-const LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 
 export function TrainingWorkQueue({ game, view, canAct, onQueue }: PanelProps) {
   const id = useId(), actions = useStudioTaskActions();
@@ -65,7 +65,7 @@ export function TrainingWorkQueue({ game, view, canAct, onQueue }: PanelProps) {
                     <Metric label="Effective work">{formatUnits(run.completedWork)} / {formatUnits(run.requiredWork)} CUw</Metric>
                     <Metric label="Physical work consumed">{formatUnits(run.physicalWork)} CUw</Metric><Metric label="Saved checkpoint">{formatUnits(run.checkpointWork)} CUw</Metric>
                     {run.plan?.deduplication && <><Metric label="Update budget before cleanup">{formatUnits(run.plan.deduplication.originalWorkCUw)} CUw</Metric><Metric label="Update work saved by cleanup">{formatUnits(run.plan.deduplication.savedWorkCUw)} CUw</Metric></>}
-                    {run.plan?.teacher && <><Metric label="Teacher generation">{formatUnits(run.teacherWorkCompleted ?? 0)} / {formatUnits(run.plan.teacher.requiredWork)} serving CUw</Metric><Metric label="Teacher physical work">{formatUnits(run.teacherPhysicalWork ?? 0)} CUw</Metric><Metric label="Transfer domain">{LABELS[run.plan.teacher.domain]}</Metric></>}
+                    {run.plan?.teacher && <><Metric label="Teacher generation">{formatUnits(run.teacherWorkCompleted ?? 0)} / {formatUnits(run.plan.teacher.requiredWork)} serving CUw</Metric><Metric label="Teacher physical work">{formatUnits(run.teacherPhysicalWork ?? 0)} CUw</Metric><Metric label="Transfer domain">{DESIGN_SKILL_NAMES[run.plan.teacher.domain]}</Metric></>}
                   </Metrics><p className="small-note">Pausing keeps completed progress. Physical GPU use is tracked separately from effective training work.</p></> },
                   ...(run.plan?.replay ? [{ id: 'replay', label: 'Replay plan', content: <ReplayReceiptDetails replay={run.plan.replay} title="Saved replay plan" embedded /> }] : []),
                   ...(run.plan?.curriculum ? [{ id: 'curriculum', label: 'Curriculum', content: <TrainingCurriculumDetails curriculum={run.plan.curriculum} title="Saved curriculum plan" embedded /> }] : []),
