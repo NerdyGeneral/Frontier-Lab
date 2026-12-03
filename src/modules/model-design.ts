@@ -227,8 +227,14 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const foundationMemory = Math.ceil(sizeB / 2 * U * (1 + sparse * 0.25));
   const customizedMemory = effects ? mulDiv(foundationMemory, effects.residentMemoryBps, 10000, 'ceil') : foundationMemory;
   const inheritedCompression = spec.mode === 'adaptation' ? base?.modelDesign?.studio.compression : null;
-  const uncompressedResidentMU = spec.mode === 'adaptation' && base ? inheritedCompression?.uncompressedResidentMU ?? base.residentMU : systemEffects ? mulDiv(customizedMemory, systemEffects.residentMemoryBps, 10000, 'ceil') : customizedMemory;
-  const startingResidentMU = spec.mode === 'adaptation' && base ? base.residentMU : uncompressedResidentMU;
+  const foundationResidentMU = systemEffects ? mulDiv(customizedMemory, systemEffects.residentMemoryBps, 10000, 'ceil') : customizedMemory;
+  const startingResidentMU = spec.mode === 'adaptation' && base ? base.residentMU : foundationResidentMU;
+  // An ordinary adapter can keep the inherited design while adding its own resident memory.
+  const uncompressedResidentMU = inheritedCompression
+    ? mulDiv(inheritedCompression.uncompressedResidentMU, inheritedCompression.endMemoryBps, 10000, 'ceil') === startingResidentMU
+      ? inheritedCompression.uncompressedResidentMU
+      : mulDiv(startingResidentMU, 10000, inheritedCompression.endMemoryBps)
+    : startingResidentMU;
   const customizedWorkspace = mulDiv(startingResidentMU * (spec.mode === 'foundation' ? 3 : 2), effects?.workspaceMemoryBps ?? 10000, 10000, 'ceil');
   const requiredMemory = studioRunMemory(systemEffects ? mulDiv(customizedWorkspace, systemEffects.workspaceMemoryBps, 10000, 'ceil') : customizedWorkspace, runReceipt);
   const workCUw = studioRunWork(spec.computeBudgetCUw, runReceipt);

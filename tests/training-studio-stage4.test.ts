@@ -80,6 +80,17 @@ test('an improvement keeps its starting compression and cannot multiply the same
   }
 });
 
+test('continued training keeps extra resident memory carried by an adapter after compression', () => {
+  const spec = design([stage('broad', 8000), stage('compress', 2000)]);
+  const original = forecast(spec);
+  const model = getAISystemForecastModel(spec, original);
+  const withAdapter = { ...model, companyId: owner, residentMU: model.residentMU + U };
+  const next = structuredClone(state);
+  next.slices.models.versions[model.id] = withAdapter;
+  const improved = getModelDesignForecast(next, owner, model.id, [], getModelDesignForBase(withAdapter));
+  assert.equal(improved.residentMU, withAdapter.residentMU);
+});
+
 test('the Tool agent curriculum and the two small compressed templates expose their authored tradeoffs', () => {
   const template = (id: string) => STUDIO_TEMPLATES.find(value => value.id === id)!.design;
   assert.deepEqual(template('tool-agent').curriculum.stages.map(item => item.kind), ['broad', 'reinforce', 'red-team', 'align']);
