@@ -333,7 +333,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       else if (target < fleet.cloudCU) propose({ kind: 'set_cloud_capacity', cu: target }, 'Released idle cloud capacity to reduce ongoing costs.');
     }
     if (!action && live && campaign.kind === 'enterprise-service' && campaign.status !== 'protecting-cash')
-      proposeRivalNorthlineStep(state, rival, productDemand(state, live, ctx.content, ctx.week).model, ctx.content, propose);
+      proposeRivalNorthlineStep(state, rival, productDemand(state, live, ctx.content, ctx.week).model, ctx.content, financial, propose);
     if (!action && campaign.status === 'pursuing' && live) {
       const demand = productDemand(state, live, ctx.content, ctx.week), usage = state.slices.products.lastUsage[live.id];
       if (campaign.kind === 'value-expansion') {

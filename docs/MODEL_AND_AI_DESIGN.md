@@ -2139,6 +2139,8 @@ the new backbone with independent checking and a Truth and verification charter.
 - **Rival designs and releases.** Swift prefers High-volume chat or Edge model with their
   compression stages. Harbor prefers Enterprise documents and can use already audited and probed
   models to earn the Northline conduct premium. Atlas prefers the Balanced Frontier generalist.
+  Harbor can take Northline’s standard rate on its already released starting model when it needs
+  to preserve cash. New enterprise releases need their own Character audit and probe.
   A company can still fund the smaller operating designs needed to establish service while it works
   towards a more advanced template. Swift or Harbor can pay for a compact long-context testbed and
   its Advanced report to unlock T2. Ordinary research, evidence, licensing, policy and compute
