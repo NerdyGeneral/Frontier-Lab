@@ -2,6 +2,9 @@ import { DESIGN_RESEARCH_IDS } from './model-designs';
 import { CUSTOMIZATION_RESEARCH_IDS } from './model-customization-research';
 import { AI_SYSTEM_RESEARCH_IDS } from './ai-systems';
 import { STUDIO_RESEARCH_IDS } from './training-studio-research';
+import { AUTOMATIONS, AUTOMATION_IDS, DIMENSION_RULES, OUTPUT_CURVE, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_IDS } from './slots';
+import { EVALUATION_SUITES } from './wave2-lab';
+import { SYSTEM_RULES } from './wave4-research';
 import type { GameContent } from '../contracts/types';
 
 type RecordValue = Record<string, unknown>;
@@ -419,6 +422,83 @@ export function validateContent(content: GameContent): string[] {
   }
   const unreachable = researchIds.filter(researchId => !reachable.has(researchId));
   if (unreachable.length) fail('research', `unreachable prerequisites or role unlocks: ${unreachable.join(', ')}`);
+
+  const suiteIds = EVALUATION_SUITES.map(suite => suite.id);
+  for (const dimension of SLOT_DIMENSIONS) {
+    const rule = DIMENSION_RULES[dimension], path = `slotDimensions.${dimension}`;
+    text(rule.label, `${path}.label`, 80);
+    score(rule.unprovenCapBps, `${path}.unprovenCapBps`);
+    if (rule.evidenceSuite !== null) enumValue(rule.evidenceSuite, ['capability', ...suiteIds], `${path}.evidenceSuite`);
+  }
+  includesAll(Object.keys(SLOT_DEFINITIONS), SLOT_IDS, 'slots');
+  for (const [key, slot] of Object.entries(SLOT_DEFINITIONS)) {
+    const path = `slots.${key}`;
+    enumValue(slot.id, SLOT_IDS, `${path}.id`);
+    if (slot.id !== key) fail(`${path}.id`, 'must match its catalog key');
+    text(slot.name, `${path}.name`, 80);
+    text(slot.description, `${path}.description`);
+    enumValue(slot.scope, ['company', 'fab', 'site', 'region-commodity'], `${path}.scope`);
+    if (typeof slot.operating !== 'boolean') fail(`${path}.operating`, 'must be a boolean');
+    enumValue(slot.unit, ['research-staff', 'data-staff', 'accounts', 'exchanges', 'effect'], `${path}.unit`);
+    enumValue(slot.baselineRole, staffIds, `${path}.baselineRole`);
+    enumValue(slot.oversightRole, staffIds, `${path}.oversightRole`);
+    const weights = Object.entries(slot.weights);
+    for (const [dimension, weight] of weights) {
+      enumValue(dimension, SLOT_DIMENSIONS, `${path}.weights.${dimension}`);
+      integer(weight, `${path}.weights.${dimension}`, 1);
+    }
+    if (weights.reduce((total, [, weight]) => total + weight, 0) !== 100) fail(`${path}.weights`, 'must total 100');
+    for (const researchId of slot.requires.research) {
+      if (!researchMap.has(researchId)) fail(`${path}.requires.research`, `unknown research ${researchId}`);
+    }
+    if (slot.requires.installStep !== null) {
+      enumValue(slot.requires.installStep, Object.keys(SYSTEM_RULES), `${path}.requires.installStep`);
+    }
+    for (const [index, gate] of slot.requires.evidence.entries()) {
+      const gatePath = `${path}.requires.evidence[${index}]`;
+      enumValue(gate.kind, ['suite', 'sandbox', 'certification'], `${gatePath}.kind`);
+      if (gate.kind === 'suite') enumValue(gate.suiteId, suiteIds, `${gatePath}.suiteId`);
+      if (gate.kind === 'sandbox') id(gate.environmentId, `${gatePath}.environmentId`);
+      if (gate.kind === 'certification') integer(gate.minimumLevel, `${gatePath}.minimumLevel`, 1);
+    }
+    score(slot.safetySensitivityBps, `${path}.safetySensitivityBps`);
+    score(slot.demandCapBps, `${path}.demandCapBps`);
+    if (integer(slot.parityUnitsPerCUw, `${path}.parityUnitsPerCUw`, 1) && slot.parityUnitsPerCUw * OUTPUT_CURVE[0][1] < 10000) {
+      fail(`${path}.parityUnitsPerCUw`, 'the lowest fit must produce at least one unit per CU-week');
+    }
+    integer(slot.priority, `${path}.priority`);
+    const { minCU, defaultCU, maxCU, stepCU } = slot.scale;
+    for (const [scaleKey, value] of Object.entries(slot.scale)) integer(value, `${path}.scale.${scaleKey}`, 1);
+    if (!(minCU <= defaultCU && defaultCU <= maxCU) || (defaultCU - minCU) % stepCU || (maxCU - minCU) % stepCU) {
+      fail(`${path}.scale`, 'default and maximum must follow the step size starting at the minimum');
+    }
+    enumValue(slot.riskOutcome, ['fault', 'incident'], `${path}.riskOutcome`);
+    integer(slot.faultsPerCUwAtFullRiskMicro, `${path}.faultsPerCUwAtFullRiskMicro`, slot.riskOutcome === 'fault' ? 1 : 0);
+    enumValue(slot.logs.domain, ['conversation', 'documents', 'coding', 'tools'], `${path}.logs.domain`);
+    integer(slot.logs.unitsPerCUw, `${path}.logs.unitsPerCUw`, 1);
+    if (new Set(slot.automates).size !== slot.automates.length) fail(`${path}.automates`, 'cannot repeat an automation');
+    for (const automation of slot.automates) {
+      if (AUTOMATIONS[automation]?.slotId !== slot.id) fail(`${path}.automates`, `invalid automation ${automation} for this slot`);
+    }
+  }
+  includesAll(Object.keys(AUTOMATIONS), AUTOMATION_IDS, 'slotAutomations');
+  for (const [key, automation] of Object.entries(AUTOMATIONS)) {
+    const path = `slotAutomations.${key}`;
+    if (automation.id !== key || !SLOT_DEFINITIONS[automation.slotId]?.automates.includes(automation.id)) {
+      fail(path, 'must have a matching catalog key and a slot that lists this automation');
+    }
+    score(automation.minPlanningBps, `${path}.minPlanningBps`);
+    if (typeof automation.allowedInCrisis !== 'boolean') fail(`${path}.allowedInCrisis`, 'must be a boolean');
+  }
+  if (OUTPUT_CURVE[0]?.[0] !== 0 || OUTPUT_CURVE.at(-1)?.[0] !== 10000) {
+    fail('slotOutputCurve', 'must cover fit from 0 to 10000');
+  }
+  for (const [index, [fit, output]] of OUTPUT_CURVE.entries()) {
+    score(fit, `slotOutputCurve[${index}].fit`);
+    integer(output, `slotOutputCurve[${index}].output`, 1);
+    const previous = OUTPUT_CURVE[index - 1];
+    if (previous && (fit <= previous[0] || output < previous[1])) fail(`slotOutputCurve[${index}]`, 'fit must increase and output cannot fall');
+  }
 
   // The roadmap lists consecutive waves from 0; the last is current and the others complete.
   const roadmap = array(root.roadmap, 'roadmap');
