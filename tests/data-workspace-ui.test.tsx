@@ -202,8 +202,18 @@ test('observers can inspect without actions; unaffordable purchases preserve exa
   for (const [button] of html.matchAll(/<button\b[^>]*data-studio-review="[^"]+"[^>]*>/g)) assert.match(button, /disabled=""/);
   for (const [button] of html.matchAll(/<button\b[^>]*role="tab"[^>]*>/g)) assert.doesNotMatch(button, /disabled=""/);
   const quote = getUiCommandPreview(game, { kind: 'buy_data', catalogId: DATA_CATALOG[0].id }, CONTENT); assert.equal(quote.accepted, false); assert.ok(html.includes(quote.reason!.message));
-  const ui = retainedData(game), body = ui.render(), tabs = child(body, 'WorkspaceTabs'), first = elements(tabs).find(item => item.type === 'button')!, focused: number[] = [];
-  invoke(first.props.onKeyDown, { key: 'End', preventDefault() {}, currentTarget: { parentElement: { querySelectorAll: () => [0, 1].map(index => ({ focus: () => focused.push(index) })) } } });
-  assert.deepEqual(focused, [1]); assert.ok(elements(ui.render()).some(item => name(item) === 'SelectedCatalogItem'));
+  const ui = retainedData(game), tabs = child(ui.render(), 'WorkspaceTabs');
+  const buttons = elements(tabs).filter(item => item.props.role === 'tab');
+  const [library, catalog, slot] = buttons;
+  assert.deepEqual(buttons.map(button => button.props.id), ['data-workspace-tab-library', 'data-workspace-tab-catalog', 'data-workspace-tab-slot']);
+  const focused: unknown[] = [];
+  const press = (button: Element, key: string) => invoke(button.props.onKeyDown, {
+    key, preventDefault() {}, currentTarget: { parentElement: { querySelectorAll: () => buttons.map(tab => ({ focus: () => focused.push(tab.props.id) })) } },
+  });
+  press(library, 'ArrowRight');
+  assert.ok(elements(ui.render()).some(item => name(item) === 'SelectedCatalogItem'));
+  press(catalog, 'End');
+  assert.equal(find(ui.render(), item => item.props.id === slot.props['aria-controls']).props.hidden, false);
+  assert.deepEqual(focused, [catalog.props.id, slot.props.id]);
   assert.equal(canonicalStateHash(game), before);
 });
