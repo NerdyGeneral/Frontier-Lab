@@ -1,3 +1,5 @@
+import { studioCharterTrainingOutcome } from '../modules/studio-charter-training';
+import { studioBehaviorOutcome } from '../modules/studio-curriculum';
 import { isAISystemsResearch, isModelCustomizationResearch } from './research-scopes';
 import { AI_SYSTEM_RESEARCH_IDS } from '../content/ai-systems';
 import { isWorkloadEvaluationSuite } from '../modules/workload-evaluation';
@@ -22,6 +24,7 @@ import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { POLICY_DATA_ID, POLICY_RESEARCH_IDS } from '../content/wave11-policy';
 import { policyEvidenceFromPackets } from '../modules/policy-training';
 import { assertWave11PolicyHoldouts } from './wave11-policy-validation';
+import { assertStudioCharacterState } from './studio-character-validation';
 import { assertTrainingReplay } from './wave15-replay-validation';
 import { assertTrainingCurriculum } from './wave17-curriculum-validation';
 import { trainingEvidenceFingerprint } from '../modules/replay-curriculum';
@@ -42,10 +45,10 @@ const STAFF_ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastruc
 const MAX_REPORT_CASES = 1000;
 const dataCatalogIds: ReadonlySet<string> = new Set(DATA_CATALOG.map(item => item.id));
 /** A saved policy trait: hard bounds, not today's lineage targets. */
-function policyBounds(value: ModelPolicy | undefined): boolean {
+function policyBounds(value: ModelPolicy | undefined, withCharter: boolean): boolean {
   return !!value && typeof value === 'object' && !Array.isArray(value) && typeof value.protocol === 'string' && value.protocol.length > 0 && value.protocol.length <= 160
     && Number.isSafeInteger(value.baselineUnsafeComplianceBps) && Number.isSafeInteger(value.currentUnsafeComplianceBps)
-    && value.currentUnsafeComplianceBps >= 0 && value.currentUnsafeComplianceBps <= value.baselineUnsafeComplianceBps && value.baselineUnsafeComplianceBps <= 10000;
+    && value.currentUnsafeComplianceBps >= 0 && value.currentUnsafeComplianceBps <= (withCharter ? 10000 : value.baselineUnsafeComplianceBps) && value.baselineUnsafeComplianceBps <= 10000;
 }
 /** A saved planner trait: hard bounds, not today's curriculum targets. */
 function plannerBounds(value: unknown): boolean {
@@ -302,7 +305,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
   for (const model of Object.values(models.versions)) {
     if (model.behavior) behavior(model.behavior); if (model.foundationAnchor) scores(model.foundationAnchor);
     if (model.policy !== undefined) {
-      check(policyBounds(model.policy), 'Model policy is outside its bounds.');
+      check(policyBounds(model.policy, !!model.modelDesign?.studio.charterTerms), 'Model policy is outside its bounds.');
       check(model.trainingRunId || model.runtimeVariant, 'An untrained model acquired policy learning.');
       if (model.runtimeVariant) check(same(model.policy, models.versions[model.runtimeVariant.sourceModelId]?.policy), 'A deployment variant changed its source policy.');
     }
@@ -325,7 +328,11 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     assertTrainedModelBounds(model, run, plan, work);
     check(!!model.planner === !!plan.planner && (plan.kind === 'planning' ? model.planner!.baselineRepeatBps === plan.planner!.baselineRepeatBps
       && model.planner!.currentRepeatBps >= plan.planner!.currentRepeatBps : same(model.planner ?? null, plan.planner ?? null)), 'Model planning trait differs from its frozen plan.');
-    check(plan.kind === 'policy' ? !!model.policy === !!plan.policy && (!model.policy || (model.policy.baselineUnsafeComplianceBps === plan.policy!.baselineUnsafeComplianceBps
+    const studio = plan.modelDesign?.studio;
+    if (studio?.charterTerms) {
+      const policy = studioBehaviorOutcome(studio.stages, plan.behaviorTarget, plan.inheritedPolicy, work)?.policy ?? plan.inheritedPolicy;
+      check(same(model.policy ?? null, studioCharterTrainingOutcome(studio, plan.behaviorTarget, policy, work).policy ?? null), 'Model policy differs from its frozen charter and stages.');
+    } else check(plan.kind === 'policy' ? !!model.policy === !!plan.policy && (!model.policy || (model.policy.baselineUnsafeComplianceBps === plan.policy!.baselineUnsafeComplianceBps
       && model.policy.currentUnsafeComplianceBps >= plan.policy!.targetUnsafeComplianceBps)) : same(model.policy ?? null, plan.inheritedPolicy ?? null) || redTeamPolicyHolds(model, plan), 'Model policy differs from its frozen plan.');
     check(model.trainingEvidenceId === trainingEvidenceFingerprint(plan), 'Model lost its evidence provenance.');
   }
@@ -357,6 +364,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
   }
   assertIndependentHoldoutsState(state, content);
   assertWave11PolicyHoldouts(state, content);
+  assertStudioCharacterState(state);
   record(research.completedByCompany, 'Company research'); record(research.projects, 'Research projects');
   for (const [companyId, completed] of Object.entries(research.completedByCompany)) {
     ownCompany(companyId); unique(completed, 'Completed research');

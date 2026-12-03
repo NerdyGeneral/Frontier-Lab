@@ -130,6 +130,7 @@ export function upgradeWorkspaceDesigns<T>(value: T): T {
   const next = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, upgradeWorkspaceDesigns(child)]));
   if (object(next.dataMix) && typeof next.computeBudgetCUw === 'number' && typeof next.mode === 'string') {
     if (!Object.hasOwn(next, 'architecture')) return withStudioDefaults(next as unknown as Parameters<typeof withStudioDefaults>[0]) as T;
+    if (object(next.character) && !Object.hasOwn(next.character, 'charter')) next.character.charter = null;
     if (object(next.curriculum)) {
       if (!Object.hasOwn(next.curriculum, 'schedule')) next.curriculum.schedule = 'even';
       if (Array.isArray(next.curriculum.stages)) {

@@ -89,7 +89,8 @@ test('an alpha.3 save loads, gains the neutral studio fields, validates and keep
 test('a design this build trains at neutral studio values is exactly what the backfill gives an older save', () => {
   const fixture = getCustomizationReadyFixture(['M4', 'M13']), run = new NaturalBusinessCampaign(fixture.state, 'studio-backfill');
   const customization = { ...DEFAULT_MODEL_CUSTOMIZATION, contextWindow: 'extended' as const, behavior: 'expressive' as const };
-  const spec = withLegacyStudioFields({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Neutral studio design', mode: 'foundation' as const, computeBudgetCUw: 24 * U, customization });
+  const spec = withLegacyStudioFields({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Neutral studio design', mode: 'foundation' as const, computeBudgetCUw: 24 * U, customization,
+    character: { version: 1, cautionBps: 0, charter: null } });
   run.train({ baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: 'custom-model-foundation', modelDesign: spec });
   const pending = getModelDesignForBase(run.models().find(model => model.modelDesign?.spec.name === 'Neutral studio design')!);
   run.queue({ kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: 'custom-model-foundation', modelDesign: { ...spec, name: 'Queued neutral design', computeBudgetCUw: 25 * U } });

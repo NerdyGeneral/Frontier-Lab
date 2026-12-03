@@ -5,13 +5,13 @@ import type { TrainingPlan } from '../contracts/wave2-lab';
 import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
 import { modelDesignShapeRejection } from '../modules/model-design';
 import { assertStudioTeacher } from './studio-teacher-validation';
-import { studioModelDesignAt } from '../modules/studio-curriculum';
+import { studioTrainedDesignAt } from '../modules/studio-charter-training';
 import { withBackboneConfidentErrors } from '../modules/studio-architecture';
 import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
 import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
-import { assertFrozenCorpus, assertTrainingAdmissionAndFee, assertTrainingPlanBounds } from './training-plan-validation';
+import { assertFrozenCorpus, assertStudioCharacterBounds, assertTrainingAdmissionAndFee, assertTrainingPlanBounds } from './training-plan-validation';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
@@ -54,9 +54,9 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
     check(same(plan!.foundationAnchor, base.foundationAnchor ?? root.capabilityBps), 'Custom training compounded a previous gain into its saved anchor.');
     check(same(plan!.parentScores, { capabilityBps: base.capabilityBps, reliabilityBps: base.reliabilityBps }) && run.anchorReliabilityBps === base.reliabilityBps,
       'Custom adaptation changed its parent scores.');
-    check(same(plan!.inheritedPolicy ?? null, base.policy ?? null) && same(plan!.planner ?? null, base.planner ?? null), 'Custom adaptation changed its inherited policy or planner.');
+    check(same(plan!.inheritedPolicy ?? null, base.policy ?? null) && (same(plan!.planner ?? null, base.planner ?? null) || !base.planner && !!plan!.modelDesign!.studio.characterForecast), 'Custom adaptation changed its inherited policy or planner.');
   } else {
-    check(plan!.parentScores === undefined && plan!.inheritedPolicy === undefined && plan!.planner === undefined, 'A custom foundation retained earlier gains.');
+    check(plan!.parentScores === undefined && plan!.inheritedPolicy === undefined && (plan!.planner === undefined || !!plan!.modelDesign!.studio.characterForecast), 'A custom foundation retained earlier gains.');
     checkedInteger(run.anchorReliabilityBps); check(run.anchorReliabilityBps <= 10000, 'Custom reliability anchor exceeds 100%.');
   }
   check(same(run.anchorScores, plan!.foundationAnchor), 'Custom training changed its saved anchor.');
@@ -83,7 +83,14 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
     const work = mulDiv(run.requiredWork, point.atBps, 10000, 'ceil');
     const id = point.atBps === 10000 ? run.outputModelId : 'checkpoint-' + run.id + (point.atBps === 5000 ? '' : '-' + point.atBps);
     const model = state.slices.models.versions[id];
-    if (model) check(work <= run.completedWork && same(model.modelDesign, studioModelDesignAt(plan!.modelDesign!, work)), 'Custom checkpoint changed its engineering design or earned work.');
+    if (!model) continue;
+    const expected = studioTrainedDesignAt(plan!.modelDesign!, work);
+    if (model.modelDesign) assertStudioCharacterBounds(model.modelDesign.studio);
+    const saved = point.atBps < 10000 && expected.studio.characterForecast && model.modelDesign ? {
+      ...model.modelDesign, studio: { ...model.modelDesign.studio, characterForecast: expected.studio.characterForecast, characterRangeBps: expected.studio.characterRangeBps },
+    } : model.modelDesign;
+    check(work <= run.completedWork && same(saved, expected), 'Custom checkpoint changed its engineering design or earned work.');
+    if (expected.studio.characterForecast) check(!!model.modelDesign!.studio.characterForecast, 'Custom checkpoint lost its character forecast.');
   }
   if (run.status === 'complete') check(prep === plan!.preparationRequired && run.completedWork === run.requiredWork, 'Completed custom training skipped architecture work.');
 }
@@ -91,7 +98,32 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
  * the design's stages, the checkpoints follow its schedule, and the plan's targets are the stage
  * changes added to a score within 0-100. Checked against the saved design only. */
 function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignSpec, plan: TrainingPlan): void {
-  const stages = plan.modelDesign!.studio.stages, runReceipt = plan.modelDesign!.studio.run;
+  const studio = plan.modelDesign!.studio, { stages, charter, charterTerms, characterForecast } = studio, runReceipt = studio.run;
+  const priorStudio = spec.mode === 'adaptation' ? state.slices.models.versions[run.baseModelId]?.modelDesign?.studio : undefined;
+  const priorCharter = priorStudio?.charter ?? null;
+  const align = stages.some(stage => stage.kind === 'align');
+  check((spec.character.version === 2) === !!characterForecast, 'Custom training forecast differs from its saved character design version.');
+  if (spec.character.version === 1) check(charter === null && charterTerms === null, 'Legacy custom training invented a charter.');
+  else {
+    check(same(charterTerms?.before ?? null, priorCharter), 'Custom training changed the charter it started with.');
+    if (charterTerms) {
+      const neutralBehavior = { confidentErrorBps: 10000, falseRefusalBps: 10000, unsafeComplianceBps: 10000 };
+      check(same(charterTerms.beforeBehaviorBps, priorStudio?.charterTerms?.afterBehaviorBps ?? neutralBehavior)
+        && charterTerms.beforeServingBps === (priorStudio?.charterTerms?.afterServingBps ?? 10000),
+      'Custom training changed its starting charter effects.');
+      if (!charter) check(same(charterTerms.afterBehaviorBps, neutralBehavior) && charterTerms.afterServingBps === 10000,
+        'Custom training retained effects without a charter.');
+    }
+    if (spec.character.charter) check(align && charter && same(charter.weights, spec.character.charter)
+      && charter.evidence.behaviorUnits === plan.corpus.behaviorUnits && charter.evidence.behaviorQualityBps === plan.corpus.behaviorQualityBps,
+    'Custom training changed the charter it trained or its reviewed evidence.');
+    else if (priorCharter && !align) check(charter && same(charter.weights, priorCharter.weights)
+      && same(charter.evidence, priorCharter.evidence) && charter.strengthBps <= priorCharter.strengthBps, 'Custom training changed the charter it inherited.');
+    else check(charter === null, 'Custom training invented a charter without choosing one.');
+    if (plan.planner) check(Number.isSafeInteger(plan.planner.baselineRepeatBps) && Number.isSafeInteger(plan.planner.currentRepeatBps)
+      && plan.planner.currentRepeatBps >= 0 && plan.planner.currentRepeatBps <= plan.planner.baselineRepeatBps && plan.planner.baselineRepeatBps <= 10000,
+    'Custom training planner is outside its bounds.');
+  }
   check(stages.length === spec.curriculum.stages.length && stages.every((stage, index) => same({ kind: stage.kind, shareBps: stage.shareBps, focus: stage.focus, strengthBps: stage.strengthBps, teacherModelId: stage.teacherModelId },
     spec.curriculum.stages[index])), 'Custom training stages differ from its saved design.');
   const efficient = spec.curriculum.schedule === 'efficient';

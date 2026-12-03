@@ -1,3 +1,4 @@
+import { charterShapeProblem } from './studio-character';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { ModelCustomization } from '../contracts/model-customization';
 import type { StudioArchitectureReceipt, StudioArchitectureSpec, StudioBackbone, StudioCharacterSpec, StudioEffects } from '../contracts/training-studio';
@@ -75,12 +76,12 @@ export function cautionTier(cautionBps: number): ModelCustomization['behavior'] 
  * is the neutral one, so the design keeps exactly the numbers it had before the studio. */
 export function legacyStudioFields(customization?: ModelCustomization): { architecture: StudioArchitectureSpec; character: StudioCharacterSpec } {
   return { architecture: { ...DEFAULT_STUDIO_ARCHITECTURE, contextK: LEGACY_CONTEXT_K[customization?.contextWindow ?? 'standard'] },
-    character: { version: 1, cautionBps: LEGACY_CAUTION_BPS[customization?.behavior ?? 'balanced'] } };
+    character: { version: 2, cautionBps: LEGACY_CAUTION_BPS[customization?.behavior ?? 'balanced'], charter: null } };
 }
 /** A design whose context and caution follow its customization tiers' older values. */
 export function withLegacyStudioFields<T extends ModelDesignSpec>(spec: T): T {
   const legacy = legacyStudioFields(spec.customization);
-  return { ...spec, architecture: { ...spec.architecture, contextK: legacy.architecture.contextK }, character: legacy.character };
+  return { ...spec, architecture: { ...spec.architecture, contextK: legacy.architecture.contextK }, character: { ...spec.character, cautionBps: legacy.character.cautionBps } };
 }
 /** Set the exact context window and keep its research tier in the customization record. */
 export function withContextK<T extends ModelDesignSpec>(spec: T, contextK: number): T {
@@ -108,9 +109,13 @@ export function studioArchitectureProblem(spec: Pick<ModelDesignSpec, 'architect
   if (!backbone.usesAttention && (a.heads !== 16 || (spec.customization?.attention ?? 'standard') !== 'standard'))
     return `A ${backbone.name.toLowerCase()} backbone has no attention: keep standard attention and 16 heads.`;
   if (!backbone.allowsExperts && spec.system?.kind === 'experts') return `A ${backbone.name.toLowerCase()} backbone cannot carry an expert network.`;
-  if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== 'cautionBps,version' || c.version !== 1
+  if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== 'cautionBps,charter,version' || (c.version !== 1 && c.version !== 2)
     || !Number.isSafeInteger(c.cautionBps) || Math.abs(c.cautionBps) > CAUTION_RULES.maxBps || c.cautionBps % CAUTION_RULES.stepBps !== 0)
     return 'Set caution from −100% to +100% in 10% steps.';
+  if (c.charter !== null) {
+    if (c.version === 1) return 'Choose the current charter controls to add a charter.';
+    const problem = charterShapeProblem(c.charter); if (problem) return problem;
+  }
   const customization = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
   if (contextStep(a.contextK)!.tier !== customization.contextWindow) return 'The context window does not match its saved context capacity.';
   if (cautionTier(c.cautionBps) !== customization.behavior) return 'The caution setting does not match its saved response style.';

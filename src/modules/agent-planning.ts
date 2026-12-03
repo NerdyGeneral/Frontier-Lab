@@ -9,7 +9,8 @@ export function validPlannerTrait(value: unknown): value is PlannerTrait {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const trait = value as PlannerTrait;
   return Object.keys(trait).sort().join() === 'baselineRepeatBps,currentRepeatBps'
-    && trait.baselineRepeatBps === PLANNER_CURRICULUM.baselineRepeatBps
+    && Number.isSafeInteger(trait.baselineRepeatBps)
+    && trait.baselineRepeatBps <= PLANNER_CURRICULUM.baselineRepeatBps
     && Number.isSafeInteger(trait.currentRepeatBps)
     && trait.currentRepeatBps >= PLANNER_CURRICULUM.targetRepeatBps
     && trait.currentRepeatBps <= trait.baselineRepeatBps;

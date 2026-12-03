@@ -1,3 +1,5 @@
+import type { CharacterProfile, CharterReceipt } from '../contracts/studio-character';
+import { studioCharterTrainingOutcome } from './studio-charter-training';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { AdvancedScores } from '../contracts/advanced-skills';
 import { advancedTrainingOutcome } from './advanced-skills';
@@ -50,6 +52,7 @@ export interface TrainingPreview {
   replay?: TrainingReplayReceipt;
   curriculum?: TrainingCurriculumReceipt;
   teacher?: TrainingPlan['teacher'];
+  characterForecast?: { profile: CharacterProfile; rangeBps: number; charter: CharterReceipt | null };
   /** Unsafe answers of the finished model, when its plan trains or inherits a policy. */
   unsafeComplianceBps?: number;
   corpus: CorpusEvidence; notes: string[]; reason?: Rejection;
@@ -327,9 +330,10 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
     behavior.confidentErrorBps = studioBehavior.confidentErrorBps;
     behavior.falseRefusalBps = studioBehavior.falseRefusalBps;
   }
-  const policy = policyOutcome?.policy ?? studioBehavior?.policy ?? plan.inheritedPolicy;
+  const charter = studioCharterTrainingOutcome(plan.modelDesign?.studio, behavior, policyOutcome?.policy ?? studioBehavior?.policy ?? plan.inheritedPolicy, work);
   const advancedCapabilities = advancedTrainingOutcome(run, work);
-  return { ...(advancedCapabilities ? { advancedCapabilities } : {}), capabilityBps, reliabilityBps, behavior, ...(planner ? { planner } : {}), ...(policy ? { policy: structuredClone(policy) } : {}) };
+  return { ...(advancedCapabilities ? { advancedCapabilities } : {}), capabilityBps, reliabilityBps, behavior: charter.behavior,
+    ...(planner ? { planner } : {}), ...(charter.policy ? { policy: structuredClone(charter.policy) } : {}) };
 }
 function trainingBaseRejection(state: Readonly<GameState>, companyId: string, base: ModelVersion | undefined, content: GameContent): Rejection | undefined {
   if (!base || base.companyId !== companyId || !lineageId(state, base)) return { code: 'NOT_READY', message: 'Choose one of your saved models.' };
@@ -468,7 +472,10 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   if (p.architecture === 'sparse' && !p.modelDesign) notes.push('Sparse models use 70% of a dense model’s training work and 65% of its serving work, but need 150% of its model memory. You must use a connected GPU pool with fast fabric.');
   const base = state.slices.models.versions[options.baseModelId];
   const reason = validateTrainingOptions(state, companyId, options, content) ?? (base && trainingImprovementRejection(base, expectedTrainingOutcome(fake, planned.requiredWork, content), p.kind));
-  return { recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
+  const studio = p.modelDesign?.studio;
+  return { ...(studio?.characterForecast && studio.characterRangeBps !== null ? { characterForecast: {
+    profile: studio.characterForecast, rangeBps: studio.characterRangeBps, charter: studio.charter,
+  } } : {}), recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
     checkpointOverheadWork: p.checkpointOverheadRequired, varianceBps: p.varianceBps, capabilityRange: { minimum: low.capabilityBps, maximum: high.capabilityBps }, reliabilityRange: { minimum: low.reliabilityBps, maximum: high.reliabilityBps },
     ...(low.advancedCapabilities && high.advancedCapabilities ? { advancedCapabilityRange: { minimum: low.advancedCapabilities, maximum: high.advancedCapabilities } } : {}),
     corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.policy ? { unsafeComplianceBps: low.policy.currentUnsafeComplianceBps } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.teacher ? { teacher: p.teacher } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };

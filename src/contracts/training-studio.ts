@@ -1,5 +1,6 @@
 import type { DesignDomain } from './model-design';
 import type { ModelCustomizationEffects } from './model-customization';
+import type { CharacterProfile, CharterReceipt, CharterWeights } from './studio-character';
 
 /* The training studio's part of a custom design (docs/MODEL_AND_AI_DESIGN.md section 3).
  * Stage 1 ("Stages and finishing") saves the fields below; later stages add to them. Every
@@ -43,7 +44,9 @@ export interface StudioStageSpec {
 }
 export interface StudioCurriculumSpec { version: 1; schedule: StudioLearningSchedule; stages: StudioStageSpec[] }
 export interface StudioCharacterSpec {
-  version: 1;
+  /** Version 1 preserves the admission of custom designs authorized before Stage 5. */
+  version: 1 | 2;
+  charter: CharterWeights | null;
   /** Response style from -10000 (expressive) to 10000 (careful), step 1000. Its research tier is `customization.behavior`. */
   cautionBps: number;
 }
@@ -123,6 +126,18 @@ export interface StudioCompressionReceipt {
   endMemoryBps: number;
   endServingBps: number;
 }
+export type StudioBehaviorMultipliers = StudioStageReceipt['behaviorBps'];
+export interface StudioCharterTerms {
+  /** The earned charter on the version that entered training, if any. */
+  before: CharterReceipt | null;
+  beforeBehaviorBps: StudioBehaviorMultipliers;
+  afterBehaviorBps: StudioBehaviorMultipliers;
+  beforeServingBps: number;
+  afterServingBps: number;
+  /** Serving work after other design choices, before multiplying by the charter. */
+  baseServingWorkBps: number;
+}
+
 export interface StudioReceipt {
   version: 1;
   effects: StudioEffects;
@@ -136,4 +151,10 @@ export interface StudioReceipt {
   /** The backbone's stored serving, memory, response time and training limits (stage 3). */
   architecture: StudioArchitectureReceipt;
   compression: StudioCompressionReceipt | null;
+  /** The charter this model earned, and the frozen change a new run is learning. */
+  charter: CharterReceipt | null;
+  charterTerms: StudioCharterTerms | null;
+  /** Design-only profile from the skill and behavior forecast. Older runs keep null. */
+  characterForecast: CharacterProfile | null;
+  characterRangeBps: number | null;
 }

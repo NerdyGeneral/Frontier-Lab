@@ -1,3 +1,6 @@
+import { CHARACTER_STATS } from '../content/training-studio-character';
+import { charterServingWorkBps } from '../modules/studio-charter-training';
+import { charterShapeProblem } from '../modules/studio-character';
 import { studioModelResidentMU, studioServingWorkBps } from '../modules/studio-curriculum';
 import type { GameState, ModelVersion, TrainingRun } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -84,6 +87,40 @@ export function assertTrainingPlanBounds(run: TrainingRun, plan: TrainingPlan): 
 
 const STUDIO_EFFECT_KEYS = ['computeIntensityBps', 'residentMemoryBps', 'workspaceMemoryBps', 'hardwareServingBps', 'runtimeServingBps', 'evidenceBps', 'setupFeeBps', 'latencyBps'] as const;
 const STUDIO_DOMAINS = [...DOMAINS, 'reasoning', 'longContext', 'multimodal'] as const;
+/** Bound frozen character fields without recalculating past scores or research benefits. */
+export function assertStudioCharacterBounds(studio: StudioReceipt): void {
+  const profile = studio.characterForecast;
+  if (profile === null) check(studio.characterRangeBps === null, 'Legacy training invented a character forecast range.');
+  else {
+    record(profile, 'Training character forecast');
+    check(Object.keys(profile).length === CHARACTER_STATS.length, 'Training character forecast has unknown statistics.');
+    for (const { id } of CHARACTER_STATS) bps(profile[id], 'Training character statistic');
+    bps(studio.characterRangeBps!, 'Training character forecast range');
+  }
+  const terms = studio.charterTerms;
+  for (const charter of [studio.charter, terms?.before ?? null]) {
+    if (charter === null) continue;
+    record(charter, 'Training charter');
+    check(!charterShapeProblem(charter.weights), 'Training charter has invalid principles or weights.');
+    bps(charter.strengthBps, 'Training charter strength');
+    record(charter.evidence, 'Training charter evidence');
+    count(charter.evidence.behaviorUnits, 'Training charter reviewed cases');
+    bps(charter.evidence.behaviorQualityBps, 'Training charter review quality');
+  }
+  if (terms === null) check(studio.charter === null, 'Training charter has no frozen behavior and serving terms.');
+  else {
+    record(terms, 'Training charter terms');
+    check(!!terms.before || !!studio.charter || studio.stages.some(stage => stage.kind === 'align'), 'Training charter terms hold no prior or finished charter.');
+    const { beforeBehaviorBps, afterBehaviorBps, beforeServingBps, afterServingBps, baseServingWorkBps } = terms;
+    count(baseServingWorkBps, 'Serving work before charter');
+    check(baseServingWorkBps > 0, 'Training charter has no serving work to modify.');
+    for (const rate of [beforeServingBps, afterServingBps, ...[beforeBehaviorBps, afterBehaviorBps].flatMap(behavior => {
+      record(behavior, 'Training charter behavior terms');
+      return [behavior.confidentErrorBps, behavior.falseRefusalBps, behavior.unsafeComplianceBps];
+    })]) check(Number.isSafeInteger(rate) && rate > 0 && rate <= 100000, 'Training charter effect is outside its bounds.');
+  }
+}
+
 /** The training studio record of a custom plan: composed effects within hard bounds, and a stage
  * table that covers the run's work exactly once, in order, with bounded weights and changes. */
 export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceipt): void {
@@ -108,6 +145,7 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
   }
   check(architecture.contextK === null || (Number.isSafeInteger(architecture.contextK) && architecture.contextK > 0 && architecture.contextK <= 1_000_000), 'Training studio context window is invalid.');
   check(studio.effectiveBudgetCUw > 0, 'Effective training budget must be positive.');
+  assertStudioCharacterBounds(studio);
   if (studio.compression !== null) {
     const terms = studio.compression;
     record(terms, 'Training compression');
@@ -118,8 +156,10 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
       && terms.endMemoryBps <= terms.startMemoryBps && terms.endServingBps <= terms.startServingBps, 'Training compression terms are outside their bounds.');
     const plan = run.plan;
     if (plan?.modelDesign) check(plan.residentMU === studioModelResidentMU(plan.residentMU, studio, run.requiredWork)
-      && plan.modelDesign.servingWorkBps === studioServingWorkBps(terms), 'Training compression differs from the saved model requirements.');
+      && (studio.charterTerms?.baseServingWorkBps ?? plan.modelDesign.servingWorkBps) === studioServingWorkBps(terms), 'Training compression differs from the saved model requirements.');
   }
+  if (studio.charterTerms && run.plan?.modelDesign) check(run.plan.modelDesign.servingWorkBps === charterServingWorkBps(studio.charterTerms.baseServingWorkBps, studio.charterTerms.afterServingBps),
+    'Training charter serving work differs from its frozen terms.');
   check(Array.isArray(studio.stages) && studio.stages.length >= 1 && studio.stages.length <= 4, 'Training stage table is invalid.');
   let start = 0;
   for (const stage of studio.stages) {

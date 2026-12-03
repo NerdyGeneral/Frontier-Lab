@@ -1,3 +1,5 @@
+import { studioTrainedDesignAt } from './studio-charter-training';
+import { characterForecast, characterRangeBps } from './studio-character';
 import { isModelChallengeSuite, validateModelChallengeAdmission, createModelChallengeAdmission } from './model-challenges';
 import { DEVELOPMENT_PLAN_COMMANDS } from '../contracts/development-plans';
 import { applyDevelopmentCommand, quoteDevelopmentCommand, validateDevelopmentCommand, limitDevelopmentRequests } from './development-plans';
@@ -18,8 +20,12 @@ import { createPolicyHoldoutAdmission, POLICY_HOLDOUT_ADMISSION_MESSAGE } from '
 import { FEEDBACK_COMMANDS, applyFeedbackCommand, quoteFeedbackCommand, resolveFeedback, validateFeedbackCommand } from './feedback';
 import { FEEDBACK_REVIEW_COMMANDS, advanceFeedbackReviews, applyFeedbackReviewCommand, commitFeedbackReviews, feedbackReviewRequests, quoteFeedbackReviewCommand, resolveFeedbackReviews, validateFeedbackReviewCommand } from './feedback-review';
 import { stampModelIdentity } from '../core/model-identity';
-import { studioModelDesignAt, studioModelResidentMU } from './studio-curriculum';
+import { studioModelResidentMU } from './studio-curriculum';
 import { teacherWorkPending, trainingWorkBeforeTeacher } from './studio-teacher';
+import { CHARACTER_TEST_BASELINE_MESSAGE, createCharacterTestAdmission, finishCharacterTest, isStudioCharacterSuite } from './studio-character-test';
+import { applyStudioQuirk, getRevealedStudioQuirk, resolveStudioCustomerReveals, revealStudioQuirk } from './studio-quirks';
+import { isCapabilitySuite } from './evaluation-classification';
+import { ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
@@ -73,6 +79,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
     if (!model || model.companyId !== command.companyId) return rejection('NOT_READY', 'Choose one of your saved model checkpoints.');
     if (!suite) return rejection('INVALID_COMMAND', 'Choose an available test suite.');
     if (suite.requiredResearch && !hasResearch(state, command.companyId, suite.requiredResearch)) return rejection('NOT_READY', `Complete ${suite.requiredResearch} before running this test.`);
+    if (isStudioCharacterSuite(suite.id) && !createCharacterTestAdmission(state, model, suite.id)) return rejection('NOT_READY', CHARACTER_TEST_BASELINE_MESSAGE);
     const challengeRejection = validateModelChallengeAdmission(state, command.companyId, model.id, suite.id); if (challengeRejection) return challengeRejection;
     if (isWorkloadEvaluationSuite(suite.id)) { const workloadRejection = validateWorkloadEvaluationAdmission(state, command.companyId, model.id, command.issuedForWeek); if (workloadRejection) return workloadRejection; }
     if (suite.id === 'independent-holdouts-1' && !createIndependentHoldoutAdmission(state, command.companyId, model.id)) return rejection('NOT_READY', INDEPENDENT_HOLDOUT_ADMISSION_MESSAGE);
@@ -195,17 +202,25 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
   const runs = Object.values(state.slices.models.trainingRuns).filter(item => item.companyId === run.companyId).sort((a, b) => a.startedWeek - b.startedWeek || a.id.localeCompare(b.id));
   const ordinal = runs.findIndex(item => item.id === run.id) + 1, midpoint = checkpointBps < 10000;
   const label = run.recipeId === content.firstTraining.id ? 'Conversation' : (run.plan?.recipeName ?? 'Model');
-  return stampModelIdentity({
+  const model = stampModelIdentity({
     id: midpoint ? 'checkpoint-' + run.id + (checkpointBps === 5000 ? '' : '-' + checkpointBps) : run.outputModelId,
     name: run.plan?.modelDesign ? `${run.plan.modelDesign.spec.name.trim()}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}` : `${label} ${ordinal}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}`,
     companyId: run.companyId, family: run.plan?.family ?? base.family, architecture: run.plan?.architecture ?? base.architecture,
     ...(!run.plan?.advanced && run.plan?.kind !== 'foundation' && base.advancedCapabilities ? { advancedCapabilities: structuredClone(base.advancedCapabilities) } : {}),
-    ...(run.plan?.modelDesign ? { modelDesign: structuredClone(studioModelDesignAt(run.plan.modelDesign, work)) } : run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation' && base.modelDesign ? { modelDesign: structuredClone(base.modelDesign) } : {}),
+    ...(run.plan?.modelDesign ? { modelDesign: structuredClone(studioTrainedDesignAt(run.plan.modelDesign, work)) } : run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation' && base.modelDesign ? { modelDesign: structuredClone(base.modelDesign) } : {}),
     status: 'checkpoint', ...expectedTrainingOutcome(run, work, content), residentMU: studioModelResidentMU(run.plan?.residentMU ?? base.residentMU, run.plan?.modelDesign?.studio, work),
     source: `${run.plan?.recipeName ?? content.firstTraining.name}: ${formatUnits(work)} of ${formatUnits(run.requiredWork)} useful CUw. ${run.plan?.checkpointOverheadRequired ? 'Optional checkpoint overhead is metered separately. ' : ''}Evaluation is separate.`,
     parentModelId: run.baseModelId, trainingRunId: run.id, trainingEvidenceId: run.plan ? trainingEvidenceFingerprint(run.plan) : corpusFromPackets([run.evidence]).fingerprint,
     createdWeek: week, ...(run.plan ? { foundationAnchor: structuredClone(run.plan.foundationAnchor) } : {}),
   });
+  const studio = model.modelDesign?.studio;
+  if (midpoint && run.plan?.modelDesign && studio?.characterForecast) {
+    studio.characterForecast = characterForecast({ ...model, planner: base.planner }, {
+      charter: studio.charter, stages: studio.stages, completedWork: work, backbone: model.modelDesign!.spec.architecture.backbone,
+    });
+    studio.characterRangeBps = characterRangeBps(studio.characterForecast);
+  }
+  return model;
 }
 function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: GameContent): DomainResult {
   const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models), messages: NonNullable<DomainResult['messages']> = [];
@@ -233,7 +248,7 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
       messages.push({ companyId: run.companyId, category: 'project', message: `${checkpoint.name} saved as an immutable model version.` });
     }
     if (run.completedWork < run.requiredWork || overheadRemaining(run) > 0 || teacherWorkPending(run) > 0) continue;
-    const model = makeModel(state, run, run.requiredWork, ctx.week, content, 10000);
+    const model = applyStudioQuirk(makeModel(state, run, run.requiredWork, ctx.week, content, 10000), run, ctx);
     if (Object.hasOwn(models.versions, model.id)) throw new Error('Completed model version already exists.');
     models.versions[model.id] = model; run.status = 'complete'; run.completedWeek = ctx.week;
     run.checkpointWork = run.requiredWork; run.checkpointModelId = model.id; run.lastBottleneck = '';
@@ -244,13 +259,33 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
     if (run.status !== 'running' || run.completedWork < run.requiredWork || run.completedStaff < run.requiredStaff) continue;
     const model = models.versions[run.modelId], suiteId = run.suiteId ?? BASIC_SUITE;
     if (Object.values(models.reports).some(report => report.modelId === model.id && (report.suiteId ?? BASIC_SUITE) === suiteId)) throw new Error('This model already has this held-out report.');
-    const report = createEvaluationReport(model, run.id, suiteId, ctx, content, run.holdout, run.policy, run.challenge, run.workload); models.reports[report.id] = report;
+    const character = models.characterTests[run.id];
+    const test = character ? finishCharacterTest(model, run.id, ctx, character.admission) : null;
+    if (test) character.result = test.result;
+    const report = test?.report ?? createEvaluationReport(model, run.id, suiteId, ctx, content, run.holdout, run.policy, run.challenge, run.workload);
+    models.reports[report.id] = report;
     // A behavior-only report never removes an existing capability release report.
     // The model keeps a pointer to its paid policy report; commercial gates read that report.
     if (report.policy) models.versions[model.id] = { ...model, policyReportId: report.id };
-    else if (suiteId !== 'independent-holdouts-1' && !isModelChallengeSuite(suiteId) && !isWorkloadEvaluationSuite(suiteId)) models.versions[model.id] = { ...model, status: model.status === 'released' ? 'released' : 'evaluated', evaluationReportId: suiteId === 'behavior-cases-1' && model.evaluationReportId ? model.evaluationReportId : report.id };
+    else if (!test && suiteId !== 'independent-holdouts-1' && !isModelChallengeSuite(suiteId) && !isWorkloadEvaluationSuite(suiteId)) models.versions[model.id] = { ...model, status: model.status === 'released' ? 'released' : 'evaluated', evaluationReportId: suiteId === 'behavior-cases-1' && model.evaluationReportId ? model.evaluationReportId : report.id };
     run.status = 'complete'; run.completedWeek = ctx.week; run.reportId = report.id; run.lastBottleneck = '';
-    messages.push({ companyId: run.companyId, category: 'project', message: report.workload
+    const canShowSkill = (isCapabilitySuite(suiteId) || suiteId === ADVANCED_EVALUATION_SUITE.id)
+      && report.cases.some(item => item.domain === model.studioQuirk?.skill);
+    const revealBy = test?.result.kind === 'character-audit' ? 'character-audit' : test?.result.kind === 'probe' && test.result.foundQuirk ? 'probe'
+      : canShowSkill ? 'capability-report' : null;
+    if (revealBy) {
+      const version = models.versions[model.id];
+      const revealed = revealStudioQuirk(version, { by: revealBy, week: ctx.week, reportId: report.id, paidExchanges: 0, minimumExchanges: 0 });
+      if (revealed !== version) {
+        models.versions[model.id] = revealed;
+        messages.push({ companyId: run.companyId, category: 'project', message: `${model.name} showed a quirk in testing. ${getRevealedStudioQuirk(revealed)!.name}.` });
+      }
+    }
+    messages.push({ companyId: run.companyId, category: 'project', message: test?.result.kind === 'character-audit'
+      ? `${model.name} completed the Character audit. Its measured results are ready to review.`
+      : test?.result.kind === 'probe'
+      ? `${model.name} completed the Interpretability probe. The character forecast is narrower.${test.result.foundQuirk ? ' The probe found a quirk.' : ' The probe did not find a quirk.'}`
+      : report.workload
       ? `${model.name} workload-slice report saved: eight slices with 40 cases each. Routing scores reserve two useful cases per slice; this is not a confidence interval. Capability release evidence and model weights are unchanged.`
       : report.holdout
       ? `${model.name} independent outcome report saved: ${report.holdout.totals.actualSuccesses}/${report.holdout.totals.cases} useful outcomes against ${report.holdout.totals.claimedCompletions} claimed completions. Capability release evidence and trained weights are unchanged.`
@@ -313,6 +348,11 @@ export function createLabModule(content: GameContent): DomainModule {
         const challenge = createModelChallengeAdmission(state, command.companyId, p.modelId, suite.id);
         const workload = isWorkloadEvaluationSuite(suite.id) ? createWorkloadEvaluationAdmission(state, command.companyId, p.modelId, state.week) : null;
         if (isWorkloadEvaluationSuite(suite.id) && !workload) throw new Error('Workload-slice evaluation lost its exact paid capability baseline or available discovery.');
+        if (isStudioCharacterSuite(suite.id)) {
+          const admission = createCharacterTestAdmission(state, models.versions[p.modelId], suite.id);
+          if (!admission) throw new Error(CHARACTER_TEST_BASELINE_MESSAGE);
+          models.characterTests[id] = { admission, result: null };
+        }
         models.evaluationRuns[id] = { id, companyId: command.companyId, modelId: p.modelId, suiteId: suite.id, startedWeek: state.week,
           ...(holdout ? { holdout } : {}),
           ...(policy ? { policy } : {}), ...(challenge ? { challenge } : {}), ...(workload ? { workload } : {}),
@@ -345,6 +385,7 @@ export function createLabModule(content: GameContent): DomainModule {
       },
       reserve: state => ({ workRequests: labRequests(state, content) }), execute: advanceLab,
       resolve: (state, ctx) => resolveLab(state, ctx, content),
+      settle: resolveStudioCustomerReveals,
     },
   };
 }

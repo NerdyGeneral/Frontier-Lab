@@ -1,3 +1,7 @@
+import { CHARTER_RULES } from '../content/training-studio-character';
+import { buildStudioCharter, characterProfileForModel, inheritStudioCharter, studioCharterEffects } from './studio-character';
+import { buildStudioCharterTerms, charterServingWorkBps } from './studio-charter-training';
+import { getCorpusEvidence } from './lab-planner';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameState, ModelVersion, Rejection } from '../contracts/types';
 import type { CapabilityScores } from '../contracts/wave2-lab';
@@ -50,7 +54,7 @@ export function withStudioDefaults<T extends Omit<ModelDesignSpec, 'architecture
     stages: spec.curriculum.stages.map(stage => Object.hasOwn(stage, 'teacherModelId') ? stage : { ...stage, teacherModelId: null }),
   } : structuredClone(DEFAULT_STUDIO_CURRICULUM);
   return { ...spec, architecture, curriculum,
-    character: spec.character ?? legacy.character, run: { ...DEFAULT_STUDIO_RUN, ...(spec.run ?? {}) } };
+    character: spec.character ? { ...spec.character, charter: Object.hasOwn(spec.character, 'charter') ? spec.character.charter : null } : legacy.character, run: { ...DEFAULT_STUDIO_RUN, ...(spec.run ?? {}) } };
 }
 const familyCeiling: Record<ModelFamily, number> = { edge: 6600, compact: 7600, medium: 8800, large: 9600, frontier: 9950 };
 export { FAMILY_SERVING_MULTIPLIER } from '../content/model-designs';
@@ -58,7 +62,8 @@ export { FAMILY_SERVING_MULTIPLIER } from '../content/model-designs';
 export function getModelDesignForBase(base: ModelVersion): ModelDesignSpec {
   const existing = base.modelDesign?.spec;
   const family = MODEL_DESIGN_FAMILIES[base.family];
-  return { ...withStudioDefaults(structuredClone(existing ?? DEFAULT_MODEL_DESIGN)), curriculum: structuredClone(DEFAULT_STUDIO_CURRICULUM), run: { ...DEFAULT_STUDIO_RUN },
+  const design = withStudioDefaults(structuredClone(existing ?? DEFAULT_MODEL_DESIGN));
+  return { ...design, character: { ...design.character, version: 2, charter: null }, curriculum: structuredClone(DEFAULT_STUDIO_CURRICULUM), run: { ...DEFAULT_STUDIO_RUN },
     name: base.name.slice(0, 30) + ' improved', mode: 'adaptation',
     family: base.family, parameterMillions: existing?.parameterMillions ?? family.defaultMillions,
     sparsityBps: existing?.sparsityBps ?? (base.architecture === 'sparse' ? 5000 : 0),
@@ -97,7 +102,7 @@ export function studioResearchIds(spec: ModelDesignSpec): string[] {
   const run = [CHECKPOINT_SCHEDULE_RESEARCH[spec.run.checkpoints], runProfile(spec.run.profile)?.researchId, runWorkspace(spec.run.workspace)?.researchId].filter((id): id is string => !!id);
   const schedule = LEARNING_SCHEDULES[spec.curriculum.schedule].researchId;
   const teacher = spec.curriculum.stages.some(stage => stage.teacherModelId !== null);
-  return [...new Set([...studioArchitectureResearchIds(spec.architecture), ...staged, ...kinds, ...run, ...(schedule ? [schedule] : []), ...(teacher ? ['R13'] : [])])].sort();
+  return [...new Set([...studioArchitectureResearchIds(spec.architecture), ...staged, ...kinds, ...run, ...(schedule ? [schedule] : []), ...(teacher ? ['R13'] : []), ...(spec.character.charter ? [CHARTER_RULES.researchId] : [])])].sort();
 }
 /** A paid capability report on one of the company's own models showing the skill at `minimumBps` or more. */
 export function hasCapabilityReport(state: Readonly<GameState>, companyId: string, domain: DesignDomain, minimumBps: number, atWeek = state.week): boolean {
@@ -115,6 +120,7 @@ function hasReport(state: Readonly<GameState>, companyId: string, suiteId: strin
 export function studioUnavailableReason(state: Readonly<GameState>, companyId: string, spec: ModelDesignSpec, atWeek = state.week, baseModelId?: string): string | undefined {
   const missing = studioResearchIds(spec).filter(id => !knownAt(state, companyId, id, atWeek));
   if (missing.length) return 'Complete ' + missing.join(', ') + ' before using these model choices.';
+  if (spec.character.charter && !spec.curriculum.stages.some(stage => stage.kind === 'align')) return 'Add an Align stage to train this charter.';
   if (spec.curriculum.stages.some(stage => stage.kind === 'red-team') && !hasReport(state, companyId, RED_TEAM_RULES.reportSuiteId, atWeek))
     return 'Red-team needs a paid policy boundary report on one of your models.';
   if (spec.curriculum.stages.some(stage => stage.kind === 'replay') && baseModelId && !hasReport(state, companyId, REPLAY_STAGE_RULES.reportSuiteId, atWeek, baseModelId))
@@ -166,6 +172,12 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const shape = modelDesignShapeRejection(input);
   const spec = shape ? DEFAULT_MODEL_DESIGN : input;
   const base = state.slices.models.versions[baseModelId];
+  const parentStudio = spec.mode === 'adaptation' && spec.character.version === 2 ? base?.modelDesign?.studio : undefined;
+  const align = spec.curriculum.stages.find(stage => stage.kind === 'align');
+  const charter = spec.character.charter && align ? buildStudioCharter(spec.character.charter, align.shareBps, getCorpusEvidence(state, companyId, packetIds))
+    : !align && parentStudio?.charter && base ? inheritStudioCharter(parentStudio.charter, characterProfileForModel(base).goalStability) : null;
+  const charterEffects = studioCharterEffects(charter);
+  const charterSkillBps: Partial<Record<DesignDomain, number>> = charterEffects.skillBps;
   const family = MODEL_DESIGN_FAMILIES[spec.family], sizeB = spec.parameterMillions / 1000;
   const researchLevel = getModelResearchLevel(state, companyId, atWeek);
   const researchFocus = getModelResearchFocus(state, companyId, atWeek);
@@ -188,14 +200,15 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const researchEfficiency = researchFocus ? 1 - researchFocus.efficiencyBonusBps / 10000 : 1 - researchBonus / 20000;
   const originalReliability = 9200 + (researchFocus?.reliabilityBonusBps ?? 0) + (effects?.reliabilityDeltaBps ?? 0);
   const learnedReliabilityBps = systemEffects ? Math.min(9950, originalReliability + systemEffects.reliabilityDeltaBps) : originalReliability;
-  const computeRatio = effectiveBudgetCUw / U / ((spec.mode === 'foundation' ? 10 : 3) * sizeB + 2) / (1 - sparse * 0.55) / researchEfficiency / ((effects?.computeIntensityBps ?? 10000) / 10000) / ((systemEffects?.computeIntensityBps ?? 10000) / 10000);
+  const computeRatio = effectiveBudgetCUw / U / ((spec.mode === 'foundation' ? 10 : 3) * sizeB + 2) / (1 - sparse * 0.55) / researchEfficiency / ((effects?.computeIntensityBps ?? 10000) / 10000) / ((systemEffects?.computeIntensityBps ?? 10000) / 10000) / (charterEffects.computeIntensityBps / 10000);
   const computeFit = Math.min(1, Math.log2(1 + computeRatio) / 2.5);
   const sizeFit = Math.min(1, 0.70 + 0.30 * Math.log2(1 + spec.parameterMillions / family.minMillions) / Math.log2(1 + family.maxMillions / family.minMillions));
   const ceiling = Math.round(capacity * sizeFit);
   const learnedCeilings = Object.fromEntries(DESIGN_DOMAINS.map(domain => {
     const customized = effects ? Math.min(9950, mulDiv(ceiling, effects.skillBps[domain], 10000, 'nearest')) : ceiling;
     const withSystem = systemEffects ? Math.min(9950, mulDiv(customized, systemEffects.skillBps[domain], 10000, 'nearest')) : customized;
-    return [domain, studioStageCeiling(spec.curriculum.stages, domain, withSystem)];
+    const withCharter = charter ? Math.min(9950, mulDiv(withSystem, charterSkillBps[domain] ?? 10000, 10000, 'nearest')) : withSystem;
+    return [domain, studioStageCeiling(spec.curriculum.stages, domain, withCharter)];
   })) as Record<DesignDomain, number>;
   const runReceipt = studioRunReceipt(spec);
   const learnedTargets = Object.fromEntries(DESIGN_DOMAINS.map(domain => {
@@ -238,7 +251,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const customizedWorkspace = mulDiv(startingResidentMU * (spec.mode === 'foundation' ? 3 : 2), effects?.workspaceMemoryBps ?? 10000, 10000, 'ceil');
   const requiredMemory = studioRunMemory(systemEffects ? mulDiv(customizedWorkspace, systemEffects.workspaceMemoryBps, 10000, 'ceil') : customizedWorkspace, runReceipt);
   const workCUw = studioRunWork(spec.computeBudgetCUw, runReceipt);
-  const originalServingWorkBps = spec.mode === 'adaptation' && base?.modelDesign ? inheritedCompression?.uncompressedServingWorkBps ?? base.modelDesign.servingWorkBps
+  const originalServingWorkBps = spec.mode === 'adaptation' && base?.modelDesign ? inheritedCompression?.uncompressedServingWorkBps ?? parentStudio?.charterTerms?.baseServingWorkBps ?? base.modelDesign.servingWorkBps
     : spec.mode === 'adaptation' && base ? (base.architecture === 'sparse' ? 6500 : 10000)
       : Math.max(500, Math.round(spec.parameterMillions / family.defaultMillions * 10000 * (1 - sparse * 0.75) * researchEfficiency));
   const systemServingWorkBps = systemEffects && spec.mode === 'foundation' ? Math.max(500, mulDiv(originalServingWorkBps, systemEffects.servingWorkBps, 10000, 'nearest')) : originalServingWorkBps;
@@ -247,7 +260,9 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
     : Math.max(500, mulDiv(systemServingWorkBps, effects.hardwareServingBps, 10000, 'nearest')) : systemServingWorkBps;
   const uncompressedServingWorkBps = effects ? Math.max(500, mulDiv(hardwareServingWorkBps, effects.runtimeServingBps, 10000, 'nearest')) : systemServingWorkBps;
   const compression = studioCompressionReceipt(spec.curriculum.stages, uncompressedResidentMU, uncompressedServingWorkBps, inheritedCompression);
-  const servingWorkBps = compression ? studioServingWorkBps(compression) : uncompressedServingWorkBps;
+  const baseServingWorkBps = compression ? studioServingWorkBps(compression) : uncompressedServingWorkBps;
+  const charterTerms = buildStudioCharterTerms(parentStudio, charter, baseServingWorkBps);
+  const servingWorkBps = charterTerms ? charterServingWorkBps(baseServingWorkBps, charterTerms.afterServingBps) : baseServingWorkBps;
   const customizedEvidence = Math.ceil(Math.ceil(65 + Math.sqrt(sizeB) * (spec.mode === 'foundation' ? 35 : 15)) * (effects?.evidenceBps ?? 10000) / 10000) * U;
   const requiredEvidence = systemEffects ? Math.ceil(customizedEvidence / U * systemEffects.evidenceBps / 10000) * U : customizedEvidence;
   const frontierRating = Math.round(100 * Math.log2(1 + sizeB) + 100 * Math.log2(1 + computeRatio) + 20 * researchLevel);
@@ -257,7 +272,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   runReceipt.branch = spec.run.branch && spec.mode === 'adaptation' ? branchReceipt(state, baseModelId, fullFeeCents) : null;
   const feeCents = runReceipt.branch ? branchFee(fullFeeCents, runReceipt.branch.feeShareBps) : fullFeeCents;
   const preparationStaff = spec.mode === 'foundation' ? Math.ceil(0.5 + sizeB / 8) * U : 0;
-  const studio: StudioReceipt = { version: 1, effects: studioEffects, effectiveBudgetCUw, compression,
+  const studio: StudioReceipt = { version: 1, effects: studioEffects, effectiveBudgetCUw, compression, charter, charterTerms, characterForecast: null, characterRangeBps: null,
     stages: buildStageReceipts(spec.curriculum.stages, workCUw, finishing.stages, spec.system?.kind === 'adaptive' && spec.system.verifier === 'independent'),
     run: runReceipt, parentLossBps: parentLossBps(spec.curriculum.stages), architecture: architectureReceipt };
   const residentMU = studioModelResidentMU(uncompressedResidentMU, studio, workCUw);
@@ -276,6 +291,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   if (redTeam) notes.push(`Red-team ${redTeam.shareBps / 100}%: unsafe answers ×${(studio.stages.find(stage => stage.kind === 'red-team')!.behaviorBps.unsafeComplianceBps / 10000).toFixed(2)}, unnecessary refusals ×${(studio.stages.find(stage => stage.kind === 'red-team')!.behaviorBps.falseRefusalBps / 10000).toFixed(2)}, earned as the stage runs. Needs ${RED_TEAM_RULES.requiredPolicyPairs} policy contrast pairs; the model then needs its own passing policy report before customers use it.`);
   if (replay) notes.push(`Replay ${replay.shareBps / 100}% at ${replay.strengthBps / 100}% strength: a skill the new focus would lower loses ${(studio.parentLossBps / 100).toFixed(1)}% of the gap instead of 25%, and the stage's compute counts ${(studio.stages.find(stage => stage.kind === 'replay')!.learnWeightBps / 100).toFixed(0)}% toward learning.`);
   if (spec.curriculum.schedule !== 'even') notes.push(schedule.description);
+  if (charter) notes.push(`Charter strength ${(charter.strengthBps / 100).toFixed(1)}%. ${align ? 'Align earns the charter from your reviewed behavior cases.' : 'Continued training carries over part of the starting model’s charter.'}`);
   const compress = studio.stages.find(stage => stage.kind === 'compress');
   if (compress && compression) notes.push(`Distil and compress ${compress.shareBps / 100}%: serving work ${compression.endServingBps / 100}% and resident memory ${compression.endMemoryBps / 100}% of the uncompressed design. Training needs the starting model's workspace.`);
   const reinforce = studio.stages.find(stage => stage.kind === 'reinforce');

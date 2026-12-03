@@ -1,12 +1,14 @@
+import { AGENT_CHARACTER_RULES } from '../content/training-studio-character-consequences';
+import { characterForecast, characterRangeBps } from './studio-character';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { GameContent, GameState, ModelVersion, Rejection } from '../contracts/types';
+import type { GameContent, GameState, ModelVersion, Rejection, TrainingRun } from '../contracts/types';
 import type { CapabilityScores, TrainingPlan, TrainingRecipe } from '../contracts/wave2-lab';
 import type { ModelDesignReceipt, ModelDesignSpec } from '../contracts/model-design';
 import { CUSTOM_MODEL_RECIPES } from '../contracts/model-design';
 import type { PlannedTraining, TrainingOptions } from './lab-planner';
-import { BASE_BEHAVIOR, DOMAINS, getCorpusEvidence, lineageId, packetOwnedBy } from './lab-planner';
+import { BASE_BEHAVIOR, DOMAINS, expectedTrainingOutcome, getCorpusEvidence, lineageId, packetOwnedBy } from './lab-planner';
 import { createAdvancedTrainingReceipt } from './advanced-skills';
-import { getModelDesignForecast, getModelDesignForBase, modelDesignRejection, modelDesignShapeRejection, studioResearchIds } from './model-design';
+import { getAISystemForecastModel, getModelDesignForecast, getModelDesignForBase, modelDesignRejection, modelDesignShapeRejection, studioResearchIds } from './model-design';
 import { getCompatibleComputePools } from './compute-pools';
 import { canonicalEqual, canonicalStateHash } from '../core/canonical';
 import { mulDiv } from '../core/math';
@@ -44,6 +46,7 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
     ...(!canonicalEqual(curriculum.stages, DEFAULT_STUDIO_CURRICULUM.stages) ? { stages } : {}),
     ...(curriculum.schedule !== 'even' ? { learningSchedule: curriculum.schedule } : {}),
     ...(character.cautionBps !== LEGACY_CAUTION_BPS[spec.customization?.behavior ?? 'balanced'] ? { cautionBps: character.cautionBps } : {}),
+    ...(character.charter ? { charter: character.charter } : {}),
     ...(run.checkpoints !== DEFAULT_STUDIO_RUN.checkpoints ? { checkpoints: run.checkpoints } : {}),
     ...(run.profile && run.profile !== DEFAULT_STUDIO_RUN.profile ? { profile: run.profile } : {}),
   };
@@ -70,7 +73,15 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
   const foundationBehavior = withBackboneConfidentErrors(BASE_BEHAVIOR, confidentErrorBps);
   if (customization) {
     const initial = foundation ? foundationBehavior : base.behavior ?? BASE_BEHAVIOR;
-    const behaviorTraining = buildCustomizationBehaviorTraining(customization.choices, withBackboneConfidentErrors(foundation ? BASE_BEHAVIOR : root.behavior ?? BASE_BEHAVIOR, confidentErrorBps),
+    const anchor = withBackboneConfidentErrors(foundation ? BASE_BEHAVIOR : root.behavior ?? BASE_BEHAVIOR, confidentErrorBps);
+    const entering = forecast.studio.charterTerms?.beforeBehaviorBps;
+    // Caution is root-relative, but its earned curve starts in the entering charter's
+    // behavior. The charter stage then moves from that multiplier to the new one.
+    if (entering) {
+      anchor.confidentErrorBps = mulDiv(anchor.confidentErrorBps, entering.confidentErrorBps, 10000, 'nearest');
+      anchor.falseRefusalBps = mulDiv(anchor.falseRefusalBps, entering.falseRefusalBps, 10000, 'nearest');
+    }
+    const behaviorTraining = buildCustomizationBehaviorTraining(customization.choices, anchor,
       initial, !foundation && base.policy ? initial.falseRefusalBps : 0, spec.character.cautionBps);
     if (behaviorTraining) customization.behaviorTraining = behaviorTraining;
   }
@@ -123,8 +134,27 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     ...(foundation ? { family: spec.family } : {}), workCUw: forecast.workCUw, feeCents: forecast.feeCents,
     preparationStaff: forecast.preparationStaff, targets: forecast.targets, relevantUnits: forecast.requiredEvidence / U,
     minimumBroadUnits: 0, reliabilityTargetBps: forecast.reliabilityTargetBps, description: 'A model calculated from your engineering choices.' };
-  return { plan, recipe, requiredWork: forecast.workCUw, requiredMemory: forecast.requiredMemory,
+  const planned = { plan, recipe, requiredWork: forecast.workCUw, requiredMemory: forecast.requiredMemory,
     anchorScores: structuredClone(foundationAnchor), anchorReliabilityBps: foundation ? 7000 : base.reliabilityBps, evidence };
+  if (spec.character.version === 2) {
+    const projection: TrainingRun = { id: 'character-forecast', companyId, baseModelId: base.id, packetId: options.packetId,
+      outputModelId: 'character-forecast', recipeId: recipe.id, startedWeek: atWeek, requiredWork: planned.requiredWork,
+      requiredMemory: planned.requiredMemory, anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps,
+      evidence: planned.evidence, completedWork: 0, physicalWork: 0, status: 'running', checkpointWork: 0,
+      checkpointModelId: null, lastProgress: 0, lastBottleneck: '',
+      plan: { ...plan, savedAdjustments: { conversation: 0, documents: 0, coding: 0, tools: 0 } } };
+    const outcome = expectedTrainingOutcome(projection, planned.requiredWork, content);
+    const profile = characterForecast({ ...getAISystemForecastModel(spec, forecast, outcome), ...outcome },
+      { charter: receipt.studio.charter, stages: receipt.studio.stages, completedWork: planned.requiredWork, backbone: spec.architecture.backbone });
+    receipt.studio.characterForecast = profile;
+    receipt.studio.characterRangeBps = characterRangeBps(profile);
+    const rule = AGENT_CHARACTER_RULES.planner;
+    if (!plan.planner && profile.strategy > rule.strategyThresholdBps) {
+      const repeat = 10000 - mulDiv(profile.strategy - rule.strategyThresholdBps, 1, rule.divisor);
+      plan.planner = { baselineRepeatBps: repeat, currentRepeatBps: repeat };
+    }
+  }
+  return planned;
 }
 
 /** Admission and saved-run validation share the same evidence requirements. */

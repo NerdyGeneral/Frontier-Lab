@@ -1,3 +1,4 @@
+import { characterForecast, characterRangeBps } from '../src/modules/studio-character';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
@@ -129,8 +130,8 @@ test('caution: the ends equal the Careful and Expressive styles; steps between a
     const target = buildCustomizationBehaviorTraining(spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION, anchor, anchor, 0, caution)?.target ?? anchor;
     assert.ok(target.confidentErrorBps <= last, 'more caution, fewer confident errors'); last = target.confidentErrorBps;
   }
-  assert.ok(modelDesignShapeRejection({ ...withCaution(design(), 3000), character: { version: 1, cautionBps: 3500 } }), 'caution moves in 10% steps');
-  assert.ok(modelDesignShapeRejection({ ...design(), character: { version: 1, cautionBps: 3000 } }), 'caution keeps its research tier in the saved style');
+  assert.ok(modelDesignShapeRejection({ ...withCaution(design(), 3000), character: { version: 1, cautionBps: 3500, charter: null } }), 'caution moves in 10% steps');
+  assert.ok(modelDesignShapeRejection({ ...design(), character: { version: 1, cautionBps: 3000, charter: null } }), 'caution keeps its research tier in the saved style');
 });
 
 test('layers, heads and context steps are real tradeoffs with the neutral row in the middle', () => {
@@ -233,7 +234,14 @@ test('a staged run learns, saves a checkpoint at each stage end, pauses across t
   const atBoundary = expectedTrainingOutcome(saved, boundary, CONTENT);
   assert.deepEqual(checkpoint.capabilityBps, atBoundary.capabilityBps); assert.equal(checkpoint.reliabilityBps, atBoundary.reliabilityBps);
   assert.deepEqual(checkpoint.behavior, BASE_BEHAVIOR, 'the response style is earned in the Align stage, not before');
-  assert.deepEqual(checkpoint.modelDesign, saved.plan!.modelDesign);
+  const storedDesign = saved.plan!.modelDesign!;
+  const checkpointProfile = characterForecast(checkpoint, {
+    charter: storedDesign.studio.charter, stages: storedDesign.studio.stages, completedWork: storedDesign.studio.stages[0].endWork,
+    backbone: storedDesign.spec.architecture.backbone,
+  });
+  assert.deepEqual(checkpoint.modelDesign, { ...storedDesign, studio: {
+    ...storedDesign.studio, characterForecast: checkpointProfile, characterRangeBps: characterRangeBps(checkpointProfile),
+  } });
   assert.match(checkpoint.name, /70% checkpoint/);
   assert.deepEqual(validateState(run.state), []);
   run.until(state => state.slices.models.trainingRuns[runId].status === 'complete', 40, 'finished staged run');
