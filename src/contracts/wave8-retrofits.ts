@@ -20,6 +20,10 @@ export interface FacilityRetrofit {
   completedWeek: number | null;
   readyWeek: number | null;
   purchaseCents: number;
+  /** What the extension adds once active, as bought: envelope units, upkeep and operating staff. */
+  envelopeUnits: number;
+  weeklyCents: number;
+  operatingStaff: number;
   paymentId: string;
   lastBottleneck: string;
 }

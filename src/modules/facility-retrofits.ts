@@ -29,11 +29,11 @@ export function getActiveFacilityRetrofitEffects(state: Readonly<GameState>, com
   let powerUnits = 0, coolingUnits = 0, weeklyCents = 0, operatingStaff = 0;
   for (const project of records(state.slices.compute)) {
     if (project.companyId !== companyId || project.status !== 'active' || (facilityId !== undefined && project.facilityId !== facilityId)) continue;
-    const definition = facilityRetrofitDefinition(project.kind);
-    if (project.kind === 'power-feed') powerUnits = Math.max(powerUnits, definition.envelopeUnits);
-    else coolingUnits = Math.max(coolingUnits, definition.envelopeUnits);
-    weeklyCents = checkedAdd(weeklyCents, definition.weeklyCents);
-    operatingStaff = checkedAdd(operatingStaff, definition.operatingStaff);
+    // An active extension delivers what was bought, whatever the table says today.
+    if (project.kind === 'power-feed') powerUnits = Math.max(powerUnits, project.envelopeUnits);
+    else coolingUnits = Math.max(coolingUnits, project.envelopeUnits);
+    weeklyCents = checkedAdd(weeklyCents, project.weeklyCents);
+    operatingStaff = checkedAdd(operatingStaff, project.operatingStaff);
   }
   return { powerUnits, coolingUnits, weeklyCents, operatingStaff };
 }
@@ -88,7 +88,7 @@ export function applyFacilityRetrofitCommand(state: Readonly<GameState>, command
     compute.facilityRetrofits[id] = { id, companyId: command.companyId, facilityId: p.facilityId, kind: p.retrofitKind,
       status: 'building', paused: false, startedWeek: state.week, requiredWeeks: d.requiredWeeks, elapsedWeeks: 0,
       requiredStaff: d.requiredStaff, completedStaff: 0, completedWeek: null, readyWeek: null,
-      purchaseCents: d.purchaseCents, paymentId, lastBottleneck: 'Funded; elapsed time and infrastructure staff work are required.' };
+      purchaseCents: d.purchaseCents, envelopeUnits: d.envelopeUnits, weeklyCents: d.weeklyCents, operatingStaff: d.operatingStaff, paymentId, lastBottleneck: 'Funded; elapsed time and infrastructure staff work are required.' };
     facts.push({ id: paymentId, companyId: command.companyId, week: state.week, sourceId: id,
       category: 'capital', amountCents: d.purchaseCents, label: `${state.slices.compute.facilities[p.facilityId].name}: ${d.name}`, kind: 'expense' });
     message = `${d.name} funded. Existing site capacity continues while elapsed time and installation effort complete.`;
@@ -108,7 +108,7 @@ export function facilityRetrofitCommit(_state: Readonly<GameState>, context: Mod
     project.status = 'active'; project.lastBottleneck = '';
     const d = facilityRetrofitDefinition(project.kind);
     messages.push({ companyId: project.companyId, category: 'delivery',
-      message: `${compute.facilities[project.facilityId].name}: ${d.name} commissioned. ${d.envelopeName} limit is now ${formatUnits(d.envelopeUnits)} units; extension upkeep and operating staff begin this week.` });
+      message: `${compute.facilities[project.facilityId].name}: ${d.name} commissioned. ${d.envelopeName} limit is now ${formatUnits(project.envelopeUnits)} units; extension upkeep and operating staff begin this week.` });
   }
   return messages;
 }

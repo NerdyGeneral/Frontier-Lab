@@ -12,6 +12,7 @@ function record(value: unknown, label: string): void { check(!!value && typeof v
 
 /** Hard limits no content version goes below: four sites per company, two extension types per site. */
 const MAX_SITES_PER_COMPANY = 4, MAX_TYPES_PER_SITE = 2;
+const RETROFIT_KINDS: readonly string[] = ['power-feed', 'cooling-loop'];
 
 export function assertFacilityRetrofitCommand(payload: CommandPayload): void {
   if (payload.kind === 'start_facility_retrofit') {
@@ -36,9 +37,9 @@ export function assertWave8RetrofitsState(state: GameState, content: GameContent
   for (const [key, project] of entries) {
     record(project, 'Facility retrofit'); identifier(key, 'Facility retrofit ID'); identifier(project.companyId, 'Facility retrofit owner'); identifier(project.facilityId, 'Facility retrofit site');
     check(project.id === key && key.startsWith('facility-retrofit-') && Object.hasOwn(company.companies, project.companyId), 'Facility retrofit identity or ownership is invalid.');
-    // The live envelope effect is still read from the kind's definition, so the kind must exist.
-    // The project's price and requirements are its own stored terms.
-    check(FACILITY_RETROFITS.some(item => item.kind === project.kind), 'Facility retrofit type is not authored.');
+    // The kind is a code-level choice (power or cooling). The price, requirements and effect are
+    // the project's own stored terms, not today's table.
+    check(RETROFIT_KINDS.includes(project.kind), 'Facility retrofit type is not authored.');
     const site = compute.facilities[project.facilityId];
     check(site?.companyId === project.companyId && site.status === 'active' && site.readyWeek !== null, 'Facility retrofit needs an operational owned site.');
     const pair = `${project.companyId}:${project.facilityId}:${project.kind}`;
@@ -48,7 +49,8 @@ export function assertWave8RetrofitsState(state: GameState, content: GameContent
     check(site!.readyWeek! <= project.startedWeek, 'Facility retrofit started before site commissioning.');
     check(facilityRetrofitResearchReady(state, project.companyId, project.startedWeek), 'Facility retrofit started before Enterprise operations research was available.');
     for (const n of [project.requiredWeeks, project.elapsedWeeks, project.requiredStaff, project.completedStaff, project.purchaseCents]) checkedInteger(n, 'Facility retrofit quantity');
-    check(project.requiredWeeks > 0 && project.purchaseCents > 0, 'Facility retrofit requirements or price are invalid.');
+    for (const n of [project.envelopeUnits, project.weeklyCents, project.operatingStaff]) checkedInteger(n, 'Facility retrofit effect');
+    check(project.requiredWeeks > 0 && project.purchaseCents > 0 && project.envelopeUnits > 0, 'Facility retrofit requirements or price are invalid.');
     check(project.elapsedWeeks <= project.requiredWeeks && project.elapsedWeeks <= state.week - project.startedWeek + 1
       && project.completedStaff <= project.requiredStaff, 'Facility retrofit progress exceeds its elapsed time or required work.');
     check(typeof project.lastBottleneck === 'string' && project.lastBottleneck.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(project.lastBottleneck), 'Facility retrofit explanation is invalid.');
