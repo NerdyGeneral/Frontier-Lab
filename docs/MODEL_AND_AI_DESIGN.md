@@ -2130,7 +2130,8 @@ the new backbone with independent checking and a Truth and verification charter.
 ### 17.7 Stage 7 as built
 
 - **Rival research.** Atlas pays for a compact checked-reasoning testbed and an Advanced
-  capabilities report when it needs the evidence to start T5. The frontier-scale generalist stays
+  capabilities report when it needs the evidence to start T5. Its first paid training or model
+  application takes priority over the experimental programme. The frontier-scale generalist stays
   behind its normal architecture, staff, capacity and budget gates. Swift pursues T16. Harbor can
   pursue T5 after a different company’s proof becomes public. Each company protects its operating
   reserve and pays for its own research, prototype, exact-model evaluation and Controlled trial.
