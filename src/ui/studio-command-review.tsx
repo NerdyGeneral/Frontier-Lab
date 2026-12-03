@@ -3,6 +3,7 @@
 import { CONTENT } from '../content/catalog';
 import { TRAINING_WORKSPACES } from '../content/model-designs';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
+import { PRINCIPLES } from '../content/training-studio-character';
 import { EVALUATION_SUITES, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
 import type { CommandPayload, GameState } from '../contracts/types';
 import { getUiCommandPreview } from './command-preview';
@@ -12,6 +13,7 @@ import { modelScoreHighlights } from '../core/model-score-highlights';
 import { getTrainingDevelopment } from '../modules/model-development';
 import { getTrainingPreview } from '../modules/lab-planner';
 import { stageName } from '../modules/studio-curriculum';
+import { charterName } from '../modules/studio-character';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { getStudioManagementReview } from './studio-management-review';
 import { StudioDecisionLayout } from './studio-decision-layout';
@@ -77,6 +79,11 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
       if (compression || design.curriculum.stages.some(stage => stage.kind === 'reinforce')) summary.push({ label: 'Training stages',
         value: design.curriculum.stages.map(stage => `${stageName(stage.kind, design.mode)} ${stage.shareBps / 100}%`).join(' · ') });
       if (design.curriculum.schedule !== 'even') summary.push({ label: 'Learning schedule', value: LEARNING_SCHEDULES[design.curriculum.schedule].name });
+      if (design.character.charter) {
+        const charter = design.character.charter;
+        summary.push({ label: 'Charter', value: charterName(charter) },
+          { label: 'Charter weights', value: PRINCIPLES.filter(({ id }) => charter[id] > 0).map(({ id, name }) => `${name} ${charter[id]}%`).join(' · ') });
+      }
       if (compression?.teacherModelId && compression.focus) summary.push({ label: 'Teacher model', value: modelName(compression.teacherModelId) },
         { label: 'Teacher skill', value: DESIGN_SKILL_NAMES[compression.focus] });
       if (forecast?.teacher) summary.push({ label: 'Teacher generation',
@@ -188,8 +195,9 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     <p>Your lab has changed. Check the updated costs below, then refresh this review to continue. Your choices are still here.</p>
     <button type="button" onClick={onRefresh} disabled={!canRefresh || busy}>Refresh review</button>
   </div>;
+  const charterReview = payload.kind === 'start_training' && payload.modelDesign?.character.charter ? ' studio-character-training-review' : '';
 
-  if (concise) return <section className="studio-task-review studio-task-review-concise" aria-label="Review your choice" aria-busy={busy}>
+  if (concise) return <section className={'studio-task-review studio-task-review-concise' + charterReview} aria-label="Review your choice" aria-busy={busy}>
     {showTitle && <h3>{label.trim() || commandLabel(payload)}</h3>}
     {staleNotice}
     <p className="studio-command-consequence">{getStudioCommandReviewReason(payload)}</p>
@@ -198,7 +206,7 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     <p className="small-note">Scheduled for Week {game.week + 1}. Your lab stays paused until you advance or resume.</p>
   </section>;
 
-  return <section className="studio-task-review" aria-label="Review your choice" aria-busy={busy}>
+  return <section className={'studio-task-review' + charterReview} aria-label="Review your choice" aria-busy={busy}>
     {showTitle && <h3>{label.trim() || commandLabel(payload)}</h3>}
     {staleNotice}
     <StudioDecisionLayout focused className="studio-review-layout" summary={<>

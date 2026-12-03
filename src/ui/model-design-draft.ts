@@ -11,7 +11,9 @@ import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { STUDIO_TEMPLATES, type StudioTemplate } from '../content/training-studio-templates';
 import { STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
+import { CHARTER_RULES, PRINCIPLES } from '../content/training-studio-character';
 import { branchSource } from '../modules/studio-run';
+import { charterName } from '../modules/studio-character';
 import type { GameState } from '../contracts/types';
 import type { StudioStageSpec } from '../contracts/training-studio';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
@@ -109,6 +111,7 @@ export function applyModelDesignResearch(draft: ModelDesignSpec, researchId: str
     { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0, teacherModelId: null },
     { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0, teacherModelId: null }] }, run: { ...draft.run, checkpoints: 'stage-ends' } };
   if (researchId === 'T6') return { ...structuredClone(draft), mode: 'foundation', architecture: { ...draft.architecture, layers: 64 } };
+  if (researchId === CHARTER_RULES.researchId) return { ...structuredClone(draft), character: { ...draft.character, version: 2 } };
   return null;
 }
 
@@ -166,6 +169,11 @@ export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSp
   for (const key of ['attention', 'precision', 'objective'] as const) pair(key === 'attention' ? 'Attention' : key === 'precision' ? 'Precision' : 'Training focus',
     customizationOptionName(key, (before.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]), customizationOptionName(key, (after.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]));
   pair('Caution', cautionLabel(before.character.cautionBps), cautionLabel(after.character.cautionBps));
+  const beforeCharter = before.character.charter, afterCharter = after.character.charter;
+  pair('Charter', charterName(beforeCharter), charterName(afterCharter));
+  if (beforeCharter && afterCharter && charterName(beforeCharter) === charterName(afterCharter)) {
+    for (const { id, name } of PRINCIPLES) pair(name, `${beforeCharter[id]}%`, `${afterCharter[id]}%`);
+  }
   if (JSON.stringify(before.curriculum.stages) !== JSON.stringify(after.curriculum.stages)) pair('Stages:', stagesLabel(before), stagesLabel(after));
   pair('Learning schedule', LEARNING_SCHEDULES[before.curriculum.schedule].name, LEARNING_SCHEDULES[after.curriculum.schedule].name);
   const teacher = (spec: ModelDesignSpec) => spec.curriculum.stages.find(item => item.teacherModelId);

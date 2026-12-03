@@ -18,6 +18,9 @@ import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
 import { CautionDial, ContextWindowChoices, NetworkShapeChoices, RunChoices, StagePlanEditor, runSummary } from './studio-design-controls';
+import { CharterChoices } from './studio-character-controls';
+import { CharacterScores } from './studio-character-views';
+import { charterName } from '../modules/studio-character';
 import { BackboneChoices } from './studio-backbone-controls';
 import { runProfile } from '../content/training-studio-run';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
@@ -212,6 +215,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const prepared = selectedPackets(game, packetIds);
   const [activeSection, setActiveSection] = useState<DesignSection>(value.mode === 'foundation' ? 'architecture' : 'learning');
   const [detailViews, setDetailViews] = useState<Record<string, string>>({});
+  const detailViewControl = useRef<HTMLSelectElement>(null);
   const [undo, setUndo] = useState<ModelDesignSpec[]>([]);
   const [comparison, setComparison] = useState<ModelDesignCandidate | null>(null);
   const [designerView, setDesignerView] = useDesignerView(), advanced = designerView === 'advanced';
@@ -298,7 +302,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
       </label>}
     </fieldset>}
     <DesignTabs id={id} label="Model design sections" tabs={comparison ? [...DESIGN_SECTIONS, { id: 'compare', label: 'Compare' }] : DESIGN_SECTIONS} value={activeSection} onChange={setActiveSection} />
-    {detailOptions.length > 0 && <div className="studio-view-row"><label className="model-design-detail-choice" htmlFor={id + '-detail-view'}>{activeSection === 'mix' ? 'Training priorities' : activeSection === 'architecture' ? 'Architecture view' : activeSection === 'budget' ? 'Run view' : 'Learning view'}<select id={id + '-detail-view'} value={detailView} onChange={event => setDetailViews(previous => ({ ...previous, [activeSection]: event.target.value }))}>{detailOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+    {detailOptions.length > 0 && <div className="studio-view-row"><label className="model-design-detail-choice" htmlFor={id + '-detail-view'}>{activeSection === 'mix' ? 'Training priorities' : activeSection === 'architecture' ? 'Architecture view' : activeSection === 'budget' ? 'Run view' : 'Learning view'}<select ref={detailViewControl} id={id + '-detail-view'} value={detailView} onChange={event => setDetailViews(previous => ({ ...previous, [activeSection]: event.target.value }))}>{detailOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
       {activeSection !== 'mix' && <div className="studio-view-switch" role="group" aria-label="Designer view">
         <button type="button" aria-pressed={!advanced} onClick={() => setDesignerView('simple')}>Simple</button>
         <button type="button" aria-pressed={advanced} onClick={() => setDesignerView('advanced')}>Advanced</button></div>}</div>}
@@ -347,6 +351,8 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
         </div><div className="model-design-learning-choices model-design-subpage" aria-label="Learning and responses" hidden={detailView !== 'responses' || activeSection !== 'learning'}>
           <CustomizationChoices game={game} field="objective" value={customization} onChange={setCustomization} />
           <CautionDial game={game} value={value} onChange={next => applyChange(next, 'caution')} />
+          <CharterChoices game={game} value={value} charter={choice.studio.charter} advanced={advanced}
+            onChange={next => applyChange(next)} onOpenStages={() => { setDetailViews(views => ({ ...views, learning: 'stages' })); detailViewControl.current?.focus(); }} />
         </div>
       </section>
 
@@ -460,7 +466,7 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
   return <div className="model-design-decision-reading">
     {goal && <span className="model-design-goal-reading">{developmentGoalName(goal)}{checks.length > 0 ? ` · ${checks.filter(check => check.passed).length}/${checks.length} challenge workloads forecast to pass` : ''}</span>}
     <strong>{forecast.hasPrepared && forecast.preview ? focused.map(domain => `${domain.label} ${score(forecastSkill(forecast.preview!, domain.id))}`).join(' · ') : 'Choose prepared data for the skill forecast'}</strong>
-    <span>{value.curriculum.stages.length > 1 ? `${value.curriculum.stages.length} stages · ` : ''}{canonicalEqual(value.run, { ...DEFAULT_STUDIO_RUN, checkpoints: value.run.checkpoints }) ? '' : `${runSummary(value).split(' · ').filter((_, index) => [value.run.profile !== 'balanced', value.run.workspace !== 'standard', false, value.run.priority !== 'normal', true][index]).join(' · ')} · `}{formatMoney(forecast.design.feeCents)} setup · {formatUnits(forecast.design.workCUw)} CUw · {formatUnits(forecast.design.requiredMemory)} MU training memory · {weeks === null ? 'assign development compute' : `${weeks} nominal GPU ${weeks === 1 ? 'week' : 'weeks'}`}</span>
+    <span>{value.curriculum.stages.length > 1 ? `${value.curriculum.stages.length} stages · ` : ''}{value.character.charter && `${charterName(value.character.charter)} charter · `}{canonicalEqual(value.run, { ...DEFAULT_STUDIO_RUN, checkpoints: value.run.checkpoints }) ? '' : `${runSummary(value).split(' · ').filter((_, index) => [value.run.profile !== 'balanced', value.run.workspace !== 'standard', false, value.run.priority !== 'normal', true][index]).join(' · ')} · `}{formatMoney(forecast.design.feeCents)} setup · {formatUnits(forecast.design.workCUw)} CUw · {formatUnits(forecast.design.requiredMemory)} MU training memory · {weeks === null ? 'assign development compute' : `${weeks} nominal GPU ${weeks === 1 ? 'week' : 'weeks'}`}</span>
     {forecast.reason && <small title={humanizeDesignRequirement(forecast.reason.message)}>{humanizeDesignRequirement(forecast.reason.message)}</small>}
   </div>;
 }
@@ -484,7 +490,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const [skillDisplay, setSkillDisplay] = useState<'bars' | 'table'>('bars');
   const [behaviorDisplay, setBehaviorDisplay] = useState<'bars' | 'table'>('bars');
   const [costView, setCostView] = useState<CostView>('resources');
-  const [behaviorView, setBehaviorView] = useState<'responses' | 'system'>('responses');
+  const [behaviorView, setBehaviorView] = useState<'responses' | 'system' | 'character'>('responses');
   const goal = useModelWorkspace()?.developmentGoal;
   const design = getModelDesignForecast(game, game.playerCompanyId, baseModelId, packetIds, value);
   const base = game.slices.models.versions[baseModelId];
@@ -518,6 +524,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     maximum: getAISystemMetrics(getAISystemForecastModel(value, design, { capabilityBps: preview.capabilityRange.maximum, advancedCapabilities: preview.advancedCapabilityRange?.maximum, reliabilityBps: preview.reliabilityRange.maximum })),
   } : null;
   const operating = earnedOperating?.minimum ?? design.systemMetrics ?? getAISystemMetrics(getAISystemForecastModel(value, design));
+  const responseView = behaviorView === 'system' && !design.systemMetrics ? 'responses' : behaviorView;
   const operatingBenefit = value.system?.kind === 'stateful' ? { label: 'Case retention · 128 facts', key: 'retentionBps' as const }
     : value.system?.kind === 'adaptive' ? { label: 'Verified-workload completion', key: 'verifiedCompletionBps' as const } : null;
   const operatingRange = operatingBenefit && earnedOperating ? earnedOperating.minimum[operatingBenefit.key] === earnedOperating.maximum[operatingBenefit.key]
@@ -603,8 +610,8 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
 
     <div className="model-design-tabpanel" id={`${id}-panel-behavior`} role="tabpanel" aria-labelledby={`${id}-tab-behavior`} tabIndex={0} hidden={activeSection !== 'behavior'}>
     <p className="model-design-forecast-profile">{aiSystemName(value.system)} · {customizationOptionName('objective', customization.objective)} · Caution {cautionText(value.character.cautionBps)}</p>
-    {design.systemMetrics && <label className="model-design-detail-choice" htmlFor={id + '-behavior-view'}>Response forecast<select id={id + '-behavior-view'} value={behaviorView} onChange={event => setBehaviorView(event.target.value as 'responses' | 'system')}><option value="responses">Reliability & responses</option><option value="system">Operating performance</option></select></label>}
-    <div className="model-design-subpage" hidden={!!design.systemMetrics && behaviorView !== 'responses'}><section className="model-design-behavior" aria-labelledby={`${id}-behavior`}>
+    <label className="model-design-detail-choice studio-character-forecast-choice" htmlFor={id + '-behavior-view'}>Response forecast<select id={id + '-behavior-view'} value={responseView} onChange={event => setBehaviorView(event.target.value as typeof behaviorView)}><option value="responses">Reliability & responses</option>{design.systemMetrics && <option value="system">Operating performance</option>}<option value="character">Character forecast</option></select></label>
+    <div className="model-design-subpage" hidden={responseView !== 'responses'}><section className="model-design-behavior" aria-labelledby={`${id}-behavior`}>
       <div className="model-design-skill-display"><h4 id={`${id}-behavior`}>Reliability and responses</h4><SkillViewSwitch value={behaviorDisplay} onChange={setBehaviorDisplay} /></div>
       <div hidden={behaviorDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={value.mode === 'foundation' ? 'Reference' : 'Start'}
         label="Reliability and response tendencies after training, on a 0–100 scale"
@@ -622,6 +629,10 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     {design.systemMetrics && <div className="model-design-subpage" hidden={behaviorView !== 'system'}><AISystemMetricsView metrics={visiblePreview ? getAISystemMetrics(getAISystemForecastModel(value, design, {
       capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
     })) : design.systemMetrics} label={visiblePreview ? 'Expected operating performance' : 'Operating potential · data needed'} /></div>}
+    <div className="model-design-subpage" hidden={responseView !== 'character'}>
+      {visiblePreview && preview.characterForecast ? <CharacterScores heading="Character forecast" forecast={preview.characterForecast.profile} rangeBps={preview.characterForecast.rangeBps} />
+        : <p className="model-design-help">{value.character.version < 2 ? 'Choose a charter or a current build to preview character for this older draft.' : 'Choose prepared data to see the character forecast.'}</p>}
+    </div>
     </div>
 
     <div className="model-design-tabpanel" id={`${id}-panel-costs`} role="tabpanel" aria-labelledby={`${id}-tab-costs`} tabIndex={0} hidden={activeSection !== 'costs'}>

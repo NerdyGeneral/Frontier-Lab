@@ -15,7 +15,9 @@ import { customizationOptionName } from './model-design-draft';
 import { aiSystemName } from './ai-system-designer';
 import { runProfile, runWorkspace } from '../content/training-studio-run';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
+import { CHARACTER_STATS } from '../content/training-studio-character';
 import { backboneDefinition } from '../modules/studio-architecture';
+import { charterName } from '../modules/studio-character';
 import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
 
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -114,22 +116,29 @@ export const cautionText = (cautionBps: number) => cautionBps === 0 ? '0% (balan
 export function DesignChoicesView({ rows, spec, domains }: { rows: readonly DesignChoiceContribution[]; spec: ModelDesignSpec; domains: readonly DesignDomain[] }) {
   const customization = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
   const stageRow = (kind: string) => spec.curriculum.stages.find(stage => stage.kind === kind);
-  const name = (row: DesignChoiceContribution) => row.id === 'system' ? aiSystemName(spec.system)
-    : row.id === 'backbone' ? `Backbone: ${backboneName(spec.architecture)} instead of Transformer`
-    : row.id === 'sparsity' ? `${spec.sparsityBps / 100}% sparsity`
-      : row.id === 'contextWindow' ? `Context window: ${contextName(spec.architecture.contextK)}`
-        : row.id === 'behavior' ? `Caution: ${cautionText(spec.character.cautionBps)}`
-          : row.id === 'shape' ? `Network shape: ${spec.architecture.layers} layers, ${spec.architecture.heads} attention heads`
-            : row.id === 'stage-specialise' ? `Specialize stage: ${(stageRow('specialise')?.shareBps ?? 0) / 100}% of the budget, ${skillName(stageRow('specialise')?.focus ?? 'coding').toLowerCase()} at ${(stageRow('specialise')?.strengthBps ?? 0) / 100}% strength`
-              : row.id === 'stage-align' ? `Align stage: ${(stageRow('align')?.shareBps ?? 0) / 100}% of the budget`
-                : row.id === 'stage-red-team' ? `Red-team stage: ${(stageRow('red-team')?.shareBps ?? 0) / 100}% of the budget`
-                  : row.id === 'stage-replay' ? `Replay stage: ${(stageRow('replay')?.shareBps ?? 0) / 100}% of the budget at ${(stageRow('replay')?.strengthBps ?? 0) / 100}% strength`
-                    : row.id === 'stage-reinforce' ? `Reinforce stage: ${(stageRow('reinforce')?.shareBps ?? 0) / 100}% of the budget`
-                      : row.id === 'stage-compress' ? `Distil and compress stage: ${(stageRow('compress')?.shareBps ?? 0) / 100}% of the budget`
-                        : row.id === 'schedule' ? `Learning schedule: ${LEARNING_SCHEDULES[spec.curriculum.schedule].name}`
-                          : row.id === 'profile' ? `Risk profile: ${runProfile(spec.run.profile).name}`
-                            : row.id === 'workspace' ? `Workspace: ${runWorkspace(spec.run.workspace).name}`
-                              : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
+  const share = (kind: string) => `${(stageRow(kind)?.shareBps ?? 0) / 100}% of the budget`;
+  const strength = (kind: string) => `${(stageRow(kind)?.strengthBps ?? 0) / 100}% strength`;
+  const name = (row: DesignChoiceContribution) => {
+    switch (row.id) {
+      case 'system': return aiSystemName(spec.system);
+      case 'backbone': return `Backbone: ${backboneName(spec.architecture)} instead of Transformer`;
+      case 'sparsity': return `${spec.sparsityBps / 100}% sparsity`;
+      case 'contextWindow': return `Context window: ${contextName(spec.architecture.contextK)}`;
+      case 'behavior': return `Caution: ${cautionText(spec.character.cautionBps)}`;
+      case 'shape': return `Network shape: ${spec.architecture.layers} layers, ${spec.architecture.heads} attention heads`;
+      case 'stage-specialise': return `Specialize stage: ${share('specialise')}, ${skillName(stageRow('specialise')?.focus ?? 'coding').toLowerCase()} at ${strength('specialise')}`;
+      case 'stage-align': return `Align stage: ${share('align')}`;
+      case 'stage-red-team': return `Red-team stage: ${share('red-team')}`;
+      case 'stage-replay': return `Replay stage: ${share('replay')} at ${strength('replay')}`;
+      case 'stage-reinforce': return `Reinforce stage: ${share('reinforce')}`;
+      case 'stage-compress': return `Distil and compress stage: ${share('compress')}`;
+      case 'charter': return `Charter: ${charterName(spec.character.charter)}`;
+      case 'schedule': return `Learning schedule: ${LEARNING_SCHEDULES[spec.curriculum.schedule].name}`;
+      case 'profile': return `Risk profile: ${runProfile(spec.run.profile).name}`;
+      case 'workspace': return `Workspace: ${runWorkspace(spec.run.workspace).name}`;
+      default: return `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
+    }
+  };
   return <section className="tiv-view" aria-label="What each design choice changes">
     <p className="tiv-lead"><strong>{rows.length ? `${rows.length} design ${rows.length === 1 ? 'choice' : 'choices'} change this forecast` : 'Default design choices'}</strong></p>
     {rows.length ? <ul className="tiv-list">{rows.map(row => {
@@ -147,7 +156,9 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
         row.responseTimeDelta ? `Response time ${row.responseTimeDelta > 0 ? '+' : '−'}${Math.abs(row.responseTimeDelta) / 100}% (${row.responseTimeDelta > 0 ? 'slower' : 'faster'})` : '',
       ].filter(Boolean).join(' · ');
       const changes = changeList(row.deltaBps, domains);
-      return <li key={row.id}><strong>{name(row)}</strong><span>{changes ? changes : 'No skill change with this data'}</span>{costs && <small>{costs}</small>}</li>;
+      const characterChanges = CHARACTER_STATS.flatMap(({ id, name }) => row.characterDeltaBps?.[id] ? [`${name} ${signed(row.characterDeltaBps[id])}`] : []);
+      return <li key={row.id}><strong>{name(row)}</strong><span>{changes ? changes : 'No skill change with this data'}</span>{costs && <small>{costs}</small>}
+        {characterChanges.length > 0 && <small>Character · {characterChanges.join(' · ')}</small>}</li>;
     })}</ul> : <p className="model-design-help">This design uses the default backbone, attention, context, precision, focus, network shape, stages, response style and run choices, so there is nothing to compare.</p>}
     <p className="model-design-help">Each line compares this design with the same design using the default for that one choice; a stage is compared with giving its share to broad training. Choices interact, so the lines need not add up.</p>
   </section>;

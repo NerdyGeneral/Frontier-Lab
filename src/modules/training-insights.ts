@@ -1,6 +1,7 @@
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameContent, GameState, ModelVersion, TrainingRun } from '../contracts/types';
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
+import type { CharacterProfile } from '../contracts/studio-character';
 import type { CapabilityScores } from '../contracts/wave2-lab';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_MODEL_CUSTOMIZATION } from '../content/model-customization';
@@ -13,6 +14,7 @@ import { BACKBONES, DEFAULT_STUDIO_ARCHITECTURE, HYBRID_RULES } from '../content
 import { DEFAULT_STUDIO_RUN, RED_TEAM_RULES } from '../content/training-studio-curriculum';
 import { runProfile, runWorkspace } from '../content/training-studio-run';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
+import { CHARACTER_STATS } from '../content/training-studio-character';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
 import type { StudioBackbone, StudioStageSpec } from '../contracts/training-studio';
 import type { ModelBehavior } from '../contracts/wave2-lab';
@@ -160,7 +162,7 @@ export function getDatasetContributions(state: Readonly<GameState>, companyId: s
 }
 
 export type DesignChoiceId = 'backbone' | 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align'
-  | 'stage-red-team' | 'stage-replay' | 'stage-reinforce' | 'stage-compress' | 'schedule' | 'profile' | 'workspace';
+  | 'stage-red-team' | 'stage-replay' | 'stage-reinforce' | 'stage-compress' | 'charter' | 'schedule' | 'profile' | 'workspace';
 export interface DesignChoiceContribution {
   id: DesignChoiceId;
   deltaBps: SkillScores;
@@ -175,8 +177,10 @@ export interface DesignChoiceContribution {
   teacherWorkDelta: number;
   /** Change in response time, in bps of a standard model's (the workload fits read it). */
   responseTimeDelta: number;
+  /** Change in the midpoint character forecast. Hidden traits are outside this estimate. */
+  characterDeltaBps?: CharacterProfile;
 }
-interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeBps: number; work: number; teacherWork: number; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; latencyBps: number; domains: DesignDomain[] }
+interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeBps: number; work: number; teacherWork: number; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; latencyBps: number; domains: DesignDomain[]; character: CharacterProfile | null }
 /** The finished model of a design at its lowest forecast, with its costs. */
 function evaluateDesign(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], design: ModelDesignSpec, content: GameContent): DesignEvaluation {
   const runs = previewRuns(state, companyId, { baseModelId, packetId: packetIds[0], packetIds: [...packetIds], recipeId: `custom-model-${design.mode}`, modelDesign: design }, content);
@@ -184,17 +188,21 @@ function evaluateDesign(state: Readonly<GameState>, companyId: string, baseModel
   const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design), metrics = getAISystemMetrics(getAISystemForecastModel(design, forecast));
   return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR,
     unsafeBps: outcome.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, work: runs.requiredWork + (runs.low.plan?.checkpointOverheadRequired ?? 0),
-    teacherWork: runs.low.plan?.teacher?.requiredWork ?? 0, forecast, serving: metrics.servingCUwPer1000, latencyBps: metrics.latencyBps, domains: runs.trainedDomains };
+    teacherWork: runs.low.plan?.teacher?.requiredWork ?? 0, forecast, serving: metrics.servingCUwPer1000, latencyBps: metrics.latencyBps, domains: runs.trainedDomains,
+    character: runs.low.plan?.modelDesign?.studio.characterForecast ?? null };
 }
 export type DesignDifference = Omit<DesignChoiceContribution, 'id'>;
 function difference(current: DesignEvaluation, without: DesignEvaluation): DesignDifference {
+  const a = current.character, b = without.character;
+  const characterDeltaBps = a && b ? Object.fromEntries(CHARACTER_STATS.map(({ id }) => [id, a[id] - b[id]])) as CharacterProfile : undefined;
   return { deltaBps: Object.fromEntries(current.domains.map(domain => [domain, (current.skills[domain] ?? 0) - (without.skills[domain] ?? 0)])) as SkillScores,
     servingCUwPer1000Delta: current.serving - without.serving, residentMUDelta: current.forecast.residentMU - without.forecast.residentMU,
     trainingMemoryDelta: current.forecast.requiredMemory - without.forecast.requiredMemory, feeCentsDelta: current.forecast.feeCents - without.forecast.feeCents,
     reliabilityDelta: current.reliabilityBps - without.reliabilityBps,
     confidentErrorDelta: current.behavior.confidentErrorBps - without.behavior.confidentErrorBps, falseRefusalDelta: current.behavior.falseRefusalBps - without.behavior.falseRefusalBps,
     unsafeComplianceDelta: current.unsafeBps - without.unsafeBps, workDelta: current.work - without.work,
-    teacherWorkDelta: current.teacherWork - without.teacherWork, responseTimeDelta: current.latencyBps - without.latencyBps };
+    teacherWorkDelta: current.teacherWork - without.teacherWork, responseTimeDelta: current.latencyBps - without.latencyBps,
+    ...(characterDeltaBps && { characterDeltaBps }) };
 }
 
 /** Each non-default design choice compared with the same design without it. A stage is compared
@@ -211,6 +219,7 @@ export function getDesignChoiceContributions(state: Readonly<GameState>, company
     variants.push({ id: key, spec: { ...spec, customization: { ...customization, [key]: DEFAULT_MODEL_CUSTOMIZATION[key] } } });
   if (foundation && spec.architecture.contextK !== DEFAULT_STUDIO_ARCHITECTURE.contextK) variants.push({ id: 'contextWindow', spec: withContextK(spec, DEFAULT_STUDIO_ARCHITECTURE.contextK) });
   if (spec.character.cautionBps !== 0) variants.push({ id: 'behavior', spec: withCaution(spec, 0) });
+  if (spec.character.charter) variants.push({ id: 'charter', spec: { ...spec, character: { ...spec.character, charter: null } } });
   if (foundation && (spec.architecture.layers !== DEFAULT_STUDIO_ARCHITECTURE.layers || spec.architecture.heads !== DEFAULT_STUDIO_ARCHITECTURE.heads))
     variants.push({ id: 'shape', spec: { ...spec, architecture: { ...spec.architecture, layers: DEFAULT_STUDIO_ARCHITECTURE.layers, heads: DEFAULT_STUDIO_ARCHITECTURE.heads } } });
   for (const stage of spec.curriculum.stages.slice(1)) {

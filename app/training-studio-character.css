@@ -1,0 +1,32 @@
+.studio-mode .model-designer .studio-charter-choices {
+  grid-column: 1 / -1;
+}
+
+.studio-mode .model-designer .studio-charter-choices select:focus-visible {
+  outline: 3px solid var(--fl-accent);
+  outline-offset: 2px;
+}
+
+.studio-mode .model-designer .studio-charter-choices :is(.model-design-draft-tools, .studio-stepper) button {
+  min-height: 44px;
+}
+
+.studio-mode .model-designer .studio-charter-weights {
+  min-width: 0;
+}
+
+.studio-mode .model-designer .studio-charter-weights .studio-stage-rows {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+.studio-mode .studio-character-training-review .studio-task-summary .metric dd {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .studio-mode .model-design-forecast .studio-character-forecast-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

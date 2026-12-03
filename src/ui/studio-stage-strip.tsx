@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import type { GameState } from '../contracts/types';
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
 import { formatMoney, formatUnits } from '../core/math';
+import { CHARACTER_STATS } from '../content/training-studio-character';
 import { stageKind } from '../modules/studio-curriculum';
 import { getDesignEditEffect, type DesignDifference, type StageForecast } from '../modules/training-insights';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
@@ -81,6 +82,9 @@ function effectText(effect: DesignDifference, domains: readonly DesignDomain[]):
   if (effect.reliabilityDelta) items.push({ text: `Reliability ${signed(effect.reliabilityDelta)}`, tone: effect.reliabilityDelta > 0 ? 'gain' : 'loss' });
   if (effect.confidentErrorDelta) items.push({ text: `Confident errors ${signed(effect.confidentErrorDelta)}`, tone: effect.confidentErrorDelta < 0 ? 'gain' : 'loss' });
   if (effect.falseRefusalDelta) items.push({ text: `Unnecessary refusals ${signed(effect.falseRefusalDelta)}`, tone: effect.falseRefusalDelta < 0 ? 'gain' : 'loss' });
+  const characterChanges = CHARACTER_STATS.map(stat => ({ ...stat, delta: effect.characterDeltaBps?.[stat.id] ?? 0 }))
+    .filter(stat => stat.delta).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 3);
+  for (const stat of characterChanges) items.push({ text: `${stat.name} ${signed(stat.delta)}`, tone: 'flat' });
   if (effect.feeCentsDelta) items.push({ text: `Setup fee ${effect.feeCentsDelta > 0 ? '+' : '−'}${formatMoney(Math.abs(effect.feeCentsDelta))}`, tone: effect.feeCentsDelta < 0 ? 'gain' : 'loss' });
   if (effect.trainingMemoryDelta) items.push({ text: `Training memory ${effect.trainingMemoryDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(effect.trainingMemoryDelta))} MU`, tone: effect.trainingMemoryDelta < 0 ? 'gain' : 'loss' });
   if (effect.residentMUDelta) items.push({ text: `Model memory ${effect.residentMUDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(effect.residentMUDelta))} MU`, tone: effect.residentMUDelta < 0 ? 'gain' : 'loss' });

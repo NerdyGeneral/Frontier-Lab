@@ -8,6 +8,7 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
   switch (payload.kind) {
     case 'start_training': {
       const curriculum = payload.modelDesign?.curriculum;
+      if (payload.modelDesign?.character.charter) return 'Once training starts, the run keeps the charter, stages, learning schedule and any teacher you chose.';
       if (curriculum && (curriculum.schedule !== 'even' || curriculum.stages.some(stage => stage.kind === 'reinforce' || stage.kind === 'compress')))
         return 'Once training starts, the run keeps its stages, learning schedule and any teacher you chose.';
       return undefined;

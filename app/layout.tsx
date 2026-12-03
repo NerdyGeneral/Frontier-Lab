@@ -33,6 +33,7 @@ import "./compute-allocation.css";
 import "./model-development-workspace.css";
 import "./capacity-forecast-workspace.css";
 import "./training-studio-curriculum.css";
+import "./training-studio-character.css";
 import "./product-management-workspace.css";
 import "./resource-planner-workspace.css";
 import "./focused-workspaces.css";
