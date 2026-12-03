@@ -1788,6 +1788,54 @@ are not called by the engine yet. Stage 5 also touches `business.ts`, `assured-a
 | 8 | **Systems built from several models** | Products with primary, escalation, guard and verifier models (13.2) | `products.ts`, `product-efficiency.ts`, `calibrated-routing.ts` | system serving equals the sum of pieces; guard catch rule | L |
 | 9 | **Per-customer variants** | Contract-bound adapters with an align stage (13.8) | `adapter-bank.ts`, `business.ts` | | M |
 
+### 17.1 Stage 1 as built
+
+Stage 1 ("Stages and finishing") is in the game. Its tables are in `src/content/training-studio-*.ts`
+(the copies in `docs/training-studio/content/` point there), its pure rules in
+`src/modules/studio-architecture.ts` and `src/modules/studio-curriculum.ts`, its saved record in
+`src/contracts/training-studio.ts`, its backfill in `src/core/migrations-alpha4-studio.ts` and its
+screen in `src/ui/studio-design-controls.tsx` and `src/ui/studio-stage-strip.tsx`. Where it differs
+from the design above:
+
+- **Customization stays at version 1.** `customization.contextWindow` and `customization.behavior`
+  are kept and now name the research tier of the exact values in `architecture.contextK` (8-32K
+  standard, 64-128K extended, 256-512K ultra) and `character.cautionBps` (positive careful, negative
+  expressive). The shape check requires the two to agree. This keeps every saved receipt's `choices`
+  untouched and keeps the M4, M5, M12 and M13 gates where they were.
+- **One saved first-stage kind, `broad`.** The design's `pretrain` and `adapt` are one kind shown as
+  "Broad training" in a foundation and "Continued training" in an adaptation, so switching mode never
+  invalidates a stage plan.
+- **Saved record, stage 1 part only.** `architecture { backbone: 'transformer', layers, heads,
+  contextK }`, `curriculum { stages }`, `character { cautionBps }`, `run { checkpoints: 'midpoint' |
+  'stage-ends' }`, each with `version: 1`. Later stages add the hybrid share, transfer, retrieval,
+  schedule, charter, profile, workspace and priority. The recipe is not saved: the stages are.
+- **Receipt.** `studio { effects, stages, effectiveBudgetCUw }`. Each stage stores its boundaries,
+  learn weight, strength, its focus evidence multiplier and the change it makes to each final target
+  and to reliability, so a run earns each finishing change as its stage completes. The fee split by
+  stage and the checkpoint model id are not stored: the fee split is shown from the plan's fee, and
+  checkpoints are in `run.checkpointModelIds`.
+- **Stage boundaries round up** like checkpoint thresholds, so a stage-end checkpoint holds exactly
+  its completed stages. Stage-end checkpoints for a one-stage plan are the midpoint schedule.
+- **Backfill** is one function at the end of `ALPHA_4_BACKFILLS` in content version 1.0.0-alpha.4,
+  which has not been given to players, not a new `MIGRATIONS` step. It fills every saved design and
+  receipt wherever the save holds it (models, runs, development plans, queued commands) with the neutral
+  values; drafts a browser kept from an earlier build are filled the same way when loaded.
+- **Align** adds the share-based reliability bonus once (the table's 150 at 30% is the same number),
+  capped at 95.5. The response style is earned during the Align stage when there is one.
+- **Specialise unlock** accepts an Advanced capabilities report for a reasoning, long-context or
+  multimodal focus, since the Expanded report does not measure those skills.
+- **Templates** without later-stage mechanics: Coding partner is Broad 75%, Specialize 25% (coding,
+  70%); Assured guardian is Broad 70%, Align 30%, caution +80%, no charter.
+- **Response time** from layers is computed and stored in `studio.effects.latencyBps` but not yet
+  applied to workload fits; that waits for the stage that builds backbones.
+- **Worked examples reproduced** (tests/training-studio.test.ts): the 5.5 boundaries, checkpoints,
+  stage strength, effective budget and 187,000-cent fee (with Specialize in place of red-team); align
+  +360 and reliability +150 at 30%; the specialise multipliers; the caution ends. Examples that depend
+  on red-team, reinforce, charter or hybrid backbones wait for their stages.
+- **Player wording** uses "Specialize" (US spelling, as elsewhere in the game). The designer's
+  Simple and Advanced switch sits beside the section views; "What changed" lists the last five
+  edits wherever the forecast is shown.
+
 ---
 
 ## 18. Decisions for the author

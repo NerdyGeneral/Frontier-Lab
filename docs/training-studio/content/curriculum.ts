@@ -1,6 +1,10 @@
 /**
  * Layer 2, Curriculum: stage kinds, recipes (named stage plans), learning schedules.
  * Destination: src/content/training-studio-curriculum.ts.
+ * MOVED (stage 1): the broad, specialise and align stage kinds, STAGE_RULES, SPECIALISE_RULES and
+ * the caution rules now live in src/content/training-studio-curriculum.ts (pretrain and adapt are one
+ * saved kind, `broad`, named by the design's mode). That file wins wherever the two differ; the other
+ * kinds, recipes and schedules below remain a proposal for later stages.
  *
  * k is each stage's strength: k = min(10000, shareBps x 10000 / fullAtShareBps). Every per-stage
  * number below is "at k = 10000" and is scaled linearly by k (mulDiv, nearest). The learning weight
