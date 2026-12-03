@@ -158,7 +158,7 @@ export function applyProductEfficiency(state: Readonly<GameState>, command: Game
   if (p.kind === 'install_product_efficiency') {
     const rule = EFFICIENCY_RULES[p.method], product = products.offers[p.productId], id = 'efficiency:' + command.id;
     products.efficiencyInstalls[key(p.productId, p.method)] = { id, companyId: command.companyId, productId: p.productId, kind: p.method,
-      modelId: products.deployments[product.deploymentId].modelId, ...(p.method === 'routing' ? { secondaryModelId: p.secondaryModelId, routingProtocol: 2 as const } : {}),
+      modelId: products.deployments[product.deploymentId].modelId, ...(p.method === 'routing' ? { secondaryModelId: p.secondaryModelId, routingProtocol: 2 as const, presetShareBps: routingSecondaryShareBps(product) } : {}),
       ...(p.method === 'routing' && p.calibration ? (() => {
         const calibration = createCalibratedRoutingBinding(state, product, p.secondaryModelId!, p.calibration)!;
         return { calibration, calibrationFingerprint: canonicalStateHash(calibration), routingMode: 'calibrated' as const };

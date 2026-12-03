@@ -34,6 +34,10 @@ export interface ProductEfficiencyInstall {
   modelId: string; secondaryModelId?: string;
   /** New routes mix all seven skills. Omitted historical routes retain their saved rules. */
   routingProtocol?: 2;
+  /** Required on a routing installation: the share of requests the preset routing policy sends to
+   * the secondary model, taken from the policy table when the route was installed or the policy
+   * was last changed. A later change to the table does not move an installed route. */
+  presetShareBps?: number;
   /** Opt-in measured routing never changes the historical preset protocol. */
   calibration?: CalibratedRoutingBinding;
   calibrationFingerprint?: string;

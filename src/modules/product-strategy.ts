@@ -74,6 +74,8 @@ export function applyProductStrategy(state: Readonly<GameState>, command: GameCo
   const products = structuredClone(state.slices.products), product = products.offers[p.productId];
   const mode = requestedRoutingMode(state, product, p), route = products.efficiencyInstalls?.[product.id + ':routing'];
   if (route?.calibration) route.routingMode = mode;
+  // The route keeps the share it was installed or last switched with; only a new choice reads the table.
+  if (route?.kind === 'routing' && p.routingPolicy !== productRoutingPolicy(product)) route.presetShareBps = ROUTING_POLICIES[p.routingPolicy].secondaryShareBps;
   product.strategy = { audience: p.audience, routingPolicy: p.routingPolicy, updatedWeek: state.week, commandId: command.id };
   const cache = products.efficiencyInstalls?.[product.id + ':prefix-cache'];
   if (cache) { delete cache.cacheKey; delete cache.warmedWeek; delete cache.lastServedWeek; }

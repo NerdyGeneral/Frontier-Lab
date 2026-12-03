@@ -73,6 +73,7 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
     const rule = EFFICIENCY_RULES[install.kind], product = products.offers[install.productId], primary = models.versions[install.modelId];
     check(rule && key === install.productId + ':' + install.kind && install.id.startsWith('efficiency:') && product?.companyId === install.companyId && primary?.companyId === install.companyId && hasCapabilityEvaluation(state, primary.id), 'Efficiency installation has missing or foreign inputs.');
     researched(install.companyId, rule.research, install.startedWeek); implementation(install, rule.work, rule.staff); check(typeof install.enabled === 'boolean', 'Efficiency enabled flag is invalid.');
+    if (install.kind !== 'routing') check(install.presetShareBps === undefined, 'Only a routing installation stores a preset request share.');
     if (install.kind !== 'evidence-links') check(install.retrievalId === undefined && install.evidencePacketId === undefined, 'An unrelated efficiency method captured an evidence checker.');
     if (install.kind === 'routing') {
       id(install.secondaryModelId); const secondary = models.versions[install.secondaryModelId!];
@@ -81,6 +82,7 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
       check(scale(secondary) < scale(primary), 'Routing easy requests does not reduce model work.');
       check(product.kind === 'developer-api' ? secondary.capabilityBps.coding >= 5000 && secondary.reliabilityBps >= 8000 : product.kind === 'business-docs' ? secondary.capabilityBps.documents >= 5500 && secondary.reliabilityBps >= 9000 : secondary.capabilityBps.conversation >= 4500 && secondary.reliabilityBps >= 6500, 'Routing admitted a model below its product quality floor.');
       check(install.cacheKey === undefined && install.warmedWeek === undefined && install.lastServedWeek === undefined, 'Routing created cache storage without a cache installation.');
+      check(Number.isSafeInteger(install.presetShareBps) && install.presetShareBps! >= 0 && install.presetShareBps! <= 10000, 'Routing has no stored preset request share.');
     } else if (install.kind === 'evidence-links') {
       id(install.retrievalId); id(install.evidencePacketId);
       const packet = state.slices.data.packets[install.evidencePacketId!], retrieval = products.retrievalInstalls[install.productId];

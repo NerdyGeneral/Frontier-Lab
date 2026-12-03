@@ -1,4 +1,5 @@
 import type { GameState } from '../contracts/types';
+import { backfillAlpha6Leftovers } from './migrations-alpha6-leftovers';
 import { backfillStudioStage3 } from './migrations-alpha6-studio';
 
 /** What the 1.0.0-alpha.5 to 1.0.0-alpha.6 step fills in. A playable 1.0.0-alpha.5
@@ -11,5 +12,6 @@ import { backfillStudioStage3 } from './migrations-alpha6-studio';
  * A released version's step never changes. Once a build with this version has been
  * given to a player, new saved fields need the next version and a new list. */
 export const ALPHA_6_BACKFILLS: readonly ((state: GameState) => void)[] = [
-  backfillStudioStage3,
+  backfillStudioStage3, // Training studio stage 3: backbones, attention share, stored serving terms
+  backfillAlpha6Leftovers, // Validator audit leftovers: stored terms that were still read from today's tables
 ];

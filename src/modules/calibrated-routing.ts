@@ -185,7 +185,7 @@ export function resolveProductRouting(state: Readonly<GameState>, product: Produ
   if (!route?.secondaryModelId) return empty();
   if (installedRoutingMode(route) === 'calibrated') return resolvedCalibration(state, product, route.calibration!);
   return { ...empty(), mode: 'preset', status: 'preset', secondaryModelId: route.secondaryModelId,
-    secondaryShareBps: ROUTING_POLICIES[product.strategy?.routingPolicy ?? 'balanced'].secondaryShareBps };
+    secondaryShareBps: route.presetShareBps ?? ROUTING_POLICIES[product.strategy?.routingPolicy ?? 'balanced'].secondaryShareBps };
 }
 
 export function previewCalibratedRouting(state: Readonly<GameState>, productId: string, secondaryModelId: string, config: RoutingCalibrationConfig): CalibratedRoutingPreview {

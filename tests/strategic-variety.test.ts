@@ -76,7 +76,9 @@ test('STR02: new routing mixes all three advanced skills; omitted legacy routing
   assert.deepEqual(routedModel(state, product, main).advancedCapabilities, { reasoning: 5400, longContext: 5600, multimodal: 5800 });
   delete route.routingProtocol;
   assert.deepEqual(routedModel(state, product, main).advancedCapabilities, main.advancedCapabilities);
+  // Choosing a policy stores its share on the route, as set_product_strategy does.
   product.strategy = { audience: 'broad', routingPolicy: 'quality', updatedWeek: state.week, commandId: 'preview' };
+  route.presetShareBps = 2000;
   assert.deepEqual(routedModel(state, product, main).advancedCapabilities, { reasoning: 7800, longContext: 7200, multimodal: 6600 });
 });
 
