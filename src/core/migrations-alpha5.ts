@@ -11,8 +11,8 @@ import { backfillStudioStage2 } from './migrations-alpha5-studio';
  * formulas and tables. A function must be safe to run on a state that holds none of the
  * records it cares about, and must not depend on the order of the others.
  *
- * A released version's step never changes. Once a build with this version has been
- * given to a player, new saved fields need the next version and a new list. */
+ * This step is closed: a playable 1.0.0-alpha.5 build has been given out. New saved
+ * fields go in migrations-alpha6.ts. */
 export const ALPHA_5_BACKFILLS: readonly ((state: GameState) => void)[] = [
   backfillAlpha5Briefs, // Batch D2: customer and systems briefs, development plans
   backfillAlpha5Releases, // Batch E2: release operations and canary
