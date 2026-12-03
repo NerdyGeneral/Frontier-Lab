@@ -3,14 +3,14 @@ import type { ChapterId } from '../contracts/strategic-variety';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import { COMPANY_AMBITIONS, COMPANY_AMBITION_HISTORY_LIMIT, COMPANY_AMBITION_IDS, COMPANY_WORLDS, RESEARCH_EXPERIMENT_LIMIT, RESEARCH_PROGRAM_IDS } from '../content/company-progression';
 import { CHAPTERS } from '../content/strategic-variety';
-import { captureCompanyAmbitionWeek, companyAmbitionCriteria, connectedChapterCriteria } from '../modules/company-progression';
+import { captureCompanyAmbitionWeek, companyAmbitionCriteria } from '../modules/company-progression';
 import { companyChapterEarnedWeek, companyWorldId } from '../modules/progression-state';
 import { createResearchExperimentTerms, experimentFeeId, getResearchProgramLevel, researchExperimentChecks, researchModelFingerprint } from '../modules/research-programs';
 import { hasCompletedModelTraining } from '../modules/campaign-progress';
-import { getAISystemMetrics } from '../modules/ai-systems';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { isPaidChallengeReport } from '../modules/model-challenges';
 import { canonicalEqual } from './canonical';
+import { CHAPTER_WEEK_LIMIT } from './strategic-variety-validation';
 
 function check(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
 function record(value: unknown, label: string): asserts value is Record<string, unknown> {
@@ -48,7 +48,8 @@ function validateChapterProof(state: GameState, id: ChapterId, proof: CompanyCha
   check(source && (proof.sourceKind === 'commission' || 'companyId' in source && source.companyId === state.playerCompanyId), 'Background chapter service is missing or belongs to another company.');
   integer(proof.billedCents, 'Chapter paid work', 1); integer(proof.fulfillmentBps, 'Chapter delivery', 0, 10000);
   integer(proof.revenueCents, 'Chapter revenue'); integer(proof.operatingExpenseCents, 'Chapter expenses');
-  check(typeof proof.efficient === 'boolean' && typeof proof.efficiencyReason === 'string' && proof.efficiencyReason.length <= 200, 'Chapter efficiency evidence is malformed.');
+  check(typeof proof.efficient === 'boolean' && typeof proof.efficiencyReason === 'string' && proof.efficiencyReason.length <= 200
+    && (!proof.efficient || proof.efficiencyReason.length > 0), 'Chapter efficiency evidence is malformed.');
   check(Array.isArray(proof.reportIds) && proof.reportIds.length >= 1 && proof.reportIds.length <= 2 && new Set(proof.reportIds).size === proof.reportIds.length, 'Chapter evaluation evidence is invalid.');
   const reports = proof.reportIds.map(reportId => {
     identifier(reportId, 'Chapter report'); const report = state.slices.models.reports[reportId];
@@ -68,16 +69,15 @@ function validateChapterProof(state: GameState, id: ChapterId, proof: CompanyCha
     }
   } else {
     check(proof.secondaryModelId === null, 'A secondary efficiency model has no paid route.');
-    if (proof.efficient) {
-      const metrics = getAISystemMetrics(model);
-      check(metrics.servingCUwPer1000 <= 0.2 && Math.max(...Object.values(model.capabilityBps)) >= 5500
-        || model.runtimeVariant && model.runtimeVariant.servingWorkBps <= 8500, 'The model has no measured efficiency improvement.');
-    }
   }
-  check(connectedChapterCriteria(state, id, proof).every(criterion => criterion.met), 'Background chapter proof contains an unmet requirement.');
+  // The chapter's thresholds judged this week when it settled; a saved row keeps the stored
+  // efficiency flag and is not re-judged. Only the evidence each chapter names is checked.
+  if (id === 'efficient-portfolio') check(proof.efficient, 'Background chapter proof contains an unmet requirement.');
+  if (id === 'advanced-specialist' || id === 'frontier-lab') check(reports.some(report => report.suiteId === 'advanced-capabilities-1'), 'Background chapter proof contains an unmet requirement.');
+  if (id === 'frontier-lab') check(model.family === 'frontier' && !!model.modelDesign, 'Background chapter proof contains an unmet requirement.');
 }
-function chapterSequence(state: GameState, id: ChapterId, rows: CompanyChapterProof[], complete: boolean): void {
-  check(Array.isArray(rows) && rows.length <= CHAPTERS[id].weeks && (!complete || rows.length === CHAPTERS[id].weeks), 'Background chapter has the wrong number of qualifying weeks.');
+function chapterSequence(state: GameState, id: ChapterId, rows: CompanyChapterProof[], requiredWeeks: number, complete: boolean): void {
+  check(Array.isArray(rows) && rows.length <= requiredWeeks && (!complete || rows.length === requiredWeeks), 'Background chapter has the wrong number of qualifying weeks.');
   rows.forEach((row, index) => { validateChapterProof(state, id, row); if (index) check(row.week === rows[index - 1].week + 1, 'Background chapter weeks must be consecutive.'); });
 }
 function ambitionRow(state: GameState, row: CompanyAmbitionWeek): void {
@@ -109,11 +109,12 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
   record(progression.chapters, 'Background chapters');
   check(Object.keys(progression.chapters).every(id => Object.hasOwn(CHAPTERS, id)), 'Unknown background chapter.');
   for (const [id, track] of Object.entries(progression.chapters)) {
-    record(track, 'Background chapter track'); keys(track, ['progress', 'achievement'], 'Background chapter track');
-    chapterSequence(state, id as ChapterId, track.progress, false);
-    if (track.achievement === null) { check(track.progress.length < CHAPTERS[id as ChapterId].weeks, 'A completed background chapter lost its achievement.'); continue; }
+    record(track, 'Background chapter track'); keys(track, ['requiredWeeks', 'progress', 'achievement'], 'Background chapter track');
+    integer(track.requiredWeeks, 'Background chapter required weeks', 1, CHAPTER_WEEK_LIMIT);
+    chapterSequence(state, id as ChapterId, track.progress, track.requiredWeeks, false);
+    if (track.achievement === null) { check(track.progress.length < track.requiredWeeks, 'A completed background chapter lost its achievement.'); continue; }
     record(track.achievement, 'Background chapter achievement'); keys(track.achievement, ['earnedWeek', 'proof'], 'Background chapter achievement');
-    chapterSequence(state, id as ChapterId, track.achievement.proof, true);
+    chapterSequence(state, id as ChapterId, track.achievement.proof, track.requiredWeeks, true);
     check(track.achievement.earnedWeek === track.achievement.proof.at(-1)?.week && canonicalEqual(track.progress, track.achievement.proof), 'Background chapter achievement differs from its earned proof.');
   }
   record(progression.experiments, 'Systems experiments');

@@ -100,13 +100,15 @@ export function advanceConnectedChapters(campaign: GameState['slices']['campaign
   if (!progression || state.week <= progression.activatedWeek) return messages;
   for (const id of Object.keys(CHAPTERS) as ChapterId[]) {
     if (companyChapterEarnedWeek(state, id) !== null || campaign.chapters?.completed[id]) continue;
-    const track = progression.chapters[id] ??= { progress: [], achievement: null };
+    const track = progression.chapters[id] ??= { requiredWeeks: CHAPTERS[id].weeks, progress: [], achievement: null };
     if (track.progress.at(-1)?.week === state.week) continue;
     const assessment = assessConnectedChapter(state, id);
     if (!assessment.proof) { track.progress = []; continue; }
     const continued = track.progress.at(-1)?.week === state.week - 1;
-    track.progress = [...(continued ? track.progress : []), assessment.proof].slice(-CHAPTERS[id].weeks);
-    if (track.progress.length !== CHAPTERS[id].weeks) continue;
+    // A streak keeps the weeks it started with; a new streak takes today's.
+    if (!continued) track.requiredWeeks = CHAPTERS[id].weeks;
+    track.progress = [...(continued ? track.progress : []), assessment.proof].slice(-track.requiredWeeks);
+    if (track.progress.length !== track.requiredWeeks) continue;
     track.achievement = { earnedWeek: state.week, proof: structuredClone(track.progress) };
     messages.push({ category: 'project', message: `Chapter earned: ${connectedChapterDefinition(id).title}. Your company keeps the achievement and its research benefit; successful model replacements do not erase progress.` });
   }

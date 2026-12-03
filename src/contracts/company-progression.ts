@@ -67,6 +67,8 @@ export interface CompanyChapterProof {
   secondaryModelId: string | null;
 }
 export interface CompanyChapterTrack {
+  /** The consecutive weeks this streak needs, fixed when the streak starts. */
+  requiredWeeks: number;
   progress: CompanyChapterProof[];
   achievement: { earnedWeek: number; proof: CompanyChapterProof[] } | null;
 }

@@ -1,4 +1,5 @@
 import type { CampaignWeek, CampaignWeekMetrics, EndingId, GameState } from '../contracts/types';
+import type { ChapterId } from '../contracts/strategic-variety';
 import { mulDiv } from './math';
 
 /** Batch H backfill for the 1.0.0-alpha.4 to 1.0.0-alpha.5 step: campaign and progression
@@ -26,12 +27,18 @@ function alpha4Qualifies(row: CampaignWeekMetrics, route: EndingId): boolean {
   return row.businessOrganizations >= 10 && !!row.specialistModelId && row.specialistScoreBps >= 6500 && row.specialistReliabilityBps >= 9200 && row.sustainedContracts >= 1;
 }
 
+/** CHAPTERS[id].weeks (src/content/strategic-variety.ts) in alpha.4. */
+const ALPHA_4_CHAPTER_WEEKS: Readonly<Record<ChapterId, number>> = { 'first-product': 1, 'efficient-portfolio': 3, 'advanced-specialist': 2, 'frontier-lab': 3 };
+
 function judgeWeek(row: CampaignWeek): void {
   row.qualifiedRoutes ??= ALPHA_4_ROUTES.filter(route => alpha4Qualifies(row, route));
 }
 
-/** Fills, in place: each settled campaign week's qualified routes and each ending's required
- * weeks (the length of its saved proof). */
+/** Fills, in place:
+ * - each settled campaign week's qualified routes, and each ending's required weeks (the
+ *   length of its saved proof);
+ * - each chapter selection's, chapter achievement's and background chapter streak's required
+ *   weeks (an earned proof's length, otherwise the alpha.4 chapter table). */
 export function backfillAlpha5Campaign(state: GameState): void {
   const campaign = state.slices.campaign;
   campaign.history.forEach(judgeWeek);
@@ -39,5 +46,13 @@ export function backfillAlpha5Campaign(state: GameState): void {
     if (!ending) continue;
     ending.proof.forEach(judgeWeek);
     ending.requiredWeeks ??= ending.proof.length;
+  }
+  const chapters = campaign.chapters;
+  if (chapters) {
+    if (chapters.active) chapters.requiredWeeks ??= chapters.completed[chapters.active]?.proof.length ?? ALPHA_4_CHAPTER_WEEKS[chapters.active];
+    for (const achievement of Object.values(chapters.completed)) if (achievement) achievement.requiredWeeks ??= achievement.proof.length;
+  }
+  for (const [id, track] of Object.entries(campaign.progression?.chapters ?? {})) {
+    if (track) track.requiredWeeks ??= track.achievement?.proof.length ?? ALPHA_4_CHAPTER_WEEKS[id as ChapterId];
   }
 }

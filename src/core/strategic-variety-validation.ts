@@ -44,7 +44,8 @@ function proofRow(state: GameState, id: ChapterId, proof: ChapterProof, selected
   const product = state.slices.products.offers[proof.productId], model = state.slices.models.versions[proof.modelId];
   check(product?.companyId === state.playerCompanyId && model?.companyId === state.playerCompanyId && hasCompletedModelTraining(state, model), 'Chapter proof needs an owned product and a model trained by this lab.');
   integer(proof.paidAccounts, 'Chapter paying accounts', 1); integer(proof.billedCents, 'Chapter paid service', 1);
-  integer(proof.fulfillmentBps, 'Chapter fulfilled service', id === 'first-product' ? 9000 : 9500, 10000);
+  // The chapter's thresholds judged this week when it settled; a saved row is not re-judged.
+  integer(proof.fulfillmentBps, 'Chapter fulfilled service', 0, 10000);
   integer(proof.revenueCents, 'Chapter operating revenue'); integer(proof.operatingExpenseCents, 'Chapter operating expense');
   check(Object.hasOwn(ROUTING_POLICIES, proof.routingPolicy), 'Chapter routing policy is invalid.');
   if (proof.strategyCommandId !== null) accepted(state, proof.strategyCommandId, 'Chapter strategy', proof.week);
@@ -60,8 +61,6 @@ function proofRow(state: GameState, id: ChapterId, proof: ChapterProof, selected
   });
   check(reports.some(report => isCapabilitySuite(report.suiteId)), 'Chapter needs a paid capability evaluation.');
   if (id === 'advanced-specialist' || id === 'frontier-lab') check(reports.some(report => report.suiteId === 'advanced-capabilities-1'), 'This chapter needs a paid advanced evaluation on the exact model.');
-  const advanced = model.advancedCapabilities ?? { reasoning: 0, longContext: 0, multimodal: 0 };
-  if (id === 'advanced-specialist') check(Math.max(...Object.values(advanced)) >= 7000, 'Advanced specialist has not reached a 70-point advanced skill.');
   if (proof.routingInstallationId !== null) {
     identifier(proof.routingInstallationId, 'Chapter routing installation');
     check(proof.routingInstallationId.startsWith('efficiency:'), 'Chapter routing installation identity is invalid.');
@@ -72,13 +71,14 @@ function proofRow(state: GameState, id: ChapterId, proof: ChapterProof, selected
   } else check(proof.secondaryModelId === null, 'Chapter secondary model is missing its routing installation.');
   if (id === 'efficient-portfolio') check(proof.routingPolicy === 'economy' && proof.strategyCommandId !== null && proof.routingInstallationId !== null && proof.secondaryModelId !== null,
     'Efficient portfolio needs a captured two-model Economy route.');
-  if (id === 'frontier-lab') check(model.family === 'frontier' && !!model.modelDesign && Math.min(...Object.values(model.capabilityBps)) >= 8000 && Math.min(...Object.values(advanced)) >= 6000,
-    'Frontier chapter needs its custom architecture and all seven measured skill thresholds.');
-  if (id === 'efficient-portfolio' || id === 'frontier-lab') check(proof.revenueCents > proof.operatingExpenseCents, 'This chapter needs a positive operating surplus.');
+  if (id === 'frontier-lab') check(model.family === 'frontier' && !!model.modelDesign, 'Frontier chapter needs its custom architecture.');
 }
 
-function proofSequence(state: GameState, id: ChapterId, proof: ChapterProof[], selectedWeek: number, complete: boolean): void {
-  check(Array.isArray(proof) && proof.length <= CHAPTERS[id].weeks && (!complete || proof.length === CHAPTERS[id].weeks), 'Chapter proof has the wrong number of weeks.');
+/** A hard bound on the consecutive weeks a chapter may require; not a balance number. */
+export const CHAPTER_WEEK_LIMIT = 52;
+function proofSequence(state: GameState, id: ChapterId, proof: ChapterProof[], selectedWeek: number, requiredWeeks: number, complete: boolean): void {
+  integer(requiredWeeks, 'Chapter required weeks', 1, CHAPTER_WEEK_LIMIT);
+  check(Array.isArray(proof) && proof.length <= requiredWeeks && (!complete || proof.length === requiredWeeks), 'Chapter proof has the wrong number of weeks.');
   for (let index = 0; index < proof.length; index++) {
     proofRow(state, id, proof[index], selectedWeek);
     if (index) check(proof[index].week === proof[index - 1].week + 1 && proof[index].productId === proof[0].productId && proof[index].modelId === proof[0].modelId,
@@ -100,27 +100,27 @@ export function validateStrategicVarietyState(state: GameState): void {
   }
   const chapters = state.slices.campaign.chapters;
   if (chapters === undefined) return;
-  record(chapters, 'Company chapters'); keys(chapters, ['active', 'selectedWeek', 'selectionCommandId', 'streak', 'progress', 'completed'], 'Company chapters');
+  record(chapters, 'Company chapters'); keys(chapters, ['active', 'selectedWeek', 'selectionCommandId', 'requiredWeeks', 'streak', 'progress', 'completed'], 'Company chapters');
   check(chapters.active !== null && Object.hasOwn(CHAPTERS, chapters.active), 'A saved chapter selection must name an authored goal.');
   integer(chapters.selectedWeek, 'Chapter selection boundary', 0, state.week);
   accepted(state, chapters.selectionCommandId, 'Chapter selection', chapters.selectedWeek, true);
   const id = chapters.active!;
-  integer(chapters.streak, 'Chapter consecutive weeks', 0, CHAPTERS[id].weeks);
-  proofSequence(state, id, chapters.progress, chapters.selectedWeek, false);
+  proofSequence(state, id, chapters.progress, chapters.selectedWeek, chapters.requiredWeeks, false);
+  integer(chapters.streak, 'Chapter consecutive weeks', 0, chapters.requiredWeeks);
   check(chapters.streak === chapters.progress.length && (!chapters.progress.length || chapters.progress.at(-1)!.week <= state.week), 'Chapter streak differs from its earned proof.');
   record(chapters.completed, 'Completed chapters');
   check(Object.keys(chapters.completed).length <= Object.keys(CHAPTERS).length, 'Completed chapter history exceeds the authored chapters.');
   for (const [chapterId, achievement] of Object.entries(chapters.completed)) {
     check(Object.hasOwn(CHAPTERS, chapterId), 'Completed chapter is unknown.');
-    record(achievement, 'Chapter achievement'); keys(achievement!, ['id', 'selectedWeek', 'selectionCommandId', 'completedWeek', 'proof'], 'Chapter achievement');
+    record(achievement, 'Chapter achievement'); keys(achievement!, ['id', 'selectedWeek', 'selectionCommandId', 'completedWeek', 'requiredWeeks', 'proof'], 'Chapter achievement');
     check(achievement!.id === chapterId, 'Chapter achievement identity changed.');
     integer(achievement!.selectedWeek, 'Earned chapter selection', 0, state.week);
     accepted(state, achievement!.selectionCommandId, 'Earned chapter selection', achievement!.selectedWeek, true);
     integer(achievement!.completedWeek, 'Chapter completion boundary', achievement!.selectedWeek, state.week);
-    proofSequence(state, chapterId as ChapterId, achievement!.proof, achievement!.selectedWeek, true);
+    proofSequence(state, chapterId as ChapterId, achievement!.proof, achievement!.selectedWeek, achievement!.requiredWeeks, true);
     check(achievement!.proof.at(-1)!.week === achievement!.completedWeek, 'Chapter completion does not match the final qualifying week.');
     if (chapterId === id) check(chapters.selectedWeek === achievement!.selectedWeek && chapters.selectionCommandId === achievement!.selectionCommandId
-      && canonicalEqual(chapters.progress, achievement!.proof), 'Active completed chapter differs from its permanent achievement.');
+      && chapters.requiredWeeks === achievement!.requiredWeeks && canonicalEqual(chapters.progress, achievement!.proof), 'Active completed chapter differs from its permanent achievement.');
   }
-  if (!chapters.completed[id]) check(chapters.streak < CHAPTERS[id].weeks, 'A completed chapter streak is missing its permanent achievement.');
+  if (!chapters.completed[id]) check(chapters.streak < chapters.requiredWeeks, 'A completed chapter streak is missing its permanent achievement.');
 }

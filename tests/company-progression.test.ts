@@ -131,7 +131,7 @@ test('chapter continuity follows qualifying company outcomes across model change
   const proof = structuredClone(assessment.proof);
   // An isolated transition check: a preceding qualifying company week may use another model and service.
   // No such edited state is submitted as a valid paid campaign or saved as release evidence.
-  campaign.progression!.chapters['efficient-portfolio'] = { progress: [{ ...proof, week: state.week - 2, modelId: 'prior-qualified-release', sourceId: 'prior-qualified-service' },
+  campaign.progression!.chapters['efficient-portfolio'] = { requiredWeeks: 3, progress: [{ ...proof, week: state.week - 2, modelId: 'prior-qualified-release', sourceId: 'prior-qualified-service' },
     { ...proof, week: state.week - 1, modelId: 'prior-qualified-release', sourceId: 'prior-qualified-service' }], achievement: null };
   const view = { ...state, slices: { ...state.slices, campaign } };
   const result = advanceConnectedChapters(campaign, view);
