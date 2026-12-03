@@ -15,8 +15,8 @@ import { backfillStudioStage1 } from './migrations-alpha4-studio';
  * fields, so its saves have the same shape as alpha.2.) Order: by batch letter. A
  * function must be safe to run on a state that holds none of the records it cares about.
  *
- * A released version's step never changes. Once a build with this version has been
- * given to a player, new saved fields need the next version and a new list. */
+ * This step is closed: a playable 1.0.0-alpha.4 build has been given out. New saved
+ * fields go in migrations-alpha5.ts. */
 export const ALPHA_4_BACKFILLS: readonly ((state: GameState) => void)[] = [
   backfillEvaluationEvidence, // Batch A: evaluation evidence and policy
   backfillAlpha3Lab, // Batch B: data, training plans, evaluation runs, research
