@@ -24,10 +24,11 @@ import { withLegacyStudioFields } from '../src/modules/studio-architecture';
 const ownedChoices: ModelCustomization = { version: 1, attention: 'grouped-query', contextWindow: 'extended', precision: 'int8', objective: 'grounded', behavior: 'expressive' };
 const ids = ['M1', 'M4', 'M6', 'M10', 'M13'];
 function design(customization?: ModelCustomization): ModelDesignSpec {
-  // The studio's exact context and caution follow the chosen tiers' own values.
-  return withLegacyStudioFields({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Paid model profile', mode: 'foundation', family: 'compact', parameterMillions: 8000,
+  // Exercise the alpha.7 receipt with the exact context and caution from the chosen tiers.
+  const legacy = withLegacyStudioFields({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Paid model profile', mode: 'foundation', family: 'compact', parameterMillions: 8000,
     computeBudgetCUw: 240 * U, dataMix: { conversation: 1, documents: 1, coding: 1, tools: 1, reasoning: 1, longContext: 1, multimodal: 1 },
     ...(customization ? { customization: structuredClone(customization) } : {}) });
+  return { ...legacy, character: { ...legacy.character, version: 1 } };
 }
 const options = (packetId: string, spec: ModelDesignSpec, baseModelId = CONTENT.seedModel.id) => ({
   kind: 'start_training' as const, baseModelId, packetId, packetIds: [packetId], recipeId: `custom-model-${spec.mode}`, modelDesign: spec,
