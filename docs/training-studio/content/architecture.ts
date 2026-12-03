@@ -3,7 +3,8 @@
  * Destination: src/content/training-studio-architecture.ts.
  * MOVED (stage 1): LAYER_STEPS, HEAD_STEPS and the 8K-512K CONTEXT_STEPS now live in
  * src/content/training-studio-architecture.ts, which the game reads; that file wins wherever the two
- * differ. The rows below that stage 1 did not build (backbones, hybrid rules, 1M) remain a proposal.
+ * differ. MOVED (stage 3): BACKBONES, HYBRID_RULES and the 1M step now live there too (section 17.3);
+ * neuro-symbolic remains a proposal for stage 6.
  * Every row is a DesignEffects entry composed exactly like getCustomizationEffects
  * (src/modules/model-customization.ts:30-46): multiplicative bps per key with mulDiv 'nearest',
  * reliability deltas added. Neutral rows (transformer, 24 layers, 16 heads, 32K) leave today's

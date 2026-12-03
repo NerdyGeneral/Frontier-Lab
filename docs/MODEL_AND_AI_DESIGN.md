@@ -1907,6 +1907,70 @@ yet given to players); its screen is `RunChoices` and the stage editor in
 - **Rivals** keep the neutral run choices (filled by `withStudioDefaults`); their use of them is
   stage 7.
 
+### 17.3 Stage 3 as built
+
+Stage 3 ("Alternative architectures") is in the game. The backbone table (`BACKBONES`, with each
+backbone's plain summary and its good-for, costs, cannot, only-it and suits lines), `HYBRID_RULES`,
+the 1M step and `CONTEXT_FEATURE_RULES` are in `src/content/training-studio-architecture.ts`; research
+T2, T3, T4 and T15 and the T2 evidence rule (`STUDIO_RESEARCH_EVIDENCE`) in
+`src/content/training-studio-research.ts`; the pure rules in `src/modules/studio-architecture.ts`; the
+backfill is one function, `src/core/migrations-alpha6-studio.ts`, in `ALPHA_6_BACKFILLS`; the screen
+is `src/ui/studio-backbone-controls.tsx` (the Backbone view of the Architecture tab). Where it differs
+from the design above:
+
+- **Saved record.** `architecture` stays at `version: 1` and gains `attentionShareBps` (transformer
+  10000, state-space and recurrent 0, hybrid 1000..9000 step 500). The receipt gains
+  `studio.architecture`: the weekly training cap, the session-memory multiplier, the response time
+  (`responseTimeBps`, the composed `latencyBps`), the confident-error multiplier, the context window
+  (`contextK`) and the Extended context bonus per long-context point. A later table change affects only
+  new models. Older saves are filled with a transformer's full attention, no cap, 10000 for every
+  multiplier and response time, the design's own window and a 1000 bonus: every model, plan, forecast,
+  identity and run keeps its numbers (tested on three alpha.5 saves, including runs in progress).
+- **Response time** is applied only through the stored `responseTimeBps` (`getAISystemMetrics`
+  multiplies the AI system's latency by it), so a 32-layer model trained in alpha.4 or alpha.5 keeps
+  serving at 1.00x while the same design trained now answers at 1.02x.
+- **Hybrid.** Every key moves from the transformer toward the state-space row by `(10000 - share)`;
+  documents and confident errors recover linearly and are a transformer's from 25% attention up; heads
+  count in proportion to the share; context costs are paid at `(10000 + share) / 20000`; the fee carries
+  the 15% premium. The design gave no formula below 25%; the linear recovery keeps both ends equal to
+  the pure rows (tested for every context step). Default share when chosen: 50%.
+- **Context halving** truncates toward 10000 (`10000 + trunc((v - 10000) x scale / 20000)`).
+- **Confident errors.** The backbone multiplier is applied to the lineage's untrained behaviour: a new
+  foundation starts at 1000 x multiplier and the caution dial moves from there; an adaptation inherits it.
+  The saved-run check reads the multiplier from the receipt.
+- **1M** is in the ultra tier (`customization.contextWindow = 'ultra'`, M5) and also needs T15.
+- **Extended context check.** `deploy_product`, `upgrade_product` and turning the feature on refuse a
+  model whose stored window is under 128K. Because older receipts are filled with their design's window,
+  the check applies to every custom model's new deployments, as the design says for "studio models"; a
+  deployment already serving keeps working. The check is three lines in `products.ts` plus
+  `extendedContextRejection` in `product-models.ts`.
+- **Recurrent cap** is enforced on the run's `WorkRequest` (16 CUw a week, checkpoint overhead
+  included); the designer's weeks, Value and time and a new "weekly-cap" run check use it.
+- **Templates.** Enterprise documents is a hybrid at 50%. Support desk, Long-context analyst, Edge
+  model and High-volume chat join without the parts later stages build: no charters (stage 5), and Edge
+  model and High-volume chat train in one broad stage (compress and the efficient schedule are stage 4).
+- **Balance table (15.3).** `tests/fixtures/studio-archetypes.ts` runs the builds through the real
+  planner with the table's assumptions. Balanced starter and Hybrid experts, the two builds that need
+  nothing beyond stage 3, match every column at the table's printed precision (fee to the cent). For
+  the chartered builds (Support desk, Enterprise documents, Long-context analyst, Frontier generalist,
+  Assured guardian) and Coding partner, resident memory, session memory and response time match, and
+  serving matches once the charter's 4% runtime serving cost (stage 5) is added; their skills, fees and
+  behaviour wait for charters and reinforce. The table prints skills to a whole point and serving to
+  0.001 CUw, so "within 1 bp" is checked at that precision.
+- **No backbone dominates** (tested): the transformer wins coding and images on Frontier generalist,
+  hybrid 25% wins documents on Enterprise documents, state-space wins long context there, recurrent
+  wins serving and memory on Support desk, and each loses a measure on the same build. Balance note for
+  stage 7: below full compute fit, state-space's 22% cheaper training outweighs its coding penalty
+  (Coding partner at 900 CUw: coding 85.0 against 81.3 on a transformer); the transformer wins once fit
+  is full.
+- **Screen.** The Architecture tab opens on a Backbone view: a card per backbone (good for, costs,
+  cannot; the advanced view adds only-it and suits), locked cards dashed with the research and, for T2,
+  the report they need; the hybrid dial with 10, 25, 50 and 90% presets; and in the advanced view "This
+  design on each backbone" as bars for one measure or a table of all. "What each design choice changes"
+  has a Backbone row with response time; What changed names backbone edits. Experimental entries take a
+  "Prototype" tag; none is buildable in this stage.
+- **Rivals** keep transformer designs (their use of backbones is stage 7).
+
 ---
 
 ## 18. Decisions for the author
