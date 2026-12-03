@@ -85,7 +85,8 @@ export function applyChapterCommand(state: Readonly<GameState>, command: GameCom
   const p = command.payload;
   if (p.kind !== 'select_chapter') return {};
   const campaign = structuredClone(state.slices.campaign);
-  campaign.chapters = { active: p.chapterId, selectedWeek: state.week, selectionCommandId: command.id, streak: 0, progress: [], completed: campaign.chapters?.completed ?? {} };
+  campaign.chapters = { active: p.chapterId, selectedWeek: state.week, selectionCommandId: command.id, requiredWeeks: CHAPTERS[p.chapterId].weeks,
+    streak: 0, progress: [], completed: campaign.chapters?.completed ?? {} };
   return { updates: { campaign }, messages: [{ companyId: command.companyId, category: 'project', message: `Chapter selected: ${CHAPTERS[p.chapterId].title}. Your settled results now track this goal.` }] };
 }
 export function advanceChapters(campaign: GameState['slices']['campaign'], state: Readonly<GameState>): Array<{ companyId: string; category: 'project'; message: string }> {
@@ -95,9 +96,11 @@ export function advanceChapters(campaign: GameState['slices']['campaign'], state
   const assessment = assessLegacyChapter(state, id), previous = chapters.progress.at(-1);
   if (!assessment.proof) { chapters.streak = 0; chapters.progress = []; return []; }
   const continued = !!previous && previous.week === state.week - 1 && previous.productId === assessment.proof.productId && previous.modelId === assessment.proof.modelId;
-  chapters.progress = [...(continued ? chapters.progress : []), assessment.proof].slice(-CHAPTERS[id].weeks);
+  // The selection keeps the weeks it was made with.
+  chapters.progress = [...(continued ? chapters.progress : []), assessment.proof].slice(-chapters.requiredWeeks);
   chapters.streak = chapters.progress.length;
-  if (chapters.streak < CHAPTERS[id].weeks) return [];
-  chapters.completed[id] = { id, selectedWeek: chapters.selectedWeek, selectionCommandId: chapters.selectionCommandId, completedWeek: state.week, proof: structuredClone(chapters.progress) };
+  if (chapters.streak < chapters.requiredWeeks) return [];
+  chapters.completed[id] = { id, selectedWeek: chapters.selectedWeek, selectionCommandId: chapters.selectionCommandId, completedWeek: state.week,
+    requiredWeeks: chapters.requiredWeeks, proof: structuredClone(chapters.progress) };
   return [{ companyId: state.playerCompanyId, category: 'project', message: `Chapter earned: ${CHAPTERS[id].title}. This achievement is saved permanently; choose your next chapter when ready.` }];
 }

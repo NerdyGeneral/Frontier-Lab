@@ -27,12 +27,16 @@ export interface ChapterAchievement {
   selectedWeek: number;
   selectionCommandId: string;
   completedWeek: number;
+  /** The consecutive weeks the chapter required when it was earned. */
+  requiredWeeks: number;
   proof: ChapterProof[];
 }
 export interface ChapterProgress {
   active: ChapterId | null;
   selectedWeek: number;
   selectionCommandId: string;
+  /** The consecutive weeks the chapter required when it was selected. */
+  requiredWeeks: number;
   streak: number;
   progress: ChapterProof[];
   completed: Partial<Record<ChapterId, ChapterAchievement>>;

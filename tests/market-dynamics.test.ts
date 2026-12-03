@@ -145,7 +145,8 @@ test('calendar and campaign validation rejects invented timing, targets and fore
   assert.doesNotThrow(() => assertMarketDynamicsState(state));
   for (const mutate of [
     (game: GameState) => { game.slices.markets.opportunityCalendar!.startedWeek = game.week + 1; },
-    (game: GameState) => { game.slices.markets.rivals['rival-swift'].campaign!.reviewWeek++; },
+    // The announced review week is history; it must still come after the start.
+    (game: GameState) => { const campaign = game.slices.markets.rivals['rival-swift'].campaign!; campaign.reviewWeek = campaign.startedWeek; },
     (game: GameState) => { game.slices.markets.rivals['rival-swift'].campaign!.priceTargetCents = 1; },
     (game: GameState) => { game.slices.markets.rivals['rival-swift'].campaign!.startingModelId = CONTENT.seedModel.id; },
     (game: GameState) => { game.slices.markets.rivals['rival-swift'].campaign!.targetSegment = 'business'; },

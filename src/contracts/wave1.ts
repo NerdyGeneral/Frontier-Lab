@@ -25,7 +25,8 @@ export type TeamSpecialty = 'specialist' | 'efficient';
 export interface TeamCareer {
   productiveWeeks: number;
   lastProductiveWeek: number;
-  specialty?: { path: TeamSpecialty; week: number };
+  /** `thresholdWeeks`: the productive weeks the specialization required when it was chosen. */
+  specialty?: { path: TeamSpecialty; week: number; thresholdWeeks: number };
 }
 export interface StaffCareer { experience: ResourceUnits; lastEarned: ResourceUnits; earnedWeek: number; specialty?: StaffSpecialty }
 export interface StaffMember { id: string; companyId: string; role: StaffRole; hiredWeek: number; readyWeek: number; assignedFte: ResourceUnits; career?: StaffCareer; scenarioStart?: boolean }

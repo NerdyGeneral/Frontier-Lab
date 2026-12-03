@@ -67,10 +67,13 @@ export interface CompanyChapterProof {
   secondaryModelId: string | null;
 }
 export interface CompanyChapterTrack {
+  /** The consecutive weeks this streak needs, fixed when the streak starts. */
+  requiredWeeks: number;
   progress: CompanyChapterProof[];
   achievement: { earnedWeek: number; proof: CompanyChapterProof[] } | null;
 }
-export interface CompanyAmbitionWeek {
+/** A settled week's ambition metrics, as measured. */
+export interface CompanyAmbitionWeekMetrics {
   week: number;
   revenueCents: number;
   operatingExpenseCents: number;
@@ -86,6 +89,17 @@ export interface CompanyAmbitionWeek {
   hardwareCostCents: number;
   programLevels: Record<ResearchProgramId, number>;
 }
+/** A settled week as saved: its metrics and the ambitions it qualified for under the rules
+ * of that week. Later rule changes never re-judge a saved week. */
+export interface CompanyAmbitionWeek extends CompanyAmbitionWeekMetrics {
+  qualifiedAmbitions: CompanyAmbitionId[];
+}
+export interface CompanyAmbitionAchievement {
+  earnedWeek: number;
+  /** The consecutive qualifying weeks the ambition required when it was earned. */
+  requiredWeeks: number;
+  proof: CompanyAmbitionWeek[];
+}
 export interface CompanyProgression {
   version: 1;
   activatedWeek: number;
@@ -93,5 +107,5 @@ export interface CompanyProgression {
   chapters: Partial<Record<ChapterId, CompanyChapterTrack>>;
   experiments: Record<string, ResearchExperiment>;
   ambitionHistory: CompanyAmbitionWeek[];
-  ambitions: Partial<Record<CompanyAmbitionId, { earnedWeek: number; proof: CompanyAmbitionWeek[] }>>;
+  ambitions: Partial<Record<CompanyAmbitionId, CompanyAmbitionAchievement>>;
 }

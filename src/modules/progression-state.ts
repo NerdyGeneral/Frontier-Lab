@@ -4,8 +4,10 @@ import type { GameState } from '../contracts/types';
 import { COMPANY_WORLDS, COMPANY_WORLD_IDS } from '../content/company-progression';
 import { canonicalStateHash } from '../core/canonical';
 
-export function companyWorldId(seed: string): CompanyWorldId {
-  return COMPANY_WORLD_IDS[Number.parseInt(canonicalStateHash({ seed, protocol: 'company-world-1' }).slice(0, 8), 16) % COMPANY_WORLD_IDS.length];
+/** The world a new campaign starts in. Used only when the campaign's progression is created:
+ * the campaign then keeps the stored world, so adding a world never moves a running campaign. */
+export function companyWorldId(seed: string, worlds: readonly CompanyWorldId[] = COMPANY_WORLD_IDS): CompanyWorldId {
+  return worlds[Number.parseInt(canonicalStateHash({ seed, protocol: 'company-world-1' }).slice(0, 8), 16) % worlds.length];
 }
 export function initializeCompanyProgression(state: GameState): void {
   if (state.slices.campaign.progression) return;

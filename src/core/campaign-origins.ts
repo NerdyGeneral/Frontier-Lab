@@ -18,6 +18,7 @@ export function initializeOrigin(state: GameState, origin: CampaignOrigin): void
     const id = originStaffId(origin, role);
     company.staff[id] = { id, companyId: owner, role, hiredWeek: 0, readyWeek: 0, assignedFte: RESOURCE_SCALE, scenarioStart: true };
   }
+  campaign.foundingKnowledge = [...definition.knowledge];
   research.completed = [...definition.knowledge];
   research.completedByCompany[owner] = [...definition.knowledge];
   const fleet = compute.fleets[owner];

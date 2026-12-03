@@ -77,7 +77,8 @@ test('a funded experiment waits for real resources, charges once, and a failing 
   assert.equal(previewCommand(lab.state, payload).accepted, false, 'The exact failed candidate cannot be rerolled.');
   saved(lab.state);
   for (const mutate of [
-    (state: GameState) => { state.slices.campaign.progression!.experiments[id].passed = true; },
+    // The result is history judged at completion; a completed experiment must still carry one.
+    (state: GameState) => { state.slices.campaign.progression!.experiments[id].passed = null; },
     (state: GameState) => { state.slices.campaign.progression!.experiments[id].grants = []; },
     (state: GameState) => { state.slices.campaign.progression!.experiments[id].terms.feeCents = 0; },
     (state: GameState) => { state.slices.campaign.progression!.experiments[id].baselineReportId = 'rival-atlas-baseline-report'; },
@@ -131,7 +132,7 @@ test('chapter continuity follows qualifying company outcomes across model change
   const proof = structuredClone(assessment.proof);
   // An isolated transition check: a preceding qualifying company week may use another model and service.
   // No such edited state is submitted as a valid paid campaign or saved as release evidence.
-  campaign.progression!.chapters['efficient-portfolio'] = { progress: [{ ...proof, week: state.week - 2, modelId: 'prior-qualified-release', sourceId: 'prior-qualified-service' },
+  campaign.progression!.chapters['efficient-portfolio'] = { requiredWeeks: 3, progress: [{ ...proof, week: state.week - 2, modelId: 'prior-qualified-release', sourceId: 'prior-qualified-service' },
     { ...proof, week: state.week - 1, modelId: 'prior-qualified-release', sourceId: 'prior-qualified-service' }], achievement: null };
   const view = { ...state, slices: { ...state.slices, campaign } };
   const result = advanceConnectedChapters(campaign, view);

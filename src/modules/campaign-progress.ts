@@ -1,4 +1,4 @@
-import type { CampaignCriterion, CampaignView, CampaignWeek, DomainSlices, EndingId, GameContent, GameState, ModelVersion } from '../contracts/types';
+import type { CampaignCriterion, CampaignView, CampaignWeek, CampaignWeekMetrics, DomainSlices, EndingId, GameContent, GameState, ModelVersion } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { CAMPAIGN_HISTORY_LIMIT, ENDING_IDS, ENDING_RULES } from '../content/wave4-campaign';
@@ -21,7 +21,7 @@ export function hasCompletedModelTraining(state: Readonly<GameState>, model: Mod
 }
 
 /** Uses paid delivered service from the settled week, never next-week trial conversions. */
-export function captureCampaignWeek(state: Readonly<GameState>, content: GameContent = CONTENT): CampaignWeek {
+export function captureCampaignWeek(state: Readonly<GameState>, content: GameContent = CONTENT): CampaignWeekMetrics {
   const companyId = state.playerCompanyId, company = state.slices.company.companies[companyId];
   const products = state.slices.products, paidKinds = new Set<string>(), deliveredModels = new Set<string>();
   const specialists = new Map<string, 'documents' | 'coding'>(), service: number[] = [];
@@ -88,7 +88,7 @@ export function captureCampaignWeek(state: Readonly<GameState>, content: GameCon
   };
 }
 
-export function campaignRouteCriteria(row: CampaignWeek, route: EndingId): CampaignCriterion[] {
+export function campaignRouteCriteria(row: CampaignWeekMetrics, route: EndingId): CampaignCriterion[] {
   const criteria: CampaignCriterion[] = [];
   const add = (id: string, label: string, current: string, target: string, met: boolean, detail: string) => criteria.push({ id, label, current, target, met, detail });
   const surplus = row.revenueCents - row.operatingExpenseCents;
@@ -121,12 +121,19 @@ export function campaignRouteCriteria(row: CampaignWeek, route: EndingId): Campa
   return criteria;
 }
 
-export function qualifiesForEnding(row: CampaignWeek, route: EndingId): boolean {
+export function qualifiesForEnding(row: CampaignWeekMetrics, route: EndingId): boolean {
   return campaignRouteCriteria(row, route).every(criterion => criterion.met);
 }
 
-export function advanceCampaignProgress(campaign: DomainSlices['campaign'], row: CampaignWeek): { category: 'project'; message: string }[] {
-  const last = campaign.history.at(-1);
+/** The week as saved: today's criteria judge it once, when it settles. */
+export function settledCampaignWeek(metrics: CampaignWeekMetrics): CampaignWeek {
+  const row: CampaignWeekMetrics & { qualifiedRoutes?: EndingId[] } = { ...metrics };
+  delete row.qualifiedRoutes;
+  return { ...row, qualifiedRoutes: ENDING_IDS.filter(route => qualifiesForEnding(row, route)) };
+}
+
+export function advanceCampaignProgress(campaign: DomainSlices['campaign'], metrics: CampaignWeekMetrics): { category: 'project'; message: string }[] {
+  const row = settledCampaignWeek(metrics), last = campaign.history.at(-1);
   if (last?.week === row.week) {
     if (!canonicalEqual(last, row)) throw new Error('A settled campaign week cannot be rewritten.');
     return [];
@@ -136,10 +143,11 @@ export function advanceCampaignProgress(campaign: DomainSlices['campaign'], row:
   const consecutive = !last || last.week + 1 === row.week;
   campaign.history.push(row); campaign.history = campaign.history.slice(-CAMPAIGN_HISTORY_LIMIT);
   for (const route of ENDING_IDS) {
-    campaign.endingStreaks[route] = qualifiesForEnding(row, route)
+    campaign.endingStreaks[route] = row.qualifiedRoutes.includes(route)
       ? Math.min(ENDING_RULES[route].weeks, (consecutive ? campaign.endingStreaks[route] : 0) + 1) : 0;
     if (!campaign.endings[route] && campaign.endingStreaks[route] >= ENDING_RULES[route].weeks) {
-      campaign.endings[route] = { id: route, achievedWeek: row.week, proof: structuredClone(campaign.history.slice(-ENDING_RULES[route].weeks)) };
+      const requiredWeeks = ENDING_RULES[route].weeks;
+      campaign.endings[route] = { id: route, achievedWeek: row.week, requiredWeeks, proof: structuredClone(campaign.history.slice(-requiredWeeks)) };
       campaign.milestones.push('ending-' + route);
       messages.push({ category: 'project', message: `${ENDING_RULES[route].name} achieved after ${ENDING_RULES[route].weeks} consecutive qualifying weeks. Your company continues; pursue the other routes or keep building.` });
     }

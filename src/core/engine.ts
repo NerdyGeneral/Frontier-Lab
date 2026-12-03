@@ -39,7 +39,7 @@ export function createInitialState(content: GameContent = CONTENT, origin: Campa
       data: { packets: { [content.starterData.id]: structuredClone(content.starterData) }, preparationJobs: {} },
       research: { completed: [], active: [], completedByCompany: {}, projects: {}, systemRollouts: {}, assistantsByCompany: {} }, products: { activeIds: [], offers: {}, deployments: {}, contracts: {}, lastUsage: {}, invoices: [], retrievalInstalls: {}, commercialContracts: {}, commercialInvoices: [], efficiencyInstalls: {} },
       markets: { companyTrustBps: {}, carries: {}, shopperCarry: {}, rivals: {}, returnedNextWeek: {}, payingConsumers: 0, waitlistRemaining: o.waitlist, activeRivalIds: [], trials: [], cohorts: [], trustBps: 5000, acquisitionCarry: 0, conversionCarry: 0, churnCarry: 0, reachCarry: 0, nextTrialId: 1, lastGained: 0, lastLost: 0, lastTrialCount: 0, lastExplanation: 'A one-time waitlist is ready when Basic Chat launches.' }, agents: { activeJobIds: [], jobs: {}, actionReceipts: {}, invoices: [], claims: {}, totalsByCompany: {} },
-      campaign: { milestones: ['company-founded'], endingStreaks: { frontier: 0, platform: 0, specialist: 0 }, history: [], endings: {} },
+      campaign: { milestones: ['company-founded'], endingStreaks: { frontier: 0, platform: 0, specialist: 0 }, history: [], endings: {}, foundingKnowledge: [] },
     },
     queuedCommands: [], commandReceipts: {}, scheduled: [], journal: [{ id: 'event-1', week: 0, category: 'system', message: 'Company founded. Seed 0 is ready for inspection. The lab clock is paused.' }], lastTick: null,
   };
@@ -56,7 +56,12 @@ function checkModules(modules: readonly DomainModule[]): void {
   for (const m of modules) {
     if (!m.id || m.id.length > 80 || ids.has(m.id)) throw new EngineError('DUPLICATE_MODULE', 'Module IDs must be unique and at most 80 characters.'); ids.add(m.id);
     for (const slice of m.owns) { if (!slices.includes(slice) || owners.has(slice)) throw new EngineError('DUPLICATE_MODULE', `${slice} has an invalid or duplicate state owner.`); owners.set(slice, m.id); }
-    for (const kind of m.commandKinds ?? []) { if (commandOwners.has(kind)) throw new EngineError('DUPLICATE_MODULE', `${kind} already has a command owner.`); commandOwners.add(kind); }
+    for (const kind of m.commandKinds ?? []) {
+      if (commandOwners.has(kind)) throw new EngineError('DUPLICATE_MODULE', `${kind} already has a command owner.`);
+      // A kind with no shape check in COMMAND_KINDS could never be submitted; refuse the module.
+      if (!COMMAND_KINDS.includes(kind)) throw new EngineError('INVALID_COMMAND', `${kind} has no command shape check.`);
+      commandOwners.add(kind);
+    }
     if (m.grantResources && !m.owns.includes('company') && !m.owns.includes('compute')) throw new EngineError('FOREIGN_SLICE_WRITE', 'Only company and compute owners may provide resource grants.');
   }
 }

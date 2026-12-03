@@ -123,7 +123,8 @@ export function settleStaffCareers(company: CompanySlice, companyId: string, wee
     const before = member.career?.experience ?? 0;
     member.career = { ...member.career, experience: checkedAdd(before, earned), lastEarned: earned, earnedWeek: week };
     const team = company.teamCareers?.[member.role];
-    if ((team?.productiveWeeks ?? 0) < TEAM_SPECIALTY_WEEKS && team?.lastProductiveWeek !== week) {
+    // A specialized team has finished counting, whatever the threshold is today.
+    if (!team?.specialty && (team?.productiveWeeks ?? 0) < TEAM_SPECIALTY_WEEKS && team?.lastProductiveWeek !== week) {
       (company.teamCareers ??= {})[member.role] = { productiveWeeks: (team?.productiveWeeks ?? 0) + 1, lastProductiveWeek: week };
     }
     if (careerLevel(member.career.experience) > careerLevel(before)) promoted.push(member);

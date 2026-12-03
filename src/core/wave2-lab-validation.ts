@@ -5,7 +5,6 @@ import { CUSTOMIZATION_RESEARCH_IDS } from '../content/model-customization-resea
 import { assertCustomTrainingRun, assertModelDesignInheritance } from './model-design-validation';
 import { isCustomTrainingRecipe } from '../modules/model-design-training';
 import { DESIGN_RESEARCH_IDS, TRAINING_WORKSPACES } from '../content/model-designs';
-import { CAMPAIGN_ORIGINS } from '../content/campaign-origins';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { hasCapabilityEvaluation, inheritedModelRights } from '../modules/model-runtime';
 import type { GameContent, GameState, ModelVersion, StaffRole } from '../contracts/types';
@@ -393,7 +392,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       check(hasResearch(state, project.companyId, project.researchId) === (project.availableWeek! <= state.week), 'Research unlocked at the wrong weekly boundary.');
     } else check(project.completedWeek === undefined && project.availableWeek === undefined && !hasResearch(state, project.companyId, project.researchId), 'Unfinished research supplied completed knowledge.');
   }
-  const foundingKnowledge = CAMPAIGN_ORIGINS[state.slices.campaign.origin ?? 'garage'].knowledge;
+  const foundingKnowledge = state.slices.campaign.foundingKnowledge;
   for (const researchId of research.completedByCompany[state.playerCompanyId] ?? []) check(foundingKnowledge.includes(researchId) || researchPairs.has(state.playerCompanyId + ':' + researchId), 'Player research has no completed project.');
   check(same([...research.completed].sort(), [...(research.completedByCompany[state.playerCompanyId] ?? [])].sort()), 'Player research alias includes another company’s knowledge.');
   const active = Object.values(research.projects).filter(project => project.companyId === state.playerCompanyId && !hasResearch(state, project.companyId, project.researchId)).map(project => project.researchId).sort();

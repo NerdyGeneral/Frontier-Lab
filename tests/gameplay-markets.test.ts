@@ -56,7 +56,8 @@ test('new rival tactics remain ordinary affordable proposals and their frozen ch
   const valid = step(start('tactic-proof'));
   for (const mutate of [
     (state: GameState) => { (state.slices.markets.opportunityCalendar as { sequenceVersion: number }).sequenceVersion = 3; },
-    (state: GameState) => { const tactic = state.slices.markets.rivals['rival-swift'].campaign!.tactics!; tactic.focus = tactic.focus === 'reach' ? 'efficiency' : 'reach'; },
+    // The tactic chosen at the campaign's start is history; it must still be an authored tactic.
+    (state: GameState) => { (state.slices.markets.rivals['rival-swift'].campaign!.tactics as { focus: string }).focus = 'bribery'; },
     (state: GameState) => { state.slices.markets.rivals['rival-swift'].campaign!.priceTargetCents = 1; },
   ]) { const forged = structuredClone(valid); mutate(forged); assert.ok(validateState(forged).length); }
 });
