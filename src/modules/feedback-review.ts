@@ -94,7 +94,7 @@ export function applyFeedbackReviewCommand(state: Readonly<GameState>, command: 
       studyFingerprint: feedbackStudyFingerprint(study), mode: p.mode, outputPacketId: `feedback-data:${command.id}`,
       status: 'running', paused: false, startedWeek: state.week, completedWeek: null, availableWeek: null,
       requiredWork: terms.requiredWork, completedWork: 0, memoryMU: terms.memoryMU, physicalWork: 0, workReceipts: {}, latestGrant: null,
-      requiredStaff: terms.requiredStaff, completedStaff: 0, staffGrantCount: 0, firstStaffWeek: null, latestStaffGrant: null,
+      requiredStaff: terms.requiredStaff, weeklyStaffCap: RULES.maximumWeeklyStaff, completedStaff: 0, staffGrantCount: 0, firstStaffWeek: null, latestStaffGrant: null,
       lastBottleneck: 'Case review needs Data points and development compute with 1 MU of memory.' };
     message = `${RULES.modes[p.mode].name} started for ${study.totalCases} customer-feedback cases. The reviewed dataset will be available after the paid work finishes.`;
   } else if (p.kind === 'set_feedback_review_paused') {
@@ -114,7 +114,7 @@ export function feedbackReviewRequests(state: Readonly<GameState>, _content: Gam
       memoryMU: review.memoryMU, priority: RULES.requestPriority, poolId: 'auto', workloadKind: 'general' });
     if (review.completedStaff < review.requiredStaff) requests.push({ id: feedbackReviewWorkId(review.id, 'data'), companyId: review.companyId,
       taskId: review.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: RULES.requestPriority, poolId: 'auto',
-      staffDemand: [{ role: 'data', staffWeeks: Math.min(RULES.maximumWeeklyStaff, review.requiredStaff - review.completedStaff) }] });
+      staffDemand: [{ role: 'data', staffWeeks: Math.min(review.weeklyStaffCap, review.requiredStaff - review.completedStaff) }] });
   }
   return requests;
 }
@@ -146,7 +146,7 @@ export function advanceFeedbackReviews(state: Readonly<GameState>, context: Modu
     }
     const staff = context.resources.staffGrants.find(item => item.requestId === feedbackReviewWorkId(review.id, 'data'))?.grants.find(item => item.role === 'data')?.staffWeeks ?? 0;
     const remainingStaff = review.requiredStaff - review.completedStaff;
-    if (staff > Math.min(RULES.maximumWeeklyStaff, remainingStaff)) throw new Error('Feedback review exceeds its remaining data review or weekly staff cap.');
+    if (staff > Math.min(review.weeklyStaffCap, remainingStaff)) throw new Error('Feedback review exceeds its remaining data review or weekly staff cap.');
     if (staff > 0) {
       review.latestStaffGrant = { week: context.week, remainingBefore: remainingStaff, grantedStaff: staff };
       review.firstStaffWeek ??= context.week; review.staffGrantCount += 1;

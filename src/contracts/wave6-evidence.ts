@@ -10,6 +10,8 @@ export interface EvidenceCheckUsage {
   freshnessBps: number;
   supportBps: number;
   requestWorkCUw: number;
+  /** The checking work of one request that week. */
+  checkWorkPerRequest: number;
   checkWorkCUw: number;
   requestedRequests: number;
   checkedRequests: number;

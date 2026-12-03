@@ -10,6 +10,7 @@ import { RESOURCE_SCALE as U, type CommandPayload, type GameState } from '../src
 import { canonicalStateHash } from '../src/core/canonical';
 import { advanceWeek, submitCommand, validateState } from '../src/core/engine';
 import { ALPHA_4_BACKFILLS } from '../src/core/migrations-alpha4';
+import { backfillAlpha4Contracts } from '../src/core/migrations-alpha4-contracts';
 import { backfillAlpha4Guardrails } from '../src/core/migrations-alpha4-guardrails';
 import { deserializeState } from '../src/core/snapshot';
 import { assuranceQualificationMatches, currentAssuranceQualification } from '../src/modules/assured-api';
@@ -159,6 +160,8 @@ test('a running batch job finishes on its accepted order terms; a new order gets
 
 test('the alpha.4 guardrail backfill fills caps, check work, contract terms and batch staffing from frozen alpha.3 tables', () => {
   assert.ok(ALPHA_4_BACKFILLS.includes(backfillAlpha4Guardrails));
+  // Batches register in letter order; later batches append after this one.
+  assert.ok(ALPHA_4_BACKFILLS.indexOf(backfillAlpha4Guardrails) > ALPHA_4_BACKFILLS.indexOf(backfillAlpha4Contracts));
   for (const name of ['connected-037-paid-published.json', 'wave13-snapshot.json', 'wave14-snapshot.json']) {
     const current = load(name), old = structuredClone(current), products = old.slices.products;
     for (const item of Object.values(products.runtimeGuardrails ?? {}) as unknown as Record<string, unknown>[]) { delete item.weeklyWorkCap; delete item.weeklyStaffCap; delete item.checkWorkPerRequest; }

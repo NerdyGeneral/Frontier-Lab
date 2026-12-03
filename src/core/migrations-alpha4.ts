@@ -4,6 +4,7 @@ import { backfillAlpha3Infrastructure } from './migrations-alpha3-infrastructure
 import { backfillAlpha3Lab } from './migrations-alpha3-lab';
 import { backfillAlpha4Contracts } from './migrations-alpha4-contracts';
 import { backfillAlpha4Guardrails } from './migrations-alpha4-guardrails';
+import { backfillAlpha4Markets } from './migrations-alpha4-markets';
 import { backfillStudioStage1 } from './migrations-alpha4-studio';
 
 /** What the 1.0.0-alpha.3 to 1.0.0-alpha.4 step fills in. Version alpha.4 stores, on each
@@ -22,5 +23,6 @@ export const ALPHA_4_BACKFILLS: readonly ((state: GameState) => void)[] = [
   backfillAlpha3Infrastructure, // Batch C: compute, infrastructure, silicon
   backfillAlpha4Contracts, // Batch D1: commercial contracts
   backfillAlpha4Guardrails, // Batch F: runtime guardrails, assurance, batch inference
+  backfillAlpha4Markets, // Batch E1: markets, usage, feedback
   backfillStudioStage1, // Training studio stage 1: stages, network shape, context steps, caution
 ];

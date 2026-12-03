@@ -2,12 +2,10 @@ import type { GameState, ProductOffer, WeeklyUsage } from '../contracts/types';
 import type { EvidenceCheckUsage, EvidenceCheckView } from '../contracts/wave6-evidence';
 import type { ProductEfficiencyInstall } from '../contracts/wave4-research';
 import { EVIDENCE_LINKS } from '../content/wave6-evidence';
-import { canonicalEqual } from '../core/canonical';
 import { checkedInteger, mulDiv } from '../core/math';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const identifier = (value: unknown): boolean => typeof value === 'string' && value.length > 0 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value);
-const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 const key = (productId: string) => productId + ':evidence-links';
 
 /** Source/model identities are captured at rollout. A future index replacement needs a new rollout. */
@@ -35,16 +33,21 @@ export function evidenceWorkPerRequest(state: Readonly<GameState>, productId: st
   return activeEvidenceCheck(state, productId) ? EVIDENCE_LINKS.workPerRequestCUw : 0;
 }
 
-function measuredEvidence(input: Pick<EvidenceCheckUsage, 'installationId' | 'retrievalId' | 'packetId' | 'qualityBps' | 'documentCoverageBps' | 'freshnessBps' | 'requestWorkCUw'>,
+/** Request counts and checking work follow from the week's served work and its own stored meter. */
+function evidenceCheckCounts(meter: Pick<EvidenceCheckUsage, 'requestWorkCUw' | 'checkWorkPerRequest'>, requestedWork: number, executedWork: number) {
+  return { requestedRequests: mulDiv(requestedWork, 1, meter.requestWorkCUw, 'ceil'),
+    // A partial request can consume work but cannot provide a completed support check.
+    checkedRequests: mulDiv(executedWork, 1, meter.requestWorkCUw),
+    checkWorkCUw: mulDiv(executedWork, meter.checkWorkPerRequest, meter.requestWorkCUw) };
+}
+
+function measuredEvidence(input: Pick<EvidenceCheckUsage, 'installationId' | 'retrievalId' | 'packetId' | 'qualityBps' | 'documentCoverageBps' | 'freshnessBps' | 'requestWorkCUw' | 'checkWorkPerRequest'>,
   requestedWork: number, executedWork: number): EvidenceCheckUsage {
   const supportBps = evidenceSupportBps(input.qualityBps, input.documentCoverageBps, input.freshnessBps);
-  const requestedRequests = mulDiv(requestedWork, 1, input.requestWorkCUw, 'ceil');
-  // A partial request can consume work but cannot provide a completed support check.
-  const checkedRequests = mulDiv(executedWork, 1, input.requestWorkCUw);
+  const { requestedRequests, checkedRequests, checkWorkCUw } = evidenceCheckCounts(input, requestedWork, executedWork);
   const supportedRequests = mulDiv(checkedRequests, supportBps, 10000);
   return { ...input, supportBps, requestedRequests, checkedRequests, supportedRequests,
-    withheldRequests: checkedRequests - supportedRequests, uncheckedRequests: requestedRequests - checkedRequests,
-    checkWorkCUw: mulDiv(executedWork, EVIDENCE_LINKS.workPerRequestCUw, input.requestWorkCUw) };
+    withheldRequests: checkedRequests - supportedRequests, uncheckedRequests: requestedRequests - checkedRequests, checkWorkCUw };
 }
 
 export function measureEvidenceChecks(state: Readonly<GameState>, product: ProductOffer, requestedWork: number, executedWork: number, requestWorkCUw: number): EvidenceCheckUsage | undefined {
@@ -53,7 +56,7 @@ export function measureEvidenceChecks(state: Readonly<GameState>, product: Produ
   const retrieval = state.slices.products.retrievalInstalls[product.id];
   return measuredEvidence({ installationId: installation.id, retrievalId: retrieval.id, packetId: retrieval.evidence.packetId,
     qualityBps: retrieval.evidence.qualityBps, documentCoverageBps: retrieval.evidence.documentCoverageBps,
-    freshnessBps: retrieval.lastFreshnessBps, requestWorkCUw }, requestedWork, executedWork);
+    freshnessBps: retrieval.lastFreshnessBps, requestWorkCUw, checkWorkPerRequest: EVIDENCE_LINKS.workPerRequestCUw }, requestedWork, executedWork);
 }
 
 export function evidenceWithheldBps(usage: EvidenceCheckUsage | undefined): number {
@@ -82,11 +85,13 @@ export function getEvidenceCheckView(state: Readonly<GameState>, productId: stri
 }
 
 /**
- * Historical meters reconcile using their captured quality, coverage, freshness,
- * and request cost. A later index change must never rewrite an earlier result.
- * Current meters also reconcile to the actual enabled rollout and live request cost.
+ * A week's meter is history: it reconciles with the week's own served work and with the
+ * request cost and check work it stored, whatever the evidence table or the support formula
+ * say later. The counts add up, support stays within the captured source quality, coverage
+ * and freshness, and a later index change never rewrites an earlier result. The current
+ * week must also come from the active matching checker and the actual data upkeep.
  */
-export function assertEvidenceCheckUsage(state: Readonly<GameState>, usage: WeeklyUsage, currentRequestWorkCUw?: number): void {
+export function assertEvidenceCheckUsage(state: Readonly<GameState>, usage: WeeklyUsage): void {
   const product = state.slices.products.offers[usage.productId], evidence = usage.evidence;
   const active = activeEvidenceCheck(state, usage.productId);
   if (!evidence) {
@@ -98,19 +103,22 @@ export function assertEvidenceCheckUsage(state: Readonly<GameState>, usage: Week
   const identities = ['installationId', 'retrievalId', 'packetId'] as const;
   for (const name of identities) check(identifier(evidence[name]), 'Evidence checking lost a captured input identity.');
   check(evidence.installationId.startsWith('efficiency:') && evidence.retrievalId.startsWith('retrieval:'), 'Evidence checking lost its rollout or retrieval provenance.');
-  const numericFields = ['qualityBps', 'documentCoverageBps', 'freshnessBps', 'supportBps', 'requestWorkCUw', 'checkWorkCUw', 'requestedRequests', 'checkedRequests', 'supportedRequests', 'withheldRequests', 'uncheckedRequests'] as const;
+  const numericFields = ['qualityBps', 'documentCoverageBps', 'freshnessBps', 'supportBps', 'requestWorkCUw', 'checkWorkPerRequest', 'checkWorkCUw', 'requestedRequests', 'checkedRequests', 'supportedRequests', 'withheldRequests', 'uncheckedRequests'] as const;
   check(Object.keys(evidence).length === identities.length + numericFields.length, 'Evidence checking contains an unknown or missing field.');
   for (const name of numericFields) checkedInteger(evidence[name], 'Evidence checking ' + name);
   for (const name of ['qualityBps', 'documentCoverageBps', 'freshnessBps', 'supportBps'] as const) check(evidence[name] <= 10000, 'Evidence checking rate exceeds 100%.');
-  check(evidence.requestWorkCUw > EVIDENCE_LINKS.workPerRequestCUw, 'Evidence checking erased normal inference work.');
+  check(evidence.checkWorkPerRequest > 0 && evidence.requestWorkCUw > evidence.checkWorkPerRequest, 'Evidence checking erased normal inference work.');
   const packet = state.slices.data.packets[evidence.packetId];
   check(packet && (packet.companyId ?? state.playerCompanyId) === product.companyId && packet.prepared && packet.rights.hosted
     && packet.qualityBps === evidence.qualityBps && packet.coverageBps.documents === evidence.documentCoverageBps, 'Evidence support differs from its owned prepared source.');
-  const expected = measuredEvidence({ installationId: evidence.installationId, retrievalId: evidence.retrievalId, packetId: evidence.packetId,
-    qualityBps: evidence.qualityBps, documentCoverageBps: evidence.documentCoverageBps, freshnessBps: evidence.freshnessBps,
-    requestWorkCUw: evidence.requestWorkCUw }, usage.requestedWork, usage.executedWork);
-  check(same(evidence, expected), 'Evidence checking counts or work do not reconcile with actually executed requests.');
-  check(evidence.checkWorkCUw <= usage.executedWork && evidence.checkWorkCUw >= evidence.checkedRequests * EVIDENCE_LINKS.workPerRequestCUw,
+  const counts = evidenceCheckCounts(evidence, usage.requestedWork, usage.executedWork);
+  check(evidence.requestedRequests === counts.requestedRequests && evidence.checkedRequests === counts.checkedRequests && evidence.checkWorkCUw === counts.checkWorkCUw
+    && evidence.uncheckedRequests === evidence.requestedRequests - evidence.checkedRequests
+    && evidence.withheldRequests === evidence.checkedRequests - evidence.supportedRequests
+    && evidence.supportedRequests === mulDiv(evidence.checkedRequests, evidence.supportBps, 10000)
+    && evidence.supportBps <= Math.min(evidence.qualityBps, evidence.documentCoverageBps, evidence.freshnessBps),
+  'Evidence checking counts or work do not reconcile with actually executed requests.');
+  check(evidence.checkWorkCUw <= usage.executedWork && evidence.checkWorkCUw >= evidence.checkedRequests * evidence.checkWorkPerRequest,
     'Evidence support was claimed without its executed checking work.');
   if (usage.week === state.week) {
     const retrieval = state.slices.products.retrievalInstalls[usage.productId];
@@ -118,6 +126,5 @@ export function assertEvidenceCheckUsage(state: Readonly<GameState>, usage: Week
       'Current evidence support has no active matching implementation.');
     check(retrieval?.lastUpkeepWeek === usage.week && evidence.freshnessBps === retrieval.lastFreshnessBps,
       'Current evidence support ignored the actual data upkeep.');
-    if (currentRequestWorkCUw !== undefined) check(evidence.requestWorkCUw === currentRequestWorkCUw, 'Evidence request work differs from current paid inference and checking costs.');
   }
 }

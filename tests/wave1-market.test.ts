@@ -28,7 +28,7 @@ function referenceState(accounts = 0): GameState {
 function trial(state: GameState, count: number, changes: Partial<TrialBatch> = {}): TrialBatch {
   return { id: 'existing-trial', companyId: state.playerCompanyId, productId: 'chat', count,
     createdWeek: state.week - 1, activeWeek: state.week, expiresWeek: state.week + 1,
-    workCompleted: 0, requiredWork: count * CONTENT.firstSale.trialWork, ...changes };
+    workCompleted: 0, requiredWork: count * CONTENT.firstSale.trialWork, workPerAccount: CONTENT.firstSale.trialWork, ...changes };
 }
 
 function call(state: GameState, module: DomainModule, phase: Phase, content: GameContent, resources: ResourceFrame = { requests: [], computeGrants: [], staffGrants: [] }): GameState {

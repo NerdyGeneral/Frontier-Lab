@@ -74,7 +74,8 @@ test('a second public offer deploys, shares finite markets, observes queued limi
   const original = run.offers().find(offer => offer.kind === 'basic-chat' && offer.id !== id)!;
   assert.notEqual(run.state.slices.products.offers[id].contractId, original.contractId);
   assert.ok(run.state.slices.products.lastUsage[id].workload);
-  const changed = structuredClone(run.state); changed.slices.products.lastUsage[id].workload!.retentionBps++;
+  // The week's measured workload is history (no re-measure against today's model tables); its rates stay within 100%.
+  const changed = structuredClone(run.state); changed.slices.products.lastUsage[id].workload!.retentionBps = 10001;
   assert.ok(validateState(changed).length, 'The saved weekly workload outcome must not be editable.');
   run.queue({ kind: 'set_product_paused', productId: id, paused: true }); run.step();
   assert.equal(previewCommand(run.state, { kind: 'deploy_product', productKind: 'developer-api', modelId: model.id, priceCents: 6000, allowance: 600 }).accepted, false, 'Pausing cannot bypass the portfolio limit.');

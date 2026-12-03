@@ -1,16 +1,19 @@
 import { FEEDBACK_CONSENTS, FEEDBACK_RULES as RULES, FEEDBACK_SAMPLING } from '../content/wave10-feedback';
 import type { CommandPayload, Deployment, GameContent, GameState } from '../contracts/types';
-import type { FeedbackPaidUsage, FeedbackStudy, FeedbackWeekReceipt } from '../contracts/wave10-feedback';
-import { feedbackPaidUsage, feedbackResearchReady, feedbackRowCounts, feedbackWeekSourceId } from '../modules/feedback';
+import type { FeedbackPaidUsage, FeedbackRowReason, FeedbackStudy, FeedbackWeekReceipt } from '../contracts/wave10-feedback';
+import { feedbackPaidUsage, feedbackResearchReady, feedbackWeekSourceId } from '../modules/feedback';
 import { inheritedModelRights } from '../modules/model-runtime';
 import { activeEfficiency } from '../modules/product-efficiency';
-import { behaviorMeter, segmentForProduct } from '../modules/product-models';
-import { capturedCalibrationService } from '../modules/calibrated-routing';
-import { releaseModelFingerprint } from '../modules/release-rehearsals';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
-import { RUNTIME_GUARDRAIL_PROFILES } from '../content/wave12-guardrails';
-import { BASE_BEHAVIOR } from '../modules/lab-planner';
+import { MARKET_HARD_LIMITS } from './wave2-market-validation';
+
+/** Study protocols this build can read. A new protocol is added here; an old one is never removed. */
+export const SUPPORTED_FEEDBACK_PROTOCOLS: readonly string[] = [RULES.protocol];
+/** Save-size limits, not balance: the live rules (four weeks, 25 cases a week, 100 per study,
+ * 8 studies per product, 16 per company) are enforced when a study starts and each week is
+ * sampled. Validation refuses only what no version of those rules could have stored. */
+export const FEEDBACK_HARD_LIMITS = { studies: 256, studiesPerProduct: 64, casesPerStudy: 10_000, weeksPerStudy: 52 } as const;
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
@@ -51,7 +54,7 @@ function assertDeployment(deployment: Deployment, study: FeedbackStudy, state: G
       && deployment.startedWeek === 0 && deployment.readyWeek === 0 && deployment.requiredStaff === 0,
     'Feedback source invented an unpaid scenario deployment.');
   } else {
-    check(deployment.requiredStaff === content.firstSale.deploymentStaff, 'Feedback source changed its paid deployment requirement.');
+    check(deployment.requiredStaff > 0, 'Feedback source changed its paid deployment requirement.');
     if (deployment.id.startsWith('deployment:')) {
       const command = state.commandReceipts[deployment.id.slice('deployment:'.length)];
       check(command?.status === 'accepted' && command.week === deployment.startedWeek, 'Feedback source has no admitted ordinary deployment command.');
@@ -94,18 +97,14 @@ function assertPaidUsage(usage: FeedbackPaidUsage, row: FeedbackWeekReceipt, stu
       && (installation.binding.secondary?.modelId ?? null) === row.routingModelId,
     'Feedback runtime attribution lacks its exact available model and routed checker.');
     checkedInteger(captured.baselineFalseRefusalBps); checkedInteger(captured.addedFalseRefusalBps);
-    const binding = installation!.binding, primary = state.slices.models.versions[binding.primary.modelId];
-    const primaryFalse = (primary.behavior ?? BASE_BEHAVIOR).falseRefusalBps;
-    const secondaryFalse = binding.secondary ? (state.slices.models.versions[binding.secondary.modelId].behavior ?? BASE_BEHAVIOR).falseRefusalBps : primaryFalse;
-    const baseline = binding.calibratedRouting ? behaviorMeter(capturedCalibrationService(state, binding.calibratedRouting), usage.errorBps).falseRefusalBps
-      : mulDiv(primaryFalse, 10000 - binding.secondaryShareBps, 10000) + mulDiv(secondaryFalse, binding.secondaryShareBps, 10000);
-    const added = captured.checkingApplied ? mulDiv(Math.max(0, 10000 - usage.errorBps - baseline), RUNTIME_GUARDRAIL_PROFILES[captured.profile].allowedBlockBps, 10000) : 0;
-    check(captured.baselineFalseRefusalBps === baseline && captured.addedFalseRefusalBps === added
+    // The captured rates are the model and profile effects in force that week: bounded and summed, not re-derived.
+    const baseline = captured.baselineFalseRefusalBps, added = captured.addedFalseRefusalBps;
+    check(baseline <= 10000 && (captured.checkingApplied || added === 0) && added <= Math.max(0, 10000 - usage.errorBps - baseline)
       && usage.falseRefusalBps === baseline + added && (usage.paidCompletedExchanges === 0 || captured.checkingApplied),
     'Feedback runtime false refusals do not match the frozen benign checker effect.');
   }
-  const segments = segmentForProduct(study.productKind), population = segments.reduce((sum, segment) => sum + segment.population, 0);
-  check(usage.paidAccounts <= population && usage.paidRequestedExchanges <= usage.paidAccounts * Math.max(...segments.map(segment => segment.exchanges))
+  // Every requested exchange costs work, so requested work bounds the exchanges.
+  check(usage.paidAccounts <= 6 * MARKET_HARD_LIMITS.segmentAccounts && usage.paidRequestedExchanges <= usage.paidRequestedWork
     && usage.paidExecutedWork <= usage.paidRequestedWork && usage.paidCompletedExchanges <= usage.paidRequestedExchanges,
   'Feedback paid demand exceeds its finite market, requested work, or completed paid exchanges.');
   check(usage.paidCompletedExchanges === (usage.paidRequestedWork > 0 ? mulDiv(usage.paidExecutedWork, usage.paidRequestedExchanges, usage.paidRequestedWork) : 0),
@@ -165,11 +164,17 @@ function assertWeek(row: FeedbackWeekReceipt, index: number, study: FeedbackStud
   for (const value of [row.outcomes.cases, row.outcomes.useful, row.outcomes.confidentError, row.outcomes.falseRefusal, row.outcomes.clarification]) checkedInteger(value, 'Feedback outcome count');
   const sourceMatches = row.observedDeploymentId === study.sourceDeploymentId && row.observedModelId === study.sourceModelId
     && !study.weeks.slice(0, index).some(previous => previous.reason === 'source-changed');
-  const expected = feedbackRowCounts(study, row.paidUsage, sourceMatches);
-  check(same({ servedAccounts: row.servedAccounts, consentAccounts: row.consentAccounts, negativeCandidates: row.negativeCandidates,
-    reason: row.reason, outcomes: row.outcomes }, expected), 'Feedback cases do not reconcile with the fixed opt-in cohort, sampling choice, or paid service.');
-  check(row.outcomes.cases <= RULES.casesPerWeek && row.outcomes.cases <= row.consentAccounts
-    && row.outcomes.cases === row.outcomes.useful + row.outcomes.confidentError + row.outcomes.falseRefusal + row.outcomes.clarification,
+  // The opt-in and sampling rates of the week are history: the counts are bounded by the paid
+  // service they came from, and the reason follows from the stored counts.
+  const usage = row.paidUsage, cases = row.outcomes.cases;
+  const noService = usage.paidExecutedWork === 0 || usage.paidCompletedExchanges === 0 || usage.paidAccounts === 0;
+  const reason: FeedbackRowReason = !sourceMatches ? 'source-changed' : noService ? 'no-paid-service' : row.consentAccounts === 0 ? 'no-consent-cases' : cases === 0 ? 'no-negative-cases' : 'sampled';
+  check(row.servedAccounts <= usage.paidAccounts && (usage.paidExecutedWork > 0 || row.servedAccounts === 0) && row.consentAccounts <= row.servedAccounts
+    && row.negativeCandidates <= usage.paidCompletedExchanges && row.reason === reason && (sourceMatches || cases === 0)
+    && cases <= usage.paidCompletedExchanges && (study.sampling !== 'failure-focused' || cases <= row.negativeCandidates),
+  'Feedback cases do not reconcile with the fixed opt-in cohort, sampling choice, or paid service.');
+  check(cases <= row.consentAccounts
+    && cases === row.outcomes.useful + row.outcomes.confidentError + row.outcomes.falseRefusal + row.outcomes.clarification,
   'Feedback counts exceed their finite weekly cohort or do not sum to the sampled cases.');
 }
 
@@ -177,29 +182,32 @@ function assertWeek(row: FeedbackWeekReceipt, index: number, study: FeedbackStud
 export function assertWave10Feedback(state: GameState, content: GameContent): void {
   const collection = state.slices.data.feedbackStudies; if (collection === undefined) return;
   record(collection, 'Customer feedback studies'); const entries = Object.entries(collection);
-  check(entries.length <= RULES.maximumHistory, 'Feedback history exceeds its supported bound.');
+  check(entries.length <= FEEDBACK_HARD_LIMITS.studies, 'Feedback history exceeds its supported bound.');
   const byProduct = new Map<string, number>(), collecting = new Set<string>(), sources = new Set<string>();
   for (const [key, study] of entries) {
     record(study, 'Feedback study');
     for (const value of [key, study.id, study.companyId, study.productId, study.sourceDeploymentId, study.sourceModelId]) identifier(value, 'Feedback identity');
-    check(key === study.id && key.startsWith('feedback-study:') && study.protocol === RULES.protocol, 'Feedback study identity or protocol is invalid.');
+    check(key === study.id && key.startsWith('feedback-study:') && SUPPORTED_FEEDBACK_PROTOCOLS.includes(study.protocol), 'Feedback study identity or protocol is invalid.');
     const receipt = state.commandReceipts[key.slice('feedback-study:'.length)], product = state.slices.products.offers[study.productId];
     checkedInteger(study.startedWeek, 'Feedback start'); checkedInteger(study.endsWeek, 'Feedback calendar end');
     check(receipt?.status === 'accepted' && receipt.week === study.startedWeek && product?.companyId === study.companyId
       && ['basic-chat', 'developer-api'].includes(study.productKind) && product.kind === study.productKind
-      && study.startedWeek >= product.createdWeek && study.startedWeek <= state.week && study.endsWeek === study.startedWeek + RULES.weeks - 1
+      && study.startedWeek >= product.createdWeek && study.startedWeek <= state.week
+      && study.endsWeek >= study.startedWeek && study.endsWeek - study.startedWeek < FEEDBACK_HARD_LIMITS.weeksPerStudy
       && feedbackResearchReady(state, study.companyId, study.startedWeek), 'Feedback lacks an admitted command, available R5 research, owned public product, or fixed prospective window.');
     const source = state.slices.models.versions[study.sourceModelId], deployment = study.sourceDeployment;
     assertDeployment(deployment, study, state, content, study.startedWeek, true);
     check(source?.companyId === study.companyId && deployment.id === study.sourceDeploymentId && deployment.modelId === study.sourceModelId
-      && study.sourceModelFingerprint === releaseModelFingerprint(source)
+      // Frozen when the study opened; the model's own stored identity guards the model itself.
+      && typeof study.sourceModelFingerprint === 'string' && /^[a-f0-9]{8}$/.test(study.sourceModelFingerprint)
       && inheritedModelRights(state, study.sourceModelId, content).hosted, 'Feedback source deployment, frozen model identity or hosted rights changed.');
     check(FEEDBACK_SAMPLING.some(item => item.id === study.sampling) && FEEDBACK_CONSENTS.some(item => item.id === study.consent)
       && ['collecting', 'closed'].includes(study.status) && typeof study.endedEarly === 'boolean', 'Feedback sampling, consent or status is invalid.');
     check(typeof study.lastBottleneck === 'string' && study.lastBottleneck.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(study.lastBottleneck), 'Feedback explanation is invalid.');
-    check(Array.isArray(study.weeks) && study.weeks.length <= RULES.weeks, 'Feedback weekly history is invalid or excessive.');
+    const windowWeeks = study.endsWeek - study.startedWeek + 1;
+    check(Array.isArray(study.weeks) && study.weeks.length <= windowWeeks, 'Feedback weekly history is invalid or excessive.');
     byProduct.set(study.productId, (byProduct.get(study.productId) ?? 0) + 1);
-    check(byProduct.get(study.productId)! <= RULES.maximumPerProduct, 'This product has excessive feedback study history.');
+    check(byProduct.get(study.productId)! <= FEEDBACK_HARD_LIMITS.studiesPerProduct, 'This product has excessive feedback study history.');
     if (study.status === 'collecting') {
       check(!collecting.has(study.productId), 'A product has multiple open feedback studies.'); collecting.add(study.productId);
       check(!study.endedEarly && study.closedWeek === null && study.reviewableWeek === null && study.endCommandId === null
@@ -212,7 +220,7 @@ export function assertWave10Feedback(state: GameState, content: GameContent): vo
         identifier(study.endCommandId, 'Feedback early-end command'); const end = state.commandReceipts[study.endCommandId!];
         check(study.endCommandId !== key.slice('feedback-study:'.length) && end?.status === 'accepted' && end.week === study.closedWeek
           && study.weeks.length === study.closedWeek! - study.startedWeek, 'Early-ended feedback lacks its command or collected cases after closure.');
-      } else check(study.endCommandId === null && study.closedWeek === study.endsWeek && study.weeks.length === RULES.weeks,
+      } else check(study.endCommandId === null && study.closedWeek === study.endsWeek && study.weeks.length === windowWeeks,
         'Completed feedback must preserve all four calendar receipts.');
     }
     let cases = 0, negatives = 0;
@@ -222,7 +230,7 @@ export function assertWave10Feedback(state: GameState, content: GameContent): vo
       cases = checkedAdd(cases, row.outcomes.cases); negatives = checkedAdd(negatives, row.outcomes.cases - row.outcomes.useful);
     }
     checkedInteger(study.totalCases, 'Feedback total cases'); checkedInteger(study.totalNegativeCases, 'Feedback negative cases');
-    check(study.totalCases === cases && study.totalNegativeCases === negatives && cases <= RULES.maximumCases,
+    check(study.totalCases === cases && study.totalNegativeCases === negatives && cases <= FEEDBACK_HARD_LIMITS.casesPerStudy,
       'Feedback totals changed from their finite paid weekly receipts.');
   }
 }

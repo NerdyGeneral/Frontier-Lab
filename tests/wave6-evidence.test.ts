@@ -153,7 +153,7 @@ test('W6-E03: partial work, zero capacity, and a free trial cannot manufacture c
     assert.equal(e.checkedRequests + e.uncheckedRequests, e.requestedRequests);
     assert.equal(e.checkWorkCUw, Math.floor(work * EVIDENCE_LINKS.workPerRequestCUw / workPerRequest));
     assert.ok(e.checkWorkCUw >= e.checkedRequests * EVIDENCE_LINKS.workPerRequestCUw);
-    assertEvidenceCheckUsage(observed, u, workPerRequest);
+    assertEvidenceCheckUsage(observed, u); assert.equal(e.requestWorkCUw, workPerRequest); assert.equal(u.meter!.requestWork, workPerRequest);
     if (!e.checkedRequests) {
       assert.equal(evidenceGoodForTrust(e), false);
       assert.deepEqual(u.behavior, behaviorMeter(demand(observed).model, u.errorBps), 'No completed check grants an invented behavior benefit.');
@@ -224,7 +224,7 @@ test('W6-E06: model replacement invalidates captured inputs, disabled and paused
   state = step(queue(state, { kind: 'upgrade_product', productId: 'docs', modelId: replacement.outputModelId })); state = step(state);
   assert.equal(offer(state).status, 'active'); assert.equal(activeEvidenceCheck(state, 'docs'), null); assert.equal(usage(state).evidence, undefined);
   assert.equal(previewCommand(state, { kind: 'install_product_efficiency', productId: 'docs', method: 'evidence-links' }).accepted, true);
-  assertEvidenceCheckUsage(state, originalUsage, 123); // A historical report ignores a later request cost.
+  assertEvidenceCheckUsage(state, originalUsage); // A historical report reconciles with its own stored request cost.
   const changedIndex = structuredClone(state), old = checker(changedIndex);
   changedIndex.slices.products.deployments[offer(changedIndex).deploymentId].modelId = old.modelId;
   changedIndex.slices.products.retrievalInstalls.docs.evidence.packetId = CONTENT.starterData.id;
@@ -271,5 +271,5 @@ test('W6-E09: a settled evidence-enabled company reloads and continues determini
   assert.equal(canonicalStateHash(originalNext), canonicalStateHash(reloadedNext));
   assert.equal(reloadedNext.slices.products.invoices.length, state.slices.products.invoices.length + 1);
   assert.equal(reloadedNext.slices.products.invoices.at(-1)!.amountCents, usage(reloadedNext).billedCents);
-  assertEvidenceCheckUsage(reloadedNext, usage(reloadedNext), demand(reloadedNext).meter.work);
+  assertEvidenceCheckUsage(reloadedNext, usage(reloadedNext)); assert.equal(usage(reloadedNext).evidence!.requestWorkCUw, demand(reloadedNext).meter.work);
 });

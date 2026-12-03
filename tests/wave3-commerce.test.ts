@@ -182,11 +182,13 @@ test('W3-C06: finite organization claims include Harbor-style cohorts, trials, r
   const business = getMarketView(state, CONTENT).segments.find(segment => segment.id === 'business')!;
   assert.equal(business.paying + business.trials + business.returning + business.committed + business.outside, 80);
   assert.equal(Object.keys(state.slices.products.commercialContracts).length, 1);
-  const invalid = structuredClone(state); invalid.slices.markets.cohorts[0].count++;
-  assert.ok(validateState(invalid, CONTENT).length > 0);
-  // The pool size is an admission rule; the commerce check only refuses claims beyond any possible pool.
+  // The pool size is an admission rule: a cohort larger than today's authored pool (a pool that
+  // shrank) is history, while a claim beyond any possible pool is refused.
+  const crowded = structuredClone(state); crowded.slices.markets.cohorts[0].count++;
+  assert.deepEqual(validateState(crowded, CONTENT), []);
   const unbounded = structuredClone(state); unbounded.slices.markets.cohorts[0].count = 1_000_001;
   assert.throws(() => assertWave3CommerceState(unbounded, CONTENT), /finite organization pool/);
+  assert.ok(validateState(unbounded, CONTENT).length > 0);
 });
 
 test('W3-C07: real staffed owned hardware can admit private capacity, while lost operating staff and memory cannot', () => {

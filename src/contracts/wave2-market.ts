@@ -36,6 +36,22 @@ export interface TokenMeter {
   physicalWork: number; ownedVariableCostCents: number;
   billCarryIn?: number; billCarryOut?: number;
 }
+/** What one week of ordinary (non-canary) serving was computed with, stored on the usage so
+ * the week reconciles with its own record whatever the meters, price tables or model
+ * effects say later. Every quantity is per request (one exchange) unless named otherwise.
+ * A new stored input that shapes a week's customer outcome (for example a model statistic)
+ * is added here, bounded in `assertUsageMeter` (src/core/wave2-market-validation.ts) and
+ * filled for older saves in src/core/migrations-alpha4-markets.ts. */
+export interface UsageMeter {
+  /** Work of one request at the week's standard meter: trials, evidence and guardrail checks. */
+  requestWork: number;
+  /** Work of one paid request. Equal to `requestWork` unless retained sessions add context. */
+  paidRequestWork: number;
+  /** Tokens of one paid request. */
+  inputTokens: number; outputTokens: number; internalTokens: number;
+  /** The contract price and per-account request allowance in force that week. */
+  weeklyPriceCents: number; allowance: number;
+}
 export type Wave2ProductCommand =
   | { kind: 'set_product_features'; productId: string; features: ProductFeatures }
   | { kind: 'upgrade_product'; productId: string; modelId: string };

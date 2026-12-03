@@ -48,6 +48,8 @@ export interface FeedbackReview {
   workReceipts: Record<string, FeedbackReviewWorkReceipt>;
   latestGrant: { week: number; poolId: string; receiptKey: string; remainingBefore: number; physicalCUw: number; effectiveCUw: number; memoryMU: number } | null;
   requiredStaff: number;
+  /** The most data staff the review may apply in one week, fixed when it starts. */
+  weeklyStaffCap: number;
   completedStaff: number;
   staffGrantCount: number;
   firstStaffWeek: number | null;
