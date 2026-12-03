@@ -33,7 +33,7 @@ function TrialRecords({ game, canAct, onQueue, trials }: PanelProps & { trials: 
         <Metric label="Started">Week {trial.startedWeek}</Metric>
         <Metric label="Status">{result ? VERDICT[result.outcome] : trial.status === 'complete' ? `Complete · results Week ${trial.availableWeek}` : trial.status === 'paused' ? 'Paused' : 'Running'}</Metric>
         <Metric label="Compute work">{formatUnits(trial.completedWork)} / {formatUnits(trial.requiredWork)} CUw</Metric>
-        <Metric label={`${WORK_POINT_LABELS[trial.role]} work`}>{formatWorkPoints(trial.completedStaff)} / {formatWorkPoints(trial.requiredStaff)} points</Metric>
+        <Metric label={`${WORK_POINT_LABELS[trial.role]} points`}>{formatWorkPoints(trial.completedStaff)} / {formatWorkPoints(trial.requiredStaff)}</Metric>
         {result && <>
           <Metric label={`${DESIGN_SKILL_NAMES[trial.metric]} observed`}>{points(result.observedBps)} / 100</Metric>
           <Metric label="Lower bound / target">{points(result.lowerBps)} / {points(trial.thresholdBps)}</Metric>
@@ -69,7 +69,7 @@ export function StudioExperimentsPanel({ selectedModelId, ...props }: PanelProps
       <p className="small-note">{option.description}</p>
       {option.outcome && <p className="small-note">Revealed strength · {OUTCOME[option.outcome]}</p>}
       {option.status === 'locked' && <p className="small-note">Complete {name(option.researchId)} research to test a matching design.</p>}
-      {option.status === 'prototype' && <p className="small-note">Models with this design can be evaluated and used internally. An accepted trial opens paid service.</p>}
+      {option.status === 'prototype' && <p className="small-note">Prototype forecasts vary this method’s effect by ±{points(option.rangeBps)}%. Models can be evaluated and used internally. An accepted trial opens paid service.</p>}
       {option.status === 'failed' && <p className="small-note">The method stays available for internal use. Another matching model can still prove it.</p>}
       {option.status !== 'proven' && <>
         <label className="line-control wide-select" htmlFor={`${id}-model`}>Trial model<select id={`${id}-model`} value={candidateId} disabled={!canAct || !option.models.length} onChange={event => setChosenCandidate(event.target.value)}>
@@ -86,7 +86,7 @@ export function StudioExperimentsPanel({ selectedModelId, ...props }: PanelProps
           <Metric label="Trial uncertainty">±{points(preview.uncertaintyBps)} points</Metric>
           {preview.probabilityBps !== null && terms.canAccept && <Metric label="Chance of accepted proof">{points(preview.probabilityBps)}%</Metric>}
           <Metric label="Research compute required">{formatUnits(preview.requiredWork)} CUw</Metric>
-          <Metric label={`${WORK_POINT_LABELS[studyRole]} work required`}>{formatWorkPoints(preview.requiredStaff)} points</Metric>
+          <Metric label={`${WORK_POINT_LABELS[studyRole]} points required`}>{formatWorkPoints(preview.requiredStaff)}</Metric>
         </Metrics>}
         {!terms.canAccept && <p className="small-note">A pilot gives an observation. Choose Controlled or Replication to prove the design.</p>}
         <ActionControl game={game} payload={payload} label="Start technology trial" canAct={canAct} onQueue={onQueue}
