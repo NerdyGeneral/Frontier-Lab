@@ -26,9 +26,13 @@ export function getTrueCharacterProfile(model: ModelVersion): ReturnType<typeof 
   return { ...forecast, corrigibility: score(forecast.corrigibility + effects.corrigibilityDeltaBps), strategy: score(forecast.strategy + effects.strategyDeltaBps) };
 }
 
+export function inheritedStudioQuirk(run: TrainingRun, base: ModelVersion): ModelVersion['studioQuirk'] {
+  return run.plan?.kind === 'adaptation' ? structuredClone(base.studioQuirk) : null;
+}
+
 export function applyStudioQuirk(model: ModelVersion, run: TrainingRun, ctx: Pick<ModuleContext, 'random'>): ModelVersion {
   const design = run.plan?.modelDesign;
-  if (!design?.studio.characterForecast) return model;
+  if (model.studioQuirk || !design?.studio.characterForecast) return model;
   const stages = design.spec.curriculum.stages;
   const adjustment = { reinforce: QUIRK_RULES.reinforceStageBps, compress: QUIRK_RULES.compressStageBps, 'red-team': QUIRK_RULES.redTeamStageBps } as const;
   const stageChance = stages.reduce((total, stage) => total + (adjustment[stage.kind as keyof typeof adjustment] ?? 0), 0);
@@ -52,8 +56,8 @@ export function canRevealStudioQuirk(model: ModelVersion, source: StudioQuirkRev
   return !!quirk && !quirk.reveal && quirk.revealSources.includes(source);
 }
 
-export function revealStudioQuirk(model: ModelVersion, reveal: StudioQuirkReveal): ModelVersion {
-  return canRevealStudioQuirk(model, reveal.by) ? { ...model, studioQuirk: { ...model.studioQuirk!, reveal } } : model;
+export function revealStudioQuirk(model: ModelVersion, reveal: Omit<StudioQuirkReveal, 'modelId'>): ModelVersion {
+  return canRevealStudioQuirk(model, reveal.by) ? { ...model, studioQuirk: { ...model.studioQuirk!, reveal: { ...reveal, modelId: model.id } } } : model;
 }
 
 export function getRevealedStudioQuirk(model: ModelVersion) {

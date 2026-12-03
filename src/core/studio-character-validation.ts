@@ -16,11 +16,17 @@ const statKeys = CHARACTER_STATS.map(stat => stat.id);
 const profile = (value: Record<string, number>) => keys(value, statKeys) && statKeys.every(stat => count(value[stat], 10000));
 
 function assertQuirk(state: GameState, model: ModelVersion): void {
-  const quirk = model.studioQuirk;
-  if (quirk === null) return;
+  const { versions, trainingRuns } = state.slices.models, quirk = model.studioQuirk;
+  const training = model.trainingRunId ? trainingRuns[model.trainingRunId] : undefined;
+  const sourceId = model.runtimeVariant?.sourceModelId ?? (training?.plan?.kind === 'adaptation' ? training.baseModelId : undefined);
+  const source = sourceId ? versions[sourceId] : undefined, inherited = source?.studioQuirk;
+  if (quirk === null) {
+    check(!inherited, 'An adaptation or model copy lost its inherited quirk.');
+    return;
+  }
   check(quirk && STUDIO_QUIRK_IDS.includes(quirk.id) && keys(quirk, ['id', 'originModelId', 'originFingerprint', 'chanceBps', 'skill', 'effects', 'revealSources', 'customerDiscovery', 'reveal']),
     'Studio model quirk is missing or malformed.');
-  const origin = state.slices.models.versions[quirk!.originModelId], run = origin?.trainingRunId ? state.slices.models.trainingRuns[origin.trainingRunId] : undefined;
+  const origin = versions[quirk!.originModelId], run = origin?.trainingRunId ? trainingRuns[origin.trainingRunId] : undefined;
   check(origin && origin.companyId === model.companyId && origin.identityFingerprint === quirk!.originFingerprint && run?.outputModelId === origin.id
     && run.status === 'complete' && run.plan?.modelDesign?.studio.characterForecast, 'A studio quirk does not belong to a completed model design.');
   check(count(quirk!.chanceBps, 10000) && quirk!.chanceBps > 0, 'Studio quirk draw chance is outside its bounds.');
@@ -36,14 +42,19 @@ function assertQuirk(state: GameState, model: ModelVersion): void {
     && count(customer.chanceBps, 10000), 'Studio quirk customer sample terms are invalid.');
   check(quirk!.id === 'hidden-talent' ? !!quirk!.skill && (run!.plan!.modelDesign!.spec.dataMix[quirk!.skill] ?? 0) > 0 : quirk!.skill === null,
     'Hidden talent does not name a weighted skill.');
-  if (origin.id !== model.id) {
-    const source = model.runtimeVariant && state.slices.models.versions[model.runtimeVariant.sourceModelId];
-    check(source && source.studioQuirk && canonicalEqual({ ...source.studioQuirk, reveal: null }, { ...quirk, reveal: null }), 'A model copy changed the original quirk.');
-  }
+  if (inherited) check(source?.companyId === model.companyId && origin.id !== model.id
+    && canonicalEqual({ ...inherited, reveal: null }, { ...quirk, reveal: null }), 'An adaptation or model copy changed its inherited quirk.');
+  else check(origin.id === model.id, 'A model acquired a quirk from outside its lineage.');
+  check(count(model.createdWeek, state.week), 'Studio quirk has no saved model creation week.');
+  // Models are created before evaluations and customer discovery in the same weekly boundary.
+  const knownAtCreation = inherited?.reveal && inherited.reveal.week < model.createdWeek! ? inherited.reveal : null;
   const reveal = quirk!.reveal;
+  if (knownAtCreation) check(canonicalEqual(knownAtCreation, reveal), 'A model changed the quirk discovery it inherited.');
   if (reveal === null) return;
-  check(keys(reveal, ['by', 'week', 'reportId', 'paidExchanges', 'minimumExchanges']) && sources.includes(reveal.by)
+  check(keys(reveal, ['by', 'week', 'modelId', 'reportId', 'paidExchanges', 'minimumExchanges']) && sources.includes(reveal.by)
     && count(reveal.week, state.week) && reveal.week >= (origin.createdWeek ?? 0), 'Studio quirk discovery has an invalid source or week.');
+  check(reveal.modelId === model.id ? reveal.week >= model.createdWeek! : canonicalEqual(reveal, knownAtCreation),
+    'Studio quirk discovery was not this model’s own or known by its parent at creation.');
   if (reveal.by === 'customers') {
     check(customer && reveal.reportId === null && count(reveal.paidExchanges) && reveal.minimumExchanges === customer.minimumExchanges && reveal.paidExchanges >= reveal.minimumExchanges,
       'Customer quirk discovery lacks its saved paid service sample.');
@@ -51,7 +62,7 @@ function assertQuirk(state: GameState, model: ModelVersion): void {
   }
   const report = reveal.reportId ? state.slices.models.reports[reveal.reportId] : undefined;
   const test = report && completedEvaluationRun(state, report.id), related = report && state.slices.models.versions[report.modelId];
-  check(report && test && related && related.companyId === model.companyId && related.studioQuirk?.originModelId === origin.id && report.week === reveal.week
+  check(report && test && related && report.modelId === reveal.modelId && related.companyId === model.companyId && related.studioQuirk?.originModelId === origin.id && report.week === reveal.week
     && reveal.paidExchanges === 0 && reveal.minimumExchanges === 0, 'Studio quirk discovery lacks its exact paid evaluation.');
   const result = state.slices.models.characterTests[test!.id]?.result;
   check(reveal.by === 'character-audit' ? result?.kind === 'character-audit'

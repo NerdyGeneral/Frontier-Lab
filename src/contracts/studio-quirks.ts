@@ -11,6 +11,7 @@ export interface StudioQuirkEffects {
 export interface StudioQuirkReveal {
   by: StudioQuirkRevealSource;
   week: number;
+  modelId: string;
   reportId: string | null;
   paidExchanges: number;
   minimumExchanges: number;

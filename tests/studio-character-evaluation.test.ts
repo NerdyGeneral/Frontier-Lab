@@ -3,14 +3,18 @@ import test from 'node:test';
 import { CONTENT } from '../src/content/catalog';
 import { CHARACTER_AUDIT_SUITE, MEASURED_STATS } from '../src/content/training-studio-character';
 import { PROBE_SUITE, QUIRK_RULES, QUIRKS } from '../src/content/training-studio-quirks';
-import type { EvaluationRun, ModelVersion } from '../src/contracts/types';
+import { RESOURCE_SCALE as U, type EvaluationRun, type ModelVersion, type TrainingRun } from '../src/contracts/types';
 import { createInitialState, previewCommand, validateState } from '../src/core/engine';
 import { mulDiv } from '../src/core/math';
+import { stampModelIdentity } from '../src/core/model-identity';
+import { drawOnce } from '../src/core/random';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
+import { buildTrainingPlan, expectedTrainingOutcome } from '../src/modules/lab-planner';
 import { paidPolicyCapabilityBaseline } from '../src/modules/policy-holdouts';
 import { getCharacterTestReport, getMeasuredCharacterAudit, getModelCharacterView } from '../src/modules/studio-character-test';
-import { applyStudioQuirk, effectiveStudioSkill, getRevealedStudioQuirk, revealStudioQuirk } from '../src/modules/studio-quirks';
+import { trainingEvidenceFingerprint } from '../src/modules/replay-curriculum';
+import { applyStudioQuirk, effectiveStudioSkill, getRevealedStudioQuirk, inheritedStudioQuirk, revealStudioQuirk } from '../src/modules/studio-quirks';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
@@ -60,7 +64,7 @@ test('quirks are fixed by model fingerprint and hidden talent applies before a r
     integrity: 5000, containment: 5000, goalStability: 5000, opacity: 5000 };
   const designed = { ...model, modelDesign: { studio: { characterForecast: forecast } } } as ModelVersion;
   const spec = { ...DEFAULT_MODEL_DESIGN, dataMix: { conversation: 50, documents: 0, coding: 0, tools: 0, reasoning: 0, longContext: 0, multimodal: 0 } };
-  const run = { plan: { modelDesign: { spec, studio: { characterForecast: forecast } } } } as GameStateTrainingRun;
+  const run = { plan: { kind: 'adaptation', modelDesign: { spec, studio: { characterForecast: forecast } } } } as TrainingRun;
   const keys: string[] = [];
   const totalWeight = QUIRKS.reduce((sum, item) => sum + item.weight, 0);
   const talent = QUIRKS.find(item => item.id === 'hidden-talent')!;
@@ -79,6 +83,52 @@ test('quirks are fixed by model fingerprint and hidden talent applies before a r
   assert.equal(getRevealedStudioQuirk(shown)?.revealedWeek, 3);
   assert.equal(shown.identityFingerprint, hidden.identityFingerprint);
   assert.equal(effectiveStudioSkill(shown, 'conversation'), effectiveStudioSkill(hidden, 'conversation'));
+  const copied = { ...model, studioQuirk: inheritedStudioQuirk(run, shown) };
+  assert.deepEqual(copied.studioQuirk, shown.studioQuirk);
+  assert.notEqual(copied.studioQuirk, shown.studioQuirk);
+  assert.equal(applyStudioQuirk(copied, run, { random: { draw: () => { throw new Error('Inherited quirks never reroll.'); } } }), copied);
 });
 
-type GameStateTrainingRun = import('../src/contracts/types').TrainingRun;
+test('ordinary and custom adaptation checkpoints keep a known quirk from their exact parent', () => {
+  const { state, packetId } = getCustomizationReadyFixture(['G2', 'T11']), companyId = state.playerCompanyId;
+  const seedId = CONTENT.seedModel.id;
+  const initial = { baseModelId: seedId, packetId, recipeId: 'custom-model-adaptation', modelDesign: { ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Quirk source' } };
+  const planned = buildTrainingPlan(state, companyId, initial, CONTENT, true);
+  const previewRun = { plan: planned.plan, requiredWork: planned.requiredWork, anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps } as TrainingRun;
+  const outcome = expectedTrainingOutcome(previewRun, planned.requiredWork), talent = QUIRKS.find(item => item.id === 'hidden-talent')!;
+  const priorWeight = QUIRKS.slice(0, QUIRKS.indexOf(talent)).reduce((sum, item) => sum + item.weight, 0);
+  const totalWeight = QUIRKS.reduce((sum, item) => sum + item.weight, 0);
+  // Pick a deterministic campaign prefix that yields a talent. Only one actual source run is admitted.
+  const prefix = Array.from({ length: 400 }, (_, index) => `studio-lineage-${index}`).find(candidate => {
+    const model = stampModelIdentity({ id: `model-${candidate}-command-1`, name: 'Quirk source', companyId, status: 'checkpoint', source: '',
+      family: planned.plan.family, architecture: planned.plan.architecture, residentMU: planned.plan.residentMU, ...outcome,
+      parentModelId: seedId, trainingEvidenceId: trainingEvidenceFingerprint(planned.plan) });
+    const kind = drawOnce(state.seed, 'lab:quirk-kind:' + model.identityFingerprint) * totalWeight;
+    return drawOnce(state.seed, 'lab:quirk:' + model.identityFingerprint) * 10000 < QUIRK_RULES.baseChanceBps && kind >= priorWeight && kind < priorWeight + talent.weight;
+  });
+  assert.ok(prefix);
+  const lab = new NaturalBusinessCampaign(state, prefix), modelId = lab.train(initial);
+  const original = () => lab.state.slices.models.versions[modelId];
+  assert.equal(original().studioQuirk?.id, 'hidden-talent');
+  assert.equal(getRevealedStudioQuirk(original()), null);
+  lab.evaluate(modelId);
+  const known = original().studioQuirk!;
+  assert.equal(known.reveal?.modelId, modelId);
+  const ordinary = lab.train({ baseModelId: modelId, packetId, recipeId: 'document-adaptation' });
+  const custom = lab.train({ ...initial, baseModelId: modelId, modelDesign: { ...initial.modelDesign, name: 'Quirk adaptation', computeBudgetCUw: 32 * U,
+    dataMix: { ...initial.modelDesign.dataMix, documents: 70 } } });
+  for (const id of [ordinary, custom]) {
+    const model = lab.state.slices.models.versions[id], checkpoint = lab.state.slices.models.versions['checkpoint-' + model.trainingRunId];
+    assert.deepEqual(model.studioQuirk, known);
+    assert.deepEqual(checkpoint.studioQuirk, known);
+    assert.notEqual(model.identityFingerprint, original().identityFingerprint);
+  }
+  const loaded = deserializeState(serializeState(lab.state));
+  assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
+  const forged = structuredClone(loaded.state);
+  forged.slices.models.versions[ordinary].studioQuirk = null;
+  assert.ok(validateState(forged).some(error => /lost its inherited quirk/.test(error.message)));
+  const forgedDiscovery = structuredClone(loaded.state);
+  forgedDiscovery.slices.models.versions[custom].studioQuirk!.reveal!.modelId = ordinary;
+  assert.ok(validateState(forgedDiscovery).some(error => /changed the quirk discovery it inherited/.test(error.message)));
+});
