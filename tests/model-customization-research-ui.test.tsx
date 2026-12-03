@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { AI_SYSTEM_RESEARCH } from '../src/content/ai-systems';
+import { CONTENT } from '../src/content/catalog';
 import { CUSTOMIZATION_RESEARCH, CUSTOMIZATION_RESEARCH_IDS } from '../src/content/model-customization-research';
 import { serializeState } from '../src/core/snapshot';
 import { researchApplicationLink } from '../src/ui/guide-links';
@@ -13,12 +15,17 @@ import { createPlayerOnlyState } from './fixtures/player-only';
 const noAction = () => assert.fail('Rendering research cannot schedule work or navigate');
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
-test('all thirteen customization choices remain visible and searchable in the full research tree while locked', () => {
+test('all customization choices remain visible and searchable in the full research tree while locked', () => {
   const game = createPlayerOnlyState(), before = serializeState(game);
   const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenMethod={noAction} />);
   assert.match(html, /data-scope="all"/);
   assert.match(html, /aria-label="Research collection"/);
-  assert.match(textOnly(html), /All research 76 Model customization 13 AI systems 12/);
+  const collectionSummary = `All research ${CONTENT.research.length} Model customization ${CUSTOMIZATION_RESEARCH.length} AI systems ${AI_SYSTEM_RESEARCH.length}`;
+  assert.ok(textOnly(html).includes(collectionSummary), 'Collection counts match the authored research');
+  for (const id of ['T7', 'T8', 'T14']) {
+    const method = CONTENT.research.find(definition => definition.id === id)!;
+    assert.ok(html.includes(`aria-label="${id}: ${method.name}. Locked.`), id);
+  }
   assert.ok(html.indexOf('aria-label="Research collection"') < html.indexOf('class="research-tree-body"'), 'Collections remain reachable before the bounded discovery workspace');
   assert.doesNotMatch(html, /model-architecture-research-/, 'Repeatable programs live in their own workspace');
   assert.match(html, /type="search"/);
@@ -35,9 +42,9 @@ test('a customization selection opens a compact four-pathway view with all exter
   assert.match(html, /data-scope="customization"/);
   assert.doesNotMatch(html, /model-architecture-research-/, 'The focused collection avoids repeating the architecture program');
   assert.doesNotMatch(html, /data-research-id="(?:R|D)/, 'Available cards belong to the selected collection');
-  assert.match(textOnly(html), /13 methods across four design pathways/);
+  assert.ok(textOnly(html).includes(`${CUSTOMIZATION_RESEARCH.length} methods across four design pathways`));
   assert.match(html, /grid-template-columns:repeat\(4, 216px\)/);
-  assert.equal([...html.matchAll(/aria-label="M\d+:/g)].length, 13);
+  assert.equal([...html.matchAll(/aria-label="M\d+:/g)].length, CUSTOMIZATION_RESEARCH.length);
   assert.doesNotMatch(html, /aria-label="R1:/, 'External research remains linked rather than crowding the focused diagram');
   assert.match(html, /data-research-from="M4" data-research-to="M5"/);
   assert.match(textOnly(html), /M4 · Extended context/);
