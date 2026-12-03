@@ -45,7 +45,7 @@ export interface StudioResearchTreeProps {
 const LANES = [
   { id: 'data', name: 'Data & learning', short: 'Data', icon: Database, ids: ['R2', 'R2A', 'R4', 'R4B', 'R4C', 'S1', 'S2', 'D1', 'D2', 'M8', 'M11', 'T1', 'T9', 'T7', 'T14'] },
   { id: 'evaluation', name: 'Evaluation & alignment', short: 'Evaluation', icon: FlaskConical, ids: ['R1', 'R1A', 'R1B', 'R5', 'R5A', 'R10A', 'S3', 'M12', 'M13', 'A9', 'A10', 'A11', 'A12', 'T10', 'G1', 'G2', 'T11'] },
-  { id: 'models', name: 'Models & serving', short: 'Models', icon: Layers3, ids: ['R3', 'R3B', 'R7', 'R7A', 'R8', 'R8A', 'R8B', 'R13', 'R14', 'D4', 'D5', 'D6', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'A1', 'A2', 'A3', 'A4', 'T6', 'T2', 'T3', 'T4', 'T15', 'T8'] },
+  { id: 'models', name: 'Models & serving', short: 'Models', icon: Layers3, ids: ['R3', 'R3B', 'R7', 'R7A', 'R8', 'R8A', 'R8B', 'R13', 'R14', 'D4', 'D5', 'D6', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'A1', 'A2', 'A3', 'A4', 'T6', 'T2', 'T3', 'T4', 'T15', 'T8', 'T5', 'T12', 'T13', 'T16', 'T17'] },
   { id: 'agents', name: 'Retrieval & agents', short: 'Agents', icon: Network, ids: ['R6', 'R6A', 'R9', 'R9A', 'R10', 'R11', 'R11A', 'R15', 'D3', 'M9', 'M10', 'A5', 'A6', 'A7', 'A8'] },
   { id: 'operations', name: 'Operations & silicon', short: 'Operations', icon: Cpu, ids: ['R12', 'R12A', 'R16', 'S4', 'S5', 'S6'] },
 ] as const;
@@ -215,6 +215,13 @@ function estimateResearch(node: Pick<ResearchViewItem, 'role' | 'requiredWork' |
 
 export function getStudioResearchApplication(game: GameState, id: string): ApplicationState {
   const companyId = game.playerCompanyId;
+  if (id === 'T5' || id === 'T16') return { summary: id === 'T5' ? 'Choose Neuro-symbolic in Architecture' : 'Enable Retrieval-native in Architecture',
+    detail: 'Train a new foundation and pay for an evaluation. In Models, open Experimental work and submit a trial on that version. Accepted proof opens paid service.' };
+  if (id === 'T12' || id === 'T17') return { summary: 'Open Experimental work in Models', detail: id === 'T12'
+    ? 'Choose two evaluated versions from the same lineage and architecture. Test the merged version, then submit it for a technology trial to prove model merging.'
+    : 'Choose a model with a discovered quirk. Edit it to create a separate version, then evaluate the edited model.' };
+  if (id === 'T13') return { summary: 'Choose a transfer source in Advanced architecture', detail: 'For a new foundation, select one of your original models with a different backbone and weight-transfer rights. Conversion adds work and a fee.' };
+  if (id === 'T14') return { summary: 'Choose a learning schedule or run option', detail: 'Efficient scheduling spends less compute with a wider forecast. Over-training spends more compute for a chance of a jump in the highest-weighted skill.' };
   if (id === 'G1') return { summary: 'Choose a charter in the model designer', detail: 'Open Learning & response style in a custom design. Pick a set of guiding principles, prepare reviewed behavior examples, and include an Align stage to train them.' };
   if (id === 'G2' || id === 'T11') {
     const audit = id === 'G2', suiteId = audit ? 'character-audit-1' : 'interpretability-probe-1';

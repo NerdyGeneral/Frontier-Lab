@@ -5,7 +5,7 @@ import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../con
 import { AI_SYSTEM_DEFAULTS } from '../content/ai-systems';
 import { MODEL_DESIGN_FAMILIES, getModelDesignForBase } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
-import { backboneDefinition, withCaution, withContextK, withLegacyStudioFields } from '../modules/studio-architecture';
+import { backboneDefinition, withBackbone, withCaution, withContextK, withLegacyStudioFields } from '../modules/studio-architecture';
 import { LEGACY_CONTEXT_K } from '../content/training-studio-architecture';
 import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { STUDIO_TEMPLATES, type StudioTemplate } from '../content/training-studio-templates';
@@ -111,6 +111,14 @@ export function applyModelDesignResearch(draft: ModelDesignSpec, researchId: str
     { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0, teacherModelId: null },
     { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0, teacherModelId: null }] }, run: { ...draft.run, checkpoints: 'stage-ends' } };
   if (researchId === 'T6') return { ...structuredClone(draft), mode: 'foundation', architecture: { ...draft.architecture, layers: 64 } };
+  if (researchId === 'T5') return withBackbone({ ...structuredClone(draft), mode: 'foundation' }, 'neuro-symbolic');
+  if (researchId === 'T13') return { ...structuredClone(draft), mode: 'foundation' };
+  if (researchId === 'T14') return structuredClone(draft);
+  if (researchId === 'T16') {
+    const foundation = { ...structuredClone(draft), mode: 'foundation' as const };
+    const design = foundation.architecture.backbone === 'recurrent' ? withBackbone(foundation, 'transformer') : foundation;
+    return { ...design, architecture: { ...design.architecture, retrievalNative: true } };
+  }
   if (researchId === CHARTER_RULES.researchId) return { ...structuredClone(draft), character: { ...draft.character, version: 2 } };
   return null;
 }
@@ -163,6 +171,10 @@ export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSp
   pair('Sparsity', before.sparsityBps / 100 + '%', after.sparsityBps / 100 + '%');
   const backbone = (spec: ModelDesignSpec) => (backboneDefinition(spec.architecture.backbone)?.name ?? spec.architecture.backbone) + (spec.architecture.backbone === 'hybrid' ? ` ${spec.architecture.attentionShareBps / 100}% attention` : '');
   pair('Backbone', backbone(before), backbone(after));
+  pair('Retrieval-native design', before.architecture.retrievalNative ? 'on' : 'off', after.architecture.retrievalNative ? 'on' : 'off');
+  const modelName = (id: string | null) => id ? teacherName?.(id) ?? 'selected model' : 'none';
+  pair('Transfer source', modelName(before.architecture.transferFromModelId), modelName(after.architecture.transferFromModelId));
+  pair('Over-training', before.run.overTraining ? 'on' : 'off', after.run.overTraining ? 'on' : 'off');
   pair('Layers', String(before.architecture.layers), String(after.architecture.layers));
   pair('Attention heads', String(before.architecture.heads), String(after.architecture.heads));
   pair('Context window', contextLabel(before.architecture.contextK), contextLabel(after.architecture.contextK));

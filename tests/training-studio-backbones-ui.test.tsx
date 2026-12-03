@@ -30,9 +30,9 @@ test('a new lab sees every backbone card with what it is good for, costs and can
   const game = createInitialState(), before = canonicalStateHash(game);
   const html = renderToStaticMarkup(<BackboneChoices game={game} value={foundation()} advanced={false} baseModelId={CONTENT.seedModel.id} packetIds={[]} onChange={noAction} />);
   assert.match(html, /aria-label="Transformer"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Transformer"/);
-  for (const [name, research] of [['State-space', 'State-space backbones'], ['Recurrent', 'Recurrent backbones'], ['Hybrid', 'Hybrid backbones']])
+  for (const [name, research] of [['State-space', 'State-space backbones'], ['Recurrent', 'Recurrent backbones'], ['Hybrid', 'Hybrid backbones'], ['Neuro-symbolic', 'Neuro-symbolic backbones']])
     assert.match(html, new RegExp(`aria-label="${name} · Requires ${research}"`), name);
-  assert.equal((text(html).match(/Good for/g) ?? []).length, 4); assert.equal((text(html).match(/Cannot/g) ?? []).length, 4);
+  assert.equal((text(html).match(/Good for/g) ?? []).length, 5); assert.equal((text(html).match(/Cannot/g) ?? []).length, 5);
   assert.match(text(html), /running summary/, 'state-space is explained by what it does');
   assert.match(text(html), /one step at a time/, 'recurrent is explained by what it does');
   assert.match(text(html), /Advanced capabilities report showing long context 40/, 'the T2 evidence is named');
@@ -55,7 +55,7 @@ test('the hybrid dial at both ends and the middle, and the 1M window on the righ
 test('the advanced view compares the design on every backbone with bars and a table, and the readouts name the backbone', () => {
   const game = prepared(), packetIds = [CONTENT.starterData.id], spec = withBackbone(foundation({ computeBudgetCUw: 24 * U }), 'recurrent');
   const comparison = getBackboneComparison(game, game.playerCompanyId, CONTENT.seedModel.id, packetIds, spec)!;
-  assert.deepEqual(comparison.rows.map(row => row.backbone), ['transformer', 'state-space', 'recurrent', 'hybrid']);
+  assert.deepEqual(comparison.rows.map(row => row.backbone), ['transformer', 'state-space', 'recurrent', 'hybrid', 'neuro-symbolic']);
   const recurrent = comparison.rows.find(row => row.current)!, transformer = comparison.rows[0];
   assert.ok(recurrent.servingCUwPer1000 < transformer.servingCUwPer1000 && recurrent.residentMU < transformer.residentMU && recurrent.responseTimeBps < transformer.responseTimeBps);
   assert.equal(recurrent.weeklyCapCUw, 16 * U);

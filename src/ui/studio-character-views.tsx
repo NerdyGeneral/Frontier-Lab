@@ -7,15 +7,16 @@ import { ScoreBars, SkillViewSwitch, type ScoreBarRow } from './model-developmen
 
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
-export function CharacterScores({ forecast, rangeBps, measured, heading }: {
-  forecast: CharacterProfile; rangeBps?: number | null; measured?: CharacterProfile | null; heading: string;
+export function CharacterScores({ forecast, rangeBps, measured, heading, prototype, prototypeRange }: {
+  forecast: CharacterProfile; rangeBps?: number | null; measured?: CharacterProfile | null; heading: string; prototype?: boolean;
+  prototypeRange?: { minimum: CharacterProfile; maximum: CharacterProfile };
 }) {
   const id = useId();
   const [display, setDisplay] = useState<'bars' | 'table'>('bars');
   const rows = CHARACTER_STATS.map(stat => {
     const middle = forecast[stat.id];
-    const low = Math.max(0, middle - (rangeBps ?? 0));
-    const high = Math.min(PROFILE_TERMS.ceilingBps, middle + (rangeBps ?? 0));
+    const low = Math.max(0, (prototypeRange?.minimum[stat.id] ?? middle) - (rangeBps ?? 0));
+    const high = Math.min(PROFILE_TERMS.ceilingBps, (prototypeRange?.maximum[stat.id] ?? middle) + (rangeBps ?? 0));
     return { ...stat, middle, low, high, estimate: low === high ? score(middle) : `${score(low)}–${score(high)}`, audit: measured?.[stat.id] };
   });
   const bars: ScoreBarRow[] = rows.map(row => ({ id: row.id, label: row.name, note: measured && !row.measured ? 'Derived from audit' : undefined,
@@ -24,7 +25,7 @@ export function CharacterScores({ forecast, rangeBps, measured, heading }: {
     values: row.audit === undefined ? <strong>{row.estimate}</strong> : <><span className="visually-hidden">Forecast </span>{row.estimate}<span className="mdc-score-arrow" aria-hidden="true">→</span><span className="visually-hidden">{row.measured ? 'audited' : 'derived from audit'} </span><strong>{score(row.audit)}</strong></>,
   }));
   return <section className="tiv-view studio-character-scores" aria-labelledby={`${id}-heading`}>
-    <div className="model-design-skill-display"><h4 id={`${id}-heading`}>{heading} · 0–100</h4><SkillViewSwitch value={display} onChange={setDisplay} /></div>
+    <div className="model-design-skill-display"><h4 id={`${id}-heading`}>{heading} · 0–100{prototype && <> <span className="studio-tag">Prototype</span></>}</h4><SkillViewSwitch value={display} onChange={setDisplay} /></div>
     <div hidden={display !== 'bars'}><ScoreBars rows={bars} label={`${heading}, on a 0–100 scale`} legend={measured ? { value: 'Audit', mark: 'Forecast' } : { value: 'Forecast', reach: 'Possible range' }} /></div>
     <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table">
       <caption className="visually-hidden">{heading}, on a 0–100 scale.</caption>

@@ -22,6 +22,10 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import { staffDisplayName, careerOutput, careerSalary, getEmployeeTeamSpecialty, STAFF_CAREER_PATHS, teamOutput, teamSalary, teamSpecialtyForecast, TEAM_SPECIALTIES } from '../modules/staff-careers';
 import { formatWorkPoints, getEmployeeWorkOutput, getStaffPotentialOutput, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
+import { STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
+import { OVER_TRAINING } from '../content/training-studio-experimental-design';
+import { previewStudioTrial } from '../modules/experiments';
+import { getRevealedStudioQuirk } from '../modules/studio-quirks';
 
 export interface StudioCommandReviewProps {
   game: GameState;
@@ -88,6 +92,10 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
         { label: 'Teacher skill', value: DESIGN_SKILL_NAMES[compression.focus] });
       if (forecast?.teacher) summary.push({ label: 'Teacher generation',
         value: `${formatUnits(forecast.teacher.requiredWork)} serving CUw and ${formatUnits(forecast.teacher.residentMU)} MU before compression` });
+      if (design.architecture.backbone === 'neuro-symbolic') summary.push({ label: 'Backbone', value: 'Neuro-symbolic' });
+      if (design.architecture.retrievalNative) summary.push({ label: 'Reference store', value: 'Retrieval-native' });
+      if (design.architecture.transferFromModelId) summary.push({ label: 'Transfer source', value: modelName(design.architecture.transferFromModelId) });
+      if (design.run.overTraining) summary.push({ label: 'Over-training', value: `${OVER_TRAINING.extraWorkBps / 100}% more training work · ${OVER_TRAINING.jumpChanceBps / 100}% chance of a skill jump` });
       managementNotes.push('These weights set the relative training balance. Your prepared data and the paid compute determine the earned results; existing models do not change.');
     }
     if (payload.teacherModelId) summary.push({ label: 'Teacher model', value: modelName(payload.teacherModelId) });
@@ -99,6 +107,24 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     if (payload.automatedCheckpoints) summary.push({ label: 'Checkpoints', value: 'Automated checkpoints enabled' });
     if (payload.replay) summary.push({ label: 'Skill retention', value: `Replay for ${payload.replay.domain}` });
     if (payload.curriculum) summary.push({ label: 'Skill retention', value: payload.curriculum.tracks.map(track => track.domain).join(' and ') });
+  } else if (payload.kind === 'start_technology_trial') {
+    const trial = previewStudioTrial(game, payload);
+    summary.push({ label: 'Technology', value: STUDIO_EXPERIMENTS[payload.researchId].name }, { label: 'Tested model', value: modelName(payload.modelId) },
+      { label: 'Trial method', value: STUDIO_TRIAL_METHODS[payload.method].name });
+    if (trial.thresholdBps !== null) summary.push({ label: 'Proof target', value: `${trial.thresholdBps / 100} / 100` });
+    if (trial.probabilityBps !== null) summary.push({ label: 'Chance of accepted proof', value: `${trial.probabilityBps / 100}%` });
+    managementNotes.push('This trial uses paid research work and compute. Inspect its result when it becomes available.');
+  } else if (payload.kind === 'abandon_studio_experiment') {
+    summary.push({ label: 'Technology', value: STUDIO_EXPERIMENTS[payload.researchId].name });
+  } else if (payload.kind === 'merge_models') {
+    summary.push({ label: 'Source models', value: `${modelName(payload.modelIdA)} and ${modelName(payload.modelIdB)}` }, { label: 'Merged version', value: payload.name });
+    managementNotes.push('When the operation finishes, evaluate the new version in Models. A technology trial can prove model merging.');
+  } else if (payload.kind === 'edit_model') {
+    const model = game.slices.models.versions[payload.modelId];
+    const quirk = model?.companyId === game.playerCompanyId ? getRevealedStudioQuirk(model) : null;
+    summary.push({ label: 'Source model', value: modelName(payload.modelId) });
+    if (quirk?.id === payload.quirkId) summary.push({ label: 'Discovered quirk', value: quirk.name });
+    managementNotes.push('When the operation finishes, evaluate the new version in Models to measure the effect of the edit.');
   } else if (payload.kind === 'evaluate_model') {
     const suiteId = payload.suiteId ?? 'basic-conversation-1';
     summary.push({ label: 'Candidate', value: modelName(payload.modelId) },

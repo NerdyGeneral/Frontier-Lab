@@ -22,6 +22,10 @@ import { CharterChoices } from './studio-character-controls';
 import { CharacterScores } from './studio-character-views';
 import { charterName } from '../modules/studio-character';
 import { BackboneChoices } from './studio-backbone-controls';
+import { ExperimentalArchitectureChoices, OverTrainingChoice } from './studio-experimental-design-controls';
+import { studioExperimentStatus } from '../modules/experimental-models';
+import { RETRIEVAL_NATIVE } from '../content/training-studio-experimental-design';
+import { studioRunWork } from '../modules/studio-run';
 import { runProfile } from '../content/training-studio-run';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { DEFAULT_STUDIO_RUN } from '../content/training-studio-curriculum';
@@ -32,7 +36,7 @@ import { studioResearchIds } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { useStudioTaskActions } from './studio-interaction-context';
-import { copyModelDesignCandidate, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign, type ModelDesignCandidate } from './model-design-insights';
+import { copyModelDesignCandidate, DESIGN_SKILL_NAMES, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign, type ModelDesignCandidate } from './model-design-insights';
 import { SkillBars, SkillViewSwitch } from './model-development-charts';
 import { ModelDesignComparison } from './model-design-comparison';
 import { TrainingBudgetExplorer } from './training-budget-explorer';
@@ -58,6 +62,12 @@ const DOMAINS: readonly { id: DesignDomain; label: string; description: string; 
 const CORE_DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 const isCore = (id: DesignDomain): id is typeof CORE_DOMAINS[number] => (CORE_DOMAINS as readonly string[]).includes(id);
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const operatingWork = (work: number) => work.toLocaleString('en-US', { maximumFractionDigits: 4 });
+const workMultiple = (bps: number) => (bps / 10000).toFixed(2);
+const forecastSpan = (minimum: number, maximum: number, format: (value: number) => string) => {
+  const low = format(minimum), high = format(maximum);
+  return low === high ? low : `${low}–${high}`;
+};
 const billions = (millions: number) => (millions / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const prettyFamily = (family: Family) => MODEL_DESIGN_FAMILIES[family].name;
 const mixTotal = (spec: ModelDesignSpec) => DOMAINS.reduce((sum, domain) => sum + spec.dataMix[domain.id], 0);
@@ -323,6 +333,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
               aria-describedby={researchNeeded ? `${id}-build-${template.id}` : undefined}
               aria-label={'Apply ' + template.name + ' build' + (locked.length ? ' · ' + locked.length + ' research ' + (locked.length === 1 ? 'unlock' : 'unlocks') + ' needed' : '')}>
               <strong>{template.name}</strong><span>{stages}</span>
+              {next.architecture.backbone === 'neuro-symbolic' && studioExperimentStatus(game, game.playerCompanyId, 'T5') !== 'proven' && <span>Prototype · trial required</span>}
               {locked.length > 0 && <small><LockKeyhole size={12} aria-hidden="true" />{locked.length} to research</small>}
               {next.curriculum.schedule !== 'even' && <small>{LEARNING_SCHEDULES[next.curriculum.schedule].name} learning schedule</small>}
               {researchNeeded && <span id={`${id}-build-${template.id}`} className="visually-hidden">{researchNeeded}</span>}
@@ -391,7 +402,9 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
           </div>
         </div>
         </div><div className="model-design-subpage" hidden={detailView === 'shape' || activeSection !== 'architecture'}>
-        <div className="model-design-subpage" hidden={detailView !== 'backbone'}><BackboneChoices game={game} value={value} advanced={advanced} compare={detailView === 'backbone' && activeSection === 'architecture'} baseModelId={baseModelId} packetIds={packetIds} onChange={next => applyChange(next, 'backbone')} /></div>
+        <div className="model-design-subpage" hidden={detailView !== 'backbone'}><BackboneChoices game={game} value={value} advanced={advanced} compare={detailView === 'backbone' && activeSection === 'architecture'} baseModelId={baseModelId} packetIds={packetIds} onChange={next => applyChange(next, 'backbone')} />
+          <ExperimentalArchitectureChoices game={game} value={value} advanced={advanced} onChange={applyChange} />
+        </div>
         <div className="model-design-subpage" hidden={detailView !== 'network'}><NetworkShapeChoices game={game} value={value} onChange={next => applyChange(next)} /></div>
         {(['attention', 'precision'] as const).map(field => <div key={field} className="model-design-subpage" hidden={detailView !== field}><CustomizationChoices game={game} field={field} value={customization} inherited={!foundations} onChange={setCustomization} /></div>)}
         <div className="model-design-subpage" hidden={detailView !== 'contextWindow'}><ContextWindowChoices game={game} value={value} onChange={next => applyChange(next)} /></div>
@@ -433,6 +446,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
       <fieldset className="model-design-fieldset model-design-subpage" hidden={detailView !== 'run' || activeSection !== 'budget'} disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
         <legend className="visually-hidden">Run choices</legend>
         <RunChoices game={game} value={value} baseModelId={baseModelId} advanced={advanced} onChange={next => applyChange(next)} />
+        <OverTrainingChoice game={game} value={value} onChange={applyChange} />
       </fieldset>
       <div className="model-design-subpage" hidden={detailView === 'run' && activeSection === 'budget'}>
       <fieldset className="model-design-fieldset training-budget-controls" disabled={!canAct} aria-labelledby={`${id}-budget-heading`} onBlur={() => { editGroup.current = null; }}>
@@ -506,18 +520,33 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const visiblePreview = !!preview && anyPrepared;
   const customization = value.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
   const requiredResearch = lockedDesignResearch(game, value);
+  const prototypes = design.studio.experimental.filter(item => !item.proven);
+  const options = useMemo(() => ({ baseModelId, packetId: packetIds[0], packetIds, modelDesign: value, recipeId: `custom-model-${value.mode}` }), [baseModelId, packetIds, value]);
+  const skillRows = DOMAINS.map(domain => {
+    const start = startingScore(base, domain.id), skill = domain.id;
+    const minBps = isCore(skill) ? preview?.capabilityRange.minimum[skill] : preview?.advancedCapabilityRange?.minimum[skill];
+    const maxBps = isCore(skill) ? preview?.capabilityRange.maximum[skill] : preview?.advancedCapabilityRange?.maximum[skill];
+    return { id: skill, label: domain.label, currentBps: start, minBps: minBps ?? start, maxBps: maxBps ?? start };
+  });
+  const behaviorRange = preview?.prototypeBehaviorRange, servingRange = preview?.prototypeServingRange;
+  const servingMultiple = servingRange ? forecastSpan(servingRange.minimum, servingRange.maximum, workMultiple) : workMultiple(design.servingWorkBps);
+  const responseTimeRange = preview?.prototypeResponseTimeRange, trainingMemoryRange = preview?.prototypeMemoryRange;
+  const overTraining = design.studio.overTraining;
+  const jumpOdds = overTraining ? `${overTraining.jumpChanceBps / 100}%: up to +${overTraining.jumpBps / 100} points on ${DESIGN_SKILL_NAMES[overTraining.skill].toLowerCase()}. ${100 - overTraining.jumpChanceBps / 100}%: no jump.` : null;
   const computeHint = useMemo(() => getComputeBenefitHint(game, { spec: value, baseModelId, packetIds }), [game, value, baseModelId, packetIds]);
   const behaviorRows = [
     { label: 'Reliability', current: base?.reliabilityBps, minimum: preview?.reliabilityRange.minimum, maximum: preview?.reliabilityRange.maximum, lower: false },
-    { label: 'Confident errors', current: base?.behavior?.confidentErrorBps ?? BASE_BEHAVIOR.confidentErrorBps, minimum: preview?.behavior?.confidentErrorBps, maximum: preview?.behavior?.confidentErrorBps, lower: true },
-    { label: 'Unnecessary refusals', current: base?.behavior?.falseRefusalBps ?? BASE_BEHAVIOR.falseRefusalBps, minimum: preview?.behavior?.falseRefusalBps, maximum: preview?.behavior?.falseRefusalBps, lower: true },
+    { label: 'Confident errors', current: base?.behavior?.confidentErrorBps ?? BASE_BEHAVIOR.confidentErrorBps,
+      minimum: behaviorRange?.minimum.confidentErrorBps ?? preview?.behavior?.confidentErrorBps, maximum: behaviorRange?.maximum.confidentErrorBps ?? preview?.behavior?.confidentErrorBps, lower: true },
+    { label: 'Unnecessary refusals', current: base?.behavior?.falseRefusalBps ?? BASE_BEHAVIOR.falseRefusalBps,
+      minimum: behaviorRange?.minimum.falseRefusalBps ?? preview?.behavior?.falseRefusalBps, maximum: behaviorRange?.maximum.falseRefusalBps ?? preview?.behavior?.falseRefusalBps, lower: true },
     // Unsafe answers are shown when the run trains or keeps a policy (a red-team stage, or a policy-trained starting model).
     ...(preview?.unsafeComplianceBps !== undefined || base?.policy ? [{ label: 'Unsafe answers', current: value.mode === 'adaptation' ? base?.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS : POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS,
       minimum: preview?.unsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, maximum: preview?.unsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, lower: true }] : []),
   ];
   const operatingEvidenceReason = useMemo(() => base && packetIds.length && value.system ? customSystemEvidenceRejection(value,
     buildTrainingPlan(game, game.playerCompanyId, { baseModelId, packetId: packetIds[0], packetIds, modelDesign: value,
-      recipeId: value.mode === 'foundation' ? 'custom-model-foundation' : 'custom-model-adaptation' }, CONTENT, true).plan) : undefined,
+      recipeId: value.mode === 'foundation' ? 'custom-model-foundation' : 'custom-model-adaptation' }, CONTENT, true, 'forecast').plan) : undefined,
   [game, base, baseModelId, packetIds, value]);
   const earnedOperating = visiblePreview && !operatingEvidenceReason ? {
     minimum: getAISystemMetrics(getAISystemForecastModel(value, design, { capabilityBps: preview.capabilityRange.minimum, advancedCapabilities: preview.advancedCapabilityRange?.minimum, reliabilityBps: preview.reliabilityRange.minimum })),
@@ -534,7 +563,6 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     { id: 'limits', label: 'What limits each skill' }, { id: 'data', label: 'What each dataset adds' }, { id: 'choices', label: 'What each design choice changes' },
     { id: 'progress', label: 'Progress by checkpoint' }, { id: 'rivals', label: 'Against rival models' }];
   const skillView = skillViews.some(view => view.id === chosenSkillView) ? chosenSkillView : 'skills';
-  const options = useMemo(() => ({ baseModelId, packetId: packetIds[0], packetIds, modelDesign: value, recipeId: `custom-model-${value.mode}` }), [baseModelId, packetIds, value]);
   // Explanations are calculated only for the view on screen.
   const insight = useMemo(() => !visiblePreview || activeSection !== 'skills' ? null
     : skillView === 'limits' ? { limits: getSkillLimits(game, game.playerCompanyId, options) }
@@ -544,16 +572,21 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
             : skillView === 'rivals' ? { rivals: getRivalBenchmarks(game) } : null, [game, options, visiblePreview, activeSection, skillView, baseModelId, packetIds, value]);
   const stageForecast = useMemo(() => visiblePreview && activeSection === 'skills' && skillView === 'skills' ? getStageForecast(game, game.playerCompanyId, options) : null, [game, options, visiblePreview, activeSection, skillView]);
   const startScores = Object.fromEntries(DOMAINS.map(domain => [domain.id, startingScore(base, domain.id)])) as Record<DesignDomain, number>;
-  const expectedScores = preview ? { ...preview.capabilityRange.minimum, ...(preview.advancedCapabilityRange?.minimum ?? {}) } as Partial<Record<DesignDomain, number>> : {};
+  const expectedScores = preview ? Object.fromEntries(skillRows.map(row => [row.id, row.minBps])) as Partial<Record<DesignDomain, number>> : {};
   const learning = visiblePreview ? getTrainingValue(startScores, expectedScores, design.feeCents, design.workCUw) : null;
   // The run's work part by part: the budget, the risk profile's extra work, the workspace's change and checkpoint overhead.
   const profiledWork = mulDiv(value.computeBudgetCUw, design.studio.run.profileWorkBps, 10000, 'ceil');
-  const workParts = { budget: value.computeBudgetCUw, profile: profiledWork - value.computeBudgetCUw, workspace: design.workCUw - profiledWork, checkpoints: preview?.checkpointOverheadWork ?? 0 };
+  const workspaceWork = studioRunWork(value.computeBudgetCUw, design.studio.run);
+  const transferWork = design.studio.transfer ? mulDiv(workspaceWork, design.studio.transfer.workBps, 10000, 'ceil') : workspaceWork;
+  const workParts = { budget: value.computeBudgetCUw, profile: profiledWork - value.computeBudgetCUw, workspace: workspaceWork - profiledWork,
+    transfer: transferWork - workspaceWork, overTraining: design.workCUw - transferWork, checkpoints: preview?.checkpointOverheadWork ?? 0 };
   const activeMillions = value.system?.kind === 'experts' ? operating.activeParameterMillions : Math.round(value.parameterMillions * (10000 - value.sparsityBps) / 10000);
 
   return <section className="model-design-forecast" aria-label="Live forecast">
     {requiredResearch.length > 0 && <div className="model-design-research-needed"><LockKeyhole size={14} aria-hidden="true" /><div><strong>Research needed for this design</strong><DesignResearchRequirements game={game} ids={requiredResearch} /></div></div>}
     {showAdmissionReason && reason && <p className="model-design-warning" role="status"><strong>Before this run can start</strong>{humanizeDesignRequirement(reason.message)}</p>}
+    {prototypes.length > 0 && <p className="model-design-help"><span className="studio-tag">Prototype</span> {behaviorRange ? 'The ranges include uncertainty about the experimental design.' : 'This design still needs an accepted trial.'} Prove it before customers use it.</p>}
+    {jumpOdds && <p className="model-design-help"><strong>Over-training gamble.</strong> {jumpOdds}</p>}
     <DesignTabs id={id} label="Model forecast sections" tabs={FORECAST_SECTIONS} value={activeSection} onChange={setActiveSection} />
     <div className="model-design-tabpanel" id={`${id}-panel-skills`} role="tabpanel" aria-labelledby={`${id}-tab-skills`} tabIndex={0} hidden={activeSection !== 'skills'}>
     <label className="model-design-detail-choice" htmlFor={id + '-skill-view'}>Skill forecast<select id={id + '-skill-view'} value={skillView} onChange={event => setSkillView(event.target.value as SkillView)}>{skillViews.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}</select></label>
@@ -563,37 +596,29 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     <div className="model-design-skill-display"><span>Skills · 0–100</span><SkillViewSwitch value={skillDisplay} onChange={setSkillDisplay} /></div>
     <div hidden={skillDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={value.mode === 'foundation' ? 'Reference' : 'Start'}
       label={visiblePreview ? 'Expected skills after training, on a 0–100 scale' : 'Skills of the saved model, on a 0–100 scale'}
-      rows={DOMAINS.map(domain => {
-        const start = startingScore(base, domain.id);
-        const min = preview ? isCore(domain.id) ? preview.capabilityRange.minimum[domain.id] : preview.advancedCapabilityRange?.minimum[domain.id] ?? start : start;
-        const max = preview ? isCore(domain.id) ? preview.capabilityRange.maximum[domain.id] : preview.advancedCapabilityRange?.maximum[domain.id] ?? min : start;
-        return { id: domain.id, label: domain.label, currentBps: start, minBps: min, maxBps: max };
-      })} /></div>
+      rows={skillRows} /></div>
     <div className="model-design-skill-table-scroll" hidden={skillDisplay !== 'table'}><table className="model-design-skill-table">
       <caption className="visually-hidden">Learned skills after training on a 0–100 scale. {value.mode === 'foundation' ? 'Reference compares the selected saved model; this foundation creates a separate lineage.' : 'Start is the saved model before training.'} Changes compare to that saved model, not the previous draft or last control position. Evaluate the finished model to measure results.</caption>
       <thead><tr><th scope="col">Skill</th><th scope="col">{value.mode === 'foundation' ? 'Reference' : 'Start'}</th><th scope="col">Expected</th><th scope="col">{value.mode === 'foundation' ? 'vs Reference' : 'vs Start'}</th></tr></thead>
       <tbody>
-      {DOMAINS.map(domain => {
-        const min = preview ? isCore(domain.id) ? preview.capabilityRange.minimum[domain.id] : preview.advancedCapabilityRange?.minimum[domain.id] ?? startingScore(base, domain.id) : 0;
-        const max = preview ? isCore(domain.id) ? preview.capabilityRange.maximum[domain.id] : preview.advancedCapabilityRange?.maximum[domain.id] ?? min : 0;
-        const start = startingScore(base, domain.id);
+      {skillRows.map(({ id, label, minBps: min, maxBps: max, currentBps: start }) => {
         const low = min - start, high = max - start;
         const signed = (amount: number) => amount === 0 ? '0' : (amount > 0 ? '+' : '−') + score(Math.abs(amount));
         const change = low === 0 && high === 0 ? 'No change' : low === high ? signed(low) : signed(low) + ' to ' + signed(high);
         const tone = !visiblePreview ? undefined : low === 0 && high === 0 ? 'flat' : low >= 0 ? 'gain' : high <= 0 ? 'loss' : 'mixed';
-        return <tr key={domain.id} data-skill={domain.id} data-change={tone}>
-          <th scope="row">{domain.label}</th><td>{score(start)}</td><td><strong>{visiblePreview ? min === max ? score(min) : `${score(min)}–${score(max)}` : '—'}</strong></td><td className="model-design-skill-change">{visiblePreview ? change : '—'}</td>
+        return <tr key={id} data-skill={id} data-change={tone}>
+          <th scope="row">{label}</th><td>{score(start)}</td><td><strong>{visiblePreview ? min === max ? score(min) : `${score(min)}–${score(max)}` : '—'}</strong></td><td className="model-design-skill-change">{visiblePreview ? change : '—'}</td>
         </tr>;
       })}
       </tbody>
     </table></div>
     <div className="model-design-operating-reading" aria-label="Operating forecast beside learned skills">
       {operatingBenefit && <p className="model-design-operating-payoff"><span>{operatingBenefit.label}</span><strong data-operating-benefit={operatingBenefit.key} title={operatingEvidenceReason?.message}>{operatingRange ?? (visiblePreview ? 'Check Data mix' : 'Needs prepared data')}</strong></p>}
-      <p className="model-design-operating-costs"><span><strong>{operating.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })}</strong> CUw / 1,000 <abbr title="Standard request: 500 input tokens and 100 output tokens">standard requests</abbr></span><span><strong>{formatUnits(value.system ? operating.sessionMemoryMU : operating.residentMU)}</strong> MU {value.system ? '/ account' : 'model memory'}</span>
-        <span><strong>{billions(activeMillions)}B</strong> active of {billions(value.parameterMillions)}B</span>{operating.latencyBps !== 10000 && <span><strong>{(operating.latencyBps / 10000).toFixed(2)}×</strong> response time</span>}</p>
+      <p className="model-design-operating-costs"><span><strong>{operatingWork(operating.servingCUwPer1000)}</strong> CUw / 1,000 <abbr title="Standard request: 500 input tokens and 100 output tokens">standard requests</abbr></span><span><strong>{formatUnits(value.system ? operating.sessionMemoryMU : operating.residentMU)}</strong> MU {value.system ? '/ account' : 'model memory'}</span>
+        <span><strong>{billions(activeMillions)}B</strong> active of {billions(value.parameterMillions)}B</span>{(operating.latencyBps !== 10000 || responseTimeRange) && <span><strong>{responseTimeRange ? forecastSpan(responseTimeRange.minimum, responseTimeRange.maximum, workMultiple) : workMultiple(operating.latencyBps)}×</strong> response time</span>}</p>
       <p className="model-design-comparison-context">Change is vs the saved model, not the last edit.</p>
     </div>
-    {stageForecast && <StudioStageStrip forecast={stageForecast} mode={value.mode} />}
+    {stageForecast && <StudioStageStrip forecast={stageForecast} mode={value.mode} prototype={prototypes.length > 0} estimated={!!behaviorRange} />}
     {visiblePreview && <WhatChanged game={game} baseModelId={baseModelId} packetIds={packetIds} edits={edits} domains={DOMAINS.map(domain => domain.id)} />}
     </div><div className="model-design-subpage" hidden={!goal || skillView !== 'goal'}><DevelopmentGoalSummary game={game} projected model={visiblePreview ? getAISystemForecastModel(value, design, {
       capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
@@ -630,7 +655,8 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
       capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
     })) : design.systemMetrics} label={visiblePreview ? 'Expected operating performance' : 'Operating potential · data needed'} /></div>}
     <div className="model-design-subpage" hidden={responseView !== 'character'}>
-      {visiblePreview && preview.characterForecast ? <CharacterScores heading="Character forecast" forecast={preview.characterForecast.profile} rangeBps={preview.characterForecast.rangeBps} />
+      {visiblePreview && preview.characterForecast ? <CharacterScores heading="Character forecast" forecast={preview.characterForecast.profile} rangeBps={preview.characterForecast.rangeBps}
+        prototype={prototypes.length > 0} prototypeRange={preview.prototypeCharacterRange} />
         : <p className="model-design-help">{value.character.version < 2 ? 'Choose a charter or a current build to preview character for this older draft.' : 'Choose prepared data to see the character forecast.'}</p>}
     </div>
     </div>
@@ -643,14 +669,16 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
       : <p className="model-design-forecast-caption">Choose prepared data to compare cost with expected gains.</p>}</div>}
     {costView === 'checks' && <div className="model-design-subpage"><RunChecksView checks={getTrainingRunChecks(game, game.playerCompanyId, { reason: reason ? { message: humanizeDesignRequirement(reason.message) } : undefined,
       requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: varianceBps === 0,
-      varianceBps, design: value, workCUw: design.workCUw + (preview?.checkpointOverheadWork ?? 0), teacher: preview?.teacher })} /></div>}
+      varianceBps, design: value, workCUw: design.workCUw + (preview?.checkpointOverheadWork ?? 0), teacher: preview?.teacher,
+      resultNote: [behaviorRange && 'Prototype effects are uncertain until a paid trial reveals the outcome.', jumpOdds].filter(Boolean).join(' ') || undefined })} /></div>}
     <div className="model-design-subpage" hidden={costView !== 'resources'}><dl className="model-design-costs">
       <div><dt>Setup fee</dt><dd>{formatMoney(design.feeCents)}</dd></div>
       <div><dt>Training compute</dt><dd>{formatUnits(design.workCUw)} <span>CUw</span></dd></div>
-      <div><dt>Training memory</dt><dd>{formatUnits(design.requiredMemory)} <span>MU</span></dd></div>
+      <div><dt>Training memory</dt><dd>{trainingMemoryRange ? forecastSpan(trainingMemoryRange.minimum, trainingMemoryRange.maximum, formatUnits) : formatUnits(design.requiredMemory)} <span>MU</span></dd></div>
       <div><dt>Deployed model memory</dt><dd>{formatUnits(design.residentMU)} <span>MU</span></dd></div>
+      {design.studio.retrievalNative && <div><dt>Reference store upkeep</dt><dd>{formatWorkPoints(RETRIEVAL_NATIVE.upkeepStaff)} <span>Data points / week</span></dd></div>}
       <div><dt>Architecture design</dt><dd>{formatWorkPoints(design.preparationStaff)} <span>Research points</span></dd></div>
-      <div><dt>Serving vs family reference</dt><dd>{(design.servingWorkBps / 10000).toFixed(2)}<span>× compute</span></dd></div>
+      <div><dt>Serving vs family reference</dt><dd>{servingMultiple}<span>× compute</span></dd></div>
       <div><dt>Evidence target / skill</dt><dd>{formatUnits(design.requiredEvidence)} <span>matching units</span></dd></div>
       <div><dt>Distinct prepared data</dt><dd>{visiblePreview ? preview.corpus.distinctUnits.toLocaleString() : '—'} <span>units</span></dd></div>
       <div><dt>Nominal GPU training</dt><dd>{nominalWeeks === null ? 'No compute assigned' : `${nominalWeeks} ${nominalWeeks === 1 ? 'week' : 'weeks'}`}</dd></div>

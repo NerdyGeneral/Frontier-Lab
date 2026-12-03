@@ -224,7 +224,7 @@ export function RivalComparisonView({ benchmarks, expected, reliabilityBps }: { 
 /** Learning per unit of cost, and how long the run takes. */
 export function TrainingValueView({ start, expected, feeCents, workCUw, time, workParts }: { start: SkillScores; expected: SkillScores; feeCents: number; workCUw: number; time: TrainingTime;
   /** A custom run's work, part by part: the budget, the profile's extra work, the workspace's change and checkpoint overhead. */
-  workParts?: { budget: number; profile: number; workspace: number; checkpoints: number } }) {
+  workParts?: { budget: number; profile: number; workspace: number; transfer?: number; overTraining?: number; checkpoints: number } }) {
   const value = getTrainingValue(start, expected, feeCents, workCUw);
   const signedUnits = (amount: number) => (amount > 0 ? '+' : '−') + formatUnits(Math.abs(amount));
   return <section className="tiv-view" aria-label="Value and time">
@@ -235,9 +235,11 @@ export function TrainingValueView({ start, expected, feeCents, workCUw, time, wo
       <div><dt>At current development share</dt><dd>{time.weeksNow === null ? 'No compute assigned' : weeks(time.weeksNow)} <span>{formatUnits(time.allocatedCU)} CU</span></dd></div>
       <div><dt>With all lab compute</dt><dd>{time.weeksAllCompute === null ? 'No compute' : weeks(time.weeksAllCompute)} <span>{formatUnits(time.totalCU)} CU</span></dd></div>
       {workParts && <div><dt>Training work</dt><dd>{formatUnits(workCUw)} <span>CUw</span></dd></div>}
-      {workParts && (workParts.profile !== 0 || workParts.workspace !== 0 || workParts.checkpoints !== 0) && <div className="tiv-work-parts"><dt>Of which</dt><dd><span>{formatUnits(workParts.budget)} CUw budget</span>
+      {workParts && !!(workParts.profile || workParts.workspace || workParts.transfer || workParts.overTraining || workParts.checkpoints) && <div className="tiv-work-parts"><dt>Of which</dt><dd><span>{formatUnits(workParts.budget)} CUw budget</span>
         {workParts.profile !== 0 && <span>{signedUnits(workParts.profile)} CUw risk profile</span>}
         {workParts.workspace !== 0 && <span>{signedUnits(workParts.workspace)} CUw workspace</span>}
+        {!!workParts.transfer && <span>{signedUnits(workParts.transfer)} CUw architecture transfer</span>}
+        {!!workParts.overTraining && <span>{signedUnits(workParts.overTraining)} CUw over-training</span>}
         {workParts.checkpoints !== 0 && <span>{signedUnits(workParts.checkpoints)} CUw extra checkpoints</span>}</dd></div>}
     </dl>
     <p className="model-design-help">Points are expected skill points gained over the {Object.keys(start).length > 4 ? 'seven' : 'four'} skills, compared with the starting or reference model; where the forecast is a range, its low end is used. Weeks are nominal GPU time; staff, memory and other projects can add more. A smaller budget or more development compute shortens the run.</p>
@@ -300,6 +302,7 @@ export function TrainingRecordSummary({ game, model }: { game: GameState; model:
   const actual = { ...model.capabilityBps, ...(model.advancedCapabilities ?? {}) };
   const matches = progress.domains.every(domain => (progress.final.skills[domain] ?? 0) === (actual[domain] ?? 0)) && progress.final.reliabilityBps === model.reliabilityBps;
   const value = getTrainingValue(progress.start.skills, progress.final.skills, progress.setupFeeCents ?? 0, run.requiredWork);
+  const overTraining = run.plan?.modelDesign?.studio.overTraining;
   return <section className="tiv-view" aria-label="Training record">
     <p className="tiv-lead"><strong>{value.gainedBps ? `+${score(value.gainedBps)} points` : 'No skill gains'}</strong><span>{value.lostBps ? `−${score(value.lostBps)} lost · ` : ''}{weeks(progress.weeksRunning)} of training · {matches ? 'matches its forecast' : 'differs from its plan'}</span></p>
     <SkillBars rows={scoreRows(progress.domains, progress.start, { skills: actual, reliabilityBps: model.reliabilityBps })} baselineLabel="Before" resultLabel="Finished"
@@ -309,6 +312,7 @@ export function TrainingRecordSummary({ game, model }: { game: GameState; model:
       <div><dt>GPU work used</dt><dd>{formatUnits(run.physicalWork)} <span>CUw</span></dd></div>
       <div><dt>Weeks</dt><dd>Week {run.startedWeek} to {run.completedWeek}</dd></div>
       <div><dt>Setup fee</dt><dd>{progress.setupFeeCents === null ? 'Not in recent ledger' : formatMoney(progress.setupFeeCents)}</dd></div>
+      {overTraining && <div><dt>Over-training result</dt><dd>{overTraining.resultBps ? `${DESIGN_SKILL_NAMES[overTraining.skill]} gained ${score(overTraining.resultBps)} points of potential` : 'No skill jump'}</dd></div>}
       {value.feePerPointCents !== null && progress.setupFeeCents !== null && <div><dt>Fee per point gained</dt><dd>{formatMoney(value.feePerPointCents)}</dd></div>}
       {value.workPerPoint !== null && <div><dt>Compute per point gained</dt><dd>{formatUnits(value.workPerPoint)} <span>CUw</span></dd></div>}
     </dl>

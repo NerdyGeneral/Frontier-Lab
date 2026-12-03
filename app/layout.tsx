@@ -64,6 +64,7 @@ import "./guardrail-workspace.css";
 import "./product-release-workspace.css";
 import "./cash-crisis.css";
 import "./lazy-panels.css";
+import "./training-studio-experimental.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",

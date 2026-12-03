@@ -3,7 +3,7 @@
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import type { TrainingWorkspace } from '../contracts/wave2-lab';
 import { DESIGN_RECIPES, TRAINING_WORKSPACES } from '../content/model-designs';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CapabilityDomain, CommandPayload, DataPacket, EvaluationSuiteId, GameState, TrainingProfile } from '../contracts/types';
 import { SCORE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
@@ -41,7 +41,9 @@ import { TrainingRecordSummary } from './training-insight-views';
 import { inheritedModelRights } from '../modules/model-runtime';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { eligibleModel } from '../modules/product-models';
-import { policyReleaseRejection } from '../modules/policy-holdouts';
+import { commercialReleaseRejection } from '../modules/commercial-models';
+import { unprovenModelExperiments } from '../modules/experimental-models';
+import { studioModelExperimentForOutput } from '../modules/studio-model-experiments';
 import { useOpenTrainingDataLibrary, useStudioModelSelection, useStudioResearchApplicationSelection, useStudioTaskActions, useStudioTaskMode, useStudioTrainingSelection } from './studio-interaction-context';
 import { StudioDecisionLayout } from './studio-decision-layout';
 import { latestTrainingBase, suggestedTrainingPacket, trainingGoal, TRAINING_GOALS, TrainingWorkspaceTabs, type TrainingWorkspacePage } from './training-setup';
@@ -63,6 +65,8 @@ import { ModelEvaluationReport } from './model-evaluation-report';
 import { CharacterScores } from './studio-character-views';
 import { getCharacterTestReport, getModelCharacterView, isStudioCharacterSuite } from '../modules/studio-character-test';
 import { WorkspaceTabs } from './workspace-views';
+import { StudioExperimentsPanel } from './studio-experiments-panel';
+import { StudioModelOperations } from './studio-model-operations';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 const score = (value: number) => String(value / SCORE_SCALE);
@@ -461,6 +465,8 @@ export function ModelsPanel(props: PanelProps) {
   const focusedEvaluation = useStudioTaskMode() === 'evaluate-model';
   const workspaceId = useId();
   const [workspaceView, setWorkspaceView] = useState<'evaluation' | 'profile' | 'history'>('evaluation');
+  const [experimentalOpen, setExperimentalOpen] = useState(false);
+  const experimentalHeading = useRef<HTMLHeadingElement>(null);
   const profileId = useId();
   const [profileView, setProfileView] = useState<'skills' | 'design' | 'system' | 'version'>('skills');
   const [appliedIntent, setAppliedIntent] = useState<number | null>(null);
@@ -508,7 +514,9 @@ export function ModelsPanel(props: PanelProps) {
   const capabilityReport = !!report && isCapabilitySuite(report.suiteId);
   const reportQualifies = capabilityReport && !!report?.basicChatEligible;
   const basicChatEligible = reportQualifies && eligibleModel(game, selected.id, game.playerCompanyId, 'basic-chat');
-  const policyBlock = reportQualifies && !basicChatEligible ? policyReleaseRejection(game, selected.id) : undefined;
+  const releaseBlock = reportQualifies && !basicChatEligible ? commercialReleaseRejection(game, selected.id) : undefined;
+  const prototype = unprovenModelExperiments(game, selected.id).length > 0;
+  const operation = studioModelExperimentForOutput(game, selected.id);
   const basicChat = Object.values(game.slices.products.offers).find(product => product.companyId === game.playerCompanyId && product.kind === 'basic-chat');
   const adapter = modelAdapterReceipt(game, selected.id);
   const replay = selected.trainingRunId ? game.slices.models.trainingRuns[selected.trainingRunId]?.plan?.replay : undefined;
@@ -528,11 +536,26 @@ export function ModelsPanel(props: PanelProps) {
   ];
   const activeProfile = profileViews.some(item => item.id === profileView) ? profileView : 'skills';
   const activeView = incoming || applicationWins ? 'evaluation' : workspaceView;
+  const showingExperimental = activeView === 'profile' && experimentalOpen;
+  const toggleExperimental = () => {
+    if (showingExperimental) { setExperimentalOpen(false); return; }
+    setWorkspaceView('profile');
+    setExperimentalOpen(true);
+    requestAnimationFrame(() => experimentalHeading.current?.focus());
+  };
   return <Section title="Models" id="models">
     <div className="models-workspace" data-focused={focusedEvaluation}>
       <div className="models-workspace-header">
         <label className="line-control model-select" htmlFor="inspect-model">Model version<select id="inspect-model" value={selected.id} onChange={event => chooseModel(event.target.value)}>{versions.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>
         <p className="small-note">{selected.family} · {selected.architecture}{selected.createdWeek !== undefined ? ' · Saved Week ' + selected.createdWeek : ''}</p>
+        {(prototype || operation) && <p className="small-note">
+          {prototype && <><span className="studio-tag">Prototype</span> Prove its experimental methods before using it for customers. </>}
+          {operation && <span className="studio-tag">{operation.terms.kind === 'merge' ? 'Merged version' : 'Edited version'}</span>}
+        </p>}
+        {!focusedEvaluation && <button type="button" className="studio-surface-button"
+          aria-expanded={showingExperimental} aria-controls={workspaceId + '-experimental'} onClick={toggleExperimental}>
+          {showingExperimental ? 'Close experimental work' : 'Open experimental work'}
+        </button>}
       </div>
       <WorkspaceTabs id={workspaceId} label="Models workspace views" value={activeView} onChange={setWorkspaceView}
         items={[{ id: 'evaluation', label: 'Evaluation' }, { id: 'profile', label: 'Model profile' }, { id: 'history', label: 'History' }]} />
@@ -568,12 +591,22 @@ export function ModelsPanel(props: PanelProps) {
         <div className="studio-journey-actions"><button type="button" className="studio-surface-button studio-surface-primary" disabled={!canAct && !basicChat} onClick={() => taskActions.launchBasicChat(selected.id, report.id)}>{basicChat ? 'Open Basic Chat' : 'Review Basic Chat launch'}</button></div>
       </div>}
       {taskActions && report && !capabilityReport && !characterSuite && <div className="studio-journey-callout"><p className="small-heading">Check skill test results</p><p className="small-note">This {suite.name.toLowerCase()} report does not qualify a Basic Chat release. Open a capability report for {selected.name} to review that next step.</p><div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => { setSuiteId('basic-conversation-1'); setChosenReportId(undefined); }}>Review Basic conversation</button></div></div>}
-      {taskActions && report && capabilityReport && !basicChatEligible && <div className="studio-journey-warning"><p className="small-heading">Basic Chat requirements remain</p><p className="small-note">{policyBlock?.message ?? (reportQualifies ? 'This model still needs to meet some Basic Chat launch requirements.' : 'This model’s test scores are too low for Basic Chat. Train a stronger model; repeating this test will not improve the result.')}</p></div>}
+      {taskActions && report && capabilityReport && !basicChatEligible && <div className="studio-journey-warning"><p className="small-heading">Basic Chat requirements remain</p><p className="small-note">{releaseBlock?.message ?? (reportQualifies ? 'This model still needs to meet some Basic Chat launch requirements.' : 'This model’s test scores are too low for Basic Chat. Train a stronger model; repeating this test will not improve the result.')}</p></div>}
             </div>
           </>}
         </div>
       </div>
       <div className="models-workspace-view" id={workspaceId + '-panel-profile'} role="tabpanel" aria-labelledby={workspaceId + '-tab-profile'} hidden={activeView !== 'profile'}>
+        <div id={workspaceId + '-experimental'} hidden={!showingExperimental}>
+          {experimentalOpen && <>
+            <h3 ref={experimentalHeading} tabIndex={-1}>Experimental work</h3>
+            <StudioExperimentsPanel {...props} selectedModelId={selected.id} />
+            <StudioModelOperations key={selected.id} {...props} model={selected} onInspect={id => {
+              chooseModel(id); setWorkspaceView('evaluation');
+              requestAnimationFrame(() => document.getElementById('evaluation-suite')?.focus());
+            }} />
+          </>}
+        </div>
         <WorkspaceTabs id={profileId} label="Model profile views" value={activeProfile} onChange={setProfileView} items={profileViews} />
         <div className="models-profile-pages">
           <div className="models-profile-view" id={profileId + '-panel-skills'} role="tabpanel" aria-labelledby={profileId + '-tab-skills'} hidden={activeProfile !== 'skills'}><AdvancedSkillsPanel model={selected} report={advancedReport} baseline={advancedBaseline} /></div>
@@ -586,7 +619,7 @@ export function ModelsPanel(props: PanelProps) {
 </div>
             {selected.policy && <div className="models-profile-column"><ModelPolicyDetails game={game} model={selected} /></div>}
           </div>
-          {character && <><CharacterScores heading="Character profile" forecast={character.forecast} rangeBps={character.rangeBps} measured={character.measured} />
+          {character && <><CharacterScores heading="Character profile" forecast={character.forecast} rangeBps={character.rangeBps} measured={character.measured} prototype={prototype} />
             {character.quirk && <section className="models-profile-record" aria-label="Discovered model quirk"><h3>{character.quirk.name}</h3>
               <p className="small-note">Discovered in Week {character.quirk.revealedWeek}. {character.quirk.effect}{character.quirk.skill && ` The affected skill is ${DESIGN_SKILL_NAMES[character.quirk.skill].toLowerCase()}.`}</p></section>}
           </>}

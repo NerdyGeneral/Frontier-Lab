@@ -1,0 +1,10 @@
+.studio-mode .model-designer .studio-experimental-design :is(input, select):focus-visible {
+  outline: 3px solid var(--fl-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .studio-mode .model-designer .studio-experimental-design .model-design-detail-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

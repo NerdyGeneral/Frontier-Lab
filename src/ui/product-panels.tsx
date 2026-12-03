@@ -339,6 +339,9 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
   const current = product ? getProductView(game, product.id, CONTENT) : undefined;
   const growth = current ? getProductGrowthInsights(game, current) : null;
   const deployment = product ? game.slices.products.deployments[product.deploymentId] : undefined;
+  const referenceStore = current?.model.modelDesign?.studio.retrievalNative;
+  const referenceUpkeep = referenceStore && Object.values(game.slices.products.studioNativeStores)
+    .find(store => store.productId === product?.id && store.modelId === current?.model.id && store.week === game.week);
   const usage = current?.usage;
   const isApi = kind === 'developer-api';
   const focusedFirstLaunch = taskMode === 'launch-basic-chat' && !isApi && !current && portfolio.length === 0;
@@ -391,6 +394,8 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
               : <p className="small-note">Service results appear after the product runs for a week. Converted customers begin paying in the following week.</p>}
           </section>
           <section className="product-management-card"><h3>Serving demand · Week {game.week + 1}</h3><Metrics><Metric label="Baseline requested work">{formatUnits(current.forecastWork)} CUw</Metric><Metric label="Shared serving allocation">{formatUnits(growth?.servingAllocationCU ?? 0)} CU</Metric><Metric label="Memory needed / largest compatible pool">{formatUnits(current.memory)} / {formatUnits(growth?.largestPoolMemoryMU ?? 0)} MU</Metric></Metrics>
+            {referenceStore && <p className="small-note">Reference store uses {formatUnits(referenceStore.storeMemoryMU)} MU and {formatWorkPoints(referenceStore.upkeepStaff)} Data points per week.
+              {referenceUpkeep && ` Week ${referenceUpkeep.week} upkeep received ${formatWorkPoints(referenceUpkeep.grantedStaff)} of ${formatWorkPoints(referenceUpkeep.requiredStaff)} points.`}</p>}
             <p className={'small-note' + (growth?.constraint ? ' bottleneck' : '')} role={growth?.constraint ? 'status' : undefined} data-product-growth={growth?.constraint ? 'constraint' : growth?.priceNotice ? 'price' : 'factors'}>{growth?.constraint ?? growth?.priceNotice ?? 'New trials depend on reach, model fit, price, service, trust and competing offers.'}</p>
             <p className="small-note">{CONTENT.firstSale.servingHeadroomBps / 100}% compute headroom; one compatible memory pool. Other jobs and live tests share these resources.</p>
           </section>

@@ -134,12 +134,22 @@ export function commandLabel(payload: CommandPayload): string {
     case 'license_research_to_rival': return 'License discovery';
     case 'install_fast_fabric': return 'Install fast fabric';
     case 'set_fabric_paused': return payload.paused ? 'Pause fabric installation' : 'Resume fabric installation';
+    case 'start_technology_trial': return 'Start technology trial';
+    case 'set_technology_trial_paused': return payload.paused ? 'Pause technology trial' : 'Resume technology trial';
+    case 'abandon_studio_experiment': return 'Abandon research bet';
+    case 'merge_models': return 'Merge model versions';
+    case 'edit_model': return 'Edit model quirk';
   }
 }
 
 /** This only groups pending UI actions; admission remains in the engine. */
 function actionKey(payload: CommandPayload): string {
   switch (payload.kind) {
+    case 'start_technology_trial': return [payload.kind, payload.researchId, payload.modelId, payload.method].join(':');
+    case 'set_technology_trial_paused': return [payload.kind, payload.trialId].join(':');
+    case 'abandon_studio_experiment': return [payload.kind, payload.researchId].join(':');
+    case 'merge_models': return [payload.kind, ...[payload.modelIdA, payload.modelIdB].sort()].join(':');
+    case 'edit_model': return [payload.kind, payload.modelId, payload.quirkId].join(':');
     case 'start_development_plan': return payload.kind + ':' + (payload.leadStaffId ?? 'founder');
     case 'set_development_plan_paused':
     case 'revise_development_plan':

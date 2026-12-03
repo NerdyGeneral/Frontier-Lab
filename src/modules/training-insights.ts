@@ -37,7 +37,7 @@ interface PreviewRuns { low: TrainingRun; high: TrainingRun; requiredWork: numbe
 /** The same hypothetical run that `getTrainingPreview` scores, with the profile's
  * lowest and highest outcome instead of the hidden saved draw. */
 function previewRuns(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent): PreviewRuns {
-  const planned = buildTrainingPlan(state, companyId, options, content, true), plan = planned.plan;
+  const planned = buildTrainingPlan(state, companyId, options, content, true, 'forecast'), plan = planned.plan;
   const run: TrainingRun = { id: 'preview', companyId, baseModelId: options.baseModelId, packetId: options.packetId, outputModelId: 'preview-model', recipeId: planned.recipe.id, startedWeek: state.week,
     requiredWork: planned.requiredWork, completedWork: 0, physicalWork: 0, requiredMemory: planned.requiredMemory, status: 'running', checkpointWork: 0, checkpointModelId: null,
     anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps, evidence: planned.evidence, lastProgress: 0, lastBottleneck: '', plan };
@@ -437,6 +437,7 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   reason?: { message: string }; requiredMemory: number; feeCents: number; preparationStaff: number; fixedResult: boolean;
   /** A custom design's run choices: the workspace named in the memory check, and rush and red-team warnings. */
   design?: ModelDesignSpec; varianceBps?: number;
+  resultNote?: string;
   /** The run's training work, for the recurrent weekly cap. */
   workCUw?: number;
   teacher?: { requiredWork: number; residentMU: number } | null;
@@ -476,7 +477,8 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   if (input.preparationStaff > 0) checks.push({ id: 'staff', status: 'ok', label: 'Architecture design uses Research points before GPU training starts.' });
   checks.push((company?.cashCents ?? 0) >= input.feeCents ? { id: 'cash', status: 'ok', label: 'Cash covers the setup fee.' }
     : { id: 'cash', status: 'blocked', label: 'Cash does not cover the setup fee.' });
-  checks.push(input.fixedResult ? { id: 'result', status: 'ok', label: 'The result is fixed by the plan: the finished model gets exactly the expected scores.' }
+  checks.push(input.resultNote ? { id: 'result', status: 'warning', label: input.resultNote }
+    : input.fixedResult ? { id: 'result', status: 'ok', label: 'The result is fixed by the plan: the finished model gets exactly the expected scores.' }
     : { id: 'result', status: 'warning', label: `This ${input.design?.curriculum.schedule === 'efficient' ? 'training plan' : 'training profile'} has a range${input.varianceBps ? ` of ±${input.varianceBps / 100} points per skill` : ''}: the finished model lands somewhere inside the shown range, fixed for this plan.` });
   return checks;
 }

@@ -23,7 +23,7 @@ const weeksText = (weeks: number | null) => weeks === null ? 'needs development 
 
 /** One segment per stage, its width the stage's share of the budget. Choose a stage to see the
  * model a checkpoint at its end would hold. */
-export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; mode: ModelDesignSpec['mode'] }) {
+export function StudioStageStrip({ forecast, mode, prototype, estimated }: { forecast: StageForecast; mode: ModelDesignSpec['mode']; prototype?: boolean; estimated?: boolean }) {
   const id = useId();
   const [chosen, setChosen] = useState<number | null>(null);
   const [display, setDisplay] = useState<'bars' | 'table'>('bars');
@@ -40,7 +40,7 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
       ? [{ id: 'unsafe', label: 'Unsafe answers', lowerIsBetter: true, currentBps: before.unsafeComplianceBps, minBps: stage.after.unsafeComplianceBps, maxBps: stage.after.unsafeComplianceBps }] : [])];
   const learned = forecast.stages.length > 1;
   return <section className="studio-stage-strip" aria-labelledby={`${id}-title`}>
-    <div className="studio-stage-strip-head"><h4 id={`${id}-title`}>Training stages</h4>
+    <div className="studio-stage-strip-head"><h4 id={`${id}-title`}>Training stages{prototype && <> <span className="studio-tag">Prototype</span></>}</h4>
       <span>{learned ? `${forecast.stages.length} stages` : 'One stage'} · {formatUnits(forecast.stages.at(-1)!.endWork)} CUw</span></div>
     <div className="studio-stage-bar-row" aria-hidden="true">{forecast.stages.map((item, index) =>
       <span key={item.kind} style={{ '--stage-share': item.shareBps } as CSSProperties} data-selected={index === selected || undefined}>{index + 1}</span>)}</div>
@@ -56,6 +56,7 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
     </ol>
     <div className="studio-stage-after">
       <div className="model-design-skill-display"><span>After {stage.name.toLowerCase()} · 0–100</span><SkillViewSwitch value={display} onChange={setDisplay} /></div>
+      {estimated && <p className="model-design-help">Checkpoint estimates use the expected prototype effects. The forecast above shows how the finished scores can vary.</p>}
       <p className="model-design-help">{stage.kind === 'broad' ? `${mode === 'foundation' ? 'Broad' : 'Continued'} training builds every weighted skill.`
         : stage.kind === 'specialise' ? `Specialize pushes ${DESIGN_SKILL_NAMES[stage.focus ?? 'coding'].toLowerCase()} at ${stage.strengthBps / 100}% strength.`
           : stage.kind === 'red-team' ? 'Red-team attacks the model and teaches it from what breaks: fewer unsafe answers, a few more unnecessary refusals.'

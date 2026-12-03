@@ -8,11 +8,22 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
   switch (payload.kind) {
     case 'start_training': {
       const curriculum = payload.modelDesign?.curriculum;
+      const architecture = payload.modelDesign?.architecture;
+      if (architecture?.backbone === 'neuro-symbolic' || architecture?.retrievalNative || architecture?.transferFromModelId || payload.modelDesign?.run.overTraining)
+        return 'Once training starts, the experiment choices and extra work are fixed for this run.';
       if (payload.modelDesign?.character.charter) return 'Once training starts, the run keeps the charter, stages, learning schedule and any teacher you chose.';
       if (curriculum && (curriculum.schedule !== 'even' || curriculum.stages.some(stage => stage.kind === 'reinforce' || stage.kind === 'compress')))
         return 'Once training starts, the run keeps its stages, learning schedule and any teacher you chose.';
       return undefined;
     }
+    case 'start_technology_trial':
+      return 'This uses the selected trial method’s one attempt on this exact version.';
+    case 'abandon_studio_experiment':
+      return 'Abandoning this bet exposes the weak result and leaves Trial logs for future training.';
+    case 'merge_models':
+      return 'The merge keeps both inputs and creates a separate version. Some gains can be lost when their weights are combined.';
+    case 'edit_model':
+      return 'The edit makes a separate version. Removing a quirk can lower nearby skills or leave a different quirk.';
     case 'retire_product':
       return 'This empty offer will be retired permanently. Its invoice history stays available, and the portfolio slot becomes free.';
     case 'sell_rack_to_rival':

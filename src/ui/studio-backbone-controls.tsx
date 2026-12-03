@@ -9,6 +9,7 @@ import { CONTENT } from '../content/catalog';
 import { BACKBONES, HYBRID_RULES } from '../content/training-studio-architecture';
 import { hasResearch, researchEvidenceGate } from '../modules/research';
 import { withBackbone } from '../modules/studio-architecture';
+import { studioExperimentStatus } from '../modules/experimental-models';
 import { getBackboneComparison, type BackboneComparisonRow } from '../modules/training-insights';
 import { formatMoney, formatUnits } from '../core/math';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
@@ -39,9 +40,11 @@ export function BackboneChoices({ game, value, inherited = false, advanced, comp
       {BACKBONES.map(item => {
         const locked = !known(item.researchId), selected = current === item.id;
         const gate = locked && item.researchId ? researchEvidenceGate(game, owner, item.researchId) : null;
+        const experiment = item.id === 'neuro-symbolic' ? studioExperimentStatus(game, owner, 'T5') : null;
+        const prototype = experiment === 'prototype' || experiment === 'failed';
         return <button key={item.id} type="button" className="studio-backbone-card" aria-pressed={selected} data-locked={locked} disabled={inherited && !selected}
-          aria-label={item.name + (item.experimental ? ', prototype' : '') + (locked ? ' · Requires ' + researchName(item.researchId!) : '')} onClick={() => !inherited && onChange(withBackbone(value, item.id))}>
-          <span className="studio-backbone-name"><strong>{item.name}</strong>{item.experimental && <span className="studio-tag">Prototype</span>}{locked && <LockKeyhole size={13} aria-hidden="true" />}</span>
+          aria-label={item.name + (prototype ? ', prototype' : '') + (locked ? ' · Requires ' + researchName(item.researchId!) : '')} onClick={() => !inherited && onChange(withBackbone(value, item.id))}>
+          <span className="studio-backbone-name"><strong>{item.name}</strong>{experiment && <span className="studio-tag">{prototype ? 'Prototype' : experiment === 'proven' ? 'Proven' : 'Experimental'}</span>}{locked && <LockKeyhole size={13} aria-hidden="true" />}</span>
           <span className="studio-backbone-summary">{item.summary}</span>
           <span className="studio-backbone-facts">
             <span><b>Good for</b> {item.identity.goodFor}</span>
@@ -51,6 +54,7 @@ export function BackboneChoices({ game, value, inherited = false, advanced, comp
             {advanced && <span><b>Suits</b> {item.identity.suits}</span>}
           </span>
           {locked && <small className="studio-backbone-lock">Research needed: {researchName(item.researchId!)}{gate ? '. ' + gate : ''}</small>}
+          {prototype && <small className="studio-backbone-lock">Prove this design in a trial before customers use it.</small>}
         </button>;
       })}
     </div>
