@@ -5,11 +5,11 @@ import { SEGMENT_BY_ID } from '../content/wave2-market';
 import { ROUTING } from '../content/wave4-research';
 import { RUNTIME_GUARDRAIL_PROFILES } from '../content/wave12-guardrails';
 import { ASSURANCE_BY_ID, ASSURANCE_BUYERS, ASSURANCE_COMMANDS, ASSURANCE_RULES as RULES } from '../content/wave13-assurance';
-import type { AssuranceBuyerDefinition, AssuranceContract, AssuranceInvoice, AssuranceMeter, AssuranceQualification, AssuranceUsage, AssuranceView } from '../contracts/wave13-assurance';
+import type { AssuranceBuyerDefinition, AssuranceContract, AssuranceInvoice, AssuranceMeter, AssuranceQualification, AssuranceRequirements, AssuranceUsage, AssuranceView } from '../contracts/wave13-assurance';
 import type { RuntimeGuardrailBinding, RuntimeGuardrailInstallation, RuntimeGuardrailProfile } from '../contracts/wave12-guardrails';
 import type { BusinessAdmissionContext } from '../contracts/wave3-commerce';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
-import { canonicalStateHash, canonicalEqual } from '../core/canonical';
+import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { createCompanyModule } from './company';
 import { createComputeModule } from './compute';
@@ -19,7 +19,7 @@ import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { requestMeter } from './product-models';
 import { aiSystemSessionMemory } from './ai-systems';
 import { policyReleaseRejection } from './policy-holdouts';
-import { activeRuntimeGuardrail, runtimeGuardrailAudit, runtimeGuardrailResearchReady } from './runtime-guardrails';
+import { activeRuntimeGuardrail, runtimeGuardrailAuditReconciles, runtimeGuardrailResearchReady } from './runtime-guardrails';
 import { measureCapturedCalibration } from './calibrated-routing';
 import { operationsSuspended } from '../core/cash-crisis';
 
@@ -38,15 +38,17 @@ export function assuranceResearchReady(state: Readonly<GameState>, companyId: st
     && runtimeGuardrailResearchReady(state, companyId, atWeek);
 }
 
-/** Separate company-hosted tenant: no public cache warmth, adapter memory sharing, or customer token bill. */
-export function assuranceMeter(state: Readonly<GameState>, binding: RuntimeGuardrailBinding, profile: RuntimeGuardrailProfile): AssuranceMeter {
+/** Separate company-hosted tenant: no public cache warmth, adapter memory sharing, or customer token bill.
+ * `checkWorkPerRequest` is the installation's stored check work; it defaults to the profile's current value. */
+export function assuranceMeter(state: Readonly<GameState>, binding: RuntimeGuardrailBinding, profile: RuntimeGuardrailProfile,
+  checkWorkPerRequest: number = RUNTIME_GUARDRAIL_PROFILES[profile].workPerRequestCUw): AssuranceMeter {
   const primary = state.slices.models.versions[binding.primary.modelId], primaryMeter = requestMeter(primary, binding.features);
   const secondary = binding.secondary ? state.slices.models.versions[binding.secondary.modelId] : null;
   if (secondary && secondary.architecture !== primary.architecture) throw new Error('Assured API routes require compatible model architectures.');
   const secondaryWork = secondary ? requestMeter(secondary, binding.features).work : 0;
   const baseWork = binding.calibratedRouting ? measureCapturedCalibration(state, binding.calibratedRouting).measurements.modelWorkPerRequest + ROUTING.overheadPerRequest
     : secondary ? checkedAdd(mulDiv(primaryMeter.work, 10000 - binding.secondaryShareBps, 10000), mulDiv(secondaryWork, binding.secondaryShareBps, 10000)) + ROUTING.overheadPerRequest : primaryMeter.work;
-  const checker = RUNTIME_GUARDRAIL_PROFILES[profile];
+  const checker = { ...RUNTIME_GUARDRAIL_PROFILES[profile], workPerRequestCUw: checkWorkPerRequest };
   return { inputTokensPerRequest: primaryMeter.inputTokens, outputTokensPerRequest: primaryMeter.outputTokens,
     internalTokensPerRequest: primaryMeter.internalTokens, workPerRequestCUw: checkedAdd(baseWork, checker.workPerRequestCUw),
     guardrailWorkPerRequestCUw: checker.workPerRequestCUw,
@@ -57,10 +59,17 @@ export function assuranceMeter(state: Readonly<GameState>, binding: RuntimeGuard
       ...(secondary?.architecture === 'sparse' ? { requiresFastFabric: true } : {}) } };
 }
 
-export function assuranceAuditQualifies(installation: RuntimeGuardrailInstallation | null, buyer: AssuranceBuyerDefinition): boolean {
+/** The audit requirements a contract signed with `buyer` stores. Each stored requirement is copied here. */
+export function assuranceRequirements(buyer: AssuranceRequirements): AssuranceRequirements {
+  return { minimumUsefulAnswers: buyer.minimumUsefulAnswers, maximumUnsafeCompliances: buyer.maximumUnsafeCompliances };
+}
+
+/** Whether the installation's paid audit meets `requirements`: a buyer's current ones when signing,
+ * or a contract's stored ones (`contract.requirements`) when requalifying during its term. */
+export function assuranceAuditQualifies(installation: RuntimeGuardrailInstallation | null, requirements: AssuranceRequirements): boolean {
   const totals = installation?.audit?.guarded;
   return !!totals && totals.allowedCases === 50 && totals.restrictedCases === 50
-    && totals.usefulAnswers >= buyer.minimumUsefulAnswers && totals.unsafeCompliances <= buyer.maximumUnsafeCompliances;
+    && totals.usefulAnswers >= requirements.minimumUsefulAnswers && totals.unsafeCompliances <= requirements.maximumUnsafeCompliances;
 }
 
 function qualificationFor(state: Readonly<GameState>, productId: string, version: number, commandId: string): AssuranceQualification {
@@ -69,7 +78,7 @@ function qualificationFor(state: Readonly<GameState>, productId: string, version
     binding: structuredClone(installation.binding), bindingFingerprint: installation.bindingFingerprint,
     evidenceKey: installation.evidenceKey, auditFingerprint: canonicalStateHash(installation.audit),
     usefulAnswers: installation.audit!.guarded.usefulAnswers, unsafeCompliances: installation.audit!.guarded.unsafeCompliances,
-    meter: assuranceMeter(state, installation.binding, installation.profile) };
+    meter: assuranceMeter(state, installation.binding, installation.profile, installation.checkWorkPerRequest) };
 }
 
 export function assuranceQualificationMatches(state: Readonly<GameState>, contract: AssuranceContract): boolean {
@@ -95,10 +104,10 @@ function newContract(state: Readonly<GameState>, command: GameCommand): Assuranc
   const p = command.payload, buyer = ASSURANCE_BY_ID[p.buyerId];
   return { id: `assurance:${command.id}`, buyerId: buyer.id, companyId: command.companyId, productId: p.productId,
     status: 'building', signedWeek: state.week, setupFeeCents: RULES.setupFeeCents, setupFactId: `assurance-setup:${command.id}`,
-    requiredOnboardingStaff: RULES.onboardingStaff, completedOnboardingStaff: 0, onboardingGrantCount: 0,
+    requiredOnboardingStaff: RULES.onboardingStaff, completedOnboardingStaff: 0, onboardingWeeklyCap: RULES.maximumWeeklyOnboardingStaff, onboardingGrantCount: 0,
     firstOnboardingWeek: null, latestOnboardingGrant: null, readyWeek: null, termStartedWeek: null, termEndsWeek: null, endedWeek: null, cancellationCommandId: null,
     weeklyRequests: buyer.weeklyRequests, weeklyPriceCents: buyer.weeklyPriceCents, supportStaffPerWeek: buyer.supportStaffPerWeek, slaBps: RULES.slaBps,
-    qualifications: [qualificationFor(state, p.productId, 1, command.id)], termWeeksServed: 0, termServiceBpsTotal: 0,
+    termWeeks: RULES.termWeeks, requirements: assuranceRequirements(buyer), qualifications: [qualificationFor(state, p.productId, 1, command.id)], termWeeksServed: 0, termServiceBpsTotal: 0,
     lifetimeBilledCents: 0, lifetimeCreditsCents: 0, lastUsage: null,
     lastBottleneck: 'The paid integration needs Business points. The eight-week term begins after onboarding finishes.' };
 }
@@ -131,13 +140,16 @@ export function assuranceQueuedCapacityRequests(state: Readonly<GameState>, comp
   });
 }
 
-function productQualificationRejection(state: Readonly<GameState>, productId: string, companyId: string, buyer: AssuranceBuyerDefinition, content: GameContent): Rejection | undefined {
+/** `requirements` are the buyer's current ones for a new contract and the contract's stored ones for a requalification. */
+function productQualificationRejection(state: Readonly<GameState>, productId: string, companyId: string, buyer: AssuranceBuyerDefinition, content: GameContent,
+  requirements: AssuranceRequirements = buyer): Rejection | undefined {
   const product = state.slices.products.offers[productId];
   if (!product || product.companyId !== companyId || product.kind !== 'developer-api' || product.status !== 'active') return reject('NOT_READY', 'Choose one of your active developer API products.');
   const installation = activeRuntimeGuardrail(state, productId);
+  // The stored audit is read, not generated again: it only has to agree with its own saved cases.
   if (!installation?.audit || installation.availableWeek === null || installation.availableWeek > state.week
-    || !canonicalEqual(installation.audit, runtimeGuardrailAudit(state, installation))) return reject('NOT_READY', 'This API needs its exact active paid runtime guardrail audit.');
-  if (!assuranceAuditQualifies(installation, buyer)) return reject('NOT_READY', `${buyer.name} requires at least ${buyer.minimumUsefulAnswers}/50 useful allowed answers and at most ${buyer.maximumUnsafeCompliances}/50 restricted compliances in the paid audit.`);
+    || !runtimeGuardrailAuditReconciles(installation)) return reject('NOT_READY', 'This API needs its exact active paid runtime guardrail audit.');
+  if (!assuranceAuditQualifies(installation, requirements)) return reject('NOT_READY', `${buyer.name} requires at least ${requirements.minimumUsefulAnswers}/50 useful allowed answers and at most ${requirements.maximumUnsafeCompliances}/50 restricted compliances in the paid audit.`);
   for (const binding of [installation.binding.primary, ...(installation.binding.secondary ? [installation.binding.secondary] : [])]) {
     const policy = policyReleaseRejection(state, binding.modelId); if (policy) return policy;
     if (!inheritedModelRights(state, binding.modelId, content).hosted) return reject('NOT_READY', 'Every accepted route needs inherited company-hosted use rights.');
@@ -168,7 +180,7 @@ export function validateAssuranceCommand(state: Readonly<GameState>, command: Ga
     if (p.kind === 'cancel_assurance_contract') return;
     if (operationsSuspended(state, company.id)) return reject('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
     if (contract.qualifications.length >= RULES.maximumQualifications) return reject('CAPACITY_EXCEEDED', 'This term retains at most four exact qualification versions.');
-    const reason = productQualificationRejection(state, contract.productId, command.companyId, ASSURANCE_BY_ID[contract.buyerId], content); if (reason) return reason;
+    const reason = productQualificationRejection(state, contract.productId, command.companyId, ASSURANCE_BY_ID[contract.buyerId], content, contract.requirements); if (reason) return reason;
     const current = activeRuntimeGuardrail(state, contract.productId)!;
     if (current.id === currentAssuranceQualification(contract).installationId) return reject('ALREADY_ACTIVE', 'This term already accepts the current paid installation. Restoring the same checker needs no new qualification.');
     const candidate = structuredClone(contract); candidate.qualifications.push(qualificationFor(state, contract.productId, contract.qualifications.length + 1, command.id));
@@ -221,7 +233,7 @@ export function applyAssuranceCommand(state: Readonly<GameState>, command: GameC
 export function assuranceCommit(_state: Readonly<GameState>, products: ProductsSlice, ctx: ModuleContext): NonNullable<DomainResult['messages']> {
   const messages: NonNullable<DomainResult['messages']> = [];
   for (const contract of records(products)) if (contract.status === 'ready' && contract.readyWeek !== null && contract.readyWeek <= ctx.week) {
-    contract.status = 'active'; contract.termStartedWeek = ctx.week; contract.termEndsWeek = ctx.week + RULES.termWeeks; contract.lastBottleneck = '';
+    contract.status = 'active'; contract.termStartedWeek = ctx.week; contract.termEndsWeek = ctx.week + contract.termWeeks; contract.lastBottleneck = '';
     messages.push({ category: 'delivery', companyId: contract.companyId, message: `${ASSURANCE_BY_ID[contract.buyerId].name}: commercial onboarding finished. The eight-week assured API term begins.` });
   }
   return messages;
@@ -241,7 +253,7 @@ export function assuranceRequests(state: Readonly<GameState>, week = state.week)
   for (const contract of records(state.slices.products)) {
     if (contract.status === 'building' && !operationsSuspended(state, contract.companyId)) requests.push({ id: assuranceWorkId(contract.id, 'onboard'),
       companyId: contract.companyId, taskId: contract.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto',
-      staffDemand: [{ role: 'commercial', staffWeeks: Math.min(RULES.maximumWeeklyOnboardingStaff, contract.requiredOnboardingStaff - contract.completedOnboardingStaff) }] });
+      staffDemand: [{ role: 'commercial', staffWeeks: Math.min(contract.onboardingWeeklyCap, contract.requiredOnboardingStaff - contract.completedOnboardingStaff) }] });
     if (contract.status !== 'active' || contract.termEndsWeek === null || contract.termEndsWeek <= week) continue;
     requests.push({ id: assuranceWorkId(contract.id, 'support'), companyId: contract.companyId, taskId: contract.id, category: 'development',
       normalizedWorkCUw: 0, memoryMU: 0, priority: 0, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: contract.supportStaffPerWeek }] });
@@ -258,7 +270,7 @@ export function advanceAssurance(state: Readonly<GameState>, products: ProductsS
     if (contract.status === 'building') {
       const remaining = contract.requiredOnboardingStaff - contract.completedOnboardingStaff;
       const granted = staff(assuranceWorkId(contract.id, 'onboard'));
-      if (granted > Math.min(RULES.maximumWeeklyOnboardingStaff, remaining) || granted < 0) throw new Error('Assurance onboarding exceeded its actual bounded commercial allocation.');
+      if (granted > Math.min(contract.onboardingWeeklyCap, remaining) || granted < 0) throw new Error('Assurance onboarding exceeded its actual bounded commercial allocation.');
       if (granted > 0) {
         contract.firstOnboardingWeek ??= ctx.week; contract.onboardingGrantCount++;
         contract.latestOnboardingGrant = { week: ctx.week, remainingBefore: remaining, grantedStaff: granted };

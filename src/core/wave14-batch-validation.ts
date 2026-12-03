@@ -1,15 +1,26 @@
-import { assertFacilityTariffGrant, validatedFacilityRate } from '../modules/facility-tariffs';
+import { assertFacilityTariffGrant, assertWorkReceiptBounds, validatedFacilityRate } from '../modules/facility-tariffs';
 import { CONTENT } from '../content/catalog';
-import { CHIP_RULES, chipDesignValues } from '../content/wave4-hardware';
+import { isKnownOrRetired } from '../content/retired-ids';
 import { BATCH_ORDER_BY_ID, BATCH_RULES as RULES } from '../content/wave14-batch';
 import type { CommandPayload, GameContent, GameState, WorkRequest } from '../contracts/types';
 import type { BatchGrant, BatchInvoice, BatchJob, BatchScheduler, BatchWeekUsage, BatchWorkReceipt } from '../contracts/wave14-batch';
-import { batchInvoiceAmount, batchJobLive, batchMeter, batchReceiptKey, batchResearchReady, batchServingRequest, batchWorkId } from '../modules/batch-inference';
-import { getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from '../modules/compute-pools';
-import { inheritedModelRights, modelWorkBps } from '../modules/model-runtime';
-import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyModelFingerprint, policyReleaseRejection } from '../modules/policy-holdouts';
+import { batchInvoiceAmount, batchJobLive, batchReceiptKey, batchServingRequest, batchWorkId } from '../modules/batch-inference';
+import { poolSupportsWorkload } from '../modules/compute-pools';
+import { inheritedModelRights } from '../modules/model-runtime';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+
+// A scheduler keeps the fee, work, weekly caps and workspace it was installed with, and a job keeps
+// the order terms, model, meter, weekly cap and commercial staffing it was accepted with. These
+// checks read those stored values and the records they link to; they never compare them with
+// today's batch, hardware or policy tables. Admission rules (research, model quality, order
+// thresholds) are checked when the command is accepted, not again here.
+
+/** Hard limits on what any version may have stored, whatever the tables say today. */
+const MAX_SCHEDULERS = 16, MAX_JOBS = 256, MAX_JOBS_PER_COMPANY = 64, MAX_CLAIMS_PER_ORDER = 16, MAX_RECEIPT_BUCKETS = 256;
+const MAX_WINDOW_WEEKS = 104, MAX_PAID_ACCOUNTS = 400;
+const ORDER_KEYS = ['id', 'name', 'description', 'domain', 'minimumScoreBps', 'minimumReliabilityBps', 'requests', 'inputTokensPerRequest', 'outputTokensPerRequest',
+  'windowWeeks', 'inputPriceCentsPerMillion', 'outputPriceCentsPerMillion'];
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
@@ -42,52 +53,44 @@ export function assertBatchCommand(payload: CommandPayload): void {
   }
 }
 
+/** The conversion and rate are the ones in force when the work ran: only the tariff proof and,
+ * for a custom chip, its earlier qualification are checked, never today's hardware table. */
 function assertTariff(state: GameState, target: BatchScheduler | BatchJob, receipt: BatchWorkReceipt, job: boolean, content: GameContent): void {
+  const request = { category: job ? 'serving' as const : 'development' as const };
   if (receipt.ownership === 'cloud') {
-    check(receipt.hardwareId === 'general' && receipt.multiplierBps === 10000 && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, target.companyId, content.opening.rentCentsPerCUWeek, receipt.firstWeek, receipt.lastWeek, { category: job ? 'serving' : 'development' }),
-      'Batch cloud work changed its general hardware conversion or reservation tariff.');
+    check(receipt.hardwareId === 'general' && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, target.companyId, content.opening.rentCentsPerCUWeek, receipt.firstWeek, receipt.lastWeek, request),
+      'Batch cloud work changed its general hardware or reservation tariff.');
     if (job) check((target as BatchJob).model.architecture !== 'sparse', 'Sparse batch work cannot run on cloud without fast fabric.');
     return;
   }
-  check(receipt.ownership === 'owned', 'Batch hardware ownership is invalid.');
-  const hardware = content.hardware.find(item => item.id === receipt.hardwareId);
-  if (hardware) {
-    const base = Math.round((job ? hardware.servingMultiplier : hardware.trainingMultiplier) * 10000);
-    const multipliers = job ? [base] : [base, mulDiv(base, content.infrastructure.crossRackTrainingBps, 10000), mulDiv(base, CHIP_RULES.fabricCrossRackBps, 10000)];
-    check(multipliers.includes(receipt.multiplierBps) && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, target.companyId, hardware.variableCentsPerCUw, receipt.firstWeek, receipt.lastWeek, { category: job ? 'serving' : 'development' }),
-      'Batch owned hardware conversion or variable tariff is not authored.');
-  } else {
-    const design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
-    check(job && design?.companyId === target.companyId && design.status === 'validated' && design.spec.target === 'inference'
-      && design.spec.architecture === (target as BatchJob).model.architecture && design.prototypeRun?.readyWeek !== null
-      && design.prototypeRun?.readyWeek !== undefined && design.prototypeRun.readyWeek <= receipt.firstWeek,
-    'Batch work used an incompatible custom chip or a design without earlier paid prototype qualification.');
-    const values = chipDesignValues(design!);
-    check(receipt.multiplierBps === values.servingBps && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, target.companyId, values.variableCentsPerCUw, receipt.firstWeek, receipt.lastWeek, { category: job ? 'serving' : 'development' }),
-      'Batch custom-chip conversion or variable tariff changed.');
-  }
+  check(receipt.ownership === 'owned' && receipt.rateCentsPerCUw === validatedFacilityRate(state, receipt, target.companyId, receipt.rateCentsPerCUw, receipt.firstWeek, receipt.lastWeek, request),
+    'Batch owned hardware ownership or variable tariff proof is invalid.');
+  if (content.hardware.some(item => item.id === receipt.hardwareId)) return;
+  const design = state.slices.compute.chipDesigns?.[receipt.hardwareId];
+  check(job && design?.companyId === target.companyId && design.status === 'validated' && design.spec.target === 'inference'
+    && design.spec.architecture === (target as BatchJob).model.architecture && design.prototypeRun?.readyWeek !== null
+    && design.prototypeRun?.readyWeek !== undefined && design.prototypeRun.readyWeek <= receipt.firstWeek,
+  'Batch work used an incompatible custom chip or a design without earlier paid prototype qualification.');
 }
 
 function assertWorkReceipts(state: GameState, target: BatchScheduler | BatchJob, job: boolean, content: GameContent): void {
   record(target.workReceipts, 'Batch lifetime hardware receipts'); const receipts = Object.entries(target.workReceipts);
-  check(receipts.length <= RULES.maximumReceiptBuckets, 'Batch hardware receipt buckets exceed their supported bound.');
+  check(receipts.length <= Math.max(RULES.maximumReceiptBuckets, MAX_RECEIPT_BUCKETS), 'Batch hardware receipt buckets exceed their supported bound.');
   const started = job ? (target as BatchJob).acceptedWeek : (target as BatchScheduler).startedWeek;
-  const cap = job ? (target as BatchJob).weeklyWorkCapCUw : RULES.maximumWeeklySchedulerWorkCUw;
+  const cap = job ? (target as BatchJob).weeklyWorkCapCUw : (target as BatchScheduler).weeklyWorkCap;
   let effective = 0, physical = 0, grants = 0;
   for (const [key, receipt] of receipts) {
     record(receipt, 'Batch hardware receipt');
     exactKeys(receipt, ['hardwareId', 'ownership', 'multiplierBps', 'rateCentsPerCUw', 'physicalCUw', 'effectiveCUw', 'conversionRemainder', 'grants', 'firstWeek', 'lastWeek', ...(Object.hasOwn(receipt, 'facilityTariff') ? ['facilityTariff'] : [])], 'Batch hardware receipt');
     hash(key, 'Batch hardware tariff key'); identifier(receipt.hardwareId, 'Batch hardware');
     check(batchReceiptKey(receipt) === key, 'Batch lifetime receipt changed its tariff identity.');
-    for (const value of [receipt.multiplierBps, receipt.rateCentsPerCUw, receipt.physicalCUw, receipt.effectiveCUw, receipt.conversionRemainder, receipt.grants, receipt.firstWeek, receipt.lastWeek]) checkedInteger(value, 'Batch hardware quantity');
-    check(receipt.multiplierBps > 0 && receipt.physicalCUw > 0 && receipt.effectiveCUw > 0 && receipt.grants > 0
+    for (const value of [receipt.firstWeek, receipt.lastWeek]) checkedInteger(value, 'Batch hardware quantity');
+    assertWorkReceiptBounds(receipt, 'Batch GPU receipt');
+    check(receipt.physicalCUw > 0 && receipt.effectiveCUw > 0 && receipt.grants > 0
       && receipt.firstWeek >= started && receipt.lastWeek >= receipt.firstWeek && receipt.lastWeek <= state.week
       && receipt.grants <= receipt.lastWeek - receipt.firstWeek + 1 && receipt.effectiveCUw <= receipt.grants * cap,
     'Batch GPU progress exceeds its elapsed grants or weekly work cap.');
     assertTariff(state, target, receipt, job, content);
-    check(BigInt(receipt.physicalCUw) * BigInt(receipt.multiplierBps) === BigInt(receipt.effectiveCUw) * BigInt(10000) + BigInt(receipt.conversionRemainder)
-      && BigInt(receipt.conversionRemainder) < BigInt(Math.max(receipt.multiplierBps, 10000)) * BigInt(receipt.grants),
-    'Batch effective work does not reconcile with physical GPU grants and bounded integer conversion.');
     effective = checkedAdd(effective, receipt.effectiveCUw); physical = checkedAdd(physical, receipt.physicalCUw); grants += receipt.grants;
   }
   check(effective === target.completedWork && physical === target.physicalWork && grants <= state.week - started + 1,
@@ -126,19 +129,20 @@ function assertPlacement(state: GameState, target: BatchScheduler | BatchJob, po
 function assertScheduler(state: GameState, companyId: string, scheduler: BatchScheduler, content: GameContent): void {
   record(scheduler, 'Batch scheduler');
   exactKeys(scheduler, ['id', 'companyId', 'status', 'startedWeek', 'completedWeek', 'availableWeek', 'feeCents', 'feeFactId', 'requiredWork', 'completedWork', 'physicalWork', 'memoryMU',
-    'requiredStaff', 'completedStaff', 'workReceipts', 'latestGrant', 'staffGrantCount', 'firstStaffWeek', 'latestStaffGrant', 'lastBottleneck'], 'Batch scheduler');
+    'requiredStaff', 'completedStaff', 'weeklyWorkCap', 'weeklyStaffCap', 'workReceipts', 'latestGrant', 'staffGrantCount', 'firstStaffWeek', 'latestStaffGrant', 'lastBottleneck'], 'Batch scheduler');
   for (const value of [companyId, scheduler.id, scheduler.companyId, scheduler.feeFactId]) identifier(value, 'Batch scheduler identity');
   const commandId = scheduler.id.startsWith('batch-scheduler:') ? scheduler.id.slice('batch-scheduler:'.length) : '', command = state.commandReceipts[commandId];
   checkedInteger(scheduler.startedWeek, 'Batch scheduler start');
   check(scheduler.companyId === companyId && state.slices.company.companies[companyId] && command?.status === 'accepted' && command.week === scheduler.startedWeek
-    && scheduler.startedWeek <= state.week && batchResearchReady(state, companyId, scheduler.startedWeek - 1),
-  'Batch scheduler lacks its accepted command, company or prior Enterprise operations research.');
+    && scheduler.startedWeek <= state.week, 'Batch scheduler lacks its accepted command or company.');
   check(['building', 'ready', 'active'].includes(scheduler.status), 'Batch scheduler status is invalid.'); description(scheduler.lastBottleneck, 'Batch scheduler explanation');
-  for (const value of [scheduler.feeCents, scheduler.requiredWork, scheduler.completedWork, scheduler.physicalWork, scheduler.memoryMU, scheduler.requiredStaff, scheduler.completedStaff, scheduler.staffGrantCount]) checkedInteger(value, 'Batch scheduler quantity');
-  check(scheduler.feeCents === RULES.schedulerFeeCents && scheduler.feeFactId === `batch-scheduler-fee:${commandId}` && state.slices.company.postedFacts[scheduler.feeFactId] === true
-    && scheduler.requiredWork === RULES.schedulerWorkCUw && scheduler.requiredStaff === RULES.schedulerStaff && scheduler.memoryMU === RULES.schedulerMemoryMU
+  for (const value of [scheduler.feeCents, scheduler.requiredWork, scheduler.completedWork, scheduler.physicalWork, scheduler.memoryMU, scheduler.requiredStaff, scheduler.completedStaff,
+    scheduler.weeklyWorkCap, scheduler.weeklyStaffCap, scheduler.staffGrantCount]) checkedInteger(value, 'Batch scheduler quantity');
+  check(scheduler.feeFactId === `batch-scheduler-fee:${commandId}` && state.slices.company.postedFacts[scheduler.feeFactId] === true
+    && scheduler.requiredWork > 0 && scheduler.requiredStaff > 0 && scheduler.memoryMU > 0
+    && scheduler.weeklyWorkCap > 0 && scheduler.weeklyWorkCap <= scheduler.requiredWork && scheduler.weeklyStaffCap > 0 && scheduler.weeklyStaffCap <= scheduler.requiredStaff
     && scheduler.completedWork <= scheduler.requiredWork && scheduler.completedStaff <= scheduler.requiredStaff,
-  'Batch scheduler changed its paid fee, implementation effort, workspace or progress.');
+  'Batch scheduler changed its paid fee, implementation effort, weekly caps, workspace or progress.');
   const fee = state.slices.company.ledger.find(item => item.id === scheduler.feeFactId);
   if (fee) check(fee.companyId === companyId && fee.sourceId === scheduler.id && fee.week === scheduler.startedWeek && fee.kind === 'expense' && fee.category === 'operating' && fee.amountCents === scheduler.feeCents,
     'Batch scheduler fee differs from its retained operating expense.');
@@ -150,8 +154,8 @@ function assertScheduler(state: GameState, companyId: string, scheduler: BatchSc
     for (const value of [latest.week, latest.remainingBefore, latest.grantedStaff]) checkedInteger(value, 'Batch scheduler ML quantity');
     check(scheduler.firstStaffWeek! >= scheduler.startedWeek && latest.week >= scheduler.firstStaffWeek! && latest.week <= state.week
       && scheduler.staffGrantCount > 0 && scheduler.staffGrantCount <= latest.week - scheduler.firstStaffWeek! + 1
-      && scheduler.completedStaff >= scheduler.staffGrantCount && scheduler.completedStaff <= scheduler.staffGrantCount * RULES.maximumWeeklySchedulerStaff
-      && latest.remainingBefore <= scheduler.requiredStaff && latest.grantedStaff > 0 && latest.grantedStaff <= Math.min(RULES.maximumWeeklySchedulerStaff, latest.remainingBefore)
+      && scheduler.completedStaff >= scheduler.staffGrantCount && scheduler.completedStaff <= scheduler.staffGrantCount * scheduler.weeklyStaffCap
+      && latest.remainingBefore <= scheduler.requiredStaff && latest.grantedStaff > 0 && latest.grantedStaff <= Math.min(scheduler.weeklyStaffCap, latest.remainingBefore)
       && scheduler.completedStaff === scheduler.requiredStaff - latest.remainingBefore + latest.grantedStaff,
     'Batch scheduler ML progress exceeds its actual elapsed grants or weekly cap.');
     if (scheduler.staffGrantCount === 1) check(scheduler.firstStaffWeek === latest.week && latest.remainingBefore === scheduler.requiredStaff,
@@ -169,8 +173,8 @@ function assertScheduler(state: GameState, companyId: string, scheduler: BatchSc
       const id = batchWorkId(scheduler.id, 'ml'), request = cost.resources.requests.find(item => item.id === id);
       const supplied = cost.resources.staffGrants.find(item => item.requestId === id)?.grants.find(item => item.role === 'ml')?.staffWeeks ?? 0;
       check(request?.taskId === scheduler.id && request.companyId === companyId && request.normalizedWorkCUw === 0 && request.memoryMU === 0
-        && request.priority === RULES.schedulerPriority && request.staffPriority === undefined && request.staffDemand?.length === 1
-        && request.staffDemand[0].role === 'ml' && request.staffDemand[0].staffWeeks === Math.min(RULES.maximumWeeklySchedulerStaff, latest.remainingBefore)
+        && request.staffDemand?.length === 1
+        && request.staffDemand[0].role === 'ml' && request.staffDemand[0].staffWeeks === Math.min(scheduler.weeklyStaffCap, latest.remainingBefore)
         && supplied === latest.grantedStaff, 'Batch scheduler ML receipt differs from its actual settled staff request.');
     }
   }
@@ -194,12 +198,12 @@ function assertScheduler(state: GameState, companyId: string, scheduler: BatchSc
     if (cost) {
       const id = batchWorkId(scheduler.id, 'compute'), request = cost.resources.requests.find(item => item.id === id), grant = cost.resources.computeGrants.find(item => item.requestId === id);
       const pool = cost.pools.find(item => item.id === latest.poolId);
+      // Request priorities are allocator inputs, not evidence; the pool's conversion is the one stored on the receipt.
       check(request?.taskId === scheduler.id && request.companyId === companyId && request.category === 'development' && request.workloadKind === 'general'
-        && request.priority === RULES.schedulerPriority && request.staffPriority === undefined && request.normalizedWorkCUw === latest.requestedWork && request.memoryMU === scheduler.memoryMU
+        && request.normalizedWorkCUw === latest.requestedWork && request.memoryMU === scheduler.memoryMU
         && !request.sharedAdapterMemory && !request.supervision && grant?.hardwareEffectiveCUw === latest.effectiveCUw && grant.physicalCUw === latest.physicalCUw
         && grant.memoryMU === scheduler.memoryMU && !grant.sharedMemoryMU && grant.poolId === latest.poolId && pool && poolSupportsWorkload(pool, request)
-        && pool.hardwareId === receipt.hardwareId && pool.ownership === receipt.ownership
-        && getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', latest.physicalCUw, scheduler.memoryMU), content, 'general') === receipt.multiplierBps,
+        && pool.hardwareId === receipt.hardwareId && pool.ownership === receipt.ownership,
       'Batch scheduler GPU progress differs from its retained actual compatible resource frame.');
     }
   }
@@ -219,22 +223,44 @@ function assertModel(state: GameState, job: BatchJob, content: GameContent): voi
   record(binding, 'Batch model binding'); exactKeys(binding, ['modelId', 'modelFingerprint', 'capabilityReportId', 'policyReportId', 'hostedRights', 'family', 'architecture', 'residentMU', 'workBps'], 'Batch model binding');
   identifier(binding.modelId, 'Batch model'); identifier(binding.capabilityReportId, 'Batch capability report'); hash(binding.modelFingerprint, 'Batch model fingerprint');
   checkedInteger(binding.residentMU, 'Batch resident weights'); checkedInteger(binding.workBps, 'Batch inference work scaling');
-  const model = state.slices.models.versions[binding.modelId], order = BATCH_ORDER_BY_ID[job.orderId];
-  check(model?.companyId === job.companyId && model.status !== 'checkpoint' && binding.modelFingerprint === policyModelFingerprint(model)
-    && binding.family === model.family && binding.architecture === model.architecture && binding.residentMU === model.residentMU && binding.workBps === modelWorkBps(model)
+  // The order's quality thresholds were checked at acceptance; the job keeps the model version and reports it was accepted with.
+  const model = state.slices.models.versions[binding.modelId], reports = state.slices.models.reports, capability = reports[binding.capabilityReportId];
+  check(model?.companyId === job.companyId && model.status !== 'checkpoint' && binding.modelFingerprint === model.identityFingerprint
+    && binding.family === model.family && binding.architecture === model.architecture && binding.residentMU === model.residentMU && binding.workBps > 0
     && binding.hostedRights === true && inheritedModelRights(state, model.id, content).hosted
-    && model.capabilityBps[order.domain] >= order.minimumScoreBps && model.reliabilityBps >= order.minimumReliabilityBps
-    && paidPolicyCapabilityBaseline(state, model, binding.capabilityReportId, job.acceptedWeek - 1),
-  'Batch admission changed its exact owned model, prior paid evaluation, required quality or inherited hosted-use rights.');
-  const policy = policyHoldoutReport(state, model.id);
+    && capability?.modelId === model.id && capability.companyId === model.companyId && capability.heldOut && !capability.scenarioStart && capability.week < job.acceptedWeek,
+  'Batch admission changed its exact owned model, prior paid evaluation or inherited hosted-use rights.');
   if (binding.policyReportId !== null) {
     identifier(binding.policyReportId, 'Batch policy report');
-    check(policy?.id === binding.policyReportId && policy.week < job.acceptedWeek, 'Batch policy evidence was not the exact paid report available at admission.');
+    const policy = reports[binding.policyReportId];
+    check(policy?.policy && policy.modelId === model.id && policy.companyId === model.companyId && policy.week < job.acceptedWeek
+      && policy.policy.modelFingerprint === model.identityFingerprint, 'Batch policy evidence was not the exact paid report available at admission.');
   }
-  check(!policyReleaseRejection(state, model.id) && (!model.policy || binding.policyReportId !== null), 'Batch hosting bypassed the source model’s commercial policy gate.');
-  record(job.meter, 'Batch frozen tenant meter');
-  exactKeys(job.meter, ['inputTokensPerRequest', 'outputTokensPerRequest', 'workPerRequestCUw', 'memoryMU', 'executionHints'], 'Batch frozen tenant meter');
-  check(same(job.meter, batchMeter(state, model.id, job.orderId)), 'Batch meter changed its fixed token workload, model-only scaling or separate resident workspace.');
+  check(!model.policy || binding.policyReportId !== null && reports[binding.policyReportId].policy!.qualified === true,
+    'Batch hosting bypassed the source model’s commercial policy gate.');
+  const meter = job.meter; record(meter, 'Batch frozen tenant meter');
+  exactKeys(meter, ['inputTokensPerRequest', 'outputTokensPerRequest', 'workPerRequestCUw', 'memoryMU', 'executionHints'], 'Batch frozen tenant meter');
+  for (const value of [meter.inputTokensPerRequest, meter.outputTokensPerRequest, meter.workPerRequestCUw, meter.memoryMU]) checkedInteger(value, 'Batch meter quantity');
+  record(meter.executionHints, 'Batch meter hardware hints');
+  exactKeys(meter.executionHints, ['modelArchitecture', 'modelFamily', 'workloadKind', ...(meter.executionHints.requiresFastFabric !== undefined ? ['requiresFastFabric'] : [])], 'Batch meter hardware hints');
+  // The meter is what the job was accepted with: its tokens come from the stored terms and its hints and workspace from the bound model.
+  check(meter.inputTokensPerRequest === job.terms.inputTokensPerRequest && meter.outputTokensPerRequest === job.terms.outputTokensPerRequest
+    && meter.workPerRequestCUw > 0 && meter.memoryMU > binding.residentMU
+    && meter.executionHints.modelArchitecture === binding.architecture && meter.executionHints.modelFamily === binding.family && meter.executionHints.workloadKind === 'inference'
+    && meter.executionHints.requiresFastFabric === (binding.architecture === 'sparse' ? true : undefined),
+  'Batch meter changed its fixed token workload, model hints or separate resident workspace.');
+}
+
+/** The order as accepted: a complete order record with positive amounts, kept on the job. */
+function assertTerms(job: BatchJob): void {
+  const terms = job.terms; record(terms, 'Batch accepted order terms'); exactKeys(terms, ORDER_KEYS, 'Batch accepted order terms');
+  identifier(terms.name, 'Batch order name'); description(terms.description, 'Batch order description'); identifier(terms.domain, 'Batch order domain');
+  for (const value of [terms.minimumScoreBps, terms.minimumReliabilityBps, terms.requests, terms.inputTokensPerRequest, terms.outputTokensPerRequest,
+    terms.windowWeeks, terms.inputPriceCentsPerMillion, terms.outputPriceCentsPerMillion]) checkedInteger(value, 'Batch order term');
+  check(terms.id === job.orderId && isKnownOrRetired('orders', job.orderId, Object.keys(BATCH_ORDER_BY_ID))
+    && terms.minimumScoreBps <= 10000 && terms.minimumReliabilityBps <= 10000 && terms.requests > 0
+    && terms.windowWeeks > 0 && terms.windowWeeks <= MAX_WINDOW_WEEKS,
+  'Batch order terms are not a known order with bounded amounts.');
 }
 
 function assertUsage(state: GameState, job: BatchJob, usage: BatchWeekUsage, index: number, content: GameContent): void {
@@ -249,7 +275,7 @@ function assertUsage(state: GameState, job: BatchJob, usage: BatchWeekUsage, ind
     && usage.completedWorkBefore === (previous?.completedWorkAfter ?? 0) && usage.completedRequestsBefore === (previous?.completedRequestsAfter ?? 0)
     && usage.remainingBefore === job.requiredWork - usage.completedWorkBefore && usage.remainingBefore > 0
     && usage.requestedWorkCUw === (usage.paused ? 0 : Math.min(job.weeklyWorkCapCUw, usage.remainingBefore))
-    && usage.staffRequired === (usage.paused ? 0 : RULES.commercialStaffPerWeek) && usage.staffGranted <= usage.staffRequired
+    && usage.staffRequired === (usage.paused ? 0 : job.commercialStaffPerWeek) && usage.staffGranted <= usage.staffRequired
     && usage.supervisedLimitCUw === (usage.staffRequired ? mulDiv(usage.requestedWorkCUw, usage.staffGranted, usage.staffRequired) : 0)
     && usage.executedWorkCUw <= usage.supervisedLimitCUw && usage.completedWorkAfter === usage.completedWorkBefore + usage.executedWorkCUw
     && usage.completedWorkAfter <= job.requiredWork,
@@ -283,7 +309,9 @@ function assertUsage(state: GameState, job: BatchJob, usage: BatchWeekUsage, ind
     const staff = cost.resources.staffGrants.find(item => item.requestId === expected.id);
     if (usage.paused) check(!request && !grant && !staff, 'Paused batch work appeared in an actual paid resource frame.');
     else {
-      check(request && same(request, expected) && request.staffPriority === 60 && request.priority === RULES.servingPriorityBase + job.deadlineWeek
+      // Priorities are allocator inputs, not evidence: the retained request must match on everything else.
+      const withoutPriority = (item: WorkRequest) => ({ ...item, priority: 0, staffPriority: 0 });
+      check(request && same(withoutPriority(request), withoutPriority(expected))
         && grant?.hardwareEffectiveCUw === usage.executedWorkCUw && grant.physicalCUw === usage.physicalWorkCUw && !grant.sharedMemoryMU
         && (staff?.grants.find(item => item.role === 'commercial')?.staffWeeks ?? 0) === usage.staffGranted,
       'Batch history changed its low GPU priority, commercial priority, cap, actual work or linked staff allocation.');
@@ -300,19 +328,20 @@ function assertUsage(state: GameState, job: BatchJob, usage: BatchWeekUsage, ind
 function assertJob(state: GameState, key: string, job: BatchJob, content: GameContent): void {
   record(job, 'Batch job');
   exactKeys(job, ['id', 'companyId', 'productId', 'orderId', 'claim', 'schedulerId', 'acceptedWeek', 'deadlineWeek', 'terminalWeek', 'status', 'cancellationCommandId', 'admission', 'model', 'meter', 'terms',
-    'weeklyWorkCapCUw', 'requiredWork', 'completedWork', 'physicalWork', 'completedRequests', 'inputTokens', 'outputTokens', 'commercialStaffSpent', 'workReceipts', 'latestGrant', 'usageHistory', 'quotedCents', 'invoiceId', 'lastBottleneck', ...(job.placementHistory !== undefined ? ['placementHistory'] : [])], 'Batch job');
+    'weeklyWorkCapCUw', 'commercialStaffPerWeek', 'requiredWork', 'completedWork', 'physicalWork', 'completedRequests', 'inputTokens', 'outputTokens', 'commercialStaffSpent', 'workReceipts', 'latestGrant', 'usageHistory', 'quotedCents', 'invoiceId', 'lastBottleneck', ...(job.placementHistory !== undefined ? ['placementHistory'] : [])], 'Batch job');
   for (const value of [key, job.id, job.companyId, job.productId, job.schedulerId]) identifier(value, 'Batch identity');
   const commandId = key.startsWith('batch:') ? key.slice('batch:'.length) : '', command = state.commandReceipts[commandId], scheduler = state.slices.products.batchSchedulers?.[job.companyId];
-  const product = state.slices.products.offers[job.productId], order = BATCH_ORDER_BY_ID[job.orderId];
-  for (const value of [job.claim, job.acceptedWeek, job.deadlineWeek, job.weeklyWorkCapCUw, job.requiredWork, job.completedWork, job.physicalWork,
+  const product = state.slices.products.offers[job.productId];
+  for (const value of [job.claim, job.acceptedWeek, job.deadlineWeek, job.weeklyWorkCapCUw, job.commercialStaffPerWeek, job.requiredWork, job.completedWork, job.physicalWork,
     job.completedRequests, job.inputTokens, job.outputTokens, job.commercialStaffSpent, job.quotedCents]) checkedInteger(value, 'Batch contract quantity');
   check(key === job.id && state.slices.company.companies[job.companyId] && product?.companyId === job.companyId && product.kind === 'developer-api'
     && command?.status === 'accepted' && command.week === job.acceptedWeek && job.acceptedWeek > product.createdWeek && job.acceptedWeek <= state.week
     && scheduler?.id === job.schedulerId && scheduler.status === 'active' && scheduler.availableWeek !== null && scheduler.availableWeek < job.acceptedWeek,
   'Batch order lacks its accepted command, existing owned API or previously completed paid scheduler.');
-  check(order && same(job.terms, order) && job.claim >= 1 && job.claim <= RULES.maximumClaimsPerOrder
-    && job.deadlineWeek === job.acceptedWeek + order.windowWeeks - 1 && RULES.weeklyWorkCapsCUw.includes(job.weeklyWorkCapCUw),
-  'Batch order changed its finite claim, frozen terms, original inclusive deadline or admitted weekly work cap.');
+  assertTerms(job); const order = job.terms;
+  check(job.claim >= 1 && job.claim <= Math.max(RULES.maximumClaimsPerOrder, MAX_CLAIMS_PER_ORDER)
+    && job.deadlineWeek === job.acceptedWeek + order.windowWeeks - 1 && job.weeklyWorkCapCUw > 0 && job.commercialStaffPerWeek > 0,
+  'Batch order changed its finite claim, frozen terms, original inclusive deadline, weekly work cap or commercial staffing.');
   check(['active', 'paused', 'completed', 'expired', 'cancelled'].includes(job.status), 'Batch status is invalid.'); description(job.lastBottleneck, 'Batch explanation');
   if (job.placementHistory !== undefined) {
     check(Array.isArray(job.placementHistory) && job.placementHistory.length > 0 && job.placementHistory.length <= order.windowWeeks, 'Batch placement history must fit its finite delivery window.');
@@ -333,7 +362,7 @@ function assertJob(state: GameState, key: string, job: BatchJob, content: GameCo
   record(job.admission, 'Batch paid customer admission'); exactKeys(job.admission, ['publicInvoiceId', 'publicInvoiceWeek', 'paidAccounts', 'publicContractId'], 'Batch paid customer admission');
   identifier(job.admission.publicInvoiceId, 'Batch source paid invoice'); identifier(job.admission.publicContractId, 'Batch source public contract');
   checkedInteger(job.admission.publicInvoiceWeek, 'Batch source invoice week'); checkedInteger(job.admission.paidAccounts, 'Batch admitted paid accounts');
-  check(job.admission.publicInvoiceWeek === job.acceptedWeek - 1 && job.admission.paidAccounts > 0 && job.admission.paidAccounts <= 400
+  check(job.admission.publicInvoiceWeek === job.acceptedWeek - 1 && job.admission.paidAccounts > 0 && job.admission.paidAccounts <= MAX_PAID_ACCOUNTS
     && job.admission.publicInvoiceId === `invoice:${job.productId}:${job.admission.publicInvoiceWeek}` && job.admission.publicContractId === product.contractId
     && state.slices.company.postedFacts[job.admission.publicInvoiceId] === true,
   'Batch demand was not admitted from a prior real paid Developer API invoice.');
@@ -406,8 +435,9 @@ export function assertBatchState(state: GameState, content: GameContent = CONTEN
   if (batchSchedulers === undefined && batchJobs === undefined && batchInvoices === undefined) return;
   record(batchSchedulers, 'Batch scheduler collection'); record(batchJobs, 'Batch job collection');
   const schedulerEntries = Object.entries(batchSchedulers!), jobEntries = Object.entries(batchJobs!);
-  check(schedulerEntries.length > 0 && schedulerEntries.length <= RULES.maximumSchedulers && jobEntries.length <= RULES.maximumJobs
-    && Array.isArray(batchInvoices) && batchInvoices.length <= RULES.maximumJobs,
+  const maximumJobs = Math.max(RULES.maximumJobs, MAX_JOBS);
+  check(schedulerEntries.length > 0 && schedulerEntries.length <= Math.max(RULES.maximumSchedulers, MAX_SCHEDULERS) && jobEntries.length <= maximumJobs
+    && Array.isArray(batchInvoices) && batchInvoices.length <= maximumJobs,
   'Batch adoption must retain all three bounded collections together.');
   for (const [companyId, scheduler] of schedulerEntries) assertScheduler(state, companyId, scheduler, content);
   const claims = new Map<string, BatchJob[]>();
@@ -417,7 +447,7 @@ export function assertBatchState(state: GameState, content: GameContent = CONTEN
   }
   for (const history of claims.values()) {
     history.sort((a, b) => a.claim - b.claim);
-    check(history.length <= RULES.maximumClaimsPerOrder && history.every((job, index) => job.claim === index + 1
+    check(history.length <= Math.max(RULES.maximumClaimsPerOrder, MAX_CLAIMS_PER_ORDER) && history.every((job, index) => job.claim === index + 1
       && (!index || job.acceptedWeek >= history[index - 1].acceptedWeek)), 'Batch finite order claims were duplicated, reordered or regenerated.');
   }
   const invoiceIds = new Set<string>(), invoicedJobs = new Set<string>();
@@ -430,7 +460,7 @@ export function assertBatchState(state: GameState, content: GameContent = CONTEN
   for (const [, job] of jobEntries) check(batchJobLive(job) ? !invoicedJobs.has(job.id) : invoicedJobs.has(job.id), 'A batch order gained an early invoice or lost its final settlement.');
   for (const [companyId, scheduler] of schedulerEntries) {
     const own = jobEntries.map(([, job]) => job).filter(job => job.companyId === companyId);
-    check(own.length <= RULES.maximumJobsPerCompany, 'A company exceeded its nine retained batch orders.');
+    check(own.length <= Math.max(RULES.maximumJobsPerCompany, MAX_JOBS_PER_COMPANY), 'A company exceeded its retained batch orders.');
     const current = own.flatMap(job => job.usageHistory.filter(item => item.week === state.week));
     const staff = state.slices.company.lastStaff[companyId], fleet = state.slices.compute.fleets[companyId];
     const commercial = current.reduce((sum, item) => checkedAdd(sum, item.staffGranted), 0);

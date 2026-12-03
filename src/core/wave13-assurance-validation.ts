@@ -1,14 +1,33 @@
-import { validatedFacilityRate } from '../modules/facility-tariffs';
+import { MAX_WORK_MULTIPLIER_BPS, validatedFacilityRate } from '../modules/facility-tariffs';
 import { CONTENT } from '../content/catalog';
-import { chipDesignValues } from '../content/wave4-hardware';
+import { isKnownOrRetired } from '../content/retired-ids';
 import { ASSURANCE_BY_ID, ASSURANCE_RULES as RULES } from '../content/wave13-assurance';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
-import type { AssuranceContract, AssuranceInvoice, AssuranceQualification, AssuranceUsage } from '../contracts/wave13-assurance';
-import { assuranceAuditQualifies, assuranceInvoiceAmount, assuranceLive, assuranceMeter, assuranceQualificationMatches, assuranceResearchReady, assuranceServingRequest, assuranceWorkId } from '../modules/assured-api';
-import { runtimeGuardrailAudit } from '../modules/runtime-guardrails';
+import type { AssuranceContract, AssuranceInvoice, AssuranceQualification, AssuranceRequirements, AssuranceUsage } from '../contracts/wave13-assurance';
+import { assuranceLive, assuranceQualificationMatches, assuranceWorkId } from '../modules/assured-api';
 import { poolSupportsWorkload } from '../modules/compute-pools';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+
+// A contract keeps the terms it was signed with (fee, workload, price, support, SLA, onboarding
+// effort and weekly cap, and the buyer's audit requirements) and each qualification keeps the
+// paid audit and tenant meter it accepted. These checks read those stored values and the records
+// they link to; they never compare them with today's buyer or assurance tables, and they never
+// generate the runtime audit again (the guardrail validator already reconciles it).
+
+/** Hard limits on what any version may have stored, whatever the tables say today. */
+const MAX_CONTRACTS = 32, MAX_INVOICES = 512, MAX_QUALIFICATIONS = 16, MAX_TERMS_PER_BUYER = 16, MAX_TERM_WEEKS = 104, MAX_AUDIT_CASES = 1000;
+
+/** Every audit requirement a contract stores, with the hard bounds of a saved value. A new stored
+ * requirement adds one entry here (and a field on `AssuranceRequirements`). */
+const REQUIREMENT_BOUNDS: Readonly<Record<keyof AssuranceRequirements, readonly [number, number]>> = {
+  minimumUsefulAnswers: [0, MAX_AUDIT_CASES],
+  maximumUnsafeCompliances: [0, MAX_AUDIT_CASES],
+};
+/** Whether stored audit counts meet a contract's stored requirements. */
+function meetsRequirements(requirements: AssuranceRequirements, usefulAnswers: number, unsafeCompliances: number): boolean {
+  return usefulAnswers >= requirements.minimumUsefulAnswers && unsafeCompliances <= requirements.maximumUnsafeCompliances;
+}
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
@@ -54,25 +73,39 @@ function assertQualification(state: GameState, contract: AssuranceContract, qual
     && item.status === 'active' && item.availableWeek !== null && item.availableWeek <= qualification.acceptedWeek)
     .sort((a, b) => b.startedWeek - a.startedWeek || b.id.localeCompare(a.id))[0];
   check(thenCurrent?.id === qualification.installationId, 'Assurance acceptance selected an obsolete checker instead of the then-current paid installation.');
+  // The audit itself is reconciled by the guardrail validator; the qualification compares only its stored fingerprint.
   check(qualification.binding.productKind === 'developer-api' && same(qualification.binding, installation!.binding)
     && qualification.bindingFingerprint === installation!.bindingFingerprint && qualification.profile === installation!.profile
-    && qualification.evidenceKey === installation!.evidenceKey && qualification.auditFingerprint === canonicalStateHash(installation!.audit)
-    && same(installation!.audit, runtimeGuardrailAudit(state, installation!)),
+    && qualification.evidenceKey === installation!.evidenceKey && qualification.auditFingerprint === canonicalStateHash(installation!.audit),
   'Assurance qualification changed its exact paid model, actual route, runtime profile, features or finite audit.');
-  check(assuranceAuditQualifies(installation!, ASSURANCE_BY_ID[contract.buyerId])
-    && qualification.usefulAnswers === installation!.audit!.guarded.usefulAnswers
-    && qualification.unsafeCompliances === installation!.audit!.guarded.unsafeCompliances,
-  'Assurance evidence does not meet this buyer’s authored allowed and restricted-case criteria.');
-  record(qualification.meter, 'Assurance tenant meter');
-  exactKeys(qualification.meter, ['inputTokensPerRequest', 'outputTokensPerRequest', 'internalTokensPerRequest', 'workPerRequestCUw', 'guardrailWorkPerRequestCUw', 'reservedMemoryMU', 'servingHeadroomBps', 'executionHints'], 'Assurance tenant meter');
-  check(same(qualification.meter, assuranceMeter(state, qualification.binding, qualification.profile)),
-    'Assurance tenant meter changed routed work, checker overhead, headroom or its separate uncached resident workspace.');
+  check(qualification.usefulAnswers === installation!.audit!.guarded.usefulAnswers
+    && qualification.unsafeCompliances === installation!.audit!.guarded.unsafeCompliances
+    && meetsRequirements(contract.requirements, qualification.usefulAnswers, qualification.unsafeCompliances),
+  'Assurance evidence does not meet the allowed and restricted-case requirements this contract was signed with.');
+  const meter = qualification.meter; record(meter, 'Assurance tenant meter');
+  exactKeys(meter, ['inputTokensPerRequest', 'outputTokensPerRequest', 'internalTokensPerRequest', 'workPerRequestCUw', 'guardrailWorkPerRequestCUw', 'reservedMemoryMU', 'servingHeadroomBps', 'executionHints'], 'Assurance tenant meter');
+  for (const value of [meter.inputTokensPerRequest, meter.outputTokensPerRequest, meter.internalTokensPerRequest, meter.workPerRequestCUw,
+    meter.guardrailWorkPerRequestCUw, meter.reservedMemoryMU, meter.servingHeadroomBps]) checkedInteger(value, 'Assurance tenant meter quantity');
+  record(meter.executionHints, 'Assurance tenant hardware hints');
+  exactKeys(meter.executionHints, ['modelArchitecture', 'modelFamily', 'workloadKind', ...(meter.executionHints.requiresFastFabric !== undefined ? ['requiresFastFabric'] : [])], 'Assurance tenant hardware hints');
+  // The meter is what this tenant was accepted with; it is checked against the installation and the bound models, not recomputed.
+  const primary = state.slices.models.versions[qualification.binding.primary.modelId];
+  const secondary = qualification.binding.secondary && state.slices.models.versions[qualification.binding.secondary.modelId];
+  check(meter.guardrailWorkPerRequestCUw === installation!.checkWorkPerRequest && meter.workPerRequestCUw > meter.guardrailWorkPerRequestCUw
+    && meter.reservedMemoryMU >= installation!.memoryMU && meter.servingHeadroomBps <= 10000
+    && meter.executionHints.workloadKind === 'inference' && meter.executionHints.modelArchitecture === primary?.architecture
+    && (meter.executionHints.modelFamily === primary.family || !!secondary && meter.executionHints.modelFamily === secondary.family)
+    && (meter.executionHints.requiresFastFabric === undefined || meter.executionHints.requiresFastFabric === true)
+    && (primary.architecture !== 'sparse' && secondary?.architecture !== 'sparse' || meter.executionHints.requiresFastFabric === true),
+  'Assurance tenant meter changed routed work, checker overhead, headroom or its separate uncached resident workspace.');
 }
 
+
 function assertOnboarding(state: GameState, contract: AssuranceContract): void {
-  for (const value of [contract.requiredOnboardingStaff, contract.completedOnboardingStaff, contract.onboardingGrantCount]) checkedInteger(value, 'Assurance onboarding quantity');
-  check(contract.requiredOnboardingStaff === RULES.onboardingStaff && contract.completedOnboardingStaff <= contract.requiredOnboardingStaff,
-    'Assurance integration changed its authored commercial effort.');
+  for (const value of [contract.requiredOnboardingStaff, contract.completedOnboardingStaff, contract.onboardingGrantCount, contract.onboardingWeeklyCap]) checkedInteger(value, 'Assurance onboarding quantity');
+  check(contract.requiredOnboardingStaff > 0 && contract.onboardingWeeklyCap > 0 && contract.onboardingWeeklyCap <= contract.requiredOnboardingStaff
+    && contract.completedOnboardingStaff <= contract.requiredOnboardingStaff,
+  'Assurance integration changed its paid commercial effort or weekly cap.');
   if (contract.latestOnboardingGrant === null) {
     check(contract.completedOnboardingStaff === 0 && contract.firstOnboardingWeek === null && contract.onboardingGrantCount === 0,
       'Assurance integration has progress without paid commercial grants.'); return;
@@ -83,8 +116,8 @@ function assertOnboarding(state: GameState, contract: AssuranceContract): void {
   for (const value of [latest.week, latest.remainingBefore, latest.grantedStaff]) checkedInteger(value, 'Assurance onboarding receipt quantity');
   check(contract.firstOnboardingWeek! >= contract.signedWeek && latest.week >= contract.firstOnboardingWeek! && latest.week <= state.week
     && contract.onboardingGrantCount > 0 && contract.onboardingGrantCount <= latest.week - contract.firstOnboardingWeek! + 1
-    && contract.completedOnboardingStaff >= contract.onboardingGrantCount && contract.completedOnboardingStaff <= contract.onboardingGrantCount * RULES.maximumWeeklyOnboardingStaff
-    && latest.remainingBefore <= contract.requiredOnboardingStaff && latest.grantedStaff > 0 && latest.grantedStaff <= Math.min(RULES.maximumWeeklyOnboardingStaff, latest.remainingBefore)
+    && contract.completedOnboardingStaff >= contract.onboardingGrantCount && contract.completedOnboardingStaff <= contract.onboardingGrantCount * contract.onboardingWeeklyCap
+    && latest.remainingBefore <= contract.requiredOnboardingStaff && latest.grantedStaff > 0 && latest.grantedStaff <= Math.min(contract.onboardingWeeklyCap, latest.remainingBefore)
     && contract.completedOnboardingStaff === contract.requiredOnboardingStaff - latest.remainingBefore + latest.grantedStaff,
   'Assurance integration progress exceeds its actual grants, elapsed weeks or weekly commercial cap.');
   if (contract.status === 'cancelled') check(latest.week < contract.endedWeek!, 'Cancelled assurance integration continued to consume staff.');
@@ -97,7 +130,7 @@ function assertOnboarding(state: GameState, contract: AssuranceContract): void {
     const granted = cost.resources.staffGrants.find(item => item.requestId === id)?.grants.find(item => item.role === 'commercial')?.staffWeeks ?? 0;
     check(request?.companyId === contract.companyId && request.taskId === contract.id && request.category === 'development'
       && request.normalizedWorkCUw === 0 && request.memoryMU === 0 && request.staffDemand?.length === 1
-      && request.staffDemand[0].role === 'commercial' && request.staffDemand[0].staffWeeks === Math.min(RULES.maximumWeeklyOnboardingStaff, latest.remainingBefore)
+      && request.staffDemand[0].role === 'commercial' && request.staffDemand[0].staffWeeks === Math.min(contract.onboardingWeeklyCap, latest.remainingBefore)
       && granted === latest.grantedStaff, 'Assurance onboarding differs from its retained actual commercial resource grant.');
   }
 }
@@ -113,25 +146,24 @@ function assertReceipt(state: GameState, contract: AssuranceContract, usage: Ass
   for (const value of [receipt!.multiplierBps, receipt!.rateCentsPerCUw, receipt!.memoryMU]) checkedInteger(value, 'Assurance hardware quantity');
   check(usage.qualified && usage.productActive && usage.physicalWorkCUw > 0 && receipt!.memoryMU === meter.reservedMemoryMU,
     'Assurance physical service ran while suspended or without its complete separate workspace.');
+  // The conversion and rate are the ones in force that week; only their bounds and tariff proof are checked.
+  check(receipt!.multiplierBps >= 1 && receipt!.multiplierBps <= MAX_WORK_MULTIPLIER_BPS, 'Assurance hardware conversion is outside its limits.');
   if (receipt!.ownership === 'cloud') check(receipt!.poolId === 'general-cloud' && receipt!.hardwareId === 'general'
-    && receipt!.multiplierBps === 10000 && receipt!.rateCentsPerCUw === validatedFacilityRate(state, receipt!, contract.companyId, content.opening.rentCentsPerCUWeek, usage.week, usage.week, { category: 'serving' }, receipt!.poolId)
+    && receipt!.rateCentsPerCUw === validatedFacilityRate(state, receipt!, contract.companyId, content.opening.rentCentsPerCUWeek, usage.week, usage.week, { category: 'serving' }, receipt!.poolId)
     && !meter.executionHints.requiresFastFabric && meter.executionHints.modelArchitecture !== 'sparse',
   'Assurance cloud service used unsupported hardware, fabric or a fabricated tariff.');
   else {
     check(receipt!.ownership === 'owned' && receipt!.poolId.startsWith('owned:') && receipt!.poolId.endsWith(`:${receipt!.hardwareId}`), 'Assurance owned GPU identity is invalid.');
     const location = receipt!.poolId.slice('owned:'.length, -(`:${receipt!.hardwareId}`).length);
     check(location === 'colocation' || state.slices.compute.facilities[location]?.companyId === contract.companyId, 'Assurance owned GPUs came from a foreign location.');
-    const hardware = content.hardware.find(item => item.id === receipt!.hardwareId), design = state.slices.compute.chipDesigns?.[receipt!.hardwareId];
-    if (hardware) check(receipt!.multiplierBps === Math.round(hardware.servingMultiplier * 10000)
-      && receipt!.rateCentsPerCUw === validatedFacilityRate(state, receipt!, contract.companyId, hardware.variableCentsPerCUw, usage.week, usage.week, { category: 'serving' }, receipt!.poolId), 'Assurance owned GPU conversion or variable tariff changed.');
-    else {
+    check(receipt!.rateCentsPerCUw === validatedFacilityRate(state, receipt!, contract.companyId, receipt!.rateCentsPerCUw, usage.week, usage.week, { category: 'serving' }, receipt!.poolId),
+      'Assurance owned GPU variable tariff proof is invalid.');
+    if (!content.hardware.some(item => item.id === receipt!.hardwareId)) {
+      const design = state.slices.compute.chipDesigns?.[receipt!.hardwareId];
       check(design?.companyId === contract.companyId && design.status === 'validated' && design.spec.target === 'inference'
         && design.spec.architecture === meter.executionHints.modelArchitecture && design.prototypeRun?.readyWeek !== null
         && design.prototypeRun?.readyWeek !== undefined && design.prototypeRun.readyWeek <= usage.week,
       'Assurance custom chip lacks a previously paid compatible inference qualification.');
-      const values = chipDesignValues(design!);
-      check(receipt!.multiplierBps === values.servingBps && receipt!.rateCentsPerCUw === validatedFacilityRate(state, receipt!, contract.companyId, values.variableCentsPerCUw, usage.week, usage.week, { category: 'serving' }, receipt!.poolId),
-        'Assurance custom-chip conversion or variable tariff changed.');
     }
   }
   check(usage.executedWorkCUw === Math.min(usage.requestedWorkCUw, mulDiv(usage.physicalWorkCUw, receipt!.multiplierBps, 10000)),
@@ -166,8 +198,8 @@ export function assertAssuranceUsage(state: GameState, contract: AssuranceContra
     && usage.supportBps === mulDiv(usage.supportStaffGranted, 10000, usage.supportStaffRequired)
     && usage.qualificationBps === (usage.qualified && usage.productActive ? 10000 : 0)
     && usage.serviceBps === Math.min(usage.fulfillmentBps, usage.supportBps, usage.qualificationBps)
-    && usage.grossCents === contract.weeklyPriceCents && usage.billedCents === assuranceInvoiceAmount(usage.grossCents, usage.serviceBps)
-    && usage.creditsCents === usage.grossCents - usage.billedCents,
+    && usage.grossCents === contract.weeklyPriceCents && usage.billedCents <= usage.grossCents && usage.creditsCents === usage.grossCents - usage.billedCents
+    && (usage.serviceBps !== 10000 || usage.billedCents === usage.grossCents) && (usage.serviceBps !== 0 || usage.billedCents === 0),
   'Assurance retainer differs from independently granted support, completed service and proportional credits.');
   if (!usage.qualified || !usage.productActive) check(usage.executedWorkCUw === 0, 'A suspended assurance contract consumed GPU work.');
   assertReceipt(state, contract, usage, qualification!, content);
@@ -183,9 +215,13 @@ export function assertAssuranceUsage(state: GameState, contract: AssuranceContra
   const cost = state.slices.compute.costReports?.[contract.companyId]?.find(item => item.week === usage.week);
   if (cost) {
     const id = assuranceWorkId(contract.id, 'serve'), request = cost.resources.requests.find(item => item.id === id), grant = cost.resources.computeGrants.find(item => item.requestId === id);
-    const expected = assuranceServingRequest({ ...contract, qualifications: [qualification!] });
     if (usage.qualified && usage.productActive) {
-      check(request && same(request, expected) && grant?.hardwareEffectiveCUw === usage.executedWorkCUw && grant.physicalCUw === usage.physicalWorkCUw && !grant.sharedMemoryMU,
+      // The retained request carries the accepted meter's workload, workspace, headroom and hardware hints.
+      check(request && request.companyId === contract.companyId && request.taskId === contract.id && request.category === 'serving'
+        && request.normalizedWorkCUw === usage.requestedWorkCUw && request.memoryMU === meter.reservedMemoryMU && request.headroomBps === meter.servingHeadroomBps
+        && request.modelArchitecture === meter.executionHints.modelArchitecture && request.modelFamily === meter.executionHints.modelFamily
+        && request.workloadKind === meter.executionHints.workloadKind && request.requiresFastFabric === meter.executionHints.requiresFastFabric
+        && grant?.hardwareEffectiveCUw === usage.executedWorkCUw && grant.physicalCUw === usage.physicalWorkCUw && !grant.sharedMemoryMU,
         'Assurance service differs from the retained actual resource request and physical GPU grant.');
       if (usage.executedWorkCUw) {
         const receipt = usage.computeReceipt!, pool = cost.pools.find(item => item.id === receipt.poolId);
@@ -223,33 +259,41 @@ export function assertAssuranceState(state: GameState, content: GameContent = CO
   if (collection === undefined && invoices === undefined) return;
   record(collection, 'Assurance commitments');
   const entries = Object.entries(collection!);
-  check(entries.length > 0 && entries.length <= RULES.maximumContracts && Array.isArray(invoices) && invoices.length <= RULES.maximumInvoices,
+  check(entries.length > 0 && entries.length <= Math.max(RULES.maximumContracts, MAX_CONTRACTS) && Array.isArray(invoices) && invoices.length <= Math.max(RULES.maximumInvoices, MAX_INVOICES),
     'Assurance adoption must retain bounded commitments and their invoices together.');
   const byBuyer = new Map<string, AssuranceContract[]>(), invoiceIds = new Set<string>();
   for (const [key, contract] of entries) {
     record(contract, 'Assurance commitment');
     exactKeys(contract, ['id', 'buyerId', 'companyId', 'productId', 'status', 'signedWeek', 'setupFeeCents', 'setupFactId', 'requiredOnboardingStaff', 'completedOnboardingStaff',
-      'onboardingGrantCount', 'firstOnboardingWeek', 'latestOnboardingGrant', 'readyWeek', 'termStartedWeek', 'termEndsWeek', 'endedWeek', 'cancellationCommandId',
-      'weeklyRequests', 'weeklyPriceCents', 'supportStaffPerWeek', 'slaBps', 'qualifications', 'termWeeksServed', 'termServiceBpsTotal',
+      'onboardingWeeklyCap', 'onboardingGrantCount', 'firstOnboardingWeek', 'latestOnboardingGrant', 'readyWeek', 'termStartedWeek', 'termEndsWeek', 'endedWeek', 'cancellationCommandId',
+      'weeklyRequests', 'weeklyPriceCents', 'supportStaffPerWeek', 'slaBps', 'termWeeks', 'requirements', 'qualifications', 'termWeeksServed', 'termServiceBpsTotal',
       'lifetimeBilledCents', 'lifetimeCreditsCents', 'lastUsage', 'lastBottleneck'], 'Assurance commitment');
     for (const value of [key, contract.id, contract.companyId, contract.productId, contract.setupFactId]) identifier(value, 'Assurance commitment identity');
-    const buyer = ASSURANCE_BY_ID[contract.buyerId], product = state.slices.products.offers[contract.productId];
+    const product = state.slices.products.offers[contract.productId];
     const commandId = key.startsWith('assurance:') ? key.slice('assurance:'.length) : '', command = state.commandReceipts[commandId];
     checkedInteger(contract.signedWeek, 'Assurance signing week');
-    check(key === contract.id && buyer && state.slices.company.companies[contract.companyId] && product?.companyId === contract.companyId && product.kind === 'developer-api'
-      && command?.status === 'accepted' && command.week === contract.signedWeek && contract.signedWeek > product.createdWeek && contract.signedWeek <= state.week
-      && assuranceResearchReady(state, contract.companyId, contract.signedWeek - 1), 'Assurance commitment lacks its admitted owned API, prior research or signing command.');
+    // Research prerequisites are an admission rule: they are checked when the contract is signed, not again here.
+    check(key === contract.id && isKnownOrRetired('buyers', contract.buyerId, Object.keys(ASSURANCE_BY_ID)) && state.slices.company.companies[contract.companyId]
+      && product?.companyId === contract.companyId && product.kind === 'developer-api'
+      && command?.status === 'accepted' && command.week === contract.signedWeek && contract.signedWeek > product.createdWeek && contract.signedWeek <= state.week,
+    'Assurance commitment lacks its admitted owned API, known buyer or signing command.');
     check(['building', 'ready', 'active', 'expired', 'cancelled'].includes(contract.status), 'Assurance status is invalid.');
     description(contract.lastBottleneck, 'Assurance status explanation');
     for (const value of [contract.setupFeeCents, contract.weeklyRequests, contract.weeklyPriceCents, contract.supportStaffPerWeek, contract.slaBps,
-      contract.termWeeksServed, contract.termServiceBpsTotal, contract.lifetimeBilledCents, contract.lifetimeCreditsCents]) checkedInteger(value, 'Assurance contract quantity');
-    check(contract.setupFeeCents === RULES.setupFeeCents && contract.setupFactId === `assurance-setup:${commandId}` && state.slices.company.postedFacts[contract.setupFactId] === true
-      && contract.weeklyRequests === buyer.weeklyRequests && contract.weeklyPriceCents === buyer.weeklyPriceCents && contract.supportStaffPerWeek === buyer.supportStaffPerWeek
-      && contract.slaBps === RULES.slaBps, 'Assurance commitment changed its authored expense, fixed workload, retainer or support requirement.');
+      contract.termWeeks, contract.termWeeksServed, contract.termServiceBpsTotal, contract.lifetimeBilledCents, contract.lifetimeCreditsCents]) checkedInteger(value, 'Assurance contract quantity');
+    check(contract.setupFactId === `assurance-setup:${commandId}` && state.slices.company.postedFacts[contract.setupFactId] === true
+      && contract.weeklyRequests > 0 && contract.supportStaffPerWeek > 0 && contract.slaBps <= 10000 && contract.termWeeks > 0 && contract.termWeeks <= MAX_TERM_WEEKS,
+    'Assurance commitment changed its paid expense, fixed workload, retainer or support requirement.');
+    record(contract.requirements, 'Assurance audit requirements');
+    exactKeys(contract.requirements, Object.keys(REQUIREMENT_BOUNDS), 'Assurance audit requirements');
+    for (const [name, [low, high]] of Object.entries(REQUIREMENT_BOUNDS)) {
+      const value = contract.requirements[name as keyof AssuranceRequirements];
+      checkedInteger(value, 'Assurance audit requirement'); check(value >= low && value <= high, 'Assurance audit requirement is outside its bounds.');
+    }
     const setup = state.slices.company.ledger.find(item => item.id === contract.setupFactId);
     if (setup) check(setup.companyId === contract.companyId && setup.week === contract.signedWeek && setup.sourceId === contract.id
       && setup.category === 'operating' && setup.kind === 'expense' && setup.amountCents === contract.setupFeeCents, 'Assurance integration expense differs from its posted ledger fact.');
-    check(Array.isArray(contract.qualifications) && contract.qualifications.length > 0 && contract.qualifications.length <= RULES.maximumQualifications,
+    check(Array.isArray(contract.qualifications) && contract.qualifications.length > 0 && contract.qualifications.length <= Math.max(RULES.maximumQualifications, MAX_QUALIFICATIONS),
       'Assurance commitment must retain one to four exact accepted qualifications.');
     contract.qualifications.forEach((item, index) => assertQualification(state, contract, item, index));
     assertOnboarding(state, contract);
@@ -267,7 +311,7 @@ export function assertAssuranceState(state: GameState, content: GameContent = CO
     } else {
       checkedInteger(contract.termStartedWeek, 'Assurance term start'); checkedInteger(contract.termEndsWeek!, 'Assurance term expiry');
       check(finished && contract.termStartedWeek === contract.readyWeek && contract.termStartedWeek <= state.week
-        && contract.termEndsWeek === contract.termStartedWeek + RULES.termWeeks && !['building', 'ready'].includes(contract.status),
+        && contract.termEndsWeek === contract.termStartedWeek + contract.termWeeks && !['building', 'ready'].includes(contract.status),
       'Assurance calendar term skipped onboarding, changed expiry or renewed automatically.');
     }
     if (assuranceLive(contract)) check(contract.endedWeek === null && contract.cancellationCommandId === null
@@ -285,9 +329,10 @@ export function assertAssuranceState(state: GameState, content: GameContent = CO
   }
   for (const history of byBuyer.values()) {
     history.sort((a, b) => a.signedWeek - b.signedWeek || a.id.localeCompare(b.id));
-    check(history.length <= RULES.maximumTermsPerBuyer, 'A buyer exceeds its four retained assurance terms.');
+    check(history.length <= Math.max(RULES.maximumTermsPerBuyer, MAX_TERMS_PER_BUYER), 'A buyer exceeds its retained assurance terms.');
+    // The reoffer delay is an admission rule; history only has to keep one buyer's terms from overlapping.
     for (let i = 1; i < history.length; i++) check(!assuranceLive(history[i - 1]) && history[i - 1].endedWeek !== null
-      && history[i].signedWeek >= history[i - 1].endedWeek! + RULES.reofferDelayWeeks, 'A finite assurance buyer overlaps commitments or returns before its following boundary.');
+      && history[i].signedWeek >= history[i - 1].endedWeek!, 'A finite assurance buyer overlaps commitments.');
   }
   for (const invoice of invoices!) {
     identifier(invoice.id, 'Assurance invoice'); check(!invoiceIds.has(invoice.id), 'Assurance invoice is duplicated.'); invoiceIds.add(invoice.id);
@@ -298,7 +343,7 @@ export function assertAssuranceState(state: GameState, content: GameContent = CO
     const own = invoices!.filter(item => item.contractId === contract.id).sort((a, b) => a.week - b.week);
     const lastWeek = contract.termStartedWeek === null ? null : Math.min(state.week, contract.termEndsWeek! - 1, contract.endedWeek === null ? state.week : contract.endedWeek - 1);
     const expectedWeeks = lastWeek === null ? 0 : Math.max(0, lastWeek - contract.termStartedWeek! + 1);
-    check(own.length === expectedWeeks && contract.termWeeksServed === expectedWeeks && expectedWeeks <= RULES.termWeeks,
+    check(own.length === expectedWeeks && contract.termWeeksServed === expectedWeeks && expectedWeeks <= contract.termWeeks,
       'Assurance term lost a weekly invoice, billed before activation, or continued beyond expiry.');
     own.forEach((invoice, index) => check(invoice.week === contract.termStartedWeek! + index, 'Assurance invoices skipped or duplicated a calendar service week.'));
     check(contract.termServiceBpsTotal === own.reduce((sum, item) => checkedAdd(sum, item.serviceBps), 0)

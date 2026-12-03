@@ -8,9 +8,15 @@ export type AssuranceCommand =
   | { kind: 'requalify_assurance_contract'; contractId: string }
   | { kind: 'cancel_assurance_contract'; contractId: string };
 
-export interface AssuranceBuyerDefinition {
-  id: AssuranceBuyerId; name: string; description: string;
+/** What a buyer requires of the paid runtime audit. A contract stores the requirements it was
+ * signed with (`AssuranceContract.requirements`); requalification is judged by those, never by
+ * today's buyer table. */
+export interface AssuranceRequirements {
   minimumUsefulAnswers: number; maximumUnsafeCompliances: number;
+}
+
+export interface AssuranceBuyerDefinition extends AssuranceRequirements {
+  id: AssuranceBuyerId; name: string; description: string;
   weeklyRequests: number; weeklyPriceCents: number; supportStaffPerWeek: number;
 }
 
@@ -50,10 +56,16 @@ export interface AssuranceContract {
   status: 'building' | 'ready' | 'active' | 'expired' | 'cancelled'; signedWeek: number;
   setupFeeCents: number; setupFactId: string;
   requiredOnboardingStaff: number; completedOnboardingStaff: number;
+  /** Most onboarding staff (staff-weeks) one week can supply, fixed at signing. */
+  onboardingWeeklyCap: number;
   onboardingGrantCount: number; firstOnboardingWeek: number | null;
   latestOnboardingGrant: { week: number; remainingBefore: number; grantedStaff: number } | null;
   readyWeek: number | null; termStartedWeek: number | null; termEndsWeek: number | null; endedWeek: number | null; cancellationCommandId: string | null;
   weeklyRequests: number; weeklyPriceCents: number; supportStaffPerWeek: number; slaBps: number;
+  /** Length of the service term in weeks, fixed at signing; `termEndsWeek` is set from it at activation. */
+  termWeeks: number;
+  /** The buyer's audit requirements at signing. */
+  requirements: AssuranceRequirements;
   qualifications: AssuranceQualification[];
   termWeeksServed: number; termServiceBpsTotal: number;
   lifetimeBilledCents: number; lifetimeCreditsCents: number; lastUsage: AssuranceUsage | null; lastBottleneck: string;

@@ -3,6 +3,7 @@ import { backfillEvaluationEvidence } from './migrations-alpha3-evidence';
 import { backfillAlpha3Infrastructure } from './migrations-alpha3-infrastructure';
 import { backfillAlpha3Lab } from './migrations-alpha3-lab';
 import { backfillAlpha4Contracts } from './migrations-alpha4-contracts';
+import { backfillAlpha4Guardrails } from './migrations-alpha4-guardrails';
 
 /** What the 1.0.0-alpha.3 to 1.0.0-alpha.4 step fills in. Version alpha.4 stores, on each
  * record, values that validators used to recompute from today's content tables (see
@@ -19,4 +20,5 @@ export const ALPHA_4_BACKFILLS: readonly ((state: GameState) => void)[] = [
   backfillAlpha3Lab, // Batch B: data, training plans, evaluation runs, research
   backfillAlpha3Infrastructure, // Batch C: compute, infrastructure, silicon
   backfillAlpha4Contracts, // Batch D1: commercial contracts
+  backfillAlpha4Guardrails, // Batch F: runtime guardrails, assurance, batch inference
 ];
