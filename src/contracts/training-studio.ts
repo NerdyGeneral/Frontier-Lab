@@ -6,8 +6,9 @@ import type { ModelCustomizationEffects } from './model-customization';
  * group is required on a saved design. Older saves are filled with the neutral values, which
  * reproduce the design's numbers from before the studio exactly. */
 
-/** The architecture family, separate from the size class (decision 1). Stages 1 and 2 build transformers only. */
-export type StudioBackbone = 'transformer';
+/** The architecture family, separate from the size class (decision 1). Stage 3 adds the
+ * state-space, recurrent and hybrid backbones; every design saved before it is a transformer. */
+export type StudioBackbone = 'transformer' | 'state-space' | 'recurrent' | 'hybrid';
 /** `broad` is "Broad training" in a new foundation and "Continued training" in an adaptation:
  * the same learning stage named by the design's mode. */
 export type StudioStageKind = 'broad' | 'specialise' | 'align' | 'red-team' | 'replay';
@@ -20,6 +21,9 @@ export type StudioRunPriority = 'normal' | 'rush';
 export interface StudioArchitectureSpec {
   version: 1;
   backbone: StudioBackbone;
+  /** Share of layers that use attention: 10000 for a transformer, 0 for state-space and
+   * recurrent, 1000..9000 in steps of 500 for a hybrid. */
+  attentionShareBps: number;
   layers: number;
   heads: number;
   /** Context window in thousands of tokens. Its research tier is `customization.contextWindow`. */
@@ -91,6 +95,23 @@ export interface StudioRunReceipt {
    * share of the full setup fee charged. Null for every other run. */
   branch: { checkpointModelId: string; remainingShareBps: number; feeShareBps: number; fullFeeCents: number } | null;
 }
+/** What the backbone fixed on the model when it was trained (stage 3). A later table change
+ * affects only new models. Older receipts hold the values that reproduce what they did. */
+export interface StudioArchitectureReceipt {
+  /** Most training work one run may take in a week, or null for no limit (recurrent backbones). */
+  weeklyTrainingCapCUw: number | null;
+  /** Multiplier on a stateful system's memory per account. */
+  sessionMemoryBps: number;
+  /** Response time in bps of a standard model, read by the workload fits. */
+  responseTimeBps: number;
+  /** Multiplier on the lineage's confident errors. */
+  confidentErrorBps: number;
+  /** The context window in thousands of tokens, checked when a product turns on Extended
+   * context; null only when a saved receipt had no window to copy. */
+  contextK: number | null;
+  /** Task bonus per long-context point that the Extended context feature gives, in bps. */
+  contextFeatureBonusBps: number;
+}
 export interface StudioReceipt {
   version: 1;
   effects: StudioEffects;
@@ -101,4 +122,6 @@ export interface StudioReceipt {
   run: StudioRunReceipt;
   /** Share of a falling skill's drop an adaptation keeps losing, in bps: 2500 (one quarter), less with a replay stage. */
   parentLossBps: number;
+  /** The backbone's stored serving, memory, response time and training limits (stage 3). */
+  architecture: StudioArchitectureReceipt;
 }

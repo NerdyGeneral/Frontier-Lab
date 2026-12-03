@@ -8,6 +8,7 @@ import { isCapabilitySuite } from './evaluation-classification';
 import { policyReleaseRejection } from './policy-holdouts';
 import { aiSystemSessionMemory } from './ai-systems';
 import { calibratedServiceMeasurement } from './calibrated-service';
+import { CONTEXT_FEATURE_RULES } from '../content/training-studio-architecture';
 
 /** Shared public-model eligibility and standard request measurements. */
 export function familyMultiplier(model: ModelVersion): number { return FAMILY_SERVING_MULTIPLIER[model.family]; }
@@ -24,7 +25,8 @@ function primaryTaskScore(model: ModelVersion, segment: SegmentDefinition, featu
     : segment.market === 'business' ? mulDiv(s.documents, 8000, 10000) + mulDiv(s.conversation, 2000, 10000) : s.conversation;
   const advanced = model.advancedCapabilities;
   const reasoning = features.deepReasoning ? (advanced ? mulDiv(advanced.reasoning, 1600, 10000) : 1000) : 0;
-  const context = features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? (advanced ? mulDiv(advanced.longContext, 1000, 10000) : 500) : 0;
+  // A 1M window stores a larger long-context bonus on the model when it is trained.
+  const context = features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? (advanced ? mulDiv(advanced.longContext, model.modelDesign?.studio?.architecture?.contextFeatureBonusBps ?? 1000, 10000) : 500) : 0;
   const multimodal = advanced && segment.market === 'business' ? mulDiv(advanced.multimodal, 600, 10000) : 0;
   return Math.min(advanced ? 9900 : 9500, base + reasoning + context + multimodal + (segment.market === 'business' ? documentBonusBps : 0));
 }
@@ -42,6 +44,15 @@ export function executionErrorBps(model: ModelVersion, segment: SegmentDefinitio
 }
 export function segmentForProduct(kind: ProductKind): SegmentDefinition[] {
   return MARKET_SEGMENTS.filter(s => s.market === (kind === 'developer-api' ? 'developer' : kind === 'business-docs' ? 'business' : 'consumer'));
+}
+
+/** The Extended context feature needs a window of at least 128K on a model trained since the
+ * window was stored (stage 3). Checked when a product is deployed, given a new model or has the
+ * feature turned on; a deployment already serving keeps working. */
+export function extendedContextRejection(model: ModelVersion | undefined): string | undefined {
+  const contextK = model?.modelDesign?.studio?.architecture?.contextK;
+  if (contextK !== null && contextK !== undefined && contextK < CONTEXT_FEATURE_RULES.extendedContextMinimumK)
+    return `Extended context needs a model with a ${CONTEXT_FEATURE_RULES.extendedContextMinimumK}K window or more; ${model!.name} reads ${contextK}K. Turn the feature off or choose another model.`;
 }
 
 export function behaviorMeter(model: ModelVersion, technicalErrorBps: number) {

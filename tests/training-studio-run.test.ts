@@ -333,7 +333,7 @@ test('rival and template designs carry valid run defaults; design choices list t
   }
   const enterprise = STUDIO_TEMPLATES.find(item => item.id === 'enterprise')!;
   assert.deepEqual([enterprise.design.architecture.backbone, enterprise.design.family, enterprise.design.parameterMillions, enterprise.design.architecture.contextK, enterprise.design.character.cautionBps, enterprise.design.computeBudgetCUw],
-    ['transformer', 'medium', 16000, 128, 6000, 600 * U]);
+    ['hybrid', 'medium', 16000, 128, 6000, 600 * U]);
   assert.deepEqual(enterprise.design.curriculum.stages.map(item => [item.kind, item.shareBps]), [['broad', 6500], ['align', 2500], ['red-team', 1000]]);
   const fixture = getCustomizationReadyFixture(['R4', 'D5']), game = fixture.state;
   const rows = getDesignChoiceContributions(game, game.playerCompanyId, CONTENT.seedModel.id, [fixture.packetId], design({ computeBudgetCUw: 24 * U, run: run({ profile: 'ambitious', workspace: 'recompute' }) }));

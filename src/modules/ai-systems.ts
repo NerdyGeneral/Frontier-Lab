@@ -126,7 +126,8 @@ export function getAISystemMetrics(model: AISystemModel): AISystemMetrics {
   const size = model.modelDesign?.spec.parameterMillions ?? { edge: 1000, compact: 4000, medium: 16000, large: 48000, frontier: 160000 }[model.family];
   return { kind: spec?.kind ?? 'standard', servingCUwPer1000: standardRequest * 1000 / U,
     residentMU: model.residentMU, sessionMemoryMU: 20_000_000 + aiSystemSessionMemory(model), retentionBps: clamp(retentionBps),
-    verifiedCompletionBps: clamp(verifiedCompletionBps), latencyBps: effects?.latencyBps ?? 10000,
+    // Response time: the AI system's, times what the backbone and layers stored on the model (stage 3).
+    verifiedCompletionBps: clamp(verifiedCompletionBps), latencyBps: mulDiv(effects?.latencyBps ?? 10000, model.modelDesign?.studio?.architecture?.responseTimeBps ?? 10000, 10000, 'nearest'),
     routingQualityBps: effects?.routingQualityBps ?? 10000, activeParameterMillions: mulDiv(size, effects?.activeParameterBps ?? 10000, 10000, 'nearest'),
     stateCapacity: effects?.stateCapacity ?? 0 };
 }

@@ -11,7 +11,7 @@ import { getCompatibleComputePools } from './compute-pools';
 import { canonicalEqual, canonicalStateHash } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { buildCustomizationBehaviorTraining, isDefaultModelCustomization } from './model-customization';
-import { isNeutralStudioArchitecture } from './studio-architecture';
+import { architectureIdentity, isNeutralStudioArchitecture, withBackboneConfidentErrors } from './studio-architecture';
 import { stageKind, studioCheckpoints } from './studio-curriculum';
 import { branchRejection, studioProfileDraw } from './studio-run';
 import { policyEvidenceFromPackets } from './policy-training';
@@ -37,7 +37,7 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
   // studio, so every identity admitted before it is unchanged. The workspace, priority and a branch
   // change time and fee, not the result, so they stay out: the same plan cannot be run twice.
   const studio = {
-    ...(!isNeutralStudioArchitecture(architecture, spec.customization) ? { architecture } : {}),
+    ...(!isNeutralStudioArchitecture(architecture, spec.customization) ? { architecture: architectureIdentity(architecture) } : {}),
     ...(!canonicalEqual(curriculum, DEFAULT_STUDIO_CURRICULUM) ? { stages: curriculum.stages } : {}),
     ...(character.cautionBps !== LEGACY_CAUTION_BPS[spec.customization?.behavior ?? 'balanced'] ? { cautionBps: character.cautionBps } : {}),
     ...(run.checkpoints !== DEFAULT_STUDIO_RUN.checkpoints ? { checkpoints: run.checkpoints } : {}),
@@ -60,9 +60,13 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
   const independentFoundation = foundation && foundationRights === 'independent';
   const root = rootModel(state, base);
   const customization = forecast.customization ? structuredClone(forecast.customization) : undefined;
+  // The backbone changes the lineage's confident errors: a new foundation starts there, and the
+  // caution dial moves from there. An adaptation inherits it from its starting model.
+  const confidentErrorBps = forecast.studio.architecture.confidentErrorBps;
+  const foundationBehavior = withBackboneConfidentErrors(BASE_BEHAVIOR, confidentErrorBps);
   if (customization) {
-    const initial = foundation ? BASE_BEHAVIOR : base.behavior ?? BASE_BEHAVIOR;
-    const behaviorTraining = buildCustomizationBehaviorTraining(customization.choices, foundation ? BASE_BEHAVIOR : root.behavior ?? BASE_BEHAVIOR,
+    const initial = foundation ? foundationBehavior : base.behavior ?? BASE_BEHAVIOR;
+    const behaviorTraining = buildCustomizationBehaviorTraining(customization.choices, withBackboneConfidentErrors(foundation ? BASE_BEHAVIOR : root.behavior ?? BASE_BEHAVIOR, confidentErrorBps),
       initial, !foundation && base.policy ? initial.falseRefusalBps : 0, spec.character.cautionBps);
     if (behaviorTraining) customization.behaviorTraining = behaviorTraining;
   }
@@ -91,7 +95,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     targets: forecast.targets, ceilings: forecast.ceilings, savedAdjustments,
     requiredEvidence: forecast.requiredEvidence, reliabilityTargetBps: forecast.reliabilityTargetBps,
     behaviorAnchor: structuredClone(root.behavior ?? BASE_BEHAVIOR),
-    behaviorTarget: structuredClone(foundation ? BASE_BEHAVIOR : (base.behavior ?? BASE_BEHAVIOR)),
+    behaviorTarget: structuredClone(foundation ? foundationBehavior : (base.behavior ?? BASE_BEHAVIOR)),
     preparationRequired: forecast.preparationStaff, checkpointOverheadRequired: checkpoints.reduce((sum, point) => sum + point.overheadWork, 0), checkpoints,
     methods: [...(customization?.researchIds ?? []), ...(forecast.system?.researchIds ?? []), ...studioResearchIds(spec)], foundationAnchor,
     ...(!foundation ? { parentScores: { capabilityBps: structuredClone(base.capabilityBps), reliabilityBps: base.reliabilityBps } } : {}),

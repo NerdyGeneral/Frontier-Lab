@@ -1,8 +1,9 @@
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { ModelCustomization } from '../contracts/model-customization';
-import type { StudioArchitectureSpec, StudioCharacterSpec, StudioEffects } from '../contracts/training-studio';
+import type { StudioArchitectureReceipt, StudioArchitectureSpec, StudioBackbone, StudioCharacterSpec, StudioEffects } from '../contracts/training-studio';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
-import { CONTEXT_STEPS, DEFAULT_STUDIO_ARCHITECTURE, HEAD_STEPS, LAYER_STEPS, LEGACY_CONTEXT_K, type StudioEffectRow } from '../content/training-studio-architecture';
+import { BACKBONES, CONTEXT_COST_KEYS, CONTEXT_FEATURE_RULES, CONTEXT_STEPS, DEFAULT_STUDIO_ARCHITECTURE, HEAD_STEPS, HYBRID_RULES, LAYER_STEPS, LEGACY_CONTEXT_K,
+  type BackboneDefinition, type StudioEffectRow } from '../content/training-studio-architecture';
 import { CAUTION_RULES, LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { mulDiv } from '../core/math';
 
@@ -16,6 +17,55 @@ const KEYS = ['computeIntensityBps', 'residentMemoryBps', 'workspaceMemoryBps', 
 export const contextStep = (contextK: number) => CONTEXT_STEPS.find(step => step.tokensK === contextK);
 export const layerStep = (layers: number) => LAYER_STEPS.find(step => step.value === layers);
 export const headStep = (heads: number) => HEAD_STEPS.find(step => step.value === heads);
+export const backboneDefinition = (backbone: string): BackboneDefinition | undefined => BACKBONES.find(item => item.id === backbone);
+
+/** The attention share a backbone takes when chosen: all, none, or the hybrid's default. */
+export function defaultAttentionShare(backbone: StudioBackbone): number {
+  return backbone === 'hybrid' ? HYBRID_RULES.defaultAttentionShareBps : backboneDefinition(backbone)?.usesAttention ? 10000 : 0;
+}
+/** Hybrid interpolation of one bps value from 10000 toward the state-space value. */
+const toward = (target: number, fractionBps: number): number => 10000 + Math.round((target - 10000) * fractionBps / 10000);
+/** The backbone's own row, with a hybrid interpolated by its attention share. At 10000 a hybrid's
+ * row equals a transformer's, at 0 a state-space's, except the hybrid's setup fee premium. */
+export function backboneRow(architecture: Pick<StudioArchitectureSpec, 'backbone' | 'attentionShareBps'>): { effects: StudioEffectRow; confidentErrorBps: number } {
+  const definition = backboneDefinition(architecture.backbone);
+  if (!definition) return { effects: {}, confidentErrorBps: 10000 };
+  if (architecture.backbone !== 'hybrid') return { effects: definition.effects, confidentErrorBps: definition.confidentErrorBps };
+  const end = backboneDefinition(HYBRID_RULES.interpolatesTo)!, share = Math.max(0, Math.min(10000, architecture.attentionShareBps));
+  const away = 10000 - share, recall = Math.max(0, HYBRID_RULES.recallRecoveredAtBps - share) * 10000 / HYBRID_RULES.recallRecoveredAtBps;
+  const skillBps: NonNullable<StudioEffectRow['skillBps']> = {};
+  for (const domain of DOMAINS) {
+    const value = end.effects.skillBps?.[domain]; if (value === undefined) continue;
+    skillBps[domain] = toward(value, domain === 'documents' ? recall : away);
+  }
+  const effects: StudioEffectRow = { skillBps };
+  for (const key of KEYS) { const value = end.effects[key]; if (value !== undefined) effects[key] = toward(value, away); }
+  effects.setupFeeBps = mulDiv(effects.setupFeeBps ?? 10000, HYBRID_RULES.setupFeePremiumBps, 10000, 'nearest');
+  return { effects, confidentErrorBps: toward(end.confidentErrorBps, recall) };
+}
+/** Share of a context step's cost change the backbone pays: all of it with attention, half
+ * without, and between the two for a hybrid by its attention share. */
+export function contextCostScaleBps(architecture: Pick<StudioArchitectureSpec, 'backbone' | 'attentionShareBps'>): number {
+  if (architecture.backbone === 'hybrid') return 10000 + Math.max(0, Math.min(10000, architecture.attentionShareBps));
+  return backboneDefinition(architecture.backbone)?.contextCostScaleBps ?? 20000;
+}
+function scaledContextRow(row: StudioEffectRow, scaleBps: number): StudioEffectRow {
+  if (scaleBps === 20000) return row;
+  const result: StudioEffectRow = { ...row };
+  for (const key of CONTEXT_COST_KEYS) { const value = row[key]; if (value !== undefined) result[key] = 10000 + Math.trunc((value - 10000) * scaleBps / 20000); }
+  return result;
+}
+/** Heads count in proportion to the attention share (a hybrid's state-space layers have none). */
+function scaledHeadRow(row: StudioEffectRow, shareBps: number): StudioEffectRow {
+  if (shareBps >= 10000) return row;
+  const scale = (value: number) => 10000 + Math.round((value - 10000) * shareBps / 10000);
+  const result: StudioEffectRow = { skillBps: {} };
+  for (const key of KEYS) { const value = row[key]; if (value !== undefined) result[key] = scale(value); }
+  for (const domain of DOMAINS) { const value = row.skillBps?.[domain]; if (value !== undefined) result.skillBps![domain] = scale(value); }
+  return result;
+}
+const contextRow = (architecture: Pick<StudioArchitectureSpec, 'backbone' | 'attentionShareBps' | 'contextK'>): StudioEffectRow =>
+  scaledContextRow(contextStep(architecture.contextK)?.effects ?? {}, contextCostScaleBps(architecture));
 
 /** The caution tier a value belongs to: the research it needs is the tier's. */
 export function cautionTier(cautionBps: number): ModelCustomization['behavior'] {
@@ -46,11 +96,18 @@ export function withCaution<T extends ModelDesignSpec>(spec: T, cautionBps: numb
 }
 
 /** Shape and tier agreement of the studio's architecture and character fields. */
-export function studioArchitectureProblem(spec: Pick<ModelDesignSpec, 'architecture' | 'character' | 'customization'>): string | undefined {
+export function studioArchitectureProblem(spec: Pick<ModelDesignSpec, 'architecture' | 'character' | 'customization' | 'system'>): string | undefined {
   const a = spec.architecture, c = spec.character;
-  if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).sort().join() !== 'backbone,contextK,heads,layers,version' || a.version !== 1 || a.backbone !== 'transformer')
+  if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).sort().join() !== 'attentionShareBps,backbone,contextK,heads,layers,version' || a.version !== 1 || !backboneDefinition(a.backbone))
     return 'Choose a supported architecture.';
   if (!layerStep(a.layers) || !headStep(a.heads) || !contextStep(a.contextK)) return 'Choose a supported number of layers, attention heads and context window.';
+  const backbone = backboneDefinition(a.backbone)!;
+  if (!Number.isSafeInteger(a.attentionShareBps) || (a.backbone === 'hybrid'
+    ? a.attentionShareBps < HYBRID_RULES.minAttentionShareBps || a.attentionShareBps > HYBRID_RULES.maxAttentionShareBps || a.attentionShareBps % HYBRID_RULES.stepBps !== 0
+    : a.attentionShareBps !== (backbone.usesAttention ? 10000 : 0))) return 'Set the attention share the backbone allows: all for a transformer, none for state-space and recurrent, 10% to 90% for a hybrid.';
+  if (!backbone.usesAttention && (a.heads !== 16 || (spec.customization?.attention ?? 'standard') !== 'standard'))
+    return `A ${backbone.name.toLowerCase()} backbone has no attention: keep standard attention and 16 heads.`;
+  if (!backbone.allowsExperts && spec.system?.kind === 'experts') return `A ${backbone.name.toLowerCase()} backbone cannot carry an expert network.`;
   if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== 'cautionBps,version' || c.version !== 1
     || !Number.isSafeInteger(c.cautionBps) || Math.abs(c.cautionBps) > CAUTION_RULES.maxBps || c.cautionBps % CAUTION_RULES.stepBps !== 0)
     return 'Set caution from −100% to +100% in 10% steps.';
@@ -78,22 +135,52 @@ const option = <F extends 'attention' | 'precision' | 'objective'>(field: F, val
  * equals `getCustomizationEffects` exactly. */
 export function getStudioCustomizationEffects(spec: Pick<ModelDesignSpec, 'architecture' | 'customization'>): StudioEffects {
   const choices = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
-  return compose([option('attention', choices.attention), contextStep(spec.architecture.contextK)?.effects ?? {}, option('precision', choices.precision), option('objective', choices.objective)]);
+  return compose([option('attention', choices.attention), contextRow(spec.architecture), option('precision', choices.precision), option('objective', choices.objective)]);
 }
-/** Every architecture effect of a design: the customization rows with the exact context, then
- * the layer step, then the head step. Neutral for a design that keeps every neutral value. */
+/** Every architecture effect of a design: the customization rows with the exact context (at the
+ * backbone's context price), then the backbone, then the layer step, then the head step (in
+ * proportion to the attention share). Neutral for a design that keeps every neutral value. */
 export function getStudioEffects(spec: Pick<ModelDesignSpec, 'architecture' | 'customization'>): StudioEffects {
-  const choices = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
-  return compose([option('attention', choices.attention), contextStep(spec.architecture.contextK)?.effects ?? {}, option('precision', choices.precision),
-    option('objective', choices.objective), layerStep(spec.architecture.layers)?.effects ?? {}, headStep(spec.architecture.heads)?.effects ?? {}]);
+  const choices = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION, a = spec.architecture;
+  return compose([option('attention', choices.attention), contextRow(a), option('precision', choices.precision),
+    option('objective', choices.objective), backboneRow(a).effects, layerStep(a.layers)?.effects ?? {}, scaledHeadRow(headStep(a.heads)?.effects ?? {}, a.attentionShareBps)]);
 }
 /** True when the design uses none of the studio's architecture rows beyond its customization. */
 export function isNeutralStudioArchitecture(architecture: StudioArchitectureSpec, customization?: ModelCustomization): boolean {
-  return architecture.layers === 24 && architecture.heads === 16 && architecture.contextK === LEGACY_CONTEXT_K[customization?.contextWindow ?? 'standard'];
+  return architecture.backbone === 'transformer' && architecture.layers === 24 && architecture.heads === 16 && architecture.contextK === LEGACY_CONTEXT_K[customization?.contextWindow ?? 'standard'];
 }
-/** Research the network shape needs (context and caution research come from their tiers). */
+/** The architecture as it joins a design's identity. A transformer's attention share is always
+ * all of it, so it is left out and every identity admitted before stage 3 is unchanged. */
+export function architectureIdentity(architecture: StudioArchitectureSpec): Partial<StudioArchitectureSpec> {
+  if (architecture.backbone !== 'transformer') return architecture;
+  const { attentionShareBps: _share, ...rest } = architecture;
+  return rest;
+}
+/** Research the backbone, the network shape and the 1M window need (other context and caution
+ * research come from their tiers). */
 export function studioArchitectureResearchIds(architecture: StudioArchitectureSpec): string[] {
-  return [...new Set([layerStep(architecture.layers)?.researchId, headStep(architecture.heads)?.researchId].filter((id): id is string => !!id))].sort();
+  return [...new Set([backboneDefinition(architecture.backbone)?.researchId, layerStep(architecture.layers)?.researchId, headStep(architecture.heads)?.researchId,
+    contextStep(architecture.contextK)?.researchId].filter((id): id is string => !!id))].sort();
+}
+/** What the backbone fixes on the model at admission: its training limit, memory per account,
+ * response time, confident-error change and the window products read. */
+export function studioArchitectureReceipt(spec: Pick<ModelDesignSpec, 'architecture'>, effects: StudioEffects): StudioArchitectureReceipt {
+  const definition = backboneDefinition(spec.architecture.backbone) ?? backboneDefinition('transformer')!;
+  return { weeklyTrainingCapCUw: definition.weeklyTrainingCapCUw, sessionMemoryBps: definition.stateSessionMemoryBps, responseTimeBps: effects.latencyBps,
+    confidentErrorBps: backboneRow(spec.architecture).confidentErrorBps, contextK: spec.architecture.contextK,
+    contextFeatureBonusBps: spec.architecture.contextK >= CONTEXT_FEATURE_RULES.millionK ? CONTEXT_FEATURE_RULES.millionBonusBps : CONTEXT_FEATURE_RULES.bonusBps };
+}
+/** Behaviour with the backbone's confident-error multiplier applied (unchanged at 10000). */
+export function withBackboneConfidentErrors<T extends { confidentErrorBps: number }>(behavior: T, confidentErrorBps: number): T {
+  return confidentErrorBps === 10000 ? structuredClone(behavior) : { ...structuredClone(behavior), confidentErrorBps: Math.min(10000, mulDiv(behavior.confidentErrorBps, confidentErrorBps, 10000, 'nearest')) };
+}
+/** A design switched to another backbone: the attention share, heads and attention option follow it. */
+export function withBackbone<T extends ModelDesignSpec>(spec: T, backbone: StudioBackbone, attentionShareBps = defaultAttentionShare(backbone)): T {
+  const definition = backboneDefinition(backbone); if (!definition) return spec;
+  const next: T = { ...spec, architecture: { ...spec.architecture, backbone, attentionShareBps, ...(definition.usesAttention ? {} : { heads: 16 }) } };
+  if (!definition.usesAttention && next.customization && next.customization.attention !== 'standard') next.customization = { ...next.customization, attention: 'standard' };
+  if (!definition.allowsExperts && next.system?.kind === 'experts') delete next.system;
+  return next;
 }
 /** Multipliers the caution dial applies to the lineage's behaviour anchor. */
 export function cautionMultipliers(cautionBps: number): { confidentErrorBps: number; falseRefusalBps: number } {

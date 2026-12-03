@@ -8,7 +8,7 @@ import type { StudioReceipt } from '../contracts/training-studio';
 import type { AISystemMetrics, AISystemReceipt } from '../contracts/ai-systems';
 import { mulDiv } from '../core/math';
 import { customizationHardwareMatches, customizationShapeRejection, customizationUnavailableReason, getCustomizationResearchIds } from './model-customization';
-import { getStudioCustomizationEffects, getStudioEffects, isNeutralStudioArchitecture, legacyStudioFields, studioArchitectureProblem, studioArchitectureResearchIds } from './studio-architecture';
+import { backboneDefinition, getStudioCustomizationEffects, getStudioEffects, isNeutralStudioArchitecture, legacyStudioFields, studioArchitectureProblem, studioArchitectureReceipt, studioArchitectureResearchIds } from './studio-architecture';
 import { applyStageFinishing, buildStageReceipts, effectiveBudget, parentLossBps, stageKind, stageName, stagedFee, studioCurriculumProblem } from './studio-curriculum';
 import { branchFee, branchReceipt, branchRejection, studioRunMemory, studioRunReceipt, studioRunWork } from './studio-run';
 import { RED_TEAM_RULES, REPLAY_STAGE_RULES } from '../content/training-studio-curriculum';
@@ -40,7 +40,9 @@ export const DEFAULT_MODEL_DESIGN: ModelDesignSpec = {
  * backfill and by drafts a browser kept from an earlier version. */
 export function withStudioDefaults<T extends Omit<ModelDesignSpec, 'architecture' | 'curriculum' | 'character' | 'run'> & Partial<Pick<ModelDesignSpec, 'architecture' | 'curriculum' | 'character' | 'run'>>>(spec: T): T & ModelDesignSpec {
   const legacy = legacyStudioFields(spec.customization as ModelCustomization | undefined);
-  return { ...spec, architecture: spec.architecture ?? legacy.architecture, curriculum: spec.curriculum ?? structuredClone(DEFAULT_STUDIO_CURRICULUM),
+  // A draft kept from before stage 3 has no attention share: it is a transformer, which keeps all of it.
+  const architecture = spec.architecture ? { ...spec.architecture, attentionShareBps: spec.architecture.attentionShareBps ?? DEFAULT_STUDIO_ARCHITECTURE.attentionShareBps } : legacy.architecture;
+  return { ...spec, architecture, curriculum: spec.curriculum ?? structuredClone(DEFAULT_STUDIO_CURRICULUM),
     character: spec.character ?? legacy.character, run: { ...DEFAULT_STUDIO_RUN, ...(spec.run ?? {}) } };
 }
 const familyCeiling: Record<ModelFamily, number> = { edge: 6600, compact: 7600, medium: 8800, large: 9600, frontier: 9950 };
@@ -163,6 +165,10 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const effects = spec.customization || !isNeutralStudioArchitecture(spec.architecture, spec.customization) ? studioEffects : undefined;
   const effectiveBudgetCUw = effectiveBudget(spec.computeBudgetCUw, spec.curriculum.stages);
   const system = spec.system ? createAISystemReceipt(spec.system) : undefined;
+  // A backbone that keeps a compact state needs less memory per account for a stateful system.
+  const architectureReceipt = studioArchitectureReceipt(spec, studioEffects);
+  if (system?.spec.kind === 'stateful' && architectureReceipt.sessionMemoryBps !== 10000)
+    system.effects.sessionMemoryMU = mulDiv(system.effects.sessionMemoryMU, architectureReceipt.sessionMemoryBps, 10000, 'ceil');
   const systemEffects = system?.effects;
   const sparse = spec.sparsityBps / 10000;
   const researchBonus = researchFocus?.capacityBonusBps ?? modelResearchBonusBps(researchLevel);
@@ -220,7 +226,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const feeCents = runReceipt.branch ? branchFee(fullFeeCents, runReceipt.branch.feeShareBps) : fullFeeCents;
   const preparationStaff = spec.mode === 'foundation' ? Math.ceil(0.5 + sizeB / 8) * U : 0;
   const studio: StudioReceipt = { version: 1, effects: studioEffects, effectiveBudgetCUw,
-    stages: buildStageReceipts(spec.curriculum.stages, workCUw, finishing.stages), run: runReceipt, parentLossBps: parentLossBps(spec.curriculum.stages) };
+    stages: buildStageReceipts(spec.curriculum.stages, workCUw, finishing.stages), run: runReceipt, parentLossBps: parentLossBps(spec.curriculum.stages), architecture: architectureReceipt };
   const notes = [
     'Size, active parameters, compute and the relative data weights calculate the targets. Prepared evidence and data quality determine how much of that potential is earned.',
     'Training uses the entire chosen compute budget. Larger budgets have diminishing returns; a higher score is never awarded before the work finishes.',
@@ -239,6 +245,8 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   if (spec.run.workspace !== 'standard') notes.push(`${runWorkspace(spec.run.workspace).name}: training memory ×${(runReceipt.workspaceMemoryBps / 10000).toFixed(2)}, work ×${(runReceipt.workspaceWorkBps / 10000).toFixed(2)}. Scores do not change.`);
   if (spec.run.priority === 'rush') notes.push('Rush: this run goes ahead of evaluations, data preparation and other runs. Customers and deployments are still served first. One rushed run at a time.');
   if (runReceipt.branch) notes.push(`Branch from a ${100 - runReceipt.branch.remainingShareBps / 100}% checkpoint: the setup fee is ${runReceipt.branch.feeShareBps / 100}% of the full fee for this design.`);
+  const backbone = backboneDefinition(spec.architecture.backbone);
+  if (backbone && spec.architecture.backbone !== 'transformer') notes.push(`${backbone.name}${spec.architecture.backbone === 'hybrid' ? ` with ${spec.architecture.attentionShareBps / 100}% attention` : ''}: ${backbone.summary} Response time ×${(architectureReceipt.responseTimeBps / 10000).toFixed(2)}, confident errors ×${(architectureReceipt.confidentErrorBps / 10000).toFixed(2)}.${architectureReceipt.weeklyTrainingCapCUw ? ` A run trains at most ${architectureReceipt.weeklyTrainingCapCUw / U} CUw a week.` : ''} The backbone is fixed for every later version.`);
   if (sparse) notes.push('Sparsity lowers active compute at a small capability cost and extra memory overhead. Compatible fast fabric is still required.');
   if (system?.spec.kind === 'experts') notes.push(`${system.spec.activeExperts} of ${system.spec.experts} experts run per request, alongside the shared core. All expert weights stay resident; routing quality and load balancing affect useful specialist handoffs. Sparse-compatible fast fabric and at least 16 CU are required for training.`);
   if (system?.spec.kind === 'stateful') notes.push(`${system.spec.stateSlots} state slots cost ${(system.effects.sessionMemoryMU / U).toFixed(3)} extra MU per account. Retention tests follow 128 facts across a long interaction; trained document and long-context skills determine which facts survive.`);

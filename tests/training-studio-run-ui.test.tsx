@@ -79,7 +79,7 @@ test('the designer lists Enterprise documents and keeps the run layer in its own
   assert.match(html, /aria-label="Apply Enterprise documents build · \d research unlocks needed"/);
   assert.match(text(html), /Broad training 55% · Align 30% · Red-team 15%/, 'Assured guardian has its red-team stage');
   const enterprise = applyStudioTemplate(foundation(), STUDIO_TEMPLATES.find(item => item.id === 'enterprise')!);
-  assert.deepEqual([enterprise.architecture.backbone, enterprise.family, enterprise.run], ['transformer', 'medium', run({ checkpoints: 'stage-ends' })]);
+  assert.deepEqual([enterprise.architecture.backbone, enterprise.family, enterprise.run], ['hybrid', 'medium', run({ checkpoints: 'stage-ends' })]);
   // The run choices sit in the Budget tab beside the budget, in their own view (the Run view select is shown with that tab).
   assert.match(html, /<legend class="visually-hidden">Run choices<\/legend>/);
   assert.match(text(html), /Balanced profile · standard workspace/);

@@ -108,7 +108,9 @@ function labRequests(state: Readonly<GameState>, content: GameContent): WorkRequ
       requests.push({ id: 'teacher-work:' + run.id, companyId: run.companyId, taskId: run.id, category: 'serving', normalizedWorkCUw: run.plan.teacher.requiredWork - (run.teacherWorkCompleted ?? 0), memoryMU: run.plan.teacher.residentMU, priority: 30, poolId: 'auto', ...modelExecutionHints(teacher) });
       continue;
     }
-    const work = run.requiredWork - run.completedWork + overheadRemaining(run);
+    // A recurrent run cannot spread across a large pool: its stored weekly cap limits each week's grant.
+    const remaining = run.requiredWork - run.completedWork + overheadRemaining(run), cap = run.plan?.modelDesign?.studio.architecture?.weeklyTrainingCapCUw ?? null;
+    const work = cap === null ? remaining : Math.min(remaining, cap);
     // A rushed custom run keeps the priority it was admitted with; serving (0) and deployments (10) still come first.
     requests.push({ id: workId(run.id), companyId: run.companyId, taskId: run.id, category: 'development', normalizedWorkCUw: work, memoryMU: work ? run.requiredMemory : 0, priority: run.plan?.modelDesign?.studio.run.requestPriority ?? 40, poolId: 'auto',
       ...modelExecutionHints({ ...state.slices.models.versions[run.baseModelId], architecture: run.plan?.architecture ?? state.slices.models.versions[run.baseModelId].architecture, family: run.plan?.family ?? state.slices.models.versions[run.baseModelId].family }, 'training'), ...trainingSupervision(state, run, work, content) });

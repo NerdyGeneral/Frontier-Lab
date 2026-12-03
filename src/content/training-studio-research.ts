@@ -2,9 +2,14 @@ import type { ResearchDefinition } from '../contracts/types';
 
 const U = 1_000_000_000;
 
-/* Training studio research of stages 1 and 2 (docs/MODEL_AND_AI_DESIGN.md section 7, research table).
+/* Training studio research of stages 1 to 3 (docs/MODEL_AND_AI_DESIGN.md section 7, research table).
  * Research unlocks a choice in future paid designs; it never changes an existing model. */
-export const STUDIO_RESEARCH_IDS = ['T1', 'T6', 'T9', 'T10'] as const;
+export const STUDIO_RESEARCH_IDS = ['T1', 'T6', 'T9', 'T10', 'T2', 'T3', 'T4', 'T15'] as const;
+/** Research that also needs a measured result on one of the company's own models (never cash alone). */
+export const STUDIO_RESEARCH_EVIDENCE: Readonly<Record<string, { suiteId: string; domain: 'longContext' | 'reasoning'; minimumBps: number; message: string }>> = {
+  T2: { suiteId: 'advanced-capabilities-1', domain: 'longContext', minimumBps: 4000,
+    message: 'Test one of your models with a paid Advanced capabilities report showing long context 40 or more before researching State-space backbones.' },
+};
 export const STUDIO_RESEARCH: ResearchDefinition[] = [
   { id: 'T1', name: 'Staged training', requires: ['R3', 'R5'], feeCents: 400_000, role: 'ml', staffWeeks: 3, workCUw: 8 * U, implemented: true,
     description: 'Split a custom run into stages: broad training, then Specialise to push one skill or Align to finish reliability and response style. Each stage can end in a saved checkpoint.' },
@@ -14,4 +19,12 @@ export const STUDIO_RESEARCH: ResearchDefinition[] = [
     description: 'Add a Replay stage when improving a model: it rehearses old skills so a new focus wears them down less, and learns more slowly. Needs a paid Expanded capabilities report on the starting model.' },
   { id: 'T10', name: 'Red-team stages', requires: ['R1A', 'R5'], feeCents: 800_000, role: 'research', staffWeeks: 4, workCUw: 12 * U, implemented: true,
     description: 'Add a Red-team stage to a custom run: attack the model during training and teach it from what breaks. Fewer unsafe answers, a few more unnecessary refusals. Needs a paid policy boundary report on one of your models and 100 policy contrast pairs.' },
+  { id: 'T2', name: 'State-space backbones', requires: ['M2', 'A5'], feeCents: 700_000, role: 'research', staffWeeks: 5, workCUw: 14 * U, implemented: true,
+    description: 'Build foundations that keep a running summary of what they read instead of looking back at every word: 22% cheaper to train, 28% cheaper to serve, long windows at half cost, weaker at exact recall. Needs a paid Advanced capabilities report with long context 40 or more.' },
+  { id: 'T3', name: 'Recurrent backbones', requires: ['T2', 'A6'], feeCents: 500_000, role: 'ml', staffWeeks: 4, workCUw: 10 * U, implemented: true,
+    description: 'Build the smallest and cheapest models to serve: they read one step at a time with a small memory. Weaker at code, documents and reasoning, and a run cannot train faster than 16 CUw a week.' },
+  { id: 'T4', name: 'Hybrid backbones', requires: ['T2', 'M3'], feeCents: 900_000, role: 'research', staffWeeks: 5, workCUw: 16 * U, implemented: true,
+    description: 'Mix transformer and state-space layers and choose how much attention to keep. 25% attention is enough to keep exact recall; less is cheaper. The setup fee is 15% higher.' },
+  { id: 'T15', name: 'Million-token context', requires: ['M5', 'A6'], feeCents: 700_000, role: 'ml', staffWeeks: 5, workCUw: 14 * U, implemented: true,
+    description: 'A 1M-token context window for new foundations. State-space and recurrent backbones pay half its cost; Extended context products earn a larger long-context bonus from it.' },
 ];

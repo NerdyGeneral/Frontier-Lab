@@ -1,7 +1,7 @@
 import { emptySessionHistory, SESSION_MEMORY_PER_TOKEN, SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality } from './consumer-sessions';
 import { BATCH_COMMANDS, validateBatchCommand, quoteBatchCommand, applyBatchCommand, commitBatch, batchRequests, advanceBatch, resolveBatch, settleBatch } from './batch-inference';
 import { ASSURANCE_COMMANDS, validateAssuranceCommand, quoteAssuranceCommand, applyAssuranceCommand, assuranceCommit, assuranceTermBoundary, assuranceRequests, advanceAssurance, resolveAssurance, settleAssurance } from './assured-api';
-import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel } from './product-models';
+import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel, extendedContextRejection } from './product-models';
 export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentForProduct, behaviorMeter } from './product-models';
 import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
@@ -206,12 +206,15 @@ export function createProductsModule(content: GameContent): DomainModule {
         if (!eligibleModel(state, p.modelId, command.companyId, kind)) return { code: 'NOT_READY', message: kind === 'developer-api' ? 'The API needs an evaluated coding score of 50 and reliability of 80.' : kind === 'business-docs' ? 'Business Documents requires R6 Retrieval Systems and evaluated documents 55 / reliability 90.' : 'Basic Chat needs an evaluated conversation score of 45 and reliability of 65.' };
         const model = state.slices.models.versions[p.modelId];
         if (!inheritedModelRights(state, model.id, content).hosted) return { code: 'NOT_READY', message: 'The training evidence does not permit hosted commercial use.' };
+        const contextReason = (p.kind === 'deploy_product' ? p.features : offer?.features)?.extendedContext ? extendedContextRejection(model) : undefined; if (contextReason) return { code: 'NOT_READY', message: contextReason };
         if (!getCompatibleComputePools(state, command.companyId, modelExecutionHints(model), content).some(pool => pool.memoryMU >= model.residentMU)) return { code: 'MISSING_MEMORY', message: 'Provide an inference-compatible connected pool large enough to host this model. Sparse models also require fast fabric.' };
       } else if (p.kind === 'set_product_terms' || p.kind === 'set_product_paused' || p.kind === 'set_product_features') {
         const offer = state.slices.products.offers[p.productId];
         if (!offer || offer.companyId !== command.companyId) return { code: 'INVALID_COMMAND', message: 'Choose a product belonging to this company.' };
         if (p.kind === 'set_product_terms' && termsError(p.priceCents, p.allowance, offer.kind)) return { code: 'INVALID_COMMAND', message: 'Choose a supported price and request allowance.' };
         if (p.kind === 'set_product_features' && featureError(p.features)) return { code: 'INVALID_COMMAND', message: 'All three product feature flags must be explicit.' };
+        const contextReason = p.kind === 'set_product_features' && p.features.extendedContext && !offer.features?.extendedContext ? extendedContextRejection(state.slices.models.versions[state.slices.products.deployments[offer.deploymentId]?.modelId ?? '']) : undefined;
+        if (contextReason) return { code: 'NOT_READY', message: contextReason };
         if (p.kind === 'set_product_paused' && (typeof p.paused !== 'boolean' || offer.status === 'deploying')) return { code: 'NOT_READY', message: 'Finish deployment before changing service status.' };
       } else return { code: 'INVALID_COMMAND', message: 'This is not a product action.' };
     },

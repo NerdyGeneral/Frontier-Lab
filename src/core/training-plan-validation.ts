@@ -98,6 +98,13 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
   bps(studio.run.targetBonusBps, 'Profile target bonus'); count(studio.run.requestPriority, 'Work request priority'); check(studio.run.requestPriority <= 100, 'Work request priority is outside its bounds.');
   check(studio.run.branch === null || (typeof studio.run.branch === 'object' && !Array.isArray(studio.run.branch)), 'Training studio branch record is invalid.');
   bps(studio.parentLossBps, 'Adaptation loss share');
+  // The backbone's stored limits: a positive weekly cap or none, bounded multipliers, and the window products read.
+  const architecture = studio.architecture; record(architecture, 'Training studio backbone record');
+  check(architecture.weeklyTrainingCapCUw === null || (Number.isSafeInteger(architecture.weeklyTrainingCapCUw) && architecture.weeklyTrainingCapCUw > 0), 'Training studio weekly cap is invalid.');
+  for (const value of [architecture.sessionMemoryBps, architecture.responseTimeBps, architecture.confidentErrorBps, architecture.contextFeatureBonusBps]) {
+    checkedInteger(value); check(value > 0 && value <= 100000, 'Training studio backbone value is outside its bounds.');
+  }
+  check(architecture.contextK === null || (Number.isSafeInteger(architecture.contextK) && architecture.contextK > 0 && architecture.contextK <= 1_000_000), 'Training studio context window is invalid.');
   check(studio.effectiveBudgetCUw > 0 && studio.effectiveBudgetCUw <= mulDiv(run.requiredWork, 10000, Math.max(1, mulDiv(studio.run.profileWorkBps, studio.run.workspaceWorkBps, 10000)), 'ceil'),
     'Effective training budget exceeds the run\'s work.');
   check(Array.isArray(studio.stages) && studio.stages.length >= 1 && studio.stages.length <= 4, 'Training stage table is invalid.');

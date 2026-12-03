@@ -4,6 +4,7 @@ import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
 import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import type { ResearchProject, ResearchSlice, ResearchViewItem } from '../contracts/wave2-lab';
 import { CONTENT } from '../content/catalog';
+import { STUDIO_RESEARCH_EVIDENCE } from '../content/training-studio-research';
 import { IMPLEMENTED_RESEARCH_IDS } from '../content/wave2-lab';
 import { checkedAdd, formatUnits, mulDiv, toUnits } from '../core/math';
 import { SYSTEM_APPLICATION_COMMANDS, advanceSystemRollouts, applyResearchAssistance, applySystemApplication, commitSystemRollouts, quoteSystemApplication, researchAssistantRequests, resolveSystemRollouts, systemApplicationRequests, validateSystemApplication } from './applied-research';
@@ -39,6 +40,9 @@ export function researchEvidenceGate(state: Readonly<GameState>, companyId: stri
   if (researchId === 'S5' && !Object.values(state.slices.compute.facilities).some(site => site.companyId === companyId && site.status === 'active')) return 'Finish opening a site you own before researching facility specialization.';
   if (researchId === 'S6' && !Object.values(state.slices.compute.hardwareSales ?? {}).some(sale => sale.companyId === companyId && sale.shippedWeek !== null && sale.shippedWeek <= state.week)) return 'Ship a verified accelerator order to a buyer before researching second-generation silicon.';
   if (researchId === 'R16' && getServingHistoryWeeks(state, companyId) < 8) return 'Use your GPUs to serve customers for eight weeks before researching chip feasibility.';
+  const studio = STUDIO_RESEARCH_EVIDENCE[researchId];
+  if (studio && !Object.values(state.slices.models.reports).some(report => report.companyId === companyId && !report.scenarioStart && report.week <= state.week
+    && report.suiteId === studio.suiteId && (report.advancedCapabilities?.[studio.domain] ?? 0) >= studio.minimumBps)) return studio.message;
   return null;
 }
 function aliases(research: ResearchSlice, playerCompanyId: string): void {

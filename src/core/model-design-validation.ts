@@ -4,6 +4,7 @@ import type { ModelDesignSpec } from '../contracts/model-design';
 import type { TrainingPlan } from '../contracts/wave2-lab';
 import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
 import { modelDesignShapeRejection } from '../modules/model-design';
+import { withBackboneConfidentErrors } from '../modules/studio-architecture';
 import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
 import { canonicalEqual } from './canonical';
@@ -42,7 +43,9 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
   check(run.evidence.companyId === run.companyId && same(run.evidence.sourceIds, plan!.corpus.sourceIds) && run.evidence.readyUnits === plan!.corpus.distinctUnits
     && run.evidence.rawUnits === plan!.corpus.distinctUnits && same(run.evidence.rights, plan!.corpus.rights), 'Custom training changed its paid evidence.');
   const root = rootModel(state, base);
-  check(same(plan!.behaviorAnchor, root.behavior ?? BASE_BEHAVIOR) && same(plan!.behaviorTarget, foundation ? BASE_BEHAVIOR : base.behavior ?? BASE_BEHAVIOR),
+  // A new foundation starts from the untrained behavior with its saved backbone's confident errors.
+  check(same(plan!.behaviorAnchor, root.behavior ?? BASE_BEHAVIOR) && same(plan!.behaviorTarget, foundation
+    ? withBackboneConfidentErrors(BASE_BEHAVIOR, plan!.modelDesign!.studio.architecture.confidentErrorBps) : base.behavior ?? BASE_BEHAVIOR),
     'Custom training changed its behavior anchor.');
   if (!foundation) {
     check(same(plan!.foundationAnchor, base.foundationAnchor ?? root.capabilityBps), 'Custom training compounded a previous gain into its saved anchor.');
@@ -107,6 +110,9 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
   // and 100%, carry a bounded overhead.
   check(plan.checkpoints.every((point, index) => point.overheadWork <= U && (point.overheadWork === 0 || (staged && index > 0 && point.atBps < 10000)
     || (every10 && point.atBps !== 5000 && point.atBps !== 10000))), 'Custom training checkpoint overhead is outside its schedule.');
+  // The backbone record names the window the design saved, when it names one.
+  const architecture = plan.modelDesign!.studio.architecture;
+  check(architecture.contextK === null || architecture.contextK === spec.architecture.contextK, 'Custom training context window differs from its saved design.');
   // Run layer: the work is the budget times the saved profile and workspace multipliers; a balanced
   // profile has no target bonus or variance; a rushed run is still granted after serving and deployments.
   check(run.requiredWork === mulDiv(mulDiv(spec.computeBudgetCUw, runReceipt.profileWorkBps, 10000, 'ceil'), runReceipt.workspaceWorkBps, 10000, 'ceil'),
