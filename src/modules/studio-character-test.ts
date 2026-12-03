@@ -8,6 +8,7 @@ import { completedEvaluationRun, paidPolicyCapabilityBaseline } from './policy-h
 import { characterAuditTerms, characterProfileForModel, characterRangeBps, deriveCharacterProfile } from './studio-character';
 import { getRevealedStudioQuirk, getTrueCharacterProfile } from './studio-quirks';
 import { branchSource } from './studio-run';
+import { studioModelCharacterWorkSource } from './studio-model-lineage';
 
 export const CHARACTER_TEST_BASELINE_MESSAGE = 'Run a paid capability test on this exact model first.';
 
@@ -33,13 +34,13 @@ export function createCharacterTestAdmission(state: Readonly<GameState>, model: 
   if (suite === PROBE_SUITE.id) return { ...anchor, kind: 'probe', protocol: suite, narrowedRangeBps: PROBE_SUITE.narrowedRangeBps,
     revealChanceBps: PROBE_SUITE.revealBaseBps - mulDiv(truth.opacity, PROBE_SUITE.opacityPenaltyBps, 10000) };
   const trueStats = Object.fromEntries(MEASURED_STATS.map(stat => [stat, truth[stat]])) as CharacterCaseCounts;
-  const version = state.slices.models.versions[model.runtimeVariant?.sourceModelId ?? model.id];
+  const version = studioModelCharacterWorkSource(state, model.id);
   const run = version?.trainingRunId ? state.slices.models.trainingRuns[version.trainingRunId] : undefined;
-  const point = branchSource(state, version?.id ?? model.id);
+  const point = version && branchSource(state, version.id);
   const completedWork = point ? mulDiv(point.run.requiredWork, point.atBps, 10000, 'ceil') : undefined;
   return { ...anchor, kind: 'character-audit', protocol: suite, evidenceKey: characterTestEvidenceKey(model.companyId, suite),
     casesByStat: { ...CHARACTER_AUDIT_SUITE.casesByStat }, trueStats,
-    derivation: characterAuditTerms(model, run?.plan?.inheritedCharter ? { stages: [] } : { completedWork }) };
+    derivation: characterAuditTerms(model, !version || run?.plan?.inheritedCharter ? { stages: [] } : { completedWork }) };
 }
 
 export function characterAuditCounts(cases: readonly EvaluationCase[], counts: CharacterCaseCounts): CharacterCaseCounts {

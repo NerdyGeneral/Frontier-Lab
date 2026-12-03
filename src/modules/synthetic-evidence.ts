@@ -9,6 +9,7 @@ import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
 import { inheritedModelRights, modelWorkBps } from './model-runtime';
 import { trainingTeacherForModel } from './training-teacher-work';
+import { studioModelExperimentParentIds } from './studio-model-lineage';
 
 export const SYNTHETIC_DOMAINS: readonly CapabilityDomain[] = ['conversation', 'documents', 'coding', 'tools'];
 export function syntheticSourceIds(packet: DataPacket | undefined): string[] { return [...new Set(packet?.sourceIds ?? [])].sort(); }
@@ -35,7 +36,10 @@ export function syntheticModelAncestry(state: Readonly<GameState>, modelId: stri
     const model = state.slices.models.versions[id]; if (!model) return;
     if (model.parentModelId) visit(model.parentModelId);
     if (model.runtimeVariant) visit(model.runtimeVariant.sourceModelId);
+    for (const sourceId of studioModelExperimentParentIds(state, model)) visit(sourceId);
     const run = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
+    const transfer = run?.plan?.modelDesign?.studio.transfer;
+    if (transfer) visit(transfer.sourceModelId);
     const teacher = trainingTeacherForModel(run, model.id);
     if (teacher) visit(teacher.modelId);
     if (run?.plan?.synthetic) visit(run.plan.synthetic.teacherModelId);

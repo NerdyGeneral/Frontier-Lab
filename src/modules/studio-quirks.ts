@@ -1,7 +1,7 @@
 import { NEUTRAL_QUIRK_EFFECTS, QUIRK_RULES, QUIRKS } from '../content/training-studio-quirks';
 import { PROFILE_TERMS } from '../content/training-studio-character';
-import type { DesignDomain } from '../contracts/model-design';
-import type { StudioQuirkReceipt, StudioQuirkReveal } from '../contracts/studio-quirks';
+import type { DesignDomain, ModelDesignReceipt } from '../contracts/model-design';
+import type { StudioQuirkId, StudioQuirkReceipt, StudioQuirkReveal } from '../contracts/studio-quirks';
 import type { DomainResult, GameState, ModelVersion, ModuleContext, TrainingRun } from '../contracts/types';
 import { mulDiv } from '../core/math';
 import { activeRoutingInstallation, resolveProductRouting } from './calibrated-routing';
@@ -26,8 +26,9 @@ export function getTrueCharacterProfile(model: ModelVersion): ReturnType<typeof 
   return { ...forecast, corrigibility: score(forecast.corrigibility + effects.corrigibilityDeltaBps), strategy: score(forecast.strategy + effects.strategyDeltaBps) };
 }
 
-export function inheritedStudioQuirk(run: TrainingRun, base: ModelVersion): ModelVersion['studioQuirk'] {
-  return run.plan?.kind === 'adaptation' ? structuredClone(base.studioQuirk) : null;
+export function inheritedStudioQuirk(run: TrainingRun, base: ModelVersion, state?: Readonly<GameState>): ModelVersion['studioQuirk'] {
+  const transfer = run.plan?.modelDesign?.studio.transfer;
+  return structuredClone((transfer ? state?.slices.models.versions[transfer.sourceModelId]?.studioQuirk : run.plan?.kind === 'adaptation' ? base.studioQuirk : null) ?? null);
 }
 
 export function applyStudioQuirk(model: ModelVersion, run: TrainingRun, ctx: Pick<ModuleContext, 'random'>): ModelVersion {
@@ -36,14 +37,22 @@ export function applyStudioQuirk(model: ModelVersion, run: TrainingRun, ctx: Pic
   const stages = design.spec.curriculum.stages;
   const adjustment = { reinforce: QUIRK_RULES.reinforceStageBps, compress: QUIRK_RULES.compressStageBps, 'red-team': QUIRK_RULES.redTeamStageBps } as const;
   const stageChance = stages.reduce((total, stage) => total + (adjustment[stage.kind as keyof typeof adjustment] ?? 0), 0);
-  const chanceBps = Math.max(0, Math.min(QUIRK_RULES.maxChanceBps, QUIRK_RULES.baseChanceBps + stageChance
+  const chanceBps = design.studio.experimental?.some(use => !use.proven) ? QUIRK_RULES.maxChanceBps : Math.max(0, Math.min(QUIRK_RULES.maxChanceBps, QUIRK_RULES.baseChanceBps + stageChance
     + (design.spec.run.profile === 'ambitious' ? QUIRK_RULES.ambitiousProfileBps : 0)));
+  return assignStudioQuirk(model, weightedQuirkSkills(design), chanceBps, ctx);
+}
+
+export function weightedQuirkSkills(design: ModelDesignReceipt): DesignDomain[] {
+  return (Object.keys(design.spec.dataMix) as DesignDomain[]).sort().filter(domain => design.spec.dataMix[domain] > 0);
+}
+
+export function assignStudioQuirk(model: ModelVersion, skills: readonly DesignDomain[], chanceBps: number, ctx: Pick<ModuleContext, 'random'>, removed?: StudioQuirkId): ModelVersion {
   const fingerprint = model.identityFingerprint;
   if (ctx.random.draw('quirk:' + fingerprint) * 10000 >= chanceBps) return model;
-  const choice = ctx.random.draw('quirk-kind:' + fingerprint) * QUIRKS.reduce((total, item) => total + item.weight, 0);
+  const options = removed ? QUIRKS.filter(item => item.id !== removed) : QUIRKS;
+  const choice = ctx.random.draw('quirk-kind:' + fingerprint) * options.reduce((total, item) => total + item.weight, 0);
   let upper = 0;
-  const definition = QUIRKS.find(item => (upper += item.weight) > choice)!;
-  const skills = (Object.keys(design.spec.dataMix) as DesignDomain[]).sort().filter(domain => design.spec.dataMix[domain] > 0);
+  const definition = options.find(item => (upper += item.weight) > choice)!;
   const skill = definition.id === 'hidden-talent' ? skills[Math.floor(ctx.random.draw('quirk-skill:' + fingerprint) * skills.length)] ?? null : null;
   const customerDiscovery = definition.revealedBy.includes('customers')
     ? { minimumExchanges: QUIRK_RULES.customerDiscoveryMinExchanges, chanceBps: QUIRK_RULES.customerDiscoveryChanceBps } : null;
