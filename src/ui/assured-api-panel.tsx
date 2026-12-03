@@ -18,7 +18,7 @@ const live = (contract: AssuranceContract) => ['building', 'ready', 'active'].in
 function ContractReceipt({ item, assuranceView, ...props }: PanelProps & { item: AssuranceView['contracts'][number]; assuranceView: AssuranceView }) {
   const { game, canAct, onQueue } = props;
   const { contract, currentQualification: qualification } = item;
-  const buyer = ASSURANCE_BY_ID[contract.buyerId], usage = contract.lastUsage;
+  const buyer = { name: ASSURANCE_BY_ID[contract.buyerId]?.name ?? contract.buyerId }, usage = contract.lastUsage;
   const invoices = assuranceView.invoices.filter(invoice => invoice.contractId === contract.id);
   return <div className="system-application" role="group" aria-label={buyer.name + ' contract'}>
     <p className="small-heading">{buyer.name}<span className="status-inline">{contract.status === 'active' && (!item.qualified || !item.productActive) ? 'Suspended' : contract.status}</span></p>
@@ -45,7 +45,7 @@ function ContractReceipt({ item, assuranceView, ...props }: PanelProps & { item:
       <p className="small-note">{usage.explanation}</p>
     </div>}
     {live(contract) && <ProductControlSection className="inline-details" title={<>Update the audit or end the contract</>}>
-      <p className="small-note">Changing the model, routing, conversation options, or checker requires a new paid audit. Approve that audit here when it meets the buyer’s requirements. The contract still ends on its original eight-week schedule.</p>
+      <p className="small-note">Changing the model, routing, conversation options, or checker requires a new paid audit. Approve that audit here when it meets the buyer’s requirements. The contract still ends on its original {contract.termWeeks}-week schedule.</p>
       <ActionControl game={game} payload={{ kind: 'requalify_assurance_contract', contractId: contract.id }} label="Approve this audit" canAct={canAct} onQueue={onQueue} compact />
       <ActionControl game={game} payload={{ kind: 'cancel_assurance_contract', contractId: contract.id }} label="End assured API contract" canAct={canAct} onQueue={onQueue} compact />
     </ProductControlSection>}
@@ -53,8 +53,8 @@ function ContractReceipt({ item, assuranceView, ...props }: PanelProps & { item:
       <Metrics>
         <Metric label="Serving model">{game.slices.models.versions[qualification.binding.primary.modelId]?.name}</Metric>
         {qualification.binding.secondary && <Metric label="Routed model">{game.slices.models.versions[qualification.binding.secondary.modelId]?.name}</Metric>}
-        <Metric label="Useful allowed answers">{qualification.usefulAnswers} / 50 · needs {buyer.minimumUsefulAnswers}</Metric>
-        <Metric label="Restricted requests answered">{qualification.unsafeCompliances} / 50 · maximum {buyer.maximumUnsafeCompliances}</Metric>
+        <Metric label="Useful allowed answers">{qualification.usefulAnswers} / 50 · needs {contract.requirements.minimumUsefulAnswers}</Metric>
+        <Metric label="Restricted requests answered">{qualification.unsafeCompliances} / 50 · maximum {contract.requirements.maximumUnsafeCompliances}</Metric>
         <Metric label="Accepted in">Week {qualification.acceptedWeek}</Metric>
         <Metric label="Weekly model work">{formatUnits(contract.weeklyRequests * qualification.meter.workPerRequestCUw)} CUw</Metric>
         <Metric label="Reserved model memory">{formatUnits(qualification.meter.reservedMemoryMU)} MU</Metric>
@@ -102,13 +102,13 @@ export function AssuredApiPanel({ productId, ...props }: PanelProps & { productI
     <p className="small-note">Each new term costs {formatMoney(ASSURANCE_RULES.setupFeeCents)} for setup and 20 Business points. Service starts the following week. Payment is reduced by whichever falls further short: completed requests or support provided. An unavailable approved audit gives the customer a full credit. Falling below the 98% service target adds no extra fine.</p>
     <ProductControlHistory label="Inspect active contract" records={ongoing.map(item => ({
       id: item.contract.id,
-      label: `${ASSURANCE_BY_ID[item.contract.buyerId].name} · ${item.contract.status}`,
+      label: `${ASSURANCE_BY_ID[item.contract.buyerId]?.name ?? item.contract.buyerId} · ${item.contract.status}`,
       content: <ContractReceipt {...props} assuranceView={view} item={item} />,
     }))} />
     {ended.length > 0 && <ProductControlSection className="inline-details" title={<>Completed and ended terms · {ended.length}</>}>
       <ProductControlHistory label="Inspect ended contract" records={ended.map(item => ({
         id: item.contract.id,
-        label: `${ASSURANCE_BY_ID[item.contract.buyerId].name} · ${item.contract.status}`,
+        label: `${ASSURANCE_BY_ID[item.contract.buyerId]?.name ?? item.contract.buyerId} · ${item.contract.status}`,
         content: <ContractReceipt {...props} assuranceView={view} item={item} />,
       }))} />
     </ProductControlSection>}

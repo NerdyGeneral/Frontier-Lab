@@ -44,11 +44,11 @@ export function CustomerBriefsPanel(props: PanelProps) {
     const def = CUSTOMER_BRIEFS[brief.id], target = briefTargetText(game, brief.id, brief), next = deliveryLink(brief, props);
     return <article className="project-row campaign-route" aria-label="Active customer brief">
       <div className="project-heading"><strong>{def.title}</strong><span>Due Week {brief.deadlineWeek}</span></div>
-      <p>{def.client} · {formatMoney(def.feeCents)} on delivery</p>
+      <p>{def.client} · {formatMoney(brief.feeCents)} on delivery</p>
       <p className="small-note">{def.terms}</p>
       {target && <p className="small-note">{target}</p>}
-      {def.qualifyingWeeks > 1 && <><strong>{brief.qualifyingWeeks} / {def.qualifyingWeeks} consecutive weeks</strong>
-        <progress value={brief.qualifyingWeeks} max={def.qualifyingWeeks} aria-label="Consecutive qualifying weeks" /></>}
+      {brief.requiredWeeks > 1 && <><strong>{brief.qualifyingWeeks} / {brief.requiredWeeks} consecutive weeks</strong>
+        <progress value={brief.qualifyingWeeks} max={brief.requiredWeeks} aria-label="Consecutive qualifying weeks" /></>}
       <p role="status">{brief.feedback}</p>
       <p className="guide-actions"><a href={next.href}>{next.label}</a>{brief.id === 'lean-service' && <a href="#business-commitments">Check client renewal</a>}</p>
     </article>;
@@ -87,7 +87,7 @@ export function CustomerBriefsPanel(props: PanelProps) {
       {view === 'active' && <section><h3>Campaign commission</h3>{active ? activeCard(active) : <p className="small-note">No active campaign commission. Choose one under Available work.</p>}</section>}
       {view === 'history' && <section><h3>Campaign delivery history · {closed.length}</h3>{!closed.length && <p className="small-note">No completed or expired campaign commissions yet.</p>}<ul className="campaign-criteria">
         {closed.slice(shownHistoryPage * 6, shownHistoryPage * 6 + 6).map(brief => <li key={brief.id}><strong>{CUSTOMER_BRIEFS[brief.id].title}</strong>{' · Week ' + brief.finishedWeek + ' · '}
-          {brief.status === 'completed' ? formatMoney(CUSTOMER_BRIEFS[brief.id].feeCents) + ' received' : 'Expired · no fee earned'}<p className="small-note">{brief.feedback}</p></li>)}
+          {brief.status === 'completed' ? formatMoney(brief.feeCents) + ' received' : 'Expired · no fee earned'}<p className="small-note">{brief.feedback}</p></li>)}
       </ul><WorkspacePager label="Campaign deliveries" page={shownHistoryPage} count={closed.length} onChange={setHistoryPage} /></section>}
     </div>)}
   </Section>;
