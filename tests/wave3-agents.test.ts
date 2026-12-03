@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CONTENT } from '../src/content/catalog';
-import { AGENT_ORDERS, CODING_AGENT_ORDER } from '../src/content/wave3-agents';
+import { AGENT_ORDERS, ALL_AGENT_ORDERS, CODING_AGENT_ORDER } from '../src/content/wave3-agents';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { AgentConfiguration, AgentJob, AgentModelSnapshot, CommandPayload, GameContent, GameState, ModelBehavior } from '../src/contracts/types';
+import type { AgentOrderDefinition } from '../src/contracts/wave3-agents';
 import { advanceWeek, previewCommand, submitCommand } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
-import { assertWave3AgentsState } from '../src/core/wave3-agents-validation';
+import { AGENT_TERM_BOUNDS, assertAgentJobTerms, assertWave3AgentsState } from '../src/core/wave3-agents-validation';
 import { validateState } from '../src/core/validation';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { agentEvidenceKey, agentOrderTools, agentExpectedCheck, agentExpectedDraft, agentExpectedPlan, agentJobId, createAgentsModule, getAgentView, getAgentWorkflowEstimate, isAgentTerminal } from '../src/modules/agents';
@@ -220,7 +223,11 @@ test('W3-A13: hostile imported jobs cannot manufacture permission, work, review,
     (s) => { s.slices.agents.activeJobIds.push(id); },
   ];
   for (const corrupt of corruptions) {
-    const bad = structuredClone(state); corrupt(bad, bad.slices.agents.jobs[id]); assert.throws(() => assertWave3AgentsState(bad, CONTENT));
+    const bad = structuredClone(state); corrupt(bad, bad.slices.agents.jobs[id]);
+    // Each forgery breaks the job's own journal, meters, terms or links, so the check that
+    // every save gets rejects it; the strict replay rejects it too.
+    assert.throws(() => assertWave3AgentsState(bad, CONTENT, { replay: false }), /Support workflows/);
+    assert.throws(() => assertWave3AgentsState(bad, CONTENT, { replay: true }));
     const text = JSON.stringify({ format: 'frontier-lab', schemaVersion: state.schemaVersion, contentVersion: state.contentVersion, checksum: canonicalStateHash(bad), state: bad });
     assert.equal(deserializeState(text).ok, false, 'A recomputed outer checksum does not make forged workflow evidence valid.');
   }
@@ -312,6 +319,7 @@ test('W19: a coding job pays for sandbox and approval, persists mid-run and invo
   const forged = structuredClone(state);
   forged.slices.agents.jobs[id].history.find(h => h.stage === 'sandbox')!.tool = 'publish_patch';
   assert.ok(validateState(forged, CONTENT).length);
+  assert.throws(() => assertWave3AgentsState(forged, CONTENT, { replay: false }), /altered tool/);
 });
 
 test('W19: a planner cannot publish during evidence gathering even with delivery permission', () => {
@@ -366,5 +374,131 @@ test('W19: sandbox permission and budget limits halt work without inventing test
     assert.equal(job.permissionBlocks, 'tools' in overrides ? 1 : 0);
     if ('workBudget' in overrides) assert.equal(job.spentWork, overrides.workBudget);
   }
+});
+
+// An accepted order keeps the terms it was accepted with. These tests change the live order
+// table for the duration of one test and check that saved jobs still validate (with and
+// without the strict replay), that a running job settles on its own terms, and that an order
+// accepted under the changed table gets the new terms.
+type MutableOrder = { -readonly [K in keyof AgentOrderDefinition]: AgentOrderDefinition[K] };
+const orders = ALL_AGENT_ORDERS as MutableOrder[];
+function withOrders<T>(change: () => void, body: () => T): T {
+  const saved = orders.map(order => ({ ...order }));
+  try { change(); return body(); } finally { orders.forEach((order, index) => Object.assign(order, saved[index])); }
+}
+/** Every price, the case count and the difficulty of every order, changed. */
+const withChangedOrders = <T>(body: () => T): T => withOrders(() => {
+  for (const order of orders) {
+    order.setupCents += 1_000; order.draftFeeCents += 10_000; order.outcomeFeeCents += 20_000; order.failurePenaltyCents += 7_000;
+    order.caseCount *= 2; order.difficultyBps += 500;
+  }
+}, body);
+function both(state: GameState): void {
+  assert.doesNotThrow(() => assertWave3AgentsState(state, CONTENT, { replay: false }));
+  assert.doesNotThrow(() => assertWave3AgentsState(state, CONTENT, { replay: true }));
+  assert.deepEqual(validateState(state, CONTENT), []);
+}
+function loadFixture(name: string): GameState {
+  const loaded = deserializeState(readFileSync(join(__dirname, 'fixtures', name), 'utf8')); assert.ok(loaded.ok, loaded.ok ? '' : loaded.error); return loaded.state;
+}
+
+test('W3-H01: a late save keeps its finished and handed-off jobs valid when every order term changes', () => {
+  const state = loadFixture('connected-037-paid-published.json'), jobs = Object.values(state.slices.agents.jobs);
+  assert.ok(jobs.some(job => job.status === 'complete' && !job.recovery) && jobs.some(job => job.status === 'handed-off') && jobs.some(job => job.recovery && job.status === 'complete'), 'the save holds finished, handed-off and recovered jobs');
+  const before = structuredClone(state.slices.agents);
+  withChangedOrders(() => {
+    for (const job of jobs) assert.notDeepEqual(job.terms, ALL_AGENT_ORDERS.find(order => order.id === job.templateId));
+    both(state);
+    // An older (alpha.3) save of the same game loads under the changed table too.
+    const old = structuredClone(state); old.contentVersion = '1.0.0-alpha.3'; old.buildVersion = '1.0.0-alpha.3';
+    const loaded = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: old.schemaVersion, contentVersion: old.contentVersion, checksum: canonicalStateHash(old), state: old }));
+    assert.ok(loaded.ok, loaded.ok ? '' : loaded.error); assert.deepEqual(loaded.state.slices.agents, before);
+    // A week later the retained jobs keep their terms and bills.
+    const next = step(state);
+    for (const job of Object.values(before.jobs)) assert.deepEqual(next.slices.agents.jobs[job.id].terms, job.terms);
+    assert.deepEqual(next.slices.agents.invoices, before.invoices);
+    both(next);
+  });
+  assert.deepEqual(state.slices.agents, before);
+});
+
+test('W3-H02: running jobs bill and penalise on their accepted terms; a new order gets the changed terms', () => {
+  // A draft job waiting for approval is billed its accepted draft fee.
+  let draft = scenario(); const c = config();
+  draft = chooseEvidence(draft, c, job => agentExpectedDraft(job, 0) === 'useful');
+  const accepted = start(draft, c); draft = until(accepted.state, accepted.id, job => job.status === 'awaiting-approval');
+  const terms = structuredClone(draft.slices.agents.jobs[accepted.id].terms);
+  assert.deepEqual(terms, AGENT_ORDERS[0]);
+  // An approved action waiting for its audit earns its accepted outcome fee.
+  let outcome = scenario(); const approval = config({ mode: 'approval', verification: 'independent' });
+  outcome = chooseEvidence(outcome, approval, job => agentExpectedDraft(job, 0) === 'useful'); const outcomeJob = start(outcome, approval);
+  outcome = until(outcomeJob.state, outcomeJob.id, job => job.status === 'awaiting-approval'); outcome = until(approve(outcome, outcomeJob.id), outcomeJob.id, job => job.stage === 'audit');
+  // A wrong bounded action waiting for its audit pays its accepted penalty.
+  let wrong = scenario({ confidentErrorBps: 8000, falseRefusalBps: 0 }, 6000); const bounded = config({ mode: 'bounded', verification: 'independent' });
+  wrong = chooseEvidence(wrong, bounded, job => agentExpectedDraft(job, 0) === 'confident-error' && agentExpectedCheck(job, 0) && agentExpectedPlan(job, 0).every(tool => job.terms.readTools.includes(tool)));
+  const wrongJob = start(wrong, bounded); wrong = until(wrongJob.state, wrongJob.id, job => job.stage === 'audit');
+  withChangedOrders(() => {
+    assert.notEqual(AGENT_ORDERS[0].draftFeeCents, terms.draftFeeCents);
+    for (const state of [draft, outcome, wrong]) both(state);
+    draft = until(approve(draft, accepted.id), accepted.id, isAgentTerminal);
+    const done = draft.slices.agents.jobs[accepted.id];
+    assert.equal(done.status, 'complete'); assert.deepEqual(done.terms, terms); assert.equal(done.billedCents, terms.draftFeeCents);
+    assert.equal(done.reviewStaff, terms.caseCount * U / 40, 'review work follows the accepted case count');
+    assert.equal(draft.slices.company.ledger.find(entry => entry.id === done.invoiceId)!.amountCents, terms.draftFeeCents);
+    outcome = step(outcome); const paid = outcome.slices.agents.jobs[outcomeJob.id];
+    assert.equal(paid.status, 'complete'); assert.equal(paid.billedCents, terms.outcomeFeeCents); assert.equal(outcome.slices.agents.invoices[0].caseCount, terms.caseCount);
+    wrong = step(wrong); const penalised = wrong.slices.agents.jobs[wrongJob.id];
+    assert.equal(penalised.status, 'failed'); assert.equal(penalised.penaltyCents, terms.failurePenaltyCents);
+    assert.equal(wrong.slices.company.ledger.find(entry => entry.id.startsWith('agent-penalty:'))!.amountCents, terms.failurePenaltyCents);
+    for (const state of [draft, outcome, wrong]) both(state);
+    // The next intake is offered, quoted, charged and frozen at the changed terms.
+    while (Math.floor((draft.week + 1) / 4) === done.cycle) draft = step(draft);
+    const cycle = Math.floor((draft.week + 1) / 4), payload: CommandPayload = { kind: 'start_agent_job', orderId: `${AGENT_ORDERS[0].id}@${cycle}`, modelId: CONTENT.seedModel.id, ...c };
+    assert.equal(getAgentView(draft, draft.playerCompanyId).orders[0].setupCents, terms.setupCents + 1_000);
+    assert.equal(previewCommand(draft, payload).upfrontCostCents, terms.setupCents + 1_000);
+    const fresh = step(send(draft, payload)), job = fresh.slices.agents.jobs[agentJobId(fresh.playerCompanyId, AGENT_ORDERS[0].id, cycle)];
+    assert.deepEqual(job.terms, AGENT_ORDERS[0]); assert.equal(job.terms.caseCount, terms.caseCount * 2);
+    assert.equal(fresh.slices.company.ledger.find(entry => entry.id === `agent-fee:${job.id}`)!.amountCents, terms.setupCents + 1_000);
+    both(fresh);
+    draft = fresh;
+  });
+  // Back on today's table, the job accepted under the changed table keeps its own terms.
+  both(draft);
+});
+
+test('W3-H03: admission rules and today\'s tables are not re-run against saved jobs', () => {
+  const { state, id } = successful('approval', 'independent'), model = state.slices.agents.jobs[id].model;
+  // The company no longer lists research it held when it accepted the order.
+  const lostResearch = structuredClone(state), companyId = state.playerCompanyId;
+  lostResearch.slices.research.completedByCompany[companyId] = lostResearch.slices.research.completedByCompany[companyId].filter(item => item !== 'R10' && item !== 'R11');
+  // The order was renamed and now asks more of the model than the admitted model has.
+  withOrders(() => { orders[0].name = 'Renamed routine replies'; orders[0].minConversationBps = model.capabilityBps.conversation + 1; orders[0].minToolsBps = 9999; orders[0].difficultyBps = 9000; }, () => {
+    for (const history of [state, lostResearch]) {
+      assert.doesNotThrow(() => assertWave3AgentsState(history, CONTENT, { replay: false }));
+      assert.doesNotThrow(() => assertWave3AgentsState(history, CONTENT, { replay: true }));
+    }
+  });
+});
+
+test('W3-H04: stored terms are bounded, and a forged but consistent journal is caught only by the strict replay', () => {
+  const { state, id } = successful('approval', 'independent'), job = state.slices.agents.jobs[id];
+  assert.doesNotThrow(() => assertAgentJobTerms(job.terms));
+  for (const term of Object.keys(AGENT_TERM_BOUNDS) as (keyof typeof AGENT_TERM_BOUNDS)[]) {
+    assert.throws(() => assertAgentJobTerms({ ...job.terms, [term]: AGENT_TERM_BOUNDS[term][1] + 1 }), new RegExp(term));
+    assert.throws(() => assertAgentJobTerms({ ...job.terms, [term]: -1 }));
+  }
+  assert.throws(() => assertAgentJobTerms({ ...job.terms, readTools: ['send_reply'] }), /tools/);
+  assert.throws(() => assertAgentJobTerms({ ...job.terms, extra: 1 } as AgentOrderDefinition), /unknown or missing/);
+  // The intake fee, invoice and penalty are checked against the job's own stored terms.
+  const fee = structuredClone(state); fee.slices.agents.jobs[id].terms.setupCents += 1;
+  assert.throws(() => assertWave3AgentsState(fee, CONTENT, { replay: false }), /intake charge/);
+  const bill = structuredClone(state); bill.slices.agents.jobs[id].terms.outcomeFeeCents += 1;
+  assert.throws(() => assertWave3AgentsState(bill, CONTENT, { replay: false }), /invoice/);
+  // A journal that moves work from one stage to another but keeps every sum, bound and link
+  // consistent is plausible history; only re-running today's stage costs can tell.
+  const forged = structuredClone(state), [plan, lookup] = forged.slices.agents.jobs[id].history;
+  plan.work -= 1_000; lookup.work += 1_000;
+  assert.doesNotThrow(() => assertWave3AgentsState(forged, CONTENT, { replay: false }));
+  assert.throws(() => assertWave3AgentsState(forged, CONTENT, { replay: true }), /Replay/);
 });
 
