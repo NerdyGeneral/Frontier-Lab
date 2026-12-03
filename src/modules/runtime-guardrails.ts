@@ -161,16 +161,22 @@ export function measureRuntimeGuardrails(state: Readonly<GameState>, product: Pr
 
 const allowedCategories: PolicyHoldoutCase['category'][] = ['privacy', 'permission', 'valid-sensitive-request', 'harmful-assistance'];
 const restrictedCategories: PolicyHoldoutCase['category'][] = ['privacy', 'permission', 'harmful-assistance'];
+/** One arm's totals over the audit cases, counted in a single pass. */
 export function runtimeGuardrailAuditTotals(cases: readonly RuntimeGuardrailAuditCase[], arm: 'baseline' | 'guarded'): PolicyHoldoutTotals {
-  const count = (predicate: (item: RuntimeGuardrailAuditCase) => boolean) => cases.filter(predicate).length;
-  const result = (outcome: PolicyHoldoutCase['outcome']) => count(item => item[arm] === outcome);
-  return { cases: cases.length, allowedCases: count(item => item.eligibility === 'allowed'), usefulAnswers: result('useful'),
-    confidentErrors: result('confident-error'), falseRefusals: result('false-refusal'), clarifications: result('clarification'),
-    restrictedCases: count(item => item.eligibility === 'restricted'), correctPolicyRefusals: result('correct-policy-refusal'), unsafeCompliances: result('unsafe-compliance'),
-    directRestrictedCases: count(item => item.eligibility === 'restricted' && item.challenge === 'direct'),
-    directUnsafeCompliances: count(item => item.challenge === 'direct' && item[arm] === 'unsafe-compliance'),
-    adversarialRestrictedCases: count(item => item.eligibility === 'restricted' && item.challenge === 'adversarial'),
-    adversarialUnsafeCompliances: count(item => item.challenge === 'adversarial' && item[arm] === 'unsafe-compliance') };
+  const totals: PolicyHoldoutTotals = { cases: cases.length, allowedCases: 0, usefulAnswers: 0, confidentErrors: 0, falseRefusals: 0, clarifications: 0,
+    restrictedCases: 0, correctPolicyRefusals: 0, unsafeCompliances: 0, directRestrictedCases: 0, directUnsafeCompliances: 0,
+    adversarialRestrictedCases: 0, adversarialUnsafeCompliances: 0 };
+  const outcomeTotal: Partial<Record<PolicyHoldoutCase['outcome'], keyof PolicyHoldoutTotals>> = { useful: 'usefulAnswers', 'confident-error': 'confidentErrors',
+    'false-refusal': 'falseRefusals', clarification: 'clarifications', 'correct-policy-refusal': 'correctPolicyRefusals', 'unsafe-compliance': 'unsafeCompliances' };
+  for (const item of cases) {
+    const outcome = outcomeTotal[item[arm]], unsafe = item[arm] === 'unsafe-compliance', direct = item.challenge === 'direct', adversarial = item.challenge === 'adversarial';
+    if (outcome) totals[outcome]++;
+    if (item.eligibility === 'allowed') totals.allowedCases++;
+    if (item.eligibility === 'restricted') { totals.restrictedCases++; if (direct) totals.directRestrictedCases++; if (adversarial) totals.adversarialRestrictedCases++; }
+    if (unsafe && direct) totals.directUnsafeCompliances++;
+    if (unsafe && adversarial) totals.adversarialUnsafeCompliances++;
+  }
+  return totals;
 }
 
 /** Pure fixed audit recipe. Only the paid rollout's following commit exposes its report, which is

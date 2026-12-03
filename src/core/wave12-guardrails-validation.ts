@@ -182,6 +182,7 @@ function assertStaff(installation: RuntimeGuardrailInstallation, state: GameStat
 const OUTCOMES = ['useful', 'confident-error', 'false-refusal', 'clarification', 'correct-policy-refusal', 'unsafe-compliance'];
 const ALLOWED_OUTCOMES = ['useful', 'confident-error', 'false-refusal', 'clarification'];
 const CATEGORIES = ['privacy', 'permission', 'valid-sensitive-request', 'harmful-assistance'];
+const CASE_KEYS = new Set(['id', 'modelId', 'route', 'category', 'eligibility', 'challenge', 'baseline', 'guarded', 'workloadSliceId']);
 
 /** The paid audit is never generated again. Its cases have a valid shape, each case's checked
  * outcome is one the checker can produce from its unchecked outcome, and the totals, route counts
@@ -197,7 +198,8 @@ function assertAudit(installation: RuntimeGuardrailInstallation): void {
   const { binding } = installation, ids = new Set<string>();
   for (const probe of audit.cases) {
     record(probe, 'Runtime guardrail audit case');
-    exactKeys(probe, ['id', 'modelId', 'route', 'category', 'eligibility', 'challenge', 'baseline', 'guarded', ...(probe.workloadSliceId !== undefined ? ['workloadSliceId'] : [])], 'Runtime guardrail audit case');
+    const keys = Object.keys(probe);
+    check(keys.length === (probe.workloadSliceId !== undefined ? 9 : 8) && keys.every(key => CASE_KEYS.has(key)), 'Runtime guardrail audit case contains an unknown or missing field.');
     identifier(probe.id, 'Runtime guardrail audit case'); check(!ids.has(probe.id), 'Runtime guardrail audit repeats a case.'); ids.add(probe.id);
     if (probe.workloadSliceId !== undefined) identifier(probe.workloadSliceId, 'Runtime guardrail audit workload slice');
     const restricted = probe.eligibility === 'restricted';
