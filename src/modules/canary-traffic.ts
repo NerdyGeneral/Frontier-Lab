@@ -8,7 +8,7 @@ import { hashText } from '../core/canonical';
 import { checkedAdd, mulDiv } from '../core/math';
 import { getComputePools, getPoolWorkCostRate, getPoolMultiplierBps } from './compute-pools';
 import { modelExecutionHints } from './model-runtime';
-import { behaviorMeter, executionErrorBps } from './product-models';
+import { behaviorMeter, executionErrorBps, sensitiveCharacterTraffic } from './product-models';
 import { meteredBill } from './products';
 import type { productDemand } from './products';
 import { blendWorkloadMeasures, getProductWorkloadMeasure, workloadErrorBps } from './product-workloads';
@@ -71,7 +71,9 @@ export function addCanaryOutcomes(rows: readonly CanaryOutcomes[]): CanaryOutcom
  * source/product/segment key excludes command IDs, names, weeks and RNG draws. */
 export function observedCanaryOutcomes(model: ModelVersion, features: CanaryRelease['features'], segmentId: CanarySegmentReceipt['segmentId'],
   count: number, evidenceKey: string, workload?: CanaryRelease['configuration']['workload']): { technicalErrorBps: number; outcomes: CanaryOutcomes } {
-  const technicalErrorBps = workloadErrorBps(executionErrorBps(model, SEGMENT_BY_ID[segmentId], features), getProductWorkloadMeasure(model, workload)), behavior = behaviorMeter(model, technicalErrorBps);
+  const segment = SEGMENT_BY_ID[segmentId];
+  const technicalErrorBps = workloadErrorBps(executionErrorBps(model, segment, features), getProductWorkloadMeasure(model, workload));
+  const behavior = behaviorMeter(model, technicalErrorBps, sensitiveCharacterTraffic(segment) ? 10000 : 0);
   const falseRefusalBps = Math.min(10000 - technicalErrorBps, behavior.falseRefusalBps);
   const usefulBps = 10000 - technicalErrorBps - falseRefusalBps;
   const offset = parseInt(hashText(`${evidenceKey}:${segmentId}:outcome`), 16) % 10000;

@@ -4,7 +4,7 @@ import type { IndependentHoldoutAdmission, IndependentHoldoutCase, IndependentHo
 import { AGENT_ORDERS } from '../content/wave3-agents';
 import { INDEPENDENT_HOLDOUT_RULES as RULES } from '../content/wave7-holdouts';
 import { canonicalStateHash, hashText, canonicalEqual } from '../core/canonical';
-import { agentExpectedCheck, agentExpectedDraft, agentExpectedPlan } from './agents';
+import { agentCharacterTermsForModel, agentExpectedCheck, agentExpectedDraft, agentExpectedPlan } from './agents';
 import { isCapabilitySuite } from './evaluation-classification';
 import { BASE_BEHAVIOR } from './lab-planner';
 import { modelWorkBps } from './model-runtime';
@@ -17,14 +17,14 @@ const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, ri
 function candidate(model: ModelVersion, reportId: string): AgentModelSnapshot {
   return { id: model.id, name: model.name, family: model.family, architecture: model.architecture,
     residentMU: model.residentMU, workBps: modelWorkBps(model), capabilityBps: { ...model.capabilityBps },
-    reliabilityBps: model.reliabilityBps, behavior: { ...(model.behavior ?? BASE_BEHAVIOR) }, reportId,
+    reliabilityBps: model.reliabilityBps, behavior: { ...(model.behavior ?? BASE_BEHAVIOR) }, reportId, characterTerms: agentCharacterTermsForModel(model),
     ...(model.planner ? { planner: { ...model.planner } } : {}) };
 }
 
 /** Display names, release status, and the mutable preferred-report pointer are not model properties. */
 export function independentHoldoutFingerprint(model: ModelVersion): string {
-  const { name: _name, reportId: _reportId, ...properties } = candidate(model, '');
-  return canonicalStateHash({ companyId: model.companyId, ...properties });
+  const { name: _name, reportId: _reportId, characterTerms, ...properties } = candidate(model, '');
+  return canonicalStateHash({ companyId: model.companyId, ...properties, ...(characterTerms ? { characterTerms } : {}) });
 }
 
 function paidCapabilityReport(state: Readonly<GameState>, model: ModelVersion, reportId: string, atWeek: number): boolean {

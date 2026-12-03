@@ -15,7 +15,8 @@ import { routingSecondaryShareBps } from './product-strategy';
 import { aiSystemSessionMemory } from './ai-systems';
 import { activeRoutingInstallation, CALIBRATED_ROUTING_RESEARCH, createCalibratedRoutingBinding, installedRoutingMode, previewCalibratedRouting, resolveProductRouting, routingWorkloadContext } from './calibrated-routing';
 import { bindCalibratedService } from './calibrated-service';
-import { behaviorMeter, executionErrorBps, segmentForProduct } from './product-models';
+import { behaviorMeter, bindRoutedCharacterBehavior, executionErrorBps, hasSensitiveCharacterBehavior, segmentForProduct, sensitiveCharacterTraffic } from './product-models';
+import { effectiveStudioSkill } from './studio-quirks';
 import { operationsSuspended } from '../core/cash-crisis';
 
 const U = 1_000_000_000;
@@ -35,21 +36,29 @@ export function routedModel(state: Readonly<GameState>, product: ProductOffer, b
   const routing = activeEfficiency(state, product.id, 'routing');
   if (!routing?.secondaryModelId) return base;
   const resolution = resolveProductRouting(state, product);
-  if (resolution.measurements && resolution.primaryMeasurements) return bindCalibratedService({ ...base }, resolution.measurements, resolution.primaryMeasurements);
-  if (resolution.mode === 'calibrated') return base;
   const secondary = state.slices.models.versions[routing.secondaryModelId], easy = resolution.secondaryShareBps;
+  if (resolution.measurements && resolution.primaryMeasurements) {
+    const model = bindCalibratedService({ ...base }, resolution.measurements, resolution.primaryMeasurements);
+    return secondary ? bindRoutedCharacterBehavior(model, base, secondary, easy) : model;
+  }
+  if (resolution.mode === 'calibrated') return base;
   if (!secondary) return base;
   const mix = (primary: number, alternate: number) => mulDiv(primary, 10000 - easy, 10000) + mulDiv(alternate, easy, 10000);
   const firstBehavior = base.behavior ?? BASE_BEHAVIOR, secondBehavior = secondary.behavior ?? BASE_BEHAVIOR;
-  const primaryAdvanced = advancedScores(base), secondaryAdvanced = advancedScores(secondary);
-  const service = { ...base, capabilityBps: Object.fromEntries(Object.entries(base.capabilityBps).map(([domain, score]) => [domain, mix(score, secondary.capabilityBps[domain as keyof ModelVersion['capabilityBps']])])) as ModelVersion['capabilityBps'],
+  const advanced = (model: ModelVersion) => model.advancedCapabilities ? {
+    reasoning: effectiveStudioSkill(model, 'reasoning'), longContext: effectiveStudioSkill(model, 'longContext'), multimodal: effectiveStudioSkill(model, 'multimodal'),
+  } : advancedScores(model);
+  const primaryAdvanced = advanced(base), secondaryAdvanced = advanced(secondary);
+  const domains = Object.keys(base.capabilityBps) as (keyof ModelVersion['capabilityBps'])[];
+  const service = { ...base, studioQuirk: null,
+    capabilityBps: Object.fromEntries(domains.map(domain => [domain, mix(effectiveStudioSkill(base, domain), effectiveStudioSkill(secondary, domain))])) as ModelVersion['capabilityBps'],
     ...((routing.routingProtocol === 2 || product.strategy) && (base.advancedCapabilities || secondary.advancedCapabilities) ? { advancedCapabilities: {
       reasoning: mix(primaryAdvanced.reasoning, secondaryAdvanced.reasoning),
       longContext: mix(primaryAdvanced.longContext, secondaryAdvanced.longContext),
       multimodal: mix(primaryAdvanced.multimodal, secondaryAdvanced.multimodal),
     } } : {}),
     reliabilityBps: mix(base.reliabilityBps, secondary.reliabilityBps), behavior: { confidentErrorBps: mix(firstBehavior.confidentErrorBps, secondBehavior.confidentErrorBps), falseRefusalBps: mix(firstBehavior.falseRefusalBps, secondBehavior.falseRefusalBps) } };
-  return service;
+  return bindRoutedCharacterBehavior(service, base, secondary, easy);
 }
 export function efficiencyCacheKey(state: Readonly<GameState>, product: ProductOffer): string {
   const modelId = state.slices.products.deployments[product.deploymentId]?.modelId, routing = activeEfficiency(state, product.id, 'routing');
@@ -80,6 +89,7 @@ export function getProductEfficiencyView(state: Readonly<GameState>, productId: 
   const tenants = [...state.slices.markets.cohorts, ...state.slices.markets.trials].filter(cohort => cohort.productId === productId).reduce((sum, cohort) => sum + cohort.count, 0);
   const routingActive = !!activeEfficiency(state, productId, 'routing'), cacheActive = !!activeEfficiency(state, productId, 'prefix-cache'), warm = cacheWarm(state, product);
   const routingResolution = resolveProductRouting(state, product), share = routingResolution.secondaryShareBps;
+  const segment = segmentForProduct(product.kind)[0], sensitiveShare = sensitiveCharacterTraffic(segment) ? 10000 : 0;
   const routingSummary = routingResolution.mode === 'calibrated' ? routingResolution.status === 'fallback'
     ? `Primary-model fallback: ${routingResolution.fallbackReason} Both models stay resident and router overhead remains.`
     : `${share / 100}% of the authored workload uses the secondary model, selected by exact paid slice evidence. Both models stay resident. ${routingResolution.unmetFloorShareBps ? `${routingResolution.unmetFloorShareBps / 100}% of the workload remains below the requested routing score even on its selected model. ` : ''}The floor admits secondary routes; it does not guarantee the primary model meets that score.`
@@ -87,14 +97,15 @@ export function getProductEfficiencyView(state: Readonly<GameState>, productId: 
   return { routing: efficiencyInstall(state, productId, 'routing'), prefixCache: efficiencyInstall(state, productId, 'prefix-cache'), routingActive, cacheActive, cacheWarm: warm,
     additionalMemoryMU: productEfficiencyMemory(state, product, tenants) + productRoutingStateMemory(state, product, tenants), easyShareBps: share, cachedInputShareBps: warm ? PREFIX_CACHE.reusedInputShareBps : 0,
     effectiveScores: model.capabilityBps, effectiveReliabilityBps: model.reliabilityBps,
-    effectiveBehavior: routingResolution.measurements ? behaviorMeter(model, executionErrorBps(model, segmentForProduct(product.kind)[0], product.features)) : model.behavior ?? { ...BASE_BEHAVIOR },
+    effectiveBehavior: routingResolution.measurements ? behaviorMeter(model, executionErrorBps(model, segment, product.features), sensitiveShare)
+      : sensitiveShare && hasSensitiveCharacterBehavior(model) ? behaviorMeter(model, 10000, sensitiveShare) : model.behavior ?? { ...BASE_BEHAVIOR },
     routingResolution, summary: [routingSummary, cacheActive ? warm ? 'Warm tenant-scoped prefixes reduce work for the eligible reused half of input. Output, internal reasoning and token bills retain their ordinary rates.' : 'The cache is empty or invalidated. Real service must warm it before a later week can use cached input.' : 'No prefix cache is active.'].join(' ') };
 }
 function modelEligibleForProduct(state: Readonly<GameState>, model: ModelVersion, product: ProductOffer): boolean {
   if (model.companyId !== product.companyId || !hasCapabilityEvaluation(state, model.id) || policyReleaseRejection(state, model.id)) return false;
-  return product.kind === 'developer-api' ? model.capabilityBps.coding >= 5000 && model.reliabilityBps >= 8000
-    : product.kind === 'business-docs' ? model.capabilityBps.documents >= 5500 && model.reliabilityBps >= 9000
-      : model.capabilityBps.conversation >= 4500 && model.reliabilityBps >= 6500;
+  return product.kind === 'developer-api' ? effectiveStudioSkill(model, 'coding') >= 5000 && model.reliabilityBps >= 8000
+    : product.kind === 'business-docs' ? effectiveStudioSkill(model, 'documents') >= 5500 && model.reliabilityBps >= 9000
+      : effectiveStudioSkill(model, 'conversation') >= 4500 && model.reliabilityBps >= 6500;
 }
 export function validateProductEfficiency(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const p = command.payload;

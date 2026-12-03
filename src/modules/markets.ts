@@ -4,7 +4,9 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
 import { checkedAdd, mulDiv } from '../core/math';
 import { getAvailableRoleCapacity, getWorkforce } from './workforce';
-import { executionErrorBps, productDemand, requestMeter, segmentForProduct, standardServingRequests, taskScore } from './products';
+import { executionErrorBps, productBehaviorMeter, productDemand, requestMeter, segmentForProduct, standardServingRequests, taskScore } from './products';
+import { hasSensitiveCharacterBehavior, sensitiveCharacterTraffic } from './product-models';
+import { effectiveStudioSkill } from './studio-quirks';
 import { planRivals } from './rivals';
 import { createComputeModule } from './compute';
 import { BASE_BEHAVIOR } from './lab-planner';
@@ -36,9 +38,12 @@ function billFit(product: ProductOffer, price: number, segment: SegmentDefinitio
 }
 export function offerEligible(state: Readonly<GameState>, product: ProductOffer, segment: SegmentDefinition, content: GameContent): boolean {
   if (product.retiredWeek !== undefined || product.status !== 'active' || operationsSuspended(state, product.companyId) || !segmentForProduct(product.kind).some(s => s.id === segment.id)) return false;
-  const d = productDemand(state, product, content, state.week), s = d.model.capabilityBps;
+  const d = productDemand(state, product, content, state.week);
   const bonus = (d.features.deepReasoning ? 1000 : 0) + (d.features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? 500 : 0) + (segment.market === 'business' ? d.documentBonusBps : 0);
-  if (s.conversation + bonus < segment.minConversationBps || s.documents + bonus < segment.minDocumentsBps || s.coding + bonus < segment.minCodingBps || d.model.reliabilityBps < segment.minReliabilityBps) return false;
+  if (effectiveStudioSkill(d.model, 'conversation') + bonus < segment.minConversationBps
+    || effectiveStudioSkill(d.model, 'documents') + bonus < segment.minDocumentsBps
+    || effectiveStudioSkill(d.model, 'coding') + bonus < segment.minCodingBps
+    || d.model.reliabilityBps < segment.minReliabilityBps) return false;
   if (segment.market === 'consumer' && (d.workload ? d.segments.find(row => row.segmentId === segment.id)!.errorBps : executionErrorBps(d.model, segment, d.features)) > workloadErrorToleranceBps(segment, product.workload)) return false;
   if (segment.market === 'business') return (state.slices.research.completedByCompany[product.companyId] ?? []).some(id => id === 'R6' || id === 'R12') && getWorkforce(state, product.companyId, state.week).capacity.commercial >= RESOURCE_SCALE / 4 && (state.slices.products.lastUsage[product.id]?.fulfillmentBps ?? 10000) >= 9800;
   return true;
@@ -154,6 +159,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
           }
           market.trials = remainingTrials;
           const retained: CustomerCohort[] = market.cohorts.filter(c => c.productId !== p.id || c.activeWeek > ctx.week);
+          const scopedBehavior = !u.canary && hasSensitiveCharacterBehavior(d.model);
           for (const segment of segmentForProduct(p.kind)) {
             const cohorts = market.cohorts.filter(c => c.productId === p.id && c.activeWeek <= ctx.week && (c.segmentId ?? 'regular') === segment.id);
             const accounts = cohorts.reduce((n, c) => n + c.count, 0), c = carry(market, p.companyId, segment.id);
@@ -161,8 +167,9 @@ export function createMarketsModule(content: GameContent): DomainModule {
             const tolerance = workloadErrorToleranceBps(segment, p.workload);
             const excess = clamp((sessionRow?.errorBps ?? executionErrorBps(d.model, segment, d.features, d.documentBonusBps)) - tolerance);
             const overprice = clamp(mulDiv(d.contract.weeklyPriceCents, 10000, segment.referencePriceCents) - 10000);
-            const confidentExcess = Math.max(0, (u.behavior?.confidentErrorBps ?? Math.min(u.errorBps, BASE_BEHAVIOR.confidentErrorBps)) - Math.floor(tolerance / 2));
-            const refusalExcess = Math.max(0, (u.behavior?.falseRefusalBps ?? BASE_BEHAVIOR.falseRefusalBps) - 500);
+            const behavior = scopedBehavior ? productBehaviorMeter(d.model, u.errorBps, u.evidence, u.guardrail, sensitiveCharacterTraffic(segment) ? 10000 : 0) : u.behavior;
+            const confidentExcess = Math.max(0, (behavior?.confidentErrorBps ?? Math.min(u.errorBps, BASE_BEHAVIOR.confidentErrorBps)) - Math.floor(tolerance / 2));
+            const refusalExcess = Math.max(0, (behavior?.falseRefusalBps ?? BASE_BEHAVIOR.falseRefusalBps) - 500);
             // Fictional retention rule: confident errors and needless refusals create distinct friction.
             const behaviorFriction = mulDiv(400, confidentExcess, 10000) + mulDiv(200, refusalExcess, 10000)
               + mulDiv(EVIDENCE_LINKS.maximumWithheldChurnBps, evidenceWithheldBps(u.evidence), 10000);
@@ -174,7 +181,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
                 const renewal = cohort.renewalWeek ?? (cohort.activeWeek + 12);
                 let count = cohort.count;
                 if (breachWeeks >= 2 || renewal <= ctx.week) {
-                  const good = d.model.capabilityBps.documents >= 5500 && d.model.reliabilityBps >= 9000 && d.contract.weeklyPriceCents <= mulDiv(segment.referencePriceCents, 12500, 10000) && (!u.workload || u.workload.fitBps >= 9500);
+                  const good = effectiveStudioSkill(d.model, 'documents') >= 5500 && d.model.reliabilityBps >= 9000 && d.contract.weeklyPriceCents <= mulDiv(segment.referencePriceCents, 12500, 10000) && (!u.workload || u.workload.fitBps >= 9500);
                   let competitivePressure = 0;
                   if (breachWeeks < 2) {
                     const own = shortlistWeight(state, market, p, segment, content);

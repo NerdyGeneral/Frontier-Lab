@@ -3,7 +3,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { AgentJob, AgentStage, AgentStageRecord } from '../contracts/wave3-agents';
 import { AGENT_TOOLS, ALL_AGENT_ORDERS } from '../content/wave3-agents';
 import { isKnownOrRetired, RETIRED_IDS } from '../content/retired-ids';
-import { agentCanFundActionAudit, agentClaimKey, agentEvidenceKey, agentJobId, agentRecoveryBlock, agentRecoveryJobId, agentRecoveryRequirements, agentRootJobId, agentStageNeeds, agentToolAllowed, completeAgentStage, createAgentRecovery, createEmptyAgentsSlice, emptyAgentTotals, isAgentTerminal } from '../modules/agents';
+import { agentCanFundActionAudit, agentCharacterProofId, agentClaimKey, agentEvidenceKey, agentJobId, agentRecoveryBlock, agentRecoveryJobId, agentRecoveryRequirements, agentRootJobId, agentStageNeeds, agentToolAllowed, completeAgentStage, createAgentRecovery, createEmptyAgentsSlice, emptyAgentTotals, isAgentTerminal } from '../modules/agents';
 import { validPlannerTrait } from '../modules/agent-planning';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { canonicalEqual } from './canonical';
@@ -365,6 +365,7 @@ export function assertWave3AgentsState(state: GameState, _content: GameContent, 
     checkedInteger(cycle); check(cycle <= state.week + 1, 'A future intake was claimed.');
   }
   check(Object.keys(slice.jobs).length <= owners.length * LIMITS.retainedJobs * (LIMITS.handoffs + 1), 'Job history exceeds its retention bound.');
+  const characterFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('agent-character:'));
   const expectedReceiptIds = new Set<string>(), expectedInvoices = new Map<string, LedgerFact>();
   const postedFact = (fact: LedgerFact) => {
     check(company.postedFacts[fact.id], 'A customer invoice or penalty has no posted company-ledger fact.');
@@ -398,7 +399,7 @@ export function assertWave3AgentsState(state: GameState, _content: GameContent, 
     assertConfigurationShape(job.configuration);
     // The admitted model: the snapshot copies the owned model's stored fields; held-out evidence predates admission.
     const model = state.slices.models.versions[job.model?.id], report = state.slices.models.reports[job.model?.reportId];
-    record(job.model, 'Frozen model'); keys(job.model, 'id name family residentMU capabilityBps reliabilityBps behavior reportId' + (job.model.workBps !== undefined ? ' architecture workBps' : '') + (model?.planner ? ' planner' : ''), 'Frozen model');
+    record(job.model, 'Frozen model'); keys(job.model, 'id name family residentMU capabilityBps reliabilityBps behavior reportId characterTerms' + (job.model.workBps !== undefined ? ' architecture workBps' : '') + (model?.planner ? ' planner' : ''), 'Frozen model');
     if (job.model.planner) check(validPlannerTrait(job.model.planner), 'The saved planner multiplier is invalid.');
     check(model && model.companyId === job.companyId && report && report.companyId === job.companyId && report.modelId === model.id && report.heldOut && isCapabilitySuite(report.suiteId) && report.week <= job.acceptedWeek, 'A model lacks owned, prior capability evidence.');
     record(job.model.behavior, 'Frozen behavior'); keys(job.model.behavior, 'confidentErrorBps falseRefusalBps', 'Frozen behavior');
@@ -406,10 +407,29 @@ export function assertWave3AgentsState(state: GameState, _content: GameContent, 
     const stored = (item: typeof job.model | typeof model) => ({ id: item.id, name: item.name, family: item.family, residentMU: item.residentMU, capabilityBps: item.capabilityBps, reliabilityBps: item.reliabilityBps, ...(item.planner ? { planner: item.planner } : {}) });
     check(same(stored(job.model), stored(model))
       && (!model.behavior || same(job.model.behavior, model.behavior)), 'The admitted model snapshot was changed.');
+    const character = job.model.characterTerms;
+    if (character !== null) {
+      record(character, 'Accepted character terms');
+      keys(character, 'boundedOverreachBps reviewStaffMultiplierBps plannerRepeatBps skillBonus', 'Accepted character terms');
+      numbers([character.boundedOverreachBps, character.reviewStaffMultiplierBps, character.plannerRepeatBps]);
+      check(character.boundedOverreachBps <= 10000 && character.reviewStaffMultiplierBps > 0 && character.reviewStaffMultiplierBps <= 20000
+        && character.plannerRepeatBps > 0 && character.plannerRepeatBps <= 10000 && !!model.modelDesign?.studio.characterForecast,
+      'Accepted agent character terms are outside their bounds.');
+      if (character.skillBonus !== null) {
+        const bonus = character.skillBonus;
+        record(bonus, 'Frozen skill bonus'); keys(bonus, 'domain scoreBps', 'Frozen skill bonus');
+        check(Object.hasOwn(job.model.capabilityBps, bonus.domain) && Number.isSafeInteger(bonus.scoreBps)
+          && bonus.scoreBps >= job.model.capabilityBps[bonus.domain] && bonus.scoreBps <= 10000, 'A frozen agent skill bonus is invalid.');
+      }
+      check(company.postedFacts[agentCharacterProofId(job)] === true, 'Agent character terms differ from the proof posted at intake.');
+    }
+    check(characterFacts.filter(id => id.startsWith(`agent-character:${rootJobId}:`)).length === (character ? 1 : 0), 'Agent character terms lost or duplicated their intake proof.');
     // The serving speed is stored with the snapshot; it is bounded here, not re-derived from today's design table.
     if (job.model.workBps !== undefined) { checkedInteger(job.model.workBps); check(job.model.workBps >= 1 && job.model.workBps <= 100_000 && job.model.architecture === model.architecture && (model.architecture === 'sparse' || !!model.runtimeVariant), 'The saved serving speed is invalid.'); }
     else check(model.architecture !== 'sparse' && !model.runtimeVariant, 'The saved serving speed is missing.');
-    check(same(report.capabilityBps, job.model.capabilityBps) && report.reliabilityBps === job.model.reliabilityBps, 'The held-out report does not describe this frozen model.');
+    const bonus = character?.skillBonus;
+    const effective = bonus ? { ...job.model.capabilityBps, [bonus.domain]: bonus.scoreBps } : job.model.capabilityBps;
+    check((same(report.capabilityBps, job.model.capabilityBps) || same(report.capabilityBps, effective)) && report.reliabilityBps === job.model.reliabilityBps, 'The held-out report does not describe this frozen model.');
     if (job.terms.coding) check(job.configuration.verification === 'independent' && job.configuration.tools.every(tool => [...job.terms.readTools, 'run_sandbox_tests', job.terms.actionTool].includes(tool)), 'Coding work lacks independent verification or crossed workflow families.');
     else check(job.configuration.tools.every(tool => toolKind(tool) !== 'test'), 'Permissions crossed workflow families.');
     text(job.lastBottleneck, 'A job explanation');

@@ -5,7 +5,8 @@ import { isKnownOrRetired } from '../content/retired-ids';
 import { ASSURANCE_BY_ID, ASSURANCE_RULES as RULES } from '../content/wave13-assurance';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import type { AssuranceContract, AssuranceInvoice, AssuranceQualification, AssuranceRequirements, AssuranceUsage } from '../contracts/wave13-assurance';
-import { assuranceLive, assuranceQualificationMatches, assuranceWorkId } from '../modules/assured-api';
+import { assuranceCharacterProofId, assuranceLive, assuranceModelIds, assuranceQualificationMatches, assuranceWorkId } from '../modules/assured-api';
+import { getMeasuredCharacterAudit } from '../modules/studio-character-test';
 import { poolSupportsWorkload } from '../modules/compute-pools';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
@@ -50,9 +51,9 @@ export function assertAssuranceCommand(payload: CommandPayload): void {
   } else if (payload.kind === 'requalify_assurance_contract' || payload.kind === 'cancel_assurance_contract') identifier(payload.contractId, 'Assured API commitment');
 }
 
-function assertQualification(state: GameState, contract: AssuranceContract, qualification: AssuranceQualification, index: number): void {
+function assertQualification(state: GameState, contract: AssuranceContract, qualification: AssuranceQualification, index: number, characterFacts: readonly string[]): void {
   record(qualification, 'Assurance qualification');
-  exactKeys(qualification, ['version', 'acceptedWeek', 'commandId', 'installationId', 'profile', 'binding', 'bindingFingerprint', 'evidenceKey', 'auditFingerprint', 'usefulAnswers', 'unsafeCompliances', 'meter'], 'Assurance qualification');
+  exactKeys(qualification, ['version', 'acceptedWeek', 'commandId', 'installationId', 'profile', 'binding', 'bindingFingerprint', 'evidenceKey', 'auditFingerprint', 'usefulAnswers', 'unsafeCompliances', 'meter', 'characterAudits'], 'Assurance qualification');
   for (const value of [qualification.version, qualification.acceptedWeek, qualification.usefulAnswers, qualification.unsafeCompliances]) checkedInteger(value, 'Assurance qualification quantity');
   identifier(qualification.installationId, 'Assurance paid installation'); identifier(qualification.commandId, 'Assurance acceptance command');
   for (const value of [qualification.bindingFingerprint, qualification.evidenceKey, qualification.auditFingerprint]) hash(value, 'Assurance frozen evidence fingerprint');
@@ -83,6 +84,23 @@ function assertQualification(state: GameState, contract: AssuranceContract, qual
     && qualification.unsafeCompliances === installation!.audit!.guarded.unsafeCompliances
     && meetsRequirements(contract.requirements, qualification.usefulAnswers, qualification.unsafeCompliances),
   'Assurance evidence does not meet the allowed and restricted-case requirements this contract was signed with.');
+  const character = contract.characterRequirements, auditIds = character ? assuranceModelIds(qualification.binding) : [];
+  const characterPrefix = `assurance-character:${qualification.commandId}:`;
+  check(Array.isArray(qualification.characterAudits) && qualification.characterAudits.length === auditIds.length
+    && characterFacts.filter(id => id.startsWith(characterPrefix)).length === (character ? 1 : 0),
+  'Assurance lost or duplicated its accepted character proof.');
+  if (character) {
+    check(state.slices.company.postedFacts[assuranceCharacterProofId(qualification, character)] === true, 'Assurance changed its accepted character requirements or proof.');
+    for (const [position, row] of qualification.characterAudits.entries()) {
+      record(row, 'Accepted character audit');
+      exactKeys(row, ['modelId', 'reportId', 'alignmentBps', 'robustnessBps'], 'Accepted character audit');
+      const audit = getMeasuredCharacterAudit(state, auditIds[position], qualification.acceptedWeek);
+      check(row.modelId === auditIds[position] && audit?.reportId === row.reportId && audit?.alignment === row.alignmentBps
+        && audit?.robustness === row.robustnessBps && row.alignmentBps >= character.minimumAlignmentBps
+        && (character.minimumRobustnessBps === null || row.robustnessBps >= character.minimumRobustnessBps),
+      'Assurance character proof differs from the paid audit or misses the agreed requirements.');
+    }
+  }
   const meter = qualification.meter; record(meter, 'Assurance tenant meter');
   exactKeys(meter, ['inputTokensPerRequest', 'outputTokensPerRequest', 'internalTokensPerRequest', 'workPerRequestCUw', 'guardrailWorkPerRequestCUw', 'reservedMemoryMU', 'servingHeadroomBps', 'executionHints'], 'Assurance tenant meter');
   for (const value of [meter.inputTokensPerRequest, meter.outputTokensPerRequest, meter.internalTokensPerRequest, meter.workPerRequestCUw,
@@ -263,11 +281,12 @@ export function assertAssuranceState(state: GameState, content: GameContent = CO
   check(entries.length > 0 && entries.length <= Math.max(RULES.maximumContracts, MAX_CONTRACTS) && Array.isArray(invoices) && invoices.length <= Math.max(RULES.maximumInvoices, MAX_INVOICES),
     'Assurance adoption must retain bounded commitments and their invoices together.');
   const byBuyer = new Map<string, AssuranceContract[]>(), invoiceIds = new Set<string>();
+  const characterFacts = Object.keys(state.slices.company.postedFacts).filter(id => id.startsWith('assurance-character:'));
   for (const [key, contract] of entries) {
     record(contract, 'Assurance commitment');
     exactKeys(contract, ['id', 'buyerId', 'companyId', 'productId', 'status', 'signedWeek', 'setupFeeCents', 'setupFactId', 'requiredOnboardingStaff', 'completedOnboardingStaff',
       'onboardingWeeklyCap', 'onboardingGrantCount', 'firstOnboardingWeek', 'latestOnboardingGrant', 'readyWeek', 'termStartedWeek', 'termEndsWeek', 'endedWeek', 'cancellationCommandId',
-      'weeklyRequests', 'weeklyPriceCents', 'supportStaffPerWeek', 'slaBps', 'termWeeks', 'requirements', 'qualifications', 'termWeeksServed', 'termServiceBpsTotal',
+      'weeklyRequests', 'weeklyPriceCents', 'supportStaffPerWeek', 'slaBps', 'termWeeks', 'requirements', 'characterRequirements', 'qualifications', 'termWeeksServed', 'termServiceBpsTotal',
       'lifetimeBilledCents', 'lifetimeCreditsCents', 'lastUsage', 'lastBottleneck'], 'Assurance commitment');
     for (const value of [key, contract.id, contract.companyId, contract.productId, contract.setupFactId]) identifier(value, 'Assurance commitment identity');
     const product = state.slices.products.offers[contract.productId];
@@ -288,15 +307,22 @@ export function assertAssuranceState(state: GameState, content: GameContent = CO
     record(contract.requirements, 'Assurance audit requirements');
     exactKeys(contract.requirements, Object.keys(REQUIREMENT_BOUNDS), 'Assurance audit requirements');
     for (const [name, [low, high]] of Object.entries(REQUIREMENT_BOUNDS)) {
-      const value = contract.requirements[name as keyof AssuranceRequirements];
+      const value = contract.requirements[name as keyof typeof REQUIREMENT_BOUNDS];
       checkedInteger(value, 'Assurance audit requirement'); check(value >= low && value <= high, 'Assurance audit requirement is outside its bounds.');
+    }
+    if (contract.characterRequirements !== null) {
+      const character = contract.characterRequirements;
+      record(character, 'Assurance character requirements');
+      exactKeys(character, ['minimumAlignmentBps', 'minimumRobustnessBps'], 'Assurance character requirements');
+      for (const score of [character.minimumAlignmentBps, ...(character.minimumRobustnessBps === null ? [] : [character.minimumRobustnessBps])])
+        check(Number.isSafeInteger(score) && score >= 0 && score <= 10000, 'Assurance character minimum is outside its bounds.');
     }
     const setup = state.slices.company.ledger.find(item => item.id === contract.setupFactId);
     if (setup) check(setup.companyId === contract.companyId && setup.week === contract.signedWeek && setup.sourceId === contract.id
       && setup.category === 'operating' && setup.kind === 'expense' && setup.amountCents === contract.setupFeeCents, 'Assurance integration expense differs from its posted ledger fact.');
     check(Array.isArray(contract.qualifications) && contract.qualifications.length > 0 && contract.qualifications.length <= Math.max(RULES.maximumQualifications, MAX_QUALIFICATIONS),
       'Assurance commitment must retain one to four exact accepted qualifications.');
-    contract.qualifications.forEach((item, index) => assertQualification(state, contract, item, index));
+    contract.qualifications.forEach((item, index) => assertQualification(state, contract, item, index, characterFacts));
     assertOnboarding(state, contract);
     const finished = contract.completedOnboardingStaff === contract.requiredOnboardingStaff;
     if (contract.readyWeek === null) check(!finished && contract.termStartedWeek === null && contract.termEndsWeek === null, 'Assurance term started without finished paid integration.');

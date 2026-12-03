@@ -6,7 +6,8 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
 import { isKnownOrRetired } from '../content/retired-ids';
-import { businessCredits, commercialOrganizationCount, commercialWorkloadProofId, getModelCommerceRights, modelHasCommercialEvaluation, retrievalEvidence } from '../modules/business';
+import { businessConductPrice, businessCredits, commercialConductProofId, commercialOrganizationCount, commercialWorkloadProofId, getModelCommerceRights, modelHasCommercialEvaluation, retrievalEvidence } from '../modules/business';
+import { getMeasuredCharacterAudit } from '../modules/studio-character-test';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -68,6 +69,7 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Commercial record has an unknown company.');
   // Looked up once: every posted workload proof, and the ledger by fact id.
   const workloadFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-workload:'));
+  const conductFacts = Object.keys(company.postedFacts).filter(id => id.startsWith('business-conduct:'));
   const workloadProofsOf = (companyId: string, contractId: string, generation: number) => {
     const prefix = `business-workload:${companyId}:${contractId}:${generation}:`;
     return workloadFacts.filter(id => id.startsWith(prefix));
@@ -129,6 +131,20 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       // Whether the model met the promise was an admission rule; the posted proof binds the
       // accepted workload, model and premium price.
       check(company.postedFacts[commercialWorkloadProofId(contract)] === true, 'Private workload or premium fee lost its qualified, fixed acceptance proof.');
+    }
+    const conduct = contract.conductPremium;
+    const conductPrefix = `business-conduct:${contract.companyId}:${contract.id}:${contract.generation}:`;
+    check(conduct !== undefined && conductFacts.filter(id => id.startsWith(conductPrefix)).length === (conduct ? 1 : 0),
+      'The signed conduct premium is missing or duplicated.');
+    if (conduct) {
+      record(conduct, 'Conduct premium');
+      check(Object.keys(conduct).sort().join() === 'alignmentBps,baseWeeklyCents,minimumAlignmentBps,premiumBps,reportId', 'Conduct premium shape is invalid.');
+      id(conduct.reportId); bps(conduct.alignmentBps); bps(conduct.minimumAlignmentBps); bps(conduct.premiumBps); checkedInteger(conduct.baseWeeklyCents);
+      const audit = getMeasuredCharacterAudit(state, contract.modelId, contract.signedWeek);
+      check(conduct.premiumBps > 0 && conduct.alignmentBps >= conduct.minimumAlignmentBps && audit?.reportId === conduct.reportId
+        && audit.alignment === conduct.alignmentBps && company.postedFacts[commercialConductProofId(contract)] === true
+        && contract.weeklyPriceCents === businessConductPrice(conduct.baseWeeklyCents, conduct, conduct.alignmentBps),
+      'Conduct premium changed its paid audit, qualification or signed weekly price.');
     }
     // The customer's quality gate was checked when the contract was signed.
     check(model && model.companyId === contract.companyId && modelHasCommercialEvaluation(state, contract.modelId), 'Commercial delivery lost its evaluated fixed model.');

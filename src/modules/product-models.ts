@@ -9,6 +9,7 @@ import { policyReleaseRejection } from './policy-holdouts';
 import { aiSystemSessionMemory } from './ai-systems';
 import { calibratedServiceMeasurement } from './calibrated-service';
 import { CONTEXT_FEATURE_RULES } from '../content/training-studio-architecture';
+import { effectiveStudioQuirk, effectiveStudioSkill } from './studio-quirks';
 
 /** Shared public-model eligibility and standard request measurements. */
 export function familyMultiplier(model: ModelVersion): number { return FAMILY_SERVING_MULTIPLIER[model.family]; }
@@ -20,14 +21,14 @@ export function requestMeter(model: ModelVersion, features: ProductFeatures) {
 }
 
 function primaryTaskScore(model: ModelVersion, segment: SegmentDefinition, features: ProductFeatures, documentBonusBps = 0): number {
-  const s = model.capabilityBps;
-  const base = segment.market === 'developer' ? mulDiv(s.coding, 8000, 10000) + mulDiv(s.tools, 2000, 10000)
-    : segment.market === 'business' ? mulDiv(s.documents, 8000, 10000) + mulDiv(s.conversation, 2000, 10000) : s.conversation;
+  const conversation = effectiveStudioSkill(model, 'conversation');
+  const base = segment.market === 'developer' ? mulDiv(effectiveStudioSkill(model, 'coding'), 8000, 10000) + mulDiv(effectiveStudioSkill(model, 'tools'), 2000, 10000)
+    : segment.market === 'business' ? mulDiv(effectiveStudioSkill(model, 'documents'), 8000, 10000) + mulDiv(conversation, 2000, 10000) : conversation;
   const advanced = model.advancedCapabilities;
-  const reasoning = features.deepReasoning ? (advanced ? mulDiv(advanced.reasoning, 1600, 10000) : 1000) : 0;
+  const reasoning = features.deepReasoning ? (advanced ? mulDiv(effectiveStudioSkill(model, 'reasoning'), 1600, 10000) : 1000) : 0;
   // A 1M window stores a larger long-context bonus on the model when it is trained.
-  const context = features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? (advanced ? mulDiv(advanced.longContext, model.modelDesign?.studio?.architecture?.contextFeatureBonusBps ?? 1000, 10000) : 500) : 0;
-  const multimodal = advanced && segment.market === 'business' ? mulDiv(advanced.multimodal, 600, 10000) : 0;
+  const context = features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? (advanced ? mulDiv(effectiveStudioSkill(model, 'longContext'), model.modelDesign?.studio?.architecture?.contextFeatureBonusBps ?? 1000, 10000) : 500) : 0;
+  const multimodal = advanced && segment.market === 'business' ? mulDiv(effectiveStudioSkill(model, 'multimodal'), 600, 10000) : 0;
   return Math.min(advanced ? 9900 : 9500, base + reasoning + context + multimodal + (segment.market === 'business' ? documentBonusBps : 0));
 }
 export function taskScore(model: ModelVersion, segment: SegmentDefinition, features: ProductFeatures, documentBonusBps = 0): number {
@@ -55,14 +56,37 @@ export function extendedContextRejection(model: ModelVersion | undefined): strin
     return `Extended context needs a model with a ${CONTEXT_FEATURE_RULES.extendedContextMinimumK}K window or more; ${model!.name} reads ${contextK}K. Turn the feature off or choose another model.`;
 }
 
-export function behaviorMeter(model: ModelVersion, technicalErrorBps: number) {
+export function sensitiveCharacterTraffic(segment: SegmentDefinition): boolean {
+  return segment.id === 'professional' || segment.market === 'business';
+}
+type Behavior = NonNullable<ModelVersion['behavior']>;
+const routedCharacterDeltas = new WeakMap<ModelVersion, Behavior>();
+const NO_CHARACTER_DELTAS: Behavior = { confidentErrorBps: 0, falseRefusalBps: 0 };
+function characterDeltas(model: ModelVersion): Behavior {
+  const routed = routedCharacterDeltas.get(model); if (routed) return routed;
+  const effects = effectiveStudioQuirk(model)?.effects, base = model.behavior ?? BASE_BEHAVIOR;
+  return effects ? { confidentErrorBps: mulDiv(base.confidentErrorBps, effects.confidentErrorBps, 10000) - base.confidentErrorBps,
+    falseRefusalBps: mulDiv(base.falseRefusalBps, effects.falseRefusalBps, 10000) - base.falseRefusalBps } : NO_CHARACTER_DELTAS;
+}
+export function bindRoutedCharacterBehavior(model: ModelVersion, primary: ModelVersion, secondary: ModelVersion, secondaryShareBps: number): ModelVersion {
+  const first = characterDeltas(primary), second = characterDeltas(secondary);
+  const blend = (a: number, b: number) => Math.trunc((a * (10000 - secondaryShareBps) + b * secondaryShareBps) / 10000);
+  routedCharacterDeltas.set(model, { confidentErrorBps: blend(first.confidentErrorBps, second.confidentErrorBps), falseRefusalBps: blend(first.falseRefusalBps, second.falseRefusalBps) });
+  return model;
+}
+export function hasSensitiveCharacterBehavior(model: ModelVersion): boolean {
+  const delta = characterDeltas(model);
+  return delta.confidentErrorBps !== 0 || delta.falseRefusalBps !== 0;
+}
+
+export function behaviorMeter(model: ModelVersion, technicalErrorBps: number, sensitiveShareBps = 0) {
   const calibrated = calibratedServiceMeasurement(model);
-  const behavior = model.behavior ?? BASE_BEHAVIOR;
-  if (calibrated) return {
-    confidentErrorBps: Math.max(0, Math.min(technicalErrorBps, behavior.confidentErrorBps + calibrated.selected.confidentErrorBps - calibrated.primary.confidentErrorBps)),
-    falseRefusalBps: Math.max(0, Math.min(10000, behavior.falseRefusalBps + calibrated.selected.falseRefusalBps - calibrated.primary.falseRefusalBps)),
-  };
-  return { confidentErrorBps: Math.min(technicalErrorBps, behavior.confidentErrorBps), falseRefusalBps: behavior.falseRefusalBps };
+  const behavior = model.behavior ?? BASE_BEHAVIOR, delta = sensitiveShareBps ? characterDeltas(model) : null;
+  const confident = behavior.confidentErrorBps + (calibrated ? calibrated.selected.confidentErrorBps - calibrated.primary.confidentErrorBps : 0)
+    + (delta ? Math.trunc(delta.confidentErrorBps * sensitiveShareBps / 10000) : 0);
+  const refused = behavior.falseRefusalBps + (calibrated ? calibrated.selected.falseRefusalBps - calibrated.primary.falseRefusalBps : 0)
+    + (delta ? Math.trunc(delta.falseRefusalBps * sensitiveShareBps / 10000) : 0);
+  return { confidentErrorBps: Math.max(0, Math.min(technicalErrorBps, confident)), falseRefusalBps: Math.max(0, Math.min(10000, refused)) };
 }
 
 export function eligibleModel(state: Readonly<GameState>, modelId: string, companyId: string, kind: ProductKind) {
@@ -70,7 +94,7 @@ export function eligibleModel(state: Readonly<GameState>, modelId: string, compa
   if (!model || model.companyId !== companyId || policyReleaseRejection(state, model.id)) return false;
   const reports = Object.values(state.slices.models.reports).filter(r => r.modelId === model.id && r.companyId === companyId && isCapabilitySuite(r.suiteId));
   if (!reports.length) return false;
-  if (kind === 'developer-api') return model.capabilityBps.coding >= 5000 && model.reliabilityBps >= 8000;
-  if (kind === 'business-docs') return model.capabilityBps.documents >= 5500 && model.reliabilityBps >= 9000 && (state.slices.research.completedByCompany[companyId] ?? []).some(id => id === 'R6' || id === 'R12');
+  if (kind === 'developer-api') return effectiveStudioSkill(model, 'coding') >= 5000 && model.reliabilityBps >= 8000;
+  if (kind === 'business-docs') return effectiveStudioSkill(model, 'documents') >= 5500 && model.reliabilityBps >= 9000 && (state.slices.research.completedByCompany[companyId] ?? []).some(id => id === 'R6' || id === 'R12');
   return reports.some(r => r.basicChatEligible);
 }

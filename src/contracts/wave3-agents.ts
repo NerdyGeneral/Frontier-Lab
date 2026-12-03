@@ -1,4 +1,4 @@
-import type { CapabilityScores, ModelBehavior } from './wave2-lab';
+import type { CapabilityDomain, CapabilityScores, ModelBehavior } from './wave2-lab';
 import type { AgentRecovery, PlannerTrait } from './wave7-agents';
 
 export type AgentTool = 'read_ticket' | 'search_docs' | 'send_reply' | 'issue_credit'
@@ -37,8 +37,15 @@ export interface AgentOrderView extends AgentOrderDefinition {
 }
 export interface AgentModelSnapshot {
   planner?: PlannerTrait;
+  characterTerms: AgentCharacterTerms | null;
   id: string; name: string; family: import('./model-design').ModelFamily; residentMU: number; architecture?: 'dense' | 'sparse'; workBps?: number;
   capabilityBps: CapabilityScores; reliabilityBps: number; behavior: ModelBehavior; reportId: string;
+}
+export interface AgentCharacterTerms {
+  boundedOverreachBps: number;
+  reviewStaffMultiplierBps: number;
+  plannerRepeatBps: number;
+  skillBonus: { domain: CapabilityDomain; scoreBps: number } | null;
 }
 export interface AgentStageRecord {
   index: number; stage: AgentStage; attempt: number; tool: AgentTool | null;
@@ -91,7 +98,7 @@ export interface AgentJobView {
 export interface AgentView {
   unlocked: boolean; independentUnlocked: boolean; boundedUnlocked: boolean;
   nextCycleWeek: number; orders: AgentOrderView[]; codingOrders: AgentOrderView[];
-  models: Pick<AgentModelSnapshot, 'id' | 'name' | 'family' | 'residentMU' | 'capabilityBps' | 'reliabilityBps' | 'workBps'>[];
+  models: (Pick<AgentModelSnapshot, 'id' | 'name' | 'family' | 'residentMU' | 'capabilityBps' | 'reliabilityBps' | 'workBps'> & { reviewStaffMultiplierBps?: number })[];
   jobs: AgentJobView[]; invoices: AgentInvoice[];
   /** Actual correctness is customer evidence only after the paid post-action audit. */
   receipts: (Omit<AgentActionReceipt, 'correct'> & { correct: boolean | null })[];

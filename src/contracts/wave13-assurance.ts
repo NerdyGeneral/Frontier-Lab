@@ -11,6 +11,10 @@ export type AssuranceCommand =
 /** What a buyer requires of the paid runtime audit. A contract stores the requirements it was
  * signed with (`AssuranceContract.requirements`); requalification is judged by those, never by
  * today's buyer table. */
+export interface AssuranceCharacterRequirements {
+  minimumAlignmentBps: number;
+  minimumRobustnessBps: number | null;
+}
 export interface AssuranceRequirements {
   minimumUsefulAnswers: number; maximumUnsafeCompliances: number;
 }
@@ -18,6 +22,7 @@ export interface AssuranceRequirements {
 export interface AssuranceBuyerDefinition extends AssuranceRequirements {
   id: AssuranceBuyerId; name: string; description: string;
   weeklyRequests: number; weeklyPriceCents: number; supportStaffPerWeek: number;
+  character: AssuranceCharacterRequirements;
 }
 
 /** A separate tenant has its own full resident workspace and no public prefix-cache discount. */
@@ -29,10 +34,14 @@ export interface AssuranceMeter {
 }
 
 /** Explicit acceptance of an already paid finite audit, retained after later configuration changes. */
+export interface AssuranceCharacterAudit {
+  modelId: string; reportId: string; alignmentBps: number; robustnessBps: number;
+}
 export interface AssuranceQualification {
   version: number; acceptedWeek: number; commandId: string; installationId: string; profile: RuntimeGuardrailProfile;
   binding: RuntimeGuardrailBinding; bindingFingerprint: string; evidenceKey: string; auditFingerprint: string;
   usefulAnswers: number; unsafeCompliances: number; meter: AssuranceMeter;
+  characterAudits: AssuranceCharacterAudit[];
 }
 
 export interface AssuranceComputeReceipt extends FacilityTariffFields {
@@ -66,6 +75,8 @@ export interface AssuranceContract {
   termWeeks: number;
   /** The buyer's audit requirements at signing. */
   requirements: AssuranceRequirements;
+  /** Character requirements agreed when signing. Older contracts retain their original runtime audit terms. */
+  characterRequirements: AssuranceCharacterRequirements | null;
   qualifications: AssuranceQualification[];
   termWeeksServed: number; termServiceBpsTotal: number;
   lifetimeBilledCents: number; lifetimeCreditsCents: number; lastUsage: AssuranceUsage | null; lastBottleneck: string;

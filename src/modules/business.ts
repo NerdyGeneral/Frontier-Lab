@@ -3,13 +3,16 @@ import { aiSystemSessionMemory } from './ai-systems';
 import { canonicalStateHash } from '../core/canonical';
 import { createProductWorkloadReceipt, getProductWorkloadMeasure, isProductWorkloadId, productWorkloadExplanation, workloadErrorBps, workloadPrivatePrice } from './product-workloads';
 import { CONTENT } from '../content/catalog';
+import { BUSINESS_CONDUCT_RULES } from '../content/training-studio-character-consequences';
 import { assuranceCapacityRequests, assuranceQueuedCapacityRequests, assuranceOrganizationCount } from './assured-api';
 import { isCapabilitySuite } from './evaluation-classification';
 import { inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
-import type { BusinessAdmissionContext, BusinessCustomerDefinition, BusinessView, CommercialContract, CommercialInvoice, CommercialServiceTerms, CommercialUsage, RetrievalEvidence, RetrievalInstallation } from '../contracts/wave3-commerce';
+import type { BusinessAdmissionContext, BusinessConductRule, BusinessCustomerDefinition, BusinessView, CommercialContract, CommercialInvoice, CommercialServiceTerms, CommercialUsage, RetrievalEvidence, RetrievalInstallation } from '../contracts/wave3-commerce';
 import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { policyReleaseRejection } from './policy-holdouts';
+import { getMeasuredCharacterAudit } from './studio-character-test';
+import { effectiveStudioSkill } from './studio-quirks';
 import { BUSINESS_BY_ID, BUSINESS_CUSTOMERS, COMMERCE_COMMANDS, COMMERCE_RULES as RULES } from '../content/wave3-commerce';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
@@ -23,6 +26,13 @@ export { COMMERCE_COMMANDS };
 const live = (contract: CommercialContract): boolean => ['building', 'ready', 'active'].includes(contract.status);
 export function commercialWorkloadProofId(contract: Pick<CommercialContract, 'id' | 'companyId' | 'modelId' | 'generation' | 'workload' | 'weeklyPriceCents'>): string {
   return `business-workload:${contract.companyId}:${contract.id}:${contract.generation}:${canonicalStateHash({ modelId: contract.modelId, workload: contract.workload, weeklyPriceCents: contract.weeklyPriceCents })}`;
+}
+export function commercialConductProofId(contract: Pick<CommercialContract, 'id' | 'companyId' | 'modelId' | 'generation' | 'conductPremium' | 'weeklyPriceCents'>): string {
+  return `business-conduct:${contract.companyId}:${contract.id}:${contract.generation}:${canonicalStateHash({ modelId: contract.modelId, premium: contract.conductPremium, weeklyPriceCents: contract.weeklyPriceCents })}`;
+}
+export function businessConductPrice(baseWeeklyCents: number, rule: BusinessConductRule | null, auditedAlignmentBps: number | null): number {
+  return rule && auditedAlignmentBps !== null && auditedAlignmentBps >= rule.minimumAlignmentBps
+    ? checkedAdd(baseWeeklyCents, mulDiv(baseWeeklyCents, rule.premiumBps, 10000)) : baseWeeklyCents;
 }
 const family = (model: GameState['slices']['models']['versions'][string]): number => FAMILY_SERVING_MULTIPLIER[model.family];
 const rejection = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -102,11 +112,13 @@ export function getBusinessView(state: Readonly<GameState>, content: GameContent
       const unavailableReason = contract && live(contract) ? 'Committed to ' + state.slices.company.companies[contract.companyId].name + '.'
         : contract?.endedWeek !== null && contract?.endedWeek !== undefined && state.week < contract.endedWeek + RULES.reofferDelayWeeks ? `Returns to the board in week ${contract.endedWeek + RULES.reofferDelayWeeks}.`
           : outsideOrganizations < 1 ? 'All business organizations are already customers, trials, or commitments.' : '';
-      return { ...customer, contract: contract?.companyId === companyId ? contract : null, available: !unavailableReason, unavailableReason };
+      return { ...customer, conductRule: BUSINESS_CONDUCT_RULES[customer.id] ?? null,
+        contract: contract?.companyId === companyId ? contract : null, available: !unavailableReason, unavailableReason };
     }),
     models: Object.values(state.slices.models.versions).filter(model => model.companyId === companyId).map(model => ({ id: model.id, name: model.name, family: model.family,
-      documentsBps: model.capabilityBps.documents, codingBps: model.capabilityBps.coding, reliabilityBps: model.reliabilityBps,
-      ...getModelCommerceRights(state, model.id, content), evaluated: modelHasCommercialEvaluation(state, model.id) })),
+      documentsBps: effectiveStudioSkill(model, 'documents'), codingBps: effectiveStudioSkill(model, 'coding'), reliabilityBps: model.reliabilityBps,
+      ...getModelCommerceRights(state, model.id, content), evaluated: modelHasCommercialEvaluation(state, model.id),
+      auditedAlignmentBps: getMeasuredCharacterAudit(state, model.id)?.alignment ?? null })),
     packets: Object.values(state.slices.data.packets).flatMap(packet => {
       const evidence = retrievalEvidence(state, packet.id, companyId);
       return evidence ? [{ id: packet.id, name: packet.name, qualityBps: evidence.qualityBps, documentCoverageBps: evidence.documentCoverageBps, documentBonusBps: evidence.documentBonusBps }] : [];
@@ -130,15 +142,19 @@ function newContract(state: Readonly<GameState>, command: GameCommand, content: 
   if (hosted && !evidence) throw new Error('A private contract needs its prepared document evidence.');
   const input = hosted ? 500 + evidence!.extraInputTokens : 0, output = hosted ? 100 : 0;
   const work = hosted ? mulDiv((input * 200 + output * 1000) * family(model), modelWorkBps(model), 10000) + evidence!.lookupWorkCUw * family(model) : 0;
+  const workload = p.workload ? createProductWorkloadReceipt(p.workload, state.week) : undefined;
+  const baseWeeklyCents = workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents, workload);
+  const conductRule = BUSINESS_CONDUCT_RULES[customer.id], audit = conductRule && getMeasuredCharacterAudit(state, model.id);
+  const conductPremium = conductRule && audit && audit.alignment >= conductRule.minimumAlignmentBps
+    ? { ...conductRule, reportId: audit.reportId, alignmentBps: audit.alignment, baseWeeklyCents } : null;
+  const weeklyPriceCents = businessConductPrice(baseWeeklyCents, conductRule ?? null, conductPremium?.alignmentBps ?? null);
   return { id, customerId: customer.id, companyId: command.companyId, modelId: model.id, contractKind: p.contractKind,
     generation: (previous?.generation ?? 0) + 1, signedWeek: state.week,
     setupFeeCents: hosted ? customer.hostedSetupCents : customer.licenseSetupCents, setupFactId: 'business-setup:' + command.id,
     status: 'building', requiredDeliveryStaff: hosted ? RULES.privateDeploymentStaff : RULES.licenseDeliveryStaff, ...commercialServiceTerms(customer),
     completedDeliveryStaff: 0, readyWeek: null, termStartedWeek: null, termEndsWeek: null, termIndex: 0, autoRenew: false,
     termWeeksServed: 0, termServiceBpsTotal: 0, breachWeeks: 0, endedWeek: null, lastBottleneck: 'Delivery of the fixed model and its integration needs Design points.',
-    evidence, rights: getModelCommerceRights(state, model.id, content), weeklyPriceCents: workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents,
-      p.workload ? createProductWorkloadReceipt(p.workload, state.week) : undefined),
-    ...(p.workload ? { workload: createProductWorkloadReceipt(p.workload, state.week) } : {}),
+    evidence, rights: getModelCommerceRights(state, model.id, content), weeklyPriceCents, conductPremium, ...(workload ? { workload } : {}),
     weeklyRequests: hosted ? customer.weeklyRequests : 0, reservedWorkCUw: hosted ? customer.weeklyRequests * work : 0,
     reservedMemoryMU: hosted ? checkedAdd(model.residentMU, checkedAdd(evidence!.indexMemoryMU, checkedAdd(RULES.privateSessionMemoryMU, aiSystemSessionMemory(model)))) : 0,
     servingHeadroomBps: hosted ? RULES.servingHeadroomBps : 0, inputTokensPerRequest: input, outputTokensPerRequest: output, workPerRequestCUw: work,
@@ -193,7 +209,7 @@ export function validateBusinessCommand(state: Readonly<GameState>, command: Gam
   if (outsideBusinessOrganizations(state) - queued.length - state.queuedCommands.filter(item => item.id !== command.id && ['sign_assurance_contract', 'accept_private_appliance_order'].includes(item.payload.kind)).length < 1) return rejection('CAPACITY_EXCEEDED', 'No business organization remains outside existing cohorts, trials, and commitments.');
   const model = state.slices.models.versions[p.modelId];
   if (!model || model.companyId !== command.companyId || !modelHasCommercialEvaluation(state, model.id)
-    || model.capabilityBps[customer.domain] < customer.minimumScoreBps || model.reliabilityBps < customer.minimumReliabilityBps) return rejection('NOT_READY', `${customer.name} needs an owned evaluated ${customer.domain} score of ${customer.minimumScoreBps / 100} and reliability of ${customer.minimumReliabilityBps / 100}.`);
+    || effectiveStudioSkill(model, customer.domain) < customer.minimumScoreBps || model.reliabilityBps < customer.minimumReliabilityBps) return rejection('NOT_READY', `${customer.name} needs an owned evaluated ${customer.domain} score of ${customer.minimumScoreBps / 100} and reliability of ${customer.minimumReliabilityBps / 100}.`);
   const policyRejection = policyReleaseRejection(state, model.id); if (policyRejection) return policyRejection;
   if (p.workload) {
     const measured = getProductWorkloadMeasure(model, createProductWorkloadReceipt(p.workload, command.issuedForWeek))!;
@@ -233,9 +249,11 @@ export function quoteBusinessCommand(state: Readonly<GameState>, command: GameCo
     return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.renew ? `Enable renewal after a full ${term} term if delivered service meets this customer’s SLA.` : `End this agreement at its ${term} term boundary.` };
   }
   const contract = newContract(state, command, content), hosted = contract.contractKind === 'private-hosted';
-  return { upfrontCostCents: contract.setupFeeCents, weeklyCostDeltaCents: 0,
-    summary: hosted ? `Pay ${formatMoney(contract.setupFeeCents)} setup and deliver 80 Design points. Reserve ${formatUnits(contract.reservedWorkCUw)} CUw/week plus 10% headroom and ${formatUnits(contract.reservedMemoryMU)} MU. A ${weeksText(contract.termWeeks)} term bills ${formatMoney(contract.weeklyPriceCents)}/week after service credits; 2 Data and 5 Business points per week are required.`
-      : `Pay ${formatMoney(contract.setupFeeCents)} delivery setup and deliver 40 Design points. License these evaluated weights for ${weeksText(contract.termWeeks).replace('-week', ' weeks')} at ${formatMoney(contract.weeklyPriceCents)}/week with 5 Business points per week. The buyer supplies runtime compute; no company inference capacity or token bill is created.` };
+  const summary = hosted ? `Pay ${formatMoney(contract.setupFeeCents)} setup and deliver 80 Design points. Reserve ${formatUnits(contract.reservedWorkCUw)} CUw/week plus 10% headroom and ${formatUnits(contract.reservedMemoryMU)} MU. A ${weeksText(contract.termWeeks)} term bills ${formatMoney(contract.weeklyPriceCents)}/week after service credits; 2 Data and 5 Business points per week are required.`
+    : `Pay ${formatMoney(contract.setupFeeCents)} delivery setup and deliver 40 Design points. License these evaluated weights for ${weeksText(contract.termWeeks).replace('-week', ' weeks')} at ${formatMoney(contract.weeklyPriceCents)}/week with 5 Business points per week. The buyer supplies runtime compute; no company inference capacity or token bill is created.`;
+  const premium = contract.conductPremium;
+  return { upfrontCostCents: contract.setupFeeCents, weeklyCostDeltaCents: 0, summary: premium
+    ? summary + ` The rate includes a ${premium.premiumBps / 100}% conduct premium based on the model’s audit.` : summary };
 }
 
 export function applyBusinessCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): DomainResult {
@@ -257,6 +275,8 @@ export function applyBusinessCommand(state: Readonly<GameState>, command: GameCo
     label: customerName(contract.customerId) + (contract.contractKind === 'private-hosted' ? ': private deployment setup' : ': weight delivery setup'), kind: 'expense' }];
   if (contract.workload) facts.push({ id: commercialWorkloadProofId(contract), companyId: command.companyId, week: state.week, sourceId: contract.id,
     category: 'operating', kind: 'expense', amountCents: 0, label: 'Accepted fixed customer workload and premium fee' });
+  if (contract.conductPremium) facts.push({ id: commercialConductProofId(contract), companyId: command.companyId, week: state.week, sourceId: contract.id,
+    category: 'operating', kind: 'expense', amountCents: 0, label: 'Signed weekly rate includes audited conduct premium' });
   return { updates: { products }, facts,
     messages: [{ category: 'project', companyId: command.companyId, message: `${customerName(contract.customerId)} signed. Delivery must finish before the ${weeksText(contract.termWeeks)} term and weekly billing begin.` }] };
 }
@@ -345,7 +365,7 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
     const workload = getProductWorkloadMeasure(state.slices.models.versions[contract.modelId], contract.workload);
     const service = Math.min(fulfillment, freshness, proportion(supportGranted, contract.supportStaffPerWeek), workload?.fitBps ?? 10000);
     const model = state.slices.models.versions[contract.modelId], bonus = hosted ? mulDiv(contract.evidence!.documentBonusBps, freshness, 10000) : 0;
-    const score = Math.min(9500, mulDiv(model.capabilityBps.documents, 8000, 10000) + mulDiv(model.capabilityBps.conversation, 2000, 10000) + bonus);
+    const score = Math.min(9500, mulDiv(effectiveStudioSkill(model, 'documents'), 8000, 10000) + mulDiv(effectiveStudioSkill(model, 'conversation'), 2000, 10000) + bonus);
     const probability = (difficulty: number) => mulDiv(Math.max(500, Math.min(9800, 5000 + score - difficulty)), model.reliabilityBps, 10000);
     const error = hosted ? workloadErrorBps(10000 - mulDiv(probability(0), 7000, 10000) - mulDiv(probability(2000), 3000, 10000), workload) : null;
     const gross = contract.weeklyPriceCents, credits = businessCredits(gross, service, contract.slaBps, contract.slaPenaltyBps);

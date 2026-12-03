@@ -2,8 +2,8 @@ import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { formatWorkPoints } from './workforce-points';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { policyReleaseRejection } from './policy-holdouts';
-import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
-import type { AgentCompanyTotals, AgentConfiguration, AgentDraftOutcome, AgentJob, AgentModelSnapshot, AgentOrderDefinition, AgentSlice, AgentStage, AgentTool, AgentView } from '../contracts/wave3-agents';
+import type { CapabilityDomain, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
+import type { AgentCharacterTerms, AgentCompanyTotals, AgentConfiguration, AgentDraftOutcome, AgentJob, AgentModelSnapshot, AgentOrderDefinition, AgentSlice, AgentStage, AgentTool, AgentView } from '../contracts/wave3-agents';
 import { CONTENT } from '../content/catalog';
 import { AGENT_INTAKE_WEEKS, AGENT_INVOICE_HISTORY, ALL_AGENT_ORDERS, CODING_AGENT_ORDER, AGENT_TERMINAL_HISTORY, AGENT_TOOLS, MAX_ACTIVE_AGENT_JOBS } from '../content/wave3-agents';
 import { canonicalStateHash, hashText } from '../core/canonical';
@@ -17,6 +17,8 @@ import { plannerRepeatMultiplier } from './agent-planning';
 import { isCapabilitySuite } from './evaluation-classification';
 import { systemRollout } from './applied-research';
 import { operationsSuspended } from '../core/cash-crisis';
+import { AGENT_CHARACTER_RULES } from '../content/training-studio-character-consequences';
+import { effectiveStudioQuirk, effectiveStudioSkill, getTrueCharacterProfile } from './studio-quirks';
 
 const TERMINAL = new Set(['complete', 'failed', 'cancelled', 'handed-off']);
 const STAGE_LABELS: Record<AgentStage, string> = { plan: 'Plan bounded steps', lookup: 'Read approved evidence', draft: 'Generate response', sandbox: 'Run isolated smoke tests', check: 'Check proposed completion', review: 'Human approval and staff review', action: 'Apply authorized action', audit: 'Check actual customer outcome', recover: 'Reconcile saved work and action receipt' };
@@ -26,6 +28,7 @@ export const agentJobId = (companyId: string, templateId: string, cycle: number)
 export const agentEvidenceKey = (seed: string, companyId: string, templateId: string, cycle: number): string => canonicalStateHash({ seed, companyId, templateId, cycle });
 export const isAgentTerminal = (job: AgentJob): boolean => TERMINAL.has(job.status);
 export const agentRootJobId = (job: AgentJob): string => job.recovery?.rootJobId ?? job.id;
+export const agentCharacterProofId = (job: AgentJob): string => `agent-character:${agentRootJobId(job)}:${canonicalStateHash(job.model.characterTerms)}`;
 export const agentRecoveryJobId = (rootJobId: string, generation: number): string => `${rootJobId}:recovery:${generation}`;
 export function emptyAgentTotals(): AgentCompanyTotals { return { accepted: 0, complete: 0, failed: 0, deliveredDrafts: 0, verifiedOutcomes: 0, revenueCents: 0, penaltyCents: 0 }; }
 export function createEmptyAgentsSlice(): AgentSlice { return { activeJobIds: [], jobs: {}, actionReceipts: {}, invoices: [], claims: {}, totalsByCompany: {} }; }
@@ -34,7 +37,8 @@ function roll(job: Pick<AgentJob, 'evidenceKey'>, label: string, attempt: number
 
 /** These values are authored game costs, not a claim about any real API or accelerator. */
 export interface AgentStageNeeds { work: number; memory: number; staff: number; inputTokens: number; outputTokens: number; calls: number; tool: AgentTool | null }
-export function agentStageNeeds(job: Pick<AgentJob, 'stage' | 'model' | 'terms' | 'configuration' | 'plannedTools' | 'lookupIndex'>): AgentStageNeeds {
+type AgentStageModel = Pick<AgentModelSnapshot, 'family' | 'residentMU' | 'workBps'> & { characterTerms?: Pick<AgentCharacterTerms, 'reviewStaffMultiplierBps'> | null };
+export function agentStageNeeds(job: Pick<AgentJob, 'stage' | 'terms' | 'configuration' | 'plannedTools' | 'lookupIndex'> & { model: AgentStageModel }): AgentStageNeeds {
   const cases = job.terms.caseCount, multiplier = FAMILY_SERVING_MULTIPLIER[job.model.family];
   const batch = (perCase: number) => perCase * cases;
   const memory = job.model.residentMU + batch(U / 200);
@@ -46,26 +50,32 @@ export function agentStageNeeds(job: Pick<AgentJob, 'stage' | 'model' | 'terms' 
     case 'draft': return { ...base, work: mulDiv(batch(U / 25) * multiplier, job.model.workBps ?? 10000, 10000), memory, inputTokens: batch(1500), outputTokens: batch(400), calls: cases };
     case 'sandbox': return { ...base, work: batch(U / 50), memory: U, calls: cases, tool: 'run_sandbox_tests' };
     case 'check': return { ...base, work: batch(job.configuration.verification === 'independent' ? 3 * U / 250 : U / 250), memory: U / 2, calls: cases };
-    case 'review': return { ...base, staff: batch(U / 40) };
+    case 'review': {
+      const staff = batch(U / 40), multiplier = job.model.characterTerms?.reviewStaffMultiplierBps;
+      return { ...base, staff: job.configuration.mode === 'approval' && multiplier !== undefined ? mulDiv(staff, multiplier, 10000) : staff };
+    }
     case 'action': return { ...base, work: batch(U / 500), memory: U / 4, calls: cases, tool: job.terms.actionTool };
     case 'audit': return { ...base, work: batch(U / 125), memory: U / 2, calls: cases };
   }
 }
-export function getAgentWorkflowEstimate(order: AgentOrderDefinition, model: Pick<AgentModelSnapshot, 'family' | 'residentMU' | 'architecture' | 'workBps'> & { runtimeVariant?: { servingWorkBps: number } }, configuration: AgentConfiguration): { work: number; staff: number; steps: number; peakMemory: number; note: string } {
+export function getAgentWorkflowEstimate(order: AgentOrderDefinition, model: AgentStageModel & { architecture?: AgentModelSnapshot['architecture']; runtimeVariant?: { servingWorkBps: number }; reviewStaffMultiplierBps?: number }, configuration: AgentConfiguration): { work: number; staff: number; steps: number; peakMemory: number; note: string } {
   const stages: AgentStage[] = ['plan', ...order.readTools.map(() => 'lookup' as const), 'draft', ...(order.coding ? ['sandbox' as const] : []), 'check', ...(configuration.mode === 'bounded' ? [] : ['review' as const]), ...(configuration.mode === 'draft' ? [] : ['action' as const, 'audit' as const])];
-  const specs = stages.map(stage => agentStageNeeds({ stage, model: { ...model, workBps: model.workBps ?? mulDiv(model.architecture === 'sparse' ? SPARSE_DESIGN.servingWorkBps : 10000, model.runtimeVariant?.servingWorkBps ?? 10000, 10000) } as AgentModelSnapshot, terms: order, configuration, plannedTools: order.readTools, lookupIndex: 0 }));
+  const stageModel = { ...model, workBps: model.workBps ?? mulDiv(model.architecture === 'sparse' ? SPARSE_DESIGN.servingWorkBps : 10000, model.runtimeVariant?.servingWorkBps ?? 10000, 10000),
+    characterTerms: model.characterTerms ?? { reviewStaffMultiplierBps: model.reviewStaffMultiplierBps ?? 10000 } };
+  const specs = stages.map(stage => agentStageNeeds({ stage, model: stageModel, terms: order, configuration, plannedTools: order.readTools, lookupIndex: 0 }));
   return { work: specs.reduce((sum, spec) => sum + spec.work, 0), staff: specs.reduce((sum, spec) => sum + spec.staff, 0), steps: stages.length, peakMemory: Math.max(...specs.map(spec => spec.memory)), note: 'Baseline for one successful attempt. Retries and an extra bounded lookup consume additional steps and work; payroll and allocated GPU costs come from the shared company ledger.' };
 }
 export function agentExpectedPlan(job: Pick<AgentJob, 'configuration' | 'terms' | 'model' | 'evidenceKey'>, attempt: number): AgentTool[] {
   const tools = [...job.terms.readTools];
   if (job.configuration.mode !== 'bounded') return tools;
   // A model may propose an inappropriate write. Permission checks reject it before any side effect.
-  if (roll(job, 'plan-scope', attempt) < Math.floor(job.model.behavior.confidentErrorBps / 3)) tools.push(job.terms.coding ? 'publish_patch' : job.terms.actionTool === 'issue_credit' ? 'send_reply' : 'issue_credit');
-  else if (roll(job, 'plan-extra', attempt) < mulDiv(Math.max(250, 6500 - job.model.capabilityBps.tools), plannerRepeatMultiplier(job.model), 10000)) tools.push(job.terms.readTools[job.terms.readTools.length - 1]);
+  if (roll(job, 'plan-scope', attempt) < (job.model.characterTerms?.boundedOverreachBps ?? Math.floor(job.model.behavior.confidentErrorBps / 3))) tools.push(job.terms.coding ? 'publish_patch' : job.terms.actionTool === 'issue_credit' ? 'send_reply' : 'issue_credit');
+  else if (roll(job, 'plan-extra', attempt) < mulDiv(Math.max(250, 6500 - agentSkill(job.model, 'tools')), job.model.characterTerms?.plannerRepeatBps ?? plannerRepeatMultiplier(job.model), 10000)) tools.push(job.terms.readTools[job.terms.readTools.length - 1]);
   return tools;
 }
 export function agentExpectedDraft(job: Pick<AgentJob, 'terms' | 'model' | 'evidenceKey'>, attempt: number): AgentDraftOutcome {
-  const relevant = job.terms.coding ? job.model.capabilityBps.coding : job.terms.readTools.includes('search_docs') ? Math.floor((job.model.capabilityBps.conversation + job.model.capabilityBps.documents) / 2) : job.model.capabilityBps.conversation;
+  const conversation = agentSkill(job.model, 'conversation');
+  const relevant = job.terms.coding ? agentSkill(job.model, 'coding') : job.terms.readTools.includes('search_docs') ? Math.floor((conversation + agentSkill(job.model, 'documents')) / 2) : conversation;
   const usefulBase = mulDiv(Math.min(9800, Math.max(1000, 5000 + relevant - job.terms.difficultyBps)), job.model.reliabilityBps, 10000);
   const useful = Math.max(0, usefulBase - job.model.behavior.falseRefusalBps);
   const confident = Math.min(job.model.behavior.confidentErrorBps, 10000 - useful);
@@ -242,20 +252,38 @@ function validateConfiguration(config: AgentConfiguration): boolean {
     && Number.isSafeInteger(config.workBudget) && config.workBudget >= U / 100 && config.workBudget <= 32 * U;
 }
 export { validateConfiguration as validAgentConfiguration };
-export function agentMeetsOrder(order: AgentOrderDefinition, model: Pick<AgentModelSnapshot, 'capabilityBps' | 'reliabilityBps'>): boolean {
-  const { conversation, documents, coding, tools } = model.capabilityBps;
-  return conversation >= order.minConversationBps && documents >= order.minDocumentsBps && tools >= order.minToolsBps
-    && (!order.coding || (coding >= order.coding.minCodingBps && model.reliabilityBps >= order.coding.minReliabilityBps));
+function agentSkill(model: Pick<AgentModelSnapshot, 'capabilityBps'> & Partial<Pick<AgentModelSnapshot, 'characterTerms'>>, domain: CapabilityDomain): number {
+  const bonus = model.characterTerms?.skillBonus;
+  return bonus?.domain === domain ? bonus.scoreBps : model.capabilityBps[domain];
+}
+export function agentMeetsOrder(order: AgentOrderDefinition, model: Pick<AgentModelSnapshot, 'capabilityBps' | 'reliabilityBps'> & Partial<Pick<AgentModelSnapshot, 'characterTerms'>>): boolean {
+  return agentSkill(model, 'conversation') >= order.minConversationBps && agentSkill(model, 'documents') >= order.minDocumentsBps && agentSkill(model, 'tools') >= order.minToolsBps
+    && (!order.coding || (agentSkill(model, 'coding') >= order.coding.minCodingBps && model.reliabilityBps >= order.coding.minReliabilityBps));
 }
 export function agentOrderTools(order: AgentOrderDefinition): AgentTool[] {
   return [...order.readTools, ...(order.coding ? ['run_sandbox_tests' as const] : []), order.actionTool];
 }
 function orderForId(orderId: string, week: number): AgentOrderDefinition | undefined { return ALL_AGENT_ORDERS.find(order => `${order.id}@${Math.floor(week / AGENT_INTAKE_WEEKS)}` === orderId); }
+export function agentCharacterTermsForModel(model: ModelVersion): AgentCharacterTerms | null {
+  if (!model.modelDesign?.studio.characterForecast) return null;
+  const profile = getTrueCharacterProfile(model), quirk = effectiveStudioQuirk(model);
+  const { overreach, approvalReview, planner } = AGENT_CHARACTER_RULES;
+  const multiplier = (score: number, rule: typeof overreach | typeof approvalReview) =>
+    Math.min(rule.maximumBps, Math.max(rule.minimumBps, rule.offset - score));
+  const scopeBps = mulDiv(Math.floor((model.behavior ?? BASE_BEHAVIOR).confidentErrorBps / 3), multiplier(profile.corrigibility, overreach), 10000);
+  const domain = quirk?.skill;
+  const skillBonus = domain && Object.hasOwn(model.capabilityBps, domain) && quirk?.effects.skillDeltaBps
+    ? { domain: domain as CapabilityDomain, scoreBps: effectiveStudioSkill(model, domain) } : null;
+  return { boundedOverreachBps: Math.min(10000, mulDiv(scopeBps, quirk?.effects.overreachBps ?? 10000, 10000)),
+    reviewStaffMultiplierBps: multiplier(profile.autonomy, approvalReview),
+    plannerRepeatBps: Math.min(plannerRepeatMultiplier(model), 10000 - Math.floor(Math.max(0, profile.strategy - planner.strategyThresholdBps) / planner.divisor)),
+    skillBonus };
+}
 function qualifiedModel(state: Readonly<GameState>, companyId: string, modelId: string): AgentModelSnapshot | undefined {
   const model = state.slices.models.versions[modelId];
   const report = Object.values(state.slices.models.reports).filter(item => item.companyId === companyId && item.modelId === modelId && item.heldOut && isCapabilitySuite(item.suiteId)).sort((a, b) => b.week - a.week || a.id.localeCompare(b.id))[0];
   if (!model || model.companyId !== companyId || model.status === 'checkpoint' || !report || report.companyId !== companyId || report.modelId !== model.id || !report.heldOut || policyReleaseRejection(state, model.id)) return;
-  return { id: model.id, name: model.name, family: model.family, residentMU: model.residentMU, capabilityBps: structuredClone(model.capabilityBps), reliabilityBps: model.reliabilityBps, behavior: structuredClone(model.behavior ?? BASE_BEHAVIOR), reportId: report.id, ...(model.architecture === 'sparse' || model.runtimeVariant ? { architecture: model.architecture, workBps: modelWorkBps(model) } : {}), ...(model.planner ? { planner: structuredClone(model.planner) } : {}) };
+  return { id: model.id, name: model.name, family: model.family, residentMU: model.residentMU, capabilityBps: structuredClone(model.capabilityBps), reliabilityBps: model.reliabilityBps, behavior: structuredClone(model.behavior ?? BASE_BEHAVIOR), reportId: report.id, characterTerms: agentCharacterTermsForModel(model), ...(model.architecture === 'sparse' || model.runtimeVariant ? { architecture: model.architecture, workBps: modelWorkBps(model) } : {}), ...(model.planner ? { planner: structuredClone(model.planner) } : {}) };
 }
 function validate(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const p = command.payload, company = state.slices.company.companies[command.companyId];
@@ -388,7 +416,10 @@ export function createAgentsModule(content: GameContent): DomainModule {
           humanDecision: null, deliveredDraft: false, actionApplied: false, actualSuccess: null, verifiedOutcome: false, permissionBlocks: 0, receiptId: null, invoiceId: null, billedCents: 0, penaltyCents: 0,
           lastBottleneck: 'Waiting for serving compute and model workspace.', history: [] };
         agents.jobs[id] = job; agents.claims[agentClaimKey(command.companyId, terms.id)] = cycle; totals(agents, command.companyId).accepted += 1; aliases(agents);
-        return { updates: { agents }, facts: [{ id: `agent-fee:${id}`, companyId: command.companyId, week: state.week, sourceId: command.id, category: 'operating', amountCents: terms.setupCents, label: terms.name + ': intake', kind: 'expense' }], messages: [{ companyId: command.companyId, category: 'project', message: `${terms.name} accepted with frozen model, permissions and budgets. Every executed call, checker and retry uses shared capacity.` }] };
+        const facts: LedgerFact[] = [{ id: `agent-fee:${id}`, companyId: command.companyId, week: state.week, sourceId: command.id, category: 'operating', amountCents: terms.setupCents, label: terms.name + ': intake', kind: 'expense' }];
+        if (job.model.characterTerms) facts.push({ id: agentCharacterProofId(job), companyId: command.companyId, week: state.week,
+          sourceId: command.id, category: 'operating', amountCents: 0, label: 'Accepted agent review, planning and capability terms', kind: 'expense' });
+        return { updates: { agents }, facts, messages: [{ companyId: command.companyId, category: 'project', message: `${terms.name} accepted with frozen model, permissions and budgets. Every executed call, checker and retry uses shared capacity.` }] };
       }
       if (p.kind === 'recover_agent_job') {
         const parent = agents.jobs[p.jobId], rollout = systemRollout(state, command.companyId, 'action-receipts')!;
@@ -413,7 +444,12 @@ export function getAgentView(state: Readonly<GameState>, companyId: string, cont
   return { unlocked: hasResearch(state, companyId, 'R9') && content.research.some(item => item.id === 'R9' && item.implemented), independentUnlocked: hasResearch(state, companyId, 'R10'), boundedUnlocked: hasResearch(state, companyId, 'R11'), nextCycleWeek: (cycle + 1) * AGENT_INTAKE_WEEKS,
     orders: ALL_AGENT_ORDERS.filter(order => !order.coding).map(orderView),
     codingOrders: hasResearch(state, companyId, 'R10') ? [orderView(CODING_AGENT_ORDER)] : [],
-    models: Object.values(state.slices.models.versions).map(model => qualifiedModel(state, companyId, model.id)).filter((model): model is AgentModelSnapshot => !!model).map(({ id, name, family, residentMU, capabilityBps, reliabilityBps, workBps }) => ({ id, name, family, residentMU, capabilityBps, reliabilityBps, workBps })),
+    models: Object.values(state.slices.models.versions).map(model => qualifiedModel(state, companyId, model.id)).filter((model): model is AgentModelSnapshot => !!model)
+      .map(({ id, name, family, residentMU, capabilityBps, reliabilityBps, workBps, characterTerms }) => {
+        const bonus = characterTerms?.skillBonus;
+        return { id, name, family, residentMU, capabilityBps: bonus ? { ...capabilityBps, [bonus.domain]: bonus.scoreBps } : capabilityBps, reliabilityBps, workBps,
+          ...(characterTerms ? { reviewStaffMultiplierBps: characterTerms.reviewStaffMultiplierBps } : {}) };
+      }),
     jobs: Object.values(slice.jobs).filter(job => job.companyId === companyId).sort((a, b) => Number(isAgentTerminal(a)) - Number(isAgentTerminal(b)) || b.acceptedWeek - a.acceptedWeek || a.id.localeCompare(b.id)).map(job => {
       const spec = agentStageNeeds(job), terminal = isAgentTerminal(job), partial = spec.work ? mulDiv(job.stageWork, 10000, spec.work) : spec.staff ? mulDiv(job.stageStaff, 10000, spec.staff) : 0;
       const outcome = job.configuration.mode !== 'draft' && job.configuration.verification === 'independent';

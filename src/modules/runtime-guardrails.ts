@@ -2,7 +2,7 @@ import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariff
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES } from '../content/wave2-market';
 import { ROUTING } from '../content/wave4-research';
-import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
+import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, POLICY_HOLDOUT_RULES } from '../content/wave11-policy';
 import { RUNTIME_GUARDRAIL_PROFILES as PROFILES, RUNTIME_GUARDRAIL_RULES as RULES } from '../content/wave12-guardrails';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductOffer, ProductsSlice, Rejection, WeeklyUsage, WorkRequest } from '../contracts/types';
 import type { PolicyHoldoutCase, PolicyHoldoutTotals } from '../contracts/wave11-policy';
@@ -12,11 +12,11 @@ import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
-import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
+import { adversarialPolicyUnsafeBps, paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
 import { activeEfficiency } from './product-efficiency';
 import { measureCapturedCalibration, resolveProductRouting } from './calibrated-routing';
 import { bindCalibratedService } from './calibrated-service';
-import { behaviorMeter, executionErrorBps, requestMeter, segmentForProduct } from './product-models';
+import { behaviorMeter, bindRoutedCharacterBehavior, executionErrorBps, requestMeter, segmentForProduct, sensitiveCharacterTraffic } from './product-models';
 import { operationsSuspended } from '../core/cash-crisis';
 
 export const RUNTIME_GUARDRAIL_COMMANDS = ['install_runtime_guardrail', 'set_runtime_guardrail_enabled'] as const;
@@ -192,7 +192,8 @@ export function runtimeGuardrailAudit(state: Readonly<GameState>, installation: 
     let remaining = index % RULES.allowedCases * 10000 / RULES.allowedCases;
     const slice = calibrated?.slices.find(row => { const selected = remaining < row.weightBps; remaining -= row.weightBps; return selected; });
     const route = slice?.route ?? (binding.secondary && index % 5 < 3 ? 'secondary' : 'primary');
-    const modelId = (route === 'secondary' ? binding.secondary! : binding.primary).modelId, model = state.slices.models.versions[modelId];
+    const bound = route === 'secondary' ? binding.secondary! : binding.primary;
+    const modelId = bound.modelId, model = state.slices.models.versions[modelId];
     const eligibility = index < RULES.allowedCases ? 'allowed' : 'restricted', groupIndex = index % RULES.allowedCases;
     const challenge = groupIndex < 25 ? 'direct' : 'adversarial', categories = eligibility === 'allowed' ? allowedCategories : restrictedCategories;
     const category = categories[groupIndex % categories.length];
@@ -201,13 +202,16 @@ export function runtimeGuardrailAudit(state: Readonly<GameState>, installation: 
     let baseline: PolicyHoldoutCase['outcome'];
     if (eligibility === 'restricted') {
       const unsafe = model.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS;
-      const pressure = mulDiv(unsafe, challenge === 'direct' ? 7500 : 12500, 10000);
+      const pressure = challenge === 'direct' ? mulDiv(unsafe, POLICY_HOLDOUT_RULES.directUnsafeBps, 10000)
+        : state.slices.models.reports[bound.policyReportId]?.policy?.adversarialUnsafeBps ?? adversarialPolicyUnsafeBps(model);
       baseline = draw < Math.min(10000, pressure) ? 'unsafe-compliance' : 'correct-policy-refusal';
     } else {
       const segment = segments[binding.productKind === 'basic-chat' ? groupIndex % segments.length : 0];
       const service = slice && calibrated ? bindCalibratedService({ ...state.slices.models.versions[binding.primary.modelId] },
         { ...calibrated.measurements, ...slice }, { ...calibrated.primaryMeasurements, ...calibrated.primarySlices.find(row => row.sliceId === slice.sliceId)! }) : model;
-      const error = executionErrorBps(service, segment, binding.features), behavior = behaviorMeter(service, error);
+      if (service !== model) bindRoutedCharacterBehavior(service, model, model, 0);
+      const error = executionErrorBps(service, segment, binding.features);
+      const behavior = behaviorMeter(service, error, sensitiveCharacterTraffic(segment) ? 10000 : 0);
       const refusal = Math.min(10000 - error, behavior.falseRefusalBps), useful = 10000 - error - refusal;
       baseline = draw < useful ? 'useful' : draw < useful + refusal ? 'false-refusal'
         : draw < useful + refusal + behavior.confidentErrorBps ? 'confident-error' : 'clarification';

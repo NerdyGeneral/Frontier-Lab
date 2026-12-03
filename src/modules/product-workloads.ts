@@ -3,6 +3,8 @@ import { PRODUCT_WORKLOAD_IDS, type ProductWorkloadId, type ProductWorkloadRecei
 import { PRODUCT_WORKLOADS } from '../content/product-workloads';
 import { getAISystemMetrics } from './ai-systems';
 import { mulDiv } from '../core/math';
+import { advancedScores } from './advanced-skills';
+import { effectiveStudioQuirk, effectiveStudioSkill } from './studio-quirks';
 
 const clamp = (value: number, min = 0, max = 10000) => Math.max(min, Math.min(max, Math.round(value)));
 export const isProductWorkloadId = (value: unknown): value is ProductWorkloadId => typeof value === 'string' && (PRODUCT_WORKLOAD_IDS as readonly string[]).includes(value);
@@ -21,9 +23,14 @@ export function productPortfolioShapeRejection(payload: unknown): Rejection | un
 
 export function getProductWorkloadMeasure(model: ModelVersion, receipt?: ProductWorkloadReceipt): ProductWorkloadUsage | undefined {
   if (!receipt) return;
-  const metrics = getAISystemMetrics(model);
+  const quirk = effectiveStudioQuirk(model), talent = quirk?.skill, effects = quirk?.effects;
+  const scored = !talent ? model : Object.hasOwn(model.capabilityBps, talent)
+    ? { ...model, capabilityBps: { ...model.capabilityBps, [talent]: effectiveStudioSkill(model, talent) } }
+    : { ...model, advancedCapabilities: { ...advancedScores(model), [talent]: effectiveStudioSkill(model, talent) } };
+  const metrics = getAISystemMetrics(scored);
   const memoryMU = metrics.residentMU + metrics.sessionMemoryMU * 25;
-  return measureWorkload({ version: 1, id: receipt.id, retentionBps: metrics.retentionBps, verifiedCompletionBps: metrics.verifiedCompletionBps,
+  return measureWorkload({ version: 1, id: receipt.id, retentionBps: mulDiv(metrics.retentionBps, effects?.retentionBps ?? 10000, 10000),
+    verifiedCompletionBps: clamp(metrics.verifiedCompletionBps + (receipt.id === 'verified' ? effects?.verifiedDeltaBps ?? 0 : 0)),
     latencyBps: metrics.latencyBps, routingQualityBps: metrics.routingQualityBps, memoryMU, fitBps: 0 });
 }
 function measureWorkload(measure: ProductWorkloadUsage): ProductWorkloadUsage {

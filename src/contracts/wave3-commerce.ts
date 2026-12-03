@@ -21,6 +21,15 @@ export interface BusinessCustomerDefinition {
   weeklyRequests: number; hostedWeeklyCents: number; licenseWeeklyCents: number;
   hostedSetupCents: number; licenseSetupCents: number; termWeeks: number; slaBps: number;
 }
+export interface BusinessConductRule {
+  minimumAlignmentBps: number;
+  premiumBps: number;
+}
+export interface CommercialConductPremium extends BusinessConductRule {
+  reportId: string;
+  alignmentBps: number;
+  baseWeeklyCents: number;
+}
 export interface CommercialUsage {
   workload?: import('./product-workloads').ProductWorkloadUsage;
   week: number; requestedWorkCUw: number; executedWorkCUw: number; physicalWorkCUw: number;
@@ -57,6 +66,7 @@ export interface CommercialContract extends CommercialServiceTerms {
   autoRenew: boolean; termWeeksServed: number; termServiceBpsTotal: number; breachWeeks: number;
   endedWeek: number | null; lastBottleneck: string; evidence: RetrievalEvidence | null;
   rights: { hosted: boolean; weights: boolean }; weeklyPriceCents: number; weeklyRequests: number;
+  conductPremium: CommercialConductPremium | null;
   reservedWorkCUw: number; reservedMemoryMU: number; servingHeadroomBps: number;
   inputTokensPerRequest: number; outputTokensPerRequest: number; workPerRequestCUw: number;
   dataStaffPerWeek: number; supportStaffPerWeek: number;
@@ -80,8 +90,8 @@ export type Wave3CommerceCommand =
 
 export interface BusinessView {
   research: { retrieval: boolean; enterprise: boolean };
-  board: Array<BusinessCustomerDefinition & { contract: CommercialContract | null; available: boolean; unavailableReason: string }>;
-  models: Array<{ id: string; name: string; family: ModelVersion['family']; documentsBps: number; codingBps: number; reliabilityBps: number; hosted: boolean; weights: boolean; evaluated: boolean }>;
+  board: Array<BusinessCustomerDefinition & { contract: CommercialContract | null; available: boolean; unavailableReason: string; conductRule: BusinessConductRule | null }>;
+  models: Array<{ id: string; name: string; family: ModelVersion['family']; documentsBps: number; codingBps: number; reliabilityBps: number; hosted: boolean; weights: boolean; evaluated: boolean; auditedAlignmentBps: number | null }>;
   packets: Array<{ id: string; name: string; qualityBps: number; documentCoverageBps: number; documentBonusBps: number }>;
   products: Array<{ id: string; name: string; modelId: string; status: string; installation: RetrievalInstallation | null }>;
   installations: RetrievalInstallation[]; contracts: CommercialContract[]; invoices: CommercialInvoice[];

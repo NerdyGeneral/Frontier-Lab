@@ -1,7 +1,7 @@
 import { emptySessionHistory, SESSION_MEMORY_PER_TOKEN, SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality } from './consumer-sessions';
 import { BATCH_COMMANDS, validateBatchCommand, quoteBatchCommand, applyBatchCommand, commitBatch, batchRequests, advanceBatch, resolveBatch, settleBatch } from './batch-inference';
 import { ASSURANCE_COMMANDS, validateAssuranceCommand, quoteAssuranceCommand, applyAssuranceCommand, assuranceCommit, assuranceTermBoundary, assuranceRequests, advanceAssurance, resolveAssurance, settleAssurance } from './assured-api';
-import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel, extendedContextRejection } from './product-models';
+import { familyMultiplier, requestMeter, executionErrorBps, segmentForProduct, behaviorMeter, eligibleModel, extendedContextRejection, hasSensitiveCharacterBehavior, sensitiveCharacterTraffic } from './product-models';
 export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentForProduct, behaviorMeter } from './product-models';
 import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
@@ -78,8 +78,8 @@ export function meteredBill(inputTokens: number, outputTokens: number, internalT
   return { cents: Number(numerator / BigInt(1_000_000)), remainder: Number(numerator % BigInt(1_000_000)) };
 }
 /** Withholding changes emitted behavior, never the model's attempted technical error rate. */
-export function productBehaviorMeter(model: ModelVersion, technicalErrorBps: number, evidence?: EvidenceCheckUsage, guardrail?: RuntimeGuardrailUsage) {
-  const baseline = behaviorMeter(model, technicalErrorBps);
+export function productBehaviorMeter(model: ModelVersion, technicalErrorBps: number, evidence?: EvidenceCheckUsage, guardrail?: RuntimeGuardrailUsage, sensitiveShareBps = 0) {
+  const baseline = behaviorMeter(model, technicalErrorBps, sensitiveShareBps);
   const checked = !evidence?.checkedRequests ? baseline : { ...baseline,
     confidentErrorBps: mulDiv(baseline.confidentErrorBps, evidence.supportedRequests, evidence.checkedRequests) };
   return !guardrail ? checked : { ...checked,
@@ -338,18 +338,31 @@ export function createProductsModule(content: GameContent): DomainModule {
           const tokenBill = meteredBill(inputTokens, outputTokens, internalTokens, inputPrice, outputPrice, billCarryIn);
           if (p.kind === 'developer-api') products.contracts[p.contractId].tokenBillRemainder = tokenBill.remainder;
           const grossBillCents = p.kind === 'developer-api' ? tokenBill.cents : demand.accounts * demand.contract.weeklyPriceCents, creditsCents = p.kind === 'developer-api' ? 0 : mulDiv(grossBillCents, 10000 - fulfillmentBps, 10000, 'nearest');
-          let remaining = trialExecutedWork; const trialCompletedIds: string[] = [];
-          for (const trial of demand.trials) { const done = Math.min(remaining, trial.requiredWork - trial.workCompleted); remaining -= done; if (trial.workCompleted + done >= trial.requiredWork) trialCompletedIds.push(trial.id); }
+          const scoped = hasSensitiveCharacterBehavior(demand.model);
+          const sensitivePaidWork = scoped && demand.paidWork
+            ? mulDiv(paidExecutedWork, demand.segments.filter(row => sensitiveCharacterTraffic(SEGMENT_BY_ID[row.segmentId])).reduce((sum, row) => sum + row.requestedWork, 0), demand.paidWork) : 0;
+          let remaining = trialExecutedWork, sensitiveTrialWork = 0;
+          const trialCompletedIds: string[] = [];
+          for (const trial of demand.trials) {
+            const done = Math.min(remaining, trial.requiredWork - trial.workCompleted); remaining -= done;
+            if (trial.workCompleted + done >= trial.requiredWork) trialCompletedIds.push(trial.id);
+            if (scoped && sensitiveCharacterTraffic(SEGMENT_BY_ID[trial.segmentId ?? 'regular'])) sensitiveTrialWork += done;
+          }
+          const executedWork = paidExecutedWork + trialExecutedWork;
+          const paidExchanges = Math.floor(paidExecutedWork / demand.paidMeter.work), trialExchanges = Math.floor(trialExecutedWork / demand.meter.work);
+          const exchanges = p.sessionProfile ? paidExchanges + trialExchanges : Math.floor(executedWork / demand.meter.work);
+          const sensitiveExchanges = Math.floor(sensitivePaidWork / demand.paidMeter.work) + Math.floor(sensitiveTrialWork / demand.meter.work);
+          const sensitiveShare = scoped && exchanges ? mulDiv(sensitiveExchanges, 10000, exchanges) : 0;
           const errorBps = demand.accounts ? Math.floor(demand.segments.reduce((n, s) => n + s.accounts * s.errorBps, 0) / demand.accounts) : workloadErrorBps(executionErrorBps(demand.model, segmentForProduct(p.kind)[0], demand.features, demand.documentBonusBps), demand.workload);
           const evidence = measureEvidenceChecks(executingState, p, demand.paidWork + demand.trialWork, paidExecutedWork + trialExecutedWork, demand.meter.work);
           const sessionUsage = p.sessionProfile ? { profile: p.sessionProfile, paidWorkPerExchange: demand.paidMeter.work } : undefined;
           const sessionTraffic = sessionUsage ? { consumerSessions: sessionUsage, paidRequestedWork: demand.paidWork, paidExecutedWork, trialRequestedWork: demand.trialWork, trialExecutedWork } : undefined;
-          const guardrail = measureRuntimeGuardrails(executingState, p, demand.paidWork + demand.trialWork, paidExecutedWork + trialExecutedWork, demand.meter.work, behaviorMeter(demand.model, errorBps).falseRefusalBps, errorBps, sessionTraffic);
+          const guardrail = measureRuntimeGuardrails(executingState, p, demand.paidWork + demand.trialWork, executedWork, demand.meter.work, behaviorMeter(demand.model, errorBps, sensitiveShare).falseRefusalBps, errorBps, sessionTraffic);
           const servingPool = grant ? getComputePools(state, p.companyId, content, ctx.resources.staffGrants).find(pool => pool.id === grant.poolId) : undefined;
           // What this week was computed with, kept so the week reconciles with its own record.
           const meter = { requestWork: demand.meter.work, paidRequestWork: demand.paidMeter.work, inputTokens: demand.paidMeter.inputTokens, outputTokens: demand.paidMeter.outputTokens,
             internalTokens: demand.paidMeter.internalTokens, weeklyPriceCents: demand.contract.weeklyPriceCents, allowance: demand.contract.allowance };
-          const usage: WeeklyUsage = { ...(sessionUsage ? { consumerSessions: sessionUsage } : {}), meter, week: ctx.week, productId: p.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts, requestedWork: demand.paidWork + demand.trialWork, executedWork: paidExecutedWork + trialExecutedWork, paidRequestedWork: demand.paidWork, paidExecutedWork, trialRequestedWork: demand.trialWork, trialExecutedWork, exchanges: sessionUsage ? Math.floor(paidExecutedWork / demand.paidMeter.work) + Math.floor(trialExecutedWork / demand.meter.work) : Math.floor((paidExecutedWork + trialExecutedWork) / demand.meter.work), fulfillmentBps, errorBps, behavior: productBehaviorMeter(demand.model, errorBps, evidence, guardrail), ...(evidence ? { evidence } : {}), ...(guardrail ? { guardrail } : {}), trialCompletedIds, grossBillCents, creditsCents, billedCents: grossBillCents - creditsCents, segments: demand.segments, tokens: { inputTokens, outputTokens, internalTokens, inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, billCarryIn, billCarryOut: p.kind === 'developer-api' ? tokenBill.remainder : 0, physicalWork: grant?.physicalCUw ?? 0, ownedVariableCostCents: grant ? mulDiv(grant.physicalCUw, servingPool ? getPoolWorkCostRate(servingPool, { category: 'serving' }) : 0, RESOURCE_SCALE) : 0 } };
+          const usage: WeeklyUsage = { ...(sessionUsage ? { consumerSessions: sessionUsage } : {}), meter, week: ctx.week, productId: p.id, paidAccounts: demand.accounts, trialAccounts: demand.trialAccounts, requestedWork: demand.paidWork + demand.trialWork, executedWork, paidRequestedWork: demand.paidWork, paidExecutedWork, trialRequestedWork: demand.trialWork, trialExecutedWork, exchanges, fulfillmentBps, errorBps, behavior: productBehaviorMeter(demand.model, errorBps, evidence, guardrail, sensitiveShare), ...(evidence ? { evidence } : {}), ...(guardrail ? { guardrail } : {}), trialCompletedIds, grossBillCents, creditsCents, billedCents: grossBillCents - creditsCents, segments: demand.segments, tokens: { inputTokens, outputTokens, internalTokens, inputPriceCentsPerMillion: inputPrice, outputPriceCentsPerMillion: outputPrice, billCarryIn, billCarryOut: p.kind === 'developer-api' ? tokenBill.remainder : 0, physicalWork: grant?.physicalCUw ?? 0, ownedVariableCostCents: grant ? mulDiv(grant.physicalCUw, servingPool ? getPoolWorkCostRate(servingPool, { category: 'serving' }) : 0, RESOURCE_SCALE) : 0 } };
           if (demand.workload) usage.workload = demand.workload;
           products.lastUsage[p.id] = usage;
           warmProductCache(products, executingState, p, ctx.week, usage.executedWork);

@@ -12,7 +12,7 @@ import { isCapabilitySuite } from './evaluation-classification';
 import { facilityRetrofitResearchReady } from './facility-retrofits';
 import { BASE_BEHAVIOR } from './lab-planner';
 import { inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
-import { behaviorMeter, eligibleModel, executionErrorBps, requestMeter, segmentForProduct } from './product-models';
+import { behaviorMeter, eligibleModel, executionErrorBps, requestMeter, segmentForProduct, sensitiveCharacterTraffic } from './product-models';
 import { releaseGuardrailConfiguration } from './runtime-guardrails';
 import { productRoutingPolicy } from './product-strategy';
 import { getProductWorkloadMeasure, workloadErrorBps } from './product-workloads';
@@ -93,7 +93,8 @@ export function releaseRehearsalOutcomes(model: ModelVersion, configuration: Rel
   let technicalTotal = 0;
   for (let index = 0; index < RULES.cases; index++) {
     const segment = configuration.productKind === 'basic-chat' ? segments[index % segments.length] : segments[0];
-    const technicalError = workloadErrorBps(executionErrorBps(model, segment, configuration.features), getProductWorkloadMeasure(model, configuration.workload)), behavior = behaviorMeter(model, technicalError);
+    const technicalError = workloadErrorBps(executionErrorBps(model, segment, configuration.features), getProductWorkloadMeasure(model, configuration.workload));
+    const behavior = behaviorMeter(model, technicalError, sensitiveCharacterTraffic(segment) ? 10000 : 0);
     const falseRefusal = Math.min(10000 - technicalError, behavior.falseRefusalBps), useful = 10000 - technicalError - falseRefusal;
     const draw = parseInt(hashText(`${evidenceKey}:case:${index + 1}`), 16) % 10000;
     if (draw < useful) result.useful += 1;
