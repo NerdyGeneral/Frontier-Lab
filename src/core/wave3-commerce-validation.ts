@@ -1,13 +1,12 @@
-import { FAMILY_SERVING_MULTIPLIER } from '../modules/model-design';
-import { aiSystemSessionMemory } from '../modules/ai-systems';
-import { assertProductWorkloadReceipt, getProductWorkloadMeasure, workloadPrivatePrice, workloadErrorBps } from '../modules/product-workloads';
-import { modelWorkBps } from '../modules/model-runtime';
-import type { CommercialContract, RetrievalEvidence } from '../contracts/wave3-commerce';
+import { assertProductWorkloadReceipt, isProductWorkloadId } from '../modules/product-workloads';
+import type { CommercialContract, CommercialServiceTerms, RetrievalEvidence } from '../contracts/wave3-commerce';
+import type { ProductWorkloadUsage } from '../contracts/product-workloads';
 import type { GameContent, GameState } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import { BUSINESS_BY_ID, BUSINESS_CUSTOMERS, COMMERCE_RULES as RULES } from '../content/wave3-commerce';
+import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
-import { businessCredits, commercialWorkloadProofId, getModelCommerceRights, modelHasCommercialEvaluation, outsideBusinessOrganizations, retrievalEvidence } from '../modules/business';
+import { isKnownOrRetired } from '../content/retired-ids';
+import { businessCredits, commercialOrganizationCount, commercialWorkloadProofId, getModelCommerceRights, modelHasCommercialEvaluation, retrievalEvidence } from '../modules/business';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -20,13 +19,51 @@ function id(value: unknown): void { check(typeof value === 'string' && value.len
 function note(value: unknown): void { check(typeof value === 'string' && value.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(value), 'Commercial explanation is invalid.'); }
 function bps(value: number): void { checkedInteger(value); check(value <= 10000, 'Commercial percentage exceeds 100%.'); }
 
+/* Saved records keep the terms they were signed or installed with. These are hard limits on
+ * what any build could have written, not today's balance numbers. */
+const LIMITS = {
+  /** Retained invoices (the live rule keeps far fewer). */
+  invoices: 10_000,
+  /** Business organizations committed, customers, trials and returns together. */
+  businessOrganizations: 1_000_000,
+  /** Data staff per organization for a retrieval index, and per week for a contract. */
+  staffPerOrganization: 100 * U,
+} as const;
+
+/** Bounds for each stored service term: [lowest, highest]. A new term in
+ * CommercialServiceTerms must be given its bounds here (the type requires it). */
+export const COMMERCIAL_TERM_BOUNDS: Readonly<Record<keyof CommercialServiceTerms, readonly [number, number]>> = {
+  termWeeks: [1, 520],
+  slaBps: [0, 10000],
+  slaPenaltyBps: [0, 10000],
+  breachServiceBps: [0, 10000],
+  breachLimit: [1, 520],
+};
+
+/** Checks every stored service term of a contract against its bounds. */
+export function assertCommercialServiceTerms(contract: CommercialServiceTerms): void {
+  for (const [term, [lowest, highest]] of Object.entries(COMMERCIAL_TERM_BOUNDS) as [keyof CommercialServiceTerms, readonly [number, number]][]) {
+    const value = contract[term]; checkedInteger(value);
+    check(value >= lowest && value <= highest, `Commercial term ${term} is outside its bounds.`);
+  }
+}
+
+function workloadUsage(usage: ProductWorkloadUsage): void {
+  record(usage, 'Commercial workload outcome');
+  check(usage.version === 1 && isProductWorkloadId(usage.id), 'Commercial workload outcome is invalid.');
+  for (const value of [usage.retentionBps, usage.verifiedCompletionBps, usage.latencyBps, usage.routingQualityBps, usage.memoryMU]) checkedInteger(value);
+  bps(usage.fitBps);
+}
+
+/** A business customer named by a saved record: on today's board, the appliance buyer, or retired. */
+const knownCustomer = (customerId: string): boolean => isKnownOrRetired('buyers', customerId, Object.keys(BUSINESS_BY_ID));
+
 /** Frozen business promises, finite buyers, physical execution, delivery work and posted invoice proofs. */
 export function assertWave3CommerceState(state: GameState, content: GameContent): void {
   const { products, company, models } = state.slices;
   record(products.retrievalInstalls, 'Retrieval installations'); record(products.commercialContracts, 'Commercial contracts');
-  check(Array.isArray(products.commercialInvoices) && products.commercialInvoices.length <= RULES.invoiceHistoryLimit, 'Commercial invoice history is missing or unbounded.');
+  check(Array.isArray(products.commercialInvoices) && products.commercialInvoices.length <= LIMITS.invoices, 'Commercial invoice history is missing or unbounded.');
   check(Object.keys(products.retrievalInstalls).length <= Object.keys(products.offers).length, 'Retrieval indexes outnumber their products.');
-  check(Object.keys(products.commercialContracts).length <= BUSINESS_CUSTOMERS.length + (1), 'The finite customer board was expanded.');
   const past = (week: number) => { checkedInteger(week); check(week <= state.week, 'Commercial activity comes from a future week.'); };
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Commercial record has an unknown company.');
   const evidence = (snapshot: RetrievalEvidence, companyId: string) => {
@@ -34,18 +71,23 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
     check(Array.isArray(snapshot.sourceIds) && snapshot.sourceIds.length > 0 && snapshot.sourceIds.length <= 10000, 'Retrieval evidence has no bounded source identities.');
     snapshot.sourceIds.forEach(id); check(new Set(snapshot.sourceIds).size === snapshot.sourceIds.length, 'Retrieval sources are duplicated.');
     bps(snapshot.qualityBps); bps(snapshot.documentCoverageBps); bps(snapshot.documentBonusBps);
-    const expected = retrievalEvidence(state, snapshot.packetId, companyId);
-    check(expected && same(snapshot, expected), 'Retrieval evidence, rights, quality benefit or lookup costs differ from its immutable prepared packet.');
+    for (const value of [snapshot.extraInputTokens, snapshot.lookupWorkCUw, snapshot.indexMemoryMU]) checkedInteger(value);
+    // The quality benefit and lookup costs are what the index was built with; the packet
+    // identity, sources, quality and coverage must still be the prepared packet's.
+    const packet = retrievalEvidence(state, snapshot.packetId, companyId);
+    check(packet && same(snapshot.sourceIds, packet.sourceIds) && snapshot.qualityBps === packet.qualityBps && snapshot.documentCoverageBps === packet.documentCoverageBps
+      && snapshot.documentBonusBps <= mulDiv(snapshot.qualityBps, snapshot.documentCoverageBps, 10000), 'Retrieval evidence, rights, quality or coverage differ from its immutable prepared packet.');
   };
   for (const [key, installation] of Object.entries(products.retrievalInstalls)) {
     record(installation, 'Retrieval installation');
     check(key === installation.productId && installation.id === 'retrieval:' + key, 'Retrieval identity differs from its product.'); ownCompany(installation.companyId);
     const product = products.offers[key];
     check(product && product.companyId === installation.companyId && product.kind === 'business-docs', 'Retrieval index is attached to a foreign or incompatible product.');
-    check((state.slices.research.completedByCompany[installation.companyId] ?? []).includes('R6'), 'Retrieval was installed without R6.');
+    // R6 (and R12 for a contract) were admission rules, checked when the command was accepted.
     evidence(installation.evidence, installation.companyId); past(installation.startedWeek); note(installation.lastBottleneck);
-    checkedInteger(installation.completedStaff); checkedInteger(installation.requiredStaff);
-    check(installation.requiredStaff === RULES.retrievalInstallStaff && installation.completedStaff <= installation.requiredStaff, 'Retrieval rollout changed or exceeded its two ML staff-weeks.');
+    checkedInteger(installation.completedStaff); checkedInteger(installation.requiredStaff); checkedInteger(installation.dataStaffPerOrganization);
+    check(installation.requiredStaff > 0 && installation.completedStaff <= installation.requiredStaff, 'Retrieval rollout exceeded its installation work.');
+    check(installation.dataStaffPerOrganization > 0 && installation.dataStaffPerOrganization <= LIMITS.staffPerOrganization, 'Retrieval upkeep rate is invalid.');
     check(['building', 'ready', 'active'].includes(installation.status), 'Unknown retrieval installation status.');
     if (installation.status === 'building') check(installation.readyWeek === null && installation.completedStaff < installation.requiredStaff, 'Unfinished retrieval is already complete or scheduled.');
     else {
@@ -58,52 +100,54 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
     if (installation.lastUpkeepWeek === null) check(installation.lastUpkeepRequired === 0 && installation.lastUpkeepGranted === 0 && installation.lastFreshnessBps === 0 && installation.status !== 'active', 'Unserved retrieval created freshness or upkeep.');
     else {
       past(installation.lastUpkeepWeek); check(installation.status === 'active' && installation.lastUpkeepWeek === state.week && installation.lastUpkeepWeek >= installation.readyWeek!, 'Retrieval upkeep occurred outside its active service week.');
-      check(installation.lastUpkeepRequired % RULES.retrievalDataStaffPerOrganization === 0 && installation.lastUpkeepRequired <= 80 * RULES.retrievalDataStaffPerOrganization, 'Retrieval upkeep does not correspond to finite organizations.');
+      check(installation.lastUpkeepRequired % installation.dataStaffPerOrganization === 0, 'Retrieval upkeep does not correspond to whole organizations.');
       const usage = products.lastUsage[key];
       check(usage && usage.week === state.week, 'An active index has no corresponding product usage.');
-      const required = product.status === 'active' ? (usage.paidAccounts + usage.trialAccounts) * RULES.retrievalDataStaffPerOrganization : 0;
+      const required = product.status === 'active' ? (usage.paidAccounts + usage.trialAccounts) * installation.dataStaffPerOrganization : 0;
       check(installation.lastUpkeepRequired === required && installation.lastFreshnessBps === (product.status === 'active' ? proportion(installation.lastUpkeepGranted, required) : 0), 'Retrieval quality is disconnected from actual organization upkeep.');
     }
   }
 
   for (const [key, contract] of Object.entries(products.commercialContracts)) {
     record(contract, 'Commercial contract');
-    const customer = BUSINESS_BY_ID[contract.customerId];
     if (contract.customerId === PRIVATE_APPLIANCE_BUYER.id) check(products.privateApplianceOrders?.[PRIVATE_APPLIANCE_BUYER.id]?.contractId === key, 'Cedar Records requires its paid, qualified appliance order.');
-    check(customer && key === 'business:' + customer.id && contract.id === key && customer.kinds.includes(contract.contractKind), 'Commercial contract has an unknown, duplicate or incompatible customer.');
+    check(typeof contract.customerId === 'string' && knownCustomer(contract.customerId) && key === 'business:' + contract.customerId && contract.id === key
+      && ['private-hosted', 'customer-hosted'].includes(contract.contractKind), 'Commercial contract has an unknown, duplicate or incompatible customer.');
     ownCompany(contract.companyId); id(contract.modelId); id(contract.setupFactId); note(contract.lastBottleneck); past(contract.signedWeek);
     const model = models.versions[contract.modelId], hosted = contract.contractKind === 'private-hosted';
     const workloadProofs = Object.keys(company.postedFacts).filter(id => id.startsWith(`business-workload:${contract.companyId}:${contract.id}:${contract.generation}:`));
     check(workloadProofs.length === (contract.workload ? 1 : 0), 'Private workload promise was removed or duplicated after acceptance.');
     if (contract.workload) {
       assertProductWorkloadReceipt(contract.workload, state); check(contract.workload.selectedWeek === contract.signedWeek, 'Private workload changed after its accepted contract.');
-      check(getProductWorkloadMeasure(model, contract.workload)?.fitBps === 10000 && company.postedFacts[commercialWorkloadProofId(contract)] === true, 'Private workload or premium fee lost its qualified, fixed acceptance proof.');
+      // Whether the model met the promise was an admission rule; the posted proof binds the
+      // accepted workload, model and premium price.
+      check(company.postedFacts[commercialWorkloadProofId(contract)] === true, 'Private workload or premium fee lost its qualified, fixed acceptance proof.');
     }
-    check(model && model.companyId === contract.companyId && modelHasCommercialEvaluation(state, contract.modelId)
-      && model.capabilityBps[customer.domain] >= customer.minimumScoreBps && model.reliabilityBps >= customer.minimumReliabilityBps, 'Commercial delivery lost its evaluated fixed model or customer quality gate.');
-    check((state.slices.research.completedByCompany[contract.companyId] ?? []).includes('R12'), 'Commercial commitment was signed without R12.');
+    // The customer's quality gate was checked when the contract was signed.
+    check(model && model.companyId === contract.companyId && modelHasCommercialEvaluation(state, contract.modelId), 'Commercial delivery lost its evaluated fixed model.');
     record(contract.rights, 'Commercial rights'); check(same(contract.rights, getModelCommerceRights(state, contract.modelId, content)) && (hosted ? contract.rights.hosted : contract.rights.weights), 'Commercial rights do not permit this frozen model’s hosted use or weight distribution.');
     for (const number of [contract.generation, contract.setupFeeCents, contract.requiredDeliveryStaff, contract.completedDeliveryStaff, contract.termIndex,
       contract.termWeeksServed, contract.termServiceBpsTotal, contract.breachWeeks, contract.weeklyPriceCents, contract.weeklyRequests,
       contract.reservedWorkCUw, contract.reservedMemoryMU, contract.servingHeadroomBps, contract.inputTokensPerRequest, contract.outputTokensPerRequest,
       contract.workPerRequestCUw, contract.dataStaffPerWeek, contract.supportStaffPerWeek, contract.lifetimeBilledCents, contract.lifetimeCreditsCents]) checkedInteger(number);
+    assertCommercialServiceTerms(contract);
     check(contract.generation > 0 && contract.generation <= state.week + 1, 'Commercial contract generation is invalid.');
     check(contract.setupFactId.startsWith('business-setup:') && company.postedFacts[contract.setupFactId], 'Commercial delivery has no posted setup expense.');
-    check(contract.setupFeeCents === (hosted ? customer.hostedSetupCents : customer.licenseSetupCents)
-      && contract.weeklyPriceCents === workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents, contract.workload), 'Commercial setup cost or fixed weekly fee was changed.');
+    // The setup fee and weekly price are what was signed; the ledger and invoices must agree with them.
+    check(contract.setupFeeCents >= 0 && contract.weeklyPriceCents >= 0, 'Commercial setup cost or fixed weekly fee is invalid.');
     const setup = company.ledger.find(entry => entry.id === contract.setupFactId);
     if (setup) check(setup.companyId === contract.companyId && setup.sourceId === contract.id && setup.kind === 'expense' && setup.category === 'operating' && setup.amountCents === contract.setupFeeCents && setup.week === contract.signedWeek, 'Commercial setup proof differs from its expense ledger.');
-    check(contract.requiredDeliveryStaff === (hosted ? RULES.privateDeploymentStaff : RULES.licenseDeliveryStaff)
-      && contract.completedDeliveryStaff <= contract.requiredDeliveryStaff && contract.supportStaffPerWeek === RULES.supportStaffPerOrganization, 'Commercial delivery or support workload was changed.');
+    check(contract.requiredDeliveryStaff > 0 && contract.completedDeliveryStaff <= contract.requiredDeliveryStaff
+      && contract.supportStaffPerWeek <= LIMITS.staffPerOrganization && contract.dataStaffPerWeek <= LIMITS.staffPerOrganization, 'Commercial delivery or support workload was changed.');
     if (hosted) {
-      check((state.slices.research.completedByCompany[contract.companyId] ?? []).includes('R6'), 'Private retrieval service has no R6 integration.');
       evidence(contract.evidence!, contract.companyId);
-      const input = 500 + contract.evidence!.extraInputTokens, multiplier = FAMILY_SERVING_MULTIPLIER[model.family];
-      const work = mulDiv((input * 200 + 100 * 1000) * multiplier, modelWorkBps(model), 10000) + contract.evidence!.lookupWorkCUw * multiplier;
-      check(contract.weeklyRequests === customer.weeklyRequests && contract.inputTokensPerRequest === input && contract.outputTokensPerRequest === 100
-        && contract.workPerRequestCUw === work && contract.reservedWorkCUw === customer.weeklyRequests * work
-        && contract.reservedMemoryMU === model.residentMU + contract.evidence!.indexMemoryMU + RULES.privateSessionMemoryMU + aiSystemSessionMemory(model)
-        && contract.servingHeadroomBps === RULES.servingHeadroomBps && contract.dataStaffPerWeek === RULES.retrievalDataStaffPerOrganization, 'Private service invented capacity or omitted its fixed workload, index, memory, upkeep or headroom.');
+      // The fixed workload is what was signed: it must be internally consistent and hold the
+      // model and index it serves.
+      bps(contract.servingHeadroomBps);
+      check(contract.weeklyRequests > 0 && contract.inputTokensPerRequest >= contract.evidence!.extraInputTokens && contract.outputTokensPerRequest > 0
+        && contract.workPerRequestCUw >= contract.evidence!.lookupWorkCUw && contract.workPerRequestCUw > 0
+        && contract.reservedWorkCUw === checkedInteger(contract.weeklyRequests * contract.workPerRequestCUw)
+        && contract.reservedMemoryMU >= checkedAdd(model.residentMU, contract.evidence!.indexMemoryMU), 'Private service invented capacity or omitted its fixed workload, index, memory, upkeep or headroom.');
     } else check(contract.evidence === null && [contract.weeklyRequests, contract.inputTokensPerRequest, contract.outputTokensPerRequest,
       contract.workPerRequestCUw, contract.reservedWorkCUw, contract.reservedMemoryMU, contract.servingHeadroomBps, contract.dataStaffPerWeek].every(value => value === 0), 'A customer-hosted weight license created company inference capacity, work or a retrieval index.');
     check(['building', 'ready', 'active', 'expired', 'terminated'].includes(contract.status) && typeof contract.autoRenew === 'boolean', 'Unknown commercial status or renewal choice.');
@@ -118,20 +162,22 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
         && contract.termServiceBpsTotal === 0 && contract.breachWeeks === 0 && contract.lastUsage === null && contract.endedWeek === null, 'Undelivered commercial work created a term, service or invoice.');
     } else {
       checkedInteger(contract.termStartedWeek!); checkedInteger(contract.termEndsWeek!);
-      check(contract.termIndex > 0 && contract.termStartedWeek === contract.readyWeek! + (contract.termIndex - 1) * customer.termWeeks
-        && contract.termStartedWeek! <= state.week && contract.termEndsWeek === contract.termStartedWeek! + customer.termWeeks, 'Commercial term did not last its fixed twelve-week boundary.');
-      check(contract.termWeeksServed > 0 && contract.termWeeksServed <= customer.termWeeks && contract.termServiceBpsTotal <= contract.termWeeksServed * 10000, 'Commercial term service totals are invalid.');
-      if (contract.status === 'active') check(contract.endedWeek === null && contract.termEndsWeek! > state.week && contract.breachWeeks < RULES.consecutiveBreaches, 'Active commercial agreement expired or exceeded its breach limit.');
+      check(contract.termIndex > 0 && contract.termStartedWeek === contract.readyWeek! + (contract.termIndex - 1) * contract.termWeeks
+        && contract.termStartedWeek! <= state.week && contract.termEndsWeek === contract.termStartedWeek! + contract.termWeeks, 'Commercial term did not last its fixed term boundary.');
+      check(contract.termWeeksServed > 0 && contract.termWeeksServed <= contract.termWeeks && contract.termServiceBpsTotal <= contract.termWeeksServed * 10000, 'Commercial term service totals are invalid.');
+      if (contract.status === 'active') check(contract.endedWeek === null && contract.termEndsWeek! > state.week && contract.breachWeeks < contract.breachLimit, 'Active commercial agreement expired or exceeded its breach limit.');
       else {
         past(contract.endedWeek!); check(contract.endedWeek! >= contract.termStartedWeek!, 'Commercial agreement ended before activation.');
-        if (contract.status === 'expired') check(contract.endedWeek === contract.termEndsWeek && contract.termWeeksServed === customer.termWeeks, 'A commercial term expired before its twelve delivered weeks.');
-        else check(contract.breachWeeks === RULES.consecutiveBreaches && contract.endedWeek! < contract.termEndsWeek!, 'Commercial termination did not follow two real service breaches.');
+        if (contract.status === 'expired') check(contract.endedWeek === contract.termEndsWeek && contract.termWeeksServed === contract.termWeeks, 'A commercial term expired before all its delivered weeks.');
+        else check(contract.breachWeeks === contract.breachLimit && contract.endedWeek! < contract.termEndsWeek!, 'Commercial termination did not follow its real service breaches.');
       }
     }
     if (contract.lastUsage !== null) {
       const usage = contract.lastUsage; record(usage, 'Commercial usage'); past(usage.week); note(usage.explanation);
-      const workload = getProductWorkloadMeasure(model, contract.workload);
-      check(same(usage.workload ?? null, workload ?? null), 'Private workload outcomes differ from the accepted model and promise.');
+      // The measured outcome is history: it must belong to the accepted promise and be in bounds.
+      const workload = usage.workload;
+      if (workload) workloadUsage(workload);
+      check(!!workload === !!contract.workload && (!workload || workload.id === contract.workload!.id), 'Private workload outcomes differ from the accepted model and promise.');
       check(contract.termStartedWeek !== null && usage.week >= contract.termStartedWeek && usage.week < contract.termEndsWeek!
         && contract.termWeeksServed === usage.week - contract.termStartedWeek + 1, 'Commercial usage has a missing, extra or out-of-term service week.');
       if (contract.status === 'active') check(usage.week === state.week, 'Active commercial service has no current execution.');
@@ -146,16 +192,10 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       check(usage.fulfillmentBps === (hosted ? proportion(usage.executedWorkCUw, usage.requestedWorkCUw) : 10000)
         && usage.freshnessBps === proportion(usage.dataStaffGranted, usage.dataStaffRequired)
         && usage.serviceBps === Math.min(usage.fulfillmentBps, usage.freshnessBps, proportion(usage.supportStaffGranted, usage.supportStaffRequired), workload?.fitBps ?? 10000), 'Commercial SLA service is disconnected from executed work, data, support or its operating promise.');
-      check(usage.grossCents === contract.weeklyPriceCents && usage.creditsCents === businessCredits(usage.grossCents, usage.serviceBps, customer.slaBps)
+      check(usage.grossCents === contract.weeklyPriceCents && usage.creditsCents === businessCredits(usage.grossCents, usage.serviceBps, contract.slaBps, contract.slaPenaltyBps)
         && usage.billedCents + usage.creditsCents === usage.grossCents, 'Commercial credits or revenue differ from actual delivered service.');
       if (hosted) {
         bps(usage.technicalErrorBps!);
-        if (workload) {
-          const bonus = mulDiv(contract.evidence!.documentBonusBps, usage.freshnessBps, 10000);
-          const score = Math.min(9500, mulDiv(model.capabilityBps.documents, 8000, 10000) + mulDiv(model.capabilityBps.conversation, 2000, 10000) + bonus);
-          const probability = (difficulty: number) => mulDiv(Math.max(500, Math.min(9800, 5000 + score - difficulty)), model.reliabilityBps, 10000);
-          check(usage.technicalErrorBps === workloadErrorBps(10000 - mulDiv(probability(0), 7000, 10000) - mulDiv(probability(2000), 3000, 10000), workload), 'Private answer outcomes lost their measured customer workload.');
-        }
         check(usage.inputTokens === mulDiv(usage.executedWorkCUw, contract.inputTokensPerRequest, contract.workPerRequestCUw)
           && usage.outputTokens === mulDiv(usage.executedWorkCUw, contract.outputTokensPerRequest, contract.workPerRequestCUw)
           && (usage.executedWorkCUw > 0 || usage.physicalWorkCUw === 0), 'Private tokens or GPU costs were created without real execution.');
@@ -170,27 +210,30 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
   const invoiceIds = new Set<string>();
   for (const invoice of products.commercialInvoices) {
     record(invoice, 'Commercial invoice'); id(invoice.id); id(invoice.contractId); id(invoice.modelId); ownCompany(invoice.companyId); past(invoice.week);
-    const customer = BUSINESS_BY_ID[invoice.customerId], current = products.commercialContracts[invoice.contractId];
+    const current = products.commercialContracts[invoice.contractId];
     if (invoice.workload) {
       assertProductWorkloadReceipt(invoice.workload, state); check(invoice.workload.selectedWeek <= invoice.week, 'Invoice workload was chosen after delivery.');
       check(company.postedFacts[commercialWorkloadProofId({ id: invoice.contractId, companyId: invoice.companyId, modelId: invoice.modelId,
         generation: invoice.generation, workload: invoice.workload, weeklyPriceCents: invoice.grossCents })] === true, 'Invoice changed its frozen premium-workload agreement.');
     }
     check(Object.keys(company.postedFacts).some(id => id.startsWith(`business-workload:${invoice.companyId}:${invoice.contractId}:${invoice.generation}:`)) === !!invoice.workload, 'Invoice dropped its accepted customer workload.');
-    check(customer && invoice.contractId === 'business:' + customer.id && current && customer.kinds.includes(invoice.contractKind)
-      && models.versions[invoice.modelId]?.companyId === invoice.companyId, 'Commercial invoice lost its finite buyer, model or company.');
+    check(typeof invoice.customerId === 'string' && knownCustomer(invoice.customerId) && invoice.contractId === 'business:' + invoice.customerId && current
+      && ['private-hosted', 'customer-hosted'].includes(invoice.contractKind) && models.versions[invoice.modelId]?.companyId === invoice.companyId, 'Commercial invoice lost its finite buyer, model or company.');
     for (const number of [invoice.generation, invoice.termIndex, invoice.grossCents, invoice.creditsCents, invoice.amountCents]) checkedInteger(number); bps(invoice.serviceBps);
     check(invoice.generation > 0 && invoice.generation <= current.generation && invoice.termIndex > 0
       && invoice.id === `business-invoice:${invoice.contractId}:${invoice.generation}:${invoice.week}`
       && !invoiceIds.has(invoice.id) && company.postedFacts[invoice.id], 'Commercial invoice is duplicated, fabricated or unposted.'); invoiceIds.add(invoice.id);
-    check(invoice.grossCents === workloadPrivatePrice(invoice.contractKind === 'private-hosted' ? customer.hostedWeeklyCents : customer.licenseWeeklyCents, invoice.workload)
-      && invoice.creditsCents === businessCredits(invoice.grossCents, invoice.serviceBps, customer.slaBps)
-      && invoice.creditsCents + invoice.amountCents === invoice.grossCents, 'Commercial invoice does not reconcile its fixed fee and SLA credits.');
+    // An invoice reconciles its own fee and credits. An earlier generation's contract terms
+    // were replaced when the customer signed again, so only the current generation is
+    // compared with the contract's stored price and SLA.
+    check(invoice.grossCents >= 0 && invoice.creditsCents <= invoice.grossCents && invoice.creditsCents + invoice.amountCents === invoice.grossCents, 'Commercial invoice does not reconcile its fixed fee and SLA credits.');
     if (invoice.generation === current.generation) {
+      check(invoice.grossCents === current.weeklyPriceCents && invoice.creditsCents === businessCredits(invoice.grossCents, invoice.serviceBps, current.slaBps, current.slaPenaltyBps),
+        'Commercial invoice does not reconcile its contract’s fixed fee and SLA credits.');
       check(same(invoice.workload ?? null, current.workload ?? null), 'Invoice changed the accepted customer workload.');
       check(invoice.companyId === current.companyId && invoice.modelId === current.modelId && invoice.contractKind === current.contractKind
-        && invoice.termIndex <= current.termIndex && invoice.week >= current.readyWeek! + (invoice.termIndex - 1) * customer.termWeeks
-        && invoice.week < current.readyWeek! + invoice.termIndex * customer.termWeeks, 'Invoice changed its fixed model, license mode, owner or term.');
+        && invoice.termIndex <= current.termIndex && invoice.week >= current.readyWeek! + (invoice.termIndex - 1) * current.termWeeks
+        && invoice.week < current.readyWeek! + invoice.termIndex * current.termWeeks, 'Invoice changed its fixed model, license mode, owner or term.');
       if (current.lastUsage?.week === invoice.week) check(invoice.amountCents === current.lastUsage.billedCents && invoice.creditsCents === current.lastUsage.creditsCents && invoice.serviceBps === current.lastUsage.serviceBps, 'Commercial invoice differs from its executed service.');
     }
     const entry = company.ledger.find(entry => entry.id === invoice.id);
@@ -205,5 +248,9 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       check(termInvoices.length === contract.termWeeksServed && termInvoices.reduce((sum, invoice) => sum + invoice.serviceBps, 0) === contract.termServiceBpsTotal, 'A live commercial term lost or fabricated its bounded invoice proofs.');
     }
   }
-  check(outsideBusinessOrganizations(state) >= 0, 'Commercial commitments and existing business cohorts exceed the finite organization pool.');
+  // The finite organization pool is an admission rule (outsideBusinessOrganizations); a save
+  // only has to stay within a hard maximum, so a smaller pool later never breaks it.
+  const markets = state.slices.markets, business = (rows: readonly { segmentId?: string; count: number }[]) => rows.filter(row => row.segmentId === 'business').reduce((n, row) => checkedAdd(n, row.count), 0);
+  const claimed = checkedAdd(checkedAdd(business(markets.cohorts), business(markets.trials)), checkedAdd(markets.returnedNextWeek.business ?? 0, commercialOrganizationCount(state)));
+  check(claimed <= LIMITS.businessOrganizations, 'Commercial commitments and existing business cohorts exceed the finite organization pool.');
 }

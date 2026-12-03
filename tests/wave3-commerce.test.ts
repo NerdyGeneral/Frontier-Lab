@@ -209,7 +209,10 @@ test('W3-C08: save replay preserves commercial obligations and exact receipts; h
     copy => { agreement(copy).reservedWorkCUw = 0; },
     copy => { agreement(copy).reservedMemoryMU = 0; },
     copy => { agreement(copy).requiredDeliveryStaff = U; },
-    copy => { agreement(copy).evidence!.documentBonusBps += 100; },
+    // The quality benefit is what the index was built with; its packet identity and quality are
+    // still the prepared packet's, and the benefit cannot exceed what that quality and coverage allow.
+    copy => { agreement(copy).evidence!.qualityBps -= 100; },
+    copy => { const evidence = agreement(copy).evidence!; evidence.documentBonusBps = Math.floor(evidence.qualityBps * evidence.documentCoverageBps / 10000) + 1; },
     copy => { agreement(copy).rights.weights = false; },
     copy => { agreement(copy).termEndsWeek! += 1; },
     copy => { agreement(copy).lastUsage!.executedWorkCUw += U; },
