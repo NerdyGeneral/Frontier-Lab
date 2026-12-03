@@ -4,12 +4,18 @@ import { getKnownWeeklyBaseCost } from './selectors';
 
 /** Weeks a company has to clear unpaid bills before it goes bankrupt. */
 export const CRISIS_WEEKS = 4;
-/** An emergency loan covers the unpaid bills plus this many weeks of known base cost. */
-export const LOAN_RUNWAY_WEEKS = 4;
-/** Repaid in this many weekly instalments. */
-export const LOAN_TERM_WEEKS = 26;
-/** Total repaid, as a percentage of the amount borrowed. */
-export const LOAN_REPAYMENT_PERCENT = 130;
+/** Emergency loan terms offered today. A loan already taken keeps the terms stored on it. */
+export const LOAN_RULES = {
+  /** The loan covers the unpaid bills plus this many weeks of known base cost. */
+  runwayWeeks: 4,
+  /** Repaid in this many weekly instalments. */
+  termWeeks: 26,
+  /** Total repaid, as a percentage of the amount borrowed. */
+  repaymentPercent: 130,
+};
+export const LOAN_RUNWAY_WEEKS = LOAN_RULES.runwayWeeks;
+export const LOAN_TERM_WEEKS = LOAN_RULES.termWeeks;
+export const LOAN_REPAYMENT_PERCENT = LOAN_RULES.repaymentPercent;
 export const CRISIS_COMMAND_MESSAGE = 'Only cost-cutting and financing are available during a cash crisis. Clear the unpaid bills first.';
 export const BANKRUPT_MESSAGE = 'This company ran out of time to pay its bills and the run has ended. Review or export it, or start a new lab.';
 
@@ -56,9 +62,9 @@ export interface EmergencyLoanTerms { principalCents: number; totalRepaidCents: 
 /** What the lender offers today. The amount is fixed when the loan is drawn. */
 export function emergencyLoanTerms(state: GameState, content: GameContent, companyId: string = state.playerCompanyId): EmergencyLoanTerms {
   const company = state.slices.company.companies[companyId];
-  const principalCents = checkedAdd(company.arrearsCents, LOAN_RUNWAY_WEEKS * getKnownWeeklyBaseCost(state, content, { companyId }));
-  const totalRepaidCents = Math.ceil(principalCents * LOAN_REPAYMENT_PERCENT / 100);
-  return { principalCents, totalRepaidCents, weeklyPaymentCents: Math.ceil(totalRepaidCents / LOAN_TERM_WEEKS), termWeeks: LOAN_TERM_WEEKS };
+  const principalCents = checkedAdd(company.arrearsCents, LOAN_RULES.runwayWeeks * getKnownWeeklyBaseCost(state, content, { companyId }));
+  const totalRepaidCents = Math.ceil(principalCents * LOAN_RULES.repaymentPercent / 100);
+  return { principalCents, totalRepaidCents, weeklyPaymentCents: Math.ceil(totalRepaidCents / LOAN_RULES.termWeeks), termWeeks: LOAN_RULES.termWeeks };
 }
 
 /** Why the emergency loan is unavailable, or null when it can be drawn. */

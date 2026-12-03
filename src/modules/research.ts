@@ -5,7 +5,6 @@ import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, M
 import type { ResearchProject, ResearchSlice, ResearchViewItem } from '../contracts/wave2-lab';
 import { CONTENT } from '../content/catalog';
 import { STUDIO_RESEARCH_EVIDENCE } from '../content/training-studio-research';
-import { IMPLEMENTED_RESEARCH_IDS } from '../content/wave2-lab';
 import { checkedAdd, formatUnits, mulDiv, toUnits } from '../core/math';
 import { SYSTEM_APPLICATION_COMMANDS, advanceSystemRollouts, applyResearchAssistance, applySystemApplication, commitSystemRollouts, quoteSystemApplication, researchAssistantRequests, resolveSystemRollouts, systemApplicationRequests, validateSystemApplication } from './applied-research';
 import { hasCapabilityEvaluation, inheritedModelRights } from './model-runtime';
@@ -15,7 +14,6 @@ import { getServingHistoryWeeks } from './chips';
 import { applyRivalLicense, applyRivalLicenseProgress, quoteRivalLicense, validateRivalLicense } from './rival-deals';
 import { operationsSuspended } from '../core/cash-crisis';
 
-const implemented = new Set<string>(IMPLEMENTED_RESEARCH_IDS);
 const workId = (id: string) => id + ':work';
 function completedFor(state: Readonly<GameState>, companyId: string): readonly string[] {
   return state.slices.research.completedByCompany?.[companyId]
@@ -56,7 +54,7 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
     const missingPrerequisites = definition.requires.filter(id => !hasResearch(state, companyId, id));
     const evidenceGate = researchEvidenceGate(state, companyId, definition.id, content);
     if (evidenceGate) missingPrerequisites.push(evidenceGate);
-    const available = implemented.has(definition.id);
+    const available = definition.implemented;
     const status: ResearchViewItem['status'] = hasResearch(state, companyId, definition.id) ? 'complete'
       : project?.status === 'complete' ? 'pending' : project?.status ?? (!available ? 'planned' : missingPrerequisites.length ? 'locked' : 'available');
     const progressBps = project ? Math.min(10000, mulDiv(project.completedWork, 5000, project.requiredWork) + mulDiv(project.completedStaff, 5000, project.requiredStaff)) : 0;
@@ -78,7 +76,8 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
   if (p.kind === 'start_research') {
     if (operationsSuspended(state, company.id)) return { code: 'ARREARS', message: 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.' };
     const definition = content.research.find(item => item.id === p.researchId);
-    if (!definition || !implemented.has(definition.id)) return { code: 'NOT_READY', message: 'This discovery is not available yet.' };
+    // A program is offered when its content entry says it is implemented, so content can add one.
+    if (!definition || !definition.implemented) return { code: 'NOT_READY', message: 'This discovery is not available yet.' };
     if (hasResearch(state, command.companyId, definition.id)) return { code: 'NO_IMPROVEMENT', message: 'You already know this method. Put it to work in a data, training, or testing project.' };
     if (Object.values(state.slices.research.projects ?? {}).some(item => item.companyId === command.companyId && item.researchId === definition.id)
       || state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && other.payload.kind === 'start_research' && other.payload.researchId === definition.id)) {
