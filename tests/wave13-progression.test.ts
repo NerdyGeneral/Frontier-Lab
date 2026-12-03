@@ -15,17 +15,24 @@ import { activeRuntimeGuardrail } from '../src/modules/runtime-guardrails';
 import { releaseModelFingerprint } from '../src/modules/release-rehearsals';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { loadEarned } from './fixtures/earned';
+import { upgradeAuditedAssuranceApi } from './fixtures/wave13-assurance';
+import { installGuardrail } from './fixtures/wave12-guardrails';
 
 test('W13-N01: an earned company serves two different audit-qualified buyers, pays tenant costs, restores qualification and finishes fixed terms', () => {
   // Where the starting company came from: the published release it was earned in.
   const previous = { sourceCommit: "aeb403c6ed2982840030076ebd2da96d4e1dc0ed" };
   const earned = loadEarned('wave13-progression');
   const run = new NaturalBusinessCampaign(earned, 'wave13-natural');
-  const productId = 'product:natural-business-command-67', originalProduct = earned.slices.products.offers[productId];
-  const modelId = earned.slices.products.deployments[originalProduct.deploymentId].modelId;
-  const modelFingerprint = releaseModelFingerprint(earned.slices.models.versions[modelId]);
-  const feedbackFingerprint = canonicalStateHash(earned.slices.data.feedbackStudies);
-  const snapshots: Record<string, string> = { start: serializeState(earned) };
+  const productId = 'product:natural-business-command-67';
+  const modelId = upgradeAuditedAssuranceApi(run, productId);
+  const serviceAllocation = { serving: 180 * U, development: 6 * U, research: 6 * U };
+  run.queue({ kind: 'set_cloud_capacity', cu: 128 * U }); run.step();
+  run.queue({ kind: 'allocate_compute', ...serviceAllocation }); run.step();
+  installGuardrail(run, productId, 'strict');
+  const baselineWeek = run.week, originalProduct = run.state.slices.products.offers[productId];
+  const modelFingerprint = releaseModelFingerprint(run.state.slices.models.versions[modelId]);
+  const feedbackFingerprint = canonicalStateHash(run.state.slices.data.feedbackStudies);
+  const snapshots: Record<string, string> = { start: serializeState(run.state) };
   const service: object[] = [], costs: ReturnType<typeof getComputeCostView>['reports'] = [];
   const step = () => {
     const carry = run.state.slices.products.contracts[originalProduct.contractId].tokenBillRemainder ?? 0;
@@ -63,8 +70,8 @@ test('W13-N01: an earned company serves two different audit-qualified buyers, pa
   assert.equal(contract(strictContractId).completedOnboardingStaff, U);
   assert.equal(contract(strictContractId).setupFeeCents, 75_000);
   assert.equal((run.state.slices.products.assuranceInvoices ?? []).length, 0);
-  step(); assert.equal(run.week, 451); assert.equal(contract(strictContractId).status, 'active');
-  assert.equal(contract(strictContractId).termStartedWeek, 451); assert.equal(contract(strictContractId).termEndsWeek, 459);
+  step(); assert.equal(run.week, baselineWeek + 2); assert.equal(contract(strictContractId).status, 'active');
+  assert.equal(contract(strictContractId).termStartedWeek, baselineWeek + 2); assert.equal(contract(strictContractId).termEndsWeek, baselineWeek + 10);
   assert.equal(contract(strictContractId).lastUsage!.billedCents, 220_000);
   assert.equal(contract(strictContractId).lastUsage!.servedRequests, 8000);
   assert.ok(contract(strictContractId).lastUsage!.physicalWorkCUw > 0);
@@ -91,18 +98,18 @@ test('W13-N01: an earned company serves two different audit-qualified buyers, pa
   assert.equal(contract(strictContractId).lastUsage!.billedCents, 0);
   snapshots['features-changed'] = serializeState(run.state);
   const replacementId = 'guardrail:' + run.queue({ kind: 'install_runtime_guardrail', productId, profile: 'strict' });
-  untilWeek(457);
+  untilWeek(baselineWeek + 8);
   assert.equal(activeRuntimeGuardrail(run.state, productId)?.id, replacementId);
   assert.equal(assuranceQualificationMatches(run.state, contract(strictContractId)), false);
   assert.equal(contract(strictContractId).lastUsage!.billedCents, 0, 'A paid new audit still needs explicit acceptance for this commitment.');
   run.queue({ kind: 'requalify_assurance_contract', contractId: strictContractId }); step();
   assert.equal(contract(strictContractId).qualifications.length, 2);
-  assert.equal(contract(strictContractId).termEndsWeek, 459);
+  assert.equal(contract(strictContractId).termEndsWeek, baselineWeek + 10);
   assert.equal(contract(strictContractId).lastUsage!.billedCents, 220_000);
   assert.equal(canonicalStateHash(contract(strictContractId).qualifications[0]), firstQualification);
   assert.equal(canonicalStateHash(run.state.slices.products.assuranceInvoices![0]), firstInvoice);
   snapshots.requalified = serializeState(run.state);
-  step(); assert.equal(run.week, 459); assert.equal(contract(strictContractId).status, 'expired');
+  step(); assert.equal(run.week, baselineWeek + 10); assert.equal(contract(strictContractId).status, 'expired');
   assert.equal(contract(strictContractId).termWeeksServed, 8);
   assert.equal(contract(strictContractId).lifetimeBilledCents, 660_000);
   assert.equal(contract(strictContractId).lifetimeCreditsCents, 1_100_000);
@@ -111,12 +118,12 @@ test('W13-N01: an earned company serves two different audit-qualified buyers, pa
   run.mark('Explicit acceptance restores the tenant on its last original term week; eight invoices settle and no automatic renewal follows');
 
   const balancedId = 'guardrail:' + run.queue({ kind: 'install_runtime_guardrail', productId, profile: 'balanced' });
-  untilWeek(462);
+  untilWeek(baselineWeek + 13);
   assert.equal(activeRuntimeGuardrail(run.state, productId)?.id, balancedId);
   assert.deepEqual(getAssuranceView(run.state).products.find(item => item.id === productId)!.qualifyingBuyers, ['continuity-systems']);
   snapshots.balanced = serializeState(run.state);
   const continuityId = 'assurance:' + run.queue({ kind: 'sign_assurance_contract', buyerId: 'continuity-systems', productId });
-  untilWeek(464);
+  untilWeek(baselineWeek + 15);
   assert.equal(contract(continuityId).lastUsage!.billedCents, 120_000);
   assert.equal(contract(continuityId).lastUsage!.servedRequests, 4000);
   run.queue({ kind: 'allocate_compute', serving: 0, development: 6 * U, research: 6 * U }); step();
@@ -125,10 +132,10 @@ test('W13-N01: an earned company serves two different audit-qualified buyers, pa
   assert.equal(contract(continuityId).lastUsage!.physicalWorkCUw, 0);
   assert.equal(contract(continuityId).lastUsage!.creditsCents, 120_000);
   snapshots['capacity-shortfall'] = serializeState(run.state);
-  run.queue({ kind: 'allocate_compute', serving: 132 * U, development: 6 * U, research: 6 * U }); step();
+  run.queue({ kind: 'allocate_compute', ...serviceAllocation }); step();
   assert.equal(contract(continuityId).lastUsage!.billedCents, 120_000);
   assert.equal(run.state.slices.products.lastUsage[productId].fulfillmentBps, 10000);
-  untilWeek(472);
+  untilWeek(baselineWeek + 23);
   assert.equal(contract(continuityId).status, 'expired');
   assert.equal(contract(continuityId).termWeeksServed, 8);
   assert.equal(contract(continuityId).lifetimeBilledCents, 840_000);

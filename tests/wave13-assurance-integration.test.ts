@@ -102,11 +102,13 @@ test('W13-I03: commercial review and GPUs are independent service constraints wi
   const initial = activeAssuranceScenario('sentinel-services'), noSupport = fork(initial.state, 'w13-no-support');
   const halfSupport = fork(initial.state, 'w13-half-support'), scarce = fork(initial.state, 'w13-scarce');
   const member = noSupport.staff('commercial')[0], selected = contract(noSupport, initial.contractId);
+  noSupport.founder('data');
   noSupport.queue({ kind: 'set_staff_allocation', staffId: member.id, fte: 0 });
   halfSupport.queue({ kind: 'set_staff_allocation', staffId: member.id, fte: 0 });
   halfSupport.queue({ kind: 'assign_founder', allocations: { research: 0, ml: 0, data: 3 * U / 4, infrastructure: 0, commercial: U / 4, hardware: 0 } });
   const request = assuranceServingRequest(selected), halfWork = request.normalizedWorkCUw / 2;
-  scarce.queue({ kind: 'allocate_compute', ...scarce.fleet.allocation, serving: mulDiv(halfWork, 11000, 10000, 'ceil') });
+  const roundingBuffer = Math.floor(currentAssuranceQualification(selected).meter.workPerRequestCUw / 2);
+  scarce.queue({ kind: 'allocate_compute', ...scarce.fleet.allocation, serving: halfWork + roundingBuffer });
   noSupport.step(); halfSupport.step(); scarce.step();
   const none = contract(noSupport, initial.contractId).lastUsage!, half = contract(halfSupport, initial.contractId).lastUsage!, gpu = contract(scarce, initial.contractId).lastUsage!;
   assert.equal(none.servedRequests, 8000); assert.equal(none.supportStaffGranted, 0); assert.equal(none.serviceBps, 0);
@@ -150,9 +152,18 @@ test('W13-I04: disabled or paused service suspends inference while the original 
 test('W13-I05: a changed feature binding needs another paid checker and explicit acceptance without rewriting past invoices or resetting expiry', () => {
   const initial = activeAssuranceScenario('sentinel-services'), run = fork(initial.state, 'w13-requalify');
   const original = contract(run, initial.contractId), end = original.termEndsWeek;
+  const setupExpenses = (state: GameState) => state.slices.company.ledger.filter(row => row.sourceId === initial.contractId && row.kind === 'expense');
+  assert.deepEqual(setupExpenses(initial.state).map(row => row.id), [original.setupFactId]);
   const oldQualification = structuredClone(currentAssuranceQualification(original)), oldInvoice = structuredClone(invoices(run, initial.contractId)[0]);
-  const frozenModels = canonicalStateHash(run.state.slices.models), oldAudit = canonicalStateHash(run.state.slices.products.runtimeGuardrails![initial.installationId].audit);
-  run.queue({ kind: 'set_product_features', productId: initial.productId, features: { memory: true, extendedContext: true, deepReasoning: true } });
+  const ownedEvidence = (state: GameState) => {
+    const models = state.slices.models, own = (record: { companyId: string }) => record.companyId === state.playerCompanyId;
+    const evaluationRuns = Object.values(models.evaluationRuns).filter(own);
+    return { versions: Object.values(models.versions).filter(own), trainingRuns: Object.values(models.trainingRuns).filter(own),
+      reports: Object.values(models.reports).filter(own), evaluationRuns,
+      characterTests: evaluationRuns.flatMap(row => models.characterTests[row.id] ? [models.characterTests[row.id]] : []) };
+  };
+  const frozenModels = canonicalStateHash(ownedEvidence(run.state)), oldAudit = canonicalStateHash(run.state.slices.products.runtimeGuardrails![initial.installationId].audit);
+  run.queue({ kind: 'set_product_features', productId: initial.productId, features: { ...run.state.slices.products.offers[initial.productId].features!, memory: true } });
   run.step();
   assert.equal(activeRuntimeGuardrail(run.state, initial.productId), null);
   assert.equal(contract(run, initial.contractId).lastUsage!.qualified, false);
@@ -166,7 +177,9 @@ test('W13-I05: a changed feature binding needs another paid checker and explicit
   assert.equal(quote.accepted, true, quote.reason?.message); assert.equal(quote.upfrontCostCents, 0);
   const replacement = run.state.slices.products.runtimeGuardrails![replacementId], replacementHash = canonicalStateHash(replacement);
   const before = invoices(run, initial.contractId).map(row => canonicalStateHash(row));
+  const withoutAcceptance = fork(run.state, 'w13-no-acceptance');
   run.queue({ kind: 'requalify_assurance_contract', contractId: initial.contractId }); run.step();
+  withoutAcceptance.step();
   const changed = contract(run, initial.contractId), current = currentAssuranceQualification(changed);
   assert.equal(changed.qualifications.length, 2); assert.deepEqual(changed.qualifications[0], oldQualification);
   assert.equal(current.installationId, replacementId); assert.equal(current.version, 2); assert.equal(current.acceptedWeek, run.week);
@@ -179,8 +192,12 @@ test('W13-I05: a changed feature binding needs another paid checker and explicit
   assert.deepEqual(invoices(run, initial.contractId).slice(0, before.length).map(row => canonicalStateHash(row)), before);
   assert.deepEqual(invoices(run, initial.contractId)[0], oldInvoice);
   assert.equal(latestCost(run).resources.requests.some(row => row.id.startsWith('assurance-onboard:') || row.id.startsWith('guardrail-work:')), false);
-  assert.equal(run.state.slices.company.ledger.filter(row => row.sourceId === initial.contractId && row.kind === 'expense').length, 1);
-  assert.equal(canonicalStateHash(run.state.slices.models), frozenModels); assertOneRetainer(run, initial.contractId);
+  assert.equal(run.state.slices.company.postedFacts[original.setupFactId], true);
+  assert.ok(setupExpenses(run.state).every(row => row.id === original.setupFactId), 'Requalification must not assess another setup charge.');
+  assert.equal(latestCost(run).ledgerFacts.some(row => row.sourceId === initial.contractId && row.kind === 'expense'), false);
+  assert.equal(canonicalStateHash(ownedEvidence(run.state)), frozenModels); assertOneRetainer(run, initial.contractId);
+  assert.equal(canonicalStateHash(run.state.slices.models), canonicalStateHash(withoutAcceptance.state.slices.models),
+    'Accepting an already paid qualification does not change any model or evaluation.');
   const restored = deserializeState(serializeState(run.state)); assert.ok(restored.ok, restored.ok ? '' : restored.error); assertValid(run);
 });
 

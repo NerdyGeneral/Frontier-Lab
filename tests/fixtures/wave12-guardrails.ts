@@ -3,6 +3,7 @@ import { CONTENT } from '../../src/content/catalog';
 import { POLICY_HOLDOUT_RULES } from '../../src/content/wave11-policy';
 import { RESOURCE_SCALE as U } from '../../src/contracts/types';
 import type { GameState } from '../../src/contracts/types';
+import type { PolicyApproach } from '../../src/contracts/wave11-policy';
 import { validateState } from '../../src/core/engine';
 import { activeEfficiency } from '../../src/modules/product-efficiency';
 import { activeRuntimeGuardrail } from '../../src/modules/runtime-guardrails';
@@ -12,14 +13,15 @@ import { policyCandidate } from './wave11-policy';
 type PublicKind = 'basic-chat' | 'developer-api';
 type Profile = 'balanced' | 'strict';
 export interface GuardrailFixture { state: GameState; productId: string; modelId: string; installationId: string }
-const deployed = new Map<PublicKind, Omit<GuardrailFixture, 'installationId'>>();
+const deployed = new Map<string, Omit<GuardrailFixture, 'installationId'>>();
 const installed = new Map<string, GuardrailFixture>();
 
 /** Policy training, exact evaluations, acquisition and every rollout use ordinary paid commands. */
-export function deployedGuardrailScenario(kind: PublicKind = 'developer-api') {
-  const cached = deployed.get(kind); if (cached) return structuredClone(cached);
-  const candidate = policyCandidate({ reported: true });
-  const run = new NaturalBusinessCampaign(candidate.state, 'guardrail-fixture-' + kind);
+export function deployedGuardrailScenario(kind: PublicKind = 'developer-api', approach: PolicyApproach = 'boundary-discrimination') {
+  const key = kind + ':' + approach;
+  const cached = deployed.get(key); if (cached) return structuredClone(cached);
+  const candidate = policyCandidate({ approach, reported: true });
+  const run = new NaturalBusinessCampaign(candidate.state, 'guardrail-fixture-' + kind + (approach === 'boundary-discrimination' ? '' : '-' + approach));
   run.queue({ kind: 'start_system_rollout', method: 'cost-accounting' });
   const productId = 'product:' + run.queue({ kind: 'deploy_product', modelId: candidate.modelId,
     productKind: kind, priceCents: 400, allowance: kind === 'developer-api' ? 600 : 100 });
@@ -27,7 +29,7 @@ export function deployedGuardrailScenario(kind: PublicKind = 'developer-api') {
   run.until(state => (state.slices.products.lastUsage[productId]?.paidAccounts ?? 0) >= 100, 60, 'one hundred real paying accounts');
   assert.deepEqual(validateState(run.state), []);
   const result = { state: run.state, productId, modelId: candidate.modelId };
-  deployed.set(kind, structuredClone(result)); return structuredClone(result);
+  deployed.set(key, structuredClone(result)); return structuredClone(result);
 }
 
 export function installGuardrail(run: NaturalBusinessCampaign, productId: string, profile: Profile): string {

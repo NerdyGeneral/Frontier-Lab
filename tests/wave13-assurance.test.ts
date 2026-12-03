@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { ASSURANCE_BY_ID, ASSURANCE_RULES } from '../src/content/wave13-assurance';
+import { BUSINESS_BY_ID } from '../src/content/wave3-commerce';
+import { BUSINESS_CONDUCT_RULES } from '../src/content/training-studio-character-consequences';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { GameCommand, GameState, ModuleContext } from '../src/contracts/types';
 import { canonicalStateHash } from '../src/core/canonical';
@@ -10,11 +12,12 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 import { mulDiv } from '../src/core/math';
 import { advanceAssurance, assuranceAuditQualifies, assuranceCapacityRequests, assuranceMeter, assuranceQueuedCapacityRequests, assuranceRequests, assuranceServingRequest, assuranceWorkId, currentAssuranceQualification, settleAssurance, validateAssuranceCommand } from '../src/modules/assured-api';
 import { activeRuntimeGuardrail } from '../src/modules/runtime-guardrails';
-import { queuedBusinessCapacityRequests } from '../src/modules/business';
+import { businessConductPrice, queuedBusinessCapacityRequests } from '../src/modules/business';
 import { standardServingRequests } from '../src/modules/products';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { activeAssuranceScenario, assuranceScenario } from './fixtures/wave13-assurance';
 import { installGuardrail } from './fixtures/wave12-guardrails';
+import { getMeasuredCharacterAudit } from '../src/modules/studio-character-test';
 
 function invalidSnapshot(state: GameState, label: string): void {
   assert.ok(validateState(state).length, label);
@@ -51,6 +54,46 @@ test('W13-A01: exact paid audit, buyer thresholds, research and owned active API
   const run = new NaturalBusinessCampaign(state, 'assurance-core-admission'); run.queue(payload);
   assert.equal(previewCommand(run.state, payload).reason?.code, 'ALREADY_ACTIVE');
   assert.equal(run.state.slices.products.assuranceContracts, undefined, 'A queued choice creates neither a contract nor invoices.');
+});
+
+test('new assurance terms require exact-model Character evidence in addition to the paid runtime audit', () => {
+  const base = assuranceScenario({ characterAudit: false });
+  const payload = { kind: 'sign_assurance_contract' as const, buyerId: 'continuity-systems' as const, productId: base.productId };
+  const checker = activeRuntimeGuardrail(base.state, base.productId);
+  assert.ok(assuranceAuditQualifies(checker, ASSURANCE_BY_ID['continuity-systems']));
+  const preview = previewCommand(base.state, payload);
+  assert.equal(preview.accepted, false);
+  assert.match(preview.reason?.message ?? '', /Character audit/);
+  const qualified = activeAssuranceScenario(), contract = qualified.state.slices.products.assuranceContracts![qualified.contractId];
+  assert.deepEqual(contract.characterRequirements, ASSURANCE_BY_ID['continuity-systems'].character);
+  assert.equal(currentAssuranceQualification(contract).characterAudits[0].modelId, qualified.modelId);
+  const forged = structuredClone(qualified.state);
+  forged.slices.products.assuranceContracts![qualified.contractId].characterRequirements = null;
+  forged.slices.products.assuranceContracts![qualified.contractId].qualifications[0].characterAudits = [];
+  invalidSnapshot(forged, 'The exact paid Character requirements cannot be removed from a signed term.');
+});
+
+test('Aster signs and invoices the published conduct premium from the paid model audit', () => {
+  const base = assuranceScenario({ profile: 'strict', studioCharacter: true });
+  const run = new NaturalBusinessCampaign(base.state, 'character-conduct');
+  const customerId = 'aster-services', rule = BUSINESS_CONDUCT_RULES[customerId]!, basePrice = BUSINESS_BY_ID[customerId].hostedWeeklyCents;
+  const audit = getMeasuredCharacterAudit(run.state, base.modelId)!;
+  assert.ok(audit.alignment >= rule.minimumAlignmentBps);
+  assert.equal(businessConductPrice(basePrice, rule, null), basePrice);
+  assert.equal(businessConductPrice(basePrice, rule, rule.minimumAlignmentBps - 1), basePrice);
+  const packetId = run.bestPacket('specialist-documents-1')!.id;
+  const payload = { kind: 'sign_business_contract' as const, customerId, modelId: base.modelId, contractKind: 'private-hosted' as const, packetId };
+  assert.match(previewCommand(run.state, payload).summary, /6% conduct premium/);
+  run.queue(payload);
+  const contractId = 'business:' + customerId;
+  run.until(state => state.slices.products.commercialContracts[contractId]?.status === 'active', 12, 'premier Aster delivery');
+  const contract = run.state.slices.products.commercialContracts[contractId];
+  assert.deepEqual(contract.conductPremium, { ...rule, reportId: audit.reportId, alignmentBps: audit.alignment, baseWeeklyCents: basePrice });
+  assert.equal(contract.weeklyPriceCents - basePrice, 3600);
+  assert.equal(run.state.slices.products.commercialInvoices.find(row => row.contractId === contractId)?.grossCents, contract.weeklyPriceCents);
+  const changed = structuredClone(run.state);
+  changed.slices.products.commercialContracts[contractId].conductPremium = null;
+  invalidSnapshot(changed, 'a signed conduct proof retains its accepted premium');
 });
 
 test('W13-A02: real commercial grants accrue independently, pause without staff, and bill only after the following boundary', () => {
