@@ -4,6 +4,11 @@ import type { ModelCustomization } from '../contracts/model-customization';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { AI_SYSTEM_DEFAULTS } from '../content/ai-systems';
 import { MODEL_DESIGN_FAMILIES, getModelDesignForBase } from '../modules/model-design';
+import { stageName } from '../modules/studio-curriculum';
+import { withCaution, withContextK, withLegacyStudioFields } from '../modules/studio-architecture';
+import { LEGACY_CONTEXT_K } from '../content/training-studio-architecture';
+import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
+import { STUDIO_TEMPLATES, type StudioTemplate } from '../content/training-studio-templates';
 
 export const MODEL_CUSTOMIZATION_KEYS = ['attention', 'contextWindow', 'precision', 'objective', 'behavior'] as const;
 export type ModelCustomizationKey = typeof MODEL_CUSTOMIZATION_KEYS[number];
@@ -48,6 +53,7 @@ export function inheritModelDesignDraft(draft: ModelDesignSpec, base: ModelVersi
   result.sparsityBps = inherited.sparsityBps;
   if (inherited.system) result.system = structuredClone(inherited.system);
   else delete result.system;
+  result.architecture = structuredClone(inherited.architecture);
   if (draft.customization || inherited.customization) {
     const hardware = inherited.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
     result.customization = { ...(draft.customization ?? hardware),
@@ -57,8 +63,9 @@ export function inheritModelDesignDraft(draft: ModelDesignSpec, base: ModelVersi
 }
 
 export function applyModelDesignPurpose(draft: ModelDesignSpec, purpose: ModelDesignPurpose, base?: ModelVersion): ModelDesignSpec {
-  const next: ModelDesignSpec = { ...structuredClone(draft), dataMix: { ...purpose.dataMix }, customization: { ...purpose.customization },
-    computeBudgetCUw: Math.min(50000 * U, Math.max(U, Math.round(MODEL_DESIGN_FAMILIES[draft.family].defaultComputeCUw / U * purpose.budgetMultiplier) * U)) };
+  // A purpose sets the customization tiers; the exact window and caution are those tiers' own values.
+  const next: ModelDesignSpec = withLegacyStudioFields({ ...structuredClone(draft), dataMix: { ...purpose.dataMix }, customization: { ...purpose.customization },
+    computeBudgetCUw: Math.min(50000 * U, Math.max(U, Math.round(MODEL_DESIGN_FAMILIES[draft.family].defaultComputeCUw / U * purpose.budgetMultiplier) * U)) });
   return base ? inheritModelDesignDraft(next, base) : next;
 }
 
@@ -88,13 +95,54 @@ export function applyModelDesignResearch(draft: ModelDesignSpec, researchId: str
     const option = MODEL_CUSTOMIZATION_OPTIONS[key].find(item => item.requiredResearch === researchId);
     if (!option) continue;
     const customization = { ...DEFAULT_MODEL_CUSTOMIZATION, ...draft.customization, [key]: option.value };
-    return { ...structuredClone(draft),
-      mode: (MODEL_HARDWARE_KEYS as readonly string[]).includes(key) ? 'foundation' : draft.mode,
-      customization };
+    const next = { ...structuredClone(draft), mode: (MODEL_HARDWARE_KEYS as readonly string[]).includes(key) ? 'foundation' as const : draft.mode, customization };
+    return key === 'contextWindow' ? withContextK(next, LEGACY_CONTEXT_K[customization.contextWindow])
+      : key === 'behavior' ? withCaution(next, LEGACY_CAUTION_BPS[customization.behavior]) : next;
   }
+  if (researchId === 'T1') return { ...structuredClone(draft), curriculum: { version: 1, stages: [
+    { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { version: 1, checkpoints: 'stage-ends' } };
+  if (researchId === 'T6') return { ...structuredClone(draft), mode: 'foundation', architecture: { ...draft.architecture, layers: 64 } };
   return null;
 }
 
 export function customizationOptionName(key: ModelCustomizationKey, value: string): string {
   return MODEL_CUSTOMIZATION_OPTIONS[key].find(option => option.value === value)?.name ?? value;
+}
+
+/** Fill every setting from a complete build. An adaptation keeps its starting model's architecture,
+ * and its first stage is continued training of that model. */
+export function applyStudioTemplate(draft: ModelDesignSpec, template: StudioTemplate, base?: ModelVersion): ModelDesignSpec {
+  const next: ModelDesignSpec = { ...structuredClone(template.design), name: draft.name, mode: draft.mode };
+  if (!template.design.customization) delete next.customization;
+  // An adaptation keeps the starting model's saved profile; the response style follows the template's caution.
+  return base && draft.mode === 'adaptation' ? withCaution(inheritModelDesignDraft(next, base), next.character.cautionBps) : next;
+}
+export { STUDIO_TEMPLATES };
+
+const contextLabel = (contextK: number) => contextK + 'K';
+const cautionLabel = (cautionBps: number) => cautionBps === 0 ? '0%' : (cautionBps > 0 ? '+' : '−') + Math.abs(cautionBps) / 100 + '%';
+const stagesLabel = (spec: ModelDesignSpec) => spec.curriculum.stages.map(item => stageName(item.kind, spec.mode) + ' ' + item.shareBps / 100 + '%'
+  + (item.kind === 'specialise' && item.focus ? ` (${item.focus === 'longContext' ? 'long context' : item.focus === 'tools' ? 'tool use' : item.focus}, ${item.strengthBps / 100}%)` : '')).join(', ');
+/** One edit to a draft in words, for example "Layers 24 → 48". Several settings changed by one
+ * action (a template) are named together. */
+export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSpec): string[] {
+  const labels: string[] = [];
+  const pair = (label: string, from: string, to: string) => { if (from !== to) labels.push(`${label} ${from} → ${to}`); };
+  pair('Mode', before.mode === 'foundation' ? 'new foundation' : 'improve', after.mode === 'foundation' ? 'new foundation' : 'improve');
+  pair('Size class', MODEL_DESIGN_FAMILIES[before.family].name, MODEL_DESIGN_FAMILIES[after.family].name);
+  pair('Parameters', before.parameterMillions / 1000 + 'B', after.parameterMillions / 1000 + 'B');
+  pair('Sparsity', before.sparsityBps / 100 + '%', after.sparsityBps / 100 + '%');
+  pair('Layers', String(before.architecture.layers), String(after.architecture.layers));
+  pair('Attention heads', String(before.architecture.heads), String(after.architecture.heads));
+  pair('Context window', contextLabel(before.architecture.contextK), contextLabel(after.architecture.contextK));
+  for (const key of ['attention', 'precision', 'objective'] as const) pair(key === 'attention' ? 'Attention' : key === 'precision' ? 'Precision' : 'Training focus',
+    customizationOptionName(key, (before.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]), customizationOptionName(key, (after.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]));
+  pair('Caution', cautionLabel(before.character.cautionBps), cautionLabel(after.character.cautionBps));
+  if (JSON.stringify(before.curriculum) !== JSON.stringify(after.curriculum)) pair('Stages:', stagesLabel(before), stagesLabel(after));
+  pair('Checkpoints', before.run.checkpoints === 'midpoint' ? 'at 50%' : 'at stage ends', after.run.checkpoints === 'midpoint' ? 'at 50%' : 'at stage ends');
+  pair('Budget', before.computeBudgetCUw / U + ' CUw', after.computeBudgetCUw / U + ' CUw');
+  if (JSON.stringify(before.dataMix) !== JSON.stringify(after.dataMix)) labels.push('Data mix changed');
+  if (JSON.stringify(before.system ?? null) !== JSON.stringify(after.system ?? null)) labels.push('AI system changed');
+  if (before.name !== after.name && !labels.length) labels.push('Renamed');
+  return labels.length > 3 ? [...labels.slice(0, 3), `and ${labels.length - 3} more`] : labels;
 }

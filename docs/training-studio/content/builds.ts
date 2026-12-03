@@ -1,5 +1,8 @@
 /**
  * Complete builds: the eight simple-view templates and four further balance archetypes.
+ * MOVED (stage 1): Balanced starter, Coding partner (without reinforce) and Assured guardian (without
+ * red-team or charter) now live in src/content/training-studio-templates.ts, which wins wherever the
+ * two differ. The other builds below remain a proposal for later stages.
  * Destination: src/content/training-studio-templates.ts (templates only; archetypes stay in tests as
  * balance fixtures, tests/training-studio-balance.test.ts). Every setting of the four layers is filled.
  * Source: new. Numbers produced by these builds are in docs/MODEL_AND_AI_DESIGN.md section 15 (computed, not typed).

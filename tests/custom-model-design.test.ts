@@ -141,7 +141,7 @@ test('custom blueprint hardware dimensions govern deployed inference and advance
   const spec = { ...getModelDesignForBase(base), mode: 'foundation' as const, parameterMillions: 8000 };
   const f = getModelDesignForecast(game, game.playerCompanyId, base.id, [], spec);
   const model = { ...structuredClone(base), modelDesign: { spec, researchLevel: 0, frontierRating: f.frontierRating,
-    servingWorkBps: f.servingWorkBps, requiredEvidence: f.requiredEvidence, ceilings: f.ceilings, advancedCeilings: f.advancedCeilings } };
+    servingWorkBps: f.servingWorkBps, requiredEvidence: f.requiredEvidence, ceilings: f.ceilings, advancedCeilings: f.advancedCeilings, studio: f.studio } };
   const features = { memory: false, deepReasoning: true, extendedContext: true };
   assert.ok(requestMeter(model, features).work > requestMeter(base, features).work);
   const low = { ...model, advancedCapabilities: { reasoning: 0, longContext: 0, multimodal: 0 } };

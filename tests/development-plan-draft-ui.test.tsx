@@ -15,6 +15,7 @@ import { buildDevelopmentTrainingOrder } from '../src/ui/development-plan-draft'
 import { ModelDesignForecast } from '../src/ui/model-designer';
 import { getSyntheticFixture } from './fixtures/wave26-synthetic';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
+import { withLegacyStudioFields } from '../src/modules/studio-architecture';
 
 /** Exercise the UI-constructed command through both ordinary preview and the
  * plan's real delegated admission, retaining the paid source provenance. */
@@ -75,9 +76,9 @@ test('synthetic plan builder omits an earlier profile choice and delegates exact
 test('a UI-built customized foundation is admitted through a paid delegated plan and keeps its complete profile in a save', () => {
   const fixture = getCustomizationReadyFixture(['M1', 'M4', 'M6', 'M10', 'M13']);
   const game = fixture.state, base = game.slices.models.versions[CONTENT.seedModel.id];
-  const design: ModelDesignSpec = { ...getModelDesignForBase(base), name: 'Document service design', mode: 'foundation',
+  const design: ModelDesignSpec = withLegacyStudioFields({ ...getModelDesignForBase(base), name: 'Document service design', mode: 'foundation',
     computeBudgetCUw: 72e9, dataMix: { conversation: 20, documents: 40, coding: 0, tools: 10, reasoning: 10, longContext: 20, multimodal: 0 },
-    customization: { version: 1, attention: 'grouped-query', contextWindow: 'extended', precision: 'int8', objective: 'grounded', behavior: 'expressive' } };
+    customization: { version: 1, attention: 'grouped-query', contextWindow: 'extended', precision: 'int8', objective: 'grounded', behavior: 'expressive' } });
   const training = buildDevelopmentTrainingOrder({ base, packetIds: [fixture.packetId], method: 'custom', profile: 'ambitious', design,
     teacherModelId: 'unrelated-teacher', teacherDomain: 'coding' })!;
   assert.notEqual(training.modelDesign, design);

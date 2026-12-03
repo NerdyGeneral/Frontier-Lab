@@ -5,6 +5,9 @@ import type { CustomizationBehaviorTraining, ModelCustomization, ModelCustomizat
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { mulDiv } from '../core/math';
 import { finiteOutcome } from './lab-math';
+import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
+import { cautionMultipliers } from './studio-architecture';
+import { stageFraction } from './studio-curriculum';
 
 const fields = ['attention', 'contextWindow', 'precision', 'objective', 'behavior'] as const;
 const domains = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'] as const;
@@ -48,12 +51,15 @@ export function customizationHardwareMatches(left: ModelCustomization | undefine
   const a = left ?? DEFAULT_MODEL_CUSTOMIZATION, b = right ?? DEFAULT_MODEL_CUSTOMIZATION;
   return (['attention', 'contextWindow', 'precision'] as ModelCustomizationField[]).every(field => a[field] === b[field]);
 }
-export function buildCustomizationBehaviorTraining(choices: ModelCustomization, anchor: ModelBehavior, initial: ModelBehavior, policyFalseRefusalFloor = 0): CustomizationBehaviorTraining | undefined {
-  if (choices.behavior === 'balanced') return;
-  const careful = choices.behavior === 'careful';
+/** Behaviour targets from the caution dial (docs/MODEL_AND_AI_DESIGN.md 6.3). Its ends are the
+ * Careful (+10000) and Expressive (-10000) styles; without a caution value the style's own end applies. */
+export function buildCustomizationBehaviorTraining(choices: ModelCustomization, anchor: ModelBehavior, initial: ModelBehavior, policyFalseRefusalFloor = 0,
+  cautionBps: number = LEGACY_CAUTION_BPS[choices.behavior]): CustomizationBehaviorTraining | undefined {
+  if (choices.behavior === 'balanced' || cautionBps === 0) return;
+  const multipliers = cautionMultipliers(cautionBps);
   return { initial: structuredClone(initial), anchor: structuredClone(anchor), requiredEvidence: 100 * U, falseRefusalFloorBps: policyFalseRefusalFloor,
-    target: { confidentErrorBps: Math.min(10000, mulDiv(anchor.confidentErrorBps, careful ? 4000 : 15000, 10000, 'nearest')),
-      falseRefusalBps: Math.max(policyFalseRefusalFloor, Math.min(10000, mulDiv(anchor.falseRefusalBps, careful ? 16000 : 4500, 10000, 'nearest'))) } };
+    target: { confidentErrorBps: Math.min(10000, mulDiv(anchor.confidentErrorBps, multipliers.confidentErrorBps, 10000, 'nearest')),
+      falseRefusalBps: Math.max(policyFalseRefusalFloor, Math.min(10000, mulDiv(anchor.falseRefusalBps, multipliers.falseRefusalBps, 10000, 'nearest'))) } };
 }
 /** New behavior is earned with the same paid work and reviewed cases as the run. */
 export function customizationBehaviorOutcome(run: TrainingRun, work: number): ModelBehavior | undefined {
@@ -65,7 +71,10 @@ export function customizationBehaviorOutcome(run: TrainingRun, work: number): Mo
     const attainable = Math.max(key === 'falseRefusalBps' ? receipt.falseRefusalFloorBps : 0, finiteOutcome({ anchorBps: receipt.anchor[key], targetBps: receipt.target[key], completedWork: run.requiredWork,
       requiredWork: run.requiredWork, relevantEvidence: run.plan.corpus.behaviorUnits * U, requiredEvidence: receipt.requiredEvidence,
       qualityBps: run.plan.corpus.behaviorQualityBps }));
-    const change = mulDiv(Math.abs(attainable - receipt.initial[key]), Math.min(work, run.requiredWork), run.requiredWork, 'nearest');
+    // With an Align stage the style is earned while that stage runs; otherwise across the whole run.
+    const align = run.plan.modelDesign?.studio?.stages.find(stage => stage.kind === 'align');
+    const change = align ? mulDiv(Math.abs(attainable - receipt.initial[key]), stageFraction(align, work), 10000, 'nearest')
+      : mulDiv(Math.abs(attainable - receipt.initial[key]), Math.min(work, run.requiredWork), run.requiredWork, 'nearest');
     result[key] = receipt.initial[key] + (attainable >= receipt.initial[key] ? change : -change);
   }
   return result;

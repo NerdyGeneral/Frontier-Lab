@@ -1,0 +1,61 @@
+/* Training studio controls and readouts in the model designer (src/ui/studio-design-controls.tsx,
+ * src/ui/studio-stage-strip.tsx). One hue for size, status colours only beside a sign or a word. */
+
+.studio-view-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; }
+.studio-view-row > .model-design-detail-choice { flex: 1 1 16rem; min-width: 0; }
+.studio-view-switch { display: inline-flex; flex: none; margin-bottom: .2rem; border: 1px solid var(--fl-control-border); border-radius: .4rem; overflow: hidden; }
+.model-designer .studio-view-switch button { min-height: 2.75rem; padding: .35rem .75rem; border: 0; border-radius: 0; background: var(--fl-panel); color: var(--fl-muted); font-size: .875rem; }
+.model-designer .studio-view-switch button + button { border-left: 1px solid var(--fl-control-border); }
+.model-designer .studio-view-switch button[aria-pressed="true"] { color: var(--fl-accent); background: color-mix(in srgb, var(--fl-accent) 10%, var(--fl-panel)); font-weight: 650; }
+
+.studio-template-heading { margin: .9rem 0 .2rem; font-size: .875rem; font-weight: 650; color: var(--fl-text); }
+.studio-template-heading:first-child { margin-top: .2rem; }
+.model-design-purpose-presets.studio-templates { margin-bottom: .6rem; }
+.model-design-purpose-presets.studio-templates button { min-height: 4.6rem; }
+
+.model-designer .studio-context-steps button { flex: 1 1 5.4rem; }
+.model-designer .studio-shape-steps button { flex: 1 1 5.4rem; min-height: 2.6rem; }
+.studio-network-shape .model-customization-group:first-child { margin-top: .2rem; padding-top: 0; border-top: 0; }
+
+.studio-dial { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .6rem; margin: .5rem 0 .2rem; font-size: .8125rem; color: var(--fl-muted); }
+
+.studio-stage-editor { display: grid; gap: .55rem; }
+.model-designer .studio-recipes button { flex: 1 1 8rem; }
+.studio-stage-rows { display: grid; gap: .5rem; margin: .2rem 0 0; padding: 0; list-style: none; }
+.studio-stage-rows > li { display: grid; gap: .45rem; padding: .6rem .7rem; border: 1px solid var(--fl-line); border-radius: .45rem; background: var(--fl-raised); }
+.studio-stage-row-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .6rem; font-size: .875rem; }
+.studio-stage-row-head > span { color: var(--fl-muted); font-size: .8125rem; }
+.studio-stepper { display: inline-flex; align-items: center; gap: .35rem; }
+.model-designer .studio-stepper button { display: inline-flex; align-items: center; justify-content: center; width: 2.4rem; min-height: 2.4rem; padding: 0; border: 1px solid var(--fl-control-border); border-radius: .4rem; background: var(--fl-panel); color: var(--fl-text); }
+.studio-stepper output { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 650; color: var(--fl-text); }
+.studio-stage-fields { display: grid; gap: .45rem; }
+.studio-stage-fields label { display: grid; gap: .25rem; font-size: .8125rem; color: var(--fl-muted); }
+.studio-stage-fields select { min-height: 2.4rem; max-width: 100%; }
+.model-designer .studio-checkpoint-choice button { flex: 1 1 10rem; }
+
+.studio-stage-strip, .studio-what-changed { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--fl-line); min-width: 0; }
+.studio-stage-strip-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem .6rem; }
+.studio-stage-strip h4, .studio-what-changed h4 { margin: 0; font-size: .94rem; font-weight: 650; }
+.studio-stage-strip-head > span { color: var(--fl-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.studio-stage-bar-row { display: flex; gap: 3px; margin: .6rem 0 .4rem; }
+.studio-stage-bar-row > span { flex: var(--stage-share) 1 0; min-width: 1.4rem; height: 1.25rem; border-radius: .3rem; background: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-panel)); color: var(--fl-bg, #07111f); font-size: .75rem; font-weight: 700; line-height: 1.25rem; text-align: center; }
+.studio-stage-bar-row > span[data-selected] { background: var(--fl-accent); }
+.studio-stage-segments { display: grid; gap: .3rem; margin: 0 0 .6rem; padding: 0; list-style: none; min-width: 0; }
+.model-design-forecast .studio-stage-segments button, .studio-stage-segments button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .1rem .5rem; width: 100%; min-width: 0; min-height: 2.75rem; padding: .4rem .55rem; border: 1px solid var(--fl-line); border-radius: .4rem; background: var(--fl-panel); color: var(--fl-text); text-align: left; font-size: .8125rem; line-height: 1.35; cursor: pointer; }
+.model-design-forecast .studio-stage-segments button[aria-pressed="true"], .studio-stage-segments button[aria-pressed="true"] { border-color: var(--fl-accent); background: color-mix(in srgb, var(--fl-accent) 9%, var(--fl-panel)); color: var(--fl-text); }
+.studio-stage-index { grid-row: span 2; display: inline-flex; align-items: center; justify-content: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: color-mix(in srgb, var(--fl-accent) 20%, var(--fl-panel)); color: var(--fl-accent); font-size: .75rem; font-weight: 700; }
+.studio-stage-segments strong { font-weight: 650; overflow-wrap: anywhere; }
+.studio-stage-segments button > span:last-child { grid-column: 2; color: var(--fl-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.studio-stage-after { min-width: 0; }
+
+.studio-edit-list { display: grid; gap: .5rem; margin: .5rem 0; padding: 0; list-style: none; }
+.studio-edit-list > li { display: grid; gap: .2rem; min-width: 0; font-size: .8125rem; line-height: 1.45; }
+.studio-edit-list strong { color: var(--fl-text); font-weight: 600; overflow-wrap: anywhere; }
+.studio-edit-list > li > span { display: flex; flex-wrap: wrap; gap: .1rem .7rem; font-variant-numeric: tabular-nums; }
+.studio-what-changed [data-change="gain"] { color: var(--fl-success, #4ddba4); }
+.studio-what-changed [data-change="loss"] { color: var(--fl-danger, #ff9eac); }
+.studio-what-changed [data-change="flat"] { color: var(--fl-muted); }
+
+@media (max-width: 560px) {
+  .model-designer .studio-stage-editor .studio-recipes button { flex-basis: 45%; }
+}

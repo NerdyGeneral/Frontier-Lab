@@ -14,6 +14,7 @@ import { briefPaymentId } from '../src/modules/customer-briefs';
 import { getSpecialistBriefCandidate, specialistBriefMeter, specialistBriefProofId, specialistModelRequirements } from '../src/modules/specialist-briefs';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
+import { withLegacyStudioFields } from '../src/modules/studio-architecture';
 
 let fixture: { state: GameState; modelIds: Record<SpecialistBriefId, string> } | undefined;
 function ready() {
@@ -21,9 +22,9 @@ function ready() {
     const prepared = getCustomizationReadyFixture(['M4', 'M11', 'M13']);
     const run = new NaturalBusinessCampaign(prepared.state, 'specialist-client');
     const train = (name: string, size: number, budget: number, customization?: ModelCustomization, conversationWeight = 1) => {
-      const modelDesign: ModelDesignSpec = { ...structuredClone(DEFAULT_MODEL_DESIGN), name, mode: 'foundation', family: 'compact', parameterMillions: size,
+      const modelDesign: ModelDesignSpec = withLegacyStudioFields({ ...structuredClone(DEFAULT_MODEL_DESIGN), name, mode: 'foundation', family: 'compact', parameterMillions: size,
         computeBudgetCUw: budget * U, dataMix: { conversation: conversationWeight, documents: 1, coding: 1, tools: 1, reasoning: 1, longContext: 1, multimodal: 1 },
-        ...(customization ? { customization } : {}) };
+        ...(customization ? { customization } : {}) });
       const id = run.train({ baseModelId: CONTENT.seedModel.id, packetId: prepared.packetId,
         packetIds: [prepared.packetId], recipeId: 'custom-model-foundation', modelDesign });
       run.evaluate(id, 'expanded-capabilities-1');

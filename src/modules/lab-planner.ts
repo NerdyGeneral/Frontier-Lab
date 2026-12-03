@@ -30,6 +30,8 @@ import { applyReplayOutcome, createTrainingReplayReceipt, replayAdmissionIdentit
 import type { TrainingCurriculumChoice, TrainingCurriculumReceipt } from '../contracts/wave17-curriculum';
 import { applyCurriculumOutcome, createTrainingCurriculumReceipt, curriculumAdmissionIdentity, curriculumChoiceRejection, validateCurriculumTrainingOption } from './training-curriculum';
 import { createSyntheticTrainingReceipt, validateSyntheticTraining } from './synthetic-training';
+import type { StudioStageReceipt } from '../contracts/training-studio';
+import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, targetAt } from './studio-curriculum';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 export const BASE_BEHAVIOR: ModelBehavior = { confidentErrorBps: 1000, falseRefusalBps: 700 };
@@ -261,6 +263,11 @@ function continuedScore(parent: number, attainable: number, work: number, requir
   return attainable >= parent ? parent + portion : parent - portion;
 }
 
+/** The stage table of a staged custom plan; undefined for every plan a single stage describes. */
+export function studioStages(plan: TrainingPlan): StudioStageReceipt[] | undefined {
+  const studio = plan.modelDesign?.studio;
+  return studio && !isSingleStageReceipt(studio) ? studio.stages : undefined;
+}
 export function expectedTrainingOutcome(run: TrainingRun, work: number, content: GameContent = CONTENT): { advancedCapabilities?: AdvancedScores; capabilityBps: CapabilityScores; reliabilityBps: number; behavior?: ModelBehavior; planner?: PlannerTrait; policy?: ModelPolicy } {
   const plan = run.plan; let capabilityBps = structuredClone(run.anchorScores);
   if (!plan) {
@@ -271,19 +278,28 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
     return { capabilityBps, reliabilityBps };
   }
   const scoringWork = plan.parentScores ? run.requiredWork : work;
-  if (plan.kind === 'adaptation' || plan.kind === 'foundation' || plan.kind === 'distillation' || plan.kind === 'synthetic') for (const domain of DOMAINS.filter(domain => (plan.kind !== 'distillation' || domain === plan.teacher?.domain) && (plan.kind !== 'synthetic' || domain === plan.synthetic?.domain))) capabilityBps[domain] = finiteOutcome({ anchorBps: run.anchorScores[domain], targetBps: Math.max(0, Math.min(10000, plan.targets[domain] + plan.savedAdjustments[domain])),
-    completedWork: scoringWork, requiredWork: run.requiredWork, relevantEvidence: plan.corpus.relevantUnits[domain], requiredEvidence: plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: plan.ceilings[domain] });
+  // A staged custom run learns through its learning stages and earns each finishing change as its
+  // stage completes; at the end of the run every score equals the single-stage formula's forecast.
+  const stages = studioStages(plan), learned = stages ? learnedProgress(stages, scoringWork) : { work: scoringWork, total: run.requiredWork };
+  const continued = stages ? learnedProgress(stages, work) : { work, total: run.requiredWork };
+  if (plan.kind === 'adaptation' || plan.kind === 'foundation' || plan.kind === 'distillation' || plan.kind === 'synthetic') for (const domain of DOMAINS.filter(domain => (plan.kind !== 'distillation' || domain === plan.teacher?.domain) && (plan.kind !== 'synthetic' || domain === plan.synthetic?.domain))) {
+    const finalTarget = Math.max(0, Math.min(10000, plan.targets[domain] + plan.savedAdjustments[domain]));
+    capabilityBps[domain] = finiteOutcome({ anchorBps: run.anchorScores[domain], targetBps: stages ? targetAt(finalTarget, stages, domain, work) : finalTarget,
+      completedWork: learned.work, requiredWork: learned.total, relevantEvidence: plan.corpus.relevantUnits[domain],
+      requiredEvidence: stages ? mulDiv(plan.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: plan.ceilings[domain] });
+  }
   if (plan.parentScores) for (const domain of DOMAINS) {
-    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], work, run.requiredWork);
+    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], continued.work, continued.total);
   }
   if (plan.modelDesign && plan.parentScores) for (const domain of DOMAINS) {
     if (plan.modelDesign.spec.dataMix[domain] === 0) capabilityBps[domain] = plan.parentScores.capabilityBps[domain];
   }
   capabilityBps = applyReplayOutcome(plan.replay, capabilityBps, work, run.requiredWork);
   capabilityBps = applyCurriculumOutcome(plan.curriculum, capabilityBps, work, run.requiredWork);
-  let reliabilityBps = ['calibration', 'planning', 'policy', 'synthetic'].includes(plan.kind) ? run.anchorReliabilityBps : finiteOutcome({ anchorBps: run.anchorReliabilityBps, targetBps: plan.reliabilityTargetBps, completedWork: scoringWork, requiredWork: run.requiredWork,
+  let reliabilityBps = ['calibration', 'planning', 'policy', 'synthetic'].includes(plan.kind) ? run.anchorReliabilityBps : finiteOutcome({ anchorBps: run.anchorReliabilityBps,
+    targetBps: stages ? targetAt(plan.reliabilityTargetBps, stages, 'reliability', work) : plan.reliabilityTargetBps, completedWork: learned.work, requiredWork: learned.total,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });
-  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, work, run.requiredWork);
+  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, continued.work, continued.total);
   const behavior = structuredClone(plan.behaviorTarget);
   if (plan.kind === 'calibration') behavior.confidentErrorBps = finiteOutcome({ anchorBps: plan.behaviorAnchor.confidentErrorBps, targetBps: plan.behaviorTarget.confidentErrorBps, completedWork: work, requiredWork: run.requiredWork,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });

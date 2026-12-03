@@ -2,6 +2,7 @@ import type { GameState, ModelVersion, TrainingRun } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CapabilityScores, CorpusEvidence, ModelBehavior, TrainingPlan, TrainingRecipe } from '../contracts/wave2-lab';
 import type { TrainingCurriculumChoice } from '../contracts/wave17-curriculum';
+import type { StudioReceipt } from '../contracts/training-studio';
 import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 import { DOMAINS, ordinaryTrainingIdentity, packetSources } from '../modules/lab-planner';
@@ -76,6 +77,37 @@ export function assertTrainingPlanBounds(run: TrainingRun, plan: TrainingPlan): 
   }
   check(previous === 10000 && overhead === plan.checkpointOverheadRequired, 'Checkpoint schedule does not end at 100% or its overhead does not add up.');
   check(Array.isArray(plan.methods), 'Training methods must be a list.');
+  if (plan.modelDesign) assertStudioReceiptBounds(run, plan.modelDesign.studio);
+}
+
+const STUDIO_EFFECT_KEYS = ['computeIntensityBps', 'residentMemoryBps', 'workspaceMemoryBps', 'hardwareServingBps', 'runtimeServingBps', 'evidenceBps', 'setupFeeBps', 'latencyBps'] as const;
+const STUDIO_DOMAINS = [...DOMAINS, 'reasoning', 'longContext', 'multimodal'] as const;
+/** The training studio record of a custom plan: composed effects within hard bounds, and a stage
+ * table that covers the run's work exactly once, in order, with bounded weights and changes. */
+export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceipt): void {
+  record(studio, 'Training studio record'); check(studio.version === 1, 'Training studio record has an unknown version.');
+  record(studio.effects, 'Training studio effects'); record(studio.effects.skillBps, 'Training studio skill effects');
+  for (const value of [...STUDIO_EFFECT_KEYS.map(key => studio.effects[key]), ...STUDIO_DOMAINS.map(domain => studio.effects.skillBps[domain])]) {
+    checkedInteger(value); check(value > 0 && value <= 100000, 'Training studio effect is outside its bounds.');
+  }
+  checkedInteger(studio.effects.reliabilityDeltaBps, 'studio reliability effect', false); check(Math.abs(studio.effects.reliabilityDeltaBps) <= 10000, 'Training studio reliability effect is outside its bounds.');
+  count(studio.effectiveBudgetCUw, 'Effective training budget');
+  check(studio.effectiveBudgetCUw > 0 && studio.effectiveBudgetCUw <= run.requiredWork, 'Effective training budget exceeds the run\'s work.');
+  check(Array.isArray(studio.stages) && studio.stages.length >= 1 && studio.stages.length <= 4, 'Training stage table is invalid.');
+  let start = 0;
+  for (const stage of studio.stages) {
+    record(stage, 'Training stage'); record(stage.targetDeltaBps, 'Training stage target change');
+    for (const value of [stage.startWork, stage.endWork]) count(value, 'Training stage work');
+    check(stage.startWork === start && stage.endWork > stage.startWork, 'Training stages must cover the run in order without gaps.');
+    for (const value of [stage.shareBps, stage.learnWeightBps, stage.kBps, stage.strengthBps]) bps(value, 'Training stage value');
+    check(stage.shareBps > 0 && stage.learnWeightBps > 0, 'Training stage has no share or learning weight.');
+    checkedInteger(stage.evidenceBps); check(stage.evidenceBps >= 10000 && stage.evidenceBps <= 20000, 'Training stage evidence need is outside its bounds.');
+    for (const value of [stage.reliabilityDeltaBps, ...STUDIO_DOMAINS.map(domain => stage.targetDeltaBps[domain])]) {
+      checkedInteger(value, 'stage change', false); check(Math.abs(value) <= 10000, 'Training stage change is outside its bounds.');
+    }
+    start = stage.endWork;
+  }
+  check(start === run.requiredWork, 'Training stages do not end at the run\'s work.');
 }
 
 /** A saved corpus never claims more than the owned prepared packets it names: its sources are

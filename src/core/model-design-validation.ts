@@ -1,4 +1,7 @@
 import type { GameContent, GameState, ModelVersion, TrainingRun } from '../contracts/types';
+import { RESOURCE_SCALE as U } from '../contracts/types';
+import type { ModelDesignSpec } from '../contracts/model-design';
+import type { TrainingPlan } from '../contracts/wave2-lab';
 import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
 import { modelDesignShapeRejection } from '../modules/model-design';
 import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
@@ -28,8 +31,9 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
   check(base && base.companyId === run.companyId && state.slices.data.packets[run.packetId]?.companyId === run.companyId, 'Custom training has no base model or primary evidence of its own.');
   check(run.recipeId === `custom-model-${spec!.mode}` && plan!.kind === spec!.mode && plan!.family === spec!.family && plan!.profile === 'balanced' && !plan!.profileApplied
     && plan!.deduplication === undefined && plan!.replay === undefined && plan!.curriculum === undefined && plan!.adapter === undefined && plan!.teacher === undefined
-    && plan!.synthetic === undefined && plan!.policy === undefined && plan!.workspace === undefined && plan!.checkpointOverheadRequired === 0,
+    && plan!.synthetic === undefined && plan!.policy === undefined && plan!.workspace === undefined,
   'Custom training changed its design mode or added an ordinary training method.');
+  assertStudioPlan(run, spec!, plan!);
   check(plan!.recipeName === spec!.name.trim() && same(plan!.ceilings, plan!.modelDesign!.ceilings) && plan!.requiredEvidence === plan!.modelDesign!.requiredEvidence
     && DOMAINS.every(domain => plan!.targets[domain] <= plan!.ceilings[domain]), 'Custom model targets exceed the ceilings of their saved design.');
   for (const method of plan!.methods) check(typeof method === 'string' && hasResearch(state, run.companyId, method), 'Custom training applied unavailable research.');
@@ -65,7 +69,8 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
   const prep = run.preparationCompleted ?? 0; checkedInteger(prep);
   check(prep <= plan!.preparationRequired && (prep === plan!.preparationRequired || run.completedWork === 0), 'Custom training began before architecture preparation finished.');
   check(run.completedWork <= run.requiredWork, 'Custom training progress exceeds its frozen requirement.');
-  check((run.checkpointOverheadCompleted ?? 0) === 0 && run.teacherWorkCompleted === undefined && run.teacherPhysicalWork === undefined, 'Custom training invented checkpoint or teacher work.');
+  const overheadDone = run.checkpointOverheadCompleted ?? 0; checkedInteger(overheadDone);
+  check(overheadDone <= plan!.checkpointOverheadRequired && run.teacherWorkCompleted === undefined && run.teacherPhysicalWork === undefined, 'Custom training invented checkpoint or teacher work.');
   const checkpointIds = run.checkpointModelIds ?? [];
   check(new Set(checkpointIds).size === checkpointIds.length && checkpointIds.every(id => state.slices.models.versions[id]?.trainingRunId === run.id), 'Custom training checkpoint identity is invalid.');
   for (const point of plan!.checkpoints) {
@@ -75,6 +80,31 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
     if (model) check(work <= run.completedWork && same(model.modelDesign, plan!.modelDesign), 'Custom checkpoint changed its engineering design or earned work.');
   }
   if (run.status === 'complete') check(prep === plan!.preparationRequired && run.completedWork === run.requiredWork, 'Completed custom training skipped architecture work.');
+}
+/** The training studio parts of a custom plan agree with its saved design: the stage table holds
+ * the design's stages, the checkpoints follow its schedule, and the plan's targets are the stage
+ * changes added to a score within 0-100. Checked against the saved design only. */
+function assertStudioPlan(run: TrainingRun, spec: ModelDesignSpec, plan: TrainingPlan): void {
+  const stages = plan.modelDesign!.studio.stages;
+  check(stages.length === spec.curriculum.stages.length && stages.every((stage, index) => same({ kind: stage.kind, shareBps: stage.shareBps, focus: stage.focus, strengthBps: stage.strengthBps },
+    spec.curriculum.stages[index])), 'Custom training stages differ from its saved design.');
+  check(plan.modelDesign!.studio.effectiveBudgetCUw <= spec.computeBudgetCUw, 'Custom training counts more compute toward fit than its budget.');
+  let cumulative = 0;
+  for (const [index, stage] of stages.entries()) {
+    cumulative += stage.shareBps;
+    check(stage.endWork === mulDiv(run.requiredWork, cumulative, 10000, 'ceil'), 'Custom training stage boundary differs from its saved share.');
+    if (stage.kind !== 'specialise') check(stage.evidenceBps === 10000, 'Only a specialize stage changes the evidence a skill needs.');
+    check(index > 0 || (stage.kind === 'broad' && stage.reliabilityDeltaBps === 0 && Object.values(stage.targetDeltaBps).every(value => value === 0)), 'Broad training changes no finished target.');
+  }
+  const total = (domain: keyof typeof stages[number]['targetDeltaBps']) => stages.reduce((sum, stage) => sum + stage.targetDeltaBps[domain], 0);
+  for (const domain of DOMAINS) check(plan.targets[domain] - total(domain) >= 0 && plan.targets[domain] - total(domain) <= 10000, 'Custom training stage changes exceed its targets.');
+  check(plan.reliabilityTargetBps - stages.reduce((sum, stage) => sum + stage.reliabilityDeltaBps, 0) >= 0, 'Custom training stage changes exceed its reliability target.');
+  const staged = spec.run.checkpoints === 'stage-ends' && stages.length > 1;
+  const expected = staged ? stages.map((_, index) => stages.slice(0, index + 1).reduce((sum, stage) => sum + stage.shareBps, 0)) : [5000, 10000];
+  check(same(plan.checkpoints.map(point => point.atBps), expected), 'Custom training checkpoints differ from its saved schedule.');
+  // Only stage-end checkpoints after the first, before the end, carry a bounded overhead.
+  check(plan.checkpoints.every((point, index) => point.overheadWork <= U && (point.overheadWork === 0 || (staged && index > 0 && point.atBps < 10000))),
+    'Custom training checkpoint overhead is outside its schedule.');
 }
 export function assertModelDesignInheritance(state: GameState): void {
   for (const model of Object.values(state.slices.models.versions)) {

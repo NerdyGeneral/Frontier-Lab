@@ -1,6 +1,9 @@
 /**
  * New research for the training studio, and the Run layer's tables.
  * Destination: src/content/training-studio-research.ts and src/content/training-studio-run.ts.
+ * MOVED (stage 1): T1 and T6 now live in src/content/training-studio-research.ts, and the
+ * stage-end checkpoint schedule in src/content/training-studio-curriculum.ts. Those files win wherever
+ * they differ; everything else below remains a proposal for later stages.
  * Research costs follow Frontier Lab's scale (src/content/model-customization-research.ts M1-M13,
  * src/content/ai-systems.ts A1-A12). Ids T1-T15 are new and collide with nothing in src/content or in
  * the expansion specs; G1 and G2 keep the ids release 1.4 gave them, because they move here.

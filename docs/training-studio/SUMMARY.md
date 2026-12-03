@@ -64,18 +64,20 @@ the reinforced objective and continual training; from 1.4, the charter, the nine
 audit. 1.2 keeps eras, the frontier report, trials, patents and its modifiers; 1.4 keeps
 certification, law, containment, corruption, factions, tenders and intelligence.
 
-## Decisions needed
+## Decisions
 
-1. Architecture (backbone) as a field separate from Size class. Recommended: yes.
-2. One set of nine character statistics owned by the studio, read by 1.4-1.7. Recommended: yes.
-3. A charter takes hold only through an Align stage. Recommended: yes.
-4. Neuro-symbolic pulled forward as an experimental bet, gated by evidence rather than the era-3 gate. Recommended: yes.
-5. Contracts read audited character now (premium up to +10%; Sentinel needs alignment 75, robustness 70). Recommended: yes.
-6. Hidden quirks act before discovery. Recommended: yes.
-7. Experimental bets reuse 1.2's trial rules (and may build them first). Recommended: yes.
-8. Run choices saved in the design spec. Recommended: yes.
-9. Six charter principles. Recommended: yes.
-10. Benchmark tuning. Recommended: reject.
+All ten were accepted by the author on 2 December 2026 ("go with the recommendations").
+
+1. Architecture (backbone) as a field separate from Size class. Recommended: yes. Decided: accepted by the author on 2 December 2026.
+2. One set of nine character statistics owned by the studio, read by 1.4-1.7. Recommended: yes. Decided: accepted by the author on 2 December 2026.
+3. A charter takes hold only through an Align stage. Recommended: yes. Decided: accepted by the author on 2 December 2026.
+4. Neuro-symbolic pulled forward as an experimental bet, gated by evidence rather than the era-3 gate. Recommended: yes. Decided: accepted by the author on 2 December 2026.
+5. Contracts read audited character now (premium up to +10%; Sentinel needs alignment 75, robustness 70). Recommended: yes. Decided: accepted by the author on 2 December 2026.
+6. Hidden quirks act before discovery. Recommended: yes. Decided: accepted by the author on 2 December 2026.
+7. Experimental bets reuse 1.2's trial rules (and may build them first). Recommended: yes. Decided: accepted by the author on 2 December 2026.
+8. Run choices saved in the design spec. Recommended: yes. Decided: accepted by the author on 2 December 2026.
+9. Six charter principles. Recommended: yes. Decided: accepted by the author on 2 December 2026.
+10. Benchmark tuning. Recommended: reject. Decided: accepted by the author (benchmark tuning rejected) on 2 December 2026.
 
 ## Further directions: verdicts
 
