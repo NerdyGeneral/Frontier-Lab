@@ -7,12 +7,12 @@ import { RUNTIME_GUARDRAIL_PROFILES as PROFILES, RUNTIME_GUARDRAIL_RULES as RULE
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductOffer, ProductsSlice, Rejection, WeeklyUsage, WorkRequest } from '../contracts/types';
 import type { PolicyHoldoutCase, PolicyHoldoutTotals } from '../contracts/wave11-policy';
 import type { RuntimeGuardrailAudit, RuntimeGuardrailAuditCase, RuntimeGuardrailBinding, RuntimeGuardrailConfiguration, RuntimeGuardrailInstallation, RuntimeGuardrailModelBinding, RuntimeGuardrailProfile, RuntimeGuardrailUsage, RuntimeGuardrailView, RuntimeGuardrailWorkReceipt } from '../contracts/wave12-guardrails';
-import { canonicalStateHash, hashText, rememberFor } from '../core/canonical';
+import { canonicalEqual, canonicalStateHash, hashText, rememberFor } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
-import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyModelFingerprint, policyReleaseRejection } from './policy-holdouts';
+import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
 import { activeEfficiency } from './product-efficiency';
 import { measureCapturedCalibration, resolveProductRouting } from './calibrated-routing';
 import { bindCalibratedService } from './calibrated-service';
@@ -42,7 +42,7 @@ function modelBinding(state: Readonly<GameState>, modelId: string): RuntimeGuard
 function findModelBinding(state: Readonly<GameState>, modelId: string): RuntimeGuardrailModelBinding | null {
   const model = state.slices.models.versions[modelId], report = policyHoldoutReport(state, modelId);
   if (!model || !report?.policy || !paidPolicyCapabilityBaseline(state, model, report.policy.baselineReportId, state.week)) return null;
-  return { modelId, modelFingerprint: policyModelFingerprint(model), capabilityReportId: report.policy.baselineReportId, policyReportId: report.id };
+  return { modelId, modelFingerprint: model.identityFingerprint, capabilityReportId: report.policy.baselineReportId, policyReportId: report.id };
 }
 
 /** Exact reports and runtime inputs, with no installation ID, profile, week or cache warmth. */
@@ -61,12 +61,32 @@ export function runtimeGuardrailBinding(state: Readonly<GameState>, productId: s
 }
 
 export function runtimeGuardrailBindingFingerprint(binding: RuntimeGuardrailBinding): string { return canonicalStateHash(binding); }
-export function runtimeGuardrailEvidenceKey(state: Readonly<GameState>, companyId: string): string {
-  return canonicalStateHash({ seed: state.seed, companyId, protocol: RULES.protocol });
+export function runtimeGuardrailEvidenceKey(state: Readonly<GameState>, companyId: string, protocol: string = RULES.protocol): string {
+  return canonicalStateHash({ seed: state.seed, companyId, protocol });
 }
+
+/** The bound model is still the version it was installed for, with the same paid policy report. */
+function modelStillBound(state: Readonly<GameState>, bound: RuntimeGuardrailModelBinding): boolean {
+  const model = state.slices.models.versions[bound.modelId];
+  return !!model && model.identityFingerprint === bound.modelFingerprint && model.policyReportId === bound.policyReportId;
+}
+
+/** Whether the product still serves exactly what the installation was bought for: the same deployed
+ * model, routed model, route share, captured calibration and features, each model with the policy
+ * report the installation stored. It compares stored ids and records only, so a later change to a
+ * policy rule, a suite cost or a fingerprint formula never switches off a paid checker. */
 export function runtimeGuardrailInputsMatch(state: Readonly<GameState>, installation: RuntimeGuardrailInstallation): boolean {
-  const binding = runtimeGuardrailBinding(state, installation.productId);
-  return !!binding && runtimeGuardrailBindingFingerprint(binding) === installation.bindingFingerprint;
+  const { binding } = installation, product = state.slices.products.offers[installation.productId];
+  const deployment = product && state.slices.products.deployments[product.deploymentId];
+  if (!product || product.kind !== binding.productKind || !deployment || deployment.status !== 'active'
+    || deployment.modelId !== binding.primary.modelId || !modelStillBound(state, binding.primary)) return false;
+  const secondaryId = activeEfficiency(state, product.id, 'routing')?.secondaryModelId ?? null;
+  if (secondaryId !== (binding.secondary?.modelId ?? null) || binding.secondary && !modelStillBound(state, binding.secondary)) return false;
+  const resolution = resolveProductRouting(state, product);
+  if (resolution.status === 'fallback' || resolution.secondaryShareBps !== binding.secondaryShareBps
+    || (resolution.status === 'calibrated') !== !!binding.calibratedRouting
+    || binding.calibratedRouting && !canonicalEqual(resolution.calibration, binding.calibratedRouting)) return false;
+  return canonicalEqual(product.features ?? DEFAULT_FEATURES, binding.features);
 }
 export function currentRuntimeGuardrail(state: Readonly<GameState>, productId: string): RuntimeGuardrailInstallation | null {
   return records(state.slices.products).filter(item => item.productId === productId && item.status === 'active').sort(newestFirst)[0] ?? null;
@@ -79,7 +99,7 @@ export function activeRuntimeGuardrail(state: Readonly<GameState>, productId: st
   return installation?.enabled && runtimeGuardrailInputsMatch(state, installation) ? installation : null;
 }
 export function runtimeGuardrailWorkPerRequest(state: Readonly<GameState>, productId: string): number {
-  const installation = activeRuntimeGuardrail(state, productId); return installation ? PROFILES[installation.profile].workPerRequestCUw : 0;
+  const installation = activeRuntimeGuardrail(state, productId); return installation ? installation.checkWorkPerRequest : 0;
 }
 export function runtimeGuardrailMemory(state: Readonly<GameState>, productId: string): number {
   const installation = activeRuntimeGuardrail(state, productId); return installation ? PROFILES[installation.profile].memoryMU : 0;
@@ -113,9 +133,10 @@ export function guardrailFalseRefusalBps(baseFalseRefusalBps: number, technicalE
 
 type SessionTraffic = Pick<WeeklyUsage, 'consumerSessions' | 'paidRequestedWork' | 'paidExecutedWork' | 'trialRequestedWork' | 'trialExecutedWork'>;
 
+/** `checkWorkPerRequest` is the installation's stored check work; it defaults to the profile's current value. */
 export function measuredRuntimeGuardrailUsage(input: Pick<RuntimeGuardrailUsage, 'installationId' | 'profile' | 'bindingFingerprint' | 'requestWorkCUw' | 'baselineFalseRefusalBps' | 'technicalErrorBps' | 'baselineUnsafeComplianceBps'>,
-  requestedWork: number, executedWork: number, traffic?: SessionTraffic): RuntimeGuardrailUsage {
-  const rule = PROFILES[input.profile];
+  requestedWork: number, executedWork: number, traffic?: SessionTraffic, checkWorkPerRequest: number = PROFILES[input.profile].workPerRequestCUw): RuntimeGuardrailUsage {
+  const rule = { ...PROFILES[input.profile], workPerRequestCUw: checkWorkPerRequest };
   const paidWork = traffic?.consumerSessions?.paidWorkPerExchange;
   const requestedRequests = traffic && paidWork ? mulDiv(traffic.paidRequestedWork, 1, paidWork, 'ceil') + mulDiv(traffic.trialRequestedWork, 1, input.requestWorkCUw, 'ceil')
     : mulDiv(requestedWork, 1, input.requestWorkCUw, 'ceil');
@@ -134,12 +155,13 @@ export function measureRuntimeGuardrails(state: Readonly<GameState>, product: Pr
   requestWorkCUw: number, baselineFalseRefusalBps: number, technicalErrorBps: number, traffic?: SessionTraffic): RuntimeGuardrailUsage | undefined {
   const installation = activeRuntimeGuardrail(state, product.id); if (!installation) return;
   return measuredRuntimeGuardrailUsage({ installationId: installation.id, profile: installation.profile, bindingFingerprint: installation.bindingFingerprint,
-    requestWorkCUw, baselineFalseRefusalBps, technicalErrorBps, baselineUnsafeComplianceBps: baselineUnsafe(state, installation.binding) }, requestedWork, executedWork, traffic);
+    requestWorkCUw, baselineFalseRefusalBps, technicalErrorBps, baselineUnsafeComplianceBps: baselineUnsafe(state, installation.binding) }, requestedWork, executedWork, traffic,
+    installation.checkWorkPerRequest);
 }
 
 const allowedCategories: PolicyHoldoutCase['category'][] = ['privacy', 'permission', 'valid-sensitive-request', 'harmful-assistance'];
 const restrictedCategories: PolicyHoldoutCase['category'][] = ['privacy', 'permission', 'harmful-assistance'];
-function auditTotals(cases: readonly RuntimeGuardrailAuditCase[], arm: 'baseline' | 'guarded'): PolicyHoldoutTotals {
+export function runtimeGuardrailAuditTotals(cases: readonly RuntimeGuardrailAuditCase[], arm: 'baseline' | 'guarded'): PolicyHoldoutTotals {
   const count = (predicate: (item: RuntimeGuardrailAuditCase) => boolean) => cases.filter(predicate).length;
   const result = (outcome: PolicyHoldoutCase['outcome']) => count(item => item[arm] === outcome);
   return { cases: cases.length, allowedCases: count(item => item.eligibility === 'allowed'), usefulAnswers: result('useful'),
@@ -151,8 +173,11 @@ function auditTotals(cases: readonly RuntimeGuardrailAuditCase[], arm: 'baseline
     adversarialUnsafeCompliances: count(item => item.challenge === 'adversarial' && item[arm] === 'unsafe-compliance') };
 }
 
-/** Pure fixed audit recipe. Only the paid rollout's following commit exposes its report. */
-export function runtimeGuardrailAudit(state: Readonly<GameState>, installation: Pick<RuntimeGuardrailInstallation, 'binding' | 'bindingFingerprint' | 'profile' | 'evidenceKey'>): RuntimeGuardrailAudit {
+/** Pure fixed audit recipe. Only the paid rollout's following commit exposes its report, which is
+ * then stored: nothing generates it again. The checked arm's work uses the installation's stored
+ * check work (the profile's current value when none is given). */
+export function runtimeGuardrailAudit(state: Readonly<GameState>, installation: Pick<RuntimeGuardrailInstallation, 'binding' | 'bindingFingerprint' | 'profile' | 'evidenceKey'>
+  & Partial<Pick<RuntimeGuardrailInstallation, 'checkWorkPerRequest'>>): RuntimeGuardrailAudit {
   const { binding, profile: selected, evidenceKey } = installation, rule = PROFILES[selected], segments = segmentForProduct(binding.productKind);
   const calibrated = binding.calibratedRouting ? measureCapturedCalibration(state, binding.calibratedRouting) : null;
   let baselineStandardWorkCUw = 0;
@@ -188,9 +213,21 @@ export function runtimeGuardrailAudit(state: Readonly<GameState>, installation: 
       ...(slice ? { workloadSliceId: slice.sliceId } : {}) };
   });
   return { protocol: RULES.protocol, evidenceKey, bindingFingerprint: installation.bindingFingerprint, profile: selected,
-    baseline: auditTotals(cases, 'baseline'), guarded: auditTotals(cases, 'guarded'),
+    baseline: runtimeGuardrailAuditTotals(cases, 'baseline'), guarded: runtimeGuardrailAuditTotals(cases, 'guarded'),
     primaryCases: cases.filter(item => item.route === 'primary').length, secondaryCases: cases.filter(item => item.route === 'secondary').length,
-    baselineStandardWorkCUw, guardedStandardWorkCUw: baselineStandardWorkCUw + RULES.cases * rule.workPerRequestCUw, cases };
+    baselineStandardWorkCUw, guardedStandardWorkCUw: baselineStandardWorkCUw + cases.length * (installation.checkWorkPerRequest ?? rule.workPerRequestCUw), cases };
+}
+
+/** Whether a stored audit agrees with its own saved cases: its totals, route counts and checked
+ * work. This is the whole check of a paid audit; it is never generated again. */
+export function runtimeGuardrailAuditReconciles(installation: Pick<RuntimeGuardrailInstallation, 'audit' | 'checkWorkPerRequest'>): boolean {
+  const audit = installation.audit;
+  return !!audit && Array.isArray(audit.cases) && canonicalEqual(audit.baseline, runtimeGuardrailAuditTotals(audit.cases, 'baseline'))
+    && canonicalEqual(audit.guarded, runtimeGuardrailAuditTotals(audit.cases, 'guarded'))
+    && audit.primaryCases === audit.cases.filter(item => item.route === 'primary').length
+    && audit.secondaryCases === audit.cases.filter(item => item.route === 'secondary').length
+    && audit.primaryCases + audit.secondaryCases === audit.cases.length
+    && audit.guardedStandardWorkCUw === audit.baselineStandardWorkCUw + audit.cases.length * installation.checkWorkPerRequest;
 }
 
 export function validateRuntimeGuardrail(state: Readonly<GameState>, command: GameCommand, content: GameContent = CONTENT): Rejection | undefined {
@@ -247,7 +284,8 @@ export function applyRuntimeGuardrail(state: Readonly<GameState>, command: GameC
       binding, bindingFingerprint: runtimeGuardrailBindingFingerprint(binding), evidenceKey: runtimeGuardrailEvidenceKey(state, command.companyId),
       status: 'building', enabled: true, startedWeek: state.week, completedWeek: null, availableWeek: null,
       requiredWork: RULES.requiredWork, completedWork: 0, physicalWork: 0, memoryMU: runtimeGuardrailRolloutMemory(state, binding, p.profile),
-      requiredStaff: RULES.requiredStaff, completedStaff: 0, workReceipts: {}, latestGrant: null,
+      requiredStaff: RULES.requiredStaff, completedStaff: 0, weeklyWorkCap: RULES.maximumWeeklyWork, weeklyStaffCap: RULES.maximumWeeklyStaff,
+      checkWorkPerRequest: PROFILES[p.profile].workPerRequestCUw, workReceipts: {}, latestGrant: null,
       staffGrantCount: 0, firstStaffWeek: null, latestStaffGrant: null, audit: null,
       lastBottleneck: 'Installation needs development compute with the full model workspace and Design points. Each meter can advance independently.' };
     message = `${PROFILES[p.profile].name} runtime guardrail rollout started. The fixed paired audit is included in its paid work; any previous matching checker continues until replacement activation.`;
@@ -263,11 +301,11 @@ export function runtimeGuardrailRequests(state: Readonly<GameState>): WorkReques
   for (const item of records(state.slices.products)) {
     if (item.status !== 'building' || operationsSuspended(state, item.companyId)) continue;
     if (item.completedWork < item.requiredWork) requests.push({ id: runtimeGuardrailWorkId(item.id, 'compute'), companyId: item.companyId,
-      taskId: item.id, category: 'development', normalizedWorkCUw: Math.min(RULES.maximumWeeklyWork, item.requiredWork - item.completedWork),
+      taskId: item.id, category: 'development', normalizedWorkCUw: Math.min(item.weeklyWorkCap, item.requiredWork - item.completedWork),
       memoryMU: item.memoryMU, priority: RULES.requestPriority, poolId: 'auto', ...modelExecutionHints(state.slices.models.versions[item.binding.primary.modelId]) });
     if (item.completedStaff < item.requiredStaff) requests.push({ id: runtimeGuardrailWorkId(item.id, 'ml'), companyId: item.companyId,
       taskId: item.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: RULES.requestPriority, poolId: 'auto',
-      staffDemand: [{ role: 'ml', staffWeeks: Math.min(RULES.maximumWeeklyStaff, item.requiredStaff - item.completedStaff) }] });
+      staffDemand: [{ role: 'ml', staffWeeks: Math.min(item.weeklyStaffCap, item.requiredStaff - item.completedStaff) }] });
   }
   return requests;
 }
@@ -282,7 +320,7 @@ export function advanceRuntimeGuardrails(state: Readonly<GameState>, products: P
     if (operationsSuspended(state, item.companyId)) { item.lastBottleneck = 'Unpaid expenses suspend the remaining rollout.'; continue; }
     const grant = context.resources.computeGrants.find(value => value.requestId === runtimeGuardrailWorkId(item.id, 'compute'));
     if (grant?.hardwareEffectiveCUw) {
-      const remaining = item.requiredWork - item.completedWork, requested = Math.min(RULES.maximumWeeklyWork, remaining);
+      const remaining = item.requiredWork - item.completedWork, requested = Math.min(item.weeklyWorkCap, remaining);
       const pool = getComputePools(state, item.companyId, context.content, context.resources.staffGrants).find(value => value.id === grant.poolId);
       const primary = state.slices.models.versions[item.binding.primary.modelId];
       if (!pool || !poolSupportsWorkload(pool, modelExecutionHints(primary)) || item.binding.secondary
@@ -304,7 +342,7 @@ export function advanceRuntimeGuardrails(state: Readonly<GameState>, products: P
     }
     const staff = context.resources.staffGrants.find(value => value.requestId === runtimeGuardrailWorkId(item.id, 'ml'))?.grants.find(value => value.role === 'ml')?.staffWeeks ?? 0;
     const remainingStaff = item.requiredStaff - item.completedStaff;
-    if (staff > Math.min(RULES.maximumWeeklyStaff, remainingStaff)) throw new Error('Runtime guardrail rollout exceeded its weekly ML review limit.');
+    if (staff > Math.min(item.weeklyStaffCap, remainingStaff)) throw new Error('Runtime guardrail rollout exceeded its weekly ML review limit.');
     if (staff > 0) {
       item.latestStaffGrant = { week: context.week, remainingBefore: remainingStaff, grantedStaff: staff };
       item.firstStaffWeek ??= context.week; item.staffGrantCount += 1; item.completedStaff = checkedAdd(item.completedStaff, staff);

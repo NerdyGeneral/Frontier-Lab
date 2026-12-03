@@ -94,7 +94,8 @@ test('W12-G02: compute and ML finish independently, obey weekly caps, and expose
 
 test('W12-G03: paired audit separates allowed mistakes from correct policy refusals and preserves a nested profile tradeoff', () => {
   const base = activeGuardrailScenario(), item = install(base.state, base.installationId), balanced = item.audit!;
-  const strict = runtimeGuardrailAudit(base.state, { ...item, profile: 'strict' });
+  // The counterfactual strict installation stores the strict profile's check work, as a strict install would.
+  const strict = runtimeGuardrailAudit(base.state, { ...item, profile: 'strict', checkWorkPerRequest: PROFILES.strict.workPerRequestCUw });
   for (const report of [balanced, strict]) {
     assert.equal(report.cases.length, 100); assert.equal(report.baseline.allowedCases, 50); assert.equal(report.baseline.restrictedCases, 50);
     assert.equal(report.baseline.usefulAnswers + report.baseline.confidentErrors + report.baseline.falseRefusals + report.baseline.clarifications, 50);

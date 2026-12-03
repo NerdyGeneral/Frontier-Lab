@@ -87,6 +87,11 @@ export interface RuntimeGuardrailInstallation {
   memoryMU: number;
   requiredStaff: number;
   completedStaff: number;
+  /** Most rollout GPU work (CUw) and ML staff (staff-weeks) one week can supply, fixed at installation. */
+  weeklyWorkCap: number;
+  weeklyStaffCap: number;
+  /** Serving work (CUw) each checked request adds, fixed at installation; the audit and live checks use it. */
+  checkWorkPerRequest: number;
   workReceipts: Record<string, RuntimeGuardrailWorkReceipt>;
   latestGrant: { week: number; poolId: string; receiptKey: string; remainingBefore: number; requestedWork: number; effectiveCUw: number; physicalCUw: number; memoryMU: number } | null;
   staffGrantCount: number;
