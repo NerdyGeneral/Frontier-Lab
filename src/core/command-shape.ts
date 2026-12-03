@@ -47,6 +47,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   set_facility_retrofit_paused: true, start_rack_relocation: true, set_rack_relocation_paused: true, start_release_rehearsal: true,
   set_release_rehearsal_paused: true, start_prepared_release: true, set_prepared_release_paused: true, discard_prepared_release: true,
   promote_prepared_release: true, start_release_rollback: true,
+  assign_model_slot: true, clear_model_slot: true, set_slot_paused: true, configure_model_slot: true,
 };
 export const COMMAND_KINDS: readonly CommandPayload['kind'][] = Object.keys(COMMAND_KIND_TABLE) as CommandPayload['kind'][];
 /** A command kind with no shape check is refused; the type checker also flags it. */
@@ -59,6 +60,28 @@ export function assertCommandShape(payload: CommandPayload): void {
   const number = (v: unknown) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Command quantity must be a nonnegative safe integer.'); };
   const id = (v: unknown) => { if (typeof v !== 'string' || !v.trim() || v.length > 160 || ['__proto__', 'constructor', 'prototype'].includes(v)) throw new Error('Command identifier is invalid.'); };
   switch (payload.kind) {
+    case 'assign_model_slot':
+      id(payload.slotId);
+      id(payload.modelId);
+      id(payload.reportId);
+      number(payload.scaleCU);
+      number(payload.oversightBps);
+      if (Object.keys(payload).sort().join() !== 'kind,modelId,oversightBps,reportId,scaleCU,slotId') throw new Error('Choose a slot, exact model and report, compute limit and oversight share.');
+      break;
+    case 'clear_model_slot':
+      id(payload.slotId);
+      if (Object.keys(payload).sort().join() !== 'kind,slotId') throw new Error('Choose a slot to clear.');
+      break;
+    case 'set_slot_paused':
+      id(payload.slotId);
+      if (Object.keys(payload).sort().join() !== 'kind,paused,slotId' || typeof payload.paused !== 'boolean') throw new Error('Choose a slot and whether to pause it.');
+      break;
+    case 'configure_model_slot':
+      id(payload.slotId);
+      number(payload.scaleCU);
+      number(payload.oversightBps);
+      if (Object.keys(payload).sort().join() !== 'kind,oversightBps,scaleCU,slotId') throw new Error('Choose a slot, compute limit and oversight share.');
+      break;
     case 'start_technology_trial':
       id(payload.modelId);
       if (Object.keys(payload).sort().join() !== 'kind,method,modelId,researchId' || !['T5', 'T12', 'T16'].includes(payload.researchId)

@@ -125,6 +125,10 @@ export function commandLabel(payload: CommandPayload): string {
     case 'set_product_efficiency_enabled': return (payload.enabled ? 'Enable ' : 'Disable ') + EFFICIENCY_RULES[payload.method].name.toLowerCase();
     case 'start_system_rollout': return 'Install ' + SYSTEM_RULES[payload.method].name.toLowerCase();
     case 'configure_research_assistant': return payload.enabled ? 'Configure research assistance' : 'Disable research assistance';
+    case 'assign_model_slot': return 'Assign model to slot';
+    case 'clear_model_slot': return 'Clear model slot';
+    case 'set_slot_paused': return payload.paused ? 'Pause model slot' : 'Resume model slot';
+    case 'configure_model_slot': return 'Configure model slot';
     case 'start_chip_design': return 'Start chip design “' + payload.name + '”';
     case 'start_chip_prototype': return 'Build and validate chip prototype';
     case 'set_chip_project_paused': return payload.paused ? 'Pause chip project' : 'Resume chip project';

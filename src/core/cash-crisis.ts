@@ -41,8 +41,12 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
   switch (payload.kind) {
     case 'rename_company': case 'dismiss_staff': case 'set_staff_allocation': case 'assign_founder': case 'allocate_compute':
     case 'sell_rack_to_rival': case 'license_research_to_rival': case 'stop_release_canary': case 'retire_product':
-    case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan':
+    case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan': case 'clear_model_slot':
       return true;
+    case 'configure_model_slot': {
+      const slot = state.slices.fleet.assignments[`${companyId}:${payload.slotId}`];
+      return !!slot && payload.scaleCU <= slot.scaleCU;
+    }
     case 'set_cloud_capacity': return payload.cu <= state.slices.compute.fleets[companyId].cloudCU;
     case 'set_rack_parked': return payload.parked === true;
     case 'set_product_efficiency_enabled': case 'set_runtime_guardrail_enabled': return payload.enabled === false;

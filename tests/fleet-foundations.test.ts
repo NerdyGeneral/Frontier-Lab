@@ -10,7 +10,7 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 
 const EMPTY_FLEET = { assignments: {}, receipts: {}, incidents: {}, automationLog: [], archive: [] };
 
-test('Fleet has one owner between Compute and Lab and contributes no work before slot actions exist', () => {
+test('Fleet has one owner between Compute and Lab and contributes no work without assignments', () => {
   const modules = createDefaultModules(CONTENT);
   const owners = modules.flatMap(module => module.owns);
   assert.deepEqual([...owners].sort(), [...SLICE_KEYS].sort());
@@ -56,16 +56,16 @@ test('alpha.10 migration adds Fleet and operations work without changing a saved
   assert.deepEqual(advanceWeek(loaded.state), advanceWeek(original));
 });
 
-test('current saves require the exact empty Fleet collections and reject fabricated records', () => {
+test('current saves require Fleet collections and reject fabricated records', () => {
   const missing = createInitialState();
   delete (missing.slices as Partial<DomainSlices>).fleet;
   assert.match(validateState(missing)[0]?.message ?? '', /Domain slices are missing or unknown/);
 
   const malformed = createInitialState();
   Object.assign(malformed.slices.fleet, { receipts: [] });
-  assert.match(validateState(malformed)[0]?.message ?? '', /Fleet receipts must be an empty record/);
+  assert.match(validateState(malformed)[0]?.message ?? '', /Fleet receipts must be a record/);
 
   const injected = createInitialState();
   Object.assign(injected.slices.fleet.assignments, { fabricated: {} });
-  assert.match(validateState(injected)[0]?.message ?? '', /Fleet assignments must be an empty record/);
+  assert.match(validateState(injected)[0]?.message ?? '', /Fleet slot identity/);
 });

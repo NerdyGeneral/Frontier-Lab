@@ -230,7 +230,10 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     const contextFor = (m: DomainModule, phase: Phase): ModuleContext => freezeDeep({ week: next.week, phase, content: structuredClone(content), facts: structuredClone(facts), resources: structuredClone(resources), random: { draw: (key: string) => drawOnce(next.seed, m.id + ':' + key) } });
     for (const phase of PHASES) {
       const beforeFacts = facts.length, beforeEvents = next.nextId;
-      const ordered = phase === 'settle' ? [...modules].sort((a, b) => Number(a.owns.includes('company')) - Number(b.owns.includes('company'))) : modules;
+      // Fleet bases its requests on the ordinary staff demand collected during reserve.
+      // Settlement posts every fact before the company calculates its final cash.
+      const lastOwner = phase === 'reserve' ? 'fleet' : phase === 'settle' ? 'company' : null;
+      const ordered = lastOwner ? [...modules].sort((a, b) => Number(a.owns.includes(lastOwner)) - Number(b.owns.includes(lastOwner))) : modules;
       for (const m of ordered) {
         const handler = m.handlers[phase]; if (!handler) continue;
         let result: DomainResult;
