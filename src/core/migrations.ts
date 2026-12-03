@@ -5,6 +5,7 @@ import { ALPHA_5_BACKFILLS } from './migrations-alpha5';
 import { ALPHA_6_BACKFILLS } from './migrations-alpha6';
 import { ALPHA_7_BACKFILLS } from './migrations-alpha7';
 import { ALPHA_8_BACKFILLS } from './migrations-alpha8';
+import { ALPHA_9_BACKFILLS } from './migrations-alpha9';
 
 /** One step that upgrades a save from content version `from` to content version `to`.
  * `migrate` is pure: it returns a new state and never changes its argument. It fills each
@@ -88,6 +89,15 @@ export const MIGRATIONS: readonly StateMigration[] = [
     migrate: state => {
       const next = structuredClone(state);
       for (const backfill of ALPHA_8_BACKFILLS) backfill(next);
+      return next;
+    },
+  },
+  {
+    from: '1.0.0-alpha.8', to: '1.0.0-alpha.9',
+    summary: 'Store the new Experimental Track fields (see migrations-alpha9.ts).',
+    migrate: state => {
+      const next = structuredClone(state);
+      for (const backfill of ALPHA_9_BACKFILLS) backfill(next);
       return next;
     },
   },
