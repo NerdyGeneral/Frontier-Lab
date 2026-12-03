@@ -66,3 +66,24 @@
 @media (max-width: 560px) {
   .model-designer .studio-stage-editor .studio-recipes button { flex-basis: 45%; }
 }
+
+/* Backbones (src/ui/studio-backbone-controls.tsx): a short card per backbone, the hybrid dial and the
+ * same design compared on each backbone. One hue for the selected card; locked cards are dashed. */
+.studio-backbones { display: grid; gap: .5rem; min-width: 0; }
+.studio-backbone-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .5rem; }
+.model-designer .studio-backbone-card { display: grid; align-content: start; gap: .35rem; min-width: 0; padding: .65rem .75rem; border: 1px solid var(--fl-control-border); border-radius: .45rem; background: var(--fl-panel); color: var(--fl-text); text-align: left; font-size: .8125rem; line-height: 1.45; white-space: normal; cursor: pointer; }
+.model-designer .studio-backbone-card[aria-pressed="true"] { border-color: var(--fl-accent); background: color-mix(in srgb, var(--fl-accent) 9%, var(--fl-panel)); box-shadow: inset 3px 0 0 var(--fl-accent); }
+.model-designer .studio-backbone-card[data-locked="true"] { border-style: dashed; }
+.studio-backbone-name { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .9375rem; }
+.studio-backbone-name strong { font-weight: 650; }
+.studio-backbone-summary { color: var(--fl-text); overflow-wrap: anywhere; }
+.studio-backbone-facts { display: grid; gap: .2rem; color: var(--fl-muted); overflow-wrap: anywhere; }
+.studio-backbone-facts b { color: var(--fl-text); font-weight: 650; }
+.studio-backbone-lock { color: var(--fl-muted); font-size: .75rem; overflow-wrap: anywhere; }
+.studio-tag { display: inline-block; padding: 0 .4rem; border: 1px solid var(--fl-line); border-radius: 1rem; color: var(--fl-muted); font-size: .6875rem; font-weight: 650; letter-spacing: .02em; }
+.studio-hybrid-dial .model-customization-options button { flex: 1 1 5.4rem; }
+.studio-backbone-compare { display: grid; gap: .45rem; min-width: 0; margin-top: .4rem; padding-top: .75rem; border-top: 1px solid var(--fl-line); }
+.studio-backbone-compare h5 { margin: 0; font-size: .875rem; font-weight: 650; }
+.studio-backbone-table th small { color: var(--fl-muted); font-weight: 500; }
+.studio-backbone-table tr[data-current] th { color: var(--fl-accent); }
+.studio-backbone-table td, .studio-backbone-table th { white-space: nowrap; font-variant-numeric: tabular-nums; }

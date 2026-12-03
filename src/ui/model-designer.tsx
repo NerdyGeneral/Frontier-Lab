@@ -18,11 +18,12 @@ import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
 import { CautionDial, ContextWindowChoices, NetworkShapeChoices, RunChoices, StagePlanEditor, runSummary } from './studio-design-controls';
+import { BackboneChoices } from './studio-backbone-controls';
 import { runProfile } from '../content/training-studio-run';
 import { DEFAULT_STUDIO_RUN } from '../content/training-studio-curriculum';
 import { mulDiv } from '../core/math';
 import { StudioStageStrip, WhatChanged, type DesignEdit } from './studio-stage-strip';
-import { cautionText, contextName } from './training-insight-views';
+import { backboneName, cautionText, contextName } from './training-insight-views';
 import { studioResearchIds } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
@@ -268,7 +269,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const setCustomization = (key: ModelCustomizationKey, next: string) => changed({ customization: { ...customization, [key]: next } });
 
   const detailOptions = activeSection === 'learning' ? [{ id: 'templates', label: 'Starting templates' }, { id: 'stages', label: 'Training stages' }, { id: 'responses', label: 'Learning & response style' }]
-    : activeSection === 'architecture' && foundations ? [{ id: 'shape', label: 'Size & shape' }, ...(advanced ? [{ id: 'network', label: 'Layers & attention heads' }] : []), { id: 'attention', label: 'Attention design' }, { id: 'contextWindow', label: 'Context window' }, { id: 'precision', label: 'Weight precision' }]
+    : activeSection === 'architecture' && foundations ? [{ id: 'backbone', label: 'Backbone' }, { id: 'shape', label: 'Size & shape' }, ...(advanced ? [{ id: 'network', label: 'Layers & attention heads' }] : []), { id: 'attention', label: 'Attention design' }, { id: 'contextWindow', label: 'Context window' }, { id: 'precision', label: 'Weight precision' }]
       : activeSection === 'mix' ? [{ id: 'core', label: 'Core skills' }, { id: 'advanced', label: 'Advanced skills' }]
         : activeSection === 'budget' ? [{ id: 'budget', label: 'Training budget' }, { id: 'run', label: 'Run choices' }] : [];
   const chosenDetail = detailViews[activeSection], detailView = detailOptions.some(option => option.id === chosenDetail) ? chosenDetail : detailOptions[0]?.id;
@@ -376,6 +377,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
           </div>
         </div>
         </div><div className="model-design-subpage" hidden={detailView === 'shape' || activeSection !== 'architecture'}>
+        <div className="model-design-subpage" hidden={detailView !== 'backbone'}><BackboneChoices game={game} value={value} advanced={advanced} compare={detailView === 'backbone' && activeSection === 'architecture'} baseModelId={baseModelId} packetIds={packetIds} onChange={next => applyChange(next, 'backbone')} /></div>
         <div className="model-design-subpage" hidden={detailView !== 'network'}><NetworkShapeChoices game={game} value={value} onChange={next => applyChange(next)} /></div>
         {(['attention', 'precision'] as const).map(field => <div key={field} className="model-design-subpage" hidden={detailView !== field}><CustomizationChoices game={game} field={field} value={customization} inherited={!foundations} onChange={setCustomization} /></div>)}
         <div className="model-design-subpage" hidden={detailView !== 'contextWindow'}><ContextWindowChoices game={game} value={value} onChange={next => applyChange(next)} /></div>
@@ -384,6 +386,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
           <p>{base?.name ?? 'Selected model'} keeps its {prettyFamily(value.family).toLowerCase()} architecture.</p>
           <dl><div><dt>Size</dt><dd>{billions(value.parameterMillions)}B · {value.sparsityBps / 100}% sparse</dd></div>
             {(['attention', 'contextWindow', 'precision'] as const).map(field => <div key={field}><dt>{CUSTOMIZATION_LABELS[field]}</dt><dd>{customizationOptionName(field, customization[field])}{field === 'contextWindow' && ` · ${contextName(value.architecture.contextK)}`}</dd></div>)}
+            <div><dt>Backbone</dt><dd>{backboneName(value.architecture)}</dd></div>
             <div><dt>Network</dt><dd>{value.architecture.layers} layers · {value.architecture.heads} attention heads</dd></div></dl>
           <p className="model-design-help">Start a new foundation to change size, attention, context capacity, or precision.</p>
         </div>}
@@ -444,7 +447,8 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
   const goalModel = forecast.hasPrepared && forecast.preview ? getAISystemForecastModel(value, forecast.design, { capabilityBps: forecast.preview.capabilityRange.minimum, advancedCapabilities: forecast.preview.advancedCapabilityRange?.minimum, reliabilityBps: forecast.preview.reliabilityRange.minimum }) : undefined;
   const checks = goal && goalModel ? developmentGoalChecks(game, goal, goalModel).checks : [];
   const allocated = game.slices.compute.fleets[game.playerCompanyId]?.allocation.development ?? 0;
-  const weeks = allocated > 0 ? Math.max(1, Math.ceil(forecast.design.workCUw / allocated)) : null;
+  // A recurrent run cannot use more than its weekly cap, whatever the fleet.
+  const cap = forecast.design.studio.architecture.weeklyTrainingCapCUw, weeks = allocated > 0 ? Math.max(1, Math.ceil(forecast.design.workCUw / (cap === null ? allocated : Math.min(allocated, cap)))) : null;
   return <div className="model-design-decision-reading">
     {goal && <span className="model-design-goal-reading">{developmentGoalName(goal)}{checks.length > 0 ? ` · ${checks.filter(check => check.passed).length}/${checks.length} challenge workloads forecast to pass` : ''}</span>}
     <strong>{forecast.hasPrepared && forecast.preview ? focused.map(domain => `${domain.label} ${score(forecastSkill(forecast.preview!, domain.id))}`).join(' · ') : 'Choose prepared data for the skill forecast'}</strong>
@@ -615,11 +619,11 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     <label className="model-design-detail-choice" htmlFor={id + '-cost-view'}>Cost forecast<select id={id + '-cost-view'} value={costView} onChange={event => setCostView(event.target.value as CostView)}><option value="resources">Resource requirements</option><option value="value">Value & time</option><option value="checks">Run checks</option><option value="plan">Stages & assumptions</option></select></label>
     {costView === 'value' && <div className="model-design-subpage">{visiblePreview
       ? <TrainingValueView start={startScores} expected={expectedScores} feeCents={design.feeCents} workCUw={design.workCUw + preview.checkpointOverheadWork}
-        time={getTrainingTime(game, game.playerCompanyId, design.workCUw + preview.checkpointOverheadWork)} workParts={workParts} />
+        time={getTrainingTime(game, game.playerCompanyId, design.workCUw + preview.checkpointOverheadWork, design.studio.architecture.weeklyTrainingCapCUw)} workParts={workParts} />
       : <p className="model-design-forecast-caption">Choose prepared data to compare cost with expected gains.</p>}</div>}
     {costView === 'checks' && <div className="model-design-subpage"><RunChecksView checks={getTrainingRunChecks(game, game.playerCompanyId, { reason: reason ? { message: humanizeDesignRequirement(reason.message) } : undefined,
       requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: runProfile(value.run.profile).varianceBps === 0,
-      varianceBps: runProfile(value.run.profile).varianceBps, design: value })} /></div>}
+      varianceBps: runProfile(value.run.profile).varianceBps, design: value, workCUw: design.workCUw + (preview?.checkpointOverheadWork ?? 0) })} /></div>}
     <div className="model-design-subpage" hidden={costView !== 'resources'}><dl className="model-design-costs">
       <div><dt>Setup fee</dt><dd>{formatMoney(design.feeCents)}</dd></div>
       <div><dt>Training compute</dt><dd>{formatUnits(design.workCUw)} <span>CUw</span></dd></div>

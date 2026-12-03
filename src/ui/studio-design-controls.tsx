@@ -35,7 +35,8 @@ export function ContextWindowChoices({ game, value, inherited = false, onChange 
     <div className="model-customization-label"><h5 id={`${id}-label`}>Context window</h5>{inherited && <span>Inherited from starting model</span>}</div>
     <div className="model-customization-options studio-context-steps">
       {CONTEXT_STEPS.map(step => {
-        const required = research(step.tier), locked = !known(game, required), legacy = legacyName(step.tokensK);
+        // The 1M step needs its own research on top of the ultra tier's.
+        const tier = research(step.tier), required = known(game, tier) && step.researchId ? step.researchId : tier, locked = !known(game, required), legacy = legacyName(step.tokensK);
         return <button key={step.tokensK} type="button" disabled={inherited} aria-pressed={value.architecture.contextK === step.tokensK} data-locked={locked}
           aria-label={(legacy ? legacy + ', ' : '') + step.name + ' tokens' + (locked ? ' · Requires ' + researchName(required!) : '')} onClick={() => onChange(withContextK(value, step.tokensK))}>
           <span>{step.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span>
@@ -45,7 +46,9 @@ export function ContextWindowChoices({ game, value, inherited = false, onChange 
     </div>
     <p id={`${id}-help`} className="model-design-help">{selected?.tokensK && selected.tokensK < 32 ? 'A shorter window: cheaper training and serving, weaker long-context and document skills.'
       : selected?.tokensK === 32 ? MODEL_CUSTOMIZATION_OPTIONS.contextWindow[0].description
-        : 'A longer window raises long-context and document capacity, and costs evidence, compute, memory and serving.'} 64K and 128K need Extended context; 256K and 512K need Ultra-long context.</p>
+        : 'A longer window raises long-context and document capacity, and costs evidence, compute, memory and serving.'} 64K and 128K need Extended context; 256K and 512K need Ultra-long context; 1M also needs Million-token context.
+      {value.architecture.backbone === 'transformer' ? ' A state-space or recurrent backbone pays half of a window\u2019s compute, memory and serving cost.' : value.architecture.backbone === 'hybrid' ? ` This hybrid pays ${(10000 + value.architecture.attentionShareBps) / 200}% of a window\u2019s compute, memory and serving cost.` : ' This backbone pays half of a window\u2019s compute, memory and serving cost.'}
+      {' '}Products with Extended context need a 128K window or more{value.architecture.contextK >= 1024 ? '; at 1M they earn a larger long-context bonus.' : '.'}</p>
   </div>;
 }
 
