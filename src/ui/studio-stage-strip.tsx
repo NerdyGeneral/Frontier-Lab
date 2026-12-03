@@ -32,7 +32,10 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
   const rows = [...domains.map(domain => ({ id: domain, label: DESIGN_SKILL_NAMES[domain], currentBps: before.skills[domain] ?? 0, minBps: stage.after.skills[domain] ?? 0, maxBps: stage.after.skills[domain] ?? 0 })),
     { id: 'reliability', label: 'Reliability', currentBps: before.reliabilityBps, minBps: stage.after.reliabilityBps, maxBps: stage.after.reliabilityBps },
     { id: 'confident', label: 'Confident errors', lowerIsBetter: true, currentBps: before.behavior.confidentErrorBps, minBps: stage.after.behavior.confidentErrorBps, maxBps: stage.after.behavior.confidentErrorBps },
-    { id: 'refusals', label: 'Unnecessary refusals', lowerIsBetter: true, currentBps: before.behavior.falseRefusalBps, minBps: stage.after.behavior.falseRefusalBps, maxBps: stage.after.behavior.falseRefusalBps }];
+    { id: 'refusals', label: 'Unnecessary refusals', lowerIsBetter: true, currentBps: before.behavior.falseRefusalBps, minBps: stage.after.behavior.falseRefusalBps, maxBps: stage.after.behavior.falseRefusalBps },
+    // Unsafe answers appear once a stage of the plan changes them (red-team).
+    ...(forecast.stages.some(item => item.after.unsafeComplianceBps !== forecast.start.unsafeComplianceBps)
+      ? [{ id: 'unsafe', label: 'Unsafe answers', lowerIsBetter: true, currentBps: before.unsafeComplianceBps, minBps: stage.after.unsafeComplianceBps, maxBps: stage.after.unsafeComplianceBps }] : [])];
   const learned = forecast.stages.length > 1;
   return <section className="studio-stage-strip" aria-labelledby={`${id}-title`}>
     <div className="studio-stage-strip-head"><h4 id={`${id}-title`}>Training stages</h4>
@@ -53,7 +56,9 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
       <div className="model-design-skill-display"><span>After {stage.name.toLowerCase()} · 0–100</span><SkillViewSwitch value={display} onChange={setDisplay} /></div>
       <p className="model-design-help">{stage.kind === 'broad' ? `${mode === 'foundation' ? 'Broad' : 'Continued'} training builds every weighted skill.`
         : stage.kind === 'specialise' ? `Specialize pushes ${DESIGN_SKILL_NAMES[stage.focus ?? 'coding'].toLowerCase()} at ${stage.strengthBps / 100}% strength.`
-          : 'Align finishes reliability, the top skill and the response style; it builds few new skills.'} Setup fee share {formatMoney(stage.feeCents)}.</p>
+          : stage.kind === 'red-team' ? 'Red-team attacks the model and teaches it from what breaks: fewer unsafe answers, a few more unnecessary refusals.'
+            : stage.kind === 'replay' ? `Replay rehearses old skills at ${stage.strengthBps / 100}% strength, so the new focus wears them down less.`
+              : 'Align finishes reliability, the top skill and the response style; it builds few new skills.'} Setup fee share {formatMoney(stage.feeCents)}.</p>
       <div hidden={display !== 'bars'}><SkillBars baselineLabel={selected === 0 ? 'Start' : 'Before'} resultLabel="After" label={`Scores before and after ${stage.name}, on a 0–100 scale`} rows={rows} /></div>
       <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table">
         <caption className="visually-hidden">Scores before and after {stage.name}, on a 0–100 scale.</caption>

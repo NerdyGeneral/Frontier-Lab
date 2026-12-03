@@ -33,6 +33,13 @@
 .studio-stage-fields select { min-height: 2.4rem; max-width: 100%; }
 .model-designer .studio-checkpoint-choice button { flex: 1 1 10rem; }
 
+/* Run layer (src/ui/studio-design-controls.tsx RunChoices). */
+.studio-run-choices { display: grid; gap: .35rem; min-width: 0; }
+.studio-run-summary { margin: 0; font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.model-designer .studio-run-options button { flex: 1 1 9rem; }
+.studio-run-dd { overflow-wrap: anywhere; font-size: .8125rem; }
+.tiv-work-parts dd { display: flex; flex-wrap: wrap; gap: .1rem .7rem; font-variant-numeric: tabular-nums; }
+
 .studio-stage-strip, .studio-what-changed { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--fl-line); min-width: 0; }
 .studio-stage-strip-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem .6rem; }
 .studio-stage-strip h4, .studio-what-changed h4 { margin: 0; font-size: .94rem; font-weight: 650; }

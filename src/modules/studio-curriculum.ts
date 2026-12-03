@@ -1,10 +1,14 @@
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
 import type { StudioCurriculumSpec, StudioReceipt, StudioRunSpec, StudioStageReceipt, StudioStageSpec } from '../contracts/training-studio';
-import { SPECIALISE_RULES, STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
+import { RED_TEAM_RULES, REPLAY_STAGE_RULES, SPECIALISE_RULES, STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
+import { CHECKPOINT_SCHEDULES, EVERY_10_CHECKPOINTS, RUN_PRIORITIES, RUN_PROFILES, RUN_WORKSPACES } from '../content/training-studio-run';
 import { mulDiv } from '../core/math';
+import type { ModelBehavior } from '../contracts/wave2-lab';
+import type { ModelPolicy } from '../contracts/wave11-policy';
+import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, POLICY_PROTOCOL } from '../content/wave11-policy';
 
 /* Layer 2 of the training studio: the stage plan of a run (docs/MODEL_AND_AI_DESIGN.md 5.3,
- * 5.6, 5.7). Pure functions: shape rules, stage strength, the effective budget, the finishing
+ * 5.6, 5.7, 5.8, 9.1). Pure functions: shape rules, stage strength, the effective budget, the finishing
  * changes to targets, the stage table frozen at admission, and progress at any amount of work.
  * A single broad stage changes nothing: every function returns the inputs it was given. */
 
@@ -15,11 +19,22 @@ export function stageName(kind: StudioStageSpec['kind'], mode: ModelDesignSpec['
 }
 const zeroDomains = (): Record<DesignDomain, number> => Object.fromEntries(DOMAINS.map(domain => [domain, 0])) as Record<DesignDomain, number>;
 
-/** Shape of a stage plan and its run choices, against the design's data mix. */
-export function studioCurriculumProblem(curriculum: unknown, run: unknown, dataMix: ModelDesignSpec['dataMix']): string | undefined {
-  const c = curriculum as StudioCurriculumSpec, r = run as StudioRunSpec;
-  if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join() !== 'checkpoints,version' || r.version !== 1 || !['midpoint', 'stage-ends'].includes(r.checkpoints))
+const RUN_KEYS = 'branch,checkpoints,priority,profile,version,workspace';
+/** Shape of the run choices (Run layer). */
+export function studioRunProblem(run: unknown, mode: ModelDesignSpec['mode']): string | undefined {
+  const r = run as StudioRunSpec;
+  if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join() !== RUN_KEYS || r.version !== 1 || !CHECKPOINT_SCHEDULES.some(item => item.id === r.checkpoints))
     return 'Choose when the run saves checkpoints.';
+  if (!RUN_PROFILES.some(item => item.id === r.profile)) return 'Choose a stable, balanced or ambitious risk profile.';
+  if (!RUN_WORKSPACES.some(item => item.id === r.workspace)) return 'Choose a standard, recompute or large-batch training workspace.';
+  if (!RUN_PRIORITIES.some(item => item.id === r.priority)) return 'Choose normal or rush priority.';
+  if (typeof r.branch !== 'boolean') return 'Choose whether this run branches from a saved checkpoint.';
+  if (r.branch && mode !== 'adaptation') return 'Only an improvement of a saved checkpoint can be a branch.';
+}
+/** Shape of a stage plan and its run choices, against the design's data mix and mode. */
+export function studioCurriculumProblem(curriculum: unknown, run: unknown, dataMix: ModelDesignSpec['dataMix'], mode: ModelDesignSpec['mode'] = 'foundation'): string | undefined {
+  const c = curriculum as StudioCurriculumSpec;
+  const runProblem = studioRunProblem(run, mode); if (runProblem) return runProblem;
   if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== 'stages,version' || c.version !== 1 || !Array.isArray(c.stages)
     || c.stages.length < 1 || c.stages.length > STAGE_RULES.maxStages) return 'Plan one to four training stages.';
   const seen = new Set<string>(); let total = 0;
@@ -28,7 +43,8 @@ export function studioCurriculumProblem(curriculum: unknown, run: unknown, dataM
     const kind = stageKind(stage.kind);
     if (!kind || seen.has(stage.kind)) return 'Use each kind of stage at most once.';
     seen.add(stage.kind);
-    if ((kind.position === 'first') !== (index === 0)) return 'Start with broad training; specialize and align stages come after it.';
+    if ((kind.position === 'first') !== (index === 0)) return 'Start with broad training; the other stages come after it.';
+    if (!kind.modes.includes(mode)) return `${kind.name} is only for improving an existing model.`;
     if (!Number.isSafeInteger(stage.shareBps) || stage.shareBps % STAGE_RULES.shareStepBps !== 0 || stage.shareBps < kind.minShareBps || stage.shareBps > kind.maxShareBps)
       return `Give ${kind.name} ${kind.minShareBps / 100}–${kind.maxShareBps / 100}% of the budget in 5% steps.`;
     total += stage.shareBps;
@@ -36,18 +52,37 @@ export function studioCurriculumProblem(curriculum: unknown, run: unknown, dataM
       if (!stage.focus || !DOMAINS.includes(stage.focus) || !(dataMix[stage.focus] > 0)) return 'Specialize a skill that has a positive data weight.';
       if (!Number.isSafeInteger(stage.strengthBps) || stage.strengthBps < 0 || stage.strengthBps > SPECIALISE_RULES.maxStrengthBps || stage.strengthBps % SPECIALISE_RULES.stepBps !== 0)
         return 'Set the specialize strength from 0% to 100% in 5% steps.';
-    } else if (stage.focus !== null || stage.strengthBps !== 0) return 'Only a specialize stage has a focus skill and strength.';
+    } else if (stage.kind === 'replay') {
+      if (stage.focus !== null || !Number.isSafeInteger(stage.strengthBps) || stage.strengthBps < 0 || stage.strengthBps > REPLAY_STAGE_RULES.maxStrengthBps || stage.strengthBps % REPLAY_STAGE_RULES.stepBps !== 0)
+        return 'Set the replay strength from 0% to 50% in 5% steps.';
+    } else if (stage.focus !== null || stage.strengthBps !== 0) return 'Only a specialize stage has a focus skill, and only specialize and replay stages have a strength.';
   }
   if (total !== STAGE_RULES.totalShareBps) return 'Stage shares must add up to 100%.';
 }
 
+/** Share of a stage's compute that counts toward compute fit; replay's falls with its strength. */
+export function stageLearnWeight(stage: Pick<StudioStageSpec, 'kind' | 'strengthBps'>): number {
+  const kind = stageKind(stage.kind)!;
+  return stage.kind === 'replay' ? kind.learnWeightBps - mulDiv(REPLAY_STAGE_RULES.learnWeightLossBps, stage.strengthBps, REPLAY_STAGE_RULES.maxStrengthBps) : kind.learnWeightBps;
+}
 /** Stage strength k: the share relative to the share at which the stage is fully effective. */
 export function stageStrength(stage: Pick<StudioStageSpec, 'kind' | 'shareBps'>): number {
   const kind = stageKind(stage.kind)!; return Math.min(10000, mulDiv(stage.shareBps, 10000, kind.fullAtShareBps));
 }
 /** Compute that counts toward compute fit: budget x sum(share x learn weight) / 1e8. */
-export function effectiveBudget(budget: number, stages: readonly Pick<StudioStageSpec, 'kind' | 'shareBps'>[]): number {
-  return mulDiv(budget, stages.reduce((sum, stage) => sum + stage.shareBps * stageKind(stage.kind)!.learnWeightBps, 0), 100_000_000);
+export function effectiveBudget(budget: number, stages: readonly (Pick<StudioStageSpec, 'kind' | 'shareBps'> & Partial<Pick<StudioStageSpec, 'strengthBps'>>)[]): number {
+  return mulDiv(budget, stages.reduce((sum, stage) => sum + stage.shareBps * stageLearnWeight({ kind: stage.kind, strengthBps: stage.strengthBps ?? 0 }), 0), 100_000_000);
+}
+/** An adaptation keeps losing this share of a falling skill's drop: a quarter, less with replay. */
+export function parentLossBps(stages: readonly Pick<StudioStageSpec, 'kind' | 'strengthBps'>[]): number {
+  const replay = stages.find(stage => stage.kind === 'replay');
+  return replay ? mulDiv(REPLAY_STAGE_RULES.parentLossBps, 10000 - REPLAY_STAGE_RULES.lossReductionPerStrength * replay.strengthBps, 10000) : REPLAY_STAGE_RULES.parentLossBps;
+}
+/** The multipliers a red-team stage applies to refusals and unsafe answers at its strength. */
+export function stageBehaviorBps(stage: Pick<StudioStageSpec, 'kind' | 'shareBps'>): StudioStageReceipt['behaviorBps'] {
+  if (stage.kind !== 'red-team') return { falseRefusalBps: 10000, unsafeComplianceBps: 10000 };
+  const k = stageStrength(stage);
+  return { falseRefusalBps: 10000 + mulDiv(RED_TEAM_RULES.falseRefusalIncreaseBps, k, 10000, 'nearest'), unsafeComplianceBps: 10000 - mulDiv(RED_TEAM_RULES.unsafeReductionBps, k, 10000, 'nearest') };
 }
 /** Each stage after the first costs 5% of the design fee in changeover work. */
 export function stagedFee(feeCents: number, stageCount: number): number {
@@ -95,14 +130,18 @@ export function buildStageReceipts(stages: readonly StudioStageSpec[], requiredW
   return stages.map((stage, index) => {
     cumulative += stage.shareBps;
     const endWork = mulDiv(requiredWork, cumulative, 10000, 'ceil'), receipt: StudioStageReceipt = { ...structuredClone(stage), startWork: start, endWork,
-      learnWeightBps: stageKind(stage.kind)!.learnWeightBps, kBps: finishing[index].kBps, evidenceBps: finishing[index].evidenceBps,
-      targetDeltaBps: { ...finishing[index].targetDeltaBps }, reliabilityDeltaBps: finishing[index].reliabilityDeltaBps };
+      learnWeightBps: stageLearnWeight(stage), kBps: finishing[index].kBps, evidenceBps: finishing[index].evidenceBps,
+      targetDeltaBps: { ...finishing[index].targetDeltaBps }, reliabilityDeltaBps: finishing[index].reliabilityDeltaBps, behaviorBps: stageBehaviorBps(stage) };
     start = endWork; return receipt;
   });
 }
-/** Checkpoints of a run: midpoint (50% and 100%) or the end of every stage, the first before the
- * end free and each further one with a small overhead. A one-stage run saves at 50% either way. */
+/** Checkpoints of a run: midpoint (50% and 100%), every 10% (50% and 100% free, the others with a
+ * small overhead), or the end of every stage, the first before the end free and each further one
+ * with a small overhead. A one-stage run with stage-end checkpoints saves at 50%. */
 export function studioCheckpoints(schedule: StudioRunSpec['checkpoints'], stages: readonly StudioStageSpec[]): { atBps: number; overheadWork: number }[] {
+  if (schedule === 'every-10') return Array.from({ length: 10000 / EVERY_10_CHECKPOINTS.stepBps }, (_, index) => {
+    const atBps = (index + 1) * EVERY_10_CHECKPOINTS.stepBps; return { atBps, overheadWork: EVERY_10_CHECKPOINTS.freeAtBps.includes(atBps) ? 0 : EVERY_10_CHECKPOINTS.overheadCUw };
+  });
   if (schedule === 'midpoint' || stages.length === 1) return [{ atBps: 5000, overheadWork: 0 }, { atBps: 10000, overheadWork: 0 }];
   let cumulative = 0;
   return stages.map((stage, index) => {
@@ -115,7 +154,7 @@ export function studioCheckpoints(schedule: StudioRunSpec['checkpoints'], stages
 export function isSingleStageReceipt(receipt: Pick<StudioReceipt, 'stages'>): boolean {
   const [stage] = receipt.stages;
   return receipt.stages.length === 1 && stage.learnWeightBps === 10000 && stage.evidenceBps === 10000 && stage.reliabilityDeltaBps === 0
-    && Object.values(stage.targetDeltaBps).every(value => value === 0);
+    && Object.values(stage.targetDeltaBps).every(value => value === 0) && stage.behaviorBps.falseRefusalBps === 10000 && stage.behaviorBps.unsafeComplianceBps === 10000;
 }
 /** Share of one stage completed at `work`, in bps. */
 export function stageFraction(stage: Pick<StudioStageReceipt, 'startWork' | 'endWork'>, work: number): number {
@@ -151,3 +190,21 @@ export function stageIndexAt(stages: readonly Pick<StudioStageReceipt, 'endWork'
   return index === -1 ? stages.length - 1 : index;
 }
 export const emptyStageDeltas = zeroDomains;
+
+/** The refusals and unsafe answers a run has at `work`: each red-team stage's multipliers, earned
+ * as that stage completes, applied to the behavior the run earns otherwise and to the policy it
+ * inherits (or the untrained baseline). No policy record is made before a red-team stage begins. */
+export function studioBehaviorOutcome(stages: readonly StudioStageReceipt[], behavior: ModelBehavior, inherited: ModelPolicy | undefined, work: number):
+  { falseRefusalBps: number; policy: ModelPolicy | undefined } | undefined {
+  const red = stages.filter(stage => stage.behaviorBps.falseRefusalBps !== 10000 || stage.behaviorBps.unsafeComplianceBps !== 10000);
+  if (!red.length) return;
+  let falseRefusalBps = behavior.falseRefusalBps, unsafe = inherited?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, started = false;
+  for (const stage of red) {
+    const fraction = stageFraction(stage, work);
+    if (fraction > 0 && work > stage.startWork) started = true;
+    const earned = (multiplier: number) => multiplier >= 10000 ? 10000 + mulDiv(multiplier - 10000, fraction, 10000, 'nearest') : 10000 - mulDiv(10000 - multiplier, fraction, 10000, 'nearest');
+    falseRefusalBps = Math.min(10000, mulDiv(falseRefusalBps, earned(stage.behaviorBps.falseRefusalBps), 10000, 'nearest'));
+    unsafe = mulDiv(unsafe, earned(stage.behaviorBps.unsafeComplianceBps), 10000, 'nearest');
+  }
+  return { falseRefusalBps, policy: started ? { protocol: POLICY_PROTOCOL, baselineUnsafeComplianceBps: inherited?.baselineUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, currentUnsafeComplianceBps: unsafe } : inherited };
+}

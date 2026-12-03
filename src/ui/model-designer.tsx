@@ -7,6 +7,7 @@ import { RESOURCE_SCALE as U, type GameState, type ModelVersion } from '../contr
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { ModelCustomization } from '../contracts/model-customization';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
+import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
 import { CONTENT } from '../content/catalog';
 import { MODEL_DESIGN_FAMILIES, getModelDesignForecast, getAISystemForecastModel } from '../modules/model-design';
 import { BASE_BEHAVIOR, buildTrainingPlan, getTrainingPreview } from '../modules/lab-planner';
@@ -16,7 +17,10 @@ import { hasResearch } from '../modules/research';
 import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
-import { CautionDial, ContextWindowChoices, NetworkShapeChoices, StagePlanEditor } from './studio-design-controls';
+import { CautionDial, ContextWindowChoices, NetworkShapeChoices, RunChoices, StagePlanEditor, runSummary } from './studio-design-controls';
+import { runProfile } from '../content/training-studio-run';
+import { DEFAULT_STUDIO_RUN } from '../content/training-studio-curriculum';
+import { mulDiv } from '../core/math';
 import { StudioStageStrip, WhatChanged, type DesignEdit } from './studio-stage-strip';
 import { cautionText, contextName } from './training-insight-views';
 import { studioResearchIds } from '../modules/model-design';
@@ -265,7 +269,8 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
 
   const detailOptions = activeSection === 'learning' ? [{ id: 'templates', label: 'Starting templates' }, { id: 'stages', label: 'Training stages' }, { id: 'responses', label: 'Learning & response style' }]
     : activeSection === 'architecture' && foundations ? [{ id: 'shape', label: 'Size & shape' }, ...(advanced ? [{ id: 'network', label: 'Layers & attention heads' }] : []), { id: 'attention', label: 'Attention design' }, { id: 'contextWindow', label: 'Context window' }, { id: 'precision', label: 'Weight precision' }]
-      : activeSection === 'mix' ? [{ id: 'core', label: 'Core skills' }, { id: 'advanced', label: 'Advanced skills' }] : [];
+      : activeSection === 'mix' ? [{ id: 'core', label: 'Core skills' }, { id: 'advanced', label: 'Advanced skills' }]
+        : activeSection === 'budget' ? [{ id: 'budget', label: 'Training budget' }, { id: 'run', label: 'Run choices' }] : [];
   const chosenDetail = detailViews[activeSection], detailView = detailOptions.some(option => option.id === chosenDetail) ? chosenDetail : detailOptions[0]?.id;
   const controls = <section className="model-designer" aria-labelledby={`${id}-title`}>
     <header className={'model-designer-heading' + (compactHeader ? ' model-designer-compact-heading' : '')}>
@@ -290,7 +295,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
       </label>}
     </fieldset>}
     <DesignTabs id={id} label="Model design sections" tabs={comparison ? [...DESIGN_SECTIONS, { id: 'compare', label: 'Compare' }] : DESIGN_SECTIONS} value={activeSection} onChange={setActiveSection} />
-    {detailOptions.length > 0 && <div className="studio-view-row"><label className="model-design-detail-choice" htmlFor={id + '-detail-view'}>{activeSection === 'mix' ? 'Training priorities' : activeSection === 'architecture' ? 'Architecture view' : 'Learning view'}<select id={id + '-detail-view'} value={detailView} onChange={event => setDetailViews(previous => ({ ...previous, [activeSection]: event.target.value }))}>{detailOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+    {detailOptions.length > 0 && <div className="studio-view-row"><label className="model-design-detail-choice" htmlFor={id + '-detail-view'}>{activeSection === 'mix' ? 'Training priorities' : activeSection === 'architecture' ? 'Architecture view' : activeSection === 'budget' ? 'Run view' : 'Learning view'}<select id={id + '-detail-view'} value={detailView} onChange={event => setDetailViews(previous => ({ ...previous, [activeSection]: event.target.value }))}>{detailOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
       {activeSection !== 'mix' && <div className="studio-view-switch" role="group" aria-label="Designer view">
         <button type="button" aria-pressed={!advanced} onClick={() => setDesignerView('simple')}>Simple</button>
         <button type="button" aria-pressed={advanced} onClick={() => setDesignerView('advanced')}>Advanced</button></div>}</div>}
@@ -407,7 +412,12 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
 
     </fieldset>
     <section className="model-design-section model-design-tabpanel" id={`${id}-panel-budget`} role="tabpanel" aria-labelledby={`${id}-tab-budget`} tabIndex={0} hidden={activeSection !== 'budget'}>
-      <header><FlaskConical size={18} aria-hidden="true" /><h4 id={`${id}-budget-heading`}>Training budget</h4></header>
+      <header><FlaskConical size={18} aria-hidden="true" /><h4 id={`${id}-budget-heading`}>{detailView === 'run' && activeSection === 'budget' ? 'Run choices' : 'Training budget'}</h4></header>
+      <fieldset className="model-design-fieldset model-design-subpage" hidden={detailView !== 'run' || activeSection !== 'budget'} disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
+        <legend className="visually-hidden">Run choices</legend>
+        <RunChoices game={game} value={value} baseModelId={baseModelId} advanced={advanced} onChange={next => applyChange(next)} />
+      </fieldset>
+      <div className="model-design-subpage" hidden={detailView === 'run' && activeSection === 'budget'}>
       <fieldset className="model-design-fieldset training-budget-controls" disabled={!canAct} aria-labelledby={`${id}-budget-heading`} onBlur={() => { editGroup.current = null; }}>
         <label className="model-design-budget" htmlFor={`${id}-budget`}>Training compute budget <span><input id={`${id}-budget`} type="number" min={1} max={50000} step={1} inputMode="numeric" value={value.computeBudgetCUw / U} onChange={event => setBudget(event.target.valueAsNumber)} /> CUw</span></label>
         <div className="model-design-presets" role="group" aria-label="Training budget starting points">
@@ -418,8 +428,9 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
         </div>
         <p className="model-design-help">This is work the run must actually complete. Larger budgets can improve learning, with diminishing returns. More work takes more time and operating cash.</p>
       </fieldset>
-      {activeSection === 'budget' && <TrainingBudgetExplorer game={game} baseModelId={baseModelId} packetIds={packetIds} value={value}
+      {activeSection === 'budget' && detailView !== 'run' && <TrainingBudgetExplorer game={game} baseModelId={baseModelId} packetIds={packetIds} value={value}
         canAct={canAct} onApply={computeBudgetCUw => changed({ computeBudgetCUw })} />}
+      </div>
     </section>
   </section>;
   return showForecast ? <StudioDecisionLayout className="model-design-workspace" decisionSummary={<ModelDesignDecisionSummary game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}
@@ -437,7 +448,7 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
   return <div className="model-design-decision-reading">
     {goal && <span className="model-design-goal-reading">{developmentGoalName(goal)}{checks.length > 0 ? ` · ${checks.filter(check => check.passed).length}/${checks.length} challenge workloads forecast to pass` : ''}</span>}
     <strong>{forecast.hasPrepared && forecast.preview ? focused.map(domain => `${domain.label} ${score(forecastSkill(forecast.preview!, domain.id))}`).join(' · ') : 'Choose prepared data for the skill forecast'}</strong>
-    <span>{value.curriculum.stages.length > 1 ? `${value.curriculum.stages.length} stages · ` : ''}{formatMoney(forecast.design.feeCents)} setup · {formatUnits(forecast.design.workCUw)} CUw · {formatUnits(forecast.design.requiredMemory)} MU training memory · {weeks === null ? 'assign development compute' : `${weeks} nominal GPU ${weeks === 1 ? 'week' : 'weeks'}`}</span>
+    <span>{value.curriculum.stages.length > 1 ? `${value.curriculum.stages.length} stages · ` : ''}{canonicalEqual(value.run, { ...DEFAULT_STUDIO_RUN, checkpoints: value.run.checkpoints }) ? '' : `${runSummary(value).split(' · ').filter((_, index) => [value.run.profile !== 'balanced', value.run.workspace !== 'standard', false, value.run.priority !== 'normal', true][index]).join(' · ')} · `}{formatMoney(forecast.design.feeCents)} setup · {formatUnits(forecast.design.workCUw)} CUw · {formatUnits(forecast.design.requiredMemory)} MU training memory · {weeks === null ? 'assign development compute' : `${weeks} nominal GPU ${weeks === 1 ? 'week' : 'weeks'}`}</span>
     {forecast.reason && <small title={humanizeDesignRequirement(forecast.reason.message)}>{humanizeDesignRequirement(forecast.reason.message)}</small>}
   </div>;
 }
@@ -481,6 +492,9 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     { label: 'Reliability', current: base?.reliabilityBps, minimum: preview?.reliabilityRange.minimum, maximum: preview?.reliabilityRange.maximum, lower: false },
     { label: 'Confident errors', current: base?.behavior?.confidentErrorBps ?? BASE_BEHAVIOR.confidentErrorBps, minimum: preview?.behavior?.confidentErrorBps, maximum: preview?.behavior?.confidentErrorBps, lower: true },
     { label: 'Unnecessary refusals', current: base?.behavior?.falseRefusalBps ?? BASE_BEHAVIOR.falseRefusalBps, minimum: preview?.behavior?.falseRefusalBps, maximum: preview?.behavior?.falseRefusalBps, lower: true },
+    // Unsafe answers are shown when the run trains or keeps a policy (a red-team stage, or a policy-trained starting model).
+    ...(preview?.unsafeComplianceBps !== undefined || base?.policy ? [{ label: 'Unsafe answers', current: value.mode === 'adaptation' ? base?.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS : POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS,
+      minimum: preview?.unsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, maximum: preview?.unsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, lower: true }] : []),
   ];
   const operatingEvidenceReason = useMemo(() => base && packetIds.length && value.system ? customSystemEvidenceRejection(value,
     buildTrainingPlan(game, game.playerCompanyId, { baseModelId, packetId: packetIds[0], packetIds, modelDesign: value,
@@ -512,6 +526,9 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const startScores = Object.fromEntries(DOMAINS.map(domain => [domain.id, startingScore(base, domain.id)])) as Record<DesignDomain, number>;
   const expectedScores = preview ? { ...preview.capabilityRange.minimum, ...(preview.advancedCapabilityRange?.minimum ?? {}) } as Partial<Record<DesignDomain, number>> : {};
   const learning = visiblePreview ? getTrainingValue(startScores, expectedScores, design.feeCents, design.workCUw) : null;
+  // The run's work part by part: the budget, the risk profile's extra work, the workspace's change and checkpoint overhead.
+  const profiledWork = mulDiv(value.computeBudgetCUw, design.studio.run.profileWorkBps, 10000, 'ceil');
+  const workParts = { budget: value.computeBudgetCUw, profile: profiledWork - value.computeBudgetCUw, workspace: design.workCUw - profiledWork, checkpoints: preview?.checkpointOverheadWork ?? 0 };
   const activeMillions = value.system?.kind === 'experts' ? operating.activeParameterMillions : Math.round(value.parameterMillions * (10000 - value.sparsityBps) / 10000);
 
   return <section className="model-design-forecast" aria-label="Live forecast">
@@ -597,10 +614,12 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     <div className="model-design-tabpanel" id={`${id}-panel-costs`} role="tabpanel" aria-labelledby={`${id}-tab-costs`} tabIndex={0} hidden={activeSection !== 'costs'}>
     <label className="model-design-detail-choice" htmlFor={id + '-cost-view'}>Cost forecast<select id={id + '-cost-view'} value={costView} onChange={event => setCostView(event.target.value as CostView)}><option value="resources">Resource requirements</option><option value="value">Value & time</option><option value="checks">Run checks</option><option value="plan">Stages & assumptions</option></select></label>
     {costView === 'value' && <div className="model-design-subpage">{visiblePreview
-      ? <TrainingValueView start={startScores} expected={expectedScores} feeCents={design.feeCents} workCUw={design.workCUw} time={getTrainingTime(game, game.playerCompanyId, design.workCUw)} />
+      ? <TrainingValueView start={startScores} expected={expectedScores} feeCents={design.feeCents} workCUw={design.workCUw + preview.checkpointOverheadWork}
+        time={getTrainingTime(game, game.playerCompanyId, design.workCUw + preview.checkpointOverheadWork)} workParts={workParts} />
       : <p className="model-design-forecast-caption">Choose prepared data to compare cost with expected gains.</p>}</div>}
     {costView === 'checks' && <div className="model-design-subpage"><RunChecksView checks={getTrainingRunChecks(game, game.playerCompanyId, { reason: reason ? { message: humanizeDesignRequirement(reason.message) } : undefined,
-      requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: true })} /></div>}
+      requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: runProfile(value.run.profile).varianceBps === 0,
+      varianceBps: runProfile(value.run.profile).varianceBps, design: value })} /></div>}
     <div className="model-design-subpage" hidden={costView !== 'resources'}><dl className="model-design-costs">
       <div><dt>Setup fee</dt><dd>{formatMoney(design.feeCents)}</dd></div>
       <div><dt>Training compute</dt><dd>{formatUnits(design.workCUw)} <span>CUw</span></dd></div>
@@ -611,6 +630,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
       <div><dt>Evidence target / skill</dt><dd>{formatUnits(design.requiredEvidence)} <span>matching units</span></dd></div>
       <div><dt>Distinct prepared data</dt><dd>{visiblePreview ? preview.corpus.distinctUnits.toLocaleString() : '—'} <span>units</span></dd></div>
       <div><dt>Nominal GPU training</dt><dd>{nominalWeeks === null ? 'No compute assigned' : `${nominalWeeks} ${nominalWeeks === 1 ? 'week' : 'weeks'}`}</dd></div>
+      <div><dt>Run choices</dt><dd className="studio-run-dd">{runSummary(value)}</dd></div>
     </dl>
     <p className="model-design-help">Evidence demand affects how much potential each skill earns. Sources count once. GPU time uses the current development allocation; staff, hardware and other jobs also affect completion.</p>
     {computeHint && <p className="model-design-compute-hint" role="status"><strong>Compute benefit check</strong>{computeHint}</p>}

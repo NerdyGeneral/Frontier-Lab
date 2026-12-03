@@ -9,6 +9,7 @@ import { isKnownOrRetired } from '../content/retired-ids';
 import { hasCapabilityEvaluation, inheritedModelRights } from '../modules/model-runtime';
 import type { GameContent, GameState, ModelVersion, StaffRole } from '../contracts/types';
 import type { ModelPolicy } from '../contracts/wave11-policy';
+import type { TrainingPlan } from '../contracts/wave2-lab';
 import { DATA_CATALOG, EVALUATION_SUITES, FAMILY_DESIGNS, TRAINING_PROFILES, TRAINING_RECIPES } from '../content/wave2-lab';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
@@ -323,7 +324,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     check(!!model.planner === !!plan.planner && (plan.kind === 'planning' ? model.planner!.baselineRepeatBps === plan.planner!.baselineRepeatBps
       && model.planner!.currentRepeatBps >= plan.planner!.currentRepeatBps : same(model.planner ?? null, plan.planner ?? null)), 'Model planning trait differs from its frozen plan.');
     check(plan.kind === 'policy' ? !!model.policy === !!plan.policy && (!model.policy || (model.policy.baselineUnsafeComplianceBps === plan.policy!.baselineUnsafeComplianceBps
-      && model.policy.currentUnsafeComplianceBps >= plan.policy!.targetUnsafeComplianceBps)) : same(model.policy ?? null, plan.inheritedPolicy ?? null), 'Model policy differs from its frozen plan.');
+      && model.policy.currentUnsafeComplianceBps >= plan.policy!.targetUnsafeComplianceBps)) : same(model.policy ?? null, plan.inheritedPolicy ?? null) || redTeamPolicyHolds(model, plan), 'Model policy differs from its frozen plan.');
     check(model.trainingEvidenceId === trainingEvidenceFingerprint(plan), 'Model lost its evidence provenance.');
   }
   assertModelDesignInheritance(state);
@@ -404,3 +405,13 @@ function lineageRootModel(model: ModelVersion, state: GameState): ModelVersion {
   return current;
 }
 function lineageRootId(model: ModelVersion, state: GameState): string { return lineageRootModel(model, state).id; }
+/** A custom run with a red-team stage earns a policy record: the inherited (or untrained) baseline,
+ * with unsafe answers no lower than the saved red-team multipliers allow. */
+function redTeamPolicyHolds(model: ModelVersion, plan: TrainingPlan): boolean {
+  const stages = plan.modelDesign?.studio.stages ?? [], policy = model.policy;
+  const floor = stages.reduce((value, stage) => mulDiv(value, Math.min(10000, stage.behaviorBps?.unsafeComplianceBps ?? 10000), 10000), 10000);
+  if (!policy || floor === 10000) return false;
+  const baseline = plan.inheritedPolicy?.baselineUnsafeComplianceBps ?? policy.baselineUnsafeComplianceBps, start = plan.inheritedPolicy?.currentUnsafeComplianceBps ?? policy.baselineUnsafeComplianceBps;
+  return policy.protocol === (plan.inheritedPolicy?.protocol ?? policy.protocol) && policy.baselineUnsafeComplianceBps === baseline
+    && policy.currentUnsafeComplianceBps <= start && policy.currentUnsafeComplianceBps >= mulDiv(start, floor, 10000) - stages.length;
+}

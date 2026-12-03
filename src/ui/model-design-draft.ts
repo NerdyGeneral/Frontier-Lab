@@ -9,6 +9,10 @@ import { withCaution, withContextK, withLegacyStudioFields } from '../modules/st
 import { LEGACY_CONTEXT_K } from '../content/training-studio-architecture';
 import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { STUDIO_TEMPLATES, type StudioTemplate } from '../content/training-studio-templates';
+import { STAGE_KINDS, STAGE_RULES } from '../content/training-studio-curriculum';
+import { branchSource } from '../modules/studio-run';
+import type { GameState } from '../contracts/types';
+import type { StudioStageSpec } from '../contracts/training-studio';
 
 export const MODEL_CUSTOMIZATION_KEYS = ['attention', 'contextWindow', 'precision', 'objective', 'behavior'] as const;
 export type ModelCustomizationKey = typeof MODEL_CUSTOMIZATION_KEYS[number];
@@ -100,7 +104,7 @@ export function applyModelDesignResearch(draft: ModelDesignSpec, researchId: str
       : key === 'behavior' ? withCaution(next, LEGACY_CAUTION_BPS[customization.behavior]) : next;
   }
   if (researchId === 'T1') return { ...structuredClone(draft), curriculum: { version: 1, stages: [
-    { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { version: 1, checkpoints: 'stage-ends' } };
+    { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { ...draft.run, checkpoints: 'stage-ends' } };
   if (researchId === 'T6') return { ...structuredClone(draft), mode: 'foundation', architecture: { ...draft.architecture, layers: 64 } };
   return null;
 }
@@ -118,6 +122,25 @@ export function applyStudioTemplate(draft: ModelDesignSpec, template: StudioTemp
   return base && draft.mode === 'adaptation' ? withCaution(inheritModelDesignDraft(next, base), next.character.cautionBps) : next;
 }
 export { STUDIO_TEMPLATES };
+
+/** A branch from the saved checkpoint `baseModelId`: the stages left after it (with continued
+ * training first, as every adaptation starts) and the budget left, rounded to whole CUw. */
+export function branchDraft(game: GameState, draft: ModelDesignSpec, baseModelId: string): ModelDesignSpec {
+  const source = branchSource(game, baseModelId);
+  if (!source) return { ...draft, run: { ...draft.run, branch: true } };
+  const sourceSpec = source.run.plan!.modelDesign!.spec, remaining = 10000 - source.atBps;
+  const left = sourceSpec.curriculum.stages.reduce<{ end: number; stages: StudioStageSpec[] }>((acc, item) => {
+    const end = acc.end + item.shareBps; if (end > source.atBps && item.kind !== 'broad') acc.stages.push({ ...item, shareBps: Math.min(item.shareBps, end - source.atBps) }); acc.end = end; return acc;
+  }, { end: 0, stages: [] }).stages.filter(item => STAGE_KINDS.find(kind => kind.id === item.kind)!.modes.includes('adaptation'));
+  const step = STAGE_RULES.shareStepBps;
+  const stages = left.map(item => { const kind = STAGE_KINDS.find(definition => definition.id === item.kind)!;
+    return { ...item, shareBps: Math.max(kind.minShareBps, Math.min(kind.maxShareBps, Math.round(item.shareBps * 10000 / remaining / step) * step)) }; });
+  let rest = 10000 - stages.reduce((sum, item) => sum + item.shareBps, 0);
+  while (rest < STAGE_RULES.minShareBps && stages.length) { const largest = stages.reduce((a, b) => b.shareBps > a.shareBps ? b : a); largest.shareBps -= step; rest += step; }
+  return { ...draft, computeBudgetCUw: Math.max(U, Math.round(sourceSpec.computeBudgetCUw * remaining / 10000 / U) * U),
+    curriculum: { version: 1, stages: [{ kind: 'broad', shareBps: rest, focus: null, strengthBps: 0 }, ...stages] },
+    run: { ...draft.run, branch: true, checkpoints: stages.length ? draft.run.checkpoints : draft.run.checkpoints === 'stage-ends' ? 'midpoint' : draft.run.checkpoints } };
+}
 
 const contextLabel = (contextK: number) => contextK + 'K';
 const cautionLabel = (cautionBps: number) => cautionBps === 0 ? '0%' : (cautionBps > 0 ? '+' : '−') + Math.abs(cautionBps) / 100 + '%';
@@ -139,7 +162,12 @@ export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSp
     customizationOptionName(key, (before.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]), customizationOptionName(key, (after.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]));
   pair('Caution', cautionLabel(before.character.cautionBps), cautionLabel(after.character.cautionBps));
   if (JSON.stringify(before.curriculum) !== JSON.stringify(after.curriculum)) pair('Stages:', stagesLabel(before), stagesLabel(after));
-  pair('Checkpoints', before.run.checkpoints === 'midpoint' ? 'at 50%' : 'at stage ends', after.run.checkpoints === 'midpoint' ? 'at 50%' : 'at stage ends');
+  const checkpoints = (spec: ModelDesignSpec) => spec.run.checkpoints === 'midpoint' ? 'at 50%' : spec.run.checkpoints === 'every-10' ? 'every 10%' : 'at stage ends';
+  pair('Checkpoints', checkpoints(before), checkpoints(after));
+  pair('Risk profile', before.run.profile, after.run.profile);
+  pair('Workspace', before.run.workspace, after.run.workspace);
+  pair('Priority', before.run.priority, after.run.priority);
+  pair('Branch', before.run.branch ? 'yes' : 'no', after.run.branch ? 'yes' : 'no');
   pair('Budget', before.computeBudgetCUw / U + ' CUw', after.computeBudgetCUw / U + ' CUw');
   if (JSON.stringify(before.dataMix) !== JSON.stringify(after.dataMix)) labels.push('Data mix changed');
   if (JSON.stringify(before.system ?? null) !== JSON.stringify(after.system ?? null)) labels.push('AI system changed');

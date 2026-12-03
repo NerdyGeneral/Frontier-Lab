@@ -80,7 +80,7 @@ const props = (game: GameState) => ({ game, canAct: true, onQueue: noAction, onO
 
 test('viewport capacity pages every discovery without dropping methods at compact heights', () => {
   const nodes = getStudioResearchTreeNodes(createPlayerOnlyState());
-  assert.equal(nodes.length, 70); // 68 before the training studio's T1 and T6
+  assert.equal(nodes.length, 72); // 68 before the training studio's T1 and T6; T9 and T10 arrive with its stage 2
   for (const height of [210, 300, 380, 520, 900]) {
     const capacity = getStudioResearchPageCapacity(height); assert.ok(capacity >= 2 && capacity <= 5);
     const first = getStudioResearchPage(nodes, 0, capacity);

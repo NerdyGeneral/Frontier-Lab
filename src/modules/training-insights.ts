@@ -4,13 +4,15 @@ import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
 import type { CapabilityScores } from '../contracts/wave2-lab';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_MODEL_CUSTOMIZATION } from '../content/model-customization';
-import { TRAINING_PROFILES } from '../content/wave2-lab';
 import { mulDiv } from '../core/math';
 import { BASE_BEHAVIOR, buildTrainingPlan, DOMAINS, expectedTrainingOutcome, type TrainingOptions } from './lab-planner';
 import { DESIGN_DOMAINS, getAISystemForecastModel, getModelDesignForecast, modelDesignShapeRejection } from './model-design';
 import { withCaution, withContextK } from './studio-architecture';
 import { stageIndexAt, stageName } from './studio-curriculum';
 import { DEFAULT_STUDIO_ARCHITECTURE } from '../content/training-studio-architecture';
+import { DEFAULT_STUDIO_RUN, RED_TEAM_RULES } from '../content/training-studio-curriculum';
+import { runProfile, runWorkspace } from '../content/training-studio-run';
+import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
 import type { StudioStageSpec } from '../contracts/training-studio';
 import type { ModelBehavior } from '../contracts/wave2-lab';
 import { getAISystemMetrics } from './ai-systems';
@@ -35,7 +37,8 @@ function previewRuns(state: Readonly<GameState>, companyId: string, options: Tra
   const run: TrainingRun = { id: 'preview', companyId, baseModelId: options.baseModelId, packetId: options.packetId, outputModelId: 'preview-model', recipeId: planned.recipe.id, startedWeek: state.week,
     requiredWork: planned.requiredWork, completedWork: 0, physicalWork: 0, requiredMemory: planned.requiredMemory, status: 'running', checkpointWork: 0, checkpointModelId: null,
     anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps, evidence: planned.evidence, lastProgress: 0, lastBottleneck: '', plan };
-  const variance = options.profile && ['adaptation', 'foundation'].includes(plan.kind) ? TRAINING_PROFILES[plan.profile].varianceBps : 0;
+  // The plan's own frozen variance: a guided profile, or a custom design's risk profile.
+  const variance = plan.profileApplied && ['adaptation', 'foundation'].includes(plan.kind) ? plan.varianceBps : 0;
   const low = structuredClone(run), high = structuredClone(run);
   for (const domain of DOMAINS) { low.plan!.savedAdjustments[domain] = -variance; high.plan!.savedAdjustments[domain] = variance; }
   return { low, high, requiredWork: planned.requiredWork, trainedDomains: plan.advanced ? [...CORE, ...ADVANCED] : [...CORE] };
@@ -154,21 +157,27 @@ export function getDatasetContributions(state: Readonly<GameState>, companyId: s
   });
 }
 
-export type DesignChoiceId = 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align';
+export type DesignChoiceId = 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align'
+  | 'stage-red-team' | 'stage-replay' | 'profile' | 'workspace';
 export interface DesignChoiceContribution {
   id: DesignChoiceId;
   deltaBps: SkillScores;
   servingCUwPer1000Delta: number; residentMUDelta: number; trainingMemoryDelta: number; feeCentsDelta: number; reliabilityDelta: number;
   /** Change in confident errors and unnecessary refusals of the finished model, in bps. */
   confidentErrorDelta: number; falseRefusalDelta: number;
+  /** Change in unsafe answers (restricted requests answered), in bps. */
+  unsafeComplianceDelta: number;
+  /** Change in training work (CUw, including checkpoint overhead). */
+  workDelta: number;
 }
-interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; domains: DesignDomain[] }
+interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeBps: number; work: number; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; domains: DesignDomain[] }
 /** The finished model of a design at its lowest forecast, with its costs. */
 function evaluateDesign(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], design: ModelDesignSpec, content: GameContent): DesignEvaluation {
   const runs = previewRuns(state, companyId, { baseModelId, packetId: packetIds[0], packetIds: [...packetIds], recipeId: `custom-model-${design.mode}`, modelDesign: design }, content);
   const outcome = expectedTrainingOutcome(runs.low, runs.requiredWork, content);
   const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design);
   return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR,
+    unsafeBps: outcome.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, work: runs.requiredWork + (runs.low.plan?.checkpointOverheadRequired ?? 0),
     forecast, serving: getAISystemMetrics(getAISystemForecastModel(design, forecast)).servingCUwPer1000, domains: runs.trainedDomains };
 }
 export type DesignDifference = Omit<DesignChoiceContribution, 'id'>;
@@ -177,7 +186,8 @@ function difference(current: DesignEvaluation, without: DesignEvaluation): Desig
     servingCUwPer1000Delta: current.serving - without.serving, residentMUDelta: current.forecast.residentMU - without.forecast.residentMU,
     trainingMemoryDelta: current.forecast.requiredMemory - without.forecast.requiredMemory, feeCentsDelta: current.forecast.feeCents - without.forecast.feeCents,
     reliabilityDelta: current.reliabilityBps - without.reliabilityBps,
-    confidentErrorDelta: current.behavior.confidentErrorBps - without.behavior.confidentErrorBps, falseRefusalDelta: current.behavior.falseRefusalBps - without.behavior.falseRefusalBps };
+    confidentErrorDelta: current.behavior.confidentErrorBps - without.behavior.confidentErrorBps, falseRefusalDelta: current.behavior.falseRefusalBps - without.behavior.falseRefusalBps,
+    unsafeComplianceDelta: current.unsafeBps - without.unsafeBps, workDelta: current.work - without.work };
 }
 
 /** Each non-default design choice compared with the same design without it. A stage is compared
@@ -198,6 +208,9 @@ export function getDesignChoiceContributions(state: Readonly<GameState>, company
     const stages = spec.curriculum.stages.filter(item => item !== stage).map((item, index) => index === 0 ? { ...item, shareBps: item.shareBps + stage.shareBps } : item);
     variants.push({ id: `stage-${stage.kind}` as DesignChoiceId, spec: { ...spec, curriculum: { version: 1, stages } } });
   }
+  // Run choices: the risk profile against balanced and the workspace against standard.
+  if (spec.run.profile !== DEFAULT_STUDIO_RUN.profile) variants.push({ id: 'profile', spec: { ...spec, run: { ...spec.run, profile: DEFAULT_STUDIO_RUN.profile } } });
+  if (spec.run.workspace !== DEFAULT_STUDIO_RUN.workspace) variants.push({ id: 'workspace', spec: { ...spec, run: { ...spec.run, workspace: DEFAULT_STUDIO_RUN.workspace } } });
   if (foundation && spec.system) { const next = { ...spec }; delete next.system; variants.push({ id: 'system', spec: next }); }
   if (foundation && spec.sparsityBps > 0) variants.push({ id: 'sparsity', spec: { ...spec, sparsityBps: 0 } });
   return variants.map(variant => ({ id: variant.id, ...difference(current, evaluateDesign(state, companyId, baseModelId, packetIds, variant.spec, content)) }));
@@ -216,16 +229,19 @@ export interface StageForecastRow {
   /** A saved model version is made when this stage ends. */
   checkpoint: boolean;
   /** The scores and behavior after this stage, at its lowest forecast. */
-  after: { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior };
+  after: StageForecastPoint;
 }
-export interface StageForecast { domains: DesignDomain[]; start: { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior }; stages: StageForecastRow[] }
+/** Scores, reliability, behavior and unsafe answers (restricted requests answered, bps). */
+export interface StageForecastPoint { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeComplianceBps: number }
+export interface StageForecast { domains: DesignDomain[]; start: StageForecastPoint; stages: StageForecastRow[] }
 /** The stage strip: each stage's share, work, setup fee share, weeks at the current development
  * share, and the model a checkpoint at its end would hold. */
 export function getStageForecast(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent = CONTENT): StageForecast | null {
   const spec = options.modelDesign; if (!spec || modelDesignShapeRejection(spec)) return null;
   const runs = previewRuns(state, companyId, options, content), plan = runs.low.plan!, stages = plan.modelDesign?.studio.stages ?? [];
-  const at = (work: number) => { const outcome = expectedTrainingOutcome(runs.low, work, content);
-    return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR }; };
+  const at = (work: number): StageForecastPoint => { const outcome = expectedTrainingOutcome(runs.low, work, content);
+    return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR,
+      unsafeComplianceBps: outcome.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS }; };
   const saved = new Set(plan.checkpoints.map(point => mulDiv(runs.requiredWork, point.atBps, 10000, 'ceil')));
   let feeLeft = plan.feeCents;
   return { domains: runs.trainedDomains, start: at(0), stages: stages.map((stage, index) => {
@@ -296,6 +312,8 @@ export interface TrainingRunProgress {
   weeksRunning: number;
   /** The stage of a staged custom run that holds its completed work. Null for a one-stage run. */
   trainingStage: { index: number; count: number; name: string } | null;
+  /** A custom run's run choices that differ from the defaults, in words; null otherwise. */
+  runChoices: string | null;
 }
 
 /** A running (or finished) training run: progress, pace, a finish estimate at last
@@ -327,7 +345,13 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
     now: scoresAt(run, run.completedWork, content), final: scoresAt(run, run.requiredWork, content), start: scoresAt(run, 0, content), domains,
     nextCheckpoint: next && run.status !== 'complete' ? { ...next, weeks: pace > 0 ? Math.ceil((next.work - run.completedWork) / pace) : null } : null,
     savedCheckpoints: run.checkpointModelIds?.length ?? (run.checkpointModelId ? 1 : 0), setupFeeCents: fact ? fact.amountCents : null,
-    weeksRunning: Math.max(0, (run.completedWeek ?? state.week) - run.startedWeek), trainingStage: runStage(run) };
+    weeksRunning: Math.max(0, (run.completedWeek ?? state.week) - run.startedWeek), trainingStage: runStage(run), runChoices: runChoices(run) };
+}
+function runChoices(run: TrainingRun): string | null {
+  const spec = run.plan?.modelDesign?.spec; if (!spec) return null;
+  const parts = [spec.run.profile !== 'balanced' ? `${runProfile(spec.run.profile).name} profile` : '', spec.run.workspace !== 'standard' ? `${runWorkspace(spec.run.workspace).name} workspace` : '',
+    spec.run.checkpoints === 'every-10' ? 'checkpoints every 10%' : '', spec.run.priority === 'rush' ? 'Rush priority' : '', spec.run.branch ? 'Branch from a checkpoint' : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }
 function runStage(run: TrainingRun): TrainingRunProgress['trainingStage'] {
   const stages = run.plan?.modelDesign?.studio.stages;
@@ -348,13 +372,15 @@ export function getTrainingTime(state: Readonly<GameState>, companyId: string, w
   return { allocatedCU, totalCU, weeksNow: weeks(allocatedCU), weeksAllCompute: weeks(totalCU) };
 }
 
-export type RunCheckId ='admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result';
+export type RunCheckId ='admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result' | 'priority' | 'red-team';
 export interface RunCheck { id: RunCheckId; status: 'ok' | 'warning' | 'blocked'; label: string }
 
 /** Plain checks of what could hold a planned run back: everything is read from the
  * current lab and the plan's own requirements. */
 export function getTrainingRunChecks(state: Readonly<GameState>, companyId: string, input: {
   reason?: { message: string }; requiredMemory: number; feeCents: number; preparationStaff: number; fixedResult: boolean;
+  /** A custom design's run choices: the workspace named in the memory check, and rush and red-team warnings. */
+  design?: ModelDesignSpec; varianceBps?: number;
 }): RunCheck[] {
   const fleet = state.slices.compute.fleets[companyId];
   const company = state.slices.company.companies[companyId];
@@ -364,12 +390,23 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   checks.push(input.reason ? { id: 'admission', status: 'blocked', label: input.reason.message } : { id: 'admission', status: 'ok', label: 'The plan meets every requirement to start.' });
   checks.push(development > 0 ? { id: 'compute', status: 'ok', label: `${development / U} CU of development compute is assigned.` }
     : { id: 'compute', status: 'warning', label: 'No development compute is assigned. The run will wait until you assign some.' });
-  checks.push(largestPool >= input.requiredMemory ? { id: 'memory', status: 'ok', label: `Training needs ${input.requiredMemory / U} MU; your largest connected GPU pool has ${largestPool / U} MU.` }
-    : { id: 'memory', status: 'warning', label: `Training needs ${input.requiredMemory / U} MU, more than your largest connected GPU pool (${largestPool / U} MU).` });
+  const workspace = input.design && input.design.run.workspace !== 'standard' ? ` with the ${input.design.run.workspace === 'recompute' ? 'recompute' : 'large-batch'} workspace` : '';
+  checks.push(largestPool >= input.requiredMemory ? { id: 'memory', status: 'ok', label: `Training needs ${input.requiredMemory / U} MU${workspace}; your largest connected GPU pool has ${largestPool / U} MU.` }
+    : { id: 'memory', status: 'warning', label: `Training needs ${input.requiredMemory / U} MU${workspace}, more than your largest connected GPU pool (${largestPool / U} MU).${input.design && input.design.run.workspace !== 'recompute' ? ' The recompute workspace needs 25% less.' : ''}` });
+  if (input.design?.run.priority === 'rush') {
+    // A rush goes ahead of evaluations and data preparation: warn when either is running, since it may get no compute next week.
+    const waiting = Object.values(state.slices.models.evaluationRuns).filter(run => run.companyId === companyId && run.status === 'running').length
+      + Object.values(state.slices.data.preparationJobs).filter(job => job.companyId === companyId && job.status === 'running').length;
+    checks.push(waiting
+      ? { id: 'priority', status: 'warning', label: `Rush goes ahead of ${waiting} running ${waiting === 1 ? 'evaluation or data preparation' : 'evaluations and data preparations'}; ${waiting === 1 ? 'it' : 'they'} may get no development compute next week. Customers are still served first.` }
+      : { id: 'priority', status: 'ok', label: 'Rush goes ahead of evaluations, data preparation and other runs. Customers are still served first.' });
+  }
+  if (input.design?.curriculum.stages.some(stage => stage.kind === 'red-team')) checks.push({ id: 'red-team', status: 'warning',
+    label: `A red-teamed model has a trained policy: before customers use it, it needs its own passing policy boundary report. The run needs ${RED_TEAM_RULES.requiredPolicyPairs} policy contrast pairs.` });
   if (input.preparationStaff > 0) checks.push({ id: 'staff', status: 'ok', label: 'Architecture design uses Research points before GPU training starts.' });
   checks.push((company?.cashCents ?? 0) >= input.feeCents ? { id: 'cash', status: 'ok', label: 'Cash covers the setup fee.' }
     : { id: 'cash', status: 'blocked', label: 'Cash does not cover the setup fee.' });
   checks.push(input.fixedResult ? { id: 'result', status: 'ok', label: 'The result is fixed by the plan: the finished model gets exactly the expected scores.' }
-    : { id: 'result', status: 'warning', label: 'This training profile has a range: the finished model lands somewhere inside the shown range.' });
+    : { id: 'result', status: 'warning', label: `This training profile has a range${input.varianceBps ? ` of ±${input.varianceBps / 100} points per skill` : ''}: the finished model lands somewhere inside the shown range, fixed for this plan.` });
   return checks;
 }

@@ -1836,6 +1836,77 @@ from the design above:
   Simple and Advanced switch sits beside the section views; "What changed" lists the last five
   edits wherever the forecast is shown.
 
+### 17.2 Stage 2 as built
+
+Stage 2 ("Run layer, red-team and replay") is in the game. Its tables are in
+`src/content/training-studio-run.ts` (profiles, workspaces, checkpoint schedules, priorities, branch
+rules) and `src/content/training-studio-curriculum.ts` (the Red-team and Replay stage kinds, their
+rules); research T9 and T10 in `src/content/training-studio-research.ts`; its pure rules in
+`src/modules/studio-run.ts` and `src/modules/studio-curriculum.ts`; its backfill is one function,
+`src/core/migrations-alpha5-studio.ts`, in `ALPHA_5_BACKFILLS` (content version 1.0.0-alpha.5, not
+yet given to players); its screen is `RunChoices` and the stage editor in
+`src/ui/studio-design-controls.tsx`. Where it differs from the design above:
+
+- **Saved record.** `run` stays at `version: 1` and gains `profile`, `workspace`, `priority` and
+  `branch` (a boolean: this adaptation branches from its starting checkpoint). The over-training
+  gamble waits for stage 6. The receipt gains `studio.run` (the profile's work multiplier and target
+  bonus, the workspace's work and memory multipliers, the work request priority and the branch
+  record), `studio.parentLossBps` (the share of a falling skill an adaptation keeps losing: 2500,
+  exactly the quarter used before, less with replay) and, on every stage, `behaviorBps` (its
+  multipliers on unnecessary refusals and unsafe answers). The fee and checkpoint id per stage are
+  still not stored. Older saves are filled with balanced, standard, normal, no branch, 2500 and
+  neutral multipliers, which reproduce every model, plan, forecast and run exactly.
+- **Profile.** Balanced keeps no variance for custom designs. The ambitious bonus is added to every
+  trained skill (all seven) before the finishing stages, capped at the ceiling; the variance applies
+  to the four core skills, the only ones a plan's saved adjustments hold. The draw is the lab
+  module's seeded draw (`drawOnce(seed, 'lab:' + key)`, exactly what `ctx.random.draw(key)` gives the
+  lab), made at admission because commands have no module context, and keyed by the plan's result
+  identity with the checkpoint schedule left at its default, so renaming, re-queuing or changing
+  only the checkpoints, workspace or priority gives the same result. The profile joins the plan
+  identity; the workspace, priority and branch do not, so the same plan cannot be run twice.
+- **Workspace and profile work.** `requiredWork = ceil(ceil(budget x profile) x workspace)`; stage
+  boundaries follow the work, and the effective budget stays the budget (a large-batch run's work is
+  less than its budget, so the receipt bound compares the effective budget with the budget).
+- **Checkpoints.** "Every 10%" (R3) is added as guided automated checkpoints (50% and 100% free,
+  eight at `U / 4`). "Stage ends" keeps stage 1's rule (no extra 50% point), because saved stage-1
+  plans are checked against it.
+- **Rush.** Request priority 15. "A released product" is read as an active customer deployment. The
+  priority is set when the run starts (no new command changes a running run's priority); one
+  unfinished or queued rushed run per company. Run checks warn when evaluations or data preparation
+  are running. Serving and deployments are a separate compute category and priority 0 and 10, so a
+  rush never takes their grants (tested).
+- **Branch.** A branch is a custom adaptation of a checkpoint saved before the end of one of your
+  own custom runs, on exactly that run's datasets; its scores follow the adaptation rules and do not
+  change. It pays `max(20%, remaining share)` of **its own** design fee, not of the source run's fee:
+  in this game an adaptation's design fee is far below a foundation's (16B: 47,000 against 290,000
+  cents), so the source fee would make a branch dearer than an ordinary improvement. The worked
+  example's arithmetic (444,909 x 3500 / 10000 = 155,718) is reproduced. The draft defaults to the
+  remaining stages (continued training first, shares rescaled to the remaining part within each
+  kind's limits) and the remaining budget. T1 opens stage-end checkpoints, R3 the others; two
+  discounted branches per checkpoint, counting queued commands.
+- **Red-team.** Unsafe answers live in the model's existing policy record: a red-team stage makes
+  one (from the inherited policy, or the untrained 12%) once the stage begins, so a red-teamed model
+  is a policy-trained model and needs its own passing policy boundary report before customers use
+  it (the existing release rule). Evidence: a paid policy boundary report on any of your models and
+  100 distinct policy contrast pairs in the corpus. The refusal multiplier applies after caution.
+  Robustness and alignment (stage 5) and the reinforce cancellation (stage 4) wait for their stages,
+  so the section 9.1 table, which includes a charter, is not reproduced; its multipliers are tested,
+  and the section 5.5 example now runs with its red-team stage: boundaries 0-165-255-300 CUw,
+  checkpoints at 55% and 85%, strengths 10000, effective budget 210 CUw, fee 187,000 cents and
+  unsafe answers 7.2%.
+- **Replay.** Adaptations only, share 10-50%, strength 0-50%. The reduced loss share holds for the
+  whole run rather than phasing in with the stage (the 5.8 example: 67.50, 68.75 and 70.00).
+  Robustness waits for stage 5. Evidence: a paid Expanded capabilities report on the starting model.
+- **Templates.** Enterprise documents is a transformer (hybrid at stage 3) without a charter (stage
+  5). Assured guardian gains its red-team stage (Broad 55%, Align 30%, Red-team 15%).
+- **Screen.** The Run layer is a "Run choices" view of the Budget tab (the tab keeps its name), with
+  the one-line summary in the simple view. "What each design choice changes" gains profile,
+  workspace, red-team and replay rows with work and unsafe-answer changes; the behaviour bars and the
+  stage strip show unsafe answers when a stage changes them; Value and time splits the work; a run in
+  progress names its run choices. T9 sits in Data & learning, T10 in Evaluation & alignment.
+- **Rivals** keep the neutral run choices (filled by `withStudioDefaults`); their use of them is
+  stage 7.
+
 ---
 
 ## 18. Decisions for the author

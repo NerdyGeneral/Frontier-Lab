@@ -8,9 +8,12 @@ import type { StudioStageSpec } from '../contracts/training-studio';
 import { CONTENT } from '../content/catalog';
 import { MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { CONTEXT_STEPS, HEAD_STEPS, LAYER_STEPS } from '../content/training-studio-architecture';
-import { CAUTION_RULES, SPECIALISE_RULES, STAGE_KINDS } from '../content/training-studio-curriculum';
+import { CAUTION_RULES, REPLAY_STAGE_RULES, SPECIALISE_RULES, STAGE_KINDS } from '../content/training-studio-curriculum';
+import { BRANCH_RULES, CHECKPOINT_SCHEDULES, RUN_PRIORITIES, RUN_PROFILES, RUN_WORKSPACES, runPriority, runProfile, runWorkspace } from '../content/training-studio-run';
+import { branchSource, branchesFrom, branchFeeShareBps, rushRejection } from '../modules/studio-run';
+import { branchDraft } from './model-design-draft';
 import { hasResearch } from '../modules/research';
-import { stageName, topWeightedSkill } from '../modules/studio-curriculum';
+import { stageLearnWeight, stageName, topWeightedSkill } from '../modules/studio-curriculum';
 import { withCaution, withContextK } from '../modules/studio-architecture';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { cautionText } from './training-insight-views';
@@ -91,27 +94,46 @@ export function NetworkShapeChoices({ game, value, inherited = false, onChange }
   </div>;
 }
 
-type Recipe = 'one' | 'specialise' | 'align' | 'both';
+type Recipe = 'one' | 'specialise' | 'align' | 'both' | 'red-team' | 'replay';
 function recipeStages(recipe: Recipe, focus: DesignDomain): StudioStageSpec[] {
   return recipe === 'one' ? [stage('broad', 10000)] : recipe === 'specialise' ? [stage('broad', 7500), stage('specialise', 2500, focus, 5000)]
-    : recipe === 'align' ? [stage('broad', 7000), stage('align', 3000)] : [stage('broad', 5500), stage('specialise', 1500, focus, 5000), stage('align', 3000)];
+    : recipe === 'align' ? [stage('broad', 7000), stage('align', 3000)] : recipe === 'red-team' ? [stage('broad', 6500), stage('align', 2500), stage('red-team', 1000)]
+      : recipe === 'replay' ? [stage('broad', 7000), stage('replay', 3000, null, 2500)] : [stage('broad', 5500), stage('specialise', 1500, focus, 5000), stage('align', 3000)];
 }
-const recipeOf = (stages: readonly StudioStageSpec[]): Recipe => {
-  const kinds = stages.map(item => item.kind).filter(kind => kind !== 'broad');
-  return !kinds.length ? 'one' : kinds.length === 2 ? 'both' : kinds[0] === 'specialise' ? 'specialise' : 'align';
+const RECIPE_KINDS: Readonly<Record<Recipe, string>> = { one: '', specialise: 'specialise', align: 'align', both: 'align,specialise', 'red-team': 'align,red-team', replay: 'replay' };
+/** The recipe a stage plan matches by its kinds, or null for a plan edited beyond the recipes. */
+const recipeOf = (stages: readonly StudioStageSpec[]): Recipe | null => {
+  const kinds = stages.map(item => item.kind).filter(kind => kind !== 'broad').sort().join();
+  return (Object.keys(RECIPE_KINDS) as Recipe[]).find(recipe => RECIPE_KINDS[recipe] === kinds) ?? null;
 };
+
+/** When the run saves model versions: at 50% and the end, at every stage end, or every 10%. */
+export function CheckpointChoices({ game, value, onChange }: { game: GameState; value: ModelDesignSpec; onChange: (next: ModelDesignSpec) => void }) {
+  const staged = value.curriculum.stages.length > 1;
+  return <div className="model-customization-options studio-checkpoint-choice" role="group" aria-label="Saved checkpoints">
+    {CHECKPOINT_SCHEDULES.filter(item => staged || item.id !== 'stage-ends').map(item => {
+      const locked = !known(game, item.researchId);
+      return <button key={item.id} type="button" aria-pressed={value.run.checkpoints === item.id} data-locked={locked}
+        aria-label={item.name + (locked ? ' · Requires ' + researchName(item.researchId!) : '')} onClick={() => onChange({ ...value, run: { ...value.run, checkpoints: item.id } })}>
+        <span>{item.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span><small>{locked ? 'Research needed' : item.description}</small>
+      </button>;
+    })}
+  </div>;
+}
 
 /** The stage plan: a recipe in the simple view; every share, focus and strength in the advanced view. */
 export function StagePlanEditor({ game, value, advanced, onChange }: { game: GameState; value: ModelDesignSpec; advanced: boolean; onChange: (next: ModelDesignSpec) => void }) {
   const id = useId(), stages = value.curriculum.stages, staged = known(game, 'T1');
   const weighted = (Object.keys(value.dataMix) as DesignDomain[]).filter(domain => value.dataMix[domain] > 0);
   const setStages = (next: StudioStageSpec[]) => onChange({ ...value, curriculum: { version: 1, stages: next },
-    run: next.length === 1 ? { version: 1, checkpoints: 'midpoint' } : value.run.checkpoints === 'midpoint' && stages.length === 1 ? { version: 1, checkpoints: 'stage-ends' } : value.run });
-  const recipes: readonly { id: Recipe; name: string; note: string }[] = [
-    { id: 'one', name: 'One stage', note: `${stageName('broad', value.mode)} only` },
-    { id: 'specialise', name: 'Specialize', note: 'Push the top skill' },
-    { id: 'align', name: 'Align', note: 'Finish reliability and style' },
-    { id: 'both', name: 'Specialize and align', note: 'Three stages' },
+    run: next.length === 1 && value.run.checkpoints === 'stage-ends' ? { ...value.run, checkpoints: 'midpoint' } : value.run.checkpoints === 'midpoint' && stages.length === 1 && next.length > 1 ? { ...value.run, checkpoints: 'stage-ends' } : value.run });
+  const recipes: readonly { id: Recipe; name: string; note: string; research: string }[] = [
+    { id: 'one', name: 'One stage', note: `${stageName('broad', value.mode)} only`, research: '' },
+    { id: 'specialise', name: 'Specialize', note: 'Push the top skill', research: 'T1' },
+    { id: 'align', name: 'Align', note: 'Finish reliability and style', research: 'T1' },
+    { id: 'both', name: 'Specialize and align', note: 'Three stages', research: 'T1' },
+    { id: 'red-team', name: 'Align and red-team', note: 'Fewer unsafe answers', research: 'T10' },
+    ...(value.mode === 'adaptation' ? [{ id: 'replay' as const, name: 'Replay', note: 'Keep old skills', research: 'T9' }] : []),
   ];
   const current = recipeOf(stages);
   const share = (index: number, delta: number) => {
@@ -124,14 +146,14 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
     <h5 id={`${id}-title`} className="visually-hidden">Training stages</h5>
     <div className="model-customization-options studio-recipes" role="group" aria-label="Training stage plans">
       {recipes.map(recipe => {
-        const locked = recipe.id !== 'one' && !staged;
+        const missing = [...(recipe.id !== 'one' ? ['T1'] : []), ...(recipe.research && recipe.research !== 'T1' ? [recipe.research] : [])].filter(item => !known(game, item)), locked = missing.length > 0;
         return <button key={recipe.id} type="button" aria-pressed={current === recipe.id} data-locked={locked}
-          aria-label={recipe.name + ' stage plan' + (locked ? ' · Requires ' + researchName('T1') : '')} onClick={() => setStages(recipeStages(recipe.id, topWeightedSkill(value.dataMix)))}>
+          aria-label={recipe.name + ' stage plan' + (locked ? ' · Requires ' + missing.map(researchName).join(' and ') : '')} onClick={() => setStages(recipeStages(recipe.id, topWeightedSkill(value.dataMix)))}>
           <span>{recipe.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span><small>{locked ? 'Research needed' : recipe.note}</small>
         </button>;
       })}
     </div>
-    <p className="model-design-help">Specialize spends part of the budget pushing one skill past the mix; the other skills fall a little. Align finishes the model: reliability and its top skill rise, and its response style is earned there, but only 35% of its compute builds skills. Each extra stage adds 5% to the setup fee.</p>
+    <p className="model-design-help">Specialize spends part of the budget pushing one skill past the mix; the other skills fall a little. Align finishes the model: reliability and its top skill rise, and its response style is earned there, but only 35% of its compute builds skills. Red-team attacks the model: fewer unsafe answers, a few more unnecessary refusals.{value.mode === 'adaptation' ? ' Replay rehearses old skills so a new focus wears them down less.' : ''} Each extra stage adds 5% to the setup fee.</p>
     {!staged && <p className="model-customization-unlock">Research needed for more than one stage: {researchName('T1')}.</p>}
     {advanced && <ol className="studio-stage-rows" aria-label="Stage settings">{stages.map((item, index) => {
       const kind = STAGE_KINDS.find(definition => definition.id === item.kind)!;
@@ -150,11 +172,71 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
           <p className="model-design-help">Full effect from a 20% share. At full strength the focus gains 5% and needs 15% more examples; other weighted skills lose 2.5%.</p>
         </div>}
         {item.kind === 'align' && <p className="model-design-help">Full effect from a 30% share. Needs 100 reviewed behavior cases.</p>}
+        {item.kind === 'red-team' && <p className="model-design-help">Full effect from a 15% share: unsafe answers fall by 40% and unnecessary refusals rise by 15%. Only 30% of its compute builds skills. Needs a paid policy boundary report on one of your models and 100 policy contrast pairs; the finished model needs its own passing policy report before customers use it.</p>}
+        {item.kind === 'replay' && <div className="studio-stage-fields">
+          <label htmlFor={`${id}-replay`}>Replay strength <output>{item.strengthBps / 100}%</output>
+            <input id={`${id}-replay`} type="range" min={0} max={REPLAY_STAGE_RULES.maxStrengthBps / 100} step={REPLAY_STAGE_RULES.stepBps / 100} value={item.strengthBps / 100} aria-valuetext={item.strengthBps / 100 + '% replay'}
+              onChange={event => setStages(stages.map(other => other === item ? { ...other, strengthBps: Math.round(event.target.valueAsNumber / 5) * 500 } : other))} /></label>
+          <p className="model-design-help">At 25% a falling skill loses an eighth of the gap instead of a quarter; at 50% it keeps its score. Only {stageLearnWeight(item) / 100}% of this stage’s compute builds skills. Needs a paid Expanded capabilities report on the starting model.</p>
+        </div>}
       </li>;
     })}</ol>}
-    {advanced && stages.length > 1 && <div className="model-customization-options studio-checkpoint-choice" role="group" aria-label="Saved checkpoints">
-      <button type="button" aria-pressed={value.run.checkpoints === 'stage-ends'} onClick={() => onChange({ ...value, run: { version: 1, checkpoints: 'stage-ends' } })}><span>At every stage end</span><small>0.25 CUw for each after the first</small></button>
-      <button type="button" aria-pressed={value.run.checkpoints === 'midpoint'} onClick={() => onChange({ ...value, run: { version: 1, checkpoints: 'midpoint' } })}><span>At 50% and the end</span><small>No extra work</small></button>
-    </div>}
+    {advanced && stages.length > 1 && <CheckpointChoices game={game} value={value} onChange={onChange} />}
   </div>;
+}
+
+/** The run choices in words, for the simple view and summaries. */
+export function runSummary(spec: ModelDesignSpec): string {
+  return [`${runProfile(spec.run.profile).name} profile`, `${runWorkspace(spec.run.workspace).name.toLowerCase()} workspace`,
+    `checkpoints ${CHECKPOINT_SCHEDULES.find(item => item.id === spec.run.checkpoints)!.name.toLowerCase()}`, `${runPriority(spec.run.priority).name.toLowerCase()} priority`,
+    ...(spec.run.branch ? ['branch from this checkpoint'] : [])].join(' · ');
+}
+
+/** Layer 4, Run (docs/MODEL_AND_AI_DESIGN.md sections 7 and 14.3): the risk profile, the training
+ * workspace, when versions are saved, the priority, and a branch from a saved checkpoint. The simple
+ * view shows the template's choices in one line; the advanced view every control. */
+export function RunChoices({ game, value, baseModelId, advanced, onChange }: { game: GameState; value: ModelDesignSpec; baseModelId: string; advanced: boolean; onChange: (next: ModelDesignSpec) => void }) {
+  const id = useId(), setRun = (patch: Partial<ModelDesignSpec['run']>) => onChange({ ...value, run: { ...value.run, ...patch } });
+  const source = value.mode === 'adaptation' ? branchSource(game, baseModelId) : undefined;
+  const branchUses = source ? branchesFrom(game, baseModelId, game.playerCompanyId) : 0;
+  const rushProblem = rushRejection(game, game.playerCompanyId);
+  const group = <T extends string>(key: string, label: string, help: string, items: readonly { id: T; name: string; description: string; researchId?: string | null }[], current: T, choose: (item: T) => void, blocked?: (item: T) => string | undefined) =>
+    <div className="model-customization-group" role="group" aria-labelledby={`${id}-${key}`}>
+      <div className="model-customization-label"><h5 id={`${id}-${key}`}>{label}</h5></div>
+      <div className="model-customization-options studio-run-options">{items.map(item => {
+        const locked = !known(game, item.researchId), reason = item.id !== current ? blocked?.(item.id) : undefined;
+        return <button key={item.id} type="button" aria-pressed={current === item.id} data-locked={locked || !!reason}
+          aria-label={item.name + (locked ? ' · Requires ' + researchName(item.researchId!) : reason ? ' · ' + reason : '')} onClick={() => choose(item.id)}>
+          <span>{item.name}{(locked || reason) && <LockKeyhole size={12} aria-hidden="true" />}</span><small>{locked ? 'Research needed' : reason ? reason.split(/[.:]/)[0] : item.description}</small>
+        </button>;
+      })}</div>
+      <p className="model-design-help">{help}</p>
+    </div>;
+  return <section className="studio-run-choices" aria-labelledby={`${id}-title`}>
+    <h5 id={`${id}-title`} className="visually-hidden">Run choices</h5>
+    <p className="studio-run-summary"><strong>{runSummary(value)}</strong></p>
+    {!advanced ? <p className="model-design-help">Templates use the balanced profile, the standard workspace and normal priority. Switch to Advanced to take a chance on a higher result, trade memory for time, save more checkpoints, rush the run{source ? ' or branch from this checkpoint' : ''}.</p> : <>
+      {group('profile', 'Risk profile', 'Ambitious aims higher for more weeks; stable pays a little more work for a predictable result. The result is fixed when the run starts: renaming or re-queuing cannot change it.',
+        RUN_PROFILES, value.run.profile, profile => setRun({ profile }))}
+      {group('workspace', 'Training workspace', 'Memory against time. Scores do not change.', RUN_WORKSPACES, value.run.workspace, workspace => setRun({ workspace }))}
+      <div className="model-customization-group" role="group" aria-labelledby={`${id}-checkpoints`}>
+        <div className="model-customization-label"><h5 id={`${id}-checkpoints`}>Saved checkpoints</h5></div>
+        <CheckpointChoices game={game} value={value} onChange={onChange} />
+        <p className="model-design-help">More saved versions let you test, release or branch sooner, for a little extra work.</p>
+      </div>
+      {group('priority', 'Priority', 'Rush goes ahead of your evaluations, data preparation and other runs. Customers and deployments are still served first. One rushed run at a time.',
+        RUN_PRIORITIES, value.run.priority, priority => setRun({ priority }), priority => priority === 'rush' ? rushProblem : undefined)}
+      {value.run.priority === 'rush' && rushProblem && <p className="model-customization-unlock">{rushProblem}</p>}
+      {source && <div className="model-customization-group" role="group" aria-labelledby={`${id}-branch`}>
+        <div className="model-customization-label"><h5 id={`${id}-branch`}>Branch</h5><span>{branchUses} of {BRANCH_RULES.maxBranchesPerCheckpoint} discounted branches used</span></div>
+        <div className="model-customization-options studio-run-options">
+          <button type="button" aria-pressed={!value.run.branch} onClick={() => setRun({ branch: false })}><span>Improve as usual</span><small>Full setup fee</small></button>
+          <button type="button" aria-pressed={value.run.branch} data-locked={branchUses >= BRANCH_RULES.maxBranchesPerCheckpoint}
+            onClick={() => onChange(value.run.branch ? value : branchDraft(game, value, baseModelId))}>
+            <span>Branch from this checkpoint</span><small>{branchFeeShareBps(10000 - source.atBps) / 100}% of the setup fee</small></button>
+        </div>
+        <p className="model-design-help">This version was saved at {source.atBps / 100}% of its run. A branch starts with the stages and budget that were left, which you can change, and pays that share of the setup fee (at least {BRANCH_RULES.minimumFeeShareBps / 100}%). It keeps the run’s datasets.</p>
+      </div>}
+    </>}
+  </section>;
 }

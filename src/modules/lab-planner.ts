@@ -31,7 +31,8 @@ import type { TrainingCurriculumChoice, TrainingCurriculumReceipt } from '../con
 import { applyCurriculumOutcome, createTrainingCurriculumReceipt, curriculumAdmissionIdentity, curriculumChoiceRejection, validateCurriculumTrainingOption } from './training-curriculum';
 import { createSyntheticTrainingReceipt, validateSyntheticTraining } from './synthetic-training';
 import type { StudioStageReceipt } from '../contracts/training-studio';
-import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, targetAt } from './studio-curriculum';
+import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, studioBehaviorOutcome, targetAt } from './studio-curriculum';
+import { rushRejection } from './studio-run';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 export const BASE_BEHAVIOR: ModelBehavior = { confidentErrorBps: 1000, falseRefusalBps: 700 };
@@ -47,6 +48,8 @@ export interface TrainingPreview {
   policy?: { distinctPairs: number; qualityBps: number; unsafeComplianceBps: number; falseRefusalBps: number };
   replay?: TrainingReplayReceipt;
   curriculum?: TrainingCurriculumReceipt;
+  /** Unsafe answers of the finished model, when its plan trains or inherits a policy. */
+  unsafeComplianceBps?: number;
   corpus: CorpusEvidence; notes: string[]; reason?: Rejection;
 }
 export function packetOwnedBy(packet: DataPacket, companyId: string, playerCompanyId: string): boolean {
@@ -257,8 +260,9 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
 }
 /** New evidence sets an absolute attainable score. Preserve three quarters of
  * the difference when a new focus would otherwise erase the parent's skill. */
-function continuedScore(parent: number, attainable: number, work: number, requiredWork: number): number {
-  const change = attainable >= parent ? attainable - parent : mulDiv(parent - attainable, 1, 4, 'nearest');
+export function continuedScore(parent: number, attainable: number, work: number, requiredWork: number, lossBps?: number): number {
+  // A custom plan stores its loss share (a quarter, less with a replay stage); 2500 is exactly 1/4.
+  const change = attainable >= parent ? attainable - parent : lossBps === undefined ? mulDiv(parent - attainable, 1, 4, 'nearest') : mulDiv(parent - attainable, lossBps, 10000, 'nearest');
   const portion = mulDiv(change, Math.min(work, requiredWork), requiredWork, 'nearest');
   return attainable >= parent ? parent + portion : parent - portion;
 }
@@ -288,8 +292,9 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
       completedWork: learned.work, requiredWork: learned.total, relevantEvidence: plan.corpus.relevantUnits[domain],
       requiredEvidence: stages ? mulDiv(plan.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: plan.ceilings[domain] });
   }
+  const lossBps = plan.modelDesign?.studio.parentLossBps;
   if (plan.parentScores) for (const domain of DOMAINS) {
-    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], continued.work, continued.total);
+    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], continued.work, continued.total, lossBps);
   }
   if (plan.modelDesign && plan.parentScores) for (const domain of DOMAINS) {
     if (plan.modelDesign.spec.dataMix[domain] === 0) capabilityBps[domain] = plan.parentScores.capabilityBps[domain];
@@ -299,7 +304,7 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   let reliabilityBps = ['calibration', 'planning', 'policy', 'synthetic'].includes(plan.kind) ? run.anchorReliabilityBps : finiteOutcome({ anchorBps: run.anchorReliabilityBps,
     targetBps: stages ? targetAt(plan.reliabilityTargetBps, stages, 'reliability', work) : plan.reliabilityTargetBps, completedWork: learned.work, requiredWork: learned.total,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });
-  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, continued.work, continued.total);
+  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, continued.work, continued.total, lossBps);
   const behavior = structuredClone(plan.behaviorTarget);
   if (plan.kind === 'calibration') behavior.confidentErrorBps = finiteOutcome({ anchorBps: plan.behaviorAnchor.confidentErrorBps, targetBps: plan.behaviorTarget.confidentErrorBps, completedWork: work, requiredWork: run.requiredWork,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });
@@ -310,7 +315,10 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   if (policyOutcome) behavior.falseRefusalBps = policyOutcome.falseRefusalBps;
   const customizedBehavior = customizationBehaviorOutcome(run, work);
   if (customizedBehavior) Object.assign(behavior, customizedBehavior);
-  const policy = policyOutcome?.policy ?? plan.inheritedPolicy;
+  // A red-team stage moves refusals and unsafe answers as it completes.
+  const red = stages ? studioBehaviorOutcome(stages, behavior, plan.inheritedPolicy, work) : undefined;
+  if (red) behavior.falseRefusalBps = red.falseRefusalBps;
+  const policy = policyOutcome?.policy ?? red?.policy ?? plan.inheritedPolicy;
   const advancedCapabilities = advancedTrainingOutcome(run, work);
   return { ...(advancedCapabilities ? { advancedCapabilities } : {}), capabilityBps, reliabilityBps, behavior, ...(planner ? { planner } : {}), ...(policy ? { policy: structuredClone(policy) } : {}) };
 }
@@ -340,7 +348,8 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
     {
       const syntheticReason = validateSyntheticTraining(state, companyId, options); if (syntheticReason) return syntheticReason;
     }
-    const invalid = validateCustomTrainingOptions(state, companyId, options, content); if (invalid) return invalid;
+    const invalid = validateCustomTrainingOptions(state, companyId, options, content, commandId); if (invalid) return invalid;
+    if (options.modelDesign?.run.priority === 'rush') { const rush = rushRejection(state, companyId, commandId); if (rush) return { code: 'NOT_READY', message: rush }; }
     return trainingIdentityRejection(state, companyId, buildCustomTrainingPlan(state, companyId, options, content).plan.identity, content, commandId);
   }
   const recipe = TRAINING_RECIPES.find(item => item.id === (options.recipeId ?? content.firstTraining.id));
@@ -438,7 +447,8 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   if (p.deduplication) notes.push(`Cleaned data saves ${p.deduplication.reductionBps / 100}% of update work (${p.deduplication.savedWorkCUw / U} CUw) by removing repeated processing. Cleanup keeps the same data and skill targets. Memory and teacher compute costs stay the same, and existing runs keep their original budgets.`);
   if (p.replay) notes.push(`Replay uses ${p.replay.shareBps / 100}% of training work before cleanup savings: ${p.replay.focusWorkCUw / U} primary CUw plus ${p.replay.replayWorkCUw / U} replay CUw. Separate ${p.replay.domain} data at ${p.replay.qualityBps / 100}% quality keeps a minimum score of ${p.replay.preservationFloorBps / 100} from the starting skill of ${p.replay.baselineScoreBps / 100} once training finishes. You keep the normal training result if it is higher. Other skill targets and the profile result stay fixed. Both datasets’ licenses apply. Test the new model afterward.`);
   if (p.curriculum) notes.push(`Two-skill replay uses ${p.curriculum.shareBps / 100}% of training work, split equally before cleanup savings: ${p.curriculum.focusWorkCUw / U} primary CUw plus ${p.curriculum.replayWorkCUw / U} replay CUw. ${p.curriculum.tracks.map(track => `${track.domain} at ${track.qualityBps / 100}% data quality keeps a minimum score of ${track.preservationFloorBps / 100} from the starting skill of ${track.baselineScoreBps / 100}`).join('; ')} once training finishes. You keep the normal training result if it is higher. All three datasets’ licenses apply. Profile results and the new skill target stay fixed. Test the new model afterward.`);
-  if (p.checkpointOverheadRequired) notes.push('Eight optional checkpoints each consume 0.25 additional development CUw.');
+  if (p.checkpointOverheadRequired && !p.modelDesign) notes.push('Eight optional checkpoints each consume 0.25 additional development CUw.');
+  if (p.checkpointOverheadRequired && p.modelDesign) notes.push(`${p.checkpointOverheadRequired / (U / 4)} extra saved checkpoints each consume 0.25 additional development CUw.`);
   if (p.kind === 'foundation' && !p.modelDesign) notes.push('Finish the research design work before GPU training begins. A new foundation starts with skill scores of 20/20/10/10.');
   if (p.kind === 'calibration') notes.push('Calibration helps the model ask for clarification instead of giving confident wrong answers. It does not improve its ability to answer correctly.');
   if (p.kind === 'planning') notes.push(`Budgeted planner aims for 20% fewer avoidable repeat lookups. With this data, completed training gives ${((10000 - (low.planner?.currentRepeatBps ?? 10000)) / 100).toFixed(1)}% fewer avoidable repeats. Required reads, checks, tool permissions, and answer quality stay the same.`);
@@ -452,6 +462,6 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   return { recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
     checkpointOverheadWork: p.checkpointOverheadRequired, capabilityRange: { minimum: low.capabilityBps, maximum: high.capabilityBps }, reliabilityRange: { minimum: low.reliabilityBps, maximum: high.reliabilityBps },
     ...(low.advancedCapabilities && high.advancedCapabilities ? { advancedCapabilityRange: { minimum: low.advancedCapabilities, maximum: high.advancedCapabilities } } : {}),
-    corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };
+    corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.policy ? { unsafeComplianceBps: low.policy.currentUnsafeComplianceBps } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };
 }
 function baseName(state: Readonly<GameState>, modelId: string): string { return state.slices.models.versions[modelId]?.name ?? modelId; }

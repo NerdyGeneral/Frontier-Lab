@@ -92,7 +92,14 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
   }
   checkedInteger(studio.effects.reliabilityDeltaBps, 'studio reliability effect', false); check(Math.abs(studio.effects.reliabilityDeltaBps) <= 10000, 'Training studio reliability effect is outside its bounds.');
   count(studio.effectiveBudgetCUw, 'Effective training budget');
-  check(studio.effectiveBudgetCUw > 0 && studio.effectiveBudgetCUw <= run.requiredWork, 'Effective training budget exceeds the run\'s work.');
+  // The budget counts toward fit; a large-batch workspace finishes it in less work than the budget.
+  record(studio.run, 'Training studio run choices');
+  for (const value of [studio.run.profileWorkBps, studio.run.workspaceWorkBps, studio.run.workspaceMemoryBps]) { checkedInteger(value); check(value > 0 && value <= 100000, 'Training studio run multiplier is outside its bounds.'); }
+  bps(studio.run.targetBonusBps, 'Profile target bonus'); count(studio.run.requestPriority, 'Work request priority'); check(studio.run.requestPriority <= 100, 'Work request priority is outside its bounds.');
+  check(studio.run.branch === null || (typeof studio.run.branch === 'object' && !Array.isArray(studio.run.branch)), 'Training studio branch record is invalid.');
+  bps(studio.parentLossBps, 'Adaptation loss share');
+  check(studio.effectiveBudgetCUw > 0 && studio.effectiveBudgetCUw <= mulDiv(run.requiredWork, 10000, Math.max(1, mulDiv(studio.run.profileWorkBps, studio.run.workspaceWorkBps, 10000)), 'ceil'),
+    'Effective training budget exceeds the run\'s work.');
   check(Array.isArray(studio.stages) && studio.stages.length >= 1 && studio.stages.length <= 4, 'Training stage table is invalid.');
   let start = 0;
   for (const stage of studio.stages) {
@@ -105,6 +112,8 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
     for (const value of [stage.reliabilityDeltaBps, ...STUDIO_DOMAINS.map(domain => stage.targetDeltaBps[domain])]) {
       checkedInteger(value, 'stage change', false); check(Math.abs(value) <= 10000, 'Training stage change is outside its bounds.');
     }
+    record(stage.behaviorBps, 'Training stage behavior change');
+    for (const value of [stage.behaviorBps.falseRefusalBps, stage.behaviorBps.unsafeComplianceBps]) { checkedInteger(value); check(value > 0 && value <= 100000, 'Training stage behavior change is outside its bounds.'); }
     start = stage.endWork;
   }
   check(start === run.requiredWork, 'Training stages do not end at the run\'s work.');
