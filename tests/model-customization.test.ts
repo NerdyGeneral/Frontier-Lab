@@ -128,7 +128,8 @@ test('paid researched choices progress through immutable checkpoints, preserve h
     assert.equal(submitCommand(run.state, options(fixture.packetId, bad, model.id), CONTENT).accepted, false);
   }
   const adaptation = getModelDesignForBase(model); adaptation.name = 'Careful generalist continuation'; adaptation.computeBudgetCUw = 120 * U;
-  adaptation.customization = { ...adaptation.customization!, objective: 'generalist', behavior: 'careful' }; adaptation.character = { version: 1, cautionBps: 10000 };
+  adaptation.customization = { ...adaptation.customization!, objective: 'generalist', behavior: 'careful' };
+  adaptation.character = { version: 1, cautionBps: 10000, charter: null };
   const continuedId = run.train(options(fixture.packetId, adaptation, model.id));
   const continued = run.state.slices.models.versions[continuedId];
   assert.equal(continued.residentMU, model.residentMU);
