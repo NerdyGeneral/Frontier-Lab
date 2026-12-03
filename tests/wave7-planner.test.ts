@@ -10,6 +10,7 @@ import { canonicalStateHash } from '../src/core/canonical';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { validateState } from '../src/core/validation';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { plannerTarget, validPlannerTrait } from '../src/modules/agent-planning';
 import { buildTrainingPlan } from '../src/modules/lab-planner';
 
 const baseId = 'model-natural-business-command-4';
@@ -95,4 +96,11 @@ test('W7-P05: save and reload preserve planner checkpoints and future ordinary o
     const a = advanceWeek(left), b = advanceWeek(right); assert.ok(a.accepted, a.reason?.message); assert.ok(b.accepted, b.reason?.message);
     left = a.state; right = b.state; assert.equal(canonicalStateHash(left), canonicalStateHash(right));
   }
+});
+
+test('agent intake accepts a Studio planner baseline and curricula retain that anchor', () => {
+  const studioPlanner = { baselineRepeatBps: 9130, currentRepeatBps: 9130 };
+  assert.ok(validPlannerTrait(studioPlanner));
+  assert.deepEqual(plannerTarget(studioPlanner), { baselineRepeatBps: 9130, currentRepeatBps: 8000 });
+  assert.equal(validPlannerTrait({ ...studioPlanner, currentRepeatBps: 9131 }), false);
 });
