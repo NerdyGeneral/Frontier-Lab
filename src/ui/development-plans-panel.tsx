@@ -210,16 +210,20 @@ export function DevelopmentPlansPanel(props: Props) {
     if (workspace?.ready && restoredDraftEpoch === workspace.epoch) workspace.setDraft('delegated', JSON.parse(savedDraftText) as DelegatedTrainingDraft);
   }, [savedDraftText, workspace?.ready, workspace?.epoch, workspace?.setDraft, restoredDraftEpoch]);
   const active = unfinishedDevelopmentPlans(game);
-  const objective = pinDevelopmentGoal(game, workspace?.developmentGoal);
+  const developmentGoal = workspace?.developmentGoal;
+  const objective = useMemo(() => pinDevelopmentGoal(game, developmentGoal), [game, developmentGoal]);
   const objectiveChallenge = developmentObjectiveChallenge(objective);
   useEffect(() => { if (objectiveChallenge && !isCapabilitySuite(suiteId)) setSuiteId('basic-conversation-1'); }, [objectiveChallenge, suiteId]);
   const feeBudgetCents = parseFixed(budget, 2), cashReserveCents = parseFixed(reserve, 2), weeks = Number(duration);
   const currentDesign = useMemo(() => withCurrentStudioTrainingDesign(design), [design]);
-  const training = importedTraining ? withCurrentStudioTrainingOrder(importedTraining) : buildDevelopmentTrainingOrder({ base, packetIds: selected, method, profile, design: currentDesign, teacherModelId: teacherId, teacherDomain });
-  const spec: DevelopmentPlanSpec | null = training && feeBudgetCents !== null && cashReserveCents !== null && Number.isSafeInteger(weeks)
-    ? { name, training, suiteId, feeBudgetCents, cashReserveCents, deadlineWeek: game.week + weeks, ...(objective ? { objective } : {}), ...({ leadStaffId, capacityShareBps }) } : null;
-  const preview = useMemo(() => { try { return spec ? developmentQuote(game, spec, CONTENT) : null; } catch { return null; } }, [active, game, spec]);
-  const prepared = useMemo(() => method === 'custom' && spec ? developmentPreviewState(game, spec) : game, [active, method, game, spec]);
+  const training = useMemo(() => importedTraining ? withCurrentStudioTrainingOrder(importedTraining)
+    : buildDevelopmentTrainingOrder({ base, packetIds: selected, method, profile, design: currentDesign, teacherModelId: teacherId, teacherDomain }),
+  [importedTraining, base, selected, method, profile, currentDesign, teacherId, teacherDomain]);
+  const spec = useMemo<DevelopmentPlanSpec | null>(() => training && feeBudgetCents !== null && cashReserveCents !== null && Number.isSafeInteger(weeks)
+    ? { name, training, suiteId, feeBudgetCents, cashReserveCents, deadlineWeek: game.week + weeks, ...(objective ? { objective } : {}), leadStaffId, capacityShareBps } : null,
+  [name, training, suiteId, feeBudgetCents, cashReserveCents, game.week, weeks, objective, leadStaffId, capacityShareBps]);
+  const preview = useMemo(() => { try { return spec ? developmentQuote(game, spec, CONTENT) : null; } catch { return null; } }, [game, spec]);
+  const prepared = useMemo(() => method === 'custom' && spec ? developmentPreviewState(game, spec) : game, [method, game, spec]);
   const feasibility = useMemo(() => { try { return spec ? developmentFeasibility(game, spec, CONTENT) : null; } catch { return null; } }, [game, spec]);
   const delegatedForecast = training?.modelDesign && preview ? getAISystemForecastModel(training.modelDesign,
     getModelDesignForecast(prepared, owner, training.baseModelId, training.packetIds ?? [training.packetId], training.modelDesign),
