@@ -6,8 +6,13 @@ import { CONTENT } from '../content/catalog';
 import { DEFAULT_MODEL_CUSTOMIZATION } from '../content/model-customization';
 import { TRAINING_PROFILES } from '../content/wave2-lab';
 import { mulDiv } from '../core/math';
-import { buildTrainingPlan, DOMAINS, expectedTrainingOutcome, type TrainingOptions } from './lab-planner';
-import { DESIGN_DOMAINS, getAISystemForecastModel, getModelDesignForecast } from './model-design';
+import { BASE_BEHAVIOR, buildTrainingPlan, DOMAINS, expectedTrainingOutcome, type TrainingOptions } from './lab-planner';
+import { DESIGN_DOMAINS, getAISystemForecastModel, getModelDesignForecast, modelDesignShapeRejection } from './model-design';
+import { withCaution, withContextK } from './studio-architecture';
+import { stageIndexAt, stageName } from './studio-curriculum';
+import { DEFAULT_STUDIO_ARCHITECTURE } from '../content/training-studio-architecture';
+import type { StudioStageSpec } from '../contracts/training-studio';
+import type { ModelBehavior } from '../contracts/wave2-lab';
 import { getAISystemMetrics } from './ai-systems';
 import { getComputePools } from './compute-pools';
 
@@ -149,38 +154,86 @@ export function getDatasetContributions(state: Readonly<GameState>, companyId: s
   });
 }
 
-export type DesignChoiceId = 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity';
+export type DesignChoiceId = 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align';
 export interface DesignChoiceContribution {
   id: DesignChoiceId;
   deltaBps: SkillScores;
   servingCUwPer1000Delta: number; residentMUDelta: number; trainingMemoryDelta: number; feeCentsDelta: number; reliabilityDelta: number;
+  /** Change in confident errors and unnecessary refusals of the finished model, in bps. */
+  confidentErrorDelta: number; falseRefusalDelta: number;
+}
+interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; domains: DesignDomain[] }
+/** The finished model of a design at its lowest forecast, with its costs. */
+function evaluateDesign(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], design: ModelDesignSpec, content: GameContent): DesignEvaluation {
+  const runs = previewRuns(state, companyId, { baseModelId, packetId: packetIds[0], packetIds: [...packetIds], recipeId: `custom-model-${design.mode}`, modelDesign: design }, content);
+  const outcome = expectedTrainingOutcome(runs.low, runs.requiredWork, content);
+  const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design);
+  return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR,
+    forecast, serving: getAISystemMetrics(getAISystemForecastModel(design, forecast)).servingCUwPer1000, domains: runs.trainedDomains };
+}
+export type DesignDifference = Omit<DesignChoiceContribution, 'id'>;
+function difference(current: DesignEvaluation, without: DesignEvaluation): DesignDifference {
+  return { deltaBps: Object.fromEntries(current.domains.map(domain => [domain, (current.skills[domain] ?? 0) - (without.skills[domain] ?? 0)])) as SkillScores,
+    servingCUwPer1000Delta: current.serving - without.serving, residentMUDelta: current.forecast.residentMU - without.forecast.residentMU,
+    trainingMemoryDelta: current.forecast.requiredMemory - without.forecast.requiredMemory, feeCentsDelta: current.forecast.feeCents - without.forecast.feeCents,
+    reliabilityDelta: current.reliabilityBps - without.reliabilityBps,
+    confidentErrorDelta: current.behavior.confidentErrorBps - without.behavior.confidentErrorBps, falseRefusalDelta: current.behavior.falseRefusalBps - without.behavior.falseRefusalBps };
 }
 
-/** Each non-default design choice compared with the same design without it. */
+/** Each non-default design choice compared with the same design without it. A stage is compared
+ * with the same plan where broad training takes its share. */
 export function getDesignChoiceContributions(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], spec: ModelDesignSpec, content: GameContent = CONTENT): DesignChoiceContribution[] {
   if (!packetIds.length || !state.slices.models.versions[baseModelId]) return [];
   const foundation = spec.mode === 'foundation', customization = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
-  const evaluate = (design: ModelDesignSpec) => {
-    const runs = previewRuns(state, companyId, { baseModelId, packetId: packetIds[0], packetIds: [...packetIds], recipeId: `custom-model-${design.mode}`, modelDesign: design }, content);
-    const outcome = scoresAt(runs.low, runs.requiredWork, content);
-    const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design);
-    return { ...outcome, forecast, serving: getAISystemMetrics(getAISystemForecastModel(design, forecast)).servingCUwPer1000, domains: runs.trainedDomains };
-  };
-  const current = evaluate(spec);
+  const current = evaluateDesign(state, companyId, baseModelId, packetIds, spec, content);
   const variants: { id: DesignChoiceId; spec: ModelDesignSpec }[] = [];
-  const editable = foundation ? ['attention', 'contextWindow', 'precision', 'objective', 'behavior'] as const : ['objective', 'behavior'] as const;
+  const editable = foundation ? ['attention', 'precision', 'objective'] as const : ['objective'] as const;
   for (const key of editable) if (customization[key] !== DEFAULT_MODEL_CUSTOMIZATION[key])
     variants.push({ id: key, spec: { ...spec, customization: { ...customization, [key]: DEFAULT_MODEL_CUSTOMIZATION[key] } } });
+  if (foundation && spec.architecture.contextK !== DEFAULT_STUDIO_ARCHITECTURE.contextK) variants.push({ id: 'contextWindow', spec: withContextK(spec, DEFAULT_STUDIO_ARCHITECTURE.contextK) });
+  if (spec.character.cautionBps !== 0) variants.push({ id: 'behavior', spec: withCaution(spec, 0) });
+  if (foundation && (spec.architecture.layers !== DEFAULT_STUDIO_ARCHITECTURE.layers || spec.architecture.heads !== DEFAULT_STUDIO_ARCHITECTURE.heads))
+    variants.push({ id: 'shape', spec: { ...spec, architecture: { ...spec.architecture, layers: DEFAULT_STUDIO_ARCHITECTURE.layers, heads: DEFAULT_STUDIO_ARCHITECTURE.heads } } });
+  for (const stage of spec.curriculum.stages.slice(1)) {
+    const stages = spec.curriculum.stages.filter(item => item !== stage).map((item, index) => index === 0 ? { ...item, shareBps: item.shareBps + stage.shareBps } : item);
+    variants.push({ id: `stage-${stage.kind}` as DesignChoiceId, spec: { ...spec, curriculum: { version: 1, stages } } });
+  }
   if (foundation && spec.system) { const next = { ...spec }; delete next.system; variants.push({ id: 'system', spec: next }); }
   if (foundation && spec.sparsityBps > 0) variants.push({ id: 'sparsity', spec: { ...spec, sparsityBps: 0 } });
-  return variants.map(variant => {
-    const without = evaluate(variant.spec);
-    return { id: variant.id,
-      deltaBps: Object.fromEntries(current.domains.map(domain => [domain, (current.skills[domain] ?? 0) - (without.skills[domain] ?? 0)])) as SkillScores,
-      servingCUwPer1000Delta: current.serving - without.serving, residentMUDelta: current.forecast.residentMU - without.forecast.residentMU,
-      trainingMemoryDelta: current.forecast.requiredMemory - without.forecast.requiredMemory, feeCentsDelta: current.forecast.feeCents - without.forecast.feeCents,
-      reliabilityDelta: current.reliabilityBps - without.reliabilityBps };
-  });
+  return variants.map(variant => ({ id: variant.id, ...difference(current, evaluateDesign(state, companyId, baseModelId, packetIds, variant.spec, content)) }));
+}
+
+/** What one edit to a draft changed in the finished model and its costs: the draft after the
+ * edit compared with the draft before it, both through the planner's own outcome. */
+export function getDesignEditEffect(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], before: ModelDesignSpec, after: ModelDesignSpec, content: GameContent = CONTENT): DesignDifference | null {
+  if (!packetIds.length || !state.slices.models.versions[baseModelId] || modelDesignShapeRejection(before) || modelDesignShapeRejection(after)) return null;
+  return difference(evaluateDesign(state, companyId, baseModelId, packetIds, after, content), evaluateDesign(state, companyId, baseModelId, packetIds, before, content));
+}
+
+export interface StageForecastRow {
+  kind: StudioStageSpec['kind']; name: string; shareBps: number; focus: DesignDomain | null; strengthBps: number;
+  startWork: number; endWork: number; feeCents: number; weeksNow: number | null;
+  /** A saved model version is made when this stage ends. */
+  checkpoint: boolean;
+  /** The scores and behavior after this stage, at its lowest forecast. */
+  after: { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior };
+}
+export interface StageForecast { domains: DesignDomain[]; start: { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior }; stages: StageForecastRow[] }
+/** The stage strip: each stage's share, work, setup fee share, weeks at the current development
+ * share, and the model a checkpoint at its end would hold. */
+export function getStageForecast(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent = CONTENT): StageForecast | null {
+  const spec = options.modelDesign; if (!spec || modelDesignShapeRejection(spec)) return null;
+  const runs = previewRuns(state, companyId, options, content), plan = runs.low.plan!, stages = plan.modelDesign?.studio.stages ?? [];
+  const at = (work: number) => { const outcome = expectedTrainingOutcome(runs.low, work, content);
+    return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR }; };
+  const saved = new Set(plan.checkpoints.map(point => mulDiv(runs.requiredWork, point.atBps, 10000, 'ceil')));
+  let feeLeft = plan.feeCents;
+  return { domains: runs.trainedDomains, start: at(0), stages: stages.map((stage, index) => {
+    const feeCents = index === stages.length - 1 ? feeLeft : mulDiv(plan.feeCents, stage.shareBps, 10000); feeLeft -= feeCents;
+    return { kind: stage.kind, name: stageName(stage.kind, spec.mode), shareBps: stage.shareBps, focus: stage.focus, strengthBps: stage.strengthBps,
+      startWork: stage.startWork, endWork: stage.endWork, feeCents, weeksNow: getTrainingTime(state, companyId, stage.endWork - stage.startWork).weeksNow,
+      checkpoint: saved.has(stage.endWork) || stage.endWork === runs.requiredWork, after: at(stage.endWork) };
+  }) };
 }
 
 export interface RivalSkillBest { scoreBps: number; modelName: string; companyName: string }
@@ -241,6 +294,8 @@ export interface TrainingRunProgress {
   savedCheckpoints: number;
   setupFeeCents: number | null;
   weeksRunning: number;
+  /** The stage of a staged custom run that holds its completed work. Null for a one-stage run. */
+  trainingStage: { index: number; count: number; name: string } | null;
 }
 
 /** A running (or finished) training run: progress, pace, a finish estimate at last
@@ -272,7 +327,13 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
     now: scoresAt(run, run.completedWork, content), final: scoresAt(run, run.requiredWork, content), start: scoresAt(run, 0, content), domains,
     nextCheckpoint: next && run.status !== 'complete' ? { ...next, weeks: pace > 0 ? Math.ceil((next.work - run.completedWork) / pace) : null } : null,
     savedCheckpoints: run.checkpointModelIds?.length ?? (run.checkpointModelId ? 1 : 0), setupFeeCents: fact ? fact.amountCents : null,
-    weeksRunning: Math.max(0, (run.completedWeek ?? state.week) - run.startedWeek) };
+    weeksRunning: Math.max(0, (run.completedWeek ?? state.week) - run.startedWeek), trainingStage: runStage(run) };
+}
+function runStage(run: TrainingRun): TrainingRunProgress['trainingStage'] {
+  const stages = run.plan?.modelDesign?.studio.stages;
+  if (!stages || stages.length < 2) return null;
+  const index = stageIndexAt(stages, run.completedWork);
+  return { index, count: stages.length, name: stageName(stages[index].kind, run.plan!.modelDesign!.spec.mode) };
 }
 
 export interface TrainingTime { allocatedCU: number; totalCU: number; weeksNow: number | null; weeksAllCompute: number | null }

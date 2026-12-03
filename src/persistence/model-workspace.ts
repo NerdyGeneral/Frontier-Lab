@@ -9,7 +9,7 @@ export { isDevelopmentGoal } from '../contracts/development-objectives';
 import type { ReplayTrainingChoice } from '../contracts/wave15-replay';
 import type { TrainingCurriculumChoice } from '../contracts/wave17-curriculum';
 import { assertCommandShape } from '../core/command-shape';
-import { modelDesignShapeRejection } from '../modules/model-design';
+import { modelDesignShapeRejection, withStudioDefaults } from '../modules/model-design';
 import type { ResultsPersistence, ResultsSessionMode, SavedByteBinding } from './studio-results';
 
 export const MODEL_WORKSPACE_KEY = 'frontier-lab.model-workspace.v1';
@@ -123,10 +123,19 @@ export function modelWorkspaceDataForExport(value: ModelWorkspaceData): ModelWor
   const { manual, delegated, blueprints, developmentGoal } = value;
   return structuredClone({ manual, delegated, blueprints, ...(developmentGoal !== undefined ? { developmentGoal } : {}) });
 }
+/** Drafts kept by a build from before the training studio gain its neutral design fields, so a
+ * player's unfinished designs and blueprints survive the update. Designs that have them are kept. */
+export function upgradeWorkspaceDesigns<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(upgradeWorkspaceDesigns) as T;
+  if (!object(value)) return value;
+  const next = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, upgradeWorkspaceDesigns(child)]));
+  return (object(next.dataMix) && typeof next.computeBudgetCUw === 'number' && typeof next.mode === 'string' && !Object.hasOwn(next, 'architecture')
+    ? withStudioDefaults(next as unknown as Parameters<typeof withStudioDefaults>[0]) : next) as T;
+}
 export function parseModelWorkspace(textValue: string | null): Envelope | null {
   if (!textValue || new TextEncoder().encode(textValue).length > MODEL_WORKSPACE_LIMIT) return null;
   try {
-    const v: unknown = JSON.parse(textValue);
+    const v: unknown = upgradeWorkspaceDesigns(JSON.parse(textValue));
     if (!object(v) || !exact(v,['version','playerId','timelineToken','binding','data']) || v.version !== 1 || !text(v.playerId,512)
       || typeof v.timelineToken !== 'string' || !/^[a-f0-9]{32}$/.test(v.timelineToken) || !object(v.binding)
       || !exact(v.binding,['algorithm','digest','byteLength']) || v.binding.algorithm !== 'SHA-256'

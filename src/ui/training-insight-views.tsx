@@ -98,13 +98,24 @@ export function DatasetContributionsView({ rows, domains }: { rows: readonly Dat
   </section>;
 }
 
-const CHOICE_FIELDS = { attention: 'Attention design', contextWindow: 'Context capacity', precision: 'Weight precision', objective: 'Training focus', behavior: 'Response style' } as const;
+const CHOICE_FIELDS = { attention: 'Attention design', precision: 'Weight precision', objective: 'Training focus' } as const;
+/** A context window step as players read it. */
+export const contextName = (contextK: number) => contextK >= 1024 ? contextK / 1024 + 'M' : contextK + 'K';
+/** The caution dial as a signed share, with its direction in words. */
+export const cautionText = (cautionBps: number) => cautionBps === 0 ? '0% (balanced)' : `${cautionBps > 0 ? '+' : '−'}${Math.abs(cautionBps) / 100}% (${cautionBps > 0 ? 'more careful' : 'more expressive'})`;
 
 /** What each non-default design choice changes, against the same design without it. */
 export function DesignChoicesView({ rows, spec, domains }: { rows: readonly DesignChoiceContribution[]; spec: ModelDesignSpec; domains: readonly DesignDomain[] }) {
   const customization = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
+  const stageRow = (kind: string) => spec.curriculum.stages.find(stage => stage.kind === kind);
   const name = (row: DesignChoiceContribution) => row.id === 'system' ? aiSystemName(spec.system)
-    : row.id === 'sparsity' ? `${spec.sparsityBps / 100}% sparsity` : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
+    : row.id === 'sparsity' ? `${spec.sparsityBps / 100}% sparsity`
+      : row.id === 'contextWindow' ? `Context window: ${contextName(spec.architecture.contextK)}`
+        : row.id === 'behavior' ? `Caution: ${cautionText(spec.character.cautionBps)}`
+          : row.id === 'shape' ? `Network shape: ${spec.architecture.layers} layers, ${spec.architecture.heads} attention heads`
+            : row.id === 'stage-specialise' ? `Specialize stage: ${(stageRow('specialise')?.shareBps ?? 0) / 100}% of the budget, ${skillName(stageRow('specialise')?.focus ?? 'coding').toLowerCase()} at ${(stageRow('specialise')?.strengthBps ?? 0) / 100}% strength`
+              : row.id === 'stage-align' ? `Align stage: ${(stageRow('align')?.shareBps ?? 0) / 100}% of the budget`
+                : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
   return <section className="tiv-view" aria-label="What each design choice changes">
     <p className="tiv-lead"><strong>{rows.length ? `${rows.length} design ${rows.length === 1 ? 'choice' : 'choices'} change this forecast` : 'Default design choices'}</strong></p>
     {rows.length ? <ul className="tiv-list">{rows.map(row => {
@@ -114,11 +125,13 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
         row.trainingMemoryDelta ? `Training memory ${row.trainingMemoryDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(row.trainingMemoryDelta))} MU` : '',
         row.feeCentsDelta ? `Setup fee ${row.feeCentsDelta > 0 ? '+' : '−'}${formatMoney(Math.abs(row.feeCentsDelta))}` : '',
         row.reliabilityDelta ? `Reliability ${signed(row.reliabilityDelta)}` : '',
+        row.confidentErrorDelta ? `Confident errors ${signed(row.confidentErrorDelta)} points` : '',
+        row.falseRefusalDelta ? `Unnecessary refusals ${signed(row.falseRefusalDelta)} points` : '',
       ].filter(Boolean).join(' · ');
       const changes = changeList(row.deltaBps, domains);
       return <li key={row.id}><strong>{name(row)}</strong><span>{changes ? changes : 'No skill change with this data'}</span>{costs && <small>{costs}</small>}</li>;
-    })}</ul> : <p className="model-design-help">This design uses the default attention, context, precision, focus and response style, so there is nothing to compare.</p>}
-    <p className="model-design-help">Each line compares this design with the same design using the default for that one choice. Choices interact, so the lines need not add up.</p>
+    })}</ul> : <p className="model-design-help">This design uses the default attention, context, precision, focus, network shape, stages and response style, so there is nothing to compare.</p>}
+    <p className="model-design-help">Each line compares this design with the same design using the default for that one choice; a stage is compared with giving its share to broad training. Choices interact, so the lines need not add up.</p>
   </section>;
 }
 
@@ -226,6 +239,7 @@ export function TrainingRunProgressView({ game, runId, showBar = true }: { game:
     {showBar && <progress value={progress.progressBps} max={10000} aria-label="Training work completed" />}
     <dl className="model-design-costs">
       <div><dt>Training work</dt><dd>{formatUnits(progress.completedWork)} / {formatUnits(progress.requiredWork)} <span>CUw</span></dd></div>
+      {progress.trainingStage && <div><dt>Training stage</dt><dd>{progress.trainingStage.name} <span>· {progress.trainingStage.index + 1} of {progress.trainingStage.count}</span></dd></div>}
       <div><dt>Last week</dt><dd>{formatUnits(progress.lastWeekWork)} <span>CUw</span></dd></div>
       <div><dt>Next saved checkpoint</dt><dd>{progress.nextCheckpoint ? `${progress.nextCheckpoint.atBps / 100}%${progress.nextCheckpoint.weeks !== null ? ' · ' + weeks(progress.nextCheckpoint.weeks) : ''}` : 'None left'}</dd></div>
       <div><dt>Setup fee paid</dt><dd>{progress.setupFeeCents === null ? 'Not in recent ledger' : formatMoney(progress.setupFeeCents)}</dd></div>

@@ -3,7 +3,7 @@ import { CONTENT } from '../content/catalog';
 import { canonicalStateHash } from '../core/canonical';
 import { deserializeState, serializeState } from '../core/snapshot';
 import type { SnapshotResult } from '../core/snapshot';
-import { isModelWorkspaceData, modelWorkspaceDataForExport } from './model-workspace';
+import { isModelWorkspaceData, modelWorkspaceDataForExport, upgradeWorkspaceDesigns } from './model-workspace';
 import type { ModelWorkspaceData } from './model-workspace';
 
 export const MAX_PORTABLE_SAVE_BYTES = 3_000_000;
@@ -40,11 +40,12 @@ export function deserializePortableSave(text: string, content: GameContent = CON
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (parsed as { format?: unknown }).format !== 'frontier-lab-workspace')
       return deserializeState(text, content);
     const value = parsed as Record<string, unknown>;
-    if (Object.keys(value).sort().join() !== 'checksum,format,snapshot,version,workspace' || value.version !== 1 || !isModelWorkspaceData(value.workspace))
+    const workspace = upgradeWorkspaceDesigns(value.workspace);
+    if (Object.keys(value).sort().join() !== 'checksum,format,snapshot,version,workspace' || value.version !== 1 || !isModelWorkspaceData(workspace))
       return { ok: false, error: 'The portable planning workspace is invalid or unsupported.' };
     if (value.checksum !== canonicalStateHash({ snapshot: value.snapshot, workspace: value.workspace }))
       return { ok: false, error: 'The portable save checksum does not match.' };
     const result = deserializeState(JSON.stringify(value.snapshot), content);
-    return result.ok ? { ...result, workspace: modelWorkspaceDataForExport(value.workspace) } : result;
+    return result.ok ? { ...result, workspace: modelWorkspaceDataForExport(workspace) } : result;
   } catch { return { ok: false, error: 'This file is not a valid Frontier Lab save.' }; }
 }
