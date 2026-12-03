@@ -6,6 +6,12 @@ import type { CommandPayload } from '../contracts/types';
  * to repeat an already visible quote. */
 export function getStudioCommandReviewReason(payload: CommandPayload): string | undefined {
   switch (payload.kind) {
+    case 'start_training': {
+      const curriculum = payload.modelDesign?.curriculum;
+      if (curriculum && (curriculum.schedule !== 'even' || curriculum.stages.some(stage => stage.kind === 'reinforce' || stage.kind === 'compress')))
+        return 'Once training starts, the run keeps its stages, learning schedule and any teacher you chose.';
+      return undefined;
+    }
     case 'retire_product':
       return 'This empty offer will be retired permanently. Its invoice history stays available, and the portfolio slot becomes free.';
     case 'sell_rack_to_rival':
