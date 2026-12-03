@@ -1,0 +1,68 @@
+{
+  "preview": {
+    "capabilityRange": {
+      "minimum": {
+        "conversation": 3759,
+        "documents": 3300,
+        "coding": 2938,
+        "tools": 3290
+      },
+      "maximum": {
+        "conversation": 3759,
+        "documents": 3300,
+        "coding": 2938,
+        "tools": 3290
+      }
+    },
+    "workCUw": 24000000000,
+    "feeCents": 121000,
+    "memoryMU": 4590000000
+  },
+  "runIdentity": "custom-design-014a8a8f",
+  "completedWeek": 724,
+  "completed": {
+    "capabilityBps": {
+      "conversation": 3759,
+      "documents": 3300,
+      "coding": 2938,
+      "tools": 3290
+    },
+    "reliabilityBps": 9090,
+    "behavior": {
+      "confidentErrorBps": 1150,
+      "falseRefusalBps": 700
+    },
+    "advancedCapabilities": {
+      "reasoning": 0,
+      "longContext": 0,
+      "multimodal": 0
+    },
+    "residentMU": 1700000000,
+    "identityFingerprint": "bdebbe56",
+    "studioQuirk": null,
+    "metrics": {
+      "kind": "standard",
+      "servingCUwPer1000": 0.144,
+      "residentMU": 1700000000,
+      "sessionMemoryMU": 20000000,
+      "retentionBps": 495,
+      "verifiedCompletionBps": 1579,
+      "latencyBps": 8500,
+      "routingQualityBps": 10000,
+      "activeParameterMillions": 4000,
+      "stateCapacity": 0
+    },
+    "character": {
+      "alignment": 4411,
+      "robustness": 4824,
+      "corrigibility": 4438,
+      "autonomy": 1771,
+      "strategy": 1475,
+      "integrity": 4462,
+      "containment": 4433,
+      "goalStability": 4536,
+      "opacity": 5855
+    },
+    "workload": "638f0c62"
+  }
+}
