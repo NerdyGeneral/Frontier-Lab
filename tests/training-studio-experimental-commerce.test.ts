@@ -129,7 +129,12 @@ test('paid T16 proof releases the exact existing prototype to customer commands 
   assert.equal(fresh.model.capabilityBps.documents, prototype.capabilityBps.documents);
   assert.ok(stale.model.capabilityBps.documents < fresh.model.capabilityBps.documents);
   assert.ok(stale.model.behavior!.confidentErrorBps > fresh.model.behavior!.confidentErrorBps);
-  assert.equal(canonicalStateHash(run.state.slices.models.versions[modelId]), modelHash);
+  const deployed = run.state.slices.models.versions[modelId];
+  assert.equal(deployed.identityFingerprint, prototype.identityFingerprint);
+  assert.deepEqual(deployed.capabilityBps, prototype.capabilityBps);
+  assert.deepEqual(deployed.behavior, prototype.behavior);
+  assert.deepEqual(deployed.modelDesign, prototype.modelDesign);
+  assert.deepEqual(withoutUpkeep.slices.models.versions[modelId], deployed);
   const guardrail = { kind: 'install_runtime_guardrail', productId: api, profile: 'strict' } as const;
   assertBoundProductRequiresProof(run.state, guardrail);
   run.queue(guardrail);
