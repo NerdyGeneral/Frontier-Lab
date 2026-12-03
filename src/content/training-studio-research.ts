@@ -2,9 +2,9 @@ import type { ResearchDefinition } from '../contracts/types';
 
 const U = 1_000_000_000;
 
-/* Training studio research of stages 1 to 4 (docs/MODEL_AND_AI_DESIGN.md section 7, research table).
+/* Training studio research of stages 1 to 5 (docs/MODEL_AND_AI_DESIGN.md section 7, research table).
  * Research unlocks a choice in future paid designs; it never changes an existing model. */
-export const STUDIO_RESEARCH_IDS = ['T1', 'T6', 'T9', 'T10', 'T2', 'T3', 'T4', 'T15', 'T7', 'T8', 'T14'] as const;
+export const STUDIO_RESEARCH_IDS = ['T1', 'T6', 'T9', 'T10', 'T2', 'T3', 'T4', 'T15', 'T7', 'T8', 'T14', 'G1', 'G2', 'T11'] as const;
 /** Research that also needs a measured result on one of the company's own models (never cash alone). */
 export const STUDIO_RESEARCH_EVIDENCE: Readonly<Record<string, { suiteId: string; domain: 'longContext' | 'reasoning'; minimumBps: number; message: string }>> = {
   T2: { suiteId: 'advanced-capabilities-1', domain: 'longContext', minimumBps: 4000,
@@ -33,4 +33,10 @@ export const STUDIO_RESEARCH: ResearchDefinition[] = [
     description: 'Finish a run with a smaller model that needs less memory and costs less to serve. An evaluated teacher can help protect one skill.' },
   { id: 'T14', name: 'Efficient schedule', requires: ['D6', 'R12A'], feeCents: 1_000_000, role: 'ml', staffWeeks: 5, workCUw: 16 * U, implemented: true,
     description: 'Get 18% more training benefit from the same compute, with results that can vary 2 points more.' },
+  { id: 'G1', name: 'Constitutional training', requires: ['R5', 'R1A'], feeCents: 900_000, role: 'research', staffWeeks: 4, workCUw: 12 * U, implemented: true,
+    description: 'Give a model a charter of six weighted principles. An Align stage trains it, and reviewed behavior cases determine how strongly it takes hold.' },
+  { id: 'G2', name: 'Character audits', requires: ['R1A', 'R10A'], feeCents: 700_000, role: 'research', staffWeeks: 3, workCUw: 8 * U, implemented: true,
+    description: 'Run Character audits on models you have tested. Measured alignment and robustness can qualify a model for contract terms.' },
+  { id: 'T11', name: 'Interpretability probes', requires: ['G2', 'R10A'], feeCents: 700_000, role: 'research', staffWeeks: 4, workCUw: 12 * U, implemented: true,
+    description: 'Probe a tested model for hidden traits and narrow its character forecast range.' },
 ];
