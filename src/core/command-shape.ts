@@ -1,7 +1,6 @@
 import { productPortfolioShapeRejection, isProductWorkloadId, validProductName } from '../modules/product-workloads';
 import { assertCompanyProgressionCommand } from './company-progression-validation';
 import { assertStrategicVarietyCommand } from './strategic-variety-validation';
-import { DEVELOPMENT_PLAN_COMMANDS } from '../contracts/development-plans';
 import { assertDevelopmentPlanCommand } from './development-plan-validation';
 import { modelDesignShapeRejection } from '../modules/model-design';
 import { TRAINING_WORKSPACES } from '../content/model-designs';
@@ -20,17 +19,48 @@ import { assertWave27ApplianceCommand } from './wave27-appliance-validation';
 import { assertWave28FacilityCommand } from './wave28-facilities-validation';
 import { isFacilityRegion } from '../content/facility-regions';
 
-export const COMMAND_KINDS: readonly CommandPayload['kind'][] = ['take_emergency_loan', 'sell_rack_to_rival', 'license_research_to_rival', 'configure_product_offer', 'retire_product', 'start_research_experiment', 'set_product_strategy', 'select_chapter', ...DEVELOPMENT_PLAN_COMMANDS, 'start_model_research', 'set_model_research_paused', 'accept_systems_brief', 'accept_customer_brief', 'start_facility_specialization', 'set_facility_specialization_paused', 'start_chip_successor', 'start_release_canary', 'stop_release_canary', 'accept_private_appliance_order', 'start_synthetic_generation', 'start_synthetic_review', 'set_synthetic_job_paused', 'apply_studio_plan', 'set_consumer_sessions', 'set_batch_capacity', 'set_batch_job_placement', 'install_batch_scheduler', 'accept_batch_job', 'set_batch_job_paused', 'cancel_batch_job', 'sign_assurance_contract', 'requalify_assurance_contract', 'cancel_assurance_contract', 'install_runtime_guardrail', 'set_runtime_guardrail_enabled', 'start_feedback_study', 'cancel_feedback_study', 'start_feedback_review', 'set_feedback_review_paused', 'rename_company', 'allocate_compute', 'hire_staff', 'specialize_staff', 'specialize_team', 'dismiss_staff', 'assign_founder', 'set_staff_allocation', 'set_cloud_capacity', 'prepare_data', 'start_training', 'evaluate_model', 'set_job_paused', 'deploy_product', 'set_product_terms', 'set_product_paused', 'buy_data', 'curate_data', 'deduplicate_data', 'start_research', 'set_research_paused', 'order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'fund_facility_stage', 'set_facility_paused', 'set_product_features', 'upgrade_product', 'start_agent_job', 'set_agent_job_paused', 'review_agent_job', 'recover_agent_job', 'cancel_agent_job', 'install_retrieval', 'sign_business_contract', 'set_business_renewal', 'create_model_variant', 'install_product_efficiency', 'set_product_efficiency_enabled', 'start_system_rollout', 'configure_research_assistant', 'start_chip_design', 'start_chip_prototype', 'set_chip_project_paused', 'order_chip_batch', 'accept_hardware_order', 'install_fast_fabric', 'set_fabric_paused', 'start_facility_retrofit', 'set_facility_retrofit_paused', 'start_rack_relocation', 'set_rack_relocation_paused', 'start_release_rehearsal', 'set_release_rehearsal_paused', 'start_prepared_release', 'set_prepared_release_paused', 'discard_prepared_release', 'promote_prepared_release', 'start_release_rollback'];
+/** Every command kind, once. The type checker requires an entry for each kind of
+ * CommandPayload and refuses any other, and assertCommandShape's switch must handle each
+ * one, so a new kind cannot be half-registered here. COMMAND_KINDS is derived from it. */
+const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
+  take_emergency_loan: true, sell_rack_to_rival: true, license_research_to_rival: true, configure_product_offer: true,
+  retire_product: true, start_research_experiment: true, set_product_strategy: true, select_chapter: true, start_development_plan: true,
+  set_development_plan_paused: true, revise_development_plan: true, cancel_development_plan: true, start_model_research: true,
+  set_model_research_paused: true, accept_systems_brief: true, accept_customer_brief: true, start_facility_specialization: true,
+  set_facility_specialization_paused: true, start_chip_successor: true, start_release_canary: true, stop_release_canary: true,
+  accept_private_appliance_order: true, start_synthetic_generation: true, start_synthetic_review: true, set_synthetic_job_paused: true,
+  apply_studio_plan: true, set_consumer_sessions: true, set_batch_capacity: true, set_batch_job_placement: true, install_batch_scheduler: true,
+  accept_batch_job: true, set_batch_job_paused: true, cancel_batch_job: true, sign_assurance_contract: true, requalify_assurance_contract: true,
+  cancel_assurance_contract: true, install_runtime_guardrail: true, set_runtime_guardrail_enabled: true, start_feedback_study: true,
+  cancel_feedback_study: true, start_feedback_review: true, set_feedback_review_paused: true, rename_company: true, allocate_compute: true,
+  hire_staff: true, specialize_staff: true, specialize_team: true, dismiss_staff: true, assign_founder: true, set_staff_allocation: true,
+  set_cloud_capacity: true, prepare_data: true, start_training: true, evaluate_model: true, set_job_paused: true, deploy_product: true,
+  set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
+  set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
+  set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
+  review_agent_job: true, recover_agent_job: true, cancel_agent_job: true, install_retrieval: true, sign_business_contract: true,
+  set_business_renewal: true, create_model_variant: true, install_product_efficiency: true, set_product_efficiency_enabled: true,
+  start_system_rollout: true, configure_research_assistant: true, start_chip_design: true, start_chip_prototype: true, set_chip_project_paused: true,
+  order_chip_batch: true, accept_hardware_order: true, install_fast_fabric: true, set_fabric_paused: true, start_facility_retrofit: true,
+  set_facility_retrofit_paused: true, start_rack_relocation: true, set_rack_relocation_paused: true, start_release_rehearsal: true,
+  set_release_rehearsal_paused: true, start_prepared_release: true, set_prepared_release_paused: true, discard_prepared_release: true,
+  promote_prepared_release: true, start_release_rollback: true,
+};
+export const COMMAND_KINDS: readonly CommandPayload['kind'][] = Object.keys(COMMAND_KIND_TABLE) as CommandPayload['kind'][];
+/** A command kind with no shape check is refused; the type checker also flags it. */
+function unhandledCommand(payload: never): never {
+  throw new Error('Unknown command: ' + String((payload as { kind?: unknown } | null)?.kind) + '.');
+}
 export const STAFF_ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
 export function assertCommandShape(payload: CommandPayload): void {
   if (!payload || typeof payload !== 'object' || !COMMAND_KINDS.includes(payload.kind)) throw new Error('Unknown command.');
   const number = (v: unknown) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Command quantity must be a nonnegative safe integer.'); };
   const id = (v: unknown) => { if (typeof v !== 'string' || !v.trim() || v.length > 160 || ['__proto__', 'constructor', 'prototype'].includes(v)) throw new Error('Command identifier is invalid.'); };
-  if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(payload.kind)) { assertDevelopmentPlanCommand(payload); return; }
-  if (payload.kind === 'set_product_strategy' || payload.kind === 'select_chapter') { assertStrategicVarietyCommand(payload); return; }
-  if (payload.kind === 'start_research_experiment') { assertCompanyProgressionCommand(payload); return; }
-  if (payload.kind === 'configure_product_offer' || payload.kind === 'retire_product') { const error = productPortfolioShapeRejection(payload); if (error) throw new Error(error.message); return; }
   switch (payload.kind) {
+    case 'start_development_plan': case 'set_development_plan_paused': case 'revise_development_plan': case 'cancel_development_plan': assertDevelopmentPlanCommand(payload); break;
+    case 'set_product_strategy': case 'select_chapter': assertStrategicVarietyCommand(payload); break;
+    case 'start_research_experiment': assertCompanyProgressionCommand(payload); break;
+    case 'configure_product_offer': case 'retire_product': { const error = productPortfolioShapeRejection(payload); if (error) throw new Error(error.message); break; }
     case 'accept_systems_brief':
       id(payload.offerId); id(payload.modelId);
       if (!['kind,modelId,offerId', 'kind,modelId,offerId,terms'].includes(Object.keys(payload).sort().join())) throw new Error('Choose a systems offer and its delivery model.');
@@ -200,5 +230,6 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'license_research_to_rival': id(payload.projectId); break;
     case 'install_fast_fabric': id(payload.location); break;
     case 'set_fabric_paused': id(payload.fabricId); if (typeof payload.paused !== 'boolean') throw new Error('Fabric pause flag is invalid.'); break;
+    default: unhandledCommand(payload);
   }
 }

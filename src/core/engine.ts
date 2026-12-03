@@ -56,7 +56,12 @@ function checkModules(modules: readonly DomainModule[]): void {
   for (const m of modules) {
     if (!m.id || m.id.length > 80 || ids.has(m.id)) throw new EngineError('DUPLICATE_MODULE', 'Module IDs must be unique and at most 80 characters.'); ids.add(m.id);
     for (const slice of m.owns) { if (!slices.includes(slice) || owners.has(slice)) throw new EngineError('DUPLICATE_MODULE', `${slice} has an invalid or duplicate state owner.`); owners.set(slice, m.id); }
-    for (const kind of m.commandKinds ?? []) { if (commandOwners.has(kind)) throw new EngineError('DUPLICATE_MODULE', `${kind} already has a command owner.`); commandOwners.add(kind); }
+    for (const kind of m.commandKinds ?? []) {
+      if (commandOwners.has(kind)) throw new EngineError('DUPLICATE_MODULE', `${kind} already has a command owner.`);
+      // A kind with no shape check in COMMAND_KINDS could never be submitted; refuse the module.
+      if (!COMMAND_KINDS.includes(kind)) throw new EngineError('INVALID_COMMAND', `${kind} has no command shape check.`);
+      commandOwners.add(kind);
+    }
     if (m.grantResources && !m.owns.includes('company') && !m.owns.includes('compute')) throw new EngineError('FOREIGN_SLICE_WRITE', 'Only company and compute owners may provide resource grants.');
   }
 }
