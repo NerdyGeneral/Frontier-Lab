@@ -11,14 +11,19 @@ import { RIVAL_FINANCE_RULES } from '../content/rival-parity';
 import { careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
+import { getActiveModelResearch } from './model-research';
 import { createResearchModule, getResearchView } from './research';
 import { createProductsModule, productDemand, taskScore } from './products';
 import { createComputeModule } from './compute';
 import { marketOpportunityAnnouncement } from './market-opportunities';
+import { policyHoldoutReport } from './policy-holdouts';
 import { rivalCampaignPriceTarget, rivalTacticFor } from './rival-tactics';
 import { requestMeter } from './product-models';
 import { createCompanyModule } from './company';
-import { RIVAL_SYSTEMS_RULES, proposeRivalSystemsStep, rivalSystemModelFits, rivalSystemsFocus } from './rival-systems';
+import { prototypeReleaseRejection } from './experimental-models';
+import { proposeRivalCharacterStep, proposeRivalNorthlineStep, rivalCharacterReady } from './rival-character';
+import { atlasExperimentPolicy, proposeRivalExperimentStep, swiftExperimentPolicy } from './rival-experiments';
+import { RIVAL_SYSTEMS_RULES, isRivalBackboneTestbed, proposeRivalSystemsStep, rivalSystemModelFits, rivalSystemsFocus } from './rival-systems';
 
 /** An observed-state policy proposes normal commands; the engine validates/quotes/applies them. */
 export function planRivals(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
@@ -252,7 +257,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     rival.nextPlanWeek = ctx.week + Math.min(2, rival.interval);
     let action: CommandPayload | undefined, activity = '';
     const propose = (payload: CommandPayload, label: string, speculative = false): boolean => {
-      if (action || speculative && (campaign.status !== 'pursuing' || financial.budget < financial.base * 2)) return false;
+      if (action || speculative && (campaign.status === 'protecting-cash' || financial.budget < financial.base * 2)) return false;
       const owner = owners.find(module => module.commandKinds?.includes(payload.kind));
       if (!owner?.validateCommand || !owner.quoteCommand) return false;
       const command = { id: `rival-preview-${company.id}-${ctx.week}`, companyId: company.id, issuedForWeek: ctx.week + 1, payload };
@@ -272,11 +277,13 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     const pressure = offers.filter(product => product.status === 'active').reduce((sum, product) => {
       const demand = productDemand(state, product, ctx.content, ctx.week + 1); return sum + demand.paidWork + demand.trialWork;
     }, 0);
-    const researching = Object.values(state.slices.research.projects).some(project => project.companyId === company.id && project.status !== 'complete');
+    const trials = Object.values(state.slices.research.trials).filter(trial => trial.companyId === company.id && trial.status !== 'complete');
+    const researching = trials.length > 0 || !!getActiveModelResearch(state, company.id)
+      || Object.values(state.slices.research.projects).some(project => project.companyId === company.id && project.status !== 'complete');
     const developing = Object.values(state.slices.models.trainingRuns).some(run => run.companyId === company.id && run.status !== 'complete')
       || Object.values(state.slices.models.evaluationRuns).some(run => run.companyId === company.id && run.status !== 'complete')
       || !!campaign.tactics && Object.values(state.slices.models.applicationRuns ?? {}).some(run => run.companyId === company.id && run.status !== 'complete')
-      || !!campaign.systems && Object.values(state.slices.data.preparationJobs).some(job => job.companyId === company.id && job.status !== 'complete');
+      || (!!campaign.systems || rival.style === 'frontier') && Object.values(state.slices.data.preparationJobs).some(job => job.companyId === company.id && job.status !== 'complete');
     const unfinished = researching || developing;
     // A systems ambition does not by itself justify paying for a training cluster.
     // Grow the engineering floor once ordinary commands have actually funded work;
@@ -325,6 +332,8 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       if (target < fleet.cloudCU && allocated > target + fleet.ownedCU) propose({ kind: 'allocate_compute', serving: Math.min(fleet.allocation.serving, desiredServing), development: RESOURCE_SCALE, research: RESOURCE_SCALE }, 'Reduced idle allocations before releasing cloud capacity.');
       else if (target < fleet.cloudCU) propose({ kind: 'set_cloud_capacity', cu: target }, 'Released idle cloud capacity to reduce ongoing costs.');
     }
+    if (!action && live && campaign.kind === 'enterprise-service' && campaign.status !== 'protecting-cash')
+      proposeRivalNorthlineStep(state, rival, productDemand(state, live, ctx.content, ctx.week).model, ctx.content, propose);
     if (!action && campaign.status === 'pursuing' && live) {
       const demand = productDemand(state, live, ctx.content, ctx.week), usage = state.slices.products.lastUsage[live.id];
       if (campaign.kind === 'value-expansion') {
@@ -335,12 +344,6 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
           if (usage?.paidAccounts && price < demand.contract.weeklyPriceCents && usage.billedCents * price >= servingCost * 1.25 * demand.contract.weeklyPriceCents
             && propose({ kind: 'set_product_terms', productId: live.id, priceCents: price, allowance: demand.contract.allowance }, 'Advanced its announced lower-bill target while protecting serving contribution.')) rival.lastPriceWeek = ctx.week;
         }
-      } else if (campaign.kind === 'enterprise-service') {
-        const customer = BUSINESS_BY_ID['northline-operations'], contract = state.slices.products.commercialContracts['business:' + customer.id];
-        if (contract?.companyId === company.id && ['building', 'ready', 'active'].includes(contract.status) && !contract.autoRenew)
-          propose({ kind: 'set_business_renewal', contractId: contract.id, renew: true }, `Offered to renew with ${customer.name}, subject to delivered service.`);
-        if (!action && ctx.week >= 36 && (!contract || contract.endedWeek !== null && ctx.week >= contract.endedWeek + COMMERCE_RULES.reofferDelayWeeks))
-          propose({ kind: 'sign_business_contract', customerId: customer.id, contractKind: 'customer-hosted', modelId: demand.model.id }, `Pursuing a paid, qualified license with ${customer.name}.`, true);
       }
       if (!action && campaign.tactics?.focus === 'reach' && campaign.kind !== 'value-expansion') {
         if (live.strategy?.audience !== 'broad') propose({ kind: 'set_product_strategy', productId: live.id, audience: 'broad', routingPolicy: 'balanced' }, 'Opened its existing service to a broader audience without adding free customers.');
@@ -356,26 +359,42 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     }
     if (!action && unfinished) {
       const servingMemory = offers.filter(product => product.status === 'active').reduce((sum, product) => sum + productDemand(state, product, ctx.content, ctx.week + 1).memory, 0);
-      const trainingMemory = Math.max(0, ...Object.values(state.slices.models.trainingRuns).filter(run => run.companyId === company.id && run.status === 'running').map(run => run.requiredMemory));
-      if (servingMemory + trainingMemory > fleet.memoryMU && fleet.cloudCU < ctx.content.firstSale.maxCloudCU)
+      const workMemory = Math.max(0, ...Object.values(state.slices.models.trainingRuns).filter(run => run.companyId === company.id && run.status === 'running').map(run => run.requiredMemory),
+        ...trials.filter(trial => trial.status === 'running' && trial.completedWork < trial.requiredWork).map(trial => trial.memoryMU));
+      if (servingMemory + workMemory > fleet.memoryMU && fleet.cloudCU < ctx.content.firstSale.maxCloudCU)
         propose({ kind: 'set_cloud_capacity', cu: Math.min(ctx.content.firstSale.maxCloudCU, fleet.cloudCU + 4 * RESOURCE_SCALE) }, 'Funded memory headroom so paid model work can continue alongside service.');
-      if (!action) activity = 'Continuing funded research, training or evaluation before the next campaign step.';
+      if (!action) activity = trials.length ? 'Continuing its paid technology trial before taking another experimental step.'
+        : 'Continuing funded research, training or evaluation before the next campaign step.';
     }
+    if (!action && !unfinished && live && campaign.status !== 'protecting-cash') {
+      if (rival.style === 'efficient') proposeRivalExperimentStep(state, rival, live, ctx.content, financial, propose, swiftExperimentPolicy(state, company.id));
+      if (rival.style === 'frontier' || rival.style === 'enterprise' && Object.values(state.slices.research.experiments).some(experiment =>
+        experiment.companyId !== company.id && experiment.researchId === 'T5' && experiment.provenWeek !== null && experiment.provenWeek <= state.week))
+        proposeRivalExperimentStep(state, rival, live, ctx.content, financial, propose, atlasExperimentPolicy());
+    }
+    if (!action && !unfinished && campaign.status === 'completed' && live && campaign.systems)
+      proposeRivalSystemsStep(state, rival, live, ctx.content, propose);
     if (!action && !unfinished && campaign.status === 'pursuing' && live) {
       if (campaign.systems) proposeRivalSystemsStep(state, rival, live, ctx.content, propose);
       const demand = productDemand(state, live, ctx.content, ctx.week), domain = live.kind === 'developer-api' ? 'coding' : live.kind === 'business-docs' ? 'documents' : 'conversation';
-      const models = Object.values(state.slices.models.versions).filter(model => model.companyId === company.id);
+      const models = Object.values(state.slices.models.versions).filter(model => model.companyId === company.id && !isRivalBackboneTestbed(model));
       const candidate = models.find(model => !model.evaluationReportId && (model.trainingRunId && state.slices.models.trainingRuns[model.trainingRunId]?.outputModelId === model.id
         && state.slices.models.trainingRuns[model.trainingRunId]?.status === 'complete' || campaign.tactics && model.runtimeVariant
         && state.slices.models.applicationRuns[model.runtimeVariant.applicationId]?.outputModelId === model.id
         && state.slices.models.applicationRuns[model.runtimeVariant.applicationId]?.status === 'complete'));
       if (candidate) propose({ kind: 'evaluate_model', modelId: candidate.id, suiteId: 'expanded-capabilities-1' }, 'Independently testing its finished candidate before a public release.');
-      const better = models.filter(model => model.id !== demand.model.id && model.evaluationReportId && (campaign.tactics?.focus === 'efficiency' && efficientModelImprovement(model, demand.model, domain)
+      const better = models.filter(model => model.id !== demand.model.id && model.evaluationReportId && !prototypeReleaseRejection(state, model.id)
+        && policyHoldoutReport(state, model.id)?.policy?.qualified !== false
+        && (campaign.tactics?.focus === 'efficiency' && efficientModelImprovement(model, demand.model, domain)
         || (campaign.tactics?.focus !== 'efficiency' || requestMeter(model, { ...DEFAULT_FEATURES }).work <= requestMeter(demand.model, { ...DEFAULT_FEATURES }).work)
         && model.reliabilityBps >= demand.model.reliabilityBps && model.capabilityBps[domain] >= demand.model.capabilityBps[domain] && (model.reliabilityBps > demand.model.reliabilityBps
           || model.capabilityBps[domain] > demand.model.capabilityBps[domain] || (model.behavior?.confidentErrorBps ?? 1000) < (demand.model.behavior?.confidentErrorBps ?? 1000))))
         .sort((left, right) => right.capabilityBps[domain] - left.capabilityBps[domain] || right.reliabilityBps - left.reliabilityBps || left.id.localeCompare(right.id))[0];
-      if (!action && better) propose({ kind: 'upgrade_product', productId: live.id, modelId: better.id }, 'Releasing its independently tested model improvement.');
+      if (!action && better) {
+        proposeRivalCharacterStep(state, rival, better, ctx.content, propose);
+        if (rivalCharacterReady(state, rival, better))
+          propose({ kind: 'upgrade_product', productId: live.id, modelId: better.id }, 'Releasing its independently tested model improvement.');
+      }
       if (!action && campaign.tactics?.focus === 'efficiency' && !demand.model.runtimeVariant)
         propose({ kind: 'create_model_variant', modelId: demand.model.id, variant: 'compression' }, 'Funding a compressed deployment candidate; its task tradeoff will need a separate paid evaluation.', true);
       if (!action) {

@@ -61,6 +61,9 @@ export const CONTEXT_COST_KEYS = ['computeIntensityBps', 'workspaceMemoryBps', '
 /** The window each tier had before the studio: the value older saves are filled with. */
 export const LEGACY_CONTEXT_K: Readonly<Record<ContextTier, number>> = { standard: 32, extended: 128, ultra: 512 };
 
+/** Coding pays the full attention compute cost. State-space's savings still apply to other skills. */
+export const STATE_SPACE_CODING_FIT = { backbone: 'state-space', reference: 'transformer', runVersion: 2 } as const;
+
 /** The neutral architecture: every older design is this, with the context of its saved tier. */
 export const DEFAULT_STUDIO_ARCHITECTURE: StudioArchitectureSpec = { version: 1, backbone: 'transformer', attentionShareBps: 10000, layers: 24, heads: 16, contextK: 32,
   retrievalNative: false, transferFromModelId: null };
@@ -105,7 +108,7 @@ export const BACKBONES: readonly BackboneDefinition[] = [
       skillBps: { longContext: 10500, documents: 8800, coding: 9200, tools: 9500, multimodal: 6000 } },
     confidentErrorBps: 11500, contextCostScaleBps: 10000, usesAttention: false, allowsExperts: false, weeklyTrainingCapCUw: null, stateSessionMemoryBps: 7500,
     identity: { goodFor: 'Long context (+5%) and cheap work: 22% less training compute, 28% less serving, 15% faster answers.',
-      costs: 'Documents −12%, coding −8%, tools −5%, images −40%; 15% more confident errors; setup fee +10%.',
+      costs: 'Documents −12%, coding −8%, tools −5%, images −40%; 15% more confident errors; setup fee +10%. Coding uses the full training compute rate.',
       cannot: 'Use attention options, change attention heads or carry an expert network.', onlyIt: 'A 1M-token window at half the usual cost.',
       suits: 'Long-context analysis, continuity casework, high-volume chat.' } },
   { id: 'recurrent', name: 'Recurrent', researchId: 'T3', experimental: false,

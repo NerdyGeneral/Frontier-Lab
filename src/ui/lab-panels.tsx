@@ -3,7 +3,7 @@
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import type { TrainingWorkspace } from '../contracts/wave2-lab';
 import { DESIGN_RECIPES, TRAINING_WORKSPACES } from '../content/model-designs';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CapabilityDomain, CommandPayload, DataPacket, EvaluationSuiteId, GameState, TrainingProfile } from '../contracts/types';
 import { SCORE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
@@ -51,6 +51,7 @@ import { getTrainingDevelopment } from '../modules/model-development';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import { CUSTOM_MODEL_RECIPES } from '../contracts/model-design';
 import { getModelDesignForBase } from '../modules/model-design';
+import { withCurrentStudioTrainingDesign } from '../modules/studio-architecture';
 import { ModelDesigner, ModelDesignForecast } from './model-designer';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { applyModelDesignResearch, inheritModelDesignDraft } from './model-design-draft';
@@ -191,7 +192,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const checkpointsApply = recipe.kind !== 'synthetic';
   const latestBase = latestTrainingBase(game, versions);
   const base = baseId === null ? latestBase : versions.find(model => model.id === baseId);
-  const modelDesign = designDraft ?? getModelDesignForBase(base ?? CONTENT.seedModel);
+  const modelDesign = useMemo(() => withCurrentStudioTrainingDesign(designDraft ?? getModelDesignForBase(base ?? CONTENT.seedModel)), [designDraft, base]);
   const foundationMode = customMode ? modelDesign.mode === 'foundation' : recipe.kind === 'foundation';
   const chooseBase = (id: string) => {
     setBaseId(id);

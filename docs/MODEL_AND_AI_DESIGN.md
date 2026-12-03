@@ -2127,6 +2127,36 @@ the new backbone with independent checking and a Truth and verification charter.
   admitted terms. The release check replayed actual alpha.8 contracts, an in-flight probe and multiple
   training runs against results recorded by alpha.8 itself.
 
+### 17.7 Stage 7 as built
+
+- **Rival research.** Atlas pays for a compact checked-reasoning testbed and an Advanced
+  capabilities report when it needs the evidence to start T5. The frontier-scale generalist stays
+  behind its normal architecture, staff, capacity and budget gates. Swift pursues T16. Harbor can
+  pursue T5 after a different company’s proof becomes public. Each company protects its operating
+  reserve and pays for its own research, prototype, exact-model evaluation and Controlled trial.
+  The cooldown is measured from the start of the previous paid experimental project. Public
+  improvements can select proven candidates once the usual commercial rules admit them.
+- **Rival designs and releases.** Swift prefers High-volume chat or Edge model with their
+  compression stages. Harbor prefers Enterprise documents and can use already audited and probed
+  models to earn the Northline conduct premium. Atlas prefers the Balanced Frontier generalist.
+  A company can still fund the smaller operating designs needed to establish service while it works
+  towards a more advanced template. Swift or Harbor can pay for a compact long-context testbed and
+  its Advanced report to unlock T2. Ordinary research, evidence, licensing, policy and compute
+  gates apply to these plans.
+- **Coding balance.** New State-space training uses the full compute-fit rate for coding. The
+  existing training discount still applies to other skills. In a controlled 900 CUw Coding partner
+  comparison with matching attention and heads, Transformer leads 82.53 to 76.02. The twelve-build
+  comparison uses the live training planner and full reviewed evidence. Enterprise documents ties
+  for the lowest session memory and leads document skill among builds that meet Aster’s conduct
+  and service thresholds.
+- **Saved records.** Alpha.10 adds a run rules version for new State-space plans. Historical
+  plans, including queued orders, keep the previous calculation. Save verification compares
+  frozen results, evidence and signed terms from released builds. The preservation replay isolates
+  fresh rival decisions so it can compare existing work and financial results exactly.
+
+The author elected to skip stages 8 and 9 on 3 December 2026. The next implementation is the
+[Expansion 1.1 slot framework](expansion/release-1.1/SPEC.md).
+
 ---
 
 ## 18. Decisions for the author

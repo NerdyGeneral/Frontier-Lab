@@ -10,7 +10,8 @@ import { developmentFeeSpent, developmentPreviewState, developmentQuote, develop
 import { developmentObjectiveChallenge } from '../contracts/development-objectives';
 import { DEVELOPMENT_ACTIVE_LIMIT } from '../contracts/development-plans';
 import { DevelopmentProjectResult } from './development-project-result';
-import { getModelDesignForBase, getModelDesignForecast, getAISystemForecastModel } from '../modules/model-design';
+import { getModelDesignForBase, getModelDesignForecast, getAISystemForecastModel, withCurrentStudioTrainingOrder } from '../modules/model-design';
+import { withCurrentStudioTrainingDesign } from '../modules/studio-architecture';
 import { packetOwnedBy } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
 import { formatMoney } from '../core/math';
@@ -209,15 +210,20 @@ export function DevelopmentPlansPanel(props: Props) {
     if (workspace?.ready && restoredDraftEpoch === workspace.epoch) workspace.setDraft('delegated', JSON.parse(savedDraftText) as DelegatedTrainingDraft);
   }, [savedDraftText, workspace?.ready, workspace?.epoch, workspace?.setDraft, restoredDraftEpoch]);
   const active = unfinishedDevelopmentPlans(game);
-  const objective = pinDevelopmentGoal(game, workspace?.developmentGoal);
+  const developmentGoal = workspace?.developmentGoal;
+  const objective = useMemo(() => pinDevelopmentGoal(game, developmentGoal), [game, developmentGoal]);
   const objectiveChallenge = developmentObjectiveChallenge(objective);
   useEffect(() => { if (objectiveChallenge && !isCapabilitySuite(suiteId)) setSuiteId('basic-conversation-1'); }, [objectiveChallenge, suiteId]);
   const feeBudgetCents = parseFixed(budget, 2), cashReserveCents = parseFixed(reserve, 2), weeks = Number(duration);
-  const training = importedTraining ?? buildDevelopmentTrainingOrder({ base, packetIds: selected, method, profile, design, teacherModelId: teacherId, teacherDomain });
-  const spec: DevelopmentPlanSpec | null = training && feeBudgetCents !== null && cashReserveCents !== null && Number.isSafeInteger(weeks)
-    ? { name, training, suiteId, feeBudgetCents, cashReserveCents, deadlineWeek: game.week + weeks, ...(objective ? { objective } : {}), ...({ leadStaffId, capacityShareBps }) } : null;
-  const preview = useMemo(() => { try { return spec ? developmentQuote(game, spec, CONTENT) : null; } catch { return null; } }, [active, game, spec]);
-  const prepared = useMemo(() => method === 'custom' && spec ? developmentPreviewState(game, spec) : game, [active, method, game, spec]);
+  const currentDesign = useMemo(() => withCurrentStudioTrainingDesign(design), [design]);
+  const training = useMemo(() => importedTraining ? withCurrentStudioTrainingOrder(importedTraining)
+    : buildDevelopmentTrainingOrder({ base, packetIds: selected, method, profile, design: currentDesign, teacherModelId: teacherId, teacherDomain }),
+  [importedTraining, base, selected, method, profile, currentDesign, teacherId, teacherDomain]);
+  const spec = useMemo<DevelopmentPlanSpec | null>(() => training && feeBudgetCents !== null && cashReserveCents !== null && Number.isSafeInteger(weeks)
+    ? { name, training, suiteId, feeBudgetCents, cashReserveCents, deadlineWeek: game.week + weeks, ...(objective ? { objective } : {}), leadStaffId, capacityShareBps } : null,
+  [name, training, suiteId, feeBudgetCents, cashReserveCents, game.week, weeks, objective, leadStaffId, capacityShareBps]);
+  const preview = useMemo(() => { try { return spec ? developmentQuote(game, spec, CONTENT) : null; } catch { return null; } }, [game, spec]);
+  const prepared = useMemo(() => method === 'custom' && spec ? developmentPreviewState(game, spec) : game, [method, game, spec]);
   const feasibility = useMemo(() => { try { return spec ? developmentFeasibility(game, spec, CONTENT) : null; } catch { return null; } }, [game, spec]);
   const delegatedForecast = training?.modelDesign && preview ? getAISystemForecastModel(training.modelDesign,
     getModelDesignForecast(prepared, owner, training.baseModelId, training.packetIds ?? [training.packetId], training.modelDesign),
@@ -268,7 +274,7 @@ export function DevelopmentPlansPanel(props: Props) {
           <a href="#data">Browse all datasets and skill coverage</a>
         </> },
         { id: 'design', label: 'Design', content: importedTraining ? importedSummary : method === 'custom' && base
-          ? <ModelDesigner game={prepared} baseModelId={base.id} packetIds={selected} value={design} onChange={setDesign} canAct={canAct} showForecast={false} />
+          ? <ModelDesigner game={prepared} baseModelId={base.id} packetIds={selected} value={currentDesign} onChange={setDesign} canAct={canAct} showForecast={false} />
           : <div className="development-guided-design"><h3>{recipe?.name || 'Choose a training method'}</h3><p>{recipe?.description}</p><p className="small-note">The selected method uses the starting model and sources in this project. Setup holds its training approach; Forecast shows the expected resources and target.</p>{editCurrentTraining && <button type="button" onClick={editCurrentTraining}>Edit training in the workbench</button>}</div> },
         { id: 'limits', label: 'Limits & test', content: <>
           <div className="form-grid"><label>Final evaluation<select value={suiteId} disabled={!canAct} onChange={e => setSuiteId(e.target.value as EvaluationSuiteId)}>{EVALUATION_SUITES.filter(s => ['basic-conversation-1', 'expanded-capabilities-1', 'advanced-capabilities-1', 'behavior-cases-1'].includes(s.id)).map(s => <option key={s.id} value={s.id} disabled={!!objectiveChallenge && !isCapabilitySuite(s.id) || !!s.requiredResearch && !hasResearch(game, owner, s.requiredResearch)}>{s.name}{objectiveChallenge && !isCapabilitySuite(s.id) ? ' · separate diagnostic after the project' : ''}{s.requiredResearch && !hasResearch(game, owner, s.requiredResearch) ? ' · requires ' + (CONTENT.research.find(node => node.id === s.requiredResearch)?.name ?? s.requiredResearch) : ''}</option>)}</select></label><label>Finish within (weeks)<input type="number" min="3" max="520" value={duration} disabled={!canAct} onChange={e => setDuration(e.target.value)} /></label><label>Project-fee budget ($)<input inputMode="decimal" value={budget} disabled={!canAct} onChange={e => setBudget(e.target.value)} /></label><label>Keep cash reserve ($)<input inputMode="decimal" value={reserve} disabled={!canAct} onChange={e => setReserve(e.target.value)} /></label></div>

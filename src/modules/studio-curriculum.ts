@@ -24,7 +24,7 @@ const RUN_KEYS = 'branch,checkpoints,overTraining,priority,profile,version,works
 /** Shape of the run choices (Run layer). */
 export function studioRunProblem(run: unknown, mode: ModelDesignSpec['mode']): string | undefined {
   const r = run as StudioRunSpec;
-  if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join() !== RUN_KEYS || r.version !== 1 || !CHECKPOINT_SCHEDULES.some(item => item.id === r.checkpoints))
+  if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join() !== RUN_KEYS || (r.version !== 1 && r.version !== 2) || !CHECKPOINT_SCHEDULES.some(item => item.id === r.checkpoints))
     return 'Choose when the run saves checkpoints.';
   if (!RUN_PROFILES.some(item => item.id === r.profile)) return 'Choose a stable, balanced or ambitious risk profile.';
   if (!RUN_WORKSPACES.some(item => item.id === r.workspace)) return 'Choose a standard, recompute or large-batch training workspace.';

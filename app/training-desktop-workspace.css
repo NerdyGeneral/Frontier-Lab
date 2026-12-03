@@ -148,6 +148,28 @@
   #lab-projects.training-desktop-workspace .training-forecast-context { display: none; }
 }
 
+@media (min-width: 1180px) {
+  .studio-mode .studio-content .development-desktop-workspace .development-forecast { background: none; }
+  .studio-mode .studio-content .development-desktop-workspace .development-forecast .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .studio-mode .studio-content .development-desktop-workspace :is(.development-forecast, .development-feasibility) .metrics { gap: 12px; margin: 0; }
+  .studio-mode .studio-content .development-desktop-workspace :is(.development-forecast, .development-feasibility) .metric {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--fl-line);
+    border-radius: 9px;
+    background: var(--fl-raised);
+  }
+  .studio-mode .studio-content .development-desktop-workspace :is(.development-forecast, .development-feasibility) .metric dd {
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 650;
+  }
+}
+
 /* Starting model, approach and the actual editor share one Training view. */
 #lab-projects.training-consolidated-workspace .training-context-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, .8fr); gap: 12px; margin: 0 0 8px; }
 #lab-projects.training-consolidated-workspace :is(.training-context-model, .training-context-approach) { display: grid; gap: 4px; min-width: 0; font-size: 14px; line-height: 1.3; }

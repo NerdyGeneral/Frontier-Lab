@@ -16,7 +16,7 @@ import { continuedScore, expectedTrainingOutcome, getTrainingPreview } from '../
 import { effectiveBudget, parentLossBps, stageBehaviorBps, stageLearnWeight, stageStrength, studioBehaviorOutcome, studioCheckpoints } from '../src/modules/studio-curriculum';
 import { branchFee, branchFeeShareBps, rushRejection, studioProfileDraw } from '../src/modules/studio-run';
 import { getDesignChoiceContributions, getTrainingCurve } from '../src/modules/training-insights';
-import { withCaution } from '../src/modules/studio-architecture';
+import { withCaution, withCurrentStudioTrainingDesign } from '../src/modules/studio-architecture';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
 
@@ -328,8 +328,10 @@ test('branching: a checkpoint branch pays the remaining share of its fee, keeps 
 
 test('rival and template designs carry valid run defaults; design choices list the run rows', () => {
   for (const template of STUDIO_TEMPLATES) {
-    assert.deepEqual({ ...template.design.run, checkpoints: 'midpoint' }, { ...DEFAULT_STUDIO_RUN }, template.name);
-    assert.equal(modelDesignShapeRejection({ ...template.design, name: template.name, mode: 'foundation' }), undefined, template.name);
+    const spec = { ...template.design, name: template.name, mode: 'foundation' as const };
+    const current = withCurrentStudioTrainingDesign({ ...spec, run: { ...DEFAULT_STUDIO_RUN } });
+    assert.deepEqual({ ...spec.run, checkpoints: 'midpoint' }, current.run, template.name);
+    assert.equal(modelDesignShapeRejection(spec), undefined, template.name);
   }
   const enterprise = STUDIO_TEMPLATES.find(item => item.id === 'enterprise')!;
   assert.deepEqual([enterprise.design.architecture.backbone, enterprise.design.family, enterprise.design.parameterMillions, enterprise.design.architecture.contextK, enterprise.design.character.cautionBps, enterprise.design.computeBudgetCUw],
