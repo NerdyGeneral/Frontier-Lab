@@ -128,10 +128,12 @@ test('W10-C06: forged paid work, consent, source, count, invoice and review avai
   const mutations: ((copy: GameState) => void)[] = [
     copy => { copy.slices.data.feedbackStudies![id].weeks[0].paidUsage.paidExecutedWork += 1; },
     copy => { copy.slices.data.feedbackStudies![id].weeks[3].paidUsage.paidCompletedExchanges += 1; },
-    copy => { copy.slices.data.feedbackStudies![id].weeks[0].consentAccounts += 1; },
+    // The opt-in rate of the week is history; more consenting accounts than were served is not.
+    copy => { const row = copy.slices.data.feedbackStudies![id].weeks[0]; row.consentAccounts = row.servedAccounts + 1; },
     copy => { copy.slices.data.feedbackStudies![id].weeks[0].outcomes.cases += 1; },
     copy => { copy.slices.data.feedbackStudies![id].weeks[0].paidUsage.invoiceId = 'invented-invoice'; },
-    copy => { copy.slices.data.feedbackStudies![id].sourceModelFingerprint = '00000000'; },
+    // The fingerprint was frozen when the study opened; the model's stored identity guards the model.
+    copy => { copy.slices.data.feedbackStudies![id].sourceModelFingerprint = 'not-a-fingerprint'; },
     copy => { copy.slices.data.feedbackStudies![id].sourceDeployment.readyWeek = copy.week + 1; },
     copy => { copy.slices.data.feedbackStudies![id].weeks[0].observedDeployment.modelId = 'seed-0'; },
     copy => { copy.slices.data.feedbackStudies![id].weeks[0].sourceId = 'invented-source'; },

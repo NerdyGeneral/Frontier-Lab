@@ -1,11 +1,17 @@
-import { CHIP_RULES } from '../content/wave4-hardware';
 import { FEEDBACK_REVIEW_RULES as RULES } from '../content/wave10-feedback-review';
-import type { CommandPayload, GameContent, GameState } from '../contracts/types';
+import type { CommandPayload, DataPacket, GameContent, GameState } from '../contracts/types';
+import type { FeedbackStudy } from '../contracts/wave10-feedback';
 import type { FeedbackReview, FeedbackReviewWorkReceipt } from '../contracts/wave10-feedback-review';
 import { feedbackStudyFingerprint } from '../modules/feedback';
-import { feedbackDataPacket, feedbackReviewReceiptKey, feedbackReviewTerms, feedbackReviewWorkId } from '../modules/feedback-review';
+import { feedbackDataPacket, feedbackReviewReceiptKey, feedbackReviewWorkId } from '../modules/feedback-review';
+import { assertWorkReceiptBounds } from '../modules/facility-tariffs';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+
+/** Review protocols this build can read. A new protocol is added here; an old one is never removed. */
+export const SUPPORTED_FEEDBACK_REVIEW_PROTOCOLS: readonly string[] = [RULES.protocol];
+/** Save-size limits, not balance: the live rules (16 reviews, 40 receipt buckets) are enforced in play. */
+export const FEEDBACK_REVIEW_HARD_LIMITS = { reviews: 256, receiptBuckets: 1000 } as const;
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
@@ -24,7 +30,7 @@ export function assertFeedbackReviewCommand(payload: CommandPayload): void {
   }
 }
 
-function assertReceipt(receipt: FeedbackReviewWorkReceipt, key: string, review: FeedbackReview, state: GameState, content: GameContent): void {
+function assertReceipt(receipt: FeedbackReviewWorkReceipt, key: string, review: FeedbackReview, state: GameState): void {
   record(receipt, 'Feedback hardware receipt'); check(!Object.hasOwn(receipt, 'facilityTariff'), 'General feedback review work cannot claim an inference facility discount.'); identifier(receipt.hardwareId, 'Feedback hardware');
   check(['cloud', 'owned'].includes(receipt.ownership) && feedbackReviewReceiptKey(receipt) === key, 'Feedback hardware receipt identity changed.');
   for (const value of [receipt.multiplierBps, receipt.rateCentsPerCUw, receipt.physicalCUw, receipt.effectiveCUw, receipt.conversionRemainder,
@@ -32,27 +38,17 @@ function assertReceipt(receipt: FeedbackReviewWorkReceipt, key: string, review: 
   check(receipt.physicalCUw > 0 && receipt.effectiveCUw > 0 && receipt.grants > 0 && receipt.firstWeek >= review.startedWeek
     && receipt.lastWeek >= receipt.firstWeek && receipt.lastWeek <= state.week && receipt.grants <= receipt.lastWeek - receipt.firstWeek + 1,
   'Feedback GPU work violates its elapsed grant history.');
-  if (receipt.ownership === 'cloud') {
-    check(receipt.hardwareId === 'general' && receipt.multiplierBps === 10000 && receipt.rateCentsPerCUw === content.opening.rentCentsPerCUWeek,
-      'Feedback cloud conversion or reservation tariff changed.');
-  } else {
-    const hardware = content.hardware.find(item => item.id === receipt.hardwareId);
-    check(hardware, 'Feedback data processing requires authored general-purpose hardware.');
-    const base = Math.round(hardware!.trainingMultiplier * 10000);
-    check([base, mulDiv(base, content.infrastructure.crossRackTrainingBps, 10000), mulDiv(base, CHIP_RULES.fabricCrossRackBps, 10000)].includes(receipt.multiplierBps)
-      && receipt.rateCentsPerCUw === hardware!.variableCentsPerCUw, 'Feedback owned GPU conversion or variable tariff is not authored.');
-  }
-  check(BigInt(receipt.physicalCUw) * BigInt(receipt.multiplierBps) === BigInt(receipt.effectiveCUw) * BigInt(10000) + BigInt(receipt.conversionRemainder)
-    && BigInt(receipt.conversionRemainder) < BigInt(Math.max(receipt.multiplierBps, 10000)) * BigInt(receipt.grants),
-  'Feedback useful work does not reconcile with its actual physical grants and integer conversion.');
+  // The receipt keeps the conversion and rate it was charged at, whatever the hardware and rent tables say later.
+  if (receipt.ownership === 'cloud') check(receipt.hardwareId === 'general' && receipt.multiplierBps === 10000, 'Feedback cloud conversion or reservation tariff changed.');
+  assertWorkReceiptBounds(receipt, 'Feedback GPU receipt');
 }
 
-function assertWork(review: FeedbackReview, state: GameState, content: GameContent): void {
+function assertWork(review: FeedbackReview, state: GameState): void {
   record(review.workReceipts, 'Feedback work receipts'); const receipts = Object.entries(review.workReceipts);
-  check(receipts.length <= RULES.maximumReceiptBuckets, 'Feedback GPU receipt history is excessive.');
+  check(receipts.length <= FEEDBACK_REVIEW_HARD_LIMITS.receiptBuckets, 'Feedback GPU receipt history is excessive.');
   let effective = 0, physical = 0, grants = 0;
   for (const [key, receipt] of receipts) {
-    hash(key, 'Feedback hardware receipt key'); assertReceipt(receipt, key, review, state, content);
+    hash(key, 'Feedback hardware receipt key'); assertReceipt(receipt, key, review, state);
     effective = checkedAdd(effective, receipt.effectiveCUw); physical = checkedAdd(physical, receipt.physicalCUw); grants = checkedAdd(grants, receipt.grants);
   }
   check(effective === review.completedWork && physical === review.physicalWork && grants <= state.week - review.startedWeek + 1,
@@ -98,8 +94,8 @@ function assertStaff(review: FeedbackReview, state: GameState): void {
   for (const value of [latest.week, latest.remainingBefore, latest.grantedStaff]) checkedInteger(value, 'Latest feedback staff quantity');
   check(review.firstStaffWeek! >= review.startedWeek && latest.week >= review.firstStaffWeek! && latest.week <= state.week
     && review.staffGrantCount > 0 && review.staffGrantCount <= latest.week - review.firstStaffWeek! + 1
-    && review.completedStaff >= review.staffGrantCount && review.completedStaff <= review.staffGrantCount * RULES.maximumWeeklyStaff
-    && latest.grantedStaff > 0 && latest.grantedStaff <= Math.min(RULES.maximumWeeklyStaff, latest.remainingBefore)
+    && review.completedStaff >= review.staffGrantCount && review.completedStaff <= review.staffGrantCount * review.weeklyStaffCap
+    && latest.grantedStaff > 0 && latest.grantedStaff <= Math.min(review.weeklyStaffCap, latest.remainingBefore)
     && latest.remainingBefore <= review.requiredStaff && review.completedStaff === review.requiredStaff - latest.remainingBefore + latest.grantedStaff,
   'Feedback review exceeds its actual staff grants or weekly review cap.');
   const cost = state.slices.compute.costReports?.[review.companyId]?.find(item => item.week === latest.week);
@@ -107,7 +103,7 @@ function assertStaff(review: FeedbackReview, state: GameState): void {
     const requestId = feedbackReviewWorkId(review.id, 'data'), request = cost.resources.requests.find(item => item.id === requestId);
     const granted = cost.resources.staffGrants.find(item => item.requestId === requestId)?.grants.find(item => item.role === 'data')?.staffWeeks ?? 0;
     check(request?.taskId === review.id && request.normalizedWorkCUw === 0 && request.memoryMU === 0
-      && request.staffDemand?.find(item => item.role === 'data')?.staffWeeks === Math.min(RULES.maximumWeeklyStaff, latest.remainingBefore)
+      && request.staffDemand?.find(item => item.role === 'data')?.staffWeeks === Math.min(review.weeklyStaffCap, latest.remainingBefore)
       && granted === latest.grantedStaff, 'Feedback review disagrees with the retained settled staff grant.');
   }
 }
@@ -117,12 +113,12 @@ export function assertWave10FeedbackReviews(state: GameState, content: GameConte
   const collection = state.slices.data.feedbackReviews;
   if (collection !== undefined) record(collection, 'Feedback reviews');
   const entries = Object.entries(collection ?? {}), studies = new Set<string>();
-  check(entries.length <= RULES.maximumReviews, 'Feedback review history exceeds its supported bound.');
+  check(entries.length <= FEEDBACK_REVIEW_HARD_LIMITS.reviews, 'Feedback review history exceeds its supported bound.');
   for (const [key, review] of entries) {
     record(review, 'Feedback review'); identifier(key, 'Feedback review ID'); identifier(review.companyId, 'Feedback review owner');
     identifier(review.studyId, 'Feedback source study'); identifier(review.outputPacketId, 'Feedback output packet'); hash(review.studyFingerprint, 'Feedback source fingerprint');
     const study = state.slices.data.feedbackStudies?.[review.studyId], commandId = key.slice('feedback-review:'.length), command = state.commandReceipts[commandId];
-    check(review.id === key && key.startsWith('feedback-review:') && review.protocol === RULES.protocol
+    check(review.id === key && key.startsWith('feedback-review:') && SUPPORTED_FEEDBACK_REVIEW_PROTOCOLS.includes(review.protocol)
       && review.outputPacketId === `feedback-data:${commandId}` && command?.status === 'accepted' && command.week === review.startedWeek
       && study?.companyId === review.companyId && state.slices.company.companies[review.companyId], 'Feedback review identity, ownership or admitted command is missing.');
     checkedInteger(review.startedWeek, 'Feedback review start');
@@ -132,11 +128,11 @@ export function assertWave10FeedbackReviews(state: GameState, content: GameConte
     check(review.mode === 'quick' || review.mode === 'verified', 'Feedback review mode is invalid.');
     check(['running', 'ready', 'complete'].includes(review.status) && typeof review.paused === 'boolean', 'Feedback review status or pause choice is invalid.');
     check(typeof review.lastBottleneck === 'string' && review.lastBottleneck.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(review.lastBottleneck), 'Feedback review explanation is invalid.');
-    for (const value of [review.requiredWork, review.completedWork, review.memoryMU, review.physicalWork, review.requiredStaff, review.completedStaff]) checkedInteger(value, 'Feedback review quantity');
-    const terms = feedbackReviewTerms(study!, review.mode);
-    check(review.requiredWork === terms.requiredWork && review.requiredStaff === terms.requiredStaff && review.memoryMU === terms.memoryMU
+    for (const value of [review.requiredWork, review.completedWork, review.memoryMU, review.physicalWork, review.requiredStaff, review.weeklyStaffCap, review.completedStaff]) checkedInteger(value, 'Feedback review quantity');
+    // The cost, workspace and weekly cap were fixed when the review was accepted.
+    check(review.requiredWork > 0 && review.requiredStaff > 0 && review.memoryMU > 0 && review.weeklyStaffCap > 0
       && review.completedWork <= review.requiredWork && review.completedStaff <= review.requiredStaff, 'Feedback review changed its finite cost, workspace or progress.');
-    assertWork(review, state, content); assertStaff(review, state);
+    assertWork(review, state); assertStaff(review, state);
     const finished = review.completedWork === review.requiredWork && review.completedStaff === review.requiredStaff;
     if (review.status === 'running') check(!finished && review.completedWeek === null && review.availableWeek === null, 'Unfinished feedback review has completion or availability evidence.');
     else {
@@ -149,7 +145,8 @@ export function assertWave10FeedbackReviews(state: GameState, content: GameConte
     }
     if (review.status === 'complete') {
       const packet = state.slices.data.packets[review.outputPacketId];
-      check(packet && same(packet, feedbackDataPacket(state, review, content)), 'Completed feedback review lacks its exact paid, consented original dataset.');
+      check(packet && same({ ...packet, ...producedScope(packet) }, { ...feedbackDataPacket(state, review, content), ...producedScope(packet) })
+        && assertProducedScope(packet, study!), 'Completed feedback review lacks its exact paid, consented original dataset.');
     } else check(!state.slices.data.packets[review.outputPacketId], 'Feedback dataset appeared before paid review and its availability boundary.');
   }
   for (const packet of Object.values(state.slices.data.packets)) {
@@ -160,10 +157,21 @@ export function assertWave10FeedbackReviews(state: GameState, content: GameConte
     record(packet.feedback, 'Feedback dataset provenance');
     const review = collection?.[packet.feedback.reviewId];
     check(review?.status === 'complete' && review.companyId === packet.companyId, 'Feedback dataset has no completed owned review.');
-    const expected = feedbackDataPacket(state, review!, content);
+    const expected = feedbackDataPacket(state, review!, content), original = state.slices.data.packets[review!.outputPacketId];
+    // Every revision keeps the source, consent and scope the review produced: the original packet's stored coverage and behavior units.
     check(same(packet.feedback, expected.feedback) && packet.catalogId === expected.catalogId && same(packet.sourceIds, expected.sourceIds)
-      && packet.rawUnits === expected.rawUnits && packet.behaviorUnits === expected.behaviorUnits && packet.broadUnits === 0
-      && same(packet.coverageBps, expected.coverageBps) && same(packet.rights, expected.rights), 'Feedback revision changed its source evidence, coverage or consent rights.');
+      && packet.rawUnits === expected.rawUnits && packet.broadUnits === 0 && same(packet.rights, expected.rights)
+      && original?.feedback !== undefined && packet.behaviorUnits === original.behaviorUnits && same(packet.coverageBps, original.coverageBps),
+    'Feedback revision changed its source evidence, coverage or consent rights.');
     if (packet.id !== review!.outputPacketId) check(parent && same(parent.feedback, packet.feedback), 'Feedback derivatives must retain the same paid review through their parent packet.');
   }
+}
+
+/** What the review produced from the sampling and mode rules of its day: kept as stored, only bounded. */
+const producedScope = (packet: DataPacket) => ({ qualityBps: packet.qualityBps, coverageBps: packet.coverageBps, behaviorUnits: packet.behaviorUnits });
+function assertProducedScope(packet: DataPacket, study: FeedbackStudy): boolean {
+  const primary = study.productKind === 'basic-chat' ? 'conversation' : 'coding';
+  return packet.qualityBps <= 10000 && (packet.behaviorUnits ?? 0) <= packet.rawUnits && !!packet.coverageBps
+    && Object.keys(packet.coverageBps).sort().join() === 'coding,conversation,documents,tools'
+    && Object.entries(packet.coverageBps).every(([skill, value]) => skill === primary ? value <= 10000 : value === 0);
 }
