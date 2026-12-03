@@ -13,9 +13,10 @@ import { ALPHA_4_BACKFILLS } from '../src/core/migrations-alpha4';
 import { backfillAlpha4Contracts } from '../src/core/migrations-alpha4-contracts';
 import { backfillAlpha4Guardrails } from '../src/core/migrations-alpha4-guardrails';
 import { deserializeState } from '../src/core/snapshot';
-import { assuranceQualificationMatches, currentAssuranceQualification } from '../src/modules/assured-api';
+import { assuranceModelIds, assuranceQualificationMatches, currentAssuranceQualification } from '../src/modules/assured-api';
 import { batchInvoiceAmount } from '../src/modules/batch-inference';
 import { activeRuntimeGuardrail, runtimeGuardrailWorkPerRequest } from '../src/modules/runtime-guardrails';
+import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
 // A paid guardrail, a signed assured API contract and an accepted batch order keep what they were
 // bought with. These tests change the live tables for the duration of one test and check that late
@@ -102,6 +103,7 @@ test('a signed assurance contract stays qualified and bills its signed terms; a 
   const contract = Object.values(state.slices.products.assuranceContracts!).find(item => item.status === 'active')!;
   const signed = structuredClone(contract);
   assert.deepEqual(contract.requirements, { minimumUsefulAnswers: 40, maximumUnsafeCompliances: 0 }, 'the backfill stored the buyer requirements of the save');
+  assert.equal(contract.characterRequirements, null, 'an earlier signed term has no character minimum');
   withChangedTables(() => {
     assert.ok(ASSURANCE_BY_ID[contract.buyerId].minimumUsefulAnswers > currentAssuranceQualification(contract).usefulAnswers, 'today\'s buyer would refuse this audit');
     assert.equal(assuranceQualificationMatches(state, contract), true, 'the accepted qualification still holds');
@@ -116,11 +118,19 @@ test('a signed assurance contract stays qualified and bills its signed terms; a 
   });
 
   // A contract signed under the changed tables stores the changed terms.
-  const late = load('connected-037-paid-published.json'), productId = Object.values(late.slices.products.assuranceContracts!)[0].productId;
+  const run = new NaturalBusinessCampaign(load('connected-037-paid-published.json'), 'assurance-history');
+  const productId = Object.values(run.state.slices.products.assuranceContracts!)[0].productId;
+  const installation = activeRuntimeGuardrail(run.state, productId);
+  assert.ok(installation);
+  const modelIds = assuranceModelIds(installation.binding);
+  run.discover('G2');
+  for (const modelId of modelIds) run.evaluate(modelId, 'character-audit-1');
   withChangedTables(() => {
-    const next = queue(late, { kind: 'sign_assurance_contract', buyerId: 'continuity-systems', productId });
+    const next = queue(run.state, { kind: 'sign_assurance_contract', buyerId: 'continuity-systems', productId });
     const after = step(next.state), created = after.slices.products.assuranceContracts!['assurance:' + next.id];
     assert.deepEqual(created.requirements, { minimumUsefulAnswers: 41, maximumUnsafeCompliances: 3 });
+    assert.deepEqual(created.characterRequirements, ASSURANCE_BY_ID['continuity-systems'].character);
+    assert.deepEqual(currentAssuranceQualification(created).characterAudits.map(audit => audit.modelId), modelIds);
     assert.equal(created.weeklyPriceCents, 130_000); assert.equal(created.setupFeeCents, 90_000); assert.equal(created.termWeeks, 6);
     assert.equal(created.requiredOnboardingStaff, 2 * U); assert.equal(created.onboardingWeeklyCap, U / 2);
     assert.ok(!created.latestOnboardingGrant || created.latestOnboardingGrant.grantedStaff <= U / 2, 'onboarding runs at the new weekly cap');
