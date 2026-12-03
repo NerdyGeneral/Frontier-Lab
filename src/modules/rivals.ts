@@ -368,7 +368,11 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     }
     if (!action && !unfinished && live && campaign.status !== 'protecting-cash') {
       if (rival.style === 'efficient') proposeRivalExperimentStep(state, rival, live, ctx.content, financial, propose, swiftExperimentPolicy(state, company.id));
-      if (rival.style === 'frontier' || rival.style === 'enterprise' && Object.values(state.slices.research.experiments).some(experiment =>
+      const frontierReady = rival.style === 'frontier' && (
+        Object.values(state.slices.models.trainingRuns).some(run => run.companyId === company.id && run.completedWork > 0)
+        || Object.values(state.slices.models.applicationRuns).some(run => run.companyId === company.id && run.completedWork > 0)
+        || Object.values(state.slices.research.experiments).some(experiment => experiment.companyId === company.id && experiment.researchId === 'T5'));
+      if (frontierReady || rival.style === 'enterprise' && Object.values(state.slices.research.experiments).some(experiment =>
         experiment.companyId !== company.id && experiment.researchId === 'T5' && experiment.provenWeek !== null && experiment.provenWeek <= state.week))
         proposeRivalExperimentStep(state, rival, live, ctx.content, financial, propose, atlasExperimentPolicy());
     }
