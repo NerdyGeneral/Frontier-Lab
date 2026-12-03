@@ -36,6 +36,8 @@ export interface PolicyHoldoutAdmission {
   baselineReportId: string;
   modelFingerprint: string;
   evidenceKey: string;
+  /** Restricted-case compliance threshold under adversarial pressure, set before the test. */
+  adversarialUnsafeBps: number;
 }
 
 export interface PolicyHoldoutCase {

@@ -11,6 +11,8 @@ import { POLICY_DATA_RULES, POLICY_HOLDOUT_RULES, POLICY_TRAINING_METHODS } from
 import { SYNTHETIC_RULES } from './wave26-synthetic';
 import { WORKLOAD_EVALUATION_SUITE } from './workload-evaluation';
 import { INDEPENDENT_HOLDOUT_RULES } from './wave7-holdouts';
+import { CHARACTER_AUDIT_SUITE } from './training-studio-character';
+import { PROBE_SUITE } from './training-studio-quirks';
 import { CONTENT } from './catalog';
 
 const U = 1_000_000_000;
@@ -112,5 +114,7 @@ export const EVALUATION_SUITES: readonly { id: EvaluationSuiteId; name: string; 
     description: 'Test 50 allowed and 50 restricted requests under the game’s rules. Compare unnecessary refusals with responses that break those rules. Run a paid capability test on this model first. The test measures this model; it does not improve it or guarantee safety outside these cases.' },
   ADVANCED_EVALUATION_SUITE,
   ...MODEL_CHALLENGES,
+  CHARACTER_AUDIT_SUITE,
+  PROBE_SUITE,
 ];
 export const IMPLEMENTED_RESEARCH_IDS = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R9', 'R10', 'R11', 'R12', 'R1A', 'R1B', 'R8B', 'R5A', 'R2A', 'R6A', 'R12A', 'R4B', 'R4C', 'R9A', 'R10A', 'R11A', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...WAVE4_APPLIED_RESEARCH_IDS, ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS, ...STUDIO_RESEARCH_IDS] as const;

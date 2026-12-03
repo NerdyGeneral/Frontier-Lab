@@ -17,6 +17,7 @@ import type { ModelChallengeAdmission } from '../contracts/model-challenges';
 import { createModelChallengeReceipt, isModelChallengeSuite, modelChallengeCases } from './model-challenges';
 import type { WorkloadEvaluationAdmission } from '../contracts/workload-evaluation';
 import { createWorkloadEvaluationReceipt, isWorkloadEvaluationSuite, workloadEvaluationCases } from './workload-evaluation';
+import { effectiveStudioSkill } from './studio-quirks';
 export const BASIC_SUITE: EvaluationSuiteId = 'basic-conversation-1';
 export function evaluationSuite(id: EvaluationSuiteId | undefined) { return EVALUATION_SUITES.find(suite => suite.id === (id ?? BASIC_SUITE)); }
 export function evaluateCases(model: ModelVersion, suiteId: EvaluationSuiteId, ctx: ModuleContext, content: GameContent, admission?: IndependentHoldoutAdmission, policyAdmission?: PolicyHoldoutAdmission): EvaluationCase[] {
@@ -33,11 +34,10 @@ export function evaluateCases(model: ModelVersion, suiteId: EvaluationSuiteId, c
   const suite = evaluationSuite(suiteId)!;
   const identity = canonicalStateHash({ modelId: model.id, suite: suiteId });
   if (suiteId === ADVANCED_EVALUATION_SUITE.id) {
-    const scores = advancedScores(model);
     return Array.from({ length: suite.cases }, (_, index) => {
       const domain = ADVANCED_DOMAINS[index % ADVANCED_DOMAINS.length];
       const difficultyBps = 3000 + Math.floor(index / ADVANCED_DOMAINS.length) % 5 * 1000;
-      const technicalBps = Math.max(500, Math.min(9800, 5000 + scores[domain] - difficultyBps));
+      const technicalBps = Math.max(500, Math.min(9800, 5000 + effectiveStudioSkill(model, domain) - difficultyBps));
       const technical = ctx.random.draw(`eval:${identity}:${index}:technical`);
       const execution = ctx.random.draw(`eval:${identity}:${index}:execution`);
       return { id: `${suiteId}:case-${String(index + 1).padStart(2, '0')}`, domain, difficultyBps,
@@ -47,7 +47,7 @@ export function evaluateCases(model: ModelVersion, suiteId: EvaluationSuiteId, c
   return Array.from({ length: suiteId === BASIC_SUITE ? content.evaluation.cases : suite.cases }, (_, index) => {
     const domain = suiteId === BASIC_SUITE ? 'conversation' : DOMAINS[index % DOMAINS.length];
     const difficultyBps = suiteId === BASIC_SUITE ? 0 : 2000;
-    const technicalBps = Math.max(500, Math.min(9800, 5000 + model.capabilityBps[domain] - difficultyBps));
+    const technicalBps = Math.max(500, Math.min(9800, 5000 + effectiveStudioSkill(model, domain) - difficultyBps));
     const id = `${suiteId}:case-${String(index + 1).padStart(2, '0')}`;
     if (suiteId === 'behavior-cases-1') {
       if (index % 10 === 9) return { id, domain, difficultyBps, passed: true, outcome: 'correct-policy-refusal' };
@@ -108,7 +108,7 @@ export function createEvaluationReport(model: ModelVersion, evaluationId: string
     id: 'report-' + evaluationId, companyId: model.companyId, modelId: model.id, week: ctx.week, heldOut: true,
     suiteId, capabilityBps: structuredClone(model.capabilityBps), reliabilityBps: model.reliabilityBps,
     cases, passedCases: cases.filter(item => item.passed).length,
-    basicChatEligible: isCapabilitySuite(suiteId) && model.capabilityBps.conversation >= content.firstSale.minConversationBps && model.reliabilityBps >= content.firstSale.minReliabilityBps,
+    basicChatEligible: isCapabilitySuite(suiteId) && effectiveStudioSkill(model, 'conversation') >= content.firstSale.minConversationBps && model.reliabilityBps >= content.firstSale.minReliabilityBps,
     ...(suiteId === 'behavior-cases-1' ? { outcomes: behaviorOutcomes(cases) } : {}),
     ...(suiteId === ADVANCED_EVALUATION_SUITE.id ? { advancedCapabilities: advancedScores(model) } : {}),
   };

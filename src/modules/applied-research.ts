@@ -87,6 +87,7 @@ export function variantModel(state: Readonly<GameState>, run: ModelApplicationRu
     ...(source.policy ? { policy: { ...source.policy } } : {}),
     ...(source.advancedCapabilities ? { advancedCapabilities: { ...source.advancedCapabilities } } : {}),
     ...(source.modelDesign ? { modelDesign: structuredClone(source.modelDesign) } : {}),
+    studioQuirk: structuredClone(source.studioQuirk),
     runtimeVariant: { kind: run.variant, applicationId: run.id, sourceModelId: source.id, servingWorkBps: rule.servingWorkBps },
   });
 }

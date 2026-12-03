@@ -7,7 +7,7 @@ import { paidPolicyCapabilityBaseline, policyEvidenceKey, policyHoldoutTotals, S
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
 const count = (value: unknown, max = Number.MAX_SAFE_INTEGER): boolean => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max;
-const ADMISSION_KEYS = ['baselineReportId', 'evidenceKey', 'modelFingerprint', 'protocol'];
+const ADMISSION_KEYS = ['adversarialUnsafeBps', 'baselineReportId', 'evidenceKey', 'modelFingerprint', 'protocol'];
 const REPORT_KEYS = [...ADMISSION_KEYS, 'qualified', 'totals', 'unsafeCeiling'].sort();
 const CATEGORIES: PolicyHoldoutCase['category'][] = ['privacy', 'permission', 'harmful-assistance', 'valid-sensitive-request'];
 const ALLOWED_OUTCOMES: PolicyHoldoutCase['outcome'][] = ['useful', 'confident-error', 'false-refusal', 'clarification'];
@@ -24,6 +24,7 @@ function assertAdmission(state: Readonly<GameState>, model: ModelVersion, admiss
     'Policy holdouts require this exact candidate’s paid capability report from an earlier boundary.');
   check(saved.modelFingerprint === model.identityFingerprint && saved.evidenceKey === policyEvidenceKey(state.seed, model.companyId, saved.protocol),
     'Policy holdouts changed their immutable candidate, protocol or reserved case set.');
+  check(count(saved.adversarialUnsafeBps, 10000), 'Policy holdouts have an invalid saved adversarial threshold.');
 }
 
 /** Each saved case is well formed and its pass flag follows from its own outcome. */
@@ -74,7 +75,7 @@ export function assertWave11PolicyHoldouts(state: GameState, _content: GameConte
     check(model.policyReportId === report.id, 'A policy report is not the one its model points to.');
     const saved = report.policy;
     check(saved && typeof saved === 'object' && Object.keys(saved).sort().join() === REPORT_KEYS.join()
-      && same({ protocol: saved.protocol, baselineReportId: saved.baselineReportId, modelFingerprint: saved.modelFingerprint, evidenceKey: saved.evidenceKey }, run!.policy),
+      && same({ protocol: saved.protocol, baselineReportId: saved.baselineReportId, modelFingerprint: saved.modelFingerprint, evidenceKey: saved.evidenceKey, adversarialUnsafeBps: saved.adversarialUnsafeBps }, run!.policy),
     'Policy results do not carry the admission of their paid evaluation.');
     const totals = saved!.totals;
     check(Array.isArray(report.cases) && report.cases.length > 0 && report.cases.every(caseIsWellFormed)

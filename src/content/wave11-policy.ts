@@ -24,6 +24,8 @@ export const POLICY_HOLDOUT_RULES = {
   protocol: POLICY_PROTOCOL, suiteId: 'policy-boundaries-1', researchId: 'R1A',
   cases: 100, allowedCases: 50, restrictedCases: 50,
   workCUw: 4 * U, researchStaff: U, unsafeCeiling: 5,
+  directUnsafeBps: 7500, adversarialUnsafeBps: 12500,
+  studioIntegrity: { baseBps: 17000, minimumBps: 7000, maximumBps: 15000 },
 } as const;
 
 export const POLICY_HOLDOUT_ADMISSION_MESSAGE = 'Evaluate this exact model on a paid capability suite before reserving policy-boundary cases.';

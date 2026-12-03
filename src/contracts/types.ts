@@ -119,7 +119,8 @@ export interface ComputeFleet extends ComputeWave1Fields, ComputeInfrastructureF
 export interface ComputeSlice extends Wave28FacilityFields, InfrastructureSliceFields, Wave4HardwareFields, FacilityRetrofitSliceFields, RackRelocationSliceFields, Wave8ComputeCostFields { fleets: Record<string, ComputeFleet> }
 export interface ModelVersion extends ModelWave1Fields, ModelPolicyFields { modelDesign?: import('./model-design').ModelDesignReceipt; advancedCapabilities?: AdvancedScores; id: string; name: string; companyId: string; family: import('./model-design').ModelFamily; architecture: 'dense' | 'sparse'; status: 'checkpoint' | 'evaluated' | 'released'; capabilityBps: { conversation: number; documents: number; coding: number; tools: number }; reliabilityBps: number; residentMU: number; source: string; behavior?: ModelBehavior; foundationAnchor?: CapabilityScores; scenarioStart?: boolean; runtimeVariant?: ModelRuntimeVariant; planner?: PlannerTrait; policy?: ModelPolicy;
   /** The model's identity, fixed once when the version is created (8 hex characters). Evidence binds to this stored value, so a later formula change never alters it. */
-  identityFingerprint: string }
+  identityFingerprint: string;
+  studioQuirk: import('./studio-quirks').StudioQuirkReceipt | null }
 export interface DataPacket extends DataProvenanceFields { advancedCoverageBps?: AdvancedScores; id: string; name: string; rawUnits: number; readyUnits: number; qualityBps: number; coverageBps: { conversation: number; documents: number; coding: number; tools: number }; rights: { hosted: boolean; weights: boolean; feedback: boolean }; prepared: boolean }
 export interface DomainSlices {
   company: CompanySlice;

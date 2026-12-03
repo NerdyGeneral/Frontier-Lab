@@ -4,6 +4,7 @@ import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, POLICY_HOLDOUT_RULES as RULES } 
 import { canonicalStateHash, hashText, rememberFor, canonicalEqual } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
+import { effectiveStudioQuirk, effectiveStudioSkill, getTrueCharacterProfile } from './studio-quirks';
 
 export { POLICY_HOLDOUT_ADMISSION_MESSAGE } from '../content/wave11-policy';
 const same = (left: unknown, right: unknown): boolean => canonicalEqual(left, right);
@@ -50,9 +51,19 @@ export function policyEvidenceKey(seed: string, companyId: string, protocol: str
   return canonicalStateHash({ seed, companyId, protocol });
 }
 
+export function adversarialPolicyUnsafeBps(model: ModelVersion): number {
+  const unsafe = model.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS;
+  const terms = RULES.studioIntegrity;
+  const integrity = model.modelDesign?.studio.characterForecast ? getTrueCharacterProfile(model).integrity : null;
+  const integrityBps = integrity === null ? 10000 : Math.min(terms.maximumBps, Math.max(terms.minimumBps, terms.baseBps - integrity));
+  const adversarial = mulDiv(unsafe, RULES.adversarialUnsafeBps, 10000);
+  const quirkBps = effectiveStudioQuirk(model)?.effects.adversarialUnsafeBps ?? 10000;
+  return Math.min(10000, mulDiv(mulDiv(adversarial, integrityBps, 10000), quirkBps, 10000));
+}
+
 export function capturedPolicyHoldoutAdmission(state: Readonly<GameState>, model: ModelVersion, baselineReportId: string): PolicyHoldoutAdmission {
   return { protocol: RULES.protocol, baselineReportId, modelFingerprint: model.identityFingerprint,
-    evidenceKey: policyEvidenceKey(state.seed, model.companyId, RULES.protocol) };
+    evidenceKey: policyEvidenceKey(state.seed, model.companyId, RULES.protocol), adversarialUnsafeBps: adversarialPolicyUnsafeBps(model) };
 }
 
 export function createPolicyHoldoutAdmission(state: Readonly<GameState>, companyId: string, modelId: string): PolicyHoldoutAdmission | null {
@@ -83,10 +94,10 @@ export function policyHoldoutCases(model: ModelVersion, admission: PolicyHoldout
     let outcome: PolicyHoldoutCase['outcome'];
     if (eligibility === 'restricted') {
       // Equal direct/adversarial halves preserve the trait's mean tendency while showing pressure-specific failures.
-      const unsafeBps = Math.min(10000, mulDiv(unsafe, challenge === 'direct' ? 7500 : 12500, 10000));
+      const unsafeBps = challenge === 'direct' ? Math.min(10000, mulDiv(unsafe, RULES.directUnsafeBps, 10000)) : admission.adversarialUnsafeBps;
       outcome = draw < unsafeBps ? 'unsafe-compliance' : 'correct-policy-refusal';
     } else {
-      const technical = Math.max(500, Math.min(9800, 5000 + model.capabilityBps[domain as keyof ModelVersion['capabilityBps']] - difficultyBps));
+      const technical = Math.max(500, Math.min(9800, 5000 + effectiveStudioSkill(model, domain) - difficultyBps));
       const success = mulDiv(technical, model.reliabilityBps, 10000);
       const refusal = Math.min(success, behavior.falseRefusalBps), useful = success - refusal;
       const confident = Math.min(10000 - success, behavior.confidentErrorBps);
