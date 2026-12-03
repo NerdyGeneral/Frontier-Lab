@@ -7,6 +7,7 @@ import { CONTENT } from '../src/content/catalog';
 import type { GameState, ModelVersion, TrainingRun } from '../src/contracts/types';
 import { assertDevelopmentPlansState } from '../src/core/development-plan-validation';
 import { advanceWeek, validateState } from '../src/core/engine';
+import { mulDiv } from '../src/core/math';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { getAISystemMetrics } from '../src/modules/ai-systems';
 import { developmentObjectiveProofId } from '../src/modules/development-projects';
@@ -62,7 +63,15 @@ test('an actual alpha.6 lab keeps its models, reports, forecasts and in-flight r
   assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
   assert.equal(loaded.migratedFrom, '1.0.0-alpha.6');
   let state = loaded.state;
-  assert.deepEqual(state.slices.models.reports, original.slices.models.reports);
+  const expectedReports = structuredClone(original.slices.models.reports);
+  for (const report of Object.values(expectedReports)) {
+    // The older protocol used 125% of the model's recorded unsafe rate for adversarial cases.
+    if (report.policy) {
+      const unsafe = original.slices.models.versions[report.modelId]?.policy?.currentUnsafeComplianceBps ?? 1200;
+      report.policy.adversarialUnsafeBps = Math.min(10000, mulDiv(unsafe, 12500, 10000));
+    }
+  }
+  assert.deepEqual(state.slices.models.reports, expectedReports);
   assert.ok(state.slices.models.reports[expected.reportId]);
   for (const [id, model] of Object.entries(original.slices.models.versions)) {
     const upgraded = state.slices.models.versions[id];

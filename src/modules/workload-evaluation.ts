@@ -1,4 +1,5 @@
 import type { EvaluationCase, EvaluationReport, GameState, ModelVersion, Rejection } from '../contracts/types';
+import type { ModelDesignReceipt } from '../contracts/model-design';
 import type { WorkloadEvaluationAdmission, WorkloadEvaluationReceipt, WorkloadSliceMeasurement } from '../contracts/workload-evaluation';
 import { WORKLOAD_EVALUATION_RULES as RULES, WORKLOAD_EVALUATION_SUITE, WORKLOAD_SLICES } from '../content/workload-evaluation';
 import { canonicalStateHash, canonicalEqual, rememberFor } from '../core/canonical';
@@ -20,22 +21,28 @@ export const isWorkloadEvaluationSuite = (suiteId: string | undefined) => suiteI
 /** Display name, evaluation pointer and release status can change independently
  * of paid evidence. Intrinsic skills, policy and operating design cannot. */
 export function workloadModelFingerprint(model: ModelVersion): string {
-  const design = model.modelDesign;
-  // Neutral Stage 4 defaults are backfilled onto old models. Keep the workload identity those
-  // models already earned, including any calibration that names that identity.
-  let modelDesign: unknown = design ?? null;
-  const curriculum = design && alpha6CurriculumFingerprintTerms(design.spec.curriculum);
-  if (design && curriculum && design.studio.compression === null) {
-    const { version, effects, stages: receipts, effectiveBudgetCUw, run, parentLossBps, architecture } = design.studio;
-    const stages = receipts.map((stage, index) => ({
-      ...curriculum.stages[index], startWork: stage.startWork, endWork: stage.endWork, learnWeightBps: stage.learnWeightBps,
-      kBps: stage.kBps, evidenceBps: stage.evidenceBps, targetDeltaBps: stage.targetDeltaBps, reliabilityDeltaBps: stage.reliabilityDeltaBps,
-      behaviorBps: { falseRefusalBps: stage.behaviorBps.falseRefusalBps, unsafeComplianceBps: stage.behaviorBps.unsafeComplianceBps },
-    }));
-    modelDesign = { ...design, spec: { ...design.spec, curriculum },
-      studio: { version, effects, stages, effectiveBudgetCUw, run, parentLossBps, architecture } };
-  }
+  const modelDesign = model.modelDesign ? workloadDesignTerms(model.modelDesign) : null;
   return canonicalStateHash({ policyIdentity: policyModelFingerprint(model), advanced: advancedScores(model), workBps: modelWorkBps(model), modelDesign });
+}
+
+/** Historical evidence keeps the operating design that the original workload protocol hashed.
+ * Neutral fields added to those designs by migration do not cool a paid routing cache. */
+function workloadDesignTerms(design: ModelDesignReceipt): unknown {
+  if (design.spec.character.version !== 1 || design.spec.character.charter !== null || design.studio.charter !== null
+    || design.studio.charterTerms !== null || design.studio.characterForecast !== null
+    || design.studio.characterRangeBps !== null) return design;
+  const { version: characterVersion, cautionBps } = design.spec.character;
+  const spec = { ...design.spec, character: { version: characterVersion, cautionBps } };
+  const { version, effects, stages: receipts, effectiveBudgetCUw, run, parentLossBps, architecture, compression } = design.studio;
+  const studio = { version, effects, effectiveBudgetCUw, run, parentLossBps, architecture };
+  const curriculum = alpha6CurriculumFingerprintTerms(design.spec.curriculum);
+  if (!curriculum || compression !== null) return { ...design, spec, studio: { ...studio, stages: receipts, compression } };
+  const stages = receipts.map((stage, index) => ({
+    ...curriculum.stages[index], startWork: stage.startWork, endWork: stage.endWork, learnWeightBps: stage.learnWeightBps,
+    kBps: stage.kBps, evidenceBps: stage.evidenceBps, targetDeltaBps: stage.targetDeltaBps, reliabilityDeltaBps: stage.reliabilityDeltaBps,
+    behaviorBps: { falseRefusalBps: stage.behaviorBps.falseRefusalBps, unsafeComplianceBps: stage.behaviorBps.unsafeComplianceBps },
+  }));
+  return { ...design, spec: { ...spec, curriculum }, studio: { ...studio, stages } };
 }
 
 /** Workload evidence protocols this build reads: the protocol number, and the fingerprint of the

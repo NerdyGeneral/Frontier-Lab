@@ -1,0 +1,648 @@
+{
+  "modelId": "model-command-3375",
+  "workloadReportId": "report-evaluation-stage5-alpha7-proof-command-3",
+  "workloadFingerprint": "968409b6",
+  "model": {
+    "capabilityBps": {
+      "conversation": 4866,
+      "documents": 4627,
+      "coding": 4546,
+      "tools": 4521
+    },
+    "advancedCapabilities": {
+      "reasoning": 0,
+      "longContext": 0,
+      "multimodal": 0
+    },
+    "reliabilityBps": 9090,
+    "behavior": {
+      "confidentErrorBps": 1000,
+      "falseRefusalBps": 700
+    },
+    "policy": null,
+    "planner": null,
+    "residentMU": 1800000000,
+    "metrics": {
+      "kind": "standard",
+      "servingCUwPer1000": 0.166,
+      "residentMU": 1800000000,
+      "sessionMemoryMU": 20000000,
+      "retentionBps": 694,
+      "verifiedCompletionBps": 2264,
+      "latencyBps": 10000,
+      "routingQualityBps": 10000,
+      "activeParameterMillions": 4000,
+      "stateCapacity": 0
+    }
+  },
+  "activeId": "training-stage5-alpha7-proof-command-6",
+  "projectId": "development-stage5-alpha7-proof-command-7",
+  "projectProof": "development-objective:company-player:development-stage5-alpha7-proof-command-7:22459e10",
+  "queuedId": "stage5-alpha7-proof-command-8",
+  "businessId": "business:aster-services",
+  "assureId": "assurance:stage5-alpha7-proof-command-4",
+  "progress": [
+    {
+      "skills": {
+        "conversation": 4941,
+        "documents": 5036,
+        "coding": 3601,
+        "tools": 3650,
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "reliabilityBps": 7796
+    },
+    {
+      "skills": {
+        "conversation": 6469,
+        "documents": 6468,
+        "coding": 6203,
+        "tools": 6331,
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "reliabilityBps": 9090
+    }
+  ],
+  "activeCurveHash": "df336b31",
+  "activeStageHash": "7038f31b",
+  "queuedPreview": {
+    "workCUw": 28000000000,
+    "memoryMU": 4000000000,
+    "preparationStaff": 0,
+    "feeCents": 24150,
+    "checkpointOverheadWork": 0,
+    "varianceBps": 0,
+    "capabilityRange": {
+      "minimum": {
+        "conversation": 4676,
+        "documents": 4596,
+        "coding": 4259,
+        "tools": 4259
+      },
+      "maximum": {
+        "conversation": 4676,
+        "documents": 4596,
+        "coding": 4259,
+        "tools": 4259
+      }
+    },
+    "reliabilityRange": {
+      "minimum": 9090,
+      "maximum": 9090
+    },
+    "advancedCapabilityRange": {
+      "minimum": {
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "maximum": {
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      }
+    },
+    "behavior": {
+      "confidentErrorBps": 1000,
+      "falseRefusalBps": 700
+    }
+  },
+  "queuedCurveHash": "44946800",
+  "payments": [
+    {
+      "week": 598,
+      "cash": 658189221,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 66000
+      },
+      "assurance": {
+        "status": "active",
+        "termWeeksServed": 4,
+        "billed": 480000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 599,
+      "cash": 659616633,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 88000
+      },
+      "assurance": {
+        "status": "active",
+        "termWeeksServed": 5,
+        "billed": 600000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 600,
+      "cash": 660994369,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 110000
+      },
+      "assurance": {
+        "status": "active",
+        "termWeeksServed": 6,
+        "billed": 720000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 601,
+      "cash": 662420255,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 132000
+      },
+      "assurance": {
+        "status": "active",
+        "termWeeksServed": 7,
+        "billed": 840000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 602,
+      "cash": 663754067,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 154000
+      },
+      "assurance": {
+        "status": "active",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 603,
+      "cash": 664984071,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 176000
+      },
+      "assurance": {
+        "status": "expired",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 604,
+      "cash": 666281801,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 198000
+      },
+      "assurance": {
+        "status": "expired",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 605,
+      "cash": 667587771,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 220000
+      },
+      "assurance": {
+        "status": "expired",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 606,
+      "cash": 668918864,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 242000
+      },
+      "assurance": {
+        "status": "expired",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 607,
+      "cash": 670273683,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "active",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 264000
+      },
+      "assurance": {
+        "status": "expired",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 608,
+      "cash": 671629977,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "expired",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 264000
+      },
+      "assurance": {
+        "status": "expired",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    },
+    {
+      "week": 609,
+      "cash": 672987470,
+      "arrears": 0,
+      "business": {
+        "termIndex": 1,
+        "status": "expired",
+        "gross": 22000,
+        "credits": 0,
+        "billed": 264000
+      },
+      "assurance": {
+        "status": "expired",
+        "termWeeksServed": 8,
+        "billed": 960000,
+        "credits": 0
+      }
+    }
+  ],
+  "activeResult": {
+    "completedWeek": 606,
+    "identity": "custom-design-d76e17cf",
+    "model": {
+      "capabilityBps": {
+        "conversation": 6469,
+        "documents": 6468,
+        "coding": 6203,
+        "tools": 6331
+      },
+      "advancedCapabilities": {
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "reliabilityBps": 9090,
+      "behavior": {
+        "confidentErrorBps": 1000,
+        "falseRefusalBps": 700
+      },
+      "policy": null,
+      "planner": null,
+      "residentMU": 1800000000,
+      "metrics": {
+        "kind": "standard",
+        "servingCUwPer1000": 0.166,
+        "residentMU": 1800000000,
+        "sessionMemoryMU": 20000000,
+        "retentionBps": 970,
+        "verifiedCompletionBps": 3140,
+        "latencyBps": 10000,
+        "routingQualityBps": 10000,
+        "activeParameterMillions": 4000,
+        "stateCapacity": 0
+      }
+    },
+    "checkpoints": [
+      {
+        "capabilityBps": {
+          "conversation": 6351,
+          "documents": 6358,
+          "coding": 6003,
+          "tools": 6125
+        },
+        "advancedCapabilities": {
+          "reasoning": 0,
+          "longContext": 0,
+          "multimodal": 0
+        },
+        "reliabilityBps": 8990,
+        "behavior": {
+          "confidentErrorBps": 1000,
+          "falseRefusalBps": 700
+        },
+        "policy": null,
+        "planner": null,
+        "residentMU": 2000000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.2,
+          "residentMU": 2000000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 953,
+          "verifiedCompletionBps": 3005,
+          "latencyBps": 10000,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      },
+      {
+        "capabilityBps": {
+          "conversation": 6469,
+          "documents": 6468,
+          "coding": 6203,
+          "tools": 6331
+        },
+        "advancedCapabilities": {
+          "reasoning": 0,
+          "longContext": 0,
+          "multimodal": 0
+        },
+        "reliabilityBps": 9090,
+        "behavior": {
+          "confidentErrorBps": 1000,
+          "falseRefusalBps": 700
+        },
+        "policy": null,
+        "planner": null,
+        "residentMU": 1800000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.166,
+          "residentMU": 1800000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 970,
+          "verifiedCompletionBps": 3140,
+          "latencyBps": 10000,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      }
+    ]
+  },
+  "queuedResult": {
+    "completedWeek": 606,
+    "identity": "custom-design-e10e6944",
+    "model": {
+      "capabilityBps": {
+        "conversation": 4676,
+        "documents": 4596,
+        "coding": 4259,
+        "tools": 4259
+      },
+      "advancedCapabilities": {
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "reliabilityBps": 9090,
+      "behavior": {
+        "confidentErrorBps": 1000,
+        "falseRefusalBps": 700
+      },
+      "policy": null,
+      "planner": null,
+      "residentMU": 1800000000,
+      "metrics": {
+        "kind": "standard",
+        "servingCUwPer1000": 0.166,
+        "residentMU": 1800000000,
+        "sessionMemoryMU": 20000000,
+        "retentionBps": 689,
+        "verifiedCompletionBps": 2127,
+        "latencyBps": 10000,
+        "routingQualityBps": 10000,
+        "activeParameterMillions": 4000,
+        "stateCapacity": 0
+      }
+    },
+    "checkpoints": [
+      {
+        "capabilityBps": {
+          "conversation": 4674,
+          "documents": 4595,
+          "coding": 4254,
+          "tools": 4254
+        },
+        "advancedCapabilities": {
+          "reasoning": 0,
+          "longContext": 0,
+          "multimodal": 0
+        },
+        "reliabilityBps": 9085,
+        "behavior": {
+          "confidentErrorBps": 1000,
+          "falseRefusalBps": 700
+        },
+        "policy": null,
+        "planner": null,
+        "residentMU": 2000000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.2,
+          "residentMU": 2000000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 689,
+          "verifiedCompletionBps": 2124,
+          "latencyBps": 10000,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      },
+      {
+        "capabilityBps": {
+          "conversation": 4676,
+          "documents": 4596,
+          "coding": 4259,
+          "tools": 4259
+        },
+        "advancedCapabilities": {
+          "reasoning": 0,
+          "longContext": 0,
+          "multimodal": 0
+        },
+        "reliabilityBps": 9090,
+        "behavior": {
+          "confidentErrorBps": 1000,
+          "falseRefusalBps": 700
+        },
+        "policy": null,
+        "planner": null,
+        "residentMU": 1800000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.166,
+          "residentMU": 1800000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 689,
+          "verifiedCompletionBps": 2127,
+          "latencyBps": 10000,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      }
+    ]
+  },
+  "delegatedResult": {
+    "completedWeek": 602,
+    "identity": "custom-design-72c583ba",
+    "model": {
+      "capabilityBps": {
+        "conversation": 5122,
+        "documents": 5042,
+        "coding": 4531,
+        "tools": 4640
+      },
+      "advancedCapabilities": {
+        "reasoning": 0,
+        "longContext": 0,
+        "multimodal": 0
+      },
+      "reliabilityBps": 9090,
+      "behavior": {
+        "confidentErrorBps": 1000,
+        "falseRefusalBps": 700
+      },
+      "policy": null,
+      "planner": null,
+      "residentMU": 1800000000,
+      "metrics": {
+        "kind": "standard",
+        "servingCUwPer1000": 0.166,
+        "residentMU": 1800000000,
+        "sessionMemoryMU": 20000000,
+        "retentionBps": 756,
+        "verifiedCompletionBps": 2299,
+        "latencyBps": 10000,
+        "routingQualityBps": 10000,
+        "activeParameterMillions": 4000,
+        "stateCapacity": 0
+      }
+    },
+    "checkpoints": [
+      {
+        "capabilityBps": {
+          "conversation": 5069,
+          "documents": 5000,
+          "coding": 4410,
+          "tools": 4514
+        },
+        "advancedCapabilities": {
+          "reasoning": 0,
+          "longContext": 0,
+          "multimodal": 0
+        },
+        "reliabilityBps": 8990,
+        "behavior": {
+          "confidentErrorBps": 1000,
+          "falseRefusalBps": 700
+        },
+        "policy": null,
+        "planner": null,
+        "residentMU": 2000000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.2,
+          "residentMU": 2000000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 750,
+          "verifiedCompletionBps": 2212,
+          "latencyBps": 10000,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      },
+      {
+        "capabilityBps": {
+          "conversation": 5122,
+          "documents": 5042,
+          "coding": 4531,
+          "tools": 4640
+        },
+        "advancedCapabilities": {
+          "reasoning": 0,
+          "longContext": 0,
+          "multimodal": 0
+        },
+        "reliabilityBps": 9090,
+        "behavior": {
+          "confidentErrorBps": 1000,
+          "falseRefusalBps": 700
+        },
+        "policy": null,
+        "planner": null,
+        "residentMU": 1800000000,
+        "metrics": {
+          "kind": "standard",
+          "servingCUwPer1000": 0.166,
+          "residentMU": 1800000000,
+          "sessionMemoryMU": 20000000,
+          "retentionBps": 756,
+          "verifiedCompletionBps": 2299,
+          "latencyBps": 10000,
+          "routingQualityBps": 10000,
+          "activeParameterMillions": 4000,
+          "stateCapacity": 0
+        }
+      }
+    ]
+  }
+}

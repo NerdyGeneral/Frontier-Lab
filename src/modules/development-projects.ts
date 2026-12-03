@@ -97,8 +97,14 @@ export function limitDevelopmentRequests(state: Readonly<GameState>, requests: W
 export const developmentArchiveProofId = (archive: DevelopmentPlanArchive) => `development-archive:${archive.companyId}:${archive.id}:${canonicalStateHash(archive)}`;
 export function developmentObjectiveProofId(plan: Pick<DevelopmentPlan, 'id' | 'companyId' | 'objective' | 'training' | 'suiteId'>): string {
   const design = plan.training.modelDesign;
-  const curriculum = design && alpha6CurriculumFingerprintTerms(design.curriculum);
-  const training = curriculum ? { ...plan.training, modelDesign: { ...design, curriculum } } : plan.training;
+  let training: unknown = plan.training;
+  if (design) {
+    // A neutral charter field changes no authorized choice. New charter weights are sealed.
+    const { version, cautionBps } = design.character;
+    const character = version === 1 && design.character.charter === null ? { version, cautionBps } : design.character;
+    const curriculum = alpha6CurriculumFingerprintTerms(design.curriculum) ?? design.curriculum;
+    training = { ...plan.training, modelDesign: { ...design, character, curriculum } };
+  }
   return `development-objective:${plan.companyId}:${plan.id}:${canonicalStateHash({ objective: plan.objective, training, suiteId: plan.suiteId })}`;
 }
 
