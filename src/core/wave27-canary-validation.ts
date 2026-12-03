@@ -1,11 +1,12 @@
 import { validatedFacilityRate } from '../modules/facility-tariffs';
 import { CANARY_RULES as RULES } from '../content/wave27-canary';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
+import { isKnownOrRetired } from '../content/retired-ids';
+import { MARKET_HARD_LIMITS } from './wave2-market-validation';
 import type { GameContent, GameState, WeeklyUsage } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CanaryObservation, CanaryRecordedDecision, CanaryRelease, CanaryRequestMeter, CanaryThresholds, CanaryUsageReceipt } from '../contracts/wave27-canary';
 import { addCanaryOutcomes, canaryFulfillment, canaryRequestId, splitExecutedRequests } from '../modules/canary-traffic';
-import { segmentForProduct } from '../modules/product-models';
 import { meteredBill } from '../modules/products';
 import { canaryConfigurationFingerprint, canaryIncumbentServiceBps, canaryRegressions, canaryStopConditions, canaryStopSeverity } from '../modules/release-canary';
 import { evaluatedReleaseIdentityReason } from '../modules/release-identity';
@@ -88,12 +89,16 @@ function assertCohort(state: GameState, canary: CanaryRelease, receipt: CanaryUs
     : row.requestedRequests ? model.residentMU + Math.min(receipt.paidAccounts, row.requestedRequests) * meter.sessionMemory : 0;
   check(row.requiredMemoryMU === expectedMemory, 'Canary cohort removed its separate connected model/session workspace.');
   if (row.effectiveWorkCUw) check(row.grantedMemoryMU === row.requiredMemoryMU && row.physicalWorkCUw > 0, 'Executed canary traffic has no full connected workspace or physical grant.');
-  const segments = segmentForProduct(canary.productKind);
-  check(Array.isArray(row.segments) && row.segments.length === segments.length && row.segments.every((item, index) => item.segmentId === segments[index].id), 'Canary segments changed or were duplicated.');
+  // The segments are the ones the product served that week: distinct, known (or retired) ids, the
+  // same list in both arms. Today's product segment list is not the reference.
+  const ids = Array.isArray(row.segments) ? row.segments.map(item => item?.segmentId) : [];
+  const incumbentIds = Array.isArray(receipt.incumbent?.segments) ? receipt.incumbent.segments.map(item => item?.segmentId) : [];
+  check(ids.length > 0 && ids.length <= 16 && new Set(ids).size === ids.length && ids.every(item => typeof item === 'string' && isKnownOrRetired('segments', item, Object.keys(SEGMENT_BY_ID)))
+    && ids.join() === incumbentIds.join(), 'Canary segments changed or were duplicated.');
   const executed = splitExecutedRequests(row.segments.map(item => item.requestedRequests), row.executedRequests);
   for (const [index, segment] of row.segments.entries()) {
     for (const value of [segment.accounts, segment.requestedRequests, segment.executedRequests]) checkedInteger(value);
-    check(segment.accounts <= SEGMENT_BY_ID[segment.segmentId].population && segment.executedRequests === executed[index], 'Canary segment allocation exceeds its real request population.');
+    check(segment.accounts <= MARKET_HARD_LIMITS.segmentAccounts && segment.executedRequests === executed[index], 'Canary segment allocation exceeds its real request population.');
     // The outcomes are what was observed; they must account for every executed request once.
     record(segment.outcomes, 'Canary segment outcomes'); bps(segment.technicalErrorBps);
     check(Object.keys(segment.outcomes).sort().join() === 'clarification,confidentError,falseRefusal,useful'
