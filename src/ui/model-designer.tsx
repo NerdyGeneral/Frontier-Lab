@@ -15,7 +15,12 @@ import { getAISystemMetrics } from '../modules/ai-systems';
 import { hasResearch } from '../modules/research';
 import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
-import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, applyModelDesignPurpose, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
+import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
+import { CautionDial, ContextWindowChoices, NetworkShapeChoices, StagePlanEditor } from './studio-design-controls';
+import { StudioStageStrip, WhatChanged, type DesignEdit } from './studio-stage-strip';
+import { cautionText, contextName } from './training-insight-views';
+import { studioResearchIds } from '../modules/model-design';
+import { stageName } from '../modules/studio-curriculum';
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { useStudioTaskActions } from './studio-interaction-context';
 import { copyModelDesignCandidate, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign, type ModelDesignCandidate } from './model-design-insights';
@@ -27,7 +32,7 @@ import { useModelWorkspace } from './model-workspace-context';
 import { developmentGoalChecks, developmentGoalName } from './development-goals';
 import { DevelopmentGoalSummary } from './development-workspace';
 import { AISystemDesigner, AISystemMetricsView, aiSystemName } from './ai-system-designer';
-import { getDatasetContributions, getDesignChoiceContributions, getRivalBenchmarks, getSkillLimits, getTrainingCurve, getTrainingRunChecks, getTrainingTime, getTrainingValue } from '../modules/training-insights';
+import { getDatasetContributions, getDesignChoiceContributions, getRivalBenchmarks, getSkillLimits, getStageForecast, getTrainingCurve, getTrainingRunChecks, getTrainingTime, getTrainingValue } from '../modules/training-insights';
 import { DatasetContributionsView, DesignChoicesView, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingCurveView, TrainingValueView } from './training-insight-views';
 
 type DesignDomain = keyof ModelDesignSpec['dataMix'];
@@ -120,6 +125,21 @@ function lockedCustomizationResearch(game: GameState, choices: ModelCustomizatio
     return selected?.requiredResearch && !hasResearch(game, game.playerCompanyId, selected.requiredResearch) ? [selected.requiredResearch] : [];
   });
 }
+/** Research a whole design still needs: its customization tiers and its studio choices. */
+function lockedDesignResearch(game: GameState, spec: ModelDesignSpec) {
+  return [...new Set([...lockedCustomizationResearch(game, spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION),
+    ...studioResearchIds(spec).filter(id => !hasResearch(game, game.playerCompanyId, id))])];
+}
+/** The designer's simple or advanced view, remembered in this browser only (not in the game).
+ * The designer is loaded on demand in the browser, so the saved view is read when it first renders. */
+const DESIGNER_VIEW_KEY = 'frontier-lab:designer-view';
+function readDesignerView(): 'simple' | 'advanced' {
+  try { return typeof window !== 'undefined' && window.localStorage.getItem(DESIGNER_VIEW_KEY) === 'advanced' ? 'advanced' : 'simple'; } catch { return 'simple'; }
+}
+function useDesignerView(): ['simple' | 'advanced', (view: 'simple' | 'advanced') => void] {
+  const [view, setView] = useState<'simple' | 'advanced'>(readDesignerView);
+  return [view, next => { setView(next); try { window.localStorage.setItem(DESIGNER_VIEW_KEY, next); } catch { /* storage unavailable: kept for this page only */ } }];
+}
 
 export function ModelDesignResearchRequirement({ game, id, onOpenResearch }: { game: GameState; id: string; onOpenResearch?: (id: string) => void }) {
   const definition = CONTENT.research.find(item => item.id === id);
@@ -188,6 +208,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const [detailViews, setDetailViews] = useState<Record<string, string>>({});
   const [undo, setUndo] = useState<ModelDesignSpec[]>([]);
   const [comparison, setComparison] = useState<ModelDesignCandidate | null>(null);
+  const [designerView, setDesignerView] = useDesignerView(), advanced = designerView === 'advanced';
   const expectedValue = useRef(canonicalStateHash(value)), editGroup = useRef<string | null>(null);
   const applyChange = (next: ModelDesignSpec, group?: string) => {
     if (canonicalEqual(next, value)) return;
@@ -220,6 +241,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
     const inherited = inheritModelDesignDraft(value, base);
     if (value.family !== inherited.family || value.parameterMillions !== inherited.parameterMillions || value.sparsityBps !== inherited.sparsityBps
       || JSON.stringify(value.customization) !== JSON.stringify(inherited.customization)
+      || JSON.stringify(value.architecture) !== JSON.stringify(inherited.architecture)
       || JSON.stringify(value.system) !== JSON.stringify(inherited.system)) onChange(inherited);
   }, [base, value, onChange]);
 
@@ -241,17 +263,20 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   };
   const setCustomization = (key: ModelCustomizationKey, next: string) => changed({ customization: { ...customization, [key]: next } });
 
-  const detailOptions = activeSection === 'learning' ? [{ id: 'templates', label: 'Starting templates' }, { id: 'responses', label: 'Learning & response style' }]
-    : activeSection === 'architecture' && foundations ? [{ id: 'shape', label: 'Size & shape' }, { id: 'attention', label: 'Attention design' }, { id: 'contextWindow', label: 'Context capacity' }, { id: 'precision', label: 'Weight precision' }]
+  const detailOptions = activeSection === 'learning' ? [{ id: 'templates', label: 'Starting templates' }, { id: 'stages', label: 'Training stages' }, { id: 'responses', label: 'Learning & response style' }]
+    : activeSection === 'architecture' && foundations ? [{ id: 'shape', label: 'Size & shape' }, ...(advanced ? [{ id: 'network', label: 'Layers & attention heads' }] : []), { id: 'attention', label: 'Attention design' }, { id: 'contextWindow', label: 'Context window' }, { id: 'precision', label: 'Weight precision' }]
       : activeSection === 'mix' ? [{ id: 'core', label: 'Core skills' }, { id: 'advanced', label: 'Advanced skills' }] : [];
-  const detailView = detailViews[activeSection] ?? detailOptions[0]?.id;
+  const chosenDetail = detailViews[activeSection], detailView = detailOptions.some(option => option.id === chosenDetail) ? chosenDetail : detailOptions[0]?.id;
   const controls = <section className="model-designer" aria-labelledby={`${id}-title`}>
     <header className={'model-designer-heading' + (compactHeader ? ' model-designer-compact-heading' : '')}>
       <h3 id={`${id}-title`} className={compactHeader ? 'visually-hidden' : undefined}>{foundations ? 'New foundation design' : 'Next version settings'}</h3>
       {compactHeader && <label className="model-design-name" htmlFor={`${id}-name`} hidden={activeSection === 'compare'}>New version name
         <input id={`${id}-name`} value={value.name} disabled={!canAct} onChange={event => changed({ name: event.target.value }, 'name')} onBlur={() => { editGroup.current = null; }} maxLength={48} autoComplete="off" placeholder="Name your model" />
       </label>}
-    <div className="model-design-draft-tools"><button type="button" aria-label={compactHeader ? 'Undo last change' : undefined} disabled={!canAct || !undo.length} onClick={undoChange}>{compactHeader ? 'Undo' : 'Undo last change'}</button>
+    <div className="model-design-draft-tools"><span className="studio-view-switch" role="group" aria-label="Designer view">
+        <button type="button" aria-pressed={!advanced} onClick={() => setDesignerView('simple')}>Simple</button>
+        <button type="button" aria-pressed={advanced} onClick={() => setDesignerView('advanced')}>Advanced</button></span>
+      <button type="button" aria-label={compactHeader ? 'Undo last change' : undefined} disabled={!canAct || !undo.length} onClick={undoChange}>{compactHeader ? 'Undo' : 'Undo last change'}</button>
       <button type="button" onClick={() => setComparison(copyModelDesignCandidate(candidate))}>{comparison ? 'Replace comparison' : compactHeader ? 'Keep comparison' : 'Keep for comparison'}</button>
       {comparison && <span>Comparison kept: {comparison.spec.name}</span>}
     </div>
@@ -273,7 +298,23 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
     <fieldset className="model-design-fieldset model-design-settings" disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
       <legend className="visually-hidden">Detailed model settings</legend>
       <section className="model-design-section model-design-tabpanel" id={`${id}-panel-learning`} role="tabpanel" aria-labelledby={`${id}-tab-learning`} tabIndex={0} hidden={activeSection !== 'learning'}>
-        <div className="model-design-subpage" hidden={(detailViews.learning ?? 'templates') !== 'templates'}><p id={`${id}-template-help`} className="model-design-help">Templates set mix, budget, focus and response style.{foundations ? ' They also set attention, context and precision.' : ' Architecture stays inherited.'} Undo restores this draft.</p>
+        <div className="model-design-subpage" hidden={detailView !== 'templates' || activeSection !== 'learning'}>
+        <h5 className="studio-template-heading">Complete builds</h5>
+        <p id={`${id}-build-help`} className="model-design-help">A build fills every setting, stages included. Pick one and start, or change anything first.</p>
+        <div className="model-design-purpose-presets studio-templates" role="group" aria-label="Complete model builds" aria-describedby={`${id}-build-help`}>
+          {STUDIO_TEMPLATES.map(template => {
+            const next = applyStudioTemplate(value, template, base), locked = lockedDesignResearch(game, next);
+            const selected = canonicalEqual({ ...next, name: value.name }, value);
+            const stages = next.curriculum.stages.map(item => stageName(item.kind, next.mode) + ' ' + item.shareBps / 100 + '%').join(' · ');
+            return <button type="button" key={template.id} title={template.note} aria-pressed={selected} onClick={() => applyChange(next)}
+              aria-label={'Apply ' + template.name + ' build' + (locked.length ? ' · ' + locked.length + ' research ' + (locked.length === 1 ? 'unlock' : 'unlocks') + ' needed' : '')}>
+              <strong>{template.name}</strong><span>{stages}</span>
+              {locked.length > 0 && <small><LockKeyhole size={12} aria-hidden="true" />{locked.length} to research</small>}
+            </button>;
+          })}
+        </div>
+        <h5 className="studio-template-heading">Starting points</h5>
+        <p id={`${id}-template-help`} className="model-design-help">Templates set mix, budget, focus and response style.{foundations ? ' They also set attention, context and precision.' : ' Architecture stays inherited.'} Undo restores this draft.</p>
         <div className="model-design-purpose-presets" role="group" aria-label="Starting design templates" aria-describedby={`${id}-template-help`}>
           {MODEL_DESIGN_PURPOSES.map(purpose => {
             const next = applyModelDesignPurpose(value, purpose, base);
@@ -286,9 +327,12 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
             </button>;
           })}
         </div>
-        </div><div className="model-design-learning-choices model-design-subpage" aria-label="Learning and responses" hidden={(detailViews.learning ?? 'templates') !== 'responses'}>
+        </div><div className="model-design-subpage" hidden={detailView !== 'stages' || activeSection !== 'learning'}>
+          <StagePlanEditor game={game} value={value} advanced={advanced} onChange={next => applyChange(next)} />
+          {!advanced && value.curriculum.stages.length > 1 && <p className="model-design-help">Switch to Advanced to change the share of each stage, the specialize focus and strength, and when checkpoints are saved.</p>}
+        </div><div className="model-design-learning-choices model-design-subpage" aria-label="Learning and responses" hidden={detailView !== 'responses' || activeSection !== 'learning'}>
           <CustomizationChoices game={game} field="objective" value={customization} onChange={setCustomization} />
-          <CustomizationChoices game={game} field="behavior" value={customization} onChange={setCustomization} />
+          <CautionDial game={game} value={value} onChange={next => applyChange(next, 'caution')} />
         </div>
       </section>
 
@@ -298,7 +342,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
 
       <section className="model-design-section model-design-tabpanel" id={`${id}-panel-architecture`} role="tabpanel" aria-labelledby={`${id}-tab-architecture`} tabIndex={0} hidden={activeSection !== 'architecture'}>
         <header><Cpu size={18} aria-hidden="true" /><h4 id={`${id}-architecture`}>Architecture{!foundations && <small> · inherited</small>}</h4></header>
-        {foundations ? <div className="model-design-architecture-controls"><div className="model-design-subpage" hidden={(detailViews.architecture ?? 'shape') !== 'shape'}>
+        {foundations ? <div className="model-design-architecture-controls"><div className="model-design-subpage" hidden={detailView !== 'shape' || activeSection !== 'architecture'}>
           <div className="model-design-families" role="group" aria-label="Model family">
             {(Object.keys(MODEL_DESIGN_FAMILIES) as Family[]).map(key => {
               const config = MODEL_DESIGN_FAMILIES[key];
@@ -326,12 +370,16 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
             <p className="model-design-help">Sparsity can help a limited training budget; with enough training its score penalty can dominate. It adds memory and needs fast fabric.</p>
           </div>
         </div>
-        </div><div className="model-design-subpage" hidden={(detailViews.architecture ?? 'shape') === 'shape'}>{(['attention', 'contextWindow', 'precision'] as const).map(field => <div key={field} className="model-design-subpage" hidden={detailViews.architecture !== field}><CustomizationChoices game={game} field={field} value={customization} inherited={!foundations} onChange={setCustomization} /></div>)}
+        </div><div className="model-design-subpage" hidden={detailView === 'shape' || activeSection !== 'architecture'}>
+        <div className="model-design-subpage" hidden={detailView !== 'network'}><NetworkShapeChoices game={game} value={value} onChange={next => applyChange(next)} /></div>
+        {(['attention', 'precision'] as const).map(field => <div key={field} className="model-design-subpage" hidden={detailView !== field}><CustomizationChoices game={game} field={field} value={customization} inherited={!foundations} onChange={setCustomization} /></div>)}
+        <div className="model-design-subpage" hidden={detailView !== 'contextWindow'}><ContextWindowChoices game={game} value={value} onChange={next => applyChange(next)} /></div>
         <p className="model-design-help">Locked choices remain visible for planning. Select one to preview its tradeoffs; complete the named research before starting the run.</p></div>
         </div> : <div className="model-design-inherited-profile">
           <p>{base?.name ?? 'Selected model'} keeps its {prettyFamily(value.family).toLowerCase()} architecture.</p>
           <dl><div><dt>Size</dt><dd>{billions(value.parameterMillions)}B · {value.sparsityBps / 100}% sparse</dd></div>
-            {(['attention', 'contextWindow', 'precision'] as const).map(field => <div key={field}><dt>{CUSTOMIZATION_LABELS[field]}</dt><dd>{customizationOptionName(field, customization[field])}</dd></div>)}</dl>
+            {(['attention', 'contextWindow', 'precision'] as const).map(field => <div key={field}><dt>{CUSTOMIZATION_LABELS[field]}</dt><dd>{customizationOptionName(field, customization[field])}{field === 'contextWindow' && ` · ${contextName(value.architecture.contextK)}`}</dd></div>)}
+            <div><dt>Network</dt><dd>{value.architecture.layers} layers · {value.architecture.heads} attention heads</dd></div></dl>
           <p className="model-design-help">Start a new foundation to change size, attention, context capacity, or precision.</p>
         </div>}
       </section>
@@ -374,8 +422,9 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
         canAct={canAct} onApply={computeBudgetCUw => changed({ computeBudgetCUw })} />}
     </section>
   </section>;
+  const edits: DesignEdit[] = undo.map((before, index) => ({ before, after: undo[index + 1] ?? value }));
   return showForecast ? <StudioDecisionLayout className="model-design-workspace" decisionSummary={<ModelDesignDecisionSummary game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}
-    summaryLabel="Custom model forecast" summary={<ModelDesignForecast game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}>{controls}</StudioDecisionLayout> : controls;
+    summaryLabel="Custom model forecast" summary={<ModelDesignForecast game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} edits={edits} />}>{controls}</StudioDecisionLayout> : controls;
 }
 
 export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'>) {
@@ -389,12 +438,12 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
   return <div className="model-design-decision-reading">
     {goal && <span className="model-design-goal-reading">{developmentGoalName(goal)}{checks.length > 0 ? ` · ${checks.filter(check => check.passed).length}/${checks.length} challenge workloads forecast to pass` : ''}</span>}
     <strong>{forecast.hasPrepared && forecast.preview ? focused.map(domain => `${domain.label} ${score(forecastSkill(forecast.preview!, domain.id))}`).join(' · ') : 'Choose prepared data for the skill forecast'}</strong>
-    <span>{formatMoney(forecast.design.feeCents)} setup · {formatUnits(forecast.design.workCUw)} CUw · {formatUnits(forecast.design.requiredMemory)} MU training memory · {weeks === null ? 'assign development compute' : `${weeks} nominal GPU ${weeks === 1 ? 'week' : 'weeks'}`}</span>
+    <span>{value.curriculum.stages.length > 1 ? `${value.curriculum.stages.length} stages · ` : ''}{formatMoney(forecast.design.feeCents)} setup · {formatUnits(forecast.design.workCUw)} CUw · {formatUnits(forecast.design.requiredMemory)} MU training memory · {weeks === null ? 'assign development compute' : `${weeks} nominal GPU ${weeks === 1 ? 'week' : 'weeks'}`}</span>
     {forecast.reason && <small title={humanizeDesignRequirement(forecast.reason.message)}>{humanizeDesignRequirement(forecast.reason.message)}</small>}
   </div>;
 }
 
-export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean }) {
+export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true, edits = [] }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean; edits?: readonly DesignEdit[] }) {
   const id = useId();
   const [activeSection, setActiveSection] = useState<ForecastSection>('skills');
   const [chosenSkillView, setSkillView] = useState<SkillView>('skills');
@@ -415,7 +464,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const anyPrepared = selectedPackets(game, packetIds).length > 0;
   const visiblePreview = !!preview && anyPrepared;
   const customization = value.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
-  const requiredResearch = [...new Set(lockedCustomizationResearch(game, customization))];
+  const requiredResearch = lockedDesignResearch(game, value);
   const computeHint = useMemo(() => getComputeBenefitHint(game, { spec: value, baseModelId, packetIds }), [game, value, baseModelId, packetIds]);
   const behaviorRows = [
     { label: 'Reliability', current: base?.reliabilityBps, minimum: preview?.reliabilityRange.minimum, maximum: preview?.reliabilityRange.maximum, lower: false },
@@ -448,6 +497,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
         : skillView === 'choices' ? { choices: getDesignChoiceContributions(game, game.playerCompanyId, baseModelId, packetIds, value) }
           : skillView === 'progress' ? { curve: getTrainingCurve(game, game.playerCompanyId, options) }
             : skillView === 'rivals' ? { rivals: getRivalBenchmarks(game) } : null, [game, options, visiblePreview, activeSection, skillView, baseModelId, packetIds, value]);
+  const stageForecast = useMemo(() => visiblePreview && activeSection === 'skills' && skillView === 'skills' ? getStageForecast(game, game.playerCompanyId, options) : null, [game, options, visiblePreview, activeSection, skillView]);
   const startScores = Object.fromEntries(DOMAINS.map(domain => [domain.id, startingScore(base, domain.id)])) as Record<DesignDomain, number>;
   const expectedScores = preview ? { ...preview.capabilityRange.minimum, ...(preview.advancedCapabilityRange?.minimum ?? {}) } as Partial<Record<DesignDomain, number>> : {};
   const learning = visiblePreview ? getTrainingValue(startScores, expectedScores, design.feeCents, design.workCUw) : null;
@@ -495,6 +545,8 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
         <span><strong>{billions(activeMillions)}B</strong> active of {billions(value.parameterMillions)}B</span>{operating.latencyBps !== 10000 && <span><strong>{(operating.latencyBps / 10000).toFixed(2)}×</strong> response time</span>}</p>
       <p className="model-design-comparison-context">Change is vs the saved model, not the last edit.</p>
     </div>
+    {stageForecast && <StudioStageStrip forecast={stageForecast} mode={value.mode} />}
+    {visiblePreview && <WhatChanged game={game} baseModelId={baseModelId} packetIds={packetIds} edits={edits} domains={DOMAINS.map(domain => domain.id)} />}
     </div><div className="model-design-subpage" hidden={!goal || skillView !== 'goal'}><DevelopmentGoalSummary game={game} projected model={visiblePreview ? getAISystemForecastModel(value, design, {
       capabilityBps: preview!.capabilityRange.minimum, advancedCapabilities: preview!.advancedCapabilityRange?.minimum, reliabilityBps: preview!.reliabilityRange.minimum,
     }) : undefined} /></div>
@@ -509,7 +561,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     </div>
 
     <div className="model-design-tabpanel" id={`${id}-panel-behavior`} role="tabpanel" aria-labelledby={`${id}-tab-behavior`} tabIndex={0} hidden={activeSection !== 'behavior'}>
-    <p className="model-design-forecast-profile">{aiSystemName(value.system)} · {customizationOptionName('objective', customization.objective)} · {customizationOptionName('behavior', customization.behavior)}</p>
+    <p className="model-design-forecast-profile">{aiSystemName(value.system)} · {customizationOptionName('objective', customization.objective)} · Caution {cautionText(value.character.cautionBps)}</p>
     {design.systemMetrics && <label className="model-design-detail-choice" htmlFor={id + '-behavior-view'}>Response forecast<select id={id + '-behavior-view'} value={behaviorView} onChange={event => setBehaviorView(event.target.value as 'responses' | 'system')}><option value="responses">Reliability & responses</option><option value="system">Operating performance</option></select></label>}
     <div className="model-design-subpage" hidden={!!design.systemMetrics && behaviorView !== 'responses'}><section className="model-design-behavior" aria-labelledby={`${id}-behavior`}>
       <div className="model-design-skill-display"><h4 id={`${id}-behavior`}>Reliability and responses</h4><SkillViewSwitch value={behaviorDisplay} onChange={setBehaviorDisplay} /></div>

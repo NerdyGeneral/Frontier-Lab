@@ -22,6 +22,7 @@ import "./studio-task-navigation.css";
 import "./campaign-origins.css";
 import "./model-development-charts.css";
 import "./model-designer.css";
+import "./training-studio.css";
 import "./model-workspace.css";
 import "./data-catalog.css";
 import "./strategy-development.css";
