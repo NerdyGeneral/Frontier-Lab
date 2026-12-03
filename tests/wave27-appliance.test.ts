@@ -133,3 +133,18 @@ test('support shortfalls use existing service credits and termination without an
   assert.equal(submitCommand(state, f.payload).accepted, false);
   assert.equal(submitCommand(state, { kind: 'sign_business_contract', customerId: BUYER.id, modelId: f.modelId, contractKind: 'customer-hosted' }).accepted, false);
 });
+
+test('an appliance ordered after the buyer table changes is signed and charged with the new terms', () => {
+  const f = getPrivateApplianceReadyFixture(), buyer = BUYER as { -readonly [K in keyof typeof BUYER]: (typeof BUYER)[K] }, saved = { ...buyer };
+  try {
+    buyer.licenseSetupCents += 50_000; buyer.licenseWeeklyCents += 5_000; buyer.bundlePriceCents += 200_000; buyer.termWeeks = 8; buyer.slaBps = 9500;
+    const preview = previewPrivateApplianceOrder(f.state, f.payload), quote = previewCommand(f.state, f.payload);
+    assert.equal(quote.accepted, true, quote.reason?.message);
+    assert.equal(quote.upfrontCostCents, preview.configuration!.fabricationCostCents + buyer.licenseSetupCents);
+    const ordered = step(queue(f.state, f.payload)), signed = contract(ordered);
+    assert.deepEqual([signed.setupFeeCents, signed.weeklyPriceCents, signed.termWeeks, signed.slaBps], [buyer.licenseSetupCents, buyer.licenseWeeklyCents, 8, 9500]);
+    assert.equal(order(ordered).bundlePriceCents, buyer.bundlePriceCents);
+    assert.equal(ordered.slices.company.ledger.find(entry => entry.id === signed.setupFactId)?.amountCents, buyer.licenseSetupCents);
+    assert.deepEqual(validateState(ordered), []);
+  } finally { Object.assign(buyer, saved); }
+});

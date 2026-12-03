@@ -13,9 +13,10 @@ import { createComputeModule } from '../src/modules/compute';
 import { createProductsModule, productDemand } from '../src/modules/products';
 import { createMarketsModule, getMarketView } from '../src/modules/markets';
 import { createLabModule } from '../src/modules/lab';
-import { businessSettle, commercialOrganizationCount, getBusinessView, getModelCommerceRights, outsideBusinessOrganizations } from '../src/modules/business';
+import { businessCredits, businessSettle, commercialOrganizationCount, getBusinessView, getModelCommerceRights, outsideBusinessOrganizations } from '../src/modules/business';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
+import { assertWave3CommerceState } from '../src/core/wave3-commerce-validation';
 
 const modules = [createCompanyModule(CONTENT), createComputeModule(CONTENT), createProductsModule(CONTENT)];
 const company = (state: GameState) => state.slices.company.companies[state.playerCompanyId];
@@ -183,6 +184,9 @@ test('W3-C06: finite organization claims include Harbor-style cohorts, trials, r
   assert.equal(Object.keys(state.slices.products.commercialContracts).length, 1);
   const invalid = structuredClone(state); invalid.slices.markets.cohorts[0].count++;
   assert.ok(validateState(invalid, CONTENT).length > 0);
+  // The pool size is an admission rule; the commerce check only refuses claims beyond any possible pool.
+  const unbounded = structuredClone(state); unbounded.slices.markets.cohorts[0].count = 1_000_001;
+  assert.throws(() => assertWave3CommerceState(unbounded, CONTENT), /finite organization pool/);
 });
 
 test('W3-C07: real staffed owned hardware can admit private capacity, while lost operating staff and memory cannot', () => {
@@ -307,4 +311,33 @@ test('W3-C12: a renewal choice queued in the final service week applies before t
   assert.equal(state.commandReceipts['last-week-stop'].status, 'accepted');
   assert.equal(agreement(state).status, 'expired'); assert.equal(agreement(state).termIndex, 2); assert.equal(agreement(state).termWeeksServed, 12);
   assert.equal(agreement(state).lifetimeBilledCents, 24 * 22000);
+});
+
+test('W3-C13: a signed contract keeps its SLA, penalty, breach rule and term when the tables change; a new one gets the new terms', () => {
+  let state = delivered(initial());
+  const signed = structuredClone(agreement(state));
+  assert.equal(signed.lastUsage!.serviceBps, 10000);
+  const aster = BUSINESS_CUSTOMERS.find(customer => customer.id === 'aster-services') as { termWeeks: number; slaBps: number };
+  const rules = RULES as unknown as Record<'slaPenaltyBps' | 'breachServiceBps' | 'consecutiveBreaches', number>;
+  const saved = { aster: { ...aster }, rules: { ...rules } };
+  try {
+    aster.termWeeks = 4; aster.slaBps = 10000; rules.slaPenaltyBps = 5000; rules.breachServiceBps = 7000; rules.consecutiveBreaches = 1;
+    assert.deepEqual(validateState(state, CONTENT), []);
+    // Serving capacity for 80% of the promised work: below the stored SLA and breach threshold,
+    // above the new breach threshold.
+    state = step(queue(state, { kind: 'allocate_compute', serving: signed.reservedWorkCUw * 4 / 5, development: 0, research: 0 }));
+    const usage = agreement(state).lastUsage!;
+    assert.ok(usage.serviceBps < signed.breachServiceBps && usage.serviceBps >= rules.breachServiceBps, String(usage.serviceBps));
+    assert.equal(usage.creditsCents, businessCredits(usage.grossCents, usage.serviceBps, signed.slaBps, signed.slaPenaltyBps));
+    assert.notEqual(usage.creditsCents, businessCredits(usage.grossCents, usage.serviceBps, aster.slaBps, rules.slaPenaltyBps));
+    // One breach week under the stored threshold; the stored limit of two keeps the contract.
+    assert.equal(agreement(state).breachWeeks, 1); assert.equal(agreement(state).status, 'active');
+    assert.equal(agreement(state).termEndsWeek! - agreement(state).termStartedWeek!, signed.termWeeks);
+    state = step(state);
+    assert.equal(agreement(state).breachWeeks, signed.breachLimit); assert.equal(agreement(state).status, 'terminated');
+    // A contract signed now keeps the changed terms.
+    const fresh = step(sign(state, 'customer-hosted', 'vector-studio')), newcomer = agreement(fresh, 'vector-studio');
+    assert.deepEqual([newcomer.slaPenaltyBps, newcomer.breachServiceBps, newcomer.breachLimit], [5000, 7000, 1]);
+    assert.equal(newcomer.termWeeks, BUSINESS_CUSTOMERS.find(customer => customer.id === 'vector-studio')!.termWeeks);
+  } finally { Object.assign(aster, saved.aster); Object.assign(rules, saved.rules); }
 });

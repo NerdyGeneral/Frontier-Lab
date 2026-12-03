@@ -7,6 +7,8 @@ import { advanceWeek, createInitialState, previewCommand, submitCommand, validat
 import { createDefaultModules } from '../src/core/foundation-modules';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { licenseRoyalty, rivalLicenseFactIds, rivalRackFactIds, rackSalePrice } from '../src/modules/rival-deals';
+import { RIVAL_DEAL_RULES } from '../src/content/rival-deals';
+import { canonicalStateHash } from '../src/core/canonical';
 import { emptyRoleAllocation } from '../src/modules/workforce';
 
 function submit(state: GameState, payload: CommandPayload, id: string): GameState {
@@ -59,6 +61,9 @@ test('a surplus rack sale settles once and the rival commissions the purchased h
   const invalid = structuredClone(state);
   invalid.slices.compute.rivalRackSales![rackId].priceCents++;
   assert.ok(validateState(invalid).length > 0);
+  const resold = structuredClone(state);
+  resold.slices.compute.rivalRackSales![rackId].priceCents = resold.slices.compute.racks[rackId].purchaseCents + 1;
+  assert.ok(validateState(resold).some(reason => /rack transfer/.test(reason.message)), 'a resale above what the rack cost is refused');
 });
 
 test('licensing a discovery earns paired royalties only when a funded rival gains real research progress', () => {
@@ -87,7 +92,7 @@ test('licensing a discovery earns paired royalties only when a funded rival gain
   assert.ok(rivalProject);
   assert.ok(rivalProject.completedWork < rivalProject.requiredWork);
   const projectId = rivalProject.id;
-  const baseline = step(state);
+  const baseline = step(state), beforeLicense = state;
   state = step(submit(state, { kind: 'license_research_to_rival', projectId }, 'rival-method-license'));
   const license = state.slices.research.rivalLicenses![projectId];
   const completion = state.slices.research.projects[projectId].completedWork;
@@ -101,4 +106,26 @@ test('licensing a discovery earns paired royalties only when a funded rival gain
   const invalid = structuredClone(state);
   invalid.slices.research.rivalLicenses![projectId].payments[0].computeBonus = rivalProject.requiredWork;
   assert.ok(validateState(invalid).length > 0);
+
+  // The license keeps the term it was sold for when the license table changes; one sold now
+  // gets the new term.
+  assert.equal(license.termWeeks, RIVAL_DEAL_RULES.licenseWeeks);
+  const rules = RIVAL_DEAL_RULES as { licenseWeeks: number }, sold = rules.licenseWeeks;
+  try {
+    rules.licenseWeeks = 1;
+    assert.deepEqual(validateState(state), []);
+    const next = step(state), kept = next.slices.research.rivalLicenses![projectId];
+    assert.equal(kept.termWeeks, sold);
+    assert.ok(kept.payments.some(payment => payment.week === next.week), 'a royalty is still due in the second week of the four-week term');
+    const later = step(submit(beforeLicense, { kind: 'license_research_to_rival', projectId }, 'rival-method-license'));
+    assert.equal(later.slices.research.rivalLicenses![projectId].termWeeks, 1);
+  } finally { rules.licenseWeeks = sold; }
+
+  // An alpha.3 save, which did not store the term, is backfilled with alpha.3's four weeks.
+  const old = structuredClone(state);
+  delete (old.slices.research.rivalLicenses![projectId] as { termWeeks?: number }).termWeeks;
+  old.contentVersion = '1.0.0-alpha.3'; old.buildVersion = '1.0.0-alpha.3';
+  const loaded = deserializeState(JSON.stringify({ format: 'frontier-lab', schemaVersion: old.schemaVersion, contentVersion: old.contentVersion, checksum: canonicalStateHash(old), state: old }));
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
+  assert.deepEqual(loaded.state.slices.research, state.slices.research);
 });
