@@ -30,6 +30,7 @@ import type { AssuranceCommand } from './wave13-assurance';
 import type { BatchCommand } from './wave14-batch';
 import type { ReplayTrainingChoice } from './wave15-replay';
 import type { TrainingCurriculumChoice } from './wave17-curriculum';
+import type { FleetSlice } from './fleet';
 export * from './wave1';
 export * from './wave2-lab';
 export * from './wave2-market';
@@ -127,6 +128,7 @@ export interface DataPacket extends DataProvenanceFields { advancedCoverageBps?:
 export interface DomainSlices {
   company: CompanySlice;
   compute: ComputeSlice;
+  fleet: FleetSlice;
   models: ModelSlice;
   data: DataSlice;
   research: ResearchSlice;
@@ -136,6 +138,7 @@ export interface DomainSlices {
   campaign: Wave4CampaignFields & { milestones: string[]; endingStreaks: { frontier: number; platform: number; specialist: number } };
 }
 export type SliceKey = keyof DomainSlices;
+export const SLICE_KEYS: readonly SliceKey[] = ['company', 'compute', 'fleet', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
 export interface StaffDemand { role: StaffRole; staffWeeks: ResourceUnits }
 export interface WorkRequest extends WorkloadCompatibility { id: string; companyId: string; taskId: string; category: WorkCategory; normalizedWorkCUw: number; memoryMU: number; priority: number; staffPriority?: number; poolId: string; staffDemand?: readonly StaffDemand[]; supervision?: { role: StaffRole; workPerStaffWeek: ResourceUnits }; headroomBps?: number; sharedAdapterMemory?: SharedAdapterMemory }
 export interface ResourceGrant { requestId: string; physicalCUw: number; hardwareEffectiveCUw: number; memoryMU: number; poolId: string; sharedMemoryMU?: number }

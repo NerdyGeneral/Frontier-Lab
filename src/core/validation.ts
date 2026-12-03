@@ -10,7 +10,7 @@ import { assertDevelopmentPlansState } from './development-plan-validation';
 import { assertAdvancedSkillsState } from './advanced-skills-validation';
 import { assertModelResearchState } from './model-research-validation';
 import type { GameContent, GameState, Rejection } from '../contracts/types';
-import { PHASES, SCHEMA_VERSION } from '../contracts/types';
+import { PHASES, SCHEMA_VERSION, SLICE_KEYS } from '../contracts/types';
 import { assertCommandShape } from './command-shape';
 import { assertWave2InfrastructureState } from './wave2-infrastructure-validation';
 import { assertWave2MarketState } from './wave2-market-validation';
@@ -43,6 +43,7 @@ import { validateStudioExperiments } from './studio-experiments-validation';
 import { assertStudioModelExperiments } from './studio-model-experiment-validation';
 import { assertStudioCommercialAssignments } from './studio-commercial-validation';
 import { assertStudioNativeStores } from '../modules/studio-native-serving';
+import { assertFleetState } from './fleet-validation';
 
 function fail(message: string): never { throw new Error(message); }
 function integer(v: unknown, label: string, nonnegative = true): void { if (typeof v !== 'number' || !Number.isSafeInteger(v) || (nonnegative && v < 0)) fail(label + ' must be a safe integer in range.'); }
@@ -84,6 +85,7 @@ const MAX_CRISIS_WEEKS = 52, MAX_LOAN_REPAYMENT_MULTIPLE = 3;
  * timing harness (tests/validation-timing.test.ts) can measure each one. */
 export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, content: GameContent) => void])[] = [
   ['assertWave1State', (state, content) => assertWave1State(state, content)],
+  ['assertFleetState', assertFleetState],
   ['assertWave2LabState', (state, content) => assertWave2LabState(state, content)],
   ['validateStudioExperiments', state => validateStudioExperiments(state)],
   ['assertStudioModelExperiments', state => assertStudioModelExperiments(state)],
@@ -133,9 +135,8 @@ export function validateState(state: GameState, content: GameContent): Rejection
     id(state.playerCompanyId, 'Player company'); id(state.seed, 'Seed'); id(state.buildVersion, 'Build version');
     for (const key of Object.keys(state)) if (!STATE_KEYS.has(key)) fail('The save holds a record this version does not know: ' + key.slice(0, 40) + '.');
     record(state.slices, 'Domain slices');
-    const expected = ['company', 'compute', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
-    if (Object.keys(state.slices).sort().join(',') !== expected.sort().join(',')) fail('Domain slices are missing or unknown.');
-    for (const k of expected) record(state.slices[k as keyof typeof state.slices], k);
+    if (Object.keys(state.slices).length !== SLICE_KEYS.length || !SLICE_KEYS.every(key => Object.hasOwn(state.slices, key))) fail('Domain slices are missing or unknown.');
+    for (const key of SLICE_KEYS) record(state.slices[key], key);
     const cs = state.slices.company; record(cs.companies, 'Companies'); record(cs.postedFacts, 'Posted facts'); list(cs.ledger, 'Ledger', 200);
     if (!Object.hasOwn(cs.companies, state.playerCompanyId)) fail('Player company does not exist.');
     for (const [key, c] of Object.entries(cs.companies)) {

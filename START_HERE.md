@@ -18,13 +18,14 @@ Coordinator fields: `schemaVersion`, `contentVersion`, `buildVersion`, `revision
 `nextId`, `seed`, `playerCompanyId`, `queuedCommands`, `commandReceipts`, `scheduled`, `journal`
 and `lastTick`.
 
-Slices (`DomainSlices` in the same file). Each slice has exactly one owner module, and only that
-module's results may replace it:
+Slices (`DomainSlices` and `SLICE_KEYS` in the same file). Each slice has exactly one owner module,
+and only that module's results may replace it:
 
 | Slice | Owner module | File |
 | --- | --- | --- |
 | `company` (cash, unpaid bills, ledger, staff) | `company` | `src/modules/company.ts` |
 | `compute` (fleets, racks, facilities, chips) | `compute` | `src/modules/compute.ts` |
+| `fleet` (model-slot assignments, work receipts and records) | `fleet` | `src/modules/fleet.ts` |
 | `models` and `data` | `lab` | `src/modules/lab.ts` |
 | `research` | `research` | `src/modules/research.ts` |
 | `products` (offers, contracts, batch work, releases) | `products` | `src/modules/products.ts` |
@@ -32,10 +33,10 @@ module's results may replace it:
 | `agents` | `agents` | `src/modules/agents.ts` |
 | `campaign` (milestones, chapters, briefs) | `campaign` | `src/modules/campaign.ts` |
 
-The eight modules are created in `createDefaultModules` (`src/core/foundation-modules.ts`).
+The modules are created in `createDefaultModules` (`src/core/foundation-modules.ts`).
 `checkModules` in `src/core/engine.ts` refuses a module list in which a slice has two owners, a
 command kind has two owners, or a module other than the `company` or `compute` owner grants
-resources. Most files in `src/modules/` are systems that one of these eight modules composes: for
+resources. Most files in `src/modules/` are systems that one of these modules composes: for
 example `products.ts` calls into `batch-inference.ts` and `assured-api.ts` in each phase and
 returns one updated `products` slice.
 

@@ -1,0 +1,113 @@
+export const SLOT_IDS = ['research-assistant', 'data-curator', 'support-agent', 'service-monitor'] as const;
+export type SlotId = (typeof SLOT_IDS)[number];
+export const AUTOMATION_IDS = ['auto-queue-research', 'auto-prepare-data', 'auto-renew-business', 'auto-promote-canary', 'auto-investigate-incidents'] as const;
+export type AutomationId = (typeof AUTOMATION_IDS)[number];
+export type IncidentTypeId = 'unsafe-answer' | 'confident-error' | 'over-refusal' | 'service-failure';
+
+/** One assignment per company and slot. The ID is `${companyId}:${slotId}`. */
+export interface SlotAssignment {
+  id: string;
+  companyId: string;
+  slotId: SlotId;
+  siteId: null;
+  modelId: string;
+  reportId: string;
+  assignedWeek: number;
+  commandId: string;
+  status: 'active' | 'paused';
+  scaleCU: number;
+  oversightBps: 2500 | 5000 | 7500 | 10000;
+  automation: Partial<Record<AutomationId, AutomationSetting>>;
+  logCarry: number;
+  firstOutputWeek: number | null;
+  totals: { outputUnits: number; executedCUw: number; faults: number; incidents: number; logUnits: number };
+  previous: { modelId: string; reportId: string; untilWeek: number } | null;
+}
+
+export interface AutomationSetting {
+  sinceWeek: number;
+  targetResearchId?: string;
+  maxFeeCents?: number;
+}
+
+export type SlotEffect =
+  | { kind: 'research-staff'; projectId: string; staffWeeks: number }
+  | { kind: 'data-staff'; jobId: string; staffWeeks: number }
+  | { kind: 'support-coverage'; productId: string; coveredAccounts: number; accounts: number; reliefBps: number }
+  | { kind: 'monitor-coverage'; productId: string; coverageBps: number; reductionBps: number };
+
+/** A slot's saved work and published effects for one week. */
+export interface SlotReceipt {
+  assignmentId: string;
+  week: number;
+  modelId: string;
+  fitBps: number;
+  outputBps: number;
+  safetyBps: number;
+  planningBps: number;
+  demandUnits: number;
+  requestedCUw: number;
+  executedCUw: number;
+  physicalCUw: number;
+  memoryMU: number;
+  oversightStaff: number;
+  outputUnits: number;
+  riskMicro: number;
+  fault: boolean;
+  logUnits: number;
+  logQualityBps: number;
+  effects: SlotEffect[];
+  bottleneck: string;
+}
+
+export type IncidentSource =
+  | { kind: 'product'; productId: string; modelId: string }
+  | { kind: 'slot'; assignmentId: string; slotId: SlotId; modelId: string };
+
+export interface IncidentRecord {
+  id: string;
+  companyId: string;
+  week: number;
+  type: IncidentTypeId;
+  source: IncidentSource;
+  responseCostCents: number;
+  trustLossBps: number;
+  status: 'open' | 'investigating' | 'investigated' | 'compensated' | 'closed';
+  respondByWeek: number;
+  investigation: { commandId: string; startedWeek: number; requiredStaff: number; completedStaff: number } | null;
+  compensation: { commandId: string; costCents: number } | null;
+  resolvedWeek: number | null;
+  trustRecoveredBps: number;
+  caseUnits: number;
+}
+
+export interface AutomationLogEntry {
+  id: string;
+  companyId: string;
+  assignmentId: string;
+  automationId: AutomationId;
+  week: number;
+  outcome: 'queued' | 'waited' | 'blocked';
+  commandId: string | null;
+  message: string;
+}
+
+export interface SlotAssignmentArchive {
+  assignmentId: string;
+  companyId: string;
+  slotId: SlotId;
+  modelId: string;
+  fromWeek: number;
+  toWeek: number;
+  outputUnits: number;
+  incidents: number;
+  faults: number;
+}
+
+export interface FleetSlice {
+  assignments: Record<string, SlotAssignment>;
+  receipts: Record<string, SlotReceipt>;
+  incidents: Record<string, IncidentRecord>;
+  automationLog: AutomationLogEntry[];
+  archive: SlotAssignmentArchive[];
+}

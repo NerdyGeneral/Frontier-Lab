@@ -1,12 +1,13 @@
 import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
-import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION } from '../contracts/types';
+import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION, SLICE_KEYS } from '../contracts/types';
 import type { CommandPayload, CommandQuote, DiagnosticResult, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Phase, PhaseRecord, PreviewResult, Rejection, ResourceFrame, SliceKey, SubmitResult, TickResult } from '../contracts/types';
 import { initializeOrigin } from './campaign-origins';
 import { initializeCompanyProgression } from '../modules/progression-state';
 import type { CampaignOrigin } from '../contracts/wave4-campaign';
 import { initializeWave2Fields } from './wave2-state';
 import { withPassiveWorkforce } from '../modules/workforce';
+import { emptyFleetSlice } from '../modules/fleet';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
 import { canonicalStateHash, freezeDeep, canonicalEqual } from './canonical';
@@ -35,6 +36,7 @@ export function createInitialState(content: GameContent = CONTENT, origin: Campa
     slices: {
       company: { companies: { [o.companyId]: { id: o.companyId, name: o.companyName, cashCents: o.cashCents, arrearsCents: 0, founderOwnershipBps: 10000, founderFte: RESOURCE_SCALE, activeStaff: 0, earnedRevenueCents: 0, totalOperatingExpenseCents: 0, lastWeek: { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 } } }, ledger: [], postedFacts: {}, staff: {}, founderAssignments: { [o.companyId]: { research: 0, ml: 0, data: RESOURCE_SCALE, infrastructure: 0, commercial: 0, hardware: 0 } }, lastStaff: {} },
       compute: { fleets: { [o.companyId]: { companyId: o.companyId, cloudCU: o.cloudCU, ownedCU: 0, memoryMU: o.memoryMU, occupiedMemoryMU: 0, allocation: structuredClone(o.allocation), lastWork: { serving: 0, development: 0, research: 0 }, reservedCU: 0, deliveredEquipmentIds: [], inventory: {}, lastBottleneck: '', lastReservedMemoryMU: 0, lastGrants: [], variableCostCarry: 0 } }, racks: {}, facilities: {}, chipDesigns: {}, chipBatches: {}, fabricProjects: {}, servingHistory: {} },
+      fleet: emptyFleetSlice(),
       models: { versions: { [content.seedModel.id]: stampModelIdentity(structuredClone(content.seedModel)) }, trainingRuns: {}, evaluationRuns: {}, reports: {}, applicationRuns: {}, characterTests: {}, studioModelExperiments: {} },
       data: { packets: { [content.starterData.id]: structuredClone(content.starterData) }, preparationJobs: {} },
       research: { completed: [], active: [], completedByCompany: {}, projects: {}, systemRollouts: {}, assistantsByCompany: {}, experiments: {}, trials: {} }, products: { activeIds: [], offers: {}, deployments: {}, contracts: {}, lastUsage: {}, invoices: [], retrievalInstalls: {}, commercialContracts: {}, commercialInvoices: [], efficiencyInstalls: {}, studioNativeStores: {} },
@@ -52,10 +54,9 @@ export function createInitialState(content: GameContent = CONTENT, origin: Campa
 }
 function checkModules(modules: readonly DomainModule[]): void {
   const ids = new Set<string>(), owners = new Map<string, string>(), commandOwners = new Set<string>();
-  const slices = ['company', 'compute', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
   for (const m of modules) {
     if (!m.id || m.id.length > 80 || ids.has(m.id)) throw new EngineError('DUPLICATE_MODULE', 'Module IDs must be unique and at most 80 characters.'); ids.add(m.id);
-    for (const slice of m.owns) { if (!slices.includes(slice) || owners.has(slice)) throw new EngineError('DUPLICATE_MODULE', `${slice} has an invalid or duplicate state owner.`); owners.set(slice, m.id); }
+    for (const slice of m.owns) { if (!SLICE_KEYS.includes(slice) || owners.has(slice)) throw new EngineError('DUPLICATE_MODULE', `${slice} has an invalid or duplicate state owner.`); owners.set(slice, m.id); }
     for (const kind of m.commandKinds ?? []) {
       if (commandOwners.has(kind)) throw new EngineError('DUPLICATE_MODULE', `${kind} already has a command owner.`);
       // A kind with no shape check in COMMAND_KINDS could never be submitted; refuse the module.
