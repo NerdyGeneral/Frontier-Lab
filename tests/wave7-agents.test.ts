@@ -222,7 +222,11 @@ test('W7-A08: imported handoffs cannot forge parents, evidence, progress, permis
     s => { const receipt = Object.values(s.slices.agents.actionReceipts)[0]; receipt.jobId = resumed.id; },
     s => { const receipt = Object.values(s.slices.agents.actionReceipts)[0]; s.slices.agents.actionReceipts['duplicate-action'] = { ...receipt, id: 'duplicate-action' }; },
   ];
-  for (const attack of attacks) { const bad = structuredClone(original); attack(bad); assert.throws(() => assertWave3AgentsState(bad, CONTENT)); }
+  for (const attack of attacks) {
+    const bad = structuredClone(original); attack(bad);
+    assert.throws(() => assertWave3AgentsState(bad, CONTENT, { replay: false }), /Support workflows/);
+    assert.throws(() => assertWave3AgentsState(bad, CONTENT, { replay: true }));
+  }
 });
 
 test('W7-A09: history retention preserves active recovery ancestors as one bounded order', () => {
