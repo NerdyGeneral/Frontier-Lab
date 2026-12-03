@@ -1,4 +1,10 @@
 import type { CommandPayload } from '../contracts/types';
+import type { ModelDesignSpec } from '../contracts/model-design';
+
+export function hasExperimentalTrainingChoice(design: ModelDesignSpec | undefined): boolean {
+  return !!design && (design.architecture.backbone === 'neuro-symbolic' || design.architecture.retrievalNative
+    || !!design.architecture.transferFromModelId || design.run.overTraining);
+}
 
 /** Routine actions already show an authoritative quote in their editor. Keep
  * an extra decision only where the action permanently removes earned work or
@@ -8,8 +14,7 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
   switch (payload.kind) {
     case 'start_training': {
       const curriculum = payload.modelDesign?.curriculum;
-      const architecture = payload.modelDesign?.architecture;
-      if (architecture?.backbone === 'neuro-symbolic' || architecture?.retrievalNative || architecture?.transferFromModelId || payload.modelDesign?.run.overTraining)
+      if (hasExperimentalTrainingChoice(payload.modelDesign))
         return 'Once training starts, the experiment choices and extra work are fixed for this run.';
       if (payload.modelDesign?.character.charter) return 'Once training starts, the run keeps the charter, stages, learning schedule and any teacher you chose.';
       if (curriculum && (curriculum.schedule !== 'even' || curriculum.stages.some(stage => stage.kind === 'reinforce' || stage.kind === 'compress')))

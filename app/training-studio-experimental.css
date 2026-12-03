@@ -7,4 +7,10 @@
   .studio-mode .model-designer .studio-experimental-design .model-design-detail-choice {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .studio-mode .studio-experimental-review .studio-task-summary .metric dd {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

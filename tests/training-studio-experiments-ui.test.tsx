@@ -71,6 +71,7 @@ test('Experimental work shows locked trials and operations with explanations and
   assert.match(operations, /Discover a quirk on this model first/);
   const payload = { kind: 'start_technology_trial' as const, researchId: 'T5' as const, modelId: model.id, method: 'replication' as const };
   assert.match(getStudioCommandReviewReason(payload) ?? '', /one attempt on this exact version/);
-  const review = readable(renderToStaticMarkup(<StudioCommandReview game={game} payload={payload} label="Start technology trial" stale={false} onRefresh={noAction} canRefresh busy={false} />));
-  assert.match(review, /Technology Neuro-symbolic backbones.*Tested model Seed 0.*Trial method Replication trial/);
+  const review = renderToStaticMarkup(<StudioCommandReview game={game} payload={payload} label="Start technology trial" stale={false} onRefresh={noAction} canRefresh busy={false} />);
+  assert.match(review, /studio-experimental-review/);
+  assert.match(readable(review), /Technology Neuro-symbolic backbones.*Tested model Seed 0.*Trial method Replication trial/);
 });
