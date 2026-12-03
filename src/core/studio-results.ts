@@ -209,7 +209,7 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
       key: resultKey('brief', brief.id, brief.finishedWeek, brief.status),
       kind: 'brief', week: brief.finishedWeek, sourceId: brief.id,
       title: definition.title,
-      summary: delivered ? `${definition.client} paid ${formatMoney(definition.feeCents)}.` : `Missed the week ${brief.deadlineWeek} deadline for ${definition.client}.`,
+      summary: delivered ? `${definition.client} paid ${formatMoney(brief.feeCents)}.` : `Missed the week ${brief.deadlineWeek} deadline for ${definition.client}.`,
       details: [{ label: 'Delivery target', value: definition.terms }, { label: 'Final progress', value: brief.feedback }],
       action: { label: 'Open customer briefs', target: { kind: 'intent', intent: { kind: 'panel', panel: 'customer-briefs' } } },
     });

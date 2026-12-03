@@ -74,9 +74,12 @@ function binding(game: Readonly<GameState>, id: OptionalBriefId, settledWeek: nu
   return { ...emptyBinding };
 }
 
+/** A brief keeps the fee, deadline and delivery streak the client agreed to when it was accepted. */
 function newBrief(id: BriefId, startedWeek: number, bound: BriefBinding): CustomerBrief {
-  return { ...bound, id, startedWeek, deadlineWeek: (startedWeek || 1) + CUSTOMER_BRIEFS[id].weeks - 1,
-    finishedWeek: null, status: 'active', qualifyingWeeks: 0, feedback: 'Awaiting the first delivery week.' };
+  const definition = CUSTOMER_BRIEFS[id];
+  return { ...bound, id, startedWeek, deadlineWeek: (startedWeek || 1) + definition.weeks - 1,
+    finishedWeek: null, status: 'active', qualifyingWeeks: 0, feeCents: definition.feeCents, requiredWeeks: definition.qualifyingWeeks,
+    feedback: 'Awaiting the first delivery week.' };
 }
 
 export function initializeConsultancyBrief(state: GameState): void {
@@ -100,7 +103,7 @@ export function briefTargetText(game: Readonly<GameState>, id: BriefId, bound: B
   if (isSpecialistBrief(id) && bound.targetId) {
     const model = game.slices.models.versions[bound.targetId];
     if (!model) return '';
-    const meter = specialistBriefMeter(model, id);
+    const meter = specialistBriefMeter(model, id, bound.specialist?.requirements);
     return `${model.name} · Client workload ${formatUnits(meter.weeklyWorkCUw)} serving CUw/week · ${formatUnits(meter.memoryMU)} MU for its model copy and sessions. Existing customer work is additional.`;
   }
   if (id === 'launch-window' && bound.targetId) {
@@ -207,12 +210,12 @@ export function settleBrief(game: Readonly<GameState>, ctx: ModuleContext): Doma
       week: ctx.week, sourceId: 'customer-brief:' + brief.id, category: 'operating', kind: 'expense', amountCents: 0,
       label: definition.title + ' · client workload delivered' }];
   }
-  if (brief.qualifyingWeeks >= definition.qualifyingWeeks) {
+  if (brief.qualifyingWeeks >= brief.requiredWeeks) {
     brief.status = 'completed';
     brief.finishedWeek = ctx.week;
     (result.facts ??= []).push({ id: briefPaymentId(game.playerCompanyId, brief.id), companyId: game.playerCompanyId, week: ctx.week, sourceId: 'customer-brief:' + brief.id,
-      category: 'revenue', kind: 'receipt', amountCents: definition.feeCents, label: definition.title + ' · customer delivery fee' });
-    result.messages = [{ category: 'delivery', message: definition.title + ' delivered. The client paid ' + formatMoney(definition.feeCents) + '.' }];
+      category: 'revenue', kind: 'receipt', amountCents: brief.feeCents, label: definition.title + ' · customer delivery fee' });
+    result.messages = [{ category: 'delivery', message: definition.title + ' delivered. The client paid ' + formatMoney(brief.feeCents) + '.' }];
   } else if (ctx.week >= brief.deadlineWeek) {
     brief.status = 'expired';
     brief.finishedWeek = ctx.week;
@@ -232,8 +235,8 @@ export function getCustomerBriefSpotlight(game: Readonly<GameState>) {
   }
   if (!brief) return null;
   const definition = CUSTOMER_BRIEFS[brief.id];
-  const progressText = brief.status === 'completed' ? formatMoney(definition.feeCents) + ' received in Week ' + brief.finishedWeek
+  const progressText = brief.status === 'completed' ? formatMoney(brief.feeCents) + ' received in Week ' + brief.finishedWeek
     : brief.status === 'expired' ? 'Deadline passed in Week ' + brief.finishedWeek
-    : (definition.qualifyingWeeks > 1 ? brief.qualifyingWeeks + '/' + definition.qualifyingWeeks + ' qualifying weeks · ' : '') + brief.feedback;
+    : (brief.requiredWeeks > 1 ? brief.qualifyingWeeks + '/' + brief.requiredWeeks + ' qualifying weeks · ' : '') + brief.feedback;
   return { title: definition.title, status: brief.status, deadlineWeek: brief.deadlineWeek, progressText };
 }

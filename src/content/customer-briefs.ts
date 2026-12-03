@@ -1,18 +1,7 @@
-import type { BriefId, SpecialistBriefId } from '../contracts/customer-briefs';
-import type { CapabilityDomain } from '../contracts/wave2-lab';
-import type { AdvancedDomain } from '../contracts/advanced-skills';
+import type { BriefId, SpecialistBriefId, SpecialistBriefRequirements } from '../contracts/customer-briefs';
 
 const U = 1_000_000_000;
-export interface SpecialistBriefRule {
-  minimumScores: Partial<Record<CapabilityDomain | AdvancedDomain, number>>;
-  reliabilityBps: number;
-  residentMU: number;
-  workPerThousandCUw: number;
-  requestsPerWeek: number;
-  extendedContext: boolean;
-  falseRefusalBps?: number;
-  confidentErrorBps?: number;
-}
+export type SpecialistBriefRule = SpecialistBriefRequirements;
 /** Measured model requirements, not prescribed architecture choices. */
 export const SPECIALIST_BRIEF_RULES: Readonly<Record<SpecialistBriefId, SpecialistBriefRule>> = {
   'compact-efficiency': { minimumScores: { conversation: 4500 }, reliabilityBps: 8800, residentMU: U,

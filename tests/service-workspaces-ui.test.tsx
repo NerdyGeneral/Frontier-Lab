@@ -68,7 +68,7 @@ test('an active delivery deadline and blocker remain visible outside the selecte
   const game = fixture();
   game.slices.campaign.customerBriefs = { 'consultancy-pilot': { id: 'consultancy-pilot', startedWeek: game.week,
     deadlineWeek: game.week + 2, finishedWeek: null, status: 'active', qualifyingWeeks: 0,
-    feedback: 'Waiting for the new model evaluation.', targetId: null, contractGeneration: 0, baselineCostCents: 0 } };
+    feedback: 'Waiting for the new model evaluation.', targetId: null, contractGeneration: 0, baselineCostCents: 0, feeCents: 800000, requiredWeeks: 1 } };
   const html = renderToStaticMarkup(<CustomerBriefsPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />);
   const strip = html.match(/<aside class="brief-active-status"[\s\S]*?<\/aside>/)?.[0];
   assert.ok(strip);
@@ -80,7 +80,7 @@ test('an active delivery deadline and blocker remain visible outside the selecte
 test('Pilot next action requires qualifying evidence for the newly trained model', () => {
   const game = fixture();
   const brief: CustomerBrief = { id: 'consultancy-pilot', startedWeek: game.week, deadlineWeek: game.week + 20,
-    finishedWeek: null, status: 'active', qualifyingWeeks: 0, feedback: '', targetId: null, contractGeneration: 0, baselineCostCents: 0 };
+    finishedWeek: null, status: 'active', qualifyingWeeks: 0, feedback: '', targetId: null, contractGeneration: 0, baselineCostCents: 0, feeCents: 800000, requiredWeeks: 1 };
   const original = Object.values(game.slices.models.trainingRuns).find(run => run.companyId === game.playerCompanyId && run.status === 'complete' && run.outputModelId);
   assert.ok(original);
   const freshRun = { ...original, id: 'ui-regression-new-run', startedWeek: game.week };

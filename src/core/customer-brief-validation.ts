@@ -1,13 +1,16 @@
 import { OPTIONAL_BRIEF_IDS, type BriefId } from '../contracts/customer-briefs';
 import type { GameState } from '../contracts/types';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
-import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
+import { isKnownOrRetired } from '../content/retired-ids';
 import { briefPaymentId } from '../modules/customer-briefs';
 import { isSpecialistBrief } from '../modules/specialist-briefs';
 import { assertSpecialistBrief } from './specialist-brief-validation';
 
 function check(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const keys = 'baselineCostCents,contractGeneration,deadlineWeek,feedback,finishedWeek,id,qualifyingWeeks,startedWeek,status,targetId';
+const keys = 'baselineCostCents,contractGeneration,deadlineWeek,feeCents,feedback,finishedWeek,id,qualifyingWeeks,requiredWeeks,startedWeek,status,targetId';
+const businessIds = new Set(Object.keys(BUSINESS_BY_ID));
+/** Upper bounds on what a brief can have been signed with. */
+export const CUSTOMER_BRIEF_BOUNDS = { feeCents: 1_000_000_000, requiredWeeks: 52, weeks: 520 } as const;
 const ids: readonly BriefId[] = [...OPTIONAL_BRIEF_IDS, 'consultancy-pilot'];
 
 export function assertCustomerBriefState(game: GameState) {
@@ -22,29 +25,34 @@ export function assertCustomerBriefState(game: GameState) {
   for (const id of ids) {
     const brief = records[id], posted = game.slices.company.postedFacts[briefPaymentId(game.playerCompanyId, id)] === true;
     if (!brief) { check(!Object.hasOwn(records, id) && !posted, 'Missing customer brief delivery record.'); continue; }
-    const def = CUSTOMER_BRIEFS[id];
     check(typeof brief === 'object' && Object.keys(brief).sort().join() === (isSpecialistBrief(id) ? [...keys.split(','), 'specialist'].sort().join() : keys) && brief.id === id, 'Invalid customer brief identity.');
     check([brief.startedWeek, brief.deadlineWeek, brief.qualifyingWeeks, brief.baselineCostCents, brief.contractGeneration].every(n => Number.isSafeInteger(n) && n >= 0), 'Invalid customer brief measurement.');
-    check(brief.startedWeek <= game.week && brief.deadlineWeek === (brief.startedWeek || 1) + def.weeks - 1, 'Invalid customer brief deadline.');
+    // The fee and the delivery streak are the terms the client agreed to when the brief was accepted.
+    check(Number.isSafeInteger(brief.feeCents) && brief.feeCents > 0 && brief.feeCents <= CUSTOMER_BRIEF_BOUNDS.feeCents
+      && Number.isSafeInteger(brief.requiredWeeks) && brief.requiredWeeks >= 1 && brief.requiredWeeks <= CUSTOMER_BRIEF_BOUNDS.requiredWeeks, 'Invalid customer brief terms.');
+    const opened = Math.max(1, brief.startedWeek);
+    check(brief.startedWeek <= game.week && brief.deadlineWeek >= opened && brief.deadlineWeek - opened < CUSTOMER_BRIEF_BOUNDS.weeks
+      && brief.requiredWeeks <= brief.deadlineWeek - opened + 1, 'Invalid customer brief deadline.');
     check(id === 'consultancy-pilot' ? brief.startedWeek === 0 && game.slices.campaign.origin === 'consultancy' : brief.startedWeek > 0, 'Invalid customer brief opening.');
-    check(typeof brief.feedback === 'string' && brief.feedback.length <= 320 && brief.qualifyingWeeks <= def.qualifyingWeeks, 'Invalid customer brief progress.');
+    check(typeof brief.feedback === 'string' && brief.feedback.length <= 320 && brief.qualifyingWeeks <= brief.requiredWeeks, 'Invalid customer brief progress.');
     if (id === 'launch-window') check(typeof brief.targetId === 'string' && Object.hasOwn(game.slices.products.offers, brief.targetId) && game.slices.products.offers[brief.targetId].companyId === game.playerCompanyId, 'Invalid launch brief product.');
-    else if (id === 'lean-service') check(typeof brief.targetId === 'string' && Object.values(BUSINESS_BY_ID).some(customer => 'business:' + customer.id === brief.targetId && customer.kinds.includes('private-hosted')) && brief.baselineCostCents > 0 && brief.contractGeneration > 0, 'Invalid hosting brief contract.');
+    else if (id === 'lean-service') check(typeof brief.targetId === 'string' && brief.targetId.startsWith('business:') && isKnownOrRetired('buyers', brief.targetId.slice('business:'.length), businessIds)
+      && brief.baselineCostCents > 0 && brief.contractGeneration > 0, 'Invalid hosting brief contract.');
     else if (isSpecialistBrief(id)) assertSpecialistBrief(game, brief);
     else check(brief.targetId === null, 'Unexpected customer brief binding.');
     if (id !== 'lean-service') check(brief.contractGeneration === 0 && brief.baselineCostCents === 0, 'Invalid customer brief cost baseline.');
     check(posted === (brief.status === 'completed'), 'Customer delivery fee does not match the brief outcome.');
     const payment = game.slices.company.ledger.find(fact => fact.id === briefPaymentId(game.playerCompanyId, id));
-    if (payment) check(payment.week === brief.finishedWeek && payment.companyId === game.playerCompanyId && payment.amountCents === def.feeCents
+    if (payment) check(payment.week === brief.finishedWeek && payment.companyId === game.playerCompanyId && payment.amountCents === brief.feeCents
       && payment.kind === 'receipt' && payment.category === 'revenue' && payment.sourceId === 'customer-brief:' + id, 'Invalid customer delivery receipt.');
-    check(brief.qualifyingWeeks <= (brief.finishedWeek ?? game.week) - Math.max(1, brief.startedWeek) + 1, 'Customer delivery progress exceeds the available weeks.');
+    check(brief.qualifyingWeeks <= (brief.finishedWeek ?? game.week) - opened + 1, 'Customer delivery progress exceeds the available weeks.');
     if (brief.status === 'active') {
-      check(brief.finishedWeek === null && game.week < brief.deadlineWeek && brief.qualifyingWeeks < def.qualifyingWeeks, 'Invalid active customer brief.');
+      check(brief.finishedWeek === null && game.week < brief.deadlineWeek && brief.qualifyingWeeks < brief.requiredWeeks, 'Invalid active customer brief.');
       active++;
     } else {
       check((brief.status === 'completed' || brief.status === 'expired') && brief.finishedWeek !== null && Number.isSafeInteger(brief.finishedWeek)
-        && brief.finishedWeek >= Math.max(1, brief.startedWeek) && brief.finishedWeek <= game.week && brief.finishedWeek <= brief.deadlineWeek, 'Invalid settled customer brief.');
-      check(brief.status === 'completed' ? brief.qualifyingWeeks === def.qualifyingWeeks : brief.finishedWeek === brief.deadlineWeek && brief.qualifyingWeeks < def.qualifyingWeeks, 'Invalid customer brief result.');
+        && brief.finishedWeek >= opened && brief.finishedWeek <= game.week && brief.finishedWeek <= brief.deadlineWeek, 'Invalid settled customer brief.');
+      check(brief.status === 'completed' ? brief.qualifyingWeeks === brief.requiredWeeks : brief.finishedWeek === brief.deadlineWeek && brief.qualifyingWeeks < brief.requiredWeeks, 'Invalid customer brief result.');
     }
   }
   check(active <= 1, 'Only one customer brief can be active.');
