@@ -7,13 +7,13 @@ import { DEFAULT_MODEL_CUSTOMIZATION } from '../content/model-customization';
 import { mulDiv } from '../core/math';
 import { BASE_BEHAVIOR, buildTrainingPlan, DOMAINS, expectedTrainingOutcome, type TrainingOptions } from './lab-planner';
 import { DESIGN_DOMAINS, getAISystemForecastModel, getModelDesignForecast, modelDesignShapeRejection } from './model-design';
-import { withCaution, withContextK } from './studio-architecture';
+import { backboneDefinition, withBackbone, withCaution, withContextK } from './studio-architecture';
 import { stageIndexAt, stageName } from './studio-curriculum';
-import { DEFAULT_STUDIO_ARCHITECTURE } from '../content/training-studio-architecture';
+import { BACKBONES, DEFAULT_STUDIO_ARCHITECTURE, HYBRID_RULES } from '../content/training-studio-architecture';
 import { DEFAULT_STUDIO_RUN, RED_TEAM_RULES } from '../content/training-studio-curriculum';
 import { runProfile, runWorkspace } from '../content/training-studio-run';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
-import type { StudioStageSpec } from '../contracts/training-studio';
+import type { StudioBackbone, StudioStageSpec } from '../contracts/training-studio';
 import type { ModelBehavior } from '../contracts/wave2-lab';
 import { getAISystemMetrics } from './ai-systems';
 import { getComputePools } from './compute-pools';
@@ -157,7 +157,7 @@ export function getDatasetContributions(state: Readonly<GameState>, companyId: s
   });
 }
 
-export type DesignChoiceId = 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align'
+export type DesignChoiceId = 'backbone' | 'attention' | 'contextWindow' | 'precision' | 'objective' | 'behavior' | 'system' | 'sparsity' | 'shape' | 'stage-specialise' | 'stage-align'
   | 'stage-red-team' | 'stage-replay' | 'profile' | 'workspace';
 export interface DesignChoiceContribution {
   id: DesignChoiceId;
@@ -169,16 +169,18 @@ export interface DesignChoiceContribution {
   unsafeComplianceDelta: number;
   /** Change in training work (CUw, including checkpoint overhead). */
   workDelta: number;
+  /** Change in response time, in bps of a standard model's (the workload fits read it). */
+  responseTimeDelta: number;
 }
-interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeBps: number; work: number; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; domains: DesignDomain[] }
+interface DesignEvaluation { skills: SkillScores; reliabilityBps: number; behavior: ModelBehavior; unsafeBps: number; work: number; forecast: ReturnType<typeof getModelDesignForecast>; serving: number; latencyBps: number; domains: DesignDomain[] }
 /** The finished model of a design at its lowest forecast, with its costs. */
 function evaluateDesign(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], design: ModelDesignSpec, content: GameContent): DesignEvaluation {
   const runs = previewRuns(state, companyId, { baseModelId, packetId: packetIds[0], packetIds: [...packetIds], recipeId: `custom-model-${design.mode}`, modelDesign: design }, content);
   const outcome = expectedTrainingOutcome(runs.low, runs.requiredWork, content);
-  const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design);
+  const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design), metrics = getAISystemMetrics(getAISystemForecastModel(design, forecast));
   return { skills: { ...outcome.capabilityBps, ...(outcome.advancedCapabilities ?? {}) }, reliabilityBps: outcome.reliabilityBps, behavior: outcome.behavior ?? BASE_BEHAVIOR,
     unsafeBps: outcome.policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, work: runs.requiredWork + (runs.low.plan?.checkpointOverheadRequired ?? 0),
-    forecast, serving: getAISystemMetrics(getAISystemForecastModel(design, forecast)).servingCUwPer1000, domains: runs.trainedDomains };
+    forecast, serving: metrics.servingCUwPer1000, latencyBps: metrics.latencyBps, domains: runs.trainedDomains };
 }
 export type DesignDifference = Omit<DesignChoiceContribution, 'id'>;
 function difference(current: DesignEvaluation, without: DesignEvaluation): DesignDifference {
@@ -187,7 +189,7 @@ function difference(current: DesignEvaluation, without: DesignEvaluation): Desig
     trainingMemoryDelta: current.forecast.requiredMemory - without.forecast.requiredMemory, feeCentsDelta: current.forecast.feeCents - without.forecast.feeCents,
     reliabilityDelta: current.reliabilityBps - without.reliabilityBps,
     confidentErrorDelta: current.behavior.confidentErrorBps - without.behavior.confidentErrorBps, falseRefusalDelta: current.behavior.falseRefusalBps - without.behavior.falseRefusalBps,
-    unsafeComplianceDelta: current.unsafeBps - without.unsafeBps, workDelta: current.work - without.work };
+    unsafeComplianceDelta: current.unsafeBps - without.unsafeBps, workDelta: current.work - without.work, responseTimeDelta: current.latencyBps - without.latencyBps };
 }
 
 /** Each non-default design choice compared with the same design without it. A stage is compared
@@ -197,6 +199,8 @@ export function getDesignChoiceContributions(state: Readonly<GameState>, company
   const foundation = spec.mode === 'foundation', customization = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
   const current = evaluateDesign(state, companyId, baseModelId, packetIds, spec, content);
   const variants: { id: DesignChoiceId; spec: ModelDesignSpec }[] = [];
+  // The backbone against a transformer with the same choices (attention options it drops stay off).
+  if (foundation && spec.architecture.backbone !== 'transformer') variants.push({ id: 'backbone', spec: withBackbone(spec, 'transformer') });
   const editable = foundation ? ['attention', 'precision', 'objective'] as const : ['objective'] as const;
   for (const key of editable) if (customization[key] !== DEFAULT_MODEL_CUSTOMIZATION[key])
     variants.push({ id: key, spec: { ...spec, customization: { ...customization, [key]: DEFAULT_MODEL_CUSTOMIZATION[key] } } });
@@ -221,6 +225,35 @@ export function getDesignChoiceContributions(state: Readonly<GameState>, company
 export function getDesignEditEffect(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], before: ModelDesignSpec, after: ModelDesignSpec, content: GameContent = CONTENT): DesignDifference | null {
   if (!packetIds.length || !state.slices.models.versions[baseModelId] || modelDesignShapeRejection(before) || modelDesignShapeRejection(after)) return null;
   return difference(evaluateDesign(state, companyId, baseModelId, packetIds, after, content), evaluateDesign(state, companyId, baseModelId, packetIds, before, content));
+}
+
+export interface BackboneComparisonRow {
+  backbone: StudioBackbone; name: string; attentionShareBps: number; experimental: boolean; researchId: string | null;
+  /** This row is the design's own backbone. */
+  current: boolean;
+  /** Expected finished skills with the selected data, or the plan's targets when no data is chosen. */
+  skills: SkillScores; reliabilityBps: number; confidentErrorBps: number;
+  servingCUwPer1000: number; residentMU: number; trainingMemoryMU: number; feeCents: number; responseTimeBps: number; weeklyCapCUw: number | null;
+}
+/** The same design on every backbone (a hybrid at the design's attention share, or the default
+ * share), through the planner's own outcome: the comparison the Architecture layer shows. */
+export function getBackboneComparison(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], spec: ModelDesignSpec, content: GameContent = CONTENT): { domains: DesignDomain[]; evidence: boolean; rows: BackboneComparisonRow[] } | null {
+  if (spec.mode !== 'foundation' || modelDesignShapeRejection(spec)) return null;
+  const evidence = packetIds.length > 0 && !!state.slices.models.versions[baseModelId];
+  let domains: DesignDomain[] = [...CORE];
+  const rows = BACKBONES.map(definition => {
+    const share = definition.id === 'hybrid' ? (spec.architecture.backbone === 'hybrid' ? spec.architecture.attentionShareBps : HYBRID_RULES.defaultAttentionShareBps) : undefined;
+    const design = definition.id === spec.architecture.backbone ? spec : withBackbone(spec, definition.id, share);
+    const forecast = getModelDesignForecast(state, companyId, baseModelId, packetIds, design), metrics = getAISystemMetrics(getAISystemForecastModel(design, forecast));
+    let skills: SkillScores = { ...forecast.targets, ...forecast.advancedTargets }, reliabilityBps = forecast.reliabilityTargetBps;
+    let confidentErrorBps = mulDiv(BASE_BEHAVIOR.confidentErrorBps, forecast.studio.architecture.confidentErrorBps, 10000, 'nearest');
+    if (evidence) { const evaluated = evaluateDesign(state, companyId, baseModelId, packetIds, design, content); skills = evaluated.skills; reliabilityBps = evaluated.reliabilityBps; confidentErrorBps = evaluated.behavior.confidentErrorBps; domains = evaluated.domains; }
+    else domains = DESIGN_DOMAINS.filter(domain => spec.dataMix[domain] > 0 || CORE.includes(domain));
+    return { backbone: definition.id, name: definition.name, attentionShareBps: design.architecture.attentionShareBps, experimental: definition.experimental, researchId: definition.researchId,
+      current: definition.id === spec.architecture.backbone, skills, reliabilityBps, confidentErrorBps, servingCUwPer1000: metrics.servingCUwPer1000, residentMU: forecast.residentMU,
+      trainingMemoryMU: forecast.requiredMemory, feeCents: forecast.feeCents, responseTimeBps: metrics.latencyBps, weeklyCapCUw: forecast.studio.architecture.weeklyTrainingCapCUw };
+  });
+  return { domains, evidence, rows };
 }
 
 export interface StageForecastRow {
@@ -365,14 +398,15 @@ export interface TrainingTime { allocatedCU: number; totalCU: number; weeksNow: 
 /** Nominal GPU weeks for a run: at the current development share, and if every CU
  * the lab has were assigned to development. Staff, hardware and other jobs can
  * slow either figure. */
-export function getTrainingTime(state: Readonly<GameState>, companyId: string, work: number): TrainingTime {
+export function getTrainingTime(state: Readonly<GameState>, companyId: string, work: number, weeklyCapCUw: number | null = null): TrainingTime {
   const allocatedCU = state.slices.compute.fleets[companyId]?.allocation.development ?? 0;
   const totalCU = getComputePools(state, companyId).reduce((sum, pool) => sum + pool.capacityCU, 0);
-  const weeks = (cu: number) => cu > 0 ? Math.max(1, Math.ceil(work / cu)) : null;
+  // A recurrent run cannot use more than its weekly cap, whatever the fleet.
+  const weeks = (cu: number) => cu > 0 ? Math.max(1, Math.ceil(work / (weeklyCapCUw === null ? cu : Math.min(cu, weeklyCapCUw)))) : null;
   return { allocatedCU, totalCU, weeksNow: weeks(allocatedCU), weeksAllCompute: weeks(totalCU) };
 }
 
-export type RunCheckId ='admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result' | 'priority' | 'red-team';
+export type RunCheckId ='admission' | 'compute' | 'memory' | 'staff' | 'cash' | 'result' | 'priority' | 'red-team' | 'weekly-cap';
 export interface RunCheck { id: RunCheckId; status: 'ok' | 'warning' | 'blocked'; label: string }
 
 /** Plain checks of what could hold a planned run back: everything is read from the
@@ -381,6 +415,8 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   reason?: { message: string }; requiredMemory: number; feeCents: number; preparationStaff: number; fixedResult: boolean;
   /** A custom design's run choices: the workspace named in the memory check, and rush and red-team warnings. */
   design?: ModelDesignSpec; varianceBps?: number;
+  /** The run's training work, for the recurrent weekly cap. */
+  workCUw?: number;
 }): RunCheck[] {
   const fleet = state.slices.compute.fleets[companyId];
   const company = state.slices.company.companies[companyId];
@@ -400,6 +436,12 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
     checks.push(waiting
       ? { id: 'priority', status: 'warning', label: `Rush goes ahead of ${waiting} running ${waiting === 1 ? 'evaluation or data preparation' : 'evaluations and data preparations'}; ${waiting === 1 ? 'it' : 'they'} may get no development compute next week. Customers are still served first.` }
       : { id: 'priority', status: 'ok', label: 'Rush goes ahead of evaluations, data preparation and other runs. Customers are still served first.' });
+  }
+  const backbone = input.design ? backboneDefinition(input.design.architecture.backbone) : undefined, cap = backbone?.weeklyTrainingCapCUw ?? null;
+  if (cap !== null && input.workCUw) {
+    const weeks = Math.max(1, Math.ceil(input.workCUw / cap));
+    checks.push({ id: 'weekly-cap', status: development > cap ? 'warning' : 'ok',
+      label: `A ${backbone!.name.toLowerCase()} run trains at most ${cap / U} CUw a week, so this one takes at least ${weeks} ${weeks === 1 ? 'week' : 'weeks'}${development > cap ? `; ${(development - cap) / U} CU of your development compute will wait for other work` : ''}.` });
   }
   if (input.design?.curriculum.stages.some(stage => stage.kind === 'red-team')) checks.push({ id: 'red-team', status: 'warning',
     label: `A red-teamed model has a trained policy: before customers use it, it needs its own passing policy boundary report. The run needs ${RED_TEAM_RULES.requiredPolicyPairs} policy contrast pairs.` });

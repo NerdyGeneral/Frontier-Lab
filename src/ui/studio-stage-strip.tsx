@@ -80,6 +80,7 @@ function effectText(effect: DesignDifference, domains: readonly DesignDomain[]):
   if (effect.falseRefusalDelta) items.push({ text: `Unnecessary refusals ${signed(effect.falseRefusalDelta)}`, tone: effect.falseRefusalDelta < 0 ? 'gain' : 'loss' });
   if (effect.feeCentsDelta) items.push({ text: `Setup fee ${effect.feeCentsDelta > 0 ? '+' : '−'}${formatMoney(Math.abs(effect.feeCentsDelta))}`, tone: effect.feeCentsDelta < 0 ? 'gain' : 'loss' });
   if (effect.trainingMemoryDelta) items.push({ text: `Training memory ${effect.trainingMemoryDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(effect.trainingMemoryDelta))} MU`, tone: effect.trainingMemoryDelta < 0 ? 'gain' : 'loss' });
+  if (effect.responseTimeDelta) items.push({ text: `Response time ${effect.responseTimeDelta > 0 ? '+' : '−'}${Math.abs(effect.responseTimeDelta) / 100}%`, tone: effect.responseTimeDelta < 0 ? 'gain' : 'loss' });
   if (Math.abs(effect.servingCUwPer1000Delta) >= 0.0001) items.push({ text: `Serving ${effect.servingCUwPer1000Delta > 0 ? '+' : '−'}${Math.abs(effect.servingCUwPer1000Delta).toLocaleString('en-US', { maximumFractionDigits: 4 })} CUw per 1,000 requests`, tone: effect.servingCUwPer1000Delta < 0 ? 'gain' : 'loss' });
   return items;
 }

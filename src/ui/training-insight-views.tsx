@@ -14,6 +14,7 @@ import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { customizationOptionName } from './model-design-draft';
 import { aiSystemName } from './ai-system-designer';
 import { runProfile, runWorkspace } from '../content/training-studio-run';
+import { backboneDefinition } from '../modules/studio-architecture';
 import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
 
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -100,6 +101,9 @@ export function DatasetContributionsView({ rows, domains }: { rows: readonly Dat
 }
 
 const CHOICE_FIELDS = { attention: 'Attention design', precision: 'Weight precision', objective: 'Training focus' } as const;
+/** A backbone as players read it, with a hybrid's attention share. */
+export const backboneName = (architecture: Pick<ModelDesignSpec['architecture'], 'backbone' | 'attentionShareBps'>) =>
+  (backboneDefinition(architecture.backbone)?.name ?? architecture.backbone) + (architecture.backbone === 'hybrid' ? ` (${architecture.attentionShareBps / 100}% attention)` : '');
 /** A context window step as players read it. */
 export const contextName = (contextK: number) => contextK >= 1024 ? contextK / 1024 + 'M' : contextK + 'K';
 /** The caution dial as a signed share, with its direction in words. */
@@ -110,6 +114,7 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
   const customization = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION;
   const stageRow = (kind: string) => spec.curriculum.stages.find(stage => stage.kind === kind);
   const name = (row: DesignChoiceContribution) => row.id === 'system' ? aiSystemName(spec.system)
+    : row.id === 'backbone' ? `Backbone: ${backboneName(spec.architecture)} instead of Transformer`
     : row.id === 'sparsity' ? `${spec.sparsityBps / 100}% sparsity`
       : row.id === 'contextWindow' ? `Context window: ${contextName(spec.architecture.contextK)}`
         : row.id === 'behavior' ? `Caution: ${cautionText(spec.character.cautionBps)}`
@@ -134,10 +139,11 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
         row.falseRefusalDelta ? `Unnecessary refusals ${signed(row.falseRefusalDelta)} points` : '',
         row.unsafeComplianceDelta ? `Unsafe answers ${signed(row.unsafeComplianceDelta)} points` : '',
         row.workDelta ? `Training work ${row.workDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(row.workDelta))} CUw` : '',
+        row.responseTimeDelta ? `Response time ${row.responseTimeDelta > 0 ? '+' : '−'}${Math.abs(row.responseTimeDelta) / 100}% (${row.responseTimeDelta > 0 ? 'slower' : 'faster'})` : '',
       ].filter(Boolean).join(' · ');
       const changes = changeList(row.deltaBps, domains);
       return <li key={row.id}><strong>{name(row)}</strong><span>{changes ? changes : 'No skill change with this data'}</span>{costs && <small>{costs}</small>}</li>;
-    })}</ul> : <p className="model-design-help">This design uses the default attention, context, precision, focus, network shape, stages, response style and run choices, so there is nothing to compare.</p>}
+    })}</ul> : <p className="model-design-help">This design uses the default backbone, attention, context, precision, focus, network shape, stages, response style and run choices, so there is nothing to compare.</p>}
     <p className="model-design-help">Each line compares this design with the same design using the default for that one choice; a stage is compared with giving its share to broad training. Choices interact, so the lines need not add up.</p>
   </section>;
 }
