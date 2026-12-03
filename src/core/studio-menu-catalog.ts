@@ -38,6 +38,8 @@ const PANEL_COPY = {
   data: { label: 'Datasets & marketplace', description: 'Prepare data, acquire new sources, improve quality, and inspect skill coverage.', keywords: 'data desk buy purchase acquire curate curation marketplace advanced reasoning long context multimodal sources licenses' },
   'lab-projects': { label: 'Develop a model', description: 'Keep an objective, design an AI system, and choose manual or delegated development.', keywords: 'custom designer training bench foundation adaptation parameters sparsity budget recipes checkpoints replay curriculum retention experts stateful adaptive verification systems' },
   models: { label: 'Models & evaluations', description: 'Compare saved versions, test their skills, and inspect reports and training history.', keywords: 'test station benchmark advanced reasoning long context multimodal held out report checkpoints behavior policy holdout' },
+  fleet: { description: 'See where each model works, what it earns or saves, and the work and oversight it needs.', keywords: 'slots assignments deployed models running cost risk oversight automation logs replace rollback retire specialist' },
+  'public-trust': { description: 'Review public trust, incidents, and available responses.', keywords: 'trust reputation incidents safety complaints harmful confident errors refusals outage investigate compensate monitoring' },
   people: { label: 'Team & hiring', description: 'Recruit specialists and see the work points your team produces each week.', keywords: 'staff hire employees wages salary roles points assignment allocation onboarding' },
   compute: { label: 'Compute & cloud rental', description: 'Allocate GPUs to projects and services, or rent and release cloud capacity.', keywords: 'compute rack allocation rent rental capacity gpu memory cu cuw mu serving development research' },
   capacity: { label: 'Capacity', description: 'Plan people and compute, adjust allocation and rental, and review costs and future demand.', keywords: 'resource plan resources planner plan week next week staffing allocation rent rental cloud gpu forecast utilization costs' },
@@ -51,7 +53,7 @@ const PANEL_COPY = {
   'business-commitments': { description: 'Serve document customers, install retrieval, and manage business contracts and licenses.', keywords: 'enterprise documents retrieval rag license contracts renew invoices private deployment' },
   'customer-briefs': { description: 'Choose a client brief, review its requirements, and deliver a qualifying model.', keywords: 'clients delivery contract deadline tasks rewards renewable systems expert continuity memory verified' },
   agents: { description: 'Configure agent jobs, tool permissions, verification, and workflow recovery.', keywords: 'support tools checker bounded agent recovery job workflow verification outcomes' },
-  business: { label: 'Finances & company', description: 'Review cash, income, operating costs, bills, and your company name.', keywords: 'money ledger finances financial cash budget wages balance income rename bills arrears' },
+  business: { label: 'Finances & company', description: 'Review cash, income, operating costs, bills, and your company name.', keywords: 'money ledger finances financial cash budget wages balance income rename bills arrears loan equity investors dividend ownership covenant' },
   infrastructure: { label: 'Racks & facilities', description: 'Buy GPUs and manage racks, facilities, power, cooling, and relocation.', keywords: 'hardware rack data center datacenter facility power cooling retrofit relocate infrastructure' },
   chips: { label: 'Chips & networking', description: 'Design chips, arrange fabrication, and connect compatible GPUs with fast fabric.', keywords: 'fabric fabrication custom silicon chip foundry networking network sparse hardware sales' },
   'compute-costs': { description: 'Inspect what compute costs your company and where resources are being used.', keywords: 'gpu billing bill expenses utilization consumption costs budget' },
@@ -65,6 +67,9 @@ const PANEL_COPY = {
 } satisfies Record<StudioPanelId, MenuCopy>;
 
 const TASK_COPY = {
+  'fill-slot': 'Choose an evaluated model for a job and set its compute limit and oversight.',
+  'respond-incident': 'Investigate or compensate for an incident before its response window closes.',
+  'raise-capital': 'Compare a term loan and the next equity round.',
   'development-plan': 'Choose data and a design, set limits, and delegate preparation, training and evaluation.',
   'model-challenge': 'Choose an eligible model for a harder paid challenge and a lasting achievement.',
   'prepare-data': 'Choose a dataset and schedule its preparation for training.',
@@ -132,6 +137,9 @@ function taskAction(task: StudioTaskId, label?: string): StudioMenuAction {
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
  * task names remain search aliases without becoming another visible row. */
 const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
+  'panel:fleet': [taskAction('fill-slot')],
+  'panel:public-trust': [taskAction('respond-incident')],
+  'panel:business': [taskAction('raise-capital', 'Loans & equity')],
   'screen:research': [panelAction('research', 'Open catalog')],
   'panel:lab-projects': [taskAction('train-model', 'Manual development'), taskAction('development-plan', 'Delegated development')],
   'panel:data': [taskAction('prepare-data')],

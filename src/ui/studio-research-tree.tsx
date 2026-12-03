@@ -255,10 +255,12 @@ export function getStudioResearchApplication(game: GameState, id: string): Appli
   if (methods.length) {
     const rollouts = Object.values(game.slices.research.systemRollouts).filter(rollout => rollout.companyId === companyId && methods.some(([method]) => method === rollout.method));
     const installed = rollouts.filter(rollout => rollout.status === 'active').length;
-    const assistant = id === 'R15' ? game.slices.research.assistantsByCompany[companyId] : null;
+    const assistant = id === 'R15' ? game.slices.fleet.assignments[companyId + ':research-assistant'] : undefined;
+    const receipt = assistant ? game.slices.fleet.receipts[assistant.id] : undefined;
     return {
       summary: installed ? installed + ' system' + (installed === 1 ? '' : 's') + ' installed' : rollouts.length ? 'Installation in progress' : 'Separate installation required',
-      detail: assistant ? 'Research assistance is ' + (assistant.enabled ? 'enabled' : 'disabled') + '; it supplied ' + formatWorkPoints(assistant.bonusStaff) + ' extra points in Week ' + assistant.lastWeek + '.' : 'Research unlocks these systems. Installing them takes additional staff work and compute.',
+      detail: assistant ? `The Research assistant slot is ${assistant.status}.${receipt ? ` It supplied ${formatWorkPoints(receipt.outputUnits)} Research points in Week ${receipt.week}.` : ''}`
+        : id === 'R15' ? 'Install this application, then assign an evaluated model to the Research assistant slot.' : 'Research unlocks these systems. Installing them takes additional staff work and compute.',
       entries: methods.map(([method, rule]) => {
         const rollout = rollouts.find(item => item.method === method);
         return { name: rule.name, status: !rollout ? 'Not installed' : rollout.status === 'active' ? 'Installed' : rollout.status === 'ready' ? 'Activates Week ' + rollout.readyWeek : 'Installing',

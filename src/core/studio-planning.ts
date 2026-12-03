@@ -1,6 +1,7 @@
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { standardHardware } from '../content/retired-ids';
 import { CONTENT } from '../content/catalog';
+import { SLOT_DEFINITIONS } from '../content/slots';
 import { STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { ASSURANCE_BY_ID } from '../content/wave13-assurance';
@@ -77,6 +78,8 @@ function conflictReason(state: GameState): string | null {
 
 function requestLabel(state: GameState, taskId: string, content: GameContent): string {
   const s = state.slices;
+  const assignment = s.fleet.assignments[taskId];
+  if (assignment) return `${SLOT_DEFINITIONS[assignment.slotId].name} · model slot`;
   if (taskId === 'infrastructure-operations') return 'Infrastructure operations';
   if (s.company.companies[taskId]) return 'Customer acquisition';
   const retrieval = Object.values(s.products.retrievalInstalls).find(installation => installation.id === taskId);

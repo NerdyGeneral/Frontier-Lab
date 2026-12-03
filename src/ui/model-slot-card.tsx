@@ -1,0 +1,140 @@
+'use client';
+
+import { useId, useMemo, useState } from 'react';
+import { CONTENT } from '../content/catalog';
+import { EVALUATION_SUITES } from '../content/wave2-lab';
+import { AUTOMATIONS, DIMENSION_RULES, REVIEW_RULES, SLOT_DEFINITIONS, type SlotDimension } from '../content/slots';
+import type { CommandPayload, GameState } from '../contracts/types';
+import type { AutomationId, SlotAssignment, SlotId, SlotOversightBps } from '../contracts/fleet';
+import { formatUnits } from '../core/math';
+import { isCapabilitySuite } from '../modules/evaluation-classification';
+import { slotDimensions, slotFitBps, slotForecast, slotUnlockReason } from '../modules/slot-math';
+import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
+import { ActionControl, Metric, Metrics, parseFixed } from './components';
+import { getSlotCandidates } from './fleet-view';
+import { humanizeDesignRequirement } from './model-design-insights';
+import { ScoreBars } from './model-development-charts';
+
+export const slotScore = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
+export const annualRisk = (riskMicro: number) => (riskMicro * 52 / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+function slotOutput(value: number, slotId: SlotId): string {
+  const slot = SLOT_DEFINITIONS[slotId];
+  if (slot.unit === 'data-staff' || slot.unit === 'research-staff') return `${formatWorkPoints(value)} ${WORK_POINT_LABELS[slot.baselineRole]} points`;
+  return `${value.toLocaleString('en-US')} ${slot.unit}`;
+}
+
+interface SlotControls {
+  game: GameState;
+  canAct: boolean;
+  onQueue: (payload: CommandPayload) => void;
+}
+
+function SlotAutomationControl({ game, canAct, onQueue, assignment, automationId, planning }: SlotControls & {
+  assignment: SlotAssignment; automationId: AutomationId; planning: number;
+}) {
+  const id = useId(), option = AUTOMATIONS[automationId], saved = assignment.automation[automationId];
+  const [targetResearchId, setTarget] = useState(saved?.targetResearchId ?? '');
+  const [fee, setFee] = useState(saved?.maxFeeCents === undefined ? '' : String(saved.maxFeeCents / 100));
+  const needsTarget = option.params.includes('targetResearchId'), needsFee = option.params.includes('maxFeeCents');
+  const maxFeeCents = parseFixed(fee, 2);
+  const enable: CommandPayload | null = (needsTarget && !targetResearchId) || (needsFee && maxFeeCents === null) ? null
+    : { kind: 'set_slot_automation', slotId: assignment.slotId, automationId, enabled: true,
+      ...(needsTarget ? { targetResearchId } : {}), ...(needsFee && maxFeeCents !== null ? { maxFeeCents } : {}) };
+  const fullyQualified = planning >= option.minPlanningBps;
+  return <div className="fleet-slot-automation"><p className="small-heading">{option.name} <small>{saved ? 'Enabled' : fullyQualified ? 'Available' : 'Needs higher Planning'}</small></p>
+    <p className="small-note">Planning {slotScore(planning)} / {slotScore(option.minPlanningBps)} required. Enabled actions appear in the ordinary queue.</p>
+    {!saved && needsTarget && <label className="line-control" htmlFor={id + '-target'}>Target discovery<select id={id + '-target'} value={targetResearchId} disabled={!canAct} onChange={event => setTarget(event.target.value)}>
+      <option value="">Choose a discovery</option>{CONTENT.research.filter(item => item.implemented).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select></label>}
+    {!saved && needsFee && <label className="line-control" htmlFor={id + '-fee'}>Maximum fee ($)<input id={id + '-fee'} value={fee} inputMode="decimal" disabled={!canAct} onChange={event => setFee(event.target.value)} /></label>}
+    <ActionControl game={game} payload={saved ? { kind: 'set_slot_automation', slotId: assignment.slotId, automationId, enabled: false } : enable}
+      label={(saved ? 'Disable ' : 'Enable ') + option.name.toLowerCase()} canAct={canAct} onQueue={onQueue} compact emptyReason="Enter the required automation settings." />
+  </div>;
+}
+
+/** The same exact-model assignment and quote are used from Fleet and the owner's workspace. */
+export function ModelSlotCard({ game, canAct, onQueue, slotId, candidateId, primary = false }: SlotControls & { slotId: SlotId; candidateId?: string; primary?: boolean }) {
+  const id = useId(), owner = game.playerCompanyId, slot = SLOT_DEFINITIONS[slotId];
+  const assignment = game.slices.fleet.assignments[owner + ':' + slotId];
+  const savedReport = assignment && game.slices.models.reports[assignment.reportId];
+  const receipt = assignment && game.slices.fleet.receipts[assignment.id];
+  const model = assignment && game.slices.models.versions[assignment.modelId];
+  const candidates = useMemo(() => getSlotCandidates(game, slotId), [game, slotId]);
+  const [draft, setDraft] = useState<{ modelId: string; scaleCU: number; oversightBps: SlotOversightBps }>();
+  const current = draft ?? { modelId: candidateId ?? assignment?.modelId ?? '', scaleCU: assignment?.scaleCU ?? slot.scale.defaultCU, oversightBps: assignment?.oversightBps ?? 5000 };
+  const selected = candidates.find(choice => choice.model.id === current.modelId);
+  const reportId = current.modelId === assignment?.modelId ? assignment.reportId : selected?.report?.id;
+  const lock = slotUnlockReason(game, owner, slotId);
+  const fit = current.modelId && reportId ? slotForecast(game, owner, slotId, current.modelId, reportId, current.scaleCU, current.oversightBps) : null;
+  const report = reportId ? game.slices.models.reports[reportId] : undefined;
+  const reportRows = Object.values(game.slices.models.reports).filter(item => item.companyId === owner && item.modelId === current.modelId && item.heldOut === true && item.week <= game.week);
+  const dimensions = selected ? slotDimensions(game, selected.model) : null;
+  const previous = assignment?.previous && game.slices.models.versions[assignment.previous.modelId];
+  const previousFit = previous ? slotFitBps(slot, slotDimensions(game, previous)) : null;
+  const delta = previousFit === null || !receipt ? null : receipt.fitBps - previousFit;
+  const values = (Object.entries(slot.weights) as [SlotDimension, number][]).sort((a, b) => b[1] - a[1]);
+  const status = assignment ? assignment.status === 'paused' ? 'Paused' : 'Active' : lock ? 'Research needed' : 'Empty slot';
+  const payload: CommandPayload | null = current.modelId === assignment?.modelId ? { kind: 'configure_model_slot', slotId, scaleCU: current.scaleCU, oversightBps: current.oversightBps }
+    : current.modelId && reportId && !selected?.reason ? { kind: 'assign_model_slot', slotId, modelId: current.modelId, reportId, scaleCU: current.scaleCU, oversightBps: current.oversightBps } : null;
+  const action = current.modelId === assignment?.modelId ? 'Save slot settings' : assignment ? 'Replace model' : 'Assign model';
+  const savedPlanning = receipt?.planningBps ?? (model ? slotDimensions(game, model).planning : 0);
+  const waitingLogs = game.slices.data.operationalLogs?.[owner]?.[slot.logs.domain]?.units ?? 0;
+
+  return <section className="fleet-slot-card" aria-labelledby={id + '-title'}>
+    <header className="fleet-slot-title"><h3 id={id + '-title'}>{slot.name}</h3><span className="studio-tag">{status}</span></header>
+    <p className="small-note">{slot.description}</p>
+    {!assignment && <><p className="small-note">This job produces no extra work until a model is assigned.</p><ul className="fleet-slot-requirements">
+      {slot.requires.research.map(researchId => <li key={researchId}><a href="#research">{CONTENT.research.find(item => item.id === researchId)?.name ?? researchId}</a></li>)}
+      {slot.requires.installStep && <li><a href="#applied-research/research-assistant">Activate the research application</a></li>}
+      <li><a href="#models">Held-out capability test on the exact version</a></li>
+      {slot.requires.evidence.map(gate => gate.kind === 'suite' && <li key={gate.suiteId}><a href="#models">{EVALUATION_SUITES.find(suite => suite.id === gate.suiteId)?.name ?? gate.suiteId}</a></li>)}
+    </ul></>}
+    {model && <p className="small-note">Assigned <strong>{model.name}</strong>{savedReport && <> · <a href={'#models/report/' + encodeURIComponent(savedReport.id)}>Tested Week {savedReport.week}</a></>}{delta !== null && delta !== 0 && ` · Fit ${delta > 0 ? '+' : '−'}${slotScore(Math.abs(delta))} points`}</p>}
+    {receipt && receipt.modelId === assignment?.modelId && <>
+      <Metrics><Metric label="Last output">{slotOutput(receipt.outputUnits, slotId)} of {slotOutput(receipt.demandUnits, slotId)}</Metric>
+        <Metric label="Running cost">{formatUnits(receipt.physicalCUw)} serving CUw · {formatUnits(receipt.memoryMU)} MU · {formatWorkPoints(receipt.oversightStaff)} {WORK_POINT_LABELS[slot.oversightRole]} points</Metric>
+        <Metric label={slot.riskOutcome === 'incident' ? 'Expected incidents / year' : 'Expected faults / year'}>{annualRisk(receipt.riskMicro)}</Metric>
+        <Metric label="Logs collected">{receipt.logUnits.toLocaleString('en-US')} units · {slotScore(receipt.logQualityBps)} quality · {waitingLogs.toLocaleString('en-US')} waiting</Metric></Metrics>
+      {receipt.bottleneck && <p className="bottleneck">{receipt.bottleneck}</p>}
+      {receipt.effects.filter(effect => effect.kind === 'support-coverage' || effect.kind === 'monitor-coverage').map(effect => <p className="small-note" key={effect.productId}>
+        {game.slices.products.offers[effect.productId]?.name ?? 'Product'} · {effect.kind === 'support-coverage' ? `${slotScore(effect.reliefBps)}% less ordinary churn` : `${slotScore(effect.coverageBps)}% monitored · ${slotScore(effect.reductionBps)}% lower expected incident rate`}
+      </p>)}
+    </>}
+    <div className="fleet-slot-choices">
+      <label className="line-control" htmlFor={id + '-candidate'}>Model version<select id={id + '-candidate'} value={current.modelId} disabled={!canAct} onChange={event => setDraft({ ...current, modelId: event.target.value })}>
+        <option value="">Choose an evaluated model</option>{current.modelId && !selected && <option value={current.modelId} disabled>Selected model unavailable</option>}
+        {candidates.map(choice => <option key={choice.model.id} value={choice.model.id} disabled={!!choice.reason}>{choice.model.name} · {choice.reason ?? `fit ${slotScore(choice.fitBps)}`}</option>)}
+      </select></label>
+      <label className="line-control" htmlFor={id + '-scale'}>Serving compute limit (CU)<select id={id + '-scale'} value={current.scaleCU} disabled={!canAct} onChange={event => setDraft({ ...current, scaleCU: Number(event.target.value) })}>
+        {Array.from({ length: 1 + (slot.scale.maxCU - slot.scale.minCU) / slot.scale.stepCU }, (_, index) => slot.scale.minCU + index * slot.scale.stepCU).map(value => <option key={value} value={value}>{formatUnits(value)}</option>)}
+      </select></label>
+      <label className="line-control" htmlFor={id + '-oversight'}>Human oversight<select id={id + '-oversight'} value={current.oversightBps} disabled={!canAct} onChange={event => setDraft({ ...current, oversightBps: Number(event.target.value) as SlotOversightBps })}>
+        {REVIEW_RULES.oversightChoicesBps.map(value => <option key={value} value={value}>{slotScore(value)}%</option>)}
+      </select></label>
+    </div>
+    {lock && <p className="small-note">{humanizeDesignRequirement(lock)}</p>}
+    {selected?.reason && <p className="small-note">{selected.reason}</p>}
+    {fit && <><Metrics><Metric label="Projected fit">{slotScore(fit.fitBps)} / 100</Metric><Metric label="Projected output">{slotOutput(fit.outputUnits, slotId)}</Metric>
+      <Metric label="Resources requested">{formatUnits(fit.needCUw)} serving CUw · {formatUnits(fit.memoryMU)} MU</Metric>
+      <Metric label="Review needed">{formatWorkPoints(fit.oversightStaff)} {WORK_POINT_LABELS[slot.oversightRole]} points</Metric>
+      <Metric label={slot.riskOutcome === 'incident' ? 'Projected incidents / year' : 'Projected faults / year'}>{annualRisk(fit.riskMicro)}</Metric></Metrics>
+      {report && <p className="small-note">Evidence <a href={'#models/report/' + encodeURIComponent(report.id)}>{EVALUATION_SUITES.find(suite => suite.id === report.suiteId)?.name ?? 'Capability test'} · Week {report.week}</a></p>}</>}
+    {dimensions && <ScoreBars label={`${slot.name} fit dimensions`} rows={values.map(([dimension, weight]) => {
+      const rule = DIMENSION_RULES[dimension], suite = rule.evidenceSuite;
+      const proven = !suite || reportRows.some(item => suite === 'capability' ? isCapabilitySuite(item.suiteId) : item.suiteId === suite);
+      return { id: dimension, label: rule.label, note: `${weight}% weight`, title: rule.label + ' · ' + slotScore(dimensions[dimension]), valueBps: dimensions[dimension],
+        values: proven ? <strong>{slotScore(dimensions[dimension])}</strong> : <a href="#models">Unproven · run {EVALUATION_SUITES.find(item => item.id === suite)?.name ?? 'a capability test'}</a> };
+    })} />}
+    <ActionControl game={game} payload={payload} label={action} canAct={canAct} onQueue={onQueue} taskAction={primary ? 'fill-slot' : undefined}
+      emptyReason={selected?.reason ?? lock ?? 'Choose a model with held-out evidence.'} />
+    <div className="fleet-slot-links"><a href={'#model-corpus-compare/slot/' + slotId}>Compare candidates</a><a href={'#lab-projects/slot/' + slotId}>Train a specialist</a></div>
+    {assignment && <div className="fleet-slot-secondary"><ActionControl game={game} payload={{ kind: 'set_slot_paused', slotId, paused: assignment.status !== 'paused' }}
+      label={assignment.status === 'paused' ? 'Resume slot' : 'Pause slot'} canAct={canAct} onQueue={onQueue} compact />
+      {assignment.previous && assignment.previous.untilWeek >= game.week && <ActionControl game={game} payload={{ kind: 'assign_model_slot', slotId, modelId: assignment.previous.modelId,
+        reportId: assignment.previous.reportId, scaleCU: assignment.scaleCU, oversightBps: assignment.oversightBps }} label="Roll back slot model" canAct={canAct} onQueue={onQueue} compact />}
+      <ActionControl game={game} payload={{ kind: 'clear_model_slot', slotId }} label="Remove model from slot" canAct={canAct} onQueue={onQueue} compact />
+    </div>}
+    {assignment && slot.automates.map(automationId => <SlotAutomationControl key={automationId} game={game} canAct={canAct} onQueue={onQueue} assignment={assignment} automationId={automationId} planning={savedPlanning} />)}
+  </section>;
+}

@@ -4,6 +4,8 @@ import { MODEL_CHALLENGES } from '../content/model-challenges';
 import { getModelChallengeCaseViews } from '../modules/model-challenges';
 import { getSystemsBriefOffers, systemsBriefRequirementText, systemsBriefRequirements } from '../modules/systems-briefs';
 import { MODEL_DESIGN_PURPOSES } from './model-design-draft';
+import { DIMENSION_RULES, SLOT_DEFINITIONS, type SlotDimension } from '../content/slots';
+import { slotDimensions, slotFitBps } from '../modules/slot-math';
 
 export const SYSTEMS_GOAL_NAMES = {
   'systems-cost-1': 'Efficient serving', 'systems-memory-1': 'Bounded memory',
@@ -20,11 +22,13 @@ export const BRIEF_CHALLENGES = {
 
 export function developmentGoalName(goal: DevelopmentGoal | null | undefined): string {
   if (!goal) return 'Open exploration';
+  if (goal.kind === 'slot-fit') return 'Fit for ' + SLOT_DEFINITIONS[goal.id].name.toLowerCase();
   if (goal.kind === 'purpose') return MODEL_DESIGN_PURPOSES.find(item => item.id === goal.id)?.name ?? goal.id;
   return goal.kind === 'system-challenge' ? SYSTEMS_GOAL_NAMES[goal.id] : BRIEF_GOAL_NAMES[goal.id];
 }
 export function developmentGoalResearch(goal: DevelopmentGoal | null | undefined): readonly string[] {
   if (!goal) return [];
+  if (goal.kind === 'slot-fit') return SLOT_DEFINITIONS[goal.id].requires.research;
   if (goal.kind === 'purpose') return ({ balanced: ['R2', 'R3', 'R4'], support: ['M10', 'M12', 'A5', 'A6', 'A8'], coding: ['M9', 'A9', 'A10', 'A11'], analyst: ['M8', 'M4', 'A9', 'A10', 'A11', 'A12'], visual: ['M11', 'M4'] } as const)[goal.id];
   const suite = goal.kind === 'system-challenge' ? goal.id : BRIEF_CHALLENGES[goal.id];
   return ({ 'systems-cost-1': ['M1', 'M2', 'M6', 'A1', 'A2', 'A3'], 'systems-memory-1': ['M1', 'M6', 'M7', 'A5', 'A6'],
@@ -34,6 +38,14 @@ export function developmentGoalResearch(goal: DevelopmentGoal | null | undefined
 /** Read the same authored challenge requirements used by the paid evaluation.
  * A preview is planning advice and never creates a report or awards a title. */
 export function developmentGoalChecks(game: GameState, goal: DevelopmentGoal, model?: ModelVersion) {
+  if (goal.kind === 'slot-fit') {
+    const slot = SLOT_DEFINITIONS[goal.id];
+    const weights = (Object.entries(slot.weights) as [SlotDimension, number][]).sort((a, b) => b[1] - a[1]);
+    const fit = model ? slotFitBps(slot, slotDimensions(game, model)) : undefined;
+    return { description: slot.description + (fit === undefined ? '' : ` Current fit with available evidence is ${fit / 100} / 100.`),
+      requirements: weights.map(([dimension, weight]) => `${DIMENSION_RULES[dimension].label} ${weight}% weight`), customerMissing: [] as string[],
+      checks: [] as ReturnType<typeof getModelChallengeCaseViews>, destination: '#fleet/' + goal.id, destinationLabel: 'Review slot requirements' };
+  }
   if (goal.kind === 'purpose') return {
     description: MODEL_DESIGN_PURPOSES.find(item => item.id === goal.id)?.description ?? '',
     requirements: [] as string[], customerMissing: [] as string[], checks: [] as ReturnType<typeof getModelChallengeCaseViews>,

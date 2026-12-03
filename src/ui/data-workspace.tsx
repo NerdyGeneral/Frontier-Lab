@@ -19,6 +19,9 @@ import type { PanelProps } from './panels';
 import { useStudioDataSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioTaskActions } from './studio-interaction-context';
 import { WorkspaceTabs } from './workspace-views';
+import { ModelSlotCard, slotScore } from './model-slot-card';
+import { OPERATIONAL_LOG_SOURCES, type LogSource } from '../contracts/operational-logs';
+import { OPERATIONAL_LOG_LABELS } from '../modules/operational-logs';
 
 type DataArea = 'library' | 'catalog';
 type DetailView = 'overview' | 'sources' | 'quality';
@@ -191,7 +194,8 @@ export function SelectedCatalogItem({ game, item, onOwned, canAct, onQueue }: Pi
 /** One owner retains exact selection, searches, paging and per-item task views. */
 export function DataPanel({ game, canAct, onQueue }: PanelProps) {
   const packets = ownPackets(game), actions = useStudioTaskActions(), intent = useStudioDataSelection();
-  const [area, setArea] = useState<DataArea>('library');
+  const [area, setArea] = useState<DataArea | 'slot'>('library');
+  const [slotVisited, setSlotVisited] = useState(false);
   const [packetId, setPacketId] = useState(CONTENT.starterData.id), [catalogId, setCatalogId] = useState(DATA_CATALOG[0].id);
   const [browsing, setBrowsing] = useState<Record<DataArea, BrowseDraft>>({ library: { query: '', page: 0 }, catalog: { query: '', page: 0 } });
   const [views, setViews] = useState<Record<string, ItemViews>>({});
@@ -216,7 +220,8 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
     const observer = new ResizeObserver(resize); observer.observe(target); resize();
     window.addEventListener('resize', resize); return () => { observer.disconnect(); window.removeEventListener('resize', resize); };
   }, []);
-  const browse = browsing[activeArea], words = browse.query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const browsingArea = activeArea === 'slot' ? 'library' : activeArea;
+  const browse = browsing[browsingArea], words = browse.query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const filteredPackets = packets.filter(item => { const haystack = [item.name, item.prepared ? 'ready prepared' : 'unprepared', ...Object.entries(CORE_LABELS).filter(([key]) => item.coverageBps[key as keyof typeof CORE_LABELS] >= 5000).map(([, label]) => label), ...(item.advancedCoverageBps ? ADVANCED_DOMAINS.filter(domain => item.advancedCoverageBps![domain] >= 5000).map(domain => ADVANCED_SKILL_LABELS[domain]) : []), item.broadUnits ? 'foundation general broad' : '', item.behaviorUnits ? 'behavior reliability' : '', item.policy ? 'policy' : '', item.feedback ? 'feedback' : '', item.synthetic ? 'synthetic' : ''].join(' ').toLocaleLowerCase(); return words.every(word => haystack.includes(word)); });
   const catalog = DATA_CATALOG.find(item => item.id === catalogId), offers = searchDataCatalog(browse.query);
   const rows = activeArea === 'library' ? filteredPackets.map(item => ({ id: item.id, name: item.name, meta: (item.prepared ? 'Ready' : 'Unprepared') + ' · ' + item.qualityBps / 100 + '% quality', tag: item.readyUnits + ' ready units' }))
@@ -225,14 +230,15 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
   const selectedId = activeArea === 'library' ? packet?.id ?? requestedId : catalogId;
   const key = activeArea + ':' + selectedId, selectedViews = views[key] ?? initialViews();
   const onViews = (patch: Partial<ItemViews>) => setViews(previous => ({ ...previous, [key]: { ...(previous[key] ?? initialViews()), ...patch } }));
-  const onBrowse = (patch: Partial<BrowseDraft>) => setBrowsing(previous => ({ ...previous, [activeArea]: { ...previous[activeArea], ...patch } }));
+  const onBrowse = (patch: Partial<BrowseDraft>) => setBrowsing(previous => ({ ...previous, [browsingArea]: { ...previous[browsingArea], ...patch } }));
   const choosePacket = (id: string) => { setPacketId(id); setExplicitSelection(true); setSelectionProblem(undefined); };
   const chooseOwned = (id: string) => { choosePacket(id); setArea('library'); };
   const choose = (id: string) => activeArea === 'catalog' ? setCatalogId(id) : choosePacket(id);
   const tabs = [{ id: 'library' as const, label: 'My datasets · ' + packets.length }, { id: 'catalog' as const, label: 'Data catalog · ' + DATA_CATALOG.length + ' sources' }];
   const dataCapacity = getAvailableRoleCapacity(game, game.playerCompanyId, 'data');
   return <Section title="Data" id="data" className="data-workspace"><div className="data-workspace-frame" ref={frame} data-page-size={pageSize}>
-    <WorkspaceTabs id="data-workspace" label="Data workspace" items={tabs} value={activeArea} onChange={setArea} />
+    <WorkspaceTabs id="data-workspace" label="Data workspace" items={[...tabs, { id: 'slot' as const, label: 'Model slot' }]} value={activeArea}
+      onChange={next => { setArea(next); if (next === 'slot') setSlotVisited(true); }} />
     {tabs.map(tab => <div key={tab.id} id={'data-workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'data-workspace-tab-' + tab.id} tabIndex={0} hidden={activeArea !== tab.id}>{activeArea === tab.id && <div className="data-workspace-layout">
       <aside className="data-browser" aria-label={activeArea === 'catalog' ? 'Training data catalog' : 'Dataset library'}>
         <label className="data-browser-search"><Search size={17} aria-hidden="true" /><span className="visually-hidden">{activeArea === 'catalog' ? 'Search training data' : 'Search my datasets'}</span><input type="search" placeholder="Find a dataset or skill" value={browse.query} onChange={event => onBrowse({ query: event.target.value, page: 0 })} /></label>
@@ -244,5 +250,21 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
       {activeArea === 'catalog' ? catalog ? <SelectedCatalogItem game={game} item={catalog} onOwned={chooseOwned} canAct={canAct} onQueue={onQueue} /> : <div className="data-selection-unavailable" role="status">This catalog source is unavailable. Select an available source.</div>
         : packet ? <SelectedPacket game={game} packet={packet} selection={selectedViews} onViews={onViews} dataCapacity={dataCapacity} actions={actions} canAct={canAct} onQueue={onQueue} /> : <div className="data-selection-unavailable" role="status">{(incoming ? intent.unavailableReason : selectionProblem) ?? (explicitSelection || incomingPacket ? 'This dataset is unavailable. Choose another to continue.' : 'Your lab has no training data yet.')}</div>}
     </div>}</div>)}
+    <div id="data-workspace-panel-slot" role="tabpanel" aria-labelledby="data-workspace-tab-slot" tabIndex={0} hidden={activeArea !== 'slot'}>
+      {slotVisited && <div className="fleet-product-slots"><ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="data-curator" />
+        <OperationalLogs game={game} canAct={canAct} onQueue={onQueue} /></div>}
+    </div>
   </div></Section>;
+}
+
+function OperationalLogs({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>) {
+  const [source, setSource] = useState<LogSource>('documents');
+  const buckets = game.slices.data.operationalLogs?.[game.playerCompanyId], bucket = buckets?.[source];
+  return <section className="fleet-slot-card" aria-label="Operational logs"><h3>Operational logs</h3>
+    <label className="line-control" htmlFor="operational-log-source">Log source<select id="operational-log-source" value={source} onChange={event => setSource(event.target.value as LogSource)}>
+      {OPERATIONAL_LOG_SOURCES.map(id => <option key={id} value={id}>{OPERATIONAL_LOG_LABELS[id]} · {buckets?.[id]?.units.toLocaleString('en-US') ?? '0'} units</option>)}
+    </select></label>
+    {bucket && <p className="small-note">Quality {slotScore(Math.floor(bucket.qualityUnits / bucket.units))} · updated Week {bucket.lastWeek}</p>}
+    <ActionControl game={game} payload={{ kind: 'package_operational_logs', source }} label="Package logs as a dataset" canAct={canAct} onQueue={onQueue} />
+  </section>;
 }

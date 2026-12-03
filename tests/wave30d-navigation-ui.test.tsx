@@ -60,10 +60,11 @@ test('W30D-NU03: workspace sections group related management owners under one ca
     }
   }
   assert.deepEqual(getStudioWorkspaceSections('save'), []);
-  assert.deepEqual(getStudioWorkspaceSections('projects').map(section => section.label), ['Work queue', 'Models', 'Datasets', 'Compare']);
+  assert.deepEqual(getStudioWorkspaceSections('projects').map(section => section.label), ['Work queue', 'Models', 'Datasets', 'Compare', 'Fleet']);
   assert.ok(getStudioWorkspaceSections('operations').some(section => section.id === 'capacity'));
   assert.equal(getStudioWorkspaceSections('company').some(section => section.id === 'compute-costs' || section.id === 'capacity-forecast'), false);
   assert.ok(getStudioWorkspaceSections('company').some(section => section.id === 'campaign' && section.label === 'Chapters & ambitions'));
+  assert.ok(getStudioWorkspaceSections('company').some(section => section.id === 'public-trust' && section.label === 'Public trust'));
 });
 
 test('Capacity keeps allocation, forecast and costs within Operations with visible locked report links', () => {

@@ -95,6 +95,8 @@ export function LazyPanelLoadError({ section, onRetry }: { section?: string; onR
 
 // Classic and Studio panels rendered by FrontierLab.
 export const BusinessPanel = lazyPanel<PanelProps>('business', () => import('./finance-workspace').then(m => m.CompanyFinanceWorkspace));
+export const FleetPanel = lazyPanel<PanelProps>('fleet', () => import('./fleet-panel').then(m => m.FleetPanel));
+export const PublicTrustPanel = lazyPanel<PanelProps>('public-trust', () => import('./public-trust-panel').then(m => m.PublicTrustPanel));
 export const PeoplePanel = lazyPanel<PanelProps>('people', () => import('./panels').then(m => m.PeoplePanel));
 export const ComputePanel = lazyPanel<PanelProps>('compute', () => import('./panels').then(m => m.ComputePanel));
 export const DataPanel = lazyPanel<PanelProps>('data', () => import('./data-workspace').then(m => m.DataPanel));
@@ -152,7 +154,7 @@ export function preloadAllPanels(): Promise<void> {
 }
 
 const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree', readonly (() => Promise<unknown>)[]>> = {
-  business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [ComputePanel.preload],
+  business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [ComputePanel.preload], fleet: [FleetPanel.preload], 'public-trust': [PublicTrustPanel.preload],
   data: [DataPanel.preload], 'development-plans': [DevelopmentPlansPanel.preload, DevelopmentPlanList.preload], 'lab-projects': [LabPanel.preload], models: [ModelsPanel.preload], research: [ResearchPanel.preload],
   infrastructure: [InfrastructurePanel.preload], product: [ProductPanel.preload], 'developer-api': [DeveloperApiPanel.preload],
   market: [MarketPanel.preload], agents: [AgentsPanel.preload], 'model-challenges': [ModelChallengesPanel.preload],

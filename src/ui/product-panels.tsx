@@ -22,6 +22,7 @@ import { MarketOpportunityPanel, RivalCampaignDetails } from './market-dynamics-
 import { getMarketOpportunityView } from '../modules/market-opportunities';
 import { CompanyWorldPanel } from './company-progression-panel';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
+import { ModelSlotCard } from './model-slot-card';
 import { ProductStrategyControls } from './product-strategy-controls';
 import { ReleaseOperationsControls } from './release-operations-controls';
 import { FeedbackPanel } from './feedback-panel';
@@ -180,17 +181,18 @@ export function ReplaceModel({ game, canAct, onQueue, current }: PanelProps & { 
   </div>;
 }
 
-export type ProductManagementSection = 'overview' | 'settings' | 'model' | 'billing' | 'services' | 'feedback';
+export type ProductManagementSection = 'overview' | 'settings' | 'model' | 'billing' | 'services' | 'feedback' | 'slots';
 
 /** Navigation stays enabled for observers. All associated forms remain mounted. */
-export function ProductSectionTabs({ id, value, onChange, isApi = false, feedback = false }: {
-  id: string; value: ProductManagementSection; onChange: (value: ProductManagementSection) => void; isApi?: boolean; feedback?: boolean;
+export function ProductSectionTabs({ id, value, onChange, isApi = false, feedback = false, slots = false }: {
+  id: string; value: ProductManagementSection; onChange: (value: ProductManagementSection) => void; isApi?: boolean; feedback?: boolean; slots?: boolean;
 }) {
   const sections: { id: ProductManagementSection; label: string }[] = [
     { id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' },
     { id: 'model', label: 'Model' }, { id: 'billing', label: 'Billing' },
     ...(isApi ? [{ id: 'services' as const, label: 'API services' }] : []),
     ...(feedback ? [{ id: 'feedback' as const, label: 'Feedback' }] : []),
+    ...(slots ? [{ id: 'slots' as const, label: 'Model slot' }] : []),
   ];
   return <div className="product-management-tabs" role="tablist" aria-label="Product management">
     {sections.map((section, index) => <button type="button" key={section.id} role="tab" id={id + '-tab-' + section.id}
@@ -296,6 +298,7 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
   const [applicationTargetId, setApplicationTargetId] = useState<string | undefined>();
   const workspaceId = useId();
   const [workspaceSection, setWorkspaceSection] = useState<ProductManagementSection>('overview');
+  const [slotsVisited, setSlotsVisited] = useState(false);
   const [settingsArea, setSettingsArea] = useState<ProductSettingsArea>('price');
   const [modelArea, setModelArea] = useState<ProductModelArea>('replacement');
   const [apiService, setApiService] = useState<'contracts' | 'batch'>('contracts');
@@ -310,6 +313,7 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
   const matchingLaunch = !!launchSelection && (launchSelection.productKind ?? 'basic-chat') === kind;
   const incomingLaunch = matchingLaunch && launchSelection.intentId !== consumedLaunchIntent;
   const handoffOfferId = selectedLiveProduct?.id ?? 'new';
+  const launchOfferId = incomingLaunch ? launchSelection.productId ?? handoffOfferId : handoffOfferId;
   const incomingApplication = applicationSelection?.researchId === 'R8B' && applicationSelection.productKind === kind && applicationSelection.intentId !== consumedApplicationIntent;
   const applicationWins = incomingApplication && (!incomingLaunch || applicationSelection.intentId > launchSelection.intentId);
   const applicationOfferId = incomingApplication ? applicationSelection.productId ?? handoffOfferId : handoffOfferId;
@@ -320,10 +324,10 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
   }, [incomingApplication, applicationWins, applicationOfferId, applicationSelection]);
   useEffect(() => {
     if (incomingLaunch) {
-      if (!applicationWins) { setSelectedOfferId(handoffOfferId); setApplicationTargetId(undefined); setWorkspaceSection(handoffOfferId === 'new' ? 'overview' : 'model'); setModelArea('replacement'); }
+      if (!applicationWins) { setSelectedOfferId(launchOfferId); setApplicationTargetId(launchSelection.productId); setWorkspaceSection(launchOfferId === 'new' ? 'overview' : 'model'); setModelArea('replacement'); }
       setConsumedLaunchIntent(launchSelection.intentId);
     }
-  }, [incomingLaunch, applicationWins, handoffOfferId, launchSelection]);
+  }, [incomingLaunch, applicationWins, launchOfferId, launchSelection]);
   useEffect(() => {
     knownOfferIds.current = new Set(products.map(item => item.id));
     if (!incomingLaunch && selectedOfferId === 'new' && createdOffer) setSelectedOfferId(createdOffer.id);
@@ -332,9 +336,9 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
     // Choosing New is an explicit draft, even immediately after another launch.
     knownOfferIds.current = new Set(products.map(item => item.id)); setSelectedOfferId(id); setApplicationTargetId(undefined); setWorkspaceSection('overview');
   };
-  const effectiveOfferId = applicationWins ? applicationOfferId : incomingLaunch ? handoffOfferId : selectedOfferId === 'new' && createdOffer ? createdOffer.id : selectedOfferId;
-  const exactApplicationTarget = applicationWins ? applicationSelection.productId : incomingLaunch ? undefined : applicationTargetId;
-  const unavailableApplication = exactApplicationTarget && !products.some(item => item.id === exactApplicationTarget);
+  const effectiveOfferId = applicationWins ? applicationOfferId : incomingLaunch ? launchOfferId : selectedOfferId === 'new' && createdOffer ? createdOffer.id : selectedOfferId;
+  const exactApplicationTarget = applicationWins ? applicationSelection.productId : incomingLaunch ? launchSelection.productId : applicationTargetId;
+  const unavailableApplication = exactApplicationTarget && !products.some(item => item.id === exactApplicationTarget && item.retiredWeek === undefined);
   const product = effectiveOfferId === 'new' ? undefined : products.find(item => item.id === effectiveOfferId) ?? products.find(item => item.retiredWeek === undefined) ?? products[0];
   const current = product ? getProductView(game, product.id, CONTENT) : undefined;
   const growth = current ? getProductGrowthInsights(game, current) : null;
@@ -383,7 +387,7 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
       </Metrics></div>
       {product.status === 'paused' && <p className="product-management-notice" role="status">Customer service and acquisition are paused. Cloud, payroll, and installed hardware bills continue.</p>}
       {product.status === 'deploying' && deployment && <div className="product-management-notice deployment-status" role="status"><Metrics><Metric label="Design deployment work">{formatWorkPoints(deployment.completedStaff)} / {formatWorkPoints(deployment.requiredStaff)} points</Metric>{deployment.readyWeek !== null && <Metric label="Activates">Week {deployment.readyWeek}</Metric>}</Metrics>{deployment.lastBottleneck && <p className="bottleneck">{deployment.lastBottleneck}</p>}</div>}
-      <ProductSectionTabs id={workspaceId} value={activeSection} onChange={setWorkspaceSection} isApi={isApi} feedback={feedbackAvailable} />
+      <ProductSectionTabs id={workspaceId} value={activeSection} onChange={section => { setWorkspaceSection(section); if (section === 'slots') setSlotsVisited(true); }} isApi={isApi} feedback={feedbackAvailable} slots />
 
       <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-overview'} aria-labelledby={workspaceId + '-tab-overview'} hidden={activeSection !== 'overview'} tabIndex={0}>
         <div className="product-management-grid">
@@ -448,6 +452,11 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
       {feedbackAvailable && <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-feedback'} aria-labelledby={workspaceId + '-tab-feedback'} hidden={activeSection !== 'feedback'} tabIndex={0}>
         <div className="product-management-grid"><FeedbackPanel {...props} productId={product.id} /><FeedbackReviewPanel {...props} productId={product.id} /></div>
       </div>}
+      <div className="product-management-panel" role="tabpanel" id={workspaceId + '-panel-slots'} aria-labelledby={workspaceId + '-tab-slots'} hidden={activeSection !== 'slots'} tabIndex={0}>
+        {slotsVisited && <><p className="small-note">These two slots support eligible products across your company.</p><div className="fleet-product-slots">
+          <ModelSlotCard {...props} slotId="support-agent" /><ModelSlotCard {...props} slotId="service-monitor" />
+        </div></>}
+      </div>
     </div></ProductControlSectionsProvider> : <>
       {!isApi && portfolio.length === 0 && <div className="studio-first-launch-overview" hidden={focusedFirstLaunch}><Metrics><Metric label="Waiting for first access">{game.slices.markets.waitlistRemaining}</Metric><Metric label="Subscribed accounts">0</Metric></Metrics></div>}
       <p className="small-note" hidden={focusedFirstLaunch}>{portfolio.length > 0 ? `Create ${products.length ? 'another' : 'a'} ${productName(kind)} offer. Choose its model, price and customer workload. Existing offers keep their own customers and terms.` : isApi ? 'Serve developers through a metered API. The model needs a held-out capability report, coding 50, and reliability 80.' : 'Launch a tested conversation model, attract trial users, and turn them into paying customers.'}</p>

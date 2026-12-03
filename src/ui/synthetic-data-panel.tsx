@@ -15,6 +15,10 @@ import { getSyntheticView, previewSyntheticGeneration } from '../modules/synthet
 import { ActionControl, Section } from './components';
 import { ModelEvaluationReport } from './model-evaluation-report';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
+import { SLOT_DEFINITIONS } from '../content/slots';
+import type { SlotId } from '../contracts/fleet';
+import { useStudioFleetSelection } from './studio-interaction-context';
+import { getSlotCandidates } from './fleet-view';
 
 const DOMAIN_NAMES: Record<CapabilityDomain, string> = {
   conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tools',
@@ -324,16 +328,18 @@ function ComparisonTable({ caption, left, right, rows }: {
   </div></div>;
 }
 
-function ModelComparison({ game }: { game: GameState }) {
+function ModelComparison({ game, slotId }: { game: GameState; slotId?: SlotId }) {
   const tabId = useId();
   const [detail, setDetail] = useState<'design' | 'tests'>('design');
-  const models = ownedModels(game);
+  const candidates = slotId ? getSlotCandidates(game, slotId) : null;
+  const models = candidates?.map(candidate => candidate.model) ?? ownedModels(game);
   const [leftId, setLeftId] = useState(() => models[0]?.id ?? '');
   const [rightId, setRightId] = useState(() => models[models.length - 1]?.id ?? '');
   const left = models.find(model => model.id === leftId) ?? models[0];
   const right = models.find(model => model.id === rightId) ?? models[models.length - 1];
   if (!left || !right) return <p className="synthetic-empty">Complete a training run to compare model versions.</p>;
   const leftRights = inheritedModelRights(game, left.id, CONTENT);
+  const slotLabel = slotId ? SLOT_DEFINITIONS[slotId].name : undefined;
   const rightRights = inheritedModelRights(game, right.id, CONTENT);
   const leftReports = modelReports(game, left.id), rightReports = modelReports(game, right.id);
   const leftHoldout = leftReports.find(report => report.holdout);
@@ -342,15 +348,16 @@ function ModelComparison({ game }: { game: GameState }) {
     ? field === 'independentFalseAccepts' && !report.holdout.totals.independentAccepted ? 'No accepted cases' : `${report.holdout.totals[field]} / ${field === 'independentFalseAccepts' ? report.holdout.totals.independentAccepted : report.holdout.totals.cases}`
     : 'Not evaluated';
   return <div className="synthetic-compare-body">
+    {slotLabel && <p className="small-note">Candidates are ordered by fit for {slotLabel.toLowerCase()}, with eligible models first.</p>}
     <div className="synthetic-two-up">
       <label className="synthetic-field" htmlFor="synthetic-compare-model-a"><span>Model A</span>
         <select id="synthetic-compare-model-a" value={left.id} onChange={event => setLeftId(event.target.value)}>
-          {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+          {models.map((model, index) => <option key={model.id} value={model.id}>{model.name}{candidates && ` · fit ${score(candidates[index].fitBps)}`}</option>)}
         </select>
       </label>
       <label className="synthetic-field" htmlFor="synthetic-compare-model-b"><span>Model B</span>
         <select id="synthetic-compare-model-b" value={right.id} onChange={event => setRightId(event.target.value)}>
-          {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+          {models.map((model, index) => <option key={model.id} value={model.id}>{model.name}{candidates && ` · fit ${score(candidates[index].fitBps)}`}</option>)}
         </select>
       </label>
     </div>
@@ -358,6 +365,7 @@ function ModelComparison({ game }: { game: GameState }) {
     <WorkspaceTabs id={tabId} label="Model comparison views" value={detail} onChange={setDetail} items={[{ id: 'design', label: 'Skills & design' }, { id: 'tests', label: 'Independent results' }]} />
     <div id={`${tabId}-panel-design`} role="tabpanel" aria-labelledby={`${tabId}-tab-design`} hidden={detail !== 'design'}>
     <ComparisonTable caption="Version characteristics" left={left.name} right={right.name} rows={[
+      ...(candidates && slotLabel ? [{ label: `${slotLabel} fit / 100`, left: score(candidates.find(item => item.model.id === left.id)!.fitBps), right: score(candidates.find(item => item.model.id === right.id)!.fitBps) }] : []),
       { label: 'Design', left: `${left.family} · ${left.architecture}`, right: `${right.family} · ${right.architecture}` },
       { label: 'Status', left: left.status, right: right.status },
       { label: 'Resident memory', left: formatUnits(left.residentMU) + ' MU', right: formatUnits(right.residentMU) + ' MU' },
@@ -451,12 +459,17 @@ function CorpusIdentity({ name, corpus }: { name: string; corpus: CorpusEvidence
 
 export function ModelCorpusComparison({ game }: { game: GameState }) {
   const [mode, setMode] = useState<'models' | 'corpora'>('models');
+  const selection = useStudioFleetSelection();
+  const [intent, setIntent] = useState<{ id: number; slotId: SlotId }>();
+  if (selection?.kind === 'slot-comparison' && selection.intentId !== intent?.id) {
+    setIntent({ id: selection.intentId, slotId: selection.slotId }); setMode('models');
+  }
   return <Section title="Compare models and data" id="model-corpus-compare" className="synthetic-panel synthetic-compare">
     <div className="synthetic-mode-switch" role="group" aria-label="Comparison type">
       <button type="button" aria-pressed={mode === 'models'} aria-controls="synthetic-model-comparison" onClick={() => setMode('models')}>Models</button>
       <button type="button" aria-pressed={mode === 'corpora'} aria-controls="synthetic-corpus-comparison" onClick={() => setMode('corpora')}>Training data</button>
     </div>
-    <div id="synthetic-model-comparison" hidden={mode !== 'models'}><ModelComparison game={game} /></div>
+    <div id="synthetic-model-comparison" hidden={mode !== 'models'}><ModelComparison key={intent?.id} game={game} slotId={intent?.slotId} /></div>
     <div id="synthetic-corpus-comparison" hidden={mode !== 'corpora'}><CorpusComparison game={game} /></div>
   </Section>;
 }

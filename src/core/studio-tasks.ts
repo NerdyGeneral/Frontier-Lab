@@ -1,4 +1,5 @@
 import type { CommandPayload, EvaluationSuiteId, GameState, StaffRole } from '../contracts/types';
+import { SLOT_IDS, type SlotId } from '../contracts/fleet';
 import type { ResearchProgramId } from '../contracts/company-progression';
 import { RESEARCH_PROGRAM_IDS } from '../content/company-progression';
 import { canonicalStringify } from './canonical';
@@ -13,7 +14,7 @@ import type { StudioScreen } from './studio-navigation';
 
 export const STUDIO_PANEL_TITLES = {
   'research-programs': 'Research programs', capacity: 'Capacity',
-  'development-plans': 'Development plans', 'model-challenges': 'Research challenges',
+  'development-plans': 'Development plans', 'model-challenges': 'Research challenges', fleet: 'Fleet', 'public-trust': 'Public trust',
   data: 'Data desk', 'lab-projects': 'Develop a model', models: 'Test station', people: 'Your team',
   compute: 'Compute rack', product: 'Basic Chat', 'release-desk': 'Release desk', research: 'Research catalog',
   'applied-research': 'Applied research', market: 'Market & rivals', 'developer-api': 'Developer API',
@@ -61,6 +62,9 @@ export const STUDIO_TASKS = {
   'assign-staff': { owner: 'people', title: 'Team output', pauseOnEntry: true },
   'allocate-compute': { owner: 'compute', title: 'Allocate compute', pauseOnEntry: true },
   'rent-compute': { owner: 'compute', title: 'Rent or release compute', pauseOnEntry: true },
+  'fill-slot': { owner: 'fleet', title: 'Put a model to work', pauseOnEntry: true },
+  'respond-incident': { owner: 'public-trust', title: 'Respond to an incident', pauseOnEntry: true },
+  'raise-capital': { owner: 'business', title: 'Borrow or raise capital', pauseOnEntry: true },
 } as const;
 export type StudioTaskId = keyof typeof STUDIO_TASKS;
 export type StudioTaskOwner = (typeof STUDIO_TASKS)[StudioTaskId]['owner'];
@@ -90,6 +94,14 @@ export type StudioIntent =
   | { kind: 'first-launch'; candidateId: string; reportId?: string }
   | { kind: 'research-method'; researchId: string }
   | { kind: 'research-experiment'; experimentId: string }
+  | { kind: 'slot'; slotId: SlotId }
+  | { kind: 'slot-application'; slotId: 'research-assistant' }
+  | { kind: 'slot-comparison'; slotId: SlotId }
+  | { kind: 'slot-training'; slotId: SlotId }
+  | { kind: 'calibration-training' }
+  | { kind: 'product-replacement'; productId: string; productKind: 'basic-chat' | 'developer-api' }
+  | { kind: 'fleet-model'; modelId: string }
+  | { kind: 'incident'; incidentId: string }
   | { kind: 'staffing'; mode: 'hire' | 'assign'; role?: StaffRole; staffId?: string; reason?: string }
   | { kind: 'product-candidate'; productId: string; candidateId: string };
 
@@ -102,6 +114,14 @@ export type StudioResolvedTarget =
   | { kind: 'first-launch'; modelId: string; reportId?: string; existingProductId?: string }
   | { kind: 'research-method'; researchId: string }
   | { kind: 'research-experiment'; experimentId: string; programId: ResearchProgramId }
+  | { kind: 'slot'; slotId: SlotId }
+  | { kind: 'slot-application'; slotId: 'research-assistant' }
+  | { kind: 'slot-comparison'; slotId: SlotId }
+  | { kind: 'slot-training'; slotId: SlotId }
+  | { kind: 'calibration-training' }
+  | { kind: 'product-replacement'; productId: string; productKind: 'basic-chat' | 'developer-api' }
+  | { kind: 'fleet-model'; modelId: string }
+  | { kind: 'incident'; incidentId: string }
   | { kind: 'staffing'; mode: 'hire' | 'assign'; role?: StaffRole; staffId?: string; reason?: string }
   | { kind: 'product-candidate'; productId: string; candidateId: string };
 
@@ -192,6 +212,26 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
       }
       return { ok: true, panel: 'research-programs', task: 'research-program',
         target: { kind: 'research-experiment', experimentId: experiment.id, programId: experiment.programId } };
+    }
+    case 'slot':
+      return SLOT_IDS.includes(intent.slotId) ? { ok: true, panel: 'fleet', target: intent } : { ok: false, reason: 'This model slot is unavailable.' };
+    case 'slot-application': return { ok: true, panel: 'applied-research', target: intent };
+    case 'slot-comparison': case 'slot-training':
+      return SLOT_IDS.includes(intent.slotId) ? { ok: true, panel: intent.kind === 'slot-comparison' ? 'model-corpus-compare' : 'lab-projects', target: intent }
+        : { ok: false, reason: 'This model slot is unavailable.' };
+    case 'calibration-training': return { ok: true, panel: 'lab-projects', target: intent };
+    case 'product-replacement': {
+      const product = game.slices.products.offers[intent.productId];
+      return product?.companyId === owner && product.kind === intent.productKind && product.retiredWeek === undefined
+        ? { ok: true, panel: product.kind === 'basic-chat' ? 'product' : 'developer-api', target: intent }
+        : { ok: false, reason: 'This product is unavailable for replacement.' };
+    }
+    case 'fleet-model':
+      return ownModel(intent.modelId) ? { ok: true, panel: 'fleet', target: intent } : { ok: false, reason: 'This Fleet model is unavailable in the current lab.' };
+    case 'incident': {
+      const incident = game.slices.fleet.incidents[intent.incidentId];
+      return incident?.companyId === owner ? { ok: true, panel: 'public-trust', target: intent }
+        : { ok: false, reason: 'This incident is unavailable in the current lab.' };
     }
     case 'product-candidate': {
       const product = game.slices.products.offers[intent.productId];
@@ -352,6 +392,12 @@ function intentOwner(intent: StudioIntent): StudioPanelId | 'planner' {
     case 'first-launch': return 'product';
     case 'research-method': return 'research';
     case 'research-experiment': return 'research-programs';
+    case 'slot': case 'fleet-model': return 'fleet';
+    case 'slot-application': return 'applied-research';
+    case 'slot-comparison': return 'model-corpus-compare';
+    case 'slot-training': case 'calibration-training': return 'lab-projects';
+    case 'product-replacement': return intent.productKind === 'basic-chat' ? 'product' : 'developer-api';
+    case 'incident': return 'public-trust';
     case 'product-candidate': return 'release-desk';
   }
 }

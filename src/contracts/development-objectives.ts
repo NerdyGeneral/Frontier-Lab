@@ -1,5 +1,6 @@
 import type { SystemsBriefId, SystemsBriefTerms } from './systems-briefs';
 import type { SystemsChallengeSuiteId } from './model-challenges';
+import { SLOT_IDS, type SlotId } from './fleet';
 
 export const DEVELOPMENT_PURPOSE_IDS = ['balanced', 'support', 'coding', 'analyst', 'visual'] as const;
 export const DEVELOPMENT_SYSTEM_SUITES = ['systems-cost-1', 'systems-memory-1', 'systems-retention-1', 'systems-verification-1'] as const;
@@ -9,10 +10,11 @@ export const DEVELOPMENT_BRIEF_SUITES: Record<SystemsBriefId, SystemsChallengeSu
 };
 type Purpose = { kind: 'purpose'; id: typeof DEVELOPMENT_PURPOSE_IDS[number] };
 type Challenge = { kind: 'system-challenge'; id: SystemsChallengeSuiteId };
+type SlotFit = { kind: 'slot-fit'; id: SlotId };
 /** Browser drafts may contain the historical category-only goal. Scheduling a
  * project always resolves that category into a specific immutable offer. */
-export type DevelopmentGoal = Purpose | Challenge | { kind: 'renewable-brief'; id: SystemsBriefId; terms?: SystemsBriefTerms };
-export type DevelopmentProjectObjective = Purpose | Challenge | { kind: 'renewable-brief'; id: SystemsBriefId; terms: SystemsBriefTerms };
+export type DevelopmentGoal = Purpose | Challenge | SlotFit | { kind: 'renewable-brief'; id: SystemsBriefId; terms?: SystemsBriefTerms };
+export type DevelopmentProjectObjective = Purpose | Challenge | SlotFit | { kind: 'renewable-brief'; id: SystemsBriefId; terms: SystemsBriefTerms };
 
 export function developmentObjectiveChallenge(objective: DevelopmentGoal | null | undefined): SystemsChallengeSuiteId | undefined {
   return objective?.kind === 'system-challenge' ? objective.id
@@ -27,6 +29,7 @@ export function isDevelopmentGoal(value: unknown): value is DevelopmentGoal {
   if (Object.keys(goal).some(key => !['kind', 'id', ...(goal.kind === 'renewable-brief' ? ['terms'] : [])].includes(key))) return false;
   if (goal.kind === 'purpose') return (DEVELOPMENT_PURPOSE_IDS as readonly unknown[]).includes(goal.id);
   if (goal.kind === 'system-challenge') return (DEVELOPMENT_SYSTEM_SUITES as readonly unknown[]).includes(goal.id);
+  if (goal.kind === 'slot-fit') return (SLOT_IDS as readonly unknown[]).includes(goal.id);
   if (goal.kind !== 'renewable-brief' || typeof goal.id !== 'string' || !Object.hasOwn(DEVELOPMENT_BRIEF_SUITES, goal.id)) return false;
   if (!Object.hasOwn(goal, 'terms')) return true;
   const terms = goal.terms as SystemsBriefTerms | undefined;

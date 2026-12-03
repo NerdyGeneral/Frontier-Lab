@@ -7,6 +7,7 @@ export function CompanyNavigation({ sections }: { sections: GameSectionVisibilit
   const links: GuideLink[] = [
     { href: '#business', label: 'Business' }, { href: '#people', label: 'People' },
     { href: '#data', label: 'Data' }, { href: '#lab-projects', label: 'Lab' }, { href: '#models', label: 'Models' },
+    { href: '#fleet', label: 'Fleet' }, { href: '#public-trust', label: 'Public trust' },
     ...(sections.research ? [{ href: '#research', label: 'Research' }] : []),
     ...(sections.appliedResearch ? [{ href: '#applied-research', label: 'Applications' }] : []),
     { href: '#compute', label: 'Compute' },

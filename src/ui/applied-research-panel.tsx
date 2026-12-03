@@ -2,21 +2,21 @@
 
 import { ProductControlSection } from './product-control-section';
 
-import { formatWorkPoints, workUnitsToPoints, WORK_POINTS_PER_UNIT } from '../modules/workforce-points';
+import { formatWorkPoints } from '../modules/workforce-points';
 import { useEffect, useState } from 'react';
-import type { CommandPayload } from '../contracts/types';
 import type { AppliedResearchView, ModelApplicationRun, ModelVariantKind, ProductEfficiencyInstall, SystemRollout } from '../contracts/wave4-research';
 import { CONTENT } from '../content/catalog';
-import { ASSISTANCE, PREFIX_CACHE, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
+import { PREFIX_CACHE, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { formatUnits } from '../core/index';
 import { getAppliedResearchView } from '../modules/applied-research';
 import { getProductEfficiencyView } from '../modules/product-efficiency';
-import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
+import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
 import { AdapterBankPanel, initialAdapterBankSelection } from './adapter-bank-panel';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { ProductRoutingControls } from './calibrated-routing-controls';
-import { useStudioResearchApplicationSelection } from './studio-interaction-context';
+import { useStudioFleetSelection, useStudioResearchApplicationSelection } from './studio-interaction-context';
+import { ModelSlotCard } from './model-slot-card';
 
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 const MODEL_LABELS = { compression: 'Compressed deployment', 'memory-format': 'Compact memory format' };
@@ -31,7 +31,6 @@ function RolloutStatus({ rollout }: { rollout: SystemRollout | ProductEfficiency
 type AppliedArea = 'variants' | 'supervision' | 'assistance' | 'adapters' | 'applications';
 type VariantView = 'create' | 'jobs' | 'saved';
 interface VariantDraft { modelId: string; kind: ModelVariantKind }
-interface AssistantDraft { modelId: string; staff: string }
 interface RecordSelection { page: number; id: string | null }
 
 function VariantForm({ game, canAct, onQueue, applied, draft, onDraft }: PanelProps & { applied: AppliedResearchView; draft: VariantDraft; onDraft: (patch: Partial<VariantDraft>) => void }) {
@@ -69,34 +68,10 @@ export function VariantRecords({ game, applied, mode, selection, onSelection, ..
   </div>;
 }
 
-function AssistantForm({ game, canAct, onQueue, applied, draft, onDraft }: PanelProps & { applied: AppliedResearchView; draft: AssistantDraft; onDraft: (patch: Partial<AssistantDraft>) => void }) {
-  const candidates = applied.teachers, current = applied.assistant, model = candidates.find(item => item.id === draft.modelId);
-  const parsedPoints = parseFixed(draft.staff, 9), staffUnits = parsedPoints !== null && parsedPoints % WORK_POINTS_PER_UNIT === 0 ? parsedPoints / WORK_POINTS_PER_UNIT : null;
-  const payload: CommandPayload | null = model && staffUnits !== null ? { kind: 'configure_research_assistant', modelId: model.id, maxAssistedFte: staffUnits, enabled: true } : null;
-  return <div className="applied-form-layout"><div>
-    <label className="line-control wide-select" htmlFor="research-assistant-model">Assistant model<select id="research-assistant-model" value={draft.modelId} disabled={!canAct || !candidates.length} onChange={event => onDraft({ modelId: event.target.value })}><option value="">Choose an evaluated coding and tools model</option>{draft.modelId && !model && <option value={draft.modelId}>Selected assistant model is unavailable</option>}{candidates.map(item => <option key={item.id} value={item.id}>{item.name} · coding {item.capabilityBps.coding / 100}, tools {item.capabilityBps.tools / 100}</option>)}</select></label>
-    <label className="line-control" htmlFor="assistant-fte">Maximum Research points assisted<span className="unit-input"><input id="assistant-fte" type="number" min="5" max={workUnitsToPoints(ASSISTANCE.maximumFte)} step="5" value={draft.staff} disabled={!canAct} onChange={event => onDraft({ staff: event.target.value })} /><span>points / week</span></span></label>
-    <p>Requires coding 65 and tools 60 in paid tests. The assistant shares serving compute and human review with your other work.</p>
-  </div><aside className="applied-action-rail"><ActionControl game={game} payload={payload} label={current?.enabled ? 'Update research assistance' : 'Enable research assistance'} canAct={canAct} onQueue={onQueue} extraDisabled={!!current?.enabled && model?.id === current.modelId && staffUnits === current.maxAssistedFte} />
-    <p>Each 20 assisted Research points needs {formatUnits(ASSISTANCE.workPerFte)} baseline serving CUw, adjusted for the model format, and {formatWorkPoints(ASSISTANCE.reviewPerFte)} Business review points. Eligible research can gain up to {percent(ASSISTANCE.bonusBps)} extra staff progress; its research compute remains required.</p>
-  </aside></div>;
-}
-
-function AssistantMeter({ game, canAct, onQueue, applied }: PanelProps & { applied: AppliedResearchView }) {
-  const current = applied.assistant;
-  if (!current) return <p>No assistance has been configured. Choose an assistant in Settings.</p>;
-  return <div className="applied-form-layout"><div><h4>Assistance meter · Week {current.lastWeek}</h4><Metrics><Metric label="Status">{current.enabled ? 'Enabled' : 'Disabled'}</Metric><Metric label="Research points assisted">{formatWorkPoints(current.assistedStaff)} points</Metric><Metric label="Extra Research points">{formatWorkPoints(current.bonusStaff)} points</Metric><Metric label="Serving work / requested">{formatUnits(current.executedWork)} / {formatUnits(current.requestedWork)} CUw</Metric><Metric label="Physical GPU work">{formatUnits(current.physicalWork)} CUw</Metric><Metric label="Business review">{formatWorkPoints(current.reviewStaff)} points</Metric></Metrics></div>
-    <aside className="applied-action-rail">{current.lastBottleneck && <p className="bottleneck">{current.lastBottleneck}</p>}{current.enabled && <ActionControl game={game} payload={{ kind: 'configure_research_assistant', modelId: current.modelId, maxAssistedFte: current.maxAssistedFte, enabled: false }} label="Disable research assistance" canAct={canAct} onQueue={onQueue} compact />}</aside>
-  </div>;
-}
-
-function SystemApplication({ applied, method, assistantView, onAssistantView, draft, onDraft, ...props }: PanelProps & { applied: AppliedResearchView; method: 'run-supervisor' | 'research-assistant'; assistantView: 'settings' | 'meter'; onAssistantView: (view: 'settings' | 'meter') => void; draft: AssistantDraft; onDraft: (patch: Partial<AssistantDraft>) => void }) {
+function SystemApplication({ applied, method, ...props }: PanelProps & { applied: AppliedResearchView; method: 'run-supervisor' | 'research-assistant' }) {
   const rollout = applied.rollouts.find(item => item.method === method), rule = SYSTEM_RULES[method];
-  if (method === 'research-assistant' && rollout?.status === 'active') {
-    const tabs = [{ id: 'settings' as const, label: 'Settings' }, { id: 'meter' as const, label: 'Last week’s work' }];
-    return <><WorkspaceTabs id="research-assistant-views" label="Research assistance view" items={tabs} value={assistantView} onChange={onAssistantView} />{tabs.map(tab => <div key={tab.id} id={'research-assistant-views-panel-' + tab.id} role="tabpanel" aria-labelledby={'research-assistant-views-tab-' + tab.id} hidden={assistantView !== tab.id}>{assistantView === tab.id && (tab.id === 'settings' ? <AssistantForm {...props} applied={applied} draft={draft} onDraft={onDraft} /> : <AssistantMeter {...props} applied={applied} />)}</div>)}</>;
-  }
-  return <div className="applied-form-layout"><div><h3>{rule.name}</h3><p>{method === 'run-supervisor' ? 'Manage larger training runs with predictable staffing needs based on familiar methods and rack groups. Training still needs GPUs to do the work.' : 'A tested coding and tools model can help research. Its serving compute and Business review points are shared with your other projects.'}</p></div><aside className="applied-action-rail"><h4>{rollout?.status === 'active' ? 'Installed' : rollout?.status === 'ready' ? 'Available next week' : rollout ? 'Installing' : 'Installation requirements'}</h4>{!rollout ? <ActionControl game={props.game} payload={{ kind: 'start_system_rollout', method }} label={'Install ' + rule.name.toLowerCase()} canAct={props.canAct} onQueue={props.onQueue} /> : rollout.status !== 'active' ? <RolloutStatus rollout={rollout} /> : <p>This system is available to eligible training work.</p>}</aside></div>;
+  if (method === 'research-assistant' && rollout?.status === 'active') return <ModelSlotCard {...props} slotId="research-assistant" />;
+  return <div className="applied-form-layout"><div><h3>{rule.name}</h3><p>{method === 'run-supervisor' ? 'Manage larger training runs with predictable staffing needs based on familiar methods and rack groups. Training still needs GPUs to do the work.' : 'Install the research application before assigning a model to the Research assistant slot. The assistant shares serving compute and Design review with other work.'}</p></div><aside className="applied-action-rail"><h4>{rollout?.status === 'active' ? 'Installed' : rollout?.status === 'ready' ? 'Available next week' : rollout ? 'Installing' : 'Installation requirements'}</h4>{!rollout ? <ActionControl game={props.game} payload={{ kind: 'start_system_rollout', method }} label={'Install ' + rule.name.toLowerCase()} canAct={props.canAct} onQueue={props.onQueue} /> : rollout.status !== 'active' ? <RolloutStatus rollout={rollout} /> : <p>This system is available to eligible training work.</p>}</aside></div>;
 }
 
 export function OtherApplications({ applied, page, onPage }: { applied: AppliedResearchView; page: number; onPage: (page: number) => void }) {
@@ -120,19 +95,24 @@ export function AppliedResearchPanel(props: PanelProps) {
   const { game } = props, applied = getAppliedResearchView(game, game.playerCompanyId, CONTENT);
   const evaluatedIds = new Set(applied.teachers.map(model => model.id)), candidates = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && !model.runtimeVariant && evaluatedIds.has(model.id));
   const [area, setArea] = useState<AppliedArea>(() => applied.available.compression || applied.available.memoryFormat || applied.applications.length ? 'variants' : applied.available.supervisor ? 'supervision' : applied.available.assistant ? 'assistance' : applied.available.adapterBank ? 'adapters' : 'applications');
+  const [assistantVisited, setAssistantVisited] = useState(area === 'assistance');
   const [variantView, setVariantView] = useState<VariantView>('create'), [variantDraft, setVariantDraft] = useState<VariantDraft>(() => ({ modelId: candidates.at(-1)?.id ?? '', kind: applied.available.compression ? 'compression' : 'memory-format' }));
   const [jobs, setJobs] = useState<RecordSelection>({ page: 0, id: null }), [saved, setSaved] = useState<RecordSelection>({ page: 0, id: null });
-  const [assistantView, setAssistantView] = useState<'settings' | 'meter'>('settings'), [assistantDraft, setAssistantDraft] = useState<AssistantDraft>(() => ({ modelId: applied.assistant?.modelId ?? applied.teachers.at(-1)?.id ?? '', staff: String(workUnitsToPoints(applied.assistant?.maxAssistedFte ?? 1_000_000_000)) }));
+  const slotIntent = useStudioFleetSelection();
+  const [appliedSlotIntent, setAppliedSlotIntent] = useState<number>();
+  if (slotIntent?.kind === 'slot-application' && slotIntent.intentId !== appliedSlotIntent) {
+    setArea('assistance'); setAssistantVisited(true); setAppliedSlotIntent(slotIntent.intentId);
+  }
   const [bankSelection, setBankSelection] = useState(initialAdapterBankSelection), [linkPage, setLinkPage] = useState(0);
   if (!Object.values(applied.available).some(Boolean) && !applied.applications.length && !applied.rollouts.length) return null;
   const areas = [{ id: 'variants' as const, label: 'Deployment variants' }, { id: 'supervision' as const, label: 'Training supervision' }, { id: 'assistance' as const, label: 'Research assistance' }, { id: 'adapters' as const, label: 'Adapter bank' }, { id: 'applications' as const, label: 'Other applications' }];
   const variantTabs = [{ id: 'create' as const, label: 'Create variant' }, { id: 'jobs' as const, label: 'Jobs (' + applied.applications.length + ')' }, { id: 'saved' as const, label: 'Saved variants (' + applied.variants.length + ')' }];
   return <Section title="Applied research" id="applied-research" className="applied-workspace"><div className="applied-workspace-frame">
-    <WorkspaceTabs id="applied-research-areas" label="Applied research work area" items={areas} value={area} onChange={setArea} />
-    {areas.map(tab => <div key={tab.id} id={'applied-research-areas-panel-' + tab.id} role="tabpanel" aria-labelledby={'applied-research-areas-tab-' + tab.id} hidden={area !== tab.id}>{area === tab.id && (tab.id === 'variants' ? <>
+    <WorkspaceTabs id="applied-research-areas" label="Applied research work area" items={areas} value={area} onChange={next => { setArea(next); if (next === 'assistance') setAssistantVisited(true); }} />
+    {areas.map(tab => <div key={tab.id} id={'applied-research-areas-panel-' + tab.id} role="tabpanel" aria-labelledby={'applied-research-areas-tab-' + tab.id} hidden={area !== tab.id}>{(area === tab.id || tab.id === 'assistance' && assistantVisited) && (tab.id === 'variants' ? <>
       <WorkspaceTabs id="applied-variant-views" label="Deployment variant view" items={variantTabs} value={variantView} onChange={setVariantView} />
       {variantTabs.map(view => <div key={view.id} id={'applied-variant-views-panel-' + view.id} role="tabpanel" aria-labelledby={'applied-variant-views-tab-' + view.id} hidden={variantView !== view.id}>{variantView === view.id && (view.id === 'create' ? <VariantForm {...props} applied={applied} draft={variantDraft} onDraft={patch => setVariantDraft(previous => ({ ...previous, ...patch }))} /> : <VariantRecords {...props} applied={applied} mode={view.id} selection={view.id === 'jobs' ? jobs : saved} onSelection={view.id === 'jobs' ? setJobs : setSaved} />)}</div>)}
-    </> : tab.id === 'supervision' || tab.id === 'assistance' ? <SystemApplication {...props} applied={applied} method={tab.id === 'supervision' ? 'run-supervisor' : 'research-assistant'} assistantView={assistantView} onAssistantView={setAssistantView} draft={assistantDraft} onDraft={patch => setAssistantDraft(previous => ({ ...previous, ...patch }))} />
+    </> : tab.id === 'supervision' || tab.id === 'assistance' ? <SystemApplication {...props} applied={applied} method={tab.id === 'supervision' ? 'run-supervisor' : 'research-assistant'} />
       : tab.id === 'adapters' ? <AdapterBankPanel {...props} selection={bankSelection} onSelection={setBankSelection} /> : <OtherApplications applied={applied} page={linkPage} onPage={setLinkPage} />)}</div>)}
   </div></Section>;
 }

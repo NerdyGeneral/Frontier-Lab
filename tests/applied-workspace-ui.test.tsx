@@ -43,7 +43,7 @@ function retainedApplied(initial: GameState) {
   const file = new URL('../src/ui/applied-research-panel.tsx', import.meta.url), require = createRequire(file);
   const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   const module = { exports: {} as { AppliedResearchPanel?: Component } };
-  new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : require(id), module, module.exports);
+  new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context' ? { ...require(id), useStudioFleetSelection: () => null } : require(id), module, module.exports);
   return { render: () => { index = 0; return module.exports.AppliedResearchPanel!(props(game)); }, game: (next: GameState) => { game = next; } };
 }
 
@@ -75,25 +75,30 @@ test('variant source and unresearched format remain exact across work areas, rec
   assert.match(html(body), /selected model is unavailable/i);
 });
 
-test('assistant numeric draft survives Settings, meter and work-area navigation; disable targets saved live settings', () => {
-  const game = fixture(), a = getAppliedResearchView(game, game.playerCompanyId), rule = SYSTEM_RULES['research-assistant'];
-  // Presentation fixture for an installed assistant. These meters are never
-  // submitted as paid proof or used to claim engine performance.
-  game.slices.research.systemRollouts['ui-assistant'] = { id: 'ui-assistant', companyId: game.playerCompanyId, method: 'research-assistant', startedWeek: 1, requiredWork: rule.work, completedWork: rule.work, requiredStaff: rule.staff, completedStaff: rule.staff, status: 'active', readyWeek: 2, lastBottleneck: '' };
-  game.slices.research.assistantsByCompany[game.playerCompanyId] = { companyId: game.playerCompanyId, modelId: a.teachers[0].id, enabled: true, maxAssistedFte: U, lastWeek: game.week, requestedWork: U, executedWork: U / 2, physicalWork: U / 2, reviewStaff: U / 10, assistedStaff: U / 2, bonusStaff: U / 10, lastBottleneck: 'Recorded serving limit.' };
-  const ui = retainedApplied(game); let body = ui.render(); tab(body, 'Applied research work area', 'assistance'); body = ui.render();
-  let system = child(body, 'SystemApplication'), form = child(system, 'AssistantForm'); change(form, 'research-assistant-model', a.teachers[1].id);
-  body = ui.render(); system = child(body, 'SystemApplication'); form = child(system, 'AssistantForm'); change(form, 'assistant-fte', '035');
-  body = ui.render(); system = child(body, 'SystemApplication'); tab(system, 'Research assistance view', 'meter'); body = ui.render(); system = child(body, 'SystemApplication');
-  const meter = child(system, 'AssistantMeter'), disable = find(meter, item => name(item) === 'ActionControl').props.payload;
-  assert.deepEqual(disable, { kind: 'configure_research_assistant', modelId: a.teachers[0].id, maxAssistedFte: U, enabled: false });
-  assert.match(html(body), /Recorded serving limit/); assert.doesNotMatch(html(body), /id="assistant-fte"/);
-  tab(body, 'Applied research work area', 'adapters'); body = ui.render(); tab(body, 'Applied research work area', 'assistance'); body = ui.render();
-  system = child(body, 'SystemApplication'); assert.equal(find(system, item => name(item) === 'WorkspaceTabs').props.value, 'meter');
-  tab(system, 'Research assistance view', 'settings'); body = ui.render(); form = child(child(body, 'SystemApplication'), 'AssistantForm');
-  assert.equal(find(form, item => item.props.id === 'assistant-fte').props.value, '035');
-  const update = find(form, item => name(item) === 'ActionControl').props.payload as Extract<CommandPayload, { kind: 'configure_research_assistant' }>;
-  assert.equal(update.modelId, a.teachers[1].id); assert.equal(update.maxAssistedFte, U * 1.75);
+test('installed research assistance uses the retained Fleet card and preserves its recorded work', () => {
+  const game = fixture(), companyId = game.playerCompanyId, a = getAppliedResearchView(game, companyId), rule = SYSTEM_RULES['research-assistant'];
+  // Presentation fixture: the saved Fleet receipt supplies the displayed numbers.
+  game.slices.research.systemRollouts['ui-assistant'] = { id: 'ui-assistant', companyId, method: 'research-assistant', startedWeek: 1, requiredWork: rule.work, completedWork: rule.work, requiredStaff: rule.staff, completedStaff: rule.staff, status: 'active', readyWeek: 2, lastBottleneck: '' };
+  const modelId = a.teachers[0].id, report = Object.values(game.slices.models.reports).find(item => item.modelId === modelId && item.companyId === companyId);
+  assert.ok(report);
+  const assignmentId = companyId + ':research-assistant';
+  game.slices.fleet.assignments[assignmentId] = { id: assignmentId, companyId, slotId: 'research-assistant', siteId: null, modelId, reportId: report.id,
+    assignedWeek: game.week - 1, commandId: 'ui-assignment', status: 'active', scaleCU: U, oversightBps: 5000,
+    automation: {}, logCarry: 0, firstOutputWeek: game.week, totals: { outputUnits: U / 2, executedCUw: U / 2, faults: 0, incidents: 0, logUnits: 0 }, previous: null };
+  game.slices.fleet.receipts[assignmentId] = { assignmentId, week: game.week, modelId, fitBps: 5000, outputBps: 9000, safetyBps: 6000,
+    planningBps: 4000, demandUnits: U, requestedCUw: U, executedCUw: U / 2, physicalCUw: U / 2, memoryMU: U, oversightStaff: U / 10,
+    outputUnits: U / 2, riskMicro: 1000, fault: false, logUnits: 0, logQualityBps: 0, effects: [], bottleneck: 'Recorded serving limit.' };
+  const before = canonicalStateHash(game), ui = retainedApplied(game);
+  let body = ui.render(); tab(body, 'Applied research work area', 'assistance'); body = ui.render();
+  const system = child(body, 'SystemApplication');
+  assert.equal(find(system, item => name(item) === 'ModelSlotCard').props.slotId, 'research-assistant');
+  const markup = html(body);
+  assert.match(markup, /Recorded serving limit/);
+  assert.match(markup, /data-studio-review="set_slot_paused"/);
+  assert.doesNotMatch(markup, /configure_research_assistant|assistant-fte/);
+  tab(body, 'Applied research work area', 'adapters'); body = ui.render();
+  assert.ok(elements(body).some(item => name(item) === 'SystemApplication' && item.props.method === 'research-assistant'));
+  assert.equal(canonicalStateHash(game), before);
 });
 
 test('variant records and adapters page through every record while inspecting only one exact selection', () => {

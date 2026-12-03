@@ -1,10 +1,12 @@
 import type { GameState, GameView } from '../contracts/types';
 import { isCustomizationResearch } from '../content/model-customization-research';
+import { incidentExposureActive } from '../modules/incidents';
 
 export interface GuideLink { href: string; label: string }
 export interface GameSectionVisibility {
   market: boolean; campaign: boolean; agents: boolean; research: boolean; appliedResearch: boolean;
   developerApi: boolean; businessCommitments: boolean; infrastructure: boolean; chips: boolean; capacityForecast: boolean;
+  publicTrust?: boolean;
 }
 
 /** Presentation gates only. Admission, prices and progress remain in the engine. */
@@ -15,6 +17,7 @@ export function getGameSectionVisibility(game: GameState, view: GameView): GameS
   const offers = Object.values(game.slices.products.offers).filter(offer => offer.companyId === owner);
   const enteredChipResearch = Object.values(game.slices.research.projects).some(project => project.companyId === owner && project.researchId === 'R16');
   return {
+    publicTrust: incidentExposureActive(game, owner, game.week),
     market: true,
     campaign: true,
     agents: view.progress.firstSale || owns(game.slices.agents.jobs) || known.has('R9'),

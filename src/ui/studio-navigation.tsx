@@ -29,6 +29,7 @@ export function StudioNavigation({ screen, disabled, projectCount, onSelect }: {
 /** Visibility describes discoverability only. It never admits a command or
  * fabricates an unlock; existing workbenches keep their authoritative gates. */
 export function getStudioPanelLock(panel: StudioPanelId, sections: GameSectionVisibility): string | null {
+  if (panel === 'public-trust' && !sections.publicTrust) return 'Public trust starts four weeks after your first recurring revenue.';
   if (panel === 'research' && !sections.research) return 'Prepare your starter data to open the research catalog. Discoveries need money, staff and compute.';
   if (panel === 'applied-research' && !sections.appliedResearch) return 'Finish a discovery with an upgrade you can build. Open Research to see what to unlock and how to use it.';
   if (panel === 'developer-api' && !sections.developerApi) return 'Make your first sale to unlock the Developer API. You can also enter with an existing API, batch scheduler or Enterprise operations research.';
@@ -68,10 +69,10 @@ export function StudioCapacityNavigation({ panel, sections, disabled, onSelect }
   </nav>;
 }
 const SECTIONS: Partial<Record<StudioDestination, readonly StudioWorkspaceSection[]>> = {
-  projects: [{ id: 'work', label: 'Work queue' }, { id: 'models', label: 'Models' }, { id: 'data', label: 'Datasets' }, { id: 'model-corpus-compare', label: 'Compare' }],
+  projects: [{ id: 'work', label: 'Work queue' }, { id: 'models', label: 'Models' }, { id: 'data', label: 'Datasets' }, { id: 'model-corpus-compare', label: 'Compare' }, { id: 'fleet', label: 'Fleet' }],
   products: [{ id: 'product', label: 'Basic Chat' }, { id: 'developer-api', label: 'Developer API' }, { id: 'business-commitments', label: 'Business' }, { id: 'customer-briefs', label: 'Customer briefs' }, { id: 'agents', label: 'Agents' }, { id: 'release-desk', label: 'Release desk' }, { id: 'market', label: 'Market & rivals' }],
   operations: [{ id: 'people', label: 'Team' }, { id: 'capacity', label: 'Capacity' }, { id: 'infrastructure', label: 'Racks & facilities' }, { id: 'campus', label: 'Campus' }, { id: 'chips', label: 'Chips & fabrication' }],
-  company: [{ id: 'business', label: 'Overview & ledger' }, { id: 'company-log', label: 'Journal' }, { id: 'campaign', label: 'Chapters & ambitions' }],
+  company: [{ id: 'business', label: 'Overview & ledger' }, { id: 'company-log', label: 'Journal' }, { id: 'campaign', label: 'Chapters & ambitions' }, { id: 'public-trust', label: 'Public trust' }],
 };
 export function getStudioWorkspaceSections(screen: StudioScreen): readonly StudioWorkspaceSection[] {
   const canonical = getStudioScreenTarget(screen).screen;

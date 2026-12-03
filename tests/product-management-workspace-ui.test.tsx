@@ -31,8 +31,9 @@ test('the complete paid Chat and API workspaces use flat mounted sections instea
     assert.doesNotMatch(html, /<(?:details|summary)\b/, 'Hosted children must participate in the same flat workspace.');
     const mainTabs = html.match(/<div class="product-management-tabs"[^>]*>([\s\S]*?)<\/div>/)?.[1]; assert.ok(mainTabs);
     const tabs = [...mainTabs.matchAll(/<button\b[^>]*role="tab"[^>]*aria-controls="([^"]+)"[^>]*>/g)];
-    assert.ok(tabs.length >= 4 && tabs.length <= (api ? 6 : 5));
-    for (const suffix of ['overview', 'settings', 'model', 'billing']) assert.ok(tabs.some(tab => tab[1].endsWith('-' + suffix)));
+    assert.ok(tabs.length >= 5 && tabs.length <= (api ? 7 : 6));
+    for (const suffix of ['overview', 'settings', 'model', 'billing', 'slots']) assert.ok(tabs.some(tab => tab[1].endsWith('-' + suffix)));
+    assert.match(mainTabs, />Model slot<\/button>/);
     assert.equal(tabs.filter(tab => /aria-selected="true"/.test(tab[0])).length, 1);
     const panels = [...html.matchAll(/<div\b[^>]*role="tabpanel"[^>]*>/g)].filter(panel => tabs.some(tab => panel[0].includes('id="' + tab[1] + '"')));
     assert.equal(panels.length, tabs.length);

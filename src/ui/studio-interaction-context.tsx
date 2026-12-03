@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react';
 import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
-import type { StudioTaskId } from '../core/studio-tasks';
+import type { StudioIntent, StudioTaskId } from '../core/studio-tasks';
 import type { DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
 import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
 import type { ProductKind } from '../contracts/wave2-market';
@@ -45,6 +45,7 @@ export const StudioDataSelectionProvider = DataSelectionContext.Provider;
 export function useStudioDataSelection() { return useContext(DataSelectionContext); }
 export type StudioTrainingSelection = StudioDataSelection
   | { intentId: number; designResearchId: string }
+  | { intentId: number; guidedRecipeId: 'calibration-curriculum' }
   | { intentId: number; designer: 'custom' }
   | { intentId: number; blueprint: ModelBlueprint; project?: DevelopmentProjectDraft }
   | { intentId: number; baseModelId: string | null; unavailableReason?: string };
@@ -66,7 +67,7 @@ const TrainingSelectionContext = createContext<StudioTrainingSelection | null>(n
 export const StudioTrainingSelectionProvider = TrainingSelectionContext.Provider;
 export function useStudioTrainingSelection() { return useContext(TrainingSelectionContext); }
 
-export interface StudioLaunchSelection extends StudioModelSelection { productKind?: ProductKind }
+export interface StudioLaunchSelection extends StudioModelSelection { productKind?: ProductKind; productId?: string }
 const LaunchSelectionContext = createContext<StudioLaunchSelection | null>(null);
 export const StudioLaunchSelectionProvider = LaunchSelectionContext.Provider;
 export function useStudioLaunchSelection() { return useContext(LaunchSelectionContext); }
@@ -79,6 +80,17 @@ export type StudioResearchApplicationSelection =
 const ResearchApplicationContext = createContext<StudioResearchApplicationSelection | null>(null);
 export const StudioResearchApplicationProvider = ResearchApplicationContext.Provider;
 export function useStudioResearchApplicationSelection() { return useContext(ResearchApplicationContext); }
+
+export type StudioFleetSelection = { intentId: number; unavailableReason?: string } &
+  Extract<StudioIntent, { kind: 'slot' | 'slot-application' | 'slot-comparison' | 'fleet-model' }>;
+const FleetSelectionContext = createContext<StudioFleetSelection | null>(null);
+export const StudioFleetSelectionProvider = FleetSelectionContext.Provider;
+export function useStudioFleetSelection() { return useContext(FleetSelectionContext); }
+
+export interface StudioIncidentSelection { intentId: number; incidentId: string; unavailableReason?: string }
+const IncidentSelectionContext = createContext<StudioIncidentSelection | null>(null);
+export const StudioIncidentSelectionProvider = IncidentSelectionContext.Provider;
+export function useStudioIncidentSelection() { return useContext(IncidentSelectionContext); }
 
 /** An exact staffing request changes the retained People form once. A missing
  * employee stays unavailable until the player explicitly chooses another. */
