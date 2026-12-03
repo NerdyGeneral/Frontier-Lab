@@ -67,6 +67,9 @@ export function collectResourceResult(
     if (byRequest.has(request.id)) fail(`Duplicate request ${request.id}.`);
     if (!Object.hasOwn(state.slices.company.companies, request.companyId)) fail(`Request ${request.id} has an unknown company.`);
     if (!CATEGORIES.includes(request.category)) fail(`Request ${request.id} has an unknown work category.`);
+    if (request.workClass !== undefined && (request.workClass !== 'operations' || request.category !== 'serving')) {
+      fail(`Request ${request.id} has an invalid work class. Operations work uses the serving allocation.`);
+    }
     checkedInteger(request.priority, 'Request priority');
     checkedInteger(request.normalizedWorkCUw, 'Requested normalized work');
     checkedInteger(request.memoryMU, 'Requested memory');

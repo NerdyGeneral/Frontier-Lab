@@ -56,6 +56,7 @@ function assertFrame(report: ComputeCostReport, state: GameState, content: GameC
   for (const request of resources.requests) {
     record(request, 'Historical workload'); id(request.id); id(request.taskId); id(request.poolId);
     check(!requests.has(request.id) && request.companyId === report.companyId && categories.includes(request.category), 'Compute cost workload is duplicated or foreign.');
+    check(request.workClass === undefined || (request.workClass === 'operations' && request.category === 'serving'), 'Historical operations work must be tagged in the serving allocation.');
     check(request.workloadKind === undefined || ['inference', 'training', 'general'].includes(request.workloadKind), 'Historical workload has an unknown execution class.');
     check(request.modelArchitecture === undefined || ['dense', 'sparse'].includes(request.modelArchitecture), 'Historical workload has an unknown model architecture.');
     check(request.requiresFastFabric === undefined || typeof request.requiresFastFabric === 'boolean', 'Historical workload has an invalid fabric requirement.');
@@ -331,6 +332,9 @@ export function assertWave8ComputeCosts(state: GameState, content: GameContent):
         check(report.variableCostCarryOut === fleet.variableCostCarry, 'Latest compute costs disagree with the settled fleet.');
         check(expected.totals.companyRevenueCents === company.lastWeek.revenueCents && expected.totals.companyOperatingCents === company.lastWeek.operatingExpenseCents, 'Latest cost report does not reconcile to the company operating ledger.');
         for (const category of categories) check(expected.workloads.filter(row => row.category === category).reduce((total, row) => total + row.physicalWorkCUw, 0) === fleet.lastWork[category as keyof typeof fleet.lastWork], 'Latest compute cost work differs from actual physical work.');
+        const operationsWork = report.resources.computeGrants.reduce((total, grant) =>
+          total + (requests.get(grant.requestId)?.workClass === 'operations' ? grant.physicalCUw : 0), 0);
+        check(operationsWork === fleet.lastOperationsWork, 'Latest compute cost work differs from actual operations work.');
         check(expected.workloads.reduce((total, row) => total + row.reservedCUw, 0) === fleet.reservedCU
           && expected.workloads.reduce((total, row) => total + row.chargedMemoryMU, 0) === fleet.occupiedMemoryMU, 'Latest cost report differs from actual occupied capacity or memory.');
       }

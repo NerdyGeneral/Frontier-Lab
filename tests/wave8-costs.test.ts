@@ -166,6 +166,25 @@ test('W8-C05: mixed pools preserve distinct tariffs and hardware efficiency; hea
   assert.equal(owned.totals.ownedVariableCents, 5000); assert.equal(owned.poolUsage.find(pool => pool.poolId.startsWith('owned:'))!.headroomCUw, U / 2);
 });
 
+test('operations metering keeps physical work, useful work and reserved headroom distinct', () => {
+  const original = fixture(0), companyId = original.playerCompanyId;
+  rack(original, 'training');
+  original.slices.compute.fleets[companyId].allocation.serving = 8 * U;
+  const request = { ...work(original, 'slot', U, 'owned:colocation:training', 'serving', 5000), workClass: 'operations' as const };
+  const { state, report } = settle(original, [request]);
+  assert.ok(report);
+  assert.equal(report.resources.requests.find(item => item.id === request.id)?.workClass, 'operations');
+  const row = report.workloads.find(item => item.requestId === request.id)!;
+  assert.ok(row.physicalWorkCUw < row.effectiveWorkCUw && row.physicalWorkCUw < row.reservedCUw);
+  assert.equal(state.slices.compute.fleets[companyId].lastOperationsWork, row.physicalWorkCUw);
+
+  const missing = structuredClone(state);
+  missing.slices.compute.fleets[companyId].lastOperationsWork = 0;
+  assert.throws(() => assertWave8ComputeCosts(missing, CONTENT), /actual operations work/);
+  report.resources.requests.find(item => item.id === request.id)!.category = 'development';
+  assert.throws(() => assertWave8ComputeCosts(state, CONTENT), /Historical operations work/);
+});
+
 test('W8-C06: idle cloud, parked racks, and missing operating staff retain costs without inventing useful capacity', () => {
   const state = fixture(4); rack(state, 'general', 'parked', true); rack(state, 'training', 'understaffed');
   state.slices.company.founderAssignments[state.playerCompanyId] = emptyRoleAllocation();

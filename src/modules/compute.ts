@@ -271,7 +271,10 @@ export function createComputeModule(content: GameContent): DomainModule {
         advanceFacilityRetrofits(state, context, next);
         advanceRackRelocations(state, context, next);
         advanceFacilitySpecializations(state, context, next);
-        for (const fleet of Object.values(next.fleets)) fleet.lastWork = emptyWork();
+        for (const fleet of Object.values(next.fleets)) {
+          fleet.lastWork = emptyWork();
+          fleet.lastOperationsWork = 0;
+        }
         const requests = new Map(context.resources.requests.map(request => [request.id, request]));
         const pools = new Map<string, ComputePool>();
         for (const companyId of Object.keys(next.fleets)) for (const pool of getComputePools(state, companyId, content, context.resources.staffGrants)) pools.set(`${companyId}:${pool.id}`, pool);
@@ -280,6 +283,7 @@ export function createComputeModule(content: GameContent): DomainModule {
           const request = requests.get(grant.requestId);
           if (!request) throw new Error('A compute grant lost its workload request.');
           const fleet = next.fleets[request.companyId]; fleet.lastWork[request.category] = checkedAdd(fleet.lastWork[request.category], grant.physicalCUw);
+          if (request.workClass === 'operations') fleet.lastOperationsWork = checkedAdd(fleet.lastOperationsWork, grant.physicalCUw);
           const pool = pools.get(`${request.companyId}:${grant.poolId}`);
           if (pool?.ownership === 'owned' && grant.physicalCUw) variableNumerators.set(request.companyId,
             (variableNumerators.get(request.companyId) ?? BigInt(0)) + BigInt(grant.physicalCUw) * BigInt(getPoolWorkCostRate(pool, request)));

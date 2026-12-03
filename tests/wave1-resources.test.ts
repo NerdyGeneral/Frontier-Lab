@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { RESOURCE_SCALE } from '../src/contracts/types';
 import type { CommandPayload, DomainModule, GameCommand, GameState, ResourceFrame, ResourceGrant, StaffGrant, WorkRequest } from '../src/contracts/types';
-import { advanceWeek, submitCommand } from '../src/core/engine';
+import { advanceWeek, submitCommand, validateState } from '../src/core/engine';
 import { createPlayerOnlyState as createInitialState } from './fixtures/player-only';
 import { canonicalStateHash } from '../src/core/canonical';
 import { deserializeState, serializeState } from '../src/core/snapshot';
@@ -159,6 +159,30 @@ test('W1-RESOURCE-08: 10% serving headroom reserves 2.2 CU while executing only 
   assert.equal(company(state).lastWeek.operatingExpenseCents, 100_000);
 });
 
+test('operations compete for serving work and their physical share resets the following week', () => {
+  const queued = queue(createInitialState(), { kind: 'allocate_compute', serving: 2 * U, development: U, research: U });
+  const requests = requester(state => [
+    work(state, 'customers', { category: 'serving', priority: 0, normalizedWorkCUw: U, memoryMU: U, headroomBps: 5000 }),
+    work(state, 'slot', { category: 'serving', priority: 25, workClass: 'operations', memoryMU: U }),
+    work(state, 'slot-waiting', { category: 'serving', priority: 30, workClass: 'operations', memoryMU: U }),
+    work(state, 'normal-research', { category: 'research', normalizedWorkCUw: U, memoryMU: U }),
+  ]);
+  const operating = step(queued, [requests]);
+  assert.deepEqual(fleet(operating).allocation, { serving: 2 * U, development: U, research: U });
+  assert.deepEqual(fleet(operating).lastWork, { serving: 1.5 * U, development: 0, research: U });
+  assert.equal(fleet(operating).reservedCU, 3 * U);
+  assert.equal(fleet(operating).lastOperationsWork, U / 2);
+  assert.equal(fleet(operating).lastGrants.find(grant => grant.requestId === 'slot-waiting')?.grantedWork, 0);
+  assert.equal(fleet(operating).lastGrants.find(grant => grant.requestId === 'customers')?.grantedWork, U);
+
+  const invalid = structuredClone(operating);
+  fleet(invalid).lastOperationsWork = fleet(invalid).lastWork.serving + 1;
+  assert.match(validateState(invalid)[0]?.message ?? '', /Operations work exceeds executed serving work/);
+  const next = step(operating, [requester(state => [work(state, 'customers', { category: 'serving' })])]);
+  assert.equal(fleet(next).lastWork.serving, 2 * U);
+  assert.equal(fleet(next).lastOperationsWork, 0);
+});
+
 test('W1-RESOURCE-09: memory failure grants no compute despite idle physical capacity', () => {
   const observed: { frame?: ResourceFrame } = {};
   const state = step(createInitialState(), [requester(snapshot => [work(snapshot, 'medium-workspace', { memoryMU: 16 * U })], observed)]);
@@ -256,6 +280,9 @@ test('W1-RESOURCE-16: malformed optional reservations are rejected before enteri
     { supervision: null },
     { supervision: { role: 'ml', workPerStaffWeek: 4 * U } },
     { staffDemand: [{ role: 'data', staffWeeks: U }], supervision: { role: 'data', workPerStaffWeek: 0 } },
+    { category: 'serving', workClass: 'unknown' },
+    { category: 'development', workClass: 'operations' },
+    { category: 'research', workClass: 'operations' },
   ];
   for (const fields of malformed) {
     const frame: ResourceFrame = { requests: [], staffGrants: [], computeGrants: [] };

@@ -176,6 +176,8 @@ export function validateState(state: GameState, content: GameContent): Rejection
       for (const n of [f.cloudCU, f.ownedCU, f.memoryMU, f.occupiedMemoryMU, f.reservedCU]) integer(n, 'Fleet quantity');
       record(f.allocation, 'Allocation'); record(f.lastWork, 'Executed work');
       for (const k of ['serving', 'development', 'research'] as const) { integer(f.allocation[k], 'Allocation'); integer(f.lastWork[k], 'Executed work'); }
+      integer(f.lastOperationsWork, 'Operations work');
+      if (f.lastOperationsWork > f.lastWork.serving) fail('Operations work exceeds executed serving work.');
       const total = f.cloudCU + f.ownedCU;
       if (!Number.isSafeInteger(total) || f.allocation.serving + f.allocation.development + f.allocation.research > total || f.reservedCU > total || f.occupiedMemoryMU > f.memoryMU) fail('Fleet resources are over-allocated.');
       if (f.lastWork.serving + f.lastWork.development + f.lastWork.research > total) fail('Executed work exceeds physical capacity.');
