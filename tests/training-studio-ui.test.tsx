@@ -113,7 +113,7 @@ test('what changed names each edit and its effect with signs and words, and choi
   const game = prepared(), packetIds = [CONTENT.starterData.id];
   const before = foundation(), after = { ...before, architecture: { ...before.architecture, layers: 48 } };
   assert.deepEqual(describeDesignEdit(before, after), ['Layers 24 → 48']);
-  assert.deepEqual(describeDesignEdit(before, staged()), ['Caution 0% → +30%', 'Stages Broad training 100% → Broad training 70%, Align 30%', 'Checkpoints at 50% → at stage ends']);
+  assert.deepEqual(describeDesignEdit(before, staged()), ['Caution 0% → +30%', 'Stages: Broad training 100% → Broad training 70%, Align 30%', 'Checkpoints at 50% → at stage ends']);
   const html = renderToStaticMarkup(<WhatChanged game={game} baseModelId={CONTENT.seedModel.id} packetIds={packetIds} edits={[{ before, after }, { before: after, after: staged() }]} domains={['conversation', 'documents', 'coding', 'tools']} />);
   const items = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(match => text(match[1]));
   assert.equal(items.length, 2); assert.match(items[1], /^ ?Layers 24 → 48/, 'newest first');

@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import type { GameState } from '../contracts/types';
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
 import { formatMoney, formatUnits } from '../core/math';
+import { canonicalEqual } from '../core/canonical';
 import { getDesignEditEffect, type DesignDifference, type StageForecast } from '../modules/training-insights';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { SkillBars, SkillViewSwitch } from './model-development-charts';
@@ -15,7 +16,7 @@ import { describeDesignEdit } from './model-design-draft';
  * the shared 0-100 scale, one hue for size, colour for a change only beside its sign, every
  * number also as text, and a table alternative. */
 
-const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const signed = (bps: number) => bps === 0 ? '0' : (bps > 0 ? '+' : '−') + score(Math.abs(bps));
 const weeksText = (weeks: number | null) => weeks === null ? 'needs development compute' : `${weeks} ${weeks === 1 ? 'week' : 'weeks'}`;
 
@@ -23,9 +24,10 @@ const weeksText = (weeks: number | null) => weeks === null ? 'needs development 
  * model a checkpoint at its end would hold. */
 export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; mode: ModelDesignSpec['mode'] }) {
   const id = useId();
-  const [chosen, setChosen] = useState(forecast.stages.length - 1);
+  const [chosen, setChosen] = useState<number | null>(null);
   const [display, setDisplay] = useState<'bars' | 'table'>('bars');
-  const selected = Math.min(chosen, forecast.stages.length - 1), stage = forecast.stages[selected];
+  // The finished model is shown until a stage is chosen.
+  const selected = chosen === null ? forecast.stages.length - 1 : Math.min(chosen, forecast.stages.length - 1), stage = forecast.stages[selected];
   const before = selected === 0 ? forecast.start : forecast.stages[selected - 1].after;
   const domains = forecast.domains.filter(domain => (stage.after.skills[domain] ?? 0) > 0 || (before.skills[domain] ?? 0) > 0);
   const rows = [...domains.map(domain => ({ id: domain, label: DESIGN_SKILL_NAMES[domain], currentBps: before.skills[domain] ?? 0, minBps: stage.after.skills[domain] ?? 0, maxBps: stage.after.skills[domain] ?? 0 })),
@@ -36,14 +38,15 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
   return <section className="studio-stage-strip" aria-labelledby={`${id}-title`}>
     <div className="studio-stage-strip-head"><h4 id={`${id}-title`}>Training stages</h4>
       <span>{learned ? `${forecast.stages.length} stages` : 'One stage'} · {formatUnits(forecast.stages.at(-1)!.endWork)} CUw</span></div>
-    <ol className="studio-stage-segments" aria-label="Stages, in order, sized by their share of the budget">
-      {forecast.stages.map((item, index) => <li key={item.kind} style={{ '--stage-share': item.shareBps } as CSSProperties} data-kind={item.kind}>
+    <div className="studio-stage-bar-row" aria-hidden="true">{forecast.stages.map((item, index) =>
+      <span key={item.kind} style={{ '--stage-share': item.shareBps } as CSSProperties} data-selected={index === selected || undefined}>{index + 1}</span>)}</div>
+    <ol className="studio-stage-segments" aria-label="Stages, in order, with their share of the budget">
+      {forecast.stages.map((item, index) => <li key={item.kind}>
         <button type="button" aria-pressed={index === selected} onClick={() => setChosen(index)}
           aria-label={`${item.name}: ${item.shareBps / 100}% of the budget, ${formatUnits(item.endWork - item.startWork)} CUw, ${weeksText(item.weeksNow)}${item.checkpoint ? ', saves a model at its end' : ''}. Show the model after this stage.`}>
-          <span className="studio-stage-bar" aria-hidden="true" />
+          <span className="studio-stage-index">{index + 1}</span>
           <strong>{item.name}</strong>
-          <span>{item.shareBps / 100}% · {formatUnits(item.endWork - item.startWork)} CUw</span>
-          <small>{weeksText(item.weeksNow)}{item.checkpoint && index < forecast.stages.length - 1 ? ' · checkpoint' : ''}</small>
+          <span>{item.shareBps / 100}% · {formatUnits(item.endWork - item.startWork)} CUw · {weeksText(item.weeksNow)}{item.checkpoint && index < forecast.stages.length - 1 ? ' · saves a checkpoint' : ''}</span>
         </button>
       </li>)}
     </ol>
@@ -65,6 +68,15 @@ export function StudioStageStrip({ forecast, mode }: { forecast: StageForecast; 
 }
 
 export interface DesignEdit { before: ModelDesignSpec; after: ModelDesignSpec }
+/** The last five changes to a draft, recorded as the forecast sees them (an undo is a change too). */
+export function useDesignEdits(value: ModelDesignSpec): readonly DesignEdit[] {
+  const [history, setHistory] = useState<{ last: ModelDesignSpec; edits: DesignEdit[] }>(() => ({ last: value, edits: [] }));
+  if (history.last !== value && !canonicalEqual(history.last, value)) {
+    const next = { last: value, edits: [...history.edits, { before: history.last, after: value }].slice(-5) };
+    setHistory(next); return next.edits;
+  }
+  return history.edits;
+}
 function effectText(effect: DesignDifference, domains: readonly DesignDomain[]): { text: string; tone: 'gain' | 'loss' | 'flat' }[] {
   const items: { text: string; tone: 'gain' | 'loss' | 'flat' }[] = [];
   for (const domain of domains) { const delta = effect.deltaBps[domain] ?? 0; if (delta) items.push({ text: `${DESIGN_SKILL_NAMES[domain]} ${signed(delta)}`, tone: delta > 0 ? 'gain' : 'loss' }); }

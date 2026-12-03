@@ -138,7 +138,7 @@ export function describeDesignEdit(before: ModelDesignSpec, after: ModelDesignSp
   for (const key of ['attention', 'precision', 'objective'] as const) pair(key === 'attention' ? 'Attention' : key === 'precision' ? 'Precision' : 'Training focus',
     customizationOptionName(key, (before.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]), customizationOptionName(key, (after.customization ?? DEFAULT_MODEL_CUSTOMIZATION)[key]));
   pair('Caution', cautionLabel(before.character.cautionBps), cautionLabel(after.character.cautionBps));
-  pair('Stages', stagesLabel(before), stagesLabel(after));
+  if (JSON.stringify(before.curriculum) !== JSON.stringify(after.curriculum)) pair('Stages:', stagesLabel(before), stagesLabel(after));
   pair('Checkpoints', before.run.checkpoints === 'midpoint' ? 'at 50%' : 'at stage ends', after.run.checkpoints === 'midpoint' ? 'at 50%' : 'at stage ends');
   pair('Budget', before.computeBudgetCUw / U + ' CUw', after.computeBudgetCUw / U + ' CUw');
   if (JSON.stringify(before.dataMix) !== JSON.stringify(after.dataMix)) labels.push('Data mix changed');

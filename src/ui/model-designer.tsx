@@ -17,7 +17,7 @@ import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
 import { CautionDial, ContextWindowChoices, NetworkShapeChoices, StagePlanEditor } from './studio-design-controls';
-import { StudioStageStrip, WhatChanged, type DesignEdit } from './studio-stage-strip';
+import { StudioStageStrip, WhatChanged, useDesignEdits } from './studio-stage-strip';
 import { cautionText, contextName } from './training-insight-views';
 import { studioResearchIds } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
@@ -273,10 +273,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
       {compactHeader && <label className="model-design-name" htmlFor={`${id}-name`} hidden={activeSection === 'compare'}>New version name
         <input id={`${id}-name`} value={value.name} disabled={!canAct} onChange={event => changed({ name: event.target.value }, 'name')} onBlur={() => { editGroup.current = null; }} maxLength={48} autoComplete="off" placeholder="Name your model" />
       </label>}
-    <div className="model-design-draft-tools"><span className="studio-view-switch" role="group" aria-label="Designer view">
-        <button type="button" aria-pressed={!advanced} onClick={() => setDesignerView('simple')}>Simple</button>
-        <button type="button" aria-pressed={advanced} onClick={() => setDesignerView('advanced')}>Advanced</button></span>
-      <button type="button" aria-label={compactHeader ? 'Undo last change' : undefined} disabled={!canAct || !undo.length} onClick={undoChange}>{compactHeader ? 'Undo' : 'Undo last change'}</button>
+    <div className="model-design-draft-tools"><button type="button" aria-label={compactHeader ? 'Undo last change' : undefined} disabled={!canAct || !undo.length} onClick={undoChange}>{compactHeader ? 'Undo' : 'Undo last change'}</button>
       <button type="button" onClick={() => setComparison(copyModelDesignCandidate(candidate))}>{comparison ? 'Replace comparison' : compactHeader ? 'Keep comparison' : 'Keep for comparison'}</button>
       {comparison && <span>Comparison kept: {comparison.spec.name}</span>}
     </div>
@@ -293,7 +290,10 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
       </label>}
     </fieldset>}
     <DesignTabs id={id} label="Model design sections" tabs={comparison ? [...DESIGN_SECTIONS, { id: 'compare', label: 'Compare' }] : DESIGN_SECTIONS} value={activeSection} onChange={setActiveSection} />
-    {detailOptions.length > 0 && <label className="model-design-detail-choice" htmlFor={id + '-detail-view'}>{activeSection === 'mix' ? 'Training priorities' : activeSection === 'architecture' ? 'Architecture view' : 'Learning view'}<select id={id + '-detail-view'} value={detailView} onChange={event => setDetailViews(previous => ({ ...previous, [activeSection]: event.target.value }))}>{detailOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
+    {detailOptions.length > 0 && <div className="studio-view-row"><label className="model-design-detail-choice" htmlFor={id + '-detail-view'}>{activeSection === 'mix' ? 'Training priorities' : activeSection === 'architecture' ? 'Architecture view' : 'Learning view'}<select id={id + '-detail-view'} value={detailView} onChange={event => setDetailViews(previous => ({ ...previous, [activeSection]: event.target.value }))}>{detailOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+      {activeSection !== 'mix' && <div className="studio-view-switch" role="group" aria-label="Designer view">
+        <button type="button" aria-pressed={!advanced} onClick={() => setDesignerView('simple')}>Simple</button>
+        <button type="button" aria-pressed={advanced} onClick={() => setDesignerView('advanced')}>Advanced</button></div>}</div>}
     {comparison && <div className="model-design-tabpanel" id={`${id}-panel-compare`} role="tabpanel" aria-labelledby={`${id}-tab-compare`} hidden={activeSection !== 'compare'}><ModelDesignComparison game={game} saved={comparison} current={candidate} canAct={canAct} onClear={() => { setComparison(null); if (activeSection === 'compare') setActiveSection(foundations ? 'architecture' : 'learning'); }} onRestore={() => applyChange(structuredClone(comparison.spec))} /></div>}
     <fieldset className="model-design-fieldset model-design-settings" disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
       <legend className="visually-hidden">Detailed model settings</legend>
@@ -422,9 +422,8 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
         canAct={canAct} onApply={computeBudgetCUw => changed({ computeBudgetCUw })} />}
     </section>
   </section>;
-  const edits: DesignEdit[] = undo.map((before, index) => ({ before, after: undo[index + 1] ?? value }));
   return showForecast ? <StudioDecisionLayout className="model-design-workspace" decisionSummary={<ModelDesignDecisionSummary game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}
-    summaryLabel="Custom model forecast" summary={<ModelDesignForecast game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} edits={edits} />}>{controls}</StudioDecisionLayout> : controls;
+    summaryLabel="Custom model forecast" summary={<ModelDesignForecast game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}>{controls}</StudioDecisionLayout> : controls;
 }
 
 export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'>) {
@@ -443,7 +442,8 @@ export function ModelDesignDecisionSummary({ game, baseModelId, packetIds, value
   </div>;
 }
 
-export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true, edits = [] }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean; edits?: readonly DesignEdit[] }) {
+export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean }) {
+  const edits = useDesignEdits(value);
   const id = useId();
   const [activeSection, setActiveSection] = useState<ForecastSection>('skills');
   const [chosenSkillView, setSkillView] = useState<SkillView>('skills');
