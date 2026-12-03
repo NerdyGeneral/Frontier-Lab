@@ -11,6 +11,7 @@ Current documents:
 | [expansion-design.html](expansion-design.html) | Visual companion to the expansion design (open in a browser) |
 | [expansion/](expansion/README.md) | Build specifications for expansion releases 1.1 to 1.7, with the decisions each one needs |
 | [validator-audit/](validator-audit/PLAN.md) | Inventory of the 406 validator checks that tie saves to today's balance tables, the plan to remove them in 13 batches, and the defects found on the way |
+| [validator-audit/STATUS.md](validator-audit/STATUS.md) | Where the validator audit ended: what each batch did, what is still open, what a balance patch can now change freely, and the validation and week-time measurements |
 | [MODEL_AND_AI_DESIGN.md](MODEL_AND_AI_DESIGN.md) | The combined design for model and AI options: four design layers, multi-stage training, alignment and character, alternative architectures, the experimental track, further directions, build plan and decisions. Summary in [training-studio/SUMMARY.md](training-studio/SUMMARY.md) |
 | [PLAYER_COPY.md](PLAYER_COPY.md) | How to word player-facing text: labels, help, reviews, blocked states |
 
