@@ -8,6 +8,7 @@ import { canonicalStateHash } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
 import { inheritedModelRights, modelWorkBps } from './model-runtime';
+import { trainingTeacherForModel } from './training-teacher-work';
 
 export const SYNTHETIC_DOMAINS: readonly CapabilityDomain[] = ['conversation', 'documents', 'coding', 'tools'];
 export function syntheticSourceIds(packet: DataPacket | undefined): string[] { return [...new Set(packet?.sourceIds ?? [])].sort(); }
@@ -35,7 +36,8 @@ export function syntheticModelAncestry(state: Readonly<GameState>, modelId: stri
     if (model.parentModelId) visit(model.parentModelId);
     if (model.runtimeVariant) visit(model.runtimeVariant.sourceModelId);
     const run = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
-    if (run?.plan?.teacher) visit(run.plan.teacher.modelId);
+    const teacher = trainingTeacherForModel(run, model.id);
+    if (teacher) visit(teacher.modelId);
     if (run?.plan?.synthetic) visit(run.plan.synthetic.teacherModelId);
   };
   visit(modelId); return [...seen].sort();
