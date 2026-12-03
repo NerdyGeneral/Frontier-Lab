@@ -9,8 +9,8 @@ import { backfillStudioStage3 } from './migrations-alpha6-studio';
  * formulas and tables. A function must be safe to run on a state that holds none of the
  * records it cares about, and must not depend on the order of the others.
  *
- * A released version's step never changes. Once a build with this version has been
- * given to a player, new saved fields need the next version and a new list. */
+ * This step is closed: a playable 1.0.0-alpha.6 build has been given out. New saved
+ * fields go in migrations-alpha7.ts. */
 export const ALPHA_6_BACKFILLS: readonly ((state: GameState) => void)[] = [
   backfillStudioStage3, // Training studio stage 3: backbones, attention share, stored serving terms
   backfillAlpha6Leftovers, // Validator audit leftovers: stored terms that were still read from today's tables

@@ -3,6 +3,7 @@ import { modelIdentityFingerprintV1 } from './model-identity';
 import { ALPHA_4_BACKFILLS } from './migrations-alpha4';
 import { ALPHA_5_BACKFILLS } from './migrations-alpha5';
 import { ALPHA_6_BACKFILLS } from './migrations-alpha6';
+import { ALPHA_7_BACKFILLS } from './migrations-alpha7';
 
 /** One step that upgrades a save from content version `from` to content version `to`.
  * `migrate` is pure: it returns a new state and never changes its argument. It fills each
@@ -68,6 +69,15 @@ export const MIGRATIONS: readonly StateMigration[] = [
     migrate: state => {
       const next = structuredClone(state);
       for (const backfill of ALPHA_6_BACKFILLS) backfill(next);
+      return next;
+    },
+  },
+  {
+    from: '1.0.0-alpha.6', to: '1.0.0-alpha.7',
+    summary: 'Store on each record what later work added (see migrations-alpha7.ts).',
+    migrate: state => {
+      const next = structuredClone(state);
+      for (const backfill of ALPHA_7_BACKFILLS) backfill(next);
       return next;
     },
   },
