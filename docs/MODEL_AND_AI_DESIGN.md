@@ -2019,6 +2019,10 @@ statistics arrive in stage 5.
   multiplier. Earlier synthetic jobs and packets were generation 1 under their admission
   rules. The backfills copy existing quality, and earlier training, workload and project
   fingerprints retain their original values.
+- **Interface.** The new controls are in the existing Learning views, with the authored templates
+  in Starting templates. The existing action review shows the schedule, teacher and its serving
+  work before a Stage 4 run is scheduled. The phone forecast stays in the existing workspace and
+  stage detail wraps at narrow widths.
 
 ---
 

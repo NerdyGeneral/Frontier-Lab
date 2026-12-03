@@ -75,4 +75,3 @@ export function studioCompressionTeacher(state: Readonly<GameState>, companyId: 
   if (!inheritedModelRights(state, model.id, content).weights) return { teacher: null, reason: { code: 'NOT_READY', message: rightsReason } };
   return { teacher: { model, domain } };
 }
-
