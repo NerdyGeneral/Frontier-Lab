@@ -11,7 +11,8 @@ export function assertSpecialistBrief(state: GameState, brief: CustomerBrief): v
   check(isSpecialistBrief(brief.id), 'Specialist commissions require the current gameplay rules.');
   const receipt = brief.specialist;
   check(receipt && typeof receipt === 'object' && !Array.isArray(receipt)
-    && Object.keys(receipt).sort().join() === 'advancedReportId,capabilityReportId,deliveryWeeks,version' && receipt.version === 1,
+    && Object.keys(receipt).sort().join() === 'advancedReportId,capabilityReportId,deliveryWeeks,proofIdentity,version' && receipt.version === 1
+    && typeof receipt.proofIdentity === 'string' && /^[0-9a-f]{8,128}$/.test(receipt.proofIdentity),
   'Invalid specialist commission receipt.');
   const model = typeof brief.targetId === 'string' ? state.slices.models.versions[brief.targetId] : undefined;
   check(model && model.companyId === state.playerCompanyId && !model.scenarioStart && (model.createdWeek ?? 0) < brief.startedWeek

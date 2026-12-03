@@ -66,7 +66,10 @@ function judgeWeek(row: CampaignWeek): void {
  * - each company ambition week's qualified ambitions, and each earned ambition's required
  *   weeks (the length of its saved proof);
  * - the campaign's founding knowledge (the alpha.4 origin table) and each team
- *   specialization's threshold (the productive weeks the team had counted when it chose). */
+ *   specialization's threshold (the productive weeks the team had counted when it chose);
+ * - each specialist brief's proof identity, read from the admission proof the save posted
+ *   when the brief was signed. A brief without that posted proof is left for validation to
+ *   refuse, as it was before. */
 export function backfillAlpha5Campaign(state: GameState): void {
   const campaign = state.slices.campaign;
   campaign.history.forEach(judgeWeek);
@@ -96,5 +99,11 @@ export function backfillAlpha5Campaign(state: GameState): void {
   campaign.foundingKnowledge ??= [...(ALPHA_4_FOUNDING_KNOWLEDGE[origin] ?? [])];
   for (const team of Object.values(state.slices.company.teamCareers ?? {})) {
     if (team?.specialty) team.specialty.thresholdWeeks ??= team.productiveWeeks;
+  }
+  for (const brief of Object.values(campaign.customerBriefs ?? {})) {
+    if (!brief?.specialist || brief.specialist.proofIdentity !== undefined) continue;
+    const prefix = `brief-proof:${state.playerCompanyId}:${brief.id}:${brief.startedWeek}:admission:`;
+    const posted = Object.keys(state.slices.company.postedFacts).filter(id => id.startsWith(prefix));
+    if (posted.length === 1) brief.specialist.proofIdentity = posted[0].slice(prefix.length);
   }
 }

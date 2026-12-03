@@ -14,6 +14,9 @@ export interface BriefBinding {
     version: 1;
     capabilityReportId: string;
     advancedReportId: string | null;
+    /** Fingerprint of the selected model, its reports and its client workload when the brief
+     * was signed. It names every delivery proof, so a rule change never orphans one. */
+    proofIdentity: string;
     deliveryWeeks: number[];
   };
 }

@@ -52,7 +52,8 @@ export function getSpecialistBriefCandidate(state: Readonly<GameState>, id: Spec
     const capability = reports.find(report => isPaidBriefReport(state, report, model.id, 'expanded-capabilities-1'));
     const advanced = needsAdvanced ? reports.find(report => isPaidBriefReport(state, report, model.id, 'advanced-capabilities-1')) : null;
     if (capability && (!needsAdvanced || advanced)) return { targetId: model.id, baselineCostCents: 0, contractGeneration: 0,
-      specialist: { version: 1, capabilityReportId: capability.id, advancedReportId: advanced?.id ?? null, deliveryWeeks: [] } };
+      specialist: { version: 1, capabilityReportId: capability.id, advancedReportId: advanced?.id ?? null,
+        proofIdentity: specialistProofIdentity(model, id, capability.id, advanced?.id ?? null), deliveryWeeks: [] } };
   }
   return null;
 }
@@ -72,9 +73,11 @@ export function specialistBriefWorkRequest(state: Readonly<GameState>, brief: Cu
 }
 
 export const specialistBriefRequestId = (brief: CustomerBrief) => `brief:${brief.id}:${brief.startedWeek}:client-work`;
+/** Taken once, when the brief is signed, from the model and today's client workload. */
+export function specialistProofIdentity(model: ModelVersion, id: SpecialistBriefId, capabilityReportId: string, advancedReportId: string | null): string {
+  return canonicalStateHash({ modelId: model.id, capabilityReportId, advancedReportId, ...specialistBriefMeter(model, id) });
+}
+/** The posted proof's id, built from the identity stored on the brief. */
 export function specialistBriefProofId(state: Readonly<GameState>, brief: CustomerBrief, week?: number): string {
-  const model = state.slices.models.versions[brief.targetId!];
-  const identity = canonicalStateHash({ modelId: brief.targetId, capabilityReportId: brief.specialist!.capabilityReportId,
-    advancedReportId: brief.specialist!.advancedReportId, ...specialistBriefMeter(model, brief.id as SpecialistBriefId) });
-  return `brief-proof:${state.playerCompanyId}:${brief.id}:${brief.startedWeek}:${week === undefined ? 'admission' : week}:${identity}`;
+  return `brief-proof:${state.playerCompanyId}:${brief.id}:${brief.startedWeek}:${week === undefined ? 'admission' : week}:${brief.specialist!.proofIdentity}`;
 }
