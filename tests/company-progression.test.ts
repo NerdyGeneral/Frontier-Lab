@@ -77,7 +77,8 @@ test('a funded experiment waits for real resources, charges once, and a failing 
   assert.equal(previewCommand(lab.state, payload).accepted, false, 'The exact failed candidate cannot be rerolled.');
   saved(lab.state);
   for (const mutate of [
-    (state: GameState) => { state.slices.campaign.progression!.experiments[id].passed = true; },
+    // The result is history judged at completion; a completed experiment must still carry one.
+    (state: GameState) => { state.slices.campaign.progression!.experiments[id].passed = null; },
     (state: GameState) => { state.slices.campaign.progression!.experiments[id].grants = []; },
     (state: GameState) => { state.slices.campaign.progression!.experiments[id].terms.feeCents = 0; },
     (state: GameState) => { state.slices.campaign.progression!.experiments[id].baselineReportId = 'rival-atlas-baseline-report'; },

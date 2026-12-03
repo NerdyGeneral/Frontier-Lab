@@ -1,4 +1,5 @@
 import type { CampaignWeek, CampaignWeekMetrics, EndingId, GameState } from '../contracts/types';
+import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyAmbitionWeekMetrics } from '../contracts/company-progression';
 import type { ChapterId } from '../contracts/strategic-variety';
 import { mulDiv } from './math';
 
@@ -30,6 +31,25 @@ function alpha4Qualifies(row: CampaignWeekMetrics, route: EndingId): boolean {
 /** CHAPTERS[id].weeks (src/content/strategic-variety.ts) in alpha.4. */
 const ALPHA_4_CHAPTER_WEEKS: Readonly<Record<ChapterId, number>> = { 'first-product': 1, 'efficient-portfolio': 3, 'advanced-specialist': 2, 'frontier-lab': 3 };
 
+const ALPHA_4_AMBITIONS: readonly CompanyAmbitionId[] = ['efficient-provider', 'private-provider', 'verified-provider', 'silicon-supplier'];
+
+/** companyAmbitionCriteria (src/modules/company-progression.ts) in alpha.4: whether a settled
+ * week met every condition of an ambition. */
+function alpha4AmbitionMet(row: CompanyAmbitionWeekMetrics, id: CompanyAmbitionId): boolean {
+  if (row.arrearsCents !== 0 || row.cashCents < 8 * row.baseCostCents) return false;
+  if (id === 'silicon-supplier') {
+    const margin = row.hardwareRevenueCents > 0 ? mulDiv(Math.max(0, row.hardwareRevenueCents - row.hardwareCostCents), 10000, row.hardwareRevenueCents) : 0;
+    return row.hardwareDeliveries >= 1 && row.hardwareRevenueCents > 0 && margin >= 1500;
+  }
+  const amount = id === 'efficient-provider' ? row.efficientBilledCents : id === 'private-provider' ? row.privateBilledCents : row.verifiedBilledCents;
+  const program = id === 'efficient-provider' ? row.programLevels['efficient-systems'] : id === 'verified-provider' ? row.programLevels['verified-systems'] : 1;
+  return row.revenueCents > row.operatingExpenseCents && row.serviceBps >= (id === 'efficient-provider' ? 9500 : 9800) && amount >= 50000 && program >= 1;
+}
+
+function judgeAmbitionWeek(row: CompanyAmbitionWeek): void {
+  row.qualifiedAmbitions ??= ALPHA_4_AMBITIONS.filter(id => alpha4AmbitionMet(row, id));
+}
+
 function judgeWeek(row: CampaignWeek): void {
   row.qualifiedRoutes ??= ALPHA_4_ROUTES.filter(route => alpha4Qualifies(row, route));
 }
@@ -38,7 +58,9 @@ function judgeWeek(row: CampaignWeek): void {
  * - each settled campaign week's qualified routes, and each ending's required weeks (the
  *   length of its saved proof);
  * - each chapter selection's, chapter achievement's and background chapter streak's required
- *   weeks (an earned proof's length, otherwise the alpha.4 chapter table). */
+ *   weeks (an earned proof's length, otherwise the alpha.4 chapter table);
+ * - each company ambition week's qualified ambitions, and each earned ambition's required
+ *   weeks (the length of its saved proof). */
 export function backfillAlpha5Campaign(state: GameState): void {
   const campaign = state.slices.campaign;
   campaign.history.forEach(judgeWeek);
@@ -54,5 +76,14 @@ export function backfillAlpha5Campaign(state: GameState): void {
   }
   for (const [id, track] of Object.entries(campaign.progression?.chapters ?? {})) {
     if (track) track.requiredWeeks ??= track.achievement?.proof.length ?? ALPHA_4_CHAPTER_WEEKS[id as ChapterId];
+  }
+  const progression = campaign.progression;
+  if (progression) {
+    progression.ambitionHistory.forEach(judgeAmbitionWeek);
+    for (const achievement of Object.values(progression.ambitions)) {
+      if (!achievement) continue;
+      achievement.proof.forEach(judgeAmbitionWeek);
+      achievement.requiredWeeks ??= achievement.proof.length;
+    }
   }
 }

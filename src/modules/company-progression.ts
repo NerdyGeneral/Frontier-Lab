@@ -1,4 +1,4 @@
-import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyChapterProof } from '../contracts/company-progression';
+import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyAmbitionWeekMetrics, CompanyChapterProof } from '../contracts/company-progression';
 import type { ChapterId } from '../contracts/strategic-variety';
 import type { CampaignCriterion, GameContent, GameState, ModelVersion } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
@@ -114,7 +114,7 @@ export function advanceConnectedChapters(campaign: GameState['slices']['campaign
   }
   return messages;
 }
-export function captureCompanyAmbitionWeek(state: Readonly<GameState>, content: GameContent = CONTENT): CompanyAmbitionWeek {
+export function captureCompanyAmbitionWeek(state: Readonly<GameState>, content: GameContent = CONTENT): CompanyAmbitionWeekMetrics {
   const owner = state.playerCompanyId, company = state.slices.company.companies[owner], candidates = connectedChapterCandidates(state, content);
   let efficientBilledCents = 0, privateBilledCents = 0, verifiedBilledCents = 0;
   const service: number[] = [];
@@ -152,9 +152,9 @@ export function captureCompanyAmbitionWeek(state: Readonly<GameState>, content: 
     cashCents: company.cashCents, baseCostCents: getWeeklyBaseCost(state as GameState, content, owner), arrearsCents: company.arrearsCents,
     serviceBps: service.length ? Math.min(...service) : verifiedBilledCents > 0 ? 10000 : 0,
     efficientBilledCents, privateBilledCents, verifiedBilledCents, hardwareDeliveries, hardwareRevenueCents, hardwareCostCents,
-    programLevels: Object.fromEntries(RESEARCH_PROGRAM_IDS.map(id => [id, getResearchProgramLevel(state, id)])) as CompanyAmbitionWeek['programLevels'] };
+    programLevels: Object.fromEntries(RESEARCH_PROGRAM_IDS.map(id => [id, getResearchProgramLevel(state, id)])) as CompanyAmbitionWeekMetrics['programLevels'] };
 }
-export function companyAmbitionCriteria(row: CompanyAmbitionWeek, id: CompanyAmbitionId): CampaignCriterion[] {
+export function companyAmbitionCriteria(row: CompanyAmbitionWeekMetrics, id: CompanyAmbitionId): CampaignCriterion[] {
   const criteria: CampaignCriterion[] = [], add = (key: string, label: string, current: string, target: string, met: boolean, detail: string) => criteria.push({ id: key, label, current, target, met, detail });
   add('reserve', 'Operating reserve', formatMoney(row.cashCents), '8 base-cost weeks', row.arrearsCents === 0 && row.cashCents >= 8 * row.baseCostCents, 'Retain cash for payroll, rent and overhead after the delivered work.');
   if (id === 'silicon-supplier') {
@@ -174,17 +174,21 @@ export function companyAmbitionCriteria(row: CompanyAmbitionWeek, id: CompanyAmb
   }
   return criteria;
 }
+/** The week as saved: today's criteria judge it once, when it settles. */
+export function settledAmbitionWeek(row: CompanyAmbitionWeekMetrics): CompanyAmbitionWeek {
+  return { ...row, qualifiedAmbitions: COMPANY_AMBITION_IDS.filter(id => companyAmbitionCriteria(row, id).every(criterion => criterion.met)) };
+}
 export function advanceCompanyAmbitions(campaign: GameState['slices']['campaign'], state: Readonly<GameState>, content: GameContent) {
   const progression = campaign.progression, messages: Array<{ category: 'project'; message: string }> = [];
   if (!progression || state.week <= progression.activatedWeek) return messages;
-  const row = captureCompanyAmbitionWeek(state, content), last = progression.ambitionHistory.at(-1);
+  const row = settledAmbitionWeek(captureCompanyAmbitionWeek(state, content)), last = progression.ambitionHistory.at(-1);
   if (last?.week === row.week) { if (!canonicalEqual(last, row)) throw new Error('A company ambition week cannot be rewritten.'); return messages; }
   progression.ambitionHistory = [...progression.ambitionHistory, row].slice(-COMPANY_AMBITION_HISTORY_LIMIT);
   for (const id of COMPANY_AMBITION_IDS) {
     if (progression.ambitions[id]) continue;
-    const proof = progression.ambitionHistory.slice(-COMPANY_AMBITIONS[id].weeks);
-    if (proof.length !== COMPANY_AMBITIONS[id].weeks || proof.some((week, index) => !companyAmbitionCriteria(week, id).every(criterion => criterion.met) || index > 0 && week.week !== proof[index - 1].week + 1)) continue;
-    progression.ambitions[id] = { earnedWeek: state.week, proof: structuredClone(proof) };
+    const requiredWeeks = COMPANY_AMBITIONS[id].weeks, proof = progression.ambitionHistory.slice(-requiredWeeks);
+    if (proof.length !== requiredWeeks || proof.some((week, index) => !week.qualifiedAmbitions.includes(id) || index > 0 && week.week !== proof[index - 1].week + 1)) continue;
+    progression.ambitions[id] = { earnedWeek: state.week, requiredWeeks, proof: structuredClone(proof) };
     messages.push({ category: 'project', message: `${COMPANY_AMBITIONS[id].name} earned. Your company has proved this path through delivered results. The frontier stage of systems research is now open.` });
   }
   return messages;
@@ -197,7 +201,7 @@ export function getCompanyAmbitionView(state: Readonly<GameState>) {
     let streak = 0;
     for (let index = progression.ambitionHistory.length - 1; index >= 0 && streak < COMPANY_AMBITIONS[id].weeks; index--) {
       const row = progression.ambitionHistory[index], next = progression.ambitionHistory[index + 1];
-      if (next && row.week + 1 !== next.week || !companyAmbitionCriteria(row, id).every(criterion => criterion.met)) break;
+      if (next && row.week + 1 !== next.week || !row.qualifiedAmbitions.includes(id)) break;
       streak++;
     }
     return { id, ...COMPANY_AMBITIONS[id], streak, earnedWeek: progression.ambitions[id]?.earnedWeek ?? null, criteria: companyAmbitionCriteria(current, id) };

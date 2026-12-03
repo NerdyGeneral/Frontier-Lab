@@ -1,11 +1,10 @@
-import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyChapterProof } from '../contracts/company-progression';
+import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyChapterProof, ResearchExperimentTerms } from '../contracts/company-progression';
 import type { ChapterId } from '../contracts/strategic-variety';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
-import { COMPANY_AMBITIONS, COMPANY_AMBITION_HISTORY_LIMIT, COMPANY_AMBITION_IDS, COMPANY_WORLDS, RESEARCH_EXPERIMENT_LIMIT, RESEARCH_PROGRAM_IDS } from '../content/company-progression';
+import { COMPANY_AMBITION_HISTORY_LIMIT, COMPANY_AMBITION_IDS, COMPANY_WORLDS, RESEARCH_PROGRAM_IDS } from '../content/company-progression';
 import { CHAPTERS } from '../content/strategic-variety';
-import { captureCompanyAmbitionWeek, companyAmbitionCriteria } from '../modules/company-progression';
-import { companyChapterEarnedWeek, companyWorldId } from '../modules/progression-state';
-import { createResearchExperimentTerms, experimentFeeId, getResearchProgramLevel, researchExperimentChecks, researchModelFingerprint } from '../modules/research-programs';
+import { companyChapterEarnedWeek } from '../modules/progression-state';
+import { experimentFeeId, getResearchProgramLevel } from '../modules/research-programs';
 import { hasCompletedModelTraining } from '../modules/campaign-progress';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { isPaidChallengeReport } from '../modules/model-challenges';
@@ -80,14 +79,38 @@ function chapterSequence(state: GameState, id: ChapterId, rows: CompanyChapterPr
   check(Array.isArray(rows) && rows.length <= requiredWeeks && (!complete || rows.length === requiredWeeks), 'Background chapter has the wrong number of qualifying weeks.');
   rows.forEach((row, index) => { validateChapterProof(state, id, row); if (index) check(row.week === rows[index - 1].week + 1, 'Background chapter weeks must be consecutive.'); });
 }
+/** A hard bound on the systems experiment archive; not a balance number. */
+const EXPERIMENT_ARCHIVE_HARD_LIMIT = 1024;
+const TERM_KEYS = ['version', 'stage', 'worldId', 'origin', 'chapterIds', 'feeCents', 'requiredWork', 'requiredStaff', 'concurrentSessions', 'minimumQualityBps',
+  'minimumReliabilityBps', 'maximumServingMicroCUw', 'maximumMemoryMU', 'maximumLatencyBps', 'minimumRetentionBps', 'minimumVerifiedBps'] as const;
+/** The protocol frozen when the experiment was funded: its shape, bounds and the saved
+ * records it names. Today's fee and workload formula never re-prices it. */
+function experimentTerms(state: GameState, terms: ResearchExperimentTerms, startedWeek: number): void {
+  record(terms, 'Experiment terms'); keys(terms, TERM_KEYS, 'Experiment terms');
+  check(terms.version === 1, 'Experiment cost or workload differs from its frozen protocol and earned benefits.');
+  integer(terms.stage, 'Experiment stage', 1, 4);
+  check(terms.worldId === state.slices.campaign.progression!.worldId && terms.origin === (state.slices.campaign.origin ?? 'garage'),
+    'Experiment cost or workload differs from its frozen protocol and earned benefits.');
+  check(Array.isArray(terms.chapterIds) && new Set(terms.chapterIds).size === terms.chapterIds.length
+    && terms.chapterIds.every(id => Object.hasOwn(CHAPTERS, id) && (companyChapterEarnedWeek(state, id) ?? Number.MAX_SAFE_INTEGER) < startedWeek),
+  'Experiment cost or workload differs from its frozen protocol and earned benefits.');
+  for (const key of ['feeCents', 'requiredWork', 'requiredStaff', 'concurrentSessions', 'maximumServingMicroCUw', 'maximumMemoryMU', 'maximumLatencyBps'] as const)
+    integer(terms[key], 'Experiment ' + key, 1);
+  for (const key of ['minimumQualityBps', 'minimumReliabilityBps', 'minimumRetentionBps', 'minimumVerifiedBps'] as const) integer(terms[key], 'Experiment ' + key, 0, 10000);
+}
 function ambitionRow(state: GameState, row: CompanyAmbitionWeek): void {
   record(row, 'Company ambition evidence');
   keys(row, ['week', 'revenueCents', 'operatingExpenseCents', 'cashCents', 'baseCostCents', 'arrearsCents', 'serviceBps', 'efficientBilledCents',
-    'privateBilledCents', 'verifiedBilledCents', 'hardwareDeliveries', 'hardwareRevenueCents', 'hardwareCostCents', 'programLevels'], 'Company ambition evidence');
-  for (const [key, value] of Object.entries(row)) if (key !== 'programLevels') integer(value, 'Company ambition ' + key);
+    'privateBilledCents', 'verifiedBilledCents', 'hardwareDeliveries', 'hardwareRevenueCents', 'hardwareCostCents', 'programLevels', 'qualifiedAmbitions'], 'Company ambition evidence');
+  for (const [key, value] of Object.entries(row)) if (key !== 'programLevels' && key !== 'qualifiedAmbitions') integer(value, 'Company ambition ' + key);
   integer(row.week, 'Company ambition week', state.slices.campaign.progression!.activatedWeek + 1, state.week);
   integer(row.serviceBps, 'Company ambition delivery', 0, 10000);
-  integer(row.hardwareDeliveries, 'Hardware deliveries', 0, 4);
+  // Each delivery is a saved hardware sale or appliance order of this company.
+  const owned = (records: Record<string, { companyId: string }> | undefined) => Object.values(records ?? {}).filter(item => item.companyId === state.playerCompanyId).length;
+  integer(row.hardwareDeliveries, 'Hardware deliveries', 0, owned(state.slices.compute.hardwareSales) + owned(state.slices.products.privateApplianceOrders));
+  // Judged once, under the rules of the week it settled; saved in ambition order.
+  check(Array.isArray(row.qualifiedAmbitions) && row.qualifiedAmbitions.every((id, index) => COMPANY_AMBITION_IDS.includes(id)
+    && (!index || COMPANY_AMBITION_IDS.indexOf(id) > COMPANY_AMBITION_IDS.indexOf(row.qualifiedAmbitions[index - 1]))), 'Company ambition qualification is invalid.');
   record(row.programLevels, 'Company research evidence'); keys(row.programLevels, RESEARCH_PROGRAM_IDS, 'Company research evidence');
   for (const id of RESEARCH_PROGRAM_IDS) {
     integer(row.programLevels[id], 'Company research stage', 0, 4);
@@ -105,7 +128,8 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
   keys(progression, ['version', 'activatedWeek', 'worldId', 'chapters', 'experiments', 'ambitionHistory', 'ambitions'], 'Connected company progression');
   check(progression.version === 1, 'Connected company progression does not belong to this campaign.');
   integer(progression.activatedWeek, 'Company progression boundary', 0, state.week);
-  check(Object.hasOwn(COMPANY_WORLDS, progression.worldId) && progression.worldId === companyWorldId(state.seed), 'Company world differs from its fixed seed.');
+  // The world is chosen once, when the progression starts, and kept: adding a world never moves a campaign.
+  check(typeof progression.worldId === 'string' && Object.hasOwn(COMPANY_WORLDS, progression.worldId), 'Company world is not an authored world.');
   record(progression.chapters, 'Background chapters');
   check(Object.keys(progression.chapters).every(id => Object.hasOwn(CHAPTERS, id)), 'Unknown background chapter.');
   for (const [id, track] of Object.entries(progression.chapters)) {
@@ -118,7 +142,7 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
     check(track.achievement.earnedWeek === track.achievement.proof.at(-1)?.week && canonicalEqual(track.progress, track.achievement.proof), 'Background chapter achievement differs from its earned proof.');
   }
   record(progression.experiments, 'Systems experiments');
-  check(Object.keys(progression.experiments).length <= RESEARCH_EXPERIMENT_LIMIT, 'Systems experiment archive is full.');
+  check(Object.keys(progression.experiments).length <= EXPERIMENT_ARCHIVE_HARD_LIMIT, 'Systems experiment archive is full.');
   check(Object.values(progression.experiments).filter(experiment => experiment.status === 'running').length <= 1, 'Only one systems experiment may run at a time.');
   const attempts = new Set<string>();
   for (const [id, experiment] of Object.entries(progression.experiments)) {
@@ -132,12 +156,12 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
     const receipt = state.commandReceipts[experiment.commandId];
     check(receipt?.status === 'accepted' && receipt.week === experiment.startedWeek, 'Experiment has no accepted funding command.');
     const model = state.slices.models.versions[experiment.modelId], report = state.slices.models.reports[experiment.baselineReportId];
-    check(model?.companyId === state.playerCompanyId && experiment.modelFingerprint === researchModelFingerprint(model), 'Experiment model differs from the funded immutable candidate.');
+    // The fingerprint was taken when the experiment was funded; the rules compare it again on completion.
+    check(model?.companyId === state.playerCompanyId && typeof experiment.modelFingerprint === 'string' && /^[0-9a-f]{8,128}$/.test(experiment.modelFingerprint),
+      'Experiment model differs from the funded immutable candidate.');
     check(report?.companyId === state.playerCompanyId && report.modelId === model.id && isCapabilitySuite(report.suiteId) && isPaidChallengeReport(state, report, experiment.startedWeek - 1), 'Experiment baseline is not an earlier completed paid capability evaluation.');
-    record(experiment.terms, 'Experiment terms');
-    integer(experiment.terms.stage, 'Experiment stage', 1, 4);
-    const terms = createResearchExperimentTerms(state, experiment.programId, experiment.terms.stage, experiment.startedWeek);
-    check(canonicalEqual(experiment.terms, terms), 'Experiment cost or workload differs from its frozen protocol and earned benefits.');
+    const terms = experiment.terms;
+    experimentTerms(state, terms, experiment.startedWeek);
     const firstChapter = companyChapterEarnedWeek(state, 'first-product');
     check(firstChapter !== null && firstChapter < experiment.startedWeek, 'Experiment lacks earned applied-research access.');
     check(getResearchProgramLevel(state, experiment.programId, experiment.startedWeek) === experiment.terms.stage - 1, 'Experiment skipped a paid research stage.');
@@ -168,28 +192,21 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
       integer(experiment.completedWeek, 'Experiment completion', experiment.startedWeek, state.week);
       check(finished && experiment.availableWeek === experiment.completedWeek + 1 && experiment.grants.at(-1)?.week === experiment.completedWeek,
         'Experiment completion lacks its full paid compute and staff work.');
-      check(experiment.passed === researchExperimentChecks(model, experiment.programId, terms).every(test => test.passed), 'Experiment result differs from the model and frozen constraints.');
+      // Judged against the frozen constraints when the work completed; the result is history.
+      check(typeof experiment.passed === 'boolean', 'Experiment result differs from the model and frozen constraints.');
     } else check(experiment.status === 'running' && !finished && experiment.completedWeek === null && experiment.availableWeek === null && experiment.passed === null, 'Unfinished experiment contains unearned results.');
   }
   check(Array.isArray(progression.ambitionHistory) && progression.ambitionHistory.length <= COMPANY_AMBITION_HISTORY_LIMIT, 'Company ambition history is unbounded.');
   progression.ambitionHistory.forEach((row, index) => { ambitionRow(state, row); if (index) check(row.week > progression.ambitionHistory[index - 1].week, 'Company ambition weeks are not increasing.'); });
-  const latest = progression.ambitionHistory.at(-1);
-  if (latest?.week === state.week) {
-    const delivered = captureCompanyAmbitionWeek(state, content);
-    // The history is the settled financial snapshot. Planning/employee progression can change next-week base costs.
-    const expected = { ...delivered, revenueCents: latest.revenueCents, operatingExpenseCents: latest.operatingExpenseCents,
-      cashCents: latest.cashCents, baseCostCents: latest.baseCostCents, arrearsCents: latest.arrearsCents };
-    check(canonicalEqual(latest, expected), 'Current company ambition metrics differ from delivered work.');
-  }
   record(progression.ambitions, 'Company ambitions');
   for (const [id, achievement] of Object.entries(progression.ambitions)) {
     check(COMPANY_AMBITION_IDS.includes(id as CompanyAmbitionId), 'Unknown company ambition.');
-    record(achievement, 'Company ambition achievement'); keys(achievement, ['earnedWeek', 'proof'], 'Company ambition achievement');
-    const definition = COMPANY_AMBITIONS[id as CompanyAmbitionId];
-    check(Array.isArray(achievement.proof) && achievement.proof.length === definition.weeks, 'Company ambition has incomplete evidence.');
+    record(achievement, 'Company ambition achievement'); keys(achievement, ['earnedWeek', 'requiredWeeks', 'proof'], 'Company ambition achievement');
+    integer(achievement.requiredWeeks, 'Company ambition required weeks', 1, COMPANY_AMBITION_HISTORY_LIMIT);
+    check(Array.isArray(achievement.proof) && achievement.proof.length === achievement.requiredWeeks, 'Company ambition has incomplete evidence.');
     achievement.proof.forEach((row, index) => {
       ambitionRow(state, row);
-      check(companyAmbitionCriteria(row, id as CompanyAmbitionId).every(criterion => criterion.met) && (!index || row.week === achievement.proof[index - 1].week + 1), 'Company ambition proof includes a failed or nonconsecutive week.');
+      check(row.qualifiedAmbitions.includes(id as CompanyAmbitionId) && (!index || row.week === achievement.proof[index - 1].week + 1), 'Company ambition proof includes a failed or nonconsecutive week.');
     });
     check(achievement.earnedWeek === achievement.proof.at(-1)?.week, 'Company ambition award date differs from its proof.');
   }
