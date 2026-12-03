@@ -1,17 +1,16 @@
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { GameContent, GameState } from '../contracts/types';
+import type { GameContent, GameState, UsageMeter, WeeklyUsage } from '../contracts/types';
 import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
+import { isKnownOrRetired } from '../content/retired-ids';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { canonicalEqual } from './canonical';
-import { routedModel } from '../modules/product-efficiency';
-import { SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality, settledSessionHistory } from '../modules/consumer-sessions';
-import { productBehaviorMeter, meteredBill, productRequestMeter, productWorkloadMeasure, featureConfig, executionErrorBps, segmentForProduct } from '../modules/products';
+import { SESSION_PROFILES } from '../modules/consumer-sessions';
+import { meteredBill, segmentForProduct } from '../modules/products';
 import { assertEvidenceCheckUsage } from '../modules/retrieval-evidence';
 import { assertRuntimeGuardrailUsage } from './wave12-guardrails-validation';
-import { commercialOrganizationCount, retrievalDocumentBonus } from '../modules/business';
+import { commercialOrganizationCount } from '../modules/business';
 import { assertCanaryUsage } from './wave27-canary-validation';
-import { assertProductWorkloadReceipt, workloadErrorBps, activePortfolio, productRetirementObligationReason } from '../modules/product-workloads';
-import { PRODUCT_KIND_LIMIT, PRODUCT_PORTFOLIO_LIMIT } from '../content/product-workloads';
+import { assertProductWorkloadReceipt, activePortfolio, productRetirementObligationReason } from '../modules/product-workloads';
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 function record(value: unknown, name: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), name + ' must be a record.'); }
@@ -19,7 +18,40 @@ function bps(value: number): void { checkedInteger(value); check(value <= 10000,
 function fraction(value: number, denominator: number): void { checkedInteger(value); check(value < denominator, 'Market fractional carry is outside its denominator.'); }
 function note(value: unknown): void { check(typeof value === 'string' && value.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(value), 'Public activity text is invalid.'); }
 
-/** Cross-company finite markets, public releases, and physically metered customer bills. */
+/** Save-size limits, not balance. The live rules (segment populations, session context caps,
+ * the product portfolio and the business renewal term) are enforced when customers are won,
+ * offers are made and renewals are scheduled; validation only refuses a save no version of
+ * those rules could have produced, so a later change to any of them never rejects history. */
+export const MARKET_HARD_LIMITS = {
+  /** Paying accounts, trials, commitments and deferred returns in one market segment. */
+  segmentAccounts: 1_000_000,
+  /** Retained session context per account, in tokens. */
+  sessionTokensPerAccount: 1_000_000,
+  /** Live public offers per company, and per product kind. */
+  portfolio: 32, portfolioPerKind: 16,
+  /** How far ahead a business renewal may fall, and how many consecutive breach weeks a cohort may carry. */
+  weeks: 52,
+} as const;
+
+const METER_KEYS = ['allowance', 'inputTokens', 'internalTokens', 'outputTokens', 'paidRequestWork', 'requestWork', 'weeklyPriceCents'] as const satisfies readonly (keyof UsageMeter)[];
+const SEGMENT_IDS = new Set<string>(MARKET_SEGMENTS.map(segment => segment.id));
+
+/** The stored meter of an ordinary (non-canary) week: its shape and bounds. A new stored input
+ * joins METER_KEYS and gets its bound here; everything else about the week is checked against it. */
+export function assertUsageMeter(usage: WeeklyUsage): UsageMeter {
+  const meter = usage.meter;
+  record(meter, 'Weekly usage meter');
+  check(Object.keys(meter!).sort().join() === METER_KEYS.join(), 'Weekly usage meter contains an unknown or missing field.');
+  for (const key of METER_KEYS) checkedInteger(meter![key], 'Weekly usage meter ' + key);
+  check(meter!.requestWork > 0 && meter!.paidRequestWork > 0 && meter!.weeklyPriceCents > 0 && meter!.allowance > 0, 'Weekly usage meter must price and size every request.');
+  // Only retained session context makes a paid request differ from the standard one.
+  check(usage.consumerSessions || meter!.paidRequestWork === meter!.requestWork, 'Stateless paid requests used a different meter from trials.');
+  return meter!;
+}
+
+/** Cross-company finite markets, public releases, and physically metered customer bills.
+ * A week's usage is history: it reconciles with the meter, prices and effects it stored and
+ * with the other saved records of that week, never with a re-run of today's formulas. */
 export function assertWave2MarketState(state: GameState, content: GameContent): void {
   const { company, models, products, markets } = state.slices;
   const ownCompany = (id: string) => check(Object.hasOwn(company.companies, id), 'Market record has an unknown company.');
@@ -42,12 +74,13 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
       if (product.status !== 'deploying') check(product.publicModelId === products.deployments[product.deploymentId].modelId, 'An active product advertises a different model from the one it serves.');
     }
     const deployment = products.deployments[product.deploymentId];
-    if (!deployment.scenarioStart) check(deployment.requiredStaff === content.firstSale.deploymentStaff, 'Deployment rollout staff requirement was changed.');
+    // The rollout requirement is stored on the deployment when it is accepted.
+    if (!deployment.scenarioStart) check(deployment.requiredStaff > 0, 'Deployment rollout staff requirement was changed.');
     if (deployment.status === 'ready') check(state.scheduled.some(item => item.kind === 'model_release' && item.targetId === deployment.modelId && item.companyId === deployment.companyId && item.dueWeek === deployment.readyWeek), 'A ready deployment has no matching future release boundary.');
   }
   for (const companyId of Object.keys(company.companies)) {
     const live = activePortfolio(state, companyId);
-    check(live.length <= PRODUCT_PORTFOLIO_LIMIT && ['basic-chat', 'developer-api', 'business-docs'].every(kind => live.filter(product => product.kind === kind).length <= PRODUCT_KIND_LIMIT), 'Public offers exceed the shared company portfolio limit.');
+    check(live.length <= MARKET_HARD_LIMITS.portfolio && ['basic-chat', 'developer-api', 'business-docs'].every(kind => live.filter(product => product.kind === kind).length <= MARKET_HARD_LIMITS.portfolioPerKind), 'Public offers exceed the shared company portfolio limit.');
     check(new Set(live.map(product => product.name.toLowerCase())).size === live.length, 'Live product offers have duplicate names.');
   }
   for (const contract of Object.values(products.contracts)) {
@@ -56,35 +89,38 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
   for (const usage of Object.values(products.lastUsage)) {
     if (usage.canary) { assertCanaryUsage(state, usage, content); continue; }
     const product = products.offers[usage.productId], contract = products.contracts[product.contractId];
-    const currentModel = models.versions[products.deployments[product.deploymentId].modelId];
-    if (usage.workload || product.workload && usage.week === state.week) {
+    const meter = assertUsageMeter(usage), sessions = usage.consumerSessions;
+    if (usage.week === state.week) check(meter.weeklyPriceCents === contract.weeklyPriceCents && meter.allowance === contract.allowance, 'This week\'s usage meter differs from the contract it served.');
+    if (usage.workload) {
       check(product.workload, 'Customer workload usage has no accepted offer promise.');
-      const measured = productWorkloadMeasure(state, product);
-      if (usage.week === state.week) check(same(usage.workload, measured), 'Customer workload metrics changed after service.');
-      if (usage.workload) {
-        for (const value of [usage.workload.retentionBps, usage.workload.verifiedCompletionBps, usage.workload.routingQualityBps, usage.workload.fitBps]) bps(value);
-        checkedInteger(usage.workload.latencyBps); checkedInteger(usage.workload.memoryMU);
-      }
+      for (const value of [usage.workload.retentionBps, usage.workload.verifiedCompletionBps, usage.workload.routingQualityBps, usage.workload.fitBps]) bps(value);
+      checkedInteger(usage.workload.latencyBps); checkedInteger(usage.workload.memoryMU);
     }
-    assertEvidenceCheckUsage(state, usage, usage.week === state.week ? productRequestMeter(state, product, currentModel).work : undefined);
-    assertRuntimeGuardrailUsage(state, usage, usage.week === state.week ? productRequestMeter(state, product, currentModel).work : undefined);
-    const sessions = usage.consumerSessions;
+    assertEvidenceCheckUsage(state, usage);
+    assertRuntimeGuardrailUsage(state, usage);
+    for (const checked of [usage.evidence, usage.guardrail]) if (checked) check(checked.requestWorkCUw === meter.requestWork, 'Checked requests were not priced at the week\'s own request meter.');
     if (usage.week === state.week) check(sessions?.profile === product.sessionProfile, 'Settled session history differs from the active policy.');
     if (Object.hasOwn(usage, 'consumerSessions')) {
       check(sessions && product.kind === 'basic-chat' && Object.hasOwn(SESSION_PROFILES, sessions.profile) && Object.keys(sessions).sort().join() === 'paidWorkPerExchange,profile', 'Invalid consumer session receipt.');
       checkedInteger(sessions!.paidWorkPerExchange);
-      check(sessions!.paidWorkPerExchange > 0 && usage.segments?.length === segmentForProduct(product.kind).length && usage.tokens, 'Session receipt lacks measured traffic.');
+      check(sessions!.paidWorkPerExchange > 0 && Array.isArray(usage.segments) && usage.segments.length > 0 && usage.tokens, 'Session receipt lacks measured traffic.');
+      check(sessions!.paidWorkPerExchange === meter.paidRequestWork, 'Session meter differs from executed paid and trial exchanges.');
     }
+    check(usage.exchanges === (sessions ? Math.floor(usage.paidExecutedWork / meter.paidRequestWork) + Math.floor(usage.trialExecutedWork / meter.requestWork)
+      : Math.floor(usage.executedWork / meter.requestWork)), 'Session meter differs from executed paid and trial exchanges.');
     if (product.kind === 'developer-api') check(usage.tokens !== undefined, 'Developer API usage requires its executed-token meter.');
     if (usage.paidRequestedWork > 0) check(usage.fulfillmentBps === mulDiv(usage.paidExecutedWork, 10000, usage.paidRequestedWork), 'Service fulfillment differs from actually executed paid work.');
     check(usage.paidAccounts > 0 || usage.grossBillCents === 0, 'A product billed nonexistent paid accounts.');
     if (usage.behavior !== undefined) {
       bps(usage.behavior.confidentErrorBps); bps(usage.behavior.falseRefusalBps);
       check(usage.behavior.confidentErrorBps <= usage.errorBps, 'Confident errors exceed all technical errors.');
+      // The guardrail meter stores the refusal effect it applied that week.
+      if (usage.guardrail) check(usage.behavior.falseRefusalBps === usage.guardrail.baselineFalseRefusalBps + usage.guardrail.addedFalseRefusalBps,
+        'Behavior meter differs from the executing model, evidence checks, and runtime guardrail.');
     }
     if (usage.segments !== undefined) {
       check(Array.isArray(usage.segments) && usage.segments.length <= 6, 'Usage segments are invalid.');
-      const seen = new Set<string>(); let accounts = 0, requested = 0;
+      const seen = new Set<string>(); let accounts = 0, requested = 0, weightedError = 0;
       for (const row of usage.segments) {
         const segment = SEGMENT_BY_ID[row.segmentId];
         check(segment && segmentForProduct(product.kind).some(item => item.id === segment.id) && !seen.has(segment.id), 'Usage has duplicate or incompatible market segments.'); seen.add(segment.id);
@@ -93,12 +129,15 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
         if (sessions) {
           check(history && Object.keys(history).sort().join() === 'accounts,tokens', 'Session usage is missing its cohort history.');
           checkedInteger(history!.accounts); checkedInteger(history!.tokens);
-          check(history!.accounts <= row.accounts && history!.tokens >= history!.accounts && history!.tokens <= history!.accounts * SESSION_PROFILES[sessions.profile].maxTokens, 'Session usage exceeds its cohort or context ceiling.');
+          check(history!.accounts <= row.accounts && history!.tokens >= history!.accounts && history!.tokens <= history!.accounts * MARKET_HARD_LIMITS.sessionTokensPerAccount, 'Session usage exceeds its cohort or context ceiling.');
         } else check(!Object.hasOwn(row, 'sessionHistory'), 'Stateless traffic carried retained history.');
-        bps(row.errorBps); check(row.accounts <= segment.population, 'Segment usage exceeds its entire market.');
-        accounts = checkedAdd(accounts, row.accounts); requested = checkedAdd(requested, row.requestedWork);
+        bps(row.errorBps); check(row.accounts <= MARKET_HARD_LIMITS.segmentAccounts, 'Segment usage exceeds its entire market.');
+        check(row.requestedWork === row.requestedExchanges * meter.paidRequestWork && row.requestedExchanges <= row.accounts * meter.allowance,
+          'Feature or family costs disappeared from requested usage.');
+        accounts = checkedAdd(accounts, row.accounts); requested = checkedAdd(requested, row.requestedWork); weightedError = checkedAdd(weightedError, row.accounts * row.errorBps);
       }
       check(accounts === usage.paidAccounts && requested === usage.paidRequestedWork, 'Segment accounts or requested work do not reconcile with the bill.');
+      if (usage.paidAccounts > 0) check(usage.errorBps === Math.floor(weightedError / usage.paidAccounts), 'Public workload outcome summary differs from its delivered segments.');
     }
     if (usage.tokens !== undefined) {
       const tokens = usage.tokens;
@@ -107,47 +146,19 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
       if (tokens.billCarryOut !== undefined) fraction(tokens.billCarryOut, 1_000_000);
       check(usage.executedWork > 0 || (tokens.physicalWork === 0 && tokens.inputTokens === 0 && tokens.outputTokens === 0 && tokens.internalTokens === 0), 'A failed or unexecuted operation created billable tokens.');
       check(usage.paidExecutedWork > 0 || tokens.inputTokens + tokens.outputTokens + tokens.internalTokens === 0, 'Free trial tokens became a paid API bill.');
-      if (usage.week === state.week) {
-        const model = models.versions[products.deployments[product.deploymentId].modelId];
-        const retainedInput = sessions ? sessionInputTokens(sessions.profile, usage.segments!, contract.allowance, SEGMENT_BY_ID) : 0;
-        const meter = productRequestMeter(state, product, model, retainedInput);
-        if (sessions) {
-          const base = productRequestMeter(state, product, model);
-          check(sessions.paidWorkPerExchange === meter.work && usage.exchanges === Math.floor(usage.paidExecutedWork / meter.work) + Math.floor(usage.trialExecutedWork / base.work), 'Session meter differs from executed paid and trial exchanges.');
-        }
-        check(tokens.inputTokens === mulDiv(usage.paidExecutedWork, meter.inputTokens, meter.work)
-          && tokens.outputTokens === mulDiv(usage.paidExecutedWork, meter.outputTokens, meter.work)
-          && tokens.internalTokens === mulDiv(usage.paidExecutedWork, meter.internalTokens, meter.work), 'Token meter differs from actual executed paid work.');
-        check(tokens.inputPriceCentsPerMillion === mulDiv(contract.weeklyPriceCents, 5, 3) && tokens.outputPriceCentsPerMillion === mulDiv(contract.weeklyPriceCents, 25, 3), 'Token prices differ from the current contract.');
-        if (usage.behavior) check(same(usage.behavior, productBehaviorMeter(routedModel(state, product, model), usage.errorBps, usage.evidence, usage.guardrail)), 'Behavior meter differs from the executing model, evidence checks, and runtime guardrail.');
-        if (usage.segments) for (const row of usage.segments) {
-          const expected = sessions ? sessionExchanges(sessions.profile, SEGMENT_BY_ID[row.segmentId], contract.allowance, row.accounts, row.sessionHistory!.accounts)
-            : row.accounts * Math.min(SEGMENT_BY_ID[row.segmentId].exchanges, contract.allowance);
-          check(row.requestedExchanges === expected
-            && row.requestedWork === row.requestedExchanges * meter.work, 'Feature or family costs disappeared from requested usage.');
-          if (usage.workload) {
-            const model = routedModel(state, product, currentModel);
-            const baseline = executionErrorBps(model, SEGMENT_BY_ID[row.segmentId], featureConfig(product), retrievalDocumentBonus(state, product.id));
-            const error = Math.max(0, workloadErrorBps(baseline, usage.workload) - (sessions ? sessionQuality(sessions.profile, row.accounts, row.sessionHistory!) : 0));
-            check(row.errorBps === error, 'Customer outcomes lost their actual retention, verification or latency tradeoff.');
-          }
-        }
-        if (usage.workload && usage.segments) {
-          const expectedError = usage.paidAccounts ? Math.floor(usage.segments.reduce((sum, row) => sum + row.accounts * row.errorBps, 0) / usage.paidAccounts)
-            : workloadErrorBps(executionErrorBps(routedModel(state, product, currentModel), segmentForProduct(product.kind)[0], featureConfig(product), retrievalDocumentBonus(state, product.id)), usage.workload);
-          check(usage.errorBps === expectedError, 'Public workload outcome summary differs from its delivered segments.');
-        }
-      }
+      check(tokens.inputTokens === mulDiv(usage.paidExecutedWork, meter.inputTokens, meter.paidRequestWork)
+        && tokens.outputTokens === mulDiv(usage.paidExecutedWork, meter.outputTokens, meter.paidRequestWork)
+        && tokens.internalTokens === mulDiv(usage.paidExecutedWork, meter.internalTokens, meter.paidRequestWork), 'Token meter differs from actual executed paid work.');
+      check(tokens.inputPriceCentsPerMillion > 0 && tokens.outputPriceCentsPerMillion > 0, 'Token prices differ from the current contract.');
       if (product.kind === 'developer-api') {
         const bill = meteredBill(tokens.inputTokens, tokens.outputTokens, tokens.internalTokens, tokens.inputPriceCentsPerMillion, tokens.outputPriceCentsPerMillion, tokens.billCarryIn ?? 0);
         check(usage.creditsCents === 0 && usage.grossBillCents === bill.cents && usage.billedCents === bill.cents, 'API revenue is not the executed-token bill.');
         if (tokens.billCarryOut !== undefined) check(tokens.billCarryOut === bill.remainder, 'API billing fraction was lost or duplicated.');
         if (usage.week === state.week && tokens.billCarryOut !== undefined) check(contract.tokenBillRemainder === tokens.billCarryOut, 'Token contract lost its saved billing remainder.');
-      } else {
-        check((tokens.billCarryIn ?? 0) === 0 && (tokens.billCarryOut ?? 0) === 0, 'A subscription contains an API billing carry.');
-        if (usage.week === state.week) check(usage.grossBillCents === usage.paidAccounts * contract.weeklyPriceCents && usage.creditsCents === mulDiv(usage.grossBillCents, 10000 - usage.fulfillmentBps, 10000, 'nearest'), 'Subscription credits do not match unserved usage.');
-      }
+      } else check((tokens.billCarryIn ?? 0) === 0 && (tokens.billCarryOut ?? 0) === 0, 'A subscription contains an API billing carry.');
     }
+    if (product.kind !== 'developer-api') check(usage.grossBillCents === usage.paidAccounts * meter.weeklyPriceCents && usage.creditsCents <= usage.grossBillCents,
+      'Subscription credits do not match unserved usage.');
   }
   for (const invoice of products.invoices) {
     if (invoice.billing !== undefined) check(invoice.billing === (products.offers[invoice.productId].kind === 'developer-api' ? 'tokens' : 'subscription'), 'Invoice billing mode differs from its product.');
@@ -160,40 +171,44 @@ export function assertWave2MarketState(state: GameState, content: GameContent): 
   for (const [id, value] of Object.entries(markets.companyTrustBps)) { ownCompany(id); bps(value); }
   check(markets.trustBps === (markets.companyTrustBps[state.playerCompanyId] ?? 5000), 'Player trust alias includes another company’s reputation.');
   const companyIds = Object.keys(company.companies).sort((a, b) => b.length - a.length);
+  const knownSegment = (id: string) => isKnownOrRetired('segments', id, SEGMENT_IDS);
   for (const [key, value] of Object.entries(markets.carries)) {
     const owner = companyIds.find(id => key.startsWith(id + ':'));
     check(owner, 'Market fractional carry has no company owner.');
     const suffix = key.slice(owner!.length + 1);
-    check(MARKET_SEGMENTS.some(segment => segment.id === suffix) || ['reach:basic-chat', 'reach:developer-api', 'reach:business-docs'].includes(suffix), 'Market fractional carry has an unknown segment.');
+    check(knownSegment(suffix) || ['reach:basic-chat', 'reach:developer-api', 'reach:business-docs'].includes(suffix), 'Market fractional carry has an unknown segment.');
     fraction(value.conversion, 10000); fraction(value.churn, 10000); fraction(value.reach, U);
   }
-  for (const [id, value] of Object.entries(markets.shopperCarry)) { check(Object.hasOwn(SEGMENT_BY_ID, id), 'Shopper carry has an unknown segment.'); fraction(value, 10000); }
-  for (const [id, value] of Object.entries(markets.returnedNextWeek)) { check(Object.hasOwn(SEGMENT_BY_ID, id), 'Deferred return has an unknown segment.'); checkedInteger(value); }
+  for (const [id, value] of Object.entries(markets.shopperCarry)) { check(knownSegment(id), 'Shopper carry has an unknown segment.'); fraction(value, 10000); }
+  for (const [id, value] of Object.entries(markets.returnedNextWeek)) { check(knownSegment(id), 'Deferred return has an unknown segment.'); checkedInteger(value); check(value <= MARKET_HARD_LIMITS.segmentAccounts, 'Deferred returns exceed a finite segment.'); }
   for (const cohort of markets.cohorts) {
     const product = products.offers[cohort.productId], segment = SEGMENT_BY_ID[cohort.segmentId ?? 'regular'];
     check(segment && segmentForProduct(product.kind).some(item => item.id === segment.id), 'Customer cohort is assigned to an incompatible product market.');
+    // A renewed cohort keeps the retained sessions of its surviving, actually served accounts.
     const usage = products.lastUsage[cohort.productId];
     const renewed = cohort.id === 'renewals:' + product.id + ':' + segment.id && cohort.activeWeek === state.week;
-    const expectedHistory = renewed && usage?.week === state.week && usage.consumerSessions
-      ? settledSessionHistory(usage.segments?.find(row => row.segmentId === segment.id), cohort.count, usage) : undefined;
-    check((cohort.sessionHistory === undefined && expectedHistory === undefined && !Object.hasOwn(cohort, 'sessionHistory'))
-      || (cohort.sessionHistory !== undefined && expectedHistory !== undefined && same(cohort.sessionHistory, expectedHistory)),
+    const row = renewed && usage?.week === state.week && usage.consumerSessions && usage.paidRequestedWork ? usage.segments?.find(item => item.segmentId === segment.id) : undefined;
+    const settled = row?.sessionHistory && row.accounts ? mulDiv(cohort.count, usage!.paidExecutedWork, usage!.paidRequestedWork) : 0;
+    const history = cohort.sessionHistory;
+    check(settled === 0 ? !Object.hasOwn(cohort, 'sessionHistory')
+      : !!history && Object.keys(history).sort().join() === 'accounts,tokens' && history.accounts === settled
+        && Number.isSafeInteger(history.tokens) && history.tokens >= 0 && history.tokens <= history.accounts * MARKET_HARD_LIMITS.sessionTokensPerAccount,
     'Retained sessions must reconcile to surviving paid accounts and executed service.');
     if (segment.market === 'business') {
-      if (cohort.renewalWeek !== undefined) { checkedInteger(cohort.renewalWeek); check(cohort.renewalWeek > state.week && cohort.renewalWeek <= state.week + 13 && cohort.renewalWeek >= cohort.activeWeek, 'Business renewal is outside its next twelve-week term.'); }
-      if (cohort.breachWeeks !== undefined) { checkedInteger(cohort.breachWeeks); check(cohort.breachWeeks < 2, 'An organization stayed after two consecutive service breaches.'); }
+      if (cohort.renewalWeek !== undefined) { checkedInteger(cohort.renewalWeek); check(cohort.renewalWeek > state.week && cohort.renewalWeek <= state.week + MARKET_HARD_LIMITS.weeks && cohort.renewalWeek >= cohort.activeWeek, 'Business renewal is outside its next twelve-week term.'); }
+      if (cohort.breachWeeks !== undefined) { checkedInteger(cohort.breachWeeks); check(cohort.breachWeeks <= MARKET_HARD_LIMITS.weeks, 'An organization stayed after two consecutive service breaches.'); }
     } else check(cohort.renewalWeek === undefined && cohort.breachWeeks === undefined, 'Consumer or developer accounts acquired an enterprise commitment.');
   }
   for (const trial of markets.trials) {
     const product = products.offers[trial.productId], segment = SEGMENT_BY_ID[trial.segmentId ?? 'regular'];
     check(segment && segmentForProduct(product.kind).some(item => item.id === segment.id), 'Trial is assigned to an incompatible product market.');
-    const perAccount = trial.workPerAccount ?? content.firstSale.trialWork;
+    const perAccount = trial.workPerAccount;
     checkedInteger(perAccount); check(perAccount > 0 && trial.requiredWork === trial.count * perAccount && trial.workCompleted < perAccount, 'Trial work does not retain a valid unfinished account fraction.');
   }
   for (const segment of MARKET_SEGMENTS) {
     const occupied = markets.cohorts.filter(item => (item.segmentId ?? 'regular') === segment.id).reduce((sum, item) => checkedAdd(sum, item.count), 0)
       + markets.trials.filter(item => (item.segmentId ?? 'regular') === segment.id).reduce((sum, item) => checkedAdd(sum, item.count), 0);
-    check(occupied + (markets.returnedNextWeek[segment.id] ?? 0) + (segment.market === 'business' ? commercialOrganizationCount(state) : 0) <= segment.population, 'Customers, trials, commercial commitments and deferred returns exceed a finite segment.');
+    check(occupied + (markets.returnedNextWeek[segment.id] ?? 0) + (segment.market === 'business' ? commercialOrganizationCount(state) : 0) <= MARKET_HARD_LIMITS.segmentAccounts, 'Customers, trials, commercial commitments and deferred returns exceed a finite segment.');
   }
   check(new Set(markets.activeRivalIds).size === markets.activeRivalIds.length && same([...markets.activeRivalIds].sort(), Object.keys(markets.rivals).sort()), 'Registered rival identities do not reconcile.');
   for (const [id, rival] of Object.entries(markets.rivals)) {

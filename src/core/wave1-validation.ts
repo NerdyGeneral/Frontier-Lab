@@ -11,6 +11,7 @@ import { STAFF_ROLES } from './command-shape';
 import { checkedAdd, checkedInteger } from './math';
 import { commercialOrganizationCount } from '../modules/business';
 import { ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
+import { MARKET_HARD_LIMITS } from './wave2-market-validation';
 
 const fail = (message: string): never => { throw new Error(message); };
 const check = (condition: unknown, message: string): void => { if (!condition) fail(message); };
@@ -180,7 +181,8 @@ export function assertWave1State(state: GameState, content: GameContent): void {
   for (const [key, c] of Object.entries(products.contracts)) {
     check(key === c.id && products.offers[c.productId]?.contractId === c.id && products.offers[c.productId].companyId === c.companyId, 'Contract references are invalid.'); ownCompany(c.companyId); pastWeek(c.effectiveWeek);
     checkedInteger(c.weeklyPriceCents); checkedInteger(c.allowance); bps(c.creditBps);
-    check(c.weeklyPriceCents >= content.firstSale.minPriceCents && c.weeklyPriceCents <= (products.offers[c.productId].kind === 'basic-chat' ? 10000 : 100000) && c.allowance >= content.firstSale.minAllowance && c.allowance <= (products.offers[c.productId].kind === 'basic-chat' ? 500 : 5000) && c.creditBps === 10000, 'Contract terms are outside this build’s limits.');
+    // Price and allowance limits are command rules; a saved contract keeps the terms it was set with.
+    check(c.weeklyPriceCents >= 1 && c.allowance >= 1, 'Contract terms are outside this build’s limits.');
   }
   for (const [key, u] of Object.entries(products.lastUsage)) {
     check(key === u.productId && Object.hasOwn(products.offers, key), 'Usage product is missing.'); pastWeek(u.week);
@@ -200,7 +202,8 @@ export function assertWave1State(state: GameState, content: GameContent): void {
   list(markets.trials, 'Trials'); list(markets.cohorts, 'Customer cohorts'); bps(markets.trustBps); note(markets.lastExplanation);
   for (const n of [markets.acquisitionCarry, markets.conversionCarry, markets.churnCarry, markets.reachCarry, markets.nextTrialId, markets.lastGained, markets.lastLost, markets.lastTrialCount]) checkedInteger(n);
   check(markets.nextTrialId >= 1 && markets.acquisitionCarry < 10000 && markets.conversionCarry < 10000 && markets.churnCarry < 10000 && markets.reachCarry < RESOURCE_SCALE, 'Market fractional carries are invalid.');
-  check(markets.waitlistRemaining <= content.opening.waitlist, 'The one-time waitlist has grown.');
+  // The waitlist only shrinks in play; its authored size may change between builds.
+  check(markets.waitlistRemaining <= MARKET_HARD_LIMITS.segmentAccounts, 'The one-time waitlist has grown.');
   const customerIds = new Set<string>();
   for (const c of markets.cohorts) {
     id(c.id); ownCompany(c.companyId); checkedInteger(c.count); checkedInteger(c.activeWeek);
@@ -210,9 +213,11 @@ export function assertWave1State(state: GameState, content: GameContent): void {
     id(t.id); ownCompany(t.companyId); pastWeek(t.createdWeek);
     for (const n of [t.count, t.activeWeek, t.expiresWeek, t.workCompleted, t.requiredWork]) checkedInteger(n);
     check(!customerIds.has(t.id) && t.count > 0 && products.offers[t.productId]?.companyId === t.companyId && t.activeWeek === t.createdWeek + 1 && t.expiresWeek === t.activeWeek + 1 && t.expiresWeek > state.week, 'Trial identity or timing is invalid.'); customerIds.add(t.id);
-    check(t.requiredWork === t.count * (t.workPerAccount ?? content.firstSale.trialWork) && t.workCompleted < (t.workPerAccount ?? content.firstSale.trialWork), 'Trial work does not reconcile.');
+    checkedInteger(t.workPerAccount);
+    check(t.workPerAccount > 0 && t.requiredWork === t.count * t.workPerAccount && t.workCompleted < t.workPerAccount, 'Trial work does not reconcile.');
   }
   const customers = markets.cohorts.filter(c => c.companyId === state.playerCompanyId && SEGMENT_BY_ID[c.segmentId ?? 'regular'].market === 'consumer').reduce((sum, c) => checkedAdd(sum, c.count), 0);
   check(markets.payingConsumers === customers, 'The player consumer count is inconsistent.');
-  for (const segment of MARKET_SEGMENTS) check(markets.cohorts.filter(c => (c.segmentId ?? 'regular') === segment.id).reduce((n,c) => n+c.count,0) + markets.trials.filter(t => (t.segmentId ?? 'regular') === segment.id).reduce((n,t) => n+t.count,0) + (segment.market === 'business' ? commercialOrganizationCount(state) : 0) <= segment.population, 'The finite segment population is exceeded.');
+  // Acquisition keeps each segment within its authored population; a smaller population later makes customers churn, not the save fail.
+  for (const segment of MARKET_SEGMENTS) check(markets.cohorts.filter(c => (c.segmentId ?? 'regular') === segment.id).reduce((n,c) => n+c.count,0) + markets.trials.filter(t => (t.segmentId ?? 'regular') === segment.id).reduce((n,t) => n+t.count,0) + (segment.market === 'business' ? commercialOrganizationCount(state) : 0) <= MARKET_HARD_LIMITS.segmentAccounts, 'The finite segment population is exceeded.');
 }

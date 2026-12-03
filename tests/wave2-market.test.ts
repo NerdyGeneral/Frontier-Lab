@@ -6,7 +6,7 @@ import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { DomainModule, DomainResult, GameState, ModuleContext, Phase, ProductFeatures, ProductKind, ResourceFrame } from '../src/contracts/types';
 import { advanceWeek, createInitialState } from '../src/core/engine';
 import { getGameView } from '../src/core/selectors';
-import { assertWave2MarketState } from '../src/core/wave2-market-validation';
+import { MARKET_HARD_LIMITS, assertWave2MarketState } from '../src/core/wave2-market-validation';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { behaviorMeter, createProductsModule, meteredBill, productDemand, requestMeter, taskScore } from '../src/modules/products';
 import { createMarketsModule, getMarketView } from '../src/modules/markets';
@@ -204,10 +204,14 @@ test('W2-M11: market snapshot validation rejects forged token bills, foreign car
     (s: GameState) => { s.slices.products.lastUsage.service.billedCents += 1; },
     (s: GameState) => { s.slices.markets.carries['foreign-company:developers'] = { conversion: 1, churn: 0, reach: 0 }; },
     (s: GameState) => { s.slices.products.offers.service.publicModelId = 'missing-model'; },
-    (s: GameState) => { s.slices.markets.returnedNextWeek.developers = 400; },
+    // Live acquisition keeps a segment within its authored population; validation bounds only what no rule could store.
+    (s: GameState) => { s.slices.markets.returnedNextWeek.developers = MARKET_HARD_LIMITS.segmentAccounts; },
     (s: GameState) => { s.slices.markets.cohorts[0].segmentId = 'business'; },
     (s: GameState) => { s.slices.products.contracts.contract.tokenBillRemainder = 1_000_000; },
   ]) { const bad = structuredClone(original); corrupt(bad); assert.throws(() => assertWave2MarketState(bad, CONTENT)); }
+  // A segment that is fuller than today's authored population (because the population shrank) is history, not a forgery.
+  const crowded = structuredClone(original); crowded.slices.markets.returnedNextWeek.developers = SEGMENT_BY_ID.developers.population;
+  assertWave2MarketState(crowded, CONTENT);
 });
 
 // Isolated service observations protect the Wave 5 pacing change from rewarding

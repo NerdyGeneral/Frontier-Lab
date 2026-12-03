@@ -10,6 +10,7 @@ import { deserializeState, previewCommand, serializeState, validateState } from 
 import { sessionChurnRelief } from '../src/modules/consumer-sessions';
 import { productDemand } from '../src/modules/products';
 import { SEGMENT_BY_ID } from '../src/content/wave2-market';
+import { MARKET_HARD_LIMITS } from '../src/core/wave2-market-validation';
 import { activeGuardrailScenario } from './fixtures/wave12-guardrails';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
@@ -90,7 +91,11 @@ test('W18-S03: returning traffic pays for its own guarded requests and trial req
   assert.deepEqual(validateState(run.state), []);
   const forged = structuredClone(run.state);
   const cohort = forged.slices.markets.cohorts.find(row => row.productId === base.productId && row.sessionHistory)!;
-  cohort.sessionHistory!.tokens += 1;
+  // Retained context grows by the session rules of its week; the surviving served accounts are fixed by the saved usage.
+  cohort.sessionHistory!.accounts += 1;
   assert.match(validateState(forged)[0].message, /Retained sessions/);
+  const overfull = structuredClone(run.state), retained = overfull.slices.markets.cohorts.find(row => row.productId === base.productId && row.sessionHistory)!.sessionHistory!;
+  retained.tokens = retained.accounts * MARKET_HARD_LIMITS.sessionTokensPerAccount + 1;
+  assert.match(validateState(overfull)[0].message, /Retained sessions/);
 });
 
