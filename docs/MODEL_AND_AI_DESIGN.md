@@ -2024,6 +2024,62 @@ statistics arrive in stage 5.
   work before a Stage 4 run is scheduled. The phone forecast stays in the existing workspace and
   stage detail wraps at narrow widths.
 
+### 17.5 Stage 5 as built
+
+Stage 5 adds charters, the nine character statistics, paid Character audits, and Interpretability
+probes. The designer keeps the existing response-style controls. Charter presets and the six
+principle weights appear alongside them, and the Test station shows what was forecast and what
+has been measured. G1 unlocks charter training, G2 unlocks the audit, and T11 unlocks the probe.
+
+- **Training.** A new charter needs an Align stage, whose existing admission gate asks for 100
+  reviewed behavior cases. The charter strength formula uses 150 cases for full coverage and
+  then applies their saved quality. Both Studio continuation without Align and an ordinary
+  adaptation retain a share of the starting charter according to its saved goal stability.
+  Ordinary adaptations freeze those terms on their training plan. Retuning Caution starts
+  with the entering charter's rates, so the entering charter multiplier is counted once.
+  Checkpoints reflect the charter work they have completed, including the serving overhead.
+  A trained charter that changes unsafe answers uses the existing policy report gate for release.
+- **Forecast and measurement.** A new training plan freezes the character forecast obtained
+  from its ordinary expected skills and behavior before it assigns a new strategy-based planner
+  baseline. An emitted checkpoint gets a forecast for its own skill and charter progress. The
+  Character audit keeps the five measured statistics and four values derived from them. It uses
+  the existing case records with representative domains. The report records the character groups
+  separately, with common case draws across models at a lab. The probe narrows the range and can
+  identify a quirk on the exact paid model. The same model and suite cannot be repeated to reroll.
+- **Archetype examples.** At the table's evidence, the Tool agent with no charter, Operator,
+  Guardian and Explorer forecasts alignment 58.45, 63.13, 71.01 and 59.55. Unsafe compliance is
+  8.80%, 8.66%, 8.41% and 9.12%. At a 10% share, the existing Red-team stage first takes the
+  baseline unsafe compliance from 12% to 8.8%. This accounts for most of the difference from
+  section 6.2's worked example. Serving work per 1,000 requests is 3.667 CUw for Tool agent,
+  0.360 for Enterprise documents, 0.408 for Assured guardian and 0.052 for Support desk. These
+  use the single 4% serving multiplier earned by charter training.
+- **Commercial and operational terms.** Newly signed business contracts use the audited
+  alignment for any conduct premium and keep the rate in their signed terms. New assurance
+  signatures require the buyer's measured character minimums alongside the existing policy and
+  guardrail evidence. Requalifying an existing contract follows its signed terms. Agent jobs
+  store their overreach, staff review, planner and applicable skill factors at intake. Adversarial
+  policy cases store the threshold used by their run and by the report that guardrail audits
+  depend on.
+- **Quirks.** A completed new custom run can get a quirk from its immutable fingerprint. The
+  quirk's numerical effects and discovery record live on the individual model version. A
+  checkpoint or completed adaptation inherits a starting model's existing quirk. Revealing one
+  records the source and week and adds a Results entry, while its consequences already apply
+  to relevant traffic and work. The market uses the effective Hidden talent score for relevant
+  work while the recorded training scores stay the same. Earlier checkpoints keep their own
+  recorded forecasts.
+- **Saved records.** Alpha.8 has its own migration list. Older custom designs keep version 1
+  of their Character choices while gaining a null charter. That keeps the rules for already
+  authorized, queued and running designs. New drafts use version 2. Older model receipts gain
+  null charter and profile terms. Their Character forecast is derived from the saved model when
+  displayed or audited. Old signed deals and agent jobs gain neutral terms, and older evaluation
+  reports keep the adversarial threshold they originally used. Legacy projects and workload
+  reports retain their fingerprints. Their models can still be paid-tested under the new
+  Character audit.
+- **Interface.** Charter choices and the handoff to Align are in the existing Response style
+  panel. The advanced view transfers five points at a time between the six principles. The
+  Character forecast uses the existing forecast controls, bars and table. Review, Model profile,
+  Test station, Results and commercial views use their existing layouts at both screen sizes.
+
 ---
 
 ## 18. Decisions for the author
