@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
+import { DEFAULT_STUDIO_RUN } from '../src/content/training-studio-curriculum';
 import { RESOURCE_SCALE as U, type GameState } from '../src/contracts/types';
 import type { ModelDesignSpec } from '../src/contracts/model-design';
 import { STUDIO_TEMPLATES } from '../src/content/training-studio-templates';
@@ -25,7 +26,7 @@ function button(html: string, label: string): string {
 }
 const foundation = (patch: Partial<ModelDesignSpec> = {}): ModelDesignSpec => ({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Studio draft', mode: 'foundation', ...patch });
 const staged = (): ModelDesignSpec => withCaution(foundation({ curriculum: { version: 1, stages: [{ kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] },
-  run: { version: 1, checkpoints: 'stage-ends' } }), 3000);
+  run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } }), 3000);
 let preparedGame: GameState | null = null;
 /** A new lab whose starter dataset is prepared through ordinary commands. */
 function prepared(): GameState {
@@ -76,7 +77,7 @@ test('the stage editor offers plans in the simple view and every share, focus an
   assert.match(simple, /aria-label="Align stage plan · Requires Staged training"/);
   assert.match(text(simple), /Research needed for more than one stage: Staged training/);
   assert.doesNotMatch(simple, /Stage settings/);
-  const specialise = foundation({ curriculum: { version: 1, stages: [{ kind: 'broad', shareBps: 5500, focus: null, strengthBps: 0 }, { kind: 'specialise', shareBps: 1500, focus: 'conversation', strengthBps: 5000 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { version: 1, checkpoints: 'stage-ends' } });
+  const specialise = foundation({ curriculum: { version: 1, stages: [{ kind: 'broad', shareBps: 5500, focus: null, strengthBps: 0 }, { kind: 'specialise', shareBps: 1500, focus: 'conversation', strengthBps: 5000 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } });
   const advanced = renderToStaticMarkup(<StagePlanEditor game={game} value={specialise} advanced onChange={noAction} />);
   assert.match(advanced, /aria-label="Stage settings"/);
   assert.match(text(advanced), /1\. Broad training 55% · the rest of the budget/);

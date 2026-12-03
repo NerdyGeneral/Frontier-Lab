@@ -109,7 +109,8 @@ function labRequests(state: Readonly<GameState>, content: GameContent): WorkRequ
       continue;
     }
     const work = run.requiredWork - run.completedWork + overheadRemaining(run);
-    requests.push({ id: workId(run.id), companyId: run.companyId, taskId: run.id, category: 'development', normalizedWorkCUw: work, memoryMU: work ? run.requiredMemory : 0, priority: 40, poolId: 'auto',
+    // A rushed custom run keeps the priority it was admitted with; serving (0) and deployments (10) still come first.
+    requests.push({ id: workId(run.id), companyId: run.companyId, taskId: run.id, category: 'development', normalizedWorkCUw: work, memoryMU: work ? run.requiredMemory : 0, priority: run.plan?.modelDesign?.studio.run.requestPriority ?? 40, poolId: 'auto',
       ...modelExecutionHints({ ...state.slices.models.versions[run.baseModelId], architecture: run.plan?.architecture ?? state.slices.models.versions[run.baseModelId].architecture, family: run.plan?.family ?? state.slices.models.versions[run.baseModelId].family }, 'training'), ...trainingSupervision(state, run, work, content) });
   }
   for (const run of Object.values(state.slices.models.evaluationRuns)) {

@@ -100,7 +100,7 @@ export function applyModelDesignResearch(draft: ModelDesignSpec, researchId: str
       : key === 'behavior' ? withCaution(next, LEGACY_CAUTION_BPS[customization.behavior]) : next;
   }
   if (researchId === 'T1') return { ...structuredClone(draft), curriculum: { version: 1, stages: [
-    { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { version: 1, checkpoints: 'stage-ends' } };
+    { kind: 'broad', shareBps: 7000, focus: null, strengthBps: 0 }, { kind: 'align', shareBps: 3000, focus: null, strengthBps: 0 }] }, run: { ...draft.run, checkpoints: 'stage-ends' } };
   if (researchId === 'T6') return { ...structuredClone(draft), mode: 'foundation', architecture: { ...draft.architecture, layers: 64 } };
   return null;
 }

@@ -7,7 +7,7 @@ import type { ModelCustomization } from '../src/contracts/model-customization';
 import type { StudioStageSpec } from '../src/contracts/training-studio';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../src/content/model-customization';
 import { HEAD_STEPS, LAYER_STEPS } from '../src/content/training-studio-architecture';
-import { STAGE_RULES } from '../src/content/training-studio-curriculum';
+import { DEFAULT_STUDIO_RUN, STAGE_RULES } from '../src/content/training-studio-curriculum';
 import { STUDIO_TEMPLATES } from '../src/content/training-studio-templates';
 import { createInitialState, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { deserializeState, serializeState } from '../src/core/snapshot';
@@ -173,7 +173,7 @@ test('identity: studio choices join the anti-reroll identity only when they diff
   const variants = [
     staged([stage('broad', 7000), stage('align', 3000)]), staged([stage('broad', 7500), stage('align', 2500)]),
     { ...neutral, architecture: { ...neutral.architecture, layers: 32 } }, { ...neutral, architecture: { ...neutral.architecture, heads: 8 } },
-    withContextK(neutral, 16), withCaution(neutral, 3000), withCaution(neutral, 10000), { ...neutral, run: { version: 1 as const, checkpoints: 'stage-ends' as const } },
+    withContextK(neutral, 16), withCaution(neutral, 3000), withCaution(neutral, 10000), { ...neutral, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' as const } },
   ];
   const ids = variants.map(identity);
   assert.equal(new Set([identity(neutral), ...ids]).size, variants.length + 1, 'every studio choice changes the plan identity');
@@ -186,7 +186,7 @@ test('unlocks: staged training, deep networks, specialize evidence and caution a
   const fixture = getCustomizationReadyFixture(), game = fixture.state, owner = game.playerCompanyId;
   const reject = (spec: ModelDesignSpec) => modelDesignRejection(game, owner, CONTENT.seedModel.id, spec)?.message ?? '';
   assert.match(reject(staged([stage('broad', 7000), stage('align', 3000)])), /Complete T1/);
-  assert.match(reject({ ...design(), run: { version: 1, checkpoints: 'stage-ends' } }), /Complete T1/);
+  assert.match(reject({ ...design(), run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } }), /Complete T1/);
   assert.match(reject({ ...design(), architecture: { ...design().architecture, layers: 64 } }), /Complete T6/);
   assert.match(reject({ ...design(), architecture: { ...design().architecture, heads: 128 } }), /Complete T6/);
   assert.match(reject(withCaution(design(), 3000)), /M12/);
@@ -204,10 +204,10 @@ test('a staged run learns, saves a checkpoint at each stage end, pauses across t
   const packet = run.state.slices.data.packets[fixture.packetId];
   assert.ok((packet.behaviorUnits ?? 0) >= STAGE_RULES.alignBehaviorUnits, 'the prepared corpus holds reviewed behavior cases');
   const spec = withCaution(staged([stage('broad', 7000), stage('align', 3000)], { name: 'Staged guardian', computeBudgetCUw: 64 * U,
-    dataMix: { conversation: 40, documents: 40, coding: 0, tools: 20, reasoning: 0, longContext: 0, multimodal: 0 }, run: { version: 1, checkpoints: 'stage-ends' } }), 3000);
+    dataMix: { conversation: 40, documents: 40, coding: 0, tools: 20, reasoning: 0, longContext: 0, multimodal: 0 }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'stage-ends' } }), 3000);
   const payload = { baseModelId: CONTENT.seedModel.id, packetId: fixture.packetId, packetIds: [fixture.packetId], recipeId: 'custom-model-foundation', modelDesign: spec };
   const preview = getTrainingPreview(run.state, owner, payload, CONTENT); assert.equal(preview.reason, undefined, preview.reason?.message);
-  const unstaged = getTrainingPreview(run.state, owner, { ...payload, modelDesign: { ...spec, curriculum: { version: 1, stages: [stage('broad', 10000)] }, run: { version: 1, checkpoints: 'midpoint' } } }, CONTENT);
+  const unstaged = getTrainingPreview(run.state, owner, { ...payload, modelDesign: { ...spec, curriculum: { version: 1, stages: [stage('broad', 10000)] }, run: { ...DEFAULT_STUDIO_RUN, checkpoints: 'midpoint' } } }, CONTENT);
   assert.ok(preview.reliabilityRange.minimum > unstaged.reliabilityRange.minimum, 'align raises reliability');
   const planned = buildCustomTrainingPlan(run.state, owner, payload, CONTENT);
   assert.deepEqual(planned.plan.checkpoints, [{ atBps: 7000, overheadWork: 0 }, { atBps: 10000, overheadWork: 0 }]);

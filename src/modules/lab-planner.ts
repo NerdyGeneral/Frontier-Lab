@@ -31,7 +31,8 @@ import type { TrainingCurriculumChoice, TrainingCurriculumReceipt } from '../con
 import { applyCurriculumOutcome, createTrainingCurriculumReceipt, curriculumAdmissionIdentity, curriculumChoiceRejection, validateCurriculumTrainingOption } from './training-curriculum';
 import { createSyntheticTrainingReceipt, validateSyntheticTraining } from './synthetic-training';
 import type { StudioStageReceipt } from '../contracts/training-studio';
-import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, targetAt } from './studio-curriculum';
+import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, studioBehaviorOutcome, targetAt } from './studio-curriculum';
+import { rushRejection } from './studio-run';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 export const BASE_BEHAVIOR: ModelBehavior = { confidentErrorBps: 1000, falseRefusalBps: 700 };
@@ -257,8 +258,9 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
 }
 /** New evidence sets an absolute attainable score. Preserve three quarters of
  * the difference when a new focus would otherwise erase the parent's skill. */
-function continuedScore(parent: number, attainable: number, work: number, requiredWork: number): number {
-  const change = attainable >= parent ? attainable - parent : mulDiv(parent - attainable, 1, 4, 'nearest');
+function continuedScore(parent: number, attainable: number, work: number, requiredWork: number, lossBps?: number): number {
+  // A custom plan stores its loss share (a quarter, less with a replay stage); 2500 is exactly 1/4.
+  const change = attainable >= parent ? attainable - parent : lossBps === undefined ? mulDiv(parent - attainable, 1, 4, 'nearest') : mulDiv(parent - attainable, lossBps, 10000, 'nearest');
   const portion = mulDiv(change, Math.min(work, requiredWork), requiredWork, 'nearest');
   return attainable >= parent ? parent + portion : parent - portion;
 }
@@ -288,8 +290,9 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
       completedWork: learned.work, requiredWork: learned.total, relevantEvidence: plan.corpus.relevantUnits[domain],
       requiredEvidence: stages ? mulDiv(plan.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: plan.ceilings[domain] });
   }
+  const lossBps = plan.modelDesign?.studio.parentLossBps;
   if (plan.parentScores) for (const domain of DOMAINS) {
-    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], continued.work, continued.total);
+    capabilityBps[domain] = continuedScore(plan.parentScores.capabilityBps[domain], capabilityBps[domain], continued.work, continued.total, lossBps);
   }
   if (plan.modelDesign && plan.parentScores) for (const domain of DOMAINS) {
     if (plan.modelDesign.spec.dataMix[domain] === 0) capabilityBps[domain] = plan.parentScores.capabilityBps[domain];
@@ -299,7 +302,7 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   let reliabilityBps = ['calibration', 'planning', 'policy', 'synthetic'].includes(plan.kind) ? run.anchorReliabilityBps : finiteOutcome({ anchorBps: run.anchorReliabilityBps,
     targetBps: stages ? targetAt(plan.reliabilityTargetBps, stages, 'reliability', work) : plan.reliabilityTargetBps, completedWork: learned.work, requiredWork: learned.total,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });
-  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, continued.work, continued.total);
+  if (plan.parentScores) reliabilityBps = continuedScore(plan.parentScores.reliabilityBps, reliabilityBps, continued.work, continued.total, lossBps);
   const behavior = structuredClone(plan.behaviorTarget);
   if (plan.kind === 'calibration') behavior.confidentErrorBps = finiteOutcome({ anchorBps: plan.behaviorAnchor.confidentErrorBps, targetBps: plan.behaviorTarget.confidentErrorBps, completedWork: work, requiredWork: run.requiredWork,
     relevantEvidence: plan.corpus.behaviorUnits * U, requiredEvidence: 100 * U, qualityBps: plan.corpus.behaviorQualityBps });
@@ -310,7 +313,10 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   if (policyOutcome) behavior.falseRefusalBps = policyOutcome.falseRefusalBps;
   const customizedBehavior = customizationBehaviorOutcome(run, work);
   if (customizedBehavior) Object.assign(behavior, customizedBehavior);
-  const policy = policyOutcome?.policy ?? plan.inheritedPolicy;
+  // A red-team stage moves refusals and unsafe answers as it completes.
+  const red = stages ? studioBehaviorOutcome(stages, behavior, plan.inheritedPolicy, work) : undefined;
+  if (red) behavior.falseRefusalBps = red.falseRefusalBps;
+  const policy = policyOutcome?.policy ?? red?.policy ?? plan.inheritedPolicy;
   const advancedCapabilities = advancedTrainingOutcome(run, work);
   return { ...(advancedCapabilities ? { advancedCapabilities } : {}), capabilityBps, reliabilityBps, behavior, ...(planner ? { planner } : {}), ...(policy ? { policy: structuredClone(policy) } : {}) };
 }
@@ -340,7 +346,8 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
     {
       const syntheticReason = validateSyntheticTraining(state, companyId, options); if (syntheticReason) return syntheticReason;
     }
-    const invalid = validateCustomTrainingOptions(state, companyId, options, content); if (invalid) return invalid;
+    const invalid = validateCustomTrainingOptions(state, companyId, options, content, commandId); if (invalid) return invalid;
+    if (options.modelDesign?.run.priority === 'rush') { const rush = rushRejection(state, companyId, commandId); if (rush) return { code: 'NOT_READY', message: rush }; }
     return trainingIdentityRejection(state, companyId, buildCustomTrainingPlan(state, companyId, options, content).plan.identity, content, commandId);
   }
   const recipe = TRAINING_RECIPES.find(item => item.id === (options.recipeId ?? content.firstTraining.id));

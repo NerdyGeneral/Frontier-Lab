@@ -29,11 +29,11 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
   check(plan!.foundationRights === undefined || (plan!.kind === 'foundation' && plan!.foundationRights === 'independent'), 'Only a new foundation can start an independent rights lineage.');
   const base = state.slices.models.versions[run.baseModelId], foundation = spec!.mode === 'foundation';
   check(base && base.companyId === run.companyId && state.slices.data.packets[run.packetId]?.companyId === run.companyId, 'Custom training has no base model or primary evidence of its own.');
-  check(run.recipeId === `custom-model-${spec!.mode}` && plan!.kind === spec!.mode && plan!.family === spec!.family && plan!.profile === 'balanced' && !plan!.profileApplied
-    && plan!.deduplication === undefined && plan!.replay === undefined && plan!.curriculum === undefined && plan!.adapter === undefined && plan!.teacher === undefined
+  check(run.recipeId === `custom-model-${spec!.mode}` && plan!.kind === spec!.mode && plan!.family === spec!.family && plan!.profile === spec!.run.profile
+    && plan!.profileApplied === (spec!.run.profile !== 'balanced') && plan!.deduplication === undefined && plan!.replay === undefined && plan!.curriculum === undefined && plan!.adapter === undefined && plan!.teacher === undefined
     && plan!.synthetic === undefined && plan!.policy === undefined && plan!.workspace === undefined,
   'Custom training changed its design mode or added an ordinary training method.');
-  assertStudioPlan(run, spec!, plan!);
+  assertStudioPlan(state, run, spec!, plan!);
   check(plan!.recipeName === spec!.name.trim() && same(plan!.ceilings, plan!.modelDesign!.ceilings) && plan!.requiredEvidence === plan!.modelDesign!.requiredEvidence
     && DOMAINS.every(domain => plan!.targets[domain] <= plan!.ceilings[domain]), 'Custom model targets exceed the ceilings of their saved design.');
   for (const method of plan!.methods) check(typeof method === 'string' && hasResearch(state, run.companyId, method), 'Custom training applied unavailable research.');
@@ -84,8 +84,8 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, _con
 /** The training studio parts of a custom plan agree with its saved design: the stage table holds
  * the design's stages, the checkpoints follow its schedule, and the plan's targets are the stage
  * changes added to a score within 0-100. Checked against the saved design only. */
-function assertStudioPlan(run: TrainingRun, spec: ModelDesignSpec, plan: TrainingPlan): void {
-  const stages = plan.modelDesign!.studio.stages;
+function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignSpec, plan: TrainingPlan): void {
+  const stages = plan.modelDesign!.studio.stages, runReceipt = plan.modelDesign!.studio.run;
   check(stages.length === spec.curriculum.stages.length && stages.every((stage, index) => same({ kind: stage.kind, shareBps: stage.shareBps, focus: stage.focus, strengthBps: stage.strengthBps },
     spec.curriculum.stages[index])), 'Custom training stages differ from its saved design.');
   check(plan.modelDesign!.studio.effectiveBudgetCUw <= spec.computeBudgetCUw, 'Custom training counts more compute toward fit than its budget.');
@@ -99,12 +99,37 @@ function assertStudioPlan(run: TrainingRun, spec: ModelDesignSpec, plan: Trainin
   const total = (domain: keyof typeof stages[number]['targetDeltaBps']) => stages.reduce((sum, stage) => sum + stage.targetDeltaBps[domain], 0);
   for (const domain of DOMAINS) check(plan.targets[domain] - total(domain) >= 0 && plan.targets[domain] - total(domain) <= 10000, 'Custom training stage changes exceed its targets.');
   check(plan.reliabilityTargetBps - stages.reduce((sum, stage) => sum + stage.reliabilityDeltaBps, 0) >= 0, 'Custom training stage changes exceed its reliability target.');
-  const staged = spec.run.checkpoints === 'stage-ends' && stages.length > 1;
-  const expected = staged ? stages.map((_, index) => stages.slice(0, index + 1).reduce((sum, stage) => sum + stage.shareBps, 0)) : [5000, 10000];
+  const staged = spec.run.checkpoints === 'stage-ends' && stages.length > 1, every10 = spec.run.checkpoints === 'every-10';
+  const expected = every10 ? Array.from({ length: 10 }, (_, index) => (index + 1) * 1000)
+    : staged ? stages.map((_, index) => stages.slice(0, index + 1).reduce((sum, stage) => sum + stage.shareBps, 0)) : [5000, 10000];
   check(same(plan.checkpoints.map(point => point.atBps), expected), 'Custom training checkpoints differ from its saved schedule.');
-  // Only stage-end checkpoints after the first, before the end, carry a bounded overhead.
-  check(plan.checkpoints.every((point, index) => point.overheadWork <= U && (point.overheadWork === 0 || (staged && index > 0 && point.atBps < 10000))),
-    'Custom training checkpoint overhead is outside its schedule.');
+  // Only stage-end checkpoints after the first, before the end, and 10% checkpoints other than 50%
+  // and 100%, carry a bounded overhead.
+  check(plan.checkpoints.every((point, index) => point.overheadWork <= U && (point.overheadWork === 0 || (staged && index > 0 && point.atBps < 10000)
+    || (every10 && point.atBps !== 5000 && point.atBps !== 10000))), 'Custom training checkpoint overhead is outside its schedule.');
+  // Run layer: the work is the budget times the saved profile and workspace multipliers; a balanced
+  // profile has no target bonus or variance; a rushed run is still granted after serving and deployments.
+  check(run.requiredWork === mulDiv(mulDiv(spec.computeBudgetCUw, runReceipt.profileWorkBps, 10000, 'ceil'), runReceipt.workspaceWorkBps, 10000, 'ceil'),
+    'Custom training work differs from its budget and saved run choices.');
+  if (spec.run.profile === 'balanced') check(runReceipt.profileWorkBps === 10000 && runReceipt.targetBonusBps === 0 && plan.varianceBps === 0, 'A balanced custom run gained a profile change.');
+  if (spec.run.workspace === 'standard') check(runReceipt.workspaceWorkBps === 10000 && runReceipt.workspaceMemoryBps === 10000, 'A standard workspace changed work or memory.');
+  if (spec.run.priority === 'rush') check(runReceipt.requestPriority > 10, 'A rushed run went ahead of serving or deployments.');
+  else check(runReceipt.requestPriority >= 30, 'A run at normal priority went ahead of evaluations or data preparation.');
+  if (spec.run.priority === 'rush' && run.status !== 'complete')
+    check(Object.values(state.slices.models.trainingRuns).filter(other => other.companyId === run.companyId && other.status !== 'complete' && other.plan?.modelDesign?.spec.run.priority === 'rush').length <= 1,
+      'More than one unfinished run of a company is rushed.');
+  // A branch continues a saved checkpoint of a custom run of the same company, on that run's datasets,
+  // and pays its saved share of the full setup fee.
+  const branch = runReceipt.branch;
+  check(!!branch === spec.run.branch, 'Custom training branch record differs from its saved design.');
+  if (branch) {
+    const checkpoint = state.slices.models.versions[branch.checkpointModelId], source = checkpoint?.trainingRunId ? state.slices.models.trainingRuns[checkpoint.trainingRunId] : undefined;
+    check(spec.mode === 'adaptation' && run.baseModelId === branch.checkpointModelId && checkpoint && source?.plan?.modelDesign && source.companyId === run.companyId
+      && checkpoint.id !== source.outputModelId && same([...source.plan.corpus.packetIds].sort(), [...plan.corpus.packetIds].sort()), 'A branch does not continue a saved checkpoint of its own run on the same datasets.');
+    for (const value of [branch.remainingShareBps, branch.feeShareBps, branch.fullFeeCents]) checkedInteger(value);
+    check(branch.remainingShareBps > 0 && branch.remainingShareBps < 10000 && branch.feeShareBps >= branch.remainingShareBps && branch.feeShareBps <= 10000
+      && plan.feeCents === mulDiv(branch.fullFeeCents, branch.feeShareBps, 10000, 'nearest'), 'A branch fee differs from its saved share of the full fee.');
+  }
 }
 export function assertModelDesignInheritance(state: GameState): void {
   for (const model of Object.values(state.slices.models.versions)) {

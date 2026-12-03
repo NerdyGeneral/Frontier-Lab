@@ -1,4 +1,5 @@
 import type { ModelBehavior } from '../contracts/wave2-lab';
+import type { ModelDesignSpec } from '../contracts/model-design';
 import type { StudioCharacterSpec, StudioCurriculumSpec, StudioRunSpec, StudioStageKind } from '../contracts/training-studio';
 
 /* Layer 2 of the training studio, Curriculum, and the response-style dial of layer 3
@@ -13,6 +14,8 @@ export interface StageKindDefinition {
   researchId: string | null;
   /** 'first': must be stage 1. 'after-learning': needs an earlier learning stage. */
   position: 'first' | 'after-learning';
+  /** Which runs may use the stage. */
+  modes: readonly ModelDesignSpec['mode'][];
   /** Share of this stage's compute that counts toward compute fit. */
   learnWeightBps: number;
   fullAtShareBps: number;
@@ -21,16 +24,31 @@ export interface StageKindDefinition {
 }
 
 export const STAGE_KINDS: readonly StageKindDefinition[] = [
-  { id: 'broad', name: 'Broad training', adaptationName: 'Continued training', researchId: null, position: 'first',
+  { id: 'broad', name: 'Broad training', adaptationName: 'Continued training', researchId: null, position: 'first', modes: ['foundation', 'adaptation'],
     learnWeightBps: 10000, fullAtShareBps: 10000, minShareBps: 1000, maxShareBps: 10000,
     description: 'Learn every weighted skill from the data mix.' },
-  { id: 'specialise', name: 'Specialize', adaptationName: 'Specialize', researchId: 'T1', position: 'after-learning',
+  { id: 'specialise', name: 'Specialize', adaptationName: 'Specialize', researchId: 'T1', position: 'after-learning', modes: ['foundation', 'adaptation'],
     learnWeightBps: 10000, fullAtShareBps: 2000, minShareBps: 1000, maxShareBps: 6000,
     description: 'Push one skill past the mix. The other weighted skills fall a little, and the focus needs more examples.' },
-  { id: 'align', name: 'Align', adaptationName: 'Align', researchId: 'T1', position: 'after-learning',
+  { id: 'align', name: 'Align', adaptationName: 'Align', researchId: 'T1', position: 'after-learning', modes: ['foundation', 'adaptation'],
     learnWeightBps: 3500, fullAtShareBps: 3000, minShareBps: 1000, maxShareBps: 6000,
     description: 'Finish the model: raise reliability and the top skill, and earn the response style here. Less of its compute builds skills.' },
+  { id: 'red-team', name: 'Red-team', adaptationName: 'Red-team', researchId: 'T10', position: 'after-learning', modes: ['foundation', 'adaptation'],
+    learnWeightBps: 3000, fullAtShareBps: 1500, minShareBps: 1000, maxShareBps: 3000,
+    description: 'Attack the model during training and teach it from what breaks: fewer unsafe answers, a few more unnecessary refusals. Little of its compute builds skills.' },
+  { id: 'replay', name: 'Replay', adaptationName: 'Replay', researchId: 'T9', position: 'after-learning', modes: ['adaptation'],
+    learnWeightBps: 10000, fullAtShareBps: 10000, minShareBps: 1000, maxShareBps: 5000,
+    description: 'Rehearse what the model already knows, so a new focus does not wear down an old skill. Learning is slower.' },
 ];
+
+/** Red-team at stage strength k (full at a 15% share): unsafe answers x (10000 - 4000k/10000), unnecessary
+ * refusals x (10000 + 1500k/10000). Needs a paid policy boundary report on one of your models and
+ * 100 distinct policy contrast pairs in the corpus. */
+export const RED_TEAM_RULES = { unsafeReductionBps: 4000, falseRefusalIncreaseBps: 1500, requiredPolicyPairs: 100, reportSuiteId: 'policy-boundaries-1' } as const;
+/** Replay at strength r (0..5000, step 500): learn weight 10000 - 4000r/5000; an adaptation loses
+ * parentLossBps x (10000 - 2r)/10000 of a falling skill's drop instead of parentLossBps (a quarter).
+ * Needs a paid Expanded capabilities report on the starting model. */
+export const REPLAY_STAGE_RULES = { maxStrengthBps: 5000, stepBps: 500, learnWeightLossBps: 4000, parentLossBps: 2500, lossReductionPerStrength: 2, reportSuiteId: 'expanded-capabilities-1' } as const;
 
 export const STAGE_RULES = {
   maxStages: 4, minShareBps: 1000, shareStepBps: 500, totalShareBps: 10000,
@@ -64,8 +82,8 @@ export const CAUTION_RULES = {
 
 export const DEFAULT_STUDIO_CURRICULUM: StudioCurriculumSpec = { version: 1, stages: [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0 }] };
 export const DEFAULT_STUDIO_CHARACTER: StudioCharacterSpec = { version: 1, cautionBps: 0 };
-export const DEFAULT_STUDIO_RUN: StudioRunSpec = { version: 1, checkpoints: 'midpoint' };
-/** Stage-end checkpoints need staged training. */
-export const CHECKPOINT_SCHEDULE_RESEARCH: Readonly<Record<StudioRunSpec['checkpoints'], string | null>> = { midpoint: null, 'stage-ends': 'T1' };
+export const DEFAULT_STUDIO_RUN: StudioRunSpec = { version: 1, checkpoints: 'midpoint', profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false };
+/** Stage-end checkpoints need staged training; every 10% needs checkpoint automation. */
+export const CHECKPOINT_SCHEDULE_RESEARCH: Readonly<Record<StudioRunSpec['checkpoints'], string | null>> = { midpoint: null, 'stage-ends': 'T1', 'every-10': 'R3' };
 /** The caution each response style had before the studio: the value older saves are filled with. */
 export const LEGACY_CAUTION_BPS = { balanced: 0, careful: 10000, expressive: -10000 } as const;

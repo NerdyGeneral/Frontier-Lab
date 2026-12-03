@@ -106,7 +106,7 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
   const id = useId(), stages = value.curriculum.stages, staged = known(game, 'T1');
   const weighted = (Object.keys(value.dataMix) as DesignDomain[]).filter(domain => value.dataMix[domain] > 0);
   const setStages = (next: StudioStageSpec[]) => onChange({ ...value, curriculum: { version: 1, stages: next },
-    run: next.length === 1 ? { version: 1, checkpoints: 'midpoint' } : value.run.checkpoints === 'midpoint' && stages.length === 1 ? { version: 1, checkpoints: 'stage-ends' } : value.run });
+    run: next.length === 1 && value.run.checkpoints === 'stage-ends' ? { ...value.run, checkpoints: 'midpoint' } : value.run.checkpoints === 'midpoint' && stages.length === 1 && next.length > 1 ? { ...value.run, checkpoints: 'stage-ends' } : value.run });
   const recipes: readonly { id: Recipe; name: string; note: string }[] = [
     { id: 'one', name: 'One stage', note: `${stageName('broad', value.mode)} only` },
     { id: 'specialise', name: 'Specialize', note: 'Push the top skill' },
@@ -153,8 +153,8 @@ export function StagePlanEditor({ game, value, advanced, onChange }: { game: Gam
       </li>;
     })}</ol>}
     {advanced && stages.length > 1 && <div className="model-customization-options studio-checkpoint-choice" role="group" aria-label="Saved checkpoints">
-      <button type="button" aria-pressed={value.run.checkpoints === 'stage-ends'} onClick={() => onChange({ ...value, run: { version: 1, checkpoints: 'stage-ends' } })}><span>At every stage end</span><small>0.25 CUw for each after the first</small></button>
-      <button type="button" aria-pressed={value.run.checkpoints === 'midpoint'} onClick={() => onChange({ ...value, run: { version: 1, checkpoints: 'midpoint' } })}><span>At 50% and the end</span><small>No extra work</small></button>
+      <button type="button" aria-pressed={value.run.checkpoints === 'stage-ends'} onClick={() => onChange({ ...value, run: { ...value.run, checkpoints: 'stage-ends' } })}><span>At every stage end</span><small>0.25 CUw for each after the first</small></button>
+      <button type="button" aria-pressed={value.run.checkpoints === 'midpoint'} onClick={() => onChange({ ...value, run: { ...value.run, checkpoints: 'midpoint' } })}><span>At 50% and the end</span><small>No extra work</small></button>
     </div>}
   </div>;
 }

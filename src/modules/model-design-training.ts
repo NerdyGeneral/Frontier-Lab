@@ -13,7 +13,10 @@ import { mulDiv } from '../core/math';
 import { buildCustomizationBehaviorTraining, isDefaultModelCustomization } from './model-customization';
 import { isNeutralStudioArchitecture } from './studio-architecture';
 import { stageKind, studioCheckpoints } from './studio-curriculum';
-import { DEFAULT_STUDIO_CURRICULUM, DEFAULT_STUDIO_RUN, LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
+import { branchRejection, studioProfileDraw } from './studio-run';
+import { policyEvidenceFromPackets } from './policy-training';
+import { DEFAULT_STUDIO_CURRICULUM, DEFAULT_STUDIO_RUN, LEGACY_CAUTION_BPS, RED_TEAM_RULES } from '../content/training-studio-curriculum';
+import { runProfile } from '../content/training-studio-run';
 
 function rootModel(state: Readonly<GameState>, model: ModelVersion): ModelVersion {
   let current = model; const seen = new Set<string>();
@@ -31,12 +34,14 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
   const { name: _name, architecture, curriculum, character, run, ...engineeringChoices } = structuredClone(spec);
   if (engineeringChoices.customization && isDefaultModelCustomization(engineeringChoices.customization)) delete engineeringChoices.customization;
   // Studio choices join the identity only where they differ from what the design meant before the
-  // studio, so every identity admitted before it is unchanged.
+  // studio, so every identity admitted before it is unchanged. The workspace, priority and a branch
+  // change time and fee, not the result, so they stay out: the same plan cannot be run twice.
   const studio = {
     ...(!isNeutralStudioArchitecture(architecture, spec.customization) ? { architecture } : {}),
     ...(!canonicalEqual(curriculum, DEFAULT_STUDIO_CURRICULUM) ? { stages: curriculum.stages } : {}),
     ...(character.cautionBps !== LEGACY_CAUTION_BPS[spec.customization?.behavior ?? 'balanced'] ? { cautionBps: character.cautionBps } : {}),
     ...(run.checkpoints !== DEFAULT_STUDIO_RUN.checkpoints ? { checkpoints: run.checkpoints } : {}),
+    ...(run.profile && run.profile !== DEFAULT_STUDIO_RUN.profile ? { profile: run.profile } : {}),
   };
   const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
   const divisor = Object.values(spec.dataMix).reduce((a, b) => gcd(a, b), 0) || 1;
@@ -70,15 +75,20 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
   const checkpoints = studioCheckpoints(spec.run.checkpoints, spec.curriculum.stages);
   const advanced = createAdvancedTrainingReceipt(state, base.id, corpus.packetIds, forecast.advancedTargets, forecast.advancedCeilings, forecast.requiredEvidence, foundation);
   const identity = customDesignIdentity(state, companyId, base, spec, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
+  // The risk profile's result is fixed by the plan's result: the identity with the checkpoint
+  // schedule left at its default, so changing only when versions are saved cannot re-roll it.
+  const profile = runProfile(spec.run.profile), resultIdentity = spec.run.checkpoints === DEFAULT_STUDIO_RUN.checkpoints ? identity
+    : customDesignIdentity(state, companyId, base, { ...spec, run: { ...spec.run, checkpoints: DEFAULT_STUDIO_RUN.checkpoints } }, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
+  const savedAdjustments = Object.fromEntries(DOMAINS.map(domain => [domain, studioProfileDraw(state.seed, resultIdentity, domain, profile.varianceBps)])) as CapabilityScores;
   const foundationAnchor: CapabilityScores = foundation ? { conversation: 2000, documents: 2000, coding: 1000, tools: 1000 }
     : structuredClone(base.foundationAnchor ?? root.capabilityBps);
   const plan: TrainingPlan = {
     modelDesign: receipt, advanced,
     ...(independentFoundation ? { foundationRights: 'independent' as const } : {}),
-    recipeName: spec.name.trim(), kind: spec.mode, profile: 'balanced', profileApplied: false,
+    recipeName: spec.name.trim(), kind: spec.mode, profile: spec.run.profile, profileApplied: spec.run.profile !== DEFAULT_STUDIO_RUN.profile,
     family: spec.family, architecture: spec.sparsityBps || spec.system?.kind === 'experts' ? 'sparse' : 'dense', residentMU: forecast.residentMU,
     lineageId: foundation ? 'foundation-' + identity : (lineageId(state, base) ?? base.id), identity, corpus,
-    targets: forecast.targets, ceilings: forecast.ceilings, savedAdjustments: { conversation: 0, documents: 0, coding: 0, tools: 0 },
+    targets: forecast.targets, ceilings: forecast.ceilings, savedAdjustments,
     requiredEvidence: forecast.requiredEvidence, reliabilityTargetBps: forecast.reliabilityTargetBps,
     behaviorAnchor: structuredClone(root.behavior ?? BASE_BEHAVIOR),
     behaviorTarget: structuredClone(foundation ? BASE_BEHAVIOR : (base.behavior ?? BASE_BEHAVIOR)),
@@ -87,7 +97,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     ...(!foundation ? { parentScores: { capabilityBps: structuredClone(base.capabilityBps), reliabilityBps: base.reliabilityBps } } : {}),
     ...(!foundation && base.policy ? { inheritedPolicy: structuredClone(base.policy) } : {}),
     ...(!foundation && base.planner ? { planner: structuredClone(base.planner) } : {}),
-    nominalFocusWorkCUw: forecast.workCUw, focusWorkCUw: forecast.workCUw, varianceBps: 0, feeCents: forecast.feeCents,
+    nominalFocusWorkCUw: forecast.workCUw, focusWorkCUw: forecast.workCUw, varianceBps: profile.varianceBps, feeCents: forecast.feeCents,
   };
   const selected = state.slices.data.packets[options.packetId] ?? content.starterData;
   const evidence = { ...structuredClone(selected), companyId, name: corpus.packetIds.length > 1 ? 'Custom design training corpus' : selected.name,
@@ -120,7 +130,7 @@ export function customSystemEvidenceRejection(spec: NonNullable<TrainingOptions[
     return { code: 'NOT_READY', message: 'Train the independent checker with at least 100 reviewed behavior cases plus a positive tool-use weight and prepared tool examples.' };
 }
 
-export function validateCustomTrainingOptions(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent): Rejection | undefined {
+export function validateCustomTrainingOptions(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent, commandId?: string): Rejection | undefined {
   const spec = options.modelDesign;
   const shape = modelDesignShapeRejection(spec); if (shape) return shape;
   if (options.recipeId !== `custom-model-${spec!.mode}`) return { code: 'INVALID_COMMAND', message: 'The custom model design and its training mode must match.' };
@@ -136,6 +146,13 @@ export function validateCustomTrainingOptions(state: Readonly<GameState>, compan
     return { code: 'NOT_READY', message: 'Choose at least 100 reviewed behavior cases before training a careful or expressive model.' };
   const align = spec!.curriculum.stages.find(stage => stage.kind === 'align');
   if (align && planned.plan.corpus.behaviorUnits < 100) return { code: 'NOT_READY', message: `Choose at least 100 reviewed behavior cases before training an ${stageKind('align')!.name} stage.` };
+  if (spec!.curriculum.stages.some(stage => stage.kind === 'red-team')
+    && policyEvidenceFromPackets(planned.plan.corpus.packetIds.map(id => state.slices.data.packets[id])).distinctPairs < RED_TEAM_RULES.requiredPolicyPairs)
+    return { code: 'NOT_READY', message: `Choose prepared Policy contrast pairs with at least ${RED_TEAM_RULES.requiredPolicyPairs} distinct pairs before training a Red-team stage.` };
+  if (spec!.run.branch) {
+    const branch = branchRejection(state, companyId, options.baseModelId, ids, id => (state.slices.research.completedByCompany[companyId] ?? []).includes(id), commandId);
+    if (branch) return { code: 'NOT_READY', message: branch };
+  }
   const system = spec!.system;
   const systemEvidence = customSystemEvidenceRejection(spec!, planned.plan); if (systemEvidence) return systemEvidence;
   const objective = spec!.customization?.objective;
