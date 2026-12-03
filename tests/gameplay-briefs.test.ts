@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { DEFAULT_MODEL_CUSTOMIZATION } from '../src/content/model-customization';
-import { CUSTOMER_BRIEFS } from '../src/content/customer-briefs';
+import { CUSTOMER_BRIEFS, SPECIALIST_BRIEF_RULES } from '../src/content/customer-briefs';
+import { backfillAlpha5Campaign } from '../src/core/migrations-alpha5-campaign';
 import { SPECIALIST_BRIEF_IDS, type SpecialistBriefId } from '../src/contracts/customer-briefs';
 import type { ModelDesignSpec } from '../src/contracts/model-design';
 import type { ModelCustomization } from '../src/contracts/model-customization';
@@ -88,8 +89,27 @@ test('a specialist brief cannot deliver without actual serving allocation and fr
     (state: GameState) => { state.slices.campaign.customerBriefs!['visual-documents']!.specialist!.advancedReportId = null; },
     (state: GameState) => { const b = state.slices.campaign.customerBriefs!['visual-documents']!; b.specialist!.deliveryWeeks[1] = b.specialist!.deliveryWeeks[0]; },
     (state: GameState) => { state.slices.campaign.customerBriefs!['visual-documents']!.targetId = CONTENT.seedModel.id; },
+    (state: GameState) => { state.slices.campaign.customerBriefs!['visual-documents']!.specialist!.proofIdentity = '0123abcd'; },
   ]) { const forged = structuredClone(run.state); mutate(forged); assert.ok(validateState(forged).length, 'Forged commission receipt must fail validation.'); }
   assert.deepEqual(reload(run.state), run.state);
+
+  // Bug 7: the proof ids are built from the identity stored at signing, so changing the client
+  // workload in a copy of the rules neither orphans the posted proofs nor moves their ids.
+  const signed = run.state.slices.campaign.customerBriefs!['visual-documents']!, model = run.state.slices.models.versions[signed.targetId!];
+  const ids = [undefined, ...signed.specialist!.deliveryWeeks].map(week => specialistBriefProofId(run.state, signed, week));
+  const rules = SPECIALIST_BRIEF_RULES as Record<SpecialistBriefId, { requestsPerWeek: number }>, before = rules['visual-documents'].requestsPerWeek;
+  const meter = specialistBriefMeter(model, 'visual-documents');
+  try {
+    rules['visual-documents'].requestsPerWeek = before * 2;
+    assert.notDeepEqual(specialistBriefMeter(model, 'visual-documents'), meter, 'the changed rule changes the client workload');
+    assert.deepEqual(validateState(run.state), []);
+    assert.deepEqual([undefined, ...signed.specialist!.deliveryWeeks].map(week => specialistBriefProofId(run.state, signed, week)), ids);
+  } finally { rules['visual-documents'].requestsPerWeek = before; }
+  // An alpha.4 save reads the identity back from the admission proof it posted.
+  const old = structuredClone(run.state), oldBrief = old.slices.campaign.customerBriefs!['visual-documents']!;
+  delete (oldBrief.specialist as Partial<NonNullable<typeof oldBrief.specialist>>).proofIdentity;
+  backfillAlpha5Campaign(old);
+  assert.deepEqual(old.slices.campaign.customerBriefs, run.state.slices.campaign.customerBriefs);
 });
 
 test('specialist limits distinguish memory, serving work, advanced evidence and behavior rather than rewarding a label', () => {
