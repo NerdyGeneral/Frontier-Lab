@@ -2086,6 +2086,49 @@ has been measured. G1 unlocks charter training, G2 unlocks the audit, and T11 un
 
 ---
 
+### 17.6 Stage 6 as built
+
+Research can now open a neuro-symbolic backbone, a retrieval-native design, or the ability to merge
+models. A prototype needs paid trial proof before it can be used by customers. Transfer, editing,
+and over-training have their own commands or training choices. The Verified analyst template uses
+the new backbone with independent checking and a Truth and verification charter.
+
+- **Experiments and trials.** T5, T12, and T16 draw once per company and research ID. Pilot,
+  Controlled, and Replication use the methods and resource costs from the trial design. The trial
+  pays for research compute and staff and uses a prior paid capability report on the exact version.
+  Its threshold is 90% of the as-forecast value. A design with a threshold below 30 needs a stronger
+  test subject to meet the trial system’s minimum. T5 and T16 use the actual backbone or retrieval
+  model, and T12 uses a completed merge. Proof is available the next week. A negative result or
+  abandonment produces prepared Trial logs and a one-use research staff discount in the same line.
+  A failed lane shows Weak settings for new designs. Existing laboratory models keep the scale they
+  were trained with. A later accepted trial opens the lane to commercial use.
+- **Forecasts.** Uncertain architecture choices are shown at nominal strength and with the range
+  given by plus or minus 30% of their effect. The range is a design estimate. A weak prototype can
+  fall outside it. Action review quotes the actual required work and fee so the queue reserves the
+  right resources. Model profile, Test station, experimental work and Results use the existing
+  Studio workspaces. A completed capability test can be followed by a trial from Model profile.
+- **Operations.** A merge uses the exact authored gap loss and its fixed pair interference. Its
+  inputs need saved engineering designs to establish a matching shape and compute fees by size.
+  The T12 proof certifies the merge method, while Strong or Weak strength scales the modifier rows
+  of T5 and T16. A merge keeps both inputs’ restrictions and the weaker charter. Editing starts
+  from a revealed quirk, retains the source version, and records the skill cost on the new version.
+  Transfer stores the exact owned source, carries over its quirk and half its charter, and charges
+  conversion work. Over-training leaves earlier checkpoints at their earned scores and adds any
+  jump only when all the extra work has finished.
+- **Serving.** Public deployments, secondary routes and canary models reserve a 2 MU native store
+  for each retrieval-native version. Each active store requests a quarter staff-week of Data upkeep.
+  Private hosting adds that work to the signed upkeep terms. Freshness scales the document and
+  confident-error effects using the model’s frozen multipliers and its earned scores. The serving
+  and memory benefits from training are earned on the model itself. Commercial admissions check
+  proof across the models they bind. Rival experimental strategies are part of Stage 7.
+- **Saved records.** Alpha.9 backfills neutral experiment choices in archived designs and receipts
+  and initializes the new trials, model operations and store records. Existing paid fingerprints
+  omit those neutral fields. A new trial, operation, transfer or over-training run freezes its
+  admitted terms. The release check replayed actual alpha.8 contracts, an in-flight probe and multiple
+  training runs against results recorded by alpha.8 itself.
+
+---
+
 ## 18. Decisions for the author
 
 All ten recommendations below were accepted by the author on 2 December 2026 ("go with the

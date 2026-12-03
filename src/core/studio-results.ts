@@ -13,6 +13,7 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import { evaluationSuite } from '../modules/lab-evaluation';
 import { getCharacterTestReport, isStudioCharacterSuite } from '../modules/studio-character-test';
 import { getRevealedStudioQuirk } from '../modules/studio-quirks';
+import { STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import { formatMoney } from './math';
 import type { StudioProject } from './studio';
 import { trainingBaseUnavailableReason, type StudioIntent } from './studio-tasks';
@@ -156,6 +157,30 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
       title: 'Model quirk discovered', summary: `${model.name} · ${quirk.name}`,
       details: [{ label: 'Model', value: model.name }, { label: 'Finding', value: quirk.effect }, { label: 'Discovered by', value: discovery }],
       action: { label: 'Inspect model', target: { kind: 'intent', intent: { kind: 'model', modelId: model.id } } },
+    });
+  }
+  for (const trial of Object.values(game.slices.research.trials)) {
+    if (trial.companyId !== owner || trial.status !== 'complete' || !trial.result || !realWeek(trial.completedWeek)) continue;
+    const model = own(game.slices.models.versions, trial.modelId), week = trial.completedWeek;
+    const finding = { accepted: 'Trial accepted', negative: 'Trial result below threshold', inconclusive: 'Trial inconclusive' }[trial.result.outcome];
+    add({ key: resultKey('evaluation', trial.id, week, trial.modelId), kind: 'evaluation', week, sourceId: trial.id,
+      title: finding, summary: `${STUDIO_EXPERIMENTS[trial.researchId].name} · ${STUDIO_TRIAL_METHODS[trial.method].name}`,
+      details: [{ label: 'Candidate', value: model?.name ?? 'Unavailable in this lab' },
+        { label: 'Observed', value: `${trial.result.observedBps / 100} ±${trial.uncertaintyBps / 100} points` },
+        { label: 'Lower bound', value: `${trial.result.lowerBps / 100}` }, { label: 'Proof threshold', value: `${trial.thresholdBps / 100}` },
+        ...(trial.result.accepted ? [{ label: 'Proof available', value: `Week ${trial.availableWeek}` }] : [])],
+      action: model ? { label: 'Inspect tested model', target: { kind: 'intent', intent: { kind: 'model', modelId: model.id } } } : null,
+    });
+  }
+  for (const run of Object.values(game.slices.models.studioModelExperiments)) {
+    if (run.companyId !== owner || run.status !== 'complete' || !run.result || !realWeek(run.completedWeek)) continue;
+    const model = own(game.slices.models.versions, run.outputModelId), week = run.completedWeek;
+    add({ key: resultKey('training', run.id, week, run.outputModelId), kind: 'training', week, sourceId: run.id,
+      title: run.terms.kind === 'merge' ? 'Model merge complete' : 'Model edit complete', summary: run.name,
+      details: [{ label: 'Inputs', value: run.terms.inputs.map(input => own(game.slices.models.versions, input.modelId)?.name ?? 'Unavailable').join(' and ') },
+        { label: run.terms.kind === 'merge' ? 'Interference' : 'Skill cost', value: `${run.result.sideEffectBps / 100} points` },
+        { label: 'Work performed', value: `${units(run.completedWork)} CUw` }],
+      action: model ? { label: 'Inspect new model', target: { kind: 'intent', intent: { kind: 'model', modelId: model.id } } } : null,
     });
   }
   for (const project of Object.values(game.slices.research.projects)) {
