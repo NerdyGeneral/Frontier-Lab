@@ -369,7 +369,9 @@ export function getTrainingRunProgress(state: Readonly<GameState>, runId: string
   const stage = run.status === 'complete' ? 'complete' : preparation.completed < preparation.required ? 'design' : teacherLeft > 0 ? 'teacher' : 'training';
   const overhead = (run.plan?.checkpointOverheadRequired ?? 0) - (run.checkpointOverheadCompleted ?? 0);
   const remaining = Math.max(0, run.requiredWork - run.completedWork) + Math.max(0, overhead);
-  const pace = stage === 'training' && run.status === 'running' ? run.lastProgress : 0;
+  const lastWeekWasTeacher = !!run.plan?.modelDesign && !!run.plan.teacher && state.slices.compute.fleets[run.companyId]?.lastGrants
+    .some(grant => grant.requestId === 'teacher-work:' + run.id && grant.grantedWork > 0);
+  const pace = stage === 'training' && run.status === 'running' && !lastWeekWasTeacher ? run.lastProgress : 0;
   const weeksLeft = stage === 'complete' ? 0 : pace > 0 ? Math.ceil(remaining / pace) : null;
   const checkpoints = (run.plan?.checkpoints ?? [{ atBps: 5000, overheadWork: 0 }, { atBps: 10000, overheadWork: 0 }]).map(point => ({ atBps: point.atBps, work: point.atBps === 10000 ? run.requiredWork : mulDiv(run.requiredWork, point.atBps, 10000, 'ceil') }));
   const next = checkpoints.find(point => point.work > run.completedWork) ?? null;

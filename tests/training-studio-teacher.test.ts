@@ -10,6 +10,7 @@ import { mulDiv } from '../src/core/math';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { trainingRunProgress } from '../src/core/selectors';
 import { buildTrainingPlan, getTrainingPreview } from '../src/modules/lab-planner';
+import { getTrainingRunProgress } from '../src/modules/training-insights';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { modelWorkBps } from '../src/modules/model-runtime';
 import { studioCompressionTeacher, studioTeacherOptions, teacherStartWork, teacherWorkPending } from '../src/modules/studio-teacher';
@@ -101,6 +102,10 @@ test('compression reuses the guided target and pays metered teacher serving only
   assert.equal(run().completedWork, boundary);
   assert.ok(run().teacherPhysicalWork! > 0);
   assert.ok(scenario.fleet.lastGrants.some(grant => grant.requestId === 'teacher-work:' + runId && grant.grantedWork > 0));
+  const progress = getTrainingRunProgress(scenario.state, runId)!;
+  assert.equal(progress.stage, 'training');
+  assert.equal(progress.lastWeekWork, 0, 'serving work does not count toward the development pace');
+  assert.equal(progress.weeksLeft, null);
   scenario.until(() => run().status === 'complete', 20, 'student version');
   const final = scenario.state.slices.models.versions[run().outputModelId];
   const checkpoint = scenario.state.slices.models.versions['checkpoint-' + runId + '-8000'];
