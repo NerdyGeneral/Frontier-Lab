@@ -96,7 +96,7 @@ export const CAUTION_RULES = {
 
 export const DEFAULT_STUDIO_CURRICULUM: StudioCurriculumSpec = { version: 1, schedule: 'even', stages: [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0, teacherModelId: null }] };
 export const DEFAULT_STUDIO_CHARACTER: StudioCharacterSpec = { version: 2, cautionBps: 0, charter: null };
-export const DEFAULT_STUDIO_RUN: StudioRunSpec = { version: 1, checkpoints: 'midpoint', profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false };
+export const DEFAULT_STUDIO_RUN: StudioRunSpec = { version: 1, checkpoints: 'midpoint', profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false, overTraining: false };
 /** Stage-end checkpoints need staged training; every 10% needs checkpoint automation. */
 export const CHECKPOINT_SCHEDULE_RESEARCH: Readonly<Record<StudioRunSpec['checkpoints'], string | null>> = { midpoint: null, 'stage-ends': 'T1', 'every-10': 'R3' };
 /** The caution each response style had before the studio: the value older saves are filled with. */

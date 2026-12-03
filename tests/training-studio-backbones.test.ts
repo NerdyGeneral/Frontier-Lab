@@ -105,7 +105,7 @@ test('backbones have their rules: attention, heads, experts and the share each a
     { ...recurrent, system: { version: 1, kind: 'experts', experts: 4, activeExperts: 1, routing: 'learned', specialization: 'coding' } },
     { ...design(), architecture: { ...design().architecture, attentionShareBps: 5000 } },
     ...[0, 500, 9500, 10000, 2750].map(share => ({ ...design(), architecture: { ...design().architecture, backbone: 'hybrid' as const, attentionShareBps: share } })),
-    { ...design(), architecture: { ...design().architecture, backbone: 'neuro-symbolic' as 'hybrid' } },
+    { ...design(), architecture: { ...design().architecture, backbone: 'unknown' as 'hybrid' } },
   ];
   for (const spec of bad) assert.ok(modelDesignShapeRejection(spec), JSON.stringify(spec.architecture) + JSON.stringify(spec.system ?? null));
   const hybridExperts = { ...design(), architecture: { ...design().architecture, backbone: 'hybrid' as const, attentionShareBps: 2500 }, system: { version: 1 as const, kind: 'experts' as const, experts: 4 as const, activeExperts: 1 as const, routing: 'learned' as const, specialization: 'coding' as const } };
@@ -113,7 +113,7 @@ test('backbones have their rules: attention, heads, experts and the share each a
   // Switching backbone resets what the new one cannot use.
   const wide = withBackbone({ ...design({ customization: { version: 1, attention: 'grouped-query', contextWindow: 'standard', precision: 'full', objective: 'generalist', behavior: 'balanced' } }), architecture: { ...design().architecture, heads: 32 } }, 'recurrent');
   assert.deepEqual([wide.architecture.heads, wide.architecture.attentionShareBps, wide.customization!.attention], [16, 0, 'standard']);
-  // An experimental entry would be listed with its research; none can be built in this stage.
+  assert.equal(BACKBONES.find(item => item.id === 'neuro-symbolic')?.researchId, 'T5');
   assert.ok(BACKBONES.every(item => typeof item.experimental === 'boolean' && item.identity.goodFor && item.identity.costs && item.identity.cannot && item.identity.onlyIt && item.identity.suits));
 });
 

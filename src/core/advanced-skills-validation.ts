@@ -2,7 +2,9 @@ import type { AdvancedScores } from '../contracts/advanced-skills';
 import type { GameState, ModelVersion } from '../contracts/types';
 import { ADVANCED_DATA_CATALOG, ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
 import { advancedScores, emptyAdvancedScores } from '../modules/advanced-skills';
+import { studioOverTrainingJump } from '../modules/studio-experimental-design';
 import { packetSources } from '../modules/lab-planner';
+import { studioModelExperimentForOutput } from '../modules/studio-model-lineage';
 import { canonicalEqual } from './canonical';
 import { checkedInteger } from './math';
 
@@ -23,6 +25,7 @@ function scores(value: unknown, label: string, bounded = true): asserts value is
  * variant or a run without advanced training, or the bounds of its run's frozen receipt. */
 function assertModelAdvancedSkills(state: GameState, model: ModelVersion): void {
   const own = model.advancedCapabilities;
+  if (studioModelExperimentForOutput(state, model.id)?.status === 'complete') return;
   if (model.runtimeVariant) { check(same(own ?? null, state.slices.models.versions[model.runtimeVariant.sourceModelId]?.advancedCapabilities ?? null), 'A deployment variant changed its source advanced skills.'); return; }
   const run = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
   if (!run) { check(own === undefined, 'An untrained model acquired advanced skills without paid training.'); return; }
@@ -34,7 +37,11 @@ function assertModelAdvancedSkills(state: GameState, model: ModelVersion): void 
   }
   // The scores are what the run produced; they only have to stay within the receipt's reach.
   check(own !== undefined, 'Advanced training produced no advanced skills.');
-  for (const domain of ADVANCED_DOMAINS) check(own![domain] <= Math.max(receipt.ceilings[domain], receipt.anchors[domain]), 'Model advanced skills exceed their frozen ceiling.');
+  const finalWork = model.id === run.outputModelId ? run.requiredWork : 0;
+  for (const domain of ADVANCED_DOMAINS) {
+    const ceiling = Math.min(10000, receipt.ceilings[domain] + studioOverTrainingJump(run.plan?.modelDesign?.studio, domain, finalWork));
+    check(own![domain] <= Math.max(ceiling, receipt.anchors[domain]), 'Model advanced skills exceed their frozen ceiling.');
+  }
 }
 
 /** Validate earned advanced skills without changing any historical four-domain result. */

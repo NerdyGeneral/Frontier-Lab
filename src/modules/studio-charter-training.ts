@@ -8,15 +8,17 @@ import type { ModelPolicy } from '../contracts/wave11-policy';
 import { mulDiv } from '../core/math';
 import { charterAtProgress, characterProfileForModel, inheritStudioCharter, studioCharterBehaviorBps, studioCharterEffects } from './studio-character';
 import { stageFraction, studioModelDesignAt } from './studio-curriculum';
+import { studioOverTrainingDesignAt } from './studio-experimental-design';
 
-export function buildStudioCharterTerms(parent: StudioReceipt | undefined, charter: CharterReceipt | null, baseServingWorkBps: number): StudioCharterTerms | null {
-  const before = parent?.charter ?? null;
+export function buildStudioCharterTerms(parent: StudioReceipt | undefined, charter: CharterReceipt | null, baseServingWorkBps: number,
+  transferredCharter: CharterReceipt | null = null): StudioCharterTerms | null {
+  const before = parent?.charter ?? transferredCharter;
   if (!before && !charter) return null;
   return {
     before,
-    beforeBehaviorBps: parent?.charterTerms?.afterBehaviorBps ?? studioCharterBehaviorBps(null),
+    beforeBehaviorBps: parent?.charterTerms?.afterBehaviorBps ?? studioCharterBehaviorBps(transferredCharter),
     afterBehaviorBps: studioCharterBehaviorBps(charter),
-    beforeServingBps: parent?.charterTerms?.afterServingBps ?? 10000,
+    beforeServingBps: parent?.charterTerms?.afterServingBps ?? studioCharterEffects(transferredCharter).runtimeServingBps,
     afterServingBps: studioCharterEffects(charter).runtimeServingBps,
     baseServingWorkBps,
   };
@@ -41,10 +43,27 @@ function behaviorAt(terms: StudioCharterTerms, fraction: number): StudioBehavior
   };
 }
 
+export function studioFoundationBehavior(studio: StudioReceipt, behavior: ModelBehavior): ModelBehavior {
+  const entering = studio.transfer && studio.charterTerms?.beforeBehaviorBps;
+  return entering ? {
+    confidentErrorBps: Math.min(10000, mulDiv(behavior.confidentErrorBps, entering.confidentErrorBps, 10000, 'nearest')),
+    falseRefusalBps: Math.min(10000, mulDiv(behavior.falseRefusalBps, entering.falseRefusalBps, 10000, 'nearest')),
+  } : behavior;
+}
+
 export function studioCharterTrainingOutcome(studio: StudioReceipt | undefined, behavior: ModelBehavior, policy: ModelPolicy | undefined, work: number):
   { behavior: ModelBehavior; policy: ModelPolicy | undefined } {
   const terms = studio?.charterTerms;
   if (!studio || !terms) return { behavior, policy };
+  if (studio.transfer && terms.before) {
+    const initialUnsafe = policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS;
+    const carriedUnsafe = Math.min(10000, mulDiv(initialUnsafe, terms.beforeBehaviorBps.unsafeComplianceBps, 10000, 'nearest'));
+    if (carriedUnsafe !== initialUnsafe) policy = {
+      protocol: policy?.protocol ?? POLICY_PROTOCOL,
+      baselineUnsafeComplianceBps: policy?.baselineUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS,
+      currentUnsafeComplianceBps: carriedUnsafe,
+    };
+  }
   return charterOutcome(terms, behavior, policy, charterProgress(studio, work));
 }
 
@@ -98,6 +117,7 @@ export function charterServingWorkBps(baseServingWorkBps: number, multiplierBps:
 
 /** A checkpoint retains the frozen charter effects actually earned by its own work boundary. */
 export function studioTrainedDesignAt(design: ModelDesignReceipt, work: number): ModelDesignReceipt {
+  design = studioOverTrainingDesignAt(design, work);
   const terms = design.studio.charterTerms;
   if (!terms) return studioModelDesignAt(design, work);
   if (work >= design.studio.stages.at(-1)!.endWork) return design;
@@ -105,7 +125,7 @@ export function studioTrainedDesignAt(design: ModelDesignReceipt, work: number):
   const fraction = charterProgress(design.studio, work);
   const serving = blend(terms.beforeServingBps, terms.afterServingBps, fraction);
   const charter = !fraction ? terms.before : fraction === 10000 ? design.studio.charter
-    : design.studio.charter && !design.studio.stages.some(stage => stage.kind === 'align') && terms.before
+    : design.studio.charter && (design.studio.transfer || !design.studio.stages.some(stage => stage.kind === 'align')) && terms.before
       ? { ...design.studio.charter, strengthBps: blend(terms.before.strengthBps, design.studio.charter.strengthBps, fraction) }
       : design.studio.charter ? charterAtProgress(design.studio.charter, fraction) : terms.before && charterAtProgress(terms.before, 10000 - fraction);
   return {

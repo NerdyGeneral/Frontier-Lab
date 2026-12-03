@@ -20,7 +20,7 @@ export function stageName(kind: StudioStageSpec['kind'], mode: ModelDesignSpec['
 }
 const zeroDomains = (): Record<DesignDomain, number> => Object.fromEntries(DOMAINS.map(domain => [domain, 0])) as Record<DesignDomain, number>;
 
-const RUN_KEYS = 'branch,checkpoints,priority,profile,version,workspace';
+const RUN_KEYS = 'branch,checkpoints,overTraining,priority,profile,version,workspace';
 /** Shape of the run choices (Run layer). */
 export function studioRunProblem(run: unknown, mode: ModelDesignSpec['mode']): string | undefined {
   const r = run as StudioRunSpec;
@@ -30,6 +30,7 @@ export function studioRunProblem(run: unknown, mode: ModelDesignSpec['mode']): s
   if (!RUN_WORKSPACES.some(item => item.id === r.workspace)) return 'Choose a standard, recompute or large-batch training workspace.';
   if (!RUN_PRIORITIES.some(item => item.id === r.priority)) return 'Choose normal or rush priority.';
   if (typeof r.branch !== 'boolean') return 'Choose whether this run branches from a saved checkpoint.';
+  if (typeof r.overTraining !== 'boolean') return 'Choose whether to train beyond the planned schedule.';
   if (r.branch && mode !== 'adaptation') return 'Only an improvement of a saved checkpoint can be a branch.';
 }
 /** Shape of a stage plan and its run choices, against the design's data mix and mode. */

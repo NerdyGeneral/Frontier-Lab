@@ -145,7 +145,7 @@ test('layers, heads and context steps are real tradeoffs with the neutral row in
   const contexts = [8, 16, 32, 64, 128, 256, 512].map(contextK => withContextK(design(), contextK));
   for (const spec of contexts) assert.equal(modelDesignShapeRejection(spec), undefined);
   assert.deepEqual(contexts.map(spec => spec.customization?.contextWindow ?? 'standard'), ['standard', 'standard', 'standard', 'extended', 'extended', 'ultra', 'ultra']);
-  const effects = contexts.map(getStudioEffects);
+  const effects = contexts.map(spec => getStudioEffects(spec));
   for (let index = 1; index < effects.length; index++) assert.ok(effects[index].skillBps.longContext > effects[index - 1].skillBps.longContext && effects[index].computeIntensityBps > effects[index - 1].computeIntensityBps);
   for (const bad of [{ layers: 20 }, { heads: 10 }, { contextK: 48 }, { contextK: 1024 }, { backbone: 'state-space' }])
     assert.ok(modelDesignShapeRejection({ ...design(), architecture: { ...design().architecture, ...bad } as ModelDesignSpec['architecture'] }), JSON.stringify(bad));

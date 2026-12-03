@@ -13,6 +13,8 @@ import { DOMAINS, ordinaryTrainingIdentity, packetSources } from '../modules/lab
 import { replayAdmissionIdentity } from '../modules/replay-curriculum';
 import { curriculumAdmissionIdentity } from '../modules/training-curriculum';
 import { isCoreSkill } from '../modules/studio-teacher';
+import { isStudioExperimentId } from '../modules/experimental-models';
+import { studioOverTrainingJump } from '../modules/studio-experimental-design';
 
 /* A training plan is the record of what was admitted: the work, targets, ceilings, evidence and
  * fee fixed when the run started. These checks never rebuild a plan from today's recipe, profile,
@@ -87,6 +89,42 @@ export function assertTrainingPlanBounds(run: TrainingRun, plan: TrainingPlan): 
 
 const STUDIO_EFFECT_KEYS = ['computeIntensityBps', 'residentMemoryBps', 'workspaceMemoryBps', 'hardwareServingBps', 'runtimeServingBps', 'evidenceBps', 'setupFeeBps', 'latencyBps'] as const;
 const STUDIO_DOMAINS = [...DOMAINS, 'reasoning', 'longContext', 'multimodal'] as const;
+
+function assertStudioExperimentalBounds(studio: StudioReceipt): void {
+  const { experimental, transfer, overTraining, retrievalNative } = studio;
+  check(Array.isArray(experimental) && new Set(experimental.map(use => use?.researchId)).size === experimental.length,
+    'Experimental training choices must be distinct.');
+  for (const use of experimental) {
+    record(use, 'Experimental training choice');
+    check(isStudioExperimentId(use.researchId) && STUDIO_DOMAINS.includes(use.metric) && typeof use.proven === 'boolean',
+      'Experimental training choice has an unknown technology, skill or proof.');
+    count(use.scaleBps, 'Experimental effect');
+    check(use.scaleBps > 0 && use.scaleBps <= 20000, 'Experimental effect is outside its bounds.');
+    bps(use.thresholdBps, 'Experimental success threshold');
+  }
+  if (transfer !== null) {
+    record(transfer, 'Training transfer');
+    identifier(transfer.sourceModelId, 'Training transfer source'); identifier(transfer.sourceFingerprint, 'Training transfer source fingerprint');
+    bps(transfer.anchorShareBps, 'Training transfer skill share'); bps(transfer.charterShareBps, 'Training transfer charter share');
+    for (const multiplier of [transfer.workBps, transfer.feeBps]) check(Number.isSafeInteger(multiplier) && multiplier >= 10000 && multiplier <= 20000,
+      'Training transfer surcharge is outside its bounds.');
+  }
+  if (overTraining !== null) {
+    record(overTraining, 'Extra training');
+    check(STUDIO_DOMAINS.includes(overTraining.skill), 'Extra training chose an unknown skill.');
+    bps(overTraining.extraWorkBps, 'Extra training work'); bps(overTraining.jumpChanceBps, 'Extra training chance'); bps(overTraining.jumpBps, 'Extra training gain');
+    check(overTraining.extraWorkBps > 0 && overTraining.jumpChanceBps > 0 && overTraining.jumpBps > 0
+      && (overTraining.resultBps === null || overTraining.resultBps === 0 || overTraining.resultBps === overTraining.jumpBps), 'Extra training result is outside its bounds.');
+  }
+  if (retrievalNative !== null) {
+    record(retrievalNative, 'Native retrieval');
+    for (const value of [retrievalNative.documentCapacityBps, retrievalNative.confidentErrorBps, retrievalNative.storeMemoryMU, retrievalNative.upkeepStaff]) {
+      count(value, 'Native retrieval requirement'); check(value > 0, 'Native retrieval has no saved requirement.');
+    }
+    check(retrievalNative.documentCapacityBps <= 20000 && retrievalNative.confidentErrorBps <= 10000, 'Native retrieval effects are outside their bounds.');
+  }
+}
+
 /** Bound frozen character fields without recalculating past scores or research benefits. */
 export function assertStudioCharacterBounds(studio: StudioReceipt): void {
   const profile = studio.characterForecast;
@@ -145,6 +183,7 @@ export function assertStudioReceiptBounds(run: TrainingRun, studio: StudioReceip
   }
   check(architecture.contextK === null || (Number.isSafeInteger(architecture.contextK) && architecture.contextK > 0 && architecture.contextK <= 1_000_000), 'Training studio context window is invalid.');
   check(studio.effectiveBudgetCUw > 0, 'Effective training budget must be positive.');
+  assertStudioExperimentalBounds(studio);
   assertStudioCharacterBounds(studio);
   if (studio.compression !== null) {
     const terms = studio.compression;
@@ -250,7 +289,8 @@ export function assertTrainedModelBounds(model: ModelVersion, run: TrainingRun, 
   assertScores(model.capabilityBps, 'Model capability'); bps(model.reliabilityBps, 'Model reliability');
   if (model.behavior) assertBehavior(model.behavior, 'Model behavior');
   for (const domain of DOMAINS) {
-    const reachable = Math.max(plan.ceilings[domain], run.anchorScores[domain], plan.parentScores?.capabilityBps[domain] ?? 0,
+    const ceiling = Math.min(10000, plan.ceilings[domain] + studioOverTrainingJump(plan.modelDesign?.studio, domain, work));
+    const reachable = Math.max(ceiling, run.anchorScores[domain], plan.parentScores?.capabilityBps[domain] ?? 0,
       plan.replay?.domain === domain ? plan.replay.baselineScoreBps : 0,
       ...(plan.curriculum?.tracks ?? []).filter(track => track.domain === domain).map(track => track.baselineScoreBps));
     check(model.capabilityBps[domain] <= reachable, 'Model capability exceeds its frozen plan ceiling.');

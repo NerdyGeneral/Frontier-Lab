@@ -6,6 +6,7 @@ import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, mulDiv } from '../core/math';
 import { finiteOutcome } from './lab-math';
 import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, targetAt } from './studio-curriculum';
+import { studioOverTrainingJump } from './studio-experimental-design';
 import { teacherStartWork } from './training-teacher-work';
 
 export const emptyAdvancedScores = (): AdvancedScores => ({ reasoning: 0, longContext: 0, multimodal: 0 });
@@ -65,12 +66,15 @@ export function advancedTrainingOutcome(run: TrainingRun, work: number): Advance
   // A staged custom run earns advanced skills like core skills (see expectedTrainingOutcome).
   const design = run.plan?.modelDesign, studio = design?.studio, stages = studio && !isSingleStageReceipt(studio) ? studio.stages : undefined;
   const learned = stages ? learnedProgress(stages, work) : { work, total: run.requiredWork };
-  for (const domain of ADVANCED_DOMAINS) scores[domain] = finiteOutcome({
-    anchorBps: receipt.anchors[domain], targetBps: stages ? targetAt(receipt.targets[domain], stages, domain, work) : receipt.targets[domain], ceilingBps: receipt.ceilings[domain],
-    completedWork: learned.work, requiredWork: learned.total, schedule: design?.spec.curriculum.schedule,
-    relevantEvidence: receipt.corpus.relevantUnits[domain], requiredEvidence: stages ? mulDiv(receipt.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : receipt.requiredEvidence,
-    qualityBps: receipt.corpus.qualityBps[domain],
-  });
+  for (const domain of ADVANCED_DOMAINS) {
+    const jump = studioOverTrainingJump(studio, domain, work), target = Math.min(10000, receipt.targets[domain] + jump);
+    scores[domain] = finiteOutcome({
+      anchorBps: receipt.anchors[domain], targetBps: stages ? targetAt(target, stages, domain, work) : target, ceilingBps: Math.min(10000, receipt.ceilings[domain] + jump),
+      completedWork: learned.work, requiredWork: learned.total, schedule: design?.spec.curriculum.schedule,
+      relevantEvidence: receipt.corpus.relevantUnits[domain], requiredEvidence: stages ? mulDiv(receipt.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : receipt.requiredEvidence,
+      qualityBps: receipt.corpus.qualityBps[domain],
+    });
+  }
   const taught = ADVANCED_DOMAINS.find(domain => domain === run.plan?.teacher?.domain);
   if (!receipt.foundation && taught && design?.spec.dataMix[taught] === 0) {
     const parent = receipt.anchors[taught];

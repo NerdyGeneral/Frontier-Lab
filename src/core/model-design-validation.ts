@@ -5,8 +5,12 @@ import type { TrainingPlan } from '../contracts/wave2-lab';
 import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
 import { modelDesignShapeRejection } from '../modules/model-design';
 import { assertStudioTeacher } from './studio-teacher-validation';
-import { ordinaryCharterDesignAt, studioTrainedDesignAt } from '../modules/studio-charter-training';
+import { studioModelExperimentForOutput } from '../modules/studio-model-lineage';
+import { ordinaryCharterDesignAt, studioFoundationBehavior, studioTrainedDesignAt } from '../modules/studio-charter-training';
 import { withBackboneConfidentErrors } from '../modules/studio-architecture';
+import { inheritStudioCharter } from '../modules/studio-character';
+import { studioFoundationAnchor } from '../modules/studio-experimental-design';
+import { topWeightedSkill } from '../modules/studio-curriculum';
 import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
 import { canonicalEqual } from './canonical';
@@ -49,7 +53,7 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
   const root = rootModel(state, base);
   // A new foundation starts from the untrained behavior with its saved backbone's confident errors.
   check(same(plan!.behaviorAnchor, root.behavior ?? BASE_BEHAVIOR) && same(plan!.behaviorTarget, foundation
-    ? withBackboneConfidentErrors(BASE_BEHAVIOR, plan!.modelDesign!.studio.architecture.confidentErrorBps) : base.behavior ?? BASE_BEHAVIOR),
+    ? studioFoundationBehavior(plan!.modelDesign!.studio, withBackboneConfidentErrors(BASE_BEHAVIOR, plan!.modelDesign!.studio.architecture.confidentErrorBps)) : base.behavior ?? BASE_BEHAVIOR),
     'Custom training changed its behavior anchor.');
   if (!foundation) {
     check(same(plan!.foundationAnchor, base.foundationAnchor ?? root.capabilityBps), 'Custom training compounded a previous gain into its saved anchor.');
@@ -87,7 +91,7 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
     if (!model) continue;
     const expected = studioTrainedDesignAt(plan!.modelDesign!, work);
     if (model.modelDesign) assertStudioCharacterBounds(model.modelDesign.studio);
-    const saved = point.atBps < 10000 && expected.studio.characterForecast && model.modelDesign ? {
+    const saved = (point.atBps < 10000 || !!expected.studio.overTraining?.resultBps) && expected.studio.characterForecast && model.modelDesign ? {
       ...model.modelDesign, studio: { ...model.modelDesign.studio, characterForecast: expected.studio.characterForecast, characterRangeBps: expected.studio.characterRangeBps },
     } : model.modelDesign;
     check(work <= run.completedWork && same(saved, expected), 'Custom checkpoint changed its engineering design or earned work.');
@@ -99,9 +103,31 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
  * the design's stages, the checkpoints follow its schedule, and the plan's targets are the stage
  * changes added to a score within 0-100. Checked against the saved design only. */
 function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignSpec, plan: TrainingPlan): void {
-  const studio = plan.modelDesign!.studio, { stages, charter, charterTerms, characterForecast } = studio, runReceipt = studio.run;
+  const studio = plan.modelDesign!.studio, { stages, charter, charterTerms, characterForecast, transfer, overTraining } = studio, runReceipt = studio.run;
   const priorStudio = spec.mode === 'adaptation' ? state.slices.models.versions[run.baseModelId]?.modelDesign?.studio : undefined;
-  const priorCharter = priorStudio?.charter ?? null;
+  const source = transfer ? state.slices.models.versions[transfer.sourceModelId] : undefined;
+  const sourceCharter = source?.modelDesign?.studio.charter;
+  const transferredCharter = transfer && sourceCharter ? inheritStudioCharter(sourceCharter, transfer.charterShareBps) : null;
+  const priorCharter = priorStudio?.charter ?? transferredCharter;
+  check(!!transfer === !!spec.architecture.transferFromModelId && !!studio.retrievalNative === spec.architecture.retrievalNative && !!overTraining === spec.run.overTraining,
+    'Custom training changed its experimental design choices.');
+  if (transfer) {
+    check(spec.mode === 'foundation' && plan.foundationRights === undefined && transfer.sourceModelId === spec.architecture.transferFromModelId
+      && source?.companyId === run.companyId && !source.runtimeVariant && source.identityFingerprint === transfer.sourceFingerprint
+      && (source.modelDesign?.spec.architecture.backbone ?? 'transformer') !== spec.architecture.backbone, 'Custom training changed its transfer source.');
+    check(same(plan.foundationAnchor, studioFoundationAnchor(transfer, source)), 'Transferred foundation skills disagree with the saved transfer.');
+  }
+  if (overTraining) check(overTraining.skill === topWeightedSkill(spec.dataMix)
+    && (run.status === 'complete' ? overTraining.resultBps === 0 || overTraining.resultBps === overTraining.jumpBps : overTraining.resultBps === null),
+  'Extra training changed its saved top skill or resolved before completion.');
+  const inheritedUses = priorStudio?.experimental ?? source?.modelDesign?.studio.experimental ?? [];
+  const expectedUses = new Set(inheritedUses.map(use => use.researchId));
+  if (spec.architecture.backbone === 'neuro-symbolic') expectedUses.add('T5');
+  if (spec.architecture.retrievalNative) expectedUses.add('T16');
+  check(studio.experimental.length === expectedUses.size && studio.experimental.every(use => expectedUses.has(use.researchId)),
+    'Custom training lost its experimental design dependencies.');
+  if (spec.architecture.backbone === 'neuro-symbolic') check(spec.dataMix.tools > 0 && plan.corpus.relevantUnits.tools > 0,
+    'Neuro-symbolic training was admitted without prepared tools evidence.');
   const align = stages.some(stage => stage.kind === 'align');
   check((spec.character.version === 2) === !!characterForecast, 'Custom training forecast differs from its saved character design version.');
   if (spec.character.version === 1) check(charter === null && charterTerms === null, 'Legacy custom training invented a charter.');
@@ -109,7 +135,7 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
     check(same(charterTerms?.before ?? null, priorCharter), 'Custom training changed the charter it started with.');
     if (charterTerms) {
       const neutralBehavior = { confidentErrorBps: 10000, falseRefusalBps: 10000, unsafeComplianceBps: 10000 };
-      check(same(charterTerms.beforeBehaviorBps, priorStudio?.charterTerms?.afterBehaviorBps ?? neutralBehavior)
+      if (!transferredCharter) check(same(charterTerms.beforeBehaviorBps, priorStudio?.charterTerms?.afterBehaviorBps ?? neutralBehavior)
         && charterTerms.beforeServingBps === (priorStudio?.charterTerms?.afterServingBps ?? 10000),
       'Custom training changed its starting charter effects.');
       if (!charter) check(same(charterTerms.afterBehaviorBps, neutralBehavior) && charterTerms.afterServingBps === 10000,
@@ -118,6 +144,9 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
     if (spec.character.charter) check(align && charter && same(charter.weights, spec.character.charter)
       && charter.evidence.behaviorUnits === plan.corpus.behaviorUnits && charter.evidence.behaviorQualityBps === plan.corpus.behaviorQualityBps,
     'Custom training changed the charter it trained or its reviewed evidence.');
+    else if (transferredCharter) check(same(charter, transferredCharter) && charterTerms
+      && same(charterTerms.beforeBehaviorBps, charterTerms.afterBehaviorBps) && charterTerms.beforeServingBps === charterTerms.afterServingBps,
+    'Transferred charter differs from its frozen source and share.');
     else if (priorCharter && !align) check(charter && same(charter.weights, priorCharter.weights)
       && same(charter.evidence, priorCharter.evidence) && charter.strengthBps <= priorCharter.strengthBps, 'Custom training changed the charter it inherited.');
     else check(charter === null, 'Custom training invented a charter without choosing one.');
@@ -168,7 +197,10 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
   check(architecture.contextK === null || architecture.contextK === spec.architecture.contextK, 'Custom training context window differs from its saved design.');
   // Run layer: the work is the budget times the saved profile and workspace multipliers; a balanced
   // profile has no target bonus or variance; a rushed run is still granted after serving and deployments.
-  check(run.requiredWork === mulDiv(mulDiv(spec.computeBudgetCUw, runReceipt.profileWorkBps, 10000, 'ceil'), runReceipt.workspaceWorkBps, 10000, 'ceil'),
+  let requiredWork = mulDiv(mulDiv(spec.computeBudgetCUw, runReceipt.profileWorkBps, 10000, 'ceil'), runReceipt.workspaceWorkBps, 10000, 'ceil');
+  if (transfer) requiredWork = mulDiv(requiredWork, transfer.workBps, 10000, 'ceil');
+  if (overTraining) requiredWork = mulDiv(requiredWork, 10000 + overTraining.extraWorkBps, 10000, 'ceil');
+  check(run.requiredWork === requiredWork,
     'Custom training work differs from its budget and saved run choices.');
   if (spec.run.profile === 'balanced') check(runReceipt.profileWorkBps === 10000 && runReceipt.targetBonusBps === 0 && (efficient || plan.varianceBps === 0), 'A balanced custom run gained a profile change.');
   if (spec.run.workspace === 'standard') check(runReceipt.workspaceWorkBps === 10000 && runReceipt.workspaceMemoryBps === 10000, 'A standard workspace changed work or memory.');
@@ -192,6 +224,7 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
 }
 export function assertModelDesignInheritance(state: GameState): void {
   for (const model of Object.values(state.slices.models.versions)) {
+    if (studioModelExperimentForOutput(state, model.id)?.status === 'complete') continue;
     if (model.family === 'edge' || model.family === 'frontier') check(model.modelDesign && (model.trainingRunId || model.runtimeVariant), 'Edge and frontier models require a paid researched design.');
     const parent = model.runtimeVariant ? state.slices.models.versions[model.runtimeVariant.sourceModelId] : model.parentModelId ? state.slices.models.versions[model.parentModelId] : undefined;
     const run = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;

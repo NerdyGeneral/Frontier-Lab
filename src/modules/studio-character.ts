@@ -22,6 +22,7 @@ type CharacterStage = Pick<StudioStageReceipt, 'kind' | 'kBps' | 'startWork' | '
 export interface CharacterForecastOptions {
   charter?: CharterReceipt | null;
   backbone?: StudioBackbone;
+  backboneScaleBps?: number;
   stages?: readonly CharacterStage[];
   /** The earned part of a staged run. Omit for a completed model. */
   completedWork?: number;
@@ -113,10 +114,12 @@ function profileInputs(model: CharacterModel, options: CharacterForecastOptions)
     strengthBps: options.completedWork === undefined ? stage.kBps : mulDiv(stage.kBps, stageFraction(stage, options.completedWork), BPS),
   })) ?? [];
   const backbone = options.backbone ? BACKBONE_CHARACTER_DELTAS[options.backbone] : undefined;
+  const backboneScale = options.backbone === 'neuro-symbolic' ? options.backboneScaleBps ?? BPS : BPS;
   const delta = (key: CharacterDelta): number => {
     const coefficients = charterCoefficients[key];
     const effects = stageStrengths.reduce((sum, stage) => sum + Math.trunc((STAGE_CHARACTER_DELTAS[stage.kind][key] ?? 0) * stage.strengthBps / BPS), 0);
-    return effects + (backbone?.[key] ?? 0) + (coefficients ? charterDelta(options.charter ?? null, coefficients) : 0);
+    const architecture = Math.trunc((backbone?.[key] ?? 0) * backboneScale / BPS);
+    return effects + architecture + (coefficients ? charterDelta(options.charter ?? null, coefficients) : 0);
   };
 
   const instruction = PROFILE_TERMS.instruction;
@@ -141,7 +144,8 @@ function profileInputs(model: CharacterModel, options: CharacterForecastOptions)
 /** Freeze these terms before running an audit. The report uses them with the measured five. */
 export function characterAuditTerms(model: CharacterModel, options?: CharacterForecastOptions): CharacterAuditTerms {
   const design = model.modelDesign;
-  const saved = design?.studio.characterForecast ? { charter: design.studio.charter, backbone: design.spec.architecture.backbone, stages: design.studio.stages } : {};
+  const saved = design?.studio.characterForecast ? { charter: design.studio.charter, backbone: design.spec.architecture.backbone, stages: design.studio.stages,
+    backboneScaleBps: design.studio.experimental.find(use => use.researchId === 'T5')?.scaleBps } : {};
   return profileInputs(model, { ...saved, ...options }).terms;
 }
 

@@ -3,6 +3,8 @@ import { RESOURCE_SCALE as U, type GameState, type TrainingRun } from '../../src
 import type { ModelDesignSpec } from '../../src/contracts/model-design';
 import type { StudioStageSpec } from '../../src/contracts/training-studio';
 import { STUDIO_TEMPLATES } from '../../src/content/training-studio-templates';
+import { DEFAULT_STUDIO_ARCHITECTURE } from '../../src/content/training-studio-architecture';
+import { DEFAULT_STUDIO_RUN } from '../../src/content/training-studio-curriculum';
 import { createInitialState } from '../../src/core/engine';
 import { getAISystemForecastModel, getModelDesignForecast } from '../../src/modules/model-design';
 import { buildTrainingPlan, expectedTrainingOutcome } from '../../src/modules/lab-planner';
@@ -14,7 +16,7 @@ import { getAISystemMetrics } from '../../src/modules/ai-systems';
  * cases at 90%. Builds that need a later stage (charter, reinforce, compress, schedules,
  * neuro-symbolic) are built without it; section 17.3 lists what that changes. */
 
-const run = (checkpoints: ModelDesignSpec['run']['checkpoints']): ModelDesignSpec['run'] => ({ version: 1, checkpoints, profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false });
+const run = (checkpoints: ModelDesignSpec['run']['checkpoints']): ModelDesignSpec['run'] => ({ ...DEFAULT_STUDIO_RUN, checkpoints });
 const stage = (kind: StudioStageSpec['kind'], shareBps: number, focus: StudioStageSpec['focus'] = null, strengthBps = 0): StudioStageSpec => ({ kind, shareBps, focus, strengthBps, teacherModelId: null });
 const template = (id: string): ModelDesignSpec => {
   const design = structuredClone(STUDIO_TEMPLATES.find(item => item.id === id)!.design);
@@ -28,13 +30,13 @@ export const ARCHETYPES: Readonly<Record<ArchetypeId, ModelDesignSpec>> = {
   frontier: { name: 'frontier', mode: 'foundation', family: 'frontier', parameterMillions: 100000, sparsityBps: 0, computeBudgetCUw: 8000 * U,
     dataMix: { conversation: 20, documents: 20, coding: 15, tools: 15, reasoning: 15, longContext: 10, multimodal: 5 },
     customization: { version: 1, attention: 'grouped-query', contextWindow: 'ultra', precision: 'full', objective: 'generalist', behavior: 'balanced' },
-    architecture: { version: 1, backbone: 'transformer', attentionShareBps: 10000, layers: 48, heads: 64, contextK: 256 },
+    architecture: { ...DEFAULT_STUDIO_ARCHITECTURE, layers: 48, heads: 64, contextK: 256 },
     curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 8000), stage('align', 2000)] }, character: { version: 1, cautionBps: 0, charter: null }, run: run('stage-ends') },
   'hybrid-experts': { name: 'hybrid-experts', mode: 'foundation', family: 'large', parameterMillions: 48000, sparsityBps: 0, computeBudgetCUw: 2000 * U,
     dataMix: { conversation: 15, documents: 15, coding: 30, tools: 25, reasoning: 15, longContext: 0, multimodal: 0 },
     customization: { version: 1, attention: 'grouped-query', contextWindow: 'extended', precision: 'int8', objective: 'agentic', behavior: 'balanced' },
     system: { version: 1, kind: 'experts', experts: 8, activeExperts: 2, routing: 'learned', specialization: 'coding' },
-    architecture: { version: 1, backbone: 'hybrid', attentionShareBps: 2500, layers: 48, heads: 32, contextK: 128 },
+    architecture: { ...DEFAULT_STUDIO_ARCHITECTURE, backbone: 'hybrid', attentionShareBps: 2500, layers: 48, heads: 32, contextK: 128 },
     curriculum: { version: 1, schedule: 'even', stages: [stage('broad', 8000), stage('specialise', 2000, 'coding', 5000)] }, character: { version: 1, cautionBps: 0, charter: null }, run: run('stage-ends') },
 };
 

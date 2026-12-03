@@ -29,7 +29,7 @@ const forecast = (spec: ModelDesignSpec, state: GameState = createInitialState()
 
 test('defaults reproduce the design exactly: balanced, standard, normal, no branch', () => {
   const spec = design({ computeBudgetCUw: 37 * U });
-  assert.deepEqual(spec.run, { version: 1, checkpoints: 'midpoint', profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false });
+  assert.deepEqual(spec.run, { version: 1, checkpoints: 'midpoint', profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false, overTraining: false });
   const result = forecast(spec);
   assert.equal(result.workCUw, spec.computeBudgetCUw, 'the work is the budget');
   assert.deepEqual(result.studio.run, { profileWorkBps: 10000, targetBonusBps: 0, workspaceWorkBps: 10000, workspaceMemoryBps: 10000, requestPriority: 40, branch: null });

@@ -1,6 +1,7 @@
 import type { DesignDomain } from './model-design';
 import type { ModelCustomizationEffects } from './model-customization';
 import type { CharacterProfile, CharterReceipt, CharterWeights } from './studio-character';
+import type { StudioExperimentUse } from './studio-experiments';
 
 /* The training studio's part of a custom design (docs/MODEL_AND_AI_DESIGN.md section 3).
  * Stage 1 ("Stages and finishing") saves the fields below; later stages add to them. Every
@@ -9,7 +10,7 @@ import type { CharacterProfile, CharterReceipt, CharterWeights } from './studio-
 
 /** The architecture family, separate from the size class (decision 1). Stage 3 adds the
  * state-space, recurrent and hybrid backbones; every design saved before it is a transformer. */
-export type StudioBackbone = 'transformer' | 'state-space' | 'recurrent' | 'hybrid';
+export type StudioBackbone = 'transformer' | 'state-space' | 'recurrent' | 'hybrid' | 'neuro-symbolic';
 /** `broad` is "Broad training" in a new foundation and "Continued training" in an adaptation:
  * the same learning stage named by the design's mode. */
 export type StudioStageKind = 'broad' | 'specialise' | 'align' | 'red-team' | 'replay' | 'reinforce' | 'compress';
@@ -30,6 +31,8 @@ export interface StudioArchitectureSpec {
   heads: number;
   /** Context window in thousands of tokens. Its research tier is `customization.contextWindow`. */
   contextK: number;
+  retrievalNative: boolean;
+  transferFromModelId: string | null;
 }
 export interface StudioStageSpec {
   kind: StudioStageKind;
@@ -62,6 +65,7 @@ export interface StudioRunSpec {
   priority: StudioRunPriority;
   /** Continue a saved checkpoint of your own run at a discounted setup fee (an adaptation only). */
   branch: boolean;
+  overTraining: boolean;
 }
 
 /** The architecture effects actually applied: the customization rows with the exact context
@@ -144,6 +148,31 @@ export interface StudioCharterInheritance {
   terms: StudioCharterTerms;
 }
 
+export interface StudioTransferReceipt {
+  sourceModelId: string;
+  sourceFingerprint: string;
+  anchorShareBps: number;
+  charterShareBps: number;
+  workBps: number;
+  feeBps: number;
+}
+
+export interface StudioOverTrainingReceipt {
+  skill: DesignDomain;
+  extraWorkBps: number;
+  jumpChanceBps: number;
+  jumpBps: number;
+  /** The completion result, or null while the extra work is still in progress. */
+  resultBps: number | null;
+}
+
+export interface StudioRetrievalNativeReceipt {
+  documentCapacityBps: number;
+  confidentErrorBps: number;
+  storeMemoryMU: number;
+  upkeepStaff: number;
+}
+
 export interface StudioReceipt {
   version: 1;
   effects: StudioEffects;
@@ -163,4 +192,8 @@ export interface StudioReceipt {
   /** Design-only profile from the skill and behavior forecast. Older runs keep null. */
   characterForecast: CharacterProfile | null;
   characterRangeBps: number | null;
+  experimental: StudioExperimentUse[];
+  transfer: StudioTransferReceipt | null;
+  overTraining: StudioOverTrainingReceipt | null;
+  retrievalNative: StudioRetrievalNativeReceipt | null;
 }

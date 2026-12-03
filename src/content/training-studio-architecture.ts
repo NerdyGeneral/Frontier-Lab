@@ -62,7 +62,8 @@ export const CONTEXT_COST_KEYS = ['computeIntensityBps', 'workspaceMemoryBps', '
 export const LEGACY_CONTEXT_K: Readonly<Record<ContextTier, number>> = { standard: 32, extended: 128, ultra: 512 };
 
 /** The neutral architecture: every older design is this, with the context of its saved tier. */
-export const DEFAULT_STUDIO_ARCHITECTURE: StudioArchitectureSpec = { version: 1, backbone: 'transformer', attentionShareBps: 10000, layers: 24, heads: 16, contextK: 32 };
+export const DEFAULT_STUDIO_ARCHITECTURE: StudioArchitectureSpec = { version: 1, backbone: 'transformer', attentionShareBps: 10000, layers: 24, heads: 16, contextK: 32,
+  retrievalNative: false, transferFromModelId: null };
 
 /* Backbones (docs/MODEL_AND_AI_DESIGN.md section 4.1). Each is cheap at something, bad at
  * something, and has one thing only it can do. The rows are the Standalone's families converted
@@ -123,6 +124,14 @@ export const BACKBONES: readonly BackboneDefinition[] = [
       costs: 'Setup fee +15% for building two kinds of layer; the savings shrink as attention rises.',
       cannot: 'Match a transformer at coding, or state-space at long context and price.', onlyIt: 'A dial between recall and cost, and it can carry an expert network.',
       suits: 'Business documents, professional readers, cheap expert networks.' } },
+  { id: 'neuro-symbolic', name: 'Neuro-symbolic', researchId: 'T5', experimental: true,
+    summary: 'Pairs the network with rules that check its answers. Strong reasoning, fewer confident errors and more demanding training.',
+    effects: { computeIntensityBps: 11000, residentMemoryBps: 9500, workspaceMemoryBps: 10500, hardwareServingBps: 9000, latencyBps: 11500,
+      evidenceBps: 12500, setupFeeBps: 12000, skillBps: { reasoning: 10800, coding: 10400, multimodal: 10300, conversation: 9500 } },
+    confidentErrorBps: 7000, contextCostScaleBps: 20000, usesAttention: true, allowsExperts: true, weeklyTrainingCapCUw: null, stateSessionMemoryBps: 10000,
+    identity: { goodFor: 'Reasoning, code and checking answers.', costs: 'Training takes more evidence and compute, and the rule engine adds response time.',
+      cannot: 'Needs tool-use examples. Prove the prototype before customers use it.', onlyIt: 'Its rule engine makes it easier to see why it answered.',
+      suits: 'Verified analysis, coding agents and assurance buyers.' } },
 ];
 /** Hybrid: every key is transformer + (state-space − transformer) × (10000 − attention share) / 10000.
  * The documents and confident-error penalties are gone at 25% attention and above, and scale down

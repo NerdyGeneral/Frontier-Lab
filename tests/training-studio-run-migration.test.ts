@@ -63,7 +63,7 @@ test('an alpha.4 save loads, gains the neutral Run layer fields, validates and k
     const state = loaded.state;
     for (const run of customRuns(state)) {
       const plan = run.plan!, receipt = plan.modelDesign!, spec = receipt.spec;
-      assert.deepEqual(spec.run, { version: 1, checkpoints: spec.run.checkpoints, profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false });
+      assert.deepEqual(spec.run, { version: 1, checkpoints: spec.run.checkpoints, profile: 'balanced', workspace: 'standard', priority: 'normal', branch: false, overTraining: false });
       assert.deepEqual(receipt.studio.run, { profileWorkBps: 10000, targetBonusBps: 0, workspaceWorkBps: 10000, workspaceMemoryBps: 10000, requestPriority: 40, branch: null });
       assert.equal(receipt.studio.parentLossBps, 2500);
       assert.ok(receipt.studio.stages.every(stage => stage.behaviorBps.falseRefusalBps === 10000 && stage.behaviorBps.unsafeComplianceBps === 10000));

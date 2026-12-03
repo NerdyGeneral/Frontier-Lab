@@ -89,6 +89,7 @@ export const BACKBONE_CHARACTER_DELTAS: Readonly<Record<StudioBackbone, Characte
   'state-space': { alignment: 200, robustness: 400, instruction: -100, opacity: 300 },
   recurrent: { alignment: 100, robustness: 200, calibration: -100, instruction: 100, autonomy: 300, opacity: 500 },
   hybrid: {},
+  'neuro-symbolic': { alignment: 600, robustness: 500, calibration: 600, instruction: 300, strategy: 500, opacity: -1500 },
 };
 export const STAGE_CHARACTER_DELTAS: Readonly<Record<StudioStageKind, CharacterDeltas>> = {
   broad: {},

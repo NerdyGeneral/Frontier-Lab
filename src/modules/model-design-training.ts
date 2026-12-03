@@ -21,6 +21,9 @@ import { DEFAULT_STUDIO_CURRICULUM, DEFAULT_STUDIO_RUN, LEGACY_CAUTION_BPS, RED_
 import { createDistillationTeacher, isCoreSkill, studioCompressionTeacher } from './studio-teacher';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { runProfile } from '../content/training-studio-run';
+import { studioFoundationAnchor, type StudioPrototypeOutlook } from './studio-experimental-design';
+import { studioExperimentUse } from './experimental-models';
+import { studioFoundationBehavior } from './studio-charter-training';
 
 function rootModel(state: Readonly<GameState>, model: ModelVersion): ModelVersion {
   let current = model; const seen = new Set<string>();
@@ -49,6 +52,7 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
     ...(character.charter ? { charter: character.charter } : {}),
     ...(run.checkpoints !== DEFAULT_STUDIO_RUN.checkpoints ? { checkpoints: run.checkpoints } : {}),
     ...(run.profile && run.profile !== DEFAULT_STUDIO_RUN.profile ? { profile: run.profile } : {}),
+    ...(run.overTraining ? { overTraining: true } : {}),
   };
   const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
   const divisor = Object.values(spec.dataMix).reduce((a, b) => gcd(a, b), 0) || 1;
@@ -58,23 +62,23 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
     spec: engineeringChoices, ...(Object.keys(studio).length ? { studio } : {}), researchLevel, ...(researchFocus ? { researchFocus } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
 }
 export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent, atWeek = state.week,
-  foundationRights: TrainingPlan['foundationRights'] | null = 'independent'): PlannedTraining {
+  foundationRights: TrainingPlan['foundationRights'] | null = 'independent', outlook: StudioPrototypeOutlook = 'actual'): PlannedTraining {
   const base = state.slices.models.versions[options.baseModelId] ?? content.seedModel;
   const spec = structuredClone(modelDesignShapeRejection(options.modelDesign) ? getModelDesignForBase(base) : options.modelDesign!);
   const packetIds = options.packetIds?.length ? options.packetIds : [options.packetId];
-  const forecast = getModelDesignForecast(state, companyId, options.baseModelId, packetIds, spec, atWeek, content);
+  const forecast = getModelDesignForecast(state, companyId, options.baseModelId, packetIds, spec, atWeek, content, outlook);
   const corpus = getCorpusEvidence(state, companyId, packetIds), foundation = spec.mode === 'foundation';
-  const independentFoundation = foundation && foundationRights === 'independent';
+  const independentFoundation = foundation && foundationRights === 'independent' && !forecast.studio.transfer;
   const root = rootModel(state, base);
   const customization = forecast.customization ? structuredClone(forecast.customization) : undefined;
   // The backbone changes the lineage's confident errors: a new foundation starts there, and the
   // caution dial moves from there. An adaptation inherits it from its starting model.
   const confidentErrorBps = forecast.studio.architecture.confidentErrorBps;
-  const foundationBehavior = withBackboneConfidentErrors(BASE_BEHAVIOR, confidentErrorBps);
+  const foundationBehavior = studioFoundationBehavior(forecast.studio, withBackboneConfidentErrors(BASE_BEHAVIOR, confidentErrorBps));
+  const entering = forecast.studio.charterTerms?.beforeBehaviorBps;
   if (customization) {
     const initial = foundation ? foundationBehavior : base.behavior ?? BASE_BEHAVIOR;
     const anchor = withBackboneConfidentErrors(foundation ? BASE_BEHAVIOR : root.behavior ?? BASE_BEHAVIOR, confidentErrorBps);
-    const entering = forecast.studio.charterTerms?.beforeBehaviorBps;
     // Caution is root-relative, but its earned curve starts in the entering charter's
     // behavior. The charter stage then moves from that multiplier to the new one.
     if (entering) {
@@ -100,7 +104,8 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
   const resultIdentity = spec.run.checkpoints === DEFAULT_STUDIO_RUN.checkpoints ? identity
     : customDesignIdentity(state, companyId, base, { ...spec, run: { ...spec.run, checkpoints: DEFAULT_STUDIO_RUN.checkpoints } }, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
   const savedAdjustments = Object.fromEntries(DOMAINS.map(domain => [domain, studioProfileDraw(state.seed, resultIdentity, domain, varianceBps)])) as CapabilityScores;
-  const foundationAnchor: CapabilityScores = foundation ? { conversation: 2000, documents: 2000, coding: 1000, tools: 1000 }
+  const transfer = receipt.studio.transfer;
+  const foundationAnchor: CapabilityScores = foundation ? studioFoundationAnchor(transfer, transfer ? state.slices.models.versions[transfer.sourceModelId] : undefined)
     : structuredClone(base.foundationAnchor ?? root.capabilityBps);
   const { teacher } = studioCompressionTeacher(state, companyId, spec, content, atWeek);
   const plan: TrainingPlan = {
@@ -136,7 +141,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     minimumBroadUnits: 0, reliabilityTargetBps: forecast.reliabilityTargetBps, description: 'A model calculated from your engineering choices.' };
   const planned = { plan, recipe, requiredWork: forecast.workCUw, requiredMemory: forecast.requiredMemory,
     anchorScores: structuredClone(foundationAnchor), anchorReliabilityBps: foundation ? 7000 : base.reliabilityBps, evidence };
-  if (spec.character.version === 2) {
+  if (spec.character.version === 2 || receipt.studio.experimental.length) {
     const projection: TrainingRun = { id: 'character-forecast', companyId, baseModelId: base.id, packetId: options.packetId,
       outputModelId: 'character-forecast', recipeId: recipe.id, startedWeek: atWeek, requiredWork: planned.requiredWork,
       requiredMemory: planned.requiredMemory, anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps,
@@ -144,14 +149,28 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
       checkpointModelId: null, lastProgress: 0, lastBottleneck: '',
       plan: { ...plan, savedAdjustments: { conversation: 0, documents: 0, coding: 0, tools: 0 } } };
     const outcome = expectedTrainingOutcome(projection, planned.requiredWork, content);
-    const profile = characterForecast({ ...getAISystemForecastModel(spec, forecast, outcome), ...outcome },
-      { charter: receipt.studio.charter, stages: receipt.studio.stages, completedWork: planned.requiredWork, backbone: spec.architecture.backbone });
-    receipt.studio.characterForecast = profile;
-    receipt.studio.characterRangeBps = characterRangeBps(profile);
-    const rule = AGENT_CHARACTER_RULES.planner;
-    if (!plan.planner && profile.strategy > rule.strategyThresholdBps) {
-      const repeat = 10000 - mulDiv(profile.strategy - rule.strategyThresholdBps, 1, rule.divisor);
-      plan.planner = { baselineRepeatBps: repeat, currentRepeatBps: repeat };
+    if (spec.character.version === 2) {
+      const profile = characterForecast({ ...getAISystemForecastModel(spec, forecast, outcome), ...outcome },
+        { charter: receipt.studio.charter, stages: receipt.studio.stages, completedWork: planned.requiredWork, backbone: spec.architecture.backbone,
+          backboneScaleBps: receipt.studio.experimental.find(use => use.researchId === 'T5')?.scaleBps });
+      receipt.studio.characterForecast = profile;
+      receipt.studio.characterRangeBps = characterRangeBps(profile);
+      const rule = AGENT_CHARACTER_RULES.planner;
+      if (!plan.planner && profile.strategy > rule.strategyThresholdBps) {
+        const repeat = 10000 - mulDiv(profile.strategy - rule.strategyThresholdBps, 1, rule.divisor);
+        plan.planner = { baselineRepeatBps: repeat, currentRepeatBps: repeat };
+      }
+    }
+    if (outlook === 'nominal') for (const use of receipt.studio.experimental) {
+      if (use.thresholdBps > 0 || use.researchId === 'T12') continue;
+      const score = use.metric === 'reasoning' ? outcome.advancedCapabilities?.reasoning ?? 0 : outcome.capabilityBps.documents;
+      use.thresholdBps = studioExperimentUse(state, companyId, use.researchId, score, atWeek)?.thresholdBps ?? 0;
+    }
+    if (outlook !== 'nominal' && receipt.studio.experimental.some(use => use.thresholdBps === 0 && use.researchId !== 'T12')) {
+      const baseline = buildCustomTrainingPlan(state, companyId, options, content, atWeek, foundationRights, 'nominal').plan.modelDesign!.studio.experimental;
+      for (const use of receipt.studio.experimental) {
+        if (use.thresholdBps === 0) use.thresholdBps = baseline.find(entry => entry.researchId === use.researchId)?.thresholdBps ?? 0;
+      }
     }
   }
   return planned;
@@ -159,9 +178,11 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
 
 /** Admission and saved-run validation share the same evidence requirements. */
 export function customSystemEvidenceRejection(spec: NonNullable<TrainingOptions['modelDesign']>, plan: TrainingPlan): Rejection | undefined {
-  const system = spec.system; if (!system) return;
   const relevant = { ...plan.corpus.relevantUnits, ...plan.advanced!.corpus.relevantUnits };
   const supported = (domain: keyof typeof relevant) => spec.dataMix[domain] > 0 && relevant[domain] > 0;
+  if (spec.architecture.backbone === 'neuro-symbolic' && !supported('tools'))
+    return { code: 'NOT_READY', message: 'Neuro-symbolic training needs a positive tool-use weight and prepared tool examples.' };
+  const system = spec.system; if (!system) return;
   if (system.kind === 'experts' && !supported(system.specialization))
     return { code: 'NOT_READY', message: 'Give the expert specialty a positive data weight and matching prepared examples before training its expert bank.' };
   if (system.kind === 'stateful' && !supported('documents') && !supported('longContext'))

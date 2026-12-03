@@ -6,7 +6,9 @@ import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../con
 import { BACKBONES, CONTEXT_COST_KEYS, CONTEXT_FEATURE_RULES, CONTEXT_STEPS, DEFAULT_STUDIO_ARCHITECTURE, HEAD_STEPS, HYBRID_RULES, LAYER_STEPS, LEGACY_CONTEXT_K,
   type BackboneDefinition, type StudioEffectRow } from '../content/training-studio-architecture';
 import { CAUTION_RULES, LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
+import { RETRIEVAL_NATIVE, TRANSFER_RULES } from '../content/training-studio-experimental-design';
 import { mulDiv } from '../core/math';
+import { scaleStudioEffect, type StudioExperimentScales } from './studio-experimental-design';
 
 /* Layer 1 of the training studio: the architecture effects of a design, and the agreement
  * between the studio's exact context and caution values and the research tiers kept in the
@@ -99,8 +101,11 @@ export function withCaution<T extends ModelDesignSpec>(spec: T, cautionBps: numb
 /** Shape and tier agreement of the studio's architecture and character fields. */
 export function studioArchitectureProblem(spec: Pick<ModelDesignSpec, 'architecture' | 'character' | 'customization' | 'system'>): string | undefined {
   const a = spec.architecture, c = spec.character;
-  if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).sort().join() !== 'attentionShareBps,backbone,contextK,heads,layers,version' || a.version !== 1 || !backboneDefinition(a.backbone))
+  if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).sort().join() !== 'attentionShareBps,backbone,contextK,heads,layers,retrievalNative,transferFromModelId,version' || a.version !== 1 || !backboneDefinition(a.backbone))
     return 'Choose a supported architecture.';
+  if (typeof a.retrievalNative !== 'boolean' || a.retrievalNative && a.backbone === 'recurrent') return 'Retrieval-native designs need a backbone other than Recurrent.';
+  if (a.transferFromModelId !== null && (typeof a.transferFromModelId !== 'string' || !a.transferFromModelId || a.transferFromModelId.length > 160))
+    return 'Choose one saved model as the transfer source.';
   if (!layerStep(a.layers) || !headStep(a.heads) || !contextStep(a.contextK)) return 'Choose a supported number of layers, attention heads and context window.';
   const backbone = backboneDefinition(a.backbone)!;
   if (!Number.isSafeInteger(a.attentionShareBps) || (a.backbone === 'hybrid'
@@ -145,34 +150,53 @@ export function getStudioCustomizationEffects(spec: Pick<ModelDesignSpec, 'archi
 /** Every architecture effect of a design: the customization rows with the exact context (at the
  * backbone's context price), then the backbone, then the layer step, then the head step (in
  * proportion to the attention share). Neutral for a design that keeps every neutral value. */
-export function getStudioEffects(spec: Pick<ModelDesignSpec, 'architecture' | 'customization'>): StudioEffects {
+export function getStudioEffects(spec: Pick<ModelDesignSpec, 'architecture' | 'customization'>, scales: StudioExperimentScales = {}): StudioEffects {
   const choices = spec.customization ?? DEFAULT_MODEL_CUSTOMIZATION, a = spec.architecture;
+  const backbone = backboneRow(a), rows = [a.backbone === 'neuro-symbolic' ? scaledExperimentalRow(backbone.effects, scales.T5) : backbone.effects,
+    layerStep(a.layers)?.effects ?? {}, scaledHeadRow(headStep(a.heads)?.effects ?? {}, a.attentionShareBps)];
+  if (a.retrievalNative) rows.push(scaledExperimentalRow(RETRIEVAL_NATIVE.effects, scales.T16));
   return compose([option('attention', choices.attention), contextRow(a), option('precision', choices.precision),
-    option('objective', choices.objective), backboneRow(a).effects, layerStep(a.layers)?.effects ?? {}, scaledHeadRow(headStep(a.heads)?.effects ?? {}, a.attentionShareBps)]);
+    option('objective', choices.objective), ...rows]);
+}
+
+function scaledExperimentalRow(row: StudioEffectRow, scaleBps = 10000): StudioEffectRow {
+  if (scaleBps === 10000) return row;
+  const result: StudioEffectRow = {};
+  for (const key of KEYS) {
+    const effect = row[key];
+    if (effect !== undefined) result[key] = scaleStudioEffect(effect, scaleBps);
+  }
+  result.skillBps = Object.fromEntries(Object.entries(row.skillBps ?? {}).map(([domain, effect]) => [domain, scaleStudioEffect(effect, scaleBps)]));
+  return result;
 }
 /** True when the design uses none of the studio's architecture rows beyond its customization. */
 export function isNeutralStudioArchitecture(architecture: StudioArchitectureSpec, customization?: ModelCustomization): boolean {
-  return architecture.backbone === 'transformer' && architecture.layers === 24 && architecture.heads === 16 && architecture.contextK === LEGACY_CONTEXT_K[customization?.contextWindow ?? 'standard'];
+  return architecture.backbone === 'transformer' && architecture.layers === 24 && architecture.heads === 16 && !architecture.retrievalNative
+    && !architecture.transferFromModelId && architecture.contextK === LEGACY_CONTEXT_K[customization?.contextWindow ?? 'standard'];
 }
 /** The architecture as it joins a design's identity. A transformer's attention share is always
  * all of it, so it is left out and every identity admitted before stage 3 is unchanged. */
 export function architectureIdentity(architecture: StudioArchitectureSpec): Partial<StudioArchitectureSpec> {
-  if (architecture.backbone !== 'transformer') return architecture;
-  const rest: Partial<StudioArchitectureSpec> = { ...architecture }; delete rest.attentionShareBps;
-  return rest;
+  const { retrievalNative, transferFromModelId, ...rest } = architecture;
+  const identity: Partial<StudioArchitectureSpec> = { ...rest, ...(retrievalNative ? { retrievalNative } : {}), ...(transferFromModelId ? { transferFromModelId } : {}) };
+  if (architecture.backbone === 'transformer') delete identity.attentionShareBps;
+  return identity;
 }
 /** Research the backbone, the network shape and the 1M window need (other context and caution
  * research come from their tiers). */
 export function studioArchitectureResearchIds(architecture: StudioArchitectureSpec): string[] {
   return [...new Set([backboneDefinition(architecture.backbone)?.researchId, layerStep(architecture.layers)?.researchId, headStep(architecture.heads)?.researchId,
-    contextStep(architecture.contextK)?.researchId].filter((id): id is string => !!id))].sort();
+    contextStep(architecture.contextK)?.researchId, architecture.retrievalNative ? RETRIEVAL_NATIVE.researchId : null,
+    architecture.transferFromModelId ? TRANSFER_RULES.researchId : null].filter((id): id is string => !!id))].sort();
 }
 /** What the backbone fixes on the model at admission: its training limit, memory per account,
  * response time, confident-error change and the window products read. */
-export function studioArchitectureReceipt(spec: Pick<ModelDesignSpec, 'architecture'>, effects: StudioEffects): StudioArchitectureReceipt {
+export function studioArchitectureReceipt(spec: Pick<ModelDesignSpec, 'architecture'>, effects: StudioEffects, scales: StudioExperimentScales = {}): StudioArchitectureReceipt {
   const definition = backboneDefinition(spec.architecture.backbone) ?? backboneDefinition('transformer')!;
+  const baseError = scaleStudioEffect(backboneRow(spec.architecture).confidentErrorBps, spec.architecture.backbone === 'neuro-symbolic' ? scales.T5 : 10000);
+  const confidentErrorBps = spec.architecture.retrievalNative ? mulDiv(baseError, scaleStudioEffect(RETRIEVAL_NATIVE.confidentErrorBps, scales.T16), 10000, 'nearest') : baseError;
   return { weeklyTrainingCapCUw: definition.weeklyTrainingCapCUw, sessionMemoryBps: definition.stateSessionMemoryBps, responseTimeBps: effects.latencyBps,
-    confidentErrorBps: backboneRow(spec.architecture).confidentErrorBps, contextK: spec.architecture.contextK,
+    confidentErrorBps, contextK: spec.architecture.contextK,
     contextFeatureBonusBps: spec.architecture.contextK >= CONTEXT_FEATURE_RULES.millionK ? CONTEXT_FEATURE_RULES.millionBonusBps : CONTEXT_FEATURE_RULES.bonusBps };
 }
 /** Behaviour with the backbone's confident-error multiplier applied (unchanged at 10000). */
@@ -185,6 +209,7 @@ export function withBackbone<T extends ModelDesignSpec>(spec: T, backbone: Studi
   const next: T = { ...spec, architecture: { ...spec.architecture, backbone, attentionShareBps, ...(definition.usesAttention ? {} : { heads: 16 }) } };
   if (!definition.usesAttention && next.customization && next.customization.attention !== 'standard') next.customization = { ...next.customization, attention: 'standard' };
   if (!definition.allowsExperts && next.system?.kind === 'experts') delete next.system;
+  if (backbone === 'recurrent') next.architecture.retrievalNative = false;
   return next;
 }
 /** Multipliers the caution dial applies to the lineage's behaviour anchor. */
