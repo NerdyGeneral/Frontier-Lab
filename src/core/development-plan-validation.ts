@@ -5,12 +5,11 @@ import { developmentObjectiveChallenge, isDevelopmentProjectObjective } from '..
 import { canonicalEqual } from './canonical';
 import { assertCommandShape } from './command-shape';
 import { CONTENT } from '../content/catalog';
-import { TRAINING_RECIPES } from '../content/wave2-lab';
-import { getModelDesignForecast } from '../modules/model-design';
+import { EVALUATION_SUITES, TRAINING_RECIPES } from '../content/wave2-lab';
+import { isKnownOrRetired } from '../content/retired-ids';
 import { packetOwnedBy } from '../modules/lab-planner';
-import { preparationTerms } from '../modules/lab-data';
 import { developmentArchiveProofId, developmentCapacityShare, developmentLeadId, developmentObjectiveProofId } from '../modules/development-projects';
-import { isCanonicalSystemsBriefTerms } from '../modules/systems-briefs';
+import { isValidSystemsBriefTerms } from './systems-brief-validation';
 import { isPaidChallengeReport } from '../modules/model-challenges';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 
@@ -34,7 +33,14 @@ function responsibility(spec: Pick<DevelopmentPlanSpec, 'leadStaffId' | 'capacit
     if (spec.capacityShareBps! < 1000 || spec.capacityShareBps! % 500) fail('choose a capacity share from 10–100% in 5% steps.');
   }
 }
-export function assertDevelopmentPlanCommand(payload: CommandPayload) {
+const PLAN_SUITES = ['basic-conversation-1', 'expanded-capabilities-1', 'advanced-capabilities-1', 'behavior-cases-1'];
+const suiteIds = new Set<string>(EVALUATION_SUITES.map(suite => suite.id));
+const recipeIds = new Set<string>(TRAINING_RECIPES.map(recipe => recipe.id));
+
+/** Checks a development plan command. With `saved`, the payload is a plan already in the
+ * save: its baseline suite then only has to resolve in today's suites or the retired list,
+ * because the four-suite choice is an admission rule. */
+export function assertDevelopmentPlanCommand(payload: CommandPayload, saved = false) {
   if (payload.kind === 'start_development_plan') {
     keys(payload, ['kind', 'name', 'training', 'suiteId', 'feeBudgetCents', 'cashReserveCents', 'deadlineWeek'], ['objective', 'leadStaffId', 'capacityShareBps']);
     if (typeof payload.name !== 'string' || !payload.name.trim() || payload.name.trim().length > 60 || /[\u0000-\u001f\u007f]/.test(payload.name)) fail('choose a name of 1–60 characters.');
@@ -45,7 +51,7 @@ export function assertDevelopmentPlanCommand(payload: CommandPayload) {
     if (payload.training?.kind !== 'start_training') fail('the plan must contain one training design.');
     keys(payload.training, ['kind', 'baseModelId', 'packetId'], ['modelDesign', 'recipeId', 'packetIds', 'profile', 'workspace', 'continueFromParent', 'automatedCheckpoints', 'teacherModelId', 'teacherDomain', 'architecture', 'asAdapter', 'replay', 'curriculum']);
     assertCommandShape(payload.training);
-    if (!['basic-conversation-1', 'expanded-capabilities-1', 'advanced-capabilities-1', 'behavior-cases-1'].includes(payload.suiteId)) fail('choose a capability or behavior test.');
+    if (saved ? typeof payload.suiteId !== 'string' || !isKnownOrRetired('suites', payload.suiteId, suiteIds) : !PLAN_SUITES.includes(payload.suiteId)) fail('choose a capability or behavior test.');
   } else if (payload.kind === 'revise_development_plan') {
     keys(payload, ['kind', 'planId', 'feeBudgetCents', 'cashReserveCents', 'deadlineWeek'], ['leadStaffId', 'capacityShareBps', 'resume']); id(payload.planId); limits(payload); responsibility(payload);
     if (Object.hasOwn(payload, 'resume') && typeof payload.resume !== 'boolean') fail('choose whether to resume after changing limits.');
@@ -55,7 +61,7 @@ export function assertDevelopmentPlanCommand(payload: CommandPayload) {
   else fail('unknown plan command.');
 }
 
-export function assertDevelopmentPlansState(state: GameState, content: GameContent = CONTENT) {
+export function assertDevelopmentPlansState(state: GameState, _content: GameContent = CONTENT) {
   const plans = state.slices.models.developmentPlans === undefined ? {} : state.slices.models.developmentPlans;
   if (!plans || typeof plans !== 'object' || Array.isArray(plans) || Object.keys(plans).length > DEVELOPMENT_PLAN_LIMIT) fail('invalid plan collection.');
   const commandIds = new Set<string>(), leads = new Set<string>(); let active = 0, capacity = 0;
@@ -63,7 +69,7 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
     keys(plan, ['id', 'companyId', 'name', 'training', 'suiteId', 'feeBudgetCents', 'cashReserveCents', 'deadlineWeek', 'createdWeek', 'status', 'stage', 'steps', 'message'], ['decisionWeek', 'completedWeek', 'modelId', 'reportId', 'challengeReportId', 'objective', 'leadStaffId', 'capacityShareBps']);
     const { id: planId, companyId, createdWeek, status, stage, steps, message, decisionWeek, completedWeek, modelId, reportId, challengeReportId, ...spec } = plan;
     id(planId); if (planId !== key || !planId.startsWith('development-') || companyId !== state.playerCompanyId) fail('plan ownership is invalid.');
-    assertDevelopmentPlanCommand({ kind: 'start_development_plan', ...spec });
+    assertDevelopmentPlanCommand({ kind: 'start_development_plan', ...spec }, true);
     integer(createdWeek, 'Created week'); if (createdWeek > state.week || plan.deadlineWeek <= createdWeek) fail('invalid plan dates.');
     const authorization = state.commandReceipts[planId.slice('development-'.length)];
     if (authorization?.status !== 'accepted' || authorization.week !== createdWeek) fail('plan has no accepted authorization at its creation boundary.');
@@ -75,7 +81,8 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
     const objectiveProofs = Object.keys(state.slices.company.postedFacts).filter(key => key.startsWith(`development-objective:${companyId}:${planId}:`));
     if (plan.objective) {
       if (objectiveProofs.length !== 1 || state.slices.company.postedFacts[developmentObjectiveProofId(plan)] !== true) fail('the authorized objective or design changed.');
-      if (plan.objective.kind === 'renewable-brief' && !isCanonicalSystemsBriefTerms(state, plan.objective.terms)) fail('pinned customer terms are not canonical.');
+      // Pinned terms are the offer as the player saw it; the canonical check ran when the plan was authorized.
+      if (plan.objective.kind === 'renewable-brief' && !isValidSystemsBriefTerms(plan.objective.terms)) fail('pinned customer terms are invalid.');
     } else if (objectiveProofs.length) fail('the authorized objective was removed.');
     if (typeof message !== 'string' || message.length > 2000) fail('invalid status message.');
     if (!state.slices.models.versions[plan.training.baseModelId] || state.slices.models.versions[plan.training.baseModelId].companyId !== companyId) fail('base model is missing.');
@@ -94,11 +101,8 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
         const suite = step.key === 'challenge' ? developmentObjectiveChallenge(plan.objective) : plan.suiteId;
         if (!suite || step.payload.kind !== 'evaluate_model' || step.payload.suiteId !== suite || !steps.some(s => s.key === 'train' && 'model-' + s.commandId === evaluatedModelId && state.commandReceipts[s.commandId]?.status === 'accepted')) fail('evaluation does not use the plan output and objective.');
       } else if (step.payload.kind !== 'prepare_data' || step.key !== 'prepare:' + step.payload.packetId || !packets.includes(step.payload.packetId)) fail('preparation differs from selected data.');
-      const expectedFee = step.payload.kind === 'prepare_data' ? preparationTerms(state.slices.data.packets[step.payload.packetId], content).feeCents
-        : step.payload.kind === 'evaluate_model' ? 0 : step.payload.modelDesign
-          ? getModelDesignForecast(state, companyId, step.payload.baseModelId, step.payload.packetIds ?? [step.payload.packetId], step.payload.modelDesign, step.issuedWeek).feeCents
-          : TRAINING_RECIPES.find(recipe => recipe.id === (step.payload.kind === 'start_training' ? step.payload.recipeId ?? content.firstTraining.id : ''))?.feeCents;
-      if (step.feeCents !== expectedFee) fail('stage fee differs from its canonical preparation or training price.');
+      // A stage's fee is what was quoted and paid when it was issued. It is reconciled with the
+      // queued reservation, the paid training plan and the ledger below, not with today's prices.
       const queued = state.queuedCommands.find(c => c.id === step.commandId), receipt = state.commandReceipts[step.commandId];
       if (!queued && !receipt) fail('stage has no command evidence.');
       if (queued) queuedStages++;
@@ -114,8 +118,10 @@ export function assertDevelopmentPlansState(state: GameState, content: GameConte
             if (!preparation || preparation.packetId !== step.payload.packetId || preparation.kind !== 'prepare') fail('paid preparation belongs to different data or work.');
           } else if (step.payload.kind === 'start_training') {
             const training = state.slices.models.trainingRuns[job.id];
+            // A payload without a recipe ran the default recipe of its day, which the run records.
             if (!training || training.baseModelId !== step.payload.baseModelId || training.packetId !== step.payload.packetId
-              || training.recipeId !== (step.payload.recipeId ?? content.firstTraining.id)
+              || (step.payload.recipeId !== undefined ? training.recipeId !== step.payload.recipeId : !isKnownOrRetired('recipes', training.recipeId, recipeIds))
+              || training.plan && training.plan.feeCents !== step.feeCents
               || step.payload.modelDesign && !canonicalEqual(training.plan?.modelDesign?.spec ?? null, step.payload.modelDesign)
               || step.payload.profile && training.plan?.profile !== step.payload.profile
               || step.payload.workspace !== training.plan?.workspace) fail('paid training differs from the authorized choices.');
@@ -177,7 +183,7 @@ function assertDevelopmentArchive(state: GameState, stageIds: Set<string>) {
     if (item.createdWeek > item.endedWeek || item.endedWeek > item.archivedWeek || item.archivedWeek > state.week) fail('invalid archived dates.');
     const authorization = state.commandReceipts[item.id.slice('development-'.length)];
     if (authorization?.status !== 'accepted' || authorization.week !== item.createdWeek) fail('archived project has no accepted authorization.');
-    if (item.objective && (!isDevelopmentProjectObjective(item.objective) || item.objective.kind === 'renewable-brief' && !isCanonicalSystemsBriefTerms(state, item.objective.terms))) fail('invalid archived objective.');
+    if (item.objective && (!isDevelopmentProjectObjective(item.objective) || item.objective.kind === 'renewable-brief' && !isValidSystemsBriefTerms(item.objective.terms))) fail('invalid archived objective.');
     if (!Array.isArray(item.stageCommandIds) || item.stageCommandIds.length > 1040) fail('invalid archived stage history.');
     for (const commandId of item.stageCommandIds) {
       id(commandId); const receipt = state.commandReceipts[commandId];

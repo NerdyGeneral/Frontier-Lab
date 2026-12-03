@@ -5,7 +5,7 @@ import { SYSTEMS_BRIEFS, SYSTEMS_BRIEF_ACCEPT_WEEKS, SYSTEMS_BRIEF_ORDER_LIMIT, 
 import { CONTENT } from '../content/catalog';
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
 import { formatMoney, formatUnits } from '../core/math';
-import { getSystemsModelMeasures, isPaidChallengeReport, modelChallengeFingerprint } from './model-challenges';
+import { getSystemsModelMeasures, isPaidChallengeReport } from './model-challenges';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { policyReleaseRejection } from './policy-holdouts';
 import { getSystemsClientRelationships } from './systems-client-relationships';
@@ -199,8 +199,9 @@ export function applySystemsBriefCommand(state: Readonly<GameState>, command: Ga
   const terms = payload.terms ?? SYSTEMS_BRIEFS.map(def => createConnectedSystemsBriefTerms(state, def.id, Math.floor((command.issuedForWeek - 1) / SYSTEMS_BRIEF_WINDOW_WEEKS)))
     .find(offer => offer.id === payload.offerId)!;
   const report = systemsBriefReport(state, command.payload.modelId, terms, command.issuedForWeek - 1)!;
+  // The order keeps the fingerprint its challenge report admitted the model with, so the two records always agree.
   const order: SystemsBriefOrder = { id: terms.id, briefId: terms.briefId, terms, commandId: command.id, modelId: command.payload.modelId,
-    reportId: report.id, modelFingerprint: modelChallengeFingerprint(state.slices.models.versions[command.payload.modelId], terms.challengeSuiteId),
+    reportId: report.id, modelFingerprint: report.challenge!.admission.modelFingerprint,
     startedWeek: command.issuedForWeek, deadlineWeek: command.issuedForWeek + terms.deadlineWeeks - 1,
     status: 'active', finishedWeek: null, qualifyingWeeks: 0, deliveryWeeks: [], feedback: 'Awaiting the first client delivery week.' };
   return { updates: { campaign: { ...state.slices.campaign, systemsBriefs: { ...state.slices.campaign.systemsBriefs, [order.id]: order } } },

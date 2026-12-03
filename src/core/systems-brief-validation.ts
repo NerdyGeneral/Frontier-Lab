@@ -1,15 +1,26 @@
 import type { GameState } from '../contracts/types';
-import { SYSTEMS_BRIEF_IDS, type SystemsBriefOrder } from '../contracts/systems-briefs';
+import { SYSTEMS_BRIEF_IDS, type SystemsBriefOrder, type SystemsBriefTerms } from '../contracts/systems-briefs';
+import { isDevelopmentGoal } from '../contracts/development-objectives';
 import { SYSTEMS_BRIEF_ORDER_LIMIT } from '../content/systems-briefs';
 import { CONTENT } from '../content/catalog';
-import { canonicalEqual } from './canonical';
-import { isCanonicalSystemsBriefTerms, systemsBriefPaymentId, systemsBriefProofId, systemsBriefReport, systemsBriefRequirements } from '../modules/systems-briefs';
-import { modelChallengeFingerprint } from '../modules/model-challenges';
+import { isModelIdentityFingerprint } from './model-identity';
+import { systemsBriefOfferId, systemsBriefPaymentId, systemsBriefProofId } from '../modules/systems-briefs';
+import { isPaidChallengeReport } from '../modules/model-challenges';
 import { inheritedModelRights } from '../modules/model-runtime';
 
 function check(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
 const fields = 'briefId,commandId,deadlineWeek,deliveryWeeks,feedback,finishedWeek,id,modelFingerprint,modelId,qualifyingWeeks,reportId,startedWeek,status,terms';
+
+/** Shape and bounds of signed (or pinned) systems commission terms. Terms are what the client
+ * offered and the player accepted, so they are never re-derived from today's tables or from the
+ * relationship history: the canonical check runs only when an offer is accepted. */
+export function isValidSystemsBriefTerms(terms: SystemsBriefTerms): boolean {
+  if (!terms || typeof terms !== 'object' || !SYSTEMS_BRIEF_IDS.includes(terms.briefId)) return false;
+  if (!isDevelopmentGoal({ kind: 'renewable-brief', id: terms.briefId, terms })) return false;
+  return terms.id === systemsBriefOfferId(terms.briefId, terms.windowIndex) && terms.feeCents > 0 && terms.requestsPerWeek > 0
+    && terms.concurrentSessions > 0 && terms.qualifyingWeeks >= 1 && terms.deadlineWeeks >= terms.qualifyingWeeks && terms.deadlineWeeks <= 520
+    && (terms.version === 1) === (terms.relationship === undefined);
+}
 
 export function assertSystemsBriefsState(state: GameState): void {
   const orders = state.slices.campaign.systemsBriefs;
@@ -28,19 +39,25 @@ export function assertSystemsBriefsState(state: GameState): void {
     check(order.terms && typeof order.terms === 'object' && [1, 2].includes(order.terms.version) && order.terms.briefId === order.briefId
       && Number.isSafeInteger(order.terms.windowIndex) && order.terms.windowIndex >= 0, 'Invalid signed systems commission terms.');
     const expected = order.terms;
-    check(isCanonicalSystemsBriefTerms(state, expected) && id === expected.id, 'Signed systems commission requirements, client, relationship or payment were changed.');
+    check(isValidSystemsBriefTerms(expected) && id === expected.id, 'Signed systems commission requirements, client, relationship or payment are invalid.');
+    if (expected.relationship) check(expected.relationship.priorOrderIds.every(prior => prior !== id && orders[prior]),
+      'A systems commission relationship names an order that is not in the archive.');
     check(!windows.has(expected.windowIndex), 'Only one systems commission can be chosen per market window.'); windows.add(expected.windowIndex);
     check(Number.isSafeInteger(order.startedWeek) && order.startedWeek >= expected.opensWeek && order.startedWeek <= expected.acceptUntilWeek
       && order.startedWeek <= state.week && order.deadlineWeek === order.startedWeek + expected.deadlineWeeks - 1, 'Invalid systems commission dates.');
     const command = state.commandReceipts[order.commandId];
     check(typeof order.commandId === 'string' && command?.status === 'accepted' && command.week === order.startedWeek, 'Systems commission has no accepted command receipt.');
     const model = state.slices.models.versions[order.modelId];
+    // Whether the model met the signed requirements was decided when the order was accepted.
     check(model && model.companyId === state.playerCompanyId && !model.scenarioStart && (model.createdWeek ?? 0) < order.startedWeek
-      && !systemsBriefRequirements(model, expected).length && inheritedModelRights(state, model.id, CONTENT).hosted,
+      && inheritedModelRights(state, model.id, CONTENT).hosted,
     'The signed systems commission model does not meet its quality, memory, cost or license requirements.');
-    check(order.modelFingerprint === modelChallengeFingerprint(model, expected.challengeSuiteId), 'The systems commission candidate changed after admission.');
-    const report = systemsBriefReport(state, model.id, expected, order.startedWeek - 1);
-    check(report && report.id === order.reportId && report.week < order.startedWeek, 'Systems commission needs its exact prior paid passing challenge.');
+    const report = state.slices.models.reports[order.reportId];
+    check(report && report.companyId === state.playerCompanyId && report.modelId === model.id && report.suiteId === expected.challengeSuiteId
+      && report.challenge?.passed === true && report.week < order.startedWeek && isPaidChallengeReport(state, report, order.startedWeek - 1),
+    'Systems commission needs its exact prior paid passing challenge.');
+    check(isModelIdentityFingerprint(order.modelFingerprint) && order.modelFingerprint === report.challenge.admission.modelFingerprint,
+      'The systems commission candidate changed after admission.');
     check(Number.isSafeInteger(order.qualifyingWeeks) && order.qualifyingWeeks >= 0 && order.qualifyingWeeks <= expected.qualifyingWeeks
       && typeof order.feedback === 'string' && order.feedback.length <= 320, 'Invalid systems commission progress.');
     check(Array.isArray(order.deliveryWeeks) && order.deliveryWeeks.length === order.qualifyingWeeks
