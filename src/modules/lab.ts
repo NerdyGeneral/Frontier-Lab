@@ -1,4 +1,4 @@
-import { studioTrainedDesignAt } from './studio-charter-training';
+import { ordinaryCharterDesignAt, studioTrainedDesignAt } from './studio-charter-training';
 import { characterForecast, characterRangeBps } from './studio-character';
 import { isModelChallengeSuite, validateModelChallengeAdmission, createModelChallengeAdmission } from './model-challenges';
 import { DEVELOPMENT_PLAN_COMMANDS } from '../contracts/development-plans';
@@ -23,7 +23,7 @@ import { stampModelIdentity } from '../core/model-identity';
 import { studioModelResidentMU } from './studio-curriculum';
 import { teacherWorkPending, trainingWorkBeforeTeacher } from './studio-teacher';
 import { CHARACTER_TEST_BASELINE_MESSAGE, createCharacterTestAdmission, finishCharacterTest, isStudioCharacterSuite } from './studio-character-test';
-import { applyStudioQuirk, getRevealedStudioQuirk, resolveStudioCustomerReveals, revealStudioQuirk } from './studio-quirks';
+import { applyStudioQuirk, getRevealedStudioQuirk, inheritedStudioQuirk, resolveStudioCustomerReveals, revealStudioQuirk } from './studio-quirks';
 import { isCapabilitySuite } from './evaluation-classification';
 import { ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
 export { finiteOutcome } from './lab-math';
@@ -202,12 +202,17 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
   const runs = Object.values(state.slices.models.trainingRuns).filter(item => item.companyId === run.companyId).sort((a, b) => a.startedWeek - b.startedWeek || a.id.localeCompare(b.id));
   const ordinal = runs.findIndex(item => item.id === run.id) + 1, midpoint = checkpointBps < 10000;
   const label = run.recipeId === content.firstTraining.id ? 'Conversation' : (run.plan?.recipeName ?? 'Model');
+  const inherited = run.plan?.inheritedCharter;
+  const modelDesign = run.plan?.modelDesign ? studioTrainedDesignAt(run.plan.modelDesign, work)
+    : inherited && base.modelDesign ? ordinaryCharterDesignAt(base.modelDesign, inherited, work, run.requiredWork)
+      : run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation' ? base.modelDesign : undefined;
   const model = stampModelIdentity({
     id: midpoint ? 'checkpoint-' + run.id + (checkpointBps === 5000 ? '' : '-' + checkpointBps) : run.outputModelId,
     name: run.plan?.modelDesign ? `${run.plan.modelDesign.spec.name.trim()}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}` : `${label} ${ordinal}${midpoint ? ` · ${checkpointBps / 100}% checkpoint` : ''}`,
     companyId: run.companyId, family: run.plan?.family ?? base.family, architecture: run.plan?.architecture ?? base.architecture,
     ...(!run.plan?.advanced && run.plan?.kind !== 'foundation' && base.advancedCapabilities ? { advancedCapabilities: structuredClone(base.advancedCapabilities) } : {}),
-    ...(run.plan?.modelDesign ? { modelDesign: structuredClone(studioTrainedDesignAt(run.plan.modelDesign, work)) } : run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation' && base.modelDesign ? { modelDesign: structuredClone(base.modelDesign) } : {}),
+    ...(modelDesign ? { modelDesign: structuredClone(modelDesign) } : {}),
+    studioQuirk: inheritedStudioQuirk(run, base),
     status: 'checkpoint', ...expectedTrainingOutcome(run, work, content), residentMU: studioModelResidentMU(run.plan?.residentMU ?? base.residentMU, run.plan?.modelDesign?.studio, work),
     source: `${run.plan?.recipeName ?? content.firstTraining.name}: ${formatUnits(work)} of ${formatUnits(run.requiredWork)} useful CUw. ${run.plan?.checkpointOverheadRequired ? 'Optional checkpoint overhead is metered separately. ' : ''}Evaluation is separate.`,
     parentModelId: run.baseModelId, trainingRunId: run.id, trainingEvidenceId: run.plan ? trainingEvidenceFingerprint(run.plan) : corpusFromPackets([run.evidence]).fingerprint,
@@ -218,6 +223,10 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
     studio.characterForecast = characterForecast({ ...model, planner: base.planner }, {
       charter: studio.charter, stages: studio.stages, completedWork: work, backbone: model.modelDesign!.spec.architecture.backbone,
     });
+    studio.characterRangeBps = characterRangeBps(studio.characterForecast);
+  }
+  if (inherited && studio) {
+    studio.characterForecast = characterForecast(model, { charter: studio.charter, backbone: model.modelDesign!.spec.architecture.backbone });
     studio.characterRangeBps = characterRangeBps(studio.characterForecast);
   }
   return model;

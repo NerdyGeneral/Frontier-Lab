@@ -5,7 +5,7 @@ import type { TrainingPlan } from '../contracts/wave2-lab';
 import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
 import { modelDesignShapeRejection } from '../modules/model-design';
 import { assertStudioTeacher } from './studio-teacher-validation';
-import { studioTrainedDesignAt } from '../modules/studio-charter-training';
+import { ordinaryCharterDesignAt, studioTrainedDesignAt } from '../modules/studio-charter-training';
 import { withBackboneConfidentErrors } from '../modules/studio-architecture';
 import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
@@ -28,6 +28,7 @@ function rootModel(state: GameState, model: ModelVersion): ModelVersion {
 export function assertCustomTrainingRun(state: GameState, run: TrainingRun, content: GameContent, identities: Set<string>): void {
   const plan = run.plan, spec = plan?.modelDesign?.spec;
   check(plan && spec && isCustomTrainingRecipe(run.recipeId) && !modelDesignShapeRejection(spec), 'Custom training needs a valid immutable model design.');
+  check(plan!.inheritedCharter === null, 'Custom training recorded an ordinary charter inheritance.');
   assertTrainingPlanBounds(run, plan!);
   check(plan!.foundationRights === undefined || (plan!.kind === 'foundation' && plan!.foundationRights === 'independent'), 'Only a new foundation can start an independent rights lineage.');
   const base = state.slices.models.versions[run.baseModelId], foundation = spec!.mode === 'foundation';
@@ -197,6 +198,16 @@ export function assertModelDesignInheritance(state: GameState): void {
     // Versions from a custom run are checked against their own checkpoint in assertCustomTrainingRun.
     if (run?.plan?.modelDesign && !model.runtimeVariant) continue;
     const expected = model.runtimeVariant || (run && run.plan?.kind !== 'foundation' && run.plan?.kind !== 'distillation') ? parent?.modelDesign : undefined;
-    check(same(model.modelDesign ?? null, expected ?? null), 'Model engineering choices differ from its paid design or parent.');
+    if (expected && run?.plan?.inheritedCharter && !model.runtimeVariant) {
+      const point = run.plan.checkpoints.find(checkpoint => model.id === (checkpoint.atBps === 10000 ? run.outputModelId
+        : 'checkpoint-' + run.id + (checkpoint.atBps === 5000 ? '' : '-' + checkpoint.atBps)));
+      const studio = model.modelDesign?.studio;
+      check(point && studio?.characterForecast, 'Ordinary charter continuation has no saved checkpoint or character.');
+      assertStudioCharacterBounds(studio!);
+      const receipt = ordinaryCharterDesignAt(expected, run.plan.inheritedCharter, mulDiv(run.requiredWork, point!.atBps, 10000, 'ceil'), run.requiredWork);
+      receipt.studio.characterForecast = studio!.characterForecast;
+      receipt.studio.characterRangeBps = studio!.characterRangeBps;
+      check(same(model.modelDesign, receipt), 'Ordinary charter continuation changed its frozen design or charter.');
+    } else check(same(model.modelDesign ?? null, expected ?? null), 'Model engineering choices differ from its paid design or parent.');
   }
 }

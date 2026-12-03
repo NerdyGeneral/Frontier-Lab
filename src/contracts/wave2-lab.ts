@@ -58,6 +58,8 @@ export interface CorpusEvidence {
 /** Immutable admission-time recipe, targets, evidence and method choices. */
 export interface TrainingPlan {
   modelDesign?: import('./model-design').ModelDesignReceipt;
+  /** Ordinary adaptation can retain part of a paid charter without a new custom design. */
+  inheritedCharter: import('./training-studio').StudioCharterInheritance | null;
   advanced?: AdvancedTrainingReceipt;
   /** New foundations use only their own evidence rights. Absent on historical paid runs. */
   foundationRights?: 'independent';

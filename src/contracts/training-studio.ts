@@ -138,6 +138,12 @@ export interface StudioCharterTerms {
   baseServingWorkBps: number;
 }
 
+/** The charter and its behavior terms carried into a paid ordinary adaptation. */
+export interface StudioCharterInheritance {
+  charter: CharterReceipt;
+  terms: StudioCharterTerms;
+}
+
 export interface StudioReceipt {
   version: 1;
   effects: StudioEffects;

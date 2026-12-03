@@ -104,7 +104,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     : structuredClone(base.foundationAnchor ?? root.capabilityBps);
   const { teacher } = studioCompressionTeacher(state, companyId, spec, content, atWeek);
   const plan: TrainingPlan = {
-    modelDesign: receipt, advanced,
+    modelDesign: receipt, advanced, inheritedCharter: null,
     ...(teacher ? { teacher: createDistillationTeacher(state, teacher.model, teacher.domain,
       isCoreSkill(teacher.domain) ? foundationAnchor[teacher.domain] : advanced.anchors[teacher.domain], content) } : {}),
     ...(independentFoundation ? { foundationRights: 'independent' as const } : {}),

@@ -1,11 +1,12 @@
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS, POLICY_PROTOCOL } from '../content/wave11-policy';
 import type { ModelDesignReceipt } from '../contracts/model-design';
 import type { CharterReceipt } from '../contracts/studio-character';
-import type { StudioBehaviorMultipliers, StudioCharterTerms, StudioReceipt } from '../contracts/training-studio';
+import type { StudioBehaviorMultipliers, StudioCharterInheritance, StudioCharterTerms, StudioReceipt } from '../contracts/training-studio';
+import type { ModelVersion } from '../contracts/types';
 import type { ModelBehavior } from '../contracts/wave2-lab';
 import type { ModelPolicy } from '../contracts/wave11-policy';
 import { mulDiv } from '../core/math';
-import { charterAtProgress, studioCharterBehaviorBps, studioCharterEffects } from './studio-character';
+import { charterAtProgress, characterProfileForModel, inheritStudioCharter, studioCharterBehaviorBps, studioCharterEffects } from './studio-character';
 import { stageFraction, studioModelDesignAt } from './studio-curriculum';
 
 export function buildStudioCharterTerms(parent: StudioReceipt | undefined, charter: CharterReceipt | null, baseServingWorkBps: number): StudioCharterTerms | null {
@@ -44,7 +45,11 @@ export function studioCharterTrainingOutcome(studio: StudioReceipt | undefined, 
   { behavior: ModelBehavior; policy: ModelPolicy | undefined } {
   const terms = studio?.charterTerms;
   if (!studio || !terms) return { behavior, policy };
-  const multipliers = behaviorAt(terms, charterProgress(studio, work));
+  return charterOutcome(terms, behavior, policy, charterProgress(studio, work));
+}
+
+function charterOutcome(terms: StudioCharterTerms, behavior: ModelBehavior, policy: ModelPolicy | undefined, fractionBps: number) {
+  const multipliers = behaviorAt(terms, fractionBps);
   const move = (key: keyof StudioBehaviorMultipliers, value: number) =>
     Math.min(10000, mulDiv(value, multipliers[key], terms.beforeBehaviorBps[key], 'nearest'));
   const unsafeComplianceBps = policy?.currentUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS;
@@ -55,6 +60,34 @@ export function studioCharterTrainingOutcome(studio: StudioReceipt | undefined, 
       protocol: policy?.protocol ?? POLICY_PROTOCOL,
       baselineUnsafeComplianceBps: policy?.baselineUnsafeComplianceBps ?? POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS,
       currentUnsafeComplianceBps: unsafe,
+    },
+  };
+}
+
+/** Ordinary adaptation keeps the hardware and applies goal stability to the parent's charter. */
+export function buildOrdinaryCharterInheritance(base: ModelVersion): StudioCharterInheritance | null {
+  const studio = base.modelDesign?.studio;
+  if (!studio?.charter || !studio.charterTerms) return null;
+  const charter = inheritStudioCharter(studio.charter, characterProfileForModel(base).goalStability)!;
+  const terms = structuredClone(buildStudioCharterTerms(studio, charter, studio.charterTerms.baseServingWorkBps)!);
+  return { charter, terms: { ...terms, afterServingBps: terms.beforeServingBps } };
+}
+
+function ordinaryCharterProgress(work: number, requiredWork: number): number {
+  return mulDiv(Math.max(0, Math.min(work, requiredWork)), 10000, requiredWork);
+}
+
+export function ordinaryCharterTrainingOutcome(inheritance: StudioCharterInheritance, behavior: ModelBehavior, policy: ModelPolicy | undefined, work: number, requiredWork: number) {
+  return charterOutcome(inheritance.terms, behavior, policy, ordinaryCharterProgress(work, requiredWork));
+}
+
+export function ordinaryCharterDesignAt(design: ModelDesignReceipt, inheritance: StudioCharterInheritance, work: number, requiredWork: number): ModelDesignReceipt {
+  const { charter, terms } = inheritance, fraction = ordinaryCharterProgress(work, requiredWork);
+  return {
+    ...design,
+    studio: { ...design.studio,
+      charter: { ...charter, strengthBps: blend(terms.before!.strengthBps, charter.strengthBps, fraction) },
+      charterTerms: { ...terms, afterBehaviorBps: behaviorAt(terms, fraction) },
     },
   };
 }

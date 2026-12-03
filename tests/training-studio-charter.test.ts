@@ -33,7 +33,7 @@ test('charter controls keep six valid weights and require researched Align train
   assert.match(getModelDesignForecast(state, state.playerCompanyId, CONTENT.seedModel.id, [], spec).reason?.message ?? '', /G1/);
 });
 
-test('a paid charter earns its behavior and serving overhead during Align and preserves its record on reload', () => {
+test('a paid charter takes hold during Align and an ordinary adaptation keeps its earned share', () => {
   const fixture = getCustomizationReadyFixture(['G1', 'T1']);
   const campaign = new NaturalBusinessCampaign(fixture.state, 'paid-charter');
   const command = options(fixture.packetId);
@@ -76,4 +76,26 @@ test('a paid charter earns its behavior and serving overhead during Align and pr
     mulDiv(BASE_BEHAVIOR.confidentErrorBps, before.confidentErrorBps, 10000, 'nearest'),
     'caution earns the root-relative change in the entering charter before applying the new charter');
 
+  const guided = { kind: 'start_training' as const, baseModelId: id, packetId: fixture.packetId, recipeId: 'compact-conversation-adaptation' };
+  const guidedPreview = getTrainingPreview(campaign.state, campaign.state.playerCompanyId, guided);
+  assert.equal(guidedPreview.reason, undefined, guidedPreview.reason?.message);
+  const descendantId = campaign.train(guided), descendant = campaign.state.slices.models.versions[descendantId];
+  const guidedRun = campaign.state.slices.models.trainingRuns[descendant.trainingRunId!];
+  assert.equal(guidedRun.plan!.modelDesign, undefined);
+  const charter = trained.modelDesign!.studio.charter!, inherited = guidedRun.plan!.inheritedCharter!;
+  assert.equal(inherited.charter.strengthBps, mulDiv(charter.strengthBps, trained.modelDesign!.studio.characterForecast!.goalStability, 10000));
+  assert.deepEqual(descendant.modelDesign!.studio.charter, inherited.charter);
+  assert.deepEqual(descendant.modelDesign!.spec, trained.modelDesign!.spec);
+  assert.equal(descendant.modelDesign!.servingWorkBps, trained.modelDesign!.servingWorkBps);
+  assert.deepEqual(descendant.behavior, guidedPreview.behavior);
+  assert.notDeepEqual(descendant.modelDesign!.studio.characterForecast, trained.modelDesign!.studio.characterForecast);
+  const halfway = campaign.state.slices.models.versions[`checkpoint-${guidedRun.id}`].modelDesign!.studio.charter!;
+  assert.ok(halfway.strengthBps > inherited.charter.strengthBps && halfway.strengthBps < charter.strengthBps);
+  const resumed = deserializeState(serializeState(campaign.state));
+  assert.ok(resumed.ok, resumed.ok ? undefined : resumed.error);
+  assert.deepEqual(resumed.state.slices.models.versions[descendantId], descendant);
+  assert.deepEqual(resumed.state.slices.models.trainingRuns[guidedRun.id].plan!.inheritedCharter, inherited);
+  const altered = structuredClone(campaign.state);
+  altered.slices.models.trainingRuns[guidedRun.id].plan!.inheritedCharter!.charter.strengthBps++;
+  assert.ok(validateState(altered).some(error => /changed its retained charter/.test(error.message)));
 });

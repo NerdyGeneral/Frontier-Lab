@@ -1,5 +1,5 @@
 import type { CharacterProfile, CharterReceipt } from '../contracts/studio-character';
-import { studioCharterTrainingOutcome } from './studio-charter-training';
+import { buildOrdinaryCharterInheritance, ordinaryCharterTrainingOutcome, studioCharterTrainingOutcome } from './studio-charter-training';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { AdvancedScores } from '../contracts/advanced-skills';
 import { advancedTrainingOutcome } from './advanced-skills';
@@ -226,6 +226,7 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
   const planner = recipe.kind === 'planning' ? plannerTarget(base.planner) : recipe.kind !== 'foundation' && base.planner ? structuredClone(base.planner) : undefined;
   const plan: TrainingPlan = {
     ...(foundationRights ? { foundationRights } : {}),
+    inheritedCharter: recipe.kind === 'adaptation' ? buildOrdinaryCharterInheritance(base) : null,
     recipeName: recipe.name, kind: recipe.kind, profile, profileApplied: trainedProperties && !!options.profile, family, architecture, residentMU: adapter ? adapter.baseResidentMU + adapter.adapterMemoryMU : inheritsDesign ? base.residentMU : architecture === 'sparse' ? mulDiv(design.residentMU, SPARSE_DESIGN.residentMemoryBps, 10000) : design.residentMU,
     ...(teacher ? { teacher: createDistillationTeacher(state, teacher, teacherDomain, foundationAnchor[teacherDomain], content) } : {}),
     lineageId: recipe.kind === 'foundation' ? 'foundation-' + identity : (lineageId(state, base) ?? base.id), identity, corpus,
@@ -330,7 +331,9 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
     behavior.confidentErrorBps = studioBehavior.confidentErrorBps;
     behavior.falseRefusalBps = studioBehavior.falseRefusalBps;
   }
-  const charter = studioCharterTrainingOutcome(plan.modelDesign?.studio, behavior, policyOutcome?.policy ?? studioBehavior?.policy ?? plan.inheritedPolicy, work);
+  const policy = policyOutcome?.policy ?? studioBehavior?.policy ?? plan.inheritedPolicy;
+  const charter = plan.inheritedCharter ? ordinaryCharterTrainingOutcome(plan.inheritedCharter, behavior, policy, work, run.requiredWork)
+    : studioCharterTrainingOutcome(plan.modelDesign?.studio, behavior, policy, work);
   const advancedCapabilities = advancedTrainingOutcome(run, work);
   return { ...(advancedCapabilities ? { advancedCapabilities } : {}), capabilityBps, reliabilityBps, behavior: charter.behavior,
     ...(planner ? { planner } : {}), ...(charter.policy ? { policy: structuredClone(charter.policy) } : {}) };

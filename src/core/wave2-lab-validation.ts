@@ -1,4 +1,4 @@
-import { studioCharterTrainingOutcome } from '../modules/studio-charter-training';
+import { ordinaryCharterTrainingOutcome, studioCharterTrainingOutcome } from '../modules/studio-charter-training';
 import { studioBehaviorOutcome } from '../modules/studio-curriculum';
 import { isAISystemsResearch, isModelCustomizationResearch } from './research-scopes';
 import { AI_SYSTEM_RESEARCH_IDS } from '../content/ai-systems';
@@ -39,6 +39,24 @@ function id(value: unknown): void { check(typeof value === 'string' && value.len
 function unique(values: readonly string[], label: string): void { check(Array.isArray(values) && values.length <= 10000, label + ' must be a bounded list.'); values.forEach(id); check(new Set(values).size === values.length, label + ' contains duplicates.'); }
 function meter(done: number, required: number): void { checkedInteger(done); checkedInteger(required); check(done <= required, 'Lab progress exceeds its frozen requirement.'); }
 function scores(value: ModelVersion['capabilityBps']): void { record(value, 'Capability vector'); for (const domain of DOMAINS) bps(value[domain]); }
+
+/** An ordinary adaptation can only carry the charter that its own parent actually earned. */
+function assertOrdinaryCharter(plan: TrainingPlan, base: ModelVersion): void {
+  const studio = base.modelDesign?.studio, inheritance = plan.inheritedCharter;
+  if (plan.kind !== 'adaptation' || !studio?.charter) {
+    check(inheritance === null, 'Ordinary training invented a charter inheritance.');
+    return;
+  }
+  const parent = studio.charter, parentTerms = studio.charterTerms;
+  check(inheritance && parentTerms && studio.characterForecast, 'Ordinary adaptation lost the charter its parent earned.');
+  const { charter, terms } = inheritance!;
+  check(same(terms.before, parent) && same(charter.weights, parent.weights) && same(charter.evidence, parent.evidence)
+    && charter.strengthBps === mulDiv(parent.strengthBps, studio.characterForecast!.goalStability, 10000), 'Ordinary adaptation changed its retained charter.');
+  check(same(terms.beforeBehaviorBps, parentTerms!.afterBehaviorBps) && terms.baseServingWorkBps === parentTerms!.baseServingWorkBps
+    && terms.beforeServingBps === parentTerms!.afterServingBps && terms.afterServingBps === terms.beforeServingBps, 'Ordinary adaptation changed the charter terms it started with.');
+  const { confidentErrorBps, falseRefusalBps, unsafeComplianceBps } = terms.afterBehaviorBps;
+  check([confidentErrorBps, falseRefusalBps, unsafeComplianceBps].every(rate => Number.isSafeInteger(rate) && rate > 0 && rate <= 100000), 'Ordinary adaptation has invalid behavior multipliers.');
+}
 function behavior(value: { confidentErrorBps: number; falseRefusalBps: number }): void { record(value, 'Model behavior'); bps(value.confidentErrorBps); bps(value.falseRefusalBps); }
 const STAFF_ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
 /** Most cases a saved report may hold, whatever any suite asks for today. */
@@ -170,7 +188,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       check(run.requiredWork > 0 && run.requiredMemory > 0, 'Legacy opening training has no work or memory requirement.');
       continue;
     }
-    const plan = run.plan; assertTrainingPlanBounds(run, plan);
+    const plan = run.plan; assertTrainingPlanBounds(run, plan); assertOrdinaryCharter(plan, base);
     check(plan.foundationRights === undefined || (plan.kind === 'foundation' && plan.foundationRights === 'independent'), 'Only a new foundation can start an independent rights lineage.');
     assertSyntheticTraining(state, run);
     const trainsCapabilities = CAPABILITY_TRAINING_KINDS.includes(plan.kind), rebuildsDesign = ['foundation', 'distillation'].includes(plan.kind);
@@ -329,7 +347,10 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     check(!!model.planner === !!plan.planner && (plan.kind === 'planning' ? model.planner!.baselineRepeatBps === plan.planner!.baselineRepeatBps
       && model.planner!.currentRepeatBps >= plan.planner!.currentRepeatBps : same(model.planner ?? null, plan.planner ?? null)), 'Model planning trait differs from its frozen plan.');
     const studio = plan.modelDesign?.studio;
-    if (studio?.charterTerms) {
+    if (plan.inheritedCharter) {
+      const chartered = ordinaryCharterTrainingOutcome(plan.inheritedCharter, plan.behaviorTarget, plan.inheritedPolicy, work, run.requiredWork);
+      check(same(model.behavior, chartered.behavior) && same(model.policy ?? null, chartered.policy ?? null), 'Ordinary model behavior differs from its frozen charter.');
+    } else if (studio?.charterTerms) {
       const policy = studioBehaviorOutcome(studio.stages, plan.behaviorTarget, plan.inheritedPolicy, work)?.policy ?? plan.inheritedPolicy;
       check(same(model.policy ?? null, studioCharterTrainingOutcome(studio, plan.behaviorTarget, policy, work).policy ?? null), 'Model policy differs from its frozen charter and stages.');
     } else check(plan.kind === 'policy' ? !!model.policy === !!plan.policy && (!model.policy || (model.policy.baselineUnsafeComplianceBps === plan.policy!.baselineUnsafeComplianceBps
