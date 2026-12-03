@@ -211,6 +211,13 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     if (packetId === null && nextRecipe) setPacketId(suggestedTrainingPacket(packets, nextRecipe)?.id ?? null);
     setRecipeId(id);
   };
+  if (draftReady && trainingSelection && 'guidedRecipeId' in trainingSelection && trainingSelection.intentId !== appliedIntent) {
+    chooseRecipe(trainingSelection.guidedRecipeId);
+    setDesignRoute('methods');
+    setTrainingView('guided');
+    setWorkspacePage('training');
+    setAppliedIntent(trainingSelection.intentId);
+  }
   const baseRun = base?.trainingRunId ? game.slices.models.trainingRuns[base.trainingRunId] : undefined;
   const teachers = applied.teachers.filter(model => model.transferRights && model.id !== base?.id);
   const teacher = teachers.find(model => model.id === teacherId) ?? teachers[teachers.length - 1];

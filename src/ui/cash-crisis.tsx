@@ -3,6 +3,7 @@
 import { CONTENT } from '../content/catalog';
 import type { CommandPayload, GameState } from '../contracts/types';
 import { CRISIS_WEEKS, emergencyLoanBlocker, emergencyLoanTerms, isBankrupt } from '../core/cash-crisis';
+import { nextEquityRoundQuote } from '../core/finance';
 import { formatMoney } from '../core/math';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { getPayrollCents } from '../modules/company';
@@ -31,20 +32,16 @@ export function CashCrisisBanner({ game, onOpen }: { game: GameState; onOpen: ()
   </div>;
 }
 
-/** The recovery options, shown at the top of Company finances during a crisis, and a
- * short loan summary afterwards while the loan is being repaid. */
+/** The recovery options at the top of Company finances during a crisis. */
 export function CashRecoveryPanel({ game, canAct, onQueue }: { game: GameState; canAct: boolean; onQueue: (payload: CommandPayload) => void }) {
   const owner = game.playerCompanyId, company = game.slices.company.companies[owner];
-  const left = crisisWeeksLeft(game), loan = company.loan;
-  if (isBankrupt(company)) return null;
-  if (left === null) return loan ? <section className="cash-recovery loan-only" aria-label="Emergency loan">
-    <h3>Emergency loan</h3>
-    <p className="small-note">{formatMoney(loan.remainingCents)} left to repay at {formatMoney(loan.weeklyPaymentCents)} a week. Another emergency loan is available only after this one is repaid.</p>
-  </section> : null;
+  const left = crisisWeeksLeft(game);
+  if (left === null) return null;
   const payroll = getPayrollCents(game, owner, CONTENT), staffCount = Object.values(game.slices.company.staff).filter(member => member.companyId === owner).length;
   const fleet = game.slices.compute.fleets[owner], allocated = fleet.allocation.serving + fleet.allocation.development + fleet.allocation.research;
   const spareCU = Math.max(0, fleet.cloudCU - allocated), rentPerCU = CONTENT.opening.rentCentsPerCUWeek;
   const terms = emergencyLoanTerms(game, CONTENT, owner), blocker = emergencyLoanBlocker(game, owner);
+  const equity = nextEquityRoundQuote(game);
   return <section className="cash-recovery" aria-labelledby="cash-recovery-title">
     <h3 id="cash-recovery-title">Cash crisis: {formatMoney(company.arrearsCents)} unpaid</h3>
     <p>{left > 0 ? `You have ${weeks(left)} to clear the unpaid bills.` : 'This is the last week to clear the unpaid bills.'} The lab keeps working and billing customers during these {CRISIS_WEEKS} weeks, and any cash left after a week’s bills pays the old ones down. If bills are still unpaid when the window closes, the run ends.</p>
@@ -60,5 +57,10 @@ export function CashRecoveryPanel({ game, canAct, onQueue }: { game: GameState; 
         <ActionControl game={game} payload={LOAN} label="Take the emergency loan" canAct={canAct} onQueue={onQueue} />
       </>}
     </div>
+    {equity && !equity.reason && <div className="cash-recovery-loan">
+      <h4>Distressed equity</h4>
+      <p>Raise {formatMoney(equity.amountCents)} and sell a {(equity.stakeBps / 100).toLocaleString('en-US')}% stake at current terms.</p>
+      <ActionControl game={game} payload={{ kind: 'raise_equity_round', roundId: equity.roundId }} label="Raise the next equity round" canAct={canAct} onQueue={onQueue} />
+    </div>}
   </section>;
 }

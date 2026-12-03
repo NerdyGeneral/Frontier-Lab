@@ -8,6 +8,7 @@ import { advanceWeek, createInitialState, previewCommand, submitCommand } from '
 import { formatMoney } from '../src/core/math';
 import { CashCrisisBanner, CashRecoveryPanel, crisisWeeksLeft } from '../src/ui/cash-crisis';
 import { Quote } from '../src/ui/components';
+import { CompanyLoans } from '../src/ui/finance-capital';
 
 const noAction = () => assert.fail('Rendering must not queue anything.');
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&rsquo;/g, '’').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -61,7 +62,7 @@ test('after the window closes the banner says the run has ended and offers no re
   assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} />), '');
 });
 
-test('once the bills are cleared only the loan balance remains on screen', () => {
+test('once the bills are cleared the emergency loan appears in Loans', () => {
   let game = overHired();
   const loan = submitCommand(game, { kind: 'take_emergency_loan' }, CONTENT); assert.ok(loan.accepted, loan.reason?.message); game = loan.state;
   for (const member of Object.values(game.slices.company.staff).filter(item => item.companyId === game.playerCompanyId)) {
@@ -69,9 +70,10 @@ test('once the bills are cleared only the loan balance remains on screen', () =>
   }
   const tick = advanceWeek(game, CONTENT); assert.ok(tick.accepted, tick.reason?.message); game = tick.state;
   assert.equal(renderToStaticMarkup(<CashCrisisBanner game={game} onOpen={noAction} />), '');
-  const panel = text(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} />));
-  assert.match(panel, /^Emergency loan /);
-  assert.ok(panel.includes(formatMoney(player(game).loan!.remainingCents) + ' left to repay'));
+  assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} />), '');
+  const panel = text(renderToStaticMarkup(<CompanyLoans game={game} canAct onQueue={noAction} />));
+  assert.match(panel, /Emergency loan Left to repay/);
+  assert.ok(panel.includes('Left to repay ' + formatMoney(player(game).loan!.remainingCents)));
   assert.doesNotMatch(panel, /Take the emergency loan/);
 });
 

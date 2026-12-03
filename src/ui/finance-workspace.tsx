@@ -3,28 +3,41 @@
 import { useState } from 'react';
 import { CONTENT } from '../content/catalog';
 import { formatMoney } from '../core/index';
+import { getDebtServiceCents } from '../core/finance';
 import { getInfrastructureBaseCost } from '../modules/compute-pools';
 import { ActionControl, Metric, Metrics, Section } from './components';
+import { CompanyEquity, CompanyLoans } from './finance-capital';
 import type { PanelProps } from './panels';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { CashRecoveryPanel } from './cash-crisis';
+import { useStudioTaskMode } from './studio-interaction-context';
 
 const FINANCE_VIEWS = [
   { id: 'overview', label: 'Overview' },
   { id: 'transactions', label: 'Transactions' },
+  { id: 'loans', label: 'Loans' },
+  { id: 'equity', label: 'Equity & dividends' },
   { id: 'company', label: 'Company name' },
 ] as const;
+type FinanceView = (typeof FINANCE_VIEWS)[number]['id'];
 const TRANSACTIONS_PER_PAGE = 8;
 
 export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelProps) {
   const company = game.slices.company.companies[game.playerCompanyId];
+  const capitalTask = useStudioTaskMode() === 'raise-capital';
   const [name, setName] = useState(company.name);
-  const [selectedView, setSelectedView] = useState<(typeof FINANCE_VIEWS)[number]['id']>('overview');
+  const [selectedView, setSelectedView] = useState<FinanceView>(capitalTask ? 'loans' : 'overview');
+  const [lastCapitalTask, setLastCapitalTask] = useState(capitalTask);
+  if (capitalTask !== lastCapitalTask) {
+    setLastCapitalTask(capitalTask);
+    if (capitalTask) setSelectedView('loans');
+  }
   const [transactionPage, setTransactionPage] = useState({ week: game.week, page: 0 });
   const entries = game.slices.company.ledger.filter(entry => entry.companyId === company.id && entry.week === game.week);
   const page = transactionPage.week === game.week
     ? Math.min(transactionPage.page, Math.max(0, Math.ceil(entries.length / TRANSACTIONS_PER_PAGE) - 1)) : 0;
   const ownedBaseCost = getInfrastructureBaseCost(game, game.playerCompanyId, CONTENT);
+  const debtService = getDebtServiceCents(game);
   return <Section title="Company finances" id="business">
     <CashRecoveryPanel game={game} canAct={canAct} onQueue={onQueue} />
     <div className="finance-workspace">
@@ -58,6 +71,7 @@ export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelPr
               <Metric label="Employee payroll">{formatMoney(view.payrollCents)}</Metric>
               {ownedBaseCost > 0 && <Metric label="Owned hardware and facilities">{formatMoney(ownedBaseCost)}</Metric>}
               <Metric label="Founder and overhead">{formatMoney(CONTENT.opening.overheadCentsPerWeek)}</Metric>
+              {debtService > 0 && <Metric label="Debt service">{formatMoney(debtService)}</Metric>}
             </Metrics>
           </section>
         </div>
@@ -75,6 +89,13 @@ export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelPr
             <td>{formatMoney(entry.amountCents)}</td><td>{formatMoney(entry.unpaidCents)}</td>
           </tr>)}</tbody>
         </table></div> : <p className="small-note">{game.week === 0 ? 'Your first week has not started yet. Purchase costs and weekly bills will appear here when it does.' : `No company transactions were recorded in Week ${game.week}.`}</p>}
+      </div>
+
+      <div id="company-finances-panel-loans" role="tabpanel" aria-labelledby="company-finances-tab-loans" hidden={selectedView !== 'loans'}>
+        <CompanyLoans game={game} canAct={canAct} onQueue={onQueue} active={selectedView === 'loans'} />
+      </div>
+      <div id="company-finances-panel-equity" role="tabpanel" aria-labelledby="company-finances-tab-equity" hidden={selectedView !== 'equity'}>
+        <CompanyEquity game={game} canAct={canAct} onQueue={onQueue} active={selectedView === 'equity'} />
       </div>
 
       <div id="company-finances-panel-company" role="tabpanel" aria-labelledby="company-finances-tab-company" hidden={selectedView !== 'company'}>

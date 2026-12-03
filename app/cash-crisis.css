@@ -7,9 +7,7 @@
 .cash-crisis-banner.ended { border-style: dashed; }
 
 .cash-recovery { display: flex; flex-direction: column; gap: 12px; margin: 0 0 16px; padding: 16px; border: 1px solid var(--fl-danger-line); border-radius: 10px; background: var(--fl-raised); }
-.cash-recovery.loan-only { border-color: var(--fl-line); gap: 6px; }
-.cash-recovery h3 { margin: 0; font-size: 1rem; }
-.cash-recovery:not(.loan-only) h3 { color: var(--fl-danger); }
+.cash-recovery h3 { margin: 0; font-size: 1rem; color: var(--fl-danger); }
 .cash-recovery h4 { margin: 0 0 4px; font-size: .875rem; }
 .cash-recovery p { margin: 0; max-width: 72ch; font-size: .875rem; line-height: 1.5; }
 .cash-recovery-levers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
