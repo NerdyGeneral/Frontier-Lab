@@ -100,7 +100,7 @@ function forecastJob(state: Readonly<GameState>, options: BatchPlacementForecast
     terminalWeek: null, status: 'active', cancellationCommandId: null,
     admission: { publicInvoiceId: invoice?.id ?? 'unadmitted-batch-comparison', publicInvoiceWeek: invoice?.week ?? state.week,
       paidAccounts: invoice?.accounts ?? 0, publicContractId: product.contractId },
-    model, meter, terms: structuredClone(order), weeklyWorkCapCUw: cap,
+    model, meter, terms: structuredClone(order), weeklyWorkCapCUw: cap, commercialStaffPerWeek: BATCH_RULES.commercialStaffPerWeek,
     requiredWork: checkedInteger(order.requests * meter.workPerRequestCUw), completedWork: 0, physicalWork: 0,
     completedRequests: 0, inputTokens: 0, outputTokens: 0, commercialStaffSpent: 0,
     workReceipts: {}, latestGrant: null, usageHistory: [], quotedCents: batchInvoiceAmount(order, order.requests), invoiceId: null, lastBottleneck: '',
@@ -172,12 +172,12 @@ function comparePool(base: GameState, ordinary: readonly WorkRequest[], targetId
     const bottleneck = !request ? completionWeek !== null ? 'Completed earlier; the comparison keeps the selected cloud reservation through its full horizon.'
       : 'Paused; the original deadline continues and no handling or GPU work is requested.'
       : !staffGranted ? 'No commercial handling is available after earlier staff commitments.'
-        : effectiveWorkCUw < request.normalizedWorkCUw && staffGranted < BATCH_RULES.commercialStaffPerWeek ? 'Commercial handling limits the requested batch work.'
+        : effectiveWorkCUw < request.normalizedWorkCUw && staffGranted < target.commercialStaffPerWeek ? 'Commercial handling limits the requested batch work.'
           : rawReason || (effectiveWorkCUw < request.normalizedWorkCUw ? option.reason || 'Residual compatible capacity or connected memory limits this batch.' : '');
     rows.push({ week, paused, requestedWorkCUw: request?.normalizedWorkCUw ?? 0, effectiveWorkCUw, physicalWorkCUw,
       completedRequests: target.completedRequests - before, cumulativeRequests: target.completedRequests, cumulativeWorkCUw: target.completedWork,
       actualPoolId: actualPool?.id ?? null, actualPoolName: actualPool?.name ?? null,
-      staffRequested: request ? BATCH_RULES.commercialStaffPerWeek : 0, staffGranted,
+      staffRequested: request ? target.commercialStaffPerWeek : 0, staffGranted,
       memoryMU: grant?.memoryMU ?? 0, bottleneck,
       ownedVariableCents: actualPool?.ownership === 'owned' ? mulDiv(physicalWorkCUw, getPoolWorkCostRate(actualPool, { category: 'serving' }), U) : 0,
       cloudWorkRentCents: actualPool?.ownership === 'cloud' ? mulDiv(physicalWorkCUw, content.opening.rentCentsPerCUWeek, U) : 0 });

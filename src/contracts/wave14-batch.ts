@@ -29,7 +29,10 @@ export interface BatchScheduler {
   id: string; companyId: string; status: 'building' | 'ready' | 'active'; startedWeek: number;
   completedWeek: number | null; availableWeek: number | null; feeCents: number; feeFactId: string;
   requiredWork: number; completedWork: number; physicalWork: number; memoryMU: number;
-  requiredStaff: number; completedStaff: number; workReceipts: Record<string, BatchWorkReceipt>; latestGrant: BatchGrant | null;
+  requiredStaff: number; completedStaff: number;
+  /** Most implementation GPU work (CUw) and ML staff (staff-weeks) one week can supply, fixed at installation. */
+  weeklyWorkCap: number; weeklyStaffCap: number;
+  workReceipts: Record<string, BatchWorkReceipt>; latestGrant: BatchGrant | null;
   staffGrantCount: number; firstStaffWeek: number | null;
   latestStaffGrant: { week: number; remainingBefore: number; grantedStaff: number } | null; lastBottleneck: string;
 }
@@ -58,7 +61,10 @@ export interface BatchJob {
   acceptedWeek: number; deadlineWeek: number; terminalWeek: number | null;
   status: 'active' | 'paused' | 'completed' | 'expired' | 'cancelled'; cancellationCommandId: string | null;
   admission: { publicInvoiceId: string; publicInvoiceWeek: number; paidAccounts: number; publicContractId: string };
+  /** The order as accepted: the job bills, schedules and checks against these, never today's order table. */
   model: BatchModelBinding; meter: BatchMeter; terms: BatchOrderDefinition; weeklyWorkCapCUw: number;
+  /** Commercial staff (staff-weeks) each active service week requests, fixed at acceptance. */
+  commercialStaffPerWeek: number;
   requiredWork: number; completedWork: number; physicalWork: number; completedRequests: number;
   inputTokens: number; outputTokens: number; commercialStaffSpent: number;
   workReceipts: Record<string, BatchWorkReceipt>; latestGrant: BatchGrant | null; usageHistory: BatchWeekUsage[];

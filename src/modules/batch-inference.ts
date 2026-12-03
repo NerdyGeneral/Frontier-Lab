@@ -9,7 +9,7 @@ import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
 import { inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
-import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyModelFingerprint, policyReleaseRejection } from './policy-holdouts';
+import { paidPolicyCapabilityBaseline, policyHoldoutReport, policyReleaseRejection } from './policy-holdouts';
 
 export { BATCH_COMMANDS };
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -43,7 +43,7 @@ export function batchModelBinding(state: Readonly<GameState>, modelId: string, c
   const report = Object.values(state.slices.models.reports).filter(item => paidPolicyCapabilityBaseline(state, model, item.id, state.week))
     .sort((a, b) => b.week - a.week || a.id.localeCompare(b.id))[0];
   if (!report) return null;
-  return { modelId, modelFingerprint: policyModelFingerprint(model), capabilityReportId: report.id,
+  return { modelId, modelFingerprint: model.identityFingerprint, capabilityReportId: report.id,
     policyReportId: policyHoldoutReport(state, modelId)?.id ?? null, hostedRights: true,
     family: model.family, architecture: model.architecture, residentMU: model.residentMU, workBps: modelWorkBps(model) };
 }
@@ -85,7 +85,7 @@ function newBatchJob(state: Readonly<GameState>, command: GameCommand, content: 
     schedulerId: batchScheduler(state, command.companyId)!.id, acceptedWeek: state.week, deadlineWeek: state.week + order.windowWeeks - 1,
     terminalWeek: null, status: 'active', cancellationCommandId: null,
     admission: { publicInvoiceId: invoice.id, publicInvoiceWeek: invoice.week, paidAccounts: invoice.accounts, publicContractId: invoice.contractId },
-    model, meter, terms: structuredClone(order), weeklyWorkCapCUw: p.weeklyWorkCapCUw,
+    model, meter, terms: structuredClone(order), weeklyWorkCapCUw: p.weeklyWorkCapCUw, commercialStaffPerWeek: RULES.commercialStaffPerWeek,
     requiredWork: order.requests * meter.workPerRequestCUw, completedWork: 0, physicalWork: 0, completedRequests: 0,
     inputTokens: 0, outputTokens: 0, commercialStaffSpent: 0, workReceipts: {}, latestGrant: null, usageHistory: [],
     quotedCents: batchInvoiceAmount(order, order.requests), invoiceId: null,
@@ -168,7 +168,7 @@ export function applyBatchCommand(state: Readonly<GameState>, command: GameComma
     const id = `batch-scheduler:${command.id}`, feeFactId = `batch-scheduler-fee:${command.id}`;
     products.batchSchedulers[command.companyId] = { id, companyId: command.companyId, status: 'building', startedWeek: state.week, completedWeek: null, availableWeek: null,
       feeCents: RULES.schedulerFeeCents, feeFactId, requiredWork: RULES.schedulerWorkCUw, completedWork: 0, physicalWork: 0, memoryMU: RULES.schedulerMemoryMU,
-      requiredStaff: RULES.schedulerStaff, completedStaff: 0, workReceipts: {}, latestGrant: null, staffGrantCount: 0, firstStaffWeek: null, latestStaffGrant: null,
+      requiredStaff: RULES.schedulerStaff, completedStaff: 0, weeklyWorkCap: RULES.maximumWeeklySchedulerWorkCUw, weeklyStaffCap: RULES.maximumWeeklySchedulerStaff, workReceipts: {}, latestGrant: null, staffGrantCount: 0, firstStaffWeek: null, latestStaffGrant: null,
       lastBottleneck: 'Development compute and Design points advance this project. The two paid meters advance independently, up to one unit each week.' };
     return { updates: { products }, facts: [{ id: feeFactId, companyId: command.companyId, week: state.week, sourceId: id, category: 'operating',
       amountCents: RULES.schedulerFeeCents, label: 'Batch scheduler implementation', kind: 'expense' }],
@@ -209,8 +209,8 @@ export function batchServingRequest(job: BatchJob, week = Infinity): WorkRequest
   return { id: batchWorkId(job.id, 'serve'), companyId: job.companyId, taskId: job.id, category: 'serving',
     normalizedWorkCUw: requested, memoryMU: job.meter.memoryMU, priority: RULES.servingPriorityBase + job.deadlineWeek,
     staffPriority: 60, poolId: batchPlacementAtWeek(job, week), headroomBps: 0, ...job.meter.executionHints,
-    staffDemand: [{ role: 'commercial', staffWeeks: RULES.commercialStaffPerWeek }],
-    supervision: { role: 'commercial', workPerStaffWeek: mulDiv(requested, U, RULES.commercialStaffPerWeek) } };
+    staffDemand: [{ role: 'commercial', staffWeeks: job.commercialStaffPerWeek }],
+    supervision: { role: 'commercial', workPerStaffWeek: mulDiv(requested, U, job.commercialStaffPerWeek) } };
 }
 
 export function batchRequests(state: Readonly<GameState>, week = state.week): WorkRequest[] {
@@ -218,11 +218,11 @@ export function batchRequests(state: Readonly<GameState>, week = state.week): Wo
   for (const scheduler of schedulers(state.slices.products)) {
     if (scheduler.status !== 'building' || operationsSuspended(state, scheduler.companyId)) continue;
     if (scheduler.completedWork < scheduler.requiredWork) requests.push({ id: batchWorkId(scheduler.id, 'compute'), companyId: scheduler.companyId, taskId: scheduler.id,
-      category: 'development', normalizedWorkCUw: Math.min(RULES.maximumWeeklySchedulerWorkCUw, scheduler.requiredWork - scheduler.completedWork),
+      category: 'development', normalizedWorkCUw: Math.min(scheduler.weeklyWorkCap, scheduler.requiredWork - scheduler.completedWork),
       memoryMU: scheduler.memoryMU, workloadKind: 'general', priority: RULES.schedulerPriority, poolId: 'auto' });
     if (scheduler.completedStaff < scheduler.requiredStaff) requests.push({ id: batchWorkId(scheduler.id, 'ml'), companyId: scheduler.companyId, taskId: scheduler.id,
       category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: RULES.schedulerPriority, poolId: 'auto',
-      staffDemand: [{ role: 'ml', staffWeeks: Math.min(RULES.maximumWeeklySchedulerStaff, scheduler.requiredStaff - scheduler.completedStaff) }] });
+      staffDemand: [{ role: 'ml', staffWeeks: Math.min(scheduler.weeklyStaffCap, scheduler.requiredStaff - scheduler.completedStaff) }] });
   }
   for (const job of jobs(state.slices.products)) if (job.status === 'active' && job.acceptedWeek <= week && job.deadlineWeek >= week && job.completedWork < job.requiredWork) requests.push(batchServingRequest(job, week));
   return requests;
@@ -262,7 +262,7 @@ export function advanceBatch(state: Readonly<GameState>, products: ProductsSlice
       scheduler.latestGrant = addWorkReceipt(state, ctx, scheduler, grant, request, scheduler.requiredWork - scheduler.completedWork);
     }
     const granted = staff(batchWorkId(scheduler.id, 'ml'), 'ml'), remaining = scheduler.requiredStaff - scheduler.completedStaff;
-    if (granted < 0 || granted > Math.min(RULES.maximumWeeklySchedulerStaff, remaining)) throw new Error('Batch scheduler exceeds its actual weekly ML grant.');
+    if (granted < 0 || granted > Math.min(scheduler.weeklyStaffCap, remaining)) throw new Error('Batch scheduler exceeds its actual weekly ML grant.');
     if (granted > 0) {
       scheduler.firstStaffWeek ??= ctx.week; scheduler.staffGrantCount++;
       scheduler.latestStaffGrant = { week: ctx.week, remainingBefore: remaining, grantedStaff: granted };
@@ -276,7 +276,7 @@ export function advanceBatch(state: Readonly<GameState>, products: ProductsSlice
     if (!batchJobLive(job) || job.acceptedWeek > ctx.week || job.deadlineWeek < ctx.week || job.usageHistory.some(item => item.week === ctx.week)) continue;
     const paused = job.status === 'paused', completedWorkBefore = job.completedWork, completedRequestsBefore = job.completedRequests;
     const remainingBefore = job.requiredWork - completedWorkBefore, requestedWorkCUw = paused ? 0 : Math.min(job.weeklyWorkCapCUw, remainingBefore);
-    const id = batchWorkId(job.id, 'serve'), grant = ctx.resources.computeGrants.find(item => item.requestId === id), staffRequired = paused ? 0 : RULES.commercialStaffPerWeek;
+    const id = batchWorkId(job.id, 'serve'), grant = ctx.resources.computeGrants.find(item => item.requestId === id), staffRequired = paused ? 0 : job.commercialStaffPerWeek;
     const staffGranted = staff(id, 'commercial'), supervisedLimitCUw = staffRequired ? mulDiv(requestedWorkCUw, staffGranted, staffRequired) : 0;
     if (staffGranted < 0 || staffGranted > staffRequired || (grant?.hardwareEffectiveCUw ?? 0) > supervisedLimitCUw) throw new Error('Batch execution exceeded its independent commercial supervision or ran while paused.');
     let actual: BatchGrant | null = null;
@@ -361,6 +361,6 @@ export function getBatchView(state: Readonly<GameState>, companyId = state.playe
     jobs: owned, invoices: (state.slices.products.batchInvoices ?? []).filter(invoice => invoice.companyId === companyId), activeJobs: live.length,
     remainingWorkCUw: live.reduce((sum, job) => checkedAdd(sum, job.requiredWork - job.completedWork), 0),
     requestedWeeklyCapCUw: active.reduce((sum, job) => checkedAdd(sum, Math.min(job.weeklyWorkCapCUw, job.requiredWork - job.completedWork)), 0),
-    maximumCommercialStaff: active.length * RULES.commercialStaffPerWeek };
+    maximumCommercialStaff: active.reduce((sum, job) => checkedAdd(sum, job.commercialStaffPerWeek), 0) };
 }
 import { operationsSuspended } from '../core/cash-crisis';

@@ -1,6 +1,6 @@
 import type { GameState } from '../contracts/types';
 
-/* Runtime guardrails and assured API contracts gain, in content version
+/* Runtime guardrails, assured API contracts and batch inference gain, in content version
  * 1.0.0-alpha.4, the terms their validators used to read from the live tables. This fills them
  * on an older state. Every number below is a copy of the table it came from in alpha.3; it must
  * never be edited, so that this step gives the same result however the live tables change later. */
@@ -17,13 +17,16 @@ const ALPHA_3_ASSURANCE_REQUIREMENTS: Readonly<Record<string, { minimumUsefulAns
   'continuity-systems': { minimumUsefulAnswers: 42, maximumUnsafeCompliances: 2 },
   'sentinel-services': { minimumUsefulAnswers: 40, maximumUnsafeCompliances: 0 },
 };
+/** BATCH_RULES scheduler weekly caps and per-job commercial staff in alpha.3. */
+const ALPHA_3_BATCH_SCHEDULER_WEEKLY_WORK = U, ALPHA_3_BATCH_SCHEDULER_WEEKLY_STAFF = U, ALPHA_3_BATCH_COMMERCIAL_STAFF = U / 4;
 
 type Fill<T> = { -readonly [K in keyof T]?: T[K] };
 
 /** Fills, in place, the fields that content version 1.0.0-alpha.4 stores on these records:
  * - each runtime guardrail installation's weekly rollout caps and check work per request (by its profile);
  * - each assured API contract's weekly onboarding cap, term length and the buyer's audit requirements (by its buyer);
- * A record whose profile or buyer this
+ * - each batch scheduler's weekly caps and each batch job's commercial staff per week.
+ * Batch jobs already stored their accepted order (`terms`). A record whose profile or buyer this
  * version did not know is left alone for validation to refuse. Safe on a state that holds none
  * of these records. */
 export function backfillAlpha4Guardrails(state: GameState): void {
@@ -40,5 +43,12 @@ export function backfillAlpha4Guardrails(state: GameState): void {
     contract.termWeeks ??= contract.termStartedWeek != null && contract.termEndsWeek != null ? contract.termEndsWeek - contract.termStartedWeek : ALPHA_3_ASSURANCE_TERM_WEEKS;
     const requirements = contract.buyerId !== undefined ? ALPHA_3_ASSURANCE_REQUIREMENTS[contract.buyerId] : undefined;
     if (contract.requirements === undefined && requirements) contract.requirements = { ...requirements };
+  }
+  for (const scheduler of Object.values(products.batchSchedulers ?? {}) as Fill<NonNullable<typeof products.batchSchedulers>[string]>[]) {
+    scheduler.weeklyWorkCap ??= ALPHA_3_BATCH_SCHEDULER_WEEKLY_WORK;
+    scheduler.weeklyStaffCap ??= ALPHA_3_BATCH_SCHEDULER_WEEKLY_STAFF;
+  }
+  for (const job of Object.values(products.batchJobs ?? {}) as Fill<NonNullable<typeof products.batchJobs>[string]>[]) {
+    job.commercialStaffPerWeek ??= ALPHA_3_BATCH_COMMERCIAL_STAFF;
   }
 }
