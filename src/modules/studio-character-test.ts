@@ -101,6 +101,10 @@ export function getMeasuredCharacterAudit(state: Readonly<GameState>, modelId: s
   return test?.result.kind === 'character-audit' ? { reportId: test.reportId, ...test.result.measured } : null;
 }
 
+export function hasMeasuredCharacterProbe(state: Readonly<GameState>, modelId: string, atWeek = state.week): boolean {
+  return findCharacterTest(state, modelId, PROBE_SUITE.id, atWeek)?.result.kind === 'probe';
+}
+
 export function getModelCharacterView(state: Readonly<GameState>, modelId: string) {
   const model = state.slices.models.versions[modelId];
   if (!model) return null;

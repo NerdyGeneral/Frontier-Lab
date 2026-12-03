@@ -2,14 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { ADVANCED_DATA_CATALOG } from '../src/content/advanced-skills';
+import { BUSINESS_CONDUCT_RULES } from '../src/content/training-studio-character-consequences';
+import { STUDIO_RESEARCH_EVIDENCE } from '../src/content/training-studio-research';
+import { BUSINESS_BY_ID } from '../src/content/wave3-commerce';
 import type { ModelVersion } from '../src/contracts/types';
 import { createInitialState, validateState } from '../src/core/engine';
 import { deserializeState, serializeState } from '../src/core/snapshot';
-import { rivalSystemsDesign, rivalSystemModelFits } from '../src/modules/rival-systems';
+import { isRivalBackboneTestbed, rivalBackboneTestbedDesign, rivalStyleDesigns, rivalSystemsDesign, rivalSystemModelFits } from '../src/modules/rival-systems';
 import { buildTrainingPlan, getTrainingPreview } from '../src/modules/lab-planner';
 import { getModelDesignForecast } from '../src/modules/model-design';
 import { getProductWorkloadMeasure } from '../src/modules/product-workloads';
 import { isPaidChallengeReport } from '../src/modules/model-challenges';
+import { getMeasuredCharacterAudit, hasMeasuredCharacterProbe } from '../src/modules/studio-character-test';
+import { businessConductPrice } from '../src/modules/business';
 import { openNaturalBusiness } from './fixtures/wave5-business';
 
 test('a rival funds real state research, finishes and tests a model, and serves its advertised local workload', () => {
@@ -57,4 +62,58 @@ test('verified and continuity rival recipes can earn their full customer promise
     const measure = getProductWorkloadMeasure(earned, { version: 1, id: focus, selectedWeek: 0 })!;
     assert.equal(measure.fitBps, 10000, JSON.stringify({ focus, scores: earned.capabilityBps, advanced: earned.advancedCapabilities, measure }));
   }
+});
+
+test('rival style designs inherit the authored settings for compression, stewardship and frontier scale', () => {
+  const swift = rivalStyleDesigns('efficient', 'local');
+  assert.deepEqual(swift.map(design => design.architecture.backbone), ['state-space', 'recurrent']);
+  assert.ok(swift.every(design => design.curriculum.stages.some(stage => stage.kind === 'compress' && stage.shareBps === 2000)));
+  const [harbor] = rivalStyleDesigns('enterprise', 'continuity');
+  assert.ok(harbor.character.charter);
+  assert.equal(harbor.curriculum.stages.find(stage => stage.kind === 'align')?.shareBps, 2500);
+  assert.equal(harbor.curriculum.stages.find(stage => stage.kind === 'red-team')?.shareBps, 1000);
+  const [atlas] = rivalStyleDesigns('frontier', 'verified');
+  assert.equal(atlas.family, 'frontier');
+  assert.equal(atlas.architecture.layers, 48);
+  assert.ok(atlas.character.charter);
+});
+
+test('a private Transformer testbed can earn T2 evidence using one prepared catalog packet', () => {
+  const catalog = ADVANCED_DATA_CATALOG.find(entry => entry.id === 'advanced-longContext-1')!;
+  const spec = rivalBackboneTestbedDesign();
+  assert.equal(spec.architecture.backbone, 'transformer');
+  assert.equal(spec.system, undefined);
+  for (const owner of ['rival-swift', 'rival-harbor']) {
+    const state = createInitialState(CONTENT), base = state.slices.models.versions[owner + '-model-1'];
+    const id = owner + '-long-context-examples';
+    state.slices.data.packets[id] = { ...structuredClone(catalog), id, companyId: owner, catalogId: catalog.id,
+      sourceIds: [id], readyUnits: catalog.rawUnits, prepared: true };
+    const order = { baseModelId: base.id, packetId: id, recipeId: 'custom-model-foundation', modelDesign: spec };
+    const { advancedCapabilityRange } = getTrainingPreview(state, owner, order);
+    assert.ok((advancedCapabilityRange?.minimum.longContext ?? 0) >= STUDIO_RESEARCH_EVIDENCE.T2.minimumBps);
+    assert.ok(isRivalBackboneTestbed({ ...base, modelDesign: buildTrainingPlan(state, owner, order).plan.modelDesign }));
+    assert.ok(!rivalStyleDesigns(state.slices.markets.rivals[owner].style, 'local').some(design => design.name === spec.name));
+  }
+});
+
+test('a solvent Harbor pays for an exact-model audit and probe before signing Northline', () => {
+  const lab = openNaturalBusiness();
+  const owner = 'rival-harbor', customer = BUSINESS_BY_ID['northline-operations'];
+  const contractId = 'business:' + customer.id;
+  // Scenario capital lets this run observe the enterprise lane without changing any release gate.
+  lab.state = structuredClone(lab.state);
+  lab.state.slices.company.companies[owner].cashCents = 40_000_000;
+  lab.until(state => state.slices.products.commercialContracts[contractId]?.companyId === owner, 125, 'Harbor audited license');
+  const contract = lab.state.slices.products.commercialContracts[contractId];
+  const audit = getMeasuredCharacterAudit(lab.state, contract.modelId, contract.signedWeek);
+  assert.ok(audit);
+  assert.ok(hasMeasuredCharacterProbe(lab.state, contract.modelId, contract.signedWeek));
+  const rule = BUSINESS_CONDUCT_RULES[customer.id]!;
+  assert.equal(contract.weeklyPriceCents, businessConductPrice(customer.licenseWeeklyCents, rule, audit.alignment));
+  assert.equal(contract.conductPremium?.reportId ?? null, audit.alignment >= rule.minimumAlignmentBps ? audit.reportId : null);
+  const evidence = Object.values(lab.state.slices.models.evaluationRuns).filter(run => run.modelId === contract.modelId
+    && ['character-audit-1', 'interpretability-probe-1'].includes(run.suiteId ?? ''));
+  assert.equal(evidence.length, 2);
+  assert.ok(evidence.every(run => run.status === 'complete' && run.completedWeek! <= contract.signedWeek));
+  assert.deepEqual(validateState(lab.state), []);
 });
