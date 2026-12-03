@@ -123,14 +123,23 @@ export function modelWorkspaceDataForExport(value: ModelWorkspaceData): ModelWor
   const { manual, delegated, blueprints, developmentGoal } = value;
   return structuredClone({ manual, delegated, blueprints, ...(developmentGoal !== undefined ? { developmentGoal } : {}) });
 }
-/** Drafts kept by a build from before the training studio gain its neutral design fields, so a
- * player's unfinished designs and blueprints survive the update. Designs that have them are kept. */
+/** Saved drafts and blueprints gain the training studio fields their build did not write. */
 export function upgradeWorkspaceDesigns<T>(value: T): T {
   if (Array.isArray(value)) return value.map(upgradeWorkspaceDesigns) as T;
   if (!object(value)) return value;
   const next = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, upgradeWorkspaceDesigns(child)]));
-  return (object(next.dataMix) && typeof next.computeBudgetCUw === 'number' && typeof next.mode === 'string' && !Object.hasOwn(next, 'architecture')
-    ? withStudioDefaults(next as unknown as Parameters<typeof withStudioDefaults>[0]) : next) as T;
+  if (object(next.dataMix) && typeof next.computeBudgetCUw === 'number' && typeof next.mode === 'string') {
+    if (!Object.hasOwn(next, 'architecture')) return withStudioDefaults(next as unknown as Parameters<typeof withStudioDefaults>[0]) as T;
+    if (object(next.curriculum)) {
+      if (!Object.hasOwn(next.curriculum, 'schedule')) next.curriculum.schedule = 'even';
+      if (Array.isArray(next.curriculum.stages)) {
+        for (const stage of next.curriculum.stages) {
+          if (object(stage) && !Object.hasOwn(stage, 'teacherModelId')) stage.teacherModelId = null;
+        }
+      }
+    }
+  }
+  return next as T;
 }
 export function parseModelWorkspace(textValue: string | null): Envelope | null {
   if (!textValue || new TextEncoder().encode(textValue).length > MODEL_WORKSPACE_LIMIT) return null;

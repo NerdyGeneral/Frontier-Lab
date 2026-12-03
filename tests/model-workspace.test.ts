@@ -52,6 +52,25 @@ test('unfinished manual and delegated forms survive reload without becoming comm
   assert.deepEqual(restarted.getSnapshot().blueprints[0].training,order,'Later caller changes cannot mutate the saved blueprint.');
 });
 
+test('an older saved draft and blueprint gain the neutral training schedule and teacher fields', async () => {
+  const store = storage(), controller = new ModelWorkspaceController(store.io);
+  controller.open({ playerId: 'player', mode: 'owner', savedBytes: store.primary }); await flush();
+  controller.setDraft('manual', manual());
+  const design = structuredClone(DEFAULT_MODEL_DESIGN);
+  const training: DevelopmentTrainingOrder = { kind: 'start_training', baseModelId: 'trained-parent', packetId: 'main-data', recipeId: 'custom-model-adaptation', modelDesign: design };
+  assert.equal(controller.saveBlueprint('Custom design', training), null);
+  const old = JSON.parse(store.metadata!);
+  for (const spec of [old.data.manual.designDraft, old.data.blueprints[0].training.modelDesign]) {
+    delete spec.curriculum.schedule;
+    for (const stage of spec.curriculum.stages) delete stage.teacherModelId;
+  }
+  const upgraded = parseModelWorkspace(JSON.stringify(old));
+  assert.deepEqual(upgraded?.data.manual, manual());
+  assert.deepEqual(upgraded?.data.blueprints[0].training, training);
+  old.data.blueprints[0].training.modelDesign.curriculum.schedule = null;
+  assert.equal(parseModelWorkspace(JSON.stringify(old)), null, 'a present invalid schedule is rejected');
+});
+
 test('a project edited manually retains its explicit name, evaluation, limits and objective through reload and export', async () => {
   const project: DevelopmentProjectDraft = { name: 'Customer pilot with its own project name', suiteId: 'behavior-cases-1',
     budget: '7234.50', reserve: '8400.', duration: '19', leadStaffId: 'project-lead', capacityShareBps: 4500,
