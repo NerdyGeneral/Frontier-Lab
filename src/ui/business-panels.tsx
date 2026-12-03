@@ -8,7 +8,7 @@ import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { formatMoney, formatUnits } from '../core/index';
-import { getBusinessView } from '../modules/business';
+import { businessConductPrice, getBusinessView } from '../modules/business';
 import { getProductView } from '../modules/products';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import type { PanelProps } from './panels';
@@ -219,6 +219,9 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
   const model = candidates.find(item => item.id === modelId) ?? candidates[candidates.length - 1];
   const packet = business.packets.find(item => item.id === packetId) ?? business.packets[0];
   const hosted = contractKind === 'private-hosted';
+  const baseWeeklyCents = customer ? workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents, createProductWorkloadReceipt(workload, game.week + 1)) : 0;
+  const auditedAlignmentBps = model?.auditedAlignmentBps ?? null;
+  const weeklyCents = businessConductPrice(baseWeeklyCents, customer?.conductRule ?? null, auditedAlignmentBps);
   const payload: CommandPayload | null = customer && model && (!hosted || packet)
     ? { kind: 'sign_business_contract', customerId: customer.id, modelId: model.id, contractKind, ...(hosted && packet ? { packetId: packet.id } : {}),
       ...({ workload }) } : null;
@@ -227,7 +230,10 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
     <label className="line-control wide-select" htmlFor="business-customer">Customer<select id="business-customer" value={customer?.id ?? ''} onChange={event => setCustomerId(event.target.value)} disabled={!canAct || !business.board.length}>{business.board.map(item => <option key={item.id} value={item.id}>{item.name}{!item.available ? ' · unavailable' : ''}</option>)}</select></label>
     {customer && <><p className="small-note">{customer.description}</p>{!customer.available && <p className="bottleneck">{customer.unavailableReason}</p>}
       <label className="line-control wide-select" htmlFor="business-contract-kind">Delivery<select id="business-contract-kind" value={contractKind} onChange={event => setChosenKind(event.target.value as CommercialContractKind)} disabled={!canAct}>{customer.kinds.map(kind => <option key={kind} value={kind}>{KIND_NAME[kind]}</option>)}</select></label>
-      <Metrics><Metric label="Weekly contract price">{formatMoney(workloadPrivatePrice(hosted ? customer.hostedWeeklyCents : customer.licenseWeeklyCents, createProductWorkloadReceipt(workload, game.week + 1)))}</Metric><Metric label="Initial term">{customer.termWeeks} weeks</Metric><Metric label="Service / support required">{percent(customer.slaBps)}</Metric><Metric label={customer.domain === 'documents' ? 'Minimum documents / reliability' : 'Minimum coding / reliability'}>{customer.minimumScoreBps / 100} / {customer.minimumReliabilityBps / 100}</Metric>{hosted && <Metric label="Committed queries / week">{count(customer.weeklyRequests)}</Metric>}</Metrics></>}
+      <Metrics><Metric label="Weekly contract price">{formatMoney(weeklyCents)}</Metric><Metric label="Initial term">{customer.termWeeks} weeks</Metric><Metric label="Service / support required">{percent(customer.slaBps)}</Metric><Metric label={customer.domain === 'documents' ? 'Minimum documents / reliability' : 'Minimum coding / reliability'}>{customer.minimumScoreBps / 100} / {customer.minimumReliabilityBps / 100}</Metric>{hosted && <Metric label="Committed queries / week">{count(customer.weeklyRequests)}</Metric>}</Metrics>
+      {customer.conductRule && <p className="small-note">Conduct premium {percent(customer.conductRule.premiumBps)} with audited alignment of at least {customer.conductRule.minimumAlignmentBps / 100}.
+        {weeklyCents > baseWeeklyCents ? ` This model earns an extra ${formatMoney(weeklyCents - baseWeeklyCents)} a week.`
+          : auditedAlignmentBps !== null ? ` This model scored ${auditedAlignmentBps / 100}.` : ' Run a Character audit on the model in the Test station to show its alignment.'}</p>}</>}
     </section><section className="business-card"><h4>Model and customer workload</h4>
     <label className="line-control wide-select" htmlFor="business-contract-model">Contract model<select id="business-contract-model" value={model?.id ?? ''} onChange={event => setModelId(event.target.value)} disabled={!canAct || !candidates.length}>{!candidates.length && <option value="">Evaluate an owned model first</option>}{candidates.map(item => <option key={item.id} value={item.id}>{item.name} · {item.family}</option>)}</select></label>
     {model && <p className="small-note">Documents {model.documentsBps / 100}, coding {model.codingBps / 100}, reliability {model.reliabilityBps / 100}. Rights: hosted use {model.hosted ? 'allowed' : 'restricted'}; weight distribution {model.weights ? 'allowed' : 'restricted'}.</p>}
@@ -265,7 +271,9 @@ function BusinessContractRow({ game, canAct, onQueue, contract, business }: Pane
       </Metrics>{!hosted && <p className="small-note">The customer uses its own GPUs. Your company pays for delivery and support work.</p>}</section>
     </div>
     <div className="business-workspace-grid" hidden={view !== 'terms'}>
-      <section className="business-card"><h4>Contract payments</h4><Metrics><Metric label="Company setup cost">{formatMoney(contract.setupFeeCents)}</Metric><Metric label="Term duration">{contract.termWeeks} weeks</Metric><Metric label="Served in current term">{contract.termWeeksServed} weeks</Metric><Metric label="Consecutive breach weeks">{contract.breachWeeks}</Metric><Metric label="Total revenue">{formatMoney(contract.lifetimeBilledCents)}</Metric><Metric label="Total credits">{formatMoney(contract.lifetimeCreditsCents)}</Metric></Metrics></section>
+      <section className="business-card"><h4>Contract payments</h4><Metrics><Metric label="Company setup cost">{formatMoney(contract.setupFeeCents)}</Metric><Metric label="Term duration">{contract.termWeeks} weeks</Metric><Metric label="Served in current term">{contract.termWeeksServed} weeks</Metric><Metric label="Consecutive breach weeks">{contract.breachWeeks}</Metric><Metric label="Total revenue">{formatMoney(contract.lifetimeBilledCents)}</Metric><Metric label="Total credits">{formatMoney(contract.lifetimeCreditsCents)}</Metric>
+        {contract.conductPremium && <Metric label="Signed conduct premium">+{formatMoney(contract.weeklyPriceCents - contract.conductPremium.baseWeeklyCents)} / week · {percent(contract.conductPremium.premiumBps)}</Metric>}
+      </Metrics></section>
       <section className="business-card"><h4>Signed service terms</h4><Metrics><Metric label="Hosted / weight rights">{contract.rights.hosted ? 'Yes' : 'No'} / {contract.rights.weights ? 'Yes' : 'No'}</Metric>{hosted && <><Metric label="Committed queries">{count(contract.weeklyRequests)} / week</Metric><Metric label="Serving headroom">{percent(contract.servingHeadroomBps)}</Metric><Metric label="Data staff needed">{formatWorkPoints(contract.dataStaffPerWeek)} points / week</Metric></>}</Metrics>{contract.evidence && <p className="small-note">Index quality when signed {contract.evidence.qualityBps / 100}, document coverage {percent(contract.evidence.documentCoverageBps)}, maximum document bonus +{contract.evidence.documentBonusBps / 100}.</p>}<p className="small-note">The contract keeps the model and source data chosen when signed. Missed service earns credits; repeated failures can end the contract.</p></section>
     </div>
   </article>;

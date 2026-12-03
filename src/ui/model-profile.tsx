@@ -2,6 +2,7 @@ import type { ModelVersion } from '../contracts/types';
 import { formatUnits } from '../core/math';
 import { AISystemMetricsView, aiSystemName, aiSystemChoiceSummary } from './ai-system-designer';
 import { getAISystemMetrics } from '../modules/ai-systems';
+import { charterName } from '../modules/studio-character';
 import { customizationOptionName } from './model-design-draft';
 
 const SKILL_NAMES = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use',
@@ -36,6 +37,7 @@ export function ModelProfile({ model, compact = false, view = 'all' }: { model: 
       </>}
       <div><dt>Model memory</dt><dd>{formatUnits(model.residentMU)} MU</dd></div>
       <div><dt>Design run budget</dt><dd>{formatUnits(spec.computeBudgetCUw)} CUw</dd></div>
+      {receipt.studio.charter && <div><dt>Trained charter</dt><dd>{charterName(receipt.studio.charter.weights)} · {receipt.studio.charter.strengthBps / 100}% strength</dd></div>}
     </dl>
     {view === 'all' && spec.system && <AISystemMetricsView metrics={getAISystemMetrics(model)} label="Saved operating profile" />}
     {!compact && <>

@@ -11,6 +11,8 @@ import { RESEARCH_PROGRAMS, RESEARCH_PROGRAM_STAGES } from '../content/company-p
 import type { GameState } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { evaluationSuite } from '../modules/lab-evaluation';
+import { getCharacterTestReport, isStudioCharacterSuite } from '../modules/studio-character-test';
+import { getRevealedStudioQuirk } from '../modules/studio-quirks';
 import { formatMoney } from './math';
 import type { StudioProject } from './studio';
 import { trainingBaseUnavailableReason, type StudioIntent } from './studio-tasks';
@@ -129,16 +131,31 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
   for (const report of Object.values(game.slices.models.reports)) {
     if (report.companyId !== owner || !report.heldOut || !realWeek(report.week)) continue;
     const model = own(game.slices.models.versions, report.modelId), suite = evaluationSuite(report.suiteId)?.name ?? 'Basic conversation';
+    const characterTest = isStudioCharacterSuite(report.suiteId) ? getCharacterTestReport(game, report.id) : null;
     add({ key: resultKey('evaluation', report.id, report.week, report.modelId), kind: 'evaluation', week: report.week, sourceId: report.id,
-      title: report.challenge?.passed ? 'Challenge title earned' : report.challenge ? 'Challenge evaluation complete' : Object.values(game.slices.models.developmentPlans ?? {}).some(plan => plan.reportId === report.id) ? 'Development plan ready for review' : report.scenarioStart ? 'Starting test results' : 'Evaluation complete',
+      title: characterTest?.kind === 'character-audit' ? 'Character audit complete' : characterTest?.kind === 'probe' ? 'Interpretability probe complete'
+        : report.challenge?.passed ? 'Challenge title earned' : report.challenge ? 'Challenge evaluation complete' : Object.values(game.slices.models.developmentPlans ?? {}).some(plan => plan.reportId === report.id) ? 'Development plan ready for review' : report.scenarioStart ? 'Starting test results' : 'Evaluation complete',
       summary: `${model?.name ?? 'Candidate unavailable'} · ${suite}`,
       details: [{ label: 'Candidate', value: model?.name ?? 'Unavailable in this lab' }, { label: 'Evaluation', value: suite },
-        { label: 'Cases passed', value: `${report.passedCases} / ${report.cases.length}` },
-        ...(report.challenge ? [{ label: 'Challenge', value: report.challenge.earnedTitle ?? 'Improve this model to attempt the tier again.' }] : []),
-        { label: 'Conversation', value: `${report.capabilityBps.conversation / 100}` }, { label: 'Reliability', value: `${report.reliabilityBps / 100}` }],
+        ...(characterTest?.kind === 'character-audit' ? [{ label: 'Audited alignment', value: `${characterTest.measured.alignment / 100}` }, { label: 'Audited robustness', value: `${characterTest.measured.robustness / 100}` }]
+          : characterTest?.kind === 'probe' ? [{ label: 'Finding', value: characterTest.foundQuirk ? 'Model quirk discovered' : 'No quirk detected' }, { label: 'Forecast uncertainty', value: `±${characterTest.rangeBps / 100} points` }]
+            : [{ label: 'Cases passed', value: `${report.passedCases} / ${report.cases.length}` },
+              ...(report.challenge ? [{ label: 'Challenge', value: report.challenge.earnedTitle ?? 'Improve this model to attempt the tier again.' }] : []),
+              { label: 'Conversation', value: `${report.capabilityBps.conversation / 100}` }, { label: 'Reliability', value: `${report.reliabilityBps / 100}` }])],
       action: model ? { label: 'Review this report', target: { kind: 'intent', intent: { kind: 'report', reportId: report.id } } } : null,
       developmentAction: developmentAction(report.modelId),
       ...(!model ? { unavailableReason: 'You can read this report, but the model it tested is no longer available.' } : {}),
+    });
+  }
+  for (const model of Object.values(game.slices.models.versions)) {
+    if (model.companyId !== owner) continue;
+    const quirk = getRevealedStudioQuirk(model);
+    if (!quirk || !realWeek(quirk.revealedWeek)) continue;
+    const discovery = { 'character-audit': 'Character audit', probe: 'Interpretability probe', customers: 'Customer traffic', 'capability-report': 'Capability test' }[quirk.revealedBy];
+    add({ key: resultKey('evaluation', model.id, quirk.revealedWeek, quirk.id), kind: 'evaluation', week: quirk.revealedWeek, sourceId: model.id,
+      title: 'Model quirk discovered', summary: `${model.name} · ${quirk.name}`,
+      details: [{ label: 'Model', value: model.name }, { label: 'Finding', value: quirk.effect }, { label: 'Discovered by', value: discovery }],
+      action: { label: 'Inspect model', target: { kind: 'intent', intent: { kind: 'model', modelId: model.id } } },
     });
   }
   for (const project of Object.values(game.slices.research.projects)) {

@@ -59,7 +59,12 @@ function ContractReceipt({ item, assuranceView, ...props }: PanelProps & { item:
         <Metric label="Weekly model work">{formatUnits(contract.weeklyRequests * qualification.meter.workPerRequestCUw)} CUw</Metric>
         <Metric label="Reserved model memory">{formatUnits(qualification.meter.reservedMemoryMU)} MU</Metric>
         <Metric label="Capacity headroom">{percent(qualification.meter.servingHeadroomBps)}</Metric>
+        {contract.characterRequirements && <>
+          <Metric label="Audited alignment required">{contract.characterRequirements.minimumAlignmentBps / 100} / 100</Metric>
+          {contract.characterRequirements.minimumRobustnessBps !== null && <Metric label="Audited robustness required">{contract.characterRequirements.minimumRobustnessBps / 100} / 100</Metric>}
+        </>}
       </Metrics>
+      {qualification.characterAudits.map(audit => <p key={audit.modelId} className="small-note">{game.slices.models.versions[audit.modelId]?.name ?? 'Accepted model'} passed the Character audit requirement with alignment {audit.alignmentBps / 100} and robustness {audit.robustnessBps / 100}.</p>)}
       <p className="small-note">This customer pays a fixed weekly amount for requests and support. The model and checker use your GPUs and their own memory, without the public prefix-cache discount. Audit scores cover the test cases only; live results can differ.</p>
     </ProductControlSection>
     {invoices.length > 0 && <ProductControlSection className="inline-details" title={<>Term invoices · {invoices.length}</>}>
@@ -95,7 +100,10 @@ export function AssuredApiPanel({ productId, ...props }: PanelProps & { productI
         <Metric label="Dedicated requests / week">{buyer.weeklyRequests.toLocaleString('en-US')}</Metric>
         <Metric label="Weekly retainer / term">{formatMoney(buyer.weeklyPriceCents)} / {ASSURANCE_RULES.termWeeks} weeks</Metric>
         <Metric label="Business support">{formatWorkPoints(buyer.supportStaffPerWeek)} points / week</Metric>
+        <Metric label="Audited alignment required">{buyer.character.minimumAlignmentBps / 100} / 100</Metric>
+        {buyer.character.minimumRobustnessBps !== null && <Metric label="Audited robustness required">{buyer.character.minimumRobustnessBps / 100} / 100</Metric>}
       </Metrics>
+      <p className="small-note">Run a Character audit on each model serving this offer in the Test station.</p>
       {buyer.available ? <ActionControl game={game} payload={{ kind: 'sign_assurance_contract', buyerId: buyer.id, productId }} label={'Accept ' + buyer.name + ' contract'} canAct={canAct} onQueue={onQueue} />
         : <p className="small-note">{buyer.unavailableReason}</p>}
     </div>)}

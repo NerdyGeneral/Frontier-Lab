@@ -50,6 +50,7 @@ import type { ModelDesignSpec } from '../contracts/model-design';
 import { CUSTOM_MODEL_RECIPES } from '../contracts/model-design';
 import { getModelDesignForBase } from '../modules/model-design';
 import { ModelDesigner, ModelDesignForecast } from './model-designer';
+import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { applyModelDesignResearch, inheritModelDesignDraft } from './model-design-draft';
 import { ModelProfile } from './model-profile';
 import { AdvancedSkillsPanel } from './advanced-skills-panel';
@@ -59,6 +60,8 @@ import type { AdvancedDomain } from '../contracts/advanced-skills';
 import { WORKLOAD_EVALUATION_SUITE } from '../content/workload-evaluation';
 import { WorkloadEvaluationWorkspace } from './workload-evaluation-panel';
 import { ModelEvaluationReport } from './model-evaluation-report';
+import { CharacterScores } from './studio-character-views';
+import { getCharacterTestReport, getModelCharacterView, isStudioCharacterSuite } from '../modules/studio-character-test';
 import { WorkspaceTabs } from './workspace-views';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
@@ -496,6 +499,9 @@ export function ModelsPanel(props: PanelProps) {
   if (!selected) return <Section title="Models" id="models"><p className="small-note" role={incoming || explicitSelection ? 'status' : undefined}>{(incoming ? selection.unavailableReason : selectionProblem) ?? (incoming || explicitSelection ? 'This model is unavailable. Choose another to continue.' : 'Your lab has no models yet.')}</p>{versions.length > 0 && <label className="line-control model-select" htmlFor="inspect-model">Choose a model<select id="inspect-model" value="" onChange={event => chooseModel(event.target.value)}><option value="">Select an available model</option>{versions.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>}</Section>;
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId && report.modelId === selected.id);
   const report = requestedReportId ? reports.find(item => item.id === requestedReportId && (item.suiteId ?? 'basic-conversation-1') === suite.id) : reports.find(item => (item.suiteId ?? 'basic-conversation-1') === suite.id);
+  const characterSuite = isStudioCharacterSuite(suite.id);
+  const characterTest = report && characterSuite ? getCharacterTestReport(game, report.id) : null;
+  const character = getModelCharacterView(game, selected.id);
   const advancedReport = reports.find(item => item.suiteId === ADVANCED_EVALUATION_SUITE.id);
   const selectedRun = selected.trainingRunId ? game.slices.models.trainingRuns[selected.trainingRunId] : undefined;
   const advancedBaseline = selectedRun?.plan?.kind !== 'foundation' && selected.parentModelId ? game.slices.models.versions[selected.parentModelId] : undefined;
@@ -531,13 +537,14 @@ export function ModelsPanel(props: PanelProps) {
       <WorkspaceTabs id={workspaceId} label="Models workspace views" value={activeView} onChange={setWorkspaceView}
         items={[{ id: 'evaluation', label: 'Evaluation' }, { id: 'profile', label: 'Model profile' }, { id: 'history', label: 'History' }]} />
       <div className="models-workspace-view" id={workspaceId + '-panel-evaluation'} role="tabpanel" aria-labelledby={workspaceId + '-tab-evaluation'} hidden={activeView !== 'evaluation'}>
-        <label className="line-control wide-select models-suite-choice" htmlFor="evaluation-suite">Evaluation suite<select id="evaluation-suite" value={suite.id} onChange={event => { setSuiteId(event.target.value as EvaluationSuiteId); setChosenReportId(undefined); }}>{EVALUATION_SUITES.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch) ? ' · locked' : ''}</option>)}</select></label>
+        <label className="line-control wide-select models-suite-choice" htmlFor="evaluation-suite">Evaluation suite<select id="evaluation-suite" value={suite.id} onChange={event => { setSuiteId(event.target.value as EvaluationSuiteId); setChosenReportId(undefined); }}>{EVALUATION_SUITES.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch)
+          ? isStudioCharacterSuite(item.id) ? ` · Complete ${CONTENT.research.find(research => research.id === item.requiredResearch)?.name ?? item.requiredResearch}` : ' · locked' : ''}</option>)}</select></label>
         {requestedReportId && !validRequestedReport && <p className="small-note" role="status">This model’s report is unavailable. Choose a test to continue.</p>}
         <div className="models-workload-view" hidden={!showingWorkload}><WorkloadEvaluationWorkspace {...props} model={selected} models={versions}
           reportId={showingWorkload && requestedReportId !== undefined ? requestedReportId : workloadReportIds[selected.id]}
           onChooseReport={id => { setWorkloadReportIds(previous => ({ ...previous, [selected.id]: id })); setChosenReportId(id); }} /></div>
         <div className="models-standard-view" hidden={showingWorkload}>
-          {selected.id === CONTENT.seedModel.id ? <section className="models-evaluation-intro">
+          {selected.id === CONTENT.seedModel.id && !characterSuite ? <section className="models-evaluation-intro">
             <h3>Test Seed 0 · tutorial report</h3>
             <p className="small-note">Seed 0 already has its free tutorial report. It can handle some conversation, but is weaker at documents, coding, and tools. Prepare data, train a better model, then return to test it on unfamiliar cases before launching Basic Chat.</p>
             <button type="button" className="studio-surface-button" onClick={() => setWorkspaceView('profile')}>Review Seed 0 and training</button>
@@ -547,19 +554,20 @@ export function ModelsPanel(props: PanelProps) {
               <section className="models-evaluation-requirements" aria-label="Test cost and requirements">
                 <h3>Test cost and requirements</h3>
                 <Metrics><Metric label="Research points required">{formatWorkPoints(suite.researchStaff)}</Metric><Metric label="Potential Research output">{formatWorkPoints(getAvailableRoleCapacity(game, game.playerCompanyId, 'research'))} points / week</Metric></Metrics>
+                {characterSuite && <p className="small-note">This test needs {formatUnits(suite.workCUw)} development CUw, along with a paid capability report for this version.</p>}
                 <p className="small-note">Testing measures this saved model; it does not train it. The result becomes available after the test finishes.</p>
                 {taskActions && <button type="button" className="studio-surface-button" onClick={taskActions.reviewResources}>Review staff and compute</button>}
               </section>
               <ActionControl game={game} payload={{ kind: 'evaluate_model', modelId: selected.id, suiteId: suite.id }} label="Evaluate model" taskAction="evaluate-model" canAct={canAct} onQueue={onQueue} />
             </div>}
-            <ModelEvaluationReport report={report} model={selected} basicChatEligible={basicChatEligible} />
+            <ModelEvaluationReport report={report} model={selected} basicChatEligible={basicChatEligible} characterTest={characterTest} />
             <div className="models-evaluation-next">
       {taskActions && report && basicChatEligible && <div className="studio-journey-next" data-launch-model={selected.id} data-launch-report={report.id}>
         <p className="studio-journey-eyebrow">Capability evaluation complete</p><p className="small-heading">{basicChat ? 'Review your Basic Chat product' : 'Ready to review Basic Chat'}</p>
         <p className="small-note">{basicChat ? selected.name + ' has passed the skill requirements. Open Basic Chat to check the model it currently uses.' : 'This capability report qualifies ' + selected.name + ' for Basic Chat. Set the price and check the resources needed before confirming the launch.'}</p>
         <div className="studio-journey-actions"><button type="button" className="studio-surface-button studio-surface-primary" disabled={!canAct && !basicChat} onClick={() => taskActions.launchBasicChat(selected.id, report.id)}>{basicChat ? 'Open Basic Chat' : 'Review Basic Chat launch'}</button></div>
       </div>}
-      {taskActions && report && !capabilityReport && <div className="studio-journey-callout"><p className="small-heading">Check skill test results</p><p className="small-note">This {suite.name.toLowerCase()} report does not qualify a Basic Chat release. Open a capability report for {selected.name} to review that next step.</p><div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => { setSuiteId('basic-conversation-1'); setChosenReportId(undefined); }}>Review Basic conversation</button></div></div>}
+      {taskActions && report && !capabilityReport && !characterSuite && <div className="studio-journey-callout"><p className="small-heading">Check skill test results</p><p className="small-note">This {suite.name.toLowerCase()} report does not qualify a Basic Chat release. Open a capability report for {selected.name} to review that next step.</p><div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => { setSuiteId('basic-conversation-1'); setChosenReportId(undefined); }}>Review Basic conversation</button></div></div>}
       {taskActions && report && capabilityReport && !basicChatEligible && <div className="studio-journey-warning"><p className="small-heading">Basic Chat requirements remain</p><p className="small-note">{policyBlock?.message ?? (reportQualifies ? 'This model still needs to meet some Basic Chat launch requirements.' : 'This model’s test scores are too low for Basic Chat. Train a stronger model; repeating this test will not improve the result.')}</p></div>}
             </div>
           </>}
@@ -577,7 +585,12 @@ export function ModelsPanel(props: PanelProps) {
     {selected.planner && <p className="small-note">Trained planner: {score(10000 - selected.planner.currentRepeatBps)}% lower avoidable-repeat chance in bounded workflows. Required reads, checking, permission limits and actual answer quality keep their ordinary rules.</p>}
 </div>
             {selected.policy && <div className="models-profile-column"><ModelPolicyDetails game={game} model={selected} /></div>}
-          </div></div>
+          </div>
+          {character && <><CharacterScores heading="Character profile" forecast={character.forecast} rangeBps={character.rangeBps} measured={character.measured} />
+            {character.quirk && <section className="models-profile-record" aria-label="Discovered model quirk"><h3>{character.quirk.name}</h3>
+              <p className="small-note">Discovered in Week {character.quirk.revealedWeek}. {character.quirk.effect}{character.quirk.skill && ` The affected skill is ${DESIGN_SKILL_NAMES[character.quirk.skill].toLowerCase()}.`}</p></section>}
+          </>}
+          </div>
         </div>
     {continueTraining && <div className="model-continue-training">
       {trainingUnavailable ? <>
