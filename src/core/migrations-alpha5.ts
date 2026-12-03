@@ -1,4 +1,5 @@
 import type { GameState } from '../contracts/types';
+import { backfillAlpha5Campaign } from './migrations-alpha5-campaign';
 
 /** What the 1.0.0-alpha.4 to 1.0.0-alpha.5 step fills in. A playable 1.0.0-alpha.4
  * build has been given out, so its step is closed: every saved field added after it
@@ -10,4 +11,5 @@ import type { GameState } from '../contracts/types';
  * A released version's step never changes. Once a build with this version has been
  * given to a player, new saved fields need the next version and a new list. */
 export const ALPHA_5_BACKFILLS: readonly ((state: GameState) => void)[] = [
+  backfillAlpha5Campaign, // Batch H: campaign and progression
 ];

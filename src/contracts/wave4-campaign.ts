@@ -2,8 +2,8 @@ export type CampaignOrigin = 'garage' | 'university' | 'consultancy';
 
 export type EndingId = 'frontier' | 'platform' | 'specialist';
 
-/** Settled, bounded evidence. A route must meet every condition in the same week. */
-export interface CampaignWeek {
+/** Settled, bounded evidence, as measured. A route must meet every condition in the same week. */
+export interface CampaignWeekMetrics {
   week: number;
   revenueCents: number; operatingExpenseCents: number; cashCents: number; baseCostCents: number; arrearsCents: number;
   consumerAccounts: number; developerAccounts: number; businessOrganizations: number; paidProductKinds: number;
@@ -12,10 +12,17 @@ export interface CampaignWeek {
   specialistModelId: string | null; specialistScoreBps: number; specialistReliabilityBps: number;
   sustainedContracts: number;
 }
+/** A settled week as saved: its metrics and the routes it qualified for under the rules of
+ * that week. Later rule changes never re-judge a saved week. */
+export interface CampaignWeek extends CampaignWeekMetrics {
+  qualifiedRoutes: EndingId[];
+}
 
 export interface CampaignEnding {
   id: EndingId;
   achievedWeek: number;
+  /** The consecutive qualifying weeks the route required when it was earned. */
+  requiredWeeks: number;
   proof: CampaignWeek[];
 }
 

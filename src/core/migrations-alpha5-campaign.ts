@@ -1,0 +1,43 @@
+import type { CampaignWeek, CampaignWeekMetrics, EndingId, GameState } from '../contracts/types';
+import { mulDiv } from './math';
+
+/** Batch H backfill for the 1.0.0-alpha.4 to 1.0.0-alpha.5 step: campaign and progression
+ * records start storing what they were judged by when they happened, so a later change to a
+ * rule or table never re-judges them. Fields come from the save's own records where it has
+ * them; otherwise from the frozen copies of the alpha.4 rules below, which never change.
+ * Fields that are already present are left alone. Safe on a state that holds none of these
+ * records. */
+
+const ALPHA_4_ROUTES: readonly EndingId[] = ['frontier', 'platform', 'specialist'];
+
+/** campaignRouteCriteria (src/modules/campaign-progress.ts) in alpha.4: whether a settled
+ * week met every condition of a route. */
+function alpha4Qualifies(row: CampaignWeekMetrics, route: EndingId): boolean {
+  const surplus = row.revenueCents - row.operatingExpenseCents;
+  const margin = row.revenueCents ? Math.sign(surplus) * mulDiv(Math.abs(surplus), 10000, row.revenueCents) : 0;
+  const marginTarget = route === 'frontier' ? 500 : route === 'platform' ? 1500 : 1000;
+  const revenueTarget = route === 'frontier' ? 1_000_000 : route === 'platform' ? 600_000 : 300_000;
+  const serviceTarget = route === 'frontier' ? 9500 : 9800;
+  const common = row.revenueCents >= revenueTarget && row.revenueCents > 0 && margin >= marginTarget
+    && row.cashCents >= row.baseCostCents * 8 && row.arrearsCents === 0 && row.serviceBps >= serviceTarget && row.agentPenaltyCents === 0;
+  if (!common) return false;
+  if (route === 'frontier') return !!row.frontierModelId && row.frontierScoreBps >= 8000 && row.frontierReliabilityBps >= 9200 && row.frontierBehaviorTested;
+  if (route === 'platform') return row.consumerAccounts >= 550 && row.developerAccounts >= 50 && row.paidProductKinds >= 2 && row.trustBps >= 7500;
+  return row.businessOrganizations >= 10 && !!row.specialistModelId && row.specialistScoreBps >= 6500 && row.specialistReliabilityBps >= 9200 && row.sustainedContracts >= 1;
+}
+
+function judgeWeek(row: CampaignWeek): void {
+  row.qualifiedRoutes ??= ALPHA_4_ROUTES.filter(route => alpha4Qualifies(row, route));
+}
+
+/** Fills, in place: each settled campaign week's qualified routes and each ending's required
+ * weeks (the length of its saved proof). */
+export function backfillAlpha5Campaign(state: GameState): void {
+  const campaign = state.slices.campaign;
+  campaign.history.forEach(judgeWeek);
+  for (const ending of Object.values(campaign.endings)) {
+    if (!ending) continue;
+    ending.proof.forEach(judgeWeek);
+    ending.requiredWeeks ??= ending.proof.length;
+  }
+}

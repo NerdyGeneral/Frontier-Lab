@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { CampaignWeek, GameState } from '../src/contracts/types';
+import type { CampaignWeekMetrics, GameState } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
 import { createInitialState, advanceWeek } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
@@ -8,7 +8,7 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 import { assertWave4CampaignState } from '../src/core/wave4-campaign-validation';
 import { advanceCampaignProgress, campaignRouteCriteria, captureCampaignWeek, getCampaignView, qualifiesForEnding } from '../src/modules/campaign-progress';
 
-function platformWeek(week: number): CampaignWeek {
+function platformWeek(week: number): CampaignWeekMetrics {
   return { week,revenueCents:1_000_000,operatingExpenseCents:700_000,cashCents:8_000_000,baseCostCents:700_000,arrearsCents:0,
     consumerAccounts:700,developerAccounts:80,businessOrganizations:0,paidProductKinds:2,serviceBps:9900,trustBps:8000,agentPenaltyCents:0,
     frontierModelId:null,frontierScoreBps:0,frontierReliabilityBps:0,frontierBehaviorTested:false,
