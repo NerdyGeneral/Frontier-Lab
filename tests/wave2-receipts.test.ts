@@ -7,8 +7,8 @@ import { createDefaultModules } from '../src/core/foundation-modules';
 import { canonicalStateHash } from '../src/core/canonical';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 
-function overhead(state: Readonly<GameState>, context: ModuleContext, recordedWeek = context.week): LedgerFact {
-  return { id: `${state.playerCompanyId}:overhead:${recordedWeek}`, companyId: state.playerCompanyId,
+function overhead(state: Readonly<GameState>, context: ModuleContext): LedgerFact {
+  return { id: `${state.playerCompanyId}:overhead:${context.week}`, companyId: state.playerCompanyId,
     week: context.week, sourceId: 'founder-and-basic-overhead', category: 'overhead',
     amountCents: context.content.opening.overheadCentsPerWeek, label: 'Founder draw and basic overhead', kind: 'expense' };
 }
@@ -31,7 +31,8 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
   const modules = [...createDefaultModules(content), audit];
   const openingCash = Object.fromEntries(Object.entries(state.slices.company.companies).map(([id, company]) => [id, company.cashCents]));
   const totals = Object.fromEntries(Object.keys(openingCash).map(id => [id, { receipts: 0, revenue: 0, paid: 0, unpaid: 0, operating: 0 }]));
-  const historicalIds = new Set<string>();
+  const startingStaffIds = new Set(Object.keys(state.slices.company.staff));
+  const historicalFacts = new Map<string, LedgerFact>();
 
   // Release 1.1: two rivals now go bankrupt mid-run and stop posting bills (before, they
   // withdrew but kept accruing them), so the run is longer than the original 500 weeks to
@@ -42,8 +43,8 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
     state = result.state;
     const posted = state.slices.company.ledger.filter(entry => entry.week === week);
     for (const entry of posted) {
-      assert.equal(historicalIds.has(entry.id), false, 'A fact may enter the settled ledger only once.');
-      historicalIds.add(entry.id);
+      assert.equal(historicalFacts.has(entry.id), false, 'A fact may enter the settled ledger only once.');
+      historicalFacts.set(entry.id, entry);
       const total = totals[entry.companyId];
       if (entry.kind === 'receipt') { total.receipts += entry.amountCents; if (entry.category === 'revenue') total.revenue += entry.amountCents; }
       else {
@@ -71,26 +72,45 @@ test('W2-RECEIPTS: seeded operating companies pass 10,000 historical postings wi
     }
   }
 
-  assert.ok(historicalIds.size > 10_000, 'The regression must cross the old receipt-record limit.');
+  assert.ok(historicalFacts.size > 10_000, 'The regression must cross the old receipt-record limit.');
   assert.equal(state.slices.company.companies[state.playerCompanyId].arrearsCents, 0);
-  assert.ok(Object.keys(state.slices.company.postedFacts).length < 500, 'Periodic receipts must follow retained history instead of campaign age.');
-  for (const id of proofs) assert.equal(state.slices.company.postedFacts[id], true, id + ' must remain a permanent proof.');
-  assert.equal(state.slices.company.postedFacts[`${state.playerCompanyId}:overhead:1`], undefined);
-  for (const entry of state.slices.company.ledger) assert.equal(state.slices.company.postedFacts[entry.id], true);
-  for (const invoice of state.slices.products.invoices) assert.equal(state.slices.company.postedFacts[invoice.id], true);
+  const { postedFacts, ledger, staff } = state.slices.company;
+  const { invoices, commercialInvoices } = state.slices.products;
+  const retainedHistory = new Set([...ledger, ...invoices, ...commercialInvoices].map(entry => entry.id));
+  for (const id of retainedHistory) assert.equal(postedFacts[id], true, id + ' must remain available to retained history.');
+
+  // Campaign recurring facts are identified by their original settlement week suffix.
+  const expiredPeriodic = [...historicalFacts.values()].filter(entry => entry.id.endsWith(`:${entry.week}`) && !retainedHistory.has(entry.id));
+  const expiredStarterPayroll = expiredPeriodic.find(entry => startingStaffIds.has(entry.sourceId)
+    && !Object.hasOwn(staff, entry.sourceId) && entry.id.includes(':payroll:'));
+  assert.ok(expiredStarterPayroll, 'This campaign must dismiss a seeded employee and age out a payroll charge.');
+  assert.ok(expiredPeriodic.some(entry => entry.id.includes(':incident-response:')), 'This campaign must age out an incident response charge.');
+  for (const entry of expiredPeriodic) assert.equal(postedFacts[entry.id], undefined, entry.id + ' must expire with its weekly history.');
+
+  const equityProofs = [...historicalFacts.keys()].filter(id => id.startsWith('equity:'));
+  const compensationProofs = [...historicalFacts.keys()].filter(id => id.startsWith('compensation:'));
+  assert.ok(equityProofs.some(id => !retainedHistory.has(id)), 'This campaign must age out a ledger entry for equity.');
+  assert.ok(compensationProofs.some(id => !retainedHistory.has(id)), 'This campaign must age out a ledger entry for compensation.');
+  const expansionProofs = new Set([...equityProofs, ...compensationProofs]);
+  for (const id of [...proofs, ...expansionProofs]) assert.equal(postedFacts[id], true, id + ' must remain a permanent proof.');
+  assert.ok(Object.keys(postedFacts).filter(id => !expansionProofs.has(id)).length < 500,
+    'The legacy receipt count must stay below 500 after accounting for paid equity and compensation proofs.');
   const restored = deserializeState(serializeState(state, content), content);
   assert.equal(restored.ok, true);
   assert.equal(canonicalStateHash(restored.state), canonicalStateHash(state));
 
   // An old periodic ID cannot be relabeled with today's week after its receipt expires.
-  const replay: DomainModule = { id: 'expired-receipt-replay', owns: [], handlers: {
-    execute: (snapshot, context) => ({ facts: [overhead(snapshot, context, 1)] }),
-  } };
   const beforeReplay = canonicalStateHash(state);
-  const rejected = advanceWeek(state, content, [...createDefaultModules(content), replay]);
-  assert.equal(rejected.accepted, false);
-  assert.match(rejected.reason?.message ?? '', /periodic receipt.*settlement week/i);
-  assert.equal(canonicalStateHash(rejected.state), beforeReplay);
+  const expiredOverhead = historicalFacts.get(`${state.playerCompanyId}:overhead:1`)!;
+  for (const fact of [expiredOverhead, expiredStarterPayroll]) {
+    const replay: DomainModule = { id: 'expired-receipt-replay', owns: [], handlers: {
+      execute: (_snapshot, context) => ({ facts: [{ ...fact, week: context.week }] }),
+    } };
+    const rejected = advanceWeek(state, content, [...createDefaultModules(content), replay]);
+    assert.equal(rejected.accepted, false);
+    assert.match(rejected.reason?.message ?? '', /periodic receipt.*settlement week/i);
+    assert.equal(canonicalStateHash(rejected.state), beforeReplay);
+  }
 
   // Permanent proofs retain idempotency even after their original ledger row expires.
   const oneOffReplay: DomainModule = { id: 'one-off-receipt-replay', owns: [], handlers: {

@@ -1,8 +1,10 @@
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { CompanySlice, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection, RoleAllocation, StaffGrant } from '../contracts/types';
+import { CAMPAIGN_ORIGINS, originStaffId } from '../content/campaign-origins';
 import { checkedAdd, formatMoney } from '../core/math';
 import { BANKRUPT_MESSAGE, CRISIS_WEEKS, emergencyLoanBlocker, emergencyLoanTerms, isBankrupt, operationsSuspended } from '../core/cash-crisis';
 import { FINANCE_COMMANDS, applyFinanceCommand, isFinanceCommand, quoteFinanceCommand, settleCompanyFinance, termLoanFacts, validateFinanceCommand } from '../core/finance';
+import { RIVAL_STARTS } from '../core/wave2-state';
 import { compareStaffPriority, emptyRoleAllocation, getWeeklyStaffSupply, usesPassiveWorkforce, isQuarterFte, STAFF_ROLES } from './workforce';
 import {
   staffDisplayName, canChooseStaffSpecialty, CAREER_RANKS, careerLevel, careerSalary, getEmployeeTeamSpecialty, SPECIALTY_BONUS,
@@ -32,6 +34,12 @@ function periodicNamespaces(state: Readonly<GameState>): Set<string> {
     for (const suffix of ['overhead', 'cloud-rent', 'owned-fixed', 'owned-variable', 'loan-repayment', 'term-loan-interest', 'term-loan-principal', 'incident-response'])
       namespaces.add(`${companyId}:${suffix}`);
   }
+  // Starting employees keep their payroll namespace after dismissal removes their record.
+  for (const rival of RIVAL_STARTS) {
+    for (const [index] of rival.roles.entries()) namespaces.add(`rival-${rival.id}-staff-${index}:payroll`);
+  }
+  const origin = state.slices.campaign.origin;
+  if (origin) for (const role of CAMPAIGN_ORIGINS[origin].crew) namespaces.add(`${originStaffId(origin, role)}:payroll`);
   for (const member of Object.values(state.slices.company.staff)) namespaces.add(`${member.id}:payroll`);
   for (const product of Object.values(state.slices.products.offers)) namespaces.add(`invoice:${product.id}`);
   return namespaces;
