@@ -48,6 +48,8 @@ export interface TrainingPreview {
   policy?: { distinctPairs: number; qualityBps: number; unsafeComplianceBps: number; falseRefusalBps: number };
   replay?: TrainingReplayReceipt;
   curriculum?: TrainingCurriculumReceipt;
+  /** Unsafe answers of the finished model, when its plan trains or inherits a policy. */
+  unsafeComplianceBps?: number;
   corpus: CorpusEvidence; notes: string[]; reason?: Rejection;
 }
 export function packetOwnedBy(packet: DataPacket, companyId: string, playerCompanyId: string): boolean {
@@ -258,7 +260,7 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
 }
 /** New evidence sets an absolute attainable score. Preserve three quarters of
  * the difference when a new focus would otherwise erase the parent's skill. */
-function continuedScore(parent: number, attainable: number, work: number, requiredWork: number, lossBps?: number): number {
+export function continuedScore(parent: number, attainable: number, work: number, requiredWork: number, lossBps?: number): number {
   // A custom plan stores its loss share (a quarter, less with a replay stage); 2500 is exactly 1/4.
   const change = attainable >= parent ? attainable - parent : lossBps === undefined ? mulDiv(parent - attainable, 1, 4, 'nearest') : mulDiv(parent - attainable, lossBps, 10000, 'nearest');
   const portion = mulDiv(change, Math.min(work, requiredWork), requiredWork, 'nearest');
@@ -445,7 +447,8 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   if (p.deduplication) notes.push(`Cleaned data saves ${p.deduplication.reductionBps / 100}% of update work (${p.deduplication.savedWorkCUw / U} CUw) by removing repeated processing. Cleanup keeps the same data and skill targets. Memory and teacher compute costs stay the same, and existing runs keep their original budgets.`);
   if (p.replay) notes.push(`Replay uses ${p.replay.shareBps / 100}% of training work before cleanup savings: ${p.replay.focusWorkCUw / U} primary CUw plus ${p.replay.replayWorkCUw / U} replay CUw. Separate ${p.replay.domain} data at ${p.replay.qualityBps / 100}% quality keeps a minimum score of ${p.replay.preservationFloorBps / 100} from the starting skill of ${p.replay.baselineScoreBps / 100} once training finishes. You keep the normal training result if it is higher. Other skill targets and the profile result stay fixed. Both datasets’ licenses apply. Test the new model afterward.`);
   if (p.curriculum) notes.push(`Two-skill replay uses ${p.curriculum.shareBps / 100}% of training work, split equally before cleanup savings: ${p.curriculum.focusWorkCUw / U} primary CUw plus ${p.curriculum.replayWorkCUw / U} replay CUw. ${p.curriculum.tracks.map(track => `${track.domain} at ${track.qualityBps / 100}% data quality keeps a minimum score of ${track.preservationFloorBps / 100} from the starting skill of ${track.baselineScoreBps / 100}`).join('; ')} once training finishes. You keep the normal training result if it is higher. All three datasets’ licenses apply. Profile results and the new skill target stay fixed. Test the new model afterward.`);
-  if (p.checkpointOverheadRequired) notes.push('Eight optional checkpoints each consume 0.25 additional development CUw.');
+  if (p.checkpointOverheadRequired && !p.modelDesign) notes.push('Eight optional checkpoints each consume 0.25 additional development CUw.');
+  if (p.checkpointOverheadRequired && p.modelDesign) notes.push(`${p.checkpointOverheadRequired / (U / 4)} extra saved checkpoints each consume 0.25 additional development CUw.`);
   if (p.kind === 'foundation' && !p.modelDesign) notes.push('Finish the research design work before GPU training begins. A new foundation starts with skill scores of 20/20/10/10.');
   if (p.kind === 'calibration') notes.push('Calibration helps the model ask for clarification instead of giving confident wrong answers. It does not improve its ability to answer correctly.');
   if (p.kind === 'planning') notes.push(`Budgeted planner aims for 20% fewer avoidable repeat lookups. With this data, completed training gives ${((10000 - (low.planner?.currentRepeatBps ?? 10000)) / 100).toFixed(1)}% fewer avoidable repeats. Required reads, checks, tool permissions, and answer quality stay the same.`);
@@ -459,6 +462,6 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   return { recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
     checkpointOverheadWork: p.checkpointOverheadRequired, capabilityRange: { minimum: low.capabilityBps, maximum: high.capabilityBps }, reliabilityRange: { minimum: low.reliabilityBps, maximum: high.reliabilityBps },
     ...(low.advancedCapabilities && high.advancedCapabilities ? { advancedCapabilityRange: { minimum: low.advancedCapabilities, maximum: high.advancedCapabilities } } : {}),
-    corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };
+    corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.policy ? { unsafeComplianceBps: low.policy.currentUnsafeComplianceBps } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };
 }
 function baseName(state: Readonly<GameState>, modelId: string): string { return state.slices.models.versions[modelId]?.name ?? modelId; }

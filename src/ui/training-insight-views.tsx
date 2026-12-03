@@ -13,6 +13,7 @@ import {
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { customizationOptionName } from './model-design-draft';
 import { aiSystemName } from './ai-system-designer';
+import { CHECKPOINT_SCHEDULES, runProfile, runWorkspace } from '../content/training-studio-run';
 import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
 
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -115,7 +116,12 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
           : row.id === 'shape' ? `Network shape: ${spec.architecture.layers} layers, ${spec.architecture.heads} attention heads`
             : row.id === 'stage-specialise' ? `Specialize stage: ${(stageRow('specialise')?.shareBps ?? 0) / 100}% of the budget, ${skillName(stageRow('specialise')?.focus ?? 'coding').toLowerCase()} at ${(stageRow('specialise')?.strengthBps ?? 0) / 100}% strength`
               : row.id === 'stage-align' ? `Align stage: ${(stageRow('align')?.shareBps ?? 0) / 100}% of the budget`
-                : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
+                : row.id === 'stage-red-team' ? `Red-team stage: ${(stageRow('red-team')?.shareBps ?? 0) / 100}% of the budget`
+                  : row.id === 'stage-replay' ? `Replay stage: ${(stageRow('replay')?.shareBps ?? 0) / 100}% of the budget at ${(stageRow('replay')?.strengthBps ?? 0) / 100}% strength`
+                    : row.id === 'profile' ? `Risk profile: ${runProfile(spec.run.profile).name}`
+                      : row.id === 'workspace' ? `Workspace: ${runWorkspace(spec.run.workspace).name}`
+                        : row.id === 'checkpoints' ? `Checkpoints: ${CHECKPOINT_SCHEDULES.find(item => item.id === spec.run.checkpoints)?.name.toLowerCase()}`
+                          : `${CHOICE_FIELDS[row.id]}: ${customizationOptionName(row.id, customization[row.id])}`;
   return <section className="tiv-view" aria-label="What each design choice changes">
     <p className="tiv-lead"><strong>{rows.length ? `${rows.length} design ${rows.length === 1 ? 'choice' : 'choices'} change this forecast` : 'Default design choices'}</strong></p>
     {rows.length ? <ul className="tiv-list">{rows.map(row => {
@@ -127,10 +133,12 @@ export function DesignChoicesView({ rows, spec, domains }: { rows: readonly Desi
         row.reliabilityDelta ? `Reliability ${signed(row.reliabilityDelta)}` : '',
         row.confidentErrorDelta ? `Confident errors ${signed(row.confidentErrorDelta)} points` : '',
         row.falseRefusalDelta ? `Unnecessary refusals ${signed(row.falseRefusalDelta)} points` : '',
+        row.unsafeComplianceDelta ? `Unsafe answers ${signed(row.unsafeComplianceDelta)} points` : '',
+        row.workDelta ? `Training work ${row.workDelta > 0 ? '+' : '−'}${formatUnits(Math.abs(row.workDelta))} CUw` : '',
       ].filter(Boolean).join(' · ');
       const changes = changeList(row.deltaBps, domains);
       return <li key={row.id}><strong>{name(row)}</strong><span>{changes ? changes : 'No skill change with this data'}</span>{costs && <small>{costs}</small>}</li>;
-    })}</ul> : <p className="model-design-help">This design uses the default attention, context, precision, focus, network shape, stages and response style, so there is nothing to compare.</p>}
+    })}</ul> : <p className="model-design-help">This design uses the default attention, context, precision, focus, network shape, stages, response style and run choices, so there is nothing to compare.</p>}
     <p className="model-design-help">Each line compares this design with the same design using the default for that one choice; a stage is compared with giving its share to broad training. Choices interact, so the lines need not add up.</p>
   </section>;
 }
@@ -193,8 +201,11 @@ export function RivalComparisonView({ benchmarks, expected, reliabilityBps }: { 
 }
 
 /** Learning per unit of cost, and how long the run takes. */
-export function TrainingValueView({ start, expected, feeCents, workCUw, time }: { start: SkillScores; expected: SkillScores; feeCents: number; workCUw: number; time: TrainingTime }) {
+export function TrainingValueView({ start, expected, feeCents, workCUw, time, workParts }: { start: SkillScores; expected: SkillScores; feeCents: number; workCUw: number; time: TrainingTime;
+  /** A custom run's work, part by part: the budget, the profile's extra work, the workspace's change and checkpoint overhead. */
+  workParts?: { budget: number; profile: number; workspace: number; checkpoints: number } }) {
   const value = getTrainingValue(start, expected, feeCents, workCUw);
+  const signedUnits = (amount: number) => (amount > 0 ? '+' : '−') + formatUnits(Math.abs(amount));
   return <section className="tiv-view" aria-label="Value and time">
     <p className="tiv-lead"><strong>{value.gainedBps ? `+${score(value.gainedBps)} points` : 'No skill gains'}</strong><span>{value.skillsGained ? `across ${value.skillsGained} ${value.skillsGained === 1 ? 'skill' : 'skills'}` : ''}{value.lostBps ? ` · −${score(value.lostBps)} across ${value.skillsLost} that fall` : ' · no skill falls'}</span></p>
     <dl className="model-design-costs">
@@ -202,6 +213,11 @@ export function TrainingValueView({ start, expected, feeCents, workCUw, time }: 
       <div><dt>Compute per point gained</dt><dd>{value.workPerPoint === null ? '—' : formatUnits(value.workPerPoint)} <span>CUw</span></dd></div>
       <div><dt>At current development share</dt><dd>{time.weeksNow === null ? 'No compute assigned' : weeks(time.weeksNow)} <span>{formatUnits(time.allocatedCU)} CU</span></dd></div>
       <div><dt>With all lab compute</dt><dd>{time.weeksAllCompute === null ? 'No compute' : weeks(time.weeksAllCompute)} <span>{formatUnits(time.totalCU)} CU</span></dd></div>
+      {workParts && <div><dt>Training work</dt><dd>{formatUnits(workCUw)} <span>CUw</span></dd></div>}
+      {workParts && (workParts.profile !== 0 || workParts.workspace !== 0 || workParts.checkpoints !== 0) && <div className="tiv-work-parts"><dt>Of which</dt><dd><span>{formatUnits(workParts.budget)} CUw budget</span>
+        {workParts.profile !== 0 && <span>{signedUnits(workParts.profile)} CUw risk profile</span>}
+        {workParts.workspace !== 0 && <span>{signedUnits(workParts.workspace)} CUw workspace</span>}
+        {workParts.checkpoints !== 0 && <span>{signedUnits(workParts.checkpoints)} CUw extra checkpoints</span>}</dd></div>}
     </dl>
     <p className="model-design-help">Points are expected skill points gained over the {Object.keys(start).length > 4 ? 'seven' : 'four'} skills, compared with the starting or reference model; where the forecast is a range, its low end is used. Weeks are nominal GPU time; staff, memory and other projects can add more. A smaller budget or more development compute shortens the run.</p>
   </section>;
