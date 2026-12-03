@@ -64,6 +64,10 @@ export function assertStudioCharacterState(state: GameState): void {
   const models = state.slices.models, tests = models.characterTests;
   check(tests && typeof tests === 'object' && !Array.isArray(tests) && Object.keys(tests).length <= 10000, 'Character test records are missing or malformed.');
   for (const run of Object.values(models.evaluationRuns)) check(isStudioCharacterSuite(run.suiteId) === Object.hasOwn(tests, run.id), 'Evaluation does not match its saved character test.');
+  for (const report of Object.values(models.reports)) if (isStudioCharacterSuite(report.suiteId)) {
+    const run = completedEvaluationRun(state, report.id);
+    check(run && run.suiteId === report.suiteId && Object.hasOwn(tests, run.id), 'Character test report has no completed paid evaluation.');
+  }
   for (const [runId, record] of Object.entries(tests)) {
     const run = models.evaluationRuns[runId], admission = record.admission, model = run && models.versions[run.modelId];
     const command = runId.startsWith('evaluation-') ? state.commandReceipts[runId.slice('evaluation-'.length)] : undefined;

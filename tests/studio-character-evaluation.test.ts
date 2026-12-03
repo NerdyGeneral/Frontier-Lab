@@ -48,6 +48,10 @@ test('paid character audit and probe are separate from capability evidence and s
   assert.ok(edited.kind === 'character-audit');
   edited.passedByStat.alignment++;
   assert.ok(validateState(forged).some(error => /measured scores/.test(error.message)));
+  const orphan = structuredClone(saved.state);
+  delete orphan.slices.models.characterTests[auditRunId];
+  delete orphan.slices.models.evaluationRuns[auditRunId];
+  assert.ok(validateState(orphan).some(error => /no completed paid evaluation/.test(error.message)));
 });
 
 test('quirks are fixed by model fingerprint and hidden talent applies before a reveal', () => {

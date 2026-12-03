@@ -84,7 +84,9 @@ function findCharacterTest(state: Readonly<GameState>, modelId: string, suite: S
   for (const [runId, test] of Object.entries(state.slices.models.characterTests)) {
     if (test.admission.protocol !== suite || test.admission.modelFingerprint !== model.identityFingerprint || !test.result) continue;
     const report = state.slices.models.reports['report-' + runId];
-    if (report?.modelId !== modelId || report.companyId !== model.companyId || report.week > atWeek || !completedEvaluationRun(state, report.id)) continue;
+    if (report?.modelId !== modelId || report.companyId !== model.companyId || report.suiteId !== suite || report.week > atWeek) continue;
+    const run = completedEvaluationRun(state, report.id);
+    if (!run || run.modelId !== modelId || run.companyId !== model.companyId || run.suiteId !== suite || run.completedWeek !== report.week) continue;
     if (paidPolicyCapabilityBaseline(state, model, test.admission.baselineReportId, report.week)) return { reportId: report.id, result: test.result };
   }
   return null;
