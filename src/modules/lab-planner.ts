@@ -36,6 +36,9 @@ import type { StudioLearningSchedule, StudioStageReceipt } from '../contracts/tr
 import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, studioBehaviorOutcome, targetAt } from './studio-curriculum';
 import { rushRejection } from './studio-run';
 import { createDistillationTeacher, distillationTargetBps, teacherStartWork } from './studio-teacher';
+import { studioOverTrainingJump, type StudioExperimentScales, type StudioPrototypeOutlook } from './studio-experimental-design';
+import { STUDIO_EXPERIMENT_RULES } from '../content/training-studio-experiments';
+import { studioExperimentStatus } from './experimental-models';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 export const BASE_BEHAVIOR: ModelBehavior = { confidentErrorBps: 1000, falseRefusalBps: 700 };
@@ -48,6 +51,11 @@ export interface TrainingPreview {
   capabilityRange: { minimum: CapabilityScores; maximum: CapabilityScores };
   reliabilityRange: { minimum: number; maximum: number };
   behavior?: ModelBehavior; plannerRepeatBps?: number;
+  prototypeBehaviorRange?: { minimum: ModelBehavior; maximum: ModelBehavior };
+  prototypeServingRange?: { minimum: number; maximum: number };
+  prototypeResponseTimeRange?: { minimum: number; maximum: number };
+  prototypeMemoryRange?: { minimum: number; maximum: number };
+  prototypeCharacterRange?: { minimum: CharacterProfile; maximum: CharacterProfile };
   policy?: { distinctPairs: number; qualityBps: number; unsafeComplianceBps: number; falseRefusalBps: number };
   replay?: TrainingReplayReceipt;
   curriculum?: TrainingCurriculumReceipt;
@@ -165,8 +173,8 @@ function trainingIdentityRejection(state: Readonly<GameState>, companyId: string
     return { code: 'ALREADY_ACTIVE', message: 'This training plan is already queued.' };
 }
 export interface PlannedTraining { plan: TrainingPlan; recipe: TrainingRecipe; requiredWork: number; requiredMemory: number; anchorScores: CapabilityScores; anchorReliabilityBps: number; evidence: DataPacket }
-export function buildTrainingPlan(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent = CONTENT, saveAdjustments = false): PlannedTraining {
-  if (options.modelDesign) return buildCustomTrainingPlan(state, companyId, options, content);
+export function buildTrainingPlan(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent = CONTENT, saveAdjustments = false, studioOutlook: StudioPrototypeOutlook = 'actual'): PlannedTraining {
+  if (options.modelDesign) return buildCustomTrainingPlan(state, companyId, options, content, state.week, undefined, studioOutlook);
   const recipe = nominalRecipe(options, content), base = state.slices.models.versions[options.baseModelId] ?? content.seedModel;
   const foundationRights = recipe.kind === 'foundation' ? 'independent' as const : undefined;
   const corpus = getCorpusEvidence(state, companyId, options.packetIds?.length ? options.packetIds : [options.packetId]);
@@ -296,10 +304,11 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   const stages = studioStages(plan), learned = stages ? learnedProgress(stages, scoringWork) : { work: scoringWork, total: run.requiredWork };
   const continued = stages ? learnedProgress(stages, work) : { work, total: run.requiredWork };
   if (plan.kind === 'adaptation' || plan.kind === 'foundation' || plan.kind === 'distillation' || plan.kind === 'synthetic') for (const domain of DOMAINS.filter(domain => (plan.kind !== 'distillation' || domain === plan.teacher?.domain) && (plan.kind !== 'synthetic' || domain === plan.synthetic?.domain))) {
-    const finalTarget = Math.max(0, Math.min(10000, plan.targets[domain] + plan.savedAdjustments[domain]));
+    const jump = studioOverTrainingJump(plan.modelDesign?.studio, domain, work);
+    const finalTarget = Math.max(0, Math.min(10000, plan.targets[domain] + plan.savedAdjustments[domain] + jump));
     capabilityBps[domain] = finiteOutcome({ anchorBps: run.anchorScores[domain], targetBps: stages ? targetAt(finalTarget, stages, domain, work) : finalTarget,
       completedWork: learned.work, requiredWork: learned.total, relevantEvidence: plan.corpus.relevantUnits[domain], schedule,
-      requiredEvidence: stages ? mulDiv(plan.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: plan.ceilings[domain] });
+      requiredEvidence: stages ? mulDiv(plan.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: Math.min(10000, plan.ceilings[domain] + jump) });
   }
   const lossBps = plan.modelDesign?.studio.parentLossBps;
   if (plan.parentScores) for (const domain of DOMAINS) {
@@ -447,8 +456,8 @@ export function trainingImprovementRejection(base: ModelVersion, outcome: Return
   return { code: 'NO_IMPROVEMENT', message: 'This plan cannot improve the selected model. Try stronger data for your target skill or a different training method.' };
 }
 
-export function getTrainingPreview(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent = CONTENT): TrainingPreview {
-  const planned = buildTrainingPlan(state, companyId, options, content, true), p = planned.plan;
+export function getTrainingPreview(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent = CONTENT, studioOutlook: StudioPrototypeOutlook = 'forecast'): TrainingPreview {
+  const planned = buildTrainingPlan(state, companyId, options, content, true, studioOutlook), p = planned.plan;
   const fake: TrainingRun = { id: 'preview', companyId, baseModelId: options.baseModelId, packetId: options.packetId, outputModelId: 'preview-model', recipeId: planned.recipe.id, startedWeek: state.week,
     requiredWork: planned.requiredWork, completedWork: 0, physicalWork: 0, requiredMemory: planned.requiredMemory, status: 'running', checkpointWork: 0, checkpointModelId: null,
     anchorScores: planned.anchorScores, anchorReliabilityBps: planned.anchorReliabilityBps, evidence: planned.evidence, lastProgress: 0, lastBottleneck: '', plan: p };
@@ -456,6 +465,37 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   const minimum = structuredClone(fake), maximum = structuredClone(fake);
   for (const domain of DOMAINS) { minimum.plan!.savedAdjustments[domain] = -variance; maximum.plan!.savedAdjustments[domain] = variance; }
   const low = expectedTrainingOutcome(minimum, planned.requiredWork, content), high = expectedTrainingOutcome(maximum, planned.requiredWork, content);
+  const studio = p.modelDesign?.studio;
+  const uncertain = (studio?.experimental ?? []).flatMap(({ researchId }) =>
+    (researchId === 'T5' && options.modelDesign?.architecture.backbone === 'neuro-symbolic'
+      || researchId === 'T16' && options.modelDesign?.architecture.retrievalNative)
+    && studioExperimentStatus(state, companyId, researchId) === 'prototype' ? [researchId] : []);
+  const forecastSamples: ReturnType<typeof expectedTrainingOutcome>[] = [low, high];
+  const prototypeDesignSamples = p.modelDesign ? [p.modelDesign] : [];
+  const prototypeMemorySamples = [planned.requiredMemory];
+  if (studioOutlook === 'forecast' && uncertain.length) {
+    const variation = STUDIO_EXPERIMENT_RULES.prototypeRangeBps;
+    const corners = uncertain.reduce<StudioExperimentScales[]>((designs, id) => designs.flatMap(design =>
+      [10000 - variation, 10000 + variation].map(scale => ({ ...design, [id]: scale }))), [{}]);
+    for (const scales of corners) {
+      const estimate = buildTrainingPlan(state, companyId, options, content, true, scales);
+      const run = { ...fake, ...estimate, plan: estimate.plan };
+      prototypeDesignSamples.push(estimate.plan.modelDesign!);
+      prototypeMemorySamples.push(estimate.requiredMemory);
+      for (const direction of [-1, 1]) {
+        for (const domain of DOMAINS) run.plan.savedAdjustments[domain] = direction * run.plan.varianceBps;
+        forecastSamples.push(expectedTrainingOutcome(run, run.requiredWork, content));
+      }
+    }
+  }
+  const range = (samples: number[]) => ({ minimum: Math.min(...samples), maximum: Math.max(...samples) });
+  const scoreRange = <T extends { [Key in keyof T]: number }>(samples: T[]) => {
+    const keys = Object.keys(samples[0]) as (keyof T)[];
+    return { minimum: Object.fromEntries(keys.map(key => [key, Math.min(...samples.map(row => row[key]))])) as T,
+      maximum: Object.fromEntries(keys.map(key => [key, Math.max(...samples.map(row => row[key]))])) as T };
+  };
+  const advancedSamples = forecastSamples.flatMap(result => result.advancedCapabilities ? [result.advancedCapabilities] : []);
+  const characterSamples = prototypeDesignSamples.flatMap(design => design.studio.characterForecast ? [design.studio.characterForecast] : []);
   const notes = p.modelDesign ? getModelDesignForecast(state, companyId, options.baseModelId, p.corpus.packetIds, p.modelDesign.spec).notes : ['You can reuse prepared data. Each source counts once, using the best-quality version you selected.', 'This plan has fixed skill targets based on the model’s starting point. Test and release the finished model in separate steps.'];
   if (p.parentScores) notes.push('Checkpoints start at the selected parent’s scores. Higher skills move toward the target supported by the training data. If the new focus would lower a score, it loses one quarter of the gap.');
   if (p.workspace) notes.push(TRAINING_WORKSPACES[p.workspace].name + ' uses ' + TRAINING_WORKSPACES[p.workspace].detail + '. The finished model keeps its normal serving footprint.');
@@ -475,12 +515,18 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   if (p.architecture === 'sparse' && !p.modelDesign) notes.push('Sparse models use 70% of a dense model’s training work and 65% of its serving work, but need 150% of its model memory. You must use a connected GPU pool with fast fabric.');
   const base = state.slices.models.versions[options.baseModelId];
   const reason = validateTrainingOptions(state, companyId, options, content) ?? (base && trainingImprovementRejection(base, expectedTrainingOutcome(fake, planned.requiredWork, content), p.kind));
-  const studio = p.modelDesign?.studio;
   return { ...(studio?.characterForecast && studio.characterRangeBps !== null ? { characterForecast: {
     profile: studio.characterForecast, rangeBps: studio.characterRangeBps, charter: studio.charter,
   } } : {}), recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
-    checkpointOverheadWork: p.checkpointOverheadRequired, varianceBps: p.varianceBps, capabilityRange: { minimum: low.capabilityBps, maximum: high.capabilityBps }, reliabilityRange: { minimum: low.reliabilityBps, maximum: high.reliabilityBps },
-    ...(low.advancedCapabilities && high.advancedCapabilities ? { advancedCapabilityRange: { minimum: low.advancedCapabilities, maximum: high.advancedCapabilities } } : {}),
+    checkpointOverheadWork: p.checkpointOverheadRequired, varianceBps: p.varianceBps,
+    capabilityRange: forecastSamples.length > 2 ? scoreRange(forecastSamples.map(result => result.capabilityBps)) : { minimum: low.capabilityBps, maximum: high.capabilityBps },
+    reliabilityRange: range(forecastSamples.map(result => result.reliabilityBps)),
+    ...(advancedSamples.length ? { advancedCapabilityRange: scoreRange(advancedSamples) } : {}),
+    ...(prototypeDesignSamples.length > 1 ? { prototypeServingRange: range(prototypeDesignSamples.map(design => design.servingWorkBps)),
+      prototypeResponseTimeRange: range(prototypeDesignSamples.map(design => design.studio.architecture.responseTimeBps)),
+      prototypeMemoryRange: range(prototypeMemorySamples),
+      ...(characterSamples.length ? { prototypeCharacterRange: scoreRange(characterSamples) } : {}),
+      prototypeBehaviorRange: scoreRange(forecastSamples.flatMap(result => result.behavior ? [result.behavior] : [])) } : {}),
     corpus: p.corpus, notes, ...(low.behavior ? { behavior: low.behavior } : {}), ...(low.policy ? { unsafeComplianceBps: low.policy.currentUnsafeComplianceBps } : {}), ...(low.planner ? { plannerRepeatBps: low.planner.currentRepeatBps } : {}), ...(p.replay ? { replay: p.replay } : {}), ...(p.curriculum ? { curriculum: p.curriculum } : {}), ...(p.teacher ? { teacher: p.teacher } : {}), ...(p.policy && low.policy ? { policy: { distinctPairs: p.policy.distinctPairs, qualityBps: p.policy.qualityBps, unsafeComplianceBps: low.policy.currentUnsafeComplianceBps, falseRefusalBps: low.behavior!.falseRefusalBps } } : {}), ...(reason ? { reason } : {}) };
 }
 function baseName(state: Readonly<GameState>, modelId: string): string { return state.slices.models.versions[modelId]?.name ?? modelId; }

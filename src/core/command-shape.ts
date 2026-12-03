@@ -24,6 +24,7 @@ import { isFacilityRegion } from '../content/facility-regions';
  * CommandPayload and refuses any other, and assertCommandShape's switch must handle each
  * one, so a new kind cannot be half-registered here. COMMAND_KINDS is derived from it. */
 const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
+  merge_models: true, edit_model: true, start_technology_trial: true, set_technology_trial_paused: true, abandon_studio_experiment: true,
   take_emergency_loan: true, sell_rack_to_rival: true, license_research_to_rival: true, configure_product_offer: true,
   retire_product: true, start_research_experiment: true, set_product_strategy: true, select_chapter: true, start_development_plan: true,
   set_development_plan_paused: true, revise_development_plan: true, cancel_development_plan: true, start_model_research: true,
@@ -58,6 +59,27 @@ export function assertCommandShape(payload: CommandPayload): void {
   const number = (v: unknown) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Command quantity must be a nonnegative safe integer.'); };
   const id = (v: unknown) => { if (typeof v !== 'string' || !v.trim() || v.length > 160 || ['__proto__', 'constructor', 'prototype'].includes(v)) throw new Error('Command identifier is invalid.'); };
   switch (payload.kind) {
+    case 'start_technology_trial':
+      id(payload.modelId);
+      if (Object.keys(payload).sort().join() !== 'kind,method,modelId,researchId' || !['T5', 'T12', 'T16'].includes(payload.researchId)
+        || !['pilot', 'controlled', 'replication'].includes(payload.method)) throw new Error('Choose a prototype, model and trial method.');
+      break;
+    case 'set_technology_trial_paused':
+      id(payload.trialId);
+      if (Object.keys(payload).sort().join() !== 'kind,paused,trialId' || typeof payload.paused !== 'boolean') throw new Error('Choose a trial and whether to pause it.');
+      break;
+    case 'abandon_studio_experiment':
+      if (Object.keys(payload).sort().join() !== 'kind,researchId' || !['T5', 'T12', 'T16'].includes(payload.researchId)) throw new Error('Choose a prototype research project.');
+      break;
+    case 'merge_models':
+      id(payload.modelIdA); id(payload.modelIdB);
+      if (Object.keys(payload).sort().join() !== 'kind,modelIdA,modelIdB,name' || typeof payload.name !== 'string'
+        || !payload.name.trim() || payload.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) throw new Error('Choose two models and a name of 1–48 characters.');
+      break;
+    case 'edit_model':
+      id(payload.modelId); id(payload.quirkId);
+      if (Object.keys(payload).sort().join() !== 'kind,modelId,quirkId') throw new Error('Choose an exact model and a discovered quirk.');
+      break;
     case 'start_development_plan': case 'set_development_plan_paused': case 'revise_development_plan': case 'cancel_development_plan': assertDevelopmentPlanCommand(payload); break;
     case 'set_product_strategy': case 'select_chapter': assertStrategicVarietyCommand(payload); break;
     case 'start_research_experiment': assertCompanyProgressionCommand(payload); break;

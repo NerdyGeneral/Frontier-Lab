@@ -13,6 +13,7 @@ import { evaluationSuite } from './lab-evaluation';
 import { isCapabilitySuite } from './evaluation-classification';
 import { buildTrainingPlan, getTrainingPreview } from './lab-planner';
 import { preparationTerms } from './lab-data';
+import { studioDesignEvidenceChoices } from './studio-design-evidence';
 import { trainingSupervision } from './applied-research';
 import { getSystemsBriefOffers, isCanonicalSystemsBriefTerms } from './systems-briefs';
 import { hasResearch } from './research';
@@ -103,7 +104,7 @@ export function developmentObjectiveProofId(plan: Pick<DevelopmentPlan, 'id' | '
     const { version, cautionBps } = design.character;
     const character = version === 1 && design.character.charter === null ? { version, cautionBps } : design.character;
     const curriculum = alpha6CurriculumFingerprintTerms(design.curriculum) ?? design.curriculum;
-    training = { ...plan.training, modelDesign: { ...design, character, curriculum } };
+    training = { ...plan.training, modelDesign: { ...design, ...studioDesignEvidenceChoices(design), character, curriculum } };
   }
   return `development-objective:${plan.companyId}:${plan.id}:${canonicalStateHash({ objective: plan.objective, training, suiteId: plan.suiteId })}`;
 }

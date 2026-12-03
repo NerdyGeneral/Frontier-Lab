@@ -11,6 +11,7 @@ import { isCapabilitySuite } from './evaluation-classification';
 import { isPaidChallengeReport } from './model-challenges';
 import { modelWorkBps } from './model-runtime';
 import { alpha6CurriculumFingerprintTerms } from './studio-curriculum';
+import { studioDesignEvidenceChoices } from './studio-design-evidence';
 import { completedEvaluationRun, policyModelFingerprint } from './policy-holdouts';
 
 export { WORKLOAD_SLICES } from '../content/workload-evaluation';
@@ -28,11 +29,16 @@ export function workloadModelFingerprint(model: ModelVersion): string {
 /** Historical evidence keeps the operating design that the original workload protocol hashed.
  * Neutral fields added to those designs by migration do not cool a paid routing cache. */
 function workloadDesignTerms(design: ModelDesignReceipt): unknown {
+  const { experimental, transfer, overTraining, retrievalNative, ...priorStudio } = design.studio;
+  const options = design.spec;
+  if (experimental?.length || transfer || overTraining || retrievalNative || options.run.overTraining
+    || options.architecture.retrievalNative || options.architecture.transferFromModelId) return design;
+  const priorDesign = { ...design, spec: { ...options, ...studioDesignEvidenceChoices(options) }, studio: priorStudio };
   if (design.spec.character.version !== 1 || design.spec.character.charter !== null || design.studio.charter !== null
     || design.studio.charterTerms !== null || design.studio.characterForecast !== null
-    || design.studio.characterRangeBps !== null) return design;
+    || design.studio.characterRangeBps !== null) return priorDesign;
   const { version: characterVersion, cautionBps } = design.spec.character;
-  const spec = { ...design.spec, character: { version: characterVersion, cautionBps } };
+  const spec = { ...priorDesign.spec, character: { version: characterVersion, cautionBps } };
   const { version, effects, stages: receipts, effectiveBudgetCUw, run, parentLossBps, architecture, compression } = design.studio;
   const studio = { version, effects, effectiveBudgetCUw, run, parentLossBps, architecture };
   const curriculum = alpha6CurriculumFingerprintTerms(design.spec.curriculum);

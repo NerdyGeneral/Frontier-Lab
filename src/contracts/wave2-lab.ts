@@ -115,6 +115,8 @@ export interface ResearchProject {
   feeCents: number;
 }
 export interface ResearchSlice extends Wave4ResearchFields {
+  experiments: Record<string, import('./studio-experiments').StudioExperiment>;
+  trials: Record<string, import('./studio-experiments').StudioTrial>;
   rivalLicenses?: Record<string, import('./rival-deals').RivalResearchLicense>;
   modelResearch?: Record<string, import('./model-research').ModelResearchProject>;
   completed: string[]; active: string[];

@@ -4,6 +4,7 @@ import { SPARSE_DESIGN } from '../content/wave4-research';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
 import { trainingTeacherForModel } from './training-teacher-work';
+import { studioModelExperimentParentIds } from './studio-model-lineage';
 
 export function modelWorkBps(model: ModelVersion): number {
   return mulDiv(model.modelDesign?.servingWorkBps ?? (model.architecture === 'sparse' ? SPARSE_DESIGN.servingWorkBps : 10000), model.runtimeVariant?.servingWorkBps ?? 10000, 10000);
@@ -28,19 +29,26 @@ export function inheritedModelRights(state: Readonly<GameState>, modelId: string
       const source = state.slices.models.versions[model.runtimeVariant.sourceModelId];
       return source?.companyId === model.companyId ? visit(source.id, next) : { hosted: false, weights: false };
     }
+    const operationParents = studioModelExperimentParentIds(state, model);
+    if (operationParents.length) {
+      const rights = operationParents.map(parentId => visit(parentId, next));
+      return { hosted: rights.every(parent => parent.hosted), weights: rights.every(parent => parent.weights) };
+    }
     const run = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
     if (!run || run.companyId !== model.companyId) return { hosted: false, weights: false };
     // Historical runs retain their paid license semantics and captured release identities.
     // A new foundation's selected base is only a comparison reference, not training input.
-    const inherited = run.plan?.kind === 'foundation' && run.plan.foundationRights === 'independent'
+    const transferSource = run.plan?.modelDesign?.studio.transfer?.sourceModelId;
+    const inherited = run.plan?.kind === 'foundation' && (run.plan.foundationRights === 'independent' || transferSource)
       ? { hosted: true, weights: true } : visit(run.baseModelId, next);
+    const transferred = transferSource ? visit(transferSource, next) : { hosted: true, weights: true };
     const rights = run.plan?.corpus.rights ?? run.evidence.rights;
     const teaching = trainingTeacherForModel(run, model.id);
     const teacher = teaching ? visit(teaching.modelId, next) : { hosted: true, weights: true };
     const replay = run.plan?.replay?.corpus.rights ?? { hosted: true, weights: true };
     const curriculum = run.plan?.curriculum?.tracks ?? [];
-    return { hosted: inherited.hosted && rights.hosted && teacher.hosted && replay.hosted && curriculum.every(track => track.corpus.rights.hosted),
-      weights: inherited.weights && rights.weights && teacher.weights && replay.weights && curriculum.every(track => track.corpus.rights.weights) };
+    return { hosted: inherited.hosted && transferred.hosted && rights.hosted && teacher.hosted && replay.hosted && curriculum.every(track => track.corpus.rights.hosted),
+      weights: inherited.weights && transferred.weights && rights.weights && teacher.weights && replay.weights && curriculum.every(track => track.corpus.rights.weights) };
   };
   return visit(modelId, new Set());
 }

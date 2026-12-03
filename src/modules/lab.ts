@@ -26,15 +26,23 @@ import { CHARACTER_TEST_BASELINE_MESSAGE, createCharacterTestAdmission, finishCh
 import { applyStudioQuirk, getRevealedStudioQuirk, inheritedStudioQuirk, resolveStudioCustomerReveals, revealStudioQuirk } from './studio-quirks';
 import { isCapabilitySuite } from './evaluation-classification';
 import { ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
+import { resolveStudioOverTraining } from './studio-experimental-design';
+import { commitExperimentLogs, experimentLogsPending } from './experiments';
+import { STUDIO_MODEL_EXPERIMENT_COMMANDS, advanceStudioModelExperiments, applyStudioModelExperiment, quoteStudioModelExperiment,
+  resolveStudioModelExperiments, studioModelExperimentRequests, validateStudioModelExperiment } from './studio-model-experiments';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
 
-const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused'] as const;
+const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, ...STUDIO_MODEL_EXPERIMENT_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused'] as const;
 const workId = (id: string) => id + ':work';
 function own<T>(records: Record<string, T>, id: unknown): T | undefined { return typeof id === 'string' && Object.hasOwn(records, id) ? records[id] : undefined; }
 const rejection = (code: Rejection['code'], message: string): Rejection => ({ code, message });
-function jobFor(state: Readonly<GameState>, id: string) { return own(state.slices.data.preparationJobs, id) ?? own(state.slices.models.trainingRuns, id) ?? own(state.slices.models.evaluationRuns, id) ?? own(state.slices.models.applicationRuns ?? {}, id); }
+function jobFor(state: Readonly<GameState>, id: string) {
+  const { data, models } = state.slices;
+  return own(data.preparationJobs, id) ?? own(models.trainingRuns, id) ?? own(models.evaluationRuns, id)
+    ?? own(models.applicationRuns ?? {}, id) ?? own(models.studioModelExperiments, id);
+}
 function queued(state: Readonly<GameState>, command: GameCommand, matches: (other: GameCommand) => boolean): boolean {
   return state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && matches(other));
 }
@@ -65,6 +73,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
   if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackCommand(state, command, content);
   if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackReviewCommand(state, command, content);
   if (p.kind !== 'set_job_paused' && operationsSuspended(state, command.companyId)) return rejection('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
+  if (p.kind === 'merge_models' || p.kind === 'edit_model') return validateStudioModelExperiment(state, command, content);
   if ((DATA_COMMANDS as readonly string[]).includes(p.kind)) return validateDataCommand(state, command);
   if ((SYNTHETIC_COMMANDS as readonly string[]).includes(p.kind)) return validateSyntheticCommand(state, command, content);
   if (p.kind === 'create_model_variant') return validateModelApplication(state, command);
@@ -100,7 +109,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
 }
 function overheadRemaining(run: TrainingRun): number { return (run.plan?.checkpointOverheadRequired ?? 0) - (run.checkpointOverheadCompleted ?? 0); }
 function labRequests(state: Readonly<GameState>, content: GameContent): WorkRequest[] {
-  const requests: WorkRequest[] = [...modelApplicationRequests(state), ...feedbackReviewRequests(state, content), ...syntheticRequests(state)];
+  const requests: WorkRequest[] = [...modelApplicationRequests(state), ...feedbackReviewRequests(state, content), ...syntheticRequests(state), ...studioModelExperimentRequests(state)];
   for (const job of Object.values(state.slices.data.preparationJobs)) {
     if (job.status !== 'running') continue;
     requests.push({ id: workId(job.id), companyId: job.companyId, taskId: job.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 30, poolId: 'auto', staffDemand: [{ role: 'data', staffWeeks: job.requiredStaff - job.completedStaff }] });
@@ -152,6 +161,7 @@ function applyTrainingWork(run: TrainingRun, work: number): void {
 function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models);
   advanceModelApplications(models, state, ctx);
+  advanceStudioModelExperiments(models, state, ctx);
   advanceFeedbackReviews(state, ctx, data);
   advanceSyntheticJobs(state, ctx, data);
   for (const job of Object.values(data.preparationJobs)) {
@@ -212,21 +222,22 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
     companyId: run.companyId, family: run.plan?.family ?? base.family, architecture: run.plan?.architecture ?? base.architecture,
     ...(!run.plan?.advanced && run.plan?.kind !== 'foundation' && base.advancedCapabilities ? { advancedCapabilities: structuredClone(base.advancedCapabilities) } : {}),
     ...(modelDesign ? { modelDesign: structuredClone(modelDesign) } : {}),
-    studioQuirk: inheritedStudioQuirk(run, base),
+    studioQuirk: inheritedStudioQuirk(run, base, state),
     status: 'checkpoint', ...expectedTrainingOutcome(run, work, content), residentMU: studioModelResidentMU(run.plan?.residentMU ?? base.residentMU, run.plan?.modelDesign?.studio, work),
     source: `${run.plan?.recipeName ?? content.firstTraining.name}: ${formatUnits(work)} of ${formatUnits(run.requiredWork)} useful CUw. ${run.plan?.checkpointOverheadRequired ? 'Optional checkpoint overhead is metered separately. ' : ''}Evaluation is separate.`,
     parentModelId: run.baseModelId, trainingRunId: run.id, trainingEvidenceId: run.plan ? trainingEvidenceFingerprint(run.plan) : corpusFromPackets([run.evidence]).fingerprint,
     createdWeek: week, ...(run.plan ? { foundationAnchor: structuredClone(run.plan.foundationAnchor) } : {}),
   });
   const studio = model.modelDesign?.studio;
-  if (midpoint && run.plan?.modelDesign && studio?.characterForecast) {
+  const backboneScaleBps = studio?.experimental.find(use => use.researchId === 'T5')?.scaleBps;
+  if ((midpoint || studio?.overTraining?.resultBps) && run.plan?.modelDesign && studio?.characterForecast) {
     studio.characterForecast = characterForecast({ ...model, planner: base.planner }, {
-      charter: studio.charter, stages: studio.stages, completedWork: work, backbone: model.modelDesign!.spec.architecture.backbone,
+      charter: studio.charter, stages: studio.stages, completedWork: work, backbone: model.modelDesign!.spec.architecture.backbone, backboneScaleBps,
     });
     studio.characterRangeBps = characterRangeBps(studio.characterForecast);
   }
   if (inherited && studio) {
-    studio.characterForecast = characterForecast(model, { charter: studio.charter, backbone: model.modelDesign!.spec.architecture.backbone });
+    studio.characterForecast = characterForecast(model, { charter: studio.charter, backbone: model.modelDesign!.spec.architecture.backbone, backboneScaleBps });
     studio.characterRangeBps = characterRangeBps(studio.characterForecast);
   }
   return model;
@@ -234,6 +245,7 @@ function makeModel(state: Readonly<GameState>, run: TrainingRun, work: number, w
 function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: GameContent): DomainResult {
   const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models), messages: NonNullable<DomainResult['messages']> = [];
   messages.push(...resolveModelApplications(models, state, ctx));
+  messages.push(...resolveStudioModelExperiments(models, state, ctx));
   messages.push(...resolveFeedback(state, ctx, data), ...resolveFeedbackReviews(state, ctx, data));
   messages.push(...resolveSyntheticJobs(ctx, data));
   for (const job of Object.values(data.preparationJobs)) {
@@ -257,6 +269,7 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
       messages.push({ companyId: run.companyId, category: 'project', message: `${checkpoint.name} saved as an immutable model version.` });
     }
     if (run.completedWork < run.requiredWork || overheadRemaining(run) > 0 || teacherWorkPending(run) > 0) continue;
+    resolveStudioOverTraining(run, ctx);
     const model = applyStudioQuirk(makeModel(state, run, run.requiredWork, ctx.week, content, 10000), run, ctx);
     if (Object.hasOwn(models.versions, model.id)) throw new Error('Completed model version already exists.');
     models.versions[model.id] = model; run.status = 'complete'; run.completedWeek = ctx.week;
@@ -319,10 +332,11 @@ export function createLabModule(content: GameContent): DomainModule {
       if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return quoteFeedbackCommand(state, command, content);
       if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return quoteFeedbackReviewCommand(state, command, content);
       if ((SYNTHETIC_COMMANDS as readonly string[]).includes(p.kind)) return quoteSyntheticCommand(state, command);
+      if (p.kind === 'merge_models' || p.kind === 'edit_model') return quoteStudioModelExperiment(state, command);
       if (p.kind === 'create_model_variant') return quoteModelApplication(command);
       if ((DATA_COMMANDS as readonly string[]).includes(p.kind)) return quoteDataCommand(state, command, content);
       if (p.kind === 'start_training') {
-        const preview = getTrainingPreview(state, command.companyId, p, content);
+        const preview = getTrainingPreview(state, command.companyId, p, content, 'actual');
         return { upfrontCostCents: preview.feeCents, weeklyCostDeltaCents: 0, summary: `${preview.recipeName}: ${formatUnits(preview.workCUw)} development CUw of training work${preview.checkpointOverheadWork ? ` + ${formatUnits(preview.checkpointOverheadWork)} checkpoint CUw` : ''}, ${formatUnits(preview.memoryMU)} MU of memory${preview.preparationStaff ? ` after ${formatWorkPoints(preview.preparationStaff)} Research points` : ''}. Your choices and skill targets are set when training starts. GPU rental and salaries continue.` };
       }
       if (p.kind === 'evaluate_model') {
@@ -341,6 +355,7 @@ export function createLabModule(content: GameContent): DomainModule {
       if (p.kind === 'create_model_variant') return applyModelApplication(state, command);
       if ((DATA_COMMANDS as readonly string[]).includes(p.kind)) return applyDataCommand(state, command, content);
       if ((SYNTHETIC_COMMANDS as readonly string[]).includes(p.kind)) return applySyntheticCommand(state, command, content);
+      if (p.kind === 'merge_models' || p.kind === 'edit_model') return applyStudioModelExperiment(state, command);
       const models = structuredClone(state.slices.models);
       if (p.kind === 'start_training') {
         const run = newRun(state, command, content); models.trainingRuns[run.id] = run;
@@ -369,7 +384,8 @@ export function createLabModule(content: GameContent): DomainModule {
         return { updates: { models }, messages: [{ companyId: command.companyId, category: 'project', message: `${models.versions[p.modelId].name} entered ${suite.name.toLowerCase()} evaluation. Its trained scores will not change.` }] };
       }
       if (p.kind === 'set_job_paused') {
-        const data = structuredClone(state.slices.data), job = own(data.preparationJobs, p.jobId) ?? own(models.trainingRuns, p.jobId) ?? own(models.evaluationRuns, p.jobId) ?? own(models.applicationRuns ?? {}, p.jobId);
+        const data = structuredClone(state.slices.data), job = own(data.preparationJobs, p.jobId) ?? own(models.trainingRuns, p.jobId)
+          ?? own(models.evaluationRuns, p.jobId) ?? own(models.applicationRuns ?? {}, p.jobId) ?? own(models.studioModelExperiments, p.jobId);
         if (!job) throw new Error('This project no longer exists.');
         job.status = p.paused ? 'paused' : 'running'; job.lastProgress = 0; job.lastBottleneck = p.paused ? 'Paused by you.' : 'Waiting for the next resource grant.';
         return { updates: { data, models }, messages: [{ companyId: command.companyId, category: 'project', message: `${p.paused ? 'Paused' : 'Resumed'} ${job.id}; completed work and checkpoint identity were preserved.` }] };
@@ -381,9 +397,11 @@ export function createLabModule(content: GameContent): DomainModule {
         const due = state.scheduled.filter(item => item.kind === 'model_release' && item.dueWeek === ctx.week);
         const feedbackDue = Object.values(state.slices.data.feedbackReviews ?? {}).some(review => review.status === 'ready' && review.availableWeek !== null && review.availableWeek <= ctx.week);
         const syntheticDue = Object.values(state.slices.data.syntheticJobs ?? {}).some(job => job.phase === 'ready' && job.availableWeek !== null && job.availableWeek <= ctx.week);
-        if (!due.length && !feedbackDue && !syntheticDue) return {};
-        const data = feedbackDue || syntheticDue ? structuredClone(state.slices.data) : undefined;
+        const experimentsDue = experimentLogsPending(state, ctx.week);
+        if (!due.length && !feedbackDue && !syntheticDue && !experimentsDue) return {};
+        const data = feedbackDue || syntheticDue || experimentsDue ? structuredClone(state.slices.data) : undefined;
         const messages = data ? [...commitFeedbackReviews(state, ctx, data), ...commitSyntheticJobs(ctx, data)] : [];
+        if (data && experimentsDue) messages.push(...commitExperimentLogs(data, state, ctx.week));
         const models = due.length ? structuredClone(state.slices.models) : undefined;
         for (const item of due) {
           const model = own(models!.versions, item.targetId);
