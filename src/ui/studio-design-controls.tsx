@@ -207,13 +207,13 @@ export function RunChoices({ game, value, baseModelId, advanced, onChange }: { g
         const locked = !known(game, item.researchId), reason = item.id !== current ? blocked?.(item.id) : undefined;
         return <button key={item.id} type="button" aria-pressed={current === item.id} data-locked={locked || !!reason}
           aria-label={item.name + (locked ? ' · Requires ' + researchName(item.researchId!) : reason ? ' · ' + reason : '')} onClick={() => choose(item.id)}>
-          <span>{item.name}{(locked || reason) && <LockKeyhole size={12} aria-hidden="true" />}</span><small>{locked ? 'Research needed' : item.description}</small>
+          <span>{item.name}{(locked || reason) && <LockKeyhole size={12} aria-hidden="true" />}</span><small>{locked ? 'Research needed' : reason ? reason.split(/[.:]/)[0] : item.description}</small>
         </button>;
       })}</div>
       <p className="model-design-help">{help}</p>
     </div>;
   return <section className="studio-run-choices" aria-labelledby={`${id}-title`}>
-    <h5 id={`${id}-title`} className="studio-template-heading">Run choices</h5>
+    <h5 id={`${id}-title`} className="visually-hidden">Run choices</h5>
     <p className="studio-run-summary"><strong>{runSummary(value)}</strong></p>
     {!advanced ? <p className="model-design-help">Templates use the balanced profile, the standard workspace and normal priority. Switch to Advanced to take a chance on a higher result, trade memory for time, save more checkpoints, rush the run{source ? ' or branch from this checkpoint' : ''}.</p> : <>
       {group('profile', 'Risk profile', 'Ambitious aims higher for more weeks; stable pays a little more work for a predictable result. The result is fixed when the run starts: renaming or re-queuing cannot change it.',

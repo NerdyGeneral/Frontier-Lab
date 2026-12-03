@@ -412,7 +412,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
 
     </fieldset>
     <section className="model-design-section model-design-tabpanel" id={`${id}-panel-budget`} role="tabpanel" aria-labelledby={`${id}-tab-budget`} tabIndex={0} hidden={activeSection !== 'budget'}>
-      <header><FlaskConical size={18} aria-hidden="true" /><h4 id={`${id}-budget-heading`}>Training budget</h4></header>
+      <header><FlaskConical size={18} aria-hidden="true" /><h4 id={`${id}-budget-heading`}>{detailView === 'run' && activeSection === 'budget' ? 'Run choices' : 'Training budget'}</h4></header>
       <fieldset className="model-design-fieldset model-design-subpage" hidden={detailView !== 'run' || activeSection !== 'budget'} disabled={!canAct} onBlur={() => { editGroup.current = null; }}>
         <legend className="visually-hidden">Run choices</legend>
         <RunChoices game={game} value={value} baseModelId={baseModelId} advanced={advanced} onChange={next => applyChange(next)} />

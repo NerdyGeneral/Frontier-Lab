@@ -11,7 +11,7 @@ import { withCaution, withContextK } from './studio-architecture';
 import { stageIndexAt, stageName } from './studio-curriculum';
 import { DEFAULT_STUDIO_ARCHITECTURE } from '../content/training-studio-architecture';
 import { DEFAULT_STUDIO_RUN, RED_TEAM_RULES } from '../content/training-studio-curriculum';
-import { RUSH_RULES, runProfile, runWorkspace } from '../content/training-studio-run';
+import { runProfile, runWorkspace } from '../content/training-studio-run';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
 import type { StudioStageSpec } from '../contracts/training-studio';
 import type { ModelBehavior } from '../contracts/wave2-lab';
@@ -399,7 +399,7 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
       + Object.values(state.slices.data.preparationJobs).filter(job => job.companyId === companyId && job.status === 'running').length;
     checks.push(waiting
       ? { id: 'priority', status: 'warning', label: `Rush goes ahead of ${waiting} running ${waiting === 1 ? 'evaluation or data preparation' : 'evaluations and data preparations'}; ${waiting === 1 ? 'it' : 'they'} may get no development compute next week. Customers are still served first.` }
-      : { id: 'priority', status: 'ok', label: `Rush goes ahead of evaluations, data preparation and other runs (normally ${RUSH_RULES.evaluationPriority} and ${RUSH_RULES.preparationPriority} come first). Customers are still served first.` });
+      : { id: 'priority', status: 'ok', label: 'Rush goes ahead of evaluations, data preparation and other runs. Customers are still served first.' });
   }
   if (input.design?.curriculum.stages.some(stage => stage.kind === 'red-team')) checks.push({ id: 'red-team', status: 'warning',
     label: `A red-teamed model has a trained policy: before customers use it, it needs its own passing policy boundary report. The run needs ${RED_TEAM_RULES.requiredPolicyPairs} policy contrast pairs.` });
