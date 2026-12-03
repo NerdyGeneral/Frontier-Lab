@@ -209,7 +209,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
         }
         case 'specialize_team': {
           const team = next.teamCareers![payload.role]!;
-          team.specialty = { path: payload.path, week: state.week };
+          team.specialty = { path: payload.path, week: state.week, thresholdWeeks: TEAM_SPECIALTY_WEEKS };
           return { updates: { company: next }, messages: [{ category: 'project', companyId: command.companyId,
             message: `The ${WORK_POINT_LABELS[payload.role]} team adopted its permanent ${TEAM_SPECIALTIES[payload.path].title.toLowerCase()} specialization.` }] };
         }

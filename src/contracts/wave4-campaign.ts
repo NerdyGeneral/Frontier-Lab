@@ -33,6 +33,8 @@ export interface Wave4CampaignFields {
   customerBriefs?: Partial<Record<import('./customer-briefs').BriefId, import('./customer-briefs').CustomerBrief>>;
   systemsBriefs?: Record<string, import('./systems-briefs').SystemsBriefOrder>;
   origin?: CampaignOrigin;
+  /** Research the origin granted at founding, as granted then. Empty for a lab founded without any. */
+  foundingKnowledge: string[];
   history: CampaignWeek[];
   endings: Partial<Record<EndingId, CampaignEnding>>;
 }

@@ -1,4 +1,4 @@
-import type { CampaignWeek, CampaignWeekMetrics, EndingId, GameState } from '../contracts/types';
+import type { CampaignOrigin, CampaignWeek, CampaignWeekMetrics, EndingId, GameState } from '../contracts/types';
 import type { CompanyAmbitionId, CompanyAmbitionWeek, CompanyAmbitionWeekMetrics } from '../contracts/company-progression';
 import type { ChapterId } from '../contracts/strategic-variety';
 import { mulDiv } from './math';
@@ -31,6 +31,10 @@ function alpha4Qualifies(row: CampaignWeekMetrics, route: EndingId): boolean {
 /** CHAPTERS[id].weeks (src/content/strategic-variety.ts) in alpha.4. */
 const ALPHA_4_CHAPTER_WEEKS: Readonly<Record<ChapterId, number>> = { 'first-product': 1, 'efficient-portfolio': 3, 'advanced-specialist': 2, 'frontier-lab': 3 };
 
+/** CAMPAIGN_ORIGINS[origin].knowledge (src/content/campaign-origins.ts) in alpha.4. A lab
+ * founded without an origin is a garage lab. */
+const ALPHA_4_FOUNDING_KNOWLEDGE: Readonly<Record<CampaignOrigin, readonly string[]>> = { garage: [], university: ['R1', 'R2'], consultancy: [] };
+
 const ALPHA_4_AMBITIONS: readonly CompanyAmbitionId[] = ['efficient-provider', 'private-provider', 'verified-provider', 'silicon-supplier'];
 
 /** companyAmbitionCriteria (src/modules/company-progression.ts) in alpha.4: whether a settled
@@ -60,7 +64,9 @@ function judgeWeek(row: CampaignWeek): void {
  * - each chapter selection's, chapter achievement's and background chapter streak's required
  *   weeks (an earned proof's length, otherwise the alpha.4 chapter table);
  * - each company ambition week's qualified ambitions, and each earned ambition's required
- *   weeks (the length of its saved proof). */
+ *   weeks (the length of its saved proof);
+ * - the campaign's founding knowledge (the alpha.4 origin table) and each team
+ *   specialization's threshold (the productive weeks the team had counted when it chose). */
 export function backfillAlpha5Campaign(state: GameState): void {
   const campaign = state.slices.campaign;
   campaign.history.forEach(judgeWeek);
@@ -85,5 +91,10 @@ export function backfillAlpha5Campaign(state: GameState): void {
       achievement.proof.forEach(judgeAmbitionWeek);
       achievement.requiredWeeks ??= achievement.proof.length;
     }
+  }
+  const origin = campaign.origin ?? 'garage';
+  campaign.foundingKnowledge ??= [...(ALPHA_4_FOUNDING_KNOWLEDGE[origin] ?? [])];
+  for (const team of Object.values(state.slices.company.teamCareers ?? {})) {
+    if (team?.specialty) team.specialty.thresholdWeeks ??= team.productiveWeeks;
   }
 }

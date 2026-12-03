@@ -14,7 +14,7 @@ function platformWeek(week: number): CampaignWeekMetrics {
     frontierModelId:null,frontierScoreBps:0,frontierReliabilityBps:0,frontierBehaviorTested:false,
     specialistModelId:null,specialistScoreBps:0,specialistReliabilityBps:0,sustainedContracts:0 };
 }
-const emptyCampaign = (): GameState['slices']['campaign'] => ({milestones:[],endingStreaks:{frontier:0,platform:0,specialist:0},history:[],endings:{}});
+const emptyCampaign = (): GameState['slices']['campaign'] => ({milestones:[],endingStreaks:{frontier:0,platform:0,specialist:0},history:[],endings:{},foundingKnowledge:[]});
 
 test('W4-C01: the platform route needs simultaneous paid reach, service, margin, trust and cash reserve', () => {
   const row=platformWeek(1);assert.equal(qualifiesForEnding(row,'platform'),true);
