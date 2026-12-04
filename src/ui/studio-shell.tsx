@@ -96,6 +96,7 @@ const TASK_PRIMARY_ACTIONS: Partial<Record<StudioTaskId, string>> = {
   'allocate-compute': 'allocate-compute',
   'rent-compute': 'rent-compute',
   'fill-slot': 'fill-slot',
+  'supply-chain': 'supply-chain',
 };
 const units = (n: number) => Number((n / RESOURCE_SCALE).toFixed(2)).toLocaleString();
 

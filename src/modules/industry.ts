@@ -12,6 +12,9 @@ import { applyChipLicenseCommand, quoteChipLicenseCommand, settleChipLicences, v
 import { getIndustrySlot } from './industry-slots';
 import { conditionBand } from './industry-reliability';
 import { rivalIdleOwnedPool } from './rival-industry';
+import { WORLD_REGIONS } from '../content/industry/world-regions';
+import { commodityDefinition } from '../content/supply/commodities';
+import { applySupplyCommand, commitSupply, executeSupply, grantMaterials, quoteSupplyCommand, updateSupplyPrices, validateSupplyCommand } from './industry-supply';
 
 interface CommandHandlers {
   validate: (state: Readonly<GameState>, command: GameCommand, content: GameContent) => Rejection | undefined;
@@ -23,11 +26,13 @@ const electricity = { validate: validateEnergyCommand, quote: quoteEnergyCommand
 const reliability = { validate: validateReliabilityCommand, quote: quoteReliabilityCommand, apply: applyReliabilityCommand };
 const sales = { validate: validateCloudCommand, quote: quoteCloudCommand, apply: applyCloudCommand };
 const license = { validate: validateChipLicenseCommand, quote: quoteChipLicenseCommand, apply: applyChipLicenseCommand };
+const supply = { validate: validateSupplyCommand, quote: quoteSupplyCommand, apply: applySupplyCommand };
 const COMMAND_HANDLERS: Record<(typeof INDUSTRY_COMMAND_KINDS)[number], CommandHandlers> = {
   build_fab: fabrication, set_fab_paused: fabrication, order_fab_batch: fabrication, cancel_fab_batch: fabrication,
   start_robot_program: fabrication, cancel_robot_program: fabrication,
   sign_energy_contract: electricity, start_overhaul: reliability, set_overhaul_threshold: reliability,
   accept_cloud_tender: sales, set_cloud_spot_offer: sales, license_chip_design: license,
+  buy_materials: supply, dispatch_freight: supply,
 };
 
 function commandHandlers(command: GameCommand): CommandHandlers {
@@ -74,14 +79,22 @@ function recordHistory(state: Readonly<GameState>, industry: IndustrySlice, ctx:
 }
 
 function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  if (!Object.keys(state.slices.industry.companies).length && !Object.keys(state.slices.industry.fabs).length) return {};
+  if (!state.slices.industry.supply && !Object.keys(state.slices.industry.companies).length && !Object.keys(state.slices.industry.fabs).length) return {};
   const industry = structuredClone(state.slices.industry);
+  const advanced = executeSupply(state, state.slices.industry.supply, ctx.week);
+  if (advanced) industry.supply = advanced;
   const facts = executeIndustryEnergy(state, ctx, industry, fabUpkeepEntries(state), companyId => {
     const { trainingEnergyDiscountBps, penaltyBps } = INDUSTRY_SLOT_EFFECTS['energy.grid-dispatcher'];
     const q = getIndustrySlot(state, companyId, 'energy.grid-dispatcher', undefined, ctx.week)?.qBps ?? 0;
     return Math.sign(q) * mulDiv(Math.abs(q), q >= 0 ? trainingEnergyDiscountBps : penaltyBps, 10000);
   });
   const messages = advanceFabs(state, industry, ctx);
+  for (const delivery of advanced?.events ?? []) {
+    if (delivery.kind !== 'deliver' || delivery.week !== ctx.week) continue;
+    const region = WORLD_REGIONS.find(row => row.id === delivery.region);
+    messages.push({ category: 'delivery', companyId: delivery.actor,
+      message: `Freight delivered ${delivery.quantity.toLocaleString('en-US')} units of ${commodityDefinition(delivery.commodity).name.toLowerCase()} to ${region?.name ?? delivery.region}.` });
+  }
   return { updates: { industry }, facts, messages };
 }
 
@@ -111,7 +124,12 @@ export function createIndustryModule(): DomainModule {
     validateCommand: (state, command, content) => commandHandlers(command).validate(state, command, content),
     quoteCommand: (state, command, content) => commandHandlers(command).quote(state, command, content),
     applyCommand: (state, command, content) => commandHandlers(command).apply(state, command, content),
+    grantResources: (state, ctx) => grantMaterials(state, ctx.resources.materialRequests ?? [], ctx.week),
     handlers: {
+      commit(state, ctx) {
+        const supply = commitSupply(state, ctx.week);
+        return supply ? { updates: { industry: { ...state.slices.industry, supply } } } : {};
+      },
       reserve: (state, ctx) => ({ workRequests: [...fabRequests(state), ...cloudWorkRequests(state, ctx)] }),
       execute,
       resolve,
@@ -120,6 +138,10 @@ export function createIndustryModule(): DomainModule {
         industry.energy = advanceEnergyMarket(industry.energy, state.seed, ctx.week);
         updateIndustryActs(state, industry, ctx.week);
         updateCloudTenders(state, industry, ctx.week);
+        if (industry.supply) {
+          const priced = updateSupplyPrices({ ...state, slices: { ...state.slices, industry } }, industry.supply, ctx.week);
+          if (priced) industry.supply = priced;
+        }
         return { updates: { industry } };
       },
     },

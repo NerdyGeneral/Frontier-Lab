@@ -7,6 +7,7 @@ import type { CanaryCommand } from './wave27-canary';
 import type { Wave27ApplianceCommand } from './wave27-appliance';
 import type { InfrastructureCommandPayload, InfrastructureSliceFields, ComputeInfrastructureFields, InfrastructureContent } from './wave2-infrastructure';
 import type { WorldCommandPayload, WorldSlice } from './world';
+import type { MaterialGrant, MaterialRequest } from './supply';
 import type { ModelEvaluationSelection, ModelLibraryCommand } from './model-library';
 /** Shared simulation contracts. All stored money is cents; CU/CUw/MU use 1e9. */
 import type { CommandQuote, ComputeWave1Fields, DataSlice, FirstSaleContent, MarketsSlice, ModelSlice, ModelWave1Fields, ProductsSlice, RoleAllocation, StaffSpecialty, WorkforceFields } from './wave1';
@@ -165,7 +166,7 @@ export interface StaffDemand { role: StaffRole; staffWeeks: ResourceUnits }
 export interface WorkRequest extends WorkloadCompatibility { id: string; companyId: string; taskId: string; category: WorkCategory; workClass?: 'operations'; normalizedWorkCUw: number; memoryMU: number; priority: number; staffPriority?: number; poolId: string; staffDemand?: readonly StaffDemand[]; supervision?: { role: StaffRole; workPerStaffWeek: ResourceUnits }; headroomBps?: number; sharedAdapterMemory?: SharedAdapterMemory }
 export interface ResourceGrant { requestId: string; physicalCUw: number; hardwareEffectiveCUw: number; memoryMU: number; poolId: string; sharedMemoryMU?: number; fitBps?: number }
 export interface StaffGrant { requestId: string; grants: readonly StaffDemand[] }
-export interface ResourceFrame { requests: WorkRequest[]; computeGrants: ResourceGrant[]; staffGrants: StaffGrant[] }
+export interface ResourceFrame { requests: WorkRequest[]; computeGrants: ResourceGrant[]; staffGrants: StaffGrant[]; materialRequests?: MaterialRequest[]; materialGrants?: MaterialGrant[] }
 export interface ScheduledItem { id: string; companyId: string; dueWeek: number; kind: 'equipment_delivery' | 'model_release'; targetId: string; quantityCU?: number; memoryMU?: number }
 export interface JournalEntry { id: string; week: number; category: 'system' | 'command' | 'finance' | 'delivery' | 'project' | 'market'; message: string }
 export interface PhaseRecord { phase: Phase; facts: number; events: number }
@@ -178,7 +179,7 @@ export interface GameState {
   scheduled: ScheduledItem[]; journal: JournalEntry[]; lastTick: TickReport | null;
 }
 export interface ModuleContext { week: number; phase: Phase; content: GameContent; facts: readonly LedgerFact[]; resources: Readonly<ResourceFrame>; /** One-shot seeded draw: the same key always returns the same value and nothing is saved. Put the week in the key for a value that should change weekly. */ random: { draw: (key: string) => number } }
-export interface DomainResult { updates?: Partial<DomainSlices>; facts?: LedgerFact[]; workRequests?: WorkRequest[]; computeGrants?: ResourceGrant[]; staffGrants?: StaffGrant[]; messages?: { category: JournalEntry['category']; message: string; companyId?: string; public?: boolean }[]; schedule?: ScheduledItem[]; fulfilledScheduleIds?: string[]; commands?: PlannedCommand[] }
+export interface DomainResult { updates?: Partial<DomainSlices>; facts?: LedgerFact[]; workRequests?: WorkRequest[]; computeGrants?: ResourceGrant[]; staffGrants?: StaffGrant[]; materialRequests?: MaterialRequest[]; materialGrants?: MaterialGrant[]; messages?: { category: JournalEntry['category']; message: string; companyId?: string; public?: boolean }[]; schedule?: ScheduledItem[]; fulfilledScheduleIds?: string[]; commands?: PlannedCommand[] }
 export interface DomainModule { id: string; owns: readonly SliceKey[]; handlers: Partial<Record<Phase, (state: Readonly<GameState>, context: ModuleContext) => DomainResult>>; grantResources?: (state: Readonly<GameState>, context: ModuleContext) => DomainResult; commandKinds?: readonly CommandPayload['kind'][]; validateCommand?: (state: Readonly<GameState>, command: GameCommand, content: GameContent) => Rejection | undefined; quoteCommand?: (state: Readonly<GameState>, command: GameCommand, content: GameContent) => CommandQuote; applyCommand?: (state: Readonly<GameState>, command: GameCommand, content: GameContent) => DomainResult }
 export interface ResearchDefinition { id: string; name: string; requires: string[]; feeCents: number; role: StaffRole; staffWeeks: number; workCUw: number; description: string; implemented: boolean; parentId?: string }
 export interface StaffDefinition { id: StaffRole; name: string; weeklyCents: number; recruitmentCents: number; onboardingWeeks: number; availableOnResearchEntry?: string }

@@ -7,6 +7,8 @@ import { RESEARCH_PROGRAMS, RESEARCH_PROGRAM_STAGES } from '../content/company-p
 import { SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import type { SystemRolloutKind } from '../contracts/wave4-research';
 import { SANDBOX_ENVIRONMENTS } from '../content/industry/sandbox-environments';
+import { WORLD_REGIONS } from '../content/industry/world-regions';
+import { SUPPLY_TYPES } from '../content/supply/commodities';
 import { getCampaignView } from '../modules/campaign-progress';
 import { getComputePools } from '../modules/compute-pools';
 import { homeSceneAltitude } from '../modules/industry-acts';
@@ -17,8 +19,8 @@ import type { StudioIntent } from './studio-tasks';
 
 export type StudioStatus = 'idle' | 'working' | 'waiting' | 'blocked' | 'complete';
 export type StudioStationId = 'data' | 'lab' | 'models' | 'people' | 'compute' | 'product';
-export type StudioPanelId = 'data' | 'lab-projects' | 'models' | 'people' | 'compute' | 'product' | 'developer-api' | 'research' | 'research-programs' | 'infrastructure' | 'chips' | 'fabs' | 'campaign' | 'synthetic-data' | 'release-desk' | 'campus' | 'applied-research' | 'capacity-forecast' | 'agents' | 'compute-costs' | 'sandboxes-trials';
-export type StudioProjectKind = 'data' | 'synthetic data' | 'training' | 'evaluation' | 'sandbox' | 'deployment' | 'research' | 'facility' | 'site profile' | 'rack' | 'chip' | 'fabrication' | 'canary' | 'private appliance' | 'model application' | 'system rollout' | 'handover' | 'rollback';
+export type StudioPanelId = 'data' | 'lab-projects' | 'models' | 'people' | 'compute' | 'product' | 'developer-api' | 'research' | 'research-programs' | 'infrastructure' | 'chips' | 'fabs' | 'campaign' | 'synthetic-data' | 'release-desk' | 'campus' | 'applied-research' | 'capacity-forecast' | 'agents' | 'compute-costs' | 'sandboxes-trials' | 'supply-chain';
+export type StudioProjectKind = 'data' | 'synthetic data' | 'training' | 'evaluation' | 'sandbox' | 'deployment' | 'research' | 'facility' | 'site profile' | 'rack' | 'chip' | 'fabrication' | 'canary' | 'private appliance' | 'model application' | 'system rollout' | 'handover' | 'rollback' | 'freight';
 export interface StudioProject {
   id: string; title: string; kind: StudioProjectKind; status: StudioStatus;
   progressBps: number; detail: string; bottleneck: string;
@@ -110,7 +112,8 @@ function queuedStation(payload: CommandPayload): StudioStationId | null {
     case 'hire_staff': case 'specialize_staff': case 'specialize_team': case 'dismiss_staff': case 'assign_founder': case 'set_staff_allocation': return 'people';
     case 'allocate_compute': case 'set_cloud_capacity': case 'set_batch_capacity':
     case 'start_facility_specialization': case 'set_facility_specialization_paused': case 'start_chip_successor':
-    case 'sell_rack_to_rival': case 'order_rack': case 'install_rack': case 'set_rack_parked': case 'start_facility': case 'fund_facility_stage': return 'compute';
+    case 'sell_rack_to_rival': case 'order_rack': case 'install_rack': case 'set_rack_parked': case 'start_facility': case 'fund_facility_stage':
+    case 'buy_materials': case 'dispatch_freight': return 'compute';
     case 'accept_systems_brief': case 'accept_customer_brief': case 'deploy_product': case 'set_product_terms': case 'set_product_paused':
     case 'start_release_canary': case 'stop_release_canary': case 'accept_private_appliance_order': return 'product';
     default: return null;
@@ -344,6 +347,18 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
       bottleneck: blocked ? latest.bottleneck : '', targetPanel: 'fabs', targetIntent: { kind: 'industry-fab', fabId: fab.id, batchId: batch.id },
       stationId: 'compute', startedWeek: batch.orderedWeek, ...(batch.completedWeek !== null ? { completedWeek: batch.completedWeek } : {}),
       ...(cancelled ? { queuePhase: 'cancelled' } : live && fab.paused ? { queuePhase: 'paused' } : {}) });
+  }
+  for (const shipment of mine(state.slices.industry.supply?.shipments ?? {})) {
+    const from = WORLD_REGIONS.find(region => region.id === shipment.from)?.name ?? shipment.from;
+    const to = WORLD_REGIONS.find(region => region.id === shipment.to)?.name ?? shipment.to;
+    const material = SUPPLY_TYPES.find(item => item.id === shipment.kind)?.name ?? shipment.kind;
+    const arrived = shipment.arrivedWeek !== null;
+    projects.push({ id: shipment.id, title: `${material} · ${from} → ${to}`, kind: 'freight',
+      status: arrived ? 'complete' : 'working', progressBps: percent(shipment.work - shipment.remainingWork, shipment.work),
+      detail: arrived ? `${shipment.quantity} units delivered in Week ${shipment.arrivedWeek}` : `${shipment.quantity} units in transit`,
+      bottleneck: '', targetPanel: 'supply-chain', stationId: 'compute', startedWeek: shipment.departedWeek,
+      targetIntent: { kind: 'industry-supply', view: 'freight', shipmentId: shipment.id },
+      ...(shipment.arrivedWeek === null ? {} : { completedWeek: shipment.arrivedWeek }) });
   }
   for (const canary of mine(state.slices.products.canaryReleases ?? {})) {
     const samples = sum(canary.observations.map(item => item.candidate.executedRequests));

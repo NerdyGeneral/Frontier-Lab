@@ -98,6 +98,7 @@ export const BusinessPanel = lazyPanel<PanelProps>('business', () => import('./f
 export const EnergyPanel = lazyPanel<PanelProps>('energy', () => import('./energy-panel').then(m => m.EnergyPanel));
 export const ReliabilityPanel = lazyPanel<PanelProps>('reliability', () => import('./reliability-panel').then(m => m.ReliabilityPanel));
 export const SitesPanel = lazyPanel<PanelProps>('sites', () => import('./sites-panel').then(m => m.SitesPanel));
+export const SupplyChainPanel = lazyPanel<PanelProps>('supply-chain', () => import('./supply-chain-panel').then(m => m.SupplyChainPanel));
 export const FabsPanel = lazyPanel<PanelProps>('fabs', () => import('./fabs-panel').then(m => m.FabsPanel));
 export const WorldMapPanel = lazyPanel<PanelProps>('world-map', () => import('./world-map').then(m => m.WorldMapPanel));
 export const StudioWorldHomeScene = lazyPanel<import('react').ComponentProps<typeof import('./world-map').WorldHomeScene>>('world-home', () => import('./world-map').then(m => m.WorldHomeScene));
@@ -170,6 +171,7 @@ const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree'
   'world-map': [WorldMapPanel.preload], 'world-governments': [GovernmentsPanel.preload], 'world-containment': [WorldContainmentPanel.preload],
   'contracts-tenders': [WorldTendersPanel.preload], consortiums: [WorldConsortiumsPanel.preload], 'rival-intelligence': [MarketPanel.preload],
   energy: [EnergyPanel.preload], reliability: [ReliabilityPanel.preload], sites: [SitesPanel.preload],
+  'supply-chain': [SupplyChainPanel.preload],
   fabs: [FabsPanel.preload], 'cloud-sales': [CloudSalesPanel.preload],
   'sandboxes-trials': [SandboxesTrialsPanel.preload], 'patents-licensing': [PatentsPanel.preload],
   business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [ComputePanel.preload], fleet: [FleetPanel.preload], 'public-trust': [PublicTrustPanel.preload],

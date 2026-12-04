@@ -61,6 +61,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   set_slot_automation: true, respond_to_incident: true, package_operational_logs: true,
   take_term_loan: true, repay_term_loan: true, raise_equity_round: true, pay_dividend: true,
   build_fab: true, set_fab_paused: true, order_fab_batch: true, cancel_fab_batch: true,
+  buy_materials: true, dispatch_freight: true,
   sign_energy_contract: true, start_overhaul: true, set_overhaul_threshold: true,
   accept_cloud_tender: true, set_cloud_spot_offer: true, start_robot_program: true, cancel_robot_program: true, license_chip_design: true,
   start_sandbox_run: true, set_sandbox_run_paused: true, export_sandbox_dataset: true,
@@ -95,6 +96,7 @@ export function assertCommandShape(payload: CommandPayload): void {
       assertWorldCommandShape(payload);
       break;
     case 'build_fab': case 'set_fab_paused': case 'order_fab_batch': case 'cancel_fab_batch':
+    case 'buy_materials': case 'dispatch_freight':
     case 'sign_energy_contract': case 'start_overhaul': case 'set_overhaul_threshold':
     case 'accept_cloud_tender': case 'set_cloud_spot_offer': case 'start_robot_program': case 'cancel_robot_program':
     case 'license_chip_design': case 'start_sandbox_run': case 'set_sandbox_run_paused': case 'export_sandbox_dataset':

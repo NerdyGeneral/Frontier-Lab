@@ -49,6 +49,15 @@ export const INDUSTRY_RESEARCH: readonly ResearchDefinition[] = [
     description: 'Fab automation programs gain another 20 percentage points, up to the 65% cap.' },
 ];
 
+export const SUPPLY_RESEARCH: readonly ResearchDefinition[] = [
+  { id: 'SUP1', name: 'Regional supply markets', requires: ['IND1'], feeCents: 3_000_000,
+    role: 'commercial', staffWeeks: 5, workCUw: 10 * U, implemented: true,
+    description: 'Open eight regional markets for construction kits and fabrication substrate. New construction and fabrication orders use local materials.' },
+  { id: 'FRT1', name: 'Interregional freight', requires: ['SUP1'], feeCents: 2_500_000,
+    role: 'commercial', staffWeeks: 4, workCUw: 8 * U, implemented: true,
+    description: 'Ship your stock between regions using shared carrier lanes. Compare delivery time, cargo capacity and freight fees before dispatch.' },
+];
+
 /** Research bonuses consumed by formulas in SPEC.md section 7. */
 export const INDUSTRY_RESEARCH_EFFECTS = {
   robotBoostBps: { IND10: 1_500, IND11: 2_000 },

@@ -74,11 +74,16 @@ function checkModules(modules: readonly DomainModule[]): void {
       if (!COMMAND_KINDS.includes(kind)) throw new EngineError('INVALID_COMMAND', `${kind} has no command shape check.`);
       commandOwners.add(kind);
     }
-    if (m.grantResources && !m.owns.includes('company') && !m.owns.includes('compute')) throw new EngineError('FOREIGN_SLICE_WRITE', 'Only company and compute owners may provide resource grants.');
+    if (m.grantResources && !m.owns.some(slice => slice === 'company' || slice === 'compute' || slice === 'industry'))
+      throw new EngineError('FOREIGN_SLICE_WRITE', 'Only company, compute and industry owners may provide resource grants.');
   }
 }
 function validatePayload(payload: CommandPayload): Rejection | undefined {
   if (!payload || typeof payload !== 'object' || !COMMAND_KINDS.includes(payload.kind)) return { code: 'INVALID_COMMAND', message: 'This command is not available.' };
+  if (payload.kind === 'buy_materials' || payload.kind === 'dispatch_freight') {
+    try { assertCommandShape(payload); }
+    catch (error) { return { code: 'INVALID_COMMAND', message: reason(error).message }; }
+  }
 }
 function commandQuote(state: Readonly<GameState>, command: GameCommand, content: GameContent, modules: readonly DomainModule[]): CommandQuote {
   const owner = modules.find(m => m.commandKinds?.includes(command.payload.kind));
@@ -335,7 +340,8 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
         }
       }
       if (phase === 'reserve') {
-        const grantOwners = [...modules].filter(m => m.grantResources).sort((a, b) => Number(b.owns.includes('company')) - Number(a.owns.includes('company')));
+        const grantRank = (module: DomainModule) => module.owns.includes('company') ? 0 : module.owns.includes('compute') ? 1 : 2;
+        const grantOwners = modules.filter(m => m.grantResources).sort((a, b) => grantRank(a) - grantRank(b));
         for (const m of grantOwners) {
           try {
             const result = m.grantResources!(readSnapshot(next), contextFor(m, phase));

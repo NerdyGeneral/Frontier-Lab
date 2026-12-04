@@ -31,6 +31,8 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
       return 'This takes the selected asset offline for a week and restores it to full condition.';
     case 'build_fab':
       return 'This funds the fabrication line and reserves its space at the selected site.';
+    case 'dispatch_freight':
+      return 'At departure, the shipment leaves your origin stock and reserves space at the destination. You can use it when it arrives.';
     case 'order_fab_batch':
       return 'This pays for the batch inputs and fixes its yield and delivery destination.';
     case 'cancel_fab_batch':

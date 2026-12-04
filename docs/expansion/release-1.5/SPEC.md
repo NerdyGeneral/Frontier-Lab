@@ -1,8 +1,10 @@
 # Release 1.5 — Supply chain and planetary network
 
-Status: build-ready specification. No code exists. Written against `docs/EXPANSION_DESIGN.md`
+Status: alpha.15 implements regional materials and freight. This specification also describes later Expansion 1.5 work. Written against `docs/EXPANSION_DESIGN.md`
 (the design doc), the Original at this repository as read on 2026-12-02, and the
 release 1.3 spec next to this folder (`../release-1.3/SPEC.md`), on which it builds.
+
+In alpha.15, **Operations → Supply chain** shows the eight regional markets, company stock, and carrier lanes. Completing Regional supply markets (SUP1) opens spot buying and starts material requirements for new construction and fabrication orders. Interregional freight (FRT1) opens dispatch. Existing paid work keeps its saved terms. The first slice uses energy-linked market availability and scheduled restocking. Extraction, supplier ownership and contracts, and planetary construction remain on the Expansion 1.5 roadmap.
 
 Conventions (as 1.3): money is integer cents; rates and shares are bps; `U` = 1e9
 (`src/contracts/types.ts:42`); `mulDiv` floor unless `ceil` is stated; randomness is

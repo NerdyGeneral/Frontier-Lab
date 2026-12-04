@@ -2,6 +2,8 @@ import type { EraId } from '../contracts/research-eras';
 import type { CommandPayload, EvaluationSuiteId, GameState, StaffRole } from '../contracts/types';
 import { SLOT_IDS, type SlotId } from '../contracts/fleet';
 import type { ResearchProgramId } from '../contracts/company-progression';
+import type { CommodityId } from '../contracts/supply';
+import type { WorldRegionId } from '../content/industry/world-regions';
 import { RESEARCH_PROGRAM_IDS } from '../content/company-progression';
 import { canonicalStringify } from './canonical';
 import { technologyOf } from '../content/research-eras';
@@ -17,6 +19,7 @@ import type { StudioScreen } from './studio-navigation';
 export const STUDIO_PANEL_TITLES = {
   'world-map': 'Map', 'world-governments': 'Governments & law', 'world-containment': 'Safety & containment', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
   energy: 'Energy', reliability: 'Hardware reliability', sites: 'Sites & regions', fabs: 'Fabs', 'cloud-sales': 'Cloud & API sales',
+  'supply-chain': 'Supply chain',
   'sandboxes-trials': 'Sandboxes & trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
   'research-programs': 'Research programs', capacity: 'Capacity',
   'development-plans': 'Development plans', 'model-challenges': 'Research challenges', fleet: 'Fleet', 'public-trust': 'Public trust',
@@ -46,6 +49,7 @@ export const STUDIO_TASKS = {
   'reliability-decision': { owner: 'reliability', title: 'Maintain your hardware', pauseOnEntry: true },
   'site-decision': { owner: 'sites', title: 'Build a site', pauseOnEntry: true },
   'fab-decision': { owner: 'fabs', title: 'Manage fabrication', pauseOnEntry: true },
+  'supply-chain': { owner: 'supply-chain', title: 'Manage materials and freight', pauseOnEntry: true },
   'cloud-sale': { owner: 'cloud-sales', title: 'Sell cloud capacity', pauseOnEntry: true },
   'sandbox-run': { owner: 'sandboxes-trials', title: 'Run a sandbox', pauseOnEntry: true },
   'technology-trial': { owner: 'sandboxes-trials', title: 'Run a trial', pauseOnEntry: true },
@@ -106,11 +110,12 @@ export type IndustryIntent =
   | { kind: 'industry-fab'; fabId: string; batchId?: string }
   | { kind: 'industry-cloud'; recordId: string }
   | { kind: 'industry-sandbox'; runId?: string }
+  | { kind: 'industry-supply'; view: 'markets' | 'stock' | 'freight'; region?: WorldRegionId; commodity?: CommodityId; shipmentId?: string }
   | { kind: 'industry-chip-view'; view: 'fabs' | 'licensing' };
 
 export function isIndustryIntent(intent: StudioIntent): intent is IndustryIntent {
   return intent.kind === 'industry-asset' || intent.kind === 'industry-site' || intent.kind === 'industry-fab'
-    || intent.kind === 'industry-cloud' || intent.kind === 'industry-sandbox' || intent.kind === 'industry-chip-view';
+    || intent.kind === 'industry-cloud' || intent.kind === 'industry-sandbox' || intent.kind === 'industry-chip-view' || intent.kind === 'industry-supply';
 }
 
 export function industryIntentPanel(intent: IndustryIntent): StudioPanelId {
@@ -120,6 +125,7 @@ export function industryIntentPanel(intent: IndustryIntent): StudioPanelId {
     case 'industry-fab': return 'fabs';
     case 'industry-cloud': return 'cloud-sales';
     case 'industry-sandbox': return 'sandboxes-trials';
+    case 'industry-supply': return 'supply-chain';
     case 'industry-chip-view': return 'chips';
   }
 }
@@ -233,6 +239,7 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
         case 'industry-cloud': return intent.recordId === 'spot' || Object.hasOwn(industry.cloud.tenders, intent.recordId)
           || industry.cloudContracts[intent.recordId]?.companyId === owner;
         case 'industry-sandbox': return !intent.runId || game.slices.models.sandboxRuns?.[intent.runId]?.companyId === owner;
+        case 'industry-supply': return !intent.shipmentId || industry.supply?.shipments[intent.shipmentId]?.companyId === owner;
         case 'industry-chip-view': return true;
       }
     })();

@@ -1,10 +1,13 @@
 import type { IndustryCommand } from '../contracts/industry';
 import type { SandboxCommand } from '../contracts/sandbox-runs';
+import { WORLD_REGIONS } from '../content/industry/world-regions';
+import { SUPPLY_RULES, SUPPLY_TYPES } from '../content/supply/commodities';
 
 export const INDUSTRY_COMMAND_KINDS: readonly IndustryCommand['kind'][] = [
   'build_fab', 'set_fab_paused', 'order_fab_batch', 'cancel_fab_batch', 'sign_energy_contract',
   'start_overhaul', 'set_overhaul_threshold', 'accept_cloud_tender', 'set_cloud_spot_offer',
   'start_robot_program', 'cancel_robot_program', 'license_chip_design',
+  'buy_materials', 'dispatch_freight',
 ];
 
 export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCommand): void {
@@ -25,7 +28,23 @@ export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCom
   const paused = (value: unknown) => {
     if (typeof value !== 'boolean') throw new Error('Choose whether to pause the project.');
   };
+  const region = (value: unknown) => {
+    if (!WORLD_REGIONS.some(item => item.id === value)) throw new Error('Choose a world region.');
+  };
   switch (payload.kind) {
+    case 'buy_materials': case 'dispatch_freight':
+      if (payload.kind === 'buy_materials') {
+        exact('region', 'commodity', 'quantity', 'useContract');
+        region(payload.region);
+        if (payload.useContract !== false) throw new Error('Choose a spot purchase for these materials.');
+      } else {
+        exact('from', 'to', 'commodity', 'quantity');
+        region(payload.from); region(payload.to);
+        if (payload.from === payload.to) throw new Error('Choose a different destination region.');
+      }
+      if (!SUPPLY_TYPES.some(item => item.id === payload.commodity)) throw new Error('Choose a supported material.');
+      integer(payload.quantity, 1, SUPPLY_RULES.maxPurchaseUnits);
+      break;
     case 'start_sandbox_run':
       exact('modelId', 'environmentId', 'reviewLevel');
       id(payload.modelId); id(payload.environmentId);

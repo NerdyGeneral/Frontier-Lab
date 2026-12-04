@@ -1,6 +1,8 @@
 import type { EraId } from '../contracts/research-eras';
 import type { StudioIntent, StudioPanelId } from './studio-tasks';
 import { SLOT_IDS } from '../contracts/fleet';
+import { WORLD_REGIONS } from '../content/industry/world-regions';
+import { SUPPLY_TYPES } from '../content/supply/commodities';
 
 /** Navigation is presentation only. Availability and command admission remain
  * in the existing selectors and engine; a route does not queue a decision. */
@@ -28,6 +30,7 @@ export interface StudioNavigationTarget {
 export const STUDIO_PANEL_DESTINATIONS = {
   'world-map': 'world', 'world-governments': 'world', 'world-containment': 'world', 'contracts-tenders': 'products', 'rival-intelligence': 'products',
   energy: 'operations', reliability: 'operations', sites: 'operations', fabs: 'operations', 'cloud-sales': 'products',
+  'supply-chain': 'operations',
   'sandboxes-trials': 'projects', 'patents-licensing': 'research', consortiums: 'research',
   'research-programs': 'research', capacity: 'operations',
   'development-plans': 'projects', 'model-challenges': 'research',
@@ -93,6 +96,18 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   if (fab) return { screen: 'operations', panel: 'fabs', intent: { kind: 'industry-fab', fabId: fab[1], ...(fab[2] ? { batchId: fab[2] } : {}) } };
   const cloud = /^cloud-sales\/([^/]+)$/.exec(id);
   if (cloud) return { screen: 'products', panel: 'cloud-sales', intent: { kind: 'industry-cloud', recordId: cloud[1] } };
+  if (id.startsWith('supply-chain/')) {
+    const parts = id.split('/');
+    const view = parts[1];
+    if (view !== 'markets' && view !== 'stock' && view !== 'freight') return null;
+    if (parts.length === 2) return { screen: 'operations', panel: 'supply-chain', intent: { kind: 'industry-supply', view } };
+    if (view === 'freight' && parts.length === 3 && parts[2])
+      return { screen: 'operations', panel: 'supply-chain', intent: { kind: 'industry-supply', view, shipmentId: parts[2] } };
+    const region = WORLD_REGIONS.find(item => item.id === parts[2]);
+    const commodity = SUPPLY_TYPES.find(item => item.id === parts[3]);
+    return view !== 'freight' && parts.length === 4 && region && commodity
+      ? { screen: 'operations', panel: 'supply-chain', intent: { kind: 'industry-supply', view, region: region.id, commodity: commodity.id } } : null;
+  }
   const sandbox = /^(?:sandboxes-trials\/sandboxes(?:\/([^/]+))?|sandbox\/([^/]+))$/.exec(id);
   if (sandbox) {
     const runId = sandbox[1] ?? sandbox[2];

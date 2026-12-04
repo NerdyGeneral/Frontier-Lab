@@ -48,6 +48,7 @@ import { assertStudioNativeStores } from '../modules/studio-native-serving';
 import { assertFinanceState } from './finance-validation';
 import { assertFleetState } from './fleet-validation';
 import { assertIndustryState } from './industry-validation';
+import { assertSupplyState } from './supply-validation';
 import { assertWorldState } from './world-validation';
 import { assertIndustryFabs } from './industry-fabs-validation';
 import { assertSandboxRuns } from './sandbox-validation';
@@ -95,6 +96,7 @@ export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, co
   ['assertWave1State', (state, content) => assertWave1State(state, content)],
   ['assertFleetState', assertFleetState],
   ['assertIndustryState', assertIndustryState],
+  ['assertSupplyState', assertSupplyState],
   ['assertWorldState', assertWorldState],
   ['assertIndustryFabs', assertIndustryFabs],
   ['assertSandboxRuns', assertSandboxRuns],

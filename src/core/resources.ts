@@ -2,6 +2,8 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import type { ComputePool, DomainModule, DomainResult, GameContent, GameState, ResourceFrame, RoleAllocation, StaffDemand, StaffRole, WorkRequest } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
+import { WORLD_REGIONS } from '../content/industry/world-regions';
+import { SUPPLY_TYPES } from '../content/supply/commodities';
 import { chipFitBps, facilityWorkClass, getComputePools, getPoolWorkCapacityCU, poolSupportsWorkload, usesCrossRackTraining, workloadPoolMultiplierBps } from '../modules/compute-pools';
 import { getWeeklyStaffSupply } from '../modules/workforce';
 import { assertAdapterSharingRequest, sharedAdapterKeys, sharedAdapterReuse } from '../modules/adapter-bank';
@@ -37,6 +39,53 @@ function staffByRole(values: readonly StaffDemand[] | undefined, label: string):
   return roles;
 }
 
+function validateMaterials(frame: ResourceFrame, module: DomainModule, result: DomainResult, mode: 'request' | 'grant' | 'closed', state: GameState) {
+  const requests = list(result.materialRequests, 'Material requests');
+  const grants = list(result.materialGrants, 'Material grants');
+  if (!requests.length && !grants.length) return undefined;
+  if (requests.length && (mode !== 'request' || !module.owns.some(slice => slice === 'compute' || slice === 'world')))
+    fail(`${module.id} may request construction materials only during reservation.`);
+  if (grants.length && (mode !== 'grant' || !module.owns.includes('industry'))) fail(`${module.id} may grant materials only as industry during the grant pass.`);
+  const allRequests = [...(frame.materialRequests ?? []), ...requests];
+  const allGrants = [...(frame.materialGrants ?? []), ...grants];
+  if (allRequests.length > 10_000 || allGrants.length > 10_000) fail('The weekly material frame is full.');
+  const byId = new Map<string, (typeof allRequests)[number]>();
+  for (const request of allRequests) {
+    object(request, 'Material request');
+    identifier(request.id, 'Material request ID');
+    identifier(request.companyId, 'Material request company');
+    identifier(request.consumerId, 'Material consumer');
+    if (byId.has(request.id)) fail(`Duplicate material request ${request.id}.`);
+    if (!Object.hasOwn(state.slices.company.companies, request.companyId)) fail(`Material request ${request.id} has an unknown company.`);
+    if (!WORLD_REGIONS.some(region => region.id === request.region)) fail(`Material request ${request.id} has an unknown region.`);
+    const commodity = SUPPLY_TYPES.find(item => item.id === request.kind);
+    checkedInteger(request.quantity, 'Requested materials');
+    checkedInteger(request.priority, 'Material priority');
+    if (!commodity || request.quantity === 0 || request.quantity > commodity.companyStorageUnits) fail(`Material request ${request.id} has an invalid load.`);
+    byId.set(request.id, request);
+  }
+  const granted = new Set<string>(), consumed = new Map<string, number>();
+  for (const grant of allGrants) {
+    object(grant, 'Material grant');
+    identifier(grant.requestId, 'Material grant request');
+    const request = byId.get(grant.requestId);
+    if (!request || granted.has(grant.requestId)) fail(`Material grant ${grant.requestId} needs a unique request.`);
+    granted.add(grant.requestId);
+    if (grant.quantity === 0) continue;
+    if (grant.quantity !== request.quantity) fail(`Material grant ${grant.requestId} must cover its entire request.`);
+    if (operationsSuspended(state, request.companyId)) fail(`Material grant ${grant.requestId} cannot operate while company bills are unpaid.`);
+    const key = `${request.companyId}:${request.region}:${request.kind}`;
+    consumed.set(key, checkedAdd(consumed.get(key) ?? 0, grant.quantity));
+  }
+  for (const [key, quantity] of consumed) {
+    const old = state.slices.industry.supply?.stocks[key];
+    const next = result.updates?.industry?.supply?.stocks[key];
+    if (!old || !next || quantity > old.units || next.units !== old.units - quantity || next.consumed !== checkedAdd(old.consumed, quantity))
+      fail('Granted materials must be debited from the exact company and regional inventory.');
+  }
+  return structuredClone({ requests, grants });
+}
+
 /** Collect a validated batch into the candidate tick's ephemeral resource frame. */
 export function collectResourceResult(
   frame: ResourceFrame,
@@ -49,11 +98,16 @@ export function collectResourceResult(
   const requests = list(result.workRequests, 'Work requests');
   const computeGrants = list(result.computeGrants, 'Compute grants');
   const staffGrants = list(result.staffGrants, 'Staff grants');
+  const materials = validateMaterials(frame, module, result, mode, state);
   if (requests.length && mode !== 'request') fail(`${module.id} can request resources only during reservation.`);
   if ((computeGrants.length || staffGrants.length) && mode !== 'grant') fail(`${module.id} can grant resources only in the grant pass.`);
   if (computeGrants.length && !module.owns.includes('compute')) fail(`${module.id} does not own compute grants.`);
   if (staffGrants.length && !module.owns.includes('company')) fail(`${module.id} does not own staff grants.`);
-  if (!requests.length && !computeGrants.length && !staffGrants.length) return;
+  if (!requests.length && !computeGrants.length && !staffGrants.length) {
+    if (materials?.requests.length) (frame.materialRequests ??= []).push(...materials.requests);
+    if (materials?.grants.length) (frame.materialGrants ??= []).push(...materials.grants);
+    return;
+  }
 
   const allRequests = [...frame.requests, ...requests];
   const allComputeGrants = [...frame.computeGrants, ...computeGrants];
@@ -227,4 +281,6 @@ export function collectResourceResult(
   frame.requests.push(...addition.requests);
   frame.computeGrants.push(...addition.computeGrants);
   frame.staffGrants.push(...addition.staffGrants);
+  if (materials?.requests.length) (frame.materialRequests ??= []).push(...materials.requests);
+  if (materials?.grants.length) (frame.materialGrants ??= []).push(...materials.grants);
 }

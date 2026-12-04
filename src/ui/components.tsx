@@ -175,6 +175,8 @@ export function commandLabel(payload: CommandPayload): string {
     case 'merge_models': return 'Merge model versions';
     case 'edit_model': return 'Edit model quirk';
     case 'build_fab': return 'Reserve fabrication plant';
+    case 'buy_materials': return 'Buy materials';
+    case 'dispatch_freight': return 'Dispatch freight';
     case 'set_fab_paused': return payload.paused ? 'Pause fab construction' : 'Resume fab construction';
     case 'order_fab_batch': return 'Order in-house chip batch';
     case 'cancel_fab_batch': return 'Cancel fab batch';
@@ -205,6 +207,8 @@ function actionKey(payload: CommandPayload): string {
     case 'assign_model_slot': case 'clear_model_slot': case 'set_slot_paused': case 'configure_model_slot': return [payload.kind, payload.slotId, payload.scopeId].filter(Boolean).join(':');
     case 'set_slot_automation': return [payload.kind, payload.slotId, payload.scopeId, payload.automationId].filter(Boolean).join(':');
     case 'build_fab': return [payload.kind, payload.siteId, payload.type, payload.name].join(':');
+    case 'buy_materials': return [payload.kind, payload.region, payload.commodity, payload.quantity].join(':');
+    case 'dispatch_freight': return [payload.kind, payload.from, payload.to, payload.commodity, payload.quantity].join(':');
     case 'set_fab_paused': case 'start_robot_program': return [payload.kind, payload.fabId].join(':');
     case 'order_fab_batch': return [payload.kind, payload.fabId, payload.designId, payload.location].join(':');
     case 'cancel_fab_batch': return [payload.kind, payload.batchId].join(':');

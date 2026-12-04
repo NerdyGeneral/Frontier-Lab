@@ -1,6 +1,8 @@
 'use client';
 
 import { CONTENT } from '../content/catalog';
+import { WORLD_REGIONS } from '../content/industry/world-regions';
+import { SUPPLY_TYPES } from '../content/supply/commodities';
 import { technologyOf } from '../content/research-eras';
 import { TECHNOLOGY_TRIAL_METHODS } from '../content/technology-trials';
 import { getPatentOverview, patentFeeCents } from '../modules/patents';
@@ -170,6 +172,11 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     for (const modelId of payload.modelIds.slice(0, 8)) summary.push({ label: modelName(modelId), value: modelId });
     if (payload.modelIds.length > 8) summary.push({ label: 'Additional selected versions', value: String(payload.modelIds.length - 8) });
     if (payload.archived) managementNotes.push('Archived versions and their reports stay available in the library. Restore a version whenever you want to use it for new work.');
+  } else if (payload.kind === 'dispatch_freight') {
+    const from = WORLD_REGIONS.find(region => region.id === payload.from), to = WORLD_REGIONS.find(region => region.id === payload.to);
+    const material = SUPPLY_TYPES.find(item => item.id === payload.commodity);
+    summary.push({ label: 'Origin', value: from?.name ?? payload.from }, { label: 'Destination', value: to?.name ?? payload.to },
+      { label: 'Cargo', value: `${payload.quantity.toLocaleString()} units · ${material?.name ?? payload.commodity}` });
   } else if (payload.kind === 'deploy_product') {
     const model = game.slices.models.versions[payload.modelId];
     const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId && report.modelId === payload.modelId && isCapabilitySuite(report.suiteId));

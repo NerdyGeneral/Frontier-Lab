@@ -3,6 +3,7 @@ import type { WorldRegionId } from '../content/industry/world-regions';
 import type { FabTypeId } from '../content/industry/fabs';
 import type { CloudTemplate, CloudTemplateId } from '../content/industry/cloud-market';
 import type { EnergyTermWeeks } from '../content/industry/energy-market';
+import type { SupplyCommand, SupplySlice } from './supply';
 
 export interface IndustrySlice {
   /** Per company: activation, standing orders, bounded weekly history. Keyed by company id. */
@@ -17,6 +18,7 @@ export interface IndustrySlice {
   cloudContracts: Record<string, CloudContract>;
   robotPrograms: Record<string, RobotProgram>;
   chipLicenses: Record<string, ChipLicense>;
+  supply?: SupplySlice;
 }
 
 export interface IndustryCompanyState {
@@ -74,6 +76,7 @@ export interface OwnedFab {
   status: 'building' | 'active';
   paused: boolean;
   startedWeek: number; readyWeek: number | null;
+  materials?: { kits: number; consumedWeek: number };
   buildPaidCents: number; buildFactId: string;
   buildElapsedWeeks: number; buildWeeksRequired: number; buildStaffCompleted: number; buildStaffRequired: number;
   siteSlotsCU: number;
@@ -88,6 +91,7 @@ export interface OwnedFab {
 export interface FabBatch {
   id: string; companyId: CompanyId; fabId: string; designId: string;
   racks: number;                      // 1..16
+  substrate?: { region: WorldRegionId; units: number };
   /** Delivery destination for the racks: an owned site id or 'colocation'. */
   location: string;
   /** Frozen at order: never recomputed. */
@@ -155,6 +159,7 @@ export interface IndustryWeekRecord {
 }
 
 export type IndustryCommand =
+  | SupplyCommand
   | { kind: 'build_fab'; type: FabTypeId; siteId: string; name: string }
   | { kind: 'set_fab_paused'; fabId: string; paused: boolean }
   | { kind: 'order_fab_batch'; fabId: string; designId: string; racks: number; location: string }

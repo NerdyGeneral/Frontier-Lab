@@ -100,7 +100,7 @@ export function assertIndustryState(state: GameState): void {
   const { industry, compute } = state.slices;
   const collections = [industry.companies, industry.fabs, industry.fabBatches, industry.energy, industry.condition,
     industry.overhauls, industry.cloud, industry.cloudContracts, industry.robotPrograms, industry.chipLicenses];
-  check(Object.keys(industry).length === collections.length && collections.every(record), 'Industry collections are missing or unknown.');
+  check(Object.keys(industry).length === collections.length + Number(Object.hasOwn(industry, 'supply')) && collections.every(record), 'Industry collections are missing or unknown.');
   const market = industry.energy;
   check(integer(market.shockPhaseOffset, 0, 36) && integer(market.lastSpotBps, 6500, 17500) && integer(market.nextSpotBps, 6500, 17500), 'Energy market index is invalid.');
   for (const [owner, company] of Object.entries(industry.companies)) checkAccount(state, owner, company);

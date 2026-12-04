@@ -15,6 +15,17 @@ import type { StudioPanelId, StudioReturnTarget } from '../src/core/studio-tasks
 
 const home: StudioReturnTarget = { screen: 'studio', panel: null };
 
+test('Supply chain opens the exact regional market and rejects unknown material routes', () => {
+  const target = resolveStudioHash('#supply-chain/markets/east-asia/kits');
+  assert.deepEqual(target, { screen: 'operations', panel: 'supply-chain',
+    intent: { kind: 'industry-supply', view: 'markets', region: 'east-asia', commodity: 'kits' } });
+  assert.equal(resolveStudioHash('#supply-chain/stock/unknown/kits'), null);
+  assert.equal(resolveStudioHash('#supply-chain/markets/east-asia/unknown'), null);
+  const shipment = resolveStudioHash('#supply-chain/freight/shipment-example');
+  assert.deepEqual(shipment?.intent, { kind: 'industry-supply', view: 'freight', shipmentId: 'shipment-example' });
+  assert.equal(resolveStudioIntent(createInitialState(), shipment!.intent!).ok, false);
+});
+
 test('30D-N01 destinations consolidate management while Save remains a named utility', () => {
   assert.deepEqual(STUDIO_DESTINATIONS.map(item => item.id), ['studio', 'projects', 'research', 'products', 'operations', 'company', 'world']);
   assert.ok(STUDIO_DESTINATIONS.every(item => item.label && item.description));

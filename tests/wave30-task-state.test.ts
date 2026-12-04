@@ -37,8 +37,9 @@ function multipleCandidates(): GameState {
 }
 
 test('W30-T01: named task registry maps each task to one retained owner and rejects unknown anchors', () => {
-  assert.equal(Object.keys(STUDIO_TASKS).length, 48);
-  assert.equal(new Set(Object.values(STUDIO_TASKS).map(task => task.owner)).size, 38);
+  assert.equal(Object.keys(STUDIO_TASKS).length, 49);
+  assert.equal(new Set(Object.values(STUDIO_TASKS).map(task => task.owner)).size, 39);
+  assert.equal(getStudioTaskForPanel('supply-chain'), 'supply-chain');
   assert.equal(getStudioTaskForPanel('customer-briefs'), 'customer-brief');
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'product').map(([id]) => id), ['launch-basic-chat', 'manage-basic-chat']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'models').map(([id]) => id), ['evaluate-model', 'manage-model-library']);
