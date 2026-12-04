@@ -112,7 +112,8 @@ test('a paid incumbent must go offline before Week 469 restoration and may serve
 
 test('funded Envoy work raises standing before accepting and reviewing an accord', () => {
   let state = earnedWorld();
-  const owner = state.playerCompanyId, factionId = 'guardian', key = factionRelationKey(owner, factionId);
+  const factionId = 'guardian' as const;
+  const owner = state.playerCompanyId, key = factionRelationKey(owner, factionId);
   const channel = { kind: 'open_faction_channel' as const, factionId }, accord = { kind: 'propose_faction_accord' as const, factionId };
   assert.match(previewCommand(state, channel).reason?.message ?? '', /Envoy slot/);
   const report = Object.values(state.slices.models.reports).find(row => row.modelId === modelId && row.suiteId === 'expanded-capabilities-1');
