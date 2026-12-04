@@ -112,6 +112,8 @@ export type CommandPayload =
   | { kind: 'start_training'; modelDesign?: import('./model-design').ModelDesignSpec; baseModelId: string; packetId: string; recipeId?: string; packetIds?: string[]; profile?: TrainingProfile; workspace?: TrainingWorkspace; continueFromParent?: true; automatedCheckpoints?: boolean; teacherModelId?: string; teacherDomain?: keyof CapabilityScores; architecture?: 'dense' | 'sparse'; asAdapter?: boolean; replay?: ReplayTrainingChoice; curriculum?: TrainingCurriculumChoice }
   | { kind: 'evaluate_model'; modelId: string; suiteId?: EvaluationSuiteId }
   | { kind: 'set_job_paused'; jobId: string; paused: boolean }
+  | { kind: 'cancel_lab_job'; jobId: string }
+  | { kind: 'cancel_research_job'; jobId: string }
   | { kind: 'deploy_product'; modelId: string; priceCents: number; allowance: number; productKind?: ProductKind; features?: ProductFeatures; workload?: import('./product-workloads').ProductWorkloadId; name?: string }
   | { kind: 'set_product_terms'; productId: string; priceCents: number; allowance: number }
   | { kind: 'set_product_paused'; productId: string; paused: boolean };

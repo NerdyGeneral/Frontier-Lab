@@ -94,6 +94,8 @@ export function commandLabel(payload: CommandPayload): string {
     case 'start_training': return 'Start training run';
     case 'evaluate_model': return 'Evaluate model';
     case 'set_job_paused': return payload.paused ? 'Pause project' : 'Resume project';
+    case 'cancel_lab_job': case 'cancel_research_job': return 'Cancel job';
+    case 'cancel_research_experiment': return 'Cancel research experiment';
     case 'deploy_product': return payload.productKind === 'developer-api' ? 'Deploy Developer API' : payload.productKind === 'business-docs' ? 'Deploy Business Documents' : 'Deploy Basic Chat';
     case 'set_product_terms': return 'Change product terms';
     case 'set_product_paused': return payload.paused ? 'Pause product' : 'Resume product';
@@ -246,6 +248,8 @@ function actionKey(payload: CommandPayload): string {
     case 'start_training': return payload.kind + ':' + payload.baseModelId + ':' + payload.packetId + ':' + (payload.recipeId ?? 'compact-conversation-adaptation');
     case 'evaluate_model': return payload.kind + ':' + payload.modelId + ':' + (payload.suiteId ?? 'basic-conversation-1');
     case 'set_job_paused': return payload.kind + ':' + payload.jobId;
+    case 'cancel_lab_job': case 'cancel_research_job': return payload.kind + ':' + payload.jobId;
+    case 'cancel_research_experiment': return payload.kind + ':' + payload.experimentId;
     case 'start_research': return payload.kind + ':' + payload.researchId;
     case 'set_research_paused': return payload.kind + ':' + payload.projectId;
     case 'order_rack': return payload.kind + ':' + payload.hardwareId + ':' + payload.location;

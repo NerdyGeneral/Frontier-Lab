@@ -33,7 +33,13 @@ switching the workspace. Use **Review staff and compute** to adjust existing all
 Rack purchases and chip production show a **Purchase preview** for the exact destination.
 Review delivery, installation, usable capacity and fit for current workloads before ordering.
 **Projects → Work queue** puts blocked jobs beside ready or running work and links to the
-controls that can address the recorded blocker.
+controls that can address the recorded blocker. **Cancel change** removes an unapplied
+order or action without charging it. Use **Cancel job** on eligible work already in progress.
+It stops at the next weekly boundary and keeps paid work visible in **History**.
+
+In **Sandboxes & trials**, compare the proof and costs of each trial method and see what a
+qualified sandbox run can unlock or export. **Sites & regions** and **Racks & facilities**
+show used and free memory for each connected hardware pool at the selected site.
 
 Expansion 1.4 opens the **World** workspace after Act III. Certify serving models under local AI
 law, bid on government programmes, and join a consortium to match paid research. In **Safety &

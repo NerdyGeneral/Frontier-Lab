@@ -6,6 +6,7 @@ import { CONTENT } from '../content/catalog';
 import { RESEARCH_PROGRAMS, RESEARCH_PROGRAM_STAGES } from '../content/company-progression';
 import { SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import type { SystemRolloutKind } from '../contracts/wave4-research';
+import { SANDBOX_ENVIRONMENTS } from '../content/industry/sandbox-environments';
 import { getCampaignView } from '../modules/campaign-progress';
 import { getComputePools } from '../modules/compute-pools';
 import { homeSceneAltitude } from '../modules/industry-acts';
@@ -17,13 +18,14 @@ import type { StudioIntent } from './studio-tasks';
 export type StudioStatus = 'idle' | 'working' | 'waiting' | 'blocked' | 'complete';
 export type StudioStationId = 'data' | 'lab' | 'models' | 'people' | 'compute' | 'product';
 export type StudioPanelId = 'data' | 'lab-projects' | 'models' | 'people' | 'compute' | 'product' | 'developer-api' | 'research' | 'research-programs' | 'infrastructure' | 'chips' | 'fabs' | 'campaign' | 'synthetic-data' | 'release-desk' | 'campus' | 'applied-research' | 'capacity-forecast' | 'agents' | 'compute-costs' | 'sandboxes-trials';
-export type StudioProjectKind = 'data' | 'synthetic data' | 'training' | 'evaluation' | 'deployment' | 'research' | 'facility' | 'site profile' | 'rack' | 'chip' | 'fabrication' | 'canary' | 'private appliance' | 'model application' | 'system rollout' | 'handover' | 'rollback';
+export type StudioProjectKind = 'data' | 'synthetic data' | 'training' | 'evaluation' | 'sandbox' | 'deployment' | 'research' | 'facility' | 'site profile' | 'rack' | 'chip' | 'fabrication' | 'canary' | 'private appliance' | 'model application' | 'system rollout' | 'handover' | 'rollback';
 export interface StudioProject {
   id: string; title: string; kind: StudioProjectKind; status: StudioStatus;
   progressBps: number; detail: string; bottleneck: string;
   targetPanel: StudioPanelId; stationId: StudioStationId; startedWeek: number;
   queuePhase?: 'paused' | 'ready' | 'waiting' | 'cancelled';
   completedWeek?: number;
+  cancelledWeek?: number;
   targetTask?: 'architecture-research' | 'research-program';
   targetIntent?: StudioIntent;
 }
@@ -84,11 +86,16 @@ function ambitionAction(state: GameState, content: GameContent): StudioView['nex
 }
 
 /** "Running" is eligibility in the engine, not proof that a grant produced work. */
-function jobStatus(status: JobStatus, lastProgress: number, bottleneck: string): StudioStatus {
-  if (status === 'complete') return 'complete';
+function jobStatus(status: JobStatus | 'cancelled', lastProgress: number, bottleneck: string): StudioStatus {
+  if (status === 'complete' || status === 'cancelled') return 'complete';
   if (status === 'paused') return 'waiting';
   if (bottleneck) return 'blocked';
   return lastProgress > 0 ? 'working' : 'waiting';
+}
+
+function queueJobStatus(job: { status: JobStatus | 'cancelled'; cancellation?: { week: number } }): Pick<StudioProject, 'queuePhase' | 'cancelledWeek'> {
+  if (job.status === 'cancelled') return { queuePhase: 'cancelled', ...(job.cancellation ? { cancelledWeek: job.cancellation.week } : {}) };
+  return job.status === 'paused' ? { queuePhase: 'paused' } : {};
 }
 
 function queuedStation(payload: CommandPayload): StudioStationId | null {
@@ -122,7 +129,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
     const item = labJobs.get(job.id)!;
     projects.push({ ...item, kind: 'data', status: jobStatus(job.status, job.lastProgress, job.lastBottleneck),
       targetPanel: 'data', stationId: 'data', startedWeek: job.startedWeek, ...(job.completedWeek !== undefined ? { completedWeek: job.completedWeek } : {}),
-      ...(job.status === 'paused' ? { queuePhase: 'paused' } : {}) });
+      ...queueJobStatus(job) });
   }
   for (const job of mine(state.slices.data.syntheticJobs ?? {})) {
     const phaseLabels = { generating: 'Teacher generation', 'awaiting-review': 'Generation complete · fund review & audit', reviewing: 'Data review', auditing: 'Independent overlap audit', ready: `Audited packet available in Week ${job.availableWeek}`, complete: 'Audited packet ready for training' };
@@ -144,13 +151,24 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
     const teacherProgress = !!run.plan?.teacher && run.lastProgress > 0 && run.lastBottleneck.startsWith('Teacher generation is separate');
     projects.push({ ...item, kind: 'training', status: jobStatus(run.status, run.lastProgress, teacherProgress ? '' : run.lastBottleneck),
       targetPanel: 'lab-projects', stationId: 'lab', startedWeek: run.startedWeek, ...(run.completedWeek !== undefined ? { completedWeek: run.completedWeek } : {}),
-      ...(run.status === 'paused' ? { queuePhase: 'paused' } : {}) });
+      ...queueJobStatus(run) });
   }
   for (const run of mine(state.slices.models.evaluationRuns)) {
     const item = labJobs.get(run.id)!;
     projects.push({ ...item, kind: 'evaluation', status: jobStatus(run.status, run.lastProgress || (run.lastBottleneck ? 0 : run.completedStaff), run.lastBottleneck),
       targetPanel: 'models', stationId: 'models', startedWeek: run.startedWeek, ...(run.completedWeek !== undefined ? { completedWeek: run.completedWeek } : {}),
-      ...(run.status === 'paused' ? { queuePhase: 'paused' } : {}) });
+      ...queueJobStatus(run) });
+  }
+  for (const run of mine(state.slices.models.sandboxRuns ?? {})) {
+    const environment = SANDBOX_ENVIRONMENTS.find(item => item.id === run.environmentId);
+    const model = state.slices.models.versions[run.modelId];
+    projects.push({ id: run.id, title: `${environment?.name ?? 'Sandbox'} · ${model?.name ?? 'Model'}`, kind: 'sandbox',
+      status: jobStatus(run.status, run.completedWorkCUw || run.completedMlStaff, ''),
+      progressBps: Math.min(percent(run.completedWorkCUw, run.requiredWorkCUw), percent(run.completedMlStaff, run.requiredMlStaff)),
+      detail: run.result ? run.result.qualified ? 'Qualified · reviewed examples available to export' : 'Completed · review sandbox results'
+        : `${units(run.completedWorkCUw)} / ${units(run.requiredWorkCUw)} CUw · ${formatWorkPoints(run.completedMlStaff)} / ${formatWorkPoints(run.requiredMlStaff)} Design points`,
+      bottleneck: '', targetPanel: 'sandboxes-trials', targetIntent: { kind: 'industry-sandbox', runId: run.id }, stationId: 'lab', startedWeek: run.startedWeek,
+      ...(run.completedWeek !== null ? { completedWeek: run.completedWeek } : {}), ...queueJobStatus(run) });
   }
   for (const run of mine(state.slices.models.applicationRuns ?? {})) {
     const work = designWork(run);
@@ -172,7 +190,6 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   for (const release of mine(state.slices.products.preparedReleases ?? {})) {
     const productName = state.slices.products.offers[release.productId]?.name ?? 'Product';
     for (const job of release.rollback ? [release, release.rollback] : [release]) {
-      if (job.status === 'discarded') continue;
       const rollback = job !== release;
       const work = designWork(job);
       const status = job.status === 'preparing' ? jobStatus(job.paused ? 'paused' : 'running', job.lastProgress, job.lastBottleneck)
@@ -180,11 +197,13 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
       let detail = job.paused ? 'Preparation paused · ' + work.detail : work.detail;
       if (job.status === 'ready') detail = (job.availableWeek ?? 0) > state.week ? `Ready to schedule in Week ${job.availableWeek}` : 'Ready to schedule the model switch';
       if (job.status === 'scheduled') detail = `Model switch scheduled for Week ${job.cutoverWeek}`;
-      if (status === 'complete') detail = rollback ? 'Previous model restored' : 'Model handover completed';
+      if (job.status === 'discarded') detail = 'Release preparation discarded';
+      else if (status === 'complete') detail = rollback ? 'Previous model restored' : 'Model handover completed';
       projects.push({ id: job.id, title: `${productName} · ${rollback ? 'restore previous model' : 'model handover'}`, kind: rollback ? 'rollback' : 'handover',
         status, progressBps: work.progressBps, detail, bottleneck: status === 'blocked' ? job.lastBottleneck : '',
         targetPanel: 'release-desk', stationId: 'product', startedWeek: job.startedWeek,
-        ...(job.paused ? { queuePhase: 'paused' } : job.status === 'ready' && (job.availableWeek ?? 0) <= state.week ? { queuePhase: 'ready' } : {}) });
+        ...(job.status === 'discarded' ? { queuePhase: 'cancelled' } : job.paused ? { queuePhase: 'paused' }
+          : job.status === 'ready' && (job.availableWeek ?? 0) <= state.week ? { queuePhase: 'ready' } : {}) });
     }
   }
   for (const deployment of mine(state.slices.products.deployments)) {
@@ -207,17 +226,19 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
       detail: pending ? `Discovery available in Week ${project.availableWeek}`
         : `${units(project.completedWork)} / ${units(project.requiredWork)} CUw · ${formatWorkPoints(project.completedStaff)} / ${formatWorkPoints(project.requiredStaff)} ${WORK_POINT_LABELS[project.role]} points`,
       bottleneck: project.lastBottleneck, targetPanel: 'research', stationId: 'models', startedWeek: project.startedWeek,
-      ...(project.completedWeek !== undefined ? { completedWeek: project.completedWeek } : {}), ...(project.status === 'paused' ? { queuePhase: 'paused' } : {}) });
+      ...(project.completedWeek !== undefined ? { completedWeek: project.completedWeek } : {}), ...queueJobStatus(project) });
   }
-  for (const trial of mine(state.slices.research.technologyTrials)) {
+  for (const trial of [...mine(state.slices.research.technologyTrials), ...mine(state.slices.research.trials)]) {
     const model = state.slices.models.versions[trial.modelId];
     const technology = content.research.find(item => item.id === trial.researchId);
+    const eraTrial = Object.hasOwn(state.slices.research.technologyTrials, trial.id);
     projects.push({ id: trial.id, title: `${technology?.name ?? trial.researchId} trial`, kind: 'research',
       status: jobStatus(trial.status, trial.lastProgress || (trial.lastBottleneck ? 0 : trial.completedStaff), trial.lastBottleneck),
       progressBps: Math.min(percent(trial.completedWork, trial.requiredWork), percent(trial.completedStaff, trial.requiredStaff)),
       detail: `${model?.name ?? trial.modelId} · ${units(trial.completedWork)} / ${units(trial.requiredWork)} CUw · ${formatWorkPoints(trial.completedStaff)} / ${formatWorkPoints(trial.requiredStaff)} ${WORK_POINT_LABELS[trial.role]} points`,
-      bottleneck: trial.lastBottleneck, targetPanel: 'sandboxes-trials', targetIntent: { kind: 'technology-trial', trialId: trial.id },
-      stationId: 'models', startedWeek: trial.startedWeek, ...(trial.status === 'paused' ? { queuePhase: 'paused' } : {}) });
+      bottleneck: trial.lastBottleneck, targetPanel: eraTrial ? 'sandboxes-trials' : 'models',
+      targetIntent: eraTrial ? { kind: 'technology-trial', trialId: trial.id } : { kind: 'model', modelId: trial.modelId },
+      stationId: 'models', startedWeek: trial.startedWeek, ...queueJobStatus(trial) });
   }
   for (const project of mine(state.slices.research.modelResearch ?? {})) {
     const pending = project.status === 'complete' && (project.availableWeek ?? 0) > state.week;
@@ -227,7 +248,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
       detail: pending ? `Architecture knowledge available in Week ${project.availableWeek}`
         : `${units(project.completedWork)} / ${units(project.requiredWork)} CUw · ${formatWorkPoints(project.completedStaff)} / ${formatWorkPoints(project.requiredStaff)} Research points`,
       bottleneck: project.lastBottleneck, targetPanel: 'research-programs', targetTask: 'architecture-research', stationId: 'models', startedWeek: project.startedWeek,
-      ...(project.completedWeek !== undefined ? { completedWeek: project.completedWeek } : {}), ...(project.status === 'paused' ? { queuePhase: 'paused' } : {}) });
+      ...(project.completedWeek !== undefined ? { completedWeek: project.completedWeek } : {}), ...queueJobStatus(project) });
   }
   for (const experiment of mine(state.slices.campaign.progression?.experiments ?? {})) {
     const complete = experiment.status === 'complete', pending = complete && (experiment.availableWeek ?? Infinity) > state.week;
@@ -240,7 +261,8 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
         : complete ? experiment.passed ? 'Passed · accreditation earned' : 'Constraints unmet · review the paid evidence'
           : `${units(experiment.completedWork)} / ${units(experiment.terms.requiredWork)} CUw · ${formatWorkPoints(experiment.completedStaff)} / ${formatWorkPoints(experiment.terms.requiredStaff)} Research points`),
       bottleneck: complete ? '' : experiment.lastBottleneck, targetPanel: 'research-programs', targetTask: 'research-program',
-      targetIntent: { kind: 'research-experiment', experimentId: experiment.id }, stationId: 'models', startedWeek: experiment.startedWeek });
+      targetIntent: { kind: 'research-experiment', experimentId: experiment.id }, stationId: 'models', startedWeek: experiment.startedWeek,
+      ...queueJobStatus(experiment) });
   }
   for (const rack of mine(state.slices.compute.racks)) {
     const delivered = rack.status !== 'ordered', installed = rack.status === 'installed' || rack.status === 'parked';
@@ -332,7 +354,8 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
         : canary.status === 'promoted' ? 'New model is live'
           : `${samples.toLocaleString()} / ${canary.sampleFloor.toLocaleString()} candidate samples · ${units(canary.consumedWorkCUw)} / ${units(canary.budgetCUw)} CUw`,
       bottleneck: canary.status === 'stopped' ? `Week ${canary.stoppedWeek} decision: ${canary.lastMessage}` : '', targetPanel: 'release-desk', stationId: 'product', startedWeek: canary.startedWeek,
-      ...(canary.status === 'qualified' ? { queuePhase: 'ready' } : {}) });
+      ...(canary.status === 'stopped' && canary.stopCode === 'manual' ? { queuePhase: 'cancelled', ...(typeof canary.stoppedWeek === 'number' ? { cancelledWeek: canary.stoppedWeek } : {}) }
+        : canary.status === 'qualified' ? { queuePhase: 'ready' } : {}) });
   }
   for (const order of Object.values(state.slices.products.privateApplianceOrders ?? {}).filter(item => item.companyId === owner)) {
     const contract = state.slices.products.commercialContracts[order.contractId];

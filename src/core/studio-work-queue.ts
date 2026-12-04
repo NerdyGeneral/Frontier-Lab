@@ -1,13 +1,40 @@
-import type { GameState } from '../contracts/types';
+import type { CommandPayload, GameState } from '../contracts/types';
 import type { StudioProject } from './studio';
 
 type QueuePhase = 'blocked' | 'running' | 'ready' | 'paused' | 'waiting' | 'complete' | 'cancelled';
+export type StudioQueueCancellation = Extract<CommandPayload, { kind: 'cancel_lab_job' | 'cancel_research_job' | 'cancel_research_experiment'
+  | 'cancel_fab_batch' | 'stop_release_canary' | 'discard_prepared_release' }>;
 export interface StudioQueueRow {
   project: StudioProject;
   phase: QueuePhase;
   reason: string;
   action?: { label: string; href?: string };
+  cancellation?: StudioQueueCancellation;
   fee?: { cents: number; paid: boolean };
+}
+
+function queueCancellation(game: GameState, project: StudioProject, phase: QueuePhase): StudioQueueCancellation | undefined {
+  if (phase === 'complete' || phase === 'cancelled') return;
+  const { data, industry, models, products, research, campaign } = game.slices;
+  const id = project.id, companyId = game.playerCompanyId;
+  const unfinished = (job: { companyId: string; status: string } | undefined) => job?.companyId === companyId
+    && (job.status === 'running' || job.status === 'paused');
+  if (unfinished(data.preparationJobs[id] ?? models.trainingRuns[id] ?? models.evaluationRuns[id] ?? models.sandboxRuns?.[id]))
+    return { kind: 'cancel_lab_job', jobId: id };
+  if (unfinished(research.projects[id] ?? research.modelResearch?.[id] ?? research.technologyTrials[id] ?? research.trials[id]))
+    return { kind: 'cancel_research_job', jobId: id };
+  if (unfinished(campaign.progression?.experiments[id])) return { kind: 'cancel_research_experiment', experimentId: id };
+  const batch = industry.fabBatches[id];
+  if (batch?.companyId === companyId && (batch.status === 'queued' || batch.status === 'fabricating')) return { kind: 'cancel_fab_batch', batchId: id };
+  const canary = products.canaryReleases?.[id];
+  if (canary?.companyId === companyId && (canary.status === 'scheduled' || canary.status === 'collecting')) return { kind: 'stop_release_canary', canaryId: id };
+  if (project.kind === 'handover' || project.kind === 'rollback') {
+    const releases = products.preparedReleases ?? {};
+    const release = releases[id] ?? Object.values(releases).find(row => row.rollback?.id === id);
+    if (release?.companyId !== companyId) return;
+    const work = release.rollback && ['preparing', 'ready', 'scheduled'].includes(release.rollback.status) ? release.rollback : release;
+    if (work.id === id && (work.status === 'preparing' || work.status === 'ready')) return { kind: 'discard_prepared_release', releaseId: release.id };
+  }
 }
 
 const firstGrant = /^waiting for the next resource grant\.?$/i;
@@ -15,7 +42,10 @@ const firstGrant = /^waiting for the next resource grant\.?$/i;
 function savedProjectFee(game: GameState, id: string, paymentId: string | undefined): number | undefined {
   const { postedFacts } = game.slices.company;
   if (postedFacts[`${id}:setup`]) return game.slices.models.trainingRuns[id]?.plan?.feeCents;
-  if (postedFacts[`${id}:fee`]) return game.slices.research.projects[id]?.feeCents;
+  if (postedFacts[`${id}:fee`]) return game.slices.research.projects[id]?.feeCents ?? game.slices.research.technologyTrials[id]?.feeCents
+    ?? game.slices.research.trials[id]?.feeCents ?? game.slices.campaign.progression?.experiments[id]?.terms.feeCents;
+  const sandbox = game.slices.models.sandboxRuns?.[id];
+  if (sandbox && postedFacts[sandbox.feeFactId]) return sandbox.feeCents;
   if (paymentId && postedFacts[paymentId]) return game.slices.industry.fabBatches[id]?.paidCents ?? game.slices.compute.chipBatches[id]?.purchaseCents;
   const rack = game.slices.compute.racks[id];
   if (rack && !rack.chipBatchId && !game.slices.compute.rivalRackSales?.[id] && postedFacts[`capital:${id.slice(5)}`]) return rack.purchaseCents;
@@ -64,12 +94,14 @@ export function getStudioQueueGroups(game: GameState, projects: readonly StudioP
       : phase === 'blocked' ? project.bottleneck || 'Review this job’s requirements.'
         : phase === 'waiting' && (project.queuePhase === 'waiting' || firstGrant.test(project.bottleneck)) ? project.bottleneck || project.detail : project.detail;
     const action = queueAction(game, project, phase, reason);
-    const paymentId = game.slices.industry.fabBatches[project.id]?.paymentFactId ?? game.slices.compute.chipBatches[project.id]?.paymentId;
+    const cancellation = queueCancellation(game, project, phase);
+    const paymentId = game.slices.industry.fabBatches[project.id]?.paymentFactId ?? game.slices.compute.chipBatches[project.id]?.paymentId
+      ?? game.slices.models.sandboxRuns?.[project.id]?.feeFactId;
     const payment = paymentId ? byFact.get(paymentId) : undefined;
     const entry = payment?.sourceId === project.id ? payment : fees.get(project.id);
     const savedFee = entry ? undefined : savedProjectFee(game, project.id, paymentId);
     const fee = entry ? { cents: entry.amountCents, paid: entry.paidCents === entry.amountCents } : savedFee ? { cents: savedFee, paid: false } : undefined;
-    const row = { project, phase, reason, ...(action ? { action } : {}), ...(fee ? { fee } : {}) };
+    const row = { project, phase, reason, ...(action ? { action } : {}), ...(fee ? { fee } : {}), ...(cancellation ? { cancellation } : {}) };
     if (phase === 'blocked') blocked.push(row);
     else if (phase === 'ready' || phase === 'running') ready.push(row);
     else if (phase === 'complete' || phase === 'cancelled') completed.push(row);

@@ -33,7 +33,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   merge_models: true, edit_model: true, start_technology_trial: true, set_technology_trial_paused: true, abandon_studio_experiment: true,
   take_emergency_loan: true, sell_rack_to_rival: true, license_research_to_rival: true, configure_product_offer: true,
   file_patent: true, license_patent_to_rival: true, buy_patent_licence: true,
-  retire_product: true, start_research_experiment: true, set_product_strategy: true, select_chapter: true, start_development_plan: true,
+  retire_product: true, start_research_experiment: true, cancel_research_experiment: true, set_product_strategy: true, select_chapter: true, start_development_plan: true,
   set_development_plan_paused: true, revise_development_plan: true, cancel_development_plan: true, start_model_research: true,
   set_model_research_paused: true, accept_systems_brief: true, accept_customer_brief: true, start_facility_specialization: true,
   set_facility_specialization_paused: true, start_chip_successor: true, start_release_canary: true, stop_release_canary: true,
@@ -43,7 +43,8 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   cancel_assurance_contract: true, install_runtime_guardrail: true, set_runtime_guardrail_enabled: true, start_feedback_study: true,
   cancel_feedback_study: true, start_feedback_review: true, set_feedback_review_paused: true, rename_company: true, allocate_compute: true,
   hire_staff: true, specialize_staff: true, specialize_team: true, dismiss_staff: true, assign_founder: true, set_staff_allocation: true,
-  set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true, deploy_product: true,
+  set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true,
+  cancel_lab_job: true, cancel_research_job: true, deploy_product: true,
   set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
   set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
   set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
@@ -170,7 +171,7 @@ export function assertCommandShape(payload: CommandPayload): void {
       break;
     case 'start_development_plan': case 'set_development_plan_paused': case 'revise_development_plan': case 'cancel_development_plan': assertDevelopmentPlanCommand(payload); break;
     case 'set_product_strategy': case 'select_chapter': assertStrategicVarietyCommand(payload); break;
-    case 'start_research_experiment': assertCompanyProgressionCommand(payload); break;
+    case 'start_research_experiment': case 'cancel_research_experiment': assertCompanyProgressionCommand(payload); break;
     case 'configure_product_offer': case 'retire_product': { const error = productPortfolioShapeRejection(payload); if (error) throw new Error(error.message); break; }
     case 'accept_systems_brief':
       id(payload.offerId); id(payload.modelId);
@@ -267,6 +268,10 @@ export function assertCommandShape(payload: CommandPayload): void {
       break;
     case 'evaluate_model': id(payload.modelId); if (payload.suiteId !== undefined && !['workload-slices-1','systems-cost-1','systems-memory-1','systems-retention-1','systems-verification-1','challenge-applied-1','challenge-frontier-1','challenge-horizon-1','advanced-capabilities-1','basic-conversation-1','expanded-capabilities-1','behavior-cases-1','independent-holdouts-1','policy-boundaries-1','character-audit-1','interpretability-probe-1','frontier-capability-1'].includes(payload.suiteId)) throw new Error('Invalid evaluation suite.'); break;
     case 'set_job_paused': id(payload.jobId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;
+    case 'cancel_lab_job': case 'cancel_research_job':
+      id(payload.jobId);
+      if (Object.keys(payload).sort().join() !== 'jobId,kind') throw new Error('Choose one exact job to cancel.');
+      break;
     case 'deploy_product': id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
     case 'set_product_terms': id(payload.productId); number(payload.priceCents); number(payload.allowance); break;
     case 'set_product_paused': id(payload.productId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;

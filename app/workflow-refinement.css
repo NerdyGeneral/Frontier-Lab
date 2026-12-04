@@ -25,6 +25,18 @@
 .studio-queue-groups .studio-project-detail, .studio-project-history { color: var(--fl-muted); font-size: 13px; line-height: 1.35; }
 .studio-project-history { display: block; margin-top: 6px; }
 .studio-queue-job-action { display: inline-flex; align-items: center; min-height: 38px; margin: 0 12px 8px; }
+.studio-queue-card-actions { display: flex; flex-wrap: wrap; align-items: center; }
+.studio-mode .studio-queue-cancel:not(:disabled) { color: var(--fl-danger); }
+.studio-queue-cancel-pending { margin: 0 12px 8px; padding-block: 6px; color: var(--fl-muted); }
+.studio-queue-cancel-overlay { position: fixed; inset: 0; z-index: 145; background: var(--fl-backdrop); }
+.studio-queue-cancel-dialog { position: fixed; z-index: 146; inset: 50% auto auto 50%; transform: translate(-50%, -50%); box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; padding: 20px; color: var(--fl-text);
+  background: var(--fl-panel); border: 1px solid var(--fl-control-border); border-radius: 10px; box-shadow: 0 12px 36px var(--fl-shadow); }
+.studio-queue-cancel-dialog h2 { margin: 0 0 10px; font-size: 1.25rem; overflow-wrap: anywhere; }
+.studio-queue-cancel-dialog p { margin: 8px 0; }
+.studio-queue-cancel-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.studio-queue-cancel-buttons button { min-height: 40px; }
+.studio-queue-cancel-buttons button:last-child:not(:disabled) { background: var(--fl-danger-tint); border-color: var(--fl-danger-line); color: var(--fl-text); }
 @media (min-width: 1440px) {
   .studio-queue-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .studio-queue-waiting { grid-column: 1 / -1; }

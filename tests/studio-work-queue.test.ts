@@ -92,3 +92,29 @@ test('queue groups retain exact status, help routes and paid history', () => {
   assert.equal(completed.project.completedWeek, game.slices.data.preparationJobs[prep.id].completedWeek);
   assert.deepEqual(completed.fee, saved.ready[0].fee);
 });
+
+test('an eligible job can be cancelled from the queue and retains its paid history', () => {
+  const original = createPlayerOnlyState();
+  const queued = submitCommand(original, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'queue-paid-preparation');
+  assert.ok(queued.accepted, queued.reason?.message);
+  const started = advanceWeek(queued.state, CONTENT, undefined, { recover: false });
+  assert.ok(started.accepted, started.reason?.message);
+  const id = 'preparation-queue-paid-preparation';
+  const groups = getStudioQueueGroups(started.state, getStudioView(started.state).projects);
+  const row = [...groups.ready, ...groups.waiting, ...groups.blocked].find(item => item.project.id === id);
+  assert.ok(row?.cancellation);
+  assert.deepEqual(row.cancellation, { kind: 'cancel_lab_job', jobId: id });
+  assert.deepEqual(row.fee, { cents: CONTENT.preparation.feeCents, paid: true });
+
+  const cancel = submitCommand(started.state, row.cancellation, CONTENT, 'queue-cancel-preparation');
+  assert.ok(cancel.accepted, cancel.reason?.message);
+  const settled = advanceWeek(cancel.state, CONTENT, undefined, { recover: false });
+  assert.ok(settled.accepted, settled.reason?.message);
+  assert.equal(settled.state.commandReceipts['queue-cancel-preparation'].status, 'accepted');
+  const history = getStudioQueueGroups(settled.state, getStudioView(settled.state).projects).completed.find(item => item.project.id === id);
+  assert.equal(history?.phase, 'cancelled');
+  assert.equal(history.project.cancelledWeek, settled.state.week);
+  assert.equal(history.project.progressBps, row.project.progressBps);
+  assert.deepEqual(history.fee, row.fee);
+  assert.equal(history.cancellation, undefined);
+});
