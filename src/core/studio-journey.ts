@@ -312,6 +312,9 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
     const job = Object.values(game.slices.data.preparationJobs).find(item => item.companyId === owner && item.packetId === data.id && item.status !== 'complete');
     if (job) return projectJourney('prepare', `Preparing ${data.name}`, job.id,
       { detail: 'Your data team needs time to prepare this dataset.', progressBps: progress(job.completedStaff, job.requiredStaff), paused: job.status === 'paused', bottleneck: job.lastBottleneck }, { packetId });
+    if (data.archived) return { stage: 'prepare', status: 'unavailable', title: `${data.name} is archived`,
+      detail: 'Restore it in Datasets or choose another dataset for new training.',
+      packetId, primary: { label: 'Choose training data', action: { kind: 'train' } } };
     if (data.prepared) return { stage: 'train', status: 'ready', title: `${data.name} is ready for training`,
       detail: 'Choose what to train, pick a method, and check the model, data and cost before starting.',
       packetId, primary: { label: 'Train with this dataset', action: { kind: 'train', packetId } } };

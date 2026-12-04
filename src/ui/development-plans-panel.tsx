@@ -13,6 +13,7 @@ import { DevelopmentProjectResult } from './development-project-result';
 import { getModelDesignForBase, getModelDesignForecast, getAISystemForecastModel, withCurrentStudioTrainingOrder } from '../modules/model-design';
 import { withCurrentStudioTrainingDesign } from '../modules/studio-architecture';
 import { packetOwnedBy } from '../modules/lab-planner';
+import { selectedTrainingPacketIds } from '../modules/dataset-availability';
 import { hasResearch } from '../modules/research';
 import { formatMoney } from '../core/math';
 import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
@@ -164,7 +165,10 @@ export function DevelopmentPlansPanel(props: Props) {
   const [name, setName] = useState('Next model release');
   const [baseId, setBaseId] = useState(models[0]?.id ?? '');
   const base = models.find(model => model.id === baseId);
-  const [selected, setSelected] = useState<string[]>(packets[0] ? [packets[0].id] : []);
+  const [selected, setSelected] = useState<string[]>(() => {
+    const first = packets.find(packet => !packet.archived);
+    return first ? [first.id] : [];
+  });
   const [method, setMethod] = useState(CONTENT.firstTraining.id);
   const recipe = TRAINING_RECIPES.find(item => item.id === method);
   const [profile, setProfile] = useState<TrainingProfile>('balanced');
@@ -236,12 +240,14 @@ export function DevelopmentPlansPanel(props: Props) {
     name, suiteId, budget, reserve, duration, ...({ leadStaffId, capacityShareBps }), objective: workspace?.developmentGoal ?? null,
   }) : undefined;
   const queuedPlan = game.queuedCommands.some(command => command.companyId === owner && command.payload.kind === 'start_development_plan');
+  const hasArchivedSource = importedTraining && selectedTrainingPacketIds(importedTraining).some(id => game.slices.data.packets[id]?.archived);
   const importedSummary = importedTraining && <section className="development-imported-design" aria-label="Training design from workbench">
     <h4>{importedTraining.modelDesign?.name || TRAINING_RECIPES.find(r => r.id === importedTraining.recipeId)?.name || 'Training plan'}</h4>
     <p className="small-note">Starting model: {game.slices.models.versions[importedTraining.baseModelId]?.name || 'Unavailable model'}. Sources: {(importedTraining.packetIds ?? [importedTraining.packetId]).map(id => game.slices.data.packets[id]?.name || 'Unavailable data').join(', ')}.</p>
     {importedTraining.modelDesign && <p className="small-note">{importedTraining.modelDesign.mode === 'foundation' ? 'New foundation' : 'Continued training'} · {importedTraining.modelDesign.parameterMillions / 1000}B parameters · {importedTraining.modelDesign.sparsityBps / 100}% sparse · {(importedTraining.modelDesign.computeBudgetCUw / 1e9).toFixed(1)} CUw budget.</p>}
     {importedTraining.modelDesign?.system && <p className="small-note"><strong>{aiSystemName(importedTraining.modelDesign.system)}</strong> · {aiSystemChoiceSummary(importedTraining.modelDesign.system)}</p>}
     <p className="small-note">Workspace, checkpoints, replay and curriculum choices remain in this saved training plan.</p>
+    {hasArchivedSource && <p className="small-note" role="status">This draft uses archived data. Restore the data in Datasets or replace it in the training workbench.</p>}
     {editCurrentTraining && <button type="button" onClick={editCurrentTraining}>Edit this training design</button>}
   </section>;
   return <Section title="Develop a model · delegated" id="development-plans" className="development-plans-panel development-desktop-workspace">

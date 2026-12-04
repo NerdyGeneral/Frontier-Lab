@@ -36,7 +36,8 @@ export function TrainingCurriculumControls({ value, domains, packets, canAct, on
         const packet = packets.find(item => item.id === id);
         return packet ? packetSources(packet) : [];
       }));
-      const availablePackets = packets.filter(packet => !packetSources(packet).some(source => otherSources.has(source)));
+      const availablePackets = packets.filter(packet => packet.archived ? track.packetIds.includes(packet.id)
+        : !packetSources(packet).some(source => otherSources.has(source)));
       return <fieldset className="plain-fieldset" key={index} id={id + '-panel-track-' + index} role="tabpanel" aria-labelledby={id + '-tab-track-' + index} hidden={selectedTrack !== 'track-' + index}>
         <legend>Replay track {index + 1}</legend>
         <label className="line-control" htmlFor={`curriculum-domain-${index}`}>Skill {index + 1} to preserve<select id={`curriculum-domain-${index}`} value={track.domain} disabled={!canAct} onChange={event => updateTrack(index, { ...track, domain: event.target.value as CapabilityDomain })}>{domains.filter(domain => domain !== other.domain).map(domain => <option key={domain} value={domain}>{LABELS[domain]}</option>)}</select></label>

@@ -169,6 +169,37 @@ test('dataset pages and searches preserve off-page selections and route preparat
   assert.equal(find(body, element => element.props.type === 'search').props.disabled, undefined);
 });
 
+test('Training hides archived choices while keeping exact selections in an existing draft', () => {
+  const game = createPlayerOnlyState(), ui = retainedTrainingUi(game);
+  const archivedExtra = { ...structuredClone(CONTENT.starterData), id: 'old-extra', name: 'Old supplemental data', companyId: game.playerCompanyId, archived: true as const };
+  const active = { ...structuredClone(CONTENT.starterData), id: 'new-primary', name: 'Active replacement', companyId: game.playerCompanyId };
+  const oldPrimary = game.slices.data.packets[CONTENT.starterData.id];
+  game.slices.data.packets[archivedExtra.id] = archivedExtra;
+  game.slices.data.packets[active.id] = active;
+  const render = () => ui.render('lab-panels', 'LabPanel', 'archive-draft');
+  ui.training({ intentId: 901, blueprint: { id: 'old-blueprint', name: 'Old draft', training: {
+    kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: oldPrimary.id, packetIds: [oldPrimary.id, archivedExtra.id], recipeId: CONTENT.firstTraining.id,
+  } } });
+  let body = render();
+  oldPrimary.archived = true;
+  body = render();
+  const selector = find(body, element => element.props.id === 'training-data');
+  assert.deepEqual(elements(selector).filter(element => element.type === 'option').map(element => element.props.value), ['', active.id]);
+  assert.equal(find(body, element => element.props['data-training-packet'] === oldPrimary.id).props.role, 'status');
+  const trainingChoices = () => child(body, 'TrainingExperimentsPanel').props.choices as TrainingOptions;
+  assert.deepEqual(trainingChoices().packetIds, [oldPrimary.id, archivedExtra.id]);
+  invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick); body = render();
+  assert.deepEqual(trainingChoices().packetIds, [oldPrimary.id, archivedExtra.id]);
+  const secondary = ui.renderElement('archived-secondary', child(body, 'TrainingDatasetChoices'));
+  assert.ok(!elements(secondary).some(element => element.props.type === 'checkbox' && element.props.value === archivedExtra.id));
+  invoke(find(secondary, element => element.type === 'button' && Array.isArray(element.props.children) && element.props.children.includes(archivedExtra.name)).props.onClick);
+  change(selector, active.id); body = render();
+  assert.deepEqual(trainingChoices().packetIds, [active.id]);
+
+  const newDelegated = ui.render('development-plans-panel', 'DevelopmentPlansPanel', 'archived-delegated');
+  assert.deepEqual(child(newDelegated, 'TrainingDatasetChoices').props.selected, [active.id]);
+});
+
 test('saved lab jobs and training records page to the oldest real paid records without changing a selected record', () => {
   const game = paidFixture(), before = canonicalStateHash(game), ui = retainedTrainingUi(game), view = getGameView(game);
   const render = () => ui.render('training-work-queue', 'TrainingWorkQueue', 'jobs', { canAct: false });

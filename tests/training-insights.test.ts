@@ -9,7 +9,7 @@ import { advanceWeek, createInitialState, submitCommand } from '../src/core/engi
 import { deserializeState } from '../src/core/snapshot';
 import { canonicalStateHash } from '../src/core/canonical';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
-import { getTrainingPreview, type TrainingOptions } from '../src/modules/lab-planner';
+import { getTrainingPreview, validateTrainingOptions, type TrainingOptions } from '../src/modules/lab-planner';
 import { getMarketView } from '../src/modules/markets';
 import { getDatasetContributions, getDesignChoiceContributions, getRivalBenchmarks, getSkillLimits, getTrainingCurve, getTrainingRunChecks,
   getTrainingRunProgress, getTrainingTime, getTrainingValue } from '../src/modules/training-insights';
@@ -87,6 +87,33 @@ test('a guided method curve matches its saved checkpoint as well', () => {
   const checkpoint = finished.slices.models.versions['checkpoint-' + runId];
   assert.deepEqual(checkpoint.capabilityBps, curve.points.find(point => point.atBps === 5000)!.minimum);
   assert.deepEqual(finished.slices.models.versions[finished.slices.models.trainingRuns[runId].outputModelId].capabilityBps, curve.points.at(-1)!.minimum);
+});
+
+test('archiving a dataset protects already-paid training while blocking its new dataset roles', () => {
+  const game = prepared(), packetId = CONTENT.starterData.id;
+  const guided = { kind: 'start_training' as const, baseModelId: CONTENT.seedModel.id, packetId };
+  const custom = customOptions({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'Archived evidence', computeBudgetCUw: 24 * U });
+  const anchor = getTrainingPreview(game, game.playerCompanyId, custom);
+  const runId = 'training-archive-after-start';
+  let running = step(queue(game, { kind: 'start_training', ...custom }, 'archive-after-start'));
+  const original = structuredClone(running.slices.models.trainingRuns[runId]);
+  assert.equal(original.status, 'running');
+  running = step(queue(running, { kind: 'set_dataset_archived', packetId, archived: true }));
+  assert.equal(running.slices.data.packets[packetId].archived, true);
+  assert.deepEqual(running.slices.models.trainingRuns[runId].plan, original.plan);
+  assert.deepEqual(running.slices.models.trainingRuns[runId].evidence, original.evidence);
+  assert.deepEqual(getTrainingPreview(running, game.playerCompanyId, custom).corpus, anchor.corpus);
+
+  const alternate = 'alternate-data';
+  for (const options of [guided, { ...guided, ...custom },
+    { ...guided, packetId: alternate, packetIds: [alternate, packetId] },
+    { ...guided, packetId: alternate, replay: { domain: 'coding', shareBps: 5000, packetIds: [packetId] } },
+    { ...guided, packetId: alternate, curriculum: { shareBps: 5000, tracks: [{ domain: 'coding', packetIds: [alternate] }, { domain: 'documents', packetIds: [packetId] }] } },
+  ] satisfies TrainingOptions[]) {
+    assert.match(validateTrainingOptions(running, game.playerCompanyId, options)?.message ?? '', /restore the dataset/i);
+  }
+  const finished = until(running, state => state.slices.models.trainingRuns[runId].status === 'complete');
+  assert.deepEqual(finished.slices.models.trainingRuns[runId].evidence, original.evidence);
 });
 
 test('skill limits separate missing examples, data quality and the design ceiling', () => {

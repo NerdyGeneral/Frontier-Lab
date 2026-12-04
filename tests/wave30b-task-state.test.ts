@@ -4,6 +4,7 @@ import type { CommandPayload, GameState } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
 import { createInitialState } from '../src/core/engine';
 import { canonicalStringify, freezeDeep } from '../src/core/canonical';
+import { getStudioJourney } from '../src/core/studio-journey';
 import {
   createStudioTaskSession, getActiveStudioTask, getStudioSubmissionContext, isStudioTaskReviewCurrent,
   resolveStudioIntent, studioTaskReducer,
@@ -81,6 +82,19 @@ test('W30B-T02: data intents reject foreign and unowned nonstarter packets, reta
     game.slices.data.packets[CONTENT.starterData.id].companyId = 'another-company';
     assert.equal(resolveStudioIntent(game, { kind, packetId: CONTENT.starterData.id }).ok, false);
   }
+});
+
+test('an archived exact dataset remains inspectable and refuses a new training intent', () => {
+  const game = createInitialState();
+  const packet = game.slices.data.packets[CONTENT.starterData.id];
+  packet.archived = true;
+  assert.equal(resolveStudioIntent(game, { kind: 'data', packetId: packet.id }).ok, true);
+  const training = resolveStudioIntent(game, { kind: 'training-data', packetId: packet.id });
+  assert.equal(training.ok, false);
+  if (!training.ok) assert.match(training.reason, /is archived/);
+  const journey = getStudioJourney(game, { packetId: packet.id }, []);
+  assert.match(journey.title, /is archived/);
+  assert.deepEqual(journey.primary.action, { kind: 'train' });
 });
 
 test('W30B-T03: the older training output and its report remain the exact first-launch target', () => {

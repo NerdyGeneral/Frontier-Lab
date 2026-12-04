@@ -40,6 +40,7 @@ import { createDistillationTeacher, distillationTargetBps, teacherStartWork } fr
 import { studioOverTrainingJump, type StudioExperimentScales, type StudioPrototypeOutlook } from './studio-experimental-design';
 import { STUDIO_EXPERIMENT_RULES } from '../content/training-studio-experiments';
 import { studioExperimentStatus } from './experimental-models';
+import { archivedDatasetRejection, selectedTrainingPacketIds } from './dataset-availability';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 export const BASE_BEHAVIOR: ModelBehavior = { confidentErrorBps: 1000, falseRefusalBps: 700 };
@@ -369,6 +370,14 @@ export function trainingBaseUnavailableReason(state: Readonly<GameState>, modelI
 
 export function validateTrainingOptions(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent = CONTENT, commandId?: string): Rejection | undefined {
   if (options.replay !== undefined && options.curriculum !== undefined) return { code: 'INVALID_COMMAND', message: 'Choose one-skill replay or a two-skill curriculum for this run, not both.' };
+  if (options.replay !== undefined) {
+    const malformed = replayChoiceRejection(options.replay); if (malformed) return malformed;
+  }
+  if (options.curriculum !== undefined) {
+    const malformed = curriculumChoiceRejection(options.curriculum); if (malformed) return malformed;
+  }
+  const archived = archivedDatasetRejection(state, companyId, selectedTrainingPacketIds(options));
+  if (archived) return archived;
   const base = state.slices.models.versions[options.baseModelId];
   const baseProblem = trainingBaseRejection(state, companyId, base, content);
   if (baseProblem) return baseProblem;
@@ -426,13 +435,11 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
   }
   const corpus = getCorpusEvidence(state, companyId, ids);
   if (options.replay !== undefined) {
-    const malformed = replayChoiceRejection(options.replay); if (malformed) return malformed;
     const replayReason = validateReplayTrainingOption(state, companyId, base, recipe.id, options.replay,
       getCorpusEvidence(state, companyId, options.replay.packetIds), options.asAdapter, corpus);
     if (replayReason) return replayReason;
   }
   if (options.curriculum !== undefined) {
-    const malformed = curriculumChoiceRejection(options.curriculum); if (malformed) return malformed;
     const curriculumReason = validateCurriculumTrainingOption(state, companyId, base, recipe.id, options.curriculum,
       options.curriculum.tracks.map(track => getCorpusEvidence(state, companyId, track.packetIds)) as [CorpusEvidence, CorpusEvidence], options.asAdapter, corpus);
     if (curriculumReason) return curriculumReason;

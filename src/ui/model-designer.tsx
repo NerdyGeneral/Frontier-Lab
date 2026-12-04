@@ -690,6 +690,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
         <div><dt>Teacher memory</dt><dd>{formatUnits(preview.teacher.residentMU)} <span>MU</span></dd></div>
       </>}
     </dl>
+    <p className="model-design-help">The full training MU must fit in one compatible GPU pool. CUw measures work spread over weeks. Check Hardware groups in Compute for pool sizes.</p>
     <p className="model-design-help">Evidence demand affects how much potential each skill earns. Sources count once. GPU time uses the current development allocation; staff, hardware and other jobs also affect completion.</p>
     {computeHint && <p className="model-design-compute-hint" role="status"><strong>Compute benefit check</strong>{computeHint}</p>}
     <div className="model-design-research-summary"><span>Architecture research <strong>Level {design.researchLevel}</strong></span><span>Design frontier rating <strong>{design.frontierRating.toLocaleString('en-US', { maximumFractionDigits: 1 })}</strong></span></div>

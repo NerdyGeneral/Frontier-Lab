@@ -90,7 +90,8 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const [restoredDraftEpoch, setRestoredDraftEpoch] = useState(-1);
   const draftReady = !modelWorkspace || (modelWorkspace.ready && restoredDraftEpoch === modelWorkspace.epoch);
   const versions = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && !trainingBaseUnavailableReason(game, model.id));
-  const packets = ownPackets(game);
+  const ownedPackets = ownPackets(game);
+  const packets = ownedPackets.filter(packet => !packet.archived);
   const applied = getAppliedResearchView(game, game.playerCompanyId, CONTENT);
   const [recipeId, setRecipeId] = useState(TRAINING_RECIPES[0].id);
   const [designRoute, setDesignRoute] = useState<'custom' | 'methods' | null>('methods');
@@ -234,27 +235,29 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const adapterInstalled = applied.rollouts.some(rollout => rollout.method === 'adapter-bank' && rollout.status === 'active');
   const adapterApplies = adapterInstalled && recipe.kind === 'adaptation' && effectiveArchitecture === 'dense';
   const packet = incoming ? packets.find(item => item.id === selection.packetId)
-    : packetId === null ? customMode ? suggestedDesignPacket(packets, modelDesign) : suggestedTrainingPacket(packets, recipe) : packets.find(item => item.id === packetId);
+    : packetId === null ? customMode ? suggestedDesignPacket(packets, modelDesign) : suggestedTrainingPacket(packets, recipe) : ownedPackets.find(item => item.id === packetId);
   // Preparation changes whether the order can start, not the player's selected
   // data. Keep raw sources when switching from an automatically prepared plan.
-  const packetIds = packet ? [packet.id, ...extraPackets.filter(id => id !== packet.id && packets.some(item => item.id === id))] : [];
+  const packetIds = packet ? [packet.id, ...extraPackets.filter(id => id !== packet.id && ownedPackets.some(item => item.id === id))] : [];
   const pinDraftInputs = () => {
     if (baseId === null && base) setBaseId(base.id);
     if (packetId === null && packet) setPacketId(packet.id);
   };
-  const additionalPackets = packets.filter(item => item.id !== packet?.id);
-  const rawExtraSelected = additionalPackets.some(item => !item.prepared && extraPackets.includes(item.id));
+  const additionalPackets = ownedPackets.filter(item => item.id !== packet?.id && (!item.archived || extraPackets.includes(item.id)));
+  const rawExtraSelected = additionalPackets.some(item => !item.archived && !item.prepared && extraPackets.includes(item.id));
   const parentPackets = baseRun?.plan?.corpus.packetIds ?? (baseRun ? [baseRun.packetId] : []);
   const previousSources = baseRun ? new Set(baseRun.plan?.corpus.sourceIds ?? packetSources(baseRun.evidence)) : null;
   const selectedSources = packet ? packetSources(packet) : [];
   const newSources = previousSources ? selectedSources.filter(source => !previousSources.has(source)).length : 0;
-  const missingParentPackets = parentPackets.filter(id => additionalPackets.some(item => item.id === id && item.prepared) && !packetIds.includes(id));
+  const missingParentPackets = parentPackets.filter(id => additionalPackets.some(item => item.id === id && item.prepared && !item.archived) && !packetIds.includes(id));
   const replayUnlocked = hasResearch(game, game.playerCompanyId, 'R4C');
   const replayFocus = REPLAY_FOCUS_DOMAINS[recipe.id];
   const replayAvailable = !!replayFocus && !(asAdapter && adapterApplies);
   const replayDomains = (Object.keys(SCORE_LABELS) as CapabilityDomain[]).filter(domain => !replayFocus?.includes(domain));
   const primarySources = new Set(packetIds.flatMap(id => packetSources(game.slices.data.packets[id])));
-  const replayPackets = packets.filter(item => item.prepared && !packetSources(item).some(source => primarySources.has(source)));
+  const replayPackets = ownedPackets.filter(item => item.archived
+    ? replayChoice.packetIds.includes(item.id) || curriculumChoice.tracks.some(track => track.packetIds.includes(item.id))
+    : item.prepared && !packetSources(item).some(source => primarySources.has(source)));
   const effectiveReplay: ReplayTrainingChoice = { ...replayChoice,
     domain: replayDomains.includes(replayChoice.domain) ? replayChoice.domain : replayDomains[0],
     packetIds: replayChoice.packetIds.filter(id => replayPackets.some(item => item.id === id)) };
@@ -266,7 +269,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const firstCurriculumSources = new Set(firstCurriculumPackets.flatMap(id => packetSources(game.slices.data.packets[id])));
   const effectiveCurriculum: TrainingCurriculumChoice = { ...curriculumChoice, tracks: [
     { domain: firstCurriculumDomain, packetIds: firstCurriculumPackets },
-    { domain: secondCurriculumDomain, packetIds: curriculumChoice.tracks[1].packetIds.filter(id => replayPackets.some(item => item.id === id && !packetSources(item).some(source => firstCurriculumSources.has(source)))) },
+    { domain: secondCurriculumDomain, packetIds: curriculumChoice.tracks[1].packetIds.filter(id => replayPackets.some(item => item.id === id && (item.archived || !packetSources(item).some(source => firstCurriculumSources.has(source))))) },
   ] };
   const referenceEligible = recipe.id === 'compact-conversation-adaptation' && base?.id === CONTENT.seedModel.id
     && !!packet && packetSources(packet).join(',') === packetSources(CONTENT.starterData).join(',')
@@ -418,9 +421,10 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
       <section className="training-step training-data-view" id={`${workspaceId}-panel-data`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-data`} hidden={workspacePage !== 'data'}>
         <TrainingTaskViews label="Training data views" items={[
           { id: 'datasets', label: 'Datasets', content: <>
-            <label className="line-control wide-select" htmlFor="training-data">Primary dataset<select id="training-data" value={packet?.id ?? ''} onChange={event => choosePacket(event.target.value)} disabled={!canAct || !packets.length}>{!packet && <option value="">Select an available dataset</option>}{packets.map(item => <option key={item.id} value={item.id}>{item.name}{item.prepared ? '' : ' · unprepared'}</option>)}</select></label>
+            <label className="line-control wide-select" htmlFor="training-data">Primary dataset<select id="training-data" value={packet?.archived ? '' : packet?.id ?? ''} onChange={event => choosePacket(event.target.value)} disabled={!canAct || !packets.length}>{(!packet || packet.archived) && <option value="" disabled>Select an available dataset</option>}{packets.map(item => <option key={item.id} value={item.id}>{item.name}{item.prepared ? '' : ' · unprepared'}</option>)}</select></label>
             {!packet && <p className="small-note" role="status">{(incoming ? selection.unavailableReason : selectionProblem) ?? (incoming || explicitPacket ? 'This dataset is unavailable. Choose another to continue.' : 'Acquire a dataset before starting training.')}</p>}
-            {packet && <div className={'training-packet ' + (packet.prepared ? 'is-ready' : 'is-unprepared')} data-training-packet={packet.id}>
+            {packet?.archived && <p className="small-note" role="status" data-training-packet={packet.id}>{packet.name} is archived. Restore it in Datasets or choose another primary dataset.</p>}
+            {packet && !packet.archived && <div className={'training-packet ' + (packet.prepared ? 'is-ready' : 'is-unprepared')} data-training-packet={packet.id}>
               <p className="small-heading">{packet.prepared ? 'Data ready for training' : 'Prepare this dataset first'}</p>
               <p className="small-note">{packet.prepared ? packet.readyUnits + ' prepared units · ' + score(packet.qualityBps) + '% quality' : packet.name + ' needs preparation first. Your training plan will be here when you return.'}</p>
               {packet.prepared && previousSources && <p className="training-source-note">{newSources === 0 ? 'The parent run used the same data source.' : newSources === selectedSources.length ? 'New training data for this version.' : 'Includes new examples and sources used by the parent run.'}</p>}

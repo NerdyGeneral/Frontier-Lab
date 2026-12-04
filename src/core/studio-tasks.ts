@@ -214,6 +214,9 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
       if (!packet || (packet.companyId !== owner && (packet.companyId || packet.id !== CONTENT.starterData.id))) {
         return { ok: false, reason: 'This dataset is unavailable in the current lab. Choose another dataset.' };
       }
+      if (intent.kind === 'training-data' && packet.archived) {
+        return { ok: false, reason: `${packet.name} is archived. Restore it in Datasets before using it in new training.` };
+      }
       return { ok: true, panel: intent.kind === 'data' ? 'data' : 'lab-projects',
         task: intent.kind === 'data' ? 'prepare-data' : 'train-model', target: { kind: intent.kind, packetId: intent.packetId } };
     }
