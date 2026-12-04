@@ -8,7 +8,8 @@ import { createPlayerOnlyState } from './fixtures/player-only';
 
 test('the era catalog preserves every Foundations discovery and ports only the authored playable technologies', () => {
   const foundationIds = CONTENT.research.filter(row => researchEraOf(row) === 1).map(row => row.id).sort();
-  assert.equal(foundationIds.length, 87);
+  assert.equal(foundationIds.filter(id => id !== 'G3' && id !== 'G4').length, 87);
+  assert.deepEqual(foundationIds.filter(id => id === 'G3' || id === 'G4'), ['G3', 'G4']);
   assert.deepEqual(Object.values(FOUNDATION_RESEARCH_LANES).flat().sort(), foundationIds);
   assert.deepEqual([2, 3].map(era => ERA_TECHNOLOGIES.filter(row => row.era === era && row.implemented).length), [16, 14]);
   assert.deepEqual([2, 3].map(era => ERA_TECHNOLOGIES.filter(row => row.era === era && !row.implemented).length), [18, 21]);
