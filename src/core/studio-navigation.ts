@@ -26,6 +26,7 @@ export interface StudioNavigationTarget {
 }
 
 export const STUDIO_PANEL_DESTINATIONS = {
+  energy: 'operations', reliability: 'operations', sites: 'operations', fabs: 'operations', 'cloud-sales': 'products',
   'sandboxes-trials': 'projects', 'patents-licensing': 'research', consortiums: 'research',
   'research-programs': 'research', capacity: 'operations',
   'development-plans': 'projects', 'model-challenges': 'research',
@@ -63,6 +64,23 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   try { id = decodeURIComponent(hash.startsWith('#') ? hash.slice(1) : hash); }
   catch { return null; }
   if (id === 'research') return { screen: 'research', panel: null };
+  const packet = /^data\/packet\/([^/]+)$/.exec(id);
+  if (packet) return { screen: 'projects', panel: 'data', intent: { kind: 'data', packetId: packet[1] } };
+  const asset = /^reliability\/(rack|fab)\/([^/]+)$/.exec(id);
+  if (asset) return { screen: 'operations', panel: 'reliability', intent: { kind: 'industry-asset', assetKey: asset[1] + ':' + asset[2] } };
+  const site = /^sites\/([^/]+)$/.exec(id);
+  if (site) return { screen: 'operations', panel: 'sites', intent: { kind: 'industry-site', siteId: site[1] } };
+  const fab = /^fabs\/([^/]+)(?:\/batch\/([^/]+))?$/.exec(id);
+  if (fab) return { screen: 'operations', panel: 'fabs', intent: { kind: 'industry-fab', fabId: fab[1], ...(fab[2] ? { batchId: fab[2] } : {}) } };
+  const cloud = /^cloud-sales\/([^/]+)$/.exec(id);
+  if (cloud) return { screen: 'products', panel: 'cloud-sales', intent: { kind: 'industry-cloud', recordId: cloud[1] } };
+  const sandbox = /^(?:sandboxes-trials\/sandboxes(?:\/([^/]+))?|sandbox\/([^/]+))$/.exec(id);
+  if (sandbox) {
+    const runId = sandbox[1] ?? sandbox[2];
+    return { screen: 'projects', panel: 'sandboxes-trials', intent: { kind: 'industry-sandbox', ...(runId ? { runId } : {}) } };
+  }
+  if (id === 'chips/fabs' || id === 'chips/licensing') return { screen: 'operations', panel: 'chips', intent: { kind: 'industry-chip-view', view: id === 'chips/fabs' ? 'fabs' : 'licensing' } };
+
   const era = /^research-era\/([1-7])$/.exec(id);
   if (era) return { screen: 'research', panel: null, intent: { kind: 'research-era', era: Number(era[1]) as EraId } };
   const technology = /^technology\/([^/]+)$/.exec(id);

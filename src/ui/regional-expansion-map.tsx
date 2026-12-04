@@ -1,9 +1,11 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { MapPin } from 'lucide-react';
+import { Factory, MapPin } from 'lucide-react';
 import { CONTENT } from '../content/catalog';
-import { FACILITY_REGIONS } from '../content/facility-regions';
+import { WORLD_REGIONS, type WorldRegionId } from '../content/industry/world-regions';
+import { researchPercent } from './research-era-view';
+import { FACILITY_REGIONS, getRegionalSiteTerms, regionalEnergyTerms } from '../content/facility-regions';
 import type { CommandPayload, GameState } from '../contracts/types';
 import type { FacilityRegionId } from '../contracts/wave2-infrastructure';
 import { formatMoney, formatUnits } from '../core/math';
@@ -75,4 +77,35 @@ export function RegionalExpansionMap({ game, canAct, onQueue }: {
       {!eligible && <p className="small-note">Commission your first owned data center to reserve a regional site.</p>}
     </div>
   </section>;
+}
+
+/** Schematic positions are authored with the regions and shared across industry. */
+export function WorldRegionsMap({ game, region, onSelect }: { game: GameState; region: FacilityRegionId; onSelect: (region: FacilityRegionId) => void }) {
+  const owner = game.playerCompanyId;
+  const sites = Object.values(game.slices.compute.facilities).filter(site => site.companyId === owner);
+  const fabs = Object.values(game.slices.industry.fabs).filter(fab => fab.companyId === owner);
+  const ownedCounts = (candidate: FacilityRegionId, world?: WorldRegionId) => {
+    const regionSites = sites.filter(site => world ? regionalEnergyTerms(site.region).worldRegion === world : site.region === candidate);
+    return { sites: regionSites.length, fabs: fabs.filter(fab => regionSites.some(site => site.id === fab.siteId)).length };
+  };
+  return <div className="world-regions-workspace">
+    <div className="world-regions-map" role="group" aria-label="World regions">
+      {WORLD_REGIONS.map(candidate => {
+        const counts = ownedCounts(candidate.id, candidate.id);
+        const details = 'Energy ' + researchPercent(candidate.energyBasisBps) + ' · ' + counts.sites + ' sites · ' + counts.fabs + ' fabs';
+        const terms = getRegionalSiteTerms(CONTENT.infrastructure, candidate.id);
+        const utilities = formatUnits(terms.powerUnits) + ' power · ' + formatUnits(terms.coolingUnits) + ' cooling';
+        return <button type="button" key={candidate.id} className="world-region-marker" style={{ left: candidate.x / 10 + '%', top: candidate.y / 5 + '%' }}
+          aria-pressed={region === candidate.id} aria-label={candidate.name + ' · ' + details + ' · ' + utilities} onClick={() => onSelect(candidate.id)}>
+          {counts.fabs ? <Factory size={16} aria-hidden="true" /> : <MapPin size={16} aria-hidden="true" />}<span><strong>{candidate.name}</strong><small>{details}</small><small>{utilities}</small></span>
+        </button>;
+      })}
+    </div>
+    <div className="world-region-legacy" role="group" aria-label="North America legacy locations">
+      {GEOGRAPHIC_ORDER.map(candidate => {
+        const counts = ownedCounts(candidate);
+        return <button type="button" key={candidate} aria-pressed={region === candidate} onClick={() => onSelect(candidate)}>{FACILITY_REGIONS[candidate].name} · Energy {researchPercent(regionalEnergyTerms(candidate).energyBasisBps)} · {counts.sites} sites · {counts.fabs} fabs</button>;
+      })}
+    </div>
+  </div>;
 }

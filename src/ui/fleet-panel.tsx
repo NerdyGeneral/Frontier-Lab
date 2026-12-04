@@ -90,7 +90,8 @@ export function FleetPanel(props: PanelProps) {
   }
   const effectiveId = selectedId ?? models[0]?.id ?? slotKey(selectedSlot);
   const record = modeled.find(item => item.model.id === effectiveId);
-  const slots = SLOT_IDS.filter(slotId => !assignments.some(item => item.slotId === slotId));
+  const companySlots = SLOT_IDS.filter(slotId => SLOT_DEFINITIONS[slotId].scope === 'company');
+  const slots = companySlots.filter(slotId => !assignments.some(item => item.slotId === slotId));
   const explicitSlot = SLOT_IDS.find(slotId => slotKey(slotId) === effectiveId);
   const activeSlot = explicitSlot ?? selectedSlot;
   const trust = getPublicTrustOverview(game);
@@ -121,8 +122,9 @@ export function FleetPanel(props: PanelProps) {
       <p className="small-heading">Evidence</p>{record.details.reports.length ? <ul className="fleet-evidence">{record.details.reports.slice(0, 6).map(report => <li key={report.id}>
         <a href={'#models/report/' + encodeURIComponent(report.id)}>{evidenceName(report)} · Week {report.week}</a></li>)}</ul> : <p className="small-note">No saved evaluations.</p>}
       <ModelTechnologyEvidence game={game} modelId={record.model.id} />
-      <p className="small-heading">Where it works</p>{record.details.assignments.map(assignment => <button key={assignment.id} type="button" className="studio-surface-button"
-        onClick={() => { setSlot(assignment.slotId); setTab('slots'); setSlotVisited(true); }}>{SLOT_DEFINITIONS[assignment.slotId].name} · {assignment.status}</button>)}
+      <p className="small-heading">Where it works</p>{record.details.assignments.map(assignment => assignment.siteId && SLOT_DEFINITIONS[assignment.slotId].scope === 'fab'
+        ? <a className="studio-surface-button" key={assignment.id} href={'#fabs/' + encodeURIComponent(assignment.siteId)}>{SLOT_DEFINITIONS[assignment.slotId].name} · {game.slices.industry.fabs[assignment.siteId]?.name ?? 'Fab'} · {assignment.status}</a>
+        : <button key={assignment.id} type="button" className="studio-surface-button" onClick={() => { setSlot(assignment.slotId); setTab('slots'); setSlotVisited(true); }}>{SLOT_DEFINITIONS[assignment.slotId].name} · {assignment.status}</button>)}
       {record.details.offers.map(offer => <FleetProductActions key={offer.id} {...props} offer={offer} />)}
       {record.details.agents.map(job => <p key={job.id} className="small-note">{job.terms.name} · <a href="#agents">Agent workflows</a></p>)}
       {record.details.canaries.map(canary => <p key={canary.id} className="small-note">Canary on {game.slices.products.offers[canary.productId]?.name} · <a href="#release-desk">Release desk</a></p>)}
@@ -133,7 +135,7 @@ export function FleetPanel(props: PanelProps) {
       <label className="line-control fleet-slot-select" htmlFor={id + '-slot'}>Job<select id={id + '-slot'} value={activeSlot} onChange={event => {
         const slotId = event.target.value as SlotId;
         setSlot(slotId); if (explicitSlot) setSelected(slotKey(slotId));
-      }}>{SLOT_IDS.map(slotId => <option key={slotId} value={slotId}>{SLOT_DEFINITIONS[slotId].name}</option>)}</select></label>
+      }}>{(companySlots.includes(activeSlot) ? companySlots : [...companySlots, activeSlot]).map(slotId => <option key={slotId} value={slotId}>{SLOT_DEFINITIONS[slotId].name}</option>)}</select></label>
       <ModelSlotCard key={activeSlot + ':' + (activeModel?.id ?? 'slot')} {...props} slotId={activeSlot} candidateId={activeModel?.id} primary={focused} />
     </> },
     { id: 'economics', label: 'Economics', hidden: !record, content: record && <Metrics>

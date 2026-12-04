@@ -29,6 +29,10 @@ export function StudioNavigation({ screen, disabled, projectCount, onSelect }: {
 /** Visibility describes discoverability only. It never admits a command or
  * fabricates an unlock; existing workbenches keep their authoritative gates. */
 export function getStudioPanelLock(panel: StudioPanelId, sections: GameSectionVisibility): string | null {
+  if ((panel === 'energy' || panel === 'reliability') && !sections.industryEnergy) return 'Complete Industrial operations (IND1) to open energy and hardware reliability.';
+  if (panel === 'fabs' && !sections.industryFabs) return 'Complete Owned fabrication (IND2) to build a fab.';
+  if (panel === 'sites' && !sections.industrySites) return 'Finish an owned facility under Racks & facilities to open Sites & regions.';
+  if (panel === 'cloud-sales' && !sections.cloudSales) return 'Complete Compute resale (IND6) to offer owned compute to customers.';
   if (panel === 'consortiums') return 'Research consortiums arrive in 1.4.';
   if (panel === 'public-trust' && !sections.publicTrust) return 'Public trust starts four weeks after your first recurring revenue.';
   if (panel === 'research' && !sections.research) return 'Prepare your starter data to open the research catalog. Discoveries need money, staff and compute.';
@@ -71,8 +75,8 @@ export function StudioCapacityNavigation({ panel, sections, disabled, onSelect }
 }
 const SECTIONS: Partial<Record<StudioDestination, readonly StudioWorkspaceSection[]>> = {
   projects: [{ id: 'work', label: 'Work queue' }, { id: 'models', label: 'Models' }, { id: 'data', label: 'Datasets' }, { id: 'model-corpus-compare', label: 'Compare' }, { id: 'fleet', label: 'Fleet' }, { id: 'sandboxes-trials', label: 'Sandboxes & trials' }],
-  products: [{ id: 'product', label: 'Basic Chat' }, { id: 'developer-api', label: 'Developer API' }, { id: 'business-commitments', label: 'Business' }, { id: 'customer-briefs', label: 'Customer briefs' }, { id: 'agents', label: 'Agents' }, { id: 'release-desk', label: 'Release desk' }, { id: 'market', label: 'Market & rivals' }],
-  operations: [{ id: 'people', label: 'Team' }, { id: 'capacity', label: 'Capacity' }, { id: 'infrastructure', label: 'Racks & facilities' }, { id: 'campus', label: 'Campus' }, { id: 'chips', label: 'Chips & fabrication' }],
+  products: [{ id: 'product', label: 'Basic Chat' }, { id: 'developer-api', label: 'Developer API' }, { id: 'business-commitments', label: 'Business' }, { id: 'customer-briefs', label: 'Customer briefs' }, { id: 'agents', label: 'Agents' }, { id: 'release-desk', label: 'Release desk' }, { id: 'cloud-sales', label: 'Cloud & API sales' }, { id: 'market', label: 'Market & rivals' }],
+  operations: [{ id: 'people', label: 'Team' }, { id: 'capacity', label: 'Capacity' }, { id: 'infrastructure', label: 'Racks & facilities' }, { id: 'reliability', label: 'Hardware reliability' }, { id: 'sites', label: 'Sites & regions' }, { id: 'energy', label: 'Energy' }, { id: 'campus', label: 'Campus' }, { id: 'chips', label: 'Chips & fabs' }, { id: 'fabs', label: 'Fabs' }],
   company: [{ id: 'business', label: 'Overview & ledger' }, { id: 'company-log', label: 'Journal' }, { id: 'campaign', label: 'Chapters & ambitions' }, { id: 'public-trust', label: 'Public trust' }],
 };
 export function getStudioWorkspaceSections(screen: StudioScreen): readonly StudioWorkspaceSection[] {

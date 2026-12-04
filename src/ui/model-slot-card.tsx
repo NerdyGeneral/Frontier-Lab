@@ -5,8 +5,9 @@ import { CONTENT } from '../content/catalog';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { AUTOMATIONS, DIMENSION_RULES, REVIEW_RULES, SLOT_DEFINITIONS, type SlotDimension } from '../content/slots';
 import type { CommandPayload, GameState } from '../contracts/types';
-import type { AutomationId, SlotAssignment, SlotId, SlotOversightBps } from '../contracts/fleet';
+import { slotAssignmentId, type AutomationId, type SlotAssignment, type SlotId, type SlotOversightBps } from '../contracts/fleet';
 import { formatUnits } from '../core/math';
+import { getComputePools } from '../modules/compute-pools';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { slotDimensions, slotFitBps, slotForecast, slotUnlockReason } from '../modules/slot-math';
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
@@ -34,12 +35,13 @@ function SlotAutomationControl({ game, canAct, onQueue, assignment, automationId
   assignment: SlotAssignment; automationId: AutomationId; planning: number;
 }) {
   const id = useId(), option = AUTOMATIONS[automationId], saved = assignment.automation[automationId];
+  const scope = assignment.siteId ? { scopeId: assignment.siteId } : {};
   const [targetResearchId, setTarget] = useState(saved?.targetResearchId ?? '');
   const [fee, setFee] = useState(saved?.maxFeeCents === undefined ? '' : String(saved.maxFeeCents / 100));
   const needsTarget = option.params.includes('targetResearchId'), needsFee = option.params.includes('maxFeeCents');
   const maxFeeCents = parseFixed(fee, 2);
   const enable: CommandPayload | null = (needsTarget && !targetResearchId) || (needsFee && maxFeeCents === null) ? null
-    : { kind: 'set_slot_automation', slotId: assignment.slotId, automationId, enabled: true,
+    : { kind: 'set_slot_automation', slotId: assignment.slotId, ...scope, automationId, enabled: true,
       ...(needsTarget ? { targetResearchId } : {}), ...(needsFee && maxFeeCents !== null ? { maxFeeCents } : {}) };
   const fullyQualified = planning >= option.minPlanningBps;
   return <div className="fleet-slot-automation"><p className="small-heading">{option.name} <small>{saved ? 'Enabled' : fullyQualified ? 'Available' : 'Needs higher Planning'}</small></p>
@@ -48,24 +50,29 @@ function SlotAutomationControl({ game, canAct, onQueue, assignment, automationId
       <option value="">Choose a discovery</option>{CONTENT.research.filter(item => item.implemented).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>}
     {!saved && needsFee && <label className="line-control" htmlFor={id + '-fee'}>Maximum fee ($)<input id={id + '-fee'} value={fee} inputMode="decimal" disabled={!canAct} onChange={event => setFee(event.target.value)} /></label>}
-    <ActionControl game={game} payload={saved ? { kind: 'set_slot_automation', slotId: assignment.slotId, automationId, enabled: false } : enable}
+    <ActionControl game={game} payload={saved ? { kind: 'set_slot_automation', slotId: assignment.slotId, ...scope, automationId, enabled: false } : enable}
       label={(saved ? 'Disable ' : 'Enable ') + option.name.toLowerCase()} canAct={canAct} onQueue={onQueue} compact emptyReason="Enter the required automation settings." />
   </div>;
 }
 
 /** The same exact-model assignment and quote are used from Fleet and the owner's workspace. */
-export function ModelSlotCard({ game, canAct, onQueue, slotId, candidateId, primary = false }: SlotControls & { slotId: SlotId; candidateId?: string; primary?: boolean }) {
+export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidateId, primary = false }: SlotControls & { slotId: SlotId; scopeId?: string; candidateId?: string; primary?: boolean }) {
   const id = useId(), owner = game.playerCompanyId, slot = SLOT_DEFINITIONS[slotId];
-  const assignment = game.slices.fleet.assignments[owner + ':' + slotId];
+  const scope = scopeId ? { scopeId } : {};
+  const assignment = game.slices.fleet.assignments[slotAssignmentId(owner, slotId, scopeId)];
+  const missingScope = slot.scope !== 'company' && !scopeId;
   const savedReport = assignment && game.slices.models.reports[assignment.reportId];
   const receipt = assignment && game.slices.fleet.receipts[assignment.id];
   const model = assignment && game.slices.models.versions[assignment.modelId];
+  const placement = receipt?.computePlacement;
+  const pool = placement && getComputePools(game, owner).find(row => row.id === placement.poolId);
+  const siteName = pool?.location === 'colocation' ? 'Colocation' : pool?.location ? game.slices.compute.facilities[pool.location]?.name : undefined;
   const candidates = useMemo(() => getSlotCandidates(game, slotId), [game, slotId]);
   const [draft, setDraft] = useState<{ modelId: string; scaleCU: number; oversightBps: SlotOversightBps }>();
   const current = draft ?? { modelId: candidateId ?? assignment?.modelId ?? '', scaleCU: assignment?.scaleCU ?? slot.scale.defaultCU, oversightBps: assignment?.oversightBps ?? 5000 };
   const selected = candidates.find(choice => choice.model.id === current.modelId);
   const reportId = current.modelId === assignment?.modelId ? assignment.reportId : selected?.report?.id;
-  const lock = slotUnlockReason(game, owner, slotId);
+  const lock = missingScope ? 'Choose an owned fabrication line for this slot.' : slotUnlockReason(game, owner, slotId);
   const fit = current.modelId && reportId ? slotForecast(game, owner, slotId, current.modelId, reportId, current.scaleCU, current.oversightBps) : null;
   const report = reportId ? game.slices.models.reports[reportId] : undefined;
   const reportRows = Object.values(game.slices.models.reports).filter(item => item.companyId === owner && item.modelId === current.modelId && item.heldOut === true && item.week <= game.week);
@@ -75,8 +82,8 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, candidateId, prim
   const delta = previousFit === null || !receipt ? null : receipt.fitBps - previousFit;
   const values = (Object.entries(slot.weights) as [SlotDimension, number][]).sort((a, b) => b[1] - a[1]);
   const status = assignment ? assignment.status === 'paused' ? 'Paused' : 'Active' : lock ? 'Research needed' : 'Empty slot';
-  const payload: CommandPayload | null = current.modelId === assignment?.modelId ? { kind: 'configure_model_slot', slotId, scaleCU: current.scaleCU, oversightBps: current.oversightBps }
-    : current.modelId && reportId && !selected?.reason ? { kind: 'assign_model_slot', slotId, modelId: current.modelId, reportId, scaleCU: current.scaleCU, oversightBps: current.oversightBps } : null;
+  const payload: CommandPayload | null = missingScope ? null : current.modelId === assignment?.modelId ? { kind: 'configure_model_slot', slotId, ...scope, scaleCU: current.scaleCU, oversightBps: current.oversightBps }
+    : current.modelId && reportId && !selected?.reason ? { kind: 'assign_model_slot', slotId, ...scope, modelId: current.modelId, reportId, scaleCU: current.scaleCU, oversightBps: current.oversightBps } : null;
   const action = current.modelId === assignment?.modelId ? 'Save slot settings' : assignment ? 'Replace model' : 'Assign model';
   const savedPlanning = receipt?.planningBps ?? (model ? slotDimensions(game, model).planning : 0);
   const waitingLogs = game.slices.data.operationalLogs?.[owner]?.[slot.logs.domain]?.units ?? 0;
@@ -88,12 +95,14 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, candidateId, prim
       {slot.requires.research.map(researchId => <li key={researchId}><a href="#research">{CONTENT.research.find(item => item.id === researchId)?.name ?? researchId}</a></li>)}
       {slot.requires.installStep && <li><a href="#applied-research/research-assistant">Activate the research application</a></li>}
       <li><a href="#models">Held-out capability test on the exact version</a></li>
-      {slot.requires.evidence.map(gate => gate.kind === 'suite' && <li key={gate.suiteId}><a href="#models">{EVALUATION_SUITES.find(suite => suite.id === gate.suiteId)?.name ?? gate.suiteId}</a></li>)}
+      {slot.requires.evidence.map(gate => gate.kind === 'suite' ? <li key={gate.suiteId}><a href="#models">{EVALUATION_SUITES.find(suite => suite.id === gate.suiteId)?.name ?? gate.suiteId}</a></li>
+        : gate.kind === 'sandbox' ? <li key={gate.environmentId}><a href="#sandboxes-trials/sandboxes">Qualified factory sandbox run on the exact model</a></li> : null)}
     </ul></>}
     {model && <p className="small-note">Assigned <strong>{model.name}</strong>{savedReport && <> · <a href={'#models/report/' + encodeURIComponent(savedReport.id)}>Tested Week {savedReport.week}</a></>}{delta !== null && delta !== 0 && ` · Fit ${delta > 0 ? '+' : '−'}${slotScore(Math.abs(delta))} points`}</p>}
     {receipt && receipt.modelId === assignment?.modelId && <>
       <Metrics><Metric label="Last output">{slotOutput(receipt.outputUnits, slotId)} of {slotOutput(receipt.demandUnits, slotId)}</Metric>
-        <Metric label="Running cost">{formatUnits(receipt.physicalCUw)} serving CUw · {formatUnits(receipt.memoryMU)} MU · {formatWorkPoints(receipt.oversightStaff)} {WORK_POINT_LABELS[slot.oversightRole]} points</Metric>
+        <Metric label={siteName ? 'Running cost on ' + siteName : 'Running cost'}>{formatUnits(receipt.physicalCUw)} serving CUw · {formatUnits(receipt.memoryMU)} MU · {formatWorkPoints(receipt.oversightStaff)} {WORK_POINT_LABELS[slot.oversightRole]} points
+          {placement && <span className="table-subline">Hardware fit {slotScore(placement.fitBps)}%{pool && ' · ' + pool.name}</span>}</Metric>
         <Metric label={slot.riskOutcome === 'incident' ? 'Expected incidents / year' : 'Expected faults / year'}>{annualRisk(receipt.riskMicro)}</Metric>
         <Metric label="Logs collected">{receipt.logUnits.toLocaleString('en-US')} units · {slotScore(receipt.logQualityBps)} quality · {waitingLogs.toLocaleString('en-US')} waiting</Metric></Metrics>
       {receipt.bottleneck && <p className="bottleneck">{receipt.bottleneck}</p>}
@@ -129,11 +138,11 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, candidateId, prim
     <ActionControl game={game} payload={payload} label={action} canAct={canAct} onQueue={onQueue} taskAction={primary ? 'fill-slot' : undefined}
       emptyReason={selected?.reason ?? lock ?? 'Choose a model with held-out evidence.'} />
     <div className="fleet-slot-links"><a href={'#model-corpus-compare/slot/' + slotId}>Compare candidates</a><a href={'#lab-projects/slot/' + slotId}>Train a specialist</a></div>
-    {assignment && <div className="fleet-slot-secondary"><ActionControl game={game} payload={{ kind: 'set_slot_paused', slotId, paused: assignment.status !== 'paused' }}
+    {assignment && <div className="fleet-slot-secondary"><ActionControl game={game} payload={{ kind: 'set_slot_paused', slotId, ...scope, paused: assignment.status !== 'paused' }}
       label={assignment.status === 'paused' ? 'Resume slot' : 'Pause slot'} canAct={canAct} onQueue={onQueue} compact />
-      {assignment.previous && assignment.previous.untilWeek >= game.week && <ActionControl game={game} payload={{ kind: 'assign_model_slot', slotId, modelId: assignment.previous.modelId,
+      {assignment.previous && assignment.previous.untilWeek >= game.week && <ActionControl game={game} payload={{ kind: 'assign_model_slot', slotId, ...scope, modelId: assignment.previous.modelId,
         reportId: assignment.previous.reportId, scaleCU: assignment.scaleCU, oversightBps: assignment.oversightBps }} label="Roll back slot model" canAct={canAct} onQueue={onQueue} compact />}
-      <ActionControl game={game} payload={{ kind: 'clear_model_slot', slotId }} label="Remove model from slot" canAct={canAct} onQueue={onQueue} compact />
+      <ActionControl game={game} payload={{ kind: 'clear_model_slot', slotId, ...scope }} label="Remove model from slot" canAct={canAct} onQueue={onQueue} compact />
     </div>}
     {assignment && slot.automates.map(automationId => <SlotAutomationControl key={automationId} game={game} canAct={canAct} onQueue={onQueue} assignment={assignment} automationId={automationId} planning={savedPlanning} />)}
   </section>;

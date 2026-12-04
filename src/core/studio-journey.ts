@@ -4,6 +4,8 @@ import { CONTENT } from '../content/catalog';
 import { ERA_TECHNOLOGIES } from '../content/research-eras';
 import { openResearchEra } from '../modules/research-gates';
 import { getPaidFrontierReports } from '../modules/frontier-evaluation';
+import { isActComplete } from '../modules/industry-acts';
+import { hasResearch } from '../modules/research';
 import type { CommandPayload, EvaluationReport, GameState, TrainingRun } from '../contracts/types';
 import { evaluationSuite } from '../modules/lab-evaluation';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
@@ -58,6 +60,23 @@ export function getEraJourney(game: GameState): CompanyJourneyStep[] {
       complete: getPaidFrontierReports(game, owner).length > 0, target: { kind: 'frontier-evaluation' } },
     { id: 'frontier-era', title: 'Open General intelligence', detail: 'Meet the report and fabric requirements, then finish the Frontier milestone.',
       complete: open, target: open ? { kind: 'research-era', era: 3 } : { kind: 'research-method', researchId: 'frontier2' } },
+  ];
+}
+
+export function getIndustryJourney(game: GameState): CompanyJourneyStep[] {
+  if (!isActComplete(game, 'II')) return [];
+  const owner = game.playerCompanyId, industry = game.slices.industry.companies[owner];
+  const campus = Object.values(game.slices.compute.facilities).find(site =>
+    site.companyId === owner && site.siteClass === 'campus' && site.status === 'active');
+  return [
+    { id: 'industrial-foundations', title: 'Research Industrial operations', detail: 'Unlock the Energy and Hardware reliability workspaces.',
+      complete: hasResearch(game, owner, 'IND1'), target: { kind: 'research-method', researchId: 'IND1' } },
+    { id: 'regional-plan', title: 'Review electricity costs', detail: 'Compare the next spot rate with fixed contracts and their regional basis.',
+      complete: !!industry?.energyBills.length, target: { kind: 'panel', panel: 'energy' } },
+    { id: 'commission-campus', title: 'Commission a campus site', detail: 'Research Campus construction, choose a region and finish the construction stages.',
+      complete: !!campus, target: campus ? { kind: 'industry-site', siteId: campus.id } : { kind: 'panel', panel: 'sites' } },
+    { id: 'campus-operations', title: 'Run two industrial model slots', detail: 'Operate an active campus with two above-parity industry slots for four weeks. ' + (industry?.slotStreak ?? 0) + ' of 4 consecutive weeks.',
+      complete: isActComplete(game, 'III'), target: { kind: 'panel', panel: 'fleet' } },
   ];
 }
 

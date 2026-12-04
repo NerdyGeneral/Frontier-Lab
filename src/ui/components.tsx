@@ -153,14 +153,39 @@ export function commandLabel(payload: CommandPayload): string {
     case 'abandon_studio_experiment': return 'Abandon research bet';
     case 'merge_models': return 'Merge model versions';
     case 'edit_model': return 'Edit model quirk';
+    case 'build_fab': return 'Reserve fabrication plant';
+    case 'set_fab_paused': return payload.paused ? 'Pause fab construction' : 'Resume fab construction';
+    case 'order_fab_batch': return 'Order in-house chip batch';
+    case 'cancel_fab_batch': return 'Cancel fab batch';
+    case 'sign_energy_contract': return 'Sign fixed electricity contract';
+    case 'start_overhaul': return 'Start overhaul';
+    case 'set_overhaul_threshold': return 'Set preventive maintenance threshold';
+    case 'accept_cloud_tender': return 'Accept cloud capacity tender';
+    case 'set_cloud_spot_offer': return payload.usePlanner ? 'Hand spot pricing back to planner' : 'Set cloud spot offer';
+    case 'start_robot_program': return 'Start supervised robot program';
+    case 'cancel_robot_program': return 'End supervised robot program';
+    case 'license_chip_design': return 'License chip design';
+    case 'start_sandbox_run': return 'Run model sandbox';
+    case 'set_sandbox_run_paused': return payload.paused ? 'Pause sandbox run' : 'Resume sandbox run';
+    case 'export_sandbox_dataset': return 'Export sandbox dataset';
   }
 }
 
 /** This only groups pending UI actions; admission remains in the engine. */
 function actionKey(payload: CommandPayload): string {
   switch (payload.kind) {
-    case 'assign_model_slot': case 'clear_model_slot': case 'set_slot_paused': case 'configure_model_slot': return payload.kind + ':' + payload.slotId;
-    case 'set_slot_automation': return [payload.kind, payload.slotId, payload.automationId].join(':');
+    case 'assign_model_slot': case 'clear_model_slot': case 'set_slot_paused': case 'configure_model_slot': return [payload.kind, payload.slotId, payload.scopeId].filter(Boolean).join(':');
+    case 'set_slot_automation': return [payload.kind, payload.slotId, payload.scopeId, payload.automationId].filter(Boolean).join(':');
+    case 'build_fab': return [payload.kind, payload.siteId, payload.type, payload.name].join(':');
+    case 'set_fab_paused': case 'start_robot_program': return [payload.kind, payload.fabId].join(':');
+    case 'order_fab_batch': return [payload.kind, payload.fabId, payload.designId, payload.location].join(':');
+    case 'cancel_fab_batch': return [payload.kind, payload.batchId].join(':');
+    case 'start_overhaul': return [payload.kind, payload.assetKey].join(':');
+    case 'accept_cloud_tender': return [payload.kind, payload.tenderId].join(':');
+    case 'cancel_robot_program': return [payload.kind, payload.programId].join(':');
+    case 'license_chip_design': return [payload.kind, payload.designId, payload.rivalId].join(':');
+    case 'start_sandbox_run': return [payload.kind, payload.modelId, payload.environmentId, payload.reviewLevel].join(':');
+    case 'set_sandbox_run_paused': case 'export_sandbox_dataset': return [payload.kind, payload.runId].join(':');
     case 'respond_to_incident': return payload.kind + ':' + payload.incidentId;
     case 'package_operational_logs': return payload.kind + ':' + payload.source;
     case 'raise_equity_round': return payload.kind + ':' + payload.roundId;

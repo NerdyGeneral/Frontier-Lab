@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Circle } from 'lucide-react';
 import type { GameState } from '../contracts/types';
-import { getCompanyJourney, getEraJourney } from '../core/studio-journey';
+import { getCompanyJourney, getEraJourney, getIndustryJourney } from '../core/studio-journey';
 import type { StudioIntent } from '../core/studio-tasks';
 
 export function CompanyGuide({ game, visible, fleetOpen, disabled, onOpen }: {
@@ -13,20 +13,23 @@ export function CompanyGuide({ game, visible, fleetOpen, disabled, onOpen }: {
   disabled: boolean;
   onOpen: (intent: StudioIntent) => void;
 }) {
-  const [chapter, setChapter] = useState<'company' | 'eras'>('company');
+  const [chapter, setChapter] = useState<'company' | 'eras' | 'industry'>('company');
   const [fleetVisited, setFleetVisited] = useState(fleetOpen);
   if (fleetOpen && !fleetVisited) setFleetVisited(true);
   if (!visible) return null;
   const eraSteps = getEraJourney(game);
-  const eraChapter = eraSteps.length > 0 && chapter === 'eras';
-  const steps = eraChapter ? eraSteps : getCompanyJourney(game, fleetVisited || fleetOpen);
+  const industrySteps = getIndustryJourney(game);
+  const current = chapter === 'eras' && eraSteps.length ? 'eras' : chapter === 'industry' && industrySteps.length ? 'industry' : 'company';
+  const steps = current === 'industry' ? industrySteps : current === 'eras' ? eraSteps : getCompanyJourney(game, fleetVisited || fleetOpen);
+  const title = { company: 'The Company', eras: 'Research eras', industry: 'Act III · Industry' }[current];
   if (steps.length === 0) return null;
   const complete = steps.filter(step => step.complete).length;
-  return <section className="studio-weekly-work company-guide" aria-label={eraChapter ? 'Research eras' : 'The Company'}>
-    <header><h2>{eraChapter ? 'Research eras' : 'The Company'}</h2><span>{complete} of {steps.length} steps complete</span></header>
-    {eraSteps.length > 0 && <div className="company-chapter-switch" role="group" aria-label="Guided chapters">
-      <button type="button" aria-pressed={!eraChapter} onClick={() => setChapter('company')}>Company operations</button>
-      <button type="button" aria-pressed={eraChapter} onClick={() => setChapter('eras')}>Research eras</button>
+  return <section className="studio-weekly-work company-guide" aria-label={title}>
+    <header><h2>{title}</h2><span>{complete} of {steps.length} steps complete</span></header>
+    {(eraSteps.length > 0 || industrySteps.length > 0) && <div className="company-chapter-switch" role="group" aria-label="Guided chapters">
+      <button type="button" aria-pressed={current === 'company'} onClick={() => setChapter('company')}>Company operations</button>
+      {eraSteps.length > 0 && <button type="button" aria-pressed={current === 'eras'} onClick={() => setChapter('eras')}>Research eras</button>}
+      {industrySteps.length > 0 && <button type="button" aria-pressed={current === 'industry'} onClick={() => setChapter('industry')}>Act III · Industry</button>}
     </div>}
     <ol>
       {steps.map(step => <li key={step.id}>

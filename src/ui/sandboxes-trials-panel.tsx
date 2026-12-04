@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { LockKeyhole } from 'lucide-react';
 import { CONTENT } from '../content/catalog';
 import { ERA_TECHNOLOGIES, RESEARCH_ERAS } from '../content/research-eras';
 import { TECHNOLOGY_TRIAL_METHODS } from '../content/technology-trials';
@@ -16,9 +15,10 @@ import { WORK_POINT_LABELS, formatWorkPoints } from '../modules/workforce-points
 import { ActionControl, Section } from './components';
 import type { PanelProps } from './panels';
 import { designSkillName, researchPercent } from './research-era-view';
-import { useStudioTaskMode, useStudioTechnologyTrialSelection } from './studio-interaction-context';
+import { useStudioIndustrySelection, useStudioTaskMode, useStudioTechnologyTrialSelection } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
-import { WorkspacePager } from './workspace-views';
+import { SandboxesPanel } from './sandboxes-panel';
+import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 
 const METHODS = Object.values(TECHNOLOGY_TRIAL_METHODS);
 const GROUPS = ['Needs proof', 'Proof held', 'Researched'] as const;
@@ -68,7 +68,36 @@ function TrialRecords({ records, selected, onSelect, game, canAct, onQueue }: Pi
   </div>;
 }
 
-export function SandboxesTrialsPanel({ game, canAct, onQueue }: PanelProps) {
+const VIEWS = [{ id: 'trials', label: 'Trials' }, { id: 'sandboxes', label: 'Sandboxes' }] as const;
+
+export function SandboxesTrialsPanel(props: PanelProps) {
+  const id = useId(), industry = useStudioIndustrySelection(), trial = useStudioTechnologyTrialSelection();
+  const task = useStudioTaskMode();
+  const [view, setView] = useState<(typeof VIEWS)[number]['id']>(task === 'sandbox-run' ? 'sandboxes' : 'trials');
+  const [seen, setSeen] = useState<number | null>(null);
+  const [visited, setVisited] = useState(task === 'sandbox-run');
+  const [lastTask, setLastTask] = useState(task);
+  if (task !== lastTask) {
+    setLastTask(task);
+    if (task === 'sandbox-run') { setView('sandboxes'); setVisited(true); }
+    if (task === 'technology-trial') setView('trials');
+  }
+  const incomingSandbox = industry?.kind === 'industry-sandbox' && (!trial || industry.intentId > trial.intentId) ? industry : null;
+  const incoming = incomingSandbox ?? trial;
+  if (incoming && incoming.intentId !== seen) {
+    setSeen(incoming.intentId); setView(incomingSandbox ? 'sandboxes' : 'trials');
+    if (incomingSandbox) setVisited(true);
+  }
+  return <Section id="sandboxes-trials" title="Sandboxes & trials" className="expansion-era-panel">
+    <WorkspaceTabs id={id} label="Sandbox and technology test views" value={view} onChange={next => { setView(next); if (next === 'sandboxes') setVisited(true); }} items={VIEWS} />
+    <div id={id + '-panel-trials'} role="tabpanel" aria-labelledby={id + '-tab-trials'} hidden={view !== 'trials'}><TechnologyTrialsWorkspace {...props} /></div>
+    <div id={id + '-panel-sandboxes'} role="tabpanel" aria-labelledby={id + '-tab-sandboxes'} hidden={view !== 'sandboxes'}>
+      {visited && <SandboxesPanel {...props} />}
+    </div>
+  </Section>;
+}
+
+function TechnologyTrialsWorkspace({ game, canAct, onQueue }: PanelProps) {
   const id = useId(), intent = useStudioTechnologyTrialSelection(), task = useStudioTaskMode();
   const [consumed, setConsumed] = useState<number | null>(null);
   const [researchId, setResearchId] = useState<string | null>(null);
@@ -122,8 +151,7 @@ export function SandboxesTrialsPanel({ game, canAct, onQueue }: PanelProps) {
     const missing = technology.requires.find(id => !game.slices.research.completedByCompany[owner]?.includes(id));
     return missing ? 'Finish ' + (CONTENT.research.find(row => row.id === missing)?.name ?? missing) + ' to fund this trial.' : null;
   }
-  return <Section id="sandboxes-trials" title="Sandboxes & trials" className="expansion-era-panel">
-    <SystemWorkspace id={id} label="Technology trials" listLabel="Experimental technologies" groups={groups} selectedId={technology?.id ?? null} onSelect={choose}
+  return <SystemWorkspace id={id} label="Technology trials" listLabel="Experimental technologies" groups={groups} selectedId={technology?.id ?? null} onSelect={choose}
       empty={<p>No experimental technologies match these filters and your completed prerequisites.</p>}
       placeholder={<p role="status">{unavailable ?? 'Complete the prerequisites for an experimental technology to plan a trial.'}</p>}
       status={{ label: 'Trial status', items: [
@@ -164,9 +192,7 @@ export function SandboxesTrialsPanel({ game, canAct, onQueue }: PanelProps) {
           {quote && <p className="small-note">{formatMoney(quote.feeCents)} · {formatWorkPoints(quote.requiredStaff)} {quote.role && WORK_POINT_LABELS[quote.role]} points · {formatUnits(quote.requiredWork)} research CUw · {formatUnits(quote.memoryMU)} MU · ±{researchPercent(quote.uncertaintyBps)}</p>}
           <ActionControl game={game} payload={payload} label="Run a trial" taskAction="technology-trial" canAct={canAct} onQueue={onQueue} emptyReason={model ? 'All trial methods were used on this exact version.' : 'A paid test is required for the selected skill.'} />
         </> : null,
-      } : null} />
-    <section className="era-sandbox-lock" aria-label="Sandboxes"><LockKeyhole size={16} aria-hidden="true" /> <strong>Agent and robot sandboxes arrive in 1.3</strong></section>
-  </Section>;
+      } : null} />;
 }
 
 function trackName(id: TechnologyDefinition['track']) {

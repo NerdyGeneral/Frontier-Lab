@@ -9,6 +9,7 @@ import type { BatchJob, BatchOrderId, BatchView } from '../contracts/wave14-batc
 import { BATCH_ORDER_BY_ID, BATCH_RULES } from '../content/wave14-batch';
 import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/math';
+import { modelExecutionHints } from '../modules/model-runtime';
 import { batchMeter, batchPlacementAtWeek, batchTariffEstimateCents, getBatchView } from '../modules/batch-inference';
 import { ActionControl, Metric, Metrics } from './components';
 import { BatchJobPlanning, BatchPlanningPanel, BatchPoolSelect, batchPoolName } from './batch-planning-panel';
@@ -45,7 +46,7 @@ function BatchOrderForm({ productId, batchView, planningVisible, ...props }: Pan
     <label className="line-control wide-select" htmlFor={productId + '-batch-cap'}>Work limit / week<select id={productId + '-batch-cap'} value={weeklyCap} disabled={!canAct} onChange={event => setWeeklyCap(Number(event.target.value))}>
       {BATCH_RULES.weeklyWorkCapsCUw.map(cap => <option key={cap} value={cap}>{formatUnits(cap)} model CUw</option>)}
     </select></label>
-    <BatchPoolSelect game={game} meter={meter} id={productId + '-batch-pool'} value={poolId} onChange={setPoolId} disabled={!canAct} />
+    <BatchPoolSelect game={game} meter={meter} modelFit={model && modelExecutionHints(model).modelFit} id={productId + '-batch-pool'} value={poolId} onChange={setPoolId} disabled={!canAct} />
     <Metrics>
       <Metric label="Requests / delivery window">{count(order.requests)} / {order.windowWeeks} weeks</Metric>
       <Metric label="Payment for the full order">{formatMoney(offer.quotedCents)}</Metric>

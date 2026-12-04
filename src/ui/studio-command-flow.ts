@@ -23,6 +23,32 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
     }
     case 'start_technology_trial':
       return 'This uses the selected trial method’s one attempt on this exact version.';
+    case 'start_chip_design':
+      return payload.spec.precision || payload.spec.experts ? 'Funding fixes the chip’s native precision, routing and compatible workloads for this design.' : undefined;
+    case 'start_facility':
+      return payload.siteClass === 'campus' ? 'This reserves a campus and fixes the region and its construction stages.' : undefined;
+    case 'sign_energy_contract':
+      return 'This commits your company to the reviewed electricity rate for the full term.';
+    case 'start_overhaul':
+      return 'This takes the selected asset offline for a week and restores it to full condition.';
+    case 'build_fab':
+      return 'This funds the fabrication line and reserves its space at the selected site.';
+    case 'order_fab_batch':
+      return 'This pays for the batch inputs and fixes its yield and delivery destination.';
+    case 'cancel_fab_batch':
+      return 'Cancelling frees the fabrication queue and gives up the paid materials and work.';
+    case 'accept_cloud_tender':
+      return 'This commits owned serving capacity to an outside customer and carries penalties for missed delivery.';
+    case 'start_robot_program':
+      return 'This pays for the full robot program term. The boost requires the selected model to stay in the fab’s automation slot.';
+    case 'cancel_robot_program':
+      return 'This ends the robot program and its throughput boost. The paid fee is already committed.';
+    case 'license_chip_design':
+      return 'The rival can order foundry racks using this design during the licence term.';
+    case 'start_sandbox_run':
+      return 'This uses the exact model’s one attempt at the selected environment and human review level.';
+    case 'export_sandbox_dataset':
+      return 'This pays for a training dataset from the selected qualified run. Each run supplies one export.';
     case 'file_patent':
       return 'This pays the filing fee and starts the patent’s 156-week term.';
     case 'license_patent_to_rival':

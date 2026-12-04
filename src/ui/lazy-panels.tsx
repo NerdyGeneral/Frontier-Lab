@@ -95,6 +95,11 @@ export function LazyPanelLoadError({ section, onRetry }: { section?: string; onR
 
 // Classic and Studio panels rendered by FrontierLab.
 export const BusinessPanel = lazyPanel<PanelProps>('business', () => import('./finance-workspace').then(m => m.CompanyFinanceWorkspace));
+export const EnergyPanel = lazyPanel<PanelProps>('energy', () => import('./energy-panel').then(m => m.EnergyPanel));
+export const ReliabilityPanel = lazyPanel<PanelProps>('reliability', () => import('./reliability-panel').then(m => m.ReliabilityPanel));
+export const SitesPanel = lazyPanel<PanelProps>('sites', () => import('./sites-panel').then(m => m.SitesPanel));
+export const FabsPanel = lazyPanel<PanelProps>('fabs', () => import('./fabs-panel').then(m => m.FabsPanel));
+export const CloudSalesPanel = lazyPanel<PanelProps>('cloud-sales', () => import('./cloud-sales-panel').then(m => m.CloudSalesPanel));
 export const FleetPanel = lazyPanel<PanelProps>('fleet', () => import('./fleet-panel').then(m => m.FleetPanel));
 export const SandboxesTrialsPanel = lazyPanel<PanelProps>('sandboxes-trials', () => import('./sandboxes-trials-panel').then(m => m.SandboxesTrialsPanel));
 export const PatentsPanel = lazyPanel<PanelProps>('patents-licensing', () => import('./patents-panel').then(m => m.PatentsPanel));
@@ -156,6 +161,8 @@ export function preloadAllPanels(): Promise<void> {
 }
 
 const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree', readonly (() => Promise<unknown>)[]>> = {
+  energy: [EnergyPanel.preload], reliability: [ReliabilityPanel.preload], sites: [SitesPanel.preload],
+  fabs: [FabsPanel.preload], 'cloud-sales': [CloudSalesPanel.preload],
   'sandboxes-trials': [SandboxesTrialsPanel.preload], 'patents-licensing': [PatentsPanel.preload],
   business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [ComputePanel.preload], fleet: [FleetPanel.preload], 'public-trust': [PublicTrustPanel.preload],
   data: [DataPanel.preload], 'development-plans': [DevelopmentPlansPanel.preload, DevelopmentPlanList.preload], 'lab-projects': [LabPanel.preload], models: [ModelsPanel.preload], research: [ResearchPanel.preload],

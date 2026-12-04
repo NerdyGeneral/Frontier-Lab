@@ -3,12 +3,13 @@
 import { formatWorkPoints } from '../modules/workforce-points';
 import { memo, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowUpRight, Building2, Cpu, Gauge, Layers3, Leaf, MapPin, Server, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, Building2, Cpu, Factory, Gauge, Layers3, Leaf, MapPin, Server, TriangleAlert } from 'lucide-react';
 import type { CommandPayload, GameState } from '../contracts/types';
 import type { FacilityProfile, FacilitySpecialization, FacilitySpecializationPoolView, FacilitySpecializationSiteView } from '../contracts/wave28-facilities';
 import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/index';
 import { getFacilitySpecializationView } from '../modules/facility-specialization';
+import { getIndustryReliabilityView } from '../modules/industry-reliability';
 import { getWorkforce } from '../modules/workforce';
 import { ActionControl } from './components';
 import { ChipSuccessorWorkbench } from './chips-panel';
@@ -93,6 +94,22 @@ function ProfileProject({ project, game, canAct, onQueue }: Pick<StudioCampusPro
   </section>;
 }
 
+function CampusIndustryAssets({ game, siteId }: { game: GameState; siteId: string }) {
+  const fabs = Object.values(game.slices.industry.fabs).filter(fab => fab.companyId === game.playerCompanyId && fab.siteId === siteId);
+  const reliability = getIndustryReliabilityView(game);
+  const racks = reliability.active ? reliability.assets.filter(asset =>
+    asset.kind === 'rack' && game.slices.compute.racks[asset.id]?.location === siteId) : [];
+  if (!fabs.length && !racks.length) return null;
+  return <div className="campus-industry-assets">
+    {!!fabs.length && <div className="campus-industry-fabs" aria-label="On-site fabrication plants">{fabs.map(fab => <a href={'#fabs/' + encodeURIComponent(fab.id)} key={fab.id}>
+      <Factory size={25} aria-hidden="true" /><span><strong>{fab.name}</strong><small>{fab.status === 'active' ? 'Operating' : fab.paused ? 'Construction paused' : 'Under construction'}</small></span><ArrowUpRight size={14} aria-hidden="true" />
+    </a>)}</div>}
+    {!!racks.length && <ul className="campus-industry-racks" aria-label="Rack condition">{racks.map(rack => <li key={rack.assetKey} data-condition={rack.band.label.toLowerCase()}>
+      <a href={'#reliability/rack/' + encodeURIComponent(rack.id)}><Server size={18} aria-hidden="true" /><strong>{rack.name}</strong><span>{rack.band.label} · {percent(rack.conditionBps)}</span></a>
+    </li>)}</ul>}
+  </div>;
+}
+
 function SiteOperatingFacts({ site, ...props }: StudioCampusProps & { site: FacilitySpecializationSiteView }) {
   const workforce = getWorkforce(props.game, props.game.playerCompanyId);
   const allocation = props.game.slices.compute.fleets[props.game.playerCompanyId].allocation;
@@ -107,6 +124,7 @@ function SiteOperatingFacts({ site, ...props }: StudioCampusProps & { site: Faci
       <Fact label="Company development limit">{formatUnits(allocation.development)} CUw / week</Fact>
       <Fact label="Company research limit">{formatUnits(allocation.research)} CUw / week</Fact>
     </dl>
+    <CampusIndustryAssets game={props.game} siteId={site.id} />
     <p className="campus-copy">Running the site and building upgrades draw from the same team. Work also competes with customer contracts and needs enough memory. Profile bonuses leave salaries, fixed site upkeep, and cloud rent unchanged.</p>
     <div className="campus-links"><CampusLink panel="people" onOpenPanel={props.onOpenPanel}>View team output</CampusLink><CampusLink panel="compute" onOpenPanel={props.onOpenPanel}>Allocate compute</CampusLink><CampusLink panel="infrastructure" onOpenPanel={props.onOpenPanel}>Racks, power & cooling</CampusLink><CampusLink panel="compute-costs" onOpenPanel={props.onOpenPanel}>Actual compute costs</CampusLink></div>
   </div></section>;

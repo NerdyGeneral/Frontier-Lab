@@ -5,13 +5,16 @@ import { ProductControlSection, useProductControlSections } from './product-cont
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useMemo, useState } from 'react';
 import { CONTENT } from '../content/catalog';
-import { RESOURCE_SCALE as U } from '../contracts/types';
+import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
+import { RESOURCE_SCALE as U, type WorkRequest } from '../contracts/types';
 import type { BatchJob, BatchMeter } from '../contracts/wave14-batch';
 import type { BatchPlacementForecastOptions, BatchPlacementScenario } from '../contracts/wave16-planning';
 import { formatMoney, formatUnits } from '../core/math';
 import { batchInvoiceAmount, batchPlacementAtWeek } from '../modules/batch-inference';
 import { getBatchPlacementForecast } from '../modules/batch-planning';
-import { getComputePools, poolSupportsWorkload } from '../modules/compute-pools';
+import { chipFitDetails, getComputePools, poolSupportsWorkload } from '../modules/compute-pools';
+import { modelExecutionHints } from '../modules/model-runtime';
+import { chipFitExplanation } from './chip-fit-matrix';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole } from './components';
 import type { PanelProps } from './panels';
 
@@ -27,26 +30,29 @@ export function batchPoolName(game: PanelProps['game'], poolId: string): string 
 }
 
 /** This selector describes admission readiness; the allocator still decides actual free resources. */
-export function BatchPoolSelect({ game, meter, id, value, onChange, disabled = false }: Pick<PanelProps, 'game'> & {
+export function BatchPoolSelect({ game, meter, modelFit, id, value, onChange, disabled = false }: Pick<PanelProps, 'game'> & {
   meter: Pick<BatchMeter, 'memoryMU' | 'executionHints'> | null;
+  modelFit?: WorkRequest['modelFit'];
   id: string;
   value: string;
   onChange: (poolId: string) => void;
   disabled?: boolean;
 }) {
   const choices = getComputePools(game).map(pool => {
+    const fit = chipFitDetails(pool, { modelFit });
     const reason = !meter ? 'Choose a model first.'
-      : !poolSupportsWorkload(pool, { category: 'serving', ...meter.executionHints }) ? 'This hardware does not support the selected model.'
+      : fit.fitBps < CHIP_FIT_RULES.minimumFitBps ? 'This model does not fit ' + pool.name + '. ' + chipFitExplanation(fit) + '.'
+      : !poolSupportsWorkload(pool, { category: 'serving', ...meter.executionHints, modelFit }) ? 'This hardware does not support the selected model.'
         : pool.memoryMU < meter.memoryMU ? `Needs ${formatUnits(meter.memoryMU)} MU; this pool has ${formatUnits(pool.memoryMU)} MU.`
           : pool.capacityCU <= 0 ? pool.bottleneck || 'No usable capacity in this pool.' : null;
-    return { pool, reason };
+    return { pool, reason, fit };
   });
   const chosen = choices.find(choice => choice.pool.id === value);
   return <>
     <label className="line-control wide-select" htmlFor={id}>GPU pool<select id={id} value={value} onChange={event => onChange(event.target.value)} disabled={disabled || !meter}>
       <option value="auto">Automatic · most available compute</option>
       {value !== 'auto' && !chosen && <option value={value} disabled>{batchPoolName(game, value)} · unavailable</option>}
-      {choices.map(({ pool, reason }) => <option key={pool.id} value={pool.id} disabled={!!reason}>{pool.name}{reason ? ' · unavailable' : ` · ${formatUnits(pool.capacityCU)} CU / ${formatUnits(pool.memoryMU)} MU`}</option>)}
+      {choices.map(({ pool, reason, fit }) => <option key={pool.id} value={pool.id} disabled={!!reason}>{pool.name}{reason ? ' · unavailable' : ` · ${formatUnits(pool.capacityCU)} CU / ${formatUnits(pool.memoryMU)} MU${pool.chipPrecision ? ' · ' + fit.fitBps / 100 + '% fit' : ''}`}</option>)}
     </select></label>
     {value !== 'auto' && chosen?.reason && <p className="bottleneck">{chosen.reason}</p>}
     <p className="small-note">Each batch uses one connected GPU pool. Automatic placement picks the pool that can do the most work that week. Choosing a specific pool makes the job wait for space there.</p>
@@ -148,7 +154,7 @@ export function BatchPlanningPanel({ options, poolId, onPoolChange, visible = tr
         {!job && <p className="small-note">Choose a pool here, then use “Accept batch order” above when ready.</p>}
       </>}
       {job && <>
-        {!forecast.available && <BatchPoolSelect game={game} meter={job.meter} id={id + '-fallback-pool'} value={poolId} onChange={onPoolChange} disabled={!canAct} />}
+        {!forecast.available && <BatchPoolSelect game={game} meter={job.meter} modelFit={game.slices.models.versions[job.model.modelId] && modelExecutionHints(game.slices.models.versions[job.model.modelId]).modelFit} id={id + '-fallback-pool'} value={poolId} onChange={onPoolChange} disabled={!canAct} />}
         <ActionControl game={game} payload={{ kind: 'set_batch_job_placement', jobId: job.id, poolId }} label="Change batch GPU pool" canAct={canAct} onQueue={onQueue} extraDisabled={poolId === batchPlacementAtWeek(job)} />
       </>}
       {forecast.capacityPlanValid && !changedInputs && (cloudCU !== fleet.cloudCU || servingCU !== fleet.allocation.serving) && <ActionControl game={game}

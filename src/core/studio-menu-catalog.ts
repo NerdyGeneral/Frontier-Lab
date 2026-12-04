@@ -39,7 +39,12 @@ const PANEL_COPY = {
   'lab-projects': { label: 'Develop a model', description: 'Keep an objective, design an AI system, and choose manual or delegated development.', keywords: 'custom designer training bench foundation adaptation parameters sparsity budget recipes checkpoints replay curriculum retention experts stateful adaptive verification systems' },
   models: { label: 'Models & evaluations', description: 'Compare saved versions, test their skills, and inspect reports and training history.', keywords: 'test station benchmark advanced reasoning long context multimodal held out report checkpoints behavior policy holdout' },
   fleet: { description: 'See where each model works, what it earns or saves, and the work and oversight it needs.', keywords: 'slots assignments deployed models running cost risk oversight automation logs replace rollback retire specialist' },
-  'sandboxes-trials': { description: 'Run paid technology trials on exact model versions and review the evidence.', keywords: 'trial pilot controlled replication experiment experimental proof sandbox' },
+  energy: { description: 'Compare spot electricity and fixed energy contracts, and review your bills.', keywords: 'electricity power spot contract tariff grid' },
+  reliability: { description: 'Inspect wear and online capacity, schedule maintenance, or set an overhaul threshold.', keywords: 'condition wear overhaul maintenance derate uptime' },
+  sites: { description: 'Compare regions and manage owned sites and campus construction.', keywords: 'region campus location map data center' },
+  fabs: { description: 'Build fabrication lines, quote rack batches, and supervise robot programs.', keywords: 'fabrication foundry yield robot automation batch' },
+  'cloud-sales': { description: 'Commit spare owned compute to cloud tenders or offer it on the spot market.', keywords: 'tenant resale tender spot sell capacity' },
+  'sandboxes-trials': { description: 'Run paid technology trials on exact model versions and review the evidence.', keywords: 'trial pilot controlled replication experiment experimental proof sandbox qualification simulation factory twin evidence' },
   'patents-licensing': { description: 'File discoveries and review licence offers, receipts and research agreements.', keywords: 'patent licence license royalty intellectual property rival' },
   consortiums: { description: 'Shared research projects arrive in 1.4.', keywords: 'consortium shared research collaborators partners arrives 1.4' },
   'public-trust': { description: 'Review public trust, incidents, and available responses.', keywords: 'trust reputation incidents safety complaints harmful confident errors refusals outage investigate compensate monitoring' },
@@ -70,6 +75,12 @@ const PANEL_COPY = {
 } satisfies Record<StudioPanelId, MenuCopy>;
 
 const TASK_COPY = {
+  'energy-decision': 'Compare electricity rates and choose a 13-, 26-, or 52-week term.',
+  'reliability-decision': 'Choose an asset for overhaul or set a standing maintenance threshold.',
+  'site-decision': 'Choose a region and review a site or campus build.',
+  'fab-decision': 'Choose an active site for a new fab or quote a batch on an existing line.',
+  'cloud-sale': 'Review an owned pool for a tender or a standing spot offer.',
+  'sandbox-run': 'Choose an exact tested model, environment and human review level.',
   'technology-trial': 'Choose a technology, an evaluated model and a paid trial method.',
   'file-patent': 'Choose a completed technology and review its filing fee and term.',
   'license-patent': 'Compare rival interest, weekly royalties and terms before licensing your patent.',
@@ -143,7 +154,12 @@ function taskAction(task: StudioTaskId, label?: string): StudioMenuAction {
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
  * task names remain search aliases without becoming another visible row. */
 const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
-  'panel:sandboxes-trials': [taskAction('technology-trial', 'Run a trial')],
+  'panel:sandboxes-trials': [taskAction('technology-trial', 'Run a trial'), taskAction('sandbox-run', 'Run a sandbox')],
+  'panel:energy': [taskAction('energy-decision')],
+  'panel:reliability': [taskAction('reliability-decision')],
+  'panel:sites': [taskAction('site-decision')],
+  'panel:fabs': [taskAction('fab-decision')],
+  'panel:cloud-sales': [taskAction('cloud-sale')],
   'panel:patents-licensing': [taskAction('file-patent', 'File a patent'), taskAction('license-patent', 'License a patent')],
   'panel:fleet': [taskAction('fill-slot')],
   'panel:public-trust': [taskAction('respond-incident')],

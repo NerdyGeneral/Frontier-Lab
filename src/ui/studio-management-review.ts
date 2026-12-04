@@ -4,10 +4,17 @@ import { DATA_CATALOG } from '../content/wave2-lab';
 import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { AGENT_TOOLS } from '../content/wave3-agents';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
-import { CHIP_RULES, chipSpecificationValues, chipPrototypeValues } from '../content/wave4-hardware';
+import { CHIP_RULES, chipNativeExperts, chipNativePrecision, chipSpecificationValues, chipPrototypeValues } from '../content/wave4-hardware';
+import { FAB_TYPES, ROBOT_RULES } from '../content/industry/fabs';
+import { SANDBOX_ENVIRONMENTS } from '../content/industry/sandbox-environments';
+import { cloudTemplate } from '../modules/industry-cloud';
+import { getFabOrderQuote } from '../modules/industry-fabs';
+import { getIndustryEnergyView } from '../modules/industry-energy';
+import { getIndustryReliabilityView } from '../modules/industry-reliability';
+import { previewSandboxRun, sandboxExportTerms } from '../modules/sandbox-runs';
 import { CHIP_FOUNDRIES, HARDWARE_BUYERS, chipProductionTerms } from '../content/silicon-market';
 import { FACILITY_RETROFITS } from '../content/wave8-retrofits';
-import { FACILITY_REGIONS, getRegionalConstructionStages, getRegionalSiteTerms } from '../content/facility-regions';
+import { FACILITY_REGIONS, getRegionalConstructionStages, getRegionalSiteTerms, siteClassDefinition } from '../content/facility-regions';
 import { PREPARED_RELEASE_RULES } from '../content/wave9-releases';
 import { RELEASE_REHEARSAL_RULES } from '../content/wave9-rehearsals';
 import { ASSURANCE_BUYERS, ASSURANCE_RULES } from '../content/wave13-assurance';
@@ -351,15 +358,17 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     }
     case 'install_rack': add('Installation effort', staffEffort(CONTENT.infrastructure.installationStaffWeeks, 'infrastructure')); break;
     case 'start_facility': {
-      const stages = getRegionalConstructionStages(CONTENT.infrastructure, payload.region);
+      const stages = getRegionalConstructionStages(CONTENT.infrastructure, payload.region, payload.siteClass);
+      const siteClass = siteClassDefinition(payload.siteClass);
+      if (payload.siteClass) field('siteClass', 'Site class', siteClass.name);
       if (payload.region) {
-        const { fixedCentsPerWeek, powerUnits, coolingUnits } = getRegionalSiteTerms(CONTENT.infrastructure, payload.region);
+        const { fixedCentsPerWeek, powerUnits, coolingUnits } = getRegionalSiteTerms(CONTENT.infrastructure, payload.region, payload.siteClass);
         field('region', 'Region', FACILITY_REGIONS[payload.region].name);
         add('Site overhead', formatMoney(fixedCentsPerWeek) + ' / week');
         add('Utility limits', units(powerUnits, 'power units') + ' · ' + units(coolingUnits, 'cooling units'));
       }
       add('Site construction', stages.map(stage => `${stage.name}: ${formatMoney(stage.costCents)}`).join(' · '));
-      add('Capacity when built', units(CONTENT.infrastructure.siteSlotsCU, 'CU of rack slots; hardware purchased separately'));
+      add('Capacity when built', units(CONTENT.infrastructure.siteSlotsCU * siteClass.slotsMultiplier, 'CU of rack slots; hardware purchased separately'));
       break;
     }
     case 'start_facility_retrofit': {
@@ -374,7 +383,89 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     }
     case 'start_chip_design': {
       field('spec', 'Chip specification', `${words(payload.spec.architecture)} · ${words(payload.spec.target)} · ${words(payload.spec.memory)} memory`);
+      if (payload.spec.precision || payload.spec.experts) {
+        add('Native precision', chipNativePrecision(payload.spec).toUpperCase());
+        add('Expert routing', chipNativeExperts(payload.spec) + ' experts');
+      }
       const terms = chipSpecificationValues(payload.spec); add('Design effort', `${units(terms.designWorkCUw, 'CUw')} · ${staffEffort(terms.designHardwareStaff, 'hardware')}`); break;
+    }
+    case 'sign_energy_contract': {
+      const offer = getIndustryEnergyView(game).offers.find(row => row.termWeeks === payload.termWeeks);
+      field('termWeeks', 'Fixed term', payload.termWeeks + ' weeks');
+      if (offer) { add('Fixed rate', percent(offer.rateBps)); add('Covered weeks', `Week ${offer.startWeek} through ${offer.endWeek - 1}`); }
+      break;
+    }
+    case 'start_overhaul': {
+      const asset = getIndustryReliabilityView(game).assets.find(row => row.assetKey === payload.assetKey);
+      field('assetKey', 'Hardware', asset?.name ?? payload.assetKey);
+      if (asset) { add('Current condition', percent(asset.conditionBps)); add('Review week', 'Offline in Week ' + (game.week + 2)); }
+      break;
+    }
+    case 'build_fab': {
+      const type = FAB_TYPES.find(row => row.id === payload.type);
+      field('name', 'Fabrication line', payload.name);
+      field('siteId', 'Build site', locationName(payload.siteId));
+      field('type', 'Fab type', type?.name ?? payload.type);
+      if (type) { add('Construction time', type.buildWeeks + ' weeks minimum'); add('Weekly upkeep', formatMoney(type.upkeepCentsPerWeek)); }
+      break;
+    }
+    case 'order_fab_batch': {
+      const fab = owned(game.slices.industry.fabs[payload.fabId]);
+      const design = owned(game.slices.compute.chipDesigns[payload.designId]);
+      const quote = getFabOrderQuote(game, payload);
+      field('fabId', 'Fabrication line', fab?.name ?? payload.fabId);
+      field('designId', 'Chip design', design?.name ?? payload.designId);
+      field('racks', 'Racks ordered', payload.racks.toString());
+      field('location', 'Delivery site', locationName(payload.location));
+      if (quote.terms) add('Frozen yield', percent(quote.terms.yieldBps));
+      if (quote.estimatedArrivalWeek !== null) add('Estimated delivery', 'Week ' + quote.estimatedArrivalWeek);
+      break;
+    }
+    case 'cancel_fab_batch': {
+      const batch = owned(game.slices.industry.fabBatches[payload.batchId]);
+      field('batchId', 'Fab batch', batch ? `${batch.racks} racks · ordered Week ${batch.orderedWeek}` : payload.batchId);
+      if (batch) add('Amount already paid', formatMoney(batch.paidCents));
+      break;
+    }
+    case 'accept_cloud_tender': {
+      const tender = game.slices.industry.cloud.tenders[payload.tenderId];
+      const template = tender ? cloudTemplate(tender.templateId) : undefined;
+      field('tenderId', 'Tender', template?.name ?? payload.tenderId);
+      field('poolId', 'Owned pool', getComputePools(game).find(pool => pool.id === payload.poolId)?.name ?? payload.poolId);
+      if (template) { add('Committed capacity', units(template.cu, 'CU')); add('Term', template.termWeeks + ' weeks'); }
+      break;
+    }
+    case 'start_robot_program': {
+      field('fabId', 'Fab', owned(game.slices.industry.fabs[payload.fabId])?.name ?? payload.fabId);
+      const run = owned(game.slices.models.sandboxRuns?.[payload.sandboxRunId]);
+      field('sandboxRunId', 'Factory qualification', run ? modelName(run.modelId) + ' · Week ' + (run.completedWeek ?? run.startedWeek) : payload.sandboxRunId);
+      field('termWeeks', 'Program term', payload.termWeeks + ' weeks');
+      add('Paid program cost', formatMoney(payload.termWeeks * ROBOT_RULES.feeCentsPerWeek));
+      break;
+    }
+    case 'cancel_robot_program': {
+      const program = owned(game.slices.industry.robotPrograms[payload.programId]);
+      field('programId', 'Program', program ? modelName(program.modelId) : payload.programId);
+      if (program) add('Term elapsed', program.weeksRun + ' / ' + program.termWeeks + ' weeks');
+      break;
+    }
+    case 'license_chip_design':
+      field('designId', 'Design', owned(game.slices.compute.chipDesigns[payload.designId])?.name ?? payload.designId);
+      field('rivalId', 'Licensee', game.slices.company.companies[payload.rivalId]?.name ?? payload.rivalId);
+      break;
+    case 'start_sandbox_run': {
+      const terms = previewSandboxRun(game, payload);
+      field('modelId', 'Exact model', modelName(payload.modelId));
+      field('environmentId', 'Sandbox', SANDBOX_ENVIRONMENTS.find(row => row.id === payload.environmentId)?.name ?? payload.environmentId);
+      field('reviewLevel', 'Human review', payload.reviewLevel + ' points');
+      add('Run effort', units(terms.requiredWorkCUw, 'development CUw') + ' · ' + staffEffort(terms.requiredMlStaff, 'ml'));
+      break;
+    }
+    case 'export_sandbox_dataset': {
+      const run = owned(game.slices.models.sandboxRuns?.[payload.runId]);
+      field('runId', 'Qualifying run', run ? modelName(run.modelId) + ' · Week ' + (run.completedWeek ?? run.startedWeek) : payload.runId);
+      if (run?.result?.qualified) { const terms = sandboxExportTerms(run); add('Exported data', terms.units.toLocaleString('en-US') + ' raw units · ' + percent(terms.qualityBps) + ' quality'); }
+      break;
     }
     case 'start_chip_successor':
       add('Successor design effort', `${units(GEN2_SILICON_RULES.designWorkCUw, 'CUw')} · ${staffEffort(GEN2_SILICON_RULES.designHardwareStaff, 'hardware')}`);

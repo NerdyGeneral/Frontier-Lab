@@ -15,6 +15,7 @@ import type { StudioScreen } from './studio-navigation';
  * simulation, stores form fields, or reads/writes browser persistence. */
 
 export const STUDIO_PANEL_TITLES = {
+  energy: 'Energy', reliability: 'Hardware reliability', sites: 'Sites & regions', fabs: 'Fabs', 'cloud-sales': 'Cloud & API sales',
   'sandboxes-trials': 'Sandboxes & trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
   'research-programs': 'Research programs', capacity: 'Capacity',
   'development-plans': 'Development plans', 'model-challenges': 'Research challenges', fleet: 'Fleet', 'public-trust': 'Public trust',
@@ -22,7 +23,7 @@ export const STUDIO_PANEL_TITLES = {
   compute: 'Compute rack', product: 'Basic Chat', 'release-desk': 'Release desk', research: 'Research catalog',
   'applied-research': 'Applied research', market: 'Market & rivals', 'developer-api': 'Developer API',
   'business-commitments': 'Business customers', 'customer-briefs': 'Customer briefs', agents: 'Agent workflows', business: 'Company finances',
-  infrastructure: 'Infrastructure', chips: 'Chips & networking', 'compute-costs': 'Compute costs',
+  infrastructure: 'Infrastructure', chips: 'Chips & fabs', 'compute-costs': 'Compute costs',
   'capacity-forecast': 'Capacity forecast', campaign: 'Chapters & ambitions', 'company-log': 'Company journal',
   save: 'Save & load', 'synthetic-data': 'Synthetic data', 'model-corpus-compare': 'Model & data comparison', campus: 'Campus',
 } as const;
@@ -35,6 +36,12 @@ export function isStudioPanelId(value: string): value is StudioPanelId {
 /** Each task has one existing retained form owner. Guided setup and inline
  * inspection use those same forms and drafts. */
 export const STUDIO_TASKS = {
+  'energy-decision': { owner: 'energy', title: 'Plan electricity costs', pauseOnEntry: true },
+  'reliability-decision': { owner: 'reliability', title: 'Maintain your hardware', pauseOnEntry: true },
+  'site-decision': { owner: 'sites', title: 'Build a site', pauseOnEntry: true },
+  'fab-decision': { owner: 'fabs', title: 'Manage fabrication', pauseOnEntry: true },
+  'cloud-sale': { owner: 'cloud-sales', title: 'Sell cloud capacity', pauseOnEntry: true },
+  'sandbox-run': { owner: 'sandboxes-trials', title: 'Run a sandbox', pauseOnEntry: true },
   'technology-trial': { owner: 'sandboxes-trials', title: 'Run a trial', pauseOnEntry: true },
   'file-patent': { owner: 'patents-licensing', title: 'File a patent', pauseOnEntry: true },
   'license-patent': { owner: 'patents-licensing', title: 'License a patent', pauseOnEntry: true },
@@ -86,9 +93,34 @@ export function getStudioTaskForPanel(panel: string): StudioTaskId | null {
   return null;
 }
 
+export type IndustryIntent =
+  | { kind: 'industry-asset'; assetKey: string }
+  | { kind: 'industry-site'; siteId: string }
+  | { kind: 'industry-fab'; fabId: string; batchId?: string }
+  | { kind: 'industry-cloud'; recordId: string }
+  | { kind: 'industry-sandbox'; runId?: string }
+  | { kind: 'industry-chip-view'; view: 'fabs' | 'licensing' };
+
+export function isIndustryIntent(intent: StudioIntent): intent is IndustryIntent {
+  return intent.kind === 'industry-asset' || intent.kind === 'industry-site' || intent.kind === 'industry-fab'
+    || intent.kind === 'industry-cloud' || intent.kind === 'industry-sandbox' || intent.kind === 'industry-chip-view';
+}
+
+export function industryIntentPanel(intent: IndustryIntent): StudioPanelId {
+  switch (intent.kind) {
+    case 'industry-asset': return 'reliability';
+    case 'industry-site': return 'sites';
+    case 'industry-fab': return 'fabs';
+    case 'industry-cloud': return 'cloud-sales';
+    case 'industry-sandbox': return 'sandboxes-trials';
+    case 'industry-chip-view': return 'chips';
+  }
+}
+
 /** Exact-entity intents are distinct from browsing a workbench. A consumer must
  * apply the resolved target explicitly; a route alone never means preselection. */
 export type StudioIntent =
+  | IndustryIntent
   | { kind: 'panel'; panel: StudioPanelId }
   | { kind: 'task'; task: StudioTaskId }
   | { kind: 'data'; packetId: string }
@@ -117,6 +149,7 @@ export type StudioIntent =
   | { kind: 'product-candidate'; productId: string; candidateId: string };
 
 export type StudioResolvedTarget =
+  | IndustryIntent
   | { kind: 'data' | 'training-data'; packetId: string }
   | { kind: 'model'; modelId: string }
   | { kind: 'report'; reportId: string; modelId: string; suiteId: EvaluationSuiteId }
@@ -149,6 +182,24 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
     const model = game.slices.models.versions[id];
     return model?.companyId === owner ? model : null;
   };
+  if (isIndustryIntent(intent)) {
+    const industry = game.slices.industry;
+    const found = (() => {
+      switch (intent.kind) {
+        case 'industry-asset': return intent.assetKey.startsWith('rack:') ? game.slices.compute.racks[intent.assetKey.slice(5)]?.companyId === owner
+          : intent.assetKey.startsWith('fab:') && industry.fabs[intent.assetKey.slice(4)]?.companyId === owner;
+        case 'industry-site': return game.slices.compute.facilities[intent.siteId]?.companyId === owner;
+        case 'industry-fab': return industry.fabs[intent.fabId]?.companyId === owner
+          && (!intent.batchId || industry.fabBatches[intent.batchId]?.fabId === intent.fabId);
+        case 'industry-cloud': return intent.recordId === 'spot' || Object.hasOwn(industry.cloud.tenders, intent.recordId)
+          || industry.cloudContracts[intent.recordId]?.companyId === owner;
+        case 'industry-sandbox': return !intent.runId || game.slices.models.sandboxRuns?.[intent.runId]?.companyId === owner;
+        case 'industry-chip-view': return true;
+      }
+    })();
+    return found ? { ok: true, panel: industryIntentPanel(intent), target: intent }
+      : { ok: false, reason: 'This industry record is unavailable in the current lab.' };
+  }
   switch (intent.kind) {
     case 'panel':
       return isStudioPanelId(intent.panel)
@@ -409,6 +460,7 @@ function reviewEditorSubmission(session: StudioTaskSession, input: {
 }
 
 function intentOwner(intent: StudioIntent): StudioPanelId | 'planner' {
+  if (isIndustryIntent(intent)) return industryIntentPanel(intent);
   switch (intent.kind) {
     case 'staffing': return 'people';
     case 'panel': return intent.panel;

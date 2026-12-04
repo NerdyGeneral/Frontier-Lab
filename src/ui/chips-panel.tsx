@@ -1,14 +1,15 @@
 'use client';
 
 import { formatWorkPoints } from '../modules/workforce-points';
-import { memo, useMemo, useState } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import type { ChipFoundry, ChipSpecification, ChipSuccessorImprovement, FastFabricProject } from '../contracts/wave4-hardware';
 import { CONTENT } from '../content/catalog';
 import { CHIP_FOUNDRIES, chipProductionTerms } from '../content/silicon-market';
 import { availableFoundrySlots } from '../modules/hardware-sales';
 import { HardwareSalesPanel } from './hardware-sales-panel';
-import { CHIP_RULES, chipPrototypeValues, chipSpecificationValues } from '../content/wave4-hardware';
+import { CHIP_PRECISION_OPTIONS, CHIP_EXPERT_OPTIONS } from '../content/industry/chip-fit';
+import { CHIP_RULES, chipNativeExperts, chipNativePrecision, chipPrototypeValues, chipSpecificationValues } from '../content/wave4-hardware';
 import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { getWorkforce } from '../modules/workforce';
 import { formatMoney, formatUnits } from '../core/index';
@@ -16,25 +17,65 @@ import { chipPaybackForecast, getChipView } from '../modules/chips';
 import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
 import type { PanelProps } from './panels';
 import { WorkspaceTabs } from './workspace-views';
+import { ChipFitMatrix } from './chip-fit-matrix';
+import { ChipLicensingPanel } from './chip-licensing-panel';
+import { FabsWorkspace } from './fabs-panel';
+import { ModelSlotCard } from './model-slot-card';
+import { useStudioIndustrySelection } from './studio-interaction-context';
 
 type ChipView = ReturnType<typeof getChipView>;
 type ChipControlProps = Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { idPrefix?: string };
 type DesignView = ChipView['designs'][number];
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
-const specificationName = (spec: ChipSpecification) => (spec.architecture === 'sparse' ? 'Sparse' : 'Dense') + ' · ' + (spec.target === 'inference' ? 'Inference' : 'Training') + ' · ' + (spec.memory === 'wide' ? 'Wide memory' : 'Balanced memory');
+const specificationName = (spec: ChipSpecification) => (spec.architecture === 'sparse' ? 'Sparse' : 'Dense')
+  + ' · ' + (spec.target === 'inference' ? 'Inference' : 'Training') + ' · ' + (spec.memory === 'wide' ? 'Wide memory' : 'Balanced memory')
+  + ' · ' + chipNativePrecision(spec).toUpperCase() + (chipNativeExperts(spec) ? ' · ' + chipNativeExperts(spec) + ' experts' : '');
+
+const researchName = (id: string | null | undefined) => id && (CONTENT.research.find(item => item.id === id)?.name ?? id);
+const precisionLabel = (value: 'fp8' | 'int4', unlocked: boolean) => value.toUpperCase() + (unlocked ? '' : ' · requires ' + researchName(CHIP_PRECISION_OPTIONS[value].requiredResearch));
 
 function DesignForm({ game, canAct, onQueue, chips }: ChipControlProps & { chips: ChipView }) {
   const [name, setName] = useState('FL-1');
   const [spec, setSpec] = useState<ChipSpecification>({ architecture: 'dense', target: 'inference', memory: 'balanced' });
   const values = chipSpecificationValues(spec);
+  function changeArchitecture(architecture: ChipSpecification['architecture']) {
+    setSpec(current => {
+      if (architecture === 'sparse') return { ...current, architecture };
+      const next = { ...current, architecture };
+      delete next.experts;
+      return next;
+    });
+  }
+  function changePrecision(precision: string) {
+    setSpec(current => {
+      const next = { ...current };
+      if (precision === 'fp8' || precision === 'int4') next.precision = precision;
+      else delete next.precision;
+      return next;
+    });
+  }
+  function changeExperts(experts: string) {
+    setSpec(current => {
+      const next = { ...current };
+      if (experts === '16' && current.architecture === 'sparse') next.experts = 16;
+      else delete next.experts;
+      return next;
+    });
+  }
   return <div className="chip-action-layout"><div>
     <label className="line-control wide-input" htmlFor="chip-name">Design name<input id="chip-name" value={name} maxLength={48} onChange={event => setName(event.target.value)} disabled={!canAct} /></label>
-    <label className="line-control wide-select" htmlFor="chip-architecture">Model architecture<select id="chip-architecture" value={spec.architecture} onChange={event => setSpec(current => ({ ...current, architecture: event.target.value as ChipSpecification['architecture'] }))} disabled={!canAct}><option value="dense">Dense</option><option value="sparse" disabled={!chips.canInstallFabric}>Sparse{chips.canInstallFabric ? '' : ' · research required'}</option></select></label>
+    <label className="line-control wide-select" htmlFor="chip-architecture">Model architecture<select id="chip-architecture" value={spec.architecture} onChange={event => changeArchitecture(event.target.value as ChipSpecification['architecture'])} disabled={!canAct}><option value="dense">Dense</option><option value="sparse" disabled={!chips.canInstallFabric}>Sparse{chips.canInstallFabric ? '' : ' · research required'}</option></select></label>
     <label className="line-control wide-select" htmlFor="chip-workload">Supported workload<select id="chip-workload" value={spec.target} onChange={event => setSpec(current => ({ ...current, target: event.target.value as ChipSpecification['target'] }))} disabled={!canAct}><option value="inference">Inference</option><option value="training">Training</option></select></label>
     <label className="line-control wide-select" htmlFor="chip-memory">Memory design<select id="chip-memory" value={spec.memory} onChange={event => setSpec(current => ({ ...current, memory: event.target.value as ChipSpecification['memory'] }))} disabled={!canAct}><option value="balanced">Balanced memory</option><option value="wide">Wide memory</option></select></label>
+    <label className="line-control wide-select" htmlFor="chip-precision">Native precision<select id="chip-precision" value={chipNativePrecision(spec)} onChange={event => changePrecision(event.target.value)} disabled={!canAct}>
+      <option value="bf16">BF16</option><option value="fp8" disabled={!chips.canDesignFP8}>{precisionLabel('fp8', chips.canDesignFP8)}</option><option value="int4" disabled={!chips.canDesignINT4}>{precisionLabel('int4', chips.canDesignINT4)}</option>
+    </select></label>
+    <label className="line-control wide-select" htmlFor="chip-experts">Expert routing<select id="chip-experts" value={chipNativeExperts(spec)} onChange={event => changeExperts(event.target.value)} disabled={!canAct || spec.architecture !== 'sparse'}>
+      {spec.architecture === 'dense' ? <option value={0}>0 experts · Dense architecture</option> : <><option value={8}>8 experts</option><option value={16} disabled={!chips.canDesignExperts16}>16 experts{!chips.canDesignExperts16 && ' · requires ' + researchName(CHIP_EXPERT_OPTIONS[16].requiredResearch)}</option></>}
+    </select></label>
   </div><aside className="chip-action-rail"><Metrics><Metric label="Memory per useful CU">{formatUnits(values.memoryMUPerCU)} MU</Metric><Metric label={spec.target === 'inference' ? 'Compatible inference efficiency' : 'Compatible training efficiency'}>{(spec.target === 'inference' ? values.servingBps : values.trainingBps) / 10000}×</Metric><Metric label="Power per useful CU">{values.powerPerCU}</Metric><Metric label="GPU use cost / CUw">{formatMoney(values.variableCentsPerCUw)}</Metric><Metric label="Design effort">{formatWorkPoints(values.designHardwareStaff)} Hardware points</Metric><Metric label="Design simulation">{formatUnits(values.designWorkCUw)} research CUw</Metric></Metrics>
     <ActionControl game={game} payload={{ kind: 'start_chip_design', name, spec }} label="Fund chip design" canAct={canAct} onQueue={onQueue} />
-    <p className="small-note">Choose which models and jobs the chip supports. Wide memory handles larger jobs but runs them more slowly. Test a prototype to learn its yield, then pay for production and installation. Running the racks also needs staff.</p>
+    <p className="small-note">Choose which models and jobs the chip supports. Specialized precision or routing changes useful work according to the model’s fit. Test a prototype to learn its yield before ordering production.</p>
   </aside></div>;
 }
 
@@ -205,7 +246,8 @@ export const ChipSuccessorWorkbench = memo(function ChipSuccessorWorkbench(props
   && previous.idPrefix === next.idPrefix && previous.chips === next.chips);
 
 const CHIP_PAGE_SIZE = 3;
-type ChipWorkspaceView = 'designs' | 'new' | 'successor' | 'orders' | 'networking';
+type ChipWorkspaceView = 'designs' | 'new' | 'successor' | 'orders' | 'networking' | 'slot';
+const CHIP_SECTIONS = [{ id: 'design', label: 'Design' }, { id: 'fabs', label: 'Fabs' }, { id: 'licensing', label: 'Licensing' }] as const;
 
 export function ChipDesignList({ designs, selectedId, page, onSelect, onPageChange }: {
   designs: DesignView[]; selectedId: string; page: number; onSelect: (id: string) => void; onPageChange: (page: number) => void;
@@ -219,6 +261,16 @@ export function ChipDesignList({ designs, selectedId, page, onSelect, onPageChan
 export function ChipsPanel(props: PanelProps) {
   const { game } = props;
   const chips = getChipView(game, game.playerCompanyId, CONTENT);
+  const industryIntent = useStudioIndustrySelection(), prefix = useId();
+  const [section, setSection] = useState<(typeof CHIP_SECTIONS)[number]['id']>('design');
+  const [visitedSections, setVisitedSections] = useState<Set<string>>(() => new Set(['design']));
+  const [seenIndustryIntent, setSeenIndustryIntent] = useState<number | null>(null);
+  function chooseSection(next: (typeof CHIP_SECTIONS)[number]['id']) {
+    setSection(next); setVisitedSections(current => current.has(next) ? current : new Set(current).add(next));
+  }
+  if (industryIntent?.kind === 'industry-chip-view' && seenIndustryIntent !== industryIntent.intentId) {
+    setSeenIndustryIntent(industryIntent.intentId); chooseSection(industryIntent.view);
+  }
   const [workspace, setWorkspace] = useState<ChipWorkspaceView>(() => chips.designs.length ? 'designs' : 'new');
   const [selectedId, setSelectedId] = useState(() => chips.designs[0]?.id ?? '');
   const [designPage, setDesignPage] = useState(0), [shipmentPage, setShipmentPage] = useState(0);
@@ -229,11 +281,14 @@ export function ChipsPanel(props: PanelProps) {
   const known = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
   const entered = Object.values(game.slices.research.projects).some(project => project.companyId === game.playerCompanyId && project.researchId === 'R16');
   if (!chips.canDesign && !chips.canInstallFabric && !chips.designs.length && !chips.fabricProjects.length && !entered && !(known.includes('R7') && known.includes('R12'))) return null;
-  return <Section title="Chips and networking" id="chips" className="chips-workspace">
-    <div className="operations-workspace-tabs" role="group" aria-label="Chip workspaces">{([{ id: 'designs', label: 'Designs' }, { id: 'new', label: 'New chip' }, { id: 'successor', label: 'Gen 2' }, { id: 'orders', label: 'Orders' }, { id: 'networking', label: 'Networking' }] as const).map(item => <button key={item.id} type="button" aria-pressed={workspace === item.id} aria-controls={'chip-view-' + item.id} onClick={() => setWorkspace(item.id)}>{item.label}</button>)}</div>
+  return <Section title="Chips & fabs" id="chips" className="chips-workspace">
+    <WorkspaceTabs id={prefix} label="Chips and fabs views" value={section} onChange={chooseSection} items={CHIP_SECTIONS} />
+    <div id={prefix + '-panel-design'} role="tabpanel" aria-labelledby={prefix + '-tab-design'} hidden={section !== 'design'}>
+    <div className="operations-workspace-tabs" role="group" aria-label="Chip workspaces">{([{ id: 'designs', label: 'Designs' }, { id: 'new', label: 'New chip' }, { id: 'successor', label: 'Gen 2' }, { id: 'orders', label: 'Orders' }, { id: 'networking', label: 'Networking' }, { id: 'slot', label: 'Model slot' }] as const).map(item => <button key={item.id} type="button" aria-pressed={workspace === item.id} aria-controls={'chip-view-' + item.id} onClick={() => setWorkspace(item.id)}>{item.label}</button>)}</div>
     <section id="chip-view-designs" hidden={workspace !== 'designs'} aria-label="Selected chip workspace">
       {selected ? <div className="chip-selected-layout"><ChipDesignList designs={chips.designs} selectedId={selected.id} page={designPage} onSelect={setSelectedId} onPageChange={setDesignPage} /><div className="chip-design-stack">{chips.designs.map(design => <div id={'chip-design-' + design.id} key={design.id} hidden={selected.id !== design.id}><ChipDesignWorkspace {...props} design={design} chips={chips} /></div>)}</div></div>
         : <div className="operations-empty"><h3>No chip design yet</h3><p className="small-note">Specify a chip, finish its design work, then test its prototype before ordering production.</p><button type="button" onClick={() => setWorkspace('new')}>Design a chip</button></div>}
+      {workspace === 'designs' && <ChipFitMatrix game={game} designs={chips.designs} />}
     </section>
     <section id="chip-view-new" hidden={workspace !== 'new'} aria-label="New chip design"><h3>Specify a custom chip</h3><Metrics><Metric label="Recorded customer-serving weeks">{chips.servingHistoryWeeks} / {chips.requiredServingWeeks}</Metric><Metric label="Qualified chip designs">{qualified.length}</Metric></Metrics>{chips.canDesign ? <DesignForm {...props} chips={chips} /> : <p className="small-note">Complete Chip feasibility to fund a design. Starting that research opens hardware-specialist hiring under People.</p>}</section>
     <section id="chip-view-successor" hidden={workspace !== 'successor'} aria-label="Second-generation silicon"><ChipSuccessorWorkbench {...props} chips={chips} idPrefix="chips" active={workspace === 'successor'} /></section>
@@ -243,5 +298,13 @@ export function ChipsPanel(props: PanelProps) {
       <section hidden={ordersView !== 'sales'} aria-label="Accelerator customer orders">{qualified.length ? <HardwareSalesPanel {...props} designs={qualified} flat /> : <p className="small-note">Qualify a chip prototype to review customer production orders.</p>}</section>
     </section>
     <section id="chip-view-networking" hidden={workspace !== 'networking'} aria-label="Fast fabric networking"><h3>Fast fabric networking</h3>{chips.canInstallFabric ? <FabricForm {...props} chips={chips} /> : <p className="small-note">Sparse architecture research opens fast-fabric installation.</p>}{chips.fabricProjects.map(fabric => <FabricRow key={fabric.id} {...props} fabric={fabric} chips={chips} />)}</section>
+    <section id="chip-view-slot" hidden={workspace !== 'slot'} aria-label="Chip design model slot">{workspace === 'slot' && <ModelSlotCard {...props} slotId="chips.design-copilot" />}</section>
+    </div>
+    <div id={prefix + '-panel-fabs'} role="tabpanel" aria-labelledby={prefix + '-tab-fabs'} hidden={section !== 'fabs'}>
+      {visitedSections.has('fabs') && (known.includes('IND2') ? <FabsWorkspace {...props} /> : <p>Complete <a href="#technology/IND2">Owned fabrication</a> to build your first fab.</p>)}
+    </div>
+    <div id={prefix + '-panel-licensing'} role="tabpanel" aria-labelledby={prefix + '-tab-licensing'} hidden={section !== 'licensing'}>
+      {visitedSections.has('licensing') && <ChipLicensingPanel {...props} />}
+    </div>
   </Section>;
 }

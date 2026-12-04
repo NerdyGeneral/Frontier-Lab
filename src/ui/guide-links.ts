@@ -7,6 +7,7 @@ export interface GameSectionVisibility {
   market: boolean; campaign: boolean; agents: boolean; research: boolean; appliedResearch: boolean;
   developerApi: boolean; businessCommitments: boolean; infrastructure: boolean; chips: boolean; capacityForecast: boolean;
   publicTrust?: boolean;
+  industryEnergy?: boolean; industryFabs?: boolean; industrySites?: boolean; cloudSales?: boolean;
 }
 
 /** Presentation gates only. Admission, prices and progress remain in the engine. */
@@ -18,6 +19,8 @@ export function getGameSectionVisibility(game: GameState, view: GameView): GameS
   const enteredChipResearch = Object.values(game.slices.research.projects).some(project => project.companyId === owner && project.researchId === 'R16');
   return {
     publicTrust: incidentExposureActive(game, owner, game.week),
+    industryEnergy: known.has('IND1'), industryFabs: known.has('IND2'), cloudSales: known.has('IND6'),
+    industrySites: Object.values(game.slices.compute.facilities).some(item => item.companyId === owner && item.status === 'active'),
     market: true,
     campaign: true,
     agents: view.progress.firstSale || owns(game.slices.agents.jobs) || known.has('R9'),
@@ -67,6 +70,14 @@ export function campaignActionLinks(criterionId: string): readonly GuideLink[] {
 }
 
 const RESEARCH_APPLICATIONS: Readonly<Record<string, GuideLink>> = {
+  IND1: { href: '#energy', label: 'Review energy prices' },
+  IND2: { href: '#fabs', label: 'Build a fab' },
+  IND3: { href: '#chips', label: 'Design FP8 silicon' },
+  IND4: { href: '#chips', label: 'Design INT4 silicon' },
+  IND5: { href: '#chips', label: 'Design expert-routing silicon' },
+  IND6: { href: '#cloud-sales', label: 'Review cloud tenders' },
+  IND7: { href: '#sandboxes-trials/sandboxes', label: 'Open factory sandboxes' },
+  IND9: { href: '#sites', label: 'Plan a campus' },
   R1: { href: '#models', label: 'Evaluate a model' },
   R2: { href: '#data', label: 'Curate training data' },
   R2A: { href: '#data', label: 'Clean duplicate processing' },

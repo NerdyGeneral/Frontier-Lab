@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react';
 import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
-import type { StudioIntent, StudioTaskId } from '../core/studio-tasks';
+import type { IndustryIntent, StudioIntent, StudioTaskId } from '../core/studio-tasks';
 import type { DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
 import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
 import type { ProductKind } from '../contracts/wave2-market';
@@ -103,6 +103,11 @@ export type StudioPatentSelection = { intentId: number; unavailableReason?: stri
 const PatentSelectionContext = createContext<StudioPatentSelection | null>(null);
 export const StudioPatentSelectionProvider = PatentSelectionContext.Provider;
 export function useStudioPatentSelection() { return useContext(PatentSelectionContext); }
+
+export type StudioIndustrySelection = { intentId: number; unavailableReason?: string } & IndustryIntent;
+const IndustrySelectionContext = createContext<StudioIndustrySelection | null>(null);
+export const StudioIndustrySelectionProvider = IndustrySelectionContext.Provider;
+export function useStudioIndustrySelection() { return useContext(IndustrySelectionContext); }
 
 /** An exact staffing request changes the retained People form once. A missing
  * employee stays unavailable until the player explicitly chooses another. */

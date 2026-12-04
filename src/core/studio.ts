@@ -8,6 +8,7 @@ import { SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import type { SystemRolloutKind } from '../contracts/wave4-research';
 import { getCampaignView } from '../modules/campaign-progress';
 import { getComputePools } from '../modules/compute-pools';
+import { homeSceneAltitude } from '../modules/industry-acts';
 import { freezeDeep } from './canonical';
 import { mulDiv } from './math';
 import { getGameView } from './selectors';
@@ -358,8 +359,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   const nextIndex = milestones.findIndex(milestone => !milestone.complete), next = milestones[nextIndex];
   const stages: StudioView['nextAction']['stage'][] = ['prepare', 'train', 'evaluate', 'release', 'earn'];
   const actions = ['Prepare your data', 'Plan a training run', 'Evaluate your model', 'Launch Basic Chat', 'Review your service'];
-  const commissionedSite = mine(state.slices.compute.facilities).some(facility => facility.status === 'active');
-  return freezeDeep({ week: state.week, companyName: company.name, roomTier: commissionedSite ? 'campus' : company.earnedRevenueCents > 0 ? 'studio' : 'garage',
+  return freezeDeep({ week: state.week, companyName: company.name, roomTier: homeSceneAltitude(state) === 'campus' ? 'campus' : company.earnedRevenueCents > 0 ? 'studio' : 'garage',
     summary: { cashCents: company.cashCents, availableCashCents: view.availableCashCents, reservedCashCents: view.reservedCashCents,
       runwayWeeks: view.runwayWeeks, weeklyBaseCostCents: view.weeklyBaseCostCents, revenueCents: company.lastWeek.revenueCents,
       readyStaff, onboardingStaff: view.workforce.onboarding, totalStaff: readyStaff + view.workforce.onboarding,
