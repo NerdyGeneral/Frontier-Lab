@@ -11,6 +11,7 @@ import { assertAssuranceCommand } from './wave13-assurance-validation';
 import { assertBatchCommand } from './wave14-batch-validation';
 import type { CommandPayload, StaffRole } from '../contracts/types';
 import { HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
+import { isChipSpecification } from '../content/wave4-hardware';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { AGENT_TOOLS } from '../content/wave3-agents';
 import { STUDIO_PLAN_KINDS, STUDIO_PLAN_MAX_COMMANDS, STUDIO_PLAN_MAX_HIRES, STUDIO_PLAN_MAX_HIRES_PER_ROLE } from '../contracts/wave25-studio';
@@ -295,8 +296,7 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'configure_research_assistant': id(payload.modelId); number(payload.maxAssistedFte); if (payload.maxAssistedFte > 4_000_000_000 || typeof payload.enabled !== 'boolean') throw new Error('Research assistant scope is invalid.'); break;
     case 'start_chip_design':
       if (typeof payload.name !== 'string' || !payload.name.trim() || payload.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) throw new Error('Chip name is invalid.');
-      if (!payload.spec || Object.keys(payload.spec).sort().join() !== ['architecture','target','memory'].sort().join()
-        || !['dense','sparse'].includes(payload.spec.architecture) || !['inference','training'].includes(payload.spec.target) || !['balanced','wide'].includes(payload.spec.memory)) throw new Error('Chip specification is invalid.');
+      if (!isChipSpecification(payload.spec)) throw new Error('Chip specification is invalid.');
       break;
     case 'start_chip_prototype': id(payload.designId); id(payload.modelId); break;
     case 'set_chip_project_paused': id(payload.designId); if (typeof payload.paused !== 'boolean') throw new Error('Chip pause flag is invalid.'); break;

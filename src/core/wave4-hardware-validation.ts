@@ -3,15 +3,18 @@ import type { ChipDesign, ChipSpecification, ChipStageGrantProof, ChipWorkMeters
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import type { HardwareBuyerId } from '../contracts/wave4-hardware';
 import { HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
+import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { hardwareCostFactId, hardwareRevenueFactId } from '../modules/hardware-sales';
-import { CHIP_RULES, chipSpecificationKey } from '../content/wave4-hardware';
+import { CHIP_RULES, chipSpecializationResearch, chipSpecificationKey, isChipSpecification } from '../content/wave4-hardware';
 import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { chipDesignId, chipGrantReceiptKey, chipParentFingerprint, chipSuccessorId, hasShippedChipBuyerOrder } from '../modules/chips';
-import { GENERAL_CLOUD_POOL, getHistoricalPoolTrainingMultiplier } from '../modules/compute-pools';
+import { applyChipFitToMultiplier, chipFitBps, chipFitProfile, GENERAL_CLOUD_POOL, getHistoricalPoolTrainingMultiplier } from '../modules/compute-pools';
 import { getFacilitySpecializationAtWeek } from '../modules/facility-specialization';
 import { assertWorkReceiptBounds, MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
+import { modelExecutionHints } from '../modules/model-runtime';
 import { paidPolicyCapabilityBaseline } from '../modules/policy-holdouts';
+import { researchKnownAt } from '../modules/era-technology-effects';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { canonicalEqual } from './canonical';
 
@@ -22,13 +25,10 @@ function id(value: unknown, label: string): void {
     && !['__proto__', 'prototype', 'constructor'].includes(value), `${label} is invalid.`);
 }
 /** Hard limits no content version goes below, so lowering a table value never breaks a save. */
-const LIMITS = { receiptBuckets: 4096, servingHistoryWeeks: 8, designsPerCompany: 8, successorsPerCompany: 8, batchesPerCompany: 64, sitesPerCompany: 4, batchRacks: 16 };
+const LIMITS = { receiptBuckets: 4096, servingHistoryWeeks: 8, designsPerCompany: 36, successorsPerCompany: 8, batchesPerCompany: 64, sitesPerCompany: 4, batchRacks: 16 };
 function name(value: unknown): void { check(typeof value === 'string' && value.trim().length > 0 && value.length <= 48 && !/[\u0000-\u001f\u007f]/.test(value), 'Chip name is invalid.'); }
 function spec(value: ChipSpecification): void {
-  record(value, 'Chip specification');
-  check(Object.keys(value).sort().join() === 'architecture,memory,target', 'A chip specification has unknown or missing fields.');
-  check(['dense', 'sparse'].includes(value.architecture) && ['inference', 'training'].includes(value.target)
-    && ['balanced', 'wide'].includes(value.memory), 'Chip compatibility choices are invalid.');
+  check(isChipSpecification(value), 'Chip compatibility choices or specification fields are invalid.');
 }
 
 export function assertWave4HardwareCommand(payload: CommandPayload): void {
@@ -56,10 +56,12 @@ function assertSuccessorGrants(state: GameState, content: GameContent, design: C
   check(receipts.length <= Math.max(GEN2_SILICON_RULES.maximumReceiptBuckets, LIMITS.receiptBuckets), 'Successor compute history is unbounded.');
   const category = designStage ? 'research' : 'development', workloadKind = designStage ? 'general' : design.spec.target;
   const requestId = `${designStage ? 'chip-design' : 'chip-prototype'}:${design.id}`;
+  const prototypeModel = design.prototypeRun ? state.slices.models.versions[design.prototypeRun.modelId] : undefined;
   let totalWork = 0, totalPhysical = 0, computeGrantWeeks = 0;
   for (const [key, receipt] of receipts) {
     record(receipt, 'Successor compute receipt'); id(receipt.poolId, 'Successor pool'); id(receipt.hardwareId, 'Successor hardware');
-    check(Object.keys(receipt).sort().join() === 'baseMultiplierBps,conversionRemainder,crossRack,effectiveCUw,firstWeek,grants,hardwareId,lastWeek,multiplierBps,ownership,physicalCUw,poolId,specializationId'
+    const receiptFields = `baseMultiplierBps,conversionRemainder,crossRack,effectiveCUw,firstWeek,${receipt.fitBps === undefined ? '' : 'fitBps,'}grants,hardwareId,lastWeek,multiplierBps,ownership,physicalCUw,poolId,specializationId`;
+    check(Object.keys(receipt).sort().join() === receiptFields
       && key === chipGrantReceiptKey(receipt) && ['cloud', 'owned'].includes(receipt.ownership) && typeof receipt.crossRack === 'boolean', 'Successor compute receipt identity changed.');
     for (const quantity of [receipt.baseMultiplierBps, receipt.multiplierBps, receipt.effectiveCUw, receipt.physicalCUw, receipt.conversionRemainder,
       receipt.grants, receipt.firstWeek, receipt.lastWeek]) checkedInteger(quantity, 'Successor compute quantity');
@@ -67,7 +69,8 @@ function assertSuccessorGrants(state: GameState, content: GameContent, design: C
       && receipt.firstWeek >= value.startedWeek && receipt.lastWeek >= receipt.firstWeek && receipt.lastWeek <= state.week
       && receipt.grants <= receipt.lastWeek - receipt.firstWeek + 1, 'Successor compute progress violates its elapsed work history.');
     if (receipt.ownership === 'cloud') check(receipt.poolId === GENERAL_CLOUD_POOL && receipt.hardwareId === 'general' && !receipt.crossRack
-      && receipt.specializationId === null && receipt.baseMultiplierBps === 10000 && receipt.multiplierBps === 10000, 'Successor cloud work changed its real conversion.');
+      && receipt.specializationId === null && receipt.baseMultiplierBps === 10000 && receipt.multiplierBps === 10000 && receipt.fitBps === undefined,
+    'Successor cloud work changed its real conversion.');
     else {
       const prefix = 'owned:', suffix = ':' + receipt.hardwareId;
       check(receipt.poolId.startsWith(prefix) && receipt.poolId.endsWith(suffix), 'Successor work has an invalid owned pool.');
@@ -79,15 +82,20 @@ function assertSuccessorGrants(state: GameState, content: GameContent, design: C
       const chip = state.slices.compute.chipDesigns[receipt.hardwareId];
       check(!chip || (chip.status === 'validated' && !designStage && chip.spec.architecture === design.spec.architecture && chip.spec.target === design.spec.target),
         'Successor work used incompatible custom hardware.');
+      const profile = chip ? chipFitProfile(chip) : undefined;
+      const fit = profile?.chipPrecision !== undefined && prototypeModel ? chipFitBps(profile, modelExecutionHints(prototypeModel)) : undefined;
+      check(receipt.fitBps === fit && (fit === undefined || (fit >= CHIP_FIT_RULES.minimumFitBps && fit <= 10_000)),
+        'Successor compute receipt changed its exact custom chip fit.');
       // The stored base conversion is what the hardware and network gave at that time; only its
       // bounds are checked. The facility profile must be the one active over the whole interval,
       // and its stored bonus must explain the final conversion.
       check(receipt.baseMultiplierBps <= MAX_WORK_MULTIPLIER_BPS, 'Successor conversion differs from its frozen hardware, fabric or facility profile interval.');
       for (const week of [receipt.firstWeek, receipt.lastWeek]) {
         const profile = location === 'colocation' ? null : getFacilitySpecializationAtWeek(state, location, week);
-        check((profile?.id ?? null) === receipt.specializationId
-          && receipt.multiplierBps === getHistoricalPoolTrainingMultiplier(state, receipt.poolId, receipt.hardwareId, week,
-            receipt.baseMultiplierBps, receipt.crossRack, { category, workloadKind }), 'Successor conversion differs from its frozen hardware, fabric or facility profile interval.');
+        const multiplier = getHistoricalPoolTrainingMultiplier(state, receipt.poolId, receipt.hardwareId, week,
+          receipt.baseMultiplierBps, receipt.crossRack, { category, workloadKind });
+        check((profile?.id ?? null) === receipt.specializationId && receipt.multiplierBps === applyChipFitToMultiplier(multiplier, receipt.fitBps),
+          'Successor conversion differs from its frozen hardware, fabric or facility profile interval.');
       }
       if (receipt.specializationId !== null) id(receipt.specializationId, 'Successor facility profile');
     }
@@ -131,7 +139,7 @@ function assertSuccessorGrants(state: GameState, content: GameContent, design: C
       && request.staffDemand?.find(row => row.role === 'hardware')?.staffWeeks === latest.remainingHardwareStaff
       && (request.staffDemand?.find(row => row.role === 'ml')?.staffWeeks ?? 0) === latest.remainingMlStaff
       && grant.hardwareEffectiveCUw === latest.effectiveCUw && grant.physicalCUw === latest.physicalCUw && grant.memoryMU === latest.memoryMU
-      && (!latest.effectiveCUw || grant.poolId === latest.poolId)
+      && (!latest.effectiveCUw || (grant.poolId === latest.poolId && grant.fitBps === proof.workReceipts[latest.receiptKey!]?.fitBps))
       && (staff.find(row => row.role === 'hardware')?.staffWeeks ?? 0) === latest.hardwareStaff
       && (staff.find(row => row.role === 'ml')?.staffWeeks ?? 0) === latest.mlStaff, 'Successor work disagrees with settled shared-allocator evidence.');
   }
@@ -199,6 +207,8 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
       check(key === chipDesignId(design.companyId, design.spec), 'Chip identity is not tied to its company and specification.');
       const fingerprint = `${design.companyId}:${chipSpecificationKey(design.spec)}`;
       check(!uniqueSpecs.has(fingerprint), 'A chip specification was duplicated to reroll its result.'); uniqueSpecs.add(fingerprint);
+      check(chipSpecializationResearch(design.spec).every(researchId => researchKnownAt(state, design.companyId, researchId, design.design.startedWeek - 1)),
+        'Specialized chip design was funded before its required research.');
       check(!Object.hasOwn(design.design, 'grantProof') && (!design.prototypeRun || (!Object.hasOwn(design.prototypeRun, 'grantProof')
         && !Object.hasOwn(design.prototypeRun, 'modelFingerprint'))), 'Original chip work cannot carry successor evidence.');
     }

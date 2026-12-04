@@ -5,7 +5,13 @@ export type HardwareBuyerId = 'relay-edge' | 'vesper-systems' | 'summit-research
 export type ChipArchitecture = 'dense' | 'sparse';
 export type ChipTarget = 'inference' | 'training';
 export type ChipMemory = 'balanced' | 'wide';
-export interface ChipSpecification { architecture: ChipArchitecture; target: ChipTarget; memory: ChipMemory }
+export interface ChipSpecification {
+  architecture: ChipArchitecture; target: ChipTarget; memory: ChipMemory;
+  /** BF16 stays implicit, preserving the IDs of existing designs. */
+  precision?: 'fp8' | 'int4';
+  /** Dense and sparse route 0 and 8 experts respectively. Only sparse can specify 16. */
+  experts?: 16;
+}
 export type ChipSuccessorImprovement = 'memory' | 'throughput';
 export interface ChipSuccessor {
   generation: 2; parentDesignId: string; parentFingerprint: string; improvement: ChipSuccessorImprovement;
@@ -14,7 +20,7 @@ export interface ChipStageGrantProof {
   firstWeek: number | null; grantWeeks: number;
   physicalWorkCUw: number;
   workReceipts: Record<string, { poolId: string; hardwareId: string; ownership: 'cloud' | 'owned'; crossRack: boolean;
-    specializationId: string | null; baseMultiplierBps: number; multiplierBps: number;
+    specializationId: string | null; baseMultiplierBps: number; multiplierBps: number; fitBps?: number;
     effectiveCUw: number; physicalCUw: number; conversionRemainder: number; grants: number; firstWeek: number; lastWeek: number }>;
   hardwareGrantWeeks: number; mlGrantWeeks: number;
   latest: { week: number; remainingWorkCUw: number; remainingHardwareStaff: number; remainingMlStaff: number;
@@ -116,6 +122,15 @@ export interface WorkloadCompatibility {
   requiresFastFabric?: boolean;
 }
 
+  modelFit?: ModelFit;
+  /** A routed pair shares one reservation and needs a pool that can run both exact models. */
+  secondaryModelFit?: ModelFit;
+}
+
+export interface ModelFit {
+  precision: 'full' | 'int8' | 'int4';
+  context: 'standard' | 'extended' | 'ultra';
+  experts: 0 | 4 | 8 | 16;
 export interface ChipForecast {
   utilizationBps: number;
   usefulCU: number; weeklyEffectiveWorkCUw: number;

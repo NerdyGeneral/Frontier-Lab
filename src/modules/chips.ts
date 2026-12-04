@@ -5,18 +5,21 @@ import { committedRackSlotsCU } from './rack-relocation';
 import { CHIP_FOUNDRIES, chipProductionTerms, isChipFoundry } from '../content/silicon-market';
 import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { availableFoundrySlots, hardwareRevenueFactId } from './hardware-sales';
-import { CHIP_RULES, chipDesignValues, chipPrototypeValues, chipSpecificationKey, chipSpecificationValues } from '../content/wave4-hardware';
+import { CHIP_RULES, chipDesignValues, chipPrototypeValues, chipSpecializationResearch, chipSpecificationKey, chipSpecificationValues, isChipSpecification } from '../content/wave4-hardware';
+import { CHIP_EXPERT_OPTIONS, CHIP_PRECISION_OPTIONS } from '../content/industry/chip-fit';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CommandQuote, ComputeSlice, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Rejection, StaffRole, WorkRequest } from '../contracts/types';
 import type { ChipFoundry, ChipDesign, ChipForecast, ChipSpecification, ChipStageGrantProof, ChipSuccessor, ChipSuccessorImprovement, ChipWorkMeters, ServingHistoryWeek, Wave4HardwareFields } from '../contracts/wave4-hardware';
 import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
-import { getCompatibleComputePools, getComputePools, getPoolMultiplierBps, getSiteOperatingStaff, hasFastFabric, usesCrossRackTraining } from './compute-pools';
+import { applyChipFitToMultiplier, getCompatibleComputePools, getComputePools, getPoolMultiplierBps, getSiteOperatingStaff, hasFastFabric, usesCrossRackTraining } from './compute-pools';
+import { modelExecutionHints } from './model-runtime';
 import { getRegionalSiteTerms } from '../content/facility-regions';
 import { paidPolicyCapabilityBaseline } from './policy-holdouts';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { syncInfrastructureFleets } from './infrastructure';
 
+import { researchKnownAt } from './era-technology-effects';
 export const CHIP_COMMANDS = ['start_chip_design', 'start_chip_successor', 'start_chip_prototype', 'set_chip_project_paused', 'order_chip_batch', 'install_fast_fabric', 'set_fabric_paused'] as const;
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
 const completed = (state: Readonly<GameState>, companyId: string, id: string) => (state.slices.research.completedByCompany[companyId]
@@ -58,9 +61,10 @@ const successorMetadata = (parent: ChipDesign, improvement: ChipSuccessorImprove
 const emptyChipGrantProof = (): ChipStageGrantProof => ({ firstWeek: null, grantWeeks: 0, physicalWorkCUw: 0, workReceipts: {},
   hardwareGrantWeeks: 0, mlGrantWeeks: 0, latest: null });
 export function chipGrantReceiptKey(receipt: Pick<ChipStageGrantProof['workReceipts'][string],
-  'poolId' | 'hardwareId' | 'ownership' | 'crossRack' | 'specializationId' | 'baseMultiplierBps' | 'multiplierBps'>): string {
+  'poolId' | 'hardwareId' | 'ownership' | 'crossRack' | 'specializationId' | 'baseMultiplierBps' | 'multiplierBps' | 'fitBps'>): string {
   return canonicalStateHash({ poolId: receipt.poolId, hardwareId: receipt.hardwareId, ownership: receipt.ownership,
-    crossRack: receipt.crossRack, specializationId: receipt.specializationId, baseMultiplierBps: receipt.baseMultiplierBps, multiplierBps: receipt.multiplierBps });
+    crossRack: receipt.crossRack, specializationId: receipt.specializationId, baseMultiplierBps: receipt.baseMultiplierBps, multiplierBps: receipt.multiplierBps,
+    ...(receipt.fitBps !== undefined ? { fitBps: receipt.fitBps } : {}) });
 }
 const prototypeReport = (state: Readonly<GameState>, design: ChipDesign, modelId: string, companyId: string) => {
   const model = state.slices.models.versions[modelId];
@@ -111,6 +115,9 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
     const parent = ownDesign(state, command.companyId, p.parentDesignId);
     if (!parent || parent.status !== 'validated' || parent.successor || parent.qualifiedYieldBps === null) return reject('NOT_READY', 'Choose one of your tested first-generation chips. Gen 2 chips cannot have another successor.');
     const successors = records(state.slices.compute.chipDesigns).filter(item => item.companyId === command.companyId && item.successor);
+    const planningWeek = Math.min(state.week, command.issuedForWeek - 1);
+    const missing = chipSpecializationResearch(p.spec).find(id => !researchKnownAt(state, command.companyId, id, planningWeek));
+    if (missing) return reject('NOT_READY', `Complete ${content.research.find(item => item.id === missing)?.name ?? missing} (${missing}) before funding this custom chip.`);
     const queued = state.queuedCommands.filter(item => item.id !== command.id && item.companyId === command.companyId && item.payload.kind === 'start_chip_successor');
     if (successors.some(item => item.successor!.parentDesignId === parent.id) || queued.some(item => item.payload.kind === 'start_chip_successor' && item.payload.parentDesignId === parent.id)) return reject('ALREADY_ACTIVE', 'This chip already has a successor project. Continue that project; each original design can have only one successor.');
     if (successors.length + queued.length >= GEN2_SILICON_RULES.maxSuccessorsPerCompany) return reject('CAPACITY_EXCEEDED', 'You have reached the limit of eight Gen 2 designs. First-generation designs have their own limit.');
@@ -118,7 +125,7 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
   }
   if (p.kind === 'start_chip_design') {
     if (!completed(state, command.companyId, 'R16')) return reject('NOT_READY', 'Complete Chip feasibility before funding a custom design.');
-    if (!p.spec || !['dense', 'sparse'].includes(p.spec.architecture) || !['inference', 'training'].includes(p.spec.target) || !['balanced', 'wide'].includes(p.spec.memory)) return reject('INVALID_COMMAND', 'Choose a supported architecture, workload, and memory configuration.');
+    if (!isChipSpecification(p.spec)) return reject('INVALID_COMMAND', 'Choose a supported architecture, workload, memory, precision and expert configuration.');
     if (typeof p.name !== 'string' || !p.name.trim() || p.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(p.name)) return reject('INVALID_NAME', 'Use a chip name between 1 and 48 characters.');
     if (p.spec.architecture === 'sparse' && !completed(state, command.companyId, 'R14')) return reject('NOT_READY', 'Research Sparse architecture before designing a compatible sparse chip.');
     const existing = records(state.slices.compute.chipDesigns).filter(item => item.companyId === command.companyId && !item.successor);
@@ -320,12 +327,14 @@ export function chipCommit(state: Readonly<GameState>, context: ModuleContext, c
       messages.push({ companyId: fabric.companyId, category: 'project', message: 'Fast fabric is active at its selected location. Compatible sparse jobs may now use connected hardware there; fabric upkeep and operations staff begin.' });
     }
   }
+    const modelFit = designStage ? undefined : modelExecutionHints(state.slices.models.versions[design.prototypeRun!.modelId]).modelFit;
   return messages;
 }
 
 export function chipRequests(state: Readonly<GameState>): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const design of records(state.slices.compute.chipDesigns)) {
+      ...(modelFit ? { modelFit } : {}),
     if (design.paused || !['designing', 'prototyping'].includes(design.status)) continue;
     const designStage = design.status === 'designing', active = designStage ? design.design : design.prototypeRun!;
     if (active.readyWeek !== null) continue;
@@ -367,9 +376,10 @@ export function advanceChips(state: Readonly<GameState>, context: ModuleContext,
           if (!pool || !grant?.physicalCUw) throw new Error('Gen2 work lost its actual connected compute grant.');
           const crossRack = usesCrossRackTraining(pool, category, grant.physicalCUw, grant.memoryMU);
           const baseMultiplierBps = getPoolMultiplierBps(pool, category, crossRack, context.content, workloadKind === 'training' ? 'general' : workloadKind);
-          const multiplierBps = getPoolMultiplierBps(pool, category, crossRack, context.content, workloadKind);
+          const multiplierBps = applyChipFitToMultiplier(getPoolMultiplierBps(pool, category, crossRack, context.content, workloadKind), grant.fitBps);
           const identity = { poolId: pool.id, hardwareId: pool.hardwareId, ownership: pool.ownership, crossRack,
-            specializationId: pool.specialization?.id ?? null, baseMultiplierBps, multiplierBps };
+            specializationId: pool.specialization?.id ?? null, baseMultiplierBps, multiplierBps,
+            ...(grant.fitBps !== undefined ? { fitBps: grant.fitBps } : {}) };
           receiptKey = chipGrantReceiptKey(identity);
           const receipt = proof.workReceipts[receiptKey] ??= { ...identity, effectiveCUw: 0, physicalCUw: 0, conversionRemainder: 0,
             grants: 0, firstWeek: context.week, lastWeek: context.week };
@@ -466,7 +476,8 @@ export function chipPaybackForecast(state: Readonly<GameState>, design: ChipDesi
   const primaryOutput = (role: StaffRole) => getStaffPointProfile(role)[role];
   const extensions = location === 'colocation' ? null : getActiveFacilityRetrofitEffects(state, design.companyId, location);
   const operatingStaff = location === 'colocation' ? racks * c.colocationStaffPerRack : getSiteOperatingStaff(usefulCU, content) + extensions!.operatingStaff;
-  const siteOverhead = getRegionalSiteTerms(c, state.slices.compute.facilities[location]?.region).fixedCentsPerWeek;
+  const site = state.slices.compute.facilities[location];
+  const siteOverhead = getRegionalSiteTerms(c, site?.region, site?.siteClass).fixedCentsPerWeek;
   const fixed = location === 'colocation' ? racks * c.colocationCentsPerRackWeek : siteOverhead + mulDiv(usefulCU, c.ownedMaintenanceCentsPerCUWeek, U) + extensions!.weeklyCents;
   const fabric = hasFastFabric(state, design.companyId, location) || design.spec.architecture === 'sparse';
   const weeklyFixedAndStaff = fixed + mulDiv(operatingStaff, infraWage, primaryOutput('infrastructure'))
@@ -515,6 +526,9 @@ export function getChipView(state: Readonly<GameState>, companyId = state.player
     const existingSuccessorId = successors.find(design => design.successor!.parentDesignId === parent.id)?.id ?? null;
     const reasons = [...(reason ? [reason] : []), ...(parent.status !== 'validated' ? ['Finish testing this original design’s prototype.'] : []),
       ...(existingSuccessorId ? ['This original design already has its one successor.'] : []),
+    canDesignFP8: researchKnownAt(state, companyId, CHIP_PRECISION_OPTIONS.fp8.requiredResearch!),
+    canDesignINT4: researchKnownAt(state, companyId, CHIP_PRECISION_OPTIONS.int4.requiredResearch!),
+    canDesignExperts16: researchKnownAt(state, companyId, CHIP_EXPERT_OPTIONS[16].requiredResearch!),
       ...(queuedSuccessors.some(command => command.payload.kind === 'start_chip_successor' && command.payload.parentDesignId === parent.id) ? ['A successor is already queued for this parent.'] : []),
       ...(!remaining ? ['All eight Gen 2 design slots are already used or queued.'] : [])];
     return { id: parent.id, name: parent.name, eligible: reasons.length === 0, reasons, existingSuccessorId, values: parent.values,
