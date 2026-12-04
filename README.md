@@ -28,6 +28,11 @@ Guided and Custom training show the MU needed in one compatible GPU pool and how
 memory is available under the current workload. Use **Review staff and compute** to adjust
 capacity and allocations.
 
+Rack purchases and chip production show a **Purchase preview** for the exact destination.
+Review delivery, installation, usable capacity and fit for current workloads before ordering.
+**Projects → Work queue** puts blocked jobs beside ready or running work and links to the
+controls that can address the recorded blocker.
+
 ## Run it
 
 You need Node.js 22.13 or later.

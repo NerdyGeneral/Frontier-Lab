@@ -170,6 +170,8 @@ test('infrastructure reviews use the same player role label for rack, fabric and
   assert.equal(fact(game, general, 'Rack capacity'), '8 CU · 16 MU');
   assert.equal(fact(game, { ...general, hardwareId: 'memory-rich' }, 'Rack capacity'), '8 CU · 32 MU');
   assert.equal(fact(game, general, 'Scheduled arrival'), `Week ${game.week + 7}`);
+  assert.equal(fact(game, general, 'Usable compute at destination'), '8 CU now · 16 CU after installation');
+  assert.equal(fact(game, general, 'Earliest online estimate'), `Week ${game.week + 9}`);
   assert.equal(fact(game, { kind: 'install_fast_fabric', location: site.id }, 'Installation effort'),
     '3 weeks · 40 Operations points · 4 CUw');
   const retrofit: CommandPayload = { kind: 'start_facility_retrofit', facilityId: site.id, retrofitKind: 'power-feed' };

@@ -8,6 +8,7 @@ import { CHIP_RULES, chipDesignValues, chipNativeExperts, chipNativePrecision, c
 import { FAB_TYPES, ROBOT_RULES } from '../content/industry/fabs';
 import { SANDBOX_ENVIRONMENTS } from '../content/industry/sandbox-environments';
 import { cloudTemplate } from '../modules/industry-cloud';
+import { getHardwarePurchasePreview } from '../modules/hardware-purchase-preview';
 import { getFabOrderQuote } from '../modules/industry-fabs';
 import { activeChipLicense, licensedChipProductionTerms } from '../modules/industry-licensing';
 import { getIndustryEnergyView } from '../modules/industry-energy';
@@ -432,7 +433,6 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       field('racks', 'Racks ordered', payload.racks.toString());
       field('location', 'Delivery site', locationName(payload.location));
       if (quote.terms) add('Frozen yield', percent(quote.terms.yieldBps));
-      if (quote.estimatedArrivalWeek !== null) add('Estimated delivery', 'Week ' + quote.estimatedArrivalWeek);
       break;
     }
     case 'cancel_fab_batch': {
@@ -562,6 +562,17 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       break;
     }
     case 'dismiss_staff': { const member = owned(game.slices.company.staff[payload.staffId]); field('staffId', 'Employee', identity('employee', payload.staffId, member ? ROLE_LABELS[member.role] : undefined)); break; }
+  }
+
+  if (payload.kind === 'order_rack' || payload.kind === 'order_chip_batch' || payload.kind === 'order_fab_batch') {
+    const preview = getHardwarePurchasePreview(game, payload);
+    const { before, after } = preview.pools;
+    if (payload.kind === 'order_fab_batch' && preview.arrivalWeek !== null) add('Estimated delivery', 'Week ' + preview.arrivalWeek);
+    if (after) {
+      add('Usable compute at destination', `${units(before.destinationCU, 'CU')} now · ${units(after.destinationCU, 'CU')} after installation`);
+      if (preview.earliestOnlineWeek !== null) add('Earliest online estimate', 'Week ' + preview.earliestOnlineWeek);
+      notes.push('The estimate uses this destination’s current operating resources. Delivery and installation will take additional weeks.');
+    }
   }
 
   // Explicit formats preserve the units of captured terms; scalar fallback makes
