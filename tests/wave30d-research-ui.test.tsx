@@ -127,14 +127,18 @@ test('W30D-R07: method review stays readable for observers and cannot queue thei
 
 test('W30D-R08: the shared method entry preserves the complete research workspace and list alternative', () => {
   const game = createPlayerOnlyState(), before = serializeState(game);
-  const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenMethod={noAction} selection={{ intentId: 1, researchId: 'R2' }} />);
+  const inspect = (researchId: string) => renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenMethod={noAction} selection={{ intentId: 1, researchId }} />);
+  const html = inspect('R2');
   assert.match(html, /research-tree-map/);
   assert.match(html, /research-tree-list-view/);
   assert.match(html, /research-tree-search/);
   assert.match(html, /R2.*Data curation/);
   assert.doesNotMatch(html, />Research data curation<\/button>/);
   assert.match(html, /R1.*Evaluation suite/);
-  assert.match(html, /S6.*Second-generation silicon/);
+  const silicon = inspect('S6');
+  assert.match(silicon, /-item-S6"[^>]*aria-pressed="true"[^>]*>/);
+  assert.match(silicon, /data-research-method="S6"/);
+  assert.match(silicon, /<h3[^>]*>Second-generation silicon<\/h3>/);
   assert.equal(serializeState(game), before);
 });
 

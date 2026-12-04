@@ -63,10 +63,15 @@ test('a new lab offers the three complete builds in the simple view, and a build
 test('stepped context, the caution dial and the network shape show every step with its research', () => {
   const game = createInitialState();
   const context = renderToStaticMarkup(<ContextWindowChoices game={game} value={foundation()} onChange={noAction} />);
-  assert.equal((context.match(/<button/g) ?? []).length, 8, 'eight steps, 8K to 1M');
+  assert.equal((context.match(/<button/g) ?? []).length, 9, 'nine steps, 8K to 2M');
   assert.match(button(context, 'Standard context, 32K tokens"'), /aria-pressed="true"/);
   assert.match(context, /aria-label="64K tokens · Requires Extended context"/);
   assert.match(context, /aria-label="Ultra context, 512K tokens · Requires Ultra-long context"/);
+  assert.match(button(context, '2M tokens · Requires Ultra-long context"'), /data-locked="true"/);
+  const afterUltra = structuredClone(game);
+  afterUltra.slices.research.completedByCompany[afterUltra.playerCompanyId].push('M5');
+  const expanded = renderToStaticMarkup(<ContextWindowChoices game={afterUltra} value={foundation()} onChange={noAction} />);
+  assert.match(button(expanded, '2M tokens · Requires World-state representations"'), /data-locked="true"/);
   const caution = renderToStaticMarkup(<CautionDial game={game} value={withCaution(foundation(), -3000)} onChange={noAction} />);
   assert.match(caution, /aria-valuetext="Caution −30% \(more expressive\)"/);
   assert.match(caution, /min="-100" max="100" step="10"/);
