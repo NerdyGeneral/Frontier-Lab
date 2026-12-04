@@ -166,6 +166,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
       return next;
     },
   },
+  {
+    from: '1.0.0-alpha.14', to: '1.0.0-alpha.14.1',
+    summary: 'Open the dataset review and training memory patch with the same saved state.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has
