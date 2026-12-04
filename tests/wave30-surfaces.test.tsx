@@ -112,7 +112,10 @@ test('W30-U03: registered task titles name their dialog and only a concise intro
     const titleId = attribute(dialog, 'aria-labelledby'), descriptionId = attribute(dialog, 'aria-describedby');
     assert.ok(titleId && descriptionId && titleId !== descriptionId);
     assert.ok(html.includes('id="' + titleId + '"'));
-    assert.ok(html.includes('>' + definition.title + '</h2>'));
+    const heading = html.match(/<h2\b([^>]*)>([^<]*)<\/h2>/);
+    assert.ok(heading);
+    assert.equal(attribute(heading[1], 'id'), titleId);
+    assert.equal(heading[2], renderToStaticMarkup(<>{definition.title}</>));
     assert.ok(html.includes('id="' + descriptionId + '"'));
     assert.match(html, /Review this decision before committing\./);
     assert.equal((html.match(/<form\b/g) ?? []).length, 1);
