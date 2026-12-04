@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { FAB_TYPES } from '../src/content/industry/fabs';
+import { SANDBOX_ENVIRONMENTS } from '../src/content/industry/sandbox-environments';
+import { SLOT_DEFINITIONS } from '../src/content/slots';
+import { slotAssignmentId } from '../src/contracts/fleet';
+import { RESOURCE_SCALE as U } from '../src/contracts/types';
+import { canonicalStateHash } from '../src/core/canonical';
+import { previewCommand, validateState } from '../src/core/engine';
+import { drawOnce } from '../src/core/random';
+import { deserializeState, serializeState } from '../src/core/snapshot';
+import { getComputePools } from '../src/modules/compute-pools';
+import { isActComplete } from '../src/modules/industry-acts';
+import { getCorpusEvidence } from '../src/modules/lab-planner';
+import { fabBatchId, fabLearningBps, fabOrderTerms, fabWeeklyWork, getFabOrderQuote, robotBoostBps } from '../src/modules/industry-fabs';
+import { getIndustrySlot } from '../src/modules/industry-slots';
+import { committedRackSlotsCU } from '../src/modules/rack-relocation';
+import { rackSalePrice } from '../src/modules/rival-deals';
+import { previewSandboxRun, sandboxCaseResult, sandboxExportTerms, sandboxModelFingerprint, sandboxRunId, sandboxScores } from '../src/modules/sandbox-runs';
+import { CONTENT } from '../src/content/catalog';
+import { FACTORY_MODEL_ID, FACTORY_REPORT_ID, FACTORY_REVIEW, loadFactoryCampaign, prepareFactoryCampaign } from './fixtures/expansion13-factory';
+
+test('owned fab cost, learning, shift coverage and robot boost reproduce the authored example', () => {
+  const [pilot] = FAB_TYPES;
+  const design = { spec: { architecture: 'dense', target: 'inference', memory: 'balanced' } as const,
+    qualifiedYieldBps: 8750, designFeeCents: 2_000_000 };
+  assert.deepEqual(fabOrderTerms(pilot, design, 4, 8 * U, 12, 5000), {
+    yieldBps: 9589, referenceUnitCents: 880_000, unitCents: 418_000, setupCents: 30_000,
+    paidCents: 1_702_000, rackFootprintCU: 8 * U, memoryMUPerCU: 2 * U,
+  });
+  assert.deepEqual([0, 1, 2, 4, 5, 9, 12, 319, 320, 1000].map(fabLearningBps), [0, 0, 36, 36, 81, 81, 139, 687, 700, 700]);
+  assert.equal(fabOrderTerms(pilot, design, 1, 8 * U, 0, -5000).yieldBps, 8950);
+  assert.equal(fabOrderTerms(pilot, design, 1, 8 * U, 1000, 10000).yieldBps, 9900);
+  assert.equal(robotBoostBps(85, true, false), 4200);
+  assert.equal(robotBoostBps(100, true, true), 6500);
+  assert.equal(fabWeeklyWork(2, 10000, 10000, 10000, 4200, 0), 28400);
+  assert.equal(fabWeeklyWork(2, 5000, 8000, 8000, 4200, 17), 9105);
+});
+
+test('factory draws bind to unchanged engineering scores without letting a rename or copy qualify a different version', () => {
+  const { state } = loadFactoryCampaign();
+  const model = state.slices.models.versions[FACTORY_MODEL_ID];
+  const environment = SANDBOX_ENVIRONMENTS[0], scores = sandboxScores(model, environment, 4);
+  const fingerprint = sandboxModelFingerprint(model);
+  const renamed = { ...model, id: 'different-id', name: 'Different name' };
+  assert.deepEqual(scores, { scoreBps: 6609, controlBps: 8000 });
+  assert.equal(sandboxModelFingerprint(renamed), fingerprint);
+  const run = { ...scores, terms: environment, modelFingerprint: fingerprint, environmentId: environment.id, reviewLevel: 4 as const };
+  const draw = (key: string) => drawOnce(state.seed, 'lab:' + key);
+  assert.deepEqual(sandboxCaseResult(run, draw), { passed: 25, blocked: 6, failed: 9, violations: 0, usefulPercent: 73, qualified: true });
+  assert.deepEqual(sandboxCaseResult({ ...run, controlBps: 6799 }, draw), { passed: 25, blocked: 0, failed: 15, violations: 6, usefulPercent: 62, qualified: false });
+  assert.match(previewSandboxRun(state, FACTORY_REVIEW).reason?.message ?? '', /IND7/);
+});
+
+test('the earned Act III save preserves its commissioned campus and four funded operator weeks', () => {
+  const directory = typeof __dirname === 'string' ? __dirname : join(process.cwd(), 'tests', 'fixtures');
+  const loaded = deserializeState(readFileSync(join(directory, 'act-iii-complete.json'), 'utf8'));
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
+  const state = loaded.state, owner = state.playerCompanyId, account = state.slices.industry.companies[owner];
+  assert.equal(isActComplete(state, 'II'), true);
+  assert.equal(isActComplete(state, 'III'), true);
+  assert.equal(account.actIICompletedWeek, 360);
+  assert.equal(account.actIIICompletedWeek, 429);
+  assert.equal(account.slotStreak, 4);
+  const campus = state.slices.compute.facilities['facility-expansion13-act-iii-command-8'];
+  assert.equal(campus.companyId, owner);
+  assert.equal(campus.status, 'active');
+  assert.equal(campus.siteClass, 'campus');
+  assert.equal(campus.region, 'middle-east');
+  const fab = 'fab-expansion13-factory-command-52';
+  for (const slot of ['fabs.yield-controller', 'fabs.automation'] as const) {
+    const running = getIndustrySlot(state, owner, slot, fab);
+    assert.ok(running?.funded && running.qBps > 0);
+  }
+});
+
+test('a paid factory run qualifies its exact model, exports prepared evidence, and drives owned fab inventory', () => {
+  const { lab, fabId, siteId, designId } = prepareFactoryCampaign();
+  const owner = lab.state.playerCompanyId;
+  assert.equal(committedRackSlotsCU(lab.state, owner, siteId, CONTENT), 16 * U);
+  const preview = previewSandboxRun(lab.state, FACTORY_REVIEW);
+  assert.ok(preview.accepted, preview.reason?.message);
+  assert.equal(preview.feeCents, 180000);
+  assert.equal(preview.reportId, FACTORY_REPORT_ID);
+  const id = sandboxRunId(lab.queue(FACTORY_REVIEW));
+  assert.equal(previewCommand(lab.state, FACTORY_REVIEW).reason?.code, 'ALREADY_ACTIVE');
+  lab.step();
+  const sandbox = () => lab.state.slices.models.sandboxRuns![id];
+  assert.ok(sandbox().completedWorkCUw > 0 && sandbox().completedWorkCUw < sandbox().requiredWorkCUw);
+  lab.queue({ kind: 'set_sandbox_run_paused', runId: id, paused: true });
+  const progress = sandbox().completedWorkCUw;
+  lab.step();
+  assert.equal(sandbox().completedWorkCUw, progress);
+  assert.equal(sandbox().status, 'paused');
+  lab.queue({ kind: 'set_sandbox_run_paused', runId: id, paused: false });
+  lab.until(() => sandbox().status === 'complete', 12, 'paid factory qualification');
+  assert.equal(sandbox().result?.qualified, true);
+  assert.equal(previewCommand(lab.state, FACTORY_REVIEW).reason?.code, 'ALREADY_ACTIVE');
+  const exportCommand = { kind: 'export_sandbox_dataset' as const, runId: id };
+  assert.equal(previewCommand(lab.state, exportCommand).upfrontCostCents, sandboxExportTerms(sandbox()).feeCents);
+  lab.queue(exportCommand);
+  lab.step();
+  const packetId = sandbox().exportedPacketId!;
+  const packet = () => lab.state.slices.data.packets[packetId];
+  assert.equal(packet().rawUnits, 562);
+  assert.equal(packet().readyUnits, 0);
+  assert.deepEqual(packet().sourceIds, [id]);
+  assert.equal(previewCommand(lab.state, exportCommand).reason?.code, 'NO_IMPROVEMENT');
+  lab.queue({ kind: 'prepare_data', packetId });
+  lab.until(() => packet().prepared, 12, 'ordinary preparation of reviewed exported cases');
+  assert.equal(packet().readyUnits, 562);
+  assert.equal(getCorpusEvidence(lab.state, owner, [packetId]).distinctUnits, 562);
+
+  const robot = { kind: 'start_robot_program' as const, fabId, sandboxRunId: id, termWeeks: 8 as const };
+  assert.match(previewCommand(lab.state, robot).reason?.message ?? '', /exact model/);
+  const slot = 'fabs.automation' as const, assignmentId = slotAssignmentId(owner, slot, fabId);
+  const assign = { kind: 'assign_model_slot' as const, slotId: slot, scopeId: fabId, modelId: FACTORY_MODEL_ID,
+    reportId: FACTORY_REPORT_ID, scaleCU: SLOT_DEFINITIONS[slot].scale.minCU, oversightBps: 10000 };
+  lab.queue(assign);
+  lab.until(state => !!state.slices.fleet.receipts[assignmentId]?.executedCUw, 8, 'funded scoped model slot');
+  const programId = 'robot-' + lab.queue(robot);
+  const order = { kind: 'order_fab_batch' as const, fabId, designId, racks: 6, location: siteId };
+  const quote = getFabOrderQuote(lab.state, order);
+  assert.ok(quote.terms && quote.accepted, quote.reason?.message);
+  assert.equal(quote.terms.paidCents, previewCommand(lab.state, order).upfrontCostCents);
+  const batchId = fabBatchId(lab.queue(order));
+  assert.equal(committedRackSlotsCU(lab.state, owner, siteId, CONTENT), 64 * U);
+  assert.equal(previewCommand(lab.state, { kind: 'order_rack', hardwareId: 'general', location: siteId }).reason?.code, 'CAPACITY_EXCEEDED');
+  lab.step();
+  const lines = () => lab.state.slices.industry.fabs[fabId];
+  const program = () => lab.state.slices.industry.robotPrograms[programId];
+  const batch = () => lab.state.slices.industry.fabBatches[batchId];
+  assert.ok((lines().lastWeek?.robotBoostBps ?? 0) > 0);
+  assert.ok(program().weeksRun > 0);
+  assert.equal(batch().yieldBps, quote.terms.yieldBps);
+  assert.equal(Object.hasOwn(lab.state.slices.compute.chipBatches, batchId), false);
+  lab.queue({ kind: 'clear_model_slot', slotId: slot, scopeId: fabId });
+  const before = program().weeksRun;
+  lab.step();
+  assert.equal(program().status, 'suspended');
+  assert.equal(program().weeksRun, before);
+  const suspension = program().lastSuspension;
+  assert.equal(suspension?.week, lab.week);
+  assert.equal(lines().lastWeek?.robotBoostBps, 0);
+  lab.queue(assign);
+  lab.until(() => program().status === 'active', 8, 'original exact model resumes prepaid robot term');
+  assert.ok(program().weeksRun > before);
+  assert.deepEqual(program().lastSuspension, suspension);
+  lab.until(() => batch().status === 'complete', 8, 'fabrication completes');
+  assert.equal(Object.hasOwn(lab.state.slices.compute.chipBatches, batchId), false);
+  lab.step();
+  const mirror = lab.state.slices.compute.chipBatches[batchId], rackId = mirror.rackIds[0];
+  assert.equal(mirror.fabBatchId, batchId);
+  assert.equal(mirror.arrivalWeek, batch().completedWeek! + 1);
+  const rack = lab.state.slices.compute.racks[rackId];
+  assert.equal(rack.status, 'inventory');
+  assert.equal(rack.purchaseCents, batch().unitCents);
+  assert.equal(rackSalePrice(rack), Math.floor(batch().referenceUnitCents * 0.7));
+  assert.equal(committedRackSlotsCU(lab.state, owner, siteId, CONTENT), 64 * U);
+  lab.queue({ kind: 'install_rack', rackId });
+  lab.until(state => state.slices.compute.racks[rackId]?.status === 'installed', 8, 'normal installation');
+  assert.ok(getComputePools(lab.state).some(pool => pool.location === siteId && pool.hardwareId === designId && pool.capacityCU > 0));
+  assert.deepEqual(validateState(lab.state), []);
+  const save = deserializeState(serializeState(lab.state));
+  assert.ok(save.ok);
+  assert.equal(canonicalStateHash(save.state), canonicalStateHash(lab.state));
+  const changed = structuredClone(lab.state);
+  changed.slices.compute.racks[rackId].referencePurchaseCents!++;
+  assert.match(validateState(changed)[0]?.message ?? '', /Fab-built rack/);
+});

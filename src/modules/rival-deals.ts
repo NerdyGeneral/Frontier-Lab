@@ -10,7 +10,7 @@ import { RIVAL_DEAL_RULES } from '../content/rival-deals';
 /** Term of a research license signed when this module loaded; prefer RIVAL_DEAL_RULES.licenseWeeks.
  * A signed license keeps its own `termWeeks`. */
 export const LICENSE_WEEKS = RIVAL_DEAL_RULES.licenseWeeks;
-export const rackSalePrice = (rack: HardwareRack) => mulDiv(rack.purchaseCents, 7, 10);
+export const rackSalePrice = (rack: HardwareRack) => mulDiv(rack.referencePurchaseCents ?? rack.purchaseCents, 7, 10);
 export const licenseRoyalty = (feeCents: number) => Math.max(10_000, Math.floor(feeCents / 4));
 
 export function buyerBudget(state: Readonly<GameState>, buyerId: string, content: GameContent, facts: readonly LedgerFact[] = [], upcomingExpenseCents = 0) {

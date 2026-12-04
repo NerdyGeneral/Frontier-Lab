@@ -6,6 +6,7 @@ import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getRackCapacity, getRackFootprintCU, synchronizeFleetCapacity } from './compute-pools';
 import { facilityRetrofitResearchReady } from './facility-retrofits';
 import { operationsSuspended } from '../core/cash-crisis';
+import { committedFabRacks, fabSiteSlotsCU } from './industry-fab-capacity';
 
 export const RACK_RELOCATION_COMMANDS = ['start_rack_relocation', 'set_rack_relocation_paused'] as const;
 const reject = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
@@ -25,12 +26,14 @@ export function inboundRackRelocations(state: Readonly<GameState>, companyId: st
 /** Racks at a location, moving there or queued for it, counted one per rack. */
 export function committedRackSlots(state: Readonly<GameState>, companyId: string, location: string, excludeCommandId?: string): number {
   let count = Object.values(state.slices.compute.racks).filter(rack => rack.companyId === companyId && rack.location === location).length
-    + inboundRackRelocations(state, companyId, location).length;
+    + inboundRackRelocations(state, companyId, location).length
+    + committedFabRacks(state, companyId, location).reduce((sum, batch) => sum + batch.racks, 0)
+    + Math.ceil(fabSiteSlotsCU(state, companyId, location, excludeCommandId) / CONTENT.infrastructure.rackCU);
   for (const command of state.queuedCommands) {
     if (command.companyId !== companyId || command.id === excludeCommandId) continue;
     const p = command.payload;
     if (p.kind === 'order_rack' && p.location === location) count++;
-    if (p.kind === 'order_chip_batch' && p.location === location) count += p.racks;
+    if ((p.kind === 'order_chip_batch' || p.kind === 'order_fab_batch') && p.location === location) count += p.racks;
     if (p.kind === 'start_rack_relocation' && p.destination === location) count++;
   }
   return count;
@@ -39,7 +42,8 @@ export function committedRackSlots(state: Readonly<GameState>, companyId: string
 /** Rack space at a location in CU: each rack there or moving there fills the footprint it was
  * bought with, and each queued order or move reserves its own. A new rack fills today's rack size. */
 export function committedRackSlotsCU(state: Readonly<GameState>, companyId: string, location: string, content: GameContent, excludeCommandId?: string): number {
-  let total = 0;
+  let total = fabSiteSlotsCU(state, companyId, location, excludeCommandId);
+  for (const batch of committedFabRacks(state, companyId, location)) total = checkedAdd(total, batch.racks * batch.rackFootprintCU);
   for (const rack of Object.values(state.slices.compute.racks)) {
     if (rack.companyId === companyId && rack.location === location) total = checkedAdd(total, getRackFootprintCU(state, rack));
   }
@@ -51,7 +55,7 @@ export function committedRackSlotsCU(state: Readonly<GameState>, companyId: stri
     if (command.companyId !== companyId || command.id === excludeCommandId) continue;
     const p = command.payload;
     if (p.kind === 'order_rack' && p.location === location) total = checkedAdd(total, content.infrastructure.rackCU);
-    if (p.kind === 'order_chip_batch' && p.location === location) total = checkedAdd(total, p.racks * content.infrastructure.rackCU);
+    if ((p.kind === 'order_chip_batch' || p.kind === 'order_fab_batch') && p.location === location) total = checkedAdd(total, p.racks * content.infrastructure.rackCU);
     if (p.kind === 'start_rack_relocation' && p.destination === location) {
       const rack = Object.hasOwn(state.slices.compute.racks, p.rackId) ? state.slices.compute.racks[p.rackId] : undefined;
       total = checkedAdd(total, rack ? getRackFootprintCU(state, rack) : content.infrastructure.rackCU);
@@ -70,6 +74,9 @@ export function validateRackRelocationCommand(state: Readonly<GameState>, comman
     const rack = own(state.slices.compute.racks, p.rackId);
     if (!rack || rack.companyId !== command.companyId || !['installed', 'parked'].includes(rack.status)) return reject('Choose one of your installed or parked racks.');
     if (activeRackRelocation(state, rack.id)) return reject('Finish this rack’s current relocation before starting another.', 'ALREADY_ACTIVE');
+    if (Object.values(state.slices.industry?.overhauls ?? {}).some(order => order.assetKey === `rack:${rack.id}` && order.status === 'scheduled')
+      || state.queuedCommands.some(other => other.payload.kind === 'start_overhaul' && other.payload.assetKey === `rack:${rack.id}`))
+      return reject('Finish this rack’s overhaul before moving it.', 'ALREADY_ACTIVE');
     if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId
       && ((other.payload.kind === 'start_rack_relocation' || other.payload.kind === 'set_rack_parked') && other.payload.rackId === rack.id))) return reject('This rack already has a queued movement or operating-state change.', 'ALREADY_ACTIVE');
     if (Object.values(state.slices.compute.rackRelocations ?? {}).filter(project => project.rackId === rack.id).length >= RULES.maximumMovesPerRack) return reject(`A rack can retain at most ${RULES.maximumMovesPerRack} paid relocations.`, 'CAPACITY_EXCEEDED');
