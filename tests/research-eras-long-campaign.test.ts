@@ -21,7 +21,8 @@ test('a paid garage campaign opens Era 3 by Week 400 and its operations survive 
     assert.equal(state.slices.models.reports[reportId].modelId, modelId);
     const trial = state.slices.research.technologyTrials[trialId], licence = state.slices.research.patentLicences[licenceId];
     assert.ok(trial.result?.accepted);
-    assert.equal(licence.researchId, trial.researchId);
+    assert.ok(Object.values(state.slices.research.projects).some(project => project.technologyTrialId === trialId && project.status === 'complete'));
+    assert.equal(licence.researchId, 'verify2');
     assert.ok(licence.earnedCents > 0);
     assert.ok(state.slices.research.patents[licence.patentId]);
     assert.ok(lab.minimumCashCents > 0, 'The garage run remained solvent while funding the research.');

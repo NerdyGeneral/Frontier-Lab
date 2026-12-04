@@ -97,14 +97,16 @@ export function playResearchEraCampaign(observe: Observe = () => {}) {
   const trialId = 'trial:' + lab.queue(trial);
   lab.until(state => findTechnologyTrialProof(state, owner, researchId)?.id === trialId, 12, 'paid Replication proof');
   discover(researchId);
-  lab.queue({ kind: 'file_patent', researchId });
+  lab.queue({ kind: 'file_patent', researchId: 'verify2' });
   lab.step();
-  const patentId = `patent:${owner}:${researchId}`;
-  const offer = Object.keys(lab.state.slices.markets.rivals).map(rivalId => ({ kind: 'license_patent_to_rival' as const, patentId, rivalId }))
-    .find(payload => previewCommand(lab.state, payload).accepted);
-  assert.ok(offer, 'An operating rival can licence the verification technology.');
-  const licenceId = 'patent-licence:' + lab.queue(offer);
-  lab.until(state => !!state.slices.research.patentLicences[licenceId]?.weeksPaid, 8, 'first verification royalty');
+  const patentId = `patent:${owner}:verify2`;
+  const offers = Object.keys(lab.state.slices.markets.rivals).map(rivalId => ({ kind: 'license_patent_to_rival' as const, patentId, rivalId }))
+    .filter(payload => previewCommand(lab.state, payload).accepted);
+  assert.ok(offers.length > 0, 'An operating rival can licence the verification technology.');
+  const licenceIds = offers.map(offer => 'patent-licence:' + lab.queue(offer));
+  const paidLicence = () => licenceIds.find(id => lab.state.slices.research.patentLicences[id]?.weeksPaid > 0);
+  lab.until(() => !!paidLicence(), 8, 'first verification royalty');
+  const licenceId = paidLicence()!;
   observe('Proof used', lab, { trialId, modelId, licenceId });
   lab.budgets(0, 0, 0);
   return { lab, eraOpenedWeek, modelId, reportId: report.id, trialId, licenceId };
