@@ -20,6 +20,13 @@ automation, and earn revenue from chip licences and spare compute.
 
 Use **Archive dataset** to move older editions to the Archived library. Their source history
 stays visible, and restoring an edition makes it available for new training again.
+Open **Compare** on a dataset to inspect quality, preparation and skill coverage alongside
+another version. The **Archive candidates** filter shows unprepared data and older revisions
+with a prepared successor.
+
+Guided and Custom training show the MU needed in one compatible GPU pool and how much
+memory is available under the current workload. Use **Review staff and compute** to adjust
+capacity and allocations.
 
 ## Run it
 
