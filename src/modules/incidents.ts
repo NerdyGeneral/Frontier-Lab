@@ -1,4 +1,4 @@
-import { INCIDENT_RULES, INCIDENT_TYPE_IDS, INCIDENT_TYPES, PRODUCT_SENSITIVITY_BPS, SERVICE_FAILURE_RULES, TRUST_RULES } from '../content/incidents';
+import { EXCHANGE_INCIDENT_TYPE_IDS, INCIDENT_RULES, INCIDENT_TYPES, PRODUCT_SENSITIVITY_BPS, SERVICE_FAILURE_RULES, TRUST_RULES } from '../content/incidents';
 import type { IncidentTypeId } from '../content/incidents';
 import { REVIEW_RULES, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
@@ -10,8 +10,8 @@ import { BASE_BEHAVIOR } from './lab-planner';
 import { routedModel } from './product-efficiency';
 
 const BPS = 10_000;
-type IncidentRates = Record<IncidentTypeId, number>;
-type Exposure = { source: IncidentSource; rates: IncidentRates };
+type IncidentRates = Record<(typeof EXCHANGE_INCIDENT_TYPE_IDS)[number], number>;
+type Exposure = { source: Extract<IncidentSource, { kind: 'product' | 'slot' }>; rates: IncidentRates };
 
 /** Expected incidents in millionths, computed from measured behavior and served exchanges. */
 export function incidentRateMicro(type: IncidentTypeId, valueBps: number, exchanges: number, sensitivityBps: number,
@@ -95,7 +95,7 @@ export function drawPublicIncidents(state: Readonly<GameState>, ctx: ModuleConte
   for (const companyId of Object.keys(state.slices.company.companies).sort()) {
     if (!incidentExposureActive(state, companyId, ctx.week)) continue;
     const exposures = incidentExposures(state, companyId, ctx.week);
-    for (const type of INCIDENT_TYPE_IDS) {
+    for (const type of EXCHANGE_INCIDENT_TYPE_IDS) {
       const total = exposures.reduce((sum, exposure) => checkedAdd(sum, exposure.rates[type]), 0);
       if (!total) continue;
       const key = `incident:${companyId}:${ctx.week}:${type}`;
@@ -144,7 +144,7 @@ export function getPublicTrustOverview(state: Readonly<GameState>, companyId = s
   let expectedIncidentsMicro = 0;
   let leadingRisk: { source: IncidentSource; type: IncidentTypeId; expectedIncidentsMicro: number } | null = null;
   if (exposureActive) for (const { source, rates } of incidentExposures(state, companyId, week)) {
-    for (const type of INCIDENT_TYPE_IDS) {
+    for (const type of EXCHANGE_INCIDENT_TYPE_IDS) {
       const amount = rates[type];
       expectedIncidentsMicro = checkedAdd(expectedIncidentsMicro, amount);
       if (amount > (leadingRisk?.expectedIncidentsMicro ?? 0)) leadingRisk = { source, type, expectedIncidentsMicro: amount };

@@ -54,7 +54,7 @@ export function selectExpansionResults(game: GameState, resultKey: ResultKey): S
     const action: StudioResultAction = { label: 'Open incident', target: { kind: 'intent', intent: { kind: 'incident', incidentId: incident.id } } };
     const type = INCIDENT_TYPES[incident.type].name;
     const exposure = incident.source.kind === 'product' ? game.slices.products.offers[incident.source.productId]?.name ?? 'Public product'
-      : SLOT_DEFINITIONS[incident.source.slotId].name;
+      : incident.source.kind === 'slot' ? SLOT_DEFINITIONS[incident.source.slotId].name : 'Model containment';
     add('incident', incident.id, incident.week, 'reported', type, `${exposure} · ${name(incident.source.modelId)}`, action,
       [{ label: 'Response cost', value: formatMoney(incident.responseCostCents) },
         { label: 'Public trust lost', value: (incident.trustLossBps / 100).toString() + ' points' }]);

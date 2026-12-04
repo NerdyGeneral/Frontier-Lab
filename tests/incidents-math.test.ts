@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONTENT } from '../src/content/catalog';
-import { INCIDENT_TYPE_IDS } from '../src/content/incidents';
+import { EXCHANGE_INCIDENT_TYPE_IDS } from '../src/content/incidents';
 import type { WeeklyUsage } from '../src/contracts/types';
 import { drawOnce } from '../src/core/random';
 import { drawnIncidentCount, incidentRateMicro, lowTrustChurnBps, nextPublicTrustBps, productIncidentRates, supportIncidentRates } from '../src/modules/incidents';
@@ -35,7 +35,7 @@ test('week-keyed fractional draws, caps, and payments to trust terms are stable'
   assert.equal(drawnIncidentCount(1_030_000, 0.029), 2);
   assert.equal(drawnIncidentCount(9_030_000, 0), 3);
   const rates = productIncidentRates(evaluated, usage, 'basic-chat');
-  const observation = () => Array.from({ length: 52 }, (_, week) => INCIDENT_TYPE_IDS.map(type =>
+  const observation = () => Array.from({ length: 52 }, (_, week) => EXCHANGE_INCIDENT_TYPE_IDS.map(type =>
     drawnIncidentCount(rates[type], drawOnce('tested-exposure', `fleet:incident:company:${type}:${week}`))));
   assert.deepEqual(observation(), observation());
   assert.ok(observation().flat().some(count => count > 0));

@@ -6,6 +6,7 @@ export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentFo
 import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
+import { modelRestoringReason } from './world-model-availability';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate } from './compute-pools';
 import { checkedAdd, mulDiv } from '../core/math';
@@ -224,6 +225,12 @@ export function createProductsModule(content: GameContent): DomainModule {
         const contextReason = p.kind === 'set_product_features' && p.features.extendedContext && !offer.features?.extendedContext ? extendedContextRejection(state.slices.models.versions[state.slices.products.deployments[offer.deploymentId]?.modelId ?? '']) : undefined;
         if (contextReason) return { code: 'NOT_READY', message: contextReason };
         if (p.kind === 'set_product_paused' && (typeof p.paused !== 'boolean' || offer.status === 'deploying')) return { code: 'NOT_READY', message: 'Finish deployment before changing service status.' };
+        if (p.kind === 'set_product_paused' && !p.paused) {
+          const primary = state.slices.products.deployments[offer.deploymentId]?.modelId;
+          const secondary = activeEfficiency(state, offer.id, 'routing')?.secondaryModelId;
+          const message = (primary ? modelRestoringReason(state, primary) : undefined) ?? (secondary ? modelRestoringReason(state, secondary) : undefined);
+          if (message) return { code: 'NOT_READY', message };
+        }
       } else return { code: 'INVALID_COMMAND', message: 'This is not a product action.' };
     },
     quoteCommand(_state, command) {

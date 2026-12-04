@@ -16,7 +16,8 @@ import type { ProductKind } from '../contracts/types';
 
 const U = 1_000_000_000;
 
-export const INCIDENT_TYPE_IDS = ['unsafe-answer', 'confident-error', 'over-refusal', 'service-failure'] as const;
+export const EXCHANGE_INCIDENT_TYPE_IDS = ['unsafe-answer', 'confident-error', 'over-refusal', 'service-failure'] as const;
+export const INCIDENT_TYPE_IDS = [...EXCHANGE_INCIDENT_TYPE_IDS, 'integrity'] as const;
 export type IncidentTypeId = (typeof INCIDENT_TYPE_IDS)[number];
 
 export interface IncidentTypeDefinition {
@@ -56,6 +57,8 @@ export const INCIDENT_TYPES: Readonly<Record<IncidentTypeId, IncidentTypeDefinit
   // Driver: model.reliabilityBps below 9000 per exchange, PLUS a per-product weekly term for
   // unmet paid demand (SERVICE_FAILURE_RULES).
   'service-failure': { id: 'service-failure', name: 'Service failure', driver: 'reliability and unmet paid demand', thresholdBps: 0, numerator: 5, denominator: 1_000, trustLossBps: 60, responseCostCents: 25_000, caseUnits: 10 },
+  integrity: { id: 'integrity', name: 'Model integrity failure', driver: 'crossing the containment corruption threshold', thresholdBps: 7500,
+    numerator: 0, denominator: 1, trustLossBps: 0, responseCostCents: 0, caseUnits: 40 },
 };
 
 /** Reliability reading for 'service-failure': value = max(0, 9000 - reliabilityBps). (new) */

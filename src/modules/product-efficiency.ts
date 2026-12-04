@@ -18,6 +18,7 @@ import { bindCalibratedService } from './calibrated-service';
 import { behaviorMeter, bindRoutedCharacterBehavior, executionErrorBps, hasSensitiveCharacterBehavior, segmentForProduct, sensitiveCharacterTraffic } from './product-models';
 import { effectiveStudioSkill } from './studio-quirks';
 import { operationsSuspended } from '../core/cash-crisis';
+import { modelUnavailableReason } from './world-model-availability';
 import { modelAtProductNativeFreshness, nativeStoreMemory } from './studio-native-serving';
 
 const U = 1_000_000_000;
@@ -122,9 +123,14 @@ export function validateProductEfficiency(state: Readonly<GameState>, command: G
     if (!installation || installation.status !== 'active' || typeof p.enabled !== 'boolean') return { code: 'NOT_READY', message: 'Finish this installation before changing its operating state.' };
     if (installation.enabled === p.enabled) return { code: 'ALREADY_ACTIVE', message: 'This installation already has that operating choice.' };
     if (p.method === 'evidence-links' && p.enabled && !evidenceInputsMatch(state, installation)) return { code: 'NOT_READY', message: 'The captured model or retrieval index changed. Install a new evidence checker for the current inputs.' };
-    if (p.method === 'routing' && p.enabled && installedRoutingMode(installation) === 'calibrated') {
-      const preview = previewCalibratedRouting(state, product.id, installation.secondaryModelId!, installation.calibration!);
-      if (!preview.valid || !canonicalEqual(preview.calibration, installation.calibration)) return { code: 'NOT_READY', message: preview.reason ?? 'The calibrated workload changed. Install new calibration before re-enabling this route.' };
+    if (p.method === 'routing' && p.enabled) {
+      const primary = state.slices.products.deployments[product.deploymentId]?.modelId ?? installation.modelId;
+      const reason = modelUnavailableReason(state, primary) ?? modelUnavailableReason(state, installation.secondaryModelId ?? '');
+      if (reason) return { code: 'NOT_READY', message: reason };
+      if (installedRoutingMode(installation) === 'calibrated') {
+        const preview = previewCalibratedRouting(state, product.id, installation.secondaryModelId!, installation.calibration!);
+        if (!preview.valid || !canonicalEqual(preview.calibration, installation.calibration)) return { code: 'NOT_READY', message: preview.reason ?? 'The calibrated workload changed. Install new calibration before re-enabling this route.' };
+      }
     }
     return;
   }

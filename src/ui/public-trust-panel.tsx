@@ -28,11 +28,12 @@ const RISK_ACTION: Record<IncidentTypeId, { href: string; label: string }> = {
   'confident-error': { href: '#lab-projects/calibration', label: 'Train calibration' },
   'over-refusal': { href: '#lab-projects', label: 'Review response training' },
   'service-failure': { href: '#fleet/service-monitor', label: 'Review the service monitor' },
+  integrity: { href: '#world-containment', label: 'Review containment' },
 };
 
 const ABBREVIATED_RISK: Record<IncidentTypeId, string> = {
   'unsafe-answer': 'Harmful answers', 'confident-error': 'Confident errors',
-  'over-refusal': 'Needless refusals', 'service-failure': 'Service failures',
+  'over-refusal': 'Needless refusals', 'service-failure': 'Service failures', integrity: 'Integrity failures',
 };
 
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
@@ -40,8 +41,9 @@ const points = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFra
 const incidentRate = (micro: number) => micro > 0 && micro < 10_000 ? '<0.01' : (micro / INCIDENT_RULES.microPerIncident).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 function sourceName(game: GameState, source: IncidentSource) {
-  return source.kind === 'slot' ? SLOT_DEFINITIONS[source.slotId].name
-    : game.slices.products.offers[source.productId]?.name ?? 'Previous product';
+  if (source.kind === 'slot') return SLOT_DEFINITIONS[source.slotId].name;
+  if (source.kind === 'model') return game.slices.models.versions[source.modelId]?.name ?? 'Model containment';
+  return game.slices.products.offers[source.productId]?.name ?? 'Previous product';
 }
 
 function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { incident: IncidentRecord }) {

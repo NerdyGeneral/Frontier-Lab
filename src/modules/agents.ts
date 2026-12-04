@@ -2,6 +2,7 @@ import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { formatWorkPoints } from './workforce-points';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
+import { modelRestoringReason } from './world-model-availability';
 import type { CapabilityDomain, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import type { AgentCharacterTerms, AgentCompanyTotals, AgentConfiguration, AgentDraftOutcome, AgentJob, AgentModelSnapshot, AgentOrderDefinition, AgentSlice, AgentStage, AgentTool, AgentView } from '../contracts/wave3-agents';
 import { CONTENT } from '../content/catalog';
@@ -315,6 +316,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
     const job = state.slices.agents.jobs[p.jobId], rollout = systemRollout(state, command.companyId, 'action-receipts');
     if (!hasResearch(state, command.companyId, AGENT_RECOVERY.research) || rollout?.status !== 'active') return { code: 'NOT_READY', message: 'Research Action receipts (R9A), then finish and activate its paid implementation.' };
     if (!job || job.companyId !== command.companyId) return { code: 'NOT_READY', message: 'Choose one of your retained support jobs.' };
+    const restoration = modelRestoringReason(state, job.model.id); if (restoration) return { code: 'NOT_READY', message: restoration };
     const block = agentRecoveryBlock(job); if (block) return { code: 'NOT_READY', message: block };
     if (!validateConfiguration({ ...job.configuration, maxSteps: p.maxSteps, workBudget: p.workBudget })) return { code: 'INVALID_COMMAND', message: 'Recovery retains 4–24 total steps and 0.01–32 CUw, including all original work.' };
     const needs = agentRecoveryRequirements(job);
@@ -331,6 +333,8 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
   if (p.kind === 'set_agent_job_paused') {
     if (job.status === 'awaiting-approval') return { code: 'NOT_READY', message: 'This draft is already waiting without using resources. Approve, reject, or cancel it.' };
     if ((job.status === 'paused') === p.paused) return { code: 'ALREADY_ACTIVE', message: p.paused ? 'The support job is already paused.' : 'The support job is already running.' };
+    const restoration = p.paused ? undefined : modelRestoringReason(state, job.model.id);
+    if (restoration) return { code: 'NOT_READY', message: restoration };
   }
   if (p.kind === 'review_agent_job' && (job.status !== 'awaiting-approval' || job.stage !== 'review' || job.humanDecision !== 'pending')) return { code: 'NOT_READY', message: 'This job has no pending draft approval.' };
   if (p.kind === 'cancel_agent_job' && job.actionApplied) return { code: 'NOT_READY', message: 'An applied action must finish its reserved customer-outcome audit. Pause preserves the obligation; cancellation cannot erase it.' };
