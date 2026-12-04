@@ -1,4 +1,5 @@
 'use client';
+import { isActiveLabJob } from '../contracts/wave1';
 
 import { useId, useState } from 'react';
 import type { EvaluationReport, ModelVersion } from '../contracts/types';
@@ -50,7 +51,7 @@ export function ModelChallengesPanel({ game, canAct, onQueue }: Pick<PanelProps,
   const view = views[tier.id] ?? 'overview';
   const achievements = getModelChallengeAchievements(game, owner);
   const report = Object.values(game.slices.models.reports).find(item => item.companyId === owner && item.modelId === selected?.id && item.suiteId === tier.id);
-  const run = Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === owner && item.modelId === selected?.id && item.suiteId === tier.id && item.status !== 'complete');
+  const run = Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === owner && item.modelId === selected?.id && item.suiteId === tier.id && isActiveLabJob(item.status));
   const reason = selected ? validateModelChallengeAdmission(game, owner, selected.id, tier.id)?.message : modelId ? 'This selected model is no longer available. Choose a replacement.' : 'Choose an owned model.';
   const earned = achievements.find(item => item.tierId === tier.tierId);
   const checks = selected ? getModelChallengeCaseViews(selected, tier.id) : [];

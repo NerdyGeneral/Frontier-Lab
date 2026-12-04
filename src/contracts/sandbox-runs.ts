@@ -1,3 +1,4 @@
+import type { LabCancellation, LabJobStatus } from './wave1';
 import type { DesignDomain } from './model-design';
 
 export type SandboxReviewLevel = 1 | 2 | 4;
@@ -43,7 +44,8 @@ export interface SandboxRun {
   completedMlStaff: number;
   startedWeek: number;
   completedWeek: number | null;
-  status: 'running' | 'paused' | 'complete';
+  status: LabJobStatus;
+  cancellation?: LabCancellation;
   result: SandboxResult | null;
   exportedPacketId: string | null;
 }

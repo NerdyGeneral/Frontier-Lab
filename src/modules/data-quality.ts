@@ -95,7 +95,7 @@ export function getDataQualityView(state: Readonly<GameState>, packet: DataPacke
   const companyId = packet.companyId ?? state.playerCompanyId;
   const rollout = deduplicationRollout(state, companyId);
   const profile = dataProcessingProfile(packet);
-  const job = Object.values(state.slices.data.preparationJobs).find(item => item.packetId === packet.id);
+  const job = Object.values(state.slices.data.preparationJobs).find(item => item.packetId === packet.id && item.status !== 'cancelled');
   return {
     ...profile, rollout,
     researched: (state.slices.research.completedByCompany[companyId] ?? []).includes('R2A'),

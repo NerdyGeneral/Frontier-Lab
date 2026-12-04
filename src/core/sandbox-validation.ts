@@ -5,6 +5,7 @@ import { SANDBOX_DATA_CATALOG_ID, sandboxCaseResult, sandboxExportCoverage, sand
   sandboxFeeId, sandboxModelFingerprint, sandboxPacketId, sandboxRunId } from '../modules/sandbox-runs';
 import { canonicalEqual } from './canonical';
 import { drawOnce } from './random';
+import { assertLabCancellation } from './lab-cancellation-validation';
 
 const domains = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'];
 const id = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 160;
@@ -50,11 +51,12 @@ export function assertSandboxRuns(state: GameState): void {
     check(nextTotal <= SANDBOX_RULES.maxRunsPerCompany, 'Sandbox archive exceeds the company limit.');
     total.set(run.companyId, nextTotal);
     const worked = run.completedWorkCUw === run.requiredWorkCUw && run.completedMlStaff === run.requiredMlStaff;
+    assertLabCancellation(state, run);
     if (run.status === 'complete') {
       check(worked && count(run.completedWeek, state.week, run.startedWeek)
         && canonicalEqual(run.result, sandboxCaseResult(run, key => drawOnce(state.seed, 'lab:' + key))), 'Completed sandbox result differs from its frozen cases.');
     } else {
-      check((run.status === 'running' || run.status === 'paused') && !worked && run.result === null && run.completedWeek === null
+      check((run.status === 'running' || run.status === 'paused' || run.status === 'cancelled') && !worked && run.result === null && run.completedWeek === null
         && run.exportedPacketId === null, 'Unfinished sandbox already has a result or export.');
     }
     if (run.exportedPacketId !== null) {

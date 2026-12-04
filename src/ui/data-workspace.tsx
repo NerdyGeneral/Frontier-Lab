@@ -5,11 +5,13 @@ import type { ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import type { CommandPayload, DataPacket, GameState } from '../contracts/types';
 import type { DataCatalogItem } from '../contracts/wave2-lab';
+import { isActiveLabJob } from '../contracts/wave1';
 import { CONTENT } from '../content/catalog';
 import { DATA_CATALOG } from '../content/wave2-lab';
 import { ADVANCED_DOMAINS, ADVANCED_SKILL_LABELS } from '../content/advanced-skills';
 import { formatMoney, formatUnits } from '../core/math';
 import { dataCatalogResearch, eraPreparationStaff, eraPurchaseQualityBps, getDataQualityView } from '../modules/data-quality';
+import { cancelledDatasetRevision } from '../modules/dataset-availability';
 import { researchKnownAt } from '../modules/era-technology-effects';
 import { packetSources } from '../modules/lab-planner';
 import { getAvailableRoleCapacity } from '../modules/workforce';
@@ -193,6 +195,10 @@ function PacketAction({ game, packet, quality, preparation, selection, dataCapac
     <h4>Availability</h4>
     <ActionControl game={game} payload={archivePayload} label="Restore dataset" canAct={canAct} onQueue={onQueue} />
   </aside>;
+  if (cancelledDatasetRevision(game, packet.id)) return <aside className="data-action-rail" aria-label="Dataset action and requirements">
+    <h4>Revision cancelled</h4><p>Start a new revision from the <DatasetSourceLink game={game} id={packet.parentPacketId!} />.</p>
+    <ActionControl game={game} payload={archivePayload} label="Archive dataset" canAct={canAct} onQueue={onQueue} compact />
+  </aside>;
   const qualityTask = selection.detail === 'quality', cleanup = qualityTask && selection.quality === 'deduplication';
   let payload: CommandPayload | null = null, label = '', title = packet.prepared ? 'Ready to use' : 'Cost and requirements';
   if (qualityTask && !cleanup) { payload = { kind: 'curate_data', packetId: packet.id }; label = 'Start curation'; title = 'Curation requirements'; }
@@ -226,14 +232,15 @@ export function SelectedPacket({ game, packet, selection, onViews, dataCapacity,
   packet: DataPacket; selection: ItemViews; onViews: (patch: Partial<ItemViews>) => void; dataCapacity: number; actions: StudioTaskActions | null; successor?: DataPacket;
 }) {
   const quality = getDataQualityView(game, packet);
-  const preparation = Object.values(game.slices.data.preparationJobs).find(job => job.companyId === game.playerCompanyId && job.packetId === packet.id && job.status !== 'complete');
+  const preparation = Object.values(game.slices.data.preparationJobs).find(job => job.companyId === game.playerCompanyId && job.packetId === packet.id && isActiveLabJob(job.status));
+  const cancelled = cancelledDatasetRevision(game, packet.id);
   const queued = game.queuedCommands.some(command => command.companyId === game.playerCompanyId && command.payload.kind === 'prepare_data' && command.payload.packetId === packet.id);
   const archiveChange = game.queuedCommands.find(command => command.companyId === game.playerCompanyId && command.payload.kind === 'set_dataset_archived' && command.payload.packetId === packet.id);
   const archiveStatus = archiveChange?.payload.kind === 'set_dataset_archived' ? (archiveChange.payload.archived ? 'Archive' : 'Restore') + ' scheduled for Week ' + archiveChange.issuedForWeek : null;
-  const tabs = [{ id: 'overview' as const, label: 'Details' }, ...(!packet.archived ? [{ id: 'quality' as const, label: 'Improve' }] : []), { id: 'sources' as const, label: 'Sources' }, { id: 'compare' as const, label: 'Compare' }];
-  const detailView = packet.archived && selection.detail === 'quality' ? 'overview' : selection.detail;
+  const tabs = [{ id: 'overview' as const, label: 'Details' }, ...(!packet.archived && !cancelled ? [{ id: 'quality' as const, label: 'Improve' }] : []), { id: 'sources' as const, label: 'Sources' }, { id: 'compare' as const, label: 'Compare' }];
+  const detailView = (packet.archived || cancelled) && selection.detail === 'quality' ? 'overview' : selection.detail;
   return <section className="data-selected-item" data-selected-packet={packet.id} aria-label="Selected dataset">
-    <header className="data-selection-heading"><h3>{packet.name}</h3><span className="data-item-status" data-ready={!packet.archived && packet.prepared}>{packet.archived ? 'Archived' : preparationStatus(packet, preparation, queued, dataCapacity)}</span>
+    <header className="data-selection-heading"><h3>{packet.name}</h3><span className="data-item-status" data-ready={!packet.archived && packet.prepared}>{packet.archived ? 'Archived' : cancelled ? 'Cancelled' : preparationStatus(packet, preparation, queued, dataCapacity)}</span>
       {successor && <div className="data-outdated-notice"><b className="data-outdated-badge">Outdated</b><p>A newer revision is prepared.</p>
         <button type="button" className="data-outdated-compare" aria-controls="data-item-detail-panel-compare" onClick={() => onViews({ detail: 'compare', comparisonId: successor.id })}>Compare with {successor.name}</button>
       </div>}

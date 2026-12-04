@@ -1,4 +1,5 @@
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
+import { isActiveLabJob } from '../contracts/wave1';
 import type { DevelopmentPlan, DevelopmentPlanArchive, DevelopmentPlanSpec, DevelopmentPlanStep } from '../contracts/development-plans';
 import { DEVELOPMENT_PLAN_LIMIT, DEVELOPMENT_PLAN_RETAINED } from '../contracts/development-plans';
 import { developmentObjectiveChallenge } from '../contracts/development-objectives';
@@ -31,7 +32,7 @@ export function developmentQuote(state: Readonly<GameState>, spec: DevelopmentPl
   const training = getTrainingPreview(prepared, state.playerCompanyId, spec.training, content);
   const preparationFeeCents = developmentPacketIds(spec).reduce((sum, id) => {
     const packet = state.slices.data.packets[id];
-    const existing = Object.values(state.slices.data.preparationJobs).some(job => job.companyId === state.playerCompanyId && job.packetId === id && job.status !== 'complete');
+    const existing = Object.values(state.slices.data.preparationJobs).some(job => job.companyId === state.playerCompanyId && job.packetId === id && isActiveLabJob(job.status));
     return sum + (packet && !packet.prepared && !existing ? preparationTerms(packet, content).feeCents : 0);
   }, 0);
   return { training, preparationFeeCents, totalFeeCents: preparationFeeCents + training.feeCents, weeklyBaseCostCents: getWeeklyBaseCost(state, content) };
@@ -124,7 +125,7 @@ export function setDevelopmentJobsPaused(state: GameState, plan: DevelopmentPlan
     const job = state.slices.data.preparationJobs['preparation-' + step.commandId]
       ?? state.slices.models.trainingRuns['training-' + step.commandId]
       ?? state.slices.models.evaluationRuns['evaluation-' + step.commandId];
-    if (job && job.status !== 'complete') { job.status = paused ? 'paused' : 'running'; job.lastProgress = 0; job.lastBottleneck = paused ? 'Paused with the development plan.' : ''; }
+    if (job && isActiveLabJob(job.status)) { job.status = paused ? 'paused' : 'running'; job.lastProgress = 0; job.lastBottleneck = paused ? 'Paused with the development plan.' : ''; }
   }
 }
 export function applyDevelopmentCommand(state: Readonly<GameState>, command: GameCommand): DomainResult {
@@ -230,7 +231,7 @@ export function advanceDevelopmentPlans(state: GameState, content: GameContent, 
     const rawId = developmentPacketIds(plan).find(id => !state.slices.data.packets[id]?.prepared);
     if (rawId) {
       plan.stage = 'prepare';
-      const job = Object.values(state.slices.data.preparationJobs).find(item => item.packetId === rawId && item.companyId === plan.companyId && item.status !== 'complete');
+      const job = Object.values(state.slices.data.preparationJobs).find(item => item.packetId === rawId && item.companyId === plan.companyId && isActiveLabJob(item.status));
       if (job) { plan.message = job.status === 'paused' ? 'A selected dataset has a paused preparation job. Resume it in Datasets.' : 'Preparing selected data. Training starts when every source is ready.'; if (job.status === 'paused') block(plan.message); }
       else queue('prepare:' + rawId, { kind: 'prepare_data', packetId: rawId });
       continue;

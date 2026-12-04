@@ -1,4 +1,5 @@
 import type { GameContent, GameState, ModelVersion, TrainingRun } from '../contracts/types';
+import { isActiveLabJob } from '../contracts/wave1';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { TrainingPlan } from '../contracts/wave2-lab';
@@ -78,7 +79,9 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
     receipt.researchFocus, plan!.corpus.fingerprint, plan!.advanced.corpus.fingerprint, receipt.era), 'Custom model targets, architecture, evidence or research changed after admission.');
   checkedInteger(receipt.researchLevel); checkedInteger(receipt.frontierRating); checkedInteger(receipt.servingWorkBps); checkedInteger(receipt.requiredEvidence);
   check(receipt.researchLevel >= 0 && receipt.servingWorkBps > 0 && receipt.requiredEvidence > 0, 'Custom design receipt is outside its bounds.');
-  check(!identities.has(plan!.identity), 'An identical custom design was repeated to reroll its outcome.'); identities.add(plan!.identity);
+  if (run.status !== 'cancelled') {
+    check(!identities.has(plan!.identity), 'An identical custom design was repeated to reroll its outcome.'); identities.add(plan!.identity);
+  }
   assertTrainingAdmissionAndFee(state, run, plan!, true);
   check(plan!.feeCents > 0, 'Custom design setup fee was not posted.');
   const prep = run.preparationCompleted ?? 0; checkedInteger(prep);
@@ -216,8 +219,8 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
   if (spec.run.workspace === 'standard') check(runReceipt.workspaceWorkBps === 10000 && runReceipt.workspaceMemoryBps === 10000, 'A standard workspace changed work or memory.');
   if (spec.run.priority === 'rush') check(runReceipt.requestPriority > 10, 'A rushed run went ahead of serving or deployments.');
   else check(runReceipt.requestPriority >= 30, 'A run at normal priority went ahead of evaluations or data preparation.');
-  if (spec.run.priority === 'rush' && run.status !== 'complete')
-    check(Object.values(state.slices.models.trainingRuns).filter(other => other.companyId === run.companyId && other.status !== 'complete' && other.plan?.modelDesign?.spec.run.priority === 'rush').length <= 1,
+  if (spec.run.priority === 'rush' && isActiveLabJob(run.status))
+    check(Object.values(state.slices.models.trainingRuns).filter(other => other.companyId === run.companyId && isActiveLabJob(other.status) && other.plan?.modelDesign?.spec.run.priority === 'rush').length <= 1,
       'More than one unfinished run of a company is rushed.');
   // A branch continues a saved checkpoint of a custom run of the same company, on that run's datasets,
   // and pays its saved share of the full setup fee.

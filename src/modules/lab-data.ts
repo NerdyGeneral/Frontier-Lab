@@ -1,6 +1,7 @@
 import { formatWorkPoints } from './workforce-points';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CommandQuote, DataPacket, DomainResult, GameCommand, GameContent, GameState, PreparationJob, Rejection } from '../contracts/types';
+import { isActiveLabJob } from '../contracts/wave1';
 import { DATA_CATALOG } from '../content/wave2-lab';
 import { canonicalStateHash } from '../core/canonical';
 import { toUnits } from '../core/math';
@@ -10,7 +11,7 @@ import { createDeduplicationReceipt, dataCatalogResearch, dataProcessingProfile,
 import { researchKnownAt } from './era-technology-effects';
 import { policyDataProvenance } from './policy-training';
 import { applyOperationalLogPackage, quoteOperationalLogPackage, validateOperationalLogPackage } from './operational-logs';
-import { archivedDatasetRejection, commandUsesDataset, selectedTrainingPacketIds, validDatasetArchiveCommand } from './dataset-availability';
+import { archivedDatasetRejection, cancelledDatasetRevision, commandUsesDataset, selectedTrainingPacketIds, validDatasetArchiveCommand } from './dataset-availability';
 export const DATA_COMMANDS = ['buy_data', 'prepare_data', 'curate_data', 'deduplicate_data', 'package_operational_logs', 'set_dataset_archived'] as const;
 function sourceKey(packet: DataPacket): string { return canonicalStateHash(packetSources(packet)); }
 export function preparationTerms(packet: DataPacket, content: GameContent): { feeCents: number; staff: number } {
@@ -53,7 +54,7 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
   if (!packet || !packetOwnedBy(packet, command.companyId, state.playerCompanyId) || !packet.rawUnits) return { code: 'NOT_READY', message: 'Choose a dataset your company owns.' };
   if (p.kind === 'prepare_data') {
     if (packet.prepared) return { code: 'NO_IMPROVEMENT', message: 'This data is ready. You can reuse it for training.' };
-    if (Object.values(state.slices.data.preparationJobs).some(job => job.packetId === packet.id && job.status !== 'complete')
+    if (Object.values(state.slices.data.preparationJobs).some(job => job.packetId === packet.id && isActiveLabJob(job.status))
       || queued(other => other.payload.kind === 'prepare_data' && other.payload.packetId === packet.id)) return { code: 'ALREADY_ACTIVE', message: 'This data is already being prepared. Resume the job if it is paused.' };
     return;
   }
@@ -63,7 +64,7 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
     if (packet.deduplication) return { code: 'NO_IMPROVEMENT', message: 'This data has already been cleaned. Cleaning it again will not increase the saving.' };
     if (!dataProcessingProfile(packet).reductionBps) return { code: 'NO_IMPROVEMENT', message: 'This source has no repeated processing to remove.' };
     const existing = Object.values(state.slices.data.packets).find(other => packetOwnedBy(other, command.companyId, state.playerCompanyId)
-      && !!other.deduplication && sourceKey(other) === sourceKey(packet) && other.qualityBps >= packet.qualityBps);
+      && !!other.deduplication && sourceKey(other) === sourceKey(packet) && other.qualityBps >= packet.qualityBps && !cancelledDatasetRevision(state, other.id));
     if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.archived
       ? 'Restore the archived cleaned version of this source to use it again.' : existing.prepared
         ? 'You already have a cleaned version of this source with equal or better quality.' : 'This source is already being cleaned. Resume the job if it is paused.' };
@@ -75,7 +76,7 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
   if (packet.qualityBps >= 9500) return { code: 'NO_IMPROVEMENT', message: 'Curation can raise quality to 95. It does not add data, expand skill coverage, or change licenses.' };
   const target = Math.min(9500, packet.qualityBps + 1000);
   const existing = Object.values(state.slices.data.packets).find(other => packetOwnedBy(other, command.companyId, state.playerCompanyId)
-    && sourceKey(other) === sourceKey(packet) && other.qualityBps >= target);
+    && sourceKey(other) === sourceKey(packet) && other.qualityBps >= target && !cancelledDatasetRevision(state, other.id));
   if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.archived
     ? 'Restore the archived version of this source at the target quality to use it again.' : existing.prepared
       ? 'You already have a version of this source at the target quality.' : 'A better-quality version of this source is already being prepared.' };

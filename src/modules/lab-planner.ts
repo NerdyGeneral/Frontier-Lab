@@ -168,7 +168,8 @@ export function existingRunTrainingIdentity(state: Readonly<GameState>, run: Tra
 }
 /** Preview, direct admission and delegated plans share the same existing/queued identity boundary. */
 function trainingIdentityRejection(state: Readonly<GameState>, companyId: string, identity: string, content: GameContent, commandId?: string): Rejection | undefined {
-  const previous = Object.values(state.slices.models.trainingRuns).find(run => run.companyId === companyId && existingRunTrainingIdentity(state, run, content) === identity);
+  const previous = Object.values(state.slices.models.trainingRuns).find(run => run.companyId === companyId && run.status !== 'cancelled'
+    && existingRunTrainingIdentity(state, run, content) === identity);
   if (previous) return { code: previous.status === 'complete' ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: previous.status === 'complete'
     ? 'You already have a model from this training plan. Repeating or renaming the same plan will not improve it or change its result.'
     : 'This training plan is already in progress. Resume it to continue from its saved progress.' };

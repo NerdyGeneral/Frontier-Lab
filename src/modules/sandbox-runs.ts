@@ -144,6 +144,9 @@ export function validateSandboxCommand(state: Readonly<GameState>, command: Game
   }
   if (payload.kind === 'set_sandbox_run_paused') {
     if (run.status === 'complete') return failure('This sandbox run is complete; the result is saved.', 'NO_IMPROVEMENT');
+    if (run.status === 'cancelled') return failure('This sandbox run was cancelled and its attempt is recorded.', 'NO_IMPROVEMENT');
+    if (state.queuedCommands.some(other => other.companyId === companyId && other.payload.kind === 'cancel_lab_job' && other.payload.jobId === run.id))
+      return failure('This sandbox run already has a cancellation scheduled.', 'ALREADY_ACTIVE');
     if ((run.status === 'paused') === payload.paused) return failure(payload.paused ? 'This sandbox run is already paused.' : 'This sandbox run is already running.', 'ALREADY_ACTIVE');
     if (!payload.paused && operationsSuspended(state, companyId)) return failure('Settle unpaid bills before resuming this run.', 'ARREARS');
     return;

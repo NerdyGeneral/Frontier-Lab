@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react';
 import type { PanelProps } from './panels';
+import { isActiveLabJob } from '../contracts/wave1';
 import { ActionControl, Metric, Metrics } from './components';
 import { formatUnits } from '../core/math';
 import { CONTENT } from '../content/catalog';
@@ -21,12 +22,13 @@ export function TrainingWorkQueue({ game, view, canAct, onQueue }: PanelProps) {
   const [tab, setTab] = useState<QueueView>('active');
   const [selectedIds, setSelectedIds] = useState<Partial<Record<QueueView, string>>>({});
   const [pages, setPages] = useState<Partial<Record<QueueView, number>>>({});
-  const active = view.labJobs.filter(job => job.status !== 'complete'), completed = view.labJobs.filter(job => job.status === 'complete').reverse();
+  const active = view.labJobs.filter(job => isActiveLabJob(job.status)), completed = view.labJobs.filter(job => !isActiveLabJob(job.status)).reverse();
   const runs = Object.values(game.slices.models.trainingRuns).filter(run => run.companyId === game.playerCompanyId)
     .sort((a, b) => b.startedWeek - a.startedWeek || b.id.localeCompare(a.id));
   const entries = tab === 'checkpoints' ? runs.map(run => ({ id: run.id, name: game.slices.models.versions[run.outputModelId]?.name ?? run.plan?.recipeName ?? CONTENT.firstTraining.name,
     detail: `${formatUnits(run.completedWork)} / ${formatUnits(run.requiredWork)} CUw · ${run.status}` }))
-    : (tab === 'active' ? active : completed).map(job => ({ id: job.id, name: job.title, detail: job.status === 'complete' ? 'Completed' : job.status === 'paused' ? 'Paused' : job.progressBps / 100 + '%' }));
+    : (tab === 'active' ? active : completed).map(job => ({ id: job.id, name: job.title, detail: job.status === 'complete' ? 'Completed'
+      : job.status === 'cancelled' ? 'Cancelled' : job.status === 'paused' ? 'Paused' : job.progressBps / 100 + '%' }));
   const selectedId = selectedIds[tab] ?? entries[0]?.id;
   if (selectedIds[tab] === undefined && selectedId) setSelectedIds(previous => ({ ...previous, [tab]: selectedId }));
   const selected = entries.find(entry => entry.id === selectedId);
@@ -37,7 +39,7 @@ export function TrainingWorkQueue({ game, view, canAct, onQueue }: PanelProps) {
   const checkpoint = run?.checkpointModelId ? game.slices.models.versions[run.checkpointModelId] : undefined;
   return <section className="training-work-queue" aria-label="Lab work and saved runs">
     <WorkspaceTabs id={id} label="Lab work views" value={tab} onChange={setTab} items={[
-      { id: 'active', label: 'In progress · ' + active.length }, { id: 'completed', label: 'Completed · ' + completed.length }, { id: 'checkpoints', label: 'Training records · ' + runs.length },
+      { id: 'active', label: 'In progress · ' + active.length }, { id: 'completed', label: 'History · ' + completed.length }, { id: 'checkpoints', label: 'Training records · ' + runs.length },
     ]} />
     {(['active', 'completed', 'checkpoints'] as const).filter(value => value !== tab).map(value => <div key={value} id={id + '-panel-' + value} role="tabpanel" aria-labelledby={id + '-tab-' + value} hidden />)}
     <div id={id + '-panel-' + tab} role="tabpanel" aria-labelledby={id + '-tab-' + tab} className="training-queue-layout">
@@ -52,7 +54,7 @@ export function TrainingWorkQueue({ game, view, canAct, onQueue }: PanelProps) {
           : !selected ? <p className="small-note" role="status">This record has moved out of the selected view. Choose a record to inspect it.</p>
             : <>
               <h3>{selected.name}</h3>
-              {job && <><p className="small-note">{job.detail}</p>{job.status !== 'complete' && <>
+              {job && <><p className="small-note">{job.detail}</p>{job.status === 'cancelled' && <p className="small-note">Cancelled. Paid work and saved checkpoints are kept.</p>}{isActiveLabJob(job.status) && <>
                 <progress value={job.progressBps} max={10000} aria-label={job.title + ' progress'} />
                 {job.bottleneck && <p className="bottleneck" role="status">{job.bottleneck}</p>}
                 {game.slices.models.trainingRuns[job.id] && <TrainingRunProgressView game={game} runId={job.id} showBar={false} />}

@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { CONTENT } from '../content/catalog';
 import { ROBOT_RULES } from '../content/industry/fabs';
 import { SLOT_DEFINITIONS } from '../content/slots';
+import { isActiveLabJob } from '../contracts/wave1';
 import type { DesignDomain } from '../contracts/model-design';
 import { getSandboxView, previewSandboxRun, sandboxExportTerms } from '../modules/sandbox-runs';
 import { SANDBOX_RULES } from '../content/industry/sandbox-environments';
@@ -55,7 +56,7 @@ export function SandboxesPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game
         { id: 'setup', items: [{ id: 'new', title: 'Run a sandbox', meta: unlocked ? environment.name : 'Requires ' + requirement }] },
         { id: 'runs', label: 'Paid records', items: sandbox.runs.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(row => ({
           id: row.id, title: game.slices.models.versions[row.modelId]?.name ?? row.modelId, meta: (sandbox.environments.find(item => item.id === row.environmentId)?.name ?? row.environmentId) + ' · Week ' + row.startedWeek,
-          badge: { label: row.result ? row.result.qualified ? 'Qualified' : 'Complete' : row.status === 'paused' ? 'Paused' : 'Running' },
+          badge: { label: row.result ? row.result.qualified ? 'Qualified' : 'Complete' : row.status === 'cancelled' ? 'Cancelled' : row.status === 'paused' ? 'Paused' : 'Running' },
         })) },
       ]}
       listFooter={<WorkspacePager label="Sandbox history" page={currentPage} count={sandbox.runs.length} size={PAGE_SIZE} onChange={setPage} />}
@@ -99,6 +100,7 @@ export function SandboxesPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game
           { id: 'history', label: 'History', content: run ? <ul className="industry-history">
             <li><strong>Week {run.startedWeek}</strong><a href={'#models/report/' + encodeURIComponent(run.reportId)}>Paid baseline</a></li>
             {run.completedWeek !== null && <li><strong>Week {run.completedWeek}</strong><span>{result?.qualified ? 'Qualified for fab automation' : 'Run completed'}</span></li>}
+            {run.cancellation && <li><strong>Week {run.cancellation.week}</strong><span>Run cancelled. Paid work retained.</span></li>}
           </ul> : <p>Saved records include their baseline report and the date the run completed.</p> },
         ],
         action: tab === 'overview' ? isNew ? <>
@@ -111,7 +113,7 @@ export function SandboxesPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game
           </div>
           {preview && <p className="small-note">{formatWorkPoints(preview.requiredMlStaff)} Design points · {formatUnits(preview.requiredWorkCUw)} development CUw</p>}
           <ActionControl game={game} payload={payload} label="Run a sandbox" taskAction="sandbox-run" canAct={canAct} onQueue={onQueue} emptyReason="Choose an exact model with paid held-out evidence." />
-        </> : run!.status !== 'complete' ? <ActionControl game={game} payload={{ kind: 'set_sandbox_run_paused', runId: run!.id, paused: run!.status !== 'paused' }} label={run!.status === 'paused' ? 'Resume sandbox run' : 'Pause sandbox run'} canAct={canAct} onQueue={onQueue} />
+        </> : isActiveLabJob(run!.status) ? <ActionControl game={game} payload={{ kind: 'set_sandbox_run_paused', runId: run!.id, paused: run!.status !== 'paused' }} label={run!.status === 'paused' ? 'Resume sandbox run' : 'Pause sandbox run'} canAct={canAct} onQueue={onQueue} />
           : result?.qualified && !run!.exportedPacketId ? <ActionControl game={game} payload={{ kind: 'export_sandbox_dataset', runId: run!.id }} label="Export sandbox dataset" taskAction="sandbox-run" canAct={canAct} onQueue={onQueue} /> : null : null,
       } : null} />
   </div>;

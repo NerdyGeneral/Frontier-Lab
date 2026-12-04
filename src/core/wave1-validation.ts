@@ -6,6 +6,7 @@ import { TRAINING_RECIPES } from '../content/wave2-lab';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
 import type { DataPacket, GameContent, GameState, RoleAllocation } from '../contracts/types';
+import type { LabCancellation, LabJobStatus } from '../contracts/wave1';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { STAFF_ROLES } from './command-shape';
 import { checkedAdd, checkedInteger } from './math';
@@ -13,6 +14,7 @@ import { commercialOrganizationCount } from '../modules/business';
 import { ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
 import { FRONTIER_EVALUATION_SUITE } from '../content/frontier-evaluation';
 import { MARKET_HARD_LIMITS } from './wave2-market-validation';
+import { assertLabCancellation } from './lab-cancellation-validation';
 
 /** Hard bounds, not balance numbers: the longest onboarding a hire may have, and the most
  * held-out cases one report may hold. */
@@ -43,11 +45,13 @@ export function assertWave1State(state: GameState, content: GameContent): void {
   const { company, compute, models, data, products, markets } = state.slices;
   const ownCompany = (companyId: string) => check(Object.hasOwn(company.companies, companyId), 'Record has an unknown company.');
   const pastWeek = (week: number) => { checkedInteger(week); check(week <= state.week, 'Completed work is from a future week.'); };
-  const job = (key: string, value: { id: string; companyId: string; startedWeek: number; status: string; lastProgress: number; lastBottleneck: string; completedWeek?: number }) => {
+  const job = (key: string, value: { id: string; companyId: string; startedWeek: number; status: LabJobStatus; lastProgress: number; lastBottleneck: string;
+    completedWeek?: number; cancellation?: LabCancellation }) => {
     check(key === value.id, 'Project identity mismatch.'); ownCompany(value.companyId); pastWeek(value.startedWeek);
-    check(['running', 'paused', 'complete'].includes(value.status), 'Unknown project status.'); checkedInteger(value.lastProgress); note(value.lastBottleneck);
+    check(['running', 'paused', 'complete', 'cancelled'].includes(value.status), 'Unknown project status.'); checkedInteger(value.lastProgress); note(value.lastBottleneck);
     if (value.status === 'complete') { check(value.completedWeek !== undefined, 'Completed project has no completion week.'); pastWeek(value.completedWeek!); check(value.completedWeek! >= value.startedWeek, 'Project completed before it began.'); }
     else check(value.completedWeek === undefined, 'Unfinished project has a completion week.');
+    assertLabCancellation(state, value);
   };
   const meter = (completed: number, required: number) => { checkedInteger(completed); checkedInteger(required); check(required > 0 && completed <= required, 'Project work is outside its required range.'); };
   check(!Object.hasOwn(company, 'passiveWorkforce') || (company.passiveWorkforce === true), 'These workforce campaign rules do not belong to this build.');
@@ -132,6 +136,7 @@ export function assertWave1State(state: GameState, content: GameContent): void {
     job(key, p); meter(p.completedStaff, p.requiredStaff);
     check(Object.hasOwn(data.packets, p.packetId), 'Preparation has no data packet.');
     if (p.status === 'complete') check(p.completedStaff === p.requiredStaff && data.packets[p.packetId].prepared, 'Completed preparation is missing ready data.');
+    if (p.status === 'cancelled') check(p.completedStaff < p.requiredStaff && (!p.sourcePacketId || !data.packets[p.packetId].prepared), 'Cancelled data work cannot produce a ready revision.');
   }
   record(models.trainingRuns, 'Training runs'); record(models.evaluationRuns, 'Evaluation runs'); record(models.reports, 'Evaluation reports');
   for (const [key, r] of Object.entries(models.trainingRuns)) {
@@ -142,6 +147,7 @@ export function assertWave1State(state: GameState, content: GameContent): void {
     record(r.anchorScores, 'Training anchors'); for (const domain of ['conversation', 'documents', 'coding', 'tools'] as const) bps(r.anchorScores[domain]); bps(r.anchorReliabilityBps);
     if (r.checkpointModelId !== null) check(models.versions[r.checkpointModelId]?.trainingRunId === r.id, 'Training checkpoint belongs to another run.');
     if (r.status === 'complete') check(r.completedWork === r.requiredWork && models.versions[r.outputModelId]?.trainingRunId === r.id, 'Completed training has no output model.');
+    if (r.status === 'cancelled') check(!Object.hasOwn(models.versions, r.outputModelId), 'Cancelled training cannot produce a finished model.');
   }
   for (const [key, r] of Object.entries(models.evaluationRuns)) {
     job(key, r); meter(r.completedWork, r.requiredWork); meter(r.completedStaff, r.requiredStaff);

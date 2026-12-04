@@ -1,6 +1,7 @@
 import { formatWorkPoints } from '../modules/workforce-points';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
-import type { CommandPayload, GameCommand, GameContent, GameState, GameView, JobStatus, TrainingRun } from '../contracts/types';
+import type { CommandPayload, GameCommand, GameContent, GameState, GameView, TrainingRun } from '../contracts/types';
+import type { LabJobStatus } from '../contracts/wave1';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { getInfrastructureBaseCost } from '../modules/compute-pools';
@@ -99,7 +100,7 @@ export function getGameView(state: GameState, content: GameContent = CONTENT): G
   const progress = { dataReady: state.slices.data.packets[content.starterData.id]?.prepared ?? false, trained: trainedModels.length > 0, evaluated: evaluatedModels.length > 0, deployed, firstSale: company.earnedRevenueCents > 0 };
   const labJobs: GameView['labJobs'] = [];
   const percent = (done: number, required: number) => required ? Math.min(10000, mulDiv(done, 10000, required)) : 10000;
-  const add = (id: string, title: string, status: JobStatus, progressBps: number, detail: string, bottleneck: string) => labJobs.push({ id, title, status, progressBps, detail, bottleneck });
+  const add = (id: string, title: string, status: LabJobStatus, progressBps: number, detail: string, bottleneck: string) => labJobs.push({ id, title, status, progressBps, detail, bottleneck });
   for (const job of Object.values(state.slices.data.preparationJobs)) if (job.companyId === id) add(job.id, job.kind === 'deduplicate' ? 'Deduplicate dataset' : job.kind === 'curate' ? 'Curate dataset' : 'Prepare dataset', job.status, percent(job.completedStaff, job.requiredStaff), `${formatWorkPoints(job.completedStaff)} / ${formatWorkPoints(job.requiredStaff)} Data points`, job.lastBottleneck);
   for (const run of Object.values(state.slices.models.trainingRuns)) {
     if (run.companyId !== id) continue;

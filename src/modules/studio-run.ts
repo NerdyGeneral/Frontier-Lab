@@ -1,4 +1,5 @@
 import type { GameState, ModelVersion, TrainingRun } from '../contracts/types';
+import { isActiveLabJob } from '../contracts/wave1';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { StudioRunReceipt } from '../contracts/training-studio';
 import { BRANCH_RULES, RUSH_RULES, runPriority, runProfile, runWorkspace } from '../content/training-studio-run';
@@ -77,7 +78,7 @@ export function branchReceipt(state: Readonly<GameState>, baseModelId: string, f
 
 /** Unfinished rushed runs and queued rushed commands of a company, other than `commandId`. */
 export function rushedRuns(state: Readonly<GameState>, companyId: string, commandId?: string): number {
-  const runs = Object.values(state.slices.models.trainingRuns).filter(run => run.companyId === companyId && run.status !== 'complete' && run.plan?.modelDesign?.spec.run.priority === 'rush').length;
+  const runs = Object.values(state.slices.models.trainingRuns).filter(run => run.companyId === companyId && isActiveLabJob(run.status) && run.plan?.modelDesign?.spec.run.priority === 'rush').length;
   const queued = state.queuedCommands.filter(command => command.id !== commandId && command.companyId === companyId && command.payload.kind === 'start_training' && command.payload.modelDesign?.run?.priority === 'rush').length;
   return runs + queued;
 }

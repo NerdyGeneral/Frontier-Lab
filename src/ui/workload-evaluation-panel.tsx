@@ -1,4 +1,5 @@
 'use client';
+import { isActiveLabJob } from '../contracts/wave1';
 
 import { Fragment, useId, useState } from 'react';
 import type { EvaluationReport } from '../contracts/wave1';
@@ -88,7 +89,7 @@ export function WorkloadEvaluationWorkspace({ game, canAct, onQueue, model, mode
   const secondary = otherReports.find(report => report.id === secondaryId);
   const primaryProblem = primaryId ? workloadReportRejection(game, primaryId, game.playerCompanyId) : undefined;
   const secondaryProblem = secondaryId ? workloadReportRejection(game, secondaryId, game.playerCompanyId) : undefined;
-  const run = (modelId: string) => Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === game.playerCompanyId && item.modelId === modelId && item.suiteId === WORKLOAD_EVALUATION_SUITE.id && item.status !== 'complete');
+  const run = (modelId: string) => Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === game.playerCompanyId && item.modelId === modelId && item.suiteId === WORKLOAD_EVALUATION_SUITE.id && isActiveLabJob(item.status));
   const evaluationAction = (candidate: ModelVersion, hasReport: boolean) => {
     const active = run(candidate.id);
     return hasReport ? <p className="workload-ready">Paid report saved · Week {(candidate.id === model.id ? primary : secondary)?.week}</p>

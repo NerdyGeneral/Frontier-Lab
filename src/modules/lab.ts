@@ -6,6 +6,7 @@ import { applyDevelopmentCommand, quoteDevelopmentCommand, validateDevelopmentCo
 import { formatWorkPoints } from './workforce-points';
 import { trainingEvidenceFingerprint } from './replay-curriculum';
 import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, Rejection, TrainingRun, WorkRequest } from '../contracts/types';
+import { isActiveLabJob } from '../contracts/wave1';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { DATA_COMMANDS, applyDataCommand, quoteDataCommand, validateDataCommand } from './lab-data';
 import { resolveFleetData } from './operational-logs';
@@ -35,11 +36,12 @@ import { STUDIO_MODEL_EXPERIMENT_COMMANDS, advanceStudioModelExperiments, applyS
   resolveStudioModelExperiments, studioModelExperimentRequests, validateStudioModelExperiment } from './studio-model-experiments';
 import { SANDBOX_COMMANDS, advanceSandboxRuns, applySandboxCommand, quoteSandboxCommand, resolveSandboxRuns, sandboxRequests, validateSandboxCommand } from './sandbox-runs';
 import { mintIntegrityCases, pendingIntegrityCases } from './world-integrity-cases';
+import { applyLabJobCancellation, labJobCancellationIssue } from './lab-job-cancellation';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
 
-const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, ...STUDIO_MODEL_EXPERIMENT_COMMANDS, ...SANDBOX_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused'] as const;
+const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, ...STUDIO_MODEL_EXPERIMENT_COMMANDS, ...SANDBOX_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused', 'cancel_lab_job'] as const;
 const workId = (id: string) => id + ':work';
 function own<T>(records: Record<string, T>, id: unknown): T | undefined { return typeof id === 'string' && Object.hasOwn(records, id) ? records[id] : undefined; }
 const rejection = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -75,6 +77,11 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
   const p = command.payload;
   if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return validateDevelopmentCommand(state, command, content);
   if (!own(state.slices.company.companies, command.companyId)) return rejection('UNKNOWN_COMPANY', 'The company does not exist.');
+  if (p.kind === 'cancel_lab_job') {
+    if (typeof p.jobId !== 'string' || !p.jobId.trim() || p.jobId.length > 160 || Object.keys(p).sort().join() !== 'jobId,kind')
+      return rejection('INVALID_COMMAND', 'Choose a valid Lab job to cancel.');
+    return labJobCancellationIssue(state, command.companyId, p.jobId, command.id);
+  }
   if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackCommand(state, command, content);
   if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackReviewCommand(state, command, content);
   if ((SANDBOX_COMMANDS as readonly string[]).includes(p.kind)) return validateSandboxCommand(state, command);
@@ -104,7 +111,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
     if (suite.id === 'independent-holdouts-1' && !createIndependentHoldoutAdmission(state, command.companyId, model.id)) return rejection('NOT_READY', INDEPENDENT_HOLDOUT_ADMISSION_MESSAGE);
     if (suite.id === 'policy-boundaries-1' && !createPolicyHoldoutAdmission(state, command.companyId, model.id)) return rejection('NOT_READY', POLICY_HOLDOUT_ADMISSION_MESSAGE);
     if (Object.values(state.slices.models.reports).some(report => report.companyId === command.companyId && report.modelId === model.id && (report.suiteId ?? BASIC_SUITE) === suite.id)) return rejection('NO_IMPROVEMENT', 'This model has already taken this test. Repeating the same cases will not produce new results.');
-    if (Object.values(state.slices.models.evaluationRuns).some(run => run.modelId === model.id && (run.suiteId ?? BASIC_SUITE) === suite.id && run.status !== 'complete')
+    if (Object.values(state.slices.models.evaluationRuns).some(run => run.modelId === model.id && (run.suiteId ?? BASIC_SUITE) === suite.id && isActiveLabJob(run.status))
       || queued(state, command, other => other.payload.kind === 'evaluate_model' && other.payload.modelId === model.id && (other.payload.suiteId ?? BASIC_SUITE) === suite.id)) return rejection('ALREADY_ACTIVE', 'This model already has this test running, paused, or queued.');
     return;
   }
@@ -112,6 +119,8 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
     const job = jobFor(state, p.jobId);
     if (!job || job.companyId !== command.companyId || typeof p.paused !== 'boolean') return rejection('NOT_READY', 'Choose one of your unfinished lab projects.');
     if (job.status === 'complete') return rejection('NO_IMPROVEMENT', 'This project is complete; its result is saved.');
+    if (job.status === 'cancelled') return rejection('NO_IMPROVEMENT', 'This project was cancelled. Start fresh work to continue.');
+    if (queued(state, command, other => other.payload.kind === 'cancel_lab_job' && other.payload.jobId === job.id)) return rejection('ALREADY_ACTIVE', 'This project already has a cancellation scheduled.');
     if ((job.status === 'paused') === p.paused) return rejection('ALREADY_ACTIVE', p.paused ? 'This project is already paused.' : 'This project is already running.');
     return;
   }
@@ -344,6 +353,8 @@ export function createLabModule(content: GameContent): DomainModule {
     validateCommand: (state, command) => validateLabCommand(state, command, content),
     quoteCommand(state, command) {
       const p = command.payload;
+      if (p.kind === 'cancel_lab_job') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+        summary: 'End this job at the next weekly boundary. Keep paid fees, completed work, and any checkpoints already saved. Weekly bills continue.' };
       if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return quoteDevelopmentCommand(state, command, content);
       if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return quoteFeedbackCommand(state, command, content);
       if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return quoteFeedbackReviewCommand(state, command, content);
@@ -366,6 +377,7 @@ export function createLabModule(content: GameContent): DomainModule {
     },
     applyCommand(state, command) {
       const p = command.payload;
+      if (p.kind === 'cancel_lab_job') return applyLabJobCancellation(state, command);
       if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return applyDevelopmentCommand(state, command);
       if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return applyFeedbackCommand(state, command, content);
       if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return applyFeedbackReviewCommand(state, command, content);

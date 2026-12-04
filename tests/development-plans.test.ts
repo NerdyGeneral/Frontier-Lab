@@ -100,6 +100,25 @@ test('dataset archive preserves queued and paused development plans through revi
   assert.deepEqual(plan(game), completed);
 });
 
+test('an active development plan retains control of its exact Lab stage until the plan stops', () => {
+  let game = start(initial(true));
+  const first = plan(game).steps[0], jobId = 'training-' + first.commandId;
+  assert.equal(first.key, 'train');
+  game = step(game);
+  assert.equal(game.slices.models.trainingRuns[jobId].status, 'running');
+  const cancel = { kind: 'cancel_lab_job', jobId } as const;
+  assert.match(submitCommand(game, cancel).reason?.message ?? '', /active development plan/);
+  game = step(queue(game, { kind: 'set_development_plan_paused', planId: plan(game).id, paused: true }));
+  assert.equal(game.slices.models.trainingRuns[jobId].status, 'paused');
+  assert.match(submitCommand(game, cancel).reason?.message ?? '', /active development plan/);
+  game = step(queue(game, { kind: 'cancel_development_plan', planId: plan(game).id }));
+  game = step(queue(game, cancel, 'cancel-stopped-plan-stage'));
+  assert.equal(plan(game).status, 'cancelled');
+  assert.equal(game.slices.models.trainingRuns[jobId].status, 'cancelled');
+  assert.equal(game.slices.models.trainingRuns[jobId].cancellation?.commandId, 'cancel-stopped-plan-stage');
+  assert.deepEqual(reload(game), game);
+});
+
 test('a completed custom design is rejected before a delegated plan consumes a week or active slot', () => {
   let game = initial(true); const chosen = spec(game);
   game = until(queue(game, chosen.training, 'completed-design'), state => state.slices.models.trainingRuns['training-completed-design']?.status === 'complete');

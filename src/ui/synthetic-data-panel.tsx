@@ -1,4 +1,5 @@
 'use client';
+import { isActiveLabJob } from '../contracts/wave1';
 
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useId, useState } from 'react';
@@ -190,7 +191,7 @@ function TargetedTraining({ game, canAct, onQueue, view, runs }: SyntheticPanelP
   const options = base && packet ? { baseModelId: base.id, packetId: packet.id, recipeId: SYNTHETIC_RULES.recipeId } : null;
   const preview = options ? getTrainingPreview(game, game.playerCompanyId, options, CONTENT) : null;
   const baseRights = base ? inheritedModelRights(game, base.id, CONTENT) : null;
-  const activeRuns = runs.filter(run => run.status !== 'complete');
+  const activeRuns = runs.filter(run => isActiveLabJob(run.status));
   const selectedRun = runId ? activeRuns.find(run => run.id === runId) : activeRuns[0];
   return <div className="synthetic-stage">
     <StageHeading step={3} title="Train a specialist model" detail="Use the reviewed data to teach a separate student model." />
@@ -247,8 +248,8 @@ function SyntheticCandidates({ game, canAct, onQueue, runs }: SyntheticPanelProp
       const model = game.slices.models.versions[run.outputModelId];
       const report = modelReports(game, model.id).find(item => item.holdout);
       const qualified = hasCapabilityEvaluation(game, model.id);
-      const capabilityRun = Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === game.playerCompanyId && item.modelId === model.id && ['expanded-capabilities-1', 'basic-conversation-1'].includes(item.suiteId ?? 'basic-conversation-1') && item.status !== 'complete');
-      const evaluation = Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === game.playerCompanyId && item.modelId === model.id && item.suiteId === 'independent-holdouts-1' && item.status !== 'complete');
+      const capabilityRun = Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === game.playerCompanyId && item.modelId === model.id && ['expanded-capabilities-1', 'basic-conversation-1'].includes(item.suiteId ?? 'basic-conversation-1') && isActiveLabJob(item.status));
+      const evaluation = Object.values(game.slices.models.evaluationRuns).find(item => item.companyId === game.playerCompanyId && item.modelId === model.id && item.suiteId === 'independent-holdouts-1' && isActiveLabJob(item.status));
       return <article className="synthetic-job-card" key={run.id}>
         <div className="synthetic-card-heading"><div><h4>{model.name}</h4><p>Training complete · Week {run.completedWeek ?? model.createdWeek ?? game.week}</p></div><span className={'synthetic-status ' + (report ? 'is-complete' : '')}>{report ? 'Independent report ready' : evaluation?.status === 'paused' || capabilityRun?.status === 'paused' ? 'Evaluation paused' : evaluation || capabilityRun ? 'Evaluating' : 'Needs evaluation'}</span></div>
         {!qualified && <>

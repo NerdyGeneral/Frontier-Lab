@@ -1,4 +1,5 @@
 'use client';
+import { isActiveLabJob } from '../contracts/wave1';
 
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -268,14 +269,14 @@ export function getStudioResearchApplication(game: GameState, id: string): Appli
   const suite = { R1: 'expanded-capabilities-1', R1A: 'behavior-cases-1', R1B: 'workload-slices-1', R10A: 'independent-holdouts-1' }[id];
   if (suite) {
     const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === companyId && report.suiteId === suite);
-    const runs = Object.values(game.slices.models.evaluationRuns).filter(run => run.companyId === companyId && run.suiteId === suite && run.status !== 'complete');
+    const runs = Object.values(game.slices.models.evaluationRuns).filter(run => run.companyId === companyId && run.suiteId === suite && isActiveLabJob(run.status));
     return { summary: reports.length + ' test reports · ' + runs.length + ' unfinished evaluations', detail: id === 'R1B'
       ? 'Fund 40 fixed cases on each of eight workload slices. Compare the exact model versions, useful answers, behavior and serving work before calibrating routing. Reports have a limited scope and do not improve a model or qualify a release.'
       : 'Run this test on a model to see how it performs on unfamiliar cases. Testing measures the model; training improves it.' };
   }
   if (id === 'R2') {
     const jobs = Object.values(game.slices.data.preparationJobs).filter(job => job.companyId === companyId && job.kind === 'curate');
-    return { summary: jobs.filter(job => job.status === 'complete').length + ' curation jobs completed', detail: jobs.filter(job => job.status !== 'complete').length + ' curation jobs still in progress. Each revised dataset keeps its quality score and source history.' };
+    return { summary: jobs.filter(job => job.status === 'complete').length + ' curation jobs completed', detail: jobs.filter(job => isActiveLabJob(job.status)).length + ' curation jobs still in progress. Each revised dataset keeps its quality score and source history.' };
   }
   if (id === 'R6') {
     const installs = Object.values(game.slices.products.retrievalInstalls).filter(item => item.companyId === companyId);

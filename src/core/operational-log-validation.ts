@@ -47,16 +47,18 @@ export function assertOperationalLogs(state: GameState): void {
     check(packet.policy === undefined && packet.synthetic === undefined && packet.feedback === undefined && packet.advancedCoverageBps === undefined
       && packet.purchaseFactId === undefined, 'Operational logs acquired unrelated paid or reviewed evidence.');
     const jobs = Object.values(data.preparationJobs).filter(job => job.packetId === packet.id);
-    check(jobs.length <= 1 && (!(packet.prepared || packet.parentPacketId) || jobs.length === 1),
+    const current = jobs.filter(job => job.status !== 'cancelled');
+    check(current.length <= 1 && (!packet.prepared || current.length === 1) && (!packet.parentPacketId || jobs.length === 1),
       'Operational log dataset has no unique preparation.');
-    if (jobs.length) {
-      const job = jobs[0], admission = state.commandReceipts[job.id.slice('preparation-'.length)];
+    for (const job of jobs) {
+      const admission = state.commandReceipts[job.id.slice('preparation-'.length)];
       check(job.id.startsWith('preparation-') && job.companyId === companyId && job.startedWeek > provenance.packagedWeek
         && admission?.week === job.startedWeek && admission.status === 'accepted',
       'Operational log dataset lacks a subsequent accepted preparation.');
-      check(packet.prepared === (job.status === 'complete') && packet.readyUnits === (packet.prepared ? packet.rawUnits : 0),
+      check((job.status === 'cancelled' || packet.prepared === (job.status === 'complete')) && packet.readyUnits === (packet.prepared ? packet.rawUnits : 0),
         'Operational log dataset became ready before its data-staff work finished.');
-    } else check(packet.readyUnits === 0, 'Raw operational logs cannot be used for training.');
+    }
+    if (!current.length) check(packet.readyUnits === 0, 'Raw operational logs cannot be used for training.');
     if (packet.parentPacketId) {
       check(canonicalEqual(data.packets[packet.parentPacketId]?.operationalLog, provenance),
         'Operational log revision changed its collection history.');

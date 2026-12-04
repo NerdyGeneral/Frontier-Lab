@@ -5,6 +5,8 @@ import { ERA_TECHNOLOGIES } from '../content/research-eras';
 import { openResearchEra } from '../modules/research-gates';
 import { getPaidFrontierReports } from '../modules/frontier-evaluation';
 import { governanceAudit } from '../modules/governance-profile';
+import { isActiveLabJob } from '../contracts/wave1';
+import { cancelledDatasetRevision } from '../modules/dataset-availability';
 import { isActComplete } from '../modules/industry-acts';
 import { hasResearch } from '../modules/research';
 import type { CommandPayload, EvaluationReport, GameState, TrainingRun } from '../contracts/types';
@@ -261,7 +263,7 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
     if (!report) {
       const pending = ownedCommands.find(item => item.payload.kind === 'evaluate_model' && item.payload.modelId === modelId && isCapabilitySuite(item.payload.suiteId));
       if (pending) return commandJourney({ id: pending.id, effectiveWeek: pending.issuedForWeek, payload: pending.payload });
-      const running = ownedEvaluations.find(item => item.modelId === modelId && item.status !== 'complete' && isCapabilitySuite(item.suiteId));
+      const running = ownedEvaluations.find(item => item.modelId === modelId && isActiveLabJob(item.status) && isCapabilitySuite(item.suiteId));
       if (running) return evaluationJourney(running.id);
       const available = reportsFor(modelId).filter(item => isCapabilitySuite(item.suiteId));
       report = available.find(item => item.basicChatEligible) ?? available[0];
@@ -303,6 +305,8 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
   function trainingJourney(runId: string): StudioJourney {
     const run = own(game.slices.models.trainingRuns, runId);
     if (!run) return unavailable('train', 'This training run is no longer available. Choose another run.');
+    if (run.status === 'cancelled') return { stage: 'train', status: 'unavailable', title: 'Training cancelled', detail: 'The run keeps its saved progress and checkpoints.',
+      primary: { label: 'Plan new training', action: { kind: 'train', packetId: run.packetId } } };
     if (run.status === 'complete') return candidateJourney(run.outputModelId);
     return projectJourney('train', `${run.plan?.recipeName ?? CONTENT.firstTraining.name} in progress`, run.id,
       { ...trainingRunProgress(run), paused: run.status === 'paused', bottleneck: run.lastBottleneck },
@@ -314,6 +318,8 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
     if (!run) return unavailable('evaluate', 'This test is no longer available. Choose another test or report.');
     const model = own(game.slices.models.versions, run.modelId);
     if (!model) return unavailable('evaluate', 'The model for this test is no longer available.', run.modelId);
+    if (run.status === 'cancelled') return { stage: 'evaluate', status: 'unavailable', title: 'Evaluation cancelled', detail: 'The partial work remains in the run history.',
+      candidateId: model.id, primary: { label: 'Plan a new test', action: { kind: 'evaluate', modelId: model.id } } };
     if (run.status === 'complete') return run.reportId ? candidateJourney(run.modelId, run.reportId)
       : unavailable('evaluate', 'This test is finished, but its report is unavailable. Choose another report.', run.modelId);
     return projectJourney('evaluate', `Evaluating ${model.name} · ${evaluationSuite(run.suiteId)?.name ?? 'Held-out evaluation'}`, run.id,
@@ -328,12 +334,14 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
       packetId, primary: { label: 'Choose training data', action: { kind: 'train' } } };
     const pending = ownedCommands.find(item => item.payload.kind === 'prepare_data' && item.payload.packetId === packetId);
     if (pending) return commandJourney({ id: pending.id, effectiveWeek: pending.issuedForWeek, payload: pending.payload });
-    const job = Object.values(game.slices.data.preparationJobs).find(item => item.companyId === owner && item.packetId === data.id && item.status !== 'complete');
+    const job = Object.values(game.slices.data.preparationJobs).find(item => item.companyId === owner && item.packetId === data.id && isActiveLabJob(item.status));
     if (job) return projectJourney('prepare', `Preparing ${data.name}`, job.id,
       { detail: 'Your data team needs time to prepare this dataset.', progressBps: progress(job.completedStaff, job.requiredStaff), paused: job.status === 'paused', bottleneck: job.lastBottleneck }, { packetId });
     if (data.archived) return { stage: 'prepare', status: 'unavailable', title: `${data.name} is archived`,
       detail: 'Restore it in Datasets or choose another dataset for new training.',
       packetId, primary: { label: 'Choose training data', action: { kind: 'train' } } };
+    if (cancelledDatasetRevision(game, data.id)) return { stage: 'prepare', status: 'unavailable', title: 'Data revision cancelled',
+      detail: 'The source is still available for a new revision.', primary: { label: 'Review the prepared source', action: { kind: 'prepare', packetId: data.parentPacketId! } } };
     if (data.prepared) return { stage: 'train', status: 'ready', title: `${data.name} is ready for training`,
       detail: 'Choose what to train, pick a method, and check the model, data and cost before starting.',
       packetId, primary: { label: 'Train with this dataset', action: { kind: 'train', packetId } } };
@@ -401,13 +409,13 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
   const pending = ownedCommands.filter(item => isOpeningPayload(item.payload))
     .sort((a, b) => priority[(b.payload as OpeningPayload).kind] - priority[(a.payload as OpeningPayload).kind] || a.issuedForWeek - b.issuedForWeek || a.id.localeCompare(b.id))[0];
   if (pending) return commandJourney({ id: pending.id, effectiveWeek: pending.issuedForWeek, payload: pending.payload });
-  const evaluation = ownedEvaluations.find(item => item.status !== 'complete' && isCapabilitySuite(item.suiteId));
+  const evaluation = ownedEvaluations.find(item => isActiveLabJob(item.status) && isCapabilitySuite(item.suiteId));
   if (evaluation) return evaluationJourney(evaluation.id);
   const candidates = availableCandidates();
   if (candidates.length > 1) return { stage: 'evaluate', status: 'choose', title: 'Choose a model to continue',
     detail: 'You have several trained models. Choose one to test or launch, and the guide will follow it.', candidates, primary: choose };
   if (candidates.length === 1) return candidateJourney(candidates[0].id);
-  const training = ownedRuns.find((item: TrainingRun) => item.status !== 'complete');
+  const training = ownedRuns.find((item: TrainingRun) => isActiveLabJob(item.status));
   if (training) return trainingJourney(training.id);
   return dataJourney(focus.packetId ?? CONTENT.starterData.id);
 }
