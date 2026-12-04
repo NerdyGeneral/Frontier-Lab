@@ -66,6 +66,9 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
     case 'set_models_archived':
       return payload.archived ? 'These versions will leave new-work choices. Existing work and reports keep their exact links.'
         : 'These versions will return to new-work choices.';
+    case 'set_model_offline':
+      return payload.offline ? 'Pause this exact version across the services and assignments your company runs.'
+        : 'Allow this exact version to serve again wherever its assignments are eligible.';
     case 'retire_product':
       return 'This empty offer will be retired permanently. Its invoice history stays available, and the portfolio slot becomes free.';
     case 'sell_rack_to_rival':

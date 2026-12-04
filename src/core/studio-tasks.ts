@@ -135,7 +135,7 @@ export type WorldIntent =
   | { kind: 'world-jurisdiction'; jurisdictionId: string }
   | { kind: 'world-design'; jurisdictionId: string }
   | { kind: 'world-audit'; modelId: string }
-  | { kind: 'world-safety'; view: 'threat' | 'defender' | 'model' | 'faction' | 'defence'; recordId?: string }
+  | { kind: 'world-safety'; view: 'threat' | 'defender' | 'models' | 'model' | 'faction' | 'defence'; recordId?: string }
   | { kind: 'world-tender'; tenderId: string }
   | { kind: 'world-consortium'; consortiumId: string }
   | { kind: 'world-intelligence'; reportId?: string };

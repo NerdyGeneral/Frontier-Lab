@@ -79,7 +79,10 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   if (audit) return { screen: 'projects', panel: 'models', intent: { kind: 'world-audit', modelId: audit[1] } };
   const safetyRecord = /^world-containment\/(model|faction|defence)\/([^/]+)$/.exec(id);
   if (safetyRecord) return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: safetyRecord[1] as 'model' | 'faction' | 'defence', recordId: safetyRecord[2] } };
-  if (id === 'world-containment/threat' || id === 'world-containment/defender') return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: id.endsWith('/threat') ? 'threat' : 'defender' } };
+  if (id === 'world-containment/threat' || id === 'world-containment/defender' || id === 'world-containment/exposed-models') {
+    const view = id.endsWith('/threat') ? 'threat' : id.endsWith('/defender') ? 'defender' : 'models';
+    return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view } };
+  }
   const tender = /^contracts-tenders\/([^/]+)$/.exec(id);
   if (tender) return { screen: 'products', panel: 'contracts-tenders', intent: { kind: 'world-tender', tenderId: tender[1] } };
   const consortium = /^consortiums\/([^/]+)$/.exec(id);

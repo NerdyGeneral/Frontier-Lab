@@ -49,6 +49,7 @@ import { assertFinanceState } from './finance-validation';
 import { assertFleetState } from './fleet-validation';
 import { assertIndustryState } from './industry-validation';
 import { assertSupplyState } from './supply-validation';
+import { assertModelServingCosts } from './model-serving-costs-validation';
 import { assertWorldState } from './world-validation';
 import { assertIndustryFabs } from './industry-fabs-validation';
 import { assertSandboxRuns } from './sandbox-validation';
@@ -97,6 +98,7 @@ export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, co
   ['assertFleetState', assertFleetState],
   ['assertIndustryState', assertIndustryState],
   ['assertSupplyState', assertSupplyState],
+  ['assertModelServingCosts', assertModelServingCosts],
   ['assertWorldState', assertWorldState],
   ['assertIndustryFabs', assertIndustryFabs],
   ['assertSandboxRuns', assertSandboxRuns],
@@ -207,6 +209,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
     for (const [key, m] of Object.entries(state.slices.models.versions)) {
       if (m.id !== key || !Object.hasOwn(cs.companies, m.companyId) || !['checkpoint', 'evaluated', 'released'].includes(m.status)) fail('Model identity or status is invalid.');
       if (Object.hasOwn(m, 'archived') && m.archived !== true) fail('Model archive state is invalid.');
+      if (Object.hasOwn(m, 'offline') && m.offline !== true) fail('Model operating state is invalid.');
       text(m.name, 'Model name'); text(m.source, 'Model source'); choice(m.family, ['edge', 'compact', 'medium', 'large', 'frontier'], 'Model family'); choice(m.architecture, ['dense', 'sparse'], 'Model architecture');
       scores(m.capabilityBps, 'Model capabilities'); integer(m.reliabilityBps, 'Model reliability'); if (m.reliabilityBps > 10000) fail('Model reliability exceeds its scale.');
       integer(m.residentMU, 'Model memory');

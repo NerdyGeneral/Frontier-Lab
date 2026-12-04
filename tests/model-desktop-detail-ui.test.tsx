@@ -14,6 +14,7 @@ import { getAISystemMetrics } from '../src/modules/ai-systems';
 import { AI_SYSTEM_DEFAULTS } from '../src/content/ai-systems';
 import { ModelDesigner } from '../src/ui/model-designer';
 import { ModelProfile } from '../src/ui/model-profile';
+import { ModelServingCostDetails } from '../src/ui/model-serving-controls';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { componentName as name, elements, find, invoke, retainedTrainingUi, tabs } from './helpers/retained-training-ui';
 
@@ -209,6 +210,22 @@ test('model profile detail choice survives main workspace navigation and saved-d
   const design = renderToStaticMarkup(<ModelProfile model={custom} view="design" />), system = renderToStaticMarkup(<ModelProfile model={custom} view="system" />);
   assert.match(design, /Training priorities/); assert.doesNotMatch(design, /Saved operating profile/);
   assert.match(system, /Saved operating profile/); assert.doesNotMatch(system, /Training priorities/);
+});
+
+test('the Serving profile controls the exact selected version and leaves historical costs unpriced', () => {
+  const game = paidFixture(), ui = retainedTrainingUi(game);
+  const render = () => ui.render('lab-panels', 'ModelsPanel', 'models', { canAct: true });
+  let body = render();
+  invoke(tabs(body, 'Models workspace views').props.onChange, 'profile'); body = render();
+  invoke(tabs(body, 'Model profile views').props.onChange, 'serving'); body = render();
+  const power = child(body, 'ModelPowerControl'), costDetails = child(body, 'ModelServingCostDetails');
+  const modelId = power.props.modelId as string;
+  assert.equal(costDetails.props.modelId, modelId);
+  assert.match(renderToStaticMarkup(<ModelServingCostDetails game={game} modelId={modelId} />), /Advance one week to record this model’s serving cost/);
+  const renderPower = () => ui.render('model-serving-controls', 'ModelPowerControl', 'profile-power', { modelId, canAct: true });
+  assert.deepEqual(child(renderPower(), 'ActionControl').props.payload, { kind: 'set_model_offline', modelId, offline: true });
+  game.slices.models.versions[modelId].offline = true;
+  assert.deepEqual(child(renderPower(), 'ActionControl').props.payload, { kind: 'set_model_offline', modelId, offline: false });
 });
 
 test('advanced report skills retain their own view and exact per-report case page without stacking under Result', () => {

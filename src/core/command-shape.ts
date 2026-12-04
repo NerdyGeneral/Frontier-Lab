@@ -45,7 +45,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   cancel_feedback_study: true, start_feedback_review: true, set_feedback_review_paused: true, rename_company: true, allocate_compute: true,
   hire_staff: true, specialize_staff: true, specialize_team: true, dismiss_staff: true, assign_founder: true, set_staff_allocation: true,
   set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true,
-  rename_model: true, set_model_archived: true, set_models_archived: true, queue_model_evaluations: true,
+  rename_model: true, set_model_archived: true, set_models_archived: true, set_model_offline: true, queue_model_evaluations: true,
   cancel_lab_job: true, cancel_research_job: true, deploy_product: true,
   set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
   set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
@@ -275,6 +275,11 @@ export function assertCommandShape(payload: CommandPayload): void {
       id(payload.modelId);
       if (Object.keys(payload).sort().join() !== 'archived,kind,modelId' || typeof payload.archived !== 'boolean')
         throw new Error('Choose a model and whether to archive it.');
+      break;
+    case 'set_model_offline':
+      id(payload.modelId);
+      if (Object.keys(payload).sort().join() !== 'kind,modelId,offline' || typeof payload.offline !== 'boolean')
+        throw new Error('Choose an exact model and whether to take it offline.');
       break;
     case 'set_models_archived':
       if (Object.keys(payload).sort().join() !== 'archived,kind,modelIds' || typeof payload.archived !== 'boolean'

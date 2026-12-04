@@ -43,6 +43,7 @@ export function operationsSuspended(state: Readonly<GameState>, companyId: strin
  * work, sell something, or raise cash. Starting or expanding anything is refused. */
 export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>, companyId: string): boolean {
   switch (payload.kind) {
+    case 'set_model_offline': return payload.offline;
     case 'rename_company': case 'dismiss_staff': case 'set_staff_allocation': case 'assign_founder': case 'allocate_compute':
     case 'set_dataset_archived': case 'rename_model': case 'set_model_archived': case 'set_models_archived': case 'claim_government_grant':
     case 'sell_rack_to_rival': case 'license_research_to_rival': case 'license_patent_to_rival': case 'stop_release_canary': case 'retire_product':

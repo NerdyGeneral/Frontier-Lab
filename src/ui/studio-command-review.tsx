@@ -167,6 +167,17 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     summary.unshift({ label: 'Development work', value: `${formatUnits(computeWork)} CUw` },
       { label: 'Research work', value: `${formatWorkPoints(researchWork)} points` });
     managementNotes.push('Each evaluation has its own job and report. Running jobs share your available Research points and development compute.');
+  } else if (payload.kind === 'set_model_offline') {
+    summary.push({ label: 'Model version', value: modelName(payload.modelId) }, { label: 'Model ID', value: payload.modelId },
+      { label: 'Serving state', value: payload.offline ? 'Offline' : 'Online' });
+    managementNotes.push(payload.offline
+      ? 'Scheduled services may miss contractual targets while their model is offline. Delivered copies that customers run themselves stay under their existing terms.'
+      : 'Assignments with their own pauses can be resumed in their workspaces when ready.');
+    if (payload.offline && Object.values(game.slices.products.canaryReleases ?? {}).some(canary =>
+      canary.companyId === game.playerCompanyId && (canary.status === 'collecting' || canary.status === 'scheduled')
+      && (canary.candidateModelId === payload.modelId || canary.sourceModelId === payload.modelId))) {
+      managementNotes.push('A canary testing this version will end when an arm goes offline. Its existing observations stay in the Release desk.');
+    }
   } else if (payload.kind === 'set_models_archived') {
     summary.push({ label: payload.archived ? 'Versions to archive' : 'Versions to restore', value: String(payload.modelIds.length) });
     for (const modelId of payload.modelIds.slice(0, 8)) summary.push({ label: modelName(modelId), value: modelId });
@@ -273,13 +284,14 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
   const experimentReview = payload.kind === 'start_technology_trial' || payload.kind === 'abandon_studio_experiment' || payload.kind === 'merge_models'
     || payload.kind === 'edit_model' || (payload.kind === 'start_training' && hasExperimentalTrainingChoice(payload.modelDesign))
     ? ' studio-experimental-review' : '';
-  const modelLibraryReview = payload.kind === 'queue_model_evaluations' || payload.kind === 'set_models_archived' ? ' studio-model-library-review' : '';
+  const modelLibraryReview = payload.kind === 'queue_model_evaluations' || payload.kind === 'set_models_archived' || payload.kind === 'set_model_offline' ? ' studio-model-library-review' : '';
 
   if (concise) return <section className={'studio-task-review studio-task-review-concise' + charterReview + experimentReview + modelLibraryReview} aria-label="Review your choice" aria-busy={busy}>
     {showTitle && <h3>{label.trim() || commandLabel(payload)}</h3>}
     {staleNotice}
     <p className="studio-command-consequence">{getStudioCommandReviewReason(payload)}</p>
     <dl className="metrics studio-task-summary">{summary.map((item, index) => <Metric key={`${item.label}:${index}`} label={item.label}>{item.value}</Metric>)}</dl>
+    {payload.kind === 'set_model_offline' && visibleNotes.map(note => <p className="small-note" key={note}>{note}</p>)}
     <Quote preview={displayPreview} />
     <p className="small-note">Scheduled for Week {game.week + 1}. Your lab stays paused until you advance or resume.</p>
   </section>;

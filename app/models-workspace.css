@@ -99,6 +99,10 @@
 /* Deep model details are separate retained pages, rather than another card stack. */
 .models-profile-pages > .models-profile-view[hidden], .model-designer [hidden], .model-design-forecast [hidden], .model-design-comparison-page[hidden] { display: none !important; }
 .models-profile-pages { margin-top: 12px; }
+.models-serving-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.models-serving-layout > * { min-width: 0; }
+.model-serving-cost-lines { list-style: none; padding: 0; margin: 8px 0; }
+.model-serving-cost-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--fl-line); overflow-wrap: anywhere; }
 .models-profile-pages :is(.model-profile, .advanced-skills-panel, .ai-system-metrics) { margin: 0; }
 .models-profile-pages .model-profile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; }
 .models-profile-pages .ai-system-metrics dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }

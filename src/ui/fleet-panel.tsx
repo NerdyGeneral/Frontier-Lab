@@ -8,6 +8,8 @@ import type { ModelVersion } from '../contracts/types';
 import { formatMoney, formatUnits } from '../core/math';
 import { getPublicTrustOverview } from '../modules/incidents';
 import { governanceCorruptionBps, isGovernanceProtected } from '../modules/governance-profile';
+import { getModelServingCost } from '../modules/model-serving-costs';
+import { manualModelOffline } from '../modules/world-model-availability';
 import { slotUnlockReason } from '../modules/slot-math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
@@ -17,6 +19,7 @@ import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
 import { useStudioFleetSelection, useStudioTaskMode } from './studio-interaction-context';
 import { ModelTechnologyEvidence } from './research-era-view';
+import { ModelServingCostDetails } from './model-serving-controls';
 import { SystemWorkspace, systemWorkspaceIds } from './system-workspace';
 import { WorkspacePager } from './workspace-views';
 
@@ -99,8 +102,8 @@ export function FleetPanel(props: PanelProps) {
   const trust = getPublicTrustOverview(game);
   const activeReceipt = Object.values(game.slices.fleet.receipts).find(receipt => assignments.some(item => item.id === receipt.assignmentId) && receipt.week === game.week && receipt.bottleneck);
   const pendingLogs = Object.values(game.slices.data.operationalLogs?.[owner] ?? {}).reduce((total, bucket) => total + bucket.units, 0);
-  const working = modeled.filter(({ details }) => details.offers.some(offer => offer.status === 'active')
-    || details.assignments.some(assignment => assignment.status === 'active') || details.agents.length > 0 || details.canaries.length > 0);
+  const working = modeled.filter(({ model, details }) => !manualModelOffline(game, model.id) && (details.offers.some(offer => offer.status === 'active')
+    || details.assignments.some(assignment => assignment.status === 'active') || details.agents.length > 0 || details.canaries.length > 0));
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
   const visible = modeled.filter(({ model, details }) => (!workingOnly || working.some(item => item.model.id === model.id)) && (!normalizedQuery
     || [model.name, ...details.offers.map(offer => offer.name), ...details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name)].some(value => value.toLocaleLowerCase('en-US').includes(normalizedQuery))));
@@ -115,12 +118,14 @@ export function FleetPanel(props: PanelProps) {
     else if (!focused) setTab('overview');
   };
   const activeModel = record?.model;
+  const selectedOffline = !!activeModel && manualModelOffline(game, activeModel.id);
   const detailAvailable = !!(activeModel || explicitSlot) && !missing;
   const tabs = [
     { id: 'overview', label: 'Overview', hidden: !record, content: record && <>
       <Metrics><Metric label="Model family">{record.model.family}</Metric><Metric label="Saved">{record.model.createdWeek === undefined ? 'Starting version' : `Week ${record.model.createdWeek}`}</Metric>
         <Metric label="Incidents · last 12 weeks">{record.details.incidents.filter(item => item.week > game.week - 12).length}</Metric>
-        <Metric label="Corruption"><span title="Arrives with Containment">—</span></Metric></Metrics>
+        <Metric label="Corruption">{governance ? slotScore(governanceCorruptionBps(game, record.model.id)) + '%' : <span title="Arrives with Containment">—</span>}</Metric></Metrics>
+      {selectedOffline && <p className="small-note" role="status">Offline for serving. Configured assignments are listed below.</p>}
       <p className="small-heading">Evidence</p>{record.details.reports.length ? <ul className="fleet-evidence">{record.details.reports.slice(0, 6).map(report => <li key={report.id}>
         <a href={'#models/report/' + encodeURIComponent(report.id)}>{evidenceName(report)} · Week {report.week}</a></li>)}</ul> : <p className="small-note">No saved evaluations.</p>}
       <ModelTechnologyEvidence game={game} modelId={record.model.id} />
@@ -140,11 +145,11 @@ export function FleetPanel(props: PanelProps) {
       }}>{(companySlots.includes(activeSlot) ? companySlots : [...companySlots, activeSlot]).map(slotId => <option key={slotId} value={slotId}>{SLOT_DEFINITIONS[slotId].name}</option>)}</select></label>
       <ModelSlotCard key={activeSlot + ':' + (activeModel?.id ?? 'slot')} {...props} slotId={activeSlot} candidateId={activeModel?.id} primary={focused} />
     </> },
-    { id: 'economics', label: 'Economics', hidden: !record, content: record && <Metrics>
+    { id: 'economics', label: 'Economics', hidden: !record, content: record && <><Metrics>
       <Metric label="Product income · this week">{formatMoney(record.details.incomeCents)}</Metric><Metric label="Estimated weekly slot savings">{formatMoney(record.details.savingsCents)}</Metric>
       <Metric label="Physical serving work">{formatUnits(record.details.servingWork)} CUw</Metric><Metric label="Resident memory">{formatUnits(record.model.residentMU)} MU</Metric>
       <Metric label="Human oversight">{formatWorkPoints(record.details.oversight)} points</Metric><Metric label="Expected annual risk">{annualRisk(record.details.riskMicro)}</Metric>
-    </Metrics> },
+    </Metrics><ModelServingCostDetails game={game} modelId={record.model.id} /></> },
     { id: 'history', label: 'History', hidden: !record, content: record && <FleetHistory key={activeModel?.id} game={game} record={record.details} /> },
   ];
   const tableSelection = (model: ModelVersion) => {
@@ -162,25 +167,28 @@ export function FleetPanel(props: PanelProps) {
     toolbar={<div className="fleet-toolbar"><label htmlFor={id + '-search'}>Find a model<input id={id + '-search'} type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
       <label className="checkbox-control"><input type="checkbox" checked={workingOnly} onChange={event => { setWorking(event.target.checked); setPage(0); }} /><span>Working models only</span></label></div>}
     alternateView={<div className="fleet-desktop-table"><table><caption className="visually-hidden">Saved model versions with current uses, economics and risk</caption>
-      <thead><tr><th scope="col">Model and evidence</th><th scope="col">Works in</th><th scope="col">Earns / saves</th><th scope="col">Running cost</th><th scope="col">Risk</th>{governance && <th scope="col">Corruption</th>}</tr></thead>
-      <tbody>{pageRows.map(({ model, details }) => <tr key={model.id} data-selected={effectiveId === model.id || undefined}>
+      <thead><tr><th scope="col">Model and evidence</th><th scope="col">Assignments</th><th scope="col">Earns / saves</th><th scope="col">Serving cost</th><th scope="col">Risk</th>{governance && <th scope="col">Corruption</th>}</tr></thead>
+      <tbody>{pageRows.map(({ model, details }) => {
+        const cost = getModelServingCost(game, model.id);
+        return <tr key={model.id} data-selected={effectiveId === model.id || undefined}>
         <th scope="row"><button type="button" aria-pressed={effectiveId === model.id} aria-controls={systemWorkspaceIds(id).detail} onClick={() => tableSelection(model)}>{model.name}</button>
-          <small>{model.family} · {modelStatus[model.status]}{model.createdWeek !== undefined && ` · Week ${model.createdWeek}`}</small><small>{details.reports.length} tests</small></th>
+          <small>{model.family} · {manualModelOffline(game, model.id) ? 'Offline' : modelStatus[model.status]}{model.createdWeek !== undefined && ` · Week ${model.createdWeek}`}</small><small>{details.reports.length} tests</small></th>
         <td>{[...details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name), ...details.offers.map(item => item.name), ...(details.agents.length ? ['Agent workflows'] : []), ...(details.canaries.length ? ['Canary'] : [])].join(', ') || 'Idle'}</td>
         <td>{formatMoney(details.incomeCents)}{details.savingsCents > 0 && <small>{formatMoney(details.savingsCents)} est. savings</small>}</td>
-        <td>{formatUnits(details.servingWork)} CUw <small>{formatUnits(model.residentMU)} MU · {formatWorkPoints(details.oversight)} review points</small></td>
+        <td>{cost ? formatMoney(cost.totalCents) : '—'}<small>{cost ? `Week ${cost.week} · ${formatUnits(cost.physicalCUw)} CUw` : 'Awaiting a metered week'}</small>
+          {!!cost?.sharedWorkloads.length && <small>Shared runs in Economics</small>}</td>
         <td>{annualRisk(details.riskMicro)} / yr <small>{details.incidents.filter(incident => incident.week > game.week - 12).length} incidents · 12 wk</small></td>
         {governance && <td><a href={'#world-containment/model/' + encodeURIComponent(model.id)}>{slotScore(governanceCorruptionBps(game, model.id))}%</a>{isGovernanceProtected(game, model.id) && <small className="world-protected">Protected</small>}</td>}
-      </tr>)}</tbody></table></div>}
+      </tr>; })}</tbody></table></div>}
     groups={[{ id: 'models', items: pageRows.map(({ model, details }) => ({ id: model.id, title: model.name, className: 'fleet-model-card',
-      badge: { label: modelStatus[model.status] }, meta: `${details.assignments.map(assignment => SLOT_DEFINITIONS[assignment.slotId].name).join(', ') || (details.offers.map(offer => offer.name).join(', ') || 'Idle')} · ${formatMoney(details.incomeCents)} · ${formatUnits(details.servingWork)} CUw` })) },
+      badge: { label: manualModelOffline(game, model.id) ? 'Offline' : modelStatus[model.status] }, meta: `${details.assignments.map(assignment => SLOT_DEFINITIONS[assignment.slotId].name).join(', ') || (details.offers.map(offer => offer.name).join(', ') || 'Idle')} · ${formatMoney(details.incomeCents)} · ${formatUnits(details.servingWork)} CUw` })) },
       { id: 'slots', label: 'Empty slots', items: slotRows.map(slotId => {
         const reason = slotUnlockReason(game, owner, slotId);
         return { id: slotKey(slotId), title: SLOT_DEFINITIONS[slotId].name, badge: { label: 'Empty slot' }, lockedReason: reason ? humanizeDesignRequirement(reason) : null };
       }) }]}
     selectedId={effectiveId} onSelect={select} empty={<p className="small-note">No models match these filters.</p>}
     listFooter={<WorkspacePager label="Fleet model pages" page={currentPage} count={visible.length} size={pageSize} onChange={setPage} />}
-    detail={detailAvailable ? { title: activeModel?.name ?? SLOT_DEFINITIONS[activeSlot].name, badge: activeModel ? { label: modelStatus[activeModel.status] } : undefined,
+    detail={detailAvailable ? { title: activeModel?.name ?? SLOT_DEFINITIONS[activeSlot].name, badge: activeModel ? { label: selectedOffline ? 'Offline' : modelStatus[activeModel.status] } : undefined,
       tabsLabel: 'Fleet detail views', tabs, activeTab: tab, onTabChange: next => { setTab(next); if (next === 'slots') setSlotVisited(true); } } : null}
     listReturnLabel={null} placeholder={<p className="small-note" role="status">{missing ?? 'Choose a model or slot to inspect it.'}</p>} />
   </Section>;

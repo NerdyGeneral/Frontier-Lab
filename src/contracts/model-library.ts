@@ -6,7 +6,8 @@ export const MODEL_EVALUATION_BATCH_LIMIT = 16;
 
 export type ModelLibraryCommand = { kind: 'rename_model'; modelId: string; name: string }
   | { kind: 'set_model_archived'; modelId: string; archived: boolean }
-  | { kind: 'set_models_archived'; modelIds: string[]; archived: boolean };
+  | { kind: 'set_models_archived'; modelIds: string[]; archived: boolean }
+  | { kind: 'set_model_offline'; modelId: string; offline: boolean };
 
 export interface ModelEvaluationSelection {
   modelId: string;

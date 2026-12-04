@@ -85,6 +85,9 @@ test('30D-N04 every existing panel link remains addressable through its canonica
     assert.equal(resolveStudioHash(hash), null, 'Unrecognized/internal detail anchor: ' + hash);
   }
   assert.deepEqual(resolveStudioHash('#release%2Ddesk'), resolveStudioHash('#release-desk'));
+  assert.deepEqual(resolveStudioHash('#world-containment/exposed-models'), {
+    screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: 'models' },
+  });
 });
 
 test('legacy planner and delegated-plan links resolve to Capacity and the shared work queue', () => {

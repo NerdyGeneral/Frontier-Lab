@@ -105,7 +105,7 @@ function queuedStation(payload: CommandPayload): StudioStationId | null {
     case 'prepare_data': case 'buy_data': case 'curate_data': case 'deduplicate_data': return 'data';
     case 'start_synthetic_generation': case 'start_synthetic_review': case 'set_synthetic_job_paused': return 'data';
     case 'start_training': return 'lab';
-    case 'evaluate_model': case 'queue_model_evaluations': case 'rename_model': case 'set_model_archived': case 'set_models_archived':
+    case 'evaluate_model': case 'queue_model_evaluations': case 'rename_model': case 'set_model_archived': case 'set_models_archived': case 'set_model_offline':
     case 'merge_models': case 'edit_model': case 'start_technology_trial':
     case 'set_technology_trial_paused': case 'abandon_studio_experiment':
     case 'file_patent': case 'license_patent_to_rival': case 'buy_patent_licence': return 'models';

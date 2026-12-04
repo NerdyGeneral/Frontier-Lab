@@ -79,6 +79,8 @@ import { StudioExperimentsPanel } from './studio-experiments-panel';
 import { StudioModelOperations } from './studio-model-operations';
 import { ModelLibrary, modelArchiveChanges, modelArchiveStatus } from './model-library';
 import { ModelEvaluationBatch } from './model-evaluation-batch';
+import { ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
+import { manualModelOffline, modelRestoringReason } from '../modules/world-model-availability';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 const score = (value: number) => String(value / SCORE_SCALE);
@@ -90,7 +92,7 @@ function ModelGovernanceStatus({ game, modelId }: { game: GameState; modelId: st
   return <section className="models-profile-record" aria-label="Governance readiness"><h3>Governance readiness</h3>
     <Metrics><Metric label="Corruption">{score(governanceCorruptionBps(game, modelId))}%</Metric>
       {current && <><Metric label="Effective alignment">{score(current.alignment)}</Metric><Metric label="Effective robustness">{score(current.robustness)}</Metric>
-        <Metric label="Integrity protection">{isGovernanceProtected(game, modelId) ? 'Protected' : 'Exposed to drift'}</Metric></>}
+        <Metric label="Integrity protection">{isGovernanceProtected(game, modelId) ? 'Protected' : 'Unprotected'}</Metric></>}
       <Metric label="Valid certificates">{certificates.length}</Metric></Metrics>
     {current ? <a href="#world-governments">Review jurisdiction requirements</a>
       : <a href={'#models/audit/' + encodeURIComponent(modelId)}>Choose a Character audit for this version</a>}
@@ -585,7 +587,7 @@ export function ModelsPanel(props: PanelProps) {
   const [experimentalOpen, setExperimentalOpen] = useState(false);
   const experimentalHeading = useRef<HTMLHeadingElement>(null);
   const profileId = useId();
-  const [profileView, setProfileView] = useState<'skills' | 'design' | 'system' | 'version'>('skills');
+  const [profileView, setProfileView] = useState<'skills' | 'design' | 'system' | 'version' | 'serving'>('skills');
   const [appliedIntent, setAppliedIntent] = useState<number | null>(null);
   const [appliedApplicationIntent, setAppliedApplicationIntent] = useState<number | null>(null);
   const [explicitSelection, setExplicitSelection] = useState(false);
@@ -663,6 +665,8 @@ export function ModelsPanel(props: PanelProps) {
   </div></Section>;
   const selectedArchive = modelArchiveStatus(selected, archiveChanges.get(selected.id));
   const selectedInactive = selected.archived || archiveChanges.get(selected.id)?.archived;
+  const offline = manualModelOffline(game, selected.id);
+  const restoring = modelRestoringReason(game, selected.id);
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId && report.modelId === selected.id);
   const report = requestedReportId ? reports.find(item => item.id === requestedReportId && (item.suiteId ?? 'basic-conversation-1') === suite.id) : reports.find(item => (item.suiteId ?? 'basic-conversation-1') === suite.id);
   const characterSuite = isStudioCharacterSuite(suite.id);
@@ -693,6 +697,7 @@ export function ModelsPanel(props: PanelProps) {
     { id: 'skills', label: 'Advanced skills' },
     ...(selected.modelDesign ? [{ id: 'design' as const, label: 'Saved design' }] : []),
     ...(selected.modelDesign?.spec.system ? [{ id: 'system' as const, label: 'AI system' }] : []),
+    { id: 'serving', label: 'Serving' },
     { id: 'version', label: 'Behavior & version' },
   ];
   const activeProfile = profileViews.some(item => item.id === profileView) ? profileView : 'skills';
@@ -709,6 +714,7 @@ export function ModelsPanel(props: PanelProps) {
         {picker}
         <p className="small-note">{selected.family} · {selected.architecture}{selected.createdWeek !== undefined ? ' · Saved Week ' + selected.createdWeek : ''}</p>
         {selectedArchive && <p className="small-note" role="status">{selectedArchive}</p>}
+        {offline && <p className="small-note" role="status">Offline for serving</p>}
         {(prototype || operation) && <p className="small-note">
           {prototype && <><span className="studio-tag">Prototype</span> Prove its experimental methods before using it for customers. </>}
           {operation && <span className="studio-tag">{operation.terms.kind === 'merge' ? 'Merged version' : 'Edited version'}</span>}
@@ -781,6 +787,18 @@ export function ModelsPanel(props: PanelProps) {
           <div className="models-profile-view" id={profileId + '-panel-skills'} role="tabpanel" aria-labelledby={profileId + '-tab-skills'} hidden={activeProfile !== 'skills'}><AdvancedSkillsPanel model={selected} report={advancedReport} baseline={advancedBaseline} /></div>
           {selected.modelDesign && <div className="models-profile-view" id={profileId + '-panel-design'} role="tabpanel" aria-labelledby={profileId + '-tab-design'} hidden={activeProfile !== 'design'}><ModelProfile model={selected} view="design" /></div>}
           {selected.modelDesign?.spec.system && <div className="models-profile-view" id={profileId + '-panel-system'} role="tabpanel" aria-labelledby={profileId + '-tab-system'} hidden={activeProfile !== 'system'}><ModelProfile model={selected} view="system" /></div>}
+          <div className="models-profile-view" id={profileId + '-panel-serving'} role="tabpanel" aria-labelledby={profileId + '-tab-serving'} hidden={activeProfile !== 'serving'}>
+            {activeProfile === 'serving' && <div className="models-serving-layout">
+              <ModelServingCostDetails game={game} modelId={selected.id} />
+              <section className="models-profile-record" aria-label="Serving controls">
+                <h3>Serving controls</h3>
+                <Metrics><Metric label="Manual setting">{offline ? 'Offline' : 'Online'}</Metric></Metrics>
+                {restoring && <p className="small-note">{restoring}</p>}
+                <ModelPowerControl game={game} modelId={selected.id} canAct={canAct} onQueue={onQueue} />
+                {game.slices.world.unlockedWeek !== null && <a href={'#world-containment/model/' + encodeURIComponent(selected.id)}>Inspect exposure and assignments</a>}
+              </section>
+            </div>}
+          </div>
           <div className="models-profile-view" id={profileId + '-panel-version'} role="tabpanel" aria-labelledby={profileId + '-tab-version'} hidden={activeProfile !== 'version'}><div className="models-profile-grid">
             <div className="models-profile-column"><section className="models-profile-record" aria-label="Behavior and version details"><h3>Behavior and version details</h3><Metrics><Metric label="Status">{selected.status}</Metric><Metric label="Resident memory">{formatUnits(selected.residentMU)} MU</Metric>{selected.runtimeVariant && <Metric label="Serving work versus original">{score(selected.runtimeVariant.servingWorkBps)}%</Metric>}{selected.behavior && <><Metric label="Confident-error tendency">{score(selected.behavior.confidentErrorBps)}%</Metric><Metric label="False-refusal tendency">{score(selected.behavior.falseRefusalBps)}%</Metric></>}{selected.createdWeek !== undefined && <Metric label="Created">Week {selected.createdWeek}</Metric>}</Metrics><p className="small-note">{selected.source}</p><p className="small-note">These tendencies describe the model. Behavior tests show how it handles unfamiliar cases. Viewing another model does not change the one serving your customers.</p></section>    {selected.runtimeVariant && <p className="small-note">{VARIANT_RULES[selected.runtimeVariant.kind].name} from {game.slices.models.versions[selected.runtimeVariant.sourceModelId]?.name ?? 'its original model'}. This version has its own skill tradeoffs. Test it before release.</p>}
     {adapter && <p className="small-note">Adapter on the frozen base {game.slices.models.versions[adapter.baseModelId]?.name}. Base weights: {formatUnits(adapter.baseResidentMU)} MU; specialization: {formatUnits(adapter.adapterMemoryMU)} MU. Test each model separately. Compatible public products can share the base model only on the same GPU pool.</p>}
