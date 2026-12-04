@@ -58,6 +58,9 @@
 .studio-mode[data-studio-panel="sites"] .studio-content #sites,
 .studio-mode[data-studio-panel="fabs"] .studio-content #fabs,
 .studio-mode[data-studio-panel="cloud-sales"] .studio-content #cloud-sales { display: block; }
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode[data-studio-panel="sites"] .studio-inspector.has-selection { flex-shrink: 0; }
+}
 .industry-workspace [hidden], .industry-sandboxes [hidden], .chips-workspace > [role="tabpanel"][hidden] { display: none; }
 .industry-workspace .fleet-slot-card + .fleet-slot-card, .industrial-robot-program { margin-top: 12px; }
 .industry-case-bar { display: flex; width: 100%; min-height: 13px; border-radius: 6px; overflow: hidden; background: var(--fl-line, #e2e8f1); }
