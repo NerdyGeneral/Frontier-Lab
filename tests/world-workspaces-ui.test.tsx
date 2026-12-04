@@ -8,6 +8,7 @@ import type { GameState } from '../src/contracts/types';
 import type { IntelReport } from '../src/contracts/world';
 import { advanceWeek, canonicalStateHash, createInitialState, getGameView, submitCommand } from '../src/core/index';
 import { resolveStudioHash } from '../src/core/studio-navigation';
+import { selectStudioAttention } from '../src/core/studio-results';
 import { homeSceneAltitude } from '../src/modules/industry-acts';
 import { getContainmentView } from '../src/modules/world-containment';
 import { deserializePortableSave } from '../src/persistence/portable-save';
@@ -68,6 +69,8 @@ test('crisis response connects a compromised model to its actual billing decline
   assert.match(response, /\$0 billed · Week/);
   assert.match(response, /Down \$[\d,.]+ from Week/);
   assert.ok(response.includes('href="#world-containment/model/' + encodeURIComponent(modelId) + '">Review model and repair'));
+  assert.deepEqual(selectStudioAttention(game, []).find(item => item.key === 'world:crisis-response')?.action?.target,
+    { kind: 'intent', intent: { kind: 'panel', panel: 'world-crisis' } });
   assert.equal(canonicalStateHash(game), before);
 });
 

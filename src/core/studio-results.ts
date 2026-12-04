@@ -5,6 +5,7 @@ import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { systemsBriefDefinition } from '../content/systems-briefs';
 import { getSystemsBriefOrders, systemsBriefRequirementText } from '../modules/systems-briefs';
 import { getModelDevelopmentRows } from '../modules/model-development';
+import { getModelCompromiseSalesAlerts } from '../modules/model-compromise-sales';
 import { modelScoreHighlights } from './model-score-highlights';
 import { CONTENT } from '../content/catalog';
 import { RESEARCH_PROGRAMS, RESEARCH_PROGRAM_STAGES } from '../content/company-progression';
@@ -15,6 +16,7 @@ import { getCharacterTestReport, isStudioCharacterSuite } from '../modules/studi
 import { getRevealedStudioQuirk } from '../modules/studio-quirks';
 import { STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import { formatMoney } from './math';
+import { inCashCrisis } from './cash-crisis';
 import { selectExpansionResults } from './expansion-results';
 import { selectResearchEraResults } from './research-era-results';
 import { selectIndustryResults } from './industry-results';
@@ -297,6 +299,20 @@ export function selectStudioAttention(game: GameState, projects: readonly Studio
   const owner = game.playerCompanyId, attention = new Map<string, StudioAttention>();
   const add = (item: StudioAttention) => { if (!attention.has(item.key)) attention.set(item.key, item); };
   for (const issue of issues) add(issue);
+  if (inCashCrisis(game, owner)) {
+    const company = game.slices.company.companies[owner];
+    add({ key: 'finance:cash-crisis', title: 'Cash crisis', tone: 'warning',
+      detail: `${formatMoney(company.arrearsCents)} unpaid. Recovery deadline is Week ${company.crisis?.deadlineWeek ?? game.week}.`,
+      action: { label: 'Open recovery financing', target: { kind: 'intent', intent: { kind: 'task', task: 'raise-capital' } } } });
+  }
+  const compromises = getModelCompromiseSalesAlerts(game);
+  if (compromises.length || game.slices.world.containment.threat) {
+    const affected = new Set(compromises.flatMap(model => model.products.map(product => product.productId))).size;
+    add({ key: 'world:crisis-response', title: compromises.length ? 'Compromised models' : 'Active containment threat', tone: 'warning',
+      detail: compromises.length ? `${compromises.length} compromised ${compromises.length === 1 ? 'model' : 'models'} · ${affected} affected ${affected === 1 ? 'product' : 'products'}.`
+        : 'Review the current threat and your fleet’s response.',
+      action: { label: 'Open crisis response', target: { kind: 'intent', intent: { kind: 'panel', panel: 'world-crisis' } } } });
+  }
   for (const order of getSystemsBriefOrders(game)) {
     if (order.status !== 'active') continue;
     add({ key: 'systems-brief:' + order.id, title: `${order.terms.client} delivery`,
