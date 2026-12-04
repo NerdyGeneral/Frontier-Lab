@@ -3,7 +3,7 @@ import test from 'node:test';
 import { OVERHAUL_BATCH_HORIZON_WEEKS } from '../src/contracts/industry';
 import type { CommandPayload, GameState, HardwareRack } from '../src/contracts/types';
 import { createInitialState } from '../src/core/engine';
-import { canScheduleStandingOverhaul, planOverhaulBatch } from '../src/modules/overhaul-stagger';
+import { createStandingOverhaulScheduler, planOverhaulBatch } from '../src/modules/overhaul-stagger';
 
 function rack(state: GameState, id: string, location = 'colocation', hardwareId = 'general', status: HardwareRack['status'] = 'installed') {
   state.slices.compute.racks[id] = {
@@ -77,13 +77,17 @@ test('standing maintenance uses the shared operating group and permits explicitl
   const pausedFab = fab(state, 'paused', 'west', true);
   fund(state, funded, 22);
   fund(state, firstFab, 22);
-  assert.equal(canScheduleStandingOverhaul(state, industry, peer, 22), false);
-  assert.equal(canScheduleStandingOverhaul(state, industry, secondFab, 22), false);
-  assert.equal(canScheduleStandingOverhaul(state, industry, peer, 23), true);
-  assert.equal(canScheduleStandingOverhaul(state, industry, secondFab, 23), true);
-  assert.equal(canScheduleStandingOverhaul(state, industry, parked, 22), true);
-  assert.equal(canScheduleStandingOverhaul(state, industry, pausedFab, 22), true);
-  assert.equal(canScheduleStandingOverhaul(state, industry, sole, 22), true);
+  const next = createStandingOverhaulScheduler(state, industry, 22);
+  const following = createStandingOverhaulScheduler(state, industry, 23);
+  assert.equal(next(peer), false);
+  assert.equal(next(secondFab), false);
+  assert.equal(following(peer), true);
+  assert.equal(following(secondFab), true);
+  assert.equal(following(funded), false);
+  assert.equal(following(firstFab), false);
+  assert.equal(next(parked), true);
+  assert.equal(next(pausedFab), true);
+  assert.equal(next(sole), true);
 });
 
 test('a batch with no available window in its horizon leaves every selection unfunded', () => {

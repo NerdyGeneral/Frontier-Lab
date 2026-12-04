@@ -76,9 +76,17 @@ export function planOverhaulBatch(state: Readonly<GameState>, companyId: string,
 
 /** An enabled standing order can work on a sole asset. It may not share the
  * operating outage slot with another asset in that pool or at that fab site. */
-export function canScheduleStandingOverhaul(state: Readonly<GameState>, industry: Readonly<IndustrySlice>, assetKey: string, offlineWeek: number): boolean {
-  const groups = operatingGroups(state, industry), group = groups.get(assetKey);
-  if (!group) return true;
-  return !Object.values(industry.overhauls).some(order => order.status === 'scheduled'
-    && order.offlineWeek === offlineWeek && groups.get(order.assetKey) === group);
+export function createStandingOverhaulScheduler(state: Readonly<GameState>, industry: Readonly<IndustrySlice>, offlineWeek: number): (assetKey: string) => boolean {
+  const groups = operatingGroups(state, industry), occupied = new Set<string>();
+  for (const order of Object.values(industry.overhauls)) {
+    const group = groups.get(order.assetKey);
+    if (group && order.status === 'scheduled' && order.offlineWeek === offlineWeek) occupied.add(group);
+  }
+  return assetKey => {
+    const group = groups.get(assetKey);
+    if (!group) return true;
+    if (occupied.has(group)) return false;
+    occupied.add(group);
+    return true;
+  };
 }
