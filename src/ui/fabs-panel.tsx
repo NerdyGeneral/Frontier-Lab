@@ -1,11 +1,12 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { regionalEnergyTerms } from '../content/facility-regions';
 import { FAB_RULES, ROBOT_RULES, type FabTypeId } from '../content/industry/fabs';
 import { slotAssignmentId } from '../contracts/fleet';
 import type { OwnedFab } from '../contracts/industry';
 import { formatMoney, formatUnits } from '../core/math';
-import { getFabOrderQuote, getFabView } from '../modules/industry-fabs';
+import { getFabBuildMaterials, getFabOrderQuote, getFabView } from '../modules/industry-fabs';
 import { hasResearch } from '../modules/research';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { HardwarePurchasePreview } from './hardware-purchase-preview';
@@ -15,6 +16,7 @@ import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
 import { useStudioIndustrySelection, useStudioTaskMode } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
+import { SupplyMaterialReading } from './supply-material-reading';
 import { WorkspacePager } from './workspace-views';
 
 const PAGE_SIZE = 6;
@@ -80,6 +82,7 @@ export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: P
   const draft = fab ? batchDrafts[fab.id] ?? { designId: designs[0]?.id ?? '', location: 'colocation', racks: 1 } : null;
   const purchase = fab?.status === 'active' && !batch && draft?.designId ? { kind: 'order_fab_batch' as const, fabId: fab.id, ...draft } : null;
   const quote = fab && draft?.designId && !batch ? getFabOrderQuote(game, { fabId: fab.id, ...draft }) : null;
+  const buildMaterials = building && siteId ? getFabBuildMaterials(game, siteId, type) : undefined;
   const update = (patch: Partial<NonNullable<typeof draft>>) => {
     if (!fab || !draft) return;
     setBatchDrafts(previous => ({ ...previous, [fab.id]: { ...draft, ...patch } }));
@@ -109,22 +112,26 @@ export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: P
             <label>Build site<select value={siteId} onChange={event => setSiteChoice(event.target.value)}><option value="" disabled>Choose an active site</option>{activeSites.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>
           <Metrics><Metric label="Construction fee">{formatMoney(type.buildCents)}</Metric><Metric label="Construction time">{type.buildWeeks} weeks minimum</Metric><Metric label="Construction work">{formatWorkPoints(type.buildStaffWeeks)} Operations points</Metric>
             <Metric label="Site space occupied">{formatUnits(FAB_RULES.siteSlotsCU[type.id])} CU</Metric><Metric label="Precisions">{type.allowedPrecisions.map(precision => precision.toUpperCase()).join(' · ')}</Metric><Metric label="Expert counts">{type.allowedExperts.join(' · ')}</Metric></Metrics>
+          {buildMaterials && <SupplyMaterialReading game={game} region={buildMaterials.region} kind="kits" quantity={buildMaterials.quantity} />}
         </> : batch ? <>
           <Metrics><Metric label="Batch status">{batch.status}</Metric><Metric label="Racks ordered">{batch.racks}</Metric><Metric label="Frozen yield">{percent(batch.yieldBps)}</Metric>
             <Metric label="Work complete">{Math.floor(batch.workDone * 100 / batch.workRequired)}%</Metric><Metric label="Destination">{sites.find(row => row.id === batch.location)?.name ?? 'Colocation'}</Metric>
             {batch.completedWeek !== null && <Metric label="Completed">Week {batch.completedWeek}</Metric>}</Metrics>
+          {batch.substrate && <SupplyMaterialReading game={game} region={batch.substrate.region} kind="substrate" quantity={batch.substrate.units} consumedWeek={batch.orderedWeek} />}
           <a href={'#fabs/' + encodeURIComponent(batch.fabId)}>Inspect fabrication line</a>
         </> : fab ? <>
           <Metrics><Metric label="Line status">{fab.paused ? 'Paused' : fab.status}</Metric><Metric label="Queued racks at this fab">{live.filter(row => row.fabId === fab.id).reduce((total, row) => total + row.racks, 0)}</Metric>
             <Metric label="Last work used">{fab.lastWeek ? Math.floor(fab.lastWeek.workUsed / FAB_RULES.workPerRack) + ' rack equivalents' : 'No fabrication yet'}</Metric>
             {fab.status !== 'active' && <><Metric label="Construction time">{fab.buildElapsedWeeks} / {type.buildWeeks} weeks</Metric><Metric label="Construction work">{formatWorkPoints(fab.buildStaffCompleted)} / {formatWorkPoints(fab.buildStaffRequired)} Operations points</Metric></>}</Metrics>
           {fab.lastWeek?.bottleneck && <p className="bottleneck">{fab.lastWeek.bottleneck}</p>}
+          {fab.materials && <SupplyMaterialReading game={game} region={regionalEnergyTerms(site?.region).worldRegion} kind="kits" quantity={fab.materials.kits} consumedWeek={fab.materials.consumedWeek} />}
           {fab.status === 'active' && draft && <div className="industry-form-row">
             <label>Chip design<select value={draft.designId} onChange={event => update({ designId: event.target.value })}><option value="" disabled>Qualify a chip prototype</option>{draft.designId && !designs.some(row => row.id === draft.designId) && <option value={draft.designId}>Selected design unavailable</option>}{designs.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
             <label>Batch size<select value={draft.racks} onChange={event => update({ racks: Number(event.target.value) })}>{Array.from({ length: FAB_RULES.maxRacksPerBatch }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1} {i === 0 ? 'rack' : 'racks'}</option>)}</select></label>
             <label>Delivery destination<select value={draft.location} onChange={event => update({ location: event.target.value })}><option value="colocation">Colocation</option>{draft.location !== 'colocation' && !sites.some(row => row.id === draft.location) && <option value={draft.location}>Selected destination unavailable</option>}{sites.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
           </div>}
           {quote?.terms && <p className="small-note">Projected fab yield {percent(quote.terms.yieldBps)}</p>}
+          {quote?.materials && <SupplyMaterialReading game={game} region={quote.materials.region} kind="substrate" quantity={quote.materials.quantity} />}
           {fab.status === 'active' && <HardwarePurchasePreview game={game} payload={purchase} active={previewActive && tab === 'overview'} emptyReason="Choose a qualified chip design to preview its placement." />}
         </> : null },
         { id: 'slot', label: 'Model slot', hidden: !fab || !!batch, content: fab && <>

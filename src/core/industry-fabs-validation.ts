@@ -1,9 +1,13 @@
 import { FAB_RULES, ROBOT_RULES } from '../content/industry/fabs';
+import { regionalEnergyTerms } from '../content/facility-regions';
+import type { WorldRegionId } from '../content/industry/world-regions';
+import type { CommodityId } from '../contracts/supply';
 import type { ChipBatch } from '../contracts/wave4-hardware';
 import type { GameState, LedgerFact } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { fabBatchFeeId, fabBuildFeeId, fabType, robotProgramFeeId } from '../modules/industry-fabs';
-import { mulDiv } from './math';
+import { stockKey, supplyActiveSinceWeek } from '../modules/industry-supply-stock';
+import { checkedAdd, mulDiv } from './math';
 
 const MAX_ROBOT_HISTORY = 12;
 const count = (value: unknown, max = Number.MAX_SAFE_INTEGER, min = 0): boolean =>
@@ -13,6 +17,27 @@ const contains = (value: unknown, prefix: string): value is string => typeof val
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
+}
+
+function assertRetainedMaterialConsumption(state: GameState): void {
+  const { industry, compute } = state.slices;
+  const totals = new Map<string, number>();
+  const include = (companyId: string, region: WorldRegionId, kind: CommodityId, quantity: number) => {
+    const key = stockKey(companyId, region, kind);
+    totals.set(key, checkedAdd(totals.get(key) ?? 0, quantity));
+  };
+  for (const site of Object.values(compute.facilities)) {
+    if (site.materials?.grantedWeek != null) include(site.companyId, site.materials.region, 'kits', site.materials.kits);
+  }
+  for (const fab of Object.values(industry.fabs)) {
+    if (fab.materials) include(fab.companyId, regionalEnergyTerms(compute.facilities[fab.siteId]?.region).worldRegion, 'kits', fab.materials.kits);
+  }
+  for (const batch of Object.values(industry.fabBatches)) {
+    if (batch.substrate) include(batch.companyId, batch.substrate.region, 'substrate', batch.substrate.units);
+  }
+  for (const [key, quantity] of totals) {
+    check(quantity <= (industry.supply?.stocks[key]?.consumed ?? 0), 'Construction or fabrication materials exceed the regional warehouse consumption.');
+  }
 }
 
 function payment(state: GameState, ledger: ReadonlyMap<string, LedgerFact>, key: string, factId: string, owner: string, week: number,
@@ -64,7 +89,10 @@ export function assertFabMirror(state: GameState, key: string, batch: ChipBatch,
 
 export function assertIndustryFabs(state: GameState): void {
   const { industry, company, compute, models } = state.slices;
-  if (!Object.keys(industry.fabs).length && !Object.keys(industry.fabBatches).length && !Object.keys(industry.robotPrograms).length) return;
+  if (!Object.keys(industry.fabs).length && !Object.keys(industry.fabBatches).length && !Object.keys(industry.robotPrograms).length) {
+    assertRetainedMaterialConsumption(state);
+    return;
+  }
   const ledger = new Map(company.ledger.map(fact => [fact.id, fact])), names = new Set<string>();
   const fabsByCompany = new Map<string, number>(), liveBatches = new Map<string, number>(), historyByCompany = new Map<string, number>();
   const openPrograms = new Set<string>(), robotHistory = new Map<string, number>();
@@ -80,6 +108,9 @@ export function assertIndustryFabs(state: GameState): void {
       && count(fab.buildElapsedWeeks, fab.buildWeeksRequired) && count(fab.buildStaffRequired, Number.MAX_SAFE_INTEGER, 1)
       && count(fab.buildStaffCompleted, fab.buildStaffRequired) && typeof fab.paused === 'boolean' && count(fab.workCarry, 120000),
     'Fabrication line has invalid frozen construction or work progress.');
+    check((fab.materials !== undefined) === (supplyActiveSinceWeek(state, fab.companyId, fab.startedWeek) !== null), 'Fab construction must retain its original kit receipt.');
+    if (fab.materials !== undefined) check(!!fab.materials && Object.keys(fab.materials).sort().join() === 'consumedWeek,kits'
+      && count(fab.materials.kits, Number.MAX_SAFE_INTEGER, 1) && fab.materials.consumedWeek === fab.startedWeek, 'Fab construction kit receipt is invalid.');
     payment(state, ledger, key, fab.buildFactId, fab.companyId, fab.startedWeek, fab.buildPaidCents, 'capital');
     const finished = fab.buildElapsedWeeks === fab.buildWeeksRequired && fab.buildStaffCompleted === fab.buildStaffRequired;
     check(fab.status === 'active' ? finished && count(fab.readyWeek, state.week, fab.startedWeek + fab.buildWeeksRequired - 1)
@@ -114,6 +145,10 @@ export function assertIndustryFabs(state: GameState): void {
       && count(batch.referenceUnitCents, Number.MAX_SAFE_INTEGER, batch.unitCents) && batch.paidCents === batch.unitCents * batch.racks + batch.setupCents
       && batch.paymentFactId === fabBatchFeeId(key) && count(batch.workRequired, Number.MAX_SAFE_INTEGER, 1) && count(batch.workDone, batch.workRequired),
     'Fab batch has inconsistent unit cost, yield, footprint, or work.');
+    check((batch.substrate !== undefined) === (supplyActiveSinceWeek(state, batch.companyId, batch.orderedWeek) !== null), 'Fab batch must retain its original substrate receipt.');
+    if (batch.substrate !== undefined) check(!!batch.substrate && Object.keys(batch.substrate).sort().join() === 'region,units'
+      && count(batch.substrate.units, Number.MAX_SAFE_INTEGER, 1) && batch.substrate.units % batch.racks === 0
+      && batch.substrate.region === regionalEnergyTerms(compute.facilities[fab.siteId].region).worldRegion, 'Fab batch substrate receipt is invalid.');
     payment(state, ledger, key, batch.paymentFactId, batch.companyId, batch.orderedWeek, batch.paidCents, 'capital');
     const mirror = compute.chipBatches[key], finished = batch.workDone === batch.workRequired;
     if (batch.status === 'complete') {
@@ -163,4 +198,5 @@ export function assertIndustryFabs(state: GameState): void {
       robotHistory.set(program.companyId, history);
     }
   }
+  assertRetainedMaterialConsumption(state);
 }

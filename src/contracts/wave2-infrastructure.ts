@@ -1,5 +1,5 @@
 import type { FacilityPoolSpecialization } from './wave28-facilities';
-import type { SiteRegionId } from '../content/industry/world-regions';
+import type { SiteRegionId, WorldRegionId } from '../content/industry/world-regions';
 
 export type FacilityRegionId = SiteRegionId;
 
@@ -59,6 +59,7 @@ export interface FacilityProject {
   name: string;
   region?: FacilityRegionId;
   siteClass?: 'campus';
+  materials?: { region: WorldRegionId; kits: number; grantedWeek: number | null };
   status: 'building' | 'commissioning' | 'active';
   paused: boolean;
   stageIndex: number;

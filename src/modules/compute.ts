@@ -9,7 +9,7 @@ import { GENERAL_CLOUD_POOL, chipFitBps, chipFitDetails, facilityWorkClass, getC
   poolSupportsWorkload, poolSupportsWorkloadKind, workloadPoolMultiplierBps } from './compute-pools';
 import { modelExecutionHints } from './model-runtime';
 import {
-  INFRASTRUCTURE_COMMANDS, advanceInfrastructure, applyInfrastructureCommand, infrastructureCommit, infrastructureRequests,
+  INFRASTRUCTURE_COMMANDS, advanceInfrastructure, applyInfrastructureCommand, facilityMaterialRequests, infrastructureCommit, infrastructureRequests,
   quoteInfrastructureCommand, resolveInfrastructure, syncInfrastructureFleets, validateInfrastructureCommand,
 } from './infrastructure';
 import { CHIP_COMMANDS, advanceChips, applyChipCommand, chipCommit, chipRequests, quoteChipCommand, recordCustomerServing, resolveChips, validateChipCommand } from './chips';
@@ -282,7 +282,8 @@ export function createComputeModule(content: GameContent): DomainModule {
         return { ...result, updates: { compute }, facts: [...(result.facts ?? []), ...hardwareSales.facts],
           messages: [...(result.messages ?? []), ...fabDeliveries, ...messages, ...hardwareSales.messages] };
       },
-      reserve: state => ({ workRequests: [...infrastructureRequests(state, content), ...chipRequests(state), ...facilityRetrofitRequests(state, content), ...rackRelocationRequests(state), ...facilitySpecializationRequests(state)] }),
+      reserve: state => ({ workRequests: [...infrastructureRequests(state, content), ...chipRequests(state), ...facilityRetrofitRequests(state, content), ...rackRelocationRequests(state), ...facilitySpecializationRequests(state)],
+        materialRequests: facilityMaterialRequests(state) }),
       execute(state, context) {
         const next = advanceInfrastructure(state, context);
         advanceChips(state, context, next);

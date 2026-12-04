@@ -4,7 +4,8 @@ import type { GameContent, GameState } from '../contracts/types';
 import { getInstalledOwnedCU, getRackFootprintCU, getRackHardware } from '../modules/compute-pools';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { inboundRackRelocations } from '../modules/rack-relocation';
-import { isFacilityRegion } from '../content/facility-regions';
+import { supplyActiveSinceWeek } from '../modules/industry-supply';
+import { isFacilityRegion, regionalEnergyTerms } from '../content/facility-regions';
 
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
@@ -51,6 +52,22 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
     checkedInteger(site.slotsCU, 'Facility rack space');
     check(site.slotsCU > 0 && site.slotsCU <= 256 * RESOURCE_SCALE, 'Facility rack space is invalid.');
     check(Array.isArray(site.stages) && site.stages.length > 0 && site.stages.length <= MAX_CONSTRUCTION_STAGES && site.stageIndex <= site.stages.length, 'Facility stage sequence is invalid.');
+    const claim = site.materials;
+    check((claim !== undefined) === (supplyActiveSinceWeek(state, site.companyId, site.startedWeek) !== null), 'Facility must retain its original construction materials requirement.');
+    if (claim !== undefined) {
+      record(claim, 'Facility materials');
+      checkedInteger(claim.kits, 'Facility kit quantity');
+      check(Object.keys(claim).sort().join() === 'grantedWeek,kits,region' && claim.kits > 0
+        && claim.region === regionalEnergyTerms(site.region).worldRegion, 'Facility kit claim has invalid quantity or region.');
+      const first = site.stages[0];
+      if (claim.grantedWeek === null) check(site.status === 'building' && site.stageIndex === 0 && first.elapsedWeeks === 0 && first.completedStaff === 0,
+        'Facility construction cannot advance while its kits are missing.');
+      else {
+        past(claim.grantedWeek, 'Facility material grant');
+        check(claim.grantedWeek >= site.startedWeek && first.elapsedWeeks <= state.week - claim.grantedWeek + 1
+          && (first.completedWeek === null || first.completedWeek >= claim.grantedWeek + first.requiredWeeks - 1), 'Facility progress predates its kit grant.');
+      }
+    }
     for (let index = 0; index < site.stages.length; index++) {
       const stage = site.stages[index]; record(stage, 'Facility stage');
       for (const amount of [stage.costCents, stage.requiredWeeks, stage.requiredStaff, stage.paidCents, stage.elapsedWeeks, stage.completedStaff]) checkedInteger(amount, 'Facility stage meter');

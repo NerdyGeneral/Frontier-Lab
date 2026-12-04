@@ -1,8 +1,10 @@
 import { CONTENT } from '../content/catalog';
+import { regionalEnergyTerms } from '../content/facility-regions';
 import { FAB_RULES, FAB_TYPES, ROBOT_RULES } from '../content/industry/fabs';
 import type { FabTypeDefinition } from '../content/industry/fabs';
 import { INDUSTRY_RESEARCH_EFFECTS } from '../content/industry/industry-research';
 import { INDUSTRY_SLOT_EFFECTS } from '../content/industry/industry-slots';
+import type { CommodityId } from '../content/supply/commodities';
 import { chipDesignValues, chipNativeExperts, chipNativePrecision } from '../content/wave4-hardware';
 import type { AutomationId, SlotAssignment } from '../contracts/fleet';
 import type { FabBatch, IndustryCommand, IndustrySlice, OwnedFab, RobotProgram } from '../contracts/industry';
@@ -12,11 +14,13 @@ import type { ChipDesign } from '../contracts/wave4-hardware';
 import { operationsSuspended } from '../core/cash-crisis';
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getResourceCoverage, getSiteEnvelope } from './compute-pools';
+import { constructionKitCount, constructionMaterialLabel, fabSubstrateUnits } from './construction-materials';
 import { observeComputeReservation } from './compute-reservation-view';
 import { researchKnownAt } from './era-technology-effects';
 import { committedCompanyRackCount } from './industry-fab-capacity';
 import { assetPerformanceBps } from './industry-reliability';
 import { getIndustrySlot } from './industry-slots';
+import { companyMaterialStock, consumeSupplyStock, supplyActiveSinceWeek } from './industry-supply';
 import { committedRackSlotsCU } from './rack-relocation';
 import { formatWorkPoints } from './workforce-points';
 
@@ -82,7 +86,25 @@ function robotAssignment(state: Readonly<GameState>, fab: OwnedFab) {
 }
 
 type FabOrder = Extract<IndustryCommand, { kind: 'order_fab_batch' }>;
-function orderRejection(state: Readonly<GameState>, p: FabOrder, companyId: string, content: GameContent, excludeCommandId?: string): Rejection | undefined {
+function materialClaim(state: Readonly<GameState>, companyId: string, siteId: string, kind: CommodityId, quantity: number, week: number) {
+  if (supplyActiveSinceWeek(state, companyId, week) === null) return undefined;
+  const region = regionalEnergyTerms(state.slices.compute.facilities[siteId]?.region).worldRegion;
+  return { kind, quantity, region, stock: companyMaterialStock(state, companyId, region, kind) };
+}
+
+function materialShortage(claim: ReturnType<typeof materialClaim>): Rejection | undefined {
+  if (claim && claim.stock < claim.quantity) return reject(`This order needs ${constructionMaterialLabel(claim.region, claim.kind, claim.quantity, claim.stock)}.`);
+}
+
+export function getFabBuildMaterials(state: Readonly<GameState>, siteId: string, type: FabTypeDefinition, companyId = state.playerCompanyId, week = state.week + 1) {
+  return materialClaim(state, companyId, siteId, 'kits', constructionKitCount(type.buildCents), week);
+}
+
+function fabBatchMaterials(state: Readonly<GameState>, companyId: string, fab: OwnedFab, design: ChipDesign, racks: number, week: number) {
+  return materialClaim(state, companyId, fab.siteId, 'substrate', fabSubstrateUnits(design, racks), week);
+}
+
+function orderRejection(state: Readonly<GameState>, p: FabOrder, companyId: string, content: GameContent, excludeCommandId?: string, week = state.week + 1): Rejection | undefined {
   const fab = ownsFab(state, companyId, p.fabId);
   if (!fab || fab.status !== 'active') return reject('Choose one of your completed fabrication lines.');
   if (operationsSuspended(state, companyId)) return reject('Settle unpaid bills before funding a batch.', 'ARREARS');
@@ -107,6 +129,7 @@ function orderRejection(state: Readonly<GameState>, p: FabOrder, companyId: stri
   if (destination && committedRackSlotsCU(state, companyId, p.location, content, excludeCommandId) + p.racks * content.infrastructure.rackCU > destination.slotsCU) {
     return reject('The destination has insufficient rack space after existing reservations.', 'CAPACITY_EXCEEDED');
   }
+  return materialShortage(fabBatchMaterials(state, companyId, fab, design, p.racks, week));
 }
 
 function orderTerms(state: Readonly<GameState>, p: FabOrder, fab: OwnedFab, type: FabTypeDefinition, design: ChipDesign, content: GameContent) {
@@ -153,17 +176,25 @@ function estimateFabArrival(state: Readonly<GameState>, fab: OwnedFab, batch: Fa
 }
 
 export function getFabOrderQuote(state: Readonly<GameState>, payload: Omit<FabOrder, 'kind'>, companyId = state.playerCompanyId, content = CONTENT,
-  commandId = 'command-' + state.nextId, orderWeek = state.week + 1) {
+  commandId = 'command-' + state.nextId, orderWeek = state.week + 1): {
+    accepted: boolean;
+    reason: Rejection | undefined;
+    terms: ReturnType<typeof fabOrderTerms> | null;
+    estimatedArrivalWeek: number | null;
+    workAhead: number;
+    materials?: NonNullable<ReturnType<typeof fabBatchMaterials>>;
+  } {
   const p = { ...payload, kind: 'order_fab_batch' as const };
-  const reason = orderRejection(state, p, companyId, content, commandId);
+  const reason = orderRejection(state, p, companyId, content, commandId, orderWeek);
   const fab = ownsFab(state, companyId, p.fabId), type = fabType(fab?.type), design = state.slices.compute.chipDesigns[p.designId];
   if (!fab || !type || !design || design.companyId !== companyId || !Number.isSafeInteger(p.racks) || p.racks < 1 || p.racks > FAB_RULES.maxRacksPerBatch) {
     return { accepted: false, reason, terms: null, estimatedArrivalWeek: null, workAhead: 0 };
   }
   const terms = orderTerms(state, p, fab, type, design, content);
+  const materials = fabBatchMaterials(state, companyId, fab, design, p.racks, orderWeek);
   const timing = reason ? { workAhead: 0, estimatedArrivalWeek: null }
     : estimateFabArrival(state, fab, pendingBatch(p, companyId, commandId, Math.max(state.week, orderWeek), terms), commandId, content);
-  return { accepted: !reason, reason, terms, ...timing };
+  return { accepted: !reason, reason, terms, ...timing, ...(materials ? { materials } : {}) };
 }
 
 export function getFabView(state: Readonly<GameState>, companyId = state.playerCompanyId) {
@@ -176,7 +207,7 @@ export function getFabView(state: Readonly<GameState>, companyId = state.playerC
 
 export function validateFabCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const { payload: p, companyId } = command;
-  if (p.kind === 'order_fab_batch') return orderRejection(state, p, companyId, content, command.id);
+  if (p.kind === 'order_fab_batch') return orderRejection(state, p, companyId, content, command.id, command.issuedForWeek);
   const remaining = state.queuedCommands.filter(other => other.id !== command.id && other.companyId === companyId);
   if (p.kind === 'set_fab_paused') {
     const fab = ownsFab(state, companyId, p.fabId);
@@ -214,7 +245,7 @@ export function validateFabCommand(state: Readonly<GameState>, command: GameComm
     if (committedRackSlotsCU(state, companyId, site.id, content, command.id) + FAB_RULES.siteSlotsCU[type.id] > site.slotsCU) {
       return reject('The fab needs more unreserved rack space at this site.', 'CAPACITY_EXCEEDED');
     }
-    return;
+    return materialShortage(getFabBuildMaterials(state, site.id, type, companyId, command.issuedForWeek));
   }
   if (p.kind === 'start_robot_program') {
     if (!researchKnownAt(state, companyId, ROBOT_RULES.requiredResearch)) return reject('Complete Factory sandbox qualification (IND7) to fund a robot program.');
@@ -240,14 +271,16 @@ export function quoteFabCommand(state: Readonly<GameState>, command: GameCommand
   const p = command.payload;
   if (p.kind === 'build_fab') {
     const type = fabType(p.type)!;
+    const materials = getFabBuildMaterials(state, p.siteId, type, command.companyId, command.issuedForWeek);
     return { upfrontCostCents: type.buildCents, weeklyCostDeltaCents: type.upkeepCentsPerWeek,
-      summary: `${type.name} occupies ${formatUnits(FAB_RULES.siteSlotsCU[type.id])} CU of rack space. Allow at least ${type.buildWeeks} weeks and ${formatWorkPoints(type.buildStaffWeeks)} Operations points. Commissioning starts weekly upkeep, half priced by the energy index.` };
+      summary: `${type.name} occupies ${formatUnits(FAB_RULES.siteSlotsCU[type.id])} CU of rack space. Allow at least ${type.buildWeeks} weeks and ${formatWorkPoints(type.buildStaffWeeks)} Operations points. Commissioning starts weekly upkeep, half priced by the energy index.${materials ? ` Construction consumes ${constructionMaterialLabel(materials.region, materials.kind, materials.quantity, materials.stock)}.` : ''}` };
   }
   if (p.kind === 'order_fab_batch') {
     const id = command.id === 'preview' ? 'command-' + state.nextId : command.id;
     const quote = getFabOrderQuote(state, p, command.companyId, content, id, command.issuedForWeek), terms = quote.terms!;
+    const materials = quote.materials;
     return { upfrontCostCents: terms.paidCents, weeklyCostDeltaCents: 0,
-      summary: `${p.racks} racks at ${formatMoney(terms.unitCents)} each, ${formatMoney(terms.setupCents)} setup, ${(terms.yieldBps / 100).toFixed(2)}% fixed yield. ${quote.estimatedArrivalWeek === null ? 'Inventory delivery depends on productive fabrication time.' : `Estimated inventory delivery in Week ${quote.estimatedArrivalWeek}.`}` };
+      summary: `${p.racks} racks at ${formatMoney(terms.unitCents)} each, ${formatMoney(terms.setupCents)} setup, ${(terms.yieldBps / 100).toFixed(2)}% fixed yield. ${quote.estimatedArrivalWeek === null ? 'Inventory delivery depends on productive fabrication time.' : `Estimated inventory delivery in Week ${quote.estimatedArrivalWeek}.`}${materials ? ` This fab consumes ${constructionMaterialLabel(materials.region, materials.kind, materials.quantity, materials.stock)}.` : ''}` };
   }
   if (p.kind === 'start_robot_program') {
     return { upfrontCostCents: p.termWeeks * ROBOT_RULES.feeCentsPerWeek, weeklyCostDeltaCents: 0,
@@ -268,7 +301,10 @@ export function applyFabCommand(state: Readonly<GameState>, command: GameCommand
   const facts: LedgerFact[] = [];
   if (p.kind === 'build_fab') {
     const type = fabType(p.type)!, id = fabId(command.id), buildFactId = fabBuildFeeId(id);
+    const materials = getFabBuildMaterials(state, p.siteId, type, companyId, state.week);
+    if (materials) consumeSupplyStock(industry, { companyId, region: materials.region, kind: materials.kind, quantity: materials.quantity, week: state.week, consumerId: id });
     industry.fabs[id] = { id, companyId, name: p.name.trim(), type: p.type, siteId: p.siteId, status: 'building', paused: false,
+      ...(materials ? { materials: { kits: materials.quantity, consumedWeek: state.week } } : {}),
       startedWeek: state.week, readyWeek: null, buildPaidCents: type.buildCents, buildFactId, buildElapsedWeeks: 0,
       buildWeeksRequired: type.buildWeeks, buildStaffCompleted: 0, buildStaffRequired: type.buildStaffWeeks,
       siteSlotsCU: FAB_RULES.siteSlotsCU[type.id], completedRacksByDesign: {}, lastOrder: null, workCarry: 0, lastWeek: null };
@@ -278,6 +314,11 @@ export function applyFabCommand(state: Readonly<GameState>, command: GameCommand
     const fab = industry.fabs[p.fabId], design = state.slices.compute.chipDesigns[p.designId];
     const terms = orderTerms(state, p, fab, fabType(fab.type)!, design, content);
     const batch = pendingBatch(p, companyId, command.id, state.week, terms);
+    const materials = fabBatchMaterials(state, companyId, fab, design, p.racks, state.week);
+    if (materials) {
+      consumeSupplyStock(industry, { companyId, region: materials.region, kind: materials.kind, quantity: materials.quantity, week: state.week, consumerId: batch.id });
+      batch.substrate = { region: materials.region, units: materials.quantity };
+    }
     industry.fabBatches[batch.id] = batch;
     fab.lastOrder = { designId: p.designId, location: p.location };
     facts.push(expense(state, command, batch.paymentFactId, batch.id, terms.paidCents, fab.name + ': rack fabrication', 'capital'));

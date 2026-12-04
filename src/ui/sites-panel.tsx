@@ -16,6 +16,7 @@ import type { PanelProps } from './panels';
 import { WorldRegionsMap } from './regional-expansion-map';
 import { researchPercent as percent } from './research-era-view';
 import { SiteMemory } from './site-memory';
+import { SupplyMaterialReading } from './supply-material-reading';
 import { useStudioIndustrySelection, useStudioTaskMode } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 
@@ -77,9 +78,11 @@ export function SitesPanel({ game, canAct, onQueue }: PanelProps) {
               </div>
               <Metrics><Metric label="Space for racks">{formatUnits(CONTENT.infrastructure.siteSlotsCU * terms.slotsMultiplier)} CU</Metric><Metric label="Projected usable compute">{formatUnits(forecast.usableCU)} CU</Metric><Metric label="Connected memory">{formatUnits(forecast.memoryMU)} MU</Metric>
                 <Metric label="Power / cooling limit">{formatUnits(forecast.powerUnits)} / {formatUnits(forecast.coolingUnits)}</Metric><Metric label="Operations points / week">{formatWorkPoints(forecast.requiredStaff)}</Metric><Metric label="Construction">{formatMoney(forecast.constructionCents)} · {forecast.constructionWeeks} weeks minimum</Metric></Metrics>
+              {forecast.materials && <SupplyMaterialReading game={game} region={forecast.materials.region} kind="kits" quantity={forecast.materials.kits} />}
             </>}
             {site && <><Metrics><Metric label="Status">{site.stageName}</Metric><Metric label="Installed / usable compute">{formatUnits(site.installedCU)} / {formatUnits(site.activeCU)} CU</Metric><Metric label="Power demand / limit">{formatUnits(site.powerDemand)} / {formatUnits(site.powerLimit)}</Metric><Metric label="Cooling demand / limit">{formatUnits(site.coolingDemand)} / {formatUnits(site.coolingLimit)}</Metric></Metrics>
-              {lock && site.status !== 'active' && <p className="bottleneck">{lock}</p>}
+              {lock && site.status !== 'active' && (site.materials?.grantedWeek !== null || site.paused) && <p className="bottleneck">{lock}</p>}
+              {site.materials && <SupplyMaterialReading game={game} region={site.materials.region} kind="kits" quantity={site.materials.kits} consumedWeek={site.materials.grantedWeek} />}
               {tab === 'overview' && <SiteMemory game={game} siteId={site.id} />}
               <div className="industry-record-links"><a href="#infrastructure">Manage racks and utilities</a><a href="#campus">Open Campus</a></div></>}
           </> },
