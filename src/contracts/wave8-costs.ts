@@ -18,7 +18,9 @@ export interface ComputeCostTarget {
 
 /** Only facts posted in this settled week, and this company's own resource frame. */
 export interface ComputeCostSnapshot {
-  protocol: 'compute-costs-1' | 'compute-costs-2';
+  protocol: 'compute-costs-1' | 'compute-costs-2' | 'compute-costs-3';
+  /** Present only when separately settled electricity changes the owned-work tariff. */
+  ownedWorkNonEnergyShareBps?: number;
   id: string;
   companyId: string;
   week: number;

@@ -7,6 +7,7 @@ import { getMarketOpportunityView } from '../modules/market-opportunities';
 import { BANKRUPT_MESSAGE, isBankrupt } from './cash-crisis';
 import { EXPANSION_DECISION_RULES } from './expansion-decision-rules';
 import { RESEARCH_ERA_DECISION_RULES } from './research-era-decision-rules';
+import { INDUSTRY_DECISION_RULES } from './industry-decision-rules';
 
 export interface DecisionClockPolicy {
   cashReserveCents: number;
@@ -214,7 +215,7 @@ export function assembleDecisionStopRules(...groups: readonly (readonly Decision
 }
 
 /** Every stop rule, in evaluation order. Add a system's rules here as another argument. */
-export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES, EXPANSION_DECISION_RULES, RESEARCH_ERA_DECISION_RULES);
+export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES, EXPANSION_DECISION_RULES, RESEARCH_ERA_DECISION_RULES, INDUSTRY_DECISION_RULES);
 
 /** Observe committed engine transitions only. This never skips work, issues a
  * command, invents evidence, or simulates a different outcome from Next week. */

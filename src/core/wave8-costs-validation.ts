@@ -3,7 +3,9 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ComputeCostReport, Wave8ComputeCostFields } from '../contracts/wave8-costs';
 import { COMPUTE_COST_RULES as RULES } from '../content/wave8-costs';
 import { computeCostFact, computeCostOperatingExpense } from '../modules/compute-costs';
-import { facilityWorkClass, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload } from '../modules/compute-pools';
+import { chipFitBps, facilityWorkClass, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload, workloadPoolMultiplierBps } from '../modules/compute-pools';
+import { ownedWorkNumerator, ownedWorkTariffNumerator } from '../modules/industry-energy';
+import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
 import { MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
 import { batchPlacementAtWeek } from '../modules/batch-inference';
 import { canonicalEqual } from './canonical';
@@ -18,7 +20,7 @@ const text = (value: unknown): void => check(typeof value === 'string' && value.
 const categories = ['serving', 'development', 'research'];
 const roles = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
 /** Report protocols this build can read. */
-const SUPPORTED_PROTOCOLS: readonly string[] = ['compute-costs-1', 'compute-costs-2'];
+const SUPPORTED_PROTOCOLS: readonly string[] = ['compute-costs-1', 'compute-costs-2', 'compute-costs-3'];
 /** Hard limits no content version goes below, so lowering a table value never breaks a save. */
 const LIMITS = { historyWeeks: 8, requests: 4096, facts: 4096, pools: 256 };
 const historyWeeks = Math.max(RULES.historyWeeks, LIMITS.historyWeeks), maximumRequests = Math.max(RULES.maximumRequestsPerReport, LIMITS.requests);
@@ -38,6 +40,12 @@ function assertPool(pool: ComputePool, companyId: string, state: GameState, week
   if (pool.fastFabric !== undefined) check(typeof pool.fastFabric === 'boolean', 'Historical fabric availability is invalid.');
   if (pool.architectures !== undefined) check(Array.isArray(pool.architectures) && pool.architectures.length > 0 && pool.architectures.every(item => ['dense', 'sparse'].includes(item)), 'Historical pool architectures are invalid.');
   if (pool.workloads !== undefined) check(Array.isArray(pool.workloads) && pool.workloads.length > 0 && pool.workloads.every(item => ['inference', 'training', 'general'].includes(item)), 'Historical pool workload support is invalid.');
+  if (pool.conditionPerformanceBps !== undefined) check(pool.ownership === 'owned' && Number.isSafeInteger(pool.conditionPerformanceBps)
+    && pool.conditionPerformanceBps >= 0 && pool.conditionPerformanceBps < 10000, 'Historical rack condition is invalid.');
+  if (pool.chipPrecision !== undefined || pool.chipExperts !== undefined || pool.chipMemoryMUPerCU !== undefined)
+    check(pool.ownership === 'owned' && ['bf16', 'fp8', 'int4'].includes(pool.chipPrecision ?? '')
+      && [0, 8, 16].includes(pool.chipExperts ?? -1) && Number.isSafeInteger(pool.chipMemoryMUPerCU) && pool.chipMemoryMUPerCU! > 0,
+    'Historical custom-chip fit profile is invalid.');
   assertFacilityPoolSpecialization(state, pool, week);
 }
 
@@ -47,7 +55,7 @@ function assertFrame(report: ComputeCostReport, state: GameState, content: GameC
   check(Array.isArray(resources.requests) && resources.requests.length <= maximumRequests
     && Array.isArray(resources.computeGrants) && resources.computeGrants.length === resources.requests.length
     && Array.isArray(resources.staffGrants) && resources.staffGrants.length <= resources.requests.length, 'Compute cost resource history exceeds its supported bounds.');
-  const requests = new Map<string, WorkRequest>(), pools = new Set(report.pools.map(pool => pool.id));
+  const requests = new Map<string, WorkRequest>(), pools = new Map(report.pools.map(pool => [pool.id, pool]));
   const waitingForBatchPool = (request: WorkRequest): boolean => {
     const job = state.slices.products.batchJobs?.[request.taskId];
     return !!job && job.companyId === report.companyId && request.category === 'serving' && request.id === `batch-serve:${job.id}`
@@ -60,6 +68,9 @@ function assertFrame(report: ComputeCostReport, state: GameState, content: GameC
     check(request.workloadKind === undefined || ['inference', 'training', 'general'].includes(request.workloadKind), 'Historical workload has an unknown execution class.');
     check(request.modelArchitecture === undefined || ['dense', 'sparse'].includes(request.modelArchitecture), 'Historical workload has an unknown model architecture.');
     check(request.requiresFastFabric === undefined || typeof request.requiresFastFabric === 'boolean', 'Historical workload has an invalid fabric requirement.');
+    if (request.modelFit !== undefined) check(['full', 'int8', 'int4'].includes(request.modelFit.precision)
+      && ['standard', 'extended', 'ultra'].includes(request.modelFit.context) && [0, 4, 8, 16].includes(request.modelFit.experts),
+    'Historical request model fit is invalid.');
     requests.set(request.id, request);
     for (const value of [request.normalizedWorkCUw, request.memoryMU, request.priority, request.headroomBps ?? 0]) checkedInteger(value, 'Historical workload quantity');
     if (request.staffPriority !== undefined) {
@@ -85,6 +96,10 @@ function assertFrame(report: ComputeCostReport, state: GameState, content: GameC
       && (grant.sharedMemoryMU ?? 0) <= grant.memoryMU, 'Historical compute grant exceeds its request or uses partial workspace.');
     check((grant.physicalCUw === 0) === (grant.hardwareEffectiveCUw === 0), 'Historical physical and useful work disagree.');
     if (grant.physicalCUw > 0) check(grant.memoryMU === request!.memoryMU, 'Historical work ran without its full memory workspace.');
+    const pool = pools.get(grant.poolId);
+    if (grant.fitBps !== undefined || (pool?.chipPrecision !== undefined && grant.physicalCUw > 0))
+      check(pool?.chipPrecision !== undefined && grant.fitBps !== undefined && grant.fitBps >= CHIP_FIT_RULES.minimumFitBps
+        && grant.fitBps === chipFitBps(pool, request!), 'Historical custom-chip grant differs from its frozen model and hardware fit.');
     if (grant.sharedMemoryMU !== undefined) check(!!request!.sharedAdapterMemory, 'Historical memory reuse lacks an adapter request.');
   }
   const staffSeen = new Set<string>();
@@ -109,7 +124,7 @@ function assertFrame(report: ComputeCostReport, state: GameState, content: GameC
           request.supervision.workPerStaffWeek, U) : request.normalizedWorkCUw;
         // The saved pool's own conversion, with the stored profile's cross-rack bonus where it can
         // apply, bounds the useful work; a network penalty (never above 100%) can only lower it.
-        const ordinary = getPoolMultiplierBps(pool, request.category, false, content, request.workloadKind);
+        const ordinary = workloadPoolMultiplierBps(pool, request, false, content);
         const bonusBps = request.category !== 'serving' && request.workloadKind === 'training' && pool.specialization?.profile === 'training'
           ? Math.max(10000, pool.specialization.crossRackTrainingBps) : 10000;
         check(grant.hardwareEffectiveCUw <= Math.min(request.normalizedWorkCUw, supervised, mulDiv(grant.physicalCUw, mulDiv(ordinary, bonusBps, 10000), 10000)),
@@ -279,6 +294,10 @@ export function assertWave8ComputeCosts(state: GameState, content: GameContent):
       record(report, 'Compute cost report'); checkedInteger(report.week); id(report.id); id(report.rolloutId);
       check(SUPPORTED_PROTOCOLS.includes(report.protocol) && report.companyId === companyId && report.id === `compute-cost:${companyId}:${report.week}` && report.rolloutId === rollout!.id
         && report.week >= rollout!.readyWeek! && report.week <= state.week && (previousWeek === null || report.week === previousWeek + 1), 'Compute cost report identity or chronology is invalid.'); previousWeek = report.week;
+      const shareBps = report.ownedWorkNonEnergyShareBps;
+      check(report.protocol === 'compute-costs-3'
+        ? Number.isSafeInteger(shareBps) && shareBps! > 0 && shareBps! < 10000
+        : shareBps === undefined, 'Compute cost receipt has an invalid saved electricity split.');
       // The tariff a report recorded is what that week's rent was charged at.
       checkedInteger(report.cloudRentCentsPerCUWeek); check(report.cloudRentCentsPerCUWeek > 0, 'Historical cloud tariff is invalid.');
       for (const value of [report.variableCostCarryIn, report.variableCostCarryOut]) { checkedInteger(value, 'Historical fractional cent'); check(value < U, 'Historical fractional cent exceeds its denominator.'); }
@@ -316,8 +335,8 @@ export function assertWave8ComputeCosts(state: GameState, content: GameContent):
       const pools = new Map(report.pools.map(pool => [pool.id, pool]));
       const requests = new Map(report.resources.requests.map(request => [request.id, request]));
       const raw = report.resources.computeGrants.reduce((total, grant) => total + (pools.get(grant.poolId)?.ownership === 'owned'
-        ? BigInt(grant.physicalCUw) * BigInt(getPoolWorkCostRate(pools.get(grant.poolId)!, requests.get(grant.requestId)!)) : BigInt(0)), BigInt(0));
-      check(raw + BigInt(report.variableCostCarryIn) === BigInt(variableCents) * BigInt(U) + BigInt(report.variableCostCarryOut), 'Owned work costs do not reconcile to actual work and fractional carry.');
+        ? ownedWorkNumerator(grant.physicalCUw, getPoolWorkCostRate(pools.get(grant.poolId)!, requests.get(grant.requestId)!)) : BigInt(0)), BigInt(0));
+      check(ownedWorkTariffNumerator(raw, shareBps ?? 10000) + BigInt(report.variableCostCarryIn) === BigInt(variableCents) * BigInt(U) + BigInt(report.variableCostCarryOut), 'Owned work costs do not reconcile to actual work and fractional carry.');
       assertTargets(report, state);
       assertAttribution(report, cloudCents, fixedCents, variableCents);
       const expected = report;

@@ -9,6 +9,8 @@ import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { canonicalEqual } from '../core/canonical';
 import { checkedAdd, checkedInteger, mulDiv } from '../core/math';
 import { getComputePools, getPoolWorkCostRate } from './compute-pools';
+import type { ComputePool } from '../contracts/types';
+import { ownedWorkNonEnergyShareBps, ownedWorkNumerator, ownedWorkTariffNumerator } from './industry-energy';
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => checkedAdd(total, value), 0);
 const categoryNames: Record<WorkCategory, string> = { serving: 'Internal serving work', development: 'Development work', research: 'Research work' };
@@ -70,8 +72,10 @@ export function calculateComputeCostReport(snapshot: ComputeCostSnapshot): Compu
   if (cloud.length !== 1) throw new Error('A compute cost report needs its one historical cloud reservation.');
   const cloudRows = workloads.filter(row => pools.get(row.poolId)?.ownership === 'cloud');
   const cloudAttribution = largestRemainders(cloudRows.map(row => ({ id: row.requestId, numerator: BigInt(cloudRentCents) * BigInt(row.reservedCUw) })), BigInt(cloud[0].nominalCU || 1));
+  const ownedShare = BigInt(snapshot.ownedWorkNonEnergyShareBps ?? 10000);
   const ownedAttribution = largestRemainders(workloads.filter(row => pools.get(row.poolId)?.ownership === 'owned')
-    .map(row => ({ id: row.requestId, numerator: BigInt(row.physicalWorkCUw) * BigInt(getPoolWorkCostRate(pools.get(row.poolId)!, requests.get(row.requestId)!)) })), BigInt(U));
+    .map(row => ({ id: row.requestId, numerator: ownedWorkNumerator(row.physicalWorkCUw, getPoolWorkCostRate(pools.get(row.poolId)!, requests.get(row.requestId)!)) * ownedShare })),
+  BigInt(U) * BigInt(10000));
   for (const row of workloads) {
     row.cloudRentCents = cloudAttribution.cents.get(row.requestId) ?? 0;
     row.ownedVariableCents = ownedAttribution.cents.get(row.requestId) ?? 0;
@@ -180,7 +184,8 @@ function targetsFor(state: Readonly<GameState>, companyId: string, requests: rea
 }
 
 /** Must run in plan, after company settlement. It only records evidence, never money facts. */
-export function recordComputeCosts(state: Readonly<GameState>, context: ModuleContext, compute: ComputeSlice = state.slices.compute): DomainResult {
+export function recordComputeCosts(state: Readonly<GameState>, context: ModuleContext, compute: ComputeSlice = state.slices.compute,
+  grantedPools?: ReadonlyMap<string, readonly ComputePool[]>): DomainResult {
   if (context.phase !== 'plan') throw new Error('Compute cost reports must be recorded after settlement.');
   const eligible = Object.keys(compute.fleets).filter(companyId => computeCostAvailability(state, companyId).available);
   if (!eligible.length) return compute === state.slices.compute ? {} : { updates: { compute } };
@@ -194,20 +199,26 @@ export function recordComputeCosts(state: Readonly<GameState>, context: ModuleCo
     const ledgerFacts = context.facts.filter(fact => fact.companyId === companyId && fact.week === context.week)
       .map(fact => structuredClone(fact)).sort((a, b) => a.id.localeCompare(b.id));
     for (const fact of ledgerFacts) if (!Object.hasOwn(state.slices.company.postedFacts, fact.id)) throw new Error('Compute accounting encountered an unsettled company fact.');
-    const pools = getComputePools(state, companyId, context.content, context.resources.staffGrants).map(pool => structuredClone(pool)).sort((a, b) => a.id.localeCompare(b.id));
+    const shareBps = ownedWorkNonEnergyShareBps(state, companyId, context.week);
+    const atGrant = shareBps !== 10000 ? grantedPools?.get(companyId) : undefined;
+    const pools = (atGrant ?? getComputePools(state, companyId, context.content, context.resources.staffGrants))
+      .map(pool => structuredClone(pool)).sort((a, b) => a.id.localeCompare(b.id));
     const byPool = new Map(pools.map(pool => [pool.id, pool]));
     const byRequest = new Map(resources.requests.map(request => [request.id, request]));
     const rawVariableNumerator = resources.computeGrants.reduce((total, grant) => {
       const pool = byPool.get(grant.poolId);
-      return total + (pool?.ownership === 'owned' ? BigInt(grant.physicalCUw) * BigInt(getPoolWorkCostRate(pool, byRequest.get(grant.requestId)!)) : BigInt(0));
+      return total + (pool?.ownership === 'owned' ? ownedWorkNumerator(grant.physicalCUw, getPoolWorkCostRate(pool, byRequest.get(grant.requestId)!)) : BigInt(0));
     }, BigInt(0));
     const variableCents = ledgerFacts.find(fact => fact.id === `${companyId}:owned-variable:${context.week}`)?.amountCents ?? 0;
     const variableCostCarryOut = compute.fleets[companyId].variableCostCarry;
-    const variableCostCarryIn = Number(BigInt(variableCents) * BigInt(U) + BigInt(variableCostCarryOut) - rawVariableNumerator);
+    const variableCostCarryIn = Number(BigInt(variableCents) * BigInt(U) + BigInt(variableCostCarryOut) - ownedWorkTariffNumerator(rawVariableNumerator, shareBps));
     checkedInteger(variableCostCarryIn, 'Recorded owned-cost carry');
     if (variableCostCarryIn >= U) throw new Error('Recorded owned-cost carry exceeds a fractional cent.');
-    const protocol = ledgerFacts.some(fact => fact.kind === 'expense' && fact.category === 'financing') ? 'compute-costs-2' : RULES.protocol;
+    const separateEnergy = shareBps !== 10000 && rawVariableNumerator > BigInt(0);
+    const protocol = separateEnergy ? 'compute-costs-3'
+      : ledgerFacts.some(fact => fact.kind === 'expense' && fact.category === 'financing') ? 'compute-costs-2' : RULES.protocol;
     const report = calculateComputeCostReport({ protocol, id: `compute-cost:${companyId}:${context.week}`, companyId, week: context.week,
+      ...(separateEnergy ? { ownedWorkNonEnergyShareBps: shareBps } : {}),
       rolloutId: computeCostAvailability(state, companyId).rollout!.id, cloudRentCentsPerCUWeek: context.content.opening.rentCentsPerCUWeek,
       pools, resources, ledgerFacts, variableCostCarryIn, variableCostCarryOut, targets: targetsFor(state, companyId, resources.requests, ledgerFacts) });
     const previous = next.costReports[companyId] ?? [], existing = previous.find(item => item.week === context.week);

@@ -8,6 +8,8 @@ import { assembleDecisionStopRules, CORE_DECISION_STOP_RULES, DECISION_STOP_RULE
 import type { DecisionClockPolicy, DecisionStop, DecisionStopRule } from '../src/core/decision-clock';
 import type { GameState } from '../src/contracts/types';
 import { deserializeState } from '../src/core/snapshot';
+import { slotAssignmentId } from '../src/contracts/fleet';
+import { emptyIndustryCompany } from '../src/modules/industry-state';
 import { makeBankrupt } from './fixtures/bankrupt';
 
 /* The stop rules moved from one function into an ordered registry. These checks
@@ -54,6 +56,9 @@ test('the registry keeps the original stop order, adds Expansion stops and ends 
     ['incident-new', 'incidents'], ['incident-deadline', 'deadlines'],
     ['slot-first-output', 'projects'], ['slot-stalled', 'projects'], ['automation-blocked', 'projects'],
     ['covenant-strike', 'always'], ['equity-open', 'opportunities'], ['rival-distress', 'opportunities'],
+    ['industry-cloud-delivery-missed', 'service'], ['industry-condition-crossed', 'service'], ['industry-fab-queue-empty', 'projects'],
+    ['industry-energy-contract-ending', 'deadlines'], ['industry-sandbox-complete', 'projects'],
+    ['industry-robot-program-suspended', 'projects'], ['industry-spot-shock-ahead', 'opportunities'],
     ['run-duration', 'always'],
   ]);
   const coreIds = new Set(CORE_DECISION_STOP_RULES.map(rule => rule.id));
@@ -76,6 +81,33 @@ test('new incidents and approaching response deadlines obey independent switches
   due.week = 4;
   assertStop('incident-deadline', prior, due, { target: '#public-trust/example' });
   assert.equal(nextDecisionStop(due, { ...due, week: 5 }, { ...QUIET, deadlines: true }, due.week), null);
+});
+
+test('industrial stops follow the recorded transition, and qualified grid automation covers renewal', () => {
+  const before = createInitialState(), after = structuredClone(before), owner = before.playerCompanyId;
+  before.week = 18;
+  after.week = 19;
+  after.slices.industry.condition['rack:owned:example'] = {
+    assetKey: 'rack:owned:example', companyId: owner, conditionBps: 4950, lastWearWeek: after.week, lastWearBps: 100, lastLoadBps: 4000,
+  };
+  assertStop('industry-condition-crossed', before, after, { target: '#reliability/rack/owned%3Aexample' });
+  assert.equal(nextDecisionStop(after, { ...after, week: after.week + 1 }, { ...QUIET, service: true }, after.week), null);
+
+  const account = after.slices.industry.companies[owner] = emptyIndustryCompany(owner);
+  account.activeSinceWeek = 10;
+  account.energyContract = { signedWeek: 6, startWeek: 7, endWeek: 20, termWeeks: 13, rateBps: 9200, commandId: 'electricity' };
+  assertStop('industry-energy-contract-ending', before, after, { target: '#energy' });
+  const key = slotAssignmentId(owner, 'energy.grid-dispatcher');
+  after.slices.fleet.assignments[key] = loose({ status: 'active', modelId: 'example-model', automation: { 'energy-contract-renewal': {} } });
+  after.slices.fleet.receipts[key] = loose({ modelId: 'example-model', week: after.week, planningBps: 6000, executedCUw: 1,
+    requestedCUw: 1, outputBps: 12000, outputUnits: 1 });
+  assert.equal(ruleById('industry-energy-contract-ending').check(after, CONTENT, QUIET, { before, startedWeek: before.week }), null);
+
+  account.energyContract = null;
+  before.slices.industry.energy.nextSpotBps = 11900;
+  after.slices.industry.energy.nextSpotBps = 13200;
+  assertStop('industry-spot-shock-ahead', before, after, { target: '#energy' });
+  assert.equal(nextDecisionStop(after, { ...after, week: after.week + 1 }, { ...QUIET, opportunities: true }, after.week), null);
 });
 
 test('trial, era, lost hardware, and licence stops use newly recorded evidence and exact links', () => {

@@ -32,8 +32,9 @@ function pointOutputSummary(output: RoleAllocation): string {
 function periodicNamespaces(state: Readonly<GameState>): Set<string> {
   const namespaces = new Set<string>();
   for (const companyId of Object.keys(state.slices.company.companies)) {
-    for (const suffix of ['overhead', 'cloud-rent', 'owned-fixed', 'owned-variable', 'loan-repayment', 'term-loan-interest', 'term-loan-principal', 'incident-response'])
+    for (const suffix of ['overhead', 'cloud-rent', 'owned-fixed', 'owned-variable', 'loan-repayment', 'term-loan-interest', 'term-loan-principal', 'incident-response', 'energy'])
       namespaces.add(`${companyId}:${suffix}`);
+    namespaces.add(`cloud-spot:${companyId}`);
   }
   // Starting employees keep their payroll namespace after dismissal removes their record.
   for (const rival of RIVAL_STARTS) {
@@ -43,6 +44,7 @@ function periodicNamespaces(state: Readonly<GameState>): Set<string> {
   if (origin) for (const role of CAMPAIGN_ORIGINS[origin].crew) namespaces.add(`${originStaffId(origin, role)}:payroll`);
   for (const member of Object.values(state.slices.company.staff)) namespaces.add(`${member.id}:payroll`);
   for (const product of Object.values(state.slices.products.offers)) namespaces.add(`invoice:${product.id}`);
+  for (const fab of Object.values(state.slices.industry?.fabs ?? {})) namespaces.add(`${fab.id}:fab-upkeep`);
   for (const licence of Object.values(state.slices.research.patentLicences ?? {})) {
     const { payment, receipt } = patentLicenceFactNamespaces(licence.commandId);
     namespaces.add(payment);
@@ -56,7 +58,9 @@ function periodicWeek(factId: string, namespaces: ReadonlySet<string>): number |
   // Hired staff use this namespace even after dismissal removes the member record.
   const formerPayroll = namespace.startsWith('staff:') && namespace.endsWith(':payroll');
   const wave3Receipt = namespace.startsWith('business-invoice:business:') || namespace.startsWith('invoice:agent:') || namespace.startsWith('agent-penalty:') || namespace.startsWith('assurance-invoice:');
-  if ((!namespaces.has(namespace) && !formerPayroll && !wave3Receipt) || !/^[1-9]\d*$/.test(suffix)) return null;
+  const industryReceipt = namespace.startsWith('cloud-revenue:compute-contract:') || namespace.startsWith('cloud-penalty:compute-contract:')
+    || /^chip-license-(paid|royalty):chip-license-[a-f0-9]{8}$/.test(namespace);
+  if ((!namespaces.has(namespace) && !formerPayroll && !wave3Receipt && !industryReceipt) || !/^[1-9]\d*$/.test(suffix)) return null;
   const week = Number(suffix);
   return Number.isSafeInteger(week) ? week : null;
 }
@@ -409,6 +413,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
           if (datedWeek !== null && datedWeek < context.week) delete next.postedFacts[id];
           // Closed order claims and command receipts still prevent replay after its bounded history expires.
           if (id.startsWith('agent-fee:') && !Object.hasOwn(state.slices.agents.jobs, id.slice('agent-fee:'.length))) delete next.postedFacts[id];
+          if (id.startsWith('overhaul:') && !Object.hasOwn(state.slices.industry.overhauls, id.slice('overhaul:'.length))) delete next.postedFacts[id];
         }
         const company = next.companies[state.playerCompanyId];
         const promotions = settleStaffCareers(next, state.playerCompanyId, context.week, context.resources).map(member => {

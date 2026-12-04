@@ -20,7 +20,7 @@ export interface StudioResultsPanelProps {
 
 export const STUDIO_RESULT_LABELS: Record<StudioResultKind, string> = {
   data: 'Data', training: 'Training', evaluation: 'Evaluation', research: 'Research', deployment: 'Products', staff: 'People', brief: 'Customer briefs',
-  slot: 'Fleet', incident: 'Public trust', finance: 'Finance',
+  slot: 'Fleet', incident: 'Public trust', finance: 'Finance', industry: 'Industry',
 };
 
 interface StudioResultDetailProps extends Pick<StudioResultsPanelProps, 'flags' | 'disabled' | 'onReview' | 'onDismiss' | 'onRestore' | 'onAction'> {
