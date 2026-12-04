@@ -55,7 +55,7 @@ test('factory draws bind to unchanged engineering scores without letting a renam
 });
 
 test('the earned Act III save preserves its commissioned campus and four funded operator weeks', () => {
-  const directory = typeof __dirname === 'string' ? __dirname : join(process.cwd(), 'tests', 'fixtures');
+  const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
   const loaded = deserializeState(readFileSync(join(directory, 'act-iii-complete.json'), 'utf8'));
   assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
   const state = loaded.state, owner = state.playerCompanyId, account = state.slices.industry.companies[owner];
