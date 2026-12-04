@@ -241,7 +241,7 @@ export function SelectedPacket({ game, packet, selection, onViews, dataCapacity,
   const detailView = (packet.archived || cancelled) && selection.detail === 'quality' ? 'overview' : selection.detail;
   return <section className="data-selected-item" data-selected-packet={packet.id} aria-label="Selected dataset">
     <header className="data-selection-heading"><h3>{packet.name}</h3><span className="data-item-status" data-ready={!packet.archived && packet.prepared}>{packet.archived ? 'Archived' : cancelled ? 'Cancelled' : preparationStatus(packet, preparation, queued, dataCapacity)}</span>
-      {successor && <div className="data-outdated-notice"><b className="data-outdated-badge">Outdated</b><p>A newer revision is prepared.</p>
+      {successor && <div className="data-outdated-notice"><b className="data-outdated-badge">Outdated</b><p>A newer revision is ready to use at {successor.qualityBps / 100}% quality.</p>
         <button type="button" className="data-outdated-compare" aria-controls="data-item-detail-panel-compare" onClick={() => onViews({ detail: 'compare', comparisonId: successor.id })}>Compare with {successor.name}</button>
       </div>}
       {archiveStatus && <p className="data-archive-status" role="status">{archiveStatus}</p>}
@@ -360,7 +360,7 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
         {activeArea === 'library' && activeCollection === 'active' && <label className="data-library-filter">Show datasets<select value={archiveCandidatesOnly ? 'candidates' : 'all'} onChange={event => { setArchiveCandidatesOnly(event.target.value === 'candidates'); onBrowse({ page: 0 }); }}>
           <option value="all">All active datasets</option><option value="candidates">Archive candidates</option>
         </select></label>}
-        {candidateFilter && <p>Unprepared datasets and outdated revisions with a prepared successor.</p>}
+        {candidateFilter && <p>Unprepared datasets and older revisions with an active, prepared replacement.</p>}
         <label className="data-browser-search"><Search size={17} aria-hidden="true" /><span className="visually-hidden">{activeArea === 'catalog' ? 'Search training data' : activeCollection === 'archived' ? 'Search archived datasets' : 'Search my datasets'}</span><input type="search" placeholder="Find a dataset or skill" value={browse.query} onChange={event => onBrowse({ query: event.target.value, page: 0 })} /></label>
         <div className="data-browser-list" role="group" aria-label={activeArea === 'catalog' ? 'Available datasets' : activeCollection === 'archived' ? 'Archived datasets' : 'Active datasets'}>{rows.slice(page * pageSize, (page + 1) * pageSize).map(item => <button type="button" className="data-browser-item" key={item.id} data-data-choice={item.id} aria-pressed={selectedId === item.id} onClick={() => choose(item.id)}><strong>{item.name}{item.outdated && <b className="data-outdated-badge">Outdated</b>}</strong><span>{item.tag}</span><small>{item.meta}</small></button>)}</div>
         {!rows.length && (candidateFilter || browse.query) && <p className="data-empty-results" role="status">{candidateFilter ? browse.query ? 'No archive candidates match this search.' : 'No archive candidates in your active datasets.' : 'No matching datasets. Clear the search or try a skill name.'}</p>}

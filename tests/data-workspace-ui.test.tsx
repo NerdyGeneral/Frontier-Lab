@@ -307,7 +307,7 @@ test('Active datasets automatically flag older revisions and compare with their 
   assert.deepEqual(flaggedIds(), [CONTENT.starterData.id, 'revision-one']);
   let detail = selected(body);
   assert.match(markup(detail), /Ready for training/);
-  assert.match(markup(detail), /A newer revision is prepared/);
+  assert.match(markup(detail), /A newer revision is ready to use at 92% quality/);
   const compare = find(detail, element => element.props.className === 'data-outdated-compare');
   assert.equal(markup(compare.props.children), 'Compare with Second curated revision');
   invoke(compare.props.onClick); body = ui.render(); detail = selected(body);
@@ -316,6 +316,16 @@ test('Active datasets automatically flag older revisions and compare with their 
   search(body, 'outdated'); body = ui.render();
   assert.deepEqual(elements(body).filter(row => row.props['data-data-choice']).map(row => row.props['data-data-choice']), flaggedIds());
   assert.equal(canonicalStateHash(game), hash);
+});
+
+test('Outdated suggests the highest-quality ready descendant across branches', () => {
+  const game = comparisonLibrary();
+  const second = game.slices.data.packets['revision-two'];
+  game.slices.data.packets['lower-quality-revision-two'] = { ...second, id: 'lower-quality-revision-two', name: 'Cleanup branch descendant',
+    parentPacketId: 'sibling', qualityBps: 9000 };
+  const detail = selected(retainedData(game).render());
+  const compare = find(detail, element => element.props.className === 'data-outdated-compare');
+  assert.equal(markup(compare.props.children), 'Compare with Second curated revision');
 });
 
 test('Archive candidates filter keeps exact selections and offers review of unprepared or truly superseded datasets', () => {

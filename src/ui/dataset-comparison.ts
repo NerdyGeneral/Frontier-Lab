@@ -45,7 +45,8 @@ export function getDatasetArchiveCandidates(game: GameState, packets: readonly D
   const { ancestors } = datasetLineage(packets), successors = new Map<string, DataPacket>();
   const readyRevisions = packets.filter(packet => packet.parentPacketId && packet.prepared && packet.readyUnits > 0
     && datasetAvailableForNewWork(game, game.playerCompanyId, packet.id));
-  readyRevisions.sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0) || left.id.localeCompare(right.id));
+  readyRevisions.sort((left, right) => right.qualityBps - left.qualityBps
+    || (right.revision ?? 0) - (left.revision ?? 0) || left.id.localeCompare(right.id));
   for (const packet of readyRevisions) {
     for (const id of ancestors(packet)) {
       if (!successors.has(id)) successors.set(id, packet);
