@@ -1,13 +1,13 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { CORRUPTION_RULES, DEFENDER_RULES, RESTORE_RULES } from '../content/governance/containment';
+import { CORRUPTION_RULES, DEFENDER_RULES } from '../content/governance/containment';
 import { AI_FACTIONS, DEFENSE_PROGRAMMES, FACTION_IDS } from '../content/governance/factions-defense';
 import { formatMoney } from '../core/math';
 import { governanceAudit } from '../modules/governance-profile';
 import { getContainmentView } from '../modules/world-containment';
 import { ActionControl, Metric, Metrics, parseWhole, Section } from './components';
-import { ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
+import { ModelIntegrityControl, ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
 import { ModelSlotCard } from './model-slot-card';
 import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
@@ -64,7 +64,7 @@ export function WorldContainmentPanel({ game, canAct, onQueue }: PanelProps) {
       modelPosition = Math.max(0, matching.findIndex(model => model.modelId === selected));
       setModelFilter(scope); setModelQuery('');
     }
-    setSeen(intent.intentId); setArea(next); setSelectedId(selected); setTab('overview'); setPage(Math.floor(modelPosition / PAGE_SIZE));
+    setSeen(intent.intentId); setArea(next); setSelectedId(selected); setTab(intent.view === 'model' ? intent.detail ?? 'overview' : 'overview'); setPage(Math.floor(modelPosition / PAGE_SIZE));
   }
   if (!view) return <Section id="world-containment" title="Safety & containment" className="world-workspace"><p role="status">{WORLD_LOCK}</p></Section>;
   const threat = view.threat, last = view.last;
@@ -109,8 +109,7 @@ export function WorldContainmentPanel({ game, canAct, onQueue }: PanelProps) {
     </> }, { id: 'assignments', label: 'Assignments', content: <ModelExposureAssignments key={model.modelId} game={game} modelId={model.modelId} /> },
     { id: 'cost', label: 'Serving cost', content: tab === 'cost' ? <ModelServingCostDetails game={game} modelId={model.modelId} /> : null }], action: tab === 'overview' ? <>
       <ModelPowerControl game={game} modelId={model.modelId} canAct={canAct} onQueue={onQueue} taskAction={model.manualOffline && model.restoreFeeCents !== null ? undefined : 'world-safety'} />
-      {model.restoreFeeCents !== null && <><p>Integrity restoration costs {formatMoney(model.restoreFeeCents)} and takes this version offline for {RESTORE_RULES.offlineWeeks} weeks.</p>
-        <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'restore_model_integrity', modelId: model.modelId }} label="Restore model integrity" taskAction={model.manualOffline ? 'world-safety' : undefined} /></>}
+      <ModelIntegrityControl game={game} modelId={model.modelId} canAct={canAct} onQueue={onQueue} showCorruption={false} taskAction={model.manualOffline ? 'world-safety' : undefined} />
     </> : null };
   } else if (shell && area === 'threat') {
     detail = { ...shell, tabs: [{ id: 'overview', label: 'Overview', content: <>

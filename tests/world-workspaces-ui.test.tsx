@@ -10,6 +10,7 @@ import { resolveStudioHash } from '../src/core/studio-navigation';
 import { homeSceneAltitude } from '../src/modules/industry-acts';
 import { getContainmentView } from '../src/modules/world-containment';
 import { deserializePortableSave } from '../src/persistence/portable-save';
+import { ModelIntegrityControl } from '../src/ui/model-serving-controls';
 import { MarketPanel } from '../src/ui/product-panels';
 import { StudioWorldSelectionProvider } from '../src/ui/studio-interaction-context';
 import { WorldConsortiumsPanel } from '../src/ui/world-consortiums-panel';
@@ -82,7 +83,7 @@ test('exposed models show named live assignments and keep an exact manually offl
   assert.match(active, /Live exposure/);
   assert.match(active, /aria-label="Model exposure assignments"/);
   assert.match(active, /Take model offline/);
-  assert.match(active, /Restore model integrity/);
+  assert.match(active, /Repair model integrity/);
   assert.match(active, />Serving cost<\/button>/);
   const queued = submitCommand(game, { kind: 'set_model_offline', modelId: model.modelId, offline: true });
   assert.ok(queued.accepted, queued.reason?.message);
@@ -95,6 +96,42 @@ test('exposed models show named live assignments and keep an exact manually offl
   assert.match(offline, /Suspended while offline/);
   assert.match(offline, /Bring model online/);
   assert.ok(offline.includes('href="#fleet/model/' + encodeURIComponent(model.modelId) + '"'));
+});
+
+test('integrity repair quotes the existing fee and routes live and cash blockers to the next step', () => {
+  const game = earnedWorld(), modelId = 'model-alpha133-act-iv-audit-command-16';
+  const href = '#world-containment/model/' + encodeURIComponent(modelId) + '/assignments';
+  const scope = { kind: 'world-safety', view: 'model', recordId: modelId, detail: 'assignments' } as const;
+  assert.deepEqual(resolveStudioHash(href), { screen: 'world', panel: 'world-containment', intent: scope });
+  const assignments = renderToStaticMarkup(<StudioWorldSelectionProvider value={{ ...scope, intentId: 1 }}>
+    <WorldContainmentPanel {...props(game)} />
+  </StudioWorldSelectionProvider>);
+  assert.match(assignments, /aria-selected="true"[^>]*>Assignments<\/button>/);
+  const render = (state: GameState) => renderToStaticMarkup(<ModelIntegrityControl game={state} modelId={modelId} canAct onQueue={props(state).onQueue} />);
+  const live = render(game);
+  assert.ok(live.includes('href="' + href + '"'));
+  assert.match(live, /Repair fee.*\$550.*Repair time.*2 weeks offline/);
+  assert.match(live, /data-studio-review="restore_model_integrity"[^>]*disabled=""/);
+
+  const crisis = structuredClone(game), company = crisis.slices.company.companies[crisis.playerCompanyId];
+  Object.assign(company, { cashCents: 0, arrearsCents: 100000, crisis: { startedWeek: crisis.week, deadlineWeek: crisis.week + 3 } });
+  const cashBlock = render(crisis);
+  assert.match(cashBlock, /Repair fee.*\$550/);
+  assert.match(cashBlock, /href="#business\/loans">Open cash recovery/);
+
+  const power = submitCommand(game, { kind: 'set_model_offline', modelId, offline: true });
+  assert.ok(power.accepted, power.reason?.message);
+  const offline = advanceWeek(power.state, undefined, undefined, { recover: false });
+  assert.ok(offline.accepted, offline.reason?.message);
+  const ready = render(offline.state);
+  assert.match(ready, /data-studio-review="restore_model_integrity"[^>]*>Repair model integrity/);
+  assert.doesNotMatch(ready, /data-studio-review="restore_model_integrity"[^>]*disabled=""/);
+  const submitted = submitCommand(offline.state, { kind: 'restore_model_integrity', modelId });
+  assert.ok(submitted.accepted, submitted.reason?.message);
+  assert.match(render(submitted.state), /Repair scheduled for Week 469.*Week 471/);
+  const active = advanceWeek(submitted.state, undefined, undefined, { recover: false });
+  assert.ok(active.accepted, active.reason?.message);
+  assert.match(render(active.state), /Repair in progress.*Week 471/);
 });
 
 test('Market opens a later exact Intelligence record without revealing foreign reports', () => {

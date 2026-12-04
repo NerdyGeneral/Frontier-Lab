@@ -218,9 +218,10 @@ test('the Serving profile controls the exact selected version and leaves histori
   let body = render();
   invoke(tabs(body, 'Models workspace views').props.onChange, 'profile'); body = render();
   invoke(tabs(body, 'Model profile views').props.onChange, 'serving'); body = render();
-  const power = child(body, 'ModelPowerControl'), costDetails = child(body, 'ModelServingCostDetails');
+  const power = child(body, 'ModelPowerControl'), costDetails = child(body, 'ModelServingCostDetails'), repair = child(body, 'ModelIntegrityControl');
   const modelId = power.props.modelId as string;
   assert.equal(costDetails.props.modelId, modelId);
+  assert.equal(repair.props.modelId, modelId);
   assert.match(renderToStaticMarkup(<ModelServingCostDetails game={game} modelId={modelId} />), /Advance one week to record this model’s serving cost/);
   const renderPower = () => ui.render('model-serving-controls', 'ModelPowerControl', 'profile-power', { modelId, canAct: true });
   assert.deepEqual(child(renderPower(), 'ActionControl').props.payload, { kind: 'set_model_offline', modelId, offline: true });

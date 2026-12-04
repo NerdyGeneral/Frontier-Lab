@@ -79,8 +79,8 @@ import { StudioExperimentsPanel } from './studio-experiments-panel';
 import { StudioModelOperations } from './studio-model-operations';
 import { ModelLibrary, modelArchiveChanges, modelArchiveStatus } from './model-library';
 import { ModelEvaluationBatch } from './model-evaluation-batch';
-import { ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
-import { manualModelOffline, modelRestoringReason } from '../modules/world-model-availability';
+import { ModelIntegrityControl, ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
+import { manualModelOffline } from '../modules/world-model-availability';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 const score = (value: number) => String(value / SCORE_SCALE);
@@ -666,7 +666,6 @@ export function ModelsPanel(props: PanelProps) {
   const selectedArchive = modelArchiveStatus(selected, archiveChanges.get(selected.id));
   const selectedInactive = selected.archived || archiveChanges.get(selected.id)?.archived;
   const offline = manualModelOffline(game, selected.id);
-  const restoring = modelRestoringReason(game, selected.id);
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId && report.modelId === selected.id);
   const report = requestedReportId ? reports.find(item => item.id === requestedReportId && (item.suiteId ?? 'basic-conversation-1') === suite.id) : reports.find(item => (item.suiteId ?? 'basic-conversation-1') === suite.id);
   const characterSuite = isStudioCharacterSuite(suite.id);
@@ -793,8 +792,8 @@ export function ModelsPanel(props: PanelProps) {
               <section className="models-profile-record" aria-label="Serving controls">
                 <h3>Serving controls</h3>
                 <Metrics><Metric label="Manual setting">{offline ? 'Offline' : 'Online'}</Metric></Metrics>
-                {restoring && <p className="small-note">{restoring}</p>}
                 <ModelPowerControl game={game} modelId={selected.id} canAct={canAct} onQueue={onQueue} />
+                <ModelIntegrityControl game={game} modelId={selected.id} canAct={canAct} onQueue={onQueue} />
                 {game.slices.world.unlockedWeek !== null && <a href={'#world-containment/model/' + encodeURIComponent(selected.id)}>Inspect exposure and assignments</a>}
               </section>
             </div>}
