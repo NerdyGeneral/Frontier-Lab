@@ -12,6 +12,8 @@ import { nextEquityRoundQuote } from '../core/finance';
 import { createFleetModule } from './fleet';
 import { proposeRivalFinanceAndResponse, proposeRivalSlotStep } from './rival-fleet';
 import { proposeRivalResearchEraStep, proposeStalledRivalEraResearchStaff } from './rival-research-eras';
+import { proposeRivalIndustryStep } from './rival-industry';
+import { createIndustryModule } from './industry';
 import { careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
@@ -242,7 +244,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
   const messages: NonNullable<DomainResult['messages']> = [];
   const announcement = marketOpportunityAnnouncement(state, ctx.week);
   if (announcement) messages.push({ category: 'market', message: announcement });
-  const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content), createFleetModule()];
+  const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content), createFleetModule(), createIndustryModule()];
   for (const rival of Object.values(markets.rivals)) {
     const company = state.slices.company.companies[rival.companyId], fleet = state.slices.compute.fleets[rival.companyId];
     // Only bankruptcy takes a rival out of the market. Inside its recovery window it
@@ -443,6 +445,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     }
     if (!action && !unfinished && live && campaign.status !== 'protecting-cash' && financial.budget >= financial.base * 2)
       proposeRivalResearchEraStep(state, company.id, productDemand(state, live, ctx.content, ctx.week).model, campaign, ctx.content, financial.budget, propose);
+    if (!action && campaign.status !== 'protecting-cash') proposeRivalIndustryStep(state, company.id, ctx, financial.budget, !unfinished, propose);
     if (action) { commands.push({ companyId: company.id, payload: action }); rival.lastActionWeek = ctx.week; }
     campaign.lastDecisionWeek = ctx.week;
     campaign.lastDecision = activity || (campaign.status === 'completed' ? 'The announced objective was reached; maintaining service until the scheduled strategy review.'
