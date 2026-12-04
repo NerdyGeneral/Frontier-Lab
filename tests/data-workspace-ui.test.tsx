@@ -296,6 +296,28 @@ test('Compare shows exact version differences and traces relations only through 
   assert.equal(canonicalStateHash(game), hash);
 });
 
+test('Active datasets automatically flag older revisions and compare with their exact prepared successor', () => {
+  const starter = markup(retainedData(createInitialState()).render());
+  assert.match(starter, /Needs preparation/);
+  assert.doesNotMatch(starter, /data-outdated-badge/);
+
+  const game = comparisonLibrary(), hash = canonicalStateHash(game), ui = retainedData(game);
+  let body = ui.render();
+  const flaggedIds = () => elements(body).filter(row => row.props['data-data-choice'] && elements(row).some(element => element.props.className === 'data-outdated-badge')).map(row => row.props['data-data-choice']);
+  assert.deepEqual(flaggedIds(), [CONTENT.starterData.id, 'revision-one']);
+  let detail = selected(body);
+  assert.match(markup(detail), /Ready for training/);
+  assert.match(markup(detail), /A newer revision is prepared/);
+  const compare = find(detail, element => element.props.className === 'data-outdated-compare');
+  assert.equal(markup(compare.props.children), 'Compare with Second curated revision');
+  invoke(compare.props.onClick); body = ui.render(); detail = selected(body);
+  assert.equal(find(child(detail, 'DatasetComparison'), element => element.type === 'select').props.value, 'revision-two');
+  assert.match(markup(detail), /href="#data\/packet\/revision-two"/);
+  search(body, 'outdated'); body = ui.render();
+  assert.deepEqual(elements(body).filter(row => row.props['data-data-choice']).map(row => row.props['data-data-choice']), flaggedIds());
+  assert.equal(canonicalStateHash(game), hash);
+});
+
 test('Archive candidates filter keeps exact selections and offers review of unprepared or truly superseded datasets', () => {
   const game = comparisonLibrary(), hash = canonicalStateHash(game), ui = retainedData(game, { intentId: 1, packetId: 'same-sources' });
   let body = ui.render();
@@ -303,7 +325,8 @@ test('Archive candidates filter keeps exact selections and offers review of unpr
   const visibleIds = () => elements(body).filter(item => item.props['data-data-choice']).map(item => item.props['data-data-choice']);
   invoke(filter().props.onChange, { target: { value: 'candidates' } }); body = ui.render();
   assert.deepEqual(visibleIds(), [CONTENT.starterData.id, 'revision-one']);
-  assert.match(markup(body), /Unprepared · Older revision/);
+  assert.match(markup(body), /First curated revision[^<]*<b[^>]*>Outdated<\/b>/);
+  assert.match(markup(body), /Unprepared · 85% quality/);
   assert.match(markup(body), /Selected item kept in view outside this filter/);
   assert.match(markup(body), /data-selected-packet="same-sources"/);
   assert.match(markup(body), /Archive dataset/);
@@ -314,7 +337,9 @@ test('Archive candidates filter keeps exact selections and offers review of unpr
   pending.queuedCommands.push({ id: 'hide-successor', companyId: game.playerCompanyId, issuedForWeek: game.week + 1,
     payload: { kind: 'set_dataset_archived', archived: true, packetId: 'revision-two' } });
   ui.game(pending); body = ui.render();
-  assert.doesNotMatch(markup(body), /Unprepared · Older revision/);
+  assert.deepEqual(visibleIds(), ['revision-one']);
+  assert.match(markup(body), /Unprepared · 85% quality/);
+  assert.doesNotMatch(markup(body), /data-outdated-badge/);
   invoke(find(body, item => item.type === 'button' && item.props.children === 'Archived').props.onClick); body = ui.render();
   assert.deepEqual(visibleIds(), ['archived-child']);
   assert.equal(elements(body).some(item => item.type === 'option' && item.props.value === 'candidates'), false);

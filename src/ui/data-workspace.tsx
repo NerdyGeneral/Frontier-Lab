@@ -16,7 +16,7 @@ import { getAvailableRoleCapacity } from '../modules/workforce';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Section } from './components';
 import { searchDataCatalog } from './data-catalog';
-import { archiveCandidateReasons, compareDatasetVersions, type DatasetRelationship } from './dataset-comparison';
+import { compareDatasetVersions, getDatasetArchiveCandidates, type DatasetRelationship } from './dataset-comparison';
 import type { PanelProps } from './panels';
 import { useStudioDataSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioTaskActions } from './studio-interaction-context';
@@ -47,10 +47,10 @@ function skillCoverageRows(item: Pick<DataPacket, 'coverageBps' | 'advancedCover
   ];
 }
 
-function matchesDatasetSearch(item: DataPacket, words: readonly string[]) {
+function matchesDatasetSearch(item: DataPacket, words: readonly string[], outdated: boolean) {
   if (!words.length) return true;
   const skills = skillCoverageRows(item).filter(row => row.value >= 5000).map(row => row.label);
-  const haystack = [item.name, item.prepared ? 'ready prepared' : 'unprepared', ...skills,
+  const haystack = [item.name, item.prepared ? 'ready prepared' : 'unprepared', outdated ? 'outdated' : '', ...skills,
     item.broadUnits ? 'foundation general broad' : '', item.behaviorUnits ? 'behavior reliability' : '',
     item.policy ? 'policy' : '', item.feedback ? 'feedback' : '', item.synthetic ? 'synthetic' : ''].join(' ').toLocaleLowerCase();
   return words.every(word => haystack.includes(word));
@@ -110,9 +110,9 @@ const RELATIONSHIPS: Record<DatasetRelationship, { label: string; detail: string
   'shared-sources': { label: 'Shared sources', detail: 'These datasets share the same underlying sources. Their recorded revision histories are separate.' },
 };
 
-function DatasetComparison({ game, packet, selection, onViews }: { game: GameState; packet: DataPacket; selection: ItemViews; onViews: (patch: Partial<ItemViews>) => void }) {
+function DatasetComparison({ game, packet, selection, onViews, successorId }: { game: GameState; packet: DataPacket; selection: ItemViews; onViews: (patch: Partial<ItemViews>) => void; successorId?: string }) {
   const related = compareDatasetVersions(ownPackets(game), packet);
-  const comparison = related.find(item => item.packet.id === selection.comparisonId) ?? related[0];
+  const comparison = related.find(item => item.packet.id === (selection.comparisonId ?? successorId)) ?? related[0];
   if (!comparison) return <p role="status">Other versions appear here when your lab has a revision or another dataset with the same sources.</p>;
   const other = comparison.packet, otherCoverage = skillCoverageRows(other);
   const facts: { label: string; value: (item: DataPacket) => string | number }[] = [
@@ -222,8 +222,8 @@ function PacketAction({ game, packet, quality, preparation, selection, dataCapac
   </aside>;
 }
 
-export function SelectedPacket({ game, packet, selection, onViews, dataCapacity, actions, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
-  packet: DataPacket; selection: ItemViews; onViews: (patch: Partial<ItemViews>) => void; dataCapacity: number; actions: StudioTaskActions | null;
+export function SelectedPacket({ game, packet, selection, onViews, dataCapacity, actions, canAct, onQueue, successor }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
+  packet: DataPacket; selection: ItemViews; onViews: (patch: Partial<ItemViews>) => void; dataCapacity: number; actions: StudioTaskActions | null; successor?: DataPacket;
 }) {
   const quality = getDataQualityView(game, packet);
   const preparation = Object.values(game.slices.data.preparationJobs).find(job => job.companyId === game.playerCompanyId && job.packetId === packet.id && job.status !== 'complete');
@@ -234,6 +234,9 @@ export function SelectedPacket({ game, packet, selection, onViews, dataCapacity,
   const detailView = packet.archived && selection.detail === 'quality' ? 'overview' : selection.detail;
   return <section className="data-selected-item" data-selected-packet={packet.id} aria-label="Selected dataset">
     <header className="data-selection-heading"><h3>{packet.name}</h3><span className="data-item-status" data-ready={!packet.archived && packet.prepared}>{packet.archived ? 'Archived' : preparationStatus(packet, preparation, queued, dataCapacity)}</span>
+      {successor && <div className="data-outdated-notice"><b className="data-outdated-badge">Outdated</b><p>A newer revision is prepared.</p>
+        <button type="button" className="data-outdated-compare" aria-controls="data-item-detail-panel-compare" onClick={() => onViews({ detail: 'compare', comparisonId: successor.id })}>Compare with {successor.name}</button>
+      </div>}
       {archiveStatus && <p className="data-archive-status" role="status">{archiveStatus}</p>}
     </header>
     <div className="data-selected-layout"><div className="data-item-inspection">
@@ -242,7 +245,7 @@ export function SelectedPacket({ game, packet, selection, onViews, dataCapacity,
         {detailView === tab.id && tab.id === 'overview' && <PacketOverview packet={packet} />}
         {detailView === tab.id && tab.id === 'sources' && <PacketSources game={game} packet={packet} selection={selection} onViews={onViews} />}
         {detailView === tab.id && tab.id === 'quality' && <QualityTools packet={packet} quality={quality} selection={selection} onViews={onViews} />}
-        {detailView === tab.id && tab.id === 'compare' && <DatasetComparison game={game} packet={packet} selection={selection} onViews={onViews} />}
+        {detailView === tab.id && tab.id === 'compare' && <DatasetComparison game={game} packet={packet} selection={selection} onViews={onViews} successorId={successor?.id} />}
       </div>)}
     </div><PacketAction game={game} packet={packet} quality={quality} preparation={preparation} selection={selection} dataCapacity={dataCapacity} actions={actions} canAct={canAct} onQueue={onQueue} /></div>
   </section>;
@@ -313,11 +316,12 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
   }, []);
   const browsingArea = activeArea === 'catalog' ? 'catalog' : activeCollection === 'archived' ? 'archived' : 'library';
   const browse = browsing[browsingArea], words = browse.query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const candidates = activeArea === 'library' && activeCollection === 'active' && archiveCandidatesOnly ? archiveCandidateReasons(game, packets) : null;
-  const filteredPackets = library.filter(item => (!candidates || candidates.has(item.id)) && matchesDatasetSearch(item, words));
+  const candidates = activeArea === 'library' && activeCollection === 'active' ? getDatasetArchiveCandidates(game, packets) : null;
+  const candidateFilter = candidates !== null && archiveCandidatesOnly;
+  const filteredPackets = library.filter(item => (!candidateFilter || candidates.has(item.id)) && matchesDatasetSearch(item, words, !!candidates?.get(item.id)));
   const catalog = DATA_CATALOG.find(item => item.id === catalogId), offers = searchDataCatalog(browse.query);
-  const rows = activeArea === 'library' ? filteredPackets.map(item => ({ id: item.id, name: item.name, meta: (candidates?.get(item.id) ?? (item.prepared ? 'Ready' : 'Unprepared')) + ' · ' + item.qualityBps / 100 + '% quality', tag: item.readyUnits + ' ready units' }))
-    : offers.map(item => ({ id: item.id, name: item.name, meta: item.rawUnits + ' units · ' + item.qualityBps / 100 + '% quality', tag: formatMoney(item.feeCents) }));
+  const rows = activeArea === 'library' ? filteredPackets.map(item => ({ id: item.id, name: item.name, outdated: !!candidates?.get(item.id), meta: (item.prepared ? 'Ready' : 'Unprepared') + ' · ' + item.qualityBps / 100 + '% quality', tag: item.readyUnits + ' ready units' }))
+    : offers.map(item => ({ id: item.id, name: item.name, outdated: false, meta: item.rawUnits + ' units · ' + item.qualityBps / 100 + '% quality', tag: formatMoney(item.feeCents) }));
   const page = Math.min(browse.page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
   const selectedId = activeArea === 'library' ? packet?.id ?? requestedId : catalogId;
   const key = activeArea + ':' + selectedId, selectedViews = views[key] ?? initialViews();
@@ -349,15 +353,15 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
         {activeArea === 'library' && activeCollection === 'active' && <label className="data-library-filter">Show datasets<select value={archiveCandidatesOnly ? 'candidates' : 'all'} onChange={event => { setArchiveCandidatesOnly(event.target.value === 'candidates'); onBrowse({ page: 0 }); }}>
           <option value="all">All active datasets</option><option value="candidates">Archive candidates</option>
         </select></label>}
-        {candidates && <p>Unprepared datasets and older revisions with a prepared successor.</p>}
+        {candidateFilter && <p>Unprepared datasets and outdated revisions with a prepared successor.</p>}
         <label className="data-browser-search"><Search size={17} aria-hidden="true" /><span className="visually-hidden">{activeArea === 'catalog' ? 'Search training data' : activeCollection === 'archived' ? 'Search archived datasets' : 'Search my datasets'}</span><input type="search" placeholder="Find a dataset or skill" value={browse.query} onChange={event => onBrowse({ query: event.target.value, page: 0 })} /></label>
-        <div className="data-browser-list" role="group" aria-label={activeArea === 'catalog' ? 'Available datasets' : activeCollection === 'archived' ? 'Archived datasets' : 'Active datasets'}>{rows.slice(page * pageSize, (page + 1) * pageSize).map(item => <button type="button" className="data-browser-item" key={item.id} data-data-choice={item.id} aria-pressed={selectedId === item.id} onClick={() => choose(item.id)}><strong>{item.name}</strong><span>{item.tag}</span><small>{item.meta}</small></button>)}</div>
-        {!rows.length && (candidates || browse.query) && <p className="data-empty-results" role="status">{candidates ? browse.query ? 'No archive candidates match this search.' : 'No archive candidates in your active datasets.' : 'No matching datasets. Clear the search or try a skill name.'}</p>}
+        <div className="data-browser-list" role="group" aria-label={activeArea === 'catalog' ? 'Available datasets' : activeCollection === 'archived' ? 'Archived datasets' : 'Active datasets'}>{rows.slice(page * pageSize, (page + 1) * pageSize).map(item => <button type="button" className="data-browser-item" key={item.id} data-data-choice={item.id} aria-pressed={selectedId === item.id} onClick={() => choose(item.id)}><strong>{item.name}{item.outdated && <b className="data-outdated-badge">Outdated</b>}</strong><span>{item.tag}</span><small>{item.meta}</small></button>)}</div>
+        {!rows.length && (candidateFilter || browse.query) && <p className="data-empty-results" role="status">{candidateFilter ? browse.query ? 'No archive candidates match this search.' : 'No archive candidates in your active datasets.' : 'No matching datasets. Clear the search or try a skill name.'}</p>}
         <DataPager label={activeArea === 'catalog' ? 'catalog datasets' : activeCollection === 'archived' ? 'archived datasets' : 'library datasets'} page={page} size={pageSize} count={rows.length} onPage={page => onBrowse({ page })} />
-        {selectedId && !rows.slice(page * pageSize, (page + 1) * pageSize).some(item => item.id === selectedId) && <p className="data-selection-retained">Selected item kept in view{candidates && !candidates.has(selectedId) ? ' outside this filter' : browse.query && !rows.some(item => item.id === selectedId) ? ' outside this search' : ' while browsing'}.</p>}
+        {selectedId && !rows.slice(page * pageSize, (page + 1) * pageSize).some(item => item.id === selectedId) && <p className="data-selection-retained">Selected item kept in view{candidateFilter && !candidates.has(selectedId) ? ' outside this filter' : browse.query && !rows.some(item => item.id === selectedId) ? ' outside this search' : ' while browsing'}.</p>}
       </aside>
       {activeArea === 'catalog' ? catalog ? <SelectedCatalogItem game={game} item={catalog} onOwned={chooseOwned} canAct={canAct} onQueue={onQueue} /> : <div className="data-selection-unavailable" role="status">This catalog source is unavailable. Select an available source.</div>
-        : packet ? <SelectedPacket game={game} packet={packet} selection={selectedViews} onViews={onViews} dataCapacity={dataCapacity} actions={actions} canAct={canAct} onQueue={onQueue} /> : <div className="data-selection-unavailable" role="status">{(incoming ? intent.unavailableReason : selectionProblem) ?? (explicitSelection || incomingPacket ? 'This dataset is unavailable. Choose another to continue.' : activeCollection === 'archived' ? 'No archived datasets.' : 'No active datasets.')}</div>}
+        : packet ? <SelectedPacket game={game} packet={packet} selection={selectedViews} onViews={onViews} dataCapacity={dataCapacity} actions={actions} canAct={canAct} onQueue={onQueue} successor={candidates?.get(packet.id) ?? undefined} /> : <div className="data-selection-unavailable" role="status">{(incoming ? intent.unavailableReason : selectionProblem) ?? (explicitSelection || incomingPacket ? 'This dataset is unavailable. Choose another to continue.' : activeCollection === 'archived' ? 'No archived datasets.' : 'No active datasets.')}</div>}
     </div>}</div>)}
     <div id="data-workspace-panel-slot" role="tabpanel" aria-labelledby="data-workspace-tab-slot" tabIndex={0} hidden={activeArea !== 'slot'}>
       {slotVisited && <div className="fleet-product-slots"><ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="data-curator" />

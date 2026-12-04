@@ -41,19 +41,22 @@ export function compareDatasetVersions(packets: readonly DataPacket[], selected:
     || left.packet.name.localeCompare(right.packet.name) || left.packet.id.localeCompare(right.packet.id));
 }
 
-export function archiveCandidateReasons(game: GameState, packets: readonly DataPacket[]) {
-  const { ancestors } = datasetLineage(packets), replaced = new Set<string>();
-  for (const packet of packets) {
-    if (!packet.prepared || packet.readyUnits <= 0 || !datasetAvailableForNewWork(game, game.playerCompanyId, packet.id)) continue;
-    for (const id of ancestors(packet)) replaced.add(id);
+export function getDatasetArchiveCandidates(game: GameState, packets: readonly DataPacket[]) {
+  const { ancestors } = datasetLineage(packets), successors = new Map<string, DataPacket>();
+  const readyRevisions = packets.filter(packet => packet.parentPacketId && packet.prepared && packet.readyUnits > 0
+    && datasetAvailableForNewWork(game, game.playerCompanyId, packet.id));
+  readyRevisions.sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0) || left.id.localeCompare(right.id));
+  for (const packet of readyRevisions) {
+    for (const id of ancestors(packet)) {
+      if (!successors.has(id)) successors.set(id, packet);
+    }
   }
-  const reasons = new Map<string, string>();
+  // An unprepared packet can be an archive candidate without having a successor.
+  const candidates = new Map<string, DataPacket | null>();
   for (const packet of packets) {
     if (packet.archived) continue;
-    const notes = [];
-    if (!packet.prepared) notes.push('Unprepared');
-    if (replaced.has(packet.id)) notes.push('Older revision');
-    if (notes.length) reasons.set(packet.id, notes.join(' · '));
+    const successor = successors.get(packet.id);
+    if (!packet.prepared || successor) candidates.set(packet.id, successor ?? null);
   }
-  return reasons;
+  return candidates;
 }
