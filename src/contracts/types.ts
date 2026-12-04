@@ -7,6 +7,7 @@ import type { CanaryCommand } from './wave27-canary';
 import type { Wave27ApplianceCommand } from './wave27-appliance';
 import type { InfrastructureCommandPayload, InfrastructureSliceFields, ComputeInfrastructureFields, InfrastructureContent } from './wave2-infrastructure';
 import type { WorldCommandPayload, WorldSlice } from './world';
+import type { ModelEvaluationSelection, ModelLibraryCommand } from './model-library';
 /** Shared simulation contracts. All stored money is cents; CU/CUw/MU use 1e9. */
 import type { CommandQuote, ComputeWave1Fields, DataSlice, FirstSaleContent, MarketsSlice, ModelSlice, ModelWave1Fields, ProductsSlice, RoleAllocation, StaffSpecialty, WorkforceFields } from './wave1';
 import type { CapabilityScores, DataProvenanceFields, EvaluationSuiteId, ModelBehavior, ResearchSlice, TrainingProfile, TrainingWorkspace, Wave2LabCommand } from './wave2-lab';
@@ -109,8 +110,10 @@ export type CommandPayload =
   | { kind: 'set_cloud_capacity'; cu: ResourceUnits }
   | { kind: 'prepare_data'; packetId: string }
   | { kind: 'set_dataset_archived'; packetId: string; archived: boolean }
+  | ModelLibraryCommand
   | { kind: 'start_training'; modelDesign?: import('./model-design').ModelDesignSpec; baseModelId: string; packetId: string; recipeId?: string; packetIds?: string[]; profile?: TrainingProfile; workspace?: TrainingWorkspace; continueFromParent?: true; automatedCheckpoints?: boolean; teacherModelId?: string; teacherDomain?: keyof CapabilityScores; architecture?: 'dense' | 'sparse'; asAdapter?: boolean; replay?: ReplayTrainingChoice; curriculum?: TrainingCurriculumChoice }
   | { kind: 'evaluate_model'; modelId: string; suiteId?: EvaluationSuiteId }
+  | { kind: 'queue_model_evaluations'; evaluations: ModelEvaluationSelection[] }
   | { kind: 'set_job_paused'; jobId: string; paused: boolean }
   | { kind: 'cancel_lab_job'; jobId: string }
   | { kind: 'cancel_research_job'; jobId: string }

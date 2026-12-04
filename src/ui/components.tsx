@@ -93,6 +93,10 @@ export function commandLabel(payload: CommandPayload): string {
     case 'deduplicate_data': return 'Deduplicate training data';
     case 'start_training': return 'Start training run';
     case 'evaluate_model': return 'Evaluate model';
+    case 'queue_model_evaluations': return 'Queue ' + payload.evaluations.length + (payload.evaluations.length === 1 ? ' evaluation' : ' evaluations');
+    case 'rename_model': return 'Rename model';
+    case 'set_model_archived': return payload.archived ? 'Archive model' : 'Restore model';
+    case 'set_models_archived': return payload.archived ? 'Archive models' : 'Restore models';
     case 'set_job_paused': return payload.paused ? 'Pause project' : 'Resume project';
     case 'cancel_lab_job': case 'cancel_research_job': return 'Cancel job';
     case 'cancel_research_experiment': return 'Cancel research experiment';
@@ -247,6 +251,10 @@ function actionKey(payload: CommandPayload): string {
     case 'buy_data': return payload.kind + ':' + payload.catalogId;
     case 'start_training': return payload.kind + ':' + payload.baseModelId + ':' + payload.packetId + ':' + (payload.recipeId ?? 'compact-conversation-adaptation');
     case 'evaluate_model': return payload.kind + ':' + payload.modelId + ':' + (payload.suiteId ?? 'basic-conversation-1');
+    case 'queue_model_evaluations':
+      return payload.kind + ':' + JSON.stringify(payload.evaluations.map(({ modelId, suiteId }) => JSON.stringify([modelId, suiteId])).sort());
+    case 'rename_model': case 'set_model_archived': return payload.kind + ':' + payload.modelId;
+    case 'set_models_archived': return payload.kind + ':' + JSON.stringify([payload.archived, [...payload.modelIds].sort()]);
     case 'set_job_paused': return payload.kind + ':' + payload.jobId;
     case 'cancel_lab_job': case 'cancel_research_job': return payload.kind + ':' + payload.jobId;
     case 'cancel_research_experiment': return payload.kind + ':' + payload.experimentId;

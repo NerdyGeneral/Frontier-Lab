@@ -61,6 +61,11 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
       return 'The merge keeps both inputs and creates a separate version. Some gains can be lost when their weights are combined.';
     case 'edit_model':
       return 'The edit makes a separate version. Removing a quirk can lower nearby skills or leave a different quirk.';
+    case 'queue_model_evaluations':
+      return 'Review each model and test before scheduling them together.';
+    case 'set_models_archived':
+      return payload.archived ? 'These versions will leave new-work choices. Existing work and reports keep their exact links.'
+        : 'These versions will return to new-work choices.';
     case 'retire_product':
       return 'This empty offer will be retired permanently. Its invoice history stays available, and the portfolio slot becomes free.';
     case 'sell_rack_to_rival':

@@ -10,6 +10,7 @@ import { assertTrainingCurriculumChoice } from './wave17-curriculum-validation';
 import { assertAssuranceCommand } from './wave13-assurance-validation';
 import { assertBatchCommand } from './wave14-batch-validation';
 import type { CommandPayload, StaffRole } from '../contracts/types';
+import { MAX_MODEL_DISPLAY_NAME_LENGTH, MODEL_ARCHIVE_SELECTION_LIMIT, MODEL_EVALUATION_BATCH_LIMIT, validModelDisplayName } from '../contracts/model-library';
 import { HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
 import { isChipSpecification } from '../content/wave4-hardware';
 import { isKnownOrRetired } from '../content/retired-ids';
@@ -44,6 +45,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   cancel_feedback_study: true, start_feedback_review: true, set_feedback_review_paused: true, rename_company: true, allocate_compute: true,
   hire_staff: true, specialize_staff: true, specialize_team: true, dismiss_staff: true, assign_founder: true, set_staff_allocation: true,
   set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true,
+  rename_model: true, set_model_archived: true, set_models_archived: true, queue_model_evaluations: true,
   cancel_lab_job: true, cancel_research_job: true, deploy_product: true,
   set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
   set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
@@ -72,6 +74,12 @@ function unhandledCommand(payload: never): never {
   throw new Error('Unknown command: ' + String((payload as { kind?: unknown } | null)?.kind) + '.');
 }
 export const STAFF_ROLES: readonly StaffRole[] = ['research', 'ml', 'data', 'infrastructure', 'commercial', 'hardware'];
+const EVALUATION_SUITE_IDS: readonly string[] = [
+  'workload-slices-1', 'systems-cost-1', 'systems-memory-1', 'systems-retention-1', 'systems-verification-1',
+  'challenge-applied-1', 'challenge-frontier-1', 'challenge-horizon-1', 'advanced-capabilities-1', 'basic-conversation-1',
+  'expanded-capabilities-1', 'behavior-cases-1', 'independent-holdouts-1', 'policy-boundaries-1',
+  'character-audit-1', 'interpretability-probe-1', 'frontier-capability-1',
+];
 export function assertCommandShape(payload: CommandPayload): void {
   if (!payload || typeof payload !== 'object' || !COMMAND_KINDS.includes(payload.kind)) throw new Error('Unknown command.');
   const number = (v: unknown) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Command quantity must be a nonnegative safe integer.'); };
@@ -256,6 +264,23 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'set_dataset_archived':
       if (!validDatasetArchiveCommand(payload)) throw new Error('Choose a dataset and whether to archive it.');
       break;
+    case 'rename_model':
+      id(payload.modelId);
+      if (Object.keys(payload).sort().join() !== 'kind,modelId,name' || !validModelDisplayName(payload.name))
+        throw new Error(`Use a model name of 1–${MAX_MODEL_DISPLAY_NAME_LENGTH} characters.`);
+      break;
+    case 'set_model_archived':
+      id(payload.modelId);
+      if (Object.keys(payload).sort().join() !== 'archived,kind,modelId' || typeof payload.archived !== 'boolean')
+        throw new Error('Choose a model and whether to archive it.');
+      break;
+    case 'set_models_archived':
+      if (Object.keys(payload).sort().join() !== 'archived,kind,modelIds' || typeof payload.archived !== 'boolean'
+        || !Array.isArray(payload.modelIds) || !payload.modelIds.length || payload.modelIds.length > MODEL_ARCHIVE_SELECTION_LIMIT
+        || new Set(payload.modelIds).size !== payload.modelIds.length)
+        throw new Error(`Choose 1–${MODEL_ARCHIVE_SELECTION_LIMIT} distinct models to archive or restore.`);
+      for (const modelId of payload.modelIds) id(modelId);
+      break;
     case 'start_training': id(payload.baseModelId); id(payload.packetId); if (payload.recipeId !== undefined) id(payload.recipeId); if (payload.packetIds !== undefined) { if (!Array.isArray(payload.packetIds) || payload.packetIds.length > 100) throw new Error('Invalid training corpus.'); payload.packetIds.forEach(id); } if (payload.profile !== undefined && !['stable','balanced','ambitious'].includes(payload.profile)) throw new Error('Invalid training profile.'); if (payload.asAdapter !== undefined && typeof payload.asAdapter !== 'boolean') throw new Error('Invalid adapter choice.'); if (payload.automatedCheckpoints !== undefined && typeof payload.automatedCheckpoints !== 'boolean') throw new Error('Invalid checkpoint choice.'); if (payload.teacherModelId !== undefined) id(payload.teacherModelId); if (payload.teacherDomain !== undefined && !['conversation','documents','coding','tools'].includes(payload.teacherDomain)) throw new Error('Invalid teacher domain.'); if (payload.architecture !== undefined && !['dense','sparse'].includes(payload.architecture)) throw new Error('Invalid training architecture.');
       if (payload.modelDesign !== undefined) { const rejection = modelDesignShapeRejection(payload.modelDesign); if (rejection) throw new Error(rejection.message); }
       if (payload.continueFromParent !== undefined && payload.continueFromParent !== true) throw new Error('Invalid parent training choice.');
@@ -266,7 +291,25 @@ export function assertCommandShape(payload: CommandPayload): void {
         if (payload.replay !== undefined) throw new Error('Choose one-skill replay or a two-skill curriculum, not both.');
       }
       break;
-    case 'evaluate_model': id(payload.modelId); if (payload.suiteId !== undefined && !['workload-slices-1','systems-cost-1','systems-memory-1','systems-retention-1','systems-verification-1','challenge-applied-1','challenge-frontier-1','challenge-horizon-1','advanced-capabilities-1','basic-conversation-1','expanded-capabilities-1','behavior-cases-1','independent-holdouts-1','policy-boundaries-1','character-audit-1','interpretability-probe-1','frontier-capability-1'].includes(payload.suiteId)) throw new Error('Invalid evaluation suite.'); break;
+    case 'evaluate_model':
+      id(payload.modelId);
+      if (payload.suiteId !== undefined && !EVALUATION_SUITE_IDS.includes(payload.suiteId)) throw new Error('Invalid evaluation suite.');
+      break;
+    case 'queue_model_evaluations': {
+      if (Object.keys(payload).sort().join() !== 'evaluations,kind' || !Array.isArray(payload.evaluations)
+        || !payload.evaluations.length || payload.evaluations.length > MODEL_EVALUATION_BATCH_LIMIT)
+        throw new Error(`Choose 1–${MODEL_EVALUATION_BATCH_LIMIT} evaluations to queue together.`);
+      const pairs = new Set<string>();
+      for (const pair of payload.evaluations) {
+        if (!pair || typeof pair !== 'object' || Object.keys(pair).sort().join() !== 'modelId,suiteId'
+          || !EVALUATION_SUITE_IDS.includes(pair.suiteId)) throw new Error('Choose an exact model and evaluation suite for each entry.');
+        id(pair.modelId);
+        const key = JSON.stringify([pair.modelId, pair.suiteId]);
+        if (pairs.has(key)) throw new Error('Each model and suite pair can appear only once.');
+        pairs.add(key);
+      }
+      break;
+    }
     case 'set_job_paused': id(payload.jobId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;
     case 'cancel_lab_job': case 'cancel_research_job':
       id(payload.jobId);
