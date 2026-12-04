@@ -6,13 +6,17 @@ import { CONTENT } from '../src/content/catalog';
 import { ENERGY_RULES, ENERGY_SEASONAL_BPS } from '../src/content/industry/energy-market';
 import { RESOURCE_SCALE as U, type GameState } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
+import { mulDiv } from '../src/core/math';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { selectStudioResults } from '../src/core/studio-results';
+import { deserializePortableSave } from '../src/persistence/portable-save';
 import { getComputePools } from '../src/modules/compute-pools';
 import { advanceEnergyMarket, calculateEnergyBill, energyMarketForSeed, energySpotBps, fixedEnergyRateBps,
   getIndustryEnergyView, ownedWorkNumerator, ownedWorkTariffNumerator } from '../src/modules/industry-energy';
-import { assetPerformanceBps, conditionBand, getIndustryReliabilityView, isAssetOfflineForOverhaul,
+import { assetPerformanceBps, conditionBand, getIndustryReliabilityView, getOverhaulBatchQuote, isAssetOfflineForOverhaul,
   overhaulFeeCents, weeklyAssetWearBps } from '../src/modules/industry-reliability';
+
+const fixtures = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
 
 test('electricity price, regional weighting, and full fractional carry match the authored calculations', () => {
   const expectedSeasonal = Array.from({ length: 52 }, (_, week) =>
@@ -49,11 +53,11 @@ test('electricity price, regional weighting, and full fractional carry match the
   assert.equal(carry, '0');
 });
 
-test('condition wear, thresholds, penalties and overhaul fees use the authored worked example', () => {
-  assert.deepEqual([0, 5000, 10000].map(load => weeklyAssetWearBps(load)), [100, 200, 300]);
-  assert.equal(weeklyAssetWearBps(9000, 3000), 140);
-  assert.equal(weeklyAssetWearBps(10000, -2500), 375);
-  assert.equal(weeklyAssetWearBps(10000, 0, true), 100);
+test('load-only wear is proportional while planner modifiers, derating bands and overhaul prices remain distinct', () => {
+  assert.deepEqual([0, 5000, 7115, 10000].map(load => weeklyAssetWearBps(load)), [0, 75, 107, 150]);
+  assert.equal(weeklyAssetWearBps(9000, 3000), 94);
+  assert.equal(weeklyAssetWearBps(10000, -2500), 187);
+  assert.equal(weeklyAssetWearBps(10000, 0, true), 0);
   assert.deepEqual([8000, 7999, 5000, 4999, 2000, 1999].map(value => conditionBand(value).performanceBps),
     [10000, 8000, 8000, 5500, 5500, 2500]);
   assert.equal(overhaulFeeCents(1_800_000, 7800), 47520);
@@ -67,7 +71,6 @@ function advance(state: GameState): GameState {
 }
 
 test('a genuine old owned fleet is activated forward and pays once for a full offline overhaul', () => {
-  const fixtures = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
   const old = deserializeState(readFileSync(join(fixtures, 'wave26-published.json'), 'utf8'));
   assert.ok(old.ok, old.ok ? undefined : old.error);
   let state = old.state;
@@ -127,4 +130,84 @@ test('a genuine old owned fleet is activated forward and pays once for a full of
   const roundTrip = deserializeState(serializeState(state));
   assert.ok(roundTrip.ok, roundTrip.ok ? undefined : roundTrip.error);
   assert.deepEqual(roundTrip.state.slices.industry, state.slices.industry);
+});
+
+test('a funded batch staggers connected racks past a prior single order and survives partial completion after reload', () => {
+  const saved = deserializeState(readFileSync(join(fixtures, 'wave26-published.json'), 'utf8'));
+  assert.ok(saved.ok);
+  let state = advance(advance(saved.state));
+  const owner = state.playerCompanyId, connected = Object.values(state.slices.compute.racks).filter(rack => rack.companyId === owner
+    && rack.status === 'installed' && rack.location === 'facility-wave8-scale-command-3' && rack.hardwareId === 'training');
+  assert.equal(connected.length, 7);
+  const assets = connected.slice(0, 3).map(rack => 'rack:' + rack.id);
+  const single = submitCommand(state, { kind: 'start_overhaul', assetKey: 'rack:' + connected[3].id });
+  assert.ok(single.accepted, single.reason?.message);
+  const payload = { kind: 'start_overhaul_batch' as const, assetKeys: [...assets].reverse() };
+  const quote = getOverhaulBatchQuote(single.state, payload.assetKeys);
+  assert.equal(quote.reason, null);
+  assert.deepEqual(quote.orders.map(row => row.offlineWeek), [state.week + 3, state.week + 4, state.week + 5]);
+  assert.equal(previewCommand(single.state, payload).upfrontCostCents, quote.feeCents);
+  const batch = submitCommand(single.state, payload, CONTENT, 'staggered-maintenance-proof');
+  assert.ok(batch.accepted, batch.reason?.message);
+  assert.equal(previewCommand(batch.state, { kind: 'start_overhaul', assetKey: assets[0] }).reason?.code, 'ALREADY_ACTIVE');
+  state = advance(batch.state);
+  const orders = () => Object.values(state.slices.industry.overhauls).filter(order => order.batchCommandId === batch.commandId);
+  assert.deepEqual(orders().map(order => [order.assetKey, order.offlineWeek, order.feeCents]), quote.orders.map(row => [row.assetKey, row.offlineWeek, row.feeCents]));
+  assert.equal(orders().reduce((total, order) => total + (state.slices.company.ledger.find(row => row.id === 'overhaul:' + order.id)?.paidCents ?? 0), 0), quote.feeCents);
+  const restored = deserializeState(serializeState(state));
+  assert.ok(restored.ok);
+  assert.deepEqual(restored.state.slices.industry.overhauls, state.slices.industry.overhauls);
+  state = advance(advance(restored.state));
+  assert.equal(orders().filter(order => order.status === 'complete').length, 1);
+  assert.equal(orders().filter(order => order.status === 'scheduled').length, 2);
+  const offline = orders().find(order => order.status === 'complete')!;
+  assert.equal(offline.offlineWeek, state.week);
+  assert.equal(state.slices.industry.condition[offline.assetKey].conditionBps, 10_000);
+
+  const poolId = 'owned:facility-wave8-scale-command-3:training';
+  const report = state.slices.compute.costReports![owner].at(-1)!;
+  const headroomBps = new Map(report.resources.requests.map(request => [request.id, request.headroomBps ?? 0]));
+  const work = report.resources.computeGrants.filter(grant => grant.poolId === poolId).reduce((total, grant) =>
+    total + mulDiv(grant.physicalCUw, 10_000 + (headroomBps.get(grant.requestId) ?? 0), 10_000, 'ceil'), 0);
+  const operating = connected.filter(rack => 'rack:' + rack.id !== offline.assetKey);
+  const availableNameplate = operating.reduce((total, rack) => total + rack.usableCU, 0);
+  assert.ok(work > 0);
+  for (const rack of operating) {
+    assert.equal(state.slices.industry.condition['rack:' + rack.id].lastLoadBps, Math.min(10_000, mulDiv(work, 10_000, availableNameplate)));
+  }
+  assert.deepEqual(validateState(state), []);
+});
+
+test('opting into the crew activates a saved threshold without a model and clearing it keeps funded work', () => {
+  const saved = deserializePortableSave(readFileSync(join(fixtures, 'expansion14-world-active-audited.json'), 'utf8'));
+  assert.ok(saved.ok);
+  const owner = saved.state.playerCompanyId;
+  const threshold = { kind: 'set_overhaul_threshold' as const, thresholdBps: 8000 };
+  const plannerOnly = submitCommand(saved.state, threshold);
+  assert.ok(plannerOnly.accepted, plannerOnly.reason?.message);
+  let state = advance(plannerOnly.state);
+  assert.equal(getIndustryReliabilityView(state).crewEnabled, false);
+  assert.equal(Object.values(state.slices.industry.overhauls).some(order => order.companyId === owner && order.status === 'scheduled'), false);
+
+  const recurring = submitCommand(state, { ...threshold, crew: true });
+  assert.ok(recurring.accepted, recurring.reason?.message);
+  state = advance(recurring.state);
+  assert.equal(getIndustryReliabilityView(state).crewEnabled, true);
+  const funded = Object.values(state.slices.industry.overhauls).filter(order => order.companyId === owner && order.status === 'scheduled');
+  assert.equal(funded.length, 2);
+  assert.ok(funded.every(order => order.source === 'standing-order' && order.offlineWeek === state.week + 1));
+  const groups = new Set(funded.map(order => {
+    const rack = state.slices.compute.racks[order.assetKey.slice(5)];
+    return rack && `${rack.location}:${rack.hardwareId}`;
+  }));
+  assert.equal(groups.size, 2);
+  assert.ok([...groups].every(Boolean));
+
+  const clear = submitCommand(state, { kind: 'set_overhaul_threshold', thresholdBps: null });
+  assert.ok(clear.accepted, clear.reason?.message);
+  state = advance(clear.state);
+  assert.equal(getIndustryReliabilityView(state).crewEnabled, false);
+  assert.equal(getIndustryReliabilityView(state).thresholdBps, null);
+  assert.ok(funded.every(order => state.slices.industry.overhauls[order.id].status === 'complete'));
+  assert.equal(Object.values(state.slices.industry.overhauls).some(order => order.companyId === owner && order.status === 'scheduled'), false);
 });
