@@ -19,23 +19,26 @@ function loadPredecessor(name: string) {
   assert.equal(loaded.migratedFrom, '1.0.0-alpha.14.3');
   assert.ok(loaded.workspace);
   assert.equal(canonicalStateHash(loaded.workspace), 'c5e991ce');
-  assert.equal(loaded.state.contentVersion, '1.0.0-alpha.15');
+  assert.equal(loaded.state.contentVersion, CONTENT.version);
+  assert.equal(loaded.state.slices.compute.modelServingCosts, undefined);
   return { state: loaded.state, workspace: loaded.workspace };
 }
 
 // Released alpha.14.3 produced these checksums immediately before and after
-// one ordinary week. Exclude the version labels and the new supply fields.
+// one ordinary week. Compare the fields that existed in that release.
 function predecessorDigest(state: GameState) {
   const game = Object.fromEntries(Object.entries(state).filter(([key]) => key !== 'contentVersion' && key !== 'buildVersion'));
   const industry = { ...state.slices.industry };
   delete industry.supply;
-  return canonicalStateHash({ ...game, slices: { ...state.slices, industry } });
+  const { modelServingCosts: _costs, ...compute } = state.slices.compute;
+  return canonicalStateHash({ ...game, slices: { ...state.slices, industry, compute } });
 }
 
 function advance(state: GameState) {
   const tick = advanceWeek(state, CONTENT, undefined, { recover: false });
   assert.ok(tick.accepted, tick.reason?.message);
   assert.equal(tick.recovered, undefined, tick.recovered?.cause.message);
+  assert.equal(tick.state.slices.compute.modelServingCosts?.week, tick.state.week);
   return tick.state;
 }
 

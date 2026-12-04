@@ -19,12 +19,12 @@ function load(file: string) {
   return loaded.state;
 }
 
-// Compare against the full game decoded by published alpha.13.3. Only the build
-// labels and the new World slice are excluded from this predecessor checksum.
+// Compare fields that existed in the published alpha.13.3 game.
 function previousGameHash(state: GameState) {
   const { contentVersion: _content, buildVersion: _build, slices, ...game } = state;
-  const { world: _world, ...previousSlices } = slices;
-  return canonicalStateHash({ ...game, slices: previousSlices });
+  const { world: _world, compute, ...previousSlices } = slices;
+  const { modelServingCosts: _costs, ...previousCompute } = compute;
+  return canonicalStateHash({ ...game, slices: { ...previousSlices, compute: previousCompute } });
 }
 
 function step(state: GameState) {
