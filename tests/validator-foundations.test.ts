@@ -196,14 +196,15 @@ test('every released version has an unbroken path to the current one', () => {
   // alpha.3 was given to players with the same saved shape as alpha.2, so its step only re-stamps;
   // the fields the validator batches added arrive in the step after it.
   for (let alpha = 1; alpha <= 13; alpha++) {
-    assert.equal(migrationPath(`1.0.0-alpha.${alpha}`, CONTENT.version)?.length, 21 - alpha);
+    assert.equal(migrationPath(`1.0.0-alpha.${alpha}`, CONTENT.version)?.length, 22 - alpha);
   }
-  assert.equal(migrationPath('1.0.0-alpha.13.1', CONTENT.version)?.length, 7);
-  assert.equal(migrationPath('1.0.0-alpha.13.2', CONTENT.version)?.length, 6);
-  assert.equal(migrationPath('1.0.0-alpha.13.3', CONTENT.version)?.length, 5);
-  assert.equal(migrationPath('1.0.0-alpha.14', CONTENT.version)?.length, 4);
-  assert.equal(migrationPath('1.0.0-alpha.14.1', CONTENT.version)?.length, 3);
-  assert.equal(migrationPath('1.0.0-alpha.14.2', CONTENT.version)?.length, 2);
-  assert.equal(migrationPath('1.0.0-alpha.14.3', CONTENT.version)?.length, 1);
+  assert.equal(migrationPath('1.0.0-alpha.13.1', CONTENT.version)?.length, 8);
+  assert.equal(migrationPath('1.0.0-alpha.13.2', CONTENT.version)?.length, 7);
+  assert.equal(migrationPath('1.0.0-alpha.13.3', CONTENT.version)?.length, 6);
+  assert.equal(migrationPath('1.0.0-alpha.14', CONTENT.version)?.length, 5);
+  assert.equal(migrationPath('1.0.0-alpha.14.1', CONTENT.version)?.length, 4);
+  assert.equal(migrationPath('1.0.0-alpha.14.2', CONTENT.version)?.length, 3);
+  assert.equal(migrationPath('1.0.0-alpha.14.3', CONTENT.version)?.length, 2);
+  assert.equal(migrationPath('1.0.0-alpha.15', CONTENT.version)?.length, 1);
   assert.equal(migrationPath('0.38.0', CONTENT.version), null);
 });
