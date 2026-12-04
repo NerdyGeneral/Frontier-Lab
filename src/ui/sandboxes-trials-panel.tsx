@@ -21,10 +21,19 @@ import { SandboxesPanel } from './sandboxes-panel';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 
 const METHODS = Object.values(TECHNOLOGY_TRIAL_METHODS);
+const METHOD_BENEFITS: Record<TrialMethodId, string> = {
+  pilot: 'Get a low-cost scouting estimate. This method cannot provide research proof.',
+  controlled: 'Earn research proof at the standard cost if the lower bound meets the threshold.',
+  replication: 'Earn the same proof with the narrowest score range. This costs more and takes more work.',
+};
 const GROUPS = ['Needs proof', 'Proof held', 'Researched'] as const;
 const trialLabel = (trial: TechnologyTrial) => trial.result?.outcome ?? trial.status;
 const resultText = (trial: TechnologyTrial) => trial.result ? trial.result.outcome[0].toUpperCase() + trial.result.outcome.slice(1) : trial.status === 'running' ? 'In progress' : 'Paused';
 const experiments = ERA_TECHNOLOGIES.filter(technology => !!technology.trial && technology.implemented);
+
+function TrialMethodBenefit({ method, id }: { method: (typeof METHODS)[number]; id?: string }) {
+  return <small id={id} className="era-trial-method-benefit">{METHOD_BENEFITS[method.id]} <span>{researchPercent(method.feeBps)} of base fee · {researchPercent(method.workBps)} of base work · ±{method.uncertaintyBps / 100} points before research bonuses</span></small>;
+}
 
 export function getTrialWorkspaceRows(game: GameState) {
   const owner = game.playerCompanyId;
@@ -61,6 +70,9 @@ function TrialRecords({ records, selected, onSelect, game, canAct, onQueue }: Pi
         {selected.result && <><div><dt>Observed score</dt><dd>{researchPercent(selected.result.observedBps)} ± {researchPercent(selected.uncertaintyBps)}</dd></div><div><dt>Lower bound</dt><dd>{researchPercent(selected.result.lowerBps)}</dd></div></>}
         {selected.result?.accepted && selected.availableWeek !== null && <div><dt>Proof available</dt><dd>Week {selected.availableWeek}</dd></div>}
       </dl>
+      {selected.result && <p className="small-note">{selected.result.accepted
+        ? <>This is proof for <a href={'#technology/' + encodeURIComponent(selected.researchId)}>the discovery</a> and appears with this model’s evaluation evidence.</>
+        : selected.method === 'pilot' ? 'This scouting result records the observed score without opening research.' : 'The lower bound missed the threshold. The measurement stays with this model, and the same method cannot be repeated on an identical version.'}</p>}
       {selected.status !== 'complete' && <>{selected.lastBottleneck && <p role="status">{selected.lastBottleneck}</p>}
         <ActionControl game={game} payload={{ kind: 'set_technology_trial_paused', trialId: selected.id, paused: selected.status !== 'paused' }}
           label={selected.status === 'paused' ? 'Resume trial' : 'Pause trial'} canAct={canAct} onQueue={onQueue} /></>}
@@ -153,7 +165,9 @@ function TechnologyTrialsWorkspace({ game, canAct, onQueue }: PanelProps) {
   }
   return <SystemWorkspace id={id} label="Technology trials" listLabel="Experimental technologies" groups={groups} selectedId={technology?.id ?? null} onSelect={choose}
       empty={<p>No experimental technologies match these filters and your completed prerequisites.</p>}
-      placeholder={<p role="status">{unavailable ?? 'Complete the prerequisites for an experimental technology to plan a trial.'}</p>}
+      placeholder={<><p role="status">{unavailable ?? 'Complete the prerequisites for an experimental technology to plan a trial.'}</p>
+        <dl className="era-trial-benefits">{METHODS.map(value => <div key={value.id}><dt>{value.name}</dt><dd><TrialMethodBenefit method={value} /></dd></div>)}</dl>
+      </>}
       status={{ label: 'Trial status', items: [
         { id: 'running', label: 'Trials running', value: running.length }, { id: 'proofs', label: 'Proofs held', value: all.filter(row => !!findTechnologyTrialProof(game, owner, row.technology.id)).length },
         { id: 'waiting', label: 'Waiting for proof', value: all.filter(row => row.ready && row.group === 'Needs proof').length },
@@ -170,7 +184,8 @@ function TechnologyTrialsWorkspace({ game, canAct, onQueue }: PanelProps) {
         tabsLabel: 'Trial detail views', activeTab: tab, onTabChange: setTab,
         tabs: [
           { id: 'candidates', label: 'Plan a trial', content: <>
-            <p>{designSkillName(technology.trial!.metric)} must reach a lower bound of {researchPercent(technology.trial!.thresholdBps)}. A Pilot trial gives an estimate. Controlled trials and Replication can provide proof.</p>
+            <p>{designSkillName(technology.trial!.metric)} must reach a lower bound of {researchPercent(technology.trial!.thresholdBps)}. Accepted proof becomes available the following week and lets you start <a href={'#technology/' + encodeURIComponent(technology.id)}>{technology.name}</a> in Research.</p>
+            <p>{technology.description} This benefit applies once the discovery is complete.</p>
             {prerequisite(technology) && <p role="status">{prerequisite(technology)}</p>}
             {candidates.length ? <><div className="expansion-era-table-scroll"><table className="expansion-era-table">
               <caption>Exact versions with a paid baseline</caption><thead><tr><th scope="col">Model</th><th scope="col">Tested score</th>{METHODS.map(value => <th key={value.id} scope="col">{value.name}<small>P(accept)</small></th>)}</tr></thead>
@@ -186,8 +201,9 @@ function TechnologyTrialsWorkspace({ game, canAct, onQueue }: PanelProps) {
         action: tab === 'candidates' || task === 'technology-trial' ? <>
           <label className="line-control">Trial model<select value={model?.modelId ?? ''} onChange={event => setModelId(event.target.value)}><option value="" disabled>Choose a model with a paid baseline</option>{candidates.map(candidate => <option value={candidate.modelId} key={candidate.modelId}>{candidate.name}</option>)}</select></label>
           <fieldset className="era-trial-methods"><legend>Trial method</legend>{METHODS.map(value => {
-            const used = model?.usedMethods[value.id];
-            return <label key={value.id}><input type="radio" name={id + '-method'} checked={candidateMethod === value.id} onChange={() => setMethod(value.id)} disabled={!model || !!used} />{value.name}{used && <small> · {resultText(used)}</small>}</label>;
+            const used = model?.usedMethods[value.id], benefitId = id + '-benefit-' + value.id;
+            return <div key={value.id} className="era-trial-method-option"><label><input type="radio" name={id + '-method'} checked={candidateMethod === value.id} onChange={() => setMethod(value.id)} disabled={!model || !!used} aria-describedby={benefitId} />{value.name}{used && <small> · {resultText(used)}</small>}</label>
+              <TrialMethodBenefit method={value} id={benefitId} /></div>;
           })}</fieldset>
           {quote && <p className="small-note">{formatMoney(quote.feeCents)} · {formatWorkPoints(quote.requiredStaff)} {quote.role && WORK_POINT_LABELS[quote.role]} points · {formatUnits(quote.requiredWork)} research CUw · {formatUnits(quote.memoryMU)} MU · ±{researchPercent(quote.uncertaintyBps)}</p>}
           <ActionControl game={game} payload={payload} label="Run a trial" taskAction="technology-trial" canAct={canAct} onQueue={onQueue} emptyReason={model ? 'All trial methods were used on this exact version.' : 'A paid test is required for the selected skill.'} />
