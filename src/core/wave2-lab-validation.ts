@@ -1,3 +1,5 @@
+import { findResearchProject } from '../modules/research-jobs';
+import { assertResearchJobCancellation } from './research-job-cancellation-validation';
 import { ordinaryCharterTrainingOutcome, studioCharterTrainingOutcome } from '../modules/studio-charter-training';
 import { studioBehaviorOutcome } from '../modules/studio-curriculum';
 import { isAISystemsResearch, isModelCustomizationResearch } from './research-scopes';
@@ -106,19 +108,21 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       check(!packet.feedback && packet.rawUnits > 0 && packet.behaviorUnits === 0 && packet.broadUnits === 0
         && Object.values(packet.coverageBps).every(value => value === 0), 'Policy contrast pairs invented generic feedback, capability, behavior or broad evidence.');
       const jobs = Object.values(data.preparationJobs).filter(job => job.packetId === packet.id);
-      check(jobs.length <= 1 && (!(packet.parentPacketId || packet.prepared) || jobs.length === 1), 'Policy labels have no unique paid preparation or curation job.');
-      if (jobs.length) {
-        const job = jobs[0], admission = state.commandReceipts[job.id.slice('preparation-'.length)];
+      const current = jobs.filter(job => job.status !== 'cancelled');
+      check(current.length <= 1 && (!packet.prepared || current.length === 1) && (!packet.parentPacketId || jobs.length === 1),
+        'Policy labels have no unique paid preparation or curation job.');
+      for (const job of jobs) {
+        const admission = state.commandReceipts[job.id.slice('preparation-'.length)];
         check(job.companyId === packet.companyId && job.kind === (packet.parentPacketId ? 'curate' : 'prepare')
           && job.sourcePacketId === packet.parentPacketId, 'Policy label preparation changed its source or method.');
         check(job.id.startsWith('preparation-') && admission?.status === 'accepted' && admission.week === job.startedWeek,
           'Policy labels have no accepted preparation admission at their saved boundary.');
-        check(packet.prepared === (job.status === 'complete') && packet.readyUnits === (packet.prepared ? packet.rawUnits : 0),
+        check((job.status === 'cancelled' || packet.prepared === (job.status === 'complete')) && packet.readyUnits === (packet.prepared ? packet.rawUnits : 0),
           'Policy labels became ready before their paid preparation completed.');
-        if (packet.prepared) check(job.completedStaff === job.requiredStaff && job.completedWeek !== undefined
+        if (job.status === 'complete') check(job.completedStaff === job.requiredStaff && job.completedWeek !== undefined
           && job.completedWeek >= job.startedWeek && job.completedWeek <= state.week, 'Policy labels omitted completed data-staff work.');
         if (packet.parentPacketId) {
-          const parentJob = Object.values(data.preparationJobs).find(item => item.packetId === packet.parentPacketId);
+          const parentJob = Object.values(data.preparationJobs).find(item => item.packetId === packet.parentPacketId && item.status === 'complete');
           check(packet.id === 'curated-' + job.id.slice('preparation-'.length) && parentJob?.status === 'complete'
             && parentJob.completedWeek! < job.startedWeek, 'Policy curation has no previously prepared source or immutable revision identity.');
         } else check(packet.purchasedWeek! < job.startedWeek, 'Policy labels were prepared before their purchase was available.');
@@ -192,7 +196,9 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       check(source && source.prepared && job.sourcePacketId === packet.parentPacketId && packet.deduplication?.sourcePacketId === source.id
         && hasResearch(state, job.companyId, 'R2A'), 'Cleanup source lineage is invalid.');
       const identity = canonicalStateHash({ companyId: job.companyId, sourceIds: packetSources(source!), qualityBps: source!.qualityBps });
-      check(!cleanupIdentities.has(identity), 'Cleanup duplicated the same source and quality revision.'); cleanupIdentities.add(identity);
+      if (job.status !== 'cancelled') {
+        check(!cleanupIdentities.has(identity), 'Cleanup duplicated the same source and quality revision.'); cleanupIdentities.add(identity);
+      }
     } else {
       check(job.kind === undefined || job.kind === 'prepare', 'Unknown data preparation method.');
       const originalStaff = preparationTerms(packet, content).staff;
@@ -236,7 +242,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     unique(plan.methods, 'Applied training methods');
     for (const method of plan.methods) check(isKnownOrRetired('research', method, researchIds) && hasResearch(state, run.companyId, method), 'Training applied unavailable research.');
     for (const method of plan.methods.filter(id => DESIGN_RESEARCH_IDS.includes(id))) {
-      const discovery = Object.values(research.projects).find(item => item.companyId === run.companyId && item.researchId === method);
+      const discovery = findResearchProject(research, run.companyId, method);
       check(discovery?.status === 'complete' && discovery.availableWeek! <= run.startedWeek, 'Training began before its model design research was available.');
     }
     if (plan.methods.includes('R4')) check(plan.kind === 'adaptation', 'Efficient adaptation cannot discount foundation or behavior work.');
@@ -272,7 +278,9 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     const identity = storedOrdinaryTrainingIdentity(state, run, plan);
     check(plan.identity === identity.identity && (plan.replay ?? plan.curriculum ?? { ordinaryIdentity: identity.ordinary }).ordinaryIdentity === identity.ordinary,
       'Training identity does not match its stored choices.');
-    check(!trainingIdentities.has(plan.identity), 'Training identity was repeated to reroll an outcome.'); trainingIdentities.add(plan.identity);
+    if (run.status !== 'cancelled') {
+      check(!trainingIdentities.has(plan.identity), 'Training identity was repeated to reroll an outcome.'); trainingIdentities.add(plan.identity);
+    }
     check(plan.lineageId === (plan.kind === 'foundation' ? 'foundation-' + plan.identity : (base.trainingRunId ? models.trainingRuns[base.trainingRunId]?.plan?.lineageId ?? lineageRootId(base, state) : base.id)), 'Training lineage anchor changed.');
     assertTrainingAdmissionAndFee(state, run, plan, plan.kind === 'policy' || plan.replay !== undefined || plan.curriculum !== undefined);
     if (plan.kind !== 'foundation') check(same(plan.foundationAnchor, base.foundationAnchor ?? lineageRootModel(base, state).capabilityBps), 'Training compounded a previous gain into its saved anchor.');
@@ -315,13 +323,13 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       check(evidence.distinctPairs > 0 && same(receipt!.sourceIds, evidence.sourceIds) && receipt!.distinctPairs === evidence.distinctPairs && receipt!.qualityBps === evidence.qualityBps,
         'Policy training changed its paired evidence.');
       for (const packetId of corpus.packetIds.filter(packetId => data.packets[packetId].policy)) {
-        const prepared = Object.values(data.preparationJobs).find(job => job.packetId === packetId);
+        const prepared = Object.values(data.preparationJobs).find(job => job.packetId === packetId && job.status === 'complete');
         check(prepared?.status === 'complete' && prepared.completedWeek! < run.startedWeek, 'Policy training used paired labels before their paid preparation became available.');
       }
       check(plan.behaviorTarget.confidentErrorBps === baseBehavior.confidentErrorBps
         && plan.behaviorTarget.falseRefusalBps === receipt!.targetFalseRefusalBps, 'Policy training invented confidence gains or changed its refusal target.');
       for (const researchId of POLICY_RESEARCH_IDS) {
-        const discovery = Object.values(research.projects).find(project => project.companyId === run.companyId && project.researchId === researchId);
+        const discovery = findResearchProject(research, run.companyId, researchId);
         check(plan.methods.includes(researchId) && discovery?.status === 'complete' && discovery.availableWeek! <= run.startedWeek,
           'Policy training began before both researched methods became available.');
       }
@@ -333,7 +341,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     if (plan.kind === 'planning') {
       check(plannerBounds(plan.planner), 'Planning target is outside its bounds.');
       check(corpus.behaviorUnits > 0 && plan.methods.includes('R11A'), 'Planning curriculum has no behavior evidence or researched method.');
-      const discovery = Object.values(research.projects).find(project => project.companyId === run.companyId && project.researchId === 'R11A');
+      const discovery = findResearchProject(research, run.companyId, 'R11A');
       check(discovery?.status === 'complete' && discovery.availableWeek! <= run.startedWeek, 'Planner training began before its method became available.');
     } else check(same(plan.planner ?? null, (plan.kind === 'foundation' ? undefined : base.planner) ?? null), 'Training changed its inherited planner trait.');
     const keepsReliability = ['calibration', 'planning', 'policy', 'synthetic'].includes(plan.kind);
@@ -426,13 +434,18 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     // conditions were checked when the command was admitted and are not re-applied to history.
     check(key === project.id, 'Research project identity mismatch.'); ownCompany(project.companyId); past(project.startedWeek);
     check(isKnownOrRetired('research', project.researchId, researchIds), 'Research project is not authored.');
-    check(['running', 'paused', 'complete'].includes(project.status) && STAFF_ROLES.includes(project.role), 'Research project status or role is unknown.');
+    check(['running', 'paused', 'complete', 'cancelled'].includes(project.status) && STAFF_ROLES.includes(project.role), 'Research project status or role is unknown.');
     meter(project.completedWork, project.requiredWork); meter(project.completedStaff, project.requiredStaff); checkedInteger(project.lastProgress);
     check(project.requiredWork > 0 && project.requiredStaff > 0, 'Research has no work or staff requirement.');
     checkedInteger(project.feeCents); check(project.feeCents >= 0, 'Research entry fee is negative.');
     assertEraResearchProject(state, project, eraTechnologies.get(project.researchId));
     check(typeof project.lastBottleneck === 'string' && project.lastBottleneck.length <= 2000, 'Research explanation is invalid.');
-    const pair = project.companyId + ':' + project.researchId; check(!researchPairs.has(pair), 'Research project was duplicated.'); researchPairs.add(pair);
+    assertResearchJobCancellation(state, project);
+    if (project.status !== 'cancelled') {
+      const pair = project.companyId + ':' + project.researchId;
+      check(!researchPairs.has(pair), 'Research project was duplicated.');
+      researchPairs.add(pair);
+    }
     check(company.postedFacts[project.id + ':fee'], 'Research entry fee was not posted.');
     const fee = company.ledger.find(fact => fact.id === project.id + ':fee');
     if (fee) check(fee.companyId === project.companyId && fee.sourceId === project.id && fee.week === project.startedWeek
@@ -451,12 +464,13 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
     if (project.status === 'complete') {
       past(project.completedWeek!); check(project.completedWeek! >= project.startedWeek && project.availableWeek === project.completedWeek! + 1 && project.completedWork === project.requiredWork && project.completedStaff === project.requiredStaff, 'Completed research has not earned its knowledge.');
       check(hasResearch(state, project.companyId, project.researchId) === (project.availableWeek! <= state.week), 'Research unlocked at the wrong weekly boundary.');
-    } else check(project.completedWeek === undefined && project.availableWeek === undefined && !hasResearch(state, project.companyId, project.researchId), 'Unfinished research supplied completed knowledge.');
+    } else check(project.completedWeek === undefined && project.availableWeek === undefined
+      && (project.status === 'cancelled' || !hasResearch(state, project.companyId, project.researchId)), 'Unfinished research supplied completed knowledge.');
   }
   const foundingKnowledge = state.slices.campaign.foundingKnowledge;
   for (const researchId of research.completedByCompany[state.playerCompanyId] ?? []) check(foundingKnowledge.includes(researchId) || researchPairs.has(state.playerCompanyId + ':' + researchId), 'Player research has no completed project.');
   check(same([...research.completed].sort(), [...(research.completedByCompany[state.playerCompanyId] ?? [])].sort()), 'Player research alias includes another company’s knowledge.');
-  const active = Object.values(research.projects).filter(project => project.companyId === state.playerCompanyId && !hasResearch(state, project.companyId, project.researchId)).map(project => project.researchId).sort();
+  const active = Object.values(research.projects).filter(project => project.companyId === state.playerCompanyId && project.status !== 'cancelled' && !hasResearch(state, project.companyId, project.researchId)).map(project => project.researchId).sort();
   check(same([...research.active].sort(), active), 'Active player research does not reconcile.');
 }
 function lineageRootModel(model: ModelVersion, state: GameState): ModelVersion {

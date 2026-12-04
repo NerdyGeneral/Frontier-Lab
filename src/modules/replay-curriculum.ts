@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import { REPLAY_FOCUS_DOMAINS, REPLAY_RULES as RULES } from '../content/wave15-replay';
 import { CONTENT } from '../content/catalog';
 import type { CapabilityDomain, CapabilityScores, CorpusEvidence, TrainingPlan } from '../contracts/wave2-lab';
@@ -25,7 +26,7 @@ export function replayChoiceRejection(value: unknown): Rejection | undefined {
 export const replayRecipeFocusDomains = (recipeId: string): readonly CapabilityDomain[] => REPLAY_FOCUS_DOMAINS[recipeId] ?? [];
 
 export function replayResearchAvailable(state: Readonly<GameState>, companyId = state.playerCompanyId, atWeek = state.week): boolean {
-  const project = Object.values(state.slices.research.projects).find(item => item.companyId === companyId && item.researchId === RULES.researchId);
+  const project = findResearchProject(state.slices.research, companyId, RULES.researchId);
   return !!project && project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= atWeek
     && (state.slices.research.completedByCompany[companyId] ?? []).includes(RULES.researchId);
 }
@@ -51,7 +52,7 @@ export function replayPacketAvailable(state: Readonly<GameState>, packetId: stri
   const packet = state.slices.data.packets[packetId];
   if (!packet || (packet.companyId ?? state.playerCompanyId) !== companyId || !packet.prepared || !packet.readyUnits || !packet.rights.hosted
     || (packet.purchasedWeek !== undefined && packet.purchasedWeek > atWeek)) return false;
-  const preparation = Object.values(state.slices.data.preparationJobs).find(job => job.packetId === packetId);
+  const preparation = Object.values(state.slices.data.preparationJobs).find(job => job.packetId === packetId && job.status !== 'cancelled');
   if (preparation) return preparation.companyId === companyId && preparation.status === 'complete'
     && preparation.completedStaff === preparation.requiredStaff && preparation.completedWeek !== undefined && preparation.completedWeek <= atWeek;
   const review = packet.feedback ? state.slices.data.feedbackReviews?.[packet.feedback.reviewId] : undefined;
