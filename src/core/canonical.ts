@@ -90,6 +90,36 @@ export function freezeDeep<T>(value: T): Readonly<T> {
   return value;
 }
 
+const NON_PLAIN_CLONE = Symbol();
+
+/** Copy and freeze an already owned graph of plain records in one traversal.
+ * The caller can use native structured cloning for objects with internal state. */
+export function cloneFrozenPlain<T extends object>(value: T): Readonly<T> | undefined {
+  const copies = new WeakMap<object, object>();
+  const copy = (source: unknown): unknown => {
+    if (source === null || typeof source !== 'object') {
+      if (typeof source === 'symbol' || typeof source === 'function') throw NON_PLAIN_CLONE;
+      return source;
+    }
+    const previous = copies.get(source);
+    if (previous) return previous;
+    const array = Array.isArray(source);
+    const prototype = Object.getPrototypeOf(source);
+    if (prototype !== (array ? Array.prototype : Object.prototype) && prototype !== null) throw NON_PLAIN_CLONE;
+    const result = (array ? new Array(source.length) : {}) as Record<string, unknown>;
+    copies.set(source, result);
+    for (const key of Object.keys(source)) {
+      if (key === '__proto__') throw NON_PLAIN_CLONE;
+      result[key] = copy((source as Record<string, unknown>)[key]);
+    }
+    Object.freeze(result);
+    deepFrozen.add(result);
+    return result;
+  };
+  try { return copy(value) as Readonly<T>; }
+  catch (error) { if (error === NON_PLAIN_CLONE) return undefined; throw error; }
+}
+
 const frozenResults = new WeakMap<object, Map<string, unknown>>();
 /** Remember a pure result derived only from one deep-frozen record (plus whatever is
  * spelled out in `key`). A mutable record is never cached: the result is recomputed,

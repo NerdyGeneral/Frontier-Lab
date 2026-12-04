@@ -6,6 +6,7 @@ import { CONTENT } from '../src/content/catalog';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { advanceWeek, createInitialState, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash, canonicalStringify, freezeDeep, rememberFor } from '../src/core/canonical';
+import { createReadSnapshot } from '../src/core/read-snapshot';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 
 const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
@@ -107,6 +108,28 @@ test('canonical text is remembered only for records frozen all the way down', ()
   assert.equal(canonicalStringify(wrapper), '{"shallow":{"child":{"n":1}}}');
   shallowChild.n = 2;
   assert.equal(canonicalStringify(wrapper), '{"shallow":{"child":{"n":2}}}');
+});
+
+test('weekly read snapshots preserve aliases and isolate mutable collection internals', () => {
+  const state = createInitialState();
+  const alias = { value: 3 };
+  const compute = Object.assign(state.slices.compute, { fixture: [alias, alias] });
+  const data = Object.assign(state.slices.data, { fixture: new Map([['key', 4]]) });
+  const read = createReadSnapshot();
+  const first = read(state);
+  const copiedCompute = first.slices.compute as typeof compute;
+  const copiedData = first.slices.data as typeof data;
+  assert.notEqual(copiedCompute, compute);
+  assert.equal(copiedCompute.fixture[0], copiedCompute.fixture[1]);
+  assert.notEqual(copiedCompute.fixture[0], alias);
+  assert.ok(Object.isFrozen(copiedCompute.fixture[0]));
+  assert.equal(rememberFor(copiedCompute.fixture[0], 'memo', () => true), true);
+  assert.equal(rememberFor(copiedCompute.fixture[0], 'memo', () => false), true);
+  copiedData.fixture.set('key', 8);
+  const second = read(state);
+  assert.equal(second.slices.compute, first.slices.compute, 'a stable plain slice can share its immutable view');
+  assert.equal((second.slices.data as typeof data).fixture.get('key'), 4);
+  assert.equal(data.fixture.get('key'), 4);
 });
 
 test('results are remembered per frozen record and key, and never for a mutable record', () => {

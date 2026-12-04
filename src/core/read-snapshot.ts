@@ -1,5 +1,5 @@
 import type { GameState, SliceKey } from '../contracts/types';
-import { freezeDeep } from './canonical';
+import { cloneFrozenPlain, freezeDeep } from './canonical';
 
 /** Object.freeze does not protect Map/Set/Date internals. The existing state
  * boundary can admit these in extra fields, so preserve fresh-copy isolation
@@ -20,8 +20,9 @@ export function createReadSnapshot(): (state: GameState) => Readonly<GameState> 
   const frozenCopy = <T extends object>(source: T): T => {
     let copy = copies.get(source);
     if (!copy) {
-      copy = freezeDeep(structuredClone(source));
-      if (canReuseReadSnapshot(copy)) copies.set(source, copy);
+      const plain = cloneFrozenPlain(source);
+      copy = plain ?? freezeDeep(structuredClone(source));
+      if (plain || canReuseReadSnapshot(copy)) copies.set(source, copy);
     }
     return copy as T;
   };
