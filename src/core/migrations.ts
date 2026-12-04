@@ -181,6 +181,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
     summary: 'Open the dataset archive guidance patch with the same saved state.',
     migrate: state => structuredClone(state),
   },
+  {
+    from: '1.0.0-alpha.14.3', to: '1.0.0-alpha.15',
+    summary: 'Open regional materials and freight with the existing campaign intact.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has
