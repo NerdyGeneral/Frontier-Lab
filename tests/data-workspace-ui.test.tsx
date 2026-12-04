@@ -187,13 +187,71 @@ test('queued and running preparation keep one validated current action plus real
   const ui = retainedData(queued.state); let body = ui.render(), html = markup(body);
   assert.match(html, /Queued for Week 1/); assert.match(html, /Waiting for Data points/);
   const advanced = advanceWeek(queued.state, CONTENT); assert.ok(advanced.accepted); ui.game(advanced.state); body = ui.render(); html = markup(body);
-  assert.equal([...html.matchAll(/data-studio-review="/g)].length, 1);
+  assert.equal([...html.matchAll(/data-studio-review="(?!set_dataset_archived)[^"]+"/g)].length, 1);
   const currentAction = action(selected(body)).props.payload as CommandPayload;
   assert.equal(currentAction.kind, 'set_job_paused'); assert.equal(getUiCommandPreview(advanced.state, currentAction, CONTENT).accepted, true);
   assert.match(html, /0 of 40 Data points complete/); assert.match(html, /This project needs Data points to continue/);
   const paused = submitCommand(advanced.state, currentAction, CONTENT, 'data-workspace-pause'); assert.ok(paused.accepted);
   const next = advanceWeek(paused.state, CONTENT); assert.ok(next.accepted); ui.game(next.state); body = ui.render();
   assert.match(markup(body), /Preparation paused/); assert.match(markup(body), /Resume data preparation/);
+});
+
+test('archive and restore keep the exact selected dataset and expose both pending dates', () => {
+  const game = createInitialState(), packetId = CONTENT.starterData.id, ui = retainedData(game);
+  const browser = (node: unknown, label: string) => find(node, item => item.type === 'button' && item.props.children === label);
+  const archiveAction = (node: unknown) => find(child(selected(node), 'PacketAction'), item =>
+    name(item) === 'ActionControl' && (item.props.payload as CommandPayload | null)?.kind === 'set_dataset_archived');
+  let body = ui.render();
+  assert.equal(browser(body, 'Active').props['aria-pressed'], true);
+  tab(selected(body), 'Dataset details', 'sources'); body = ui.render();
+  const archive = archiveAction(body).props.payload as CommandPayload;
+  assert.deepEqual(archive, { kind: 'set_dataset_archived', packetId, archived: true });
+  const quote = getUiCommandPreview(game, archive, CONTENT);
+  assert.equal(quote.accepted, true); assert.equal(quote.upfrontCostCents, 0);
+  const queued = submitCommand(game, archive, CONTENT, 'archive-from-datasets'); assert.ok(queued.accepted);
+  ui.game(queued.state); body = ui.render();
+  assert.equal(browser(body, 'Active').props['aria-pressed'], true);
+  assert.match(markup(body), /Archive scheduled for Week 1/);
+  const settled = advanceWeek(queued.state, CONTENT); assert.ok(settled.accepted);
+  ui.game(settled.state); body = ui.render();
+  assert.equal(browser(body, 'Archived').props['aria-pressed'], true);
+  assert.match(markup(body), /Source history/);
+  assert.doesNotMatch(markup(body), /data-item-detail-tab-quality|Open model training/);
+  const restore = archiveAction(body).props.payload as CommandPayload;
+  assert.deepEqual(restore, { kind: 'set_dataset_archived', packetId, archived: false });
+  invoke(browser(body, 'Active').props.onClick); body = ui.render();
+  assert.match(markup(body), /No active datasets/);
+  assert.doesNotMatch(markup(body), /data-selected-packet=/);
+  ui.intent({ intentId: 1, packetId }); body = ui.render();
+  assert.equal(browser(body, 'Archived').props['aria-pressed'], true);
+  assert.equal(find(body, item => item.props['data-data-choice'] === packetId).props['aria-pressed'], true);
+  const restoring = submitCommand(settled.state, restore, CONTENT, 'restore-from-datasets'); assert.ok(restoring.accepted);
+  ui.game(restoring.state); body = ui.render(); assert.match(markup(body), /Restore scheduled for Week 2/);
+  const final = advanceWeek(restoring.state, CONTENT); assert.ok(final.accepted);
+  ui.game(final.state); body = ui.render();
+  assert.equal(browser(body, 'Active').props['aria-pressed'], true);
+  assert.deepEqual(final.state.slices.data.packets[packetId], game.slices.data.packets[packetId]);
+  assert.match(markup(body), /Source history/);
+});
+
+test('an exact archived source remains visible despite independent collection searches and paging', () => {
+  const game = populated(), packets = Object.values(game.slices.data.packets).filter(packet => packet.id.startsWith('display-'));
+  for (const packet of packets) packet.archived = true;
+  const parent = packets.at(-1)!, derived = { ...structuredClone(game.slices.data.packets[CONTENT.starterData.id]), id: 'derived-packet', parentPacketId: parent.id };
+  game.slices.data.packets[derived.id] = derived;
+  const ui = retainedData(game, { intentId: 1, packetId: derived.id });
+  let body = ui.render(); tab(selected(body), 'Dataset details', 'sources'); body = ui.render();
+  assert.equal(find(body, item => item.type === 'button' && item.props.children === 'Active').props['aria-pressed'], true);
+  assert.ok(markup(body).includes('href="#data/packet/' + encodeURIComponent(parent.id) + '"'));
+  search(body, 'unmatched active search');
+  body = ui.render();
+  assert.equal(find(body, item => item.type === 'input' && item.props.type === 'search').props.value, 'unmatched active search');
+  ui.intent({ intentId: 2, packetId: parent.id }); body = ui.render();
+  assert.equal(find(body, item => item.props['data-data-choice'] === parent.id).props['aria-pressed'], true);
+  assert.equal(find(body, item => item.type === 'input' && item.props.type === 'search').props.value, '');
+  invoke(find(body, item => item.type === 'button' && item.props.children === 'Active').props.onClick); body = ui.render();
+  assert.equal(find(body, item => item.type === 'button' && item.props.children === 'Active').props['aria-pressed'], true);
+  assert.equal(find(body, item => item.type === 'input' && item.props.type === 'search').props.value, 'unmatched active search');
 });
 
 test('observers can inspect without actions; unaffordable purchases preserve exact rejection and keyboard navigation', () => {
