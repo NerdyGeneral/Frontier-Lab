@@ -1,5 +1,6 @@
 'use client';
 
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { useEffect, useId, useState } from 'react';
 import type { CommandPayload, ModelVersion } from '../contracts/types';
 import type { RoutingPolicy } from '../contracts/strategic-variety';
@@ -51,9 +52,12 @@ export function CalibratedRoutingEditor({ game, canAct, onQueue, productId, prim
   const payload: CommandPayload | null = primaryId && secondaryId && secondary
     ? installed && !usingSaved
       ? { kind: 'set_product_strategy', productId, audience: productAudience(product), routingPolicy: productRoutingPolicy(product), routingMode: 'calibrated' }
-      : { kind: 'install_product_efficiency', productId, method: 'routing', secondaryModelId: secondary.id, calibration: config }
+      : modelAvailableForNewWork(game, game.playerCompanyId, secondary.id)
+        ? { kind: 'install_product_efficiency', productId, method: 'routing', secondaryModelId: secondary.id, calibration: config }
+        : null
     : null;
-  const minimumReason = !secondary ? 'Choose an exact secondary model before comparing routing evidence.' : preview.reason;
+  const archiveReason = secondary && !installed ? archivedModelReason(game, game.playerCompanyId, secondary.id) : undefined;
+  const minimumReason = !secondary ? 'Choose an exact secondary model before comparing routing evidence.' : archiveReason ?? preview.reason;
   const acceptedQuote = !!payload && getUiCommandPreview(game, payload, CONTENT).accepted;
   return <div className="calibrated-routing-workspace">
     <div className="calibration-status"><strong>{usingSaved ? 'Installed configuration' : installed ? 'Saved calibration · currently using presets' : 'Calibration draft'}</strong><span>{usingSaved ? 'Changes below require another paid installation.' : 'Changing this draft does not change live service.'}</span></div>
@@ -101,7 +105,8 @@ export function ProductRoutingControls(props: PanelProps & { productId: string }
   const { game, productId, canAct, onQueue } = props;
   const product = game.slices.products.offers[productId], primary = game.slices.models.versions[game.slices.products.deployments[product.deploymentId].modelId];
   const installation = efficiencyInstall(game, productId, 'routing');
-  const candidates = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && model.id !== primary.id && hasCapabilityEvaluation(game, model.id));
+  const candidates = Object.values(game.slices.models.versions).filter(model => model.id !== primary.id && hasCapabilityEvaluation(game, model.id)
+    && (model.id === installation?.secondaryModelId || modelAvailableForNewWork(game, game.playerCompanyId, model.id)));
   const [secondaryId, setSecondaryId] = useState(installation?.secondaryModelId ?? candidates[0]?.id ?? '');
   const [mode, setMode] = useState<ProductRoutingMode>(installedRoutingMode(installation));
   const [preset, setPreset] = useState<RoutingPolicy>(productRoutingPolicy(product));
@@ -113,9 +118,10 @@ export function ProductRoutingControls(props: PanelProps & { productId: string }
   const secondary = candidates.find(model => model.id === secondaryId);
   const resolution = resolveProductRouting(game, product);
   const pairInstalled = installation?.status === 'active' && installation.modelId === primary.id && installation.secondaryModelId === secondary?.id;
+  const archiveReason = secondary ? archivedModelReason(game, game.playerCompanyId, secondary.id) : undefined;
   const presetPayload: CommandPayload | null = !secondary ? null : pairInstalled
     ? { kind: 'set_product_strategy', productId, audience: productAudience(product), routingPolicy: preset, routingMode: 'preset' }
-    : { kind: 'install_product_efficiency', productId, method: 'routing', secondaryModelId: secondary.id };
+    : archiveReason ? null : { kind: 'install_product_efficiency', productId, method: 'routing', secondaryModelId: secondary.id };
   const presetUnchanged = pairInstalled && installedRoutingMode(installation) === 'preset' && preset === productRoutingPolicy(product) && !!product.strategy;
   return <div className="product-routing-controls">
     <div className="calibration-status"><strong>{installation?.status === 'building' ? 'Routing installation in progress' : installation?.status === 'ready' ? 'Routing activates next week' : installation && !installation.enabled ? 'Routing disabled' : resolution.status === 'fallback' ? 'Live routing · primary fallback' : resolution.status === 'calibrated' ? 'Live routing · evidence calibrated' : resolution.status === 'preset' ? 'Live routing · ' + ROUTING_POLICIES[productRoutingPolicy(product)].name + ' preset' : 'Primary model serves every request'}</strong>
@@ -132,7 +138,7 @@ export function ProductRoutingControls(props: PanelProps & { productId: string }
       <label className="workload-field" htmlFor={productId + '-routing-preset'}>Routing preset<select id={productId + '-routing-preset'} value={pairInstalled ? preset : productRoutingPolicy(product)} disabled={!pairInstalled} onChange={event => setPreset(event.target.value as RoutingPolicy)}>{(Object.keys(ROUTING_POLICIES) as RoutingPolicy[]).map(policy => <option key={policy} value={policy}>{ROUTING_POLICIES[policy].name} · {workloadPercent(ROUTING_POLICIES[policy].secondaryShareBps)} secondary</option>)}</select></label>
       <p className="small-note">{ROUTING_POLICIES[pairInstalled ? preset : productRoutingPolicy(product)].description} Both models stay in memory. Presets use fixed request shares and do not require slice evidence.</p>
       {installedRoutingMode(installation) === 'calibrated' && <p className="workload-warning">Applying a preset switches off evidence-based slice decisions. Your saved calibration remains available.</p>}
-      <ActionControl game={game} payload={presetPayload} label={pairInstalled ? 'Use ' + ROUTING_POLICIES[preset].name.toLowerCase() + ' preset' : installation ? 'Rebuild request routing' : 'Install request routing'} canAct={canAct} onQueue={onQueue} extraDisabled={presetUnchanged} emptyReason="Choose a different evaluated, compatible model that uses less serving work." />
+      <ActionControl game={game} payload={presetPayload} label={pairInstalled ? 'Use ' + ROUTING_POLICIES[preset].name.toLowerCase() + ' preset' : installation ? 'Rebuild request routing' : 'Install request routing'} canAct={canAct} onQueue={onQueue} extraDisabled={presetUnchanged} emptyReason={archiveReason ?? 'Choose a different evaluated, compatible model that uses less serving work.'} />
       <p className="calibration-note">{pairInstalled ? 'A preset change applies next week without reinstalling the model pair.' : 'Install this model pair first, then choose Economy, Balanced or Quality.'} Installation uses {formatWorkPoints(EFFICIENCY_RULES.routing.staff)} Design points and {formatUnits(EFFICIENCY_RULES.routing.work)} development CUw. Routing adds {formatUnits(ROUTING.overheadPerRequest * 1000)} CUw / 1,000 requests.</p>
     </div>
     <div hidden={activeMode !== 'calibrated'}>{!hasResearch(game, game.playerCompanyId, 'R8B') && <p className="workload-warning" role="status">Research Evidence-calibrated routing (R8B) before installing this policy. You can inspect its evidence requirements now.</p>}<CalibratedRoutingEditor key={productId} {...props} primary={primary} secondary={secondary} /></div>

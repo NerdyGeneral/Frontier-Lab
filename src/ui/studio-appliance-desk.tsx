@@ -1,5 +1,6 @@
 'use client';
 
+import { modelAvailableForNewWork } from '../modules/model-library';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { memo, useId, useMemo, useState, type ReactNode } from 'react';
 import { BadgeCheck, CircleCheck, Clock3, FileCheck2, PackageCheck, Server, ShieldCheck, Truck } from 'lucide-react';
@@ -113,7 +114,8 @@ export function PrivateApplianceContent(props: StudioReleaseDeskProps) {
   const [modelId, setModelId] = useState('');
   const [designId, setDesignId] = useState('');
   const [foundry, setFoundry] = useState<ChipFoundry>('standard');
-  const selectedModel = view.models.find(model => model.id === modelId);
+  const candidates = view.models.filter(model => modelAvailableForNewWork(game, game.playerCompanyId, model.id));
+  const selectedModel = candidates.find(model => model.id === modelId);
   const selectedDesign = view.designs.find(design => design.id === designId);
   const preview = useMemo(() => previewPrivateApplianceOrder(game, { modelId, designId, foundry }), [game, modelId, designId, foundry]);
   const payload = selectedModel && selectedDesign ? { kind: 'accept_private_appliance_order' as const, buyerId: view.buyer.id, modelId, designId, foundry } : null;
@@ -130,7 +132,7 @@ export function PrivateApplianceContent(props: StudioReleaseDeskProps) {
           {!view.available && <ReleaseNotice tone="warning" title="Buyer availability">{view.unavailableReason}</ReleaseNotice>}
 <div className="appliance-order-grid"><div className="appliance-package-fields">
           <div className="release-desk-form-grid">
-            <label className="release-desk-field release-desk-form-wide" htmlFor="appliance-model">Evaluated model<select id="appliance-model" value={modelId} disabled={!canAct || !view.models.length} onChange={event => setModelId(event.target.value)}><option value="">{view.models.length ? 'Choose a model version' : 'Evaluate a compact or medium model'}</option>{modelId && !selectedModel && <option value={modelId}>Saved selection is no longer available</option>}{view.models.map(model => <option key={model.id} value={model.id}>{model.name}{model.eligible ? ' · qualified' : ' · review requirements'}</option>)}</select><small>The model must pass its capability and policy tests and allow distribution of its weights.</small></label>
+            <label className="release-desk-field release-desk-form-wide" htmlFor="appliance-model">Evaluated model<select id="appliance-model" value={modelId} disabled={!canAct || !candidates.length} onChange={event => setModelId(event.target.value)}><option value="">{candidates.length ? 'Choose a model version' : 'Evaluate a compact or medium model'}</option>{modelId && !selectedModel && <option value={modelId}>Saved selection is no longer available</option>}{candidates.map(model => <option key={model.id} value={model.id}>{model.name}{model.eligible ? ' · qualified' : ' · review requirements'}</option>)}</select><small>The model must pass its capability and policy tests and allow distribution of its weights.</small></label>
             <label className="release-desk-field" htmlFor="appliance-design">Tested chip design<select id="appliance-design" value={designId} disabled={!canAct || !view.designs.length} onChange={event => setDesignId(event.target.value)}><option value="">{view.designs.length ? 'Choose validated hardware' : 'Design & prototype hardware first'}</option>{designId && !selectedDesign && <option value={designId}>Saved design is no longer available</option>}{view.designs.map(design => <option key={design.id} value={design.id}>{design.name}{design.eligible ? '' : ' · ' + design.status}</option>)}</select></label>
             <label className="release-desk-field" htmlFor="appliance-foundry">Manufacturer<select id="appliance-foundry" value={foundry} disabled={!canAct} onChange={event => setFoundry(event.target.value as ChipFoundry)}>{view.foundries.map(item => <option value={item.id} key={item.id}>{item.name}{item.availableRackSlots === null ? '' : ' · ' + item.availableRackSlots + ' rack slots'}</option>)}</select><small>Both racks need space in the shared manufacturing queue.</small></label>
           </div>

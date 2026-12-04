@@ -1,5 +1,6 @@
 'use client';
 
+import { modelAvailableForNewWork } from '../modules/model-library';
 import { ProductControlHistory, ProductControlSection } from './product-control-section';
 
 import { formatWorkPoints } from '../modules/workforce-points';
@@ -67,7 +68,8 @@ export function PreparedReleasesPanel(props: PanelProps & { productId: string; s
   const localId = useId(), id = regionId ?? localId;
   const [selections, setSelections] = useState<Record<string, string>>({});
   const selected = selections[productId];
-  const candidate = selected === undefined ? view.candidates[0] : view.candidates.find(model => model.id === selected);
+  const candidates = view.candidates.filter(model => modelAvailableForNewWork(game, game.playerCompanyId, model.id));
+  const candidate = selected === undefined ? candidates[0] : candidates.find(model => model.id === selected);
   const candidateUnavailable = selected !== undefined && !candidate;
   const release = view.current, work = view.work, rollback = !!release && work !== release;
   const latestReleased = view.releases.find(item => item.status === 'released');
@@ -96,7 +98,7 @@ export function PreparedReleasesPanel(props: PanelProps & { productId: string; s
           </div>
         </div> : <div className="prepared-new-grid"><div>
           {candidate || candidateUnavailable ? <>
-            <label className="line-control wide-select" htmlFor={'prepared-candidate-' + productId}>Model tested in a rehearsal<select id={'prepared-candidate-' + productId} value={candidate?.id ?? selected ?? ''} onChange={event => setSelections(values => ({ ...values, [productId]: event.target.value }))} disabled={!canAct}>{candidateUnavailable && <option value={selected}>Selected candidate unavailable</option>}{view.candidates.map(model => <option key={model.id} value={model.id}>{model.name} · {model.family}</option>)}</select></label>
+            <label className="line-control wide-select" htmlFor={'prepared-candidate-' + productId}>Model tested in a rehearsal<select id={'prepared-candidate-' + productId} value={candidate?.id ?? selected ?? ''} onChange={event => setSelections(values => ({ ...values, [productId]: event.target.value }))} disabled={!canAct}>{candidateUnavailable && <option value={selected}>Selected candidate unavailable</option>}{candidates.map(model => <option key={model.id} value={model.id}>{model.name} · {model.family}</option>)}</select></label>
             <p className="small-note">Preparation needs 2 development CUw and 40 Design points, using up to 1 CUw and 20 Design points per week. It also needs its own memory, shared with the lab’s other work.</p>
             <ActionControl {...props} payload={candidate ? { kind: 'start_prepared_release', productId, candidateModelId: candidate.id } : null} label="Prepare rehearsed release" emptyReason={candidateUnavailable ? 'This exact rehearsed candidate is unavailable. Choose an eligible tested model explicitly.' : undefined} />
           </> : <p className="small-note">Use Compare models before preparing a release. Changing either model or the product settings requires a new comparison.</p>}

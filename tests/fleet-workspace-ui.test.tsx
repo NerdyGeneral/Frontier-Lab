@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
+import { RESOURCE_SCALE as U } from '../src/contracts/types';
+import { systemApplied } from '../src/modules/applied-research';
 import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
 import { STUDIO_TASKS, resolveStudioIntent } from '../src/core/studio-tasks';
 import { resolveStudioHash } from '../src/core/studio-navigation';
@@ -13,6 +15,9 @@ import { developmentGoalName } from '../src/ui/development-goals';
 import { getGameSectionVisibility } from '../src/ui/guide-links';
 import { getStudioPanelLock, getStudioWorkspaceSections } from '../src/ui/studio-navigation';
 import { CompanyNavigation } from '../src/ui/player-guide';
+import { createPlayerOnlyState } from './fixtures/player-only';
+import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { withPassiveWorkforce } from '../src/modules/workforce';
 
 const noAction = () => assert.fail('Browsing Fleet must not queue an action.');
 const visibleText = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -77,4 +82,24 @@ test('an older exact model opens its own page and row instead of the newest vers
   assert.match(text, /aria-pressed="true"[^>]+>Seed 0<\/button>/);
   assert.match(visibleText(text), /7–9 of 9/);
   assert.doesNotMatch(text, />Version 8<\/button>/);
+});
+
+test('an archived model stays configurable in its existing Fleet slot and disappears from new assignments', () => {
+  const lab = new NaturalBusinessCampaign(withPassiveWorkforce(createPlayerOnlyState()), 'fleet-archived-picker');
+  const owner = lab.state.playerCompanyId, modelId = CONTENT.seedModel.id;
+  lab.queue({ kind: 'allocate_compute', serving: U, development: 2 * U, research: U });
+  lab.step();
+  lab.evaluate(modelId, 'basic-conversation-1').discover('R1').discover('R2').discover('R2A');
+  lab.queue({ kind: 'start_system_rollout', method: 'deduplication' });
+  lab.until(state => systemApplied(state, owner, 'deduplication'), 10, 'deduplication rollout');
+  const reportId = lab.state.slices.models.versions[modelId].evaluationReportId!;
+  lab.queue({ kind: 'assign_model_slot', slotId: 'data-curator', modelId, reportId, scaleCU: U / 2, oversightBps: 5000 });
+  lab.step();
+  lab.queue({ kind: 'set_model_archived', modelId, archived: true });
+  lab.step();
+  const active = renderToStaticMarkup(<ModelSlotCard game={lab.state} slotId="data-curator" canAct={true} onQueue={noAction} />);
+  const elsewhere = renderToStaticMarkup(<ModelSlotCard game={lab.state} slotId="service-monitor" canAct={true} onQueue={noAction} />);
+  assert.match(active, /<option value="seed-0"[^>]*selected=""/);
+  assert.match(active, /data-studio-review="configure_model_slot"/);
+  assert.doesNotMatch(elsewhere, /<option value="seed-0"/);
 });

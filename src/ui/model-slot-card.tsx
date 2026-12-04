@@ -1,5 +1,6 @@
 'use client';
 
+import { modelAvailableForNewWork } from '../modules/model-library';
 import { useId, useMemo, useState } from 'react';
 import { CONTENT } from '../content/catalog';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
@@ -75,7 +76,9 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidat
   const placement = receipt?.computePlacement;
   const pool = placement && getComputePools(game, owner).find(row => row.id === placement.poolId);
   const siteName = pool?.location === 'colocation' ? 'Colocation' : pool?.location ? game.slices.compute.facilities[pool.location]?.name : undefined;
-  const candidates = useMemo(() => getSlotCandidates(game, slotId), [game, slotId]);
+  const assignedModelId = assignment?.modelId;
+  const candidates = useMemo(() => getSlotCandidates(game, slotId).filter(choice =>
+    choice.model.id === assignedModelId || modelAvailableForNewWork(game, owner, choice.model.id)), [game, slotId, owner, assignedModelId]);
   const [draft, setDraft] = useState<{ modelId: string; scaleCU: number; oversightBps: SlotOversightBps }>();
   const current = draft ?? { modelId: candidateId ?? assignment?.modelId ?? '', scaleCU: assignment?.scaleCU ?? slot.scale.defaultCU, oversightBps: assignment?.oversightBps ?? 5000 };
   const selected = candidates.find(choice => choice.model.id === current.modelId);
@@ -91,7 +94,7 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidat
   const values = (Object.entries(slot.weights) as [SlotDimension, number][]).sort((a, b) => b[1] - a[1]);
   const status = assignment ? assignment.status === 'paused' ? 'Paused' : 'Active' : lock ? 'Research needed' : 'Empty slot';
   const payload: CommandPayload | null = missingScope ? null : current.modelId === assignment?.modelId ? { kind: 'configure_model_slot', slotId, ...scope, scaleCU: current.scaleCU, oversightBps: current.oversightBps }
-    : current.modelId && reportId && !selected?.reason ? { kind: 'assign_model_slot', slotId, ...scope, modelId: current.modelId, reportId, scaleCU: current.scaleCU, oversightBps: current.oversightBps } : null;
+    : selected && reportId && !selected.reason ? { kind: 'assign_model_slot', slotId, ...scope, modelId: current.modelId, reportId, scaleCU: current.scaleCU, oversightBps: current.oversightBps } : null;
   const action = current.modelId === assignment?.modelId ? 'Save slot settings' : assignment ? 'Replace model' : 'Assign model';
   const savedPlanning = receipt?.planningBps ?? (model ? slotDimensions(game, model).planning : 0);
   const waitingLogs = game.slices.data.operationalLogs?.[owner]?.[slot.logs.domain]?.units ?? 0;

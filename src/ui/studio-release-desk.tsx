@@ -1,5 +1,6 @@
 'use client';
 
+import { modelAvailableForNewWork } from '../modules/model-library';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { memo, useMemo, useState } from 'react';
 import { Activity, ArrowRight, ClipboardCheck, FlaskConical, Layers3, Radio, Rocket, Server } from 'lucide-react';
@@ -157,7 +158,7 @@ function PreparedPath({ product, view, draft, onDraft, onEvidence, onLiveTest, .
 }) {
   const { game, canAct, onQueue, onOpenPanel } = props;
   const deployment = game.slices.products.deployments[product.deploymentId], source = game.slices.models.versions[deployment.modelId];
-  const candidates = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && model.id !== source.id);
+  const candidates = Object.values(game.slices.models.versions).filter(model => model.id !== source.id && modelAvailableForNewWork(game, game.playerCompanyId, model.id));
   const candidate = candidates.find(model => model.id === draft.candidateId);
   const rehearsal = candidate ? getQualifiedReleaseRehearsal(game, product.id, candidate.id) : undefined;
   const ongoing = Object.values(game.slices.products.releaseRehearsals ?? {}).find(item => item.productId === product.id && item.status !== 'complete');

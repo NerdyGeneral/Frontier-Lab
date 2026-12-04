@@ -78,6 +78,14 @@ test('a rehearsed candidate stays exact through preparation, guidance and histor
     for (const part of ['prepare', 'guide', 'history']) { const region = find(body, element => element.props.id === 'release-test-' + part); assert.equal(region.props.hidden, part !== section); assert.equal(region.props.tabIndex, 0); }
     assert.deepEqual(find(body, element => name(element) === 'ActionControl' && element.props.label === 'Prepare rehearsed release').props.payload, { kind: 'start_prepared_release', productId, candidateModelId });
   }
+  const archived = new NaturalBusinessCampaign(game, 'archive-rehearsed-candidate');
+  archived.queue({ kind: 'set_model_archived', modelId: candidateModelId, archived: true });
+  archived.step();
+  body = render({ ...props(archived.state, productId), section: 'prepare', regionId: 'release-test' });
+  assert.match(text(body), /Selected candidate unavailable/);
+  assert.equal(find(body, element => name(element) === 'ActionControl' && element.props.label === 'Prepare rehearsed release').props.payload, null);
+  assert.ok(getPreparedReleaseView(archived.state, productId).candidates.some(model => model.id === candidateModelId), 'Historical rehearsal evidence stays available.');
+
   // Presentation-only removal represents an exact record no longer available;
   // it is never submitted as a new game state or claimed as paid evidence.
   const unavailable = structuredClone(game);

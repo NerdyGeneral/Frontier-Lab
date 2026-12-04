@@ -1,5 +1,6 @@
 'use client';
 
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { ProductControlHistory, ProductControlSection } from './product-control-section';
 
 import { formatWorkPoints } from '../modules/workforce-points';
@@ -43,19 +44,21 @@ export function ReleaseRehearsalPanel({ productId, ...props }: PanelProps & { pr
   const { game, canAct, onQueue } = props, product = game.slices.products.offers[productId];
   const history = Object.values(game.slices.products.releaseRehearsals ?? {}).filter(item => item.productId === productId)
     .sort((a, b) => b.startedWeek - a.startedWeek || a.id.localeCompare(b.id));
-  const candidates = Object.values(game.slices.models.versions).filter(model => !releaseCandidateReason(game, game.playerCompanyId, productId, model.id));
+  const candidates = Object.values(game.slices.models.versions).filter(model => modelAvailableForNewWork(game, game.playerCompanyId, model.id)
+    && !releaseCandidateReason(game, game.playerCompanyId, productId, model.id));
   const [candidateId, setCandidateId] = useState('');
-  const candidate = candidates.find(model => model.id === candidateId) ?? candidates[0];
+  const archived = archivedModelReason(game, game.playerCompanyId, candidateId);
+  const candidate = candidates.find(model => model.id === candidateId) ?? (archived ? undefined : candidates[0]);
   if (!product || (!facilityRetrofitResearchReady(game, game.playerCompanyId) && !history.length)) return null;
   return <ProductControlSection className="inline-details" title={<>Rehearse a model release</>}>
     <p className="small-note">Test a new model before preparing its launch. Customers keep using the current model while the comparison uses shared development compute and ML staff.</p>
     <p className="small-note">{RELEASE_REHEARSAL_SCOPE}</p>
     {!history.some(item => item.status !== 'complete') && <>
       <label className="line-control wide-select" htmlFor={productId + '-rehearsal-candidate'}>New model<select id={productId + '-rehearsal-candidate'} value={candidate?.id ?? ''} onChange={event => setCandidateId(event.target.value)} disabled={!canAct || !candidates.length}>
-        {!candidates.length && <option value="">Choose a tested model with hosting rights</option>}
+        {!candidate && <option value="">Choose a tested model with hosting rights</option>}
         {candidates.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}
       </select></label>
-      <ActionControl game={game} payload={candidate ? { kind: 'start_release_rehearsal', productId, candidateModelId: candidate.id } : null} label="Compare models" canAct={canAct} onQueue={onQueue} emptyReason="The new model needs its own capability test, hosted-use rights, and enough connected memory. It must also meet this product’s launch requirements." />
+      <ActionControl game={game} payload={candidate ? { kind: 'start_release_rehearsal', productId, candidateModelId: candidate.id } : null} label="Compare models" canAct={canAct} onQueue={onQueue} emptyReason={archived ?? 'The new model needs its own capability test, hosted-use rights, and enough connected memory. It must also meet this product’s launch requirements.'} />
     </>}
     <ProductControlHistory label="Inspect model comparison" records={history.map(rehearsal => ({
       id: rehearsal.id,

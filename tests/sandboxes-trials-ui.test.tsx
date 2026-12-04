@@ -21,9 +21,9 @@ test('paid candidate odds, used methods and exact completed history share one tr
   const trialId = 'trial:' + lab.queue({ kind: 'start_technology_trial', researchId, modelId: candidate.modelId, method: 'pilot' });
   lab.until(() => lab.state.slices.research.technologyTrials[trialId]?.status === 'complete', 12, 'paid trial for view');
   const game = lab.state, before = canonicalStateHash(game);
-  const render = (selection: { researchId: string } | { trialId: string }) => renderToStaticMarkup(
+  const render = (selection: { researchId: string } | { trialId: string }, state = game) => renderToStaticMarkup(
     <StudioTechnologyTrialSelectionProvider value={{ intentId: 1, kind: 'technology-trial', ...selection }}>
-      <SandboxesTrialsPanel game={game} view={getGameView(game)} canAct={true} onQueue={noAction} />
+      <SandboxesTrialsPanel game={state} view={getGameView(state)} canAct={true} onQueue={noAction} />
     </StudioTechnologyTrialSelectionProvider>,
   );
   const plan = render({ researchId });
@@ -55,6 +55,10 @@ test('paid candidate odds, used methods and exact completed history share one tr
   assert.match(history, /Research compute/);
   assert.match(history, /Pilot trial/);
   assert.match(history, /This scouting result records the observed score/);
+  lab.queue({ kind: 'set_model_archived', modelId: candidate.modelId, archived: true });
+  lab.step();
+  assert.ok(!getTechnologyTrialCandidates(lab.state, researchId).some(model => model.modelId === candidate.modelId));
+  assert.match(render({ trialId }, lab.state), /This scouting result records the observed score/);
   assert.equal(canonicalStateHash(game), before);
 });
 

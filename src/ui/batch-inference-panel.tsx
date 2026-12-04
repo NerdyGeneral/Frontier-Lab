@@ -1,5 +1,6 @@
 'use client';
 
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { ProductControlHistory, ProductControlSection, useProductControlSections } from './product-control-section';
 
 import { formatWorkPoints } from '../modules/workforce-points';
@@ -25,9 +26,11 @@ function BatchOrderForm({ productId, batchView, planningVisible, ...props }: Pan
   const [weeklyCap, setWeeklyCap] = useState(8 * U);
   const [poolId, setPoolId] = useState('auto');
   const order = BATCH_ORDER_BY_ID[orderId];
-  const models = batchView.models.filter(model => model.eligibleOrders.includes(orderId));
+  const models = batchView.models.filter(model => model.eligibleOrders.includes(orderId) && modelAvailableForNewWork(game, game.playerCompanyId, model.id));
   const publicModelId = game.slices.products.offers[productId]?.publicModelId;
-  const candidate = models.find(model => model.id === modelId) ?? models.find(model => model.id === publicModelId) ?? models[models.length - 1];
+  const archived = archivedModelReason(game, game.playerCompanyId, modelId);
+  const candidate = models.find(model => model.id === modelId)
+    ?? (archived ? undefined : models.find(model => model.id === publicModelId) ?? models[models.length - 1]);
   const model = candidate && game.slices.models.versions[candidate.id];
   const meter = model ? batchMeter(game, model.id, orderId) : null;
   const work = meter ? meter.workPerRequestCUw * order.requests : 0;
@@ -40,7 +43,7 @@ function BatchOrderForm({ productId, batchView, planningVisible, ...props }: Pan
     <p className="small-note">{order.description}</p>
     <p className="small-note">Requires an evaluated {order.domain} score of {order.minimumScoreBps / 100} and reliability {order.minimumReliabilityBps / 100}, the required policy tests, and hosted-use rights.</p>
     <label className="line-control wide-select" htmlFor={productId + '-batch-model'}>Batch model<select id={productId + '-batch-model'} value={candidate?.id ?? ''} disabled={!canAct || !models.length} onChange={event => setModelId(event.target.value)}>
-      {!models.length && <option value="">Evaluate a qualifying model</option>}
+      {!candidate && <option value="">{models.length ? 'Choose a qualifying model' : 'Evaluate a qualifying model'}</option>}
       {models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.family}</option>)}
     </select></label>
     <label className="line-control wide-select" htmlFor={productId + '-batch-cap'}>Work limit / week<select id={productId + '-batch-cap'} value={weeklyCap} disabled={!canAct} onChange={event => setWeeklyCap(Number(event.target.value))}>
@@ -58,7 +61,7 @@ function BatchOrderForm({ productId, batchView, planningVisible, ...props }: Pan
     </Metrics>
     {meter && minimumWeeks > order.windowWeeks && <p className="bottleneck">This model needs at least {minimumWeeks} weeks at the selected limit. Only work completed within the {order.windowWeeks}-week window can earn payment. Choose a higher limit or a qualifying faster model to finish the whole order.</p>}
     <ActionControl game={game} payload={candidate ? { kind: 'accept_batch_job', productId, orderId, modelId: candidate.id, weeklyWorkCapCUw: weeklyCap, ...(poolId === 'auto' ? {} : { poolId }) } : null}
-      label="Accept batch order" canAct={canAct} onQueue={onQueue} emptyReason="Evaluate a model that meets this order’s capability, policy, and rights requirements." />
+      label="Accept batch order" canAct={canAct} onQueue={onQueue} emptyReason={archived ?? 'Evaluate a model that meets this order’s capability, policy, and rights requirements.'} />
     <p className="small-note">This estimate assumes the job gets its full work allowance every week. Live services go first. Staff shortages, memory, and spare serving compute can slow the job. Accepting locks in the model, work limit, token rates, and deadline.</p>
     {candidate && <BatchPlanningPanel {...props} visible={planningVisible} options={{ productId, orderId, modelId: candidate.id, weeklyWorkCapCUw: weeklyCap }} poolId={poolId} onPoolChange={setPoolId} />}
   </div>;
