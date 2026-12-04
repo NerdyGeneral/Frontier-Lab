@@ -191,6 +191,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
     summary: 'Open the government and model operations update with the existing campaign intact.',
     migrate: state => structuredClone(state),
   },
+  {
+    from: '1.0.0-alpha.15.1', to: '1.0.0-alpha.15.2',
+    summary: 'Open the crisis response update with the existing campaign intact.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has
