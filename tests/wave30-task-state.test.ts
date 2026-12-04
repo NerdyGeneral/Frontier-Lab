@@ -37,16 +37,17 @@ function multipleCandidates(): GameState {
 }
 
 test('W30-T01: named task registry maps each task to one retained owner and rejects unknown anchors', () => {
-  assert.equal(Object.keys(STUDIO_TASKS).length, 47);
+  assert.equal(Object.keys(STUDIO_TASKS).length, 48);
   assert.equal(new Set(Object.values(STUDIO_TASKS).map(task => task.owner)).size, 38);
   assert.equal(getStudioTaskForPanel('customer-briefs'), 'customer-brief');
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'product').map(([id]) => id), ['launch-basic-chat', 'manage-basic-chat']);
+  assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'models').map(([id]) => id), ['evaluate-model', 'manage-model-library']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'research').map(([id]) => id), ['research-method']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'research-programs').map(([id]) => id), ['research-program', 'architecture-research']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'business').map(([id]) => id), ['company-decision', 'raise-capital']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'patents-licensing').map(([id]) => id), ['file-patent', 'license-patent']);
   const defaults: Partial<Record<(typeof STUDIO_TASKS)[keyof typeof STUDIO_TASKS]['owner'], keyof typeof STUDIO_TASKS>> = {
-    product: 'launch-basic-chat', people: 'staffing', compute: 'compute-decision', research: 'research-method',
+    product: 'launch-basic-chat', models: 'evaluate-model', people: 'staffing', compute: 'compute-decision', research: 'research-method',
     'research-programs': 'research-program', business: 'company-decision', 'patents-licensing': 'file-patent',
     'sandboxes-trials': 'sandbox-run',
     'world-governments': 'world-certification', 'world-containment': 'world-safety', 'contracts-tenders': 'procurement-bid',

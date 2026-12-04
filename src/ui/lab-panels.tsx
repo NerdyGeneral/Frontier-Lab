@@ -576,10 +576,12 @@ export function ModelsPanel(props: PanelProps) {
   const selection = useStudioModelSelection();
   const applicationSelection = useStudioResearchApplicationSelection();
   const taskActions = useStudioTaskActions();
-  const focusedEvaluation = useStudioTaskMode() === 'evaluate-model';
+  const modelsTask = useStudioTaskMode();
+  const focusedEvaluation = modelsTask === 'evaluate-model', managingModels = modelsTask === 'manage-model-library';
   const workspaceId = useId();
-  const [workspaceView, setWorkspaceView] = useState<ModelsView>('evaluation');
-  const [libraryVisited, setLibraryVisited] = useState(false), [batchVisited, setBatchVisited] = useState(false);
+  const [workspaceView, setWorkspaceView] = useState<ModelsView>(managingModels ? 'library' : 'evaluation');
+  const [libraryVisited, setLibraryVisited] = useState(managingModels), [batchVisited, setBatchVisited] = useState(false);
+  const [wasManagingModels, setWasManagingModels] = useState(false);
   const [experimentalOpen, setExperimentalOpen] = useState(false);
   const experimentalHeading = useRef<HTMLHeadingElement>(null);
   const profileId = useId();
@@ -600,6 +602,13 @@ export function ModelsPanel(props: PanelProps) {
   const validRequestedReport = requestedReport?.companyId === game.playerCompanyId && requestedReport.modelId === selected?.id ? requestedReport : undefined;
   const effectiveSuiteId = applicationWins ? WORKLOAD_EVALUATION_SUITE.id : incoming ? validRequestedReport?.suiteId ?? selection.suiteId ?? suiteId : suiteId;
   const suite = EVALUATION_SUITES.find(item => item.id === effectiveSuiteId) ?? EVALUATION_SUITES[0];
+  if (managingModels !== wasManagingModels) {
+    setWasManagingModels(managingModels);
+    if (managingModels && workspaceView !== 'library' && workspaceView !== 'batch') {
+      setWorkspaceView('library'); setLibraryVisited(true);
+    }
+    if (managingModels && selected && !chosenId) setChosenId(selected.id);
+  }
   if (incoming) {
     setChosenId(selection.modelId ?? ''); setExplicitSelection(true);
     setChosenReportId(selection.reportId); setSelectionProblem(selection.unavailableReason);
@@ -619,7 +628,10 @@ export function ModelsPanel(props: PanelProps) {
   const chooseModel = (id: string) => { setChosenId(id); setExplicitSelection(true); setChosenReportId(undefined); setSelectionProblem(undefined); };
   const chooseView = (view: ModelsView) => {
     setWorkspaceView(view);
-    if (view === 'library') setLibraryVisited(true);
+    if (view === 'library') {
+      setLibraryVisited(true);
+      if (selected && !chosenId) setChosenId(selected.id);
+    }
     if (view === 'batch') setBatchVisited(true);
   };
   const openView = (view: ModelsView) => {

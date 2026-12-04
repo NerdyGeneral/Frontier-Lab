@@ -88,7 +88,7 @@ function retainedUi(game: GameState, task: StudioTaskId | null = 'evaluate-model
     return renderElement(key, React.createElement(load(moduleName)[component] as React.ComponentType<Record<string, unknown>>,
       { game, view: getGameView(game), canAct: false, onQueue: noAction, ...extra }));
   }
-  return { render, renderElement, continued, task: (value: StudioTaskId | null) => { task = value; }, model: (value: StudioModelSelection) => { modelSelection = value; }, application: (value: StudioResearchApplicationSelection) => { application = value; } };
+  return { render, renderElement, continued, game: (value: GameState) => { game = value; }, task: (value: StudioTaskId | null) => { task = value; }, model: (value: StudioModelSelection) => { modelSelection = value; }, application: (value: StudioResearchApplicationSelection) => { application = value; } };
 }
 
 test('progressed Models retains its three evidence views and exposes Library and Batch evaluations to observers', () => {
@@ -194,6 +194,9 @@ test('model library bounds 500 versions and selects at most 50 exact matching ar
   const bulk = actionPayload(body, 'set_models_archived') as { modelIds: string[]; archived: boolean };
   assert.deepEqual(bulk.modelIds, Array.from({ length: 50 }, (_, index) => 'library-' + String(index).padStart(3, '0')));
   assert.equal(bulk.archived, true);
+  ui.task('manage-model-library');
+  assert.equal(tabs(parent(), 'Models workspace views').props.value, 'library');
+  assert.deepEqual(actionPayload(library(), 'set_models_archived'), bulk, 'The management task returns to this library draft');
   ui.task('evaluate-model');
   assert.equal(find(parent(), item => item.type === 'div' && String(item.props.id).endsWith('-panel-library')).props.hidden, true);
   assert.deepEqual(actionPayload(library(), 'set_models_archived'), bulk, 'Review hides rather than unmounts the library draft');
@@ -247,6 +250,9 @@ test('Add eligible tests respects exact models, prerequisites, existing choices 
   assert.equal(new Set(all.map(choice => choice.modelId + ':' + choice.suiteId)).size, 16);
   assert.ok(new Set(all.map(choice => choice.modelId)).size > 1);
   assert.deepEqual(all.slice(0, first.length), first);
+  ui.task('manage-model-library');
+  assert.equal(tabs(parent(), 'Models workspace views').props.value, 'batch');
+  body = batch(); assert.deepEqual(selected(), all, 'The management task returns to the active batch draft');
   ui.task('evaluate-model');
   assert.equal(find(parent(), item => item.type === 'div' && String(item.props.id).endsWith('-panel-batch')).props.hidden, true);
   body = batch(); assert.deepEqual(selected(), all, 'Review keeps every selected evaluation mounted');
@@ -254,6 +260,29 @@ test('Add eligible tests respects exact models, prerequisites, existing choices 
   const metric = find(body, item => name(item) === 'Metric' && item.props.label === 'Upfront cost');
   assert.equal(metric.props.children, '$0');
   assert.equal(canonicalStateHash(game), initial);
+});
+
+test('entering Library keeps its initially displayed model selected through an archive', () => {
+  const game = fixture(), ui = retainedUi(game, null);
+  const parent = () => ui.render('lab-panels', 'ModelsPanel', 'models', { canAct: true });
+  const library = () => ui.renderElement('library', find(parent(), item => name(item) === 'ModelLibrary'));
+  const initial = parent(), id = find(initial, item => item.props.id === 'inspect-model').props.value as string;
+  assert.ok(id);
+  invoke(tabs(initial, 'Models workspace views').props.onChange, 'library');
+  const pending = structuredClone(game);
+  pending.queuedCommands.push({ id: 'pending-display-archive', companyId: game.playerCompanyId, issuedForWeek: game.week + 1,
+    payload: { kind: 'set_model_archived', modelId: id, archived: true } });
+  ui.game(pending);
+  assert.equal(find(parent(), item => item.props.id === 'inspect-model').props.value, id);
+  const change = find(library(), item => name(item) === 'ModelManagement').props.change;
+  assert.deepEqual(change, { archived: true, week: game.week + 1 });
+  const settled = structuredClone(game);
+  settled.slices.models.versions[id].archived = true;
+  ui.game(settled);
+  assert.equal(find(parent(), item => item.props.id === 'inspect-model').props.value, id);
+  const body = library();
+  assert.equal(find(body, item => item.props['aria-label'] === 'Archived models').props['aria-pressed'], true);
+  assert.ok(find(body, item => item.props['data-model-library-row'] === id));
 });
 
 test('report case pages are bounded and retained per exact report across result and model comparisons', () => {

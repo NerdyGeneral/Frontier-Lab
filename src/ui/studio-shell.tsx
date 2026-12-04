@@ -1071,12 +1071,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   // policy when another task opens, the clock changes or a hidden form is kept.
   const reviewHandler = useRef<(payload: CommandPayload, label: string, quotedState?: GameState) => boolean>(() => false);
   reviewHandler.current = (payload, _label, quotedState) => {
+    const modelLibraryAction = payload.kind === 'queue_model_evaluations' || payload.kind === 'set_models_archived'
+      || payload.kind === 'set_model_archived' || payload.kind === 'rename_model';
     const ownerTask = payload.kind === 'start_sandbox_run' || payload.kind === 'export_sandbox_dataset' ? 'sandbox-run'
       : payload.kind === 'file_patent' ? 'file-patent'
       : payload.kind === 'license_patent_to_rival' || payload.kind === 'buy_patent_licence' ? 'license-patent'
       : payload.kind === 'start_technology_trial' && panel === 'sandboxes-trials' ? 'technology-trial'
       : payload.kind === 'start_research_experiment' ? 'research-program'
       : payload.kind === 'start_model_research' || payload.kind === 'set_model_research_paused' ? 'research-program'
+      : modelLibraryAction ? 'manage-model-library'
       : task?.task ?? (panel ? taskForPanel(panel) : screen === 'research' ? 'research-method' : null);
     if (mode !== 'studio' || !ownerTask || ownerTask === 'plan-week') return false;
     if (forceSaveOpen || busy || !canAct || inFlight.current || task?.phase === 'submitting') return true;

@@ -57,6 +57,7 @@ export const STUDIO_TASKS = {
   'prepare-data': { owner: 'data', title: 'Prepare data', pauseOnEntry: true },
   'train-model': { owner: 'lab-projects', title: 'Develop a model', pauseOnEntry: true },
   'evaluate-model': { owner: 'models', title: 'Evaluate a model', pauseOnEntry: true },
+  'manage-model-library': { owner: 'models', title: 'Manage saved models', pauseOnEntry: true },
   'launch-basic-chat': { owner: 'product', title: 'Launch Basic Chat', pauseOnEntry: true },
   'manage-basic-chat': { owner: 'product', title: 'Manage Basic Chat', pauseOnEntry: true },
   staffing: { owner: 'people', title: 'Manage your team', pauseOnEntry: true },
