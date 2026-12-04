@@ -11,8 +11,8 @@
 .hardware-purchase-preview :is(p, h3, dl) { margin: 0; }
 .hardware-purchase-heading > span { color: var(--fl-muted); overflow-wrap: anywhere; }
 .hardware-purchase-preview .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px 12px; }
-.hardware-purchase-preview .metric { min-width: 0; }
-.hardware-purchase-preview .metric dd { white-space: normal; overflow-wrap: anywhere; }
+.hardware-purchase-preview .metric { display: grid; align-content: start; gap: 4px; min-width: 0; margin: 0; }
+.hardware-purchase-preview .metric dd { margin: 0; text-align: start; white-space: normal; overflow-wrap: break-word; font-weight: 650; }
 .hardware-purchase-preview .table-scroll { min-width: 0; }
 .hardware-purchase-table { width: 100%; table-layout: fixed; }
 .hardware-purchase-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
