@@ -17,6 +17,15 @@
 #lab-projects.training-desktop-workspace .training-workspace-layout > .studio-decision-summary { padding: 12px; }
 #lab-projects.training-desktop-workspace .studio-decision-summary > .action-control { margin: 0 0 10px; }
 #lab-projects.training-desktop-workspace .studio-decision-summary > .action-control > button { width: 100%; min-height: 44px; }
+.training-readiness { min-width: 0; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--fl-line); border-radius: 8px; }
+.training-readiness[data-memory-shortage="true"] { border-inline-start: 3px solid var(--fl-warning); }
+.training-readiness > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0 0 7px; }
+.training-readiness > header > :is(h3, .small-note) { margin: 0; }
+.training-readiness .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr)); gap: 6px 12px; margin: 0; }
+.training-readiness .metric { display: block; min-width: 0; margin: 0; }
+.training-readiness .metric dd { margin: 0; text-align: start; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.training-readiness .small-note { margin: 5px 0 0; }
+.training-readiness .training-text-action { margin-top: 3px; min-height: 36px; }
 #lab-projects.training-desktop-workspace .training-step { padding: 0; margin: 0 0 10px; border: 0; }
 #lab-projects.training-desktop-workspace .training-step[aria-label="Starting version"] > h3,
 #lab-projects.training-desktop-workspace .training-step[aria-label="Starting version"] > .small-note:not([role="status"]) { display: none; }

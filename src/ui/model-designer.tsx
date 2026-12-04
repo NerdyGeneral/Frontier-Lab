@@ -47,6 +47,7 @@ import { DevelopmentGoalSummary } from './development-workspace';
 import { AISystemDesigner, AISystemMetricsView, aiSystemName } from './ai-system-designer';
 import { getDatasetContributions, getDesignChoiceContributions, getRivalBenchmarks, getSkillLimits, getStageForecast, getTrainingCurve, getTrainingRunChecks, getTrainingTime, getTrainingValue } from '../modules/training-insights';
 import { DatasetContributionsView, DesignChoicesView, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingCurveView, TrainingValueView } from './training-insight-views';
+import type { TrainingReadiness } from '../modules/training-readiness';
 
 type DesignDomain = keyof ModelDesignSpec['dataMix'];
 type Family = ModelDesignSpec['family'];
@@ -497,7 +498,7 @@ function useDesignEdits(value: ModelDesignSpec): readonly DesignEdit[] {
   return history.edits;
 }
 
-export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean }) {
+export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true, readiness }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean; readiness?: TrainingReadiness | null }) {
   const edits = useDesignEdits(value);
   const id = useId();
   const [activeSection, setActiveSection] = useState<ForecastSection>('skills');
@@ -670,7 +671,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
       : <p className="model-design-forecast-caption">Choose prepared data to compare cost with expected gains.</p>}</div>}
     {costView === 'checks' && <div className="model-design-subpage"><RunChecksView checks={getTrainingRunChecks(game, game.playerCompanyId, { reason: reason ? { message: humanizeDesignRequirement(reason.message) } : undefined,
       requiredMemory: design.requiredMemory, feeCents: design.feeCents, preparationStaff: design.preparationStaff, fixedResult: varianceBps === 0,
-      varianceBps, design: value, workCUw: design.workCUw + (preview?.checkpointOverheadWork ?? 0), teacher: preview?.teacher,
+      varianceBps, design: value, workCUw: design.workCUw + (preview?.checkpointOverheadWork ?? 0), teacher: preview?.teacher, readiness: readiness ?? undefined,
       resultNote: [behaviorRange && 'Prototype effects are uncertain until a paid trial reveals the outcome.', jumpOdds].filter(Boolean).join(' ') || undefined })} /></div>}
     <div className="model-design-subpage" hidden={costView !== 'resources'}><dl className="model-design-costs">
       <div><dt>Setup fee</dt><dd>{formatMoney(design.feeCents)}</dd></div>
@@ -690,7 +691,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
         <div><dt>Teacher memory</dt><dd>{formatUnits(preview.teacher.residentMU)} <span>MU</span></dd></div>
       </>}
     </dl>
-    <p className="model-design-help">The full training MU must fit in one compatible GPU pool. CUw measures work spread over weeks. Check Hardware groups in Compute for pool sizes.</p>
+    {!readiness && <p className="model-design-help">The full training MU must fit in one compatible GPU pool. CUw measures work spread over weeks. Check Hardware groups in Compute for pool sizes.</p>}
     <p className="model-design-help">Evidence demand affects how much potential each skill earns. Sources count once. GPU time uses the current development allocation; staff, hardware and other jobs also affect completion.</p>
     {computeHint && <p className="model-design-compute-hint" role="status"><strong>Compute benefit check</strong>{computeHint}</p>}
     <div className="model-design-research-summary"><span>Architecture research <strong>Level {design.researchLevel}</strong></span><span>Design frontier rating <strong>{design.frontierRating.toLocaleString('en-US', { maximumFractionDigits: 1 })}</strong></span></div>

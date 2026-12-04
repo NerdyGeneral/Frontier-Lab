@@ -15,6 +15,9 @@ import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { LabPanel } from '../src/ui/lab-panels';
 import { DevelopmentPlansPanel } from '../src/ui/development-plans-panel';
 import type { TrainingOptions } from '../src/modules/lab-planner';
+import type { TrainingReadiness } from '../src/modules/training-readiness';
+import { getTrainingRunChecks } from '../src/modules/training-insights';
+import { TrainingReadinessSummary } from '../src/ui/training-readiness-summary';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { componentName as name, elements, find, invoke, retainedTrainingUi, tabs } from './helpers/retained-training-ui';
 
@@ -63,6 +66,50 @@ test('Training and delegated planning expose flat retained views with one start 
     }
     assert.equal(canonicalStateHash(game), before);
   }
+});
+
+test('Guided and Custom put the same readiness forecast beside the start action before a run is queued', () => {
+  const game = createPlayerOnlyState(), ui = retainedTrainingUi(game), before = canonicalStateHash(game);
+  const render = () => ui.render('lab-panels', 'LabPanel', 'readiness');
+  let body = render();
+  const guided = child(body, 'GuidedTrainingForecast');
+  const guidedReadiness = child(body, 'TrainingReadinessSummary').props.readiness as TrainingReadiness;
+  assert.ok(guidedReadiness.requiredMemoryMU > 0);
+  assert.equal(guided.props.readiness, guidedReadiness);
+  const summary = elements(child(body, 'StudioDecisionLayout').props.summary);
+  assert.ok(summary.findIndex(element => name(element) === 'TrainingReadinessSummary') < summary.indexOf(guided));
+  invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick);
+  body = render();
+  assert.equal(child(body, 'ModelDesignForecast').props.readiness, child(body, 'TrainingReadinessSummary').props.readiness);
+  assert.equal(game.queuedCommands.length, 0);
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('readiness distinguishes occupied memory, missing compatibility, and exhausted Development work', () => {
+  const readiness: TrainingReadiness = { status: 'contended', requiredMemoryMU: 6 * U, largestCompatiblePoolMU: 8 * U,
+    largestCompatibleFreeMU: 5 * U, memoryShortfallMU: U, capacityShortfallMU: 0, developmentCU: 2 * U, remainingDevelopmentCU: 2 * U, snapshotWeek: 8,
+    pools: [{ id: 'cloud:general', name: 'General cloud', capacityMU: 8 * U, freeMU: 5 * U, servingMU: 3 * U, otherWorkMU: 0 }],
+    requiresFastFabric: false, incompatibility: null, computeConstraint: null, computeReason: null };
+  const render = (row: TrainingReadiness) => renderToStaticMarkup(<TrainingReadinessSummary readiness={row} canRecompute={false} />);
+  const occupied = render(readiness);
+  assert.match(occupied, /Needed in one pool<\/dt><dd>6 MU/);
+  assert.match(occupied, /Most free in one pool<\/dt><dd>5 MU/);
+  assert.match(occupied, /Memory shortfall<\/dt><dd>1 MU/);
+  assert.match(occupied, /General cloud · 8 MU total · 3 MU serving/);
+  assert.match(occupied, /href="#compute">Review staff and compute/);
+  const game = createPlayerOnlyState();
+  const checks = getTrainingRunChecks(game, game.playerCompanyId, { requiredMemory: 6 * U, feeCents: 0, preparationStaff: 0, fixedResult: true, readiness });
+  assert.equal(checks.find(check => check.id === 'memory')?.status, 'warning');
+
+  const noPool = render({ ...readiness, status: 'no-compatible-pool', largestCompatiblePoolMU: 0, largestCompatibleFreeMU: null,
+    memoryShortfallMU: 6 * U, capacityShortfallMU: 6 * U, pools: [], requiresFastFabric: true, incompatibility: 'fast-fabric' });
+  assert.match(noPool, /Most free in one pool<\/dt><dd>No compatible pool/);
+  assert.match(noPool, /compatible owned GPUs connected by fast fabric/);
+
+  const reserved = render({ ...readiness, requiredMemoryMU: 5 * U, memoryShortfallMU: 0, remainingDevelopmentCU: 0, computeConstraint: 'reserved' });
+  assert.match(reserved, /Memory shortfall<\/dt><dd>0 MU/);
+  assert.match(reserved, /Earlier jobs use the assigned Development compute/);
+  assert.doesNotMatch(reserved, /data-memory-shortage/);
 });
 
 test('Run history hides both draft and forecast while preserving exact training choices and mounted owners', () => {

@@ -39,6 +39,8 @@ import { TrainingTaskViews } from './training-task-views';
 import { TrainingDatasetChoices } from './training-dataset-choices';
 import { TrainingWorkQueue } from './training-work-queue';
 import { GuidedTrainingForecast } from './guided-training-forecast';
+import { TrainingReadinessSummary } from './training-readiness-summary';
+import { getTrainingReadiness, type TrainingPlacement } from '../modules/training-readiness';
 import { TrainingRecordSummary } from './training-insight-views';
 import { inheritedModelRights } from '../modules/model-runtime';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
@@ -293,6 +295,9 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     ...(recipe.kind === 'distillation' ? { teacherDomain, ...(teacher ? { teacherModelId: teacher.id } : {}) } : {}) } : null;
   const payload: CommandPayload | null = choices ? { kind: 'start_training', ...choices } : null;
   const forecast = choices ? getTrainingPreview(game, game.playerCompanyId, choices) : null;
+  const placementKey = forecast?.placement && (focusedTraining || workspacePage !== 'history') ? JSON.stringify(forecast.placement) : null;
+  const readiness = useMemo(() => placementKey
+    ? getTrainingReadiness(game, game.playerCompanyId, JSON.parse(placementKey) as TrainingPlacement) : null, [game, placementKey]);
   const development = !customMode && choices && forecast ? getTrainingDevelopment(game, choices, forecast) : null;
   const retentionPending = !!((choices?.replay && !forecast?.replay) || (choices?.curriculum && !forecast?.curriculum));
   const baseRights = base ? inheritedModelRights(game, base.id, CONTENT) : null;
@@ -325,9 +330,9 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     setAppliedIntent(trainingSelection.intentId);
   }
   const allocation = game.slices.compute.fleets[game.playerCompanyId]?.allocation;
-  const stalledCompute = forecast && packet?.prepared && allocation && (!customMode && recipe.kind === 'distillation' && allocation.serving === 0
-    ? 'The teacher needs serving compute to generate examples before training can begin.'
-    : allocation.development === 0 ? 'No development compute is assigned. The queued run will wait for GPUs.' : null);
+  const teacherNeedsCompute = !!(forecast?.teacher && packet?.prepared && allocation?.serving === 0);
+  const canRecompute = hasResearch(game, game.playerCompanyId, TRAINING_WORKSPACES.recompute.researchId)
+    && (customMode ? modelDesign.run.workspace !== 'recompute' : profileApplies && workspace !== 'recompute');
   const canBrowseData = view.progress.dataReady || packets.length > 1;
   const browseData = canBrowseData && (openDataLibrary
     ? <button type="button" className="training-text-action" onClick={() => { if (base && baseId === null) setBaseId(base.id); openDataLibrary(); }}>Browse data catalog</button>
@@ -362,13 +367,14 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     <div className="training-active-builder" hidden={!focusedTraining && workspacePage === 'history'}>
     <StudioDecisionLayout focused={focusedTraining} className={'studio-training-task training-builder training-workspace-layout' + (customMode ? ' custom-forecast' : '')} summaryLabel="Training forecast and requirements" summary={<>
       <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? 'Choose a starting version.' : 'Choose training data for this run.'} />
-      {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} showAdmissionReason={false} />
+      {readiness && <TrainingReadinessSummary readiness={readiness} canRecompute={canRecompute} onReviewResources={taskActions?.reviewResources} />}
+      {teacherNeedsCompute && <p className="studio-journey-warning small-note" role="status">Assign Serving compute to generate teacher examples.</p>}
+      {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} showAdmissionReason={false} readiness={readiness} />
         : <p className="training-outlook">Choose an available starting model to design its next version.</p>
         : <GuidedTrainingForecast game={game} base={base} recipe={recipe} forecast={forecast} development={development}
           retentionPending={retentionPending} baseRights={baseRights} browseData={browseData}
-          options={choices} onChangeMethod={() => setWorkspacePage('training')} onEvaluate={base && taskActions ? () => taskActions.evaluateModel(base.id) : undefined} />}
-      {stalledCompute && <p className="studio-journey-warning small-note" role="status">{stalledCompute}</p>}
-      {taskActions ? <button type="button" className="training-text-action" onClick={taskActions.reviewResources}>Review staff and compute</button> : stalledCompute && <a href="#compute">Set development and serving compute</a>}
+          readiness={readiness} options={choices} onChangeMethod={() => setWorkspacePage('training')} onEvaluate={base && taskActions ? () => taskActions.evaluateModel(base.id) : undefined} />}
+      {!readiness && taskActions && <button type="button" className="training-text-action" onClick={taskActions.reviewResources}>Review staff and compute</button>}
     </>}>
     <div className="training-form-controls" onChangeCapture={pinDraftInputs}>
       <section className="training-main-view" id={`${workspaceId}-panel-training`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-training`} hidden={workspacePage !== 'training'}>

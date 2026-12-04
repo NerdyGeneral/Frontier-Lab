@@ -21,6 +21,7 @@ import type { ModelBehavior } from '../contracts/wave2-lab';
 import { getAISystemMetrics } from './ai-systems';
 import { getComputePools } from './compute-pools';
 import { teacherWorkPending } from './studio-teacher';
+import type { TrainingReadiness } from './training-readiness';
 
 /**
  * Read-only explanations of a training plan. Every number here comes from the same
@@ -441,18 +442,29 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   /** The run's training work, for the recurrent weekly cap. */
   workCUw?: number;
   teacher?: { requiredWork: number; residentMU: number } | null;
+  readiness?: TrainingReadiness;
 }): RunCheck[] {
   const fleet = state.slices.compute.fleets[companyId];
   const company = state.slices.company.companies[companyId];
   const development = fleet?.allocation.development ?? 0;
-  const largestPool = Math.max(0, ...getComputePools(state, companyId).map(pool => pool.memoryMU));
+  const readiness = input.readiness;
+  const largestPool = !readiness || input.teacher ? Math.max(0, ...getComputePools(state, companyId).map(pool => pool.memoryMU)) : 0;
   const checks: RunCheck[] = [];
   checks.push(input.reason ? { id: 'admission', status: 'blocked', label: input.reason.message } : { id: 'admission', status: 'ok', label: 'The plan meets every requirement to start.' });
-  checks.push(development > 0 ? { id: 'compute', status: 'ok', label: `${development / U} CU of development compute is assigned.` }
-    : { id: 'compute', status: 'warning', label: 'No development compute is assigned. The run will wait until you assign some.' });
-  const workspace = input.design && input.design.run.workspace !== 'standard' ? ` with the ${input.design.run.workspace === 'recompute' ? 'recompute' : 'large-batch'} workspace` : '';
-  checks.push(largestPool >= input.requiredMemory ? { id: 'memory', status: 'ok', label: `Training needs ${input.requiredMemory / U} MU${workspace}; your largest connected GPU pool has ${largestPool / U} MU.` }
-    : { id: 'memory', status: 'warning', label: `Training needs ${input.requiredMemory / U} MU${workspace}, more than your largest connected GPU pool (${largestPool / U} MU).${input.design && input.design.run.workspace !== 'recompute' ? ' The recompute workspace needs 25% less.' : ''}` });
+  if (readiness) {
+    const computeWaits = readiness.computeConstraint !== null;
+    checks.push(computeWaits ? { id: 'compute', status: 'warning', label: 'Training has no GPU work available in the current setup.' }
+      : { id: 'compute', status: 'ok', label: `${development / U} CU of development compute is assigned.` });
+    const memoryFits = readiness.largestCompatibleFreeMU !== null && readiness.memoryShortfallMU === 0;
+    checks.push(memoryFits ? { id: 'memory', status: 'ok', label: 'The training workspace fits in a compatible pool.' }
+      : { id: 'memory', status: 'warning', label: 'Review Training memory for compatible pool capacity and free space.' });
+  } else {
+    checks.push(development > 0 ? { id: 'compute', status: 'ok', label: `${development / U} CU of development compute is assigned.` }
+      : { id: 'compute', status: 'warning', label: 'No development compute is assigned. The run will wait until you assign some.' });
+    const workspace = input.design && input.design.run.workspace !== 'standard' ? ` with the ${input.design.run.workspace === 'recompute' ? 'recompute' : 'large-batch'} workspace` : '';
+    checks.push(largestPool >= input.requiredMemory ? { id: 'memory', status: 'ok', label: `Training needs ${input.requiredMemory / U} MU${workspace}; your largest connected GPU pool has ${largestPool / U} MU.` }
+      : { id: 'memory', status: 'warning', label: `Training needs ${input.requiredMemory / U} MU${workspace}, more than your largest connected GPU pool (${largestPool / U} MU).${input.design && input.design.run.workspace !== 'recompute' ? ' The recompute workspace needs 25% less.' : ''}` });
+  }
   if (input.design?.run.priority === 'rush') {
     // A rush goes ahead of evaluations and data preparation: warn when either is running, since it may get no compute next week.
     const waiting = Object.values(state.slices.models.evaluationRuns).filter(run => run.companyId === companyId && run.status === 'running').length
