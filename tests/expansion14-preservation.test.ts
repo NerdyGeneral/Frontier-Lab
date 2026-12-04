@@ -112,7 +112,7 @@ test('a paid rival report takes an ordinary week to arrive and retains its exact
   for (let index = 0; index < 4; index++) state = step(state);
   const preview = previewCommand(state, action);
   assert.ok(preview.accepted, preview.reason?.message);
-  assert.equal(preview.quote?.upfrontCostCents, 100_000);
+  assert.equal(preview.upfrontCostCents, 100_000);
   const submission = submitCommand(state, action, CONTENT, 'governance-intel-proof');
   assert.ok(submission.accepted, submission.reason?.message);
   const commissioned = step(submission.state);
@@ -121,7 +121,16 @@ test('a paid rival report takes an ordinary week to arrive and retains its exact
   assert.equal(report.pointsSpent, 4);
   assert.equal(report.payload, null);
   assert.equal(report.deliveredWeek, null);
-  assert.equal(commissioned.slices.company.postedFacts[`world-intel:${report.id}:fee`], true);
+  const feeId = `world-intel:${report.id}:fee`;
+  assert.equal(commissioned.slices.company.postedFacts[feeId], true);
+  const fees = commissioned.slices.company.ledger.filter(entry => entry.id === feeId);
+  assert.equal(fees.length, 1);
+  assert.equal(fees[0].companyId, owner);
+  assert.equal(fees[0].kind, 'expense');
+  assert.equal(fees[0].amountCents, preview.upfrontCostCents);
+  assert.equal(fees[0].paidCents, preview.upfrontCostCents);
+  assert.equal(fees[0].unpaidCents, 0);
+  assert.equal(report.feePaidCents, fees[0].paidCents);
   const next = step(commissioned);
   const loaded = deserializeState(serializeState(next, CONTENT, { compress: true }));
   assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
