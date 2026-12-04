@@ -208,7 +208,7 @@ The interface never changes the state directly. It reads views and submits comma
 `serializeState` and `deserializeState` (`src/core/snapshot.ts`) write and read a JSON envelope
 with a checksum. Saves over 2 MB are gzip-compressed and must then fit in 2 MB; the decoded limit
 is 32 MiB. A save loads only if its format, checksum and schema version (`SCHEMA_VERSION` = 6)
-match, its content version is the current one (`1.0.0-alpha.11`) or an earlier one that the
+match, its content version is the current one (`1.0.0-alpha.12`) or an earlier one that the
 migrations table can upgrade, and the upgraded state passes full validation.
 
 Migrations live in `src/core/migrations.ts`: an ordered list of steps, each a pure function that

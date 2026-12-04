@@ -8,6 +8,7 @@ import { ALPHA_8_BACKFILLS } from './migrations-alpha8';
 import { ALPHA_9_BACKFILLS } from './migrations-alpha9';
 import { ALPHA_10_BACKFILLS } from './migrations-alpha10';
 import { ALPHA_11_BACKFILLS } from './migrations-alpha11';
+import { ALPHA_12_BACKFILLS } from './migrations-alpha12';
 
 /** One step that upgrades a save from content version `from` to content version `to`.
  * `migrate` is pure: it returns a new state and never changes its argument. It fills each
@@ -118,6 +119,15 @@ export const MIGRATIONS: readonly StateMigration[] = [
     migrate: state => {
       const next = structuredClone(state);
       for (const backfill of ALPHA_11_BACKFILLS) backfill(next);
+      return next;
+    },
+  },
+  {
+    from: '1.0.0-alpha.11', to: '1.0.0-alpha.12',
+    summary: 'Open the Expansion 1.2 content version (see migrations-alpha12.ts).',
+    migrate: state => {
+      const next = structuredClone(state);
+      for (const backfill of ALPHA_12_BACKFILLS) backfill(next);
       return next;
     },
   },
