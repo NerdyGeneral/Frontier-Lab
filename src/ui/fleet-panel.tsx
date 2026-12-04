@@ -102,11 +102,11 @@ export function FleetPanel(props: PanelProps) {
   const trust = getPublicTrustOverview(game);
   const activeReceipt = Object.values(game.slices.fleet.receipts).find(receipt => assignments.some(item => item.id === receipt.assignmentId) && receipt.week === game.week && receipt.bottleneck);
   const pendingLogs = Object.values(game.slices.data.operationalLogs?.[owner] ?? {}).reduce((total, bucket) => total + bucket.units, 0);
-  const working = modeled.filter(({ model, details }) => !manualModelOffline(game, model.id) && (details.offers.some(offer => offer.status === 'active')
-    || details.assignments.some(assignment => assignment.status === 'active') || details.agents.length > 0 || details.canaries.length > 0));
+  const working = modeled.filter(({ details }) => details.working);
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
-  const visible = modeled.filter(({ model, details }) => (!workingOnly || working.some(item => item.model.id === model.id)) && (!normalizedQuery
-    || [model.name, ...details.offers.map(offer => offer.name), ...details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name)].some(value => value.toLocaleLowerCase('en-US').includes(normalizedQuery))));
+  const visible = modeled.filter(({ model, details }) => (!workingOnly || details.working) && (!normalizedQuery
+    || [model.name, ...details.offers.map(offer => offer.name), ...details.routes.map(({ offer }) => offer.name),
+      ...details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name)].some(value => value.toLocaleLowerCase('en-US').includes(normalizedQuery))));
   const currentPage = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
   const pageRows = visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const slotRows = workingOnly ? [] : slots.filter(slotId => (!slotUnlockReason(game, owner, slotId) || activeSlot === slotId)
@@ -133,9 +133,13 @@ export function FleetPanel(props: PanelProps) {
         ? <a className="studio-surface-button" key={assignment.id} href={'#fabs/' + encodeURIComponent(assignment.siteId)}>{SLOT_DEFINITIONS[assignment.slotId].name} · {game.slices.industry.fabs[assignment.siteId]?.name ?? 'Fab'} · {assignment.status}</a>
         : <button key={assignment.id} type="button" className="studio-surface-button" onClick={() => { setSlot(assignment.slotId); setTab('slots'); setSlotVisited(true); }}>{SLOT_DEFINITIONS[assignment.slotId].name} · {assignment.status}</button>)}
       {record.details.offers.map(offer => <FleetProductActions key={offer.id} {...props} offer={offer} />)}
+      {record.details.routes.map(({ offer, running }) => <p key={'route:' + offer.id} className="small-note">
+        <a href={offer.kind === 'developer-api' ? '#developer-api' : offer.kind === 'business-docs' ? '#business-commitments' : '#product'}>{offer.name}</a>
+        {' · Secondary routing' + (running ? '' : ' · Inactive')}
+      </p>)}
       {record.details.agents.map(job => <p key={job.id} className="small-note">{job.terms.name} · <a href="#agents">Agent workflows</a></p>)}
       {record.details.canaries.map(canary => <p key={canary.id} className="small-note">Canary on {game.slices.products.offers[canary.productId]?.name} · <a href="#release-desk">Release desk</a></p>)}
-      {!record.details.offers.length && !record.details.assignments.length && !record.details.agents.length && !record.details.canaries.length && <p className="small-note">This version is idle.</p>}
+      {!record.details.offers.length && !record.details.routes.length && !record.details.assignments.length && !record.details.agents.length && !record.details.canaries.length && <p className="small-note">This version is idle.</p>}
       <a href="#model-corpus-compare">Compare models</a>
     </> },
     { id: 'slots', label: 'Model slot', content: slotVisited && <>
@@ -173,15 +177,17 @@ export function FleetPanel(props: PanelProps) {
         return <tr key={model.id} data-selected={effectiveId === model.id || undefined}>
         <th scope="row"><button type="button" aria-pressed={effectiveId === model.id} aria-controls={systemWorkspaceIds(id).detail} onClick={() => tableSelection(model)}>{model.name}</button>
           <small>{model.family} · {manualModelOffline(game, model.id) ? 'Offline' : modelStatus[model.status]}{model.createdWeek !== undefined && ` · Week ${model.createdWeek}`}</small><small>{details.reports.length} tests</small></th>
-        <td>{[...details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name), ...details.offers.map(item => item.name), ...(details.agents.length ? ['Agent workflows'] : []), ...(details.canaries.length ? ['Canary'] : [])].join(', ') || 'Idle'}</td>
-        <td>{formatMoney(details.incomeCents)}{details.savingsCents > 0 && <small>{formatMoney(details.savingsCents)} est. savings</small>}</td>
-        <td>{cost ? formatMoney(cost.totalCents) : '—'}<small>{cost ? `Week ${cost.week} · ${formatUnits(cost.physicalCUw)} CUw` : 'Awaiting a metered week'}</small>
+        <td>{[...details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name), ...details.offers.map(item => item.name),
+          ...details.routes.map(({ offer, running }) => offer.name + ' · Secondary routing' + (running ? '' : ' · Inactive')),
+          ...(details.agents.length ? ['Agent workflows'] : []), ...(details.canaries.length ? ['Canary'] : [])].join(', ') || 'Idle'}</td>
+        <td><span className="fleet-table-value">{formatMoney(details.incomeCents)}</span>{details.savingsCents > 0 && <small><span className="fleet-table-value">{formatMoney(details.savingsCents)}</span> est. savings</small>}</td>
+        <td><span className="fleet-table-value">{cost ? formatMoney(cost.totalCents) : '—'}</span><small>{cost ? <>Week {cost.week} · <span className="fleet-table-value">{formatUnits(cost.physicalCUw)} CUw</span></> : 'Awaiting a metered week'}</small>
           {!!cost?.sharedWorkloads.length && <small>Shared runs in Economics</small>}</td>
-        <td>{annualRisk(details.riskMicro)} / yr <small>{details.incidents.filter(incident => incident.week > game.week - 12).length} incidents · 12 wk</small></td>
-        {governance && <td><a href={'#world-containment/model/' + encodeURIComponent(model.id)}>{slotScore(governanceCorruptionBps(game, model.id))}%</a>{isGovernanceProtected(game, model.id) && <small className="world-protected">Protected</small>}</td>}
+        <td><span className="fleet-table-value">{annualRisk(details.riskMicro)} / yr</span><small>{details.incidents.filter(incident => incident.week > game.week - 12).length} incidents · 12 wk</small></td>
+        {governance && <td><a className="fleet-table-value" href={'#world-containment/model/' + encodeURIComponent(model.id)}>{slotScore(governanceCorruptionBps(game, model.id))}%</a>{isGovernanceProtected(game, model.id) && <small className="world-protected">Protected</small>}</td>}
       </tr>; })}</tbody></table></div>}
     groups={[{ id: 'models', items: pageRows.map(({ model, details }) => ({ id: model.id, title: model.name, className: 'fleet-model-card',
-      badge: { label: manualModelOffline(game, model.id) ? 'Offline' : modelStatus[model.status] }, meta: `${details.assignments.map(assignment => SLOT_DEFINITIONS[assignment.slotId].name).join(', ') || (details.offers.map(offer => offer.name).join(', ') || 'Idle')} · ${formatMoney(details.incomeCents)} · ${formatUnits(details.servingWork)} CUw` })) },
+      badge: { label: manualModelOffline(game, model.id) ? 'Offline' : modelStatus[model.status] }, meta: `${details.assignments.map(assignment => SLOT_DEFINITIONS[assignment.slotId].name).join(', ') || details.offers.map(offer => offer.name).join(', ') || details.routes.map(({ offer }) => offer.name + ' · Secondary routing').join(', ') || 'Idle'} · ${formatMoney(details.incomeCents)} · ${formatUnits(details.servingWork)} CUw` })) },
       { id: 'slots', label: 'Empty slots', items: slotRows.map(slotId => {
         const reason = slotUnlockReason(game, owner, slotId);
         return { id: slotKey(slotId), title: SLOT_DEFINITIONS[slotId].name, badge: { label: 'Empty slot' }, lockedReason: reason ? humanizeDesignRequirement(reason) : null };

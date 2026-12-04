@@ -6,6 +6,9 @@ import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { slotCorruptionBps, slotDimensions, slotEligibility, slotFitBps } from '../modules/slot-math';
 import { incidentExposureActive, productIncidentRates } from '../modules/incidents';
+import { activeRoutingInstallation } from '../modules/calibrated-routing';
+import { productRuntimeActive } from '../modules/product-runtime-availability';
+import { manualModelOffline } from '../modules/world-model-availability';
 
 export function getSlotCandidates(game: GameState, slotId: SlotId) {
   const companyId = game.playerCompanyId;
@@ -28,6 +31,9 @@ export function getFleetModelView(game: GameState, model: ModelVersion) {
   });
   const offers = Object.values(game.slices.products.offers).filter(offer => offer.companyId === owner && offer.retiredWeek === undefined
     && (game.slices.products.deployments[offer.deploymentId]?.modelId === model.id || offer.publicModelId === model.id));
+  const routes = Object.values(game.slices.products.offers).filter(offer => offer.companyId === owner && offer.retiredWeek === undefined
+    && activeRoutingInstallation(game, offer, true)?.secondaryModelId === model.id)
+    .map(offer => ({ offer, running: !manualModelOffline(game, model.id) && productRuntimeActive(game, offer) }));
   const primaryOffers = offers.filter(offer => game.slices.products.deployments[offer.deploymentId]?.modelId === model.id);
   const usage = primaryOffers.flatMap(offer => {
     const receipt = game.slices.products.lastUsage[offer.id];
@@ -59,7 +65,9 @@ export function getFleetModelView(game: GameState, model: ModelVersion) {
     const rates = productIncidentRates(model, receipt, offer.kind, covered?.kind === 'monitor-coverage' ? covered.reductionBps : 0);
     return total + Object.values(rates).reduce((sum, rate) => sum + rate, 0);
   }, 0) : 0;
-  return { assignments, receipts, offers, agents, canaries, reports, incidents, archive,
+  const working = offers.some(offer => productRuntimeActive(game, offer)) || routes.some(route => route.running)
+    || assignments.some(assignment => assignment.status === 'active') || agents.length > 0 || canaries.length > 0;
+  return { assignments, receipts, offers, routes, agents, canaries, reports, incidents, archive, working: !manualModelOffline(game, model.id) && working,
     incomeCents: usage.reduce((total, receipt) => total + receipt.billedCents, 0), savingsCents: staffSavings + supportSavings,
     servingWork: sum(receipt => receipt.physicalCUw) + usage.reduce((total, receipt) => total + (receipt.tokens?.physicalWork ?? receipt.executedWork), 0),
     oversight: sum(receipt => receipt.oversightStaff), riskMicro: productRisk + sum(receipt => receipt.riskMicro) };
