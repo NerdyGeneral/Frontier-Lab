@@ -28,8 +28,16 @@ test('feature links and contextual shortcuts preserve their exact owners without
       if (target.kind === 'task') {
         assert.deepEqual(resolveStudioIntent(game, target), { ok: true, panel: STUDIO_TASKS[target.task].owner, task: target.task }, entry.id);
       } else if (target.kind === 'panel') {
+        const route = resolveStudioHash('#' + target.panel);
         // '#research' deliberately opens the Discoveries tree, which is a screen without a panel.
-        assert.deepEqual(resolveStudioHash('#' + target.panel), { screen: getStudioDestinationForPanel(target.panel), panel: target.panel === 'research' ? null : target.panel }, entry.id);
+        // The Intelligence shortcut opens its exact Market tab without starting a task.
+        if (target.panel === 'rival-intelligence') {
+          const intent = { kind: 'world-intelligence' } as const;
+          assert.deepEqual(route, { screen: 'products', panel: 'market', intent }, entry.id);
+          assert.deepEqual(resolveStudioIntent(game, intent), { ok: true, panel: 'market', target: intent }, entry.id);
+        } else {
+          assert.deepEqual(route, { screen: getStudioDestinationForPanel(target.panel), panel: target.panel === 'research' ? null : target.panel }, entry.id);
+        }
       } else {
         assert.equal(getStudioScreenTarget(target.screen).screen, entry.workspace);
       }
