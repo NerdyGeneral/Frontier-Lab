@@ -4,6 +4,7 @@ import { AI_SYSTEM_RESEARCH_IDS } from './ai-systems';
 import { validateResearchEraContent } from './research-era-validation';
 import { INDUSTRY_SITE_LIMITS } from './industry/world-regions';
 import { validateIndustryContent } from './industry/validate';
+import { validateSupplyContent } from './supply/validate';
 import { STUDIO_RESEARCH_IDS } from './training-studio-research';
 import { INCIDENT_TYPE_IDS, INCIDENT_TYPES } from './incidents';
 import { AUTOMATIONS, AUTOMATION_IDS, DIMENSION_RULES, OUTPUT_CURVE, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_IDS } from './slots';
@@ -399,7 +400,8 @@ export function validateContent(content: GameContent): string[] {
   };
   for (const researchId of researchIds) visit(researchId, []);
   errors.push(...validateResearchEraContent(researchMap, prerequisites));
-  errors.push(...validateIndustryContent(new Set(researchMap.keys()), infrastructure.rackCU));
+  const registeredResearchIds = new Set(researchMap.keys());
+  errors.push(...validateIndustryContent(registeredResearchIds, infrastructure.rackCU), ...validateSupplyContent(registeredResearchIds));
 
   // Hiring on research ENTRY breaks the intentional R16/hardware dependency:
   // entering an eligible program exposes its role before that program finishes.
