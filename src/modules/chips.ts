@@ -2,6 +2,7 @@ import { formatWorkPoints, getStaffPointProfile } from './workforce-points';
 import { isCapabilitySuite } from './evaluation-classification';
 import { CONTENT } from '../content/catalog';
 import { committedRackSlotsCU } from './rack-relocation';
+import { committedCompanyRackCount } from './industry-fab-capacity';
 import { CHIP_FOUNDRIES, chipProductionTerms, isChipFoundry } from '../content/silicon-market';
 import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { availableFoundrySlots, hardwareRevenueFactId } from './hardware-sales';
@@ -18,8 +19,10 @@ import { getRegionalSiteTerms } from '../content/facility-regions';
 import { paidPolicyCapabilityBaseline } from './policy-holdouts';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { syncInfrastructureFleets } from './infrastructure';
-
 import { researchKnownAt } from './era-technology-effects';
+import { activeChipLicense, licensedChipProductionTerms } from './industry-licensing';
+import { getIndustrySlot } from './industry-slots';
+
 export const CHIP_COMMANDS = ['start_chip_design', 'start_chip_successor', 'start_chip_prototype', 'set_chip_project_paused', 'order_chip_batch', 'install_fast_fabric', 'set_fabric_paused'] as const;
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
 const completed = (state: Readonly<GameState>, companyId: string, id: string) => (state.slices.research.completedByCompany[companyId]
@@ -29,6 +32,13 @@ const prototypeWorkId = (id: string) => `chip-prototype:${id}`;
 const fabricWorkId = (id: string) => `fabric-work:${id}`;
 const matchesQueued = (state: Readonly<GameState>, command: GameCommand, predicate: (item: GameCommand) => boolean) => state.queuedCommands.some(item => item.companyId === command.companyId && item.id !== command.id && predicate(item));
 const records = <T>(value: Record<string, T> | undefined): T[] => Object.values(value ?? {});
+
+function chipStageEffort(state: Readonly<GameState>, command: GameCommand, workCUw: number, hardwareStaff: number) {
+  const planningWeek = Math.min(state.week, command.issuedForWeek - 1);
+  const q = getIndustrySlot(state, command.companyId, 'chips.design-copilot', undefined, planningWeek)?.qBps ?? 0;
+  const factor = 10_000 + (q < 0 ? mulDiv(-q, 1500, 10_000) : -mulDiv(q, 3000, 10_000));
+  return { workCUw: mulDiv(workCUw, factor, 10_000), hardwareStaff: mulDiv(hardwareStaff, factor, 10_000) };
+}
 
 export function emptyWave4HardwareFields(): Wave4HardwareFields {
   return { chipDesigns: {}, chipBatches: {}, fabricProjects: {}, servingHistory: {} };
@@ -93,17 +103,6 @@ function locationReason(state: Readonly<GameState>, companyId: string, location:
     : reject('NOT_READY', 'Choose colocation or one of your own data-center sites.');
 }
 
-function rackCommitments(state: Readonly<GameState>, command: GameCommand): number {
-  let count = Object.values(state.slices.compute.racks).filter(rack => rack.companyId === command.companyId).length;
-  for (const item of state.queuedCommands) {
-    if (item.id === command.id || item.companyId !== command.companyId) continue;
-    const p = item.payload;
-    if (p.kind === 'order_rack') count++;
-    if (p.kind === 'order_chip_batch') count += p.racks;
-  }
-  return count;
-}
-
 export function validateChipCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const p = command.payload;
   if (p.kind === 'start_chip_successor') {
@@ -115,9 +114,6 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
     const parent = ownDesign(state, command.companyId, p.parentDesignId);
     if (!parent || parent.status !== 'validated' || parent.successor || parent.qualifiedYieldBps === null) return reject('NOT_READY', 'Choose one of your tested first-generation chips. Gen 2 chips cannot have another successor.');
     const successors = records(state.slices.compute.chipDesigns).filter(item => item.companyId === command.companyId && item.successor);
-    const planningWeek = Math.min(state.week, command.issuedForWeek - 1);
-    const missing = chipSpecializationResearch(p.spec).find(id => !researchKnownAt(state, command.companyId, id, planningWeek));
-    if (missing) return reject('NOT_READY', `Complete ${content.research.find(item => item.id === missing)?.name ?? missing} (${missing}) before funding this custom chip.`);
     const queued = state.queuedCommands.filter(item => item.id !== command.id && item.companyId === command.companyId && item.payload.kind === 'start_chip_successor');
     if (successors.some(item => item.successor!.parentDesignId === parent.id) || queued.some(item => item.payload.kind === 'start_chip_successor' && item.payload.parentDesignId === parent.id)) return reject('ALREADY_ACTIVE', 'This chip already has a successor project. Continue that project; each original design can have only one successor.');
     if (successors.length + queued.length >= GEN2_SILICON_RULES.maxSuccessorsPerCompany) return reject('CAPACITY_EXCEEDED', 'You have reached the limit of eight Gen 2 designs. First-generation designs have their own limit.');
@@ -128,6 +124,9 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
     if (!isChipSpecification(p.spec)) return reject('INVALID_COMMAND', 'Choose a supported architecture, workload, memory, precision and expert configuration.');
     if (typeof p.name !== 'string' || !p.name.trim() || p.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(p.name)) return reject('INVALID_NAME', 'Use a chip name between 1 and 48 characters.');
     if (p.spec.architecture === 'sparse' && !completed(state, command.companyId, 'R14')) return reject('NOT_READY', 'Research Sparse architecture before designing a compatible sparse chip.');
+    const planningWeek = Math.min(state.week, command.issuedForWeek - 1);
+    const missing = chipSpecializationResearch(p.spec).find(id => !researchKnownAt(state, command.companyId, id, planningWeek));
+    if (missing) return reject('NOT_READY', `Complete ${content.research.find(item => item.id === missing)?.name ?? missing} (${missing}) before funding this custom chip.`);
     const existing = records(state.slices.compute.chipDesigns).filter(item => item.companyId === command.companyId && !item.successor);
     if (existing.some(item => chipSpecificationKey(item.spec) === chipSpecificationKey(p.spec))
       || matchesQueued(state, command, item => item.payload.kind === 'start_chip_design' && chipSpecificationKey(item.payload.spec) === chipSpecificationKey(p.spec))) return reject('ALREADY_ACTIVE', 'You already have this chip design, or have queued it. Continue that project. Renaming it will not change its production yield.');
@@ -136,8 +135,11 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
     return;
   }
   if (p.kind === 'start_chip_prototype' || p.kind === 'set_chip_project_paused' || p.kind === 'order_chip_batch') {
-    const design = ownDesign(state, command.companyId, p.designId);
-    if (!design) return reject('NOT_READY', 'Choose one of your own custom chip designs.');
+    const design = state.slices.compute.chipDesigns[p.designId];
+    if (!design || (design.companyId !== command.companyId && (p.kind !== 'order_chip_batch'
+      || !activeChipLicense(state, design, command.companyId, Math.max(state.week, command.issuedForWeek))))) {
+      return reject('NOT_READY', p.kind === 'order_chip_batch' ? 'Choose one of your qualified designs or a design you hold an active licence for.' : 'Choose one of your own custom chip designs.');
+    }
     if (p.kind === 'set_chip_project_paused') {
       if (!['designing', 'prototyping'].includes(design.status)) return reject('NO_IMPROVEMENT', 'This design is waiting for its next action or is already qualified.');
       if ((design.status === 'designing' ? design.design : design.prototypeRun!)?.readyWeek !== null) return reject('NO_IMPROVEMENT', 'This stage is finished. Its result becomes available at the start of next week.');
@@ -163,10 +165,10 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
       if (available !== null && available < p.racks) return reject('CAPACITY_EXCEEDED', 'The foundry has too many other orders to fit this batch.');
     }
     const location = locationReason(state, command.companyId, p.location); if (location) return location;
-    if (rackCommitments(state, command) + p.racks > content.infrastructure.maxRacksPerCompany) return reject('CAPACITY_EXCEEDED', 'This batch would exceed the company rack limit, including incoming orders.');
+    if (committedCompanyRackCount(state, command.companyId, command.id) + p.racks > content.infrastructure.maxRacksPerCompany) return reject('CAPACITY_EXCEEDED', 'This batch would exceed the company rack limit, including incoming orders.');
     if (p.location !== 'colocation' && committedRackSlotsCU(state, command.companyId, p.location, content, command.id) + p.racks * content.infrastructure.rackCU
       > state.slices.compute.facilities[p.location].slotsCU) return reject('CAPACITY_EXCEEDED', 'This data center’s rack space is full or reserved for incoming orders. Lower chip yield reduces usable compute, but each rack still needs the same space.');
-    const batches = records(state.slices.compute.chipBatches).filter(item => item.companyId === command.companyId).length;
+    const batches = records(state.slices.compute.chipBatches).filter(item => item.companyId === command.companyId && item.fabBatchId === undefined).length;
     const queued = state.queuedCommands.filter(item => item.companyId === command.companyId && item.id !== command.id && item.payload.kind === 'order_chip_batch').length;
     if (batches + queued >= CHIP_RULES.maxBatchesPerCompany) return reject('CAPACITY_EXCEEDED', 'This company has reached its production-order limit.');
     return;
@@ -193,25 +195,30 @@ export function quoteChipCommand(state: Readonly<GameState>, command: GameComman
   const p = command.payload;
   if (p.kind === 'start_chip_successor') {
     const parent = state.slices.compute.chipDesigns[p.parentDesignId], values = chipDesignValues({ spec: parent.spec, successor: successorMetadata(parent, p.improvement) });
+    const effort = chipStageEffort(state, command, values.designWorkCUw, values.designHardwareStaff);
     return { upfrontCostCents: values.designFeeCents, weeklyCostDeltaCents: 0,
-      summary: `Fund ${p.name.trim()} for ${formatMoney(values.designFeeCents)}: ${formatWorkPoints(values.designHardwareStaff)} Hardware points and ${formatUnits(values.designWorkCUw)} research CUw. Build on ${parent.name} with ${p.improvement === 'memory' ? '+1 MU per useful CU' : '+10% speed on supported jobs'}. Starting locks in this upgrade. Pay for a new prototype before production. Production costs 10% more; rack space, yield, and delivery time stay the same.` };
+      summary: `Fund ${p.name.trim()} for ${formatMoney(values.designFeeCents)}: ${formatWorkPoints(effort.hardwareStaff)} Hardware points and ${formatUnits(effort.workCUw)} research CUw. Build on ${parent.name} with ${p.improvement === 'memory' ? '+1 MU per useful CU' : '+10% speed on supported jobs'}. Starting locks in this upgrade. Pay for a new prototype before production. Production costs 10% more; rack space, yield, and delivery time stay the same.` };
   }
   if (p.kind === 'start_chip_design') {
     const v = chipSpecificationValues(p.spec);
+    const effort = chipStageEffort(state, command, v.designWorkCUw, v.designHardwareStaff);
     return { upfrontCostCents: v.designFeeCents, weeklyCostDeltaCents: 0,
-      summary: `Fund ${p.name.trim()} for ${formatMoney(v.designFeeCents)}. Design needs ${formatWorkPoints(v.designHardwareStaff)} Hardware points and ${formatUnits(v.designWorkCUw)} research CUw. Prototype testing, production, and installation each cost extra.` };
+      summary: `Fund ${p.name.trim()} for ${formatMoney(v.designFeeCents)}. Design needs ${formatWorkPoints(effort.hardwareStaff)} Hardware points and ${formatUnits(effort.workCUw)} research CUw. Prototype testing, production, and installation each cost extra.` };
   }
   if (p.kind === 'start_chip_prototype') {
     const design = state.slices.compute.chipDesigns[p.designId], values = chipPrototypeValues(design);
+    const effort = chipStageEffort(state, command, values.workCUw, values.hardwareStaff);
+    const work = `${formatWorkPoints(effort.hardwareStaff)} Hardware points, ${formatWorkPoints(values.mlStaff)} Design points, and ${formatUnits(effort.workCUw)} development CUw`;
     return { upfrontCostCents: values.feeCents, weeklyCostDeltaCents: 0,
-      summary: design.successor ? `Test this Gen 2 ${design.successor.improvement} upgrade with a new prototype: ${formatMoney(values.feeCents)}, ${formatWorkPoints(values.hardwareStaff)} Hardware points and ${formatWorkPoints(values.mlStaff)} Design points, and ${formatUnits(values.workCUw)} development CUw. The original prototype’s work does not count toward it. The new design keeps the original yield. Order and install racks separately.`
-        : `Test your chosen model and compiler setup for ${formatMoney(CHIP_RULES.prototypeFeeCents)}: 40 Hardware points, 20 Design points, and 4 development CUw. Completing the test qualifies the design for production and reveals its yield. Order and install racks separately.` };
+      summary: design.successor ? `Test this Gen 2 ${design.successor.improvement} upgrade with a new prototype: ${formatMoney(values.feeCents)}, ${work}. The original prototype’s work does not count toward it. The new design keeps the original yield. Order and install racks separately.`
+        : `Test your chosen model and compiler setup for ${formatMoney(values.feeCents)}: ${work}. Completing the test qualifies the design for production and reveals its yield. Order and install racks separately.` };
   }
   if (p.kind === 'order_chip_batch') {
     const design = state.slices.compute.chipDesigns[p.designId];
-    const terms = chipProductionTerms(design, p.racks, content.infrastructure.rackCU, p.foundry);
+    const owned = design.companyId === command.companyId;
+    const terms = (owned ? chipProductionTerms : licensedChipProductionTerms)(design, p.racks, content.infrastructure.rackCU, p.foundry);
     return { upfrontCostCents: terms.costCents, weeklyCostDeltaCents: 0,
-      summary: `Produce ${p.racks} rack${p.racks === 1 ? '' : 's'} occupying ${formatUnits(terms.attemptedCU)} slots and yielding ${formatUnits(terms.usableCU)} useful CU. ${CHIP_FOUNDRIES[p.foundry ?? 'standard'].name} takes ${terms.leadWeeks} weeks. After delivery, each rack needs ${formatWorkPoints(content.infrastructure.installationStaffWeeks)} Operations points to install. Running it needs staff and compatible jobs.` };
+      summary: `Produce ${p.racks} rack${p.racks === 1 ? '' : 's'} occupying ${formatUnits(terms.attemptedCU)} slots and yielding ${formatUnits(terms.usableCU)} useful CU. ${CHIP_FOUNDRIES[p.foundry ?? 'standard'].name} takes ${terms.leadWeeks} weeks. ${owned ? '' : 'The price includes licensed foundry production. '}After delivery, each rack needs ${formatWorkPoints(content.infrastructure.installationStaffWeeks)} Operations points to install. Running it needs staff and compatible jobs.` };
   }
   if (p.kind === 'install_fast_fabric') return { upfrontCostCents: CHIP_RULES.fabricCostCents, weeklyCostDeltaCents: 0,
     summary: `Install fast fabric at this location for ${formatMoney(CHIP_RULES.fabricCostCents)}: at least 3 weeks, 40 Operations points, and 4 development CUw. It starts working the week after installation finishes, then needs ${formatMoney(CHIP_RULES.fabricFixedCentsPerWeek)}/week and 1 Operations point per week. Model and hardware memory requirements still apply.` };
@@ -236,24 +243,27 @@ export function applyChipCommand(state: Readonly<GameState>, command: GameComman
   let message = '';
   if (p.kind === 'start_chip_design') {
     const id = chipDesignId(command.companyId, p.spec), v = chipSpecificationValues(p.spec), payment = `chip-design-fee:${id}`;
+    const effort = chipStageEffort(state, command, v.designWorkCUw, v.designHardwareStaff);
     compute.chipDesigns[id] = { id, companyId: command.companyId, name: p.name.trim(), spec: structuredClone(p.spec),
       status: 'designing', paused: false, designFeeCents: v.designFeeCents, designPaymentId: payment,
-      design: meter(state.week, v.designWorkCUw, v.designHardwareStaff), prototypeRun: null, qualifiedYieldBps: null };
+      design: meter(state.week, effort.workCUw, effort.hardwareStaff), prototypeRun: null, qualifiedYieldBps: null };
     facts.push(fact(state, command, payment, id, v.designFeeCents, `${p.name.trim()}: nonrecurring chip design`, 'operating'));
     message = `${p.name.trim()} design funded. The specification is frozen; staff work, simulation, and prototype qualification are still required.`;
   } else if (p.kind === 'start_chip_successor') {
     const parent = compute.chipDesigns[p.parentDesignId], successor = successorMetadata(parent, p.improvement);
     const id = chipSuccessorId(command.companyId, parent.id, p.improvement), values = chipDesignValues({ spec: parent.spec, successor }), payment = `chip-design-fee:${id}`;
+    const effort = chipStageEffort(state, command, values.designWorkCUw, values.designHardwareStaff);
     compute.chipDesigns[id] = { id, companyId: command.companyId, name: p.name.trim(), spec: structuredClone(parent.spec), successor,
       status: 'designing', paused: false, designFeeCents: values.designFeeCents, designPaymentId: payment,
-      design: { ...meter(state.week, values.designWorkCUw, values.designHardwareStaff), grantProof: emptyChipGrantProof() }, prototypeRun: null, qualifiedYieldBps: null };
+      design: { ...meter(state.week, effort.workCUw, effort.hardwareStaff), grantProof: emptyChipGrantProof() }, prototypeRun: null, qualifiedYieldBps: null };
     facts.push(fact(state, command, payment, id, values.designFeeCents, `${p.name.trim()}: second-generation chip redesign`, 'operating'));
     message = `${p.name.trim()} Gen2 redesign funded. The original parent, specification and ${p.improvement} target are frozen. Complete its own work and new paid prototype before fabrication.`;
   } else if (p.kind === 'start_chip_prototype') {
     const design = compute.chipDesigns[p.designId], model = state.slices.models.versions[p.modelId];
     const report = prototypeReport(state, design, model.id, command.companyId)!, values = chipPrototypeValues(design);
+    const effort = chipStageEffort(state, command, values.workCUw, values.hardwareStaff);
     const payment = `chip-prototype-fee:${design.id}`;
-    design.prototypeRun = { ...meter(state.week, values.workCUw, values.hardwareStaff, values.mlStaff),
+    design.prototypeRun = { ...meter(state.week, effort.workCUw, effort.hardwareStaff, values.mlStaff),
       ...(design.successor ? { grantProof: emptyChipGrantProof(), modelFingerprint: model.identityFingerprint } : {}),
       modelId: model.id, reportId: report.id, modelArchitecture: model.architecture, modelFamily: model.family,
       modelMemoryMU: model.residentMU, feeCents: values.feeCents, paymentId: payment };
@@ -267,7 +277,8 @@ export function applyChipCommand(state: Readonly<GameState>, command: GameComman
     message = `${design.name} ${p.paused ? 'paused' : 'resumed'}.`;
   } else if (p.kind === 'order_chip_batch') {
     const design = compute.chipDesigns[p.designId], v = chipDesignValues(design);
-    const terms = chipProductionTerms(design, p.racks, content.infrastructure.rackCU, p.foundry);
+    const license = design.companyId === command.companyId ? undefined : activeChipLicense(state, design, command.companyId);
+    const terms = (license ? licensedChipProductionTerms : chipProductionTerms)(design, p.racks, content.infrastructure.rackCU, p.foundry);
     const id = `chip-batch-${command.id}`, payment = `chip-production:${id}`, rackCU = terms.usableCU / p.racks;
     const purchaseCents = terms.costCents, arrivalWeek = state.week + terms.leadWeeks, rackIds: string[] = [];
     for (let index = 0; index < p.racks; index++) {
@@ -282,6 +293,7 @@ export function applyChipCommand(state: Readonly<GameState>, command: GameComman
     }
     compute.chipBatches[id] = { id, companyId: command.companyId, designId: design.id, location: p.location, racks: p.racks, rackIds,
       attemptedCU: terms.attemptedCU, usableCU: terms.usableCU, yieldBps: terms.yieldBps, ...(p.foundry ? { foundry: p.foundry } : {}),
+      ...(license ? { licenseId: license.id } : {}),
       orderedWeek: state.week, arrivalWeek, deliveredWeek: null, status: 'fabricating', purchaseCents, paymentId: payment };
     facts.push(fact(state, command, payment, id, purchaseCents, `${design.name}: ${p.racks}-rack production batch`));
     message = `${design.name}: production paid for ${p.racks} racks. ${formatUnits(p.racks * rackCU)} useful CU arrive in week ${arrivalWeek}, then need installation and operations.`;
@@ -327,24 +339,24 @@ export function chipCommit(state: Readonly<GameState>, context: ModuleContext, c
       messages.push({ companyId: fabric.companyId, category: 'project', message: 'Fast fabric is active at its selected location. Compatible sparse jobs may now use connected hardware there; fabric upkeep and operations staff begin.' });
     }
   }
-    const modelFit = designStage ? undefined : modelExecutionHints(state.slices.models.versions[design.prototypeRun!.modelId]).modelFit;
   return messages;
 }
 
 export function chipRequests(state: Readonly<GameState>): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const design of records(state.slices.compute.chipDesigns)) {
-      ...(modelFit ? { modelFit } : {}),
     if (design.paused || !['designing', 'prototyping'].includes(design.status)) continue;
     const designStage = design.status === 'designing', active = designStage ? design.design : design.prototypeRun!;
     if (active.readyWeek !== null) continue;
     const work = active.requiredWorkCUw - active.completedWorkCUw;
+    const modelFit = designStage ? undefined : modelExecutionHints(state.slices.models.versions[design.prototypeRun!.modelId]).modelFit;
     requests.push({ id: designStage ? designWorkId(design.id) : prototypeWorkId(design.id), companyId: design.companyId,
       taskId: design.id, category: designStage ? 'research' : 'development', normalizedWorkCUw: work,
       memoryMU: !designStage && work ? design.prototypeRun!.modelMemoryMU : 0, priority: 45, poolId: 'auto',
       staffDemand: [{ role: 'hardware', staffWeeks: active.requiredHardwareStaff - active.completedHardwareStaff },
         ...(active.requiredMlStaff ? [{ role: 'ml' as const, staffWeeks: active.requiredMlStaff - active.completedMlStaff }] : [])],
       workloadKind: designStage ? 'general' : design.spec.target,
+      ...(modelFit ? { modelFit } : {}),
       ...(!designStage ? { modelArchitecture: design.prototypeRun!.modelArchitecture, modelFamily: design.prototypeRun!.modelFamily,
         requiresFastFabric: design.spec.architecture === 'sparse' } : {}) });
   }
@@ -526,9 +538,6 @@ export function getChipView(state: Readonly<GameState>, companyId = state.player
     const existingSuccessorId = successors.find(design => design.successor!.parentDesignId === parent.id)?.id ?? null;
     const reasons = [...(reason ? [reason] : []), ...(parent.status !== 'validated' ? ['Finish testing this original design’s prototype.'] : []),
       ...(existingSuccessorId ? ['This original design already has its one successor.'] : []),
-    canDesignFP8: researchKnownAt(state, companyId, CHIP_PRECISION_OPTIONS.fp8.requiredResearch!),
-    canDesignINT4: researchKnownAt(state, companyId, CHIP_PRECISION_OPTIONS.int4.requiredResearch!),
-    canDesignExperts16: researchKnownAt(state, companyId, CHIP_EXPERT_OPTIONS[16].requiredResearch!),
       ...(queuedSuccessors.some(command => command.payload.kind === 'start_chip_successor' && command.payload.parentDesignId === parent.id) ? ['A successor is already queued for this parent.'] : []),
       ...(!remaining ? ['All eight Gen 2 design slots are already used or queued.'] : [])];
     return { id: parent.id, name: parent.name, eligible: reasons.length === 0, reasons, existingSuccessorId, values: parent.values,
@@ -539,6 +548,9 @@ export function getChipView(state: Readonly<GameState>, companyId = state.player
     fabricProjects: records(state.slices.compute.fabricProjects).filter(project => project.companyId === companyId),
     servingHistoryWeeks: getServingHistoryWeeks(state, companyId), requiredServingWeeks: CHIP_RULES.servingHistoryWeeks,
     canDesign: completed(state, companyId, 'R16'), canInstallFabric: completed(state, companyId, 'R14'),
+    canDesignFP8: researchKnownAt(state, companyId, CHIP_PRECISION_OPTIONS.fp8.requiredResearch!),
+    canDesignINT4: researchKnownAt(state, companyId, CHIP_PRECISION_OPTIONS.int4.requiredResearch!),
+    canDesignExperts16: researchKnownAt(state, companyId, CHIP_EXPERT_OPTIONS[16].requiredResearch!),
     locations: [{ id: 'colocation', name: 'Colocation' }, ...Object.values(state.slices.compute.facilities).filter(site => site.companyId === companyId).map(site => ({ id: site.id, name: site.name }))],
     pools: getComputePools(state, companyId, content),
   };

@@ -2,27 +2,38 @@ import type { SetSlotAutomationCommand } from './slot-automation';
 export type { IncidentTypeId } from '../content/incidents';
 import type { IncidentTypeId } from '../content/incidents';
 
-export const SLOT_IDS = ['research-assistant', 'data-curator', 'support-agent', 'service-monitor'] as const;
+export const INDUSTRY_SLOT_IDS = ['chips.design-copilot', 'fabs.yield-controller', 'fabs.automation', 'energy.grid-dispatcher',
+  'hardware.maintenance-planner', 'sites.capacity-planner'] as const;
+export type IndustrySlotId = (typeof INDUSTRY_SLOT_IDS)[number];
+export const SLOT_IDS = ['research-assistant', 'data-curator', 'support-agent', 'service-monitor', ...INDUSTRY_SLOT_IDS] as const;
 export type SlotId = (typeof SLOT_IDS)[number];
-export const AUTOMATION_IDS = ['auto-queue-research', 'auto-prepare-data', 'auto-renew-business', 'auto-promote-canary', 'auto-investigate-incidents'] as const;
+export const INDUSTRY_AUTOMATION_IDS = ['fab-batch-scheduling', 'robot-program-renewal', 'energy-contract-renewal', 'energy-spot-switch',
+  'overhaul-scheduling', 'cloud-tender-acceptance', 'cloud-spot-pricing', 'compute-allocation'] as const;
+export type IndustryAutomationId = (typeof INDUSTRY_AUTOMATION_IDS)[number];
+export const AUTOMATION_IDS = ['auto-queue-research', 'auto-prepare-data', 'auto-renew-business', 'auto-promote-canary', 'auto-investigate-incidents',
+  ...INDUSTRY_AUTOMATION_IDS] as const;
 export type AutomationId = (typeof AUTOMATION_IDS)[number];
 export type SlotOversightBps = 2500 | 5000 | 7500 | 10000;
 
 export const FLEET_COMMANDS = ['assign_model_slot', 'clear_model_slot', 'set_slot_paused', 'configure_model_slot', 'respond_to_incident', 'set_slot_automation'] as const;
 export type FleetCommand =
-  | { kind: 'assign_model_slot'; slotId: SlotId; modelId: string; reportId: string; scaleCU: number; oversightBps: number }
-  | { kind: 'clear_model_slot'; slotId: SlotId }
-  | { kind: 'set_slot_paused'; slotId: SlotId; paused: boolean }
-  | { kind: 'configure_model_slot'; slotId: SlotId; scaleCU: number; oversightBps: number }
+  | { kind: 'assign_model_slot'; slotId: SlotId; scopeId?: string; modelId: string; reportId: string; scaleCU: number; oversightBps: number }
+  | { kind: 'clear_model_slot'; slotId: SlotId; scopeId?: string }
+  | { kind: 'set_slot_paused'; slotId: SlotId; scopeId?: string; paused: boolean }
+  | { kind: 'configure_model_slot'; slotId: SlotId; scopeId?: string; scaleCU: number; oversightBps: number }
   | { kind: 'respond_to_incident'; incidentId: string; response: 'investigate' | 'compensate' }
   | SetSlotAutomationCommand;
 
-/** One assignment per company and slot. The ID is `${companyId}:${slotId}`. */
+export function slotAssignmentId(companyId: string, slotId: SlotId, scopeId?: string | null): string {
+  return scopeId == null ? `${companyId}:${slotId}` : `${companyId}:${slotId}:${scopeId}`;
+}
+
+/** One assignment per company, slot and scope. Company slots keep their original IDs. */
 export interface SlotAssignment {
   id: string;
   companyId: string;
   slotId: SlotId;
-  siteId: null;
+  siteId: string | null;
   modelId: string;
   reportId: string;
   assignedWeek: number;
@@ -72,6 +83,7 @@ export interface SlotReceipt {
   logQualityBps: number;
   effects: SlotEffect[];
   bottleneck: string;
+  computePlacement?: { poolId: string; fitBps: number };
 }
 
 export type IncidentSource =
@@ -103,6 +115,7 @@ export interface AutomationLogEntry {
   week: number;
   outcome: 'queued' | 'waited' | 'blocked';
   commandId: string | null;
+  upfrontCostCents?: number;
   message: string;
 }
 
@@ -110,6 +123,7 @@ export interface SlotAssignmentArchive {
   assignmentId: string;
   companyId: string;
   slotId: SlotId;
+  scopeId?: string;
   modelId: string;
   fromWeek: number;
   toWeek: number;

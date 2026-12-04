@@ -33,6 +33,7 @@ import type { TrainingCurriculumChoice } from './wave17-curriculum';
 import type { FleetCommand, FleetSlice } from './fleet';
 import type { CompanyFinance, FinanceCommand } from './finance';
 import type { PackageOperationalLogsCommand } from './operational-logs';
+import type { IndustryCommand, IndustrySlice } from './industry';
 export * from './wave1';
 export * from './wave2-lab';
 export * from './wave2-market';
@@ -56,6 +57,8 @@ export type ReasonCode = 'INVALID_COMMAND' | 'INVALID_NAME' | 'INVALID_ALLOCATIO
 export interface Rejection { code: ReasonCode; message: string }
 export type CommandPayload =
   | FleetCommand
+  | IndustryCommand
+  | import('./sandbox-runs').SandboxCommand
   | FinanceCommand
   | PackageOperationalLogsCommand
   | import('./studio-experiments').StudioExperimentCommand
@@ -137,6 +140,7 @@ export interface DataPacket extends DataProvenanceFields { advancedCoverageBps?:
 export interface DomainSlices {
   company: CompanySlice;
   compute: ComputeSlice;
+  industry: IndustrySlice;
   fleet: FleetSlice;
   models: ModelSlice;
   data: DataSlice;
@@ -147,10 +151,10 @@ export interface DomainSlices {
   campaign: Wave4CampaignFields & { milestones: string[]; endingStreaks: { frontier: number; platform: number; specialist: number } };
 }
 export type SliceKey = keyof DomainSlices;
-export const SLICE_KEYS: readonly SliceKey[] = ['company', 'compute', 'fleet', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
+export const SLICE_KEYS: readonly SliceKey[] = ['company', 'compute', 'industry', 'fleet', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
 export interface StaffDemand { role: StaffRole; staffWeeks: ResourceUnits }
 export interface WorkRequest extends WorkloadCompatibility { id: string; companyId: string; taskId: string; category: WorkCategory; workClass?: 'operations'; normalizedWorkCUw: number; memoryMU: number; priority: number; staffPriority?: number; poolId: string; staffDemand?: readonly StaffDemand[]; supervision?: { role: StaffRole; workPerStaffWeek: ResourceUnits }; headroomBps?: number; sharedAdapterMemory?: SharedAdapterMemory }
-export interface ResourceGrant { requestId: string; physicalCUw: number; hardwareEffectiveCUw: number; memoryMU: number; poolId: string; sharedMemoryMU?: number }
+export interface ResourceGrant { requestId: string; physicalCUw: number; hardwareEffectiveCUw: number; memoryMU: number; poolId: string; sharedMemoryMU?: number; fitBps?: number }
 export interface StaffGrant { requestId: string; grants: readonly StaffDemand[] }
 export interface ResourceFrame { requests: WorkRequest[]; computeGrants: ResourceGrant[]; staffGrants: StaffGrant[] }
 export interface ScheduledItem { id: string; companyId: string; dueWeek: number; kind: 'equipment_delivery' | 'model_release'; targetId: string; quantityCU?: number; memoryMU?: number }

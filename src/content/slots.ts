@@ -18,8 +18,9 @@
  */
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CapabilityDomain, EvaluationSuiteId, StaffRole, SystemRolloutKind } from '../contracts/types';
-import type { AutomationId, SlotId } from '../contracts/fleet';
+import type { AutomationId, IndustryAutomationId, IndustrySlotId, SlotId } from '../contracts/fleet';
 import { CHARACTER_STATS } from './training-studio-character';
+import { INDUSTRY_SLOTS } from './industry/industry-slots';
 
 export { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
 export type { AutomationId, SlotId } from '../contracts/fleet';
@@ -123,7 +124,7 @@ export type SlotScope = 'company' | 'fab' | 'site' | 'region-commodity';
 export type SlotUnit = 'research-staff' | 'data-staff' | 'accounts' | 'exchanges' | 'effect';
 export interface SlotDefinition {
   id: SlotId;
-  system: 'research' | 'data' | 'products';
+  system: 'research' | 'data' | 'products' | 'chips' | 'fabs' | 'energy' | 'hardware' | 'sites';
   name: string;
   description: string;
   scope: SlotScope;
@@ -157,7 +158,44 @@ export interface SlotDefinition {
   automates: readonly AutomationId[];
 }
 
+const INDUSTRY_SLOT_DEFINITIONS = Object.fromEntries(INDUSTRY_SLOTS.map(row => {
+  const band = row.logs.domain;
+  const logDomain = band === 'reasoning' || band === 'longContext' ? 'documents' : band === 'multimodal' ? 'tools' : band;
+  const definition: SlotDefinition = {
+    id: row.id,
+    system: row.system,
+    name: row.name,
+    description: {
+      'chips.design-copilot': 'Assist engineers with new chip designs and prototype work.',
+      'fabs.yield-controller': 'Improve fabrication yield and schedule repeat batches.',
+      'fabs.automation': 'Run fabrication automation using the model’s exact factory qualification.',
+      'energy.grid-dispatcher': 'Reduce the training electricity bill and review energy contract offers.',
+      'hardware.maintenance-planner': 'Reduce equipment wear and schedule preventative overhauls.',
+      'sites.capacity-planner': 'Plan owned compute offers and balance serving capacity.',
+    }[row.id],
+    scope: row.scope,
+    operating: true,
+    weights: row.weights,
+    safetySensitivityBps: row.safetySensitivityBps,
+    requires: { research: [row.requiredResearch], installStep: null, evidence: row.requires.kind === 'none' ? []
+      : row.requires.kind === 'certification' ? [{ kind: 'certification', minimumLevel: row.requires.tier }] : [row.requires] },
+    baselineRole: row.baseline.role,
+    unit: 'effect',
+    parityUnitsPerCUw: row.baseline.pointsPerWeek || U / 4,
+    demandCapBps: 10_000,
+    scale: { minCU: U / 4, maxCU: 8 * U, stepCU: U / 4, defaultCU: U / 2 },
+    oversightRole: row.baseline.role,
+    priority: 55,
+    riskOutcome: 'fault',
+    faultsPerCUwAtFullRiskMicro: 60_000,
+    logs: { domain: logDomain, unitsPerCUw: row.logs.unitsPerWeek / U },
+    automates: row.automates.map(automation => automation.id),
+  };
+  return [definition.id, definition];
+})) as Record<IndustrySlotId, SlotDefinition>;
+
 export const SLOT_DEFINITIONS: Readonly<Record<SlotId, SlotDefinition>> = {
+  ...INDUSTRY_SLOT_DEFINITIONS,
   // Replaces ResearchAssistant / configure_research_assistant (src/contracts/wave4-research.ts:58,72).
   // Standalone APPLIED_ROLES "research" (L713, quality L743: .40 verified + .25 skill[2] + .20 factuality + .15 calibration).
   'research-assistant': {
@@ -266,7 +304,17 @@ export interface AutomationDefinition {
   params: readonly ('targetResearchId' | 'maxFeeCents')[];
 }
 /** Routine decisions a slotted model may take over (design doc §2.4, §6.4). (new) */
+const industryAutomations = {} as Record<IndustryAutomationId, AutomationDefinition>;
+for (const slot of INDUSTRY_SLOTS) for (const automation of slot.automates) {
+  industryAutomations[automation.id] = {
+    id: automation.id, slotId: slot.id, name: automation.label, action: automation.label,
+    minPlanningBps: automation.minPlanningBps,
+    allowedInCrisis: ['energy-contract-renewal', 'energy-spot-switch', 'cloud-tender-acceptance', 'cloud-spot-pricing'].includes(automation.id),
+    params: [],
+  };
+}
 export const AUTOMATIONS: Readonly<Record<AutomationId, AutomationDefinition>> = {
+  ...industryAutomations,
   'auto-queue-research': { id: 'auto-queue-research', slotId: 'research-assistant', name: 'Queue the next discovery', action: 'start_research for the cheapest available prerequisite of your target, when no discovery is running', minPlanningBps: 5_000, allowedInCrisis: false, params: ['targetResearchId', 'maxFeeCents'] },
   'auto-prepare-data': { id: 'auto-prepare-data', slotId: 'data-curator', name: 'Prepare new datasets', action: 'prepare_data for an owned raw dataset with no job running or queued', minPlanningBps: 4_000, allowedInCrisis: false, params: ['maxFeeCents'] },
   'auto-renew-business': { id: 'auto-renew-business', slotId: 'support-agent', name: 'Renew healthy business licenses', action: 'set_business_renewal renew=true for an active contract delivering >= 95% service', minPlanningBps: 4_500, allowedInCrisis: true, params: [] },

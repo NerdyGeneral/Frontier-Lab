@@ -2,6 +2,8 @@ import type { CommandPayload, CompanyRecord, GameContent, GameState } from '../c
 import { DIVIDEND_RULES } from '../content/finance';
 import { checkedAdd } from './math';
 import { getKnownWeeklyBaseCost } from './selectors';
+import { slotAssignmentId } from '../contracts/fleet';
+import { fixedEnergyRateBps } from '../modules/industry-energy';
 
 /** Weeks a company has to clear unpaid bills before it goes bankrupt. */
 export const CRISIS_WEEKS = 4;
@@ -43,9 +45,12 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
     case 'rename_company': case 'dismiss_staff': case 'set_staff_allocation': case 'assign_founder': case 'allocate_compute':
     case 'sell_rack_to_rival': case 'license_research_to_rival': case 'license_patent_to_rival': case 'stop_release_canary': case 'retire_product':
     case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan': case 'clear_model_slot': case 'raise_equity_round':
+    case 'accept_cloud_tender': case 'set_cloud_spot_offer': case 'license_chip_design':
       return true;
+    case 'set_overhaul_threshold': return payload.thresholdBps === null;
+    case 'sign_energy_contract': return fixedEnergyRateBps(state.slices.industry.energy.nextSpotBps, payload.termWeeks) < state.slices.industry.energy.nextSpotBps;
     case 'configure_model_slot': {
-      const slot = state.slices.fleet.assignments[`${companyId}:${payload.slotId}`];
+      const slot = state.slices.fleet.assignments[slotAssignmentId(companyId, payload.slotId, payload.scopeId)];
       return !!slot && payload.scaleCU <= slot.scaleCU;
     }
     case 'set_cloud_capacity': return payload.cu <= state.slices.compute.fleets[companyId].cloudCU;

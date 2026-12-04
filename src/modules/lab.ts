@@ -33,11 +33,12 @@ import { resolveStudioOverTraining } from './studio-experimental-design';
 import { commitExperimentLogs, experimentLogsPending } from './experiments';
 import { STUDIO_MODEL_EXPERIMENT_COMMANDS, advanceStudioModelExperiments, applyStudioModelExperiment, quoteStudioModelExperiment,
   resolveStudioModelExperiments, studioModelExperimentRequests, validateStudioModelExperiment } from './studio-model-experiments';
+import { SANDBOX_COMMANDS, advanceSandboxRuns, applySandboxCommand, quoteSandboxCommand, resolveSandboxRuns, sandboxRequests, validateSandboxCommand } from './sandbox-runs';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
 
-const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, ...STUDIO_MODEL_EXPERIMENT_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused'] as const;
+const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, ...STUDIO_MODEL_EXPERIMENT_COMMANDS, ...SANDBOX_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused'] as const;
 const workId = (id: string) => id + ':work';
 function own<T>(records: Record<string, T>, id: unknown): T | undefined { return typeof id === 'string' && Object.hasOwn(records, id) ? records[id] : undefined; }
 const rejection = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -75,6 +76,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
   if (!own(state.slices.company.companies, command.companyId)) return rejection('UNKNOWN_COMPANY', 'The company does not exist.');
   if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackCommand(state, command, content);
   if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return validateFeedbackReviewCommand(state, command, content);
+  if ((SANDBOX_COMMANDS as readonly string[]).includes(p.kind)) return validateSandboxCommand(state, command);
   if (p.kind !== 'set_job_paused' && operationsSuspended(state, command.companyId)) return rejection('ARREARS', 'This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.');
   if (p.kind === 'merge_models' || p.kind === 'edit_model') return validateStudioModelExperiment(state, command, content);
   if ((DATA_COMMANDS as readonly string[]).includes(p.kind)) return validateDataCommand(state, command);
@@ -116,7 +118,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
 }
 function overheadRemaining(run: TrainingRun): number { return (run.plan?.checkpointOverheadRequired ?? 0) - (run.checkpointOverheadCompleted ?? 0); }
 function labRequests(state: Readonly<GameState>, content: GameContent): WorkRequest[] {
-  const requests: WorkRequest[] = [...modelApplicationRequests(state), ...feedbackReviewRequests(state, content), ...syntheticRequests(state), ...studioModelExperimentRequests(state)];
+  const requests: WorkRequest[] = [...modelApplicationRequests(state), ...feedbackReviewRequests(state, content), ...syntheticRequests(state), ...studioModelExperimentRequests(state), ...sandboxRequests(state)];
   for (const job of Object.values(state.slices.data.preparationJobs)) {
     if (job.status !== 'running') continue;
     requests.push({ id: workId(job.id), companyId: job.companyId, taskId: job.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 30, poolId: 'auto', staffDemand: [{ role: 'data', staffWeeks: job.requiredStaff - job.completedStaff }] });
@@ -139,7 +141,8 @@ function labRequests(state: Readonly<GameState>, content: GameContent): WorkRequ
     const work = cap === null ? remaining : Math.min(remaining, cap);
     // A rushed custom run keeps the priority it was admitted with; serving (0) and deployments (10) still come first.
     requests.push({ id: workId(run.id), companyId: run.companyId, taskId: run.id, category: 'development', normalizedWorkCUw: work, memoryMU: work ? run.requiredMemory : 0, priority: run.plan?.modelDesign?.studio.run.requestPriority ?? 40, poolId: 'auto',
-      ...modelExecutionHints({ ...state.slices.models.versions[run.baseModelId], architecture: run.plan?.architecture ?? state.slices.models.versions[run.baseModelId].architecture, family: run.plan?.family ?? state.slices.models.versions[run.baseModelId].family }, 'training'), ...trainingSupervision(state, run, work, content) });
+      ...modelExecutionHints({ architecture: run.plan?.architecture ?? state.slices.models.versions[run.baseModelId].architecture,
+        family: run.plan?.family ?? state.slices.models.versions[run.baseModelId].family, modelDesign: run.plan?.modelDesign }, 'training'), ...trainingSupervision(state, run, work, content) });
   }
   for (const run of Object.values(state.slices.models.evaluationRuns)) {
     if (run.status !== 'running') continue;
@@ -169,6 +172,7 @@ function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResul
   const data = structuredClone(state.slices.data), models = structuredClone(state.slices.models);
   advanceModelApplications(models, state, ctx);
   advanceStudioModelExperiments(models, state, ctx);
+  advanceSandboxRuns(models, ctx);
   advanceFeedbackReviews(state, ctx, data);
   advanceSyntheticJobs(state, ctx, data);
   for (const job of Object.values(data.preparationJobs)) {
@@ -254,6 +258,7 @@ function resolveLab(state: Readonly<GameState>, ctx: ModuleContext, content: Gam
   messages.push(...resolveFleetData(data, state, ctx.week));
   messages.push(...resolveModelApplications(models, state, ctx));
   messages.push(...resolveStudioModelExperiments(models, state, ctx));
+  messages.push(...resolveSandboxRuns(models, ctx));
   messages.push(...resolveFeedback(state, ctx, data), ...resolveFeedbackReviews(state, ctx, data));
   messages.push(...resolveSyntheticJobs(ctx, data));
   for (const job of Object.values(data.preparationJobs)) {
@@ -341,6 +346,7 @@ export function createLabModule(content: GameContent): DomainModule {
       if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return quoteDevelopmentCommand(state, command, content);
       if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return quoteFeedbackCommand(state, command, content);
       if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return quoteFeedbackReviewCommand(state, command, content);
+      if ((SANDBOX_COMMANDS as readonly string[]).includes(p.kind)) return quoteSandboxCommand(state, command);
       if ((SYNTHETIC_COMMANDS as readonly string[]).includes(p.kind)) return quoteSyntheticCommand(state, command);
       if (p.kind === 'merge_models' || p.kind === 'edit_model') return quoteStudioModelExperiment(state, command);
       if (p.kind === 'create_model_variant') return quoteModelApplication(command);
@@ -362,6 +368,7 @@ export function createLabModule(content: GameContent): DomainModule {
       if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return applyDevelopmentCommand(state, command);
       if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return applyFeedbackCommand(state, command, content);
       if ((FEEDBACK_REVIEW_COMMANDS as readonly string[]).includes(p.kind)) return applyFeedbackReviewCommand(state, command, content);
+      if ((SANDBOX_COMMANDS as readonly string[]).includes(p.kind)) return applySandboxCommand(state, command);
       if (p.kind === 'create_model_variant') return applyModelApplication(state, command);
       if ((DATA_COMMANDS as readonly string[]).includes(p.kind)) return applyDataCommand(state, command, content);
       if ((SYNTHETIC_COMMANDS as readonly string[]).includes(p.kind)) return applySyntheticCommand(state, command, content);

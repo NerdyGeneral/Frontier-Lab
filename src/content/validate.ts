@@ -2,6 +2,8 @@ import { DESIGN_RESEARCH_IDS } from './model-designs';
 import { CUSTOMIZATION_RESEARCH_IDS } from './model-customization-research';
 import { AI_SYSTEM_RESEARCH_IDS } from './ai-systems';
 import { validateResearchEraContent } from './research-era-validation';
+import { INDUSTRY_SITE_LIMITS } from './industry/world-regions';
+import { validateIndustryContent } from './industry/validate';
 import { STUDIO_RESEARCH_IDS } from './training-studio-research';
 import { INCIDENT_TYPE_IDS, INCIDENT_TYPES } from './incidents';
 import { AUTOMATIONS, AUTOMATION_IDS, DIMENSION_RULES, OUTPUT_CURVE, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_IDS } from './slots';
@@ -275,8 +277,8 @@ export function validateContent(content: GameContent): string[] {
   const rackValid = boundedInfrastructureInteger(infrastructure.rackCU, 'infrastructure.rackCU', 8 * RESOURCE_SCALE);
   boundedInfrastructureInteger(infrastructure.deliveryWeeks, 'infrastructure.deliveryWeeks', 104);
   boundedInfrastructureInteger(infrastructure.installationStaffWeeks, 'infrastructure.installationStaffWeeks', 16 * RESOURCE_SCALE);
-  const rackLimitValid = boundedInfrastructureInteger(infrastructure.maxRacksPerCompany, 'infrastructure.maxRacksPerCompany', 64);
-  boundedInfrastructureInteger(infrastructure.maxFacilitiesPerCompany, 'infrastructure.maxFacilitiesPerCompany', 4);
+  const rackLimitValid = boundedInfrastructureInteger(infrastructure.maxRacksPerCompany, 'infrastructure.maxRacksPerCompany', INDUSTRY_SITE_LIMITS.maxRacksPerCompany);
+  boundedInfrastructureInteger(infrastructure.maxFacilitiesPerCompany, 'infrastructure.maxFacilitiesPerCompany', INDUSTRY_SITE_LIMITS.maxFacilitiesPerCompany);
   for (const key of ['colocationCentsPerRackWeek', 'ownedMaintenanceCentsPerCUWeek', 'siteFixedCentsPerWeek']) {
     boundedInfrastructureInteger(infrastructure[key], `infrastructure.${key}`, 100_000_000);
   }
@@ -396,6 +398,7 @@ export function validateContent(content: GameContent): string[] {
   };
   for (const researchId of researchIds) visit(researchId, []);
   errors.push(...validateResearchEraContent(researchMap, prerequisites));
+  errors.push(...validateIndustryContent(new Set(researchMap.keys()), infrastructure.rackCU));
 
   // Hiring on research ENTRY breaks the intentional R16/hardware dependency:
   // entering an eligible program exposes its role before that program finishes.

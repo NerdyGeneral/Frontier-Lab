@@ -4,7 +4,10 @@ import { usesPassiveWorkforce } from './workforce';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { Allocation, ComputePool, DomainModule, GameContent, GameState, LedgerFact, Rejection, ResourceGrant, WorkRequest } from '../contracts/types';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
-import { GENERAL_CLOUD_POOL, facilityWorkClass, getComputePools, getInfrastructureBaseCost, getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload } from './compute-pools';
+import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
+import { GENERAL_CLOUD_POOL, chipFitBps, chipFitDetails, facilityWorkClass, getComputePools, getInfrastructureBaseCost, getPoolWorkCapacityCU, getPoolWorkCostRate,
+  poolSupportsWorkload, poolSupportsWorkloadKind, workloadPoolMultiplierBps } from './compute-pools';
+import { modelExecutionHints } from './model-runtime';
 import {
   INFRASTRUCTURE_COMMANDS, advanceInfrastructure, applyInfrastructureCommand, infrastructureCommit, infrastructureRequests,
   quoteInfrastructureCommand, resolveInfrastructure, syncInfrastructureFleets, validateInfrastructureCommand,
@@ -16,6 +19,8 @@ import { RACK_RELOCATION_COMMANDS, validateRackRelocationCommand, quoteRackReloc
 import { applyHardwareSale, commitHardwareSales, quoteHardwareSale, validateHardwareSale } from './hardware-sales';
 import { applyRivalRackSale, quoteRivalRackSale, settleRivalRackSales, validateRivalRackSale } from './rival-deals';
 import { recordComputeCosts } from './compute-costs';
+import { mirrorFabDeliveries } from './industry-fab-deliveries';
+import { ownedWorkNonEnergyShareBps, ownedWorkNumerator, ownedWorkTariffNumerator } from './industry-energy';
 import { FACILITY_SPECIALIZATION_COMMANDS, validateFacilitySpecializationCommand, quoteFacilitySpecializationCommand, applyFacilitySpecializationCommand,
   facilitySpecializationCommit, facilitySpecializationRequests, advanceFacilitySpecializations, resolveFacilitySpecializations } from './facility-specialization';
 
@@ -29,7 +34,7 @@ const workCapacity = (budget: PoolBudget, request: WorkRequest) => facilityWorkC
 function activeProductMemory(state: Readonly<GameState>, companyId: string, content: GameContent) {
   const residentModels = new Set<string>();
   const adapterResidents = new Set<string>();
-  const requirements: { name: string; modelArchitecture: 'dense' | 'sparse'; memoryMU: number }[] = [];
+  const requirements: { name: string; primary: ReturnType<typeof modelExecutionHints>; secondary?: ReturnType<typeof modelExecutionHints>; memoryMU: number }[] = [];
   let primaryMemoryMU = 0;
   for (const offer of Object.values(state.slices.products.offers)) {
     if (offer.companyId !== companyId || offer.status !== 'active') continue;
@@ -49,7 +54,7 @@ function activeProductMemory(state: Readonly<GameState>, companyId: string, cont
     const route = state.slices.products.efficiencyInstalls?.[offer.id + ':routing'];
     const secondary = route?.status === 'active' && route.enabled && route.modelId === model.id && route.secondaryModelId
       ? state.slices.models.versions[route.secondaryModelId] : undefined;
-    requirements.push({ name: offer.name, modelArchitecture: model.architecture,
+    requirements.push({ name: offer.name, primary: modelExecutionHints(model), secondary: secondary ? modelExecutionHints(secondary) : undefined,
       memoryMU: checkedAdd(model.residentMU, secondary?.residentMU ?? 0) });
   }
   return { primaryMemoryMU, requirements };
@@ -67,7 +72,7 @@ function placementFor(request: WorkRequest, budget: PoolBudget, categoryCapacity
   const candidates: Placement[] = [];
   const attempt = (crossRack: boolean) => {
     if (!crossRack && pool.ownership === 'owned' && request.category !== 'serving' && request.memoryMU > pool.singleRackMemoryMU) return;
-    const multiplier = getPoolMultiplierBps(pool, request.category, crossRack, content, request.workloadKind);
+    const multiplier = workloadPoolMultiplierBps(pool, request, crossRack, content);
     const ceiling = !crossRack && pool.ownership === 'owned' && request.category !== 'serving'
       ? Math.min(physicalLimit, pool.singleRackCU) : physicalLimit;
     const physical = Math.min(ceiling, mulDiv(effectiveLimit, 10_000, multiplier, 'ceil'));
@@ -82,6 +87,7 @@ function placementFor(request: WorkRequest, budget: PoolBudget, categoryCapacity
 }
 
 export function createComputeModule(content: GameContent): DomainModule {
+  const grantedPoolsByCompany = new Map<string, ComputePool[]>();
   const memoryPerCU = content.hardware.find(hardware => hardware.id === 'general')!.memoryMUPerCU;
   const cloudMemory = (cu: number) => mulDiv(cu, memoryPerCU, RESOURCE_SCALE);
   const cloudCost = (cu: number) => mulDiv(cu, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE);
@@ -126,7 +132,8 @@ export function createComputeModule(content: GameContent): DomainModule {
         // Keep the original aggregate guard, then require each deployed model or
         // routed pair to fit an inference-compatible pool after the cloud change.
         for (const requirement of resident.requirements) {
-          const supported = pools.some(pool => poolSupportsWorkload(pool, { modelArchitecture: requirement.modelArchitecture, workloadKind: 'inference' })
+          const supported = pools.some(pool => poolSupportsWorkload(pool, requirement.primary)
+            && (!pool.chipPrecision || !requirement.secondary || poolSupportsWorkload(pool, requirement.secondary))
             && (pool.ownership === 'cloud' ? cloudMemory(payload.cu) : pool.memoryMU) >= requirement.memoryMU);
           if (!supported) return rejection('MISSING_MEMORY', `${requirement.name} needs ${formatUnits(requirement.memoryMU)} MU in a compatible inference pool. Keep sufficient cloud capacity or pause the product first.`);
         }
@@ -176,6 +183,7 @@ export function createComputeModule(content: GameContent): DomainModule {
           : `Cloud reservation changed to ${formatUnits(payload.cu)} CU / ${formatUnits(cloudMemory(payload.cu))} MU. Rent is ${formatMoney(cloudCost(payload.cu))} per week.` }] };
     },
     grantResources(state, context) {
+      grantedPoolsByCompany.clear();
       // Granting only rewrites the fleets. Forecasts call this many times a week (the
       // market searches for how many trials fit), so the cost reports and other large
       // records are shared rather than copied; the engine copies an update it adopts.
@@ -184,6 +192,7 @@ export function createComputeModule(content: GameContent): DomainModule {
       for (const fleet of Object.values(next.fleets)) {
         fleet.reservedCU = 0; fleet.occupiedMemoryMU = 0; fleet.lastReservedMemoryMU = 0; fleet.lastGrants = []; fleet.lastBottleneck = '';
         const available = getComputePools(state, fleet.companyId, content, context.resources.staffGrants);
+        grantedPoolsByCompany.set(fleet.companyId, available);
         if (operationsSuspended(state, fleet.companyId)) for (const pool of available) {
           pool.capacityCU = 0; pool.memoryMU = 0; pool.bottleneck = 'Unpaid bills; operations suspended.';
         }
@@ -199,7 +208,8 @@ export function createComputeModule(content: GameContent): DomainModule {
       for (const request of requests) {
         assertAdapterSharingRequest(state, request, content);
         const fleet = next.fleets[request.companyId], category = categories.get(request.companyId)!;
-        const compatible = pools.get(request.companyId)!.filter(budget => (request.poolId === 'auto' || request.poolId === budget.pool.id) && poolSupportsWorkload(budget.pool, request));
+        const requestedPools = pools.get(request.companyId)!.filter(budget => request.poolId === 'auto' || request.poolId === budget.pool.id);
+        const compatible = requestedPools.filter(budget => poolSupportsWorkload(budget.pool, request));
         let reason = '', supervisedLimit = request.normalizedWorkCUw;
         const headroomBps = request.headroomBps ?? 0;
         checkedInteger(headroomBps, 'Serving headroom');
@@ -213,7 +223,13 @@ export function createComputeModule(content: GameContent): DomainModule {
         choices.sort((a, b) => b.effective - a.effective || a.physical - b.physical
           || getPoolWorkCostRate(a.budget.pool, request) - getPoolWorkCostRate(b.budget.pool, request) || a.budget.pool.id.localeCompare(b.budget.pool.id));
         const selected = choices[0];
+        const fitFailure = compatible.length === 0 ? requestedPools.find(({ pool }) => pool.chipPrecision !== undefined
+          && poolSupportsWorkloadKind(pool, request) && chipFitBps(pool, request) < CHIP_FIT_RULES.minimumFitBps)?.pool : undefined;
         if (suspended) reason = 'Unpaid bills; operations suspended.';
+        else if (fitFailure) {
+          const { weakest } = chipFitDetails(fitFailure, request);
+          reason = `This model does not fit ${fitFailure.name}: ${weakest === 'experts' ? 'expert routing' : weakest}.`;
+        }
         else if (!compatible.length && request.id.startsWith('batch-serve:') && request.poolId !== 'auto') reason = 'The selected batch pool is no longer available or compatible. Choose another pool or restore automatic placement; the deadline continues.';
         else if (!compatible.length && (request.requiresFastFabric || request.modelArchitecture === 'sparse')) reason = 'This sparse workload needs compatible owned hardware with active fast fabric at its location.';
         else if (!compatible.length) reason = 'This workload needs a pool supporting its model architecture and inference or training target.';
@@ -250,6 +266,7 @@ export function createComputeModule(content: GameContent): DomainModule {
         if (reason && !fleet.lastBottleneck) fleet.lastBottleneck = reason;
         computeGrants.push({ requestId: request.id, physicalCUw, hardwareEffectiveCUw: effective, memoryMU,
           ...(request.sharedAdapterMemory ? { sharedMemoryMU: memoryMU - chargedMemory } : {}),
+          ...(selected?.budget.pool.chipPrecision !== undefined ? { fitBps: chipFitBps(selected.budget.pool, request) } : {}),
           poolId: selected?.budget.pool.id ?? (request.poolId === 'auto' ? GENERAL_CLOUD_POOL : request.poolId) });
       }
       return { updates: { compute: next }, computeGrants };
@@ -257,12 +274,13 @@ export function createComputeModule(content: GameContent): DomainModule {
     handlers: {
       commit(state, context) {
         const result = infrastructureCommit(state, context), compute = result.updates!.compute!;
+        const fabDeliveries = mirrorFabDeliveries(state, compute, context.week, content);
         const messages = [...chipCommit(state, context, compute), ...facilityRetrofitCommit(state, context, compute), ...rackRelocationCommit(state, context, compute),
           ...facilitySpecializationCommit(state, context, compute)];
         const hardwareSales = commitHardwareSales(compute, context.week);
         syncInfrastructureFleets(state, compute, content);
         return { ...result, updates: { compute }, facts: [...(result.facts ?? []), ...hardwareSales.facts],
-          messages: [...(result.messages ?? []), ...messages, ...hardwareSales.messages] };
+          messages: [...(result.messages ?? []), ...fabDeliveries, ...messages, ...hardwareSales.messages] };
       },
       reserve: state => ({ workRequests: [...infrastructureRequests(state, content), ...chipRequests(state), ...facilityRetrofitRequests(state, content), ...rackRelocationRequests(state), ...facilitySpecializationRequests(state)] }),
       execute(state, context) {
@@ -277,7 +295,10 @@ export function createComputeModule(content: GameContent): DomainModule {
         }
         const requests = new Map(context.resources.requests.map(request => [request.id, request]));
         const pools = new Map<string, ComputePool>();
-        for (const companyId of Object.keys(next.fleets)) for (const pool of getComputePools(state, companyId, content, context.resources.staffGrants)) pools.set(`${companyId}:${pool.id}`, pool);
+        for (const companyId of Object.keys(next.fleets)) {
+          const available = grantedPoolsByCompany.get(companyId) ?? getComputePools(state, companyId, content, context.resources.staffGrants);
+          for (const pool of available) pools.set(`${companyId}:${pool.id}`, pool);
+        }
         const variableNumerators = new Map<string, bigint>();
         for (const grant of context.resources.computeGrants) {
           const request = requests.get(grant.requestId);
@@ -286,7 +307,7 @@ export function createComputeModule(content: GameContent): DomainModule {
           if (request.workClass === 'operations') fleet.lastOperationsWork = checkedAdd(fleet.lastOperationsWork, grant.physicalCUw);
           const pool = pools.get(`${request.companyId}:${grant.poolId}`);
           if (pool?.ownership === 'owned' && grant.physicalCUw) variableNumerators.set(request.companyId,
-            (variableNumerators.get(request.companyId) ?? BigInt(0)) + BigInt(grant.physicalCUw) * BigInt(getPoolWorkCostRate(pool, request)));
+            (variableNumerators.get(request.companyId) ?? BigInt(0)) + ownedWorkNumerator(grant.physicalCUw, getPoolWorkCostRate(pool, request)));
         }
         const facts: LedgerFact[] = [];
         for (const fleet of Object.values(next.fleets)) {
@@ -298,10 +319,11 @@ export function createComputeModule(content: GameContent): DomainModule {
           };
           fact('cloud-rent', 'general-cloud-reservation', cloudCost(fleet.cloudCU), 'Reserved general GPU capacity (energy included)', 'rent');
           fact('owned-fixed', 'owned-infrastructure', getInfrastructureBaseCost(state, fleet.companyId, content), 'Installed rack and commissioned site upkeep', 'operating');
-          const numerator = (variableNumerators.get(fleet.companyId) ?? BigInt(0)) + BigInt(fleet.variableCostCarry);
+          const shareBps = ownedWorkNonEnergyShareBps(state, fleet.companyId, context.week);
+          const numerator = ownedWorkTariffNumerator(variableNumerators.get(fleet.companyId) ?? BigInt(0), shareBps) + BigInt(fleet.variableCostCarry);
           const cents = checkedInteger(Number(numerator / BigInt(RESOURCE_SCALE)), 'Owned work cost');
           fleet.variableCostCarry = Number(numerator % BigInt(RESOURCE_SCALE));
-          fact('owned-variable', 'owned-gpu-work', cents, 'Actual owned GPU work (physical CUw)', 'operating');
+          fact('owned-variable', 'owned-gpu-work', cents, shareBps === 10000 ? 'Actual owned GPU work (physical CUw)' : 'Actual owned GPU work (excluding electricity)', 'operating');
         }
         return { updates: { compute: next }, facts };
       },
@@ -314,7 +336,7 @@ export function createComputeModule(content: GameContent): DomainModule {
       settle: settleRivalRackSales,
       plan(state, context) {
         const serving = recordCustomerServing(state, context);
-        const metering = recordComputeCosts(state, context, serving.updates?.compute ?? state.slices.compute);
+        const metering = recordComputeCosts(state, context, serving.updates?.compute ?? state.slices.compute, grantedPoolsByCompany);
         return { ...serving, updates: { ...serving.updates, ...metering.updates }, messages: [...(serving.messages ?? []), ...(metering.messages ?? [])] };
       },
     },

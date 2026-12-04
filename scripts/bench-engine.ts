@@ -2,6 +2,7 @@
 // Optional argument: a save file path (defaults to the largest bundled late-game fixture).
 // Expansion comparison: npm run bench -- --expansion-1.1 /path/to/alpha.10.1
 // Research era comparison: npm run bench -- --expansion-1.2 /path/to/alpha.11
+// Industry comparison: npm run bench -- --expansion-1.3 /path/to/alpha.12
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -66,14 +67,17 @@ function benchmarkExpansion(baselineRoot: string): void {
   assert.ok(assignmentMedian <= 25, `Assignment preview ${assignmentMedian.toFixed(1)} ms exceeds 25 ms.`);
 }
 
-async function benchmarkResearchEraWeeks(baselineRoot: string): Promise<void> {
+async function benchmarkReleasedWeeks(baselineRoot: string, expansion: '1.2' | '1.3'): Promise<void> {
   const previous = resolve(baselineRoot);
   const current = fileURLToPath(new URL('..', import.meta.url));
-  const save = readFileSync(new URL('../tests/fixtures/expansion12-alpha11-fleet-queued.json', import.meta.url), 'utf8');
+  const fixture = expansion === '1.3' ? 'expansion13-alpha12-chip-foundry-queued.json' : 'expansion12-alpha11-fleet-queued.json';
+  const previousVersion = expansion === '1.3' ? '1.0.0-alpha.12' : '1.0.0-alpha.11';
+  const timeLimit = expansion === '1.3' ? 1.15 : 1.10;
+  const save = readFileSync(new URL(`../tests/fixtures/${fixture}`, import.meta.url), 'utf8');
   process.env.FRONTIER_ENGINE_STRICT = '0';
   const load = async (directory: string, version: string) => {
     const packageVersion = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')).version;
-    assert.equal(packageVersion, version, 'Use a checkout of the published alpha.11 release for the baseline.');
+    assert.equal(packageVersion, version, `Use a checkout of the published ${version} release.`);
     const path = (name: string) => pathToFileURL(resolve(directory, 'src', name)).href;
     const engine: typeof import('../src/core/engine') = await import(path('core/engine.ts'));
     const snapshot: typeof import('../src/core/snapshot') = await import(path('core/snapshot.ts'));
@@ -82,7 +86,7 @@ async function benchmarkResearchEraWeeks(baselineRoot: string): Promise<void> {
     assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
     return { engine, snapshot, state: loaded.state, samples: [] as number[] };
   };
-  const earlier = await load(previous, '1.0.0-alpha.11'), next = await load(current, CONTENT.version);
+  const earlier = await load(previous, previousVersion), next = await load(current, CONTENT.version);
   // Interleave both versions to share the same machine load and alternate which runs first.
   for (let week = 0; week < 67; week++) {
     for (const run of week % 2 === 0 ? [earlier, next] : [next, earlier]) {
@@ -99,7 +103,15 @@ async function benchmarkResearchEraWeeks(baselineRoot: string): Promise<void> {
   const earlierMs = meanCpu(earlier.samples), nextMs = meanCpu(next.samples), ratio = nextMs / earlierMs;
   console.log(`Same released save, 61 measured weeks: ${nextMs.toFixed(1)} ms mean CPU vs ${earlierMs.toFixed(1)} ms (${ratio.toFixed(3)}x).`);
   console.log(`Raw saves at the final week: ${bytes(next)} bytes vs ${bytes(earlier)} bytes.`);
-  assert.ok(ratio <= 1.10, 'Weekly advance exceeds the 1.10x CPU budget.');
+  assert.ok(ratio <= timeLimit, `Weekly advance exceeds the ${timeLimit.toFixed(2)}x CPU budget.`);
+  if (expansion === '1.3') {
+    const growth = Buffer.byteLength(JSON.stringify(next.state)) - Buffer.byteLength(JSON.stringify(earlier.state));
+    const industryBytes = Buffer.byteLength(JSON.stringify(next.state.slices.industry));
+    const peakRatio = Math.max(...next.samples) / Math.max(...earlier.samples);
+    console.log(`Industry state: ${industryBytes} bytes. Overall JSON growth: ${growth} bytes. Peak CPU ratio: ${peakRatio.toFixed(3)}x.`);
+    assert.ok(industryBytes <= 80_000 && growth <= 250_000, 'Industry exceeds the save-growth budget.');
+    assert.ok(peakRatio <= 2, 'Peak weekly advance exceeds the 2x CPU budget.');
+  }
 }
 
 if (process.argv[2] === '--expansion-1.1') {
@@ -107,7 +119,10 @@ if (process.argv[2] === '--expansion-1.1') {
   benchmarkExpansion(process.argv[3]);
 } else if (process.argv[2] === '--expansion-1.2') {
   assert.ok(process.argv[3], 'Supply a local checkout of alpha.11.');
-  await benchmarkResearchEraWeeks(process.argv[3]);
+  await benchmarkReleasedWeeks(process.argv[3], '1.2');
+} else if (process.argv[2] === '--expansion-1.3') {
+  assert.ok(process.argv[3], 'Supply a local checkout of alpha.12.');
+  await benchmarkReleasedWeeks(process.argv[3], '1.3');
 } else {
   benchmarkSnapshot(process.argv[2] ?? fileURLToPath(new URL('../tests/fixtures/systems-036-active-published.json', import.meta.url)));
 }

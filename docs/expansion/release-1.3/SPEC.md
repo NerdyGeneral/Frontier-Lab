@@ -1,7 +1,9 @@
 # Release 1.3 — Industry
 
-Status: build-ready specification. No code exists. Written against `docs/EXPANSION_DESIGN.md`
-(the design doc) and the Original at this repository as read on 2026-12-02.
+**Alpha.13 implementation.** Specialized hardware uses exact model fit. The neutral chip
+specifications and receipts from alpha.12 keep their original identities and conversion.
+The energy account stores its fractional-cent remainder as a decimal string to preserve exact
+arithmetic. The design below was written against `docs/EXPANSION_DESIGN.md` and the Original.
 
 Conventions used throughout:
 

@@ -2,6 +2,7 @@ import type { EraId, ReleaseId, ResearchLaneId, TechnologyDefinition } from '../
 import type { GameContent, ResearchDefinition } from '../contracts/types';
 import { PLANNED_ERA_TECHNOLOGIES } from './research-era-planned';
 import { IMPLEMENTED_ERA_TECHNOLOGIES } from './research-era-technologies';
+import { INDUSTRY_RESEARCH } from './industry/industry-research';
 
 export const RESEARCH_ERAS: Readonly<Record<EraId, { id: EraId; name: string; arrives: ReleaseId }>> = {
   1: { id: 1, name: 'Foundations', arrives: '1.2' },
@@ -16,6 +17,11 @@ export const RESEARCH_ERAS: Readonly<Record<EraId, { id: EraId; name: string; ar
 export const ERA_GATE_IDS = ['frontier2', 'frontier3', 'frontier4', 'frontier5', 'frontier6'] as const;
 export const ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [...IMPLEMENTED_ERA_TECHNOLOGIES, ...PLANNED_ERA_TECHNOLOGIES];
 export const ERA_TECHNOLOGY_ORDER = new Intl.Collator('en', { numeric: true }).compare;
+const INDUSTRY_RESEARCH_IDS = new Set(INDUSTRY_RESEARCH.map(definition => definition.id));
+
+export function isIndustryResearch(researchId: string): boolean {
+  return INDUSTRY_RESEARCH_IDS.has(researchId);
+}
 
 export const FOUNDATION_RESEARCH_LANES: Readonly<Record<ResearchLaneId, readonly string[]>> = {
   data: ['R2', 'R2A', 'R4', 'R4B', 'R4C', 'S1', 'S2', 'D1', 'D2', 'M8', 'M11', 'T1', 'T9', 'T7', 'T14'],
@@ -35,11 +41,13 @@ export function technologyOf(researchId: string, content?: GameContent): Technol
 }
 
 export function researchEraOf(definition: ResearchDefinition): EraId {
-  return isTechnologyDefinition(definition) ? definition.era : 1;
+  if (isTechnologyDefinition(definition)) return definition.era;
+  return isIndustryResearch(definition.id) ? 2 : 1;
 }
 
 export function researchLaneOf(definition: ResearchDefinition): ResearchLaneId {
   if (isTechnologyDefinition(definition)) return definition.lane;
+  if (isIndustryResearch(definition.id)) return 'operations';
   return (Object.keys(FOUNDATION_RESEARCH_LANES) as ResearchLaneId[])
     .find(lane => FOUNDATION_RESEARCH_LANES[lane].includes(definition.id)) ?? 'data';
 }

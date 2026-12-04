@@ -208,7 +208,7 @@ export function getFacilitySpecializationView(state: Readonly<GameState>, conten
         installedRacks: racks.filter(rack => rack.status === 'installed').length, parkedRacks: racks.filter(rack => rack.status === 'parked').length,
         powerDemand: envelope.powerDemand, powerLimit: envelope.powerLimit, coolingDemand: envelope.coolingDemand, coolingLimit: envelope.coolingLimit,
         fixedWeeklyCents: mulDiv(nominal, content.infrastructure.ownedMaintenanceCentsPerCUWeek, U)
-          + (site.status === 'active' ? getRegionalSiteTerms(content.infrastructure, site.region).fixedCentsPerWeek : 0) + extensions.weeklyCents + (fabric ? CHIP_RULES.fabricFixedCentsPerWeek : 0),
+          + (site.status === 'active' ? getRegionalSiteTerms(content.infrastructure, site.region, site.siteClass).fixedCentsPerWeek : 0) + extensions.weeklyCents + (fabric ? CHIP_RULES.fabricFixedCentsPerWeek : 0),
         requiredOperatingStaff: (site.status === 'active' ? getSiteOperatingStaff(nominal, content) : 0)
           + extensions.operatingStaff + (fabric ? CHIP_RULES.fabricOperatingStaff : 0),
         pools: sitePools.map(pool => poolView(pool, content)), choices: FACILITY_PROFILES.map(definition => {

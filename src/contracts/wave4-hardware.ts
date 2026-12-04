@@ -73,7 +73,11 @@ export interface ChipDesign {
 
 export interface ChipBatch {
   id: string; companyId: string; designId: string; location: string;
-  racks: 1 | 2 | 4; rackIds: string[]; foundry?: ChipFoundry;
+  racks: number; rackIds: string[]; foundry?: ChipFoundry;
+  fabBatchId?: string;
+  fabrication?: { fabId: string; unitCents: number; setupCents: number; referenceUnitCents: number; completedWeek: number; memoryMUPerCU: number };
+  /** Foundry authorization at purchase. The rack survives licence expiry or default. */
+  licenseId?: string;
   attemptedCU: number; usableCU: number; yieldBps: number;
   orderedWeek: number; arrivalWeek: number; deliveredWeek: number | null;
   status: 'fabricating' | 'delivered';
@@ -120,8 +124,6 @@ export interface WorkloadCompatibility {
   modelFamily?: import('./model-design').ModelFamily;
   workloadKind?: 'inference' | 'training' | 'general';
   requiresFastFabric?: boolean;
-}
-
   modelFit?: ModelFit;
   /** A routed pair shares one reservation and needs a pool that can run both exact models. */
   secondaryModelFit?: ModelFit;
@@ -131,6 +133,8 @@ export interface ModelFit {
   precision: 'full' | 'int8' | 'int4';
   context: 'standard' | 'extended' | 'ultra';
   experts: 0 | 4 | 8 | 16;
+}
+
 export interface ChipForecast {
   utilizationBps: number;
   usefulCU: number; weeklyEffectiveWorkCUw: number;

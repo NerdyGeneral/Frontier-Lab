@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { CONTENT } from '../src/content/catalog';
 import type { GameState } from '../src/contracts/types';
 import { advanceWeek, validateState } from '../src/core/engine';
+import { emptyIndustrySlice } from '../src/modules/industry-state';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
 
 const cases = [
@@ -32,6 +33,8 @@ for (const scenario of cases) test(`the alpha.11 ${scenario.feature} save keeps 
     buildVersion: CONTENT.buildVersion,
     slices: {
       ...original.slices,
+      models: { ...original.slices.models, sandboxRuns: {} },
+      industry: emptyIndustrySlice(original.seed, original.week),
       research: { ...original.slices.research, technologyTrials: {}, patents: {}, patentLicences: {} },
     },
   });

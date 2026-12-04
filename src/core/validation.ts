@@ -47,6 +47,10 @@ import { assertStudioCommercialAssignments } from './studio-commercial-validatio
 import { assertStudioNativeStores } from '../modules/studio-native-serving';
 import { assertFinanceState } from './finance-validation';
 import { assertFleetState } from './fleet-validation';
+import { assertIndustryState } from './industry-validation';
+import { assertIndustryFabs } from './industry-fabs-validation';
+import { assertSandboxRuns } from './sandbox-validation';
+import { assertChipLicenseState } from '../modules/industry-licensing';
 
 function fail(message: string): never { throw new Error(message); }
 function integer(v: unknown, label: string, nonnegative = true): void { if (typeof v !== 'number' || !Number.isSafeInteger(v) || (nonnegative && v < 0)) fail(label + ' must be a safe integer in range.'); }
@@ -89,6 +93,10 @@ const MAX_CRISIS_WEEKS = 52, MAX_LOAN_REPAYMENT_MULTIPLE = 3;
 export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, content: GameContent) => void])[] = [
   ['assertWave1State', (state, content) => assertWave1State(state, content)],
   ['assertFleetState', assertFleetState],
+  ['assertIndustryState', assertIndustryState],
+  ['assertIndustryFabs', assertIndustryFabs],
+  ['assertSandboxRuns', assertSandboxRuns],
+  ['assertChipLicenseState', assertChipLicenseState],
   ['assertFinanceState', assertFinanceState],
   ['assertWave2LabState', (state, content) => assertWave2LabState(state, content)],
   ['validateStudioExperiments', state => validateStudioExperiments(state)],

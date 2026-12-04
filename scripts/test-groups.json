@@ -1,6 +1,7 @@
 {
   "//": "Engine suites that take more than about 8 seconds each. Everything else is the fast group.",
   "slow": [
+    "long-campaign-industry",
     "ai-systems",
     "ai-systems-progression",
     "calibrated-routing",

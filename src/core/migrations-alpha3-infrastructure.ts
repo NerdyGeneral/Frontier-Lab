@@ -26,7 +26,7 @@ const ALPHA_2_STAGES = [
   { id: 'acceptance', costCents: 200_000, weeks: 2, staff: U / 2 },
 ] as const;
 /** FACILITY_REGIONS network terms in alpha.2. */
-const ALPHA_2_REGION_NETWORK: Readonly<Record<FacilityRegionId, { costBps: number; weeksSaved: number }>> = {
+const ALPHA_2_REGION_NETWORK: Readonly<Partial<Record<FacilityRegionId, { costBps: number; weeksSaved: number }>>> = {
   'solar-basin': { costBps: 10_000, weeksSaved: 0 },
   'coastal-exchange': { costBps: 5_000, weeksSaved: 1 },
 };

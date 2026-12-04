@@ -1,4 +1,5 @@
 import { AUTOMATIONS } from '../content/slots';
+import { slotAssignmentId } from '../contracts/fleet';
 import type { SetSlotAutomationCommand } from '../contracts/slot-automation';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
 import { hasResearch } from './research';
@@ -11,13 +12,13 @@ function automationPayload(command: GameCommand): SetSlotAutomationCommand {
 
 export function validateSlotAutomationCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const payload = automationPayload(command);
-  const assignmentId = command.companyId + ':' + payload.slotId;
+  const assignmentId = slotAssignmentId(command.companyId, payload.slotId, payload.scopeId);
   const assignment = state.slices.fleet.assignments[assignmentId];
   const definition = AUTOMATIONS[payload.automationId];
   if (!assignment || definition?.slotId !== assignment.slotId)
     return { code: 'NOT_READY', message: 'Assign a model to a slot that handles this decision.' };
   if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId
-    && 'slotId' in other.payload && other.payload.slotId === payload.slotId))
+    && 'slotId' in other.payload && other.payload.slotId === payload.slotId && other.payload.scopeId === payload.scopeId))
     return { code: 'ALREADY_ACTIVE', message: 'This slot already has a queued change.' };
   const prior = assignment.automation[payload.automationId];
   if (!payload.enabled)
@@ -48,7 +49,7 @@ export function quoteSlotAutomationCommand(_state: Readonly<GameState>, command:
 export function applySlotAutomationCommand(state: Readonly<GameState>, command: GameCommand): DomainResult {
   const payload = automationPayload(command);
   const fleet = structuredClone(state.slices.fleet);
-  const settings = fleet.assignments[command.companyId + ':' + payload.slotId].automation;
+  const settings = fleet.assignments[slotAssignmentId(command.companyId, payload.slotId, payload.scopeId)].automation;
   if (payload.enabled) settings[payload.automationId] = {
     sinceWeek: state.week,
     ...(payload.targetResearchId !== undefined ? { targetResearchId: payload.targetResearchId } : {}),

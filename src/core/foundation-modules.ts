@@ -8,8 +8,10 @@ import { createProductsModule } from '../modules/products';
 import { createAgentsModule } from '../modules/agents';
 import { createMarketsModule } from '../modules/markets';
 import { createCampaignModule } from '../modules/campaign';
+import { createIndustryModule } from '../modules/industry';
 
 /** One writer per durable slice; the coordinator owns ordering and settlement. */
 export function createDefaultModules(content: GameContent): readonly DomainModule[] {
-  return [createCompanyModule(content), createComputeModule(content), createFleetModule(), createLabModule(content), createResearchModule(content), createProductsModule(content), createAgentsModule(content), createMarketsModule(content), createCampaignModule()];
+  return [createCompanyModule(content), createComputeModule(content), createFleetModule(), createIndustryModule(), createLabModule(content),
+    createResearchModule(content), createProductsModule(content), createAgentsModule(content), createMarketsModule(content), createCampaignModule()];
 }

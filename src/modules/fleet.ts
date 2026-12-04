@@ -1,6 +1,6 @@
 import { AUTOMATIONS, REVIEW_RULES, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
 import { INCIDENT_RESPONSES, INCIDENT_RULES, INCIDENT_TYPES } from '../content/incidents';
-import { FLEET_COMMANDS } from '../contracts/fleet';
+import { FLEET_COMMANDS, slotAssignmentId } from '../contracts/fleet';
 import type { FleetCommand, FleetSlice, IncidentRecord, SlotAssignment, SlotEffect, SlotId, SlotOversightBps } from '../contracts/fleet';
 import type { CommandQuote, DomainModule, DomainResult, GameCommand, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { isBankrupt } from '../core/cash-crisis';
@@ -15,15 +15,16 @@ import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
 import { drawPublicIncidents } from './incidents';
 import { applyIncidentResponse, quoteIncidentResponse, validateIncidentResponse } from './incident-response';
 import { applySlotAutomationCommand, quoteSlotAutomationCommand, validateSlotAutomationCommand } from './slot-automation-command';
+import { validSlotScope } from './industry-slots';
 
 export function emptyFleetSlice(): FleetSlice {
   return { assignments: {}, receipts: {}, incidents: {}, automationLog: [], archive: [] };
 }
 
-export const slotAssignmentId = (companyId: string, slotId: SlotId): string => `${companyId}:${slotId}`;
+export { slotAssignmentId } from '../contracts/fleet';
 const slotRequestId = (assignmentId: string): string => `slot:${assignmentId}`;
-const existingAssignment = (state: Readonly<GameState>, companyId: string, slotId: SlotId) =>
-  state.slices.fleet.assignments[slotAssignmentId(companyId, slotId)];
+const existingAssignment = (state: Readonly<GameState>, companyId: string, slotId: SlotId, scopeId?: string) =>
+  state.slices.fleet.assignments[slotAssignmentId(companyId, slotId, scopeId)];
 const rejected = (code: Rejection['code'], message: string): Rejection => ({ code, message });
 
 function isFleetPayload(payload: GameCommand['payload']): payload is FleetCommand {
@@ -37,9 +38,11 @@ function validateFleetCommand(state: Readonly<GameState>, command: GameCommand, 
   if (payload.kind === 'respond_to_incident') return validateIncidentResponse(state, command);
   if (payload.kind === 'set_slot_automation') return validateSlotAutomationCommand(state, command, content);
   if (!Object.hasOwn(SLOT_DEFINITIONS, payload.slotId)) return rejected('INVALID_COMMAND', 'Choose an available model slot.');
-  const slot = SLOT_DEFINITIONS[payload.slotId], assignment = existingAssignment(state, companyId, slot.id);
+  if (!validSlotScope(state, companyId, payload.slotId, payload.scopeId))
+    return rejected('NOT_READY', 'Choose a model slot on an owned fabrication line, or a company-level slot.');
+  const slot = SLOT_DEFINITIONS[payload.slotId], assignment = existingAssignment(state, companyId, slot.id, payload.scopeId);
   if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === companyId
-    && ((isFleetPayload(other.payload) && 'slotId' in other.payload && other.payload.slotId === slot.id)
+    && ((isFleetPayload(other.payload) && 'slotId' in other.payload && other.payload.slotId === slot.id && other.payload.scopeId === payload.scopeId)
       || (slot.id === 'research-assistant' && other.payload.kind === 'configure_research_assistant')))) {
     return rejected('ALREADY_ACTIVE', 'This slot already has a queued change.');
   }
@@ -78,7 +81,7 @@ function percent(bps: number): string {
 
 function forecastSummary(slotId: SlotId, forecast: SlotForecast): string {
   const slot = SLOT_DEFINITIONS[slotId], staff = slot.unit === 'research-staff' || slot.unit === 'data-staff';
-  const output = staff
+  const output = slot.unit === 'effect' ? `${percent(forecast.outputBps)} of the operating baseline` : staff
     ? `${formatWorkPoints(forecast.outputUnits)} of ${formatWorkPoints(forecast.demandUnits)} ${WORK_POINT_LABELS[slot.baselineRole]} points`
     : `${forecast.outputUnits.toLocaleString('en-US')} of ${forecast.demandUnits.toLocaleString('en-US')} ${slot.unit}`;
   const risk = (forecast.riskMicro * 52 / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -94,7 +97,7 @@ function quoteFleetCommand(state: Readonly<GameState>, command: GameCommand): Co
   if (!isFleetPayload(payload)) throw new Error('Expected a model slot command.');
   if (payload.kind === 'respond_to_incident') return quoteIncidentResponse(state, command);
   if (payload.kind === 'set_slot_automation') return quoteSlotAutomationCommand(state, command);
-  const slot = SLOT_DEFINITIONS[payload.slotId], assignment = existingAssignment(state, companyId, slot.id);
+  const slot = SLOT_DEFINITIONS[payload.slotId], assignment = existingAssignment(state, companyId, slot.id, payload.scopeId);
   const forecast = (modelId: string, reportId: string, scaleCU: number, oversightBps: number) =>
     slotForecast(state, companyId, slot.id, modelId, reportId, scaleCU, oversightBps)!;
   let summary: string;
@@ -127,6 +130,7 @@ function quoteFleetCommand(state: Readonly<GameState>, command: GameCommand): Co
 function archiveAssignment(fleet: FleetSlice, assignment: SlotAssignment, week: number): void {
   fleet.archive.push({
     assignmentId: assignment.id, companyId: assignment.companyId, slotId: assignment.slotId,
+    ...(assignment.siteId ? { scopeId: assignment.siteId } : {}),
     modelId: assignment.modelId, fromWeek: assignment.assignedWeek, toWeek: week,
     outputUnits: assignment.totals.outputUnits, faults: assignment.totals.faults, incidents: assignment.totals.incidents,
   });
@@ -154,7 +158,7 @@ function applyFleetCommand(state: Readonly<GameState>, command: GameCommand): Do
   if (!isFleetPayload(payload)) return {};
   if (payload.kind === 'respond_to_incident') return applyIncidentResponse(state, command);
   if (payload.kind === 'set_slot_automation') return applySlotAutomationCommand(state, command);
-  const fleet = structuredClone(state.slices.fleet), key = slotAssignmentId(companyId, payload.slotId);
+  const fleet = structuredClone(state.slices.fleet), key = slotAssignmentId(companyId, payload.slotId, payload.scopeId);
   const assignment = fleet.assignments[key], slot = SLOT_DEFINITIONS[payload.slotId];
   const week = state.week;
   let message: string | undefined;
@@ -162,7 +166,7 @@ function applyFleetCommand(state: Readonly<GameState>, command: GameCommand): Do
     case 'assign_model_slot':
       if (assignment) archiveAssignment(fleet, assignment, week);
       fleet.assignments[key] = {
-        id: key, companyId, slotId: slot.id, siteId: null, modelId: payload.modelId, reportId: payload.reportId,
+        id: key, companyId, slotId: slot.id, siteId: payload.scopeId ?? null, modelId: payload.modelId, reportId: payload.reportId,
         assignedWeek: week, commandId, status: 'active', scaleCU: payload.scaleCU, oversightBps: payload.oversightBps as SlotOversightBps,
         automation: assignment?.automation ?? {}, logCarry: 0, firstOutputWeek: null,
         totals: { outputUnits: 0, executedCUw: 0, faults: 0, incidents: 0, logUnits: 0 },
@@ -311,6 +315,7 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
       safetyBps: forecast.safetyBps, planningBps: forecast.planningBps, demandUnits, requestedCUw, executedCUw,
       physicalCUw: grant?.physicalCUw ?? 0, memoryMU: grant?.memoryMU ?? 0, oversightStaff, outputUnits,
       riskMicro, fault, logUnits, logQualityBps, effects, bottleneck,
+      ...(grant?.fitBps !== undefined ? { computePlacement: { poolId: grant.poolId, fitBps: grant.fitBps } } : {}),
     };
     assignment.logCarry = logCarry;
     if (outputUnits > 0) assignment.firstOutputWeek ??= ctx.week;

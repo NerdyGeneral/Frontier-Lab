@@ -14,6 +14,10 @@ Expansion 1.2 opens Industrial AI and General Intelligence in Discoveries. Earn 
 on exact model versions, prove experimental technologies in paid trials, and file or license patents.
 The Industrial intelligence milestone also needs a single site with 64 owned CU behind fast fabric.
 
+Expansion 1.3 adds Industry. Design native FP8 or INT4 silicon, compare exact model fit, and
+fabricate racks at owned sites. Track energy and maintenance, qualify models for factory
+automation, and earn revenue from chip licences and spare compute.
+
 ## Run it
 
 You need Node.js 22.13 or later.

@@ -10,11 +10,11 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 
 const EMPTY_FLEET = { assignments: {}, receipts: {}, incidents: {}, automationLog: [], archive: [] };
 
-test('Fleet has one owner between Compute and Lab and contributes no work without assignments', () => {
+test('Fleet has one owner after Compute and before Industry and Lab, with no work without assignments', () => {
   const modules = createDefaultModules(CONTENT);
   const owners = modules.flatMap(module => module.owns);
   assert.deepEqual([...owners].sort(), [...SLICE_KEYS].sort());
-  assert.deepEqual(modules.slice(1, 5).map(module => module.id), ['compute', 'fleet', 'lab', 'research']);
+  assert.deepEqual(modules.slice(1, 6).map(module => module.id), ['compute', 'fleet', 'industry', 'lab', 'research']);
   const first = createInitialState(), second = createInitialState();
   assert.deepEqual(first.slices.fleet, EMPTY_FLEET);
   assert.notEqual(first.slices.fleet.assignments, second.slices.fleet.assignments);

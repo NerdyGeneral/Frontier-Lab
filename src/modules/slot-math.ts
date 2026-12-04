@@ -20,6 +20,8 @@ import { getAvailableRoleCapacity, getWeeklyStaffSupply } from './workforce';
 import { incidentOversightRiskBps, supportIncidentRates } from './incidents';
 import { independentTrialAssistant } from './technology-trials';
 import { researchAssistantUpgrade, researchTierBottleneck } from './research-gates';
+import { isIndustrySlot } from './industry-slots';
+import { isPaidChallengeReport } from './model-challenges';
 
 const BPS = 10_000;
 const MICRO = 1_000_000;
@@ -66,9 +68,17 @@ export function slotEligibility(state: Readonly<GameState>, companyId: string, s
   if (state.slices.models.versions[modelId]?.companyId !== companyId) return 'Choose a model your company owns.';
   const model = slotModel(state, companyId, modelId, reportId);
   if (!model) return 'Choose a held-out capability report for this exact model version.';
+  if (isIndustrySlot(slotId) && !isPaidChallengeReport(state, state.slices.models.reports[reportId], state.week))
+    return 'Choose a completed paid capability report for this exact model version.';
   const reports = modelReports(state, model);
   for (const gate of slot.requires.evidence) {
-    if (gate.kind === 'sandbox') return 'This slot requires a qualified sandbox run for this model.';
+    if (gate.kind === 'sandbox') {
+      const qualified = Object.values(state.slices.models.sandboxRuns ?? {}).some(run => run.modelId === modelId && run.companyId === companyId
+        && run.environmentId === gate.environmentId && run.status === 'complete' && run.completedWeek !== null
+        && run.completedWeek <= state.week && run.result?.qualified);
+      if (!qualified) return 'This slot requires a qualified factory sandbox run for this exact model.';
+      continue;
+    }
     if (gate.kind === 'certification') return 'This slot requires model certification.';
     if (!reports.some(report => report.suiteId === gate.suiteId)) {
       const name = EVALUATION_SUITES.find(suite => suite.id === gate.suiteId)?.name ?? gate.suiteId;
@@ -196,6 +206,7 @@ export function slotDemand(state: Readonly<GameState>, companyId: string, slotId
   const week = options.week ?? state.week + 1;
   const slot = SLOT_DEFINITIONS[slotId];
   if (!state.slices.company.companies[companyId]) return 0;
+  if (isIndustrySlot(slotId)) return slot.parityUnitsPerCUw;
   if (slotId === 'research-assistant' || slotId === 'data-curator') {
     const modelId = options.modelId ?? state.slices.fleet.assignments[`${companyId}:research-assistant`]?.modelId;
     const jobs = slotId === 'research-assistant'

@@ -1,0 +1,88 @@
+import type { IndustryCommand } from '../contracts/industry';
+import type { SandboxCommand } from '../contracts/sandbox-runs';
+
+export const INDUSTRY_COMMAND_KINDS: readonly IndustryCommand['kind'][] = [
+  'build_fab', 'set_fab_paused', 'order_fab_batch', 'cancel_fab_batch', 'sign_energy_contract',
+  'start_overhaul', 'set_overhaul_threshold', 'accept_cloud_tender', 'set_cloud_spot_offer',
+  'start_robot_program', 'cancel_robot_program', 'license_chip_design',
+];
+
+export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCommand): void {
+  const id = (value: unknown) => {
+    if (typeof value !== 'string' || !value.trim() || value.length > 160
+      || ['__proto__', 'constructor', 'prototype'].includes(value)) throw new Error('Industry order identifier is invalid.');
+  };
+  const integer = (value: unknown, minimum: number, maximum: number) => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > maximum) {
+      throw new Error('Industry order quantity is outside the supported range.');
+    }
+  };
+  const exact = (...keys: string[]) => {
+    if (Object.keys(payload).sort().join(',') !== ['kind', ...keys].sort().join(',')) {
+      throw new Error('Industry order has missing or unknown choices.');
+    }
+  };
+  const paused = (value: unknown) => {
+    if (typeof value !== 'boolean') throw new Error('Choose whether to pause the project.');
+  };
+  switch (payload.kind) {
+    case 'start_sandbox_run':
+      exact('modelId', 'environmentId', 'reviewLevel');
+      id(payload.modelId); id(payload.environmentId);
+      if (![1, 2, 4].includes(payload.reviewLevel)) throw new Error('Choose a supported sandbox review level.');
+      break;
+    case 'set_sandbox_run_paused':
+      exact('runId', 'paused'); id(payload.runId); paused(payload.paused);
+      break;
+    case 'export_sandbox_dataset':
+      exact('runId'); id(payload.runId);
+      break;
+    case 'build_fab':
+      exact('type', 'siteId', 'name'); id(payload.siteId);
+      if (!['pilot', 'advanced'].includes(payload.type) || typeof payload.name !== 'string'
+        || !payload.name.trim() || payload.name.length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) throw new Error('Choose a fab type and enter a fabrication line name of 1–48 characters.');
+      break;
+    case 'set_fab_paused':
+      exact('fabId', 'paused'); id(payload.fabId); paused(payload.paused);
+      break;
+    case 'order_fab_batch':
+      exact('fabId', 'designId', 'racks', 'location'); id(payload.fabId); id(payload.designId); id(payload.location);
+      integer(payload.racks, 1, 16);
+      break;
+    case 'cancel_fab_batch':
+      exact('batchId'); id(payload.batchId);
+      break;
+    case 'sign_energy_contract':
+      exact('termWeeks');
+      if (![13, 26, 52].includes(payload.termWeeks)) throw new Error('Choose a supported energy contract term.');
+      break;
+    case 'start_overhaul':
+      exact('assetKey'); id(payload.assetKey);
+      if (!/^(rack|fab):.+/.test(payload.assetKey)) throw new Error('Choose a rack or fabrication line to overhaul.');
+      break;
+    case 'set_overhaul_threshold':
+      exact('thresholdBps');
+      if (payload.thresholdBps !== null) integer(payload.thresholdBps, 2000, 9000);
+      break;
+    case 'accept_cloud_tender':
+      exact('tenderId', 'poolId'); id(payload.tenderId); id(payload.poolId);
+      break;
+    case 'set_cloud_spot_offer':
+      exact('priceCents', 'maxCU', 'poolId', ...('usePlanner' in payload ? ['usePlanner'] : []));
+      if ('usePlanner' in payload && (payload.usePlanner !== true || payload.maxCU === 0)) throw new Error('Choose capacity for the pricing planner.');
+      id(payload.poolId); integer(payload.priceCents, 4000, 40000);
+      integer(payload.maxCU, 0, 256_000_000_000);
+      if (payload.maxCU % 250_000_000 !== 0) throw new Error('Choose compute in quarter-CU increments.');
+      break;
+    case 'start_robot_program':
+      exact('fabId', 'sandboxRunId', 'termWeeks'); id(payload.fabId); id(payload.sandboxRunId);
+      if (![4, 8, 12, 26].includes(payload.termWeeks)) throw new Error('Choose a supported automation term.');
+      break;
+    case 'cancel_robot_program':
+      exact('programId'); id(payload.programId);
+      break;
+    case 'license_chip_design':
+      exact('designId', 'rivalId'); id(payload.designId); id(payload.rivalId);
+      break;
+  }
+}

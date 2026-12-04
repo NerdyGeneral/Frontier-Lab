@@ -16,7 +16,7 @@ function note(value: unknown): void { check(typeof value === 'string' && value.l
 
 /** Hard limits on what any content version may allow (content validation caps the live
  * tables at these), so lowering a table value never invalidates a save. */
-const MAX_RACKS_PER_COMPANY = 64, MAX_SITES_PER_COMPANY = 4, MAX_CONSTRUCTION_STAGES = 16;
+const MAX_RACKS_PER_COMPANY = 160, MAX_SITES_PER_COMPANY = 10, MAX_CONSTRUCTION_STAGES = 16;
 /** Cloud memory per reserved CU in this version. The fleet bound uses the larger of this and
  * today's table, so a later cut does not invalidate the memory a save already recorded. */
 const CLOUD_MEMORY_PER_CU_FLOOR = 2 * RESOURCE_SCALE;
@@ -40,14 +40,16 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
   for (const [id, site] of Object.entries(compute.facilities)) {
     record(site, 'Facility'); identifier(id, 'Facility ID'); check(site.id === id && companyIds.has(site.companyId), 'Facility identity or ownership is invalid.');
     check(typeof site.name === 'string' && site.name.trim().length > 0 && site.name.length <= 48, 'Facility name is invalid.');
-    if (site.region !== undefined) {
-      check(isFacilityRegion(site.region), 'Facility region is invalid.');
+    check(site.region === undefined || isFacilityRegion(site.region), 'Facility region is invalid.');
+    check(site.siteClass === undefined || site.siteClass === 'campus', 'Facility class is invalid.');
+    if (site.region !== undefined || site.siteClass === 'campus') {
       check(Object.values(compute.facilities).some(previous => previous.id !== id && previous.companyId === site.companyId
         && previous.status === 'active' && previous.readyWeek !== null && previous.readyWeek <= site.startedWeek), 'Regional expansion requires an earlier commissioned site.');
     }
     check(['building', 'commissioning', 'active'].includes(site.status) && typeof site.paused === 'boolean', 'Facility status is invalid.');
     past(site.startedWeek, 'Facility start'); checkedInteger(site.stageIndex, 'Facility stage'); note(site.lastBottleneck);
-    checkedInteger(site.slotsCU, 'Facility rack space'); check(site.slotsCU > 0, 'Facility rack space is invalid.');
+    checkedInteger(site.slotsCU, 'Facility rack space');
+    check(site.slotsCU > 0 && site.slotsCU <= 256 * RESOURCE_SCALE, 'Facility rack space is invalid.');
     check(Array.isArray(site.stages) && site.stages.length > 0 && site.stages.length <= MAX_CONSTRUCTION_STAGES && site.stageIndex <= site.stages.length, 'Facility stage sequence is invalid.');
     for (let index = 0; index < site.stages.length; index++) {
       const stage = site.stages[index]; record(stage, 'Facility stage');
@@ -111,10 +113,11 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
     past(rack.orderedWeek, 'Rack order'); checkedInteger(rack.arrivalWeek, 'Rack arrival'); checkedInteger(rack.completedInstallStaff, 'Installation work');
     checkedInteger(rack.purchaseCents, 'Rack purchase'); note(rack.lastBottleneck);
     if (custom) {
-      // Silicon validation independently recomputes the batch's foundry quote.
+      // Silicon validation independently checks the production terms, including fab setup.
       const batch = compute.chipBatches[rack.chipBatchId!];
       check(batch?.orderedWeek === rack.orderedWeek && batch.arrivalWeek === rack.arrivalWeek
-        && rack.purchaseCents === batch.purchaseCents / batch.racks, 'Custom rack delivery or purchase differs from its production batch.');
+        && rack.purchaseCents === (batch.fabrication?.unitCents ?? batch.purchaseCents / batch.racks),
+      'Custom rack delivery or purchase differs from its production batch.');
     } else {
       check(rack.arrivalWeek > rack.orderedWeek, 'Rack delivery does not follow its order.');
       check(rack.purchaseCents > 0, 'Rack purchase price is invalid.');

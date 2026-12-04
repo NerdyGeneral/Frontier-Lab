@@ -1,4 +1,4 @@
-import { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
+import { AUTOMATION_IDS, SLOT_IDS, slotAssignmentId } from '../contracts/fleet';
 import type { IncidentRecord, SlotAssignment } from '../contracts/fleet';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameState } from '../contracts/types';
@@ -8,6 +8,7 @@ import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { isMigratedResearchAssistantAssignment } from '../modules/legacy-research-assistant';
 import { assertSlotAutomationLog } from '../modules/slot-automation';
 import { independentTrialAssistant } from '../modules/technology-trials';
+import { validSlotScope } from '../modules/industry-slots';
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -33,8 +34,9 @@ function checkModelReport(state: GameState, companyId: string, modelId: string, 
 }
 
 function checkAssignment(state: GameState, key: string, slot: SlotAssignment): void {
-  check(record(slot) && key === slot.id && key === assignmentKey(slot.companyId, slot.slotId)
-    && Object.hasOwn(state.slices.company.companies, slot.companyId) && SLOT_IDS.includes(slot.slotId) && slot.siteId === null,
+  check(record(slot) && key === slot.id && key === slotAssignmentId(slot.companyId, slot.slotId, slot.siteId)
+    && Object.hasOwn(state.slices.company.companies, slot.companyId) && SLOT_IDS.includes(slot.slotId)
+    && (slot.siteId === null || typeof slot.siteId === 'string') && validSlotScope(state, slot.companyId, slot.slotId, slot.siteId),
   'Fleet slot identity or scope is invalid.');
   check(count(slot.assignedWeek, state.week) && (slot.status === 'active' || slot.status === 'paused')
     && (isMigratedResearchAssistantAssignment(state, slot) || (slot.commandId && state.commandReceipts[slot.commandId]?.status === 'accepted'
@@ -135,6 +137,12 @@ export function assertFleetState(state: GameState): void {
       && count(receipt.week, state.week) && receipt.week >= slot.assignedWeek, 'Fleet receipt identity or week is invalid.');
     check(count(receipt.fitBps, 10000) && count(receipt.safetyBps, 10000) && count(receipt.planningBps, 10000)
       && count(receipt.outputBps, 20000) && count(receipt.logQualityBps, 10000), 'Fleet receipt scores are invalid.');
+    if (receipt.computePlacement !== undefined) {
+      const { fitBps, poolId } = receipt.computePlacement;
+      check(receipt.executedCUw > 0 && count(fitBps, 10000) && fitBps >= 4000
+        && typeof poolId === 'string' && poolId.startsWith('owned:') && poolId.length <= 160,
+      'Fleet receipt chip placement is invalid.');
+    }
     check(count(receipt.requestedCUw) && count(receipt.executedCUw, receipt.requestedCUw)
       && count(receipt.physicalCUw) && (receipt.physicalCUw > 0) === (receipt.executedCUw > 0)
       && count(receipt.oversightStaff) && count(receipt.memoryMU)
@@ -180,7 +188,8 @@ export function assertFleetState(state: GameState): void {
   const companyArchiveCounts = new Map<string, number>();
   for (const row of fleet.archive) {
     check(record(row) && Object.hasOwn(state.slices.company.companies, row.companyId) && SLOT_IDS.includes(row.slotId)
-      && row.assignmentId === assignmentKey(row.companyId, row.slotId)
+      && row.assignmentId === slotAssignmentId(row.companyId, row.slotId, row.scopeId)
+      && validSlotScope(state, row.companyId, row.slotId, row.scopeId)
       && state.slices.models.versions[row.modelId]?.companyId === row.companyId
       && count(row.toWeek, state.week) && count(row.fromWeek, row.toWeek)
       && count(row.outputUnits) && count(row.incidents) && count(row.faults), 'Fleet archive record is invalid.');

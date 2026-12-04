@@ -22,6 +22,7 @@ import { assertWave28FacilityCommand } from './wave28-facilities-validation';
 import { isFacilityRegion } from '../content/facility-regions';
 import { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
 import { OPERATIONAL_LOG_SOURCES } from '../contracts/operational-logs';
+import { assertIndustryCommandShape } from './industry-command-shape';
 
 /** Every command kind, once. The type checker requires an entry for each kind of
  * CommandPayload and refuses any other, and assertCommandShape's switch must handle each
@@ -54,6 +55,10 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   assign_model_slot: true, clear_model_slot: true, set_slot_paused: true, configure_model_slot: true,
   set_slot_automation: true, respond_to_incident: true, package_operational_logs: true,
   take_term_loan: true, repay_term_loan: true, raise_equity_round: true, pay_dividend: true,
+  build_fab: true, set_fab_paused: true, order_fab_batch: true, cancel_fab_batch: true,
+  sign_energy_contract: true, start_overhaul: true, set_overhaul_threshold: true,
+  accept_cloud_tender: true, set_cloud_spot_offer: true, start_robot_program: true, cancel_robot_program: true, license_chip_design: true,
+  start_sandbox_run: true, set_sandbox_run_paused: true, export_sandbox_dataset: true,
 };
 export const COMMAND_KINDS: readonly CommandPayload['kind'][] = Object.keys(COMMAND_KIND_TABLE) as CommandPayload['kind'][];
 /** A command kind with no shape check is refused; the type checker also flags it. */
@@ -65,13 +70,23 @@ export function assertCommandShape(payload: CommandPayload): void {
   if (!payload || typeof payload !== 'object' || !COMMAND_KINDS.includes(payload.kind)) throw new Error('Unknown command.');
   const number = (v: unknown) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Command quantity must be a nonnegative safe integer.'); };
   const id = (v: unknown) => { if (typeof v !== 'string' || !v.trim() || v.length > 160 || ['__proto__', 'constructor', 'prototype'].includes(v)) throw new Error('Command identifier is invalid.'); };
+  const slotKeys = (...keys: string[]) => {
+    if ('scopeId' in payload) { id(payload.scopeId); keys.push('scopeId'); }
+    return Object.keys(payload).sort().join() === keys.sort().join();
+  };
   switch (payload.kind) {
+    case 'build_fab': case 'set_fab_paused': case 'order_fab_batch': case 'cancel_fab_batch':
+    case 'sign_energy_contract': case 'start_overhaul': case 'set_overhaul_threshold':
+    case 'accept_cloud_tender': case 'set_cloud_spot_offer': case 'start_robot_program': case 'cancel_robot_program':
+    case 'license_chip_design': case 'start_sandbox_run': case 'set_sandbox_run_paused': case 'export_sandbox_dataset':
+      assertIndustryCommandShape(payload);
+      break;
     case 'set_slot_automation': {
       const fields = ['kind', 'slotId', 'automationId', 'enabled'];
       if (Object.hasOwn(payload, 'targetResearchId')) { id(payload.targetResearchId); fields.push('targetResearchId'); }
       if (Object.hasOwn(payload, 'maxFeeCents')) { number(payload.maxFeeCents); fields.push('maxFeeCents'); }
       if (!SLOT_IDS.includes(payload.slotId) || !AUTOMATION_IDS.includes(payload.automationId) || typeof payload.enabled !== 'boolean'
-        || !payload.enabled && fields.length > 4 || Object.keys(payload).sort().join() !== fields.sort().join())
+        || !payload.enabled && fields.length > 4 || !slotKeys(...fields))
         throw new Error('Choose a slot, its automation, and the relevant settings.');
       break;
     }
@@ -105,21 +120,21 @@ export function assertCommandShape(payload: CommandPayload): void {
       id(payload.reportId);
       number(payload.scaleCU);
       number(payload.oversightBps);
-      if (Object.keys(payload).sort().join() !== 'kind,modelId,oversightBps,reportId,scaleCU,slotId') throw new Error('Choose a slot, exact model and report, compute limit and oversight share.');
+      if (!slotKeys('kind', 'modelId', 'oversightBps', 'reportId', 'scaleCU', 'slotId')) throw new Error('Choose a slot, exact model and report, compute limit and oversight share.');
       break;
     case 'clear_model_slot':
       id(payload.slotId);
-      if (Object.keys(payload).sort().join() !== 'kind,slotId') throw new Error('Choose a slot to clear.');
+      if (!slotKeys('kind', 'slotId')) throw new Error('Choose a slot to clear.');
       break;
     case 'set_slot_paused':
       id(payload.slotId);
-      if (Object.keys(payload).sort().join() !== 'kind,paused,slotId' || typeof payload.paused !== 'boolean') throw new Error('Choose a slot and whether to pause it.');
+      if (!slotKeys('kind', 'paused', 'slotId') || typeof payload.paused !== 'boolean') throw new Error('Choose a slot and whether to pause it.');
       break;
     case 'configure_model_slot':
       id(payload.slotId);
       number(payload.scaleCU);
       number(payload.oversightBps);
-      if (Object.keys(payload).sort().join() !== 'kind,oversightBps,scaleCU,slotId') throw new Error('Choose a slot, compute limit and oversight share.');
+      if (!slotKeys('kind', 'oversightBps', 'scaleCU', 'slotId')) throw new Error('Choose a slot, compute limit and oversight share.');
       break;
     case 'start_technology_trial':
       id(payload.modelId); id(payload.researchId);
@@ -252,6 +267,7 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'set_rack_parked': id(payload.rackId); if (typeof payload.parked !== 'boolean') throw new Error('Parking flag is invalid.'); break;
     case 'start_facility':
       if (payload.region !== undefined && !isFacilityRegion(payload.region)) throw new Error('Unknown facility region.');
+      if (payload.siteClass !== undefined && payload.siteClass !== 'campus') throw new Error('Choose a standard site or campus.');
       break;
     case 'start_facility_retrofit': id(payload.facilityId); if (!['power-feed', 'cooling-loop'].includes(payload.retrofitKind)) throw new Error('Unknown facility extension.'); break;
     case 'set_facility_retrofit_paused': id(payload.retrofitId); if (typeof payload.paused !== 'boolean') throw new Error('Facility extension pause flag is invalid.'); break;

@@ -1,13 +1,18 @@
 import { CONTENT } from '../content/catalog';
 import { standardHardware } from '../content/retired-ids';
-import { getRegionalSiteTerms } from '../content/facility-regions';
+import { getRegionalSiteTerms, siteClassDefinition } from '../content/facility-regions';
+import type { SiteClassId } from '../content/industry/world-regions';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { ComputePool, GameContent, GameState, HardwareDefinition, HardwareRack, StaffGrant, WorkCategory } from '../contracts/types';
-import type { WorkloadCompatibility } from '../contracts/wave4-hardware';
-import { CHIP_RULES, chipDesignValues } from '../content/wave4-hardware';
+import type { ChipDesign, ModelFit, WorkloadCompatibility } from '../contracts/wave4-hardware';
+import { CHIP_FIT_RULES, CONTEXT_MEMORY_PER_CU, EXPERT_FIT_BPS, PRECISION_FIT_BPS } from '../content/industry/chip-fit';
+import { CHIP_RULES, chipDesignValues, chipNativeExperts, chipNativePrecision } from '../content/wave4-hardware';
+import { chipLicenseCoversBatch } from './industry-licensing';
 import type { FacilityWorkRequest } from '../contracts/wave28-facilities';
 import { checkedAdd, formatUnits, mulDiv, toUnits } from '../core/math';
 import { getWorkforce } from './workforce';
+import { fabPowerUnitsAtSite } from './industry-fab-capacity';
+import { getRackOnlineCU, isAssetOfflineForOverhaul } from './industry-reliability';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { facilityPoolSpecialization, getFacilitySpecializationAtWeek } from './facility-specialization';
 
@@ -16,9 +21,10 @@ const installed = (rack: HardwareRack) => rack.status === 'installed' || rack.st
 
 export function infrastructureOperationsId(companyId: string): string { return `infrastructure:${companyId}:operations`; }
 
-export function getSiteOperatingStaff(installedCU: number, content: GameContent): number {
+export function getSiteOperatingStaff(installedCU: number, content: GameContent, siteClass?: SiteClassId): number {
   const { siteBaseStaff, siteStaffPer16CU } = content.infrastructure;
-  return checkedAdd(siteBaseStaff, mulDiv(installedCU, siteStaffPer16CU, 16 * RESOURCE_SCALE));
+  const standard = checkedAdd(siteBaseStaff, mulDiv(installedCU, siteStaffPer16CU, 16 * RESOURCE_SCALE));
+  return mulDiv(standard, siteClassDefinition(siteClass).siteStaffBps, 10_000);
 }
 
 export function getResourceCoverage(available: number, demand: number): number {
@@ -48,7 +54,9 @@ export function getRackHardware(state: Readonly<GameState>, rack: HardwareRack, 
   }
   const design = state.slices.compute.chipDesigns?.[rack.chipDesignId];
   const originalOwner = state.slices.compute.rivalRackSales?.[rack.id]?.sellerId ?? rack.companyId;
-  if (!design || design.companyId !== originalOwner || design.status !== 'validated') throw new Error('Custom rack has no qualified owned chip design.');
+  const batch = rack.chipBatchId ? state.slices.compute.chipBatches?.[rack.chipBatchId] : undefined;
+  if (!design || design.status !== 'validated' || (design.companyId !== originalOwner
+    && (!batch || batch.companyId !== originalOwner || !chipLicenseCoversBatch(state, batch, design)))) throw new Error('Custom rack has no qualified owned or licensed chip design.');
   const values = chipDesignValues(design);
   return { id: rack.hardwareId, name: design.name, purchaseCentsPerCU: values.purchaseCentsPerCU,
     cloudCentsPerCUWeek: 0, variableCentsPerCUw: values.variableCentsPerCUw,
@@ -61,12 +69,48 @@ export function hasFastFabric(state: Readonly<GameState>, companyId: string, loc
     && project.location === location && project.status === 'active');
 }
 
-export function poolSupportsWorkload(pool: ComputePool, request: WorkloadCompatibility & { category?: WorkCategory }): boolean {
+export function poolSupportsWorkloadKind(pool: ComputePool, request: WorkloadCompatibility & { category?: WorkCategory }): boolean {
   const architecture = request.modelArchitecture ?? 'dense';
   const workload = request.workloadKind ?? (request.category === 'serving' ? 'inference' : 'general');
   if ((request.requiresFastFabric || architecture === 'sparse') && !pool.fastFabric) return false;
   if (pool.architectures && !pool.architectures.includes(architecture)) return false;
   return !pool.workloads || pool.workloads.includes(workload);
+}
+
+type ChipFitProfile = Pick<ComputePool, 'chipPrecision' | 'chipExperts' | 'chipMemoryMUPerCU'>;
+
+/** Explicitly specialized designs use fit. Earlier chip specifications and generic designs retain 1:1 placement. */
+export function chipFitProfile(design: ChipDesign): ChipFitProfile {
+  if (design.spec.precision === undefined && design.spec.experts === undefined) return {};
+  return { chipPrecision: chipNativePrecision(design.spec), chipExperts: chipNativeExperts(design.spec),
+    chipMemoryMUPerCU: chipDesignValues(design).memoryMUPerCU };
+}
+
+function singleModelChipFit(pool: ChipFitProfile, fit: ModelFit | undefined) {
+  if (pool.chipPrecision === undefined) return { fitBps: 10_000, precisionBps: 10_000, contextBps: 10_000, expertsBps: 10_000, weakest: null } as const;
+  const precisionBps = PRECISION_FIT_BPS[pool.chipPrecision][fit?.precision ?? 'full'];
+  const contextBps = Math.min(10_000, mulDiv(pool.chipMemoryMUPerCU!, 10_000, CONTEXT_MEMORY_PER_CU[fit?.context ?? 'standard']));
+  const expertsBps = EXPERT_FIT_BPS[pool.chipExperts!][fit?.experts ?? 0];
+  const fitBps = mulDiv(mulDiv(precisionBps, contextBps, 10_000), expertsBps, 10_000);
+  const lowest = Math.min(precisionBps, contextBps, expertsBps);
+  const weakest = lowest === 10_000 ? null : lowest === precisionBps ? 'precision' : lowest === contextBps ? 'context' : 'experts';
+  return { fitBps, precisionBps, contextBps, expertsBps, weakest } as const;
+}
+
+type WorkloadFit = Pick<WorkloadCompatibility, 'modelFit' | 'secondaryModelFit'>;
+export function chipFitDetails(pool: ChipFitProfile, request: WorkloadFit) {
+  const primary = singleModelChipFit(pool, request.modelFit);
+  if (!request.secondaryModelFit || pool.chipPrecision === undefined) return primary;
+  const secondary = singleModelChipFit(pool, request.secondaryModelFit);
+  return secondary.fitBps < primary.fitBps ? secondary : primary;
+}
+
+export function chipFitBps(pool: ChipFitProfile, request: WorkloadFit): number {
+  return chipFitDetails(pool, request).fitBps;
+}
+
+export function poolSupportsWorkload(pool: ComputePool, request: WorkloadCompatibility & { category?: WorkCategory }): boolean {
+  return poolSupportsWorkloadKind(pool, request) && (pool.chipPrecision === undefined || chipFitBps(pool, request) >= CHIP_FIT_RULES.minimumFitBps);
 }
 
 export function getCompatibleComputePools(state: Readonly<GameState>, companyId: string,
@@ -86,7 +130,7 @@ export function getInfrastructureOperatingStaff(state: Readonly<GameState>, comp
   for (const site of Object.values(state.slices.compute.facilities)) {
     if (site.companyId !== companyId || site.status !== 'active') continue;
     const siteCU = racks.filter(rack => rack.location === site.id).reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack, content)), 0);
-    required = checkedAdd(required, getSiteOperatingStaff(siteCU, content));
+    required = checkedAdd(required, getSiteOperatingStaff(siteCU, content, site.siteClass));
   }
   for (const fabric of Object.values(state.slices.compute.fabricProjects ?? {})) {
     if (fabric.companyId === companyId && fabric.status === 'active') required = checkedAdd(required, CHIP_RULES.fabricOperatingStaff);
@@ -107,14 +151,15 @@ function operatingCoverage(state: Readonly<GameState>, companyId: string, conten
 
 /** Power/cooling apply to nonparked racks, independently of staff coverage. */
 export function getSiteEnvelope(state: Readonly<GameState>, facilityId: string, content: GameContent = CONTENT) {
-  const racks = Object.values(state.slices.compute.racks).filter(rack => rack.location === facilityId && rack.status === 'installed');
-  const powerDemand = racks.reduce((sum, rack) => {
+  const racks = Object.values(state.slices.compute.racks).filter(rack => rack.location === facilityId && rack.status === 'installed'
+    && !isAssetOfflineForOverhaul(state, `rack:${rack.id}`));
+  const coolingDemand = racks.reduce((sum, rack) => {
     const hardware = getRackHardware(state, rack, content);
     return checkedAdd(sum, mulDiv(getRackCapacity(rack, content), toUnits(hardware.powerPerCU), RESOURCE_SCALE));
   }, 0);
-  const coolingDemand = powerDemand;
+  const powerDemand = checkedAdd(coolingDemand, fabPowerUnitsAtSite(state, facilityId));
   const site = state.slices.compute.facilities[facilityId], companyId = site?.companyId;
-  const terms = getRegionalSiteTerms(content.infrastructure, site?.region);
+  const terms = getRegionalSiteTerms(content.infrastructure, site?.region, site?.siteClass);
   const extensions = companyId ? getActiveFacilityRetrofitEffects(state, companyId, facilityId) : null;
   const powerLimit = Math.max(terms.powerUnits, extensions?.powerUnits ?? 0), coolingLimit = Math.max(terms.coolingUnits, extensions?.coolingUnits ?? 0);
   const powerCoverage = getResourceCoverage(powerLimit, powerDemand);
@@ -122,15 +167,15 @@ export function getSiteEnvelope(state: Readonly<GameState>, facilityId: string, 
   return { powerDemand, coolingDemand, powerLimit, coolingLimit, powerCoverage, coolingCoverage };
 }
 
-/** Names the limit that binds a pool: the lowest of staff, power and cooling coverage, or
- * an empty string when none is below 100%. On a tie, staff is named before power and power
- * before cooling. */
-export function bindingLimitMessage(staffCoverage: number, powerCoverage: number, coolingCoverage: number, capacityCU: number): string {
-  const tightest = Math.min(staffCoverage, powerCoverage, coolingCoverage);
+/** Names the lowest coverage. Ties favor power, then cooling, then staff. */
+export function bindingLimitMessage(staffCoverage: number, powerCoverage: number, coolingCoverage: number, capacityCU: number, conditionPerformanceBps = 10_000): string {
+  const conditionCoverage = mulDiv(conditionPerformanceBps, RESOURCE_SCALE, 10_000);
+  const tightest = Math.min(staffCoverage, powerCoverage, coolingCoverage, conditionCoverage);
   if (tightest >= RESOURCE_SCALE) return '';
-  if (staffCoverage === tightest) return `Infrastructure staff coverage limits this pool to ${formatUnits(capacityCU)} CU.`;
   if (powerCoverage === tightest) return 'The site power envelope limits active capacity. Park equipment or use another site.';
-  return 'The site cooling envelope limits active capacity. Park equipment or use another site.';
+  if (coolingCoverage === tightest) return 'The site cooling envelope limits active capacity. Park equipment or use another site.';
+  if (staffCoverage === tightest) return `Infrastructure staff coverage limits this pool to ${formatUnits(capacityCU)} CU.`;
+  return `Rack condition limits this pool to ${formatUnits(capacityCU)} CU.`;
 }
 
 /** A job must fit one connected pool; cloud, sites and hardware classes do not lend memory to each other. */
@@ -164,22 +209,27 @@ export function getComputePools(
     const site = first.location === 'colocation' ? undefined : state.slices.compute.facilities[first.location];
     const commissioned = first.location === 'colocation' || site?.status === 'active';
     const specialization = site && commissioned ? getFacilitySpecializationAtWeek(state, site.id) : null;
-    const live = racks.filter(rack => rack.status === 'installed'), liveRacks = live.length;
+    const installedRacks = racks.filter(rack => rack.status === 'installed');
+    const live = installedRacks.map(rack => ({ rack, onlineCU: getRackOnlineCU(state, rack) })).filter(entry => entry.onlineCU > 0);
+    const liveRacks = live.length;
     const envelope = site ? getSiteEnvelope(state, site.id, content)
       : { powerCoverage: RESOURCE_SCALE, coolingCoverage: RESOURCE_SCALE };
     const siteCoverage = Math.min(envelope.powerCoverage, envelope.coolingCoverage);
     const availability = commissioned ? mulDiv(siteCoverage, staffCoverage, RESOURCE_SCALE) : 0;
     // Capacity and memory come from what each rack was bought with, not today's tables.
-    const liveCU = live.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack)), 0);
-    const liveMemoryMU = live.reduce((sum, rack) => checkedAdd(sum, rack.memoryMU), 0);
-    const largestRackCU = Math.max(0, ...live.map(rack => getRackCapacity(rack)));
+    const installedCU = installedRacks.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack)), 0);
+    const liveCU = live.reduce((sum, entry) => checkedAdd(sum, entry.onlineCU), 0);
+    const liveMemoryMU = live.reduce((sum, entry) => checkedAdd(sum, entry.rack.memoryMU), 0);
+    const largestRackCU = Math.max(0, ...live.map(entry => entry.onlineCU));
+    const conditionPerformanceBps = installedCU ? mulDiv(liveCU, 10000, installedCU) : 10000;
     const capacityCU = mulDiv(liveCU, availability, RESOURCE_SCALE);
     const memoryMU = liveCU ? mulDiv(capacityCU, liveMemoryMU, liveCU) : 0;
-    const singleRackMemoryMU = Math.max(0, ...live.map(rack => rack.usableCU
+    const singleRackMemoryMU = Math.max(0, ...live.map(({ rack }) => rack.usableCU
       ? mulDiv(mulDiv(rack.usableCU, availability, RESOURCE_SCALE), rack.memoryMU, rack.usableCU) : 0));
     const bottleneck = !commissioned ? 'Waiting for site commissioning.'
-      : !liveRacks ? 'All racks in this pool are parked; installed upkeep continues.'
-        : bindingLimitMessage(staffCoverage, envelope.powerCoverage, envelope.coolingCoverage, capacityCU);
+      : !installedRacks.length ? 'All racks in this pool are parked; installed upkeep continues.'
+        : !liveRacks ? 'All installed racks in this pool are offline for overhaul.'
+          : bindingLimitMessage(staffCoverage, envelope.powerCoverage, envelope.coolingCoverage, capacityCU, conditionPerformanceBps);
     pools.push({
       id, companyId, name: `${hardware.name} · ${site?.name ?? 'Colocation'}`, ownership: 'owned', location: first.location, hardwareId: first.hardwareId,
       nominalCU: racks.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack)), 0), capacityCU, memoryMU, rackCount: liveRacks,
@@ -190,8 +240,9 @@ export function getComputePools(
       staffCoverageBps: mulDiv(staffCoverage, 10_000, RESOURCE_SCALE),
       powerCoverageBps: mulDiv(envelope.powerCoverage, 10_000, RESOURCE_SCALE), coolingCoverageBps: mulDiv(envelope.coolingCoverage, 10_000, RESOURCE_SCALE),
       bottleneck,
+      ...(conditionPerformanceBps < 10000 ? { conditionPerformanceBps } : {}),
       ...(hasFastFabric(state, companyId, first.location) ? { fastFabric: true } : {}),
-      ...(chip ? { architectures: [chip.spec.architecture], workloads: [chip.spec.target] } : {}),
+      ...(chip ? { architectures: [chip.spec.architecture], workloads: [chip.spec.target], ...chipFitProfile(chip) } : {}),
       ...(specialization ? { specialization: facilityPoolSpecialization(specialization) } : {}),
     });
   }
@@ -213,6 +264,15 @@ export function getPoolMultiplierBps(pool: ComputePool, category: WorkCategory, 
   return crossRack && category !== 'serving' && pool.ownership === 'owned' && workloadKind === 'training'
     && (!pool.workloads || pool.workloads.includes('training')) && pool.specialization?.profile === 'training'
     ? mulDiv(ordinary, pool.specialization.crossRackTrainingBps, 10_000) : ordinary;
+}
+
+export function applyChipFitToMultiplier(multiplierBps: number, fitBps: number | undefined): number {
+  return fitBps === undefined ? multiplierBps : mulDiv(multiplierBps, fitBps, 10_000);
+}
+
+export function workloadPoolMultiplierBps(pool: ComputePool, request: WorkloadCompatibility & { category: WorkCategory }, crossRack: boolean, content: GameContent = CONTENT): number {
+  return applyChipFitToMultiplier(getPoolMultiplierBps(pool, request.category, crossRack, content, request.workloadKind),
+    pool.chipPrecision === undefined ? undefined : chipFitBps(pool, request));
 }
 
 /** Explicit training keeps its physical identity even if a caller uses another
@@ -270,7 +330,7 @@ export function getInfrastructureBaseCost(state: Readonly<GameState>, companyId 
     if (fabric.companyId === companyId && fabric.status === 'active') cost = checkedAdd(cost, CHIP_RULES.fabricFixedCentsPerWeek);
   }
   for (const site of Object.values(state.slices.compute.facilities)) {
-    if (site.companyId === companyId && site.status === 'active') cost = checkedAdd(cost, getRegionalSiteTerms(c, site.region).fixedCentsPerWeek);
+    if (site.companyId === companyId && site.status === 'active') cost = checkedAdd(cost, getRegionalSiteTerms(c, site.region, site.siteClass).fixedCentsPerWeek);
   }
   cost = checkedAdd(cost, getActiveFacilityRetrofitEffects(state, companyId).weeklyCents);
   return cost;

@@ -3,6 +3,7 @@ import { DESIGN_RESEARCH } from './model-designs';
 import { CUSTOMIZATION_RESEARCH } from './model-customization-research';
 import { STUDIO_RESEARCH } from './training-studio-research';
 import { ERA_TECHNOLOGIES } from './research-eras';
+import { INDUSTRY_RESEARCH } from './industry/industry-research';
 import { INFRASTRUCTURE_CONTENT } from './wave2-infrastructure';
 import type { GameContent } from '../contracts/types';
 import { stampModelIdentity } from '../core/model-identity';
@@ -284,6 +285,7 @@ export const CONTENT: GameContent = {
     ...AI_SYSTEM_RESEARCH,
     ...STUDIO_RESEARCH,
     ...ERA_TECHNOLOGIES,
+    ...INDUSTRY_RESEARCH,
   ],
   roadmap: [
     { wave: 0, title: 'Foundation', description: 'Shared state, deterministic weeks, validated commands, opening content, and versioned snapshots.', status: 'complete' },

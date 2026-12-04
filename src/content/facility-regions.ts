@@ -1,7 +1,19 @@
 import type { FacilityRegionId, InfrastructureContent } from '../contracts/wave2-infrastructure';
 import { mulDiv } from '../core/math';
+import { LEGACY_REGION_TERMS, SITE_CLASSES, UNREGIONED_SITE, WORLD_REGIONS } from './industry/world-regions';
+import type { LegacyFacilityRegionId, SiteClassId } from './industry/world-regions';
 
-export const FACILITY_REGIONS = {
+interface FacilityRegionTerms {
+  name: string;
+  description: string;
+  powerBps: number;
+  coolingBps: number;
+  overheadBps: number;
+  networkCostBps: number;
+  networkWeeksSaved: number;
+}
+
+const LEGACY_FACILITY_REGIONS = {
   'solar-basin': {
     name: 'Solar Basin',
     description: 'Inland solar contracts lower site overhead. Hot afternoons leave less cooling for dense racks.',
@@ -20,29 +32,54 @@ export const FACILITY_REGIONS = {
     networkCostBps: 5000,
     networkWeeksSaved: 1,
   },
-} satisfies Record<FacilityRegionId, {
-  name: string; description: string; powerBps: number; coolingBps: number; overheadBps: number; networkCostBps: number; networkWeeksSaved: number;
-}>;
+} satisfies Record<LegacyFacilityRegionId, FacilityRegionTerms>;
+
+export const FACILITY_REGIONS = {
+  ...Object.fromEntries(WORLD_REGIONS.map(region => [region.id, {
+    name: region.name,
+    description: 'Compare the local power, cooling, and operating costs.',
+    powerBps: region.powerBps,
+    coolingBps: region.coolingBps,
+    overheadBps: region.overheadBps,
+    networkCostBps: 10000,
+    networkWeeksSaved: 0,
+  }])),
+  ...LEGACY_FACILITY_REGIONS,
+} as Record<FacilityRegionId, FacilityRegionTerms>;
 
 export function isFacilityRegion(value: unknown): value is FacilityRegionId {
   return typeof value === 'string' && Object.hasOwn(FACILITY_REGIONS, value);
 }
 
-export function getRegionalSiteTerms(content: InfrastructureContent, region?: FacilityRegionId) {
+export function siteClassDefinition(siteClass: SiteClassId = 'standard') {
+  return SITE_CLASSES.find(definition => definition.id === siteClass)!;
+}
+
+export function regionalEnergyTerms(region?: FacilityRegionId) {
+  if (!region) return UNREGIONED_SITE;
+  if (region === 'solar-basin' || region === 'coastal-exchange') return LEGACY_REGION_TERMS[region];
+  const definition = WORLD_REGIONS.find(value => value.id === region)!;
+  return { worldRegion: definition.id, energyBasisBps: definition.energyBasisBps };
+}
+
+export function getRegionalSiteTerms(content: InfrastructureContent, region?: FacilityRegionId, siteClass?: SiteClassId) {
   const rules = region ? FACILITY_REGIONS[region] : undefined;
+  const site = siteClassDefinition(siteClass);
   return {
-    powerUnits: mulDiv(content.sitePowerUnits, rules?.powerBps ?? 10000, 10000),
-    coolingUnits: mulDiv(content.siteCoolingUnits, rules?.coolingBps ?? 10000, 10000),
-    fixedCentsPerWeek: mulDiv(content.siteFixedCentsPerWeek, rules?.overheadBps ?? 10000, 10000),
+    powerUnits: mulDiv(content.sitePowerUnits * site.powerMultiplier, rules?.powerBps ?? 10000, 10000),
+    coolingUnits: mulDiv(content.siteCoolingUnits * site.coolingMultiplier, rules?.coolingBps ?? 10000, 10000),
+    fixedCentsPerWeek: mulDiv(mulDiv(content.siteFixedCentsPerWeek, rules?.overheadBps ?? 10000, 10000), site.fixedCostBps, 10000),
   };
 }
 
-export function getRegionalConstructionStages(content: InfrastructureContent, region?: FacilityRegionId) {
+export function getRegionalConstructionStages(content: InfrastructureContent, region?: FacilityRegionId, siteClass?: SiteClassId) {
   const rules = region ? FACILITY_REGIONS[region] : undefined;
-  if (!rules || !rules.networkWeeksSaved) return content.stages;
-  return content.stages.map(stage => stage.id === 'network-storage' ? {
-    ...stage,
-    costCents: Math.max(1, mulDiv(stage.costCents, rules.networkCostBps, 10000)),
-    elapsedWeeks: Math.max(1, stage.elapsedWeeks - rules.networkWeeksSaved),
-  } : stage);
+  const site = siteClassDefinition(siteClass);
+  if (!rules?.networkWeeksSaved && site.id === 'standard') return content.stages;
+  return content.stages.map(stage => {
+    const networkWeeks = stage.id === 'network-storage' ? rules?.networkWeeksSaved ?? 0 : 0;
+    const cost = networkWeeks ? Math.max(1, mulDiv(stage.costCents, rules?.networkCostBps ?? 10000, 10000)) : stage.costCents;
+    const weeks = Math.max(1, stage.elapsedWeeks - networkWeeks);
+    return { ...stage, costCents: mulDiv(cost, site.stageCostBps, 10000), elapsedWeeks: mulDiv(weeks, site.stageWeeksBps, 10000, 'ceil') };
+  });
 }

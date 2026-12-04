@@ -13,10 +13,12 @@ import { applyChipFitToMultiplier, chipFitBps, chipFitProfile, GENERAL_CLOUD_POO
 import { getFacilitySpecializationAtWeek } from '../modules/facility-specialization';
 import { assertWorkReceiptBounds, MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
 import { modelExecutionHints } from '../modules/model-runtime';
+import { chipLicenseCoversBatch } from '../modules/industry-licensing';
 import { paidPolicyCapabilityBaseline } from '../modules/policy-holdouts';
 import { researchKnownAt } from '../modules/era-technology-effects';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 import { canonicalEqual } from './canonical';
+import { assertFabMirror } from './industry-fabs-validation';
 
 const check = (value: unknown, message: string): void => { if (!value) throw new Error(message); };
 function record(value: unknown, label: string): void { check(!!value && typeof value === 'object' && !Array.isArray(value), `${label} must be a record.`); }
@@ -254,8 +256,12 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
   const producedRacks = new Set<string>();
   for (const [key, batch] of Object.entries(compute.chipBatches)) {
     record(batch, 'Chip production batch'); id(key, 'Chip batch ID');
+    if (batch.fabBatchId !== undefined) { assertFabMirror(state, key, batch, producedRacks); continue; }
+    check(batch.fabrication === undefined, 'Foundry production cannot invent a fab receipt.');
     check(batch.id === key && companyIds.has(batch.companyId) && key.startsWith('chip-batch-'), 'Chip batch identity is invalid.');
-    const design = compute.chipDesigns[batch.designId]; check(design?.companyId === batch.companyId && design.status === 'validated', 'Production has no qualified owned specification.');
+    const design = compute.chipDesigns[batch.designId];
+    check(design?.status === 'validated' && (Object.hasOwn(batch, 'licenseId') ? chipLicenseCoversBatch(state, batch, design) : design.companyId === batch.companyId),
+      'Production has no qualified owned or licensed specification.');
     check(!Object.hasOwn(batch, 'foundry') || (isChipFoundry(batch.foundry)), 'Production foundry is invalid for this build.');
     check(Number.isSafeInteger(batch.racks) && batch.racks >= 1 && batch.racks <= LIMITS.batchRacks && Array.isArray(batch.rackIds) && batch.rackIds.length === batch.racks, 'Production batch size is invalid.');
     check(batch.location === 'colocation' || compute.facilities[batch.location]?.companyId === batch.companyId, 'Chip batch location is missing or foreign.');
@@ -280,7 +286,11 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
       check((batch.status === 'fabricating') === (rack.status === 'ordered'), 'Produced rack and batch delivery disagree.');
     });
   }
-  for (const rack of Object.values(compute.racks)) if (rack.chipDesignId !== undefined) check(producedRacks.has(rack.id), 'Custom rack has no production receipt.');
+  for (const rack of Object.values(compute.racks)) {
+    if (rack.chipDesignId !== undefined) check(producedRacks.has(rack.id), 'Custom rack has no production receipt.');
+    if (rack.referencePurchaseCents !== undefined) check(rack.chipBatchId && compute.chipBatches[rack.chipBatchId]?.fabBatchId,
+      'Only a fab-produced rack has a separate foundry sale reference.');
+  }
   if (Object.hasOwn(compute, 'hardwareSales')) {
     record(compute.hardwareSales, 'Hardware sales');
     const buyers = Object.keys(HARDWARE_BUYERS);
@@ -348,7 +358,8 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
   for (const companyId of companyIds) {
     check(Object.values(compute.chipDesigns).filter(item => item.companyId === companyId && !item.successor).length <= Math.max(CHIP_RULES.maxDesignsPerCompany, LIMITS.designsPerCompany), 'Chip design collection exceeds the supported specifications.');
     check(Object.values(compute.chipDesigns).filter(item => item.companyId === companyId && item.successor).length <= Math.max(GEN2_SILICON_RULES.maxSuccessorsPerCompany, LIMITS.successorsPerCompany), 'Successor collection exceeds its separate company limit.');
-    check(Object.values(compute.chipBatches).filter(item => item.companyId === companyId).length <= Math.max(CHIP_RULES.maxBatchesPerCompany, LIMITS.batchesPerCompany), 'Production history exceeds the supported rack limit.');
+    check(Object.values(compute.chipBatches).filter(item => item.companyId === companyId && item.fabBatchId === undefined).length
+      <= Math.max(CHIP_RULES.maxBatchesPerCompany, LIMITS.batchesPerCompany), 'Production history exceeds the supported rack limit.');
     check(Object.values(compute.fabricProjects).filter(item => item.companyId === companyId).length <= Math.max(content.infrastructure.maxFacilitiesPerCompany, LIMITS.sitesPerCompany) + 1, 'Fabric installations exceed owned locations.');
   }
 }

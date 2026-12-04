@@ -1,5 +1,5 @@
 import { AUTOMATIONS, AUTOMATION_RULES } from '../content/slots';
-import { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
+import { AUTOMATION_IDS, SLOT_IDS, slotAssignmentId } from '../contracts/fleet';
 import type { AutomationId, AutomationLogEntry, AutomationSetting, SlotAssignment } from '../contracts/fleet';
 import type { CommandPayload, CommandQuote, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
 import { inCashCrisis, isBankrupt } from '../core/cash-crisis';
@@ -8,11 +8,14 @@ import { drawOnce } from '../core/random';
 import { getKnownWeeklyBaseCost, reservedCash } from '../core/selectors';
 import { automaticCanaryDecision } from './release-canary';
 import { getResearchView } from './research';
+import { industryAutomationCandidate } from './industry-automation';
+import { isIndustrySlot, validSlotScope } from './industry-slots';
 
 type Admit = (command: GameCommand) => { rejection?: Rejection; quote?: CommandQuote };
 const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
 
-function candidate(state: GameState, content: GameContent, companyId: string, automation: AutomationId, settings: AutomationSetting): CommandPayload | undefined {
+function candidate(state: GameState, content: GameContent, assignment: SlotAssignment, automation: AutomationId, settings: AutomationSetting): CommandPayload | undefined {
+  const companyId = assignment.companyId;
   const queued = state.queuedCommands.filter(command => command.companyId === companyId).map(command => command.payload);
   switch (automation) {
     case 'auto-queue-research': {
@@ -65,6 +68,8 @@ function candidate(state: GameState, content: GameContent, companyId: string, au
       if (incident) return { kind: 'respond_to_incident', incidentId: incident.id, response: 'investigate' };
       break;
     }
+    default:
+      return industryAutomationCandidate(state, assignment, automation, content);
   }
 }
 
@@ -74,9 +79,10 @@ export function advanceSlotAutomation(state: GameState, content: GameContent, ad
   if (!assignments.length) return;
   const entries: AutomationLogEntry[] = [];
   let updatedAssignments: GameState['slices']['fleet']['assignments'] | undefined;
-  const log = (assignment: SlotAssignment, automationId: AutomationId, outcome: AutomationLogEntry['outcome'], message: string, commandId: string | null = null) => {
+  const log = (assignment: SlotAssignment, automationId: AutomationId, outcome: AutomationLogEntry['outcome'], message: string, commandId: string | null = null,
+    upfrontCostCents?: number) => {
     entries.push({ id: `automation-log:${assignment.id}:${automationId}:${state.week}`, companyId: assignment.companyId, assignmentId: assignment.id,
-      automationId, week: state.week, outcome, commandId, message });
+      automationId, week: state.week, outcome, commandId, message, ...(upfrontCostCents === undefined ? {} : { upfrontCostCents }) });
   };
   for (const assignment of assignments) {
     const owner = assignment.companyId, company = state.slices.company.companies[owner];
@@ -99,7 +105,7 @@ export function advanceSlotAutomation(state: GameState, content: GameContent, ad
         log(assignment, id, 'waited', `${definition.name}. Waiting for the cash crisis to clear.`);
         continue;
       }
-      const payload = candidate(state, content, owner, id, settings);
+      const payload = candidate(state, content, assignment, id, settings);
       if (!payload) continue;
       const chance = Math.min(10_000, AUTOMATION_RULES.baseActBps + (planning - definition.minPlanningBps) * AUTOMATION_RULES.actSlopePerBps);
       if (drawOnce(state.seed, `automation:${assignment.id}:${id}:${state.week}`) * 10_000 >= chance) {
@@ -120,7 +126,7 @@ export function advanceSlotAutomation(state: GameState, content: GameContent, ad
       command.reservedCents = quote.upfrontCostCents;
       state.nextId++;
       state.queuedCommands.push(command);
-      log(assignment, id, 'queued', quote.summary, command.id);
+      log(assignment, id, 'queued', quote.summary, command.id, isIndustrySlot(assignment.slotId) ? quote.upfrontCostCents : undefined);
       break;
     }
   }
@@ -135,12 +141,17 @@ export function assertSlotAutomationLog(state: GameState): void {
   if (!Array.isArray(entries) || entries.length > AUTOMATION_RULES.maxLogEntries) throw new Error('Fleet automation history exceeds its limit.');
   const ids = new Set<string>();
   for (const entry of entries) {
-    const slotId = SLOT_IDS.find(id => entry.assignmentId === entry.companyId + ':' + id);
-    if (!slotId || !Object.hasOwn(state.slices.company.companies, entry.companyId)
+    const slotId = SLOT_IDS.find(id => entry.assignmentId === slotAssignmentId(entry.companyId, id)
+      || entry.assignmentId.startsWith(slotAssignmentId(entry.companyId, id) + ':'));
+    const base = slotId ? slotAssignmentId(entry.companyId, slotId) : '';
+    const scopeId = entry.assignmentId === base ? undefined : entry.assignmentId.slice(base.length + 1);
+    if (!slotId || !validSlotScope(state, entry.companyId, slotId, scopeId) || !Object.hasOwn(state.slices.company.companies, entry.companyId)
       || !AUTOMATION_IDS.includes(entry.automationId) || AUTOMATIONS[entry.automationId].slotId !== slotId
       || !Number.isSafeInteger(entry.week) || entry.week < 0 || entry.week > state.week
       || entry.id !== `automation-log:${entry.assignmentId}:${entry.automationId}:${entry.week}` || ids.has(entry.id)
       || !['queued', 'waited', 'blocked'].includes(entry.outcome) || typeof entry.message !== 'string' || !entry.message
+      || entry.upfrontCostCents !== undefined && (entry.outcome !== 'queued' || !isIndustrySlot(slotId)
+        || !Number.isSafeInteger(entry.upfrontCostCents) || entry.upfrontCostCents < 0)
       || (entry.outcome === 'queued' ? typeof entry.commandId !== 'string' || !/^automation-\d+$/.test(entry.commandId) : entry.commandId !== null))
       throw new Error('Fleet automation history is invalid.');
     ids.add(entry.id);

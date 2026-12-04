@@ -1,6 +1,8 @@
 import { formatWorkPoints } from './workforce-points';
 import { CONTENT } from '../content/catalog';
-import { FACILITY_REGIONS, getRegionalConstructionStages, getRegionalSiteTerms, isFacilityRegion } from '../content/facility-regions';
+import { FACILITY_REGIONS, getRegionalConstructionStages, getRegionalSiteTerms, isFacilityRegion, regionalEnergyTerms, siteClassDefinition } from '../content/facility-regions';
+import { INDUSTRY_SITE_LIMITS } from '../content/industry/world-regions';
+import type { SiteClassId } from '../content/industry/world-regions';
 import { CHIP_RULES } from '../content/wave4-hardware';
 import { RESOURCE_SCALE } from '../contracts/types';
 import type {
@@ -15,7 +17,9 @@ import {
 } from './compute-pools';
 import { getWorkforce } from './workforce';
 import { activeRackRelocation, committedRackSlotsCU } from './rack-relocation';
+import { committedCompanyRackCount } from './industry-fab-capacity';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
+import { hasResearch } from './research';
 
 export { getComputePools, getInfrastructureBaseCost } from './compute-pools';
 export const INFRASTRUCTURE_COMMANDS = ['order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'fund_facility_stage', 'set_facility_paused'] as const;
@@ -24,18 +28,19 @@ export function canBuildRegionalFacility(state: Readonly<GameState>, companyId =
 }
 
 /** Estimate the on-site portion using the same coverage rules as installed hardware. */
-export function getRegionalFacilityForecast(state: Readonly<GameState>, region: FacilityRegionId, hardwareId: string, rackCount: number, content: GameContent = CONTENT) {
-  const c = content.infrastructure, terms = getRegionalSiteTerms(c, region);
+export function getRegionalFacilityForecast(state: Readonly<GameState>, region: FacilityRegionId, hardwareId: string, rackCount: number,
+  content: GameContent = CONTENT, siteClass?: SiteClassId) {
+  const c = content.infrastructure, terms = getRegionalSiteTerms(c, region, siteClass);
   const hardware = content.hardware.find(item => item.id === hardwareId) ?? content.hardware[0];
-  const nominalCU = Math.min(c.siteSlotsCU, rackCount * c.rackCU);
+  const nominalCU = Math.min(c.siteSlotsCU * siteClassDefinition(siteClass).slotsMultiplier, rackCount * c.rackCU);
   const utilityDemand = mulDiv(nominalCU, toUnits(hardware.powerPerCU), RESOURCE_SCALE);
-  const requiredStaff = getSiteOperatingStaff(nominalCU, content);
+  const requiredStaff = getSiteOperatingStaff(nominalCU, content, siteClass);
   const totalStaff = checkedAdd(getInfrastructureOperatingStaff(state, state.playerCompanyId, content), requiredStaff);
   const availableStaff = getWorkforce(state, state.playerCompanyId).capacity.infrastructure;
   const utilityCoverage = Math.min(getResourceCoverage(terms.powerUnits, utilityDemand), getResourceCoverage(terms.coolingUnits, utilityDemand));
   const staffCoverage = getResourceCoverage(availableStaff, totalStaff);
   const usableCU = mulDiv(nominalCU, mulDiv(utilityCoverage, staffCoverage, RESOURCE_SCALE), RESOURCE_SCALE);
-  const stages = getRegionalConstructionStages(c, region);
+  const stages = getRegionalConstructionStages(c, region, siteClass);
   return { ...terms, usableCU, requiredStaff, utilityDemand,
     memoryMU: mulDiv(usableCU, hardware.memoryMUPerCU, RESOURCE_SCALE),
     constructionCents: stages.reduce((total, stage) => total + stage.costCents, 0),
@@ -68,10 +73,8 @@ export function validateInfrastructureCommand(state: Readonly<GameState>, comman
     }
     const site = own(state.slices.compute.facilities, p.location);
     if (p.location !== 'colocation' && (!site || site.companyId !== command.companyId)) return reject('NOT_READY', 'Choose colocation or one of your construction sites.');
-    const racks = Object.values(state.slices.compute.racks).filter(rack => rack.companyId === command.companyId);
-    const queued = matchingQueued(state, command, other => other.payload.kind === 'order_rack' || other.payload.kind === 'order_chip_batch');
-    const queuedCount = queued.reduce((sum, item) => sum + (item.payload.kind === 'order_chip_batch' ? item.payload.racks : 1), 0);
-    if (racks.length + queuedCount >= c.maxRacksPerCompany) return reject('CAPACITY_EXCEEDED', 'This company has reached its rack order limit.');
+    if (committedCompanyRackCount(state, command.companyId, command.id) >= c.maxRacksPerCompany)
+      return reject('CAPACITY_EXCEEDED', 'This company has reached its rack order limit.');
     if (site) {
       // Existing racks keep the footprint they were bought with; the site keeps the space it was built with.
       const committed = committedRackSlotsCU(state, command.companyId, site.id, content, command.id);
@@ -96,9 +99,19 @@ export function validateInfrastructureCommand(state: Readonly<GameState>, comman
   }
   if (p.kind === 'start_facility') {
     if (p.region !== undefined && !isFacilityRegion(p.region)) return reject('INVALID_COMMAND', 'Choose a candidate region from the map.');
-    if (p.region && !canBuildRegionalFacility(state, command.companyId)) return reject('NOT_READY', 'Commission your first owned data center before expanding to another region.');
-    const existing = Object.values(state.slices.compute.facilities).filter(site => site.companyId === command.companyId).length;
-    if (existing + matchingQueued(state, command, other => other.payload.kind === 'start_facility').length >= c.maxFacilitiesPerCompany) return reject('CAPACITY_EXCEEDED', 'This company has reached the standard site limit.');
+    if ((p.region || p.siteClass === 'campus') && !canBuildRegionalFacility(state, command.companyId)) return reject('NOT_READY', 'Commission your first owned data center before expanding.');
+    if (p.siteClass === 'campus' && !hasResearch(state, command.companyId, 'IND9')) return reject('NOT_READY', 'Complete Campus engineering before building a campus.');
+    const existing = Object.values(state.slices.compute.facilities).filter(site => site.companyId === command.companyId);
+    const queued = matchingQueued(state, command, other => other.payload.kind === 'start_facility');
+    if (existing.length + queued.length >= c.maxFacilitiesPerCompany) return reject('CAPACITY_EXCEEDED', 'This company has reached the site limit.');
+    if (p.region) {
+      const region = regionalEnergyTerms(p.region).worldRegion;
+      const reserved = existing.filter(site => regionalEnergyTerms(site.region).worldRegion === region).length
+        + queued.filter(other => other.payload.kind === 'start_facility'
+          && regionalEnergyTerms(other.payload.region).worldRegion === region).length;
+      if (reserved >= INDUSTRY_SITE_LIMITS.maxSitesPerRegionPerCompany)
+        return reject('CAPACITY_EXCEEDED', 'This company has reserved all its sites in this region.');
+    }
     return;
   }
   if (p.kind === 'fund_facility_stage' || p.kind === 'set_facility_paused') {
@@ -136,11 +149,13 @@ export function quoteInfrastructureCommand(state: Readonly<GameState>, command: 
   if (p.kind === 'set_rack_parked') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
     summary: p.parked ? 'Park this rack next week. It stops supplying compute and releases power/cooling demand; installed upkeep continues.' : 'Reactivate this rack next week, subject to site power, cooling, and operating staff.' };
   if (p.kind === 'start_facility') {
-    const stages = getRegionalConstructionStages(c, p.region), terms = getRegionalSiteTerms(c, p.region);
+    const stages = getRegionalConstructionStages(c, p.region, p.siteClass), terms = getRegionalSiteTerms(c, p.region, p.siteClass);
     const total = stages.reduce((sum, stage) => sum + stage.costCents, 0);
     const weeks = stages.reduce((sum, stage) => sum + stage.elapsedWeeks, 0);
     const staff = stages.reduce((sum, stage) => sum + stage.staffWeeks, 0);
-    const name = p.region ? `${FACILITY_REGIONS[p.region].name} (${formatUnits(c.siteSlotsCU)} CU in rack slots)` : `a standard ${formatUnits(c.siteSlotsCU)}-slot site`;
+    const site = siteClassDefinition(p.siteClass);
+    const slots = formatUnits(c.siteSlotsCU * site.slotsMultiplier);
+    const name = p.region ? `${FACILITY_REGIONS[p.region].name} ${site.name.toLowerCase()} (${slots} CU in rack slots)` : `a ${site.name.toLowerCase()} with ${slots} CU in rack slots`;
     return { upfrontCostCents: stages[0].costCents, weeklyCostDeltaCents: 0,
       summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week; hardware is separate.` };
   }
@@ -154,8 +169,8 @@ export function quoteInfrastructureCommand(state: Readonly<GameState>, command: 
 }
 
 /** A stage's display name. Stage terms are stored on the site; only the name comes from the table. */
-function stageName(site: { region?: FacilityRegionId }, index: number, c: GameContent['infrastructure']): string {
-  return getRegionalConstructionStages(c, site.region)[index]?.name ?? `Construction stage ${index + 1}`;
+function stageName(site: { region?: FacilityRegionId; siteClass?: SiteClassId }, index: number, c: GameContent['infrastructure']): string {
+  return getRegionalConstructionStages(c, site.region, site.siteClass)[index]?.name ?? `Construction stage ${index + 1}`;
 }
 
 function capitalFact(command: GameCommand, state: Readonly<GameState>, sourceId: string, amountCents: number, label: string): LedgerFact {
@@ -190,13 +205,15 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
   } else if (p.kind === 'start_facility') {
     const id = `facility-${command.id}`;
     const count = Object.values(next.facilities).filter(site => site.companyId === command.companyId).length;
-    const stages = getRegionalConstructionStages(c, p.region);
-    const name = p.region ? `${FACILITY_REGIONS[p.region].name} · Site ${count + 1}` : `Site ${count + 1}`;
+    const stages = getRegionalConstructionStages(c, p.region, p.siteClass);
+    const siteLabel = p.siteClass === 'campus' ? 'Campus' : 'Site';
+    const name = p.region ? `${FACILITY_REGIONS[p.region].name} · ${siteLabel} ${count + 1}` : `${siteLabel} ${count + 1}`;
     // The whole build plan is fixed at reservation: each stage's price, weeks and staff work, and the rack space.
-    next.facilities[id] = { id, companyId: command.companyId, name, ...(p.region ? { region: p.region } : {}), status: 'building', paused: false, stageIndex: 0,
+    next.facilities[id] = { id, companyId: command.companyId, name, ...(p.region ? { region: p.region } : {}),
+      ...(p.siteClass ? { siteClass: p.siteClass } : {}), status: 'building', paused: false, stageIndex: 0,
       stages: stages.map((stage, i) => ({ costCents: stage.costCents, requiredWeeks: stage.elapsedWeeks, requiredStaff: stage.staffWeeks,
         paidCents: i === 0 ? stage.costCents : 0, paymentId: i === 0 ? `capital:${command.id}` : null, startedWeek: i === 0 ? state.week : null, elapsedWeeks: 0, completedStaff: 0, completedWeek: null })),
-      slotsCU: c.siteSlotsCU, startedWeek: state.week, readyWeek: null, lastBottleneck: 'Site reservation is funded; elapsed time and infrastructure work are required.' };
+      slotsCU: c.siteSlotsCU * siteClassDefinition(p.siteClass).slotsMultiplier, startedWeek: state.week, readyWeek: null, lastBottleneck: 'Site reservation is funded; elapsed time and infrastructure work are required.' };
     facts.push(capitalFact(command, state, id, stages[0].costCents, `${name}: ${stages[0].name}`));
     message = `${next.facilities[id].name} reserved. Later stages each require a separate payment after their predecessor completes.`;
   } else if (p.kind === 'fund_facility_stage') {
@@ -323,7 +340,7 @@ export function getInfrastructureView(state: Readonly<GameState>, companyId = st
       fixedCostCents: !installed(rack) ? 0 : rack.location === 'colocation' ? c.colocationCentsPerRackWeek : mulDiv(rackCU, c.ownedMaintenanceCentsPerCUWeek, RESOURCE_SCALE) };
   });
   const facilities = Object.values(state.slices.compute.facilities).filter(site => site.companyId === companyId).map(site => {
-    const terms = getRegionalSiteTerms(c, site.region);
+    const terms = getRegionalSiteTerms(c, site.region, site.siteClass);
     const definition = site.stages[site.stageIndex], paidCents = site.stages.reduce((sum, stage) => sum + stage.paidCents, 0);
     const totalCost = site.stages.reduce((sum, stage) => sum + stage.costCents, 0);
     const siteRacks = racks.filter(rack => rack.location === site.id);

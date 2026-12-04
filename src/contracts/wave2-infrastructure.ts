@@ -1,13 +1,14 @@
 import type { FacilityPoolSpecialization } from './wave28-facilities';
+import type { SiteRegionId } from '../content/industry/world-regions';
 
-export type FacilityRegionId = 'solar-basin' | 'coastal-exchange';
+export type FacilityRegionId = SiteRegionId;
 
 /** Wave 2 infrastructure contracts. Resource quantities use 1e9; money uses cents. */
 export type InfrastructureCommandPayload =
   | { kind: 'order_rack'; hardwareId: string; location: string }
   | { kind: 'install_rack'; rackId: string }
   | { kind: 'set_rack_parked'; rackId: string; parked: boolean }
-  | { kind: 'start_facility'; region?: FacilityRegionId }
+  | { kind: 'start_facility'; region?: FacilityRegionId; siteClass?: 'campus' }
   | { kind: 'fund_facility_stage'; facilityId: string }
   | { kind: 'set_facility_paused'; facilityId: string; paused: boolean };
 
@@ -19,6 +20,7 @@ export interface HardwareRack {
   location: string;
   /** Original delivery destination, captured on the first paid relocation. */
   purchaseLocation?: string;
+  referencePurchaseCents?: number;
   status: 'ordered' | 'inventory' | 'installing' | 'installed' | 'parked';
   orderedWeek: number;
   arrivalWeek: number;
@@ -56,6 +58,7 @@ export interface FacilityProject {
   companyId: string;
   name: string;
   region?: FacilityRegionId;
+  siteClass?: 'campus';
   status: 'building' | 'commissioning' | 'active';
   paused: boolean;
   stageIndex: number;
@@ -128,5 +131,9 @@ export interface ComputePool {
   fastFabric?: boolean;
   architectures?: readonly ('dense' | 'sparse')[];
   workloads?: readonly ('inference' | 'training' | 'general')[];
+  chipPrecision?: 'bf16' | 'fp8' | 'int4';
+  chipExperts?: 0 | 8 | 16;
+  chipMemoryMUPerCU?: number;
+  conditionPerformanceBps?: number;
   specialization?: FacilityPoolSpecialization;
 }

@@ -1,4 +1,5 @@
 import { RESOURCE_SCALE as U } from '../contracts/types';
+import { isIndustryResearch } from './research-eras';
 
 type Fields = Record<string, unknown>;
 const TRACKS = ['arch', 'learn', 'reason', 'memory', 'vision', 'verify', 'hardware', 'energy', 'auto', 'frontier', 'planet'];
@@ -76,7 +77,7 @@ export function validateResearchEraContent(definitions: ReadonlyMap<string, Fiel
     const fail = (message: string) => errors.push(`research.${id}: ${message}`);
     const { era, track, lane, arrives, effects, evidence, trial, feeCents, staffWeeks, workCUw, consortiumEligible } = definition;
     if (era === undefined) {
-      if (bounded(feeCents, 1, Number.MAX_SAFE_INTEGER)) eraFees.set(1, [...(eraFees.get(1) ?? []), feeCents]);
+      if (!isIndustryResearch(id) && bounded(feeCents, 1, Number.MAX_SAFE_INTEGER)) eraFees.set(1, [...(eraFees.get(1) ?? []), feeCents]);
       continue;
     }
     if (!bounded(era, 2, 7) || !member(track, TRACKS) || !member(lane, LANES) || !member(arrives, RELEASES)
