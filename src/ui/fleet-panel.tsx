@@ -7,11 +7,12 @@ import { SLOT_IDS, type SlotId } from '../contracts/fleet';
 import type { ModelVersion } from '../contracts/types';
 import { formatMoney, formatUnits } from '../core/math';
 import { getPublicTrustOverview } from '../modules/incidents';
+import { governanceCorruptionBps, isGovernanceProtected } from '../modules/governance-profile';
 import { slotUnlockReason } from '../modules/slot-math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import { getFleetModelView } from './fleet-view';
-import { annualRisk, ModelSlotCard } from './model-slot-card';
+import { annualRisk, ModelSlotCard, slotScore } from './model-slot-card';
 import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
 import { useStudioFleetSelection, useStudioTaskMode } from './studio-interaction-context';
@@ -59,6 +60,7 @@ function FleetProductActions({ game, canAct, onQueue, offer }: Pick<PanelProps, 
 
 export function FleetPanel(props: PanelProps) {
   const { game } = props, id = useId(), owner = game.playerCompanyId;
+  const governance = game.slices.world?.unlockedWeek != null;
   const navigation = useStudioFleetSelection(), focused = useStudioTaskMode() === 'fill-slot';
   const models = useMemo(() => Object.values(game.slices.models.versions).filter(model => model.companyId === owner)
     .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.name.localeCompare(b.name)), [game, owner]);
@@ -160,7 +162,7 @@ export function FleetPanel(props: PanelProps) {
     toolbar={<div className="fleet-toolbar"><label htmlFor={id + '-search'}>Find a model<input id={id + '-search'} type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
       <label className="checkbox-control"><input type="checkbox" checked={workingOnly} onChange={event => { setWorking(event.target.checked); setPage(0); }} /><span>Working models only</span></label></div>}
     alternateView={<div className="fleet-desktop-table"><table><caption className="visually-hidden">Saved model versions with current uses, economics and risk</caption>
-      <thead><tr><th scope="col">Model and evidence</th><th scope="col">Works in</th><th scope="col">Earns / saves</th><th scope="col">Running cost</th><th scope="col">Risk</th></tr></thead>
+      <thead><tr><th scope="col">Model and evidence</th><th scope="col">Works in</th><th scope="col">Earns / saves</th><th scope="col">Running cost</th><th scope="col">Risk</th>{governance && <th scope="col">Corruption</th>}</tr></thead>
       <tbody>{pageRows.map(({ model, details }) => <tr key={model.id} data-selected={effectiveId === model.id || undefined}>
         <th scope="row"><button type="button" aria-pressed={effectiveId === model.id} aria-controls={systemWorkspaceIds(id).detail} onClick={() => tableSelection(model)}>{model.name}</button>
           <small>{model.family} · {modelStatus[model.status]}{model.createdWeek !== undefined && ` · Week ${model.createdWeek}`}</small><small>{details.reports.length} tests</small></th>
@@ -168,6 +170,7 @@ export function FleetPanel(props: PanelProps) {
         <td>{formatMoney(details.incomeCents)}{details.savingsCents > 0 && <small>{formatMoney(details.savingsCents)} est. savings</small>}</td>
         <td>{formatUnits(details.servingWork)} CUw <small>{formatUnits(model.residentMU)} MU · {formatWorkPoints(details.oversight)} review points</small></td>
         <td>{annualRisk(details.riskMicro)} / yr <small>{details.incidents.filter(incident => incident.week > game.week - 12).length} incidents · 12 wk</small></td>
+        {governance && <td><a href={'#world-containment/model/' + encodeURIComponent(model.id)}>{slotScore(governanceCorruptionBps(game, model.id))}%</a>{isGovernanceProtected(game, model.id) && <small className="world-protected">Protected</small>}</td>}
       </tr>)}</tbody></table></div>}
     groups={[{ id: 'models', items: pageRows.map(({ model, details }) => ({ id: model.id, title: model.name, className: 'fleet-model-card',
       badge: { label: modelStatus[model.status] }, meta: `${details.assignments.map(assignment => SLOT_DEFINITIONS[assignment.slotId].name).join(', ') || (details.offers.map(offer => offer.name).join(', ') || 'Idle')} · ${formatMoney(details.incomeCents)} · ${formatUnits(details.servingWork)} CUw` })) },

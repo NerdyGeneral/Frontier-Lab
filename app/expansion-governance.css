@@ -1,0 +1,51 @@
+.studio-mode[data-screen="world"] .studio-play-area { display: block; }
+.studio-mode[data-screen="world"] .studio-world { display: none; }
+.studio-mode[data-screen="world"] .studio-inspector { position: static; max-height: none; margin-top: 0; }
+.studio-mode[data-studio-panel="world-map"] .studio-content #world-map,
+.studio-mode[data-studio-panel="world-governments"] .studio-content #world-governments,
+.studio-mode[data-studio-panel="world-containment"] .studio-content #world-containment,
+.studio-mode[data-studio-panel="contracts-tenders"] .studio-content #contracts-tenders,
+.studio-mode[data-studio-panel="consortiums"] .studio-content #consortiums { display: block; }
+.studio-mode .studio-content .world-workbench-panels { display: contents; }
+.studio-mode .world-workspace { min-width: 0; }
+.studio-mode .world-workspace [hidden] { display: none !important; }
+.studio-mode .world-workspace .system-workspace-status dl { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+.studio-mode .world-workspace :is(dd, td, th, a, button) { overflow-wrap: anywhere; }
+.studio-mode .world-workspace .system-workspace-status dd { white-space: normal; }
+.studio-mode .world-workspace .system-workspace[data-view="map"] > .system-workspace-body { display: block; }
+.studio-mode .world-workspace .system-workspace[data-view="map"] .system-workspace-explorer { display: none; }
+.studio-mode .world-view-switch { margin: 8px 0; }
+.studio-mode .world-view-switch button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-accent); color: var(--fl-on-accent); }
+.studio-mode .world-record-list { display: grid; gap: 5px; list-style: none; margin: 8px 0; padding: 0; }
+.studio-mode .world-record-list li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; padding: 5px 0; border-bottom: 1px solid var(--fl-line); }
+.studio-mode :is(.world-record-list span, .world-record-links) { color: var(--fl-muted); }
+.studio-mode .world-record-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0; }
+.studio-mode .world-model-picker select { width: 100%; min-width: 0; }
+.studio-mode .world-bid-range { display: grid; gap: 4px; }
+.studio-mode .world-bid-range input { width: 100%; }
+.studio-mode .governance-map-wrap { min-width: 0; width: 100%; margin-block: 8px; }
+.studio-mode .governance-region-map { position: relative; min-height: 235px; height: min(310px, 35vh); border: 1px solid var(--fl-line); border-radius: 9px;
+  background: repeating-linear-gradient(0deg, transparent 0 39px, var(--fl-line) 39px 40px), repeating-linear-gradient(90deg, transparent 0 65px, var(--fl-line) 65px 66px), var(--fl-canvas); }
+.studio-mode .governance-region-map .governance-region { position: absolute; transform: translate(-50%, -50%); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px;
+  align-items: start; text-align: start; width: min(111px, 8.2%); min-height: 44px; padding: 4px; font-size: 11px; line-height: 1.2;
+  color: var(--fl-text); background: var(--fl-panel); white-space: normal; border: 1px solid var(--fl-line); border-radius: 7px; overflow-wrap: anywhere; }
+.studio-mode .governance-region[data-law-level="1"] { border-color: var(--fl-warning-line); }
+.studio-mode .governance-region[data-law-level="2"] { border-color: var(--fl-danger-line); }
+.studio-mode .governance-region[aria-pressed="true"] { color: var(--fl-accent); background: var(--fl-selected); outline: 2px solid var(--fl-accent); }
+.studio-mode .governance-region small { display: block; margin-top: 3px; color: var(--fl-muted); font-size: 10px; }
+.studio-mode .governance-region-ring { display: grid; width: 19px; height: 19px; place-items: center; border: 1px solid var(--fl-control-border); border-radius: 50%;
+  background: conic-gradient(var(--fl-accent) var(--world-access), var(--fl-raised) var(--world-access)); color: var(--fl-text); }
+.studio-mode .governance-region-ring svg { padding: 1px; border-radius: 50%; background: var(--fl-panel); }
+.studio-mode :is(.governance-region, .governance-faction-strip a):focus-visible { outline: 3px solid var(--fl-accent); outline-offset: 2px; }
+.studio-mode .governance-faction-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.studio-mode .governance-faction-strip a { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; padding: 6px 8px; min-width: 0;
+  border: 1px solid var(--fl-line); border-radius: 6px; background: var(--fl-panel); color: var(--fl-text); overflow-wrap: anywhere; }
+.studio-mode .governance-faction-strip a[data-threat="true"] { border-color: var(--fl-danger-line); color: var(--fl-danger); }
+.studio-mode .governance-faction-strip small { color: var(--fl-muted); }
+.studio-mode .world-home-scene { min-width: 0; width: 100%; align-self: start; }
+.studio-mode .world-home-stations { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.studio-mode .world-home-stations a { min-width: 0; padding: 8px; border: 1px solid var(--fl-line); border-radius: 6px; color: var(--fl-text); background: var(--fl-panel); }
+.studio-mode .world-home-stations a small { display: block; color: var(--fl-muted); }
+.studio-mode .world-home-viewport { flex: 0 0 auto; min-width: 0; }
+.studio-mode .world-home-scene .governance-region-map { min-height: 270px; height: min(320px, 31vh); }
+.studio-mode .world-home-scene .governance-region-map .governance-region { display: block; text-align: center; overflow-wrap: normal; }

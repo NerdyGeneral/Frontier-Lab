@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Activity, ArrowUpRight, Check, CheckCircle2, ChevronRight, Circle, ClipboardCheck, Database, FlaskConical, Inbox, LayoutGrid, ListTodo, LockKeyhole, Pause, Pin, Play, Rocket, Save, Server, SlidersHorizontal, Sparkles, Settings, Users, Wallet, X } from 'lucide-react';
 import { CONTENT } from '../content/catalog';
+import { AI_LAWS, JURISDICTION_IDS, JURISDICTIONS } from '../content/governance/jurisdictions';
 import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
 import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
 import type { DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
@@ -20,7 +21,7 @@ import type { StudioJourneyAction, StudioJourneyFocus } from '../core/studio-jou
 import { getGameSectionVisibility } from './guide-links';
 import { getGameView } from '../core/selectors';
 import { actionCostLabel, commandLabel, isQueued } from './components';
-import { DevelopmentPlanList, ResearchProgramsWorkspace, StudioCampus, StudioPlanner, StudioReleaseDesk, StudioResearchTree, usePanelPrefetch } from './lazy-panels';
+import { DevelopmentPlanList, ResearchProgramsWorkspace, StudioCampus, StudioPlanner, StudioReleaseDesk, StudioResearchTree, StudioWorldHomeScene, usePanelPrefetch } from './lazy-panels';
 import { developmentPlanCounts } from './development-plan-counts';
 import type { ResearchTreeSelection } from './studio-research-tree';
 import { eraSizingForModel } from '../modules/era-sizing';
@@ -37,13 +38,13 @@ import type { StudioMenuTarget } from '../core/studio-menu-catalog';
 import { StudioWorkbenchPanel, StudioWorkbenchProvider } from './studio-workbench-context';
 import type { StudioWorkbenchVisibility } from './studio-workbench-context';
 import type { StudioPlanDraft } from '../contracts/wave25-studio';
-import { createStudioEditorSubmission, createStudioTaskSession, getActiveStudioTask, getStudioSubmissionContext, getStudioTaskForPanel, industryIntentPanel, isIndustryIntent, isStudioPanelId, isStudioTaskReviewCurrent, resolveStudioIntent, STUDIO_PANEL_TITLES, STUDIO_TASKS, studioTaskReducer, trainingBaseUnavailableReason } from '../core/studio-tasks';
+import { createStudioEditorSubmission, createStudioTaskSession, getActiveStudioTask, getStudioSubmissionContext, getStudioTaskForPanel, industryIntentPanel, isIndustryIntent, isStudioPanelId, isStudioTaskReviewCurrent, isWorldIntent, resolveStudioIntent, STUDIO_PANEL_TITLES, STUDIO_TASKS, studioTaskReducer, trainingBaseUnavailableReason } from '../core/studio-tasks';
 import type { StudioCommandAcknowledgement, StudioIntent, StudioPanelId, StudioReturnTarget, StudioScreen, StudioSubmissionContext, StudioTaskEvent, StudioTaskId, StudioTaskOwner } from '../core/studio-tasks';
 import { StudioContextMenu, StudioInspector, StudioResultCard, StudioTaskSurface } from './studio-surfaces';
 import { DevelopmentNavigationProvider, StudioDevelopmentSelectionProvider, StudioCommandReviewProvider, StudioDataSelectionProvider, StudioLaunchSelectionProvider, StudioModelSelectionProvider, StudioResearchApplicationProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioTaskModeProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
 import type { StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioResearchApplicationSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
-import { StudioFleetSelectionProvider, StudioIncidentSelectionProvider, StudioTechnologyTrialSelectionProvider, StudioPatentSelectionProvider, StudioIndustrySelectionProvider,
-  type StudioFleetSelection, type StudioIncidentSelection, type StudioIndustrySelection, type StudioPatentSelection, type StudioTechnologyTrialSelection } from './studio-interaction-context';
+import { StudioFleetSelectionProvider, StudioIncidentSelectionProvider, StudioTechnologyTrialSelectionProvider, StudioPatentSelectionProvider, StudioIndustrySelectionProvider, StudioWorldSelectionProvider,
+  type StudioFleetSelection, type StudioIncidentSelection, type StudioIndustrySelection, type StudioPatentSelection, type StudioTechnologyTrialSelection, type StudioWorldSelection } from './studio-interaction-context';
 import { StudioCommandReview } from './studio-command-review';
 import { getStudioCommandReviewReason } from './studio-command-flow';
 import { StudioCompanySummary } from './studio-company-summary';
@@ -157,6 +158,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     || task.phase === 'submitting' && !!getStudioCommandReviewReason(task.review.payload));
   const [modelSelection, setModelSelection] = useState<StudioModelSelection | null>(null);
   const [industrySelection, setIndustrySelection] = useState<StudioIndustrySelection | null>(null);
+  const [worldSelection, setWorldSelection] = useState<StudioWorldSelection | null>(null);
   const [technologyTrialSelection, setTechnologyTrialSelection] = useState<StudioTechnologyTrialSelection | null>(null);
   const [patentSelection, setPatentSelection] = useState<StudioPatentSelection | null>(null);
   const [fleetSelection, setFleetSelection] = useState<StudioFleetSelection | null>(null);
@@ -294,7 +296,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     dispatchTask({ type: 'resetCompany', companyEpoch: plannerEpoch });
     reviewedStates.current = {}; inFlight.current = null;
     setModelSelection(null); setDataSelection(null); setTrainingSelection(null); setDevelopmentSelection(null); setLaunchSelection(null);
-    setFleetSelection(null); setIncidentSelection(null); setTechnologyTrialSelection(null); setPatentSelection(null); setIndustrySelection(null);
+    setFleetSelection(null); setIncidentSelection(null); setTechnologyTrialSelection(null); setPatentSelection(null); setIndustrySelection(null); setWorldSelection(null);
     setStaffingSelection(null); setPlannerContext(undefined); setResultsOpen(false); setMenusOpen(false); setResearchSelection(null); setResearchApplicationSelection(null); setProgramSelection(undefined);
     setResultActionError(''); setCommandError(''); setCompletion(''); previousAnnouncement.current = null;
     setJourneyFocus({}); setInspectedProjectId(null); setNavigationMessage('');
@@ -383,7 +385,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function openResearchPanel(panelId: string, researchId?: string) {
     const target = resolveStudioHash(panelId);
-    if (target?.intent && isIndustryIntent(target.intent)) { openNavigationIntent(target.intent); return; }
+    if (target?.intent && (isIndustryIntent(target.intent) || isWorldIntent(target.intent))) { openNavigationIntent(target.intent); return; }
     if (researchId === 'R1B' || researchId === 'R8B') { openResearchApplication(researchId); return; }
     if (researchId === 'R15' && panelId === 'applied-research') {
       openNavigationIntent({ kind: 'slot-application', slotId: 'research-assistant' }); return;
@@ -507,6 +509,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (forceSaveOpen || busy || inFlight.current) return;
     setMenusOpen(false);
     if (target.kind === 'screen') selectScreen(target.screen);
+    else if (target.kind === 'panel' && target.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
     else if (target.kind === 'panel') openPanel(target.panel);
     else openNamedTask(target.task);
   }
@@ -551,11 +554,29 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (busy || forceSaveOpen || task?.phase === 'submitting' || inFlight.current) return;
     const resolved = resolveStudioIntent(game, intent);
     if (!resolved.ok) { showUnavailableTarget(resolved.reason, intent); return; }
-    if (isIndustryIntent(intent)) {
+    if (intent.kind === 'world-design') {
+      const jurisdictionId = JURISDICTION_IDS.find(id => id === intent.jurisdictionId);
+      if (!jurisdictionId || game.slices.world.unlockedWeek === null) {
+        openPanel('world-governments'); return;
+      }
+      const jurisdiction = game.slices.world.governance.jurisdictions[jurisdictionId];
+      const tier = Math.max(1, jurisdiction.level, jurisdiction.proposal?.level ?? 0) as 1 | 2;
+      setTrainingSelection({ intentId: nextIntentId.current++, designer: 'custom', governanceTarget: {
+        jurisdiction: JURISDICTIONS[jurisdictionId].name, tier, alignmentBps: AI_LAWS[tier].minAlignmentBps, robustnessBps: AI_LAWS[tier].minRobustnessBps,
+      } });
+      openPanel('lab-projects'); revealClassicPanel('lab-projects');
+    } else if (intent.kind === 'world-audit') {
+      setModelSelection({ intentId: nextIntentId.current++, modelId: intent.modelId, suiteId: 'character-audit-1' });
+      openPanel('models'); revealClassicPanel('models');
+    } else if (isWorldIntent(intent)) {
+      setWorldSelection({ ...intent, intentId: nextIntentId.current++ });
+      openPanel(resolved.panel); revealClassicPanel(resolved.panel);
+    } else if (isIndustryIntent(intent)) {
       setIndustrySelection({ ...intent, intentId: nextIntentId.current++ });
       openPanel(resolved.panel); revealClassicPanel(resolved.panel);
     } else if (intent.kind === 'panel') {
       if (intent.panel === 'research') openResearchTree();
+      else if (intent.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
       else { openPanel(intent.panel); revealClassicPanel(intent.panel); }
     } else if (intent.kind === 'data') {
       setDataSelection({ intentId: nextIntentId.current++, packetId: intent.packetId });
@@ -612,7 +633,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       closeResults();
       if (target.intent.kind === 'training-result' || target.intent.kind === 'model') openResultTask('evaluate-model', target.intent);
       else if (target.intent.kind === 'report') { openEntity(target.intent); revealClassicPanel('models'); }
-      else if (isIndustryIntent(target.intent)) openNavigationIntent(target.intent);
+      else if (isIndustryIntent(target.intent) || isWorldIntent(target.intent)) openNavigationIntent(target.intent);
       else if (target.intent.kind === 'research-era' || target.intent.kind === 'research-method' || target.intent.kind === 'technology-trial'
         || target.intent.kind === 'patent' || target.intent.kind === 'frontier-evaluation' || target.intent.kind === 'era-sized-training') openNavigationIntent(target.intent);
       else if (target.intent.kind === 'slot' || target.intent.kind === 'fleet-model' || target.intent.kind === 'incident') openNavigationIntent(target.intent);
@@ -1157,6 +1178,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const skipTarget = menusOpen ? 'studio-menu-directory' : surfaceModal ? 'studio-decision-title' : panel === 'capacity' ? 'studio-plan-workbench' : !panel && screen === 'studio' ? 'studio-workstations' : !panel && screen === 'projects' ? projectTab === 'plan' ? 'studio-plan-workbench' : 'studio-project-board' : !panel && screen === 'research' ? 'studio-research-tree' : 'studio-inspector';
   const expandedStudio = studio.roomTier !== 'garage';
   const campusStudio = studio.roomTier === 'campus';
+  const regionStudio = studio.roomTier === 'region-map';
   const pendingCommands = game.queuedCommands.filter(command => command.companyId === game.playerCompanyId);
   const queuedChanges = pendingCommands;
   const filteredProjects = projectFilter === 'blocked' ? groups.blocked : groups.completed;
@@ -1268,14 +1290,17 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       </section>
       <div className="studio-world studio-only">
         {screen === 'studio' && <>
-          <div className="studio-scene-heading"><div><span className="studio-eyebrow">{campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />Room</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>
-          <div className="studio-room-progress"><span><Sparkles size={13} />{campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? 'Your first sale unlocked the Studio' : 'Make your first sale to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Plan next week<ArrowUpRight size={13} /></button></div>
+          <div className="studio-scene-heading"><div><span className="studio-eyebrow">{regionStudio ? 'CHAPTER 04 / GOVERNANCE' : campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{regionStudio ? 'Your regions' : campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />{regionStudio ? 'Map' : 'Room'}</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>
+          <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? 'Your first sale unlocked the Studio' : 'Make your first sale to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Plan next week<ArrowUpRight size={13} /></button></div>
+          {regionStudio && <div className="world-home-viewport" id="studio-workstations" tabIndex={-1} aria-label="Workstations">
+            <StudioWorldHomeScene game={game} showMap={sceneVisible} onOpenRegion={regionId => openNavigationIntent({ kind: 'world-region', regionId })} />
+          </div>}
         </>}
         <CompanyGuide key={plannerEpoch} game={game} visible={screen === 'studio' && panel === null}
           fleetOpen={panel === 'fleet'} disabled={forceSaveOpen || busy} onOpen={openNavigationIntent} />
         {screen === 'studio' && <>
           <StudioWeeklyWork game={game} projects={studio.projects} onInspect={inspectProject} />
-          <div className="studio-room-viewport" id="studio-workstations" tabIndex={-1} aria-label="Workstations">
+          {!regionStudio && <div className="studio-room-viewport" id="studio-workstations" tabIndex={-1} aria-label="Workstations">
           {sceneVisible && !sceneFailed && <div className={'studio-scene' + (campusStudio ? ' room-campus' : expandedStudio ? ' room-studio' : '')} aria-label="Interactive isometric studio">
             <img key={studio.roomTier} className="studio-room-art" src={campusStudio ? '/studio/campus-room-night.webp' : expandedStudio ? '/studio/studio-room-night.webp' : '/studio/garage-room-night.webp'} width={1536} height={1024} alt={campusStudio ? 'A night-lit campus with computing benches, a tree-lined courtyard, cooling equipment and a glass server hall. Decorative machinery is not a count of installed racks.' : expandedStudio ? 'A cool blue studio with four workstations, cyan monitors, two server racks and a softly lit meeting corner.' : 'A night-lit isometric garage with two workstations, cyan monitors, slate floors, a test board, a server rack and a team corner.'} loading={expandedStudio ? 'lazy' : 'eager'} fetchPriority={expandedStudio ? 'auto' : 'high'} onError={() => setSceneFailed(true)} />
             <div className={'studio-founder at-data' + (!paused ? ' is-idle' : '')} title="Founder · automatic project support" aria-hidden="true"><img src="/studio/founder.webp" width={1208} height={1302} alt="" /></div>
@@ -1287,7 +1312,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             <p className="studio-list-note">Open a workstation to manage its projects and resources.</p>
             {studio.stations.map(item => { const Icon = STATION_ART[item.id].icon; return <button key={item.id} type="button" aria-label={'Open ' + item.title.toLowerCase()} disabled={forceSaveOpen || task?.phase === 'submitting'} onClick={() => openPanel(item.targetPanel)}><Icon size={20} /><span><strong>{STATION_ART[item.id].label}</strong><small>{item.bottleneck || item.detail}</small></span><Status status={item.status} /></button>; })}
           </div>}
-          </div>
+          </div>}
           {pinnedProjects.length > 0 && <section className="studio-pinned" aria-label="Pinned projects"><div className="studio-block-title"><h2><Pin size={14} />Pinned projects <small>{pinnedProjects.length}/4</small></h2><button type="button" onClick={() => { setProjectTab('work'); selectScreen('projects'); }}>All projects <ArrowUpRight size={14} /></button></div><div className="studio-pinned-grid">{pinnedProjects.map(project => projectCard(project, true))}</div></section>}
         </>}
 
@@ -1361,7 +1386,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {finishedModelId && !trainingBaseUnavailableReason(game, finishedModelId) && <button type="button" className="studio-surface-button" onClick={() => continueTraining(finishedModelId)} disabled={busy}>Continue training this version</button>}
           </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button>{!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
         </div>
-        <StudioTaskModeProvider value={taskModal ? task.task : null}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}><StudioTechnologyTrialSelectionProvider value={technologyTrialSelection}><StudioPatentSelectionProvider value={patentSelection}><StudioIndustrySelectionProvider value={industrySelection}>
+        <StudioTaskModeProvider value={taskModal ? task.task : null}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}><StudioTechnologyTrialSelectionProvider value={technologyTrialSelection}><StudioPatentSelectionProvider value={patentSelection}><StudioIndustrySelectionProvider value={industrySelection}><StudioWorldSelectionProvider value={worldSelection}>
         <DevelopmentNavigationProvider value={developmentNavigation}><StudioDataSelectionProvider value={dataSelection}><StudioTrainingSelectionProvider value={trainingSelection}><StudioDevelopmentSelectionProvider value={developmentSelection}><StudioLaunchSelectionProvider value={launchSelection}><StudioStaffingSelectionProvider value={staffingSelection}><StudioTaskActionsProvider value={mode === 'studio' ? taskActions : null}>
           <StudioTaskSurface docked={mode === 'studio'} id="studio-decision" className={'studio-desktop-task studio-task-' + (task?.task ?? 'inspect') + ' studio-task-phase-' + (task?.phase ?? 'inspect')} mode={surfaceModal ? 'dialog' : 'inline'} title={resultsOpen ? 'Results' : taskTitle} eyebrow={resultsOpen ? 'Your lab notebook' : commandReviewVisible ? 'Review your choice' : 'Make a plan'} description={resultsOpen ? 'Catch up on finished work and choose what to do next.' : task?.phase === 'editing' && !TASK_PRIMARY_ACTIONS[task.task] ? 'Choose your settings and schedule the action at the quoted cost.' : undefined}
             returnFocusRef={resultsOpen ? resultsReturnFocusRef : taskReturnFocusRef} fallbackFocusRef={inspectorRef} busy={resultsOpen ? false : taskBusy} closeDisabled={resultsOpen ? false : taskBusy || forceSaveOpen} onClose={resultsOpen ? closeResults : closeTask} closeLabel={resultsOpen ? 'Close Results' : 'Close and keep draft'}
@@ -1395,7 +1420,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
           </StudioTaskSurface>
         </StudioTaskActionsProvider></StudioStaffingSelectionProvider></StudioLaunchSelectionProvider></StudioDevelopmentSelectionProvider></StudioTrainingSelectionProvider></StudioDataSelectionProvider></DevelopmentNavigationProvider>
-        </StudioIndustrySelectionProvider></StudioPatentSelectionProvider></StudioTechnologyTrialSelectionProvider></StudioIncidentSelectionProvider></StudioFleetSelectionProvider></StudioModelSelectionProvider></StudioResearchApplicationProvider></StudioTaskModeProvider>
+        </StudioWorldSelectionProvider></StudioIndustrySelectionProvider></StudioPatentSelectionProvider></StudioTechnologyTrialSelectionProvider></StudioIncidentSelectionProvider></StudioFleetSelectionProvider></StudioModelSelectionProvider></StudioResearchApplicationProvider></StudioTaskModeProvider>
         {mode === 'studio' && panel && screen === 'studio' && <nav className="studio-inspector-related" aria-label="Related workspaces"><span>Related workspaces</span>{['data', 'models', 'lab-projects'].includes(panel) && <><button type="button" onClick={() => openPanel('synthetic-data', 'research')}><Sparkles size={14} />Synthetic data<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel('model-corpus-compare', 'research')}><ClipboardCheck size={14} />Compare models & data<ChevronRight size={13} /></button></>}<button type="button" onClick={openPlanner}><SlidersHorizontal size={14} />Plan people & compute<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel(panel === 'people' ? 'compute' : 'people')}>{panel === 'people' ? <Server size={14} /> : <Users size={14} />}{panel === 'people' ? 'Compute allocation' : 'Staff & team output'}<ChevronRight size={13} /></button>{sections.infrastructure && <button type="button" onClick={() => openPanel('infrastructure')}><Server size={14} />Racks & facilities<ChevronRight size={13} /></button>}{sections.chips && <button type="button" onClick={() => openPanel('chips')}><FlaskConical size={14} />Chips &amp; fabs<ChevronRight size={13} /></button>}{sections.capacityForecast && <button type="button" onClick={() => openPanel('capacity-forecast')}><Activity size={14} />Capacity forecast<ChevronRight size={13} /></button>}</nav>}
       </aside>
     </div>

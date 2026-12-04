@@ -99,6 +99,12 @@ export const EnergyPanel = lazyPanel<PanelProps>('energy', () => import('./energ
 export const ReliabilityPanel = lazyPanel<PanelProps>('reliability', () => import('./reliability-panel').then(m => m.ReliabilityPanel));
 export const SitesPanel = lazyPanel<PanelProps>('sites', () => import('./sites-panel').then(m => m.SitesPanel));
 export const FabsPanel = lazyPanel<PanelProps>('fabs', () => import('./fabs-panel').then(m => m.FabsPanel));
+export const WorldMapPanel = lazyPanel<PanelProps>('world-map', () => import('./world-map').then(m => m.WorldMapPanel));
+export const StudioWorldHomeScene = lazyPanel<import('react').ComponentProps<typeof import('./world-map').WorldHomeScene>>('world-home', () => import('./world-map').then(m => m.WorldHomeScene));
+export const GovernmentsPanel = lazyPanel<PanelProps>('world-governments', () => import('./world-governments').then(m => m.GovernmentsPanel));
+export const WorldContainmentPanel = lazyPanel<PanelProps>('world-containment', () => import('./world-containment-panel').then(m => m.WorldContainmentPanel));
+export const WorldTendersPanel = lazyPanel<PanelProps>('contracts-tenders', () => import('./world-tenders-panel').then(m => m.WorldTendersPanel));
+export const WorldConsortiumsPanel = lazyPanel<PanelProps>('consortiums', () => import('./world-consortiums-panel').then(m => m.WorldConsortiumsPanel));
 export const CloudSalesPanel = lazyPanel<PanelProps>('cloud-sales', () => import('./cloud-sales-panel').then(m => m.CloudSalesPanel));
 export const FleetPanel = lazyPanel<PanelProps>('fleet', () => import('./fleet-panel').then(m => m.FleetPanel));
 export const SandboxesTrialsPanel = lazyPanel<PanelProps>('sandboxes-trials', () => import('./sandboxes-trials-panel').then(m => m.SandboxesTrialsPanel));
@@ -161,6 +167,8 @@ export function preloadAllPanels(): Promise<void> {
 }
 
 const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree', readonly (() => Promise<unknown>)[]>> = {
+  'world-map': [WorldMapPanel.preload], 'world-governments': [GovernmentsPanel.preload], 'world-containment': [WorldContainmentPanel.preload],
+  'contracts-tenders': [WorldTendersPanel.preload], consortiums: [WorldConsortiumsPanel.preload], 'rival-intelligence': [MarketPanel.preload],
   energy: [EnergyPanel.preload], reliability: [ReliabilityPanel.preload], sites: [SitesPanel.preload],
   fabs: [FabsPanel.preload], 'cloud-sales': [CloudSalesPanel.preload],
   'sandboxes-trials': [SandboxesTrialsPanel.preload], 'patents-licensing': [PatentsPanel.preload],

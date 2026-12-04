@@ -33,6 +33,11 @@ export interface StudioMenuEntry {
 
 interface MenuCopy { label?: string; description: string; keywords: string }
 const PANEL_COPY = {
+  'world-map': { description: 'Inspect jurisdictions, owned sites and regional access.', keywords: 'world region map access sites laws pressure' },
+  'world-governments': { description: 'Review laws, certify model versions and inspect regional grants.', keywords: 'government law policy certification grant jurisdiction access level audit' },
+  'world-containment': { description: 'Manage model corruption, the defender, factions and shared defence.', keywords: 'safety containment threat crisis defender restore accord envoy faction collective defence' },
+  'contracts-tenders': { description: 'Bid with a certified model and track public procurement deliveries.', keywords: 'government buyer tender procurement bidding programme deadline' },
+  'rival-intelligence': { description: 'Commission reports on rivals and inspect their saved estimates.', keywords: 'intelligence analyst fleet compliance roadmap bid estimates' },
   'development-plans': { description: 'Delegate data preparation, model training and evaluation within a fee budget, reserve and deadline.', keywords: 'automation automatic pipeline prepare train test evaluate delegate handoff plan budget deadline' },
   'model-challenges': { description: 'Test combined skills, serving costs, memory, case retention and verified completion to earn lasting titles.', keywords: 'applied frontier horizon benchmark difficulty trophy title achievement seven skills challenge systems cost memory retention verification' },
   data: { label: 'Datasets & marketplace', description: 'Prepare data, acquire new sources, improve quality, and inspect skill coverage.', keywords: 'data desk buy purchase acquire curate curation marketplace advanced reasoning long context multimodal sources licenses' },
@@ -46,7 +51,7 @@ const PANEL_COPY = {
   'cloud-sales': { description: 'Commit spare owned compute to cloud tenders or offer it on the spot market.', keywords: 'tenant resale tender spot sell capacity' },
   'sandboxes-trials': { description: 'Run paid technology trials on exact model versions and review the evidence.', keywords: 'trial pilot controlled replication experiment experimental proof sandbox qualification simulation factory twin evidence' },
   'patents-licensing': { description: 'File discoveries and review licence offers, receipts and research agreements.', keywords: 'patent licence license royalty intellectual property rival' },
-  consortiums: { description: 'Shared research projects arrive in 1.4.', keywords: 'consortium shared research collaborators partners arrives 1.4' },
+  consortiums: { description: 'Review shared research and join an eligible consortium.', keywords: 'consortium shared research collaborators partners matching' },
   'public-trust': { description: 'Review public trust, incidents, and available responses.', keywords: 'trust reputation incidents safety complaints harmful confident errors refusals outage investigate compensate monitoring' },
   people: { label: 'Team & hiring', description: 'Recruit specialists and see the work points your team produces each week.', keywords: 'staff hire employees wages salary roles points assignment allocation onboarding' },
   compute: { label: 'Compute & cloud rental', description: 'Allocate GPUs to projects and services, or rent and release cloud capacity.', keywords: 'compute rack allocation rent rental capacity gpu memory cu cuw mu serving development research' },
@@ -75,6 +80,11 @@ const PANEL_COPY = {
 } satisfies Record<StudioPanelId, MenuCopy>;
 
 const TASK_COPY = {
+  'world-certification': 'Choose a jurisdiction and an audited model version.',
+  'world-safety': 'Review exposed models, current threats and shared defence.',
+  'procurement-bid': 'Choose a certified model and review a public bid.',
+  'research-consortium': 'Review eligible models, dues and matched research.',
+  'commission-intelligence': 'Choose a rival and the question for your analyst.',
   'energy-decision': 'Compare electricity rates and choose a 13-, 26-, or 52-week term.',
   'reliability-decision': 'Choose an asset for overhaul or set a standing maintenance threshold.',
   'site-decision': 'Choose a region and review a site or campus build.',
@@ -127,6 +137,7 @@ export const STUDIO_MENU_GROUPS: readonly { id: StudioCanonicalScreen; label: st
 /** Old routes remain valid. The directory groups them under the feature where
  * the player can make the whole decision, instead of showing each form twice. */
 const PANEL_FEATURES: Partial<Record<StudioPanelId, string>> = {
+  'rival-intelligence': 'panel:market',
   'development-plans': 'screen:projects',
   research: 'screen:research',
   compute: 'panel:capacity',
@@ -154,6 +165,7 @@ function taskAction(task: StudioTaskId, label?: string): StudioMenuAction {
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
  * task names remain search aliases without becoming another visible row. */
 const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
+  'panel:market': [panelAction('rival-intelligence')],
   'panel:sandboxes-trials': [taskAction('technology-trial', 'Run a trial'), taskAction('sandbox-run', 'Run a sandbox')],
   'panel:energy': [taskAction('energy-decision')],
   'panel:reliability': [taskAction('reliability-decision')],

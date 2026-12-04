@@ -58,7 +58,11 @@ function retainedMarket() {
   const file = new URL('../src/ui/product-panels.tsx', import.meta.url), require = createRequire(file);
   const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   const module = { exports: {} as Record<string, unknown> };
-  new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : require(id), module, module.exports);
+  new Function('require', 'module', 'exports', code)((id: string) => {
+    if (id === 'react') return hooks;
+    if (id === './studio-interaction-context') return { ...require(id), useStudioWorldSelection: () => null };
+    return require(id);
+  }, module, module.exports);
   function renderElement(key: string, element: Element) {
     let frame = frames.get(key); if (!frame) { frame = { slots: [], index: 0 }; frames.set(key, frame); }
     frame.index = 0; active = frame;

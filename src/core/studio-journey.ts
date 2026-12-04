@@ -4,6 +4,7 @@ import { CONTENT } from '../content/catalog';
 import { ERA_TECHNOLOGIES } from '../content/research-eras';
 import { openResearchEra } from '../modules/research-gates';
 import { getPaidFrontierReports } from '../modules/frontier-evaluation';
+import { governanceAudit } from '../modules/governance-profile';
 import { isActComplete } from '../modules/industry-acts';
 import { hasResearch } from '../modules/research';
 import type { CommandPayload, EvaluationReport, GameState, TrainingRun } from '../contracts/types';
@@ -77,6 +78,24 @@ export function getIndustryJourney(game: GameState): CompanyJourneyStep[] {
       complete: !!campus, target: campus ? { kind: 'industry-site', siteId: campus.id } : { kind: 'panel', panel: 'sites' } },
     { id: 'campus-operations', title: 'Run two industrial model slots', detail: 'Operate an active campus with two above-parity industry slots for four weeks. ' + (industry?.slotStreak ?? 0) + ' of 4 consecutive weeks.',
       complete: isActComplete(game, 'III'), target: { kind: 'panel', panel: 'fleet' } },
+  ];
+}
+
+export function getWorldJourney(game: GameState): CompanyJourneyStep[] {
+  const world = game.slices.world;
+  if (world?.unlockedWeek == null) return [];
+  const owner = game.playerCompanyId;
+  const versions = Object.values(game.slices.models.versions).filter(model => model.companyId === owner && !model.scenarioStart);
+  const model = [...versions].sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0))[0];
+  return [
+    { id: 'world-audit', title: 'Measure a model’s character', detail: 'Run a paid Character audit on an exact version with a capability baseline.',
+      complete: versions.some(version => !!governanceAudit(game, version.id)), target: model ? { kind: 'world-audit', modelId: model.id } : { kind: 'panel', panel: 'models' } },
+    { id: 'world-certify', title: 'Certify an exact version', detail: 'Compare local law and certify a model before it serves that jurisdiction.',
+      complete: Object.values(world.governance.certificates).some(certificate => certificate.companyId === owner && certificate.status === 'valid'), target: { kind: 'panel', panel: 'world-governments' } },
+    { id: 'world-defender', title: 'Set up containment', detail: 'Research Runtime integrity monitoring and assign an audited defender.',
+      complete: Object.values(game.slices.fleet.assignments).some(assignment => assignment.companyId === owner && assignment.slotId === 'world.defender' && assignment.status === 'active'), target: { kind: 'world-safety', view: 'defender' } },
+    { id: 'world-governance', title: 'Complete Act IV', detail: world.actIV.streak + ' of 4 qualifying weeks. Maintain paid service under certification in two jurisdictions and keep your fleet’s corruption and threats under control.',
+      complete: world.actIV.completedWeek !== null, target: { kind: 'panel', panel: 'world-map' } },
   ];
 }
 

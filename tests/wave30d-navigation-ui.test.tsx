@@ -22,11 +22,11 @@ const advanced = () => {
   return loaded.state;
 };
 
-test('W30D-NU01: all six named destinations stay directly visible while utilities remain separate', () => {
+test('W30D-NU01: all seven named destinations stay directly visible while utilities remain separate', () => {
   const html = renderToStaticMarkup(<StudioNavigation screen="studio" disabled={false} projectCount={3} onSelect={noAction} />);
   const items = buttons(html);
-  assert.deepEqual(items.slice(0, 6).map(item => item.text.replace(/3$/, '')), STUDIO_DESTINATIONS.map(item => item.label));
-  assert.equal(items.length, 6);
+  assert.deepEqual(items.map(item => item.text.replace(/3$/, '')), STUDIO_DESTINATIONS.map(item => item.label));
+  assert.equal(items.length, 7);
   assert.doesNotMatch(html, /studio-nav-secondary|studio-nav-more|More destinations|aria-haspopup="menu"/);
   assert.equal(items.filter(item => item.attributes.includes('aria-current="page"')).length, 1);
   assert.doesNotMatch(textOnly(html), /Save|Settings|Release Desk|Campus/);

@@ -37,7 +37,7 @@ export interface StudioMilestone {
   label: string; complete: boolean; targetPanel: StudioPanelId; stationId: StudioStationId;
 }
 export interface StudioView {
-  week: number; companyName: string; roomTier: 'garage' | 'studio' | 'campus';
+  week: number; companyName: string; roomTier: 'garage' | 'studio' | 'campus' | 'region-map';
   summary: {
     cashCents: number; availableCashCents: number; reservedCashCents: number;
     runwayWeeks: number | null; weeklyBaseCostCents: number; revenueCents: number;
@@ -397,7 +397,8 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   const nextIndex = milestones.findIndex(milestone => !milestone.complete), next = milestones[nextIndex];
   const stages: StudioView['nextAction']['stage'][] = ['prepare', 'train', 'evaluate', 'release', 'earn'];
   const actions = ['Prepare your data', 'Plan a training run', 'Evaluate your model', 'Launch Basic Chat', 'Review your service'];
-  return freezeDeep({ week: state.week, companyName: company.name, roomTier: homeSceneAltitude(state) === 'campus' ? 'campus' : company.earnedRevenueCents > 0 ? 'studio' : 'garage',
+  const altitude = homeSceneAltitude(state);
+  return freezeDeep({ week: state.week, companyName: company.name, roomTier: altitude !== 'studio' ? altitude : company.earnedRevenueCents > 0 ? 'studio' : 'garage',
     summary: { cashCents: company.cashCents, availableCashCents: view.availableCashCents, reservedCashCents: view.reservedCashCents,
       runwayWeeks: view.runwayWeeks, weeklyBaseCostCents: view.weeklyBaseCostCents, revenueCents: company.lastWeek.revenueCents,
       readyStaff, onboardingStaff: view.workforce.onboarding, totalStaff: readyStaff + view.workforce.onboarding,

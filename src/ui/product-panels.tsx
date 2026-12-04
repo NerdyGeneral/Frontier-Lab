@@ -19,6 +19,8 @@ import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from 
 import type { PanelProps } from './panels';
 import { ProductEfficiencyControls } from './applied-research-panel';
 import { MarketOpportunityPanel, RivalCampaignDetails } from './market-dynamics-panel';
+import { RivalIntelligenceWorkspace } from './world-intelligence-panel';
+import { useStudioWorldSelection } from './studio-interaction-context';
 import { getMarketOpportunityView } from '../modules/market-opportunities';
 import { CompanyWorldPanel } from './company-progression-panel';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
@@ -512,9 +514,15 @@ function MarketRivalRecord({ game, rival }: { game: GameState; rival: MarketRiva
   </div>;
 }
 
-export function MarketPanel({ game }: PanelProps) {
+export function MarketPanel(props: PanelProps) {
+  const { game } = props, intent = useStudioWorldSelection();
+  const intelligenceAvailable = game.slices.world.unlockedWeek !== null;
   const id = useId();
-  const [view, setView] = useState<'overview' | 'customers' | 'rivals' | 'trust'>('overview');
+  const [view, setView] = useState<'overview' | 'customers' | 'rivals' | 'trust' | 'intelligence'>('overview');
+  const [seenIntel, setSeenIntel] = useState<number | null>(null), [visitedIntel, setVisitedIntel] = useState(false);
+  if (intelligenceAvailable && intent?.kind === 'world-intelligence' && intent.intentId !== seenIntel) {
+    setSeenIntel(intent.intentId); setView('intelligence'); setVisitedIntel(true);
+  }
   const [segmentId, setSegmentId] = useState('regular');
   const [rivalId, setRivalId] = useState<string | undefined>();
   const market = getMarketView(game, CONTENT);
@@ -528,7 +536,10 @@ export function MarketPanel({ game }: PanelProps) {
     <div className="market-status-strip" aria-label="Current market status"><span>Company trust <strong>{percent(market.trustBps)}</strong></span><span>Public accounts <strong>{count(market.segments.reduce((sum, item) => sum + item.yours, 0))}</strong></span>
       <span>{opportunity ? <><strong>{opportunity.name}</strong> · {opportunity.status === 'active' ? `Open through Week ${opportunity.endsWeek}` : `Opens Week ${opportunity.startsWeek}`}</> : opportunityView.nextAnnouncementWeek !== null ? `Next window announced Week ${opportunityView.nextAnnouncementWeek}` : 'No announced buying window'}</span>
     </div>
-    <WorkspaceTabs id={id} label="Market views" value={view} onChange={setView} items={[{ id: 'overview', label: 'Overview' }, { id: 'customers', label: 'Customers' }, { id: 'rivals', label: 'Rivals' }, { id: 'trust', label: 'Trust & conditions' }]} />
+    <WorkspaceTabs id={id} label="Market views" value={view} onChange={next => { setView(next); if (next === 'intelligence') setVisitedIntel(true); }} items={[
+      { id: 'overview', label: 'Overview' }, { id: 'customers', label: 'Customers' }, { id: 'rivals', label: 'Rivals' }, { id: 'trust', label: 'Trust & conditions' },
+      ...(intelligenceAvailable ? [{ id: 'intelligence' as const, label: 'Intelligence' }] : []),
+    ]} />
     <div className="market-workspace-view" role="tabpanel" id={id + '-panel-overview'} aria-labelledby={id + '-tab-overview'} hidden={view !== 'overview'} tabIndex={0}>
       <div className="market-overview-layout">
         <div className={opportunity ? 'market-workspace-card market-overview-opportunity' : 'market-overview-empty'}><MarketOpportunityPanel game={game} compactEmpty /></div>
@@ -575,5 +586,8 @@ export function MarketPanel({ game }: PanelProps) {
         <section className="market-workspace-card"><h3>Campaign conditions</h3><CompanyWorldPanel game={game} /><p className="small-note">The market remains finite. A buying window changes the shopping rate among available customers; it does not add customers or guarantee sales.</p></section>
       </div>
     </div>
+    {intelligenceAvailable && <div className="market-workspace-view" role="tabpanel" id={id + '-panel-intelligence'} aria-labelledby={id + '-tab-intelligence'} hidden={view !== 'intelligence'} tabIndex={0}>
+      {visitedIntel && <RivalIntelligenceWorkspace {...props} />}
+    </div>}
   </div></Section>;
 }

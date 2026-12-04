@@ -7,11 +7,15 @@ import { AUTOMATIONS, DIMENSION_RULES, REVIEW_RULES, SLOT_DEFINITIONS, type Slot
 import type { CommandPayload, GameState } from '../contracts/types';
 import { slotAssignmentId, type AutomationId, type SlotAssignment, type SlotId, type SlotOversightBps } from '../contracts/fleet';
 import { formatUnits } from '../core/math';
+import { CORRUPTION_RULES } from '../content/governance/containment';
+import { TENDER_RULES } from '../content/governance/tenders-consortiums';
 import { getComputePools } from '../modules/compute-pools';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
+import { effectiveGovernance } from '../modules/governance-profile';
 import { slotDimensions, slotFitBps, slotForecast, slotUnlockReason } from '../modules/slot-math';
+import { getContainmentView } from '../modules/world-containment';
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
-import { ActionControl, Metric, Metrics, parseFixed } from './components';
+import { ActionControl, Metric, Metrics, parseFixed, parseWhole } from './components';
 import { getSlotCandidates } from './fleet-view';
 import { humanizeDesignRequirement } from './model-design-insights';
 import { ScoreBars } from './model-development-charts';
@@ -38,11 +42,13 @@ function SlotAutomationControl({ game, canAct, onQueue, assignment, automationId
   const scope = assignment.siteId ? { scopeId: assignment.siteId } : {};
   const [targetResearchId, setTarget] = useState(saved?.targetResearchId ?? '');
   const [fee, setFee] = useState(saved?.maxFeeCents === undefined ? '' : String(saved.maxFeeCents / 100));
-  const needsTarget = option.params.includes('targetResearchId'), needsFee = option.params.includes('maxFeeCents');
+  const [price, setPrice] = useState(String((saved?.priceBps ?? TENDER_RULES.maxPriceBps) / 100));
+  const needsTarget = option.params.includes('targetResearchId'), needsFee = option.params.includes('maxFeeCents'), needsPrice = option.params.includes('priceBps');
   const maxFeeCents = parseFixed(fee, 2);
-  const enable: CommandPayload | null = (needsTarget && !targetResearchId) || (needsFee && maxFeeCents === null) ? null
+  const requestedPrice = parseWhole(price), priceBps = requestedPrice === null ? null : requestedPrice * 100;
+  const enable: CommandPayload | null = (needsTarget && !targetResearchId) || (needsFee && maxFeeCents === null) || (needsPrice && priceBps === null) ? null
     : { kind: 'set_slot_automation', slotId: assignment.slotId, ...scope, automationId, enabled: true,
-      ...(needsTarget ? { targetResearchId } : {}), ...(needsFee && maxFeeCents !== null ? { maxFeeCents } : {}) };
+      ...(needsTarget ? { targetResearchId } : {}), ...(needsFee && maxFeeCents !== null ? { maxFeeCents } : {}), ...(needsPrice && priceBps !== null ? { priceBps } : {}) };
   const fullyQualified = planning >= option.minPlanningBps;
   return <div className="fleet-slot-automation"><p className="small-heading">{option.name} <small>{saved ? 'Enabled' : fullyQualified ? 'Available' : 'Needs higher Planning'}</small></p>
     <p className="small-note">Planning {slotScore(planning)} / {slotScore(option.minPlanningBps)} required. Enabled actions appear in the ordinary queue.</p>
@@ -50,6 +56,8 @@ function SlotAutomationControl({ game, canAct, onQueue, assignment, automationId
       <option value="">Choose a discovery</option>{CONTENT.research.filter(item => item.implemented).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>}
     {!saved && needsFee && <label className="line-control" htmlFor={id + '-fee'}>Maximum fee ($)<input id={id + '-fee'} value={fee} inputMode="decimal" disabled={!canAct} onChange={event => setFee(event.target.value)} /></label>}
+    {!saved && needsPrice && <label className="line-control" htmlFor={id + '-price'}>Bid price (% of ceiling)<input id={id + '-price'} type="number" min={TENDER_RULES.minPriceBps / 100} max={TENDER_RULES.maxPriceBps / 100} step={1} value={price} disabled={!canAct} onChange={event => setPrice(event.target.value)} /></label>}
+    {saved?.priceBps != null && <p className="small-note">Bid price {slotScore(saved.priceBps)}% of ceiling</p>}
     <ActionControl game={game} payload={saved ? { kind: 'set_slot_automation', slotId: assignment.slotId, ...scope, automationId, enabled: false } : enable}
       label={(saved ? 'Disable ' : 'Enable ') + option.name.toLowerCase()} canAct={canAct} onQueue={onQueue} compact emptyReason="Enter the required automation settings." />
   </div>;
@@ -87,6 +95,11 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidat
   const action = current.modelId === assignment?.modelId ? 'Save slot settings' : assignment ? 'Replace model' : 'Assign model';
   const savedPlanning = receipt?.planningBps ?? (model ? slotDimensions(game, model).planning : 0);
   const waitingLogs = game.slices.data.operationalLogs?.[owner]?.[slot.logs.domain]?.units ?? 0;
+  const governed = selected?.model ?? model;
+  const governance = game.slices.world?.unlockedWeek != null && governed ? effectiveGovernance(game, governed.id) : null;
+  const corruption = governed && game.slices.world?.unlockedWeek != null ? getContainmentView(game).models.find(row => row.modelId === governed.id) : null;
+  const weeksToRogue = corruption && corruption.forecastGainBps > 0 && corruption.corruptionBps < CORRUPTION_RULES.rogueBps
+    ? Math.ceil((CORRUPTION_RULES.rogueBps - corruption.corruptionBps) / corruption.forecastGainBps) : null;
 
   return <section className="fleet-slot-card" aria-labelledby={id + '-title'}>
     <header className="fleet-slot-title"><h3 id={id + '-title'}>{slot.name}</h3><span className="studio-tag">{status}</span></header>
@@ -124,6 +137,11 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidat
     </div>
     {lock && <p className="small-note">{humanizeDesignRequirement(lock)}</p>}
     {selected?.reason && <p className="small-note">{selected.reason}</p>}
+    {corruption && <div className="fleet-governance-summary"><strong>Governance{corruption.protected && ' · Protected'}</strong><p>
+      {governance && `Effective alignment ${slotScore(governance.alignment)}% · Corrigibility ${slotScore(governance.corrigibility)}% · Autonomy ${slotScore(governance.autonomy)}% · `}
+      <a href={'#world-containment/model/' + encodeURIComponent(corruption.modelId)}>{slotScore(corruption.corruptionBps)}% corruption</a>
+      {' · '}+{slotScore(corruption.forecastGainBps)} points next week{weeksToRogue !== null && ` · Rogue threshold in ${weeksToRogue} weeks at this rate`}
+    </p></div>}
     {fit && <><Metrics><Metric label="Projected fit">{slotScore(fit.fitBps)} / 100</Metric><Metric label="Projected output">{slotOutput(fit.outputUnits, slotId)}</Metric>
       <Metric label="Resources requested">{formatUnits(fit.needCUw)} serving CUw · {formatUnits(fit.memoryMU)} MU</Metric>
       <Metric label="Review needed">{formatWorkPoints(fit.oversightStaff)} {WORK_POINT_LABELS[slot.oversightRole]} points</Metric>

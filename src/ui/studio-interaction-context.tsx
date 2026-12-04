@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react';
 import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
-import type { IndustryIntent, StudioIntent, StudioTaskId } from '../core/studio-tasks';
+import type { IndustryIntent, StudioIntent, StudioTaskId, WorldIntent } from '../core/studio-tasks';
 import type { DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
 import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
 import type { ProductKind } from '../contracts/wave2-market';
@@ -26,7 +26,7 @@ export interface StudioModelSelection {
   intentId: number;
   modelId: string | null;
   reportId?: string;
-  suiteId?: 'frontier-capability-1';
+  suiteId?: 'frontier-capability-1' | 'character-audit-1';
   unavailableReason?: string;
 }
 const ModelSelectionContext = createContext<StudioModelSelection | null>(null);
@@ -48,7 +48,7 @@ export type StudioTrainingSelection = StudioDataSelection
   | { intentId: number; designResearchId: string }
   | { intentId: number; eraSized: 2 | 3 }
   | { intentId: number; guidedRecipeId: 'calibration-curriculum' }
-  | { intentId: number; designer: 'custom' }
+  | { intentId: number; designer: 'custom'; governanceTarget?: { jurisdiction: string; tier: number; alignmentBps: number; robustnessBps: number } }
   | { intentId: number; blueprint: ModelBlueprint; project?: DevelopmentProjectDraft }
   | { intentId: number; baseModelId: string | null; unavailableReason?: string };
 export type StudioDevelopmentSelection = { intentId: number; blueprint: ModelBlueprint; project?: DevelopmentProjectDraft };
@@ -108,6 +108,11 @@ export type StudioIndustrySelection = { intentId: number; unavailableReason?: st
 const IndustrySelectionContext = createContext<StudioIndustrySelection | null>(null);
 export const StudioIndustrySelectionProvider = IndustrySelectionContext.Provider;
 export function useStudioIndustrySelection() { return useContext(IndustrySelectionContext); }
+
+export type StudioWorldSelection = { intentId: number } & WorldIntent;
+const WorldSelectionContext = createContext<StudioWorldSelection | null>(null);
+export const StudioWorldSelectionProvider = WorldSelectionContext.Provider;
+export function useStudioWorldSelection() { return useContext(WorldSelectionContext); }
 
 /** An exact staffing request changes the retained People form once. A missing
  * employee stays unavailable until the player explicitly chooses another. */

@@ -1,13 +1,13 @@
 'use client';
 
-import { BookOpen, Building2, ChevronRight, LayoutGrid, ListTodo, LockKeyhole, Rocket, Wallet } from 'lucide-react';
+import { BookOpen, Building2, ChevronRight, Globe2, LayoutGrid, ListTodo, LockKeyhole, Rocket, Wallet } from 'lucide-react';
 import { STUDIO_DESTINATIONS, getStudioScreenTarget } from '../core/studio-navigation';
 import type { StudioDestination, StudioScreen } from '../core/studio-navigation';
 import type { StudioPanelId, StudioTaskId } from '../core/studio-tasks';
 import type { StudioMenuTarget } from '../core/studio-menu-catalog';
 import type { GameSectionVisibility } from './guide-links';
 
-const ICONS = { studio: LayoutGrid, projects: ListTodo, research: BookOpen, products: Rocket, operations: Building2, company: Wallet };
+const ICONS = { studio: LayoutGrid, projects: ListTodo, research: BookOpen, products: Rocket, operations: Building2, company: Wallet, world: Globe2 };
 
 export function StudioNavigation({ screen, disabled, projectCount, onSelect }: {
   screen: StudioScreen; disabled: boolean; projectCount: number; onSelect: (screen: StudioDestination) => void;
@@ -33,7 +33,7 @@ export function getStudioPanelLock(panel: StudioPanelId, sections: GameSectionVi
   if (panel === 'fabs' && !sections.industryFabs) return 'Complete Owned fabrication (IND2) to build a fab.';
   if (panel === 'sites' && !sections.industrySites) return 'Finish an owned facility under Racks & facilities to open Sites & regions.';
   if (panel === 'cloud-sales' && !sections.cloudSales) return 'Complete Compute resale (IND6) to offer owned compute to customers.';
-  if (panel === 'consortiums') return 'Research consortiums arrive in 1.4.';
+  if (['world-map', 'world-governments', 'world-containment', 'contracts-tenders', 'rival-intelligence', 'consortiums'].includes(panel) && !sections.worldGovernance) return 'Act IV opens when Act III is complete.';
   if (panel === 'public-trust' && !sections.publicTrust) return 'Public trust starts four weeks after your first recurring revenue.';
   if (panel === 'research' && !sections.research) return 'Prepare your starter data to open the research catalog. Discoveries need money, staff and compute.';
   if (panel === 'applied-research' && !sections.appliedResearch) return 'Finish a discovery with an upgrade you can build. Open Research to see what to unlock and how to use it.';
@@ -75,7 +75,8 @@ export function StudioCapacityNavigation({ panel, sections, disabled, onSelect }
 }
 const SECTIONS: Partial<Record<StudioDestination, readonly StudioWorkspaceSection[]>> = {
   projects: [{ id: 'work', label: 'Work queue' }, { id: 'models', label: 'Models' }, { id: 'data', label: 'Datasets' }, { id: 'model-corpus-compare', label: 'Compare' }, { id: 'fleet', label: 'Fleet' }, { id: 'sandboxes-trials', label: 'Sandboxes & trials' }],
-  products: [{ id: 'product', label: 'Basic Chat' }, { id: 'developer-api', label: 'Developer API' }, { id: 'business-commitments', label: 'Business' }, { id: 'customer-briefs', label: 'Customer briefs' }, { id: 'agents', label: 'Agents' }, { id: 'release-desk', label: 'Release desk' }, { id: 'cloud-sales', label: 'Cloud & API sales' }, { id: 'market', label: 'Market & rivals' }],
+  products: [{ id: 'product', label: 'Basic Chat' }, { id: 'developer-api', label: 'Developer API' }, { id: 'business-commitments', label: 'Business' }, { id: 'customer-briefs', label: 'Customer briefs' }, { id: 'agents', label: 'Agents' }, { id: 'release-desk', label: 'Release desk' }, { id: 'cloud-sales', label: 'Cloud & API sales' }, { id: 'market', label: 'Market & rivals' }, { id: 'contracts-tenders', label: 'Contracts & tenders' }],
+  world: [{ id: 'world-map', label: 'Map' }, { id: 'world-governments', label: 'Governments & law' }, { id: 'world-containment', label: 'Safety & containment' }],
   operations: [{ id: 'people', label: 'Team' }, { id: 'capacity', label: 'Capacity' }, { id: 'infrastructure', label: 'Racks & facilities' }, { id: 'reliability', label: 'Hardware reliability' }, { id: 'sites', label: 'Sites & regions' }, { id: 'energy', label: 'Energy' }, { id: 'campus', label: 'Campus' }, { id: 'chips', label: 'Chips & fabs' }, { id: 'fabs', label: 'Fabs' }],
   company: [{ id: 'business', label: 'Overview & ledger' }, { id: 'company-log', label: 'Journal' }, { id: 'campaign', label: 'Chapters & ambitions' }, { id: 'public-trust', label: 'Public trust' }],
 };
@@ -84,6 +85,7 @@ export function getStudioWorkspaceSections(screen: StudioScreen): readonly Studi
   return canonical === 'save' ? [] : SECTIONS[canonical] ?? [];
 }
 const HEADINGS: Partial<Record<StudioDestination, { eyebrow: string; title: string; detail: string }>> = {
+  world: { eyebrow: 'ACT IV / GOVERNANCE', title: 'World', detail: 'Review regional access, laws and containment.' },
   projects: { eyebrow: 'The workbench', title: 'Projects', detail: 'Develop models, follow your plans and review completed work.' },
   products: { eyebrow: 'Out into the world', title: 'Build something people use.', detail: 'Manage your products, customers and next launch.' },
   operations: { eyebrow: 'Behind every breakthrough', title: 'Give your ideas room to grow.', detail: 'Put people and machines behind the work that matters.' },
@@ -99,7 +101,7 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, sections, dis
   if (!copy) return null;
   const selectedLock = panel ? getStudioPanelLock(panel, sections) : null;
   const compact = true;
-  const title = compact ? isCapacityPanel(panel) ? 'Capacity' : canonical === 'operations' ? 'Operations' : canonical === 'company' ? 'Company' : canonical === 'projects' ? 'Projects' : 'Products' : copy.title;
+  const title = compact ? isCapacityPanel(panel) ? 'Capacity' : canonical === 'operations' ? 'Operations' : canonical === 'company' ? 'Company' : canonical === 'projects' ? 'Projects' : canonical === 'world' ? 'World' : 'Products' : copy.title;
   return <section className={'studio-workspace-heading studio-only' + (compact ? ' is-compact' : '')} aria-label={`${canonical} workspace`}>
     <span className="studio-eyebrow">{copy.eyebrow}</span>
     <div className="studio-workspace-title"><h1>{title}</h1>{canonical === 'projects' && panel !== 'lab-projects' && panel !== 'development-plans' && onDevelop && <button type="button" className="studio-primary" disabled={disabled} onClick={onDevelop}>Develop a model</button>}</div><p>{copy.detail}</p>

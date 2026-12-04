@@ -10,7 +10,8 @@ export function isActComplete(state: Readonly<GameState>, act: 'II' | 'III', com
   return (act === 'II' ? company?.actIICompletedWeek : company?.actIIICompletedWeek) != null;
 }
 
-export function homeSceneAltitude(state: Readonly<GameState>): 'studio' | 'campus' {
+export function homeSceneAltitude(state: Readonly<GameState>): 'studio' | 'campus' | 'region-map' {
+  if (state.slices.world?.unlockedWeek != null) return 'region-map';
   return isActComplete(state, 'II') || Object.values(state.slices.compute.facilities).some(site =>
     site.companyId === state.playerCompanyId && site.status === 'active') ? 'campus' : 'studio';
 }

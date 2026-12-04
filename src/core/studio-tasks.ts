@@ -15,6 +15,7 @@ import type { StudioScreen } from './studio-navigation';
  * simulation, stores form fields, or reads/writes browser persistence. */
 
 export const STUDIO_PANEL_TITLES = {
+  'world-map': 'Map', 'world-governments': 'Governments & law', 'world-containment': 'Safety & containment', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
   energy: 'Energy', reliability: 'Hardware reliability', sites: 'Sites & regions', fabs: 'Fabs', 'cloud-sales': 'Cloud & API sales',
   'sandboxes-trials': 'Sandboxes & trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
   'research-programs': 'Research programs', capacity: 'Capacity',
@@ -36,6 +37,11 @@ export function isStudioPanelId(value: string): value is StudioPanelId {
 /** Each task has one existing retained form owner. Guided setup and inline
  * inspection use those same forms and drafts. */
 export const STUDIO_TASKS = {
+  'world-certification': { owner: 'world-governments', title: 'Review government certification', pauseOnEntry: true },
+  'world-safety': { owner: 'world-containment', title: 'Manage safety & containment', pauseOnEntry: true },
+  'procurement-bid': { owner: 'contracts-tenders', title: 'Review a procurement tender', pauseOnEntry: true },
+  'research-consortium': { owner: 'consortiums', title: 'Review a research consortium', pauseOnEntry: true },
+  'commission-intelligence': { owner: 'market', title: 'Commission an intelligence report', pauseOnEntry: true },
   'energy-decision': { owner: 'energy', title: 'Plan electricity costs', pauseOnEntry: true },
   'reliability-decision': { owner: 'reliability', title: 'Maintain your hardware', pauseOnEntry: true },
   'site-decision': { owner: 'sites', title: 'Build a site', pauseOnEntry: true },
@@ -117,10 +123,39 @@ export function industryIntentPanel(intent: IndustryIntent): StudioPanelId {
   }
 }
 
+export type WorldIntent =
+  | { kind: 'world-region'; regionId: string }
+  | { kind: 'world-jurisdiction'; jurisdictionId: string }
+  | { kind: 'world-design'; jurisdictionId: string }
+  | { kind: 'world-audit'; modelId: string }
+  | { kind: 'world-safety'; view: 'threat' | 'defender' | 'model' | 'faction' | 'defence'; recordId?: string }
+  | { kind: 'world-tender'; tenderId: string }
+  | { kind: 'world-consortium'; consortiumId: string }
+  | { kind: 'world-intelligence'; reportId?: string };
+
+export function isWorldIntent(intent: StudioIntent): intent is WorldIntent {
+  return intent.kind === 'world-region' || intent.kind === 'world-jurisdiction' || intent.kind === 'world-design' || intent.kind === 'world-audit' || intent.kind === 'world-safety'
+    || intent.kind === 'world-tender' || intent.kind === 'world-consortium' || intent.kind === 'world-intelligence';
+}
+
+export function worldIntentPanel(intent: WorldIntent): StudioPanelId {
+  switch (intent.kind) {
+    case 'world-region': return 'world-map';
+    case 'world-jurisdiction': return 'world-governments';
+    case 'world-design': return 'lab-projects';
+    case 'world-audit': return 'models';
+    case 'world-safety': return 'world-containment';
+    case 'world-tender': return 'contracts-tenders';
+    case 'world-consortium': return 'consortiums';
+    case 'world-intelligence': return 'market';
+  }
+}
+
 /** Exact-entity intents are distinct from browsing a workbench. A consumer must
  * apply the resolved target explicitly; a route alone never means preselection. */
 export type StudioIntent =
   | IndustryIntent
+  | WorldIntent
   | { kind: 'panel'; panel: StudioPanelId }
   | { kind: 'task'; task: StudioTaskId }
   | { kind: 'data'; packetId: string }
@@ -150,6 +185,7 @@ export type StudioIntent =
 
 export type StudioResolvedTarget =
   | IndustryIntent
+  | WorldIntent
   | { kind: 'data' | 'training-data'; packetId: string }
   | { kind: 'model'; modelId: string }
   | { kind: 'report'; reportId: string; modelId: string; suiteId: EvaluationSuiteId }
@@ -182,6 +218,8 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
     const model = game.slices.models.versions[id];
     return model?.companyId === owner ? model : null;
   };
+  if (intent.kind === 'world-audit' && !ownModel(intent.modelId)) return { ok: false, reason: 'This model is unavailable in the current lab.' };
+  if (isWorldIntent(intent)) return { ok: true, panel: worldIntentPanel(intent), target: intent };
   if (isIndustryIntent(intent)) {
     const industry = game.slices.industry;
     const found = (() => {
@@ -464,6 +502,7 @@ function reviewEditorSubmission(session: StudioTaskSession, input: {
 
 function intentOwner(intent: StudioIntent): StudioPanelId | 'planner' {
   if (isIndustryIntent(intent)) return industryIntentPanel(intent);
+  if (isWorldIntent(intent)) return worldIntentPanel(intent);
   switch (intent.kind) {
     case 'staffing': return 'people';
     case 'panel': return intent.panel;

@@ -69,6 +69,7 @@ import "./expansion-finance-trust.css";
 import "./expansion-fleet.css";
 import "./expansion-research-eras.css";
 import "./expansion-industry.css";
+import "./expansion-governance.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",

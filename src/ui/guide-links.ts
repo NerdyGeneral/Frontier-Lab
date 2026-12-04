@@ -8,6 +8,7 @@ export interface GameSectionVisibility {
   developerApi: boolean; businessCommitments: boolean; infrastructure: boolean; chips: boolean; capacityForecast: boolean;
   publicTrust?: boolean;
   industryEnergy?: boolean; industryFabs?: boolean; industrySites?: boolean; cloudSales?: boolean;
+  worldGovernance?: boolean;
 }
 
 /** Presentation gates only. Admission, prices and progress remain in the engine. */
@@ -18,6 +19,7 @@ export function getGameSectionVisibility(game: GameState, view: GameView): GameS
   const offers = Object.values(game.slices.products.offers).filter(offer => offer.companyId === owner);
   const enteredChipResearch = Object.values(game.slices.research.projects).some(project => project.companyId === owner && project.researchId === 'R16');
   return {
+    worldGovernance: game.slices.world?.unlockedWeek != null,
     publicTrust: incidentExposureActive(game, owner, game.week),
     industryEnergy: known.has('IND1'), industryFabs: known.has('IND2'), cloudSales: known.has('IND6'),
     industrySites: Object.values(game.slices.compute.facilities).some(item => item.companyId === owner && item.status === 'active'),

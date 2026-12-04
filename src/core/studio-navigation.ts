@@ -11,12 +11,12 @@ export const STUDIO_DESTINATIONS = [
   { id: 'products', label: 'Products', description: 'Services, customers, releases and the market.' },
   { id: 'operations', label: 'Operations', description: 'People, capacity planning, facilities and hardware.' },
   { id: 'company', label: 'Company', description: 'Finances, history and ambitions.' },
+  { id: 'world', label: 'World', description: 'Governments, safety, crises and the frontier.' },
 ] as const;
 
 export type StudioDestination = (typeof STUDIO_DESTINATIONS)[number]['id'];
 export type StudioCanonicalScreen = StudioDestination | 'save';
-/** Kept for older return targets and callers while the visible navigation uses
- * only the six canonical destinations. Save is a global utility. */
+/** Kept for older return targets and callers. Save is a global utility. */
 export type StudioScreen = StudioCanonicalScreen | 'release' | 'campus' | 'market' | 'finance';
 
 export interface StudioNavigationTarget {
@@ -26,6 +26,7 @@ export interface StudioNavigationTarget {
 }
 
 export const STUDIO_PANEL_DESTINATIONS = {
+  'world-map': 'world', 'world-governments': 'world', 'world-containment': 'world', 'contracts-tenders': 'products', 'rival-intelligence': 'products',
   energy: 'operations', reliability: 'operations', sites: 'operations', fabs: 'operations', 'cloud-sales': 'products',
   'sandboxes-trials': 'projects', 'patents-licensing': 'research', consortiums: 'research',
   'research-programs': 'research', capacity: 'operations',
@@ -53,6 +54,7 @@ export function getStudioScreenTarget(screen: StudioScreen): StudioNavigationTar
     case 'company': case 'finance': return { screen: 'company', panel: 'business' };
     case 'release': return { screen: 'products', panel: 'release-desk' };
     case 'campus': return { screen: 'operations', panel: 'campus' };
+    case 'world': return { screen: 'world', panel: 'world-map' };
     case 'save': return { screen: 'save', panel: 'save' };
   }
 }
@@ -64,6 +66,23 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   try { id = decodeURIComponent(hash.startsWith('#') ? hash.slice(1) : hash); }
   catch { return null; }
   if (id === 'research') return { screen: 'research', panel: null };
+  const region = /^world-map\/([^/]+)$/.exec(id);
+  if (region) return { screen: 'world', panel: 'world-map', intent: { kind: 'world-region', regionId: region[1] } };
+  const jurisdiction = /^world-governments\/([^/]+)$/.exec(id);
+  if (jurisdiction) return { screen: 'world', panel: 'world-governments', intent: { kind: 'world-jurisdiction', jurisdictionId: jurisdiction[1] } };
+  const lawDesign = /^world-governments\/([^/]+)\/design$/.exec(id);
+  if (lawDesign) return { screen: 'projects', panel: 'lab-projects', intent: { kind: 'world-design', jurisdictionId: lawDesign[1] } };
+  const audit = /^models\/audit\/([^/]+)$/.exec(id);
+  if (audit) return { screen: 'projects', panel: 'models', intent: { kind: 'world-audit', modelId: audit[1] } };
+  const safetyRecord = /^world-containment\/(model|faction|defence)\/([^/]+)$/.exec(id);
+  if (safetyRecord) return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: safetyRecord[1] as 'model' | 'faction' | 'defence', recordId: safetyRecord[2] } };
+  if (id === 'world-containment/threat' || id === 'world-containment/defender') return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: id.endsWith('/threat') ? 'threat' : 'defender' } };
+  const tender = /^contracts-tenders\/([^/]+)$/.exec(id);
+  if (tender) return { screen: 'products', panel: 'contracts-tenders', intent: { kind: 'world-tender', tenderId: tender[1] } };
+  const consortium = /^consortiums\/([^/]+)$/.exec(id);
+  if (consortium) return { screen: 'research', panel: 'consortiums', intent: { kind: 'world-consortium', consortiumId: consortium[1] } };
+  const intelligence = /^rival-intelligence(?:\/([^/]+))?$/.exec(id);
+  if (intelligence) return { screen: 'products', panel: 'market', intent: { kind: 'world-intelligence', ...(intelligence[1] ? { reportId: intelligence[1] } : {}) } };
   const packet = /^data\/packet\/([^/]+)$/.exec(id);
   if (packet) return { screen: 'projects', panel: 'data', intent: { kind: 'data', packetId: packet[1] } };
   const asset = /^reliability\/(rack|fab)\/([^/]+)$/.exec(id);
