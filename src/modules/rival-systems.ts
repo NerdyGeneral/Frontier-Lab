@@ -1,3 +1,4 @@
+import { datasetAvailableForNewWork } from './dataset-availability';
 import type { CommandPayload, GameContent, GameState, ModelVersion, ProductOffer } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { RivalCampaign } from '../contracts/market-dynamics';
@@ -59,9 +60,10 @@ function proposeBackboneEvidence(state: Readonly<GameState>, live: ModelVersion,
   if (candidate) return propose({ kind: 'evaluate_model', modelId: candidate.id, suiteId: suite }, 'Funded the long-context evidence required for a new backbone.', true);
   if (Object.values(state.slices.models.trainingRuns).some(run => run.companyId === owner && run.plan?.modelDesign?.spec.name === BACKBONE_TESTBED_NAME)) return false;
 
-  const packet = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === LONG_CONTEXT_DATA)
+  const editions = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === LONG_CONTEXT_DATA);
+  const packet = editions.filter(item => datasetAvailableForNewWork(state, owner, item.id))
     .sort((a, b) => Number(b.prepared) - Number(a.prepared) || b.qualityBps - a.qualityBps || a.id.localeCompare(b.id))[0];
-  if (!packet) return propose({ kind: 'buy_data', catalogId: LONG_CONTEXT_DATA }, 'Licensed examples to earn its backbone research evidence.', true);
+  if (!packet) return !editions.length && propose({ kind: 'buy_data', catalogId: LONG_CONTEXT_DATA }, 'Licensed examples to earn its backbone research evidence.', true);
   if (!packet.prepared) return propose({ kind: 'prepare_data', packetId: packet.id }, 'Prepared its paid long-context examples.', true);
 
   const base = models.find(model => model.scenarioStart && !model.runtimeVariant) ?? models.find(model => !model.runtimeVariant);
@@ -117,8 +119,9 @@ function proposeTemplatePreparation(state: Readonly<GameState>, live: ModelVersi
     const baseline = Object.keys(state.slices.models.reports).some(id => paidPolicyCapabilityBaseline(state, live, id, state.week));
     return propose({ kind: 'evaluate_model', modelId: live.id, suiteId: baseline ? POLICY_HOLDOUT_RULES.suiteId : 'expanded-capabilities-1' }, 'Funded the evidence required before training with a Red-team stage.', true);
   }
-  const policyData = Object.values(state.slices.data.packets).find(packet => packet.companyId === owner && packet.catalogId === POLICY_DATA_ID);
-  if (!policyData) return propose({ kind: 'buy_data', catalogId: POLICY_DATA_ID }, 'Licensed policy contrast pairs for Red-team training.', true);
+  const editions = Object.values(state.slices.data.packets).filter(packet => packet.companyId === owner && packet.catalogId === POLICY_DATA_ID);
+  const policyData = editions.find(packet => datasetAvailableForNewWork(state, owner, packet.id));
+  if (!policyData) return !editions.length && propose({ kind: 'buy_data', catalogId: POLICY_DATA_ID }, 'Licensed policy contrast pairs for Red-team training.', true);
   return !policyData.prepared && propose({ kind: 'prepare_data', packetId: policyData.id }, 'Prepared its licensed policy contrast pairs.', true);
 }
 
@@ -202,21 +205,24 @@ export function proposeRivalSystemsStep(state: Readonly<GameState>, rival: Rival
   }
   if (needed.size) return false;
   if (focus === 'continuity') {
-    const starter = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === 'scenario-corpus' && item.prepared)
+    const starter = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === 'scenario-corpus' && item.prepared
+      && datasetAvailableForNewWork(state, owner, item.id))
       .sort((a, b) => b.qualityBps - a.qualityBps || a.id.localeCompare(b.id))[0];
     if (starter && starter.qualityBps < 9000) return propose({ kind: 'curate_data', packetId: starter.id }, 'Funded better document evidence before building a system that promises continuing casework.', true);
   }
   const datasets = focus === 'verified' ? ['advanced-reasoning-1', 'advanced-broad-1', 'advanced-broad-2']
     : focus === 'continuity' ? [LONG_CONTEXT_DATA] : [];
   for (const catalogId of datasets) {
-    const packet = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === catalogId)
+    const editions = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === catalogId);
+    const packet = editions.filter(item => datasetAvailableForNewWork(state, owner, item.id))
       .sort((a, b) => Number(b.prepared) - Number(a.prepared) || b.qualityBps - a.qualityBps || a.id.localeCompare(b.id))[0];
-    if (!packet) return propose({ kind: 'buy_data', catalogId }, 'Licensed the specialist and cross-domain evidence required by its announced AI system.', true);
+    if (!packet) return !editions.length && propose({ kind: 'buy_data', catalogId }, 'Licensed the specialist and cross-domain evidence required by its announced AI system.', true);
     if (!packet.prepared) return propose({ kind: 'prepare_data', packetId: packet.id }, 'Preparing its paid specialist corpus before training.', true);
     if (packet.qualityBps < 9500) return propose({ kind: 'curate_data', packetId: packet.id }, 'Funded data curation so the earned model can meet its advertised workload, not just its design target.', true);
   }
   const base = models.find(model => !model.runtimeVariant && model.id === campaign.startingModelId) ?? models.find(model => !model.runtimeVariant);
-  const packets = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.prepared && item.readyUnits > 0);
+  const packets = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.prepared && item.readyUnits > 0
+    && datasetAvailableForNewWork(state, owner, item.id));
   if (!base || !packets.length) return false;
   const servingMemory = Object.values(state.slices.products.offers).filter(offer => offer.companyId === owner && offer.status === 'active')
     .reduce((sum, offer) => sum + state.slices.models.versions[state.slices.products.deployments[offer.deploymentId].modelId].residentMU, 0);

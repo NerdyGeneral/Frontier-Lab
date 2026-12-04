@@ -23,6 +23,7 @@ import { isFacilityRegion } from '../content/facility-regions';
 import { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
 import { OPERATIONAL_LOG_SOURCES } from '../contracts/operational-logs';
 import { assertIndustryCommandShape } from './industry-command-shape';
+import { validDatasetArchiveCommand } from '../modules/dataset-availability';
 
 /** Every command kind, once. The type checker requires an entry for each kind of
  * CommandPayload and refuses any other, and assertCommandShape's switch must handle each
@@ -41,7 +42,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   cancel_assurance_contract: true, install_runtime_guardrail: true, set_runtime_guardrail_enabled: true, start_feedback_study: true,
   cancel_feedback_study: true, start_feedback_review: true, set_feedback_review_paused: true, rename_company: true, allocate_compute: true,
   hire_staff: true, specialize_staff: true, specialize_team: true, dismiss_staff: true, assign_founder: true, set_staff_allocation: true,
-  set_cloud_capacity: true, prepare_data: true, start_training: true, evaluate_model: true, set_job_paused: true, deploy_product: true,
+  set_cloud_capacity: true, prepare_data: true, set_dataset_archived: true, start_training: true, evaluate_model: true, set_job_paused: true, deploy_product: true,
   set_product_terms: true, set_product_paused: true, buy_data: true, curate_data: true, deduplicate_data: true, start_research: true,
   set_research_paused: true, order_rack: true, install_rack: true, set_rack_parked: true, start_facility: true, fund_facility_stage: true,
   set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
@@ -241,6 +242,9 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'set_staff_allocation': id(payload.staffId); number(payload.fte); break;
     case 'set_cloud_capacity': number(payload.cu); break;
     case 'prepare_data': id(payload.packetId); break;
+    case 'set_dataset_archived':
+      if (!validDatasetArchiveCommand(payload)) throw new Error('Choose a dataset and whether to archive it.');
+      break;
     case 'start_training': id(payload.baseModelId); id(payload.packetId); if (payload.recipeId !== undefined) id(payload.recipeId); if (payload.packetIds !== undefined) { if (!Array.isArray(payload.packetIds) || payload.packetIds.length > 100) throw new Error('Invalid training corpus.'); payload.packetIds.forEach(id); } if (payload.profile !== undefined && !['stable','balanced','ambitious'].includes(payload.profile)) throw new Error('Invalid training profile.'); if (payload.asAdapter !== undefined && typeof payload.asAdapter !== 'boolean') throw new Error('Invalid adapter choice.'); if (payload.automatedCheckpoints !== undefined && typeof payload.automatedCheckpoints !== 'boolean') throw new Error('Invalid checkpoint choice.'); if (payload.teacherModelId !== undefined) id(payload.teacherModelId); if (payload.teacherDomain !== undefined && !['conversation','documents','coding','tools'].includes(payload.teacherDomain)) throw new Error('Invalid teacher domain.'); if (payload.architecture !== undefined && !['dense','sparse'].includes(payload.architecture)) throw new Error('Invalid training architecture.');
       if (payload.modelDesign !== undefined) { const rejection = modelDesignShapeRejection(payload.modelDesign); if (rejection) throw new Error(rejection.message); }
       if (payload.continueFromParent !== undefined && payload.continueFromParent !== true) throw new Error('Invalid parent training choice.');

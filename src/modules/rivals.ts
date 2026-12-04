@@ -1,3 +1,4 @@
+import { datasetAvailableForNewWork } from './dataset-availability';
 import type { CommandPayload, DomainModule, DomainResult, GameContent, GameState, ModelVersion, ModuleContext, ProductOffer, StaffMember } from '../contracts/types';
 import type { RivalCampaign, RivalCampaignKind } from '../contracts/market-dynamics';
 import type { RivalState } from '../contracts/wave2-market';
@@ -108,7 +109,8 @@ function planLegacyRivals(state: Readonly<GameState>, ctx: ModuleContext): Domai
       }
       if (!action && live && budget >= base * 2) {
         const modelId = state.slices.products.deployments[live.deploymentId].modelId;
-        const packets = Object.values(state.slices.data.packets).filter(p => p.companyId === company.id && p.prepared);
+        const packets = Object.values(state.slices.data.packets).filter(p => p.companyId === company.id && p.prepared
+          && datasetAvailableForNewWork(state, company.id, p.id));
         for (const recipeId of ['calibration-curriculum','behavior-reliability']) {
           const p = packets.find(p => (p.behaviorUnits ?? 0) >= 100); if (!p) continue;
           const payload = { kind: 'start_training' as const, baseModelId: modelId, packetId: p.id, recipeId };
@@ -429,7 +431,8 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
         for (const id of new Set([...RIVAL_SLOT_RESEARCH[rival.style], ...priority])) if (options.some(research => research.id === id) && propose({ kind: 'start_research', researchId: id }, 'Funded the next research prerequisite for its announced model campaign.', true)) break;
       }
       if (!action) {
-        const packet = Object.values(state.slices.data.packets).find(item => item.companyId === company.id && item.prepared && (item.behaviorUnits ?? 0) >= 100);
+        const packet = Object.values(state.slices.data.packets).find(item => item.companyId === company.id && item.prepared && (item.behaviorUnits ?? 0) >= 100
+          && datasetAvailableForNewWork(state, company.id, item.id));
         const recipes = campaign.tactics?.focus === 'reliability' ? ['calibration-curriculum', 'behavior-reliability', ...(campaign.kind === 'quality-leadership' ? ['medium-foundation'] : [])]
           : [...(campaign.kind === 'quality-leadership' ? ['medium-foundation'] : []), 'behavior-reliability', 'calibration-curriculum'];
         if (packet) for (const recipeId of recipes) {

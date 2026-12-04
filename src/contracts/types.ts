@@ -106,6 +106,7 @@ export type CommandPayload =
   | { kind: 'set_staff_allocation'; staffId: string; fte: ResourceUnits }
   | { kind: 'set_cloud_capacity'; cu: ResourceUnits }
   | { kind: 'prepare_data'; packetId: string }
+  | { kind: 'set_dataset_archived'; packetId: string; archived: boolean }
   | { kind: 'start_training'; modelDesign?: import('./model-design').ModelDesignSpec; baseModelId: string; packetId: string; recipeId?: string; packetIds?: string[]; profile?: TrainingProfile; workspace?: TrainingWorkspace; continueFromParent?: true; automatedCheckpoints?: boolean; teacherModelId?: string; teacherDomain?: keyof CapabilityScores; architecture?: 'dense' | 'sparse'; asAdapter?: boolean; replay?: ReplayTrainingChoice; curriculum?: TrainingCurriculumChoice }
   | { kind: 'evaluate_model'; modelId: string; suiteId?: EvaluationSuiteId }
   | { kind: 'set_job_paused'; jobId: string; paused: boolean }
@@ -136,7 +137,7 @@ export interface ModelVersion extends ModelWave1Fields, ModelPolicyFields { mode
   /** The model's identity, fixed once when the version is created (8 hex characters). Evidence binds to this stored value, so a later formula change never alters it. */
   identityFingerprint: string;
   studioQuirk: import('./studio-quirks').StudioQuirkReceipt | null }
-export interface DataPacket extends DataProvenanceFields { advancedCoverageBps?: AdvancedScores; id: string; name: string; rawUnits: number; readyUnits: number; qualityBps: number; coverageBps: { conversation: number; documents: number; coding: number; tools: number }; rights: { hosted: boolean; weights: boolean; feedback: boolean }; prepared: boolean }
+export interface DataPacket extends DataProvenanceFields { archived?: true; advancedCoverageBps?: AdvancedScores; id: string; name: string; rawUnits: number; readyUnits: number; qualityBps: number; coverageBps: { conversation: number; documents: number; coding: number; tools: number }; rights: { hosted: boolean; weights: boolean; feedback: boolean }; prepared: boolean }
 export interface DomainSlices {
   company: CompanySlice;
   compute: ComputeSlice;

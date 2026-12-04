@@ -86,7 +86,7 @@ function checkFailure(state: GameState, experiment: StudioExperiment, negative: 
   'Experiment failure lacks a negative trial or abandonment at that week.');
   if (failedWeek < state.week && packet) {
     const expected = experimentLogPacket(experiment);
-    check(canonicalEqual(packet, { ...expected, name: packet.name }), 'Trial logs differ from their frozen failure packet.');
+    check(canonicalEqual(packet, { ...expected, name: packet.name, ...(packet.archived ? { archived: true } : {}) }), 'Trial logs differ from their frozen failure packet.');
   } else check(failedWeek === state.week && !packet, 'Trial logs were duplicated, missing or available too early.');
   if (discount === null) return;
   check(keys(discount, ['projectId', 'requiredStaffBeforeDiscount']) && !discounted.has(discount.projectId), 'One research project claimed duplicate failure discounts.');

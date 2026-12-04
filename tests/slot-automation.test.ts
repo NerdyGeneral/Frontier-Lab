@@ -46,6 +46,24 @@ test('a funded Fleet automation reserves the normal command and records it once'
   assertSlotAutomationLog(state);
 });
 
+test('Fleet data preparation skips archived or pending-archive datasets and selects a usable alternative', () => {
+  const { state, payload, quote } = automationFixture();
+  const original = state.slices.data.packets[payload.packetId];
+  const alternative = { ...original, id: 'z-available-corpus' };
+  original.archived = true;
+  state.slices.data.packets[alternative.id] = alternative;
+  advanceSlotAutomation(state, CONTENT, command => {
+    assert.deepEqual(command.payload, { ...payload, packetId: alternative.id });
+    return { quote };
+  });
+  assert.equal(state.queuedCommands.length, 1);
+  delete original.archived;
+  state.queuedCommands.push({ id: 'queued-archive', companyId: state.playerCompanyId, issuedForWeek: state.week + 1,
+    payload: { kind: 'set_dataset_archived', packetId: original.id, archived: true } });
+  advanceSlotAutomation(state, CONTENT, () => assert.fail('No other usable dataset should be proposed.'));
+  assert.equal(state.queuedCommands.length, 2);
+});
+
 test('Fleet automation respects the operating reserve and drops an unqualified replacement', () => {
   const reserve = automationFixture();
   const budget = getKnownWeeklyBaseCost(reserve.state) * 4;

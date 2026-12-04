@@ -8,6 +8,7 @@ import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from '../core
 import { evaluationSuite } from './lab-evaluation';
 import { getTrainingPreview, packetOwnedBy, validateTrainingOptions } from './lab-planner';
 import { preparationTerms } from './lab-data';
+import { archivedDatasetRejection, selectedTrainingPacketIds } from './dataset-availability';
 import { hasResearch } from './research';
 import { developmentArchiveProofId, developmentObjectiveProofId, developmentObjectiveIssue, developmentPortfolioIssue, developmentResponsibilityIssue } from './development-projects';
 export { developmentFeasibility, developmentLeadOptions, developmentLeadName, developmentCapacityShare, unfinishedDevelopmentPlans, pinDevelopmentGoal, limitDevelopmentRequests } from './development-projects';
@@ -76,6 +77,8 @@ export function validateDevelopmentCommand(state: Readonly<GameState>, command: 
     }
     // The command's fixed boundary keeps the same advertised window at submission and commit.
     if (p.deadlineWeek < command.issuedForWeek + 2 || p.deadlineWeek > command.issuedForWeek + 519) return reject('Choose a deadline 3 to 520 weeks from now.');
+    const archived = archivedDatasetRejection(state, command.companyId, selectedTrainingPacketIds(p.training));
+    if (archived) return archived;
     for (const id of developmentPacketIds(p)) {
       const packet = state.slices.data.packets[id];
       if (!packet || !packetOwnedBy(packet, command.companyId, state.playerCompanyId) || !packet.rawUnits) return reject('Choose owned datasets containing usable training data.', 'NOT_READY');

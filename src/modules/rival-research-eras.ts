@@ -1,3 +1,4 @@
+import { datasetAvailableForNewWork } from './dataset-availability';
 import { isTechnologyDefinition, technologyOf } from '../content/research-eras';
 import { H2_RULE } from '../content/research-era-rules';
 import { rivalResearchInterest } from '../content/rival-research-eras';
@@ -93,8 +94,9 @@ function proposeFrontierEvidence(state: Readonly<GameState>, owner: string, live
     } else if (propose({ kind: 'evaluate_model', modelId: model.id, suiteId: 'frontier-capability-1' }, 'Commissioned a Frontier capability report on its own era-sized model.', true)) return true;
   }
   if (Object.values(state.slices.models.trainingRuns).some(run => run.companyId === owner && run.plan?.modelDesign?.spec.name === LARGE_WORKBENCH)) return false;
-  const packet = Object.values(state.slices.data.packets).find(item => item.companyId === owner && item.catalogId === BROAD_DATA);
-  if (!packet) return propose({ kind: 'buy_data', catalogId: BROAD_DATA }, 'Licensed a broad corpus for its next research era.', true);
+  const editions = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === BROAD_DATA);
+  const packet = editions.find(item => datasetAvailableForNewWork(state, owner, item.id));
+  if (!packet) return !editions.length && propose({ kind: 'buy_data', catalogId: BROAD_DATA }, 'Licensed a broad corpus for its next research era.', true);
   if (!packet.prepared) return propose({ kind: 'prepare_data', packetId: packet.id }, 'Prepared its broad corpus before funding the era-sized model.', true);
   const payload: Extract<CommandPayload, { kind: 'start_training' }> = {
     kind: 'start_training', baseModelId: live.id, packetId: packet.id, recipeId: 'custom-model-foundation',

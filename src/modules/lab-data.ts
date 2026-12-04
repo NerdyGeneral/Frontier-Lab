@@ -10,7 +10,8 @@ import { createDeduplicationReceipt, dataCatalogResearch, dataProcessingProfile,
 import { researchKnownAt } from './era-technology-effects';
 import { policyDataProvenance } from './policy-training';
 import { applyOperationalLogPackage, quoteOperationalLogPackage, validateOperationalLogPackage } from './operational-logs';
-export const DATA_COMMANDS = ['buy_data', 'prepare_data', 'curate_data', 'deduplicate_data', 'package_operational_logs'] as const;
+import { archivedDatasetRejection, commandUsesDataset, selectedTrainingPacketIds, validDatasetArchiveCommand } from './dataset-availability';
+export const DATA_COMMANDS = ['buy_data', 'prepare_data', 'curate_data', 'deduplicate_data', 'package_operational_logs', 'set_dataset_archived'] as const;
 function sourceKey(packet: DataPacket): string { return canonicalStateHash(packetSources(packet)); }
 export function preparationTerms(packet: DataPacket, content: GameContent): { feeCents: number; staff: number } {
   const catalog = DATA_CATALOG.find(item => item.id === packet.catalogId);
@@ -29,7 +30,24 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
     if (queued(other => other.payload.kind === 'buy_data' && other.payload.catalogId === p.catalogId)) return { code: 'ALREADY_ACTIVE', message: 'This data edition is already queued for purchase.' };
     return;
   }
-  if (p.kind !== 'prepare_data' && p.kind !== 'curate_data' && p.kind !== 'deduplicate_data') return { code: 'INVALID_COMMAND', message: 'This is not a data command.' };
+  if (p.kind !== 'prepare_data' && p.kind !== 'curate_data' && p.kind !== 'deduplicate_data' && p.kind !== 'set_dataset_archived') return { code: 'INVALID_COMMAND', message: 'This is not a data command.' };
+  if (p.kind === 'set_dataset_archived') {
+    if (!validDatasetArchiveCommand(p)) return { code: 'INVALID_COMMAND', message: 'Choose a dataset and whether to archive it.' };
+    const packet = state.slices.data.packets[p.packetId];
+    if (!packet || !packetOwnedBy(packet, command.companyId, state.playerCompanyId)) return { code: 'NOT_READY', message: 'Choose a dataset your company owns.' };
+    if (queued(other => other.payload.kind === 'set_dataset_archived' && other.payload.packetId === packet.id))
+      return { code: 'ALREADY_ACTIVE', message: 'A change to this dataset’s archive status is already queued.' };
+    if ((packet.archived === true) === p.archived) return { code: 'NO_IMPROVEMENT', message: p.archived ? 'This dataset is already archived.' : 'This dataset is already available.' };
+    if (!p.archived) return;
+    if (queued(other => commandUsesDataset(other.payload, packet.id)))
+      return { code: 'ALREADY_ACTIVE', message: 'Settle or withdraw the queued work that uses this dataset before archiving it.' };
+    if (Object.values(state.slices.models.developmentPlans ?? {}).some(plan => plan.companyId === command.companyId
+      && plan.status !== 'review' && plan.status !== 'cancelled' && selectedTrainingPacketIds(plan.training).includes(packet.id)))
+      return { code: 'ALREADY_ACTIVE', message: 'Finish or stop the development plan that uses this dataset before archiving it.' };
+    return;
+  }
+  const archived = archivedDatasetRejection(state, command.companyId, [p.packetId]);
+  if (archived) return archived;
   const packet = state.slices.data.packets[p.packetId];
   if (packet?.synthetic) return { code: 'NO_IMPROVEMENT', message: 'Reviewed synthetic data cannot be changed. Use its accepted cases for targeted training; curation or cleanup will not change the audit result.' };
   if (!packet || !packetOwnedBy(packet, command.companyId, state.playerCompanyId) || !packet.rawUnits) return { code: 'NOT_READY', message: 'Choose a dataset your company owns.' };
@@ -46,7 +64,9 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
     if (!dataProcessingProfile(packet).reductionBps) return { code: 'NO_IMPROVEMENT', message: 'This source has no repeated processing to remove.' };
     const existing = Object.values(state.slices.data.packets).find(other => packetOwnedBy(other, command.companyId, state.playerCompanyId)
       && !!other.deduplication && sourceKey(other) === sourceKey(packet) && other.qualityBps >= packet.qualityBps);
-    if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.prepared ? 'You already have a cleaned version of this source with equal or better quality.' : 'This source is already being cleaned. Resume the job if it is paused.' };
+    if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.archived
+      ? 'Restore the archived cleaned version of this source to use it again.' : existing.prepared
+        ? 'You already have a cleaned version of this source with equal or better quality.' : 'This source is already being cleaned. Resume the job if it is paused.' };
     if (queued(other => other.payload.kind === 'deduplicate_data' && sourceKey(state.slices.data.packets[other.payload.packetId] ?? packet) === sourceKey(packet))) return { code: 'ALREADY_ACTIVE', message: 'Cleanup is already queued for this source.' };
     return;
   }
@@ -56,13 +76,18 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
   const target = Math.min(9500, packet.qualityBps + 1000);
   const existing = Object.values(state.slices.data.packets).find(other => packetOwnedBy(other, command.companyId, state.playerCompanyId)
     && sourceKey(other) === sourceKey(packet) && other.qualityBps >= target);
-  if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.prepared ? 'You already have a version of this source at the target quality.' : 'A better-quality version of this source is already being prepared.' };
+  if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.archived
+    ? 'Restore the archived version of this source at the target quality to use it again.' : existing.prepared
+      ? 'You already have a version of this source at the target quality.' : 'A better-quality version of this source is already being prepared.' };
   if (queued(other => other.payload.kind === 'curate_data' && sourceKey(state.slices.data.packets[other.payload.packetId] ?? packet) === sourceKey(packet))) return { code: 'ALREADY_ACTIVE', message: 'Curation is already queued for this source.' };
   return;
 }
 export function quoteDataCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): CommandQuote {
   const p = command.payload;
   if (p.kind === 'package_operational_logs') return quoteOperationalLogPackage(state, command);
+  if (p.kind === 'set_dataset_archived') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+    summary: p.archived ? 'Archive this dataset to hide it from new work. Existing paid work and source history stay available.'
+      : 'Restore this dataset for new work. Keep its current preparation, quality and source history.' };
   if (p.kind === 'buy_data') {
     const item = DATA_CATALOG.find(catalog => catalog.id === p.catalogId)!;
     const quality = eraPurchaseQualityBps(state, command.companyId, item, command.issuedForWeek);
@@ -83,6 +108,13 @@ export function applyDataCommand(state: Readonly<GameState>, command: GameComman
   const p = command.payload;
   if (p.kind === 'package_operational_logs') return applyOperationalLogPackage(state, command);
   const data = structuredClone(state.slices.data);
+  if (p.kind === 'set_dataset_archived') {
+    const packet = data.packets[p.packetId];
+    if (p.archived) packet.archived = true;
+    else delete packet.archived;
+    return { updates: { data }, messages: [{ companyId: command.companyId, category: 'project',
+      message: p.archived ? `Archived ${packet.name}. Existing paid work and source history stay available.` : `Restored ${packet.name} for new work.` }] };
+  }
   if (p.kind === 'buy_data') {
     const item = DATA_CATALOG.find(catalog => catalog.id === p.catalogId)!;
     const packet: DataPacket = { id: `data-${command.companyId}-${item.id}`, name: item.name, companyId: command.companyId, catalogId: item.id,

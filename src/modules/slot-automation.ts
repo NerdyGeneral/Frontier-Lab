@@ -1,3 +1,4 @@
+import { datasetAvailableForNewWork } from './dataset-availability';
 import { AUTOMATIONS, AUTOMATION_RULES } from '../content/slots';
 import { AUTOMATION_IDS, SLOT_IDS, slotAssignmentId } from '../contracts/fleet';
 import type { AutomationId, AutomationLogEntry, AutomationSetting, SlotAssignment } from '../contracts/fleet';
@@ -40,7 +41,7 @@ function candidate(state: GameState, content: GameContent, assignment: SlotAssig
       if (content.preparation.feeCents > (settings.maxFeeCents ?? 0)) return;
       const jobs = new Set(Object.values(state.slices.data.preparationJobs).filter(job => job.companyId === companyId && job.status !== 'complete').map(job => job.packetId));
       const packet = Object.values(state.slices.data.packets).filter(item => (item.companyId ?? state.playerCompanyId) === companyId
-        && !item.prepared && !jobs.has(item.id)
+        && !item.prepared && !jobs.has(item.id) && datasetAvailableForNewWork(state, companyId, item.id)
         && !queued.some(payload => payload.kind === 'prepare_data' && payload.packetId === item.id)).sort(byId)[0];
       if (packet) return { kind: 'prepare_data', packetId: packet.id };
       break;

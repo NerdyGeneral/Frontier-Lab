@@ -1,3 +1,4 @@
+import { datasetAvailableForNewWork } from './dataset-availability';
 import { ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
 import { RIVAL_EXPERIMENT_RULES as RULES } from '../content/rival-studio';
 import { STUDIO_RESEARCH_EVIDENCE } from '../content/training-studio-research';
@@ -61,9 +62,10 @@ function hiringStep(state: Readonly<GameState>, owner: string, role: StaffRole, 
 function prepareCorpus(state: Readonly<GameState>, owner: string, catalogIds: readonly string[], propose: Propose): boolean | undefined {
   const packets = Object.values(state.slices.data.packets).filter(packet => packet.companyId === owner);
   for (const catalogId of catalogIds) {
-    const packet = packets.filter(item => item.catalogId === catalogId).sort((a, b) => Number(b.prepared) - Number(a.prepared)
+    const editions = packets.filter(item => item.catalogId === catalogId);
+    const packet = editions.filter(item => datasetAvailableForNewWork(state, owner, item.id)).sort((a, b) => Number(b.prepared) - Number(a.prepared)
       || b.qualityBps - a.qualityBps || a.id.localeCompare(b.id))[0];
-    if (!packet) return propose({ kind: 'buy_data', catalogId }, 'Licensed examples for its experimental research.');
+    if (!packet) return !editions.length && propose({ kind: 'buy_data', catalogId }, 'Licensed examples for its experimental research.');
     if (!packet.prepared || packet.qualityBps < RULES.corpusQualityBps) {
       if (getWorkforce(state, owner).capacity.data === 0) return hiringStep(state, owner, 'data', propose);
       return packet.prepared ? propose({ kind: 'curate_data', packetId: packet.id }, 'Reviewed examples for its experimental research.')
@@ -101,7 +103,7 @@ export function proposeRivalExperimentStep(state: Readonly<GameState>, rival: Ri
   const projects = Object.values(state.slices.research.projects).filter(project => project.companyId === owner);
   if (status === 'locked') {
     const betBudget = method.feeCents * RULES.entryFeeMultiple;
-    const fundedBaselineCorpus = policy.baseline && Object.values(state.slices.data.packets).some(packet => packet.companyId === owner
+    const fundedBaselineCorpus = policy.baseline && Object.values(state.slices.data.packets).some(packet => packet.companyId === owner && datasetAvailableForNewWork(state, owner, packet.id)
       && policy.dataCatalogIds?.some(catalogId => catalogId === packet.catalogId));
     if (projects.some(project => project.researchId === researchId)
       || !fundedBaselineCorpus && financial.budget < betBudget
@@ -133,7 +135,8 @@ export function proposeRivalExperimentStep(state: Readonly<GameState>, rival: Ri
   const modelDesign = status === 'locked' ? policy.baseline?.design : policy.prototypeDesign;
   if (!modelDesign || getWorkforce(state, owner).capacity.ml === 0) return modelDesign ? hiringStep(state, owner, 'ml', propose) : false;
   const base = versions.find(model => model.scenarioStart) ?? versions.find(model => model.id === rival.campaign?.startingModelId);
-  const packets = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.prepared && item.readyUnits > 0)
+  const packets = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.prepared && item.readyUnits > 0
+    && datasetAvailableForNewWork(state, owner, item.id))
     .sort((a, b) => b.qualityBps - a.qualityBps || a.id.localeCompare(b.id)).slice(0, 32);
   if (!base || !packets.length) return false;
   const payload = { kind: 'start_training' as const, modelDesign, baseModelId: base.id, packetId: packets[0].id,

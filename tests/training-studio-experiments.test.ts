@@ -125,6 +125,9 @@ test('abandoning a paid merge discovery recovers one reviewed packet and one sam
   assert.equal(availableExperimentDiscount(lab.state.slices.research, owner, 'T17', lab.week + 1), undefined);
   lab.step(2);
   assert.deepEqual(lab.state.slices.data.packets[packetId], packet);
+  lab.queue({ kind: 'set_dataset_archived', packetId, archived: true });
+  lab.step();
+  assert.deepEqual(lab.state.slices.data.packets[packetId], { ...packet, archived: true });
   assert.deepEqual(validateState(lab.state), []);
   const missing = structuredClone(lab.state); delete missing.slices.data.packets[packetId];
   assert.match(validateState(missing)[0]?.message ?? '', /Trial logs/);

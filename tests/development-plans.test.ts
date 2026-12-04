@@ -80,6 +80,26 @@ test('connected plan performs paid preparation, training and evaluation once, th
   const unchanged = structuredClone(record); game = step(step(game)); assert.deepEqual(plan(game), unchanged); assert.deepEqual(reload(game), game);
 });
 
+test('dataset archive preserves queued and paused development plans through review', () => {
+  let game = initial();
+  const chosen = spec(game);
+  const archive = { kind: 'set_dataset_archived', packetId: chosen.training.packetId, archived: true } as const;
+  const archivalFirst = queue(game, archive, 'archive-first');
+  assert.match(submitCommand(archivalFirst, { kind: 'start_development_plan', ...chosen }).reason?.message ?? '', /withdraw its queued archive/);
+
+  game = queue(game, { kind: 'start_development_plan', ...chosen }, 'pipeline');
+  assert.match(submitCommand(game, archive).reason?.message ?? '', /queued work/);
+  game = step(game);
+  game = step(queue(game, { kind: 'set_development_plan_paused', planId: plan(game).id, paused: true }));
+  assert.equal(plan(game).status, 'paused');
+  assert.match(submitCommand(game, archive).reason?.message ?? '', /development plan/);
+  game = finish(step(queue(game, { kind: 'set_development_plan_paused', planId: plan(game).id, paused: false })));
+  const completed = structuredClone(plan(game));
+  game = reload(step(queue(game, archive)));
+  assert.equal(game.slices.data.packets[archive.packetId].archived, true);
+  assert.deepEqual(plan(game), completed);
+});
+
 test('a completed custom design is rejected before a delegated plan consumes a week or active slot', () => {
   let game = initial(true); const chosen = spec(game);
   game = until(queue(game, chosen.training, 'completed-design'), state => state.slices.models.trainingRuns['training-completed-design']?.status === 'complete');

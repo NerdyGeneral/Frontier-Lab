@@ -145,7 +145,8 @@ export function assertWave10FeedbackReviews(state: GameState, content: GameConte
     }
     if (review.status === 'complete') {
       const packet = state.slices.data.packets[review.outputPacketId];
-      check(packet && same({ ...packet, ...producedScope(packet) }, { ...feedbackDataPacket(state, review, content), ...producedScope(packet) })
+      check(packet && same({ ...packet, ...producedScope(packet) }, { ...feedbackDataPacket(state, review, content), ...producedScope(packet),
+        ...(packet.archived ? { archived: true } : {}) })
         && assertProducedScope(packet, study!), 'Completed feedback review lacks its exact paid, consented original dataset.');
     } else check(!state.slices.data.packets[review.outputPacketId], 'Feedback dataset appeared before paid review and its availability boundary.');
   }

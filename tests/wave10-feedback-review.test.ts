@@ -85,6 +85,10 @@ test('W10-R01: finite paid review uses independent GPU and capped data work, the
   assert.equal(packet.prepared, true); assert.equal(packet.readyUnits, 100); assert.equal(packet.qualityBps, 9000);
   assert.equal(packet.behaviorUnits, 100); assert.equal(packet.broadUnits, 0); assert.equal(packet.coverageBps.conversation, 4500);
   assert.deepEqual(packet.rights, { hosted: true, weights: false, feedback: true });
+  run.queue({ kind: 'set_dataset_archived', packetId: packet.id, archived: true });
+  run.step();
+  assert.deepEqual(run.state.slices.data.packets[packet.id], { ...packet, archived: true });
+  assert.deepEqual(run.state.slices.data.feedbackReviews![id], review);
   assert.deepEqual(validateState(run.state), []);
 });
 

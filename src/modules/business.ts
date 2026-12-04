@@ -11,6 +11,7 @@ import type { BusinessAdmissionContext, BusinessConductRule, BusinessCustomerDef
 import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
+import { archivedDatasetRejection, datasetAvailableForNewWork } from './dataset-availability';
 import { getMeasuredCharacterAudit } from './studio-character-test';
 import { effectiveStudioSkill } from './studio-quirks';
 import { modelAtNativeFreshness, nativeStoreMemory } from './studio-native-serving';
@@ -121,6 +122,7 @@ export function getBusinessView(state: Readonly<GameState>, content: GameContent
       ...getModelCommerceRights(state, model.id, content), evaluated: modelHasCommercialEvaluation(state, model.id),
       auditedAlignmentBps: getMeasuredCharacterAudit(state, model.id)?.alignment ?? null })),
     packets: Object.values(state.slices.data.packets).flatMap(packet => {
+      if (!datasetAvailableForNewWork(state, companyId, packet.id)) return [];
       const evidence = retrievalEvidence(state, packet.id, companyId);
       return evidence ? [{ id: packet.id, name: packet.name, qualityBps: evidence.qualityBps, documentCoverageBps: evidence.documentCoverageBps, documentBonusBps: evidence.documentBonusBps }] : [];
     }),
@@ -189,6 +191,8 @@ export function validateBusinessCommand(state: Readonly<GameState>, command: Gam
     if (!product || product.companyId !== command.companyId || product.kind !== 'business-docs') return rejection('INVALID_COMMAND', 'Choose an owned Business Documents product.');
     if (!completed.includes('R6')) return rejection('NOT_READY', 'Complete R6 Retrieval Systems before installing an index.');
     if (state.slices.products.retrievalInstalls?.[p.productId] || state.queuedCommands.some(c => c.id !== command.id && c.payload.kind === 'install_retrieval' && c.payload.productId === p.productId)) return rejection('ALREADY_ACTIVE', 'This product already has an index installation or one queued.');
+    const archived = archivedDatasetRejection(state, command.companyId, [p.packetId]);
+    if (archived) return archived;
     if (!retrievalEvidence(state, p.packetId, command.companyId)) return rejection('NOT_READY', 'Choose your prepared data with hosted-use rights for the retrieval index.');
     return;
   }
@@ -218,6 +222,10 @@ export function validateBusinessCommand(state: Readonly<GameState>, command: Gam
   }
   const rights = getModelCommerceRights(state, model.id, content);
   if (p.contractKind === 'customer-hosted' && !rights.weights) return rejection('NOT_READY', 'Customer-hosted delivery requires weight distribution rights throughout this model’s training lineage.');
+  if (p.contractKind === 'private-hosted' && p.packetId) {
+    const archived = archivedDatasetRejection(state, command.companyId, [p.packetId]);
+    if (archived) return archived;
+  }
   if (p.contractKind === 'private-hosted' && (!rights.hosted || !completed.includes('R6') || !p.packetId || !retrievalEvidence(state, p.packetId, command.companyId))) return rejection('NOT_READY', 'Private hosting requires R6, hosted model rights, and your prepared hosted-use retrieval data.');
   if (p.contractKind === 'customer-hosted' && p.packetId !== undefined) return rejection('INVALID_COMMAND', 'Customer-hosted licenses deliver the fixed weights; no company retrieval index is included.');
   if (p.contractKind === 'private-hosted') {

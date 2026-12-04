@@ -10,6 +10,7 @@ import { isCapabilitySuite } from './evaluation-classification';
 import { inheritedModelRights, modelWorkBps } from './model-runtime';
 import { trainingTeacherForModel } from './training-teacher-work';
 import { studioModelExperimentParentIds } from './studio-model-lineage';
+import { archivedDatasetRejection } from './dataset-availability';
 
 export const SYNTHETIC_DOMAINS: readonly CapabilityDomain[] = ['conversation', 'documents', 'coding', 'tools'];
 export function syntheticSourceIds(packet: DataPacket | undefined): string[] { return [...new Set(packet?.sourceIds ?? [])].sort(); }
@@ -95,6 +96,8 @@ export function syntheticTeacherReason(state: Readonly<GameState>, companyId: st
 export function syntheticSourceReason(state: Readonly<GameState>, companyId: string, packetId: string, content: GameContent = CONTENT): string | null {
   const packet = state.slices.data.packets[packetId];
   if (!packet || packet.companyId !== companyId) return 'Choose a licensed source packet owned by your company.';
+  const archived = archivedDatasetRejection(state, companyId, [packetId]);
+  if (archived) return archived.message;
   if (!syntheticSourceIds(packet).length) return 'The source must retain its original licensed source identities.';
   if (!packet.prepared || packet.readyUnits < RULES.minimumSourceUnits) return 'Prepare at least 100 source units before generating this bounded slice.';
   if (packet.qualityBps < RULES.minimumSourceQualityBps) return 'The licensed source needs quality of at least 60 before generation.';

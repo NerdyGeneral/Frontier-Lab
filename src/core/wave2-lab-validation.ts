@@ -91,6 +91,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
   const past = (week: number) => { checkedInteger(week); check(week <= state.week, 'Lab record comes from a future week.'); };
   for (const packet of Object.values(data.packets)) {
     check(packet.companyId !== undefined, 'Data packet has no company owner.'); ownCompany(packet.companyId!);
+    check(!Object.hasOwn(packet, 'archived') || packet.archived === true, 'Dataset archival must be true or omitted.');
     id(packet.catalogId); unique(packet.sourceIds!, 'Data source identity'); check(packet.sourceIds!.length > 0, 'A data packet needs a source identity.');
     checkedInteger(packet.rawUnits); checkedInteger(packet.readyUnits); bps(packet.qualityBps); check(packet.readyUnits <= packet.rawUnits, 'Ready data exceeds raw data.');
     record(packet.coverageBps, 'Data coverage'); for (const domain of DOMAINS) bps(packet.coverageBps[domain]);
