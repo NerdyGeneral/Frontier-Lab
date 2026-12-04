@@ -141,6 +141,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
       return next;
     },
   },
+  {
+    from: '1.0.0-alpha.13', to: '1.0.0-alpha.13.1',
+    summary: 'Open the Expansion 1.3 dataset organization patch. Existing datasets open in the active library.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has
