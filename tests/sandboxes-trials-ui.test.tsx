@@ -27,7 +27,8 @@ test('paid candidate odds, used methods and exact completed history share one tr
     </StudioTechnologyTrialSelectionProvider>,
   );
   const plan = render({ researchId });
-  assert.match(plan, /Agent and robot sandboxes arrive in 1.3/);
+  assert.match(plan, /aria-label="Sandbox and technology test views"/);
+  assert.match(plan, /role="tab"[^>]+aria-selected="false"[^>]*>Sandboxes<\/button>/);
   assert.match(plan, /Exact versions with a paid baseline/);
   assert.match(plan, /P\(accept\)/);
   assert.match(plan, /data-used-method="(inconclusive|negative)"/);
