@@ -2,11 +2,12 @@ import { TRAINING_RECIPES } from '../content/wave2-lab';
 import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameState, Rejection } from '../contracts/types';
 import { MAX_MODEL_DISPLAY_NAME_LENGTH, MODEL_ARCHIVE_SELECTION_LIMIT, validModelDisplayName } from '../contracts/model-library';
 import type { ModelLibraryCommand } from '../contracts/model-library';
+import { containmentSnapshotKey, modelIntegrityUnavailableReason } from './world-model-availability';
 
-export const MODEL_LIBRARY_COMMANDS = ['rename_model', 'set_model_archived', 'set_models_archived'] as const;
+export const MODEL_LIBRARY_COMMANDS = ['rename_model', 'set_model_archived', 'set_models_archived', 'set_model_offline'] as const;
 
 type Training = Extract<CommandPayload, { kind: 'start_training' }>;
-type Archive = Exclude<ModelLibraryCommand, { kind: 'rename_model' }>;
+type Archive = Extract<ModelLibraryCommand, { kind: 'set_model_archived' | 'set_models_archived' }>;
 const ARCHIVED_MODEL_REASON = 'Restore the archived model or withdraw its scheduled archive before starting new work with it.';
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
 
@@ -92,8 +93,31 @@ export function archivedModelAdmission(state: Readonly<GameState>, command: Game
     return reject('NOT_READY', ARCHIVED_MODEL_REASON);
 }
 
+function validateModelPowerCommand(state: Readonly<GameState>, command: GameCommand, payload: Extract<ModelLibraryCommand, { kind: 'set_model_offline' }>): Rejection | undefined {
+  if (!isModelId(payload.modelId) || typeof payload.offline !== 'boolean' || Object.keys(payload).sort().join() !== 'kind,modelId,offline') {
+    return reject('INVALID_COMMAND', 'Choose a model and whether to take it offline.');
+  }
+  const model = state.slices.models.versions[payload.modelId];
+  if (model?.companyId !== command.companyId) return reject('NOT_READY', 'Choose a model version owned by this company.');
+  if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId
+    && other.payload.kind === 'set_model_offline' && other.payload.modelId === model.id)) {
+    return reject('ALREADY_ACTIVE', 'A change to this model’s operating state is already scheduled.');
+  }
+  if ((model.offline === true) === payload.offline) return reject('NO_IMPROVEMENT', payload.offline ? 'This model is already offline.' : 'This model is already available for live work.');
+  if (!payload.offline) {
+    const issue = modelIntegrityUnavailableReason(state, model.id, command.issuedForWeek);
+    if (issue) return reject('NOT_READY', issue);
+    if (state.queuedCommands.some(other => {
+      if (other.companyId !== command.companyId || other.payload.kind !== 'restore_model_integrity') return false;
+      const restoring = state.slices.models.versions[other.payload.modelId];
+      return restoring && containmentSnapshotKey(restoring) === containmentSnapshotKey(model);
+    })) return reject('ALREADY_ACTIVE', 'Finish or withdraw the scheduled integrity restoration before bringing this model online.');
+  }
+}
+
 export function validateModelLibraryCommand(state: Readonly<GameState>, command: GameCommand): Rejection | undefined {
   const p = command.payload, archive = archiveTargets(p);
+  if (p.kind === 'set_model_offline') return validateModelPowerCommand(state, command, p);
   if (p.kind !== 'rename_model' && !archive) return reject('INVALID_COMMAND', 'Choose a model library action.');
   const ids = archive ? archiveIds(archive) : p.kind === 'rename_model' ? [p.modelId] : [];
   const shape = archive?.kind === 'set_models_archived' ? 'archived,kind,modelIds' : archive ? 'archived,kind,modelId' : 'kind,modelId,name';
@@ -131,6 +155,9 @@ export function validateModelLibraryCommand(state: Readonly<GameState>, command:
 export function quoteModelLibraryCommand(command: GameCommand): CommandQuote {
   if (command.payload.kind === 'rename_model') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
     summary: 'Change the display name next week. The model ID and paid evidence are retained.' };
+  if (command.payload.kind === 'set_model_offline') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: command.payload.offline
+    ? 'Stop live work on this exact model next week. Its assignments, paid evidence and history are kept.'
+    : 'Bring this exact model online next week. Its existing active assignments can operate again.' };
   const archive = archiveTargets(command.payload)!;
   return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: archive.archived
     ? 'Hide the selected models from new work. Saved results, paid work and live deployments remain available.'
@@ -143,6 +170,13 @@ export function applyModelLibraryCommand(state: Readonly<GameState>, command: Ga
   if (p.kind === 'rename_model') {
     models.versions[p.modelId].name = p.name.trim();
     return { updates: { models }, messages: [{ companyId: command.companyId, category: 'project', message: `Model renamed to ${p.name.trim()}.` }] };
+  }
+  if (p.kind === 'set_model_offline') {
+    const model = models.versions[p.modelId];
+    if (p.offline) model.offline = true;
+    else delete model.offline;
+    return { updates: { models }, messages: [{ companyId: command.companyId, category: 'project',
+      message: `${model.name} ${p.offline ? 'taken offline' : 'brought online'}.` }] };
   }
   if (!archive) throw new Error('Expected a model library action.');
   const ids = archiveIds(archive);

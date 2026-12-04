@@ -22,13 +22,33 @@ export function modelRestorationUntilWeek(state: Readonly<GameState>, modelId: s
   return ends !== undefined && atWeek < ends ? ends : null;
 }
 
-/** Paid work already using a version remains governed by its own lifecycle. This checks new admission. */
-export function modelUnavailableReason(state: Readonly<GameState>, modelId: string, atWeek = state.week): string | undefined {
+/** A manual shutdown affects this exact operating version. Integrity remains shared across variants. */
+export function manualModelOffline(state: Readonly<GameState>, modelId: string): boolean {
+  return state.slices.models.versions[modelId]?.offline === true;
+}
+
+export function manualModelOfflineReason(state: Readonly<GameState>, modelId: string): string | undefined {
+  return manualModelOffline(state, modelId) ? 'This model was taken offline. Bring it online to use it for live work.' : undefined;
+}
+
+export function hasPendingModelOnlineForSnapshot(state: Readonly<GameState>, companyId: string, key: string): boolean {
+  return state.queuedCommands.some(command => {
+    if (command.companyId !== companyId || command.payload.kind !== 'set_model_offline' || command.payload.offline) return false;
+    const model = state.slices.models.versions[command.payload.modelId];
+    return !!model && containmentSnapshotKey(model) === key;
+  });
+}
+
+export function modelIntegrityUnavailableReason(state: Readonly<GameState>, modelId: string, atWeek = state.week): string | undefined {
   const restoration = modelRestoringReason(state, modelId, atWeek);
   if (restoration) return restoration;
   if (modelCorruptionBps(state, modelId, atWeek) >= CORRUPTION_RULES.rogueBps) {
-    return 'This model is compromised. Pause its live assignments, then restore it or choose another version.';
+    return 'This model is compromised. Take its live versions offline, then restore its integrity or choose another model.';
   }
+}
+
+export function modelUnavailableReason(state: Readonly<GameState>, modelId: string, atWeek = state.week): string | undefined {
+  return modelIntegrityUnavailableReason(state, modelId, atWeek) ?? manualModelOfflineReason(state, modelId);
 }
 
 export function modelRestoringReason(state: Readonly<GameState>, modelId: string, atWeek = state.week): string | undefined {

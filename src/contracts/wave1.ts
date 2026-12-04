@@ -34,7 +34,11 @@ export interface StaffCareer { experience: ResourceUnits; lastEarned: ResourceUn
 export interface StaffMember { id: string; companyId: string; role: StaffRole; hiredWeek: number; readyWeek: number; assignedFte: ResourceUnits; career?: StaffCareer; scenarioStart?: boolean }
 export interface WorkforceFields { passiveWorkforce?: true; teamCareers?: Partial<Record<StaffRole, TeamCareer>>; staff: Record<string, StaffMember>; founderAssignments: Record<string, RoleAllocation>; lastStaff: Record<string, { capacity: RoleAllocation; granted: RoleAllocation; founderOutput?: RoleAllocation }> }
 export interface ComputeWave1Fields { lastBottleneck: string; lastReservedMemoryMU: ResourceUnits; lastGrants: { requestId: string; requestedWork: number; grantedWork: number; reason: string }[] }
-export interface ModelWave1Fields { parentModelId?: string; trainingRunId?: string; trainingEvidenceId?: string; evaluationReportId?: string; createdWeek?: number; archived?: true }
+export interface ModelWave1Fields {
+  parentModelId?: string; trainingRunId?: string; trainingEvidenceId?: string; evaluationReportId?: string; createdWeek?: number; archived?: true;
+  /** Manual shutdown of this exact version, independent of the shared snapshot's integrity. */
+  offline?: true;
+}
 export type JobStatus = 'running' | 'paused' | 'complete';
 export type LabJobStatus = JobStatus | 'cancelled';
 export interface LabCancellation { commandId: string; week: number }

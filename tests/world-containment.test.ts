@@ -7,14 +7,15 @@ import { FACTION_IDS } from '../src/content/governance/factions-defense';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { canonicalStateHash } from '../src/core/canonical';
-import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
+import { advanceWeek, createInitialState, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { deserializePortableSave } from '../src/persistence/portable-save';
 import { defenderMitigation, humanDefenderMitigation, partnershipTerms, programmeAid, programmeBudget,
   restorationFeeCents, threatenedStrength, weeklyCorruptionGain } from '../src/modules/world-containment-math';
 import { factionRelationKey, factionWeek } from '../src/modules/world-factions';
 import { getGovernanceSlot } from '../src/modules/governance-profile';
-import { modelCorruptionBps, modelUnavailableReason } from '../src/modules/world-model-availability';
+import { manualModelOffline, modelCorruptionBps, modelUnavailableReason } from '../src/modules/world-model-availability';
+import { getIntegrityExposureView } from '../src/modules/world-exposure';
 import { integrityIncidentId, integrityPacketId } from '../src/modules/world-integrity-cases';
 import { createInitialWorld } from '../src/modules/world-state';
 
@@ -108,6 +109,61 @@ test('a paid incumbent must go offline before Week 469 restoration and may serve
   assert.equal(modelCorruptionBps(state, modelId), 0);
   assert.equal(state.slices.world.containment.restoredCount[state.playerCompanyId], 1);
   assert.ok(previewCommand(state, resume).accepted);
+});
+
+test('manual model power is available before Act IV and scheduled shutdown refuses new serving', () => {
+  const initial = createInitialState();
+  const exactId = Object.values(initial.slices.models.versions).find(row => row.companyId === initial.playerCompanyId)!.id;
+  const power = { kind: 'set_model_offline' as const, modelId: exactId, offline: true };
+  const submitted = submitCommand(initial, power);
+  assert.ok(submitted.accepted, submitted.reason?.message);
+  assert.equal(manualModelOffline(submitted.state, exactId), false);
+  assert.equal(previewCommand(submitted.state, power).reason?.code, 'ALREADY_ACTIVE');
+  const deploy = { kind: 'deploy_product' as const, modelId: exactId, priceCents: 1000, allowance: 20 };
+  assert.match(previewCommand(submitted.state, deploy).reason?.message ?? '', /scheduled to go offline/);
+  const offline = week(submitted.state).state;
+  assert.equal(offline.commandReceipts[submitted.commandId!].status, 'accepted');
+  assert.equal(manualModelOffline(offline, exactId), true);
+  assert.match(previewCommand(offline, deploy).reason?.message ?? '', /taken offline/);
+  const malformed = structuredClone(offline);
+  Object.assign(malformed.slices.models.versions[exactId], { offline: false });
+  assert.match(validateState(malformed)[0]?.message ?? '', /operating state is invalid/);
+  const online = week(offline, [{ ...power, offline: false }]).state;
+  assert.equal(Object.hasOwn(online.slices.models.versions[exactId], 'offline'), false);
+  assert.equal(online.slices.models.versions[exactId].identityFingerprint, initial.slices.models.versions[exactId].identityFingerprint);
+});
+
+test('manual shutdown keeps the paid incumbent bound and restoration keeps it manually offline', () => {
+  const live = earnedWorld();
+  const deploymentId = live.slices.products.offers[productId].deploymentId;
+  const power = { kind: 'set_model_offline' as const, modelId, offline: true };
+  const before = getIntegrityExposureView(live, modelId);
+  assert.ok(before.live.some(row => row.source.kind === 'product' && row.source.id === deploymentId));
+  let state = week(live, [power]).state;
+  const offline = getIntegrityExposureView(state, modelId);
+  assert.equal(offline.live.length + offline.pending.length, 0);
+  assert.ok(offline.suspended.some(row => row.source.kind === 'product' && row.source.id === deploymentId));
+  assert.equal(state.slices.products.offers[productId].status, 'active');
+  assert.equal(state.slices.products.offers[productId].deploymentId, deploymentId);
+  assert.equal(state.slices.products.deployments[deploymentId].modelId, modelId);
+  const online = { ...power, offline: false };
+  const queuedOnline = submitCommand(state, online);
+  assert.ok(queuedOnline.accepted, queuedOnline.reason?.message);
+  assert.equal(previewCommand(queuedOnline.state, restore).reason?.code, 'ALREADY_ACTIVE');
+  const queuedRestore = submitCommand(state, restore);
+  assert.ok(queuedRestore.accepted, queuedRestore.reason?.message);
+  assert.equal(previewCommand(queuedRestore.state, online).reason?.code, 'ALREADY_ACTIVE');
+  state = week(queuedRestore.state).state;
+  assert.match(previewCommand(state, online).reason?.message ?? '', /restoration until Week 471/);
+  const saved = deserializeState(serializeState(state));
+  assert.ok(saved.ok);
+  state = week(week(saved.state).state).state;
+  assert.equal(modelCorruptionBps(state, modelId), 0);
+  assert.equal(manualModelOffline(state, modelId), true);
+  assert.equal(getIntegrityExposureView(state, modelId).live.length, 0);
+  state = week(state, [online]).state;
+  assert.equal(manualModelOffline(state, modelId), false);
+  assert.ok(getIntegrityExposureView(state, modelId).live.some(row => row.source.id === deploymentId));
 });
 
 test('funded Envoy work raises standing before accepting and reviewing an accord', () => {

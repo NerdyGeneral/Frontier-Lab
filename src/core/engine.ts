@@ -3,6 +3,7 @@ import { withCurrentStudioTrainingPayload } from '../modules/model-design';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
 import { advanceSlotAutomation } from '../modules/slot-automation';
 import { archivedModelAdmission } from '../modules/model-library';
+import { modelOperationAdmission } from '../modules/model-operations';
 import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION, SLICE_KEYS } from '../contracts/types';
 import type { CommandPayload, CommandQuote, DiagnosticResult, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Phase, PhaseRecord, PreviewResult, Rejection, ResourceFrame, SliceKey, SubmitResult, TickResult } from '../contracts/types';
 import { initializeOrigin } from './campaign-origins';
@@ -116,6 +117,7 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   if (record.arrearsCents > 0 && !crisis) return rejected({ code: 'ARREARS', message: 'The company has unpaid bills and its operations are suspended.' });
   if (crisis && !crisisAllows(command.payload, state, command.companyId)) return rejected({ code: 'ARREARS', message: CRISIS_COMMAND_MESSAGE });
   const archivedModel = archivedModelAdmission(state, command, pendingDue); if (archivedModel) return rejected(archivedModel);
+  const offlineModel = modelOperationAdmission(state, command); if (offlineModel) return rejected(offlineModel);
   if (STUDIO_PLAN_CONFLICT_KINDS.includes(command.payload.kind)) {
     const conflict = state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId
       && STUDIO_PLAN_CONFLICT_KINDS.includes(other.payload.kind)

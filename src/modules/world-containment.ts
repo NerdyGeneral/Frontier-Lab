@@ -15,11 +15,11 @@ import { slotOutputBps } from './slot-math';
 import { characterProfileForModel } from './studio-character';
 import { accordTermWeeks, humanDefenderMitigation, partnershipTerms, programmeAid, programmeBudget,
   restorationFeeCents, threatenedStrength, weeklyCorruptionGain } from './world-containment-math';
-import { hasPendingContainmentExposure, modelContainmentExposures } from './world-exposure';
+import { hasPendingContainmentExposure, modelContainmentExposures, modelContainmentPendingExposures } from './world-exposure';
 import type { ContainmentExposure } from './world-exposure';
 import { advanceFactionEconomy, advanceFactionRelations, factionRelationKey, mostHostileFaction } from './world-factions';
 import { integrityCaseId, integrityPacketId } from './world-integrity-cases';
-import { containmentSnapshotKey, defenderLimitCU, modelCorruptionBps, modelRestorationUntilWeek, modelUnavailableReason } from './world-model-availability';
+import { containmentSnapshotKey, defenderLimitCU, hasPendingModelOnlineForSnapshot, manualModelOffline, modelCorruptionBps, modelRestorationUntilWeek, modelUnavailableReason } from './world-model-availability';
 export { defenderLimitCU } from './world-model-availability';
 import { WORK_POINTS_PER_UNIT } from './workforce-points';
 
@@ -88,6 +88,7 @@ export function validateContainmentCommand(state: Readonly<GameState>, command: 
     const key = containmentSnapshotKey(model);
     if (!modelCorruptionBps(state, model.id)) return reject('This model’s integrity is already clean.', 'NO_IMPROVEMENT');
     if (modelRestorationUntilWeek(state, model.id) !== null) return reject('Restoration is already under way for this snapshot.', 'ALREADY_ACTIVE');
+    if (hasPendingModelOnlineForSnapshot(state, companyId, key)) return reject('Withdraw the scheduled return to live operation before restoring integrity.', 'ALREADY_ACTIVE');
     if (modelContainmentExposures(state).some(exposure => exposure.key === key) || hasPendingContainmentExposure(state, companyId, key)) {
       return reject('Take this snapshot and every variant offline before restoring its integrity.');
     }
@@ -385,16 +386,27 @@ export function containmentAutomationCandidate(state: Readonly<GameState>, assig
   return limitCU === defenderLimitCU(state, assignment.companyId) ? undefined : { kind: 'set_defender_limit', limitCU };
 }
 
-export function getContainmentView(state: Readonly<GameState>, companyId = state.playerCompanyId) {
-  const world = state.slices.world, exposure = modelContainmentExposures(state).filter(row => row.companyId === companyId);
+export function getContainmentView(state: Readonly<GameState>, companyId = state.playerCompanyId, includeSavedModels = false) {
+  const world = state.slices.world, exposure = new Map<string, ReturnType<typeof modelContainmentExposures>>();
+  for (const row of modelContainmentExposures(state)) {
+    if (row.companyId !== companyId) continue;
+    const rows = exposure.get(row.key);
+    if (rows) rows.push(row);
+    else exposure.set(row.key, [row]);
+  }
+  const pending = modelContainmentPendingExposures(state, companyId);
   const enhanced = hasEnhancedMonitoring(state, companyId), models = Object.values(state.slices.models.versions)
-    .filter(model => model.companyId === companyId && (model.status !== 'checkpoint' || modelCorruptionBps(state, model.id) > 0))
+    .filter(model => model.companyId === companyId
+      && (includeSavedModels || model.status !== 'checkpoint' || model.offline === true || modelCorruptionBps(state, model.id) > 0))
     .map(model => {
-      const uses = exposure.filter(row => row.key === containmentSnapshotKey(model));
+      const key = containmentSnapshotKey(model);
+      const uses = exposure.get(key) ?? [];
       const corruptionBps = modelCorruptionBps(state, model.id);
       return { modelId: model.id, name: model.name, corruptionBps, forecastGainBps: Math.max(0, ...uses.map(row => exposureGain(state, row, state.week, world.pressureBps, enhanced))),
-        protected: isGovernanceProtected(state, model.id), exposed: uses.length > 0, operating: uses.some(row => row.operating),
+        protected: isGovernanceProtected(state, model.id), exposed: uses.length > 0, pendingExposure: pending.has(key),
+        operating: uses.some(row => row.operating),
         restoringUntilWeek: modelRestorationUntilWeek(state, model.id), unavailableReason: modelUnavailableReason(state, model.id) ?? null,
+        manualOffline: manualModelOffline(state, model.id),
         restoreFeeCents: corruptionBps ? restorationFeeCents(corruptionBps) : null };
     });
   return { threat: world.containment.threat, pressureBps: world.pressureBps, last: world.containment.last, defenderLimitCU: defenderLimitCU(state, companyId),
