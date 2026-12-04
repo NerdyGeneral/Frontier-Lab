@@ -25,11 +25,16 @@ function loadPredecessor(name: string) {
 }
 
 // Released alpha.14.3 produced these checksums immediately before and after
-// one ordinary week. Compare the fields that existed in that release.
-function predecessorDigest(state: GameState) {
+// one ordinary week. Compare those fields after accounting for the changed wear rule.
+function predecessorDigest(state: GameState, wearChanges: readonly { assetKey: string; previousWear: number; currentWear: number }[] = []) {
   const game = Object.fromEntries(Object.entries(state).filter(([key]) => key !== 'contentVersion' && key !== 'buildVersion'));
-  const industry = { ...state.slices.industry };
+  const industry = { ...state.slices.industry, condition: { ...state.slices.industry.condition } };
   delete industry.supply;
+  for (const { assetKey, previousWear, currentWear } of wearChanges) {
+    const row = industry.condition[assetKey];
+    assert.equal(row.lastWearBps, currentWear, assetKey);
+    industry.condition[assetKey] = { ...row, lastWearBps: previousWear, conditionBps: row.conditionBps + currentWear - previousWear };
+  }
   const { modelServingCosts: _costs, ...compute } = state.slices.compute;
   return canonicalStateHash({ ...game, slices: { ...state.slices, industry, compute } });
 }
@@ -78,7 +83,9 @@ test('old Act IV completion does not change a reserved fab order or activate sup
   assert.equal(previewCommand(predecessor.state, buy).accepted, false);
 
   const next = advance(predecessor.state);
-  assert.equal(predecessorDigest(next), '309cdcc3');
+  assert.equal(predecessorDigest(next, [
+    { assetKey: 'fab:fab-expansion13-factory-command-52', previousWear: 200, currentWear: 137 },
+  ]), '309cdcc3');
   assert.equal(next.commandReceipts[orderId]?.status, 'accepted');
   const batch = next.slices.industry.fabBatches[batchId];
   assert.equal(batch.paidCents, 448_000);
@@ -103,7 +110,12 @@ test('an archived model keeps serving while a genuine grouped evaluation settles
   assertRoundtrip(predecessor.state, predecessor.workspace);
 
   const next = advance(predecessor.state);
-  assert.equal(predecessorDigest(next), 'be835c29');
+  assert.equal(predecessorDigest(next, [
+    ...Array.from({ length: 7 }, (_, index) => ({ assetKey: `rack:rack-wave8-scale-command-${index + 4}`, previousWear: 100, currentWear: 44 })),
+    { assetKey: 'rack:rack-wave8-scale-command-11', previousWear: 100, currentWear: 42 },
+    { assetKey: 'rack:rack-command-3396-1', previousWear: 100, currentWear: 0 },
+    { assetKey: 'rack:rack-paid-industrial-browser-path-command-5-1', previousWear: 100, currentWear: 17 },
+  ]), 'be835c29');
   assert.deepEqual(next.slices.models.versions[archiveId], previousModel);
   assert.equal(next.slices.products.offers[productId].publicModelId, archiveId);
   assert.equal(next.slices.products.offers[productId].status, 'active');
