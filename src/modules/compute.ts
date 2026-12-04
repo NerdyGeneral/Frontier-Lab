@@ -19,6 +19,7 @@ import { RACK_RELOCATION_COMMANDS, validateRackRelocationCommand, quoteRackReloc
 import { applyHardwareSale, commitHardwareSales, quoteHardwareSale, validateHardwareSale } from './hardware-sales';
 import { applyRivalRackSale, quoteRivalRackSale, settleRivalRackSales, validateRivalRackSale } from './rival-deals';
 import { recordComputeCosts } from './compute-costs';
+import { recordModelServingCosts } from './model-serving-costs';
 import { mirrorFabDeliveries } from './industry-fab-deliveries';
 import { ownedWorkNonEnergyShareBps, ownedWorkNumerator, ownedWorkTariffNumerator } from './industry-energy';
 import { FACILITY_SPECIALIZATION_COMMANDS, validateFacilitySpecializationCommand, quoteFacilitySpecializationCommand, applyFacilitySpecializationCommand,
@@ -338,7 +339,9 @@ export function createComputeModule(content: GameContent): DomainModule {
       plan(state, context) {
         const serving = recordCustomerServing(state, context);
         const metering = recordComputeCosts(state, context, serving.updates?.compute ?? state.slices.compute, grantedPoolsByCompany);
-        return { ...serving, updates: { ...serving.updates, ...metering.updates }, messages: [...(serving.messages ?? []), ...(metering.messages ?? [])] };
+        const compute = metering.updates?.compute ?? serving.updates?.compute ?? state.slices.compute;
+        const modelServingCosts = recordModelServingCosts(state, context, grantedPoolsByCompany.get(state.playerCompanyId) ?? []);
+        return { ...serving, updates: { compute: { ...compute, modelServingCosts } }, messages: [...(serving.messages ?? []), ...(metering.messages ?? [])] };
       },
     },
   };

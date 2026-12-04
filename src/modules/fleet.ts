@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { AUTOMATIONS, REVIEW_RULES, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
 import { INCIDENT_RESPONSES, INCIDENT_RULES, INCIDENT_TYPES } from '../content/incidents';
 import { FLEET_COMMANDS, slotAssignmentId } from '../contracts/fleet';
@@ -213,6 +214,7 @@ function reserve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     if (!model || !forecast?.needCUw) continue;
     workRequests.push({
       id: slotRequestId(id), companyId, taskId: id, category: 'serving', workClass: 'operations', poolId: 'auto',
+      servingModels: servingModelBinding('fleet-slot', id, slot.name, modelId),
       normalizedWorkCUw: forecast.needCUw, memoryMU: forecast.memoryMU, priority: slot.priority, ...modelExecutionHints(model),
       staffDemand: [{ role: slot.oversightRole, staffWeeks: forecast.oversightStaff }],
       supervision: { role: slot.oversightRole, workPerStaffWeek: forecast.workPerStaffWeek },

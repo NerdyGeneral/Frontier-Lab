@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { SPECIALIST_BRIEF_IDS, type BriefBinding, type CustomerBrief, type SpecialistBriefId, type SpecialistBriefRequirements } from '../contracts/customer-briefs';
 import type { EvaluationReport, GameState, ModelVersion, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -76,6 +77,7 @@ export function specialistBriefWorkRequest(state: Readonly<GameState>, brief: Cu
   const meter = specialistBriefMeter(model, brief.id, brief.specialist.requirements);
   return { id: specialistBriefRequestId(brief), taskId: 'brief:' + brief.id, companyId: state.playerCompanyId,
     category: 'serving', priority: 90, normalizedWorkCUw: meter.weeklyWorkCUw, memoryMU: meter.memoryMU,
+    servingModels: servingModelBinding('brief', 'brief:' + brief.id, 'Specialist brief', model.id),
     poolId: 'auto', ...modelExecutionHints(model) };
 }
 

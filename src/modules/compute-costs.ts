@@ -22,7 +22,7 @@ export function computeCostAvailability(state: Readonly<GameState>, companyId = 
 }
 
 /** Whole cents from this week's numerators. No later workload inherits an earlier fraction. */
-function largestRemainders(numerators: readonly { id: string; numerator: bigint }[], denominator: bigint) {
+export function largestRemainders(numerators: readonly { id: string; numerator: bigint }[], denominator: bigint) {
   if (denominator <= BigInt(0)) throw new Error('Compute cost attribution requires a positive denominator.');
   const rows = numerators.map(row => ({ ...row, cents: checkedInteger(Number(row.numerator / denominator)), remainder: row.numerator % denominator }));
   const numerator = numerators.reduce((total, row) => total + row.numerator, BigInt(0));
@@ -196,6 +196,7 @@ export function recordComputeCosts(state: Readonly<GameState>, context: ModuleCo
     const resources = structuredClone({ requests,
       computeGrants: context.resources.computeGrants.filter(grant => requestIds.has(grant.requestId)),
       staffGrants: context.resources.staffGrants.filter(grant => requestIds.has(grant.requestId)) });
+    for (const request of resources.requests) delete request.servingModels;
     const ledgerFacts = context.facts.filter(fact => fact.companyId === companyId && fact.week === context.week)
       .map(fact => structuredClone(fact)).sort((a, b) => a.id.localeCompare(b.id));
     for (const fact of ledgerFacts) if (!Object.hasOwn(state.slices.company.postedFacts, fact.id)) throw new Error('Compute accounting encountered an unsettled company fact.');

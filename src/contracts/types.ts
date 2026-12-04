@@ -1,3 +1,4 @@
+import type { ModelServingBinding, ModelServingCostRecord } from './model-serving-costs';
 import type { AdvancedScores } from './advanced-skills';
 import type { Wave18SessionCommand } from './wave18-sessions';
 import type { ApplyStudioPlanCommand } from './wave25-studio';
@@ -140,7 +141,7 @@ export interface CompanySlice extends WorkforceFields { companies: Record<string
 export interface ComputeFleet extends ComputeWave1Fields, ComputeInfrastructureFields { companyId: string; cloudCU: ResourceUnits; ownedCU: ResourceUnits; memoryMU: ResourceUnits; occupiedMemoryMU: ResourceUnits; allocation: Allocation; lastWork: Allocation;
   /** Physical operations work included in lastWork.serving. */
   lastOperationsWork: ResourceUnits; reservedCU: ResourceUnits; deliveredEquipmentIds: string[]; inventory: Record<string, { cu: number; memoryMU: number; arrivedWeek: number }> }
-export interface ComputeSlice extends Wave28FacilityFields, InfrastructureSliceFields, Wave4HardwareFields, FacilityRetrofitSliceFields, RackRelocationSliceFields, Wave8ComputeCostFields { fleets: Record<string, ComputeFleet> }
+export interface ComputeSlice extends Wave28FacilityFields, InfrastructureSliceFields, Wave4HardwareFields, FacilityRetrofitSliceFields, RackRelocationSliceFields, Wave8ComputeCostFields { fleets: Record<string, ComputeFleet>; modelServingCosts?: ModelServingCostRecord }
 export interface ModelVersion extends ModelWave1Fields, ModelPolicyFields { modelDesign?: import('./model-design').ModelDesignReceipt; advancedCapabilities?: AdvancedScores; id: string; name: string; companyId: string; family: import('./model-design').ModelFamily; architecture: 'dense' | 'sparse'; status: 'checkpoint' | 'evaluated' | 'released'; capabilityBps: { conversation: number; documents: number; coding: number; tools: number }; reliabilityBps: number; residentMU: number; source: string; behavior?: ModelBehavior; foundationAnchor?: CapabilityScores; scenarioStart?: boolean; runtimeVariant?: ModelRuntimeVariant; planner?: PlannerTrait; policy?: ModelPolicy;
   /** The model's identity, fixed once when the version is created (8 hex characters). Evidence binds to this stored value, so a later formula change never alters it. */
   identityFingerprint: string;
@@ -163,7 +164,7 @@ export interface DomainSlices {
 export type SliceKey = keyof DomainSlices;
 export const SLICE_KEYS: readonly SliceKey[] = ['company', 'compute', 'industry', 'fleet', 'world', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
 export interface StaffDemand { role: StaffRole; staffWeeks: ResourceUnits }
-export interface WorkRequest extends WorkloadCompatibility { id: string; companyId: string; taskId: string; category: WorkCategory; workClass?: 'operations'; normalizedWorkCUw: number; memoryMU: number; priority: number; staffPriority?: number; poolId: string; staffDemand?: readonly StaffDemand[]; supervision?: { role: StaffRole; workPerStaffWeek: ResourceUnits }; headroomBps?: number; sharedAdapterMemory?: SharedAdapterMemory }
+export interface WorkRequest extends WorkloadCompatibility { id: string; companyId: string; taskId: string; category: WorkCategory; workClass?: 'operations'; normalizedWorkCUw: number; memoryMU: number; priority: number; staffPriority?: number; poolId: string; staffDemand?: readonly StaffDemand[]; supervision?: { role: StaffRole; workPerStaffWeek: ResourceUnits }; headroomBps?: number; sharedAdapterMemory?: SharedAdapterMemory; servingModels?: ModelServingBinding }
 export interface ResourceGrant { requestId: string; physicalCUw: number; hardwareEffectiveCUw: number; memoryMU: number; poolId: string; sharedMemoryMU?: number; fitBps?: number }
 export interface StaffGrant { requestId: string; grants: readonly StaffDemand[] }
 export interface ResourceFrame { requests: WorkRequest[]; computeGrants: ResourceGrant[]; staffGrants: StaffGrant[]; materialRequests?: MaterialRequest[]; materialGrants?: MaterialGrant[] }
