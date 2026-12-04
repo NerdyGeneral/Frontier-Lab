@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import { formatWorkPoints } from './workforce-points';
 import { CONTENT } from '../content/catalog';
 import { FACILITY_RETROFITS, FACILITY_RETROFIT_RULES, facilityRetrofitDefinition } from '../content/wave8-retrofits';
@@ -17,8 +18,7 @@ export function facilityRetrofitResearchReady(state: Readonly<GameState>, compan
   const known = state.slices.research.completedByCompany[companyId]
     ?? (companyId === state.playerCompanyId ? state.slices.research.completed : []);
   if (!known.includes(FACILITY_RETROFIT_RULES.requiredResearch)) return false;
-  const project = Object.values(state.slices.research.projects).find(item => item.companyId === companyId
-    && item.researchId === FACILITY_RETROFIT_RULES.requiredResearch);
+  const project = findResearchProject(state.slices.research, companyId, FACILITY_RETROFIT_RULES.requiredResearch);
   if (project) return project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= atWeek;
   return companyId !== state.playerCompanyId && RIVAL_STARTS.some(item => `rival-${item.id}` === companyId
     && item.research.includes(FACILITY_RETROFIT_RULES.requiredResearch));

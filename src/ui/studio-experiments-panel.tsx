@@ -31,7 +31,7 @@ function TrialRecords({ game, canAct, onQueue, trials }: PanelProps & { trials: 
       <h4>{STUDIO_TRIAL_METHODS[trial.method].name} · {game.slices.models.versions[trial.modelId]?.name ?? 'Saved model unavailable'}</h4>
       <Metrics>
         <Metric label="Started">Week {trial.startedWeek}</Metric>
-        <Metric label="Status">{result ? VERDICT[result.outcome] : trial.status === 'complete' ? `Complete · results Week ${trial.availableWeek}` : trial.status === 'paused' ? 'Paused' : 'Running'}</Metric>
+        <Metric label="Status">{result ? VERDICT[result.outcome] : trial.status === 'complete' ? `Complete · results Week ${trial.availableWeek}` : trial.status === 'cancelled' ? `Cancelled · Week ${trial.cancellation?.week}` : trial.status === 'paused' ? 'Paused' : 'Running'}</Metric>
         <Metric label="Compute work">{formatUnits(trial.completedWork)} / {formatUnits(trial.requiredWork)} CUw</Metric>
         <Metric label={`${WORK_POINT_LABELS[trial.role]} points`}>{formatWorkPoints(trial.completedStaff)} / {formatWorkPoints(trial.requiredStaff)}</Metric>
         {result && <>
@@ -41,7 +41,7 @@ function TrialRecords({ game, canAct, onQueue, trials }: PanelProps & { trials: 
         </>}
       </Metrics>
       {trial.lastBottleneck && !trial.result && <p className="bottleneck">{trial.lastBottleneck}</p>}
-      {trial.status !== 'complete' && <ActionControl game={game} payload={{ kind: 'set_technology_trial_paused', trialId: trial.id, paused: trial.status === 'running' }}
+      {(trial.status === 'running' || trial.status === 'paused') && <ActionControl game={game} payload={{ kind: 'set_technology_trial_paused', trialId: trial.id, paused: trial.status === 'running' }}
         label={trial.status === 'running' ? 'Pause technology trial' : 'Resume technology trial'} canAct={canAct} onQueue={onQueue} />}
     </section>
   </>;

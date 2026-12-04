@@ -1,3 +1,4 @@
+import { isOpenResearchJob } from './research-jobs';
 import { datasetAvailableForNewWork } from './dataset-availability';
 import type { CommandPayload, DomainModule, DomainResult, GameContent, GameState, ModelVersion, ModuleContext, ProductOffer, StaffMember } from '../contracts/types';
 import type { RivalCampaign, RivalCampaignKind } from '../contracts/market-dynamics';
@@ -94,7 +95,7 @@ function planLegacyRivals(state: Readonly<GameState>, ctx: ModuleContext): Domai
           rival.lastPriceWeek = ctx.week;
         }
       }
-      const unfinished = Object.values(state.slices.research.projects).some(p => p.companyId === company.id && p.status !== 'complete') || Object.values(state.slices.models.trainingRuns).some(p => p.companyId === company.id && p.status !== 'complete') || Object.values(state.slices.models.evaluationRuns).some(p => p.companyId === company.id && p.status !== 'complete');
+      const unfinished = Object.values(state.slices.research.projects).some(p => p.companyId === company.id && isOpenResearchJob(p.status)) || Object.values(state.slices.models.trainingRuns).some(p => p.companyId === company.id && p.status !== 'complete') || Object.values(state.slices.models.evaluationRuns).some(p => p.companyId === company.id && p.status !== 'complete');
       if (!action && unfinished) { rival.publicActivity = 'Continuing funded research and model work.'; continue; }
       const newCandidate = Object.values(state.slices.models.versions).filter(m => m.companyId === company.id && m.trainingRunId && state.slices.models.trainingRuns[m.trainingRunId]?.outputModelId === m.id && state.slices.models.trainingRuns[m.trainingRunId]?.status === 'complete').find(m => !m.evaluationReportId);
       if (!action && newCandidate) publish({ kind: 'evaluate_model', modelId: newCandidate.id, suiteId: 'expanded-capabilities-1' }, 'Testing a new candidate before release.');
@@ -299,9 +300,9 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       const demand = productDemand(state, product, ctx.content, ctx.week + 1); return sum + demand.paidWork + demand.trialWork;
     }, 0);
     const trials = [...Object.values(state.slices.research.trials), ...Object.values(state.slices.research.technologyTrials)]
-      .filter(trial => trial.companyId === company.id && trial.status !== 'complete');
+      .filter(trial => trial.companyId === company.id && isOpenResearchJob(trial.status));
     const researching = trials.length > 0 || !!getActiveModelResearch(state, company.id)
-      || Object.values(state.slices.research.projects).some(project => project.companyId === company.id && project.status !== 'complete');
+      || Object.values(state.slices.research.projects).some(project => project.companyId === company.id && isOpenResearchJob(project.status));
     const developing = Object.values(state.slices.models.trainingRuns).some(run => run.companyId === company.id && run.status !== 'complete')
       || Object.values(state.slices.models.evaluationRuns).some(run => run.companyId === company.id && run.status !== 'complete')
       || !!campaign.tactics && Object.values(state.slices.models.applicationRuns ?? {}).some(run => run.companyId === company.id && run.status !== 'complete')

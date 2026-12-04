@@ -1,4 +1,4 @@
-import type { JobStatus } from './wave1';
+import type { ResearchJobCancellation, ResearchJobStatus } from './research-job-cancellation';
 
 export type ModelResearchFocus = 'balanced' | 'capability' | 'efficiency' | 'reliability';
 /** Derived from paid, available iterations; frozen into future design receipts. */
@@ -24,7 +24,8 @@ export interface ModelResearchProject {
   physicalWork: number;
   requiredStaff: number;
   completedStaff: number;
-  status: JobStatus;
+  status: ResearchJobStatus;
+  cancellation?: ResearchJobCancellation;
   lastProgress: number;
   lastBottleneck: string;
   completedWeek?: number;

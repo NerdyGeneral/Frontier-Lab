@@ -90,7 +90,7 @@ function licenceOffer(state: Readonly<GameState>, patent: Patent, buyerId: strin
   } else if (!interested) {
     rejection = failure('NOT_READY', 'This technology is outside the rival’s research interests.');
   } else if (!selling && !definition.requires.every(id => knowledge(state, buyerId).includes(id))
-    && !Object.values(research.projects).some(project => project.companyId === buyerId && project.researchId === patent.researchId)) {
+    && !Object.values(research.projects).some(project => project.companyId === buyerId && project.researchId === patent.researchId && project.status !== 'cancelled')) {
     rejection = failure('NOT_READY', 'Complete the technology’s prerequisites or start a project on it before buying a licence.');
   } else if (royaltyCents === null || availableCents < PATENT_RULES.budgetCoverMultiple * royaltyCents) {
     rejection = failure('INSUFFICIENT_FUNDS', 'The buyer’s available budget must cover four weekly royalties.');

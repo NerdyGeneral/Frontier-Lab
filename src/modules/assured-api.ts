@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import { formatWorkPoints } from './workforce-points';
 import { facilityTariffBinding } from './facility-tariffs';
 import { CONTENT } from '../content/catalog';
@@ -34,7 +35,7 @@ export const assuranceWorkId = (id: string, kind: 'serve' | 'support' | 'onboard
 export const currentAssuranceQualification = (contract: AssuranceContract): AssuranceQualification => contract.qualifications[contract.qualifications.length - 1];
 
 export function assuranceResearchReady(state: Readonly<GameState>, companyId: string, atWeek = state.week): boolean {
-  const project = Object.values(state.slices.research.projects).find(item => item.companyId === companyId && item.researchId === RULES.researchId);
+  const project = findResearchProject(state.slices.research, companyId, RULES.researchId);
   return !!project && project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= atWeek
     && (state.slices.research.completedByCompany[companyId] ?? []).includes(RULES.researchId)
     && runtimeGuardrailResearchReady(state, companyId, atWeek);

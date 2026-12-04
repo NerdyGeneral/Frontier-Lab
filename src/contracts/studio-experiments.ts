@@ -1,3 +1,4 @@
+import type { ResearchJobCancellation, ResearchJobStatus } from './research-job-cancellation';
 import type { DesignDomain } from './model-design';
 import type { StaffRole, WorkRequest } from './types';
 
@@ -68,7 +69,8 @@ export interface StudioTrial {
   completedStaff: number;
   assistanceStaff: number;
   startedWeek: number;
-  status: 'running' | 'paused' | 'complete';
+  status: ResearchJobStatus;
+  cancellation?: ResearchJobCancellation;
   completedWeek: number | null;
   availableWeek: number | null;
   drawKey: string;

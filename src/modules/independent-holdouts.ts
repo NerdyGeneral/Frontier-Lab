@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import type { EvaluationCase, EvaluationReport, GameContent, GameState, ModelVersion } from '../contracts/types';
 import type { AgentConfiguration, AgentModelSnapshot } from '../contracts/wave3-agents';
 import type { IndependentHoldoutAdmission, IndependentHoldoutCase, IndependentHoldoutReport, IndependentHoldoutTotals } from '../contracts/wave7-holdouts';
@@ -135,7 +136,7 @@ export function assertIndependentHoldoutsState(state: GameState, _content: GameC
     const model = models.versions[run.modelId];
     check(model && model.companyId === run.companyId && model.status !== 'checkpoint', 'Independent holdouts lost their owned evaluated candidate.');
     check((research.completedByCompany[run.companyId] ?? []).includes(RULES.researchId), 'Independent holdouts were not researched.');
-    const method = Object.values(research.projects).find(project => project.companyId === run.companyId && project.researchId === RULES.researchId);
+    const method = findResearchProject(research, run.companyId, RULES.researchId);
     check(method?.status === 'complete' && method.availableWeek !== undefined && method.availableWeek <= run.startedWeek,
       'Independent holdouts began before their researched method became available.');
     check(run.requiredWork > 0 && run.requiredStaff > 0, 'Independent holdouts changed their paid requirements.');

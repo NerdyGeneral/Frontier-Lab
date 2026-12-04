@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariffs';
 import { CONTENT } from '../content/catalog';
@@ -23,7 +24,7 @@ export const batchWorkId = (id: string, kind: 'serve' | 'compute' | 'ml'): strin
 export const batchScheduler = (state: Readonly<GameState>, companyId = state.playerCompanyId): BatchScheduler | null => state.slices.products.batchSchedulers?.[companyId] ?? null;
 
 export function batchResearchReady(state: Readonly<GameState>, companyId: string, atWeek = state.week): boolean {
-  const project = Object.values(state.slices.research.projects).find(item => item.companyId === companyId && item.researchId === RULES.researchId);
+  const project = findResearchProject(state.slices.research, companyId, RULES.researchId);
   return !!project && project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= atWeek
     && (state.slices.research.completedByCompany[companyId] ?? []).includes(RULES.researchId);
 }

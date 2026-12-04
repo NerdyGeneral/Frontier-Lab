@@ -1,3 +1,4 @@
+import { findResearchProject } from '../modules/research-jobs';
 import { FAMILY_SERVING_MULTIPLIER } from '../modules/model-design';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import type { GameContent, GameState, ModelVersion } from '../contracts/types';
@@ -31,7 +32,7 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
   const owns = (owner: string) => check(Object.hasOwn(company.companies, owner), 'Application has an unknown company.');
   const researched = (owner: string, method: string, startedWeek: number) => {
     check((research.completedByCompany[owner] ?? []).includes(method), 'Application used an unavailable research method.');
-    const proof = Object.values(research.projects).find(project => project.companyId === owner && project.researchId === method);
+    const proof = findResearchProject(research, owner, method);
     if (proof) check(proof.status === 'complete' && proof.availableWeek! <= startedWeek, 'Application preceded availability of its researched method.');
   };
   const implementation = (run: { startedWeek: number; requiredWork: number; completedWork: number; requiredStaff: number; completedStaff: number; status: string; readyWeek: number | null; lastBottleneck: string }, requiredWork: number, requiredStaff: number) => {

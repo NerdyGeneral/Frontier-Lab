@@ -1,3 +1,5 @@
+import { findResearchProject } from '../modules/research-jobs';
+import { assertResearchJobCancellation } from './research-job-cancellation-validation';
 import { STUDIO_EXPERIMENT_LINES } from '../content/training-studio-experiments';
 import type { StudioExperiment, StudioTrial } from '../contracts/studio-experiments';
 import type { GameState, ModelVersion } from '../contracts/types';
@@ -25,7 +27,7 @@ function checkTrialAdmission(state: GameState, key: string, trial: StudioTrial, 
   const { models, company, research } = state.slices;
   const model = models.versions[trial.modelId] as ModelVersion | undefined;
   const command = state.commandReceipts[trial.commandId], report = models.reports[trial.baselineReportId];
-  const project = Object.values(research.projects).find(row => row.researchId === trial.researchId && row.companyId === trial.companyId);
+  const project = findResearchProject(research, trial.companyId, trial.researchId);
   const use = model?.modelDesign?.studio.experimental?.find(row => row.researchId === trial.researchId);
   check(trial.id === key && key === 'trial:' + trial.commandId && command?.status === 'accepted' && command.week === trial.startedWeek
     && experiment && project?.role === trial.role && count(trial.startedWeek, state.week, experiment.drawnWeek + 1)
@@ -53,9 +55,10 @@ function checkTrialProgress(state: GameState, trial: StudioTrial): void {
     && count(trial.lastProgress, Math.max(trial.completedStaff, trial.completedWork)) && typeof trial.lastBottleneck === 'string'
     && trial.lastBottleneck.length <= 2000 && count(trial.expectedBps, 10000) && count(trial.thresholdBps, 9500, 3000)
     && count(trial.uncertaintyBps, 10000, 50), 'Trial progress or frozen terms exceed their bounds.');
+  assertResearchJobCancellation(state, trial);
   const fullyWorked = trial.completedWork === trial.requiredWork && trial.completedStaff === trial.requiredStaff;
   if (trial.status !== 'complete') {
-    check((trial.status === 'running' || trial.status === 'paused') && !fullyWorked && trial.completedWeek === null
+    check((trial.status === 'running' || trial.status === 'paused' || trial.status === 'cancelled') && !fullyWorked && trial.completedWeek === null
       && trial.availableWeek === null && trial.result === null, 'An unfinished trial has a result or skipped completion.');
     return;
   }
@@ -131,11 +134,12 @@ export function validateStudioExperiments(state: GameState): void {
     let previous: StudioTrial | undefined, accepted: StudioTrial | undefined, negative: StudioTrial | undefined;
     for (const id of experiment.trialIds) {
       const trial = research.trials[id];
-      check(!ownedTrials.has(id) && keys(trial, trialKeys) && trial.companyId === experiment.companyId && trial.researchId === experiment.researchId,
+      check(!ownedTrials.has(id) && keys(trial, trial?.status === 'cancelled' ? [...trialKeys, 'cancellation'] : trialKeys) && trial.companyId === experiment.companyId && trial.researchId === experiment.researchId,
         'Trial is missing, duplicated or indexed under another discovery.');
       checkTrialAdmission(state, id, trial, experiment);
       checkTrialProgress(state, trial);
-      check(!accepted && !drawKeys.has(trial.drawKey) && (!previous || previous.completedWeek !== null && previous.completedWeek < trial.startedWeek),
+      check(!accepted && !drawKeys.has(trial.drawKey) && (!previous || (previous.status === 'cancelled'
+        ? previous.cancellation!.week <= trial.startedWeek : previous.completedWeek !== null && previous.completedWeek < trial.startedWeek)),
         'Trial reused a model method, overlapped another trial or started after proof.');
       drawKeys.add(trial.drawKey); ownedTrials.add(id); previous = trial;
       if (trial.result?.accepted) accepted = trial;

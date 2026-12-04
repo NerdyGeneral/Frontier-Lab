@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import { CONTENT } from '../content/catalog';
 import { FEEDBACK_CONSENTS, FEEDBACK_ROW_LABELS, FEEDBACK_RULES as RULES, FEEDBACK_SAMPLING } from '../content/wave10-feedback';
 import type { CommandQuote, DataSlice, DomainResult, GameCommand, GameContent, GameState, ModuleContext, Rejection, WeeklyUsage } from '../contracts/types';
@@ -18,7 +19,7 @@ export function feedbackResearchReady(state: Readonly<GameState>, companyId: str
   const known = state.slices.research.completedByCompany[companyId]
     ?? (companyId === state.playerCompanyId ? state.slices.research.completed : []);
   if (!known.includes(RULES.requiredResearch)) return false;
-  const project = Object.values(state.slices.research.projects).find(item => item.companyId === companyId && item.researchId === RULES.requiredResearch);
+  const project = findResearchProject(state.slices.research, companyId, RULES.requiredResearch);
   if (project) return project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= atWeek;
   return companyId !== state.playerCompanyId && RIVAL_STARTS.some(item => `rival-${item.id}` === companyId && item.research.includes(RULES.requiredResearch));
 }

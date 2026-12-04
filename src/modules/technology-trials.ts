@@ -1,3 +1,4 @@
+import { isOpenResearchJob } from './research-jobs';
 import { CONTENT } from '../content/catalog';
 import { technologyOf } from '../content/research-eras';
 import { TECHNOLOGY_TRIAL_METHODS, TECHNOLOGY_TRIAL_RULES } from '../content/technology-trials';
@@ -74,7 +75,7 @@ function startTrialRejection(state: Readonly<GameState>, command: GameCommand, p
   const related = trials.filter(trial => trial.researchId === technology.id);
   if (related.some(trial => trial.result?.accepted)) return reject('This technology already has accepted trial evidence.', 'NO_IMPROVEMENT');
   const queued = state.queuedCommands.filter(other => other.id !== command.id && other.companyId === companyId && other.payload.kind === 'start_technology_trial');
-  if (related.some(trial => trial.status !== 'complete')
+  if (related.some(trial => isOpenResearchJob(trial.status))
     || queued.some(other => other.payload.kind === 'start_technology_trial' && other.payload.researchId === technology.id)) {
     return reject('A trial for this technology is already running, paused or queued.', 'ALREADY_ACTIVE');
   }
@@ -149,7 +150,7 @@ export function validateTechnologyTrialCommand(state: Readonly<GameState>, comma
   }
   if (payload.kind !== 'set_technology_trial_paused') return reject('Choose a technology trial action.', 'INVALID_COMMAND');
   const trial = state.slices.research.technologyTrials[payload.trialId];
-  if (!trial || trial.companyId !== companyId || trial.status === 'complete') return reject('Choose one of your unfinished trials.');
+  if (!trial || trial.companyId !== companyId || !isOpenResearchJob(trial.status)) return reject('Choose one of your unfinished trials.');
   if ((trial.status === 'paused') === payload.paused) return reject(payload.paused ? 'This trial is already paused.' : 'This trial is already running.', 'ALREADY_ACTIVE');
   if (!payload.paused && operationsSuspended(state, companyId)) return reject('Clear unpaid bills before resuming the trial.', 'ARREARS');
 }

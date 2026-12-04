@@ -1,6 +1,6 @@
+import type { ResearchJobCancellation, ResearchJobStatus } from './research-job-cancellation';
 import type { AdvancedScores, AdvancedTrainingReceipt } from './advanced-skills';
 import type { DataPacket, GameState, ModelVersion, StaffRole } from './types';
-import type { JobStatus } from './wave1';
 import type { DistillationTeacher, Wave4ResearchFields, Wave4TrainingFields } from './wave4-research';
 import type { DataDeduplicationReceipt, TrainingDeduplicationReceipt } from './wave6-data';
 import type { AdapterTrainingReceipt } from './wave7-adapters';
@@ -112,7 +112,8 @@ export type BehaviorCaseOutcome = 'useful' | 'confident-error' | 'false-refusal'
 export interface ResearchProject {
   id: string; companyId: string; researchId: string; startedWeek: number;
   requiredWork: number; completedWork: number; requiredStaff: number; completedStaff: number;
-  role: StaffRole; status: JobStatus; lastProgress: number; lastBottleneck: string;
+  role: StaffRole; status: ResearchJobStatus; lastProgress: number; lastBottleneck: string;
+  cancellation?: ResearchJobCancellation;
   completedWeek?: number; availableWeek?: number; assistanceStaff?: number;
   /** Entry fee charged when the project started (the `:fee` ledger fact). */
   feeCents: number;

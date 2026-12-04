@@ -1,3 +1,4 @@
+import { assertResearchJobCancellation } from './research-job-cancellation-validation';
 import type { GameState } from '../contracts/types';
 import { checkedInteger } from './math';
 import { MODEL_RESEARCH_FOCUSES, MODEL_RESEARCH_PREREQUISITE } from '../modules/model-research';
@@ -36,7 +37,8 @@ export function assertModelResearchState(state: GameState): void {
     check(project.completedWork <= project.requiredWork && project.completedStaff <= project.requiredStaff && project.lastProgress <= project.completedWork,
       'Architecture research progress exceeds its requirements.');
     check(project.completedWork === 0 ? project.physicalWork === 0 : project.physicalWork > 0, 'Architecture research has no paid physical compute.');
-    check(['running', 'paused', 'complete'].includes(project.status), 'Architecture research status is invalid.');
+    check(['running', 'paused', 'complete', 'cancelled'].includes(project.status), 'Architecture research status is invalid.');
+    assertResearchJobCancellation(state, project);
     check(typeof project.lastBottleneck === 'string' && project.lastBottleneck.length <= 2000, 'Architecture research explanation is invalid.');
     const receipt = state.commandReceipts[key.slice('model-research-'.length)];
     check(receipt?.status === 'accepted' && receipt.week === project.startedWeek, 'Architecture research has no accepted admission at its saved boundary.');
@@ -65,12 +67,16 @@ export function assertModelResearchState(state: GameState): void {
     companyEntries.push([key, project]); byCompany.set(project.companyId, companyEntries);
   }
   for (const companyEntries of byCompany.values()) {
-    companyEntries.sort((a, b) => a[1].level - b[1].level);
-    for (let index = 0; index < companyEntries.length; index++) {
-      const project = companyEntries[index][1], previous = companyEntries[index - 1]?.[1];
-      check(project.level === index + 1, 'Architecture research skipped or duplicated a level.');
+    companyEntries.sort((a, b) => a[1].level - b[1].level || a[1].startedWeek - b[1].startedWeek);
+    let previous: typeof companyEntries[number][1] | undefined;
+    let closedWeek = -1;
+    for (const [, project] of companyEntries) {
+      check(project.level === (previous?.level ?? 0) + 1, 'Architecture research skipped or duplicated a level.');
       if (previous) check(previous.status === 'complete' && previous.availableWeek !== undefined && previous.availableWeek <= project.startedWeek,
         'Architecture iterations overlapped or used knowledge before it was available.');
+      check(project.startedWeek >= closedWeek, 'Architecture research overlaps a cancelled iteration.');
+      if (project.status === 'cancelled') closedWeek = project.cancellation!.week;
+      else previous = project;
     }
   }
 }

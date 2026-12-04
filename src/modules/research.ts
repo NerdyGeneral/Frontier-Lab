@@ -1,3 +1,4 @@
+import { findResearchProject, isOpenResearchJob, researchCancellationFactId } from './research-jobs';
 import { isAISystemsResearch, isModelCustomizationResearch } from '../core/research-scopes';
 import { MODEL_RESEARCH_COMMANDS, validateModelResearch, quoteModelResearch, applyModelResearch, modelResearchRequests, advanceModelResearch, resolveModelResearch, commitModelResearch } from './model-research';
 import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
@@ -20,6 +21,12 @@ import { advanceTechnologyTrials, applyTechnologyTrialCommand, quoteTechnologyTr
 import { applyPatentCommand, commitPatents, PATENT_COMMANDS, quotePatentCommand, resolvePatentLicences, validatePatentCommand } from './patents';
 import { applyPriorConsortiumMatching } from './world-consortiums';
 
+function researchJob(research: ResearchSlice, id: string) {
+  for (const jobs of [research.projects, research.modelResearch, research.technologyTrials, research.trials]) {
+    if (jobs && Object.hasOwn(jobs, id)) return jobs[id];
+  }
+}
+
 const workId = (id: string) => id + ':work';
 function isEraTrialCommand(state: Readonly<GameState>, payload: GameCommand['payload']): boolean {
   if (payload.kind === 'start_technology_trial') return !isStudioExperimentId(payload.researchId);
@@ -36,7 +43,7 @@ export { researchEvidenceGate } from './research-gates';
 function aliases(research: ResearchSlice, playerCompanyId: string): void {
   research.completed = [...(research.completedByCompany[playerCompanyId] ?? [])].sort();
   research.active = Object.values(research.projects).filter(project => project.companyId === playerCompanyId
-    && !research.completed.includes(project.researchId)).map(project => project.researchId).sort();
+    && project.status !== 'cancelled' && !research.completed.includes(project.researchId)).map(project => project.researchId).sort();
 }
 function discoveryStaff(state: Readonly<GameState>, companyId: string, researchId: string, baseStaff: number, week: number, staffFactorBps: number) {
   const beforeDiscount = mulDiv(baseStaff, staffFactorBps, 10_000, 'ceil');
@@ -46,7 +53,7 @@ function discoveryStaff(state: Readonly<GameState>, companyId: string, researchI
 }
 export function getResearchView(state: Readonly<GameState>, companyId: string, content: GameContent = CONTENT): ResearchViewItem[] {
   const discountedProjects = new Set(Object.values(state.slices.research.experiments).map(experiment => experiment.discount?.projectId));
-  const projects = new Map(Object.values(state.slices.research.projects).filter(project => project.companyId === companyId).map(project => [project.researchId, project]));
+  const projects = new Map(Object.values(state.slices.research.projects).filter(project => project.companyId === companyId && project.status !== 'cancelled').map(project => [project.researchId, project]));
   const nextWeek = state.week + 1;
   const { researchStaffBps } = researchThroughput(state, companyId, nextWeek, content);
   return content.research.map(definition => {
@@ -57,7 +64,7 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
     if (evidenceGate) missingPrerequisites.push(evidenceGate);
     const available = definition.implemented;
     const status: ResearchViewItem['status'] = hasResearch(state, companyId, definition.id) ? 'complete'
-      : project?.status === 'complete' ? 'pending' : project?.status ?? (!available ? 'planned' : missingPrerequisites.length ? 'locked' : 'available');
+      : project?.status === 'complete' ? 'pending' : project && isOpenResearchJob(project.status) ? project.status : (!available ? 'planned' : missingPrerequisites.length ? 'locked' : 'available');
     const progressBps = project ? Math.min(10000, mulDiv(project.completedWork, 5000, project.requiredWork) + mulDiv(project.completedStaff, 5000, project.requiredStaff)) : 0;
     const baseStaff = toUnits(definition.staffWeeks);
     const requiredStaff = project ? discountedProjects.has(project.id) || project.staffFactorBps !== undefined ? project.requiredStaff : baseStaff
@@ -78,6 +85,17 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
   const company = state.slices.company.companies[command.companyId], p = command.payload;
   if (p.kind === 'license_research_to_rival' && company) return validateRivalLicense(state, command, content);
   if (!company) return { code: 'UNKNOWN_COMPANY', message: 'The company does not exist.' };
+  if (p.kind === 'cancel_research_job') {
+    const job = researchJob(state.slices.research, p.jobId);
+    if (!job || job.companyId !== company.id || !isOpenResearchJob(job.status)) {
+      return { code: 'NOT_READY', message: 'Choose one of your running or paused research jobs.' };
+    }
+    if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === company.id
+      && other.payload.kind === 'cancel_research_job' && other.payload.jobId === job.id)) {
+      return { code: 'ALREADY_ACTIVE', message: 'Cancellation is already queued for this job.' };
+    }
+    return;
+  }
   if (PATENT_COMMANDS.some(kind => kind === p.kind)) return validatePatentCommand(state, command, content);
   if (isEraTrialCommand(state, p)) return validateTechnologyTrialCommand(state, command, content);
   if ((STUDIO_EXPERIMENT_COMMANDS as readonly string[]).includes(p.kind)) return validateStudioExperimentCommand(state, command);
@@ -91,7 +109,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
     const eraReason = eraLockedReason(state, command.companyId, researchEraOf(definition), content);
     if (eraReason) return { code: 'NOT_READY', message: eraReason };
     if (hasResearch(state, command.companyId, definition.id)) return { code: 'NO_IMPROVEMENT', message: 'You already know this method. Put it to work in a data, training, or testing project.' };
-    if (Object.values(state.slices.research.projects ?? {}).some(item => item.companyId === command.companyId && item.researchId === definition.id)
+    if (findResearchProject(state.slices.research, command.companyId, definition.id)
       || state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId && other.payload.kind === 'start_research' && other.payload.researchId === definition.id)) {
       return { code: 'ALREADY_ACTIVE', message: 'This research is already running or queued. If it is paused, resume it to keep going.' };
     }
@@ -104,7 +122,7 @@ function validate(state: Readonly<GameState>, command: GameCommand, content: Gam
   if (p.kind === 'set_research_paused') {
     const project = state.slices.research.projects?.[p.projectId];
     if (!project || project.companyId !== command.companyId || typeof p.paused !== 'boolean') return { code: 'NOT_READY', message: 'Choose one of your unfinished research projects.' };
-    if (project.status === 'complete') return { code: 'NO_IMPROVEMENT', message: 'This research has finished.' };
+    if (!isOpenResearchJob(project.status)) return { code: 'NO_IMPROVEMENT', message: 'This research has closed.' };
     if ((project.status === 'paused') === p.paused) return { code: 'ALREADY_ACTIVE', message: p.paused ? 'This project is already paused.' : 'This project is already running.' };
     return;
   }
@@ -164,7 +182,7 @@ function applyResearchSlotEffects(research: ResearchSlice, state: Readonly<GameS
 }
 export function createResearchModule(content: GameContent): DomainModule {
   return {
-    id: 'research', owns: ['research'], commandKinds: ['start_research', 'set_research_paused', 'license_research_to_rival', ...MODEL_RESEARCH_COMMANDS, ...SYSTEM_APPLICATION_COMMANDS, ...STUDIO_EXPERIMENT_COMMANDS, ...PATENT_COMMANDS],
+    id: 'research', owns: ['research'], commandKinds: ['start_research', 'set_research_paused', 'cancel_research_job', 'license_research_to_rival', ...MODEL_RESEARCH_COMMANDS, ...SYSTEM_APPLICATION_COMMANDS, ...STUDIO_EXPERIMENT_COMMANDS, ...PATENT_COMMANDS],
     validateCommand: (state, command) => validate(state, command, content),
     quoteCommand(state, command) {
       const p = command.payload;
@@ -174,6 +192,8 @@ export function createResearchModule(content: GameContent): DomainModule {
       if (p.kind === 'license_research_to_rival') return quoteRivalLicense(state, command, content);
       if ((MODEL_RESEARCH_COMMANDS as readonly string[]).includes(p.kind)) return quoteModelResearch(state, command);
       if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return quoteSystemApplication(command);
+      if (p.kind === 'cancel_research_job') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+        summary: 'Cancel next week. The job frees its resources and keeps its recorded progress and fees.' };
       if (p.kind !== 'start_research') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'This change takes effect next week. You keep completed research progress and do not pay the entry fee again.' };
       const definition = content.research.find(item => item.id === p.researchId)!;
       const { researchStaffBps } = researchThroughput(state, command.companyId, command.issuedForWeek, content);
@@ -192,6 +212,18 @@ export function createResearchModule(content: GameContent): DomainModule {
       if ((SYSTEM_APPLICATION_COMMANDS as readonly string[]).includes(p.kind)) return applySystemApplication(state, command);
       const research = structuredClone(state.slices.research);
       research.projects ??= {}; research.completedByCompany ??= {};
+      if (p.kind === 'cancel_research_job') {
+        const job = researchJob(research, p.jobId);
+        if (!job) throw new Error('This research job no longer exists.');
+        job.status = 'cancelled';
+        job.cancellation = { week: state.week, commandId: command.id };
+        job.lastProgress = 0;
+        job.lastBottleneck = 'Cancelled. Recorded progress and fees were kept.';
+        aliases(research, state.playerCompanyId);
+        return { updates: { research }, facts: [{ id: researchCancellationFactId(job.id, command.id), companyId: command.companyId,
+          week: state.week, sourceId: job.id, category: 'operating', amountCents: 0, label: 'Research job cancelled', kind: 'expense' }],
+          messages: [{ companyId: command.companyId, category: 'project', message: job.lastBottleneck }] };
+      }
       if (p.kind === 'start_research') {
         const definition = content.research.find(item => item.id === p.researchId)!;
         const baseStaff = toUnits(definition.staffWeeks);

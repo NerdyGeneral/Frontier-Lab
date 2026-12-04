@@ -1,3 +1,4 @@
+import { findResearchProject } from '../modules/research-jobs';
 import type { ComputePool, GameContent, GameState, LedgerFact, ResourceGrant, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ComputeCostReport, Wave8ComputeCostFields } from '../contracts/wave8-costs';
@@ -278,7 +279,7 @@ function assertAttribution(report: ComputeCostReport, cloudCents: number, fixedC
 export function assertWave8ComputeCosts(state: GameState, content: GameContent): void {
   const active = Object.values(state.slices.research.systemRollouts).filter(rollout => rollout.method === RULES.rolloutMethod);
   for (const rollout of active) {
-    const research = Object.values(state.slices.research.projects).find(project => project.companyId === rollout.companyId && project.researchId === RULES.researchId);
+    const research = findResearchProject(state.slices.research, rollout.companyId, RULES.researchId);
     check(research?.status === 'complete' && research.availableWeek !== undefined && research.availableWeek <= rollout.startedWeek, 'Cost accounting began before its researched method was available.');
   }
   const histories = (state.slices.compute as GameState['slices']['compute'] & Wave8ComputeCostFields).costReports;

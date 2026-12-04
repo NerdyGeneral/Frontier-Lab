@@ -1,3 +1,4 @@
+import { isOpenResearchJob } from './research-jobs';
 import { STUDIO_EXPERIMENT_IDS, STUDIO_EXPERIMENT_LINES, STUDIO_EXPERIMENT_RULES as RULES, STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import type { DesignDomain } from '../contracts/model-design';
 import type { StudioExperiment, StudioExperimentCommand, StudioExperimentId, StudioExperimentOutcome, StudioTrial, StudioTrialMethod, StudioTrialResult } from '../contracts/studio-experiments';
@@ -93,7 +94,7 @@ function trialRejection(state: Readonly<GameState>, command: GameCommand, p: Sta
     return reject(`The design’s trial threshold must reach ${RULES.minimumTrialThresholdBps / 100}. Build a stronger prototype in the trial skill.`);
   if (trials.some(trial => trial.researchId === p.researchId && trial.modelFingerprint === candidate.fingerprint && trial.method === p.method))
     return reject('This exact design has already used this trial method. Choose another method or train a different version.', 'ALREADY_ACTIVE');
-  if (trials.some(trial => trial.researchId === p.researchId && trial.status !== 'complete')
+  if (trials.some(trial => trial.researchId === p.researchId && isOpenResearchJob(trial.status))
     || state.queuedCommands.some(other => other.id !== command.id && other.companyId === companyId && other.payload.kind === 'start_technology_trial'
       && other.payload.researchId === p.researchId)) return reject('A trial for this experiment is already running, paused or queued.', 'ALREADY_ACTIVE');
   if (trials.length >= RULES.maximumTrialsPerCompany) return reject('This lab has filled its trial history.', 'CAPACITY_EXCEEDED');
@@ -110,7 +111,7 @@ export function validateStudioExperimentCommand(state: Readonly<GameState>, comm
   }
   if (p.kind === 'set_technology_trial_paused') {
     const trial = state.slices.research.trials[p.trialId];
-    if (!trial || trial.companyId !== command.companyId || trial.status === 'complete') return reject('Choose one of your unfinished trials.');
+    if (!trial || trial.companyId !== command.companyId || !isOpenResearchJob(trial.status)) return reject('Choose one of your unfinished trials.');
     if ((trial.status === 'paused') === p.paused) return reject(p.paused ? 'This trial is already paused.' : 'This trial is already running.', 'ALREADY_ACTIVE');
     if (!p.paused && operationsSuspended(state, command.companyId)) return reject('Clear unpaid bills before resuming a trial.', 'ARREARS');
     return;

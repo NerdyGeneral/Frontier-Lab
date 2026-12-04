@@ -100,7 +100,7 @@ export function proposeRivalExperimentStep(state: Readonly<GameState>, rival: Ri
     return propose({ kind: 'start_technology_trial', researchId, modelId: trialModel.id, method: 'controlled' }, 'Funded a Controlled trial for its internal prototype.');
   }
 
-  const projects = Object.values(state.slices.research.projects).filter(project => project.companyId === owner);
+  const projects = Object.values(state.slices.research.projects).filter(project => project.companyId === owner && project.status !== 'cancelled');
   if (status === 'locked') {
     const betBudget = method.feeCents * RULES.entryFeeMultiple;
     const fundedBaselineCorpus = policy.baseline && Object.values(state.slices.data.packets).some(packet => packet.companyId === owner && datasetAvailableForNewWork(state, owner, packet.id)

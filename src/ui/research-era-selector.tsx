@@ -1,5 +1,7 @@
 'use client';
 
+import { findResearchProject } from '../modules/research-jobs';
+
 import type { EraId, TechnologyDefinition } from '../contracts/research-eras';
 import type { GameState } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
@@ -55,7 +57,7 @@ export function ResearchEraGate({ game, era, openEra, onTechnology }: { game: Ga
   const rule = gate?.evidence?.report;
   if (!gate || !rule) return null;
   const result = qualifyResearchGate(game, owner, gate.id, CONTENT);
-  const project = Object.values(game.slices.research.projects).find(item => item.companyId === owner && item.researchId === gate.id);
+  const project = findResearchProject(game.slices.research, owner, gate.id);
   const earned = project?.eraGate;
   const missing = gate.requires.find(id => !game.slices.research.completedByCompany[owner]?.includes(id));
   const reports = getPaidFrontierReports(game, owner);

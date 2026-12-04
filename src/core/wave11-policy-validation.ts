@@ -1,3 +1,4 @@
+import { findResearchProject } from '../modules/research-jobs';
 import type { EvaluationCase, GameContent, GameState, ModelVersion } from '../contracts/types';
 import type { PolicyHoldoutAdmission, PolicyHoldoutCase } from '../contracts/wave11-policy';
 import { POLICY_HOLDOUT_RULES as RULES } from '../content/wave11-policy';
@@ -49,7 +50,7 @@ export function assertWave11PolicyHoldouts(state: GameState, _content: GameConte
     check(model && model.companyId === run.companyId && model.status !== 'checkpoint', 'Policy holdouts lost their completed owned candidate.');
     check(run.holdout === undefined, 'A policy evaluation acquired an unrelated outcome-holdout receipt.');
     check((research.completedByCompany[run.companyId] ?? []).includes(RULES.researchId), 'Policy holdouts were not researched.');
-    const method = Object.values(research.projects).find(project => project.companyId === run.companyId && project.researchId === RULES.researchId);
+    const method = findResearchProject(research, run.companyId, RULES.researchId);
     check(method?.status === 'complete' && method.availableWeek !== undefined && method.availableWeek <= run.startedWeek,
       'Policy holdouts began before their researched evaluation method became available.');
     check(run.requiredWork > 0 && run.requiredStaff > 0, 'Policy holdouts changed their paid requirements.');

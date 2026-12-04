@@ -79,6 +79,23 @@ test('an exact paid baseline funds a trial, supports pause and produces next-wee
   lab.step();
   assert.equal(pilot().status, 'paused');
   assert.equal(technologyTrialRequests(lab.state).some(row => row.id === request.id), false);
+
+  const interrupted = new NaturalBusinessCampaign(lab.state, 'cancel-era-trial');
+  const cancelId = interrupted.queue({ kind: 'cancel_research_job', jobId: pilotId });
+  interrupted.step();
+  const cancelled = interrupted.state.slices.research.technologyTrials[pilotId];
+  assert.equal(cancelled.status, 'cancelled');
+  assert.deepEqual(cancelled.cancellation, { week: interrupted.week, commandId: cancelId });
+  assert.equal(cancelled.result, null);
+  assert.equal(cancelled.completedStaff, pilot().completedStaff);
+  assert.equal(cancelled.feeCents, pilot().feeCents);
+  assert.equal(findTechnologyTrialProof(interrupted.state, owner, discovery), undefined);
+  assert.equal(previewTechnologyTrial(interrupted.state, start).reason?.code, 'ALREADY_ACTIVE');
+  assert.equal(previewCommand(interrupted.state, { kind: 'set_technology_trial_paused', trialId: pilotId, paused: false }).accepted, false);
+  interrupted.queue({ ...start, method: 'controlled' });
+  interrupted.step();
+  assert.deepEqual(validateState(interrupted.state), []);
+
   lab.queue({ kind: 'allocate_compute', ...currentBudget });
   lab.queue({ kind: 'set_technology_trial_paused', trialId: pilotId, paused: false });
   lab.until(() => pilot().status === 'complete', 10, 'paid Pilot trial');

@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import { ERA_MIN_RESEARCH_FACTOR_BPS } from '../content/research-era-rules';
 import { ERA_TECHNOLOGIES, ERA_TECHNOLOGY_ORDER, isTechnologyDefinition } from '../content/research-eras';
 import type { GameContent, GameState } from '../contracts/types';
@@ -5,7 +6,7 @@ import { mulDiv } from '../core/math';
 
 export function researchKnownAt(state: Readonly<GameState>, companyId: string, researchId: string, atWeek = state.week): boolean {
   if (!state.slices.research.completedByCompany[companyId]?.includes(researchId)) return false;
-  const project = Object.values(state.slices.research.projects).find(row => row.companyId === companyId && row.researchId === researchId);
+  const project = findResearchProject(state.slices.research, companyId, researchId);
   return !project || (project.availableWeek !== undefined && project.availableWeek <= atWeek);
 }
 

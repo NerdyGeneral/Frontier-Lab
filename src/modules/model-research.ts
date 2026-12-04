@@ -1,3 +1,4 @@
+import { isOpenResearchJob } from './research-jobs';
 import type { ModelResearchFocus, ModelResearchFocusReceipt, ModelResearchProject, ModelResearchQuote } from '../contracts/model-research';
 import type { CommandQuote, DomainResult, GameCommand, GameState, ModuleContext, Rejection, ResearchSlice, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -66,8 +67,8 @@ export function getModelResearchQuote(state: Readonly<GameState>, companyId: str
 }
 
 export function getActiveModelResearch(state: Readonly<GameState>, companyId: string): ModelResearchProject | undefined {
-  return modelResearchProjects(state, companyId).find(project => project.status !== 'complete'
-    || project.availableWeek === undefined || project.availableWeek > state.week);
+  return modelResearchProjects(state, companyId).find(project => project.status !== 'cancelled'
+    && (project.status !== 'complete' || project.availableWeek === undefined || project.availableWeek > state.week));
 }
 
 export function getModelFamilyGate(state: Readonly<GameState>, companyId: string, family: string, atWeek = state.week): string | null {
@@ -96,13 +97,13 @@ export function validateModelResearch(state: Readonly<GameState>, command: GameC
       : 'An architecture iteration is already in progress. Resume it if it is paused.', 'ALREADY_ACTIVE');
     if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === owner && other.payload.kind === p.kind))
       return reject('Architecture research is already queued for the next week.', 'ALREADY_ACTIVE');
-    if (getModelResearchLevel(state, owner) >= 100_000) return reject('This campaign has reached the saved-project capacity.', 'CAPACITY_EXCEEDED');
+    if (Object.keys(state.slices.research.modelResearch ?? {}).length >= 100_000) return reject('This campaign has reached the saved-project capacity.', 'CAPACITY_EXCEEDED');
     return;
   }
   if (p.kind === 'set_model_research_paused') {
     const project = state.slices.research.modelResearch?.[p.projectId];
     if (!project || project.companyId !== owner || typeof p.paused !== 'boolean') return reject('Choose one of your unfinished architecture research projects.');
-    if (project.status === 'complete') return reject('This architecture iteration has finished.', 'NO_IMPROVEMENT');
+    if (!isOpenResearchJob(project.status)) return reject('This architecture iteration has closed.', 'NO_IMPROVEMENT');
     if ((project.status === 'paused') === p.paused) return reject(p.paused ? 'This project is already paused.' : 'This project is already running.', 'ALREADY_ACTIVE');
     return;
   }

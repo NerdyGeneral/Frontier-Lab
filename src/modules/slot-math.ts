@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import {
   AUTOMATIONS, BEHAVIOR_SCORE_MULTIPLIER, DIMENSION_RULES, OUTPUT_CURVE, PLANNING_RULES, REVIEW_RULES,
   SAFETY_WEIGHTS, SKILL_SLOT_CORRUPTION_FACTOR_BPS, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_EFFECT_RULES,
@@ -50,11 +51,10 @@ export function slotUnlockReason(state: Readonly<GameState>, companyId: string, 
     return 'Complete Act III to unlock governance slots.';
   const research = state.slices.research;
   const completed = research.completedByCompany[companyId] ?? (companyId === state.playerCompanyId ? research.completed : []);
-  const projects = Object.values(research.projects);
   const startingResearch = RIVAL_STARTS.find(rival => companyId === `rival-${rival.id}`)?.research ?? [];
   const missing = requires.research.find(id => {
     if (!completed.includes(id)) return true;
-    const project = projects.find(item => item.companyId === companyId && item.researchId === id);
+    const project = findResearchProject(research, companyId, id);
     return project ? project.status !== 'complete' || project.availableWeek === undefined || project.availableWeek > atWeek
       : !startingResearch.includes(id);
   });

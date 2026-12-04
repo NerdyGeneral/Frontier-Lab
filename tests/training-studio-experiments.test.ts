@@ -81,6 +81,21 @@ test('a paid retrieval trial remains internal until both resource meters deliver
   lab.step();
   assert.equal(lab.state.slices.research.trials[trialId].completedWork, 0);
   assert.match(previewCommand(lab.state, choice).reason?.message ?? '', /already/);
+
+  const interrupted = new NaturalBusinessCampaign(lab.state, 'cancel-prototype-trial');
+  interrupted.queue({ kind: 'cancel_research_job', jobId: trialId });
+  interrupted.step();
+  const cancelled = interrupted.state.slices.research.trials[trialId];
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.result, null);
+  assert.equal(cancelled.feeCents, quote.feeCents);
+  assert.equal(studioExperimentStatus(interrupted.state, owner, researchId), 'prototype');
+  assert.match(previewStudioTrial(interrupted.state, choice).reason?.message ?? '', /already used/);
+  interrupted.queue({ ...choice, method: 'pilot' });
+  interrupted.step();
+  assert.deepEqual(validateState(interrupted.state), []);
+  assert.ok(deserializeState(serializeState(interrupted.state)).ok);
+
   lab.queue({ kind: 'set_technology_trial_paused', trialId, paused: false });
   lab.until(state => state.slices.research.trials[trialId]?.status === 'complete', 10, 'paid trial work');
   const trial = lab.state.slices.research.trials[trialId];

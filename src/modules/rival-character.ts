@@ -83,7 +83,7 @@ export function proposeRivalNorthlineStep(state: Readonly<GameState>, rival: Riv
 }
 
 function characterProgramSetupCost(state: Readonly<GameState>, owner: string, content: GameContent): number {
-  const paid = new Set(Object.values(state.slices.research.projects).filter(project => project.companyId === owner).map(project => project.researchId));
+  const paid = new Set(Object.values(state.slices.research.projects).filter(project => project.companyId === owner && project.status !== 'cancelled').map(project => project.researchId));
   const missing = new Map<string, number>();
   const visit = (id: string) => {
     if (paid.has(id) || missing.has(id) || hasResearch(state, owner, id)) return;

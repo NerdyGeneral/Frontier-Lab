@@ -1,3 +1,4 @@
+import { findResearchProject } from './research-jobs';
 import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariffs';
 import { CONTENT } from '../content/catalog';
 import { DEFAULT_FEATURES } from '../content/wave2-market';
@@ -31,7 +32,7 @@ export function runtimeGuardrailResearchReady(state: Readonly<GameState>, compan
   const completed = state.slices.research.completedByCompany[companyId] ?? (companyId === state.playerCompanyId ? state.slices.research.completed : []);
   return RULES.researchIds.every(id => {
     if (!completed.includes(id)) return false;
-    const project = Object.values(state.slices.research.projects).find(item => item.companyId === companyId && item.researchId === id);
+    const project = findResearchProject(state.slices.research, companyId, id);
     return project ? project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= atWeek
       : companyId !== state.playerCompanyId && RIVAL_STARTS.some(item => `rival-${item.id}` === companyId && item.research.includes(id));
   });

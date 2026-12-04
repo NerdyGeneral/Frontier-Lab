@@ -1,3 +1,4 @@
+import { assertResearchJobCancellation } from './research-job-cancellation-validation';
 import { CONTENT } from '../content/catalog';
 import { technologyOf } from '../content/research-eras';
 import { TECHNOLOGY_TRIAL_RULES } from '../content/technology-trials';
@@ -35,7 +36,7 @@ function count(value: unknown, max = Number.MAX_SAFE_INTEGER, min = 0): value is
 
 function assertTrialAdmission(state: GameState, key: string, trial: TechnologyTrial, content: GameContent): void {
   const { models, research, company } = state.slices;
-  check(record(trial) && Object.keys(trial).length === TRIAL_FIELDS.length && TRIAL_FIELDS.every(field => Object.hasOwn(trial, field)),
+  check(record(trial) && Object.keys(trial).length === TRIAL_FIELDS.length + Number(Object.hasOwn(trial, 'cancellation')) && TRIAL_FIELDS.every(field => Object.hasOwn(trial, field)),
     'Technology trial record has missing or unknown fields.');
   const command = state.commandReceipts[trial.commandId];
   check(key === trial.id && key === 'trial:' + trial.commandId && !Object.hasOwn(research.trials, key)
@@ -74,9 +75,10 @@ function assertTrialProgress(state: GameState, trial: TechnologyTrial): void {
     && (trial.assistanceStaff === 0 || trial.role === 'research' && systemApplied(state, trial.companyId, 'research-assistant')
       && trial.assistanceStaff <= mulDiv(trial.completedStaff - trial.assistanceStaff, 4000, 10000)),
   'Technology trial assistant work exceeds its funded staff contribution.');
+  assertResearchJobCancellation(state, trial);
   const fullyWorked = trial.completedWork === trial.requiredWork && trial.completedStaff === trial.requiredStaff;
   if (trial.status !== 'complete') {
-    check((trial.status === 'running' || trial.status === 'paused') && !fullyWorked && trial.completedWeek === null
+    check((trial.status === 'running' || trial.status === 'paused' || trial.status === 'cancelled') && !fullyWorked && trial.completedWeek === null
       && trial.availableWeek === null && trial.result === null, 'An unfinished technology trial has a result or skipped completion.');
     return;
   }
@@ -99,7 +101,8 @@ export function assertTechnologyTrials(state: GameState, content: GameContent = 
     counts.set(trial.companyId, count);
     const scope = JSON.stringify([trial.companyId, trial.researchId]);
     const previous = earlier.get(scope);
-    check(!previous || (previous.completedWeek !== null && previous.completedWeek < trial.startedWeek && !previous.result?.accepted),
+    check(!previous || (previous.status === 'cancelled' ? previous.cancellation!.week <= trial.startedWeek
+      : previous.completedWeek !== null && previous.completedWeek < trial.startedWeek && !previous.result?.accepted),
       'Technology trial overlaps another trial or repeats accepted proof.');
     earlier.set(scope, trial);
     const identity = JSON.stringify([scope, trial.modelFingerprint, trial.method]);

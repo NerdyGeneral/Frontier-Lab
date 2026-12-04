@@ -28,7 +28,7 @@ const METHOD_BENEFITS: Record<TrialMethodId, string> = {
 };
 const GROUPS = ['Needs proof', 'Proof held', 'Researched'] as const;
 const trialLabel = (trial: TechnologyTrial) => trial.result?.outcome ?? trial.status;
-const resultText = (trial: TechnologyTrial) => trial.result ? trial.result.outcome[0].toUpperCase() + trial.result.outcome.slice(1) : trial.status === 'running' ? 'In progress' : 'Paused';
+const resultText = (trial: TechnologyTrial) => trial.result ? trial.result.outcome[0].toUpperCase() + trial.result.outcome.slice(1) : trial.status === 'running' ? 'In progress' : trial.status === 'cancelled' ? 'Cancelled' : 'Paused';
 const experiments = ERA_TECHNOLOGIES.filter(technology => !!technology.trial && technology.implemented);
 
 function TrialMethodBenefit({ method, id }: { method: (typeof METHODS)[number]; id?: string }) {
@@ -73,9 +73,10 @@ function TrialRecords({ records, selected, onSelect, game, canAct, onQueue }: Pi
       {selected.result && <p className="small-note">{selected.result.accepted
         ? <>This is proof for <a href={'#technology/' + encodeURIComponent(selected.researchId)}>the discovery</a> and appears with this model’s evaluation evidence.</>
         : selected.method === 'pilot' ? 'This scouting result records the observed score without opening research.' : 'The lower bound missed the threshold. The measurement stays with this model, and the same method cannot be repeated on an identical version.'}</p>}
-      {selected.status !== 'complete' && <>{selected.lastBottleneck && <p role="status">{selected.lastBottleneck}</p>}
-        <ActionControl game={game} payload={{ kind: 'set_technology_trial_paused', trialId: selected.id, paused: selected.status !== 'paused' }}
-          label={selected.status === 'paused' ? 'Resume trial' : 'Pause trial'} canAct={canAct} onQueue={onQueue} /></>}
+      {selected.status !== 'complete' && selected.lastBottleneck && <p role="status">{selected.lastBottleneck}</p>}
+      {selected.status === 'cancelled' && <p>Cancelled Week {selected.cancellation?.week}</p>}
+      {(selected.status === 'running' || selected.status === 'paused') && <ActionControl game={game} payload={{ kind: 'set_technology_trial_paused', trialId: selected.id, paused: selected.status !== 'paused' }}
+          label={selected.status === 'paused' ? 'Resume trial' : 'Pause trial'} canAct={canAct} onQueue={onQueue} />}
     </section>}
   </div>;
 }

@@ -182,7 +182,7 @@ function measureDelivery(game: Readonly<GameState>, ctx: ModuleContext, brief: C
       feedback: 'Compute bill ' + formatMoney(cost) + ' · ' + (retained ? 'Client service ' + (usage?.fulfillmentBps ?? 0) / 100 + '% · ' + formatMoney(usage?.billedCents ?? 0) + ' billed.' : 'The signed hosting contract has ended.') };
   }
   if (brief.id === 'research-sprint') {
-    const projects = Object.values(game.slices.research.projects).filter(p => p.companyId === owner && p.startedWeek >= brief.startedWeek);
+    const projects = Object.values(game.slices.research.projects).filter(p => p.companyId === owner && p.startedWeek >= brief.startedWeek && p.status !== 'cancelled');
     const project = projects.find(p => p.status === 'complete') ?? projects[0];
     if (!project) return { qualifies: false, feedback: 'Start a new project on the research board.' };
     const name = ctx.content.research.find(r => r.id === project.researchId)?.name ?? project.researchId;
