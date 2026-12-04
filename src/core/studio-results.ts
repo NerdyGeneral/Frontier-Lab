@@ -16,6 +16,7 @@ import { getRevealedStudioQuirk } from '../modules/studio-quirks';
 import { STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import { formatMoney } from './math';
 import { selectExpansionResults } from './expansion-results';
+import { selectResearchEraResults } from './research-era-results';
 import type { StudioProject } from './studio';
 import { trainingBaseUnavailableReason, type StudioIntent } from './studio-tasks';
 
@@ -80,6 +81,7 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
   };
   const add = (entry: StudioResult) => { if (!result.has(entry.key)) result.set(entry.key, entry); };
   for (const entry of selectExpansionResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
+  for (const entry of selectResearchEraResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
 
   const developmentAction = (modelId: string): StudioResultAction | undefined => trainingBaseUnavailableReason(game, modelId)
     ? undefined : { label: 'Continue training this version', target: { kind: 'intent', intent: { kind: 'training-base', baseModelId: modelId } } };
@@ -132,7 +134,7 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
   }
   // A report is already the durable result. Do not also emit its evaluation run.
   for (const report of Object.values(game.slices.models.reports)) {
-    if (report.companyId !== owner || !report.heldOut || !realWeek(report.week)) continue;
+    if (report.companyId !== owner || !report.heldOut || !realWeek(report.week) || report.suiteId === 'frontier-capability-1') continue;
     const model = own(game.slices.models.versions, report.modelId), suite = evaluationSuite(report.suiteId)?.name ?? 'Basic conversation';
     const characterTest = isStudioCharacterSuite(report.suiteId) ? getCharacterTestReport(game, report.id) : null;
     add({ key: resultKey('evaluation', report.id, report.week, report.modelId), kind: 'evaluation', week: report.week, sourceId: report.id,

@@ -80,7 +80,7 @@ export function studioTrialTerms(method: StudioTrialMethod) {
 }
 
 type StartTrial = Extract<StudioExperimentCommand, { kind: 'start_technology_trial' }>;
-function trialRejection(state: Readonly<GameState>, command: GameCommand, p: StartTrial, candidate: ReturnType<typeof candidateFor>): Rejection | undefined {
+function trialRejection(state: Readonly<GameState>, command: GameCommand, p: StartTrial & { researchId: StudioExperimentId }, candidate: ReturnType<typeof candidateFor>): Rejection | undefined {
   const { companyId } = command, status = studioExperimentStatus(state, companyId, p.researchId);
   if (status === 'locked') return reject('Complete the experiment research before testing a prototype.');
   const trials = Object.values(state.slices.research.trials).filter(trial => trial.companyId === companyId);
@@ -102,9 +102,11 @@ function trialRejection(state: Readonly<GameState>, command: GameCommand, p: Sta
 export function validateStudioExperimentCommand(state: Readonly<GameState>, command: GameCommand): Rejection | undefined {
   const p = command.payload;
   if (p.kind === 'start_technology_trial') {
+    if (!isStudioExperimentId(p.researchId)) return reject('Choose a Studio prototype.', 'INVALID_COMMAND');
     if (operationsSuspended(state, command.companyId)) return reject('Clear your unpaid bills before funding a new trial.', 'ARREARS');
     const model = state.slices.models.versions[p.modelId];
-    return trialRejection(state, command, p, model?.companyId === command.companyId ? candidateFor(state, model, p.researchId) : null);
+    return trialRejection(state, command, { ...p, researchId: p.researchId },
+      model?.companyId === command.companyId ? candidateFor(state, model, p.researchId) : null);
   }
   if (p.kind === 'set_technology_trial_paused') {
     const trial = state.slices.research.trials[p.trialId];
@@ -123,7 +125,7 @@ export function validateStudioExperimentCommand(state: Readonly<GameState>, comm
 export function previewStudioTrial(state: Readonly<GameState>, payload: StartTrial, companyId = state.playerCompanyId) {
   const terms = studioTrialTerms(payload.method);
   const model = state.slices.models.versions[payload.modelId];
-  const candidate = model?.companyId === companyId ? candidateFor(state, model, payload.researchId) : null;
+  const candidate = model?.companyId === companyId && isStudioExperimentId(payload.researchId) ? candidateFor(state, model, payload.researchId) : null;
   const command: GameCommand = { id: 'preview-studio-trial', companyId, issuedForWeek: state.week + 1, payload };
   const reason = validateStudioExperimentCommand(state, command);
   const expectedBps = candidate?.expectedBps ?? null, thresholdBps = candidate?.use.thresholdBps ?? null;
@@ -156,6 +158,7 @@ export function applyStudioExperimentCommand(state: Readonly<GameState>, command
     return { updates: { research } };
   }
   if (p.kind !== 'start_technology_trial' && p.kind !== 'abandon_studio_experiment') return {};
+  if (!isStudioExperimentId(p.researchId)) throw new Error('Expected a Studio prototype.');
   const experiment = research.experiments[studioExperimentKey(companyId, p.researchId)], name = STUDIO_EXPERIMENTS[p.researchId].name;
   if (p.kind === 'abandon_studio_experiment') {
     failExperiment(experiment, command.id, state.week);

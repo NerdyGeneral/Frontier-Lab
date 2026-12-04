@@ -28,6 +28,7 @@ import { OPERATIONAL_LOG_SOURCES } from '../contracts/operational-logs';
 const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   merge_models: true, edit_model: true, start_technology_trial: true, set_technology_trial_paused: true, abandon_studio_experiment: true,
   take_emergency_loan: true, sell_rack_to_rival: true, license_research_to_rival: true, configure_product_offer: true,
+  file_patent: true, license_patent_to_rival: true, buy_patent_licence: true,
   retire_product: true, start_research_experiment: true, set_product_strategy: true, select_chapter: true, start_development_plan: true,
   set_development_plan_paused: true, revise_development_plan: true, cancel_development_plan: true, start_model_research: true,
   set_model_research_paused: true, accept_systems_brief: true, accept_customer_brief: true, start_facility_specialization: true,
@@ -120,8 +121,8 @@ export function assertCommandShape(payload: CommandPayload): void {
       if (Object.keys(payload).sort().join() !== 'kind,oversightBps,scaleCU,slotId') throw new Error('Choose a slot, compute limit and oversight share.');
       break;
     case 'start_technology_trial':
-      id(payload.modelId);
-      if (Object.keys(payload).sort().join() !== 'kind,method,modelId,researchId' || !['T5', 'T12', 'T16'].includes(payload.researchId)
+      id(payload.modelId); id(payload.researchId);
+      if (Object.keys(payload).sort().join() !== 'kind,method,modelId,researchId'
         || !['pilot', 'controlled', 'replication'].includes(payload.method)) throw new Error('Choose a prototype, model and trial method.');
       break;
     case 'set_technology_trial_paused':
@@ -234,7 +235,7 @@ export function assertCommandShape(payload: CommandPayload): void {
         if (payload.replay !== undefined) throw new Error('Choose one-skill replay or a two-skill curriculum, not both.');
       }
       break;
-    case 'evaluate_model': id(payload.modelId); if (payload.suiteId !== undefined && !['workload-slices-1','systems-cost-1','systems-memory-1','systems-retention-1','systems-verification-1','challenge-applied-1','challenge-frontier-1','challenge-horizon-1','advanced-capabilities-1','basic-conversation-1','expanded-capabilities-1','behavior-cases-1','independent-holdouts-1','policy-boundaries-1','character-audit-1','interpretability-probe-1'].includes(payload.suiteId)) throw new Error('Invalid evaluation suite.'); break;
+    case 'evaluate_model': id(payload.modelId); if (payload.suiteId !== undefined && !['workload-slices-1','systems-cost-1','systems-memory-1','systems-retention-1','systems-verification-1','challenge-applied-1','challenge-frontier-1','challenge-horizon-1','advanced-capabilities-1','basic-conversation-1','expanded-capabilities-1','behavior-cases-1','independent-holdouts-1','policy-boundaries-1','character-audit-1','interpretability-probe-1','frontier-capability-1'].includes(payload.suiteId)) throw new Error('Invalid evaluation suite.'); break;
     case 'set_job_paused': id(payload.jobId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;
     case 'deploy_product': id(payload.modelId); number(payload.priceCents); number(payload.allowance); if (payload.name !== undefined && !validProductName(payload.name)) throw new Error('Choose a product name of 1–48 characters.'); if (payload.workload !== undefined && !isProductWorkloadId(payload.workload)) throw new Error('Choose a listed customer workload.'); break;
     case 'set_product_terms': id(payload.productId); number(payload.priceCents); number(payload.allowance); break;
@@ -312,6 +313,18 @@ export function assertCommandShape(payload: CommandPayload): void {
       break;
     case 'sell_rack_to_rival': id(payload.rackId); id(payload.rivalId); break;
     case 'license_research_to_rival': id(payload.projectId); break;
+    case 'file_patent':
+      id(payload.researchId);
+      if (Object.keys(payload).sort().join() !== 'kind,researchId') throw new Error('Choose a completed technology to patent.');
+      break;
+    case 'license_patent_to_rival':
+      id(payload.patentId); id(payload.rivalId);
+      if (Object.keys(payload).sort().join() !== 'kind,patentId,rivalId') throw new Error('Choose a patent and rival for this licence.');
+      break;
+    case 'buy_patent_licence':
+      id(payload.patentId);
+      if (Object.keys(payload).sort().join() !== 'kind,patentId') throw new Error('Choose a rival patent to license.');
+      break;
     case 'install_fast_fabric': id(payload.location); break;
     case 'set_fabric_paused': id(payload.fabricId); if (typeof payload.paused !== 'boolean') throw new Error('Fabric pause flag is invalid.'); break;
     default: unhandledCommand(payload);

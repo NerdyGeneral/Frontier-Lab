@@ -18,6 +18,8 @@ import { modelWorkBps } from './model-runtime';
 import { getMeasuredCharacterAudit } from './studio-character-test';
 import { getAvailableRoleCapacity, getWeeklyStaffSupply } from './workforce';
 import { incidentOversightRiskBps, supportIncidentRates } from './incidents';
+import { independentTrialAssistant } from './technology-trials';
+import { researchAssistantUpgrade, researchTierBottleneck } from './research-gates';
 
 const BPS = 10_000;
 const MICRO = 1_000_000;
@@ -181,15 +183,25 @@ export function slotLogs(slot: SlotDefinition, fitBps: number, executedCUw: numb
   return { logUnits: whole, logCarry: remainder, logQualityBps };
 }
 
-type SlotDemandOptions = { week?: number; ordinaryRequests?: readonly WorkRequest[] };
+type SlotDemandOptions = { week?: number; ordinaryRequests?: readonly WorkRequest[]; modelId?: string };
+
+export function researchAssistantTrialTargets(state: Readonly<GameState>, companyId: string, modelId: string | undefined) {
+  const assistant = modelId ? state.slices.models.versions[modelId] : undefined;
+  if (assistant?.companyId !== companyId) return [];
+  return Object.values(state.slices.research.technologyTrials).filter(trial => trial.companyId === companyId
+    && trial.status === 'running' && trial.role === 'research' && independentTrialAssistant(trial, assistant));
+}
 
 export function slotDemand(state: Readonly<GameState>, companyId: string, slotId: SlotId, options: SlotDemandOptions = {}): number {
   const week = options.week ?? state.week + 1;
   const slot = SLOT_DEFINITIONS[slotId];
   if (!state.slices.company.companies[companyId]) return 0;
   if (slotId === 'research-assistant' || slotId === 'data-curator') {
+    const modelId = options.modelId ?? state.slices.fleet.assignments[`${companyId}:research-assistant`]?.modelId;
     const jobs = slotId === 'research-assistant'
-      ? Object.values(state.slices.research.projects).filter(project => project.role === 'research' && project.researchId !== 'R15')
+      ? [...Object.values(state.slices.research.projects).filter(project => project.role === 'research' && project.researchId !== 'R15'
+        && !researchTierBottleneck(state, companyId, project.eraGate?.tier ?? null)),
+        ...researchAssistantTrialTargets(state, companyId, modelId)]
       : Object.values(state.slices.data.preparationJobs);
     const remaining = jobs.filter(job => job.companyId === companyId && job.status === 'running')
       .reduce((total, job) => checkedAdd(total, job.requiredStaff - job.completedStaff), 0);
@@ -197,7 +209,8 @@ export function slotDemand(state: Readonly<GameState>, companyId: string, slotId
     const capacity = options.ordinaryRequests
       ? getWeeklyStaffSupply(state, companyId, week, options.ordinaryRequests).capacity[slot.baselineRole]
       : getAvailableRoleCapacity(state, companyId, slot.baselineRole, week);
-    return Math.min(remaining, mulDiv(capacity, slot.demandCapBps, BPS));
+    const cap = slotId === 'research-assistant' ? researchAssistantUpgrade(state, companyId, modelId, week)?.capBps ?? slot.demandCapBps : slot.demandCapBps;
+    return Math.min(remaining, mulDiv(capacity, cap, BPS));
   }
   const offers = state.slices.products.offers;
   if (slotId === 'support-agent') {
@@ -214,8 +227,8 @@ export function slotDemand(state: Readonly<GameState>, companyId: string, slotId
   }, 0);
 }
 
-export function slotStaffEffectUnits(slot: SlotDefinition, remainingOutput: number, ordinaryGrant: number, remainingWork: number): number {
-  return Math.min(remainingOutput, mulDiv(ordinaryGrant, slot.demandCapBps, BPS), Math.max(0, remainingWork - ordinaryGrant));
+export function slotStaffEffectUnits(slot: SlotDefinition, remainingOutput: number, ordinaryGrant: number, remainingWork: number, capBps = slot.demandCapBps): number {
+  return Math.min(remainingOutput, mulDiv(ordinaryGrant, capBps, BPS), Math.max(0, remainingWork - ordinaryGrant));
 }
 
 function slotCoverageBps(covered: number, demand: number): number {
@@ -253,5 +266,5 @@ export function slotForecast(state: Readonly<GameState>, companyId: string, slot
   scaleCU: number, oversightBps: number, options: SlotForecastOptions = {}): SlotForecast | null {
   const model = slotModel(state, companyId, modelId, reportId);
   return model && SLOT_DEFINITIONS[slotId] ? slotForecastForDemand(state, slotId, model,
-    slotDemand(state, companyId, slotId, options), scaleCU, oversightBps, options.logCarry) : null;
+    slotDemand(state, companyId, slotId, { ...options, modelId }), scaleCU, oversightBps, options.logCarry) : null;
 }

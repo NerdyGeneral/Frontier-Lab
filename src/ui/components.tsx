@@ -143,6 +143,9 @@ export function commandLabel(payload: CommandPayload): string {
     case 'accept_hardware_order': return 'Accept accelerator order';
     case 'sell_rack_to_rival': return 'Offer rack to rival';
     case 'license_research_to_rival': return 'License discovery';
+    case 'file_patent': return 'File patent';
+    case 'license_patent_to_rival': return 'License patent to a rival';
+    case 'buy_patent_licence': return 'Buy a patent licence';
     case 'install_fast_fabric': return 'Install fast fabric';
     case 'set_fabric_paused': return payload.paused ? 'Pause fabric installation' : 'Resume fabric installation';
     case 'start_technology_trial': return 'Start technology trial';
@@ -241,6 +244,9 @@ function actionKey(payload: CommandPayload): string {
     case 'accept_hardware_order': return payload.kind + ':' + payload.buyerId;
     case 'sell_rack_to_rival': return payload.kind + ':' + payload.rackId;
     case 'license_research_to_rival': return payload.kind + ':' + payload.projectId;
+    case 'file_patent': return payload.kind + ':' + payload.researchId;
+    case 'license_patent_to_rival': return [payload.kind, payload.patentId, payload.rivalId].join(':');
+    case 'buy_patent_licence': return payload.kind + ':' + payload.patentId;
     case 'install_fast_fabric': return payload.kind + ':' + payload.location;
     case 'set_fabric_paused': return payload.kind + ':' + payload.fabricId;
     default: return payload.kind;

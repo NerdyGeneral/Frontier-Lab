@@ -21,6 +21,8 @@ import { assertWave3CommerceState } from './wave3-commerce-validation';
 import { assertWave4CampaignState } from './wave4-campaign-validation';
 import { assertWave4HardwareState } from './wave4-hardware-validation';
 import { assertWave4ResearchState } from './wave4-research-validation';
+import { assertTechnologyTrials } from './technology-trial-validation';
+import { assertPatentState } from './patent-validation';
 import { assertWave8RetrofitsState } from './wave8-retrofits-validation';
 import { assertWave8RackRelocations } from './wave8-relocation-validation';
 import { assertWave8ComputeCosts } from './wave8-costs-validation';
@@ -110,6 +112,8 @@ export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, co
   ['validateCompanyProgressionState', (state, content) => validateCompanyProgressionState(state, content)],
   ['assertWave4HardwareState', (state, content) => assertWave4HardwareState(state, content)],
   ['assertWave4ResearchState', (state, content) => assertWave4ResearchState(state, content)],
+  ['assertTechnologyTrials', (state, content) => assertTechnologyTrials(state, content)],
+  ['assertPatentState', (state, content) => assertPatentState(state, content)],
   ['assertCalibratedRoutingState', state => assertCalibratedRoutingState(state)],
   ['assertWave8RetrofitsState', (state, content) => assertWave8RetrofitsState(state, content)],
   ['assertWave28FacilityState', (state, content) => assertWave28FacilityState(state, content)],

@@ -1,4 +1,4 @@
-import type { AISystemKind, AISystemSpec } from '../contracts/ai-systems';
+import type { AISystemKind, AISystemMaxPasses, AISystemSpec, AISystemStateSlots } from '../contracts/ai-systems';
 import type { ResearchDefinition } from '../contracts/types';
 
 const U = 1_000_000_000;
@@ -8,6 +8,15 @@ export const AI_SYSTEM_DEFAULTS: { [K in AISystemKind]: Extract<AISystemSpec, { 
   stateful: { version: 1, kind: 'stateful', stateSlots: 16, memory: 'fixed', repair: false },
   adaptive: { version: 1, kind: 'adaptive', maxPasses: 2, search: 'single', verifier: 'self', stopping: 'fixed' },
 };
+export const AI_SYSTEM_SLOT_OPTIONS: ReadonlyArray<{ value: AISystemStateSlots; label: string; researchId?: string }> = [
+  { value: 16, label: '16 slots' }, { value: 64, label: '64 slots', researchId: 'A6' },
+  { value: 256, label: '256 slots', researchId: 'A7' }, { value: 1024, label: '1,024 slots', researchId: 'memory2' },
+  { value: 4096, label: '4,096 slots', researchId: 'memory3' },
+];
+export const AI_SYSTEM_PASS_OPTIONS: ReadonlyArray<{ value: AISystemMaxPasses; researchId?: string; effortBps: number }> = [
+  { value: 2, effortBps: 1000 }, { value: 4, researchId: 'A10', effortBps: 2500 }, { value: 8, researchId: 'A10', effortBps: 4000 },
+  { value: 16, researchId: 'reason2', effortBps: 5000 }, { value: 32, researchId: 'reason3', effortBps: 6000 },
+];
 export const AI_SYSTEM_OPTIONS: { kind: AISystemKind; name: string; description: string; researchId: string }[] = [
   { kind: 'experts', name: 'Expert network', researchId: 'A1', description: 'Train several specialists around a shared core. Route each request to a few experts; all weights remain resident, and uneven routing wastes work.' },
   { kind: 'stateful', name: 'Persistent-state model', researchId: 'A5', description: 'Keep a bounded state between requests. More slots retain more facts but consume memory for every account; compression and repair change what survives.' },

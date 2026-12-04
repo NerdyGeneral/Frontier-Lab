@@ -44,7 +44,7 @@ const tierRow = (tier: ContextTier): StudioEffectRow => MODEL_CUSTOMIZATION_OPTI
  * src/content/model-customization.ts, read from there so they can never drift; 64K and 256K are
  * midpoints and 8K and 16K extrapolate down. A step's tier names the research it needs (extended:
  * M4, ultra: M5) and is saved as `customization.contextWindow`. 1M (stage 3) is release 1.2's
- * episodic row pulled forward: it is in the ultra tier and also needs its own research, T15. */
+ * episodic row pulled forward. Era 3 adds the 2M world-state row. Each has its own research. */
 export const CONTEXT_STEPS: readonly ContextStep[] = [
   { tokensK: 8, name: '8K', tier: 'standard', effects: { skillBps: { longContext: 7800, documents: 9700 }, evidenceBps: 9200, computeIntensityBps: 9100, workspaceMemoryBps: 8600, hardwareServingBps: 8700 } },
   { tokensK: 16, name: '16K', tier: 'standard', effects: { skillBps: { longContext: 9000, documents: 9900 }, evidenceBps: 9500, computeIntensityBps: 9500, workspaceMemoryBps: 9200, hardwareServingBps: 9300 } },
@@ -54,6 +54,7 @@ export const CONTEXT_STEPS: readonly ContextStep[] = [
   { tokensK: 256, name: '256K', tier: 'ultra', effects: { skillBps: { longContext: 11400, documents: 10400, conversation: 9850, coding: 9800, tools: 9900 }, evidenceBps: 12500, computeIntensityBps: 12750, residentMemoryBps: 11750, workspaceMemoryBps: 12750, hardwareServingBps: 12000, setupFeeBps: 11750 } },
   { tokensK: 512, name: '512K', tier: 'ultra', effects: tierRow('ultra') },
   { tokensK: 1024, name: '1M', tier: 'ultra', researchId: 'T15', effects: { skillBps: { longContext: 12500, documents: 10700, conversation: 9600, coding: 9600, tools: 9700 }, evidenceBps: 15000, computeIntensityBps: 16500, residentMemoryBps: 14000, workspaceMemoryBps: 16500, hardwareServingBps: 15000, setupFeeBps: 14000 } },
+  { tokensK: 2048, name: '2M', tier: 'ultra', researchId: 'memory3', effects: { skillBps: { longContext: 13200, documents: 10900, reasoning: 10300, conversation: 9500, coding: 9500, tools: 9600 }, evidenceBps: 17000, computeIntensityBps: 19000, residentMemoryBps: 15500, workspaceMemoryBps: 19000, hardwareServingBps: 17000, setupFeeBps: 15500 } },
 ];
 /** Context-step keys that grow with attention. A backbone without attention pays half of their
  * change; a hybrid pays (10000 + attention share) / 20000 of it. */

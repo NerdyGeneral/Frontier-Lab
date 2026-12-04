@@ -11,6 +11,7 @@ import { RIVAL_FINANCE_RULES, RIVAL_SLOT_RESEARCH } from '../content/rival-parit
 import { nextEquityRoundQuote } from '../core/finance';
 import { createFleetModule } from './fleet';
 import { proposeRivalFinanceAndResponse, proposeRivalSlotStep } from './rival-fleet';
+import { proposeRivalResearchEraStep, proposeStalledRivalEraResearchStaff } from './rival-research-eras';
 import { careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
@@ -290,7 +291,8 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     const pressure = offers.filter(product => product.status === 'active').reduce((sum, product) => {
       const demand = productDemand(state, product, ctx.content, ctx.week + 1); return sum + demand.paidWork + demand.trialWork;
     }, 0);
-    const trials = Object.values(state.slices.research.trials).filter(trial => trial.companyId === company.id && trial.status !== 'complete');
+    const trials = [...Object.values(state.slices.research.trials), ...Object.values(state.slices.research.technologyTrials)]
+      .filter(trial => trial.companyId === company.id && trial.status !== 'complete');
     const researching = trials.length > 0 || !!getActiveModelResearch(state, company.id)
       || Object.values(state.slices.research.projects).some(project => project.companyId === company.id && project.status !== 'complete');
     const developing = Object.values(state.slices.models.trainingRuns).some(run => run.companyId === company.id && run.status !== 'complete')
@@ -379,6 +381,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
         ...trials.filter(trial => trial.status === 'running' && trial.completedWork < trial.requiredWork).map(trial => trial.memoryMU));
       if (servingMemory + workMemory > fleet.memoryMU && fleet.cloudCU < ctx.content.firstSale.maxCloudCU)
         propose({ kind: 'set_cloud_capacity', cu: Math.min(ctx.content.firstSale.maxCloudCU, fleet.cloudCU + 4 * RESOURCE_SCALE) }, 'Funded memory headroom so paid model work can continue alongside service.');
+      if (!action && researching) proposeStalledRivalEraResearchStaff(state, company.id, ctx.content, propose);
       if (!action) activity = trials.length ? 'Continuing its paid technology trial before taking another experimental step.'
         : 'Continuing funded research, training or evaluation before the next campaign step.';
     }
@@ -438,6 +441,8 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
         }
       }
     }
+    if (!action && !unfinished && live && campaign.status !== 'protecting-cash' && financial.budget >= financial.base * 2)
+      proposeRivalResearchEraStep(state, company.id, productDemand(state, live, ctx.content, ctx.week).model, campaign, ctx.content, financial.budget, propose);
     if (action) { commands.push({ companyId: company.id, payload: action }); rival.lastActionWeek = ctx.week; }
     campaign.lastDecisionWeek = ctx.week;
     campaign.lastDecision = activity || (campaign.status === 'completed' ? 'The announced objective was reached; maintaining service until the scheduled strategy review.'

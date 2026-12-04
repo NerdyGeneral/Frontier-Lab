@@ -33,7 +33,7 @@ export interface StudioExperiment {
 }
 
 export type StudioExperimentCommand =
-  | { kind: 'start_technology_trial'; researchId: StudioExperimentId; modelId: string; method: StudioTrialMethod }
+  | { kind: 'start_technology_trial'; researchId: string; modelId: string; method: StudioTrialMethod }
   | { kind: 'set_technology_trial_paused'; trialId: string; paused: boolean }
   | { kind: 'abandon_studio_experiment'; researchId: StudioExperimentId };
 

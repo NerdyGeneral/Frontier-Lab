@@ -182,7 +182,7 @@ export function architectureIdentity(architecture: StudioArchitectureSpec): Part
   if (architecture.backbone === 'transformer') delete identity.attentionShareBps;
   return identity;
 }
-/** Research the backbone, the network shape and the 1M window need (other context and caution
+/** Research the backbone, the network shape and the largest windows need (other context and caution
  * research come from their tiers). */
 export function studioArchitectureResearchIds(architecture: StudioArchitectureSpec): string[] {
   return [...new Set([backboneDefinition(architecture.backbone)?.researchId, layerStep(architecture.layers)?.researchId, headStep(architecture.heads)?.researchId,

@@ -11,6 +11,7 @@ import { STAFF_ROLES } from './command-shape';
 import { checkedAdd, checkedInteger } from './math';
 import { commercialOrganizationCount } from '../modules/business';
 import { ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
+import { FRONTIER_EVALUATION_SUITE } from '../content/frontier-evaluation';
 import { MARKET_HARD_LIMITS } from './wave2-market-validation';
 
 /** Hard bounds, not balance numbers: the longest onboarding a hire may have, and the most
@@ -156,7 +157,8 @@ export function assertWave1State(state: GameState, content: GameContent): void {
     // The cases the report was run with; their count is the suite's at that time, bounded here.
     list(r.cases, 'Held-out cases', REPORT_CASE_LIMIT); check(r.cases.length >= 1, 'Evaluation suite is incomplete.');
     const caseIds = new Set<string>();
-    const allowedDomains: readonly string[] = isModelChallengeSuite(r.suiteId) ? CHALLENGE_SKILLS : r.suiteId === ADVANCED_EVALUATION_SUITE.id ? ADVANCED_DOMAINS : ['conversation', 'documents', 'coding', 'tools'];
+    const allowedDomains: readonly string[] = isModelChallengeSuite(r.suiteId) || r.suiteId === FRONTIER_EVALUATION_SUITE.id ? CHALLENGE_SKILLS
+      : r.suiteId === ADVANCED_EVALUATION_SUITE.id ? ADVANCED_DOMAINS : ['conversation', 'documents', 'coding', 'tools'];
     for (const c of r.cases) { id(c.id); bps(c.difficultyBps); check(!caseIds.has(c.id) && allowedDomains.includes(c.domain) && typeof c.passed === 'boolean', 'Evaluation case is invalid.'); caseIds.add(c.id); }
     check(r.passedCases === r.cases.filter(c => c.passed).length, 'Evaluation case count does not reconcile.');
     // Judged against the Basic Chat gates when the report was written; only capability suites can grant it.

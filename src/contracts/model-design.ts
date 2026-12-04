@@ -28,6 +28,7 @@ export interface ModelDesignReceipt {
   researchFocus?: import('./model-research').ModelResearchFocusReceipt;
   customization?: ModelCustomizationReceipt;
   system?: import('./ai-systems').AISystemReceipt;
+  era?: import('./research-eras').EraDesignReceipt;
   frontierRating: number;
   servingWorkBps: number;
   requiredEvidence: number;

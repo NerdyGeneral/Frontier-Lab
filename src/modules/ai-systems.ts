@@ -2,6 +2,7 @@ import type { AISystemEffects, AISystemMetrics, AISystemModel, AISystemReceipt, 
 import type { DesignDomain } from '../contracts/model-design';
 import type { GameState, Rejection } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
+import { AI_SYSTEM_PASS_OPTIONS, AI_SYSTEM_SLOT_OPTIONS } from '../content/ai-systems';
 import { mulDiv } from '../core/math';
 
 const domains: readonly DesignDomain[] = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'];
@@ -18,10 +19,10 @@ export function aiSystemShapeRejection(value: unknown): Rejection | undefined {
       || ![1, 2, 4].includes(spec.activeExperts) || spec.activeExperts > spec.experts || !['uniform', 'learned', 'balanced'].includes(spec.routing)
       || !domains.includes(spec.specialization)) return invalid();
   } else if (spec.kind === 'stateful') {
-    if (!sameKeys(spec, ['stateSlots', 'memory', 'repair']) || ![16, 64, 256].includes(spec.stateSlots)
+    if (!sameKeys(spec, ['stateSlots', 'memory', 'repair']) || !AI_SYSTEM_SLOT_OPTIONS.some(option => option.value === spec.stateSlots)
       || !['fixed', 'compressed', 'selective'].includes(spec.memory) || typeof spec.repair !== 'boolean') return invalid();
   } else if (spec.kind === 'adaptive') {
-    if (!sameKeys(spec, ['maxPasses', 'search', 'verifier', 'stopping']) || ![2, 4, 8].includes(spec.maxPasses)
+    if (!sameKeys(spec, ['maxPasses', 'search', 'verifier', 'stopping']) || !AI_SYSTEM_PASS_OPTIONS.some(option => option.value === spec.maxPasses)
       || !['single', 'branching'].includes(spec.search) || !['self', 'independent'].includes(spec.verifier)
       || !['fixed', 'confidence'].includes(spec.stopping)) return invalid();
   } else return invalid();
@@ -31,9 +32,11 @@ export function getAISystemResearchIds(spec: AISystemSpec): string[] {
   if (spec.kind === 'experts') return ['A1', ...(spec.routing !== 'uniform' ? ['A2'] : []), ...(spec.routing === 'balanced' ? ['A3'] : []),
     ...(spec.experts > 4 || spec.activeExperts > 2 ? ['A4'] : [])];
   if (spec.kind === 'stateful') return ['A5', ...(spec.memory !== 'fixed' || spec.stateSlots > 16 ? ['A6'] : []),
-    ...(spec.memory === 'selective' || spec.stateSlots > 64 ? ['A7'] : []), ...(spec.repair ? ['A8'] : [])];
+    ...(spec.memory === 'selective' || spec.stateSlots === 256 ? ['A7'] : []), ...(spec.repair ? ['A8'] : []),
+    ...(spec.stateSlots > 256 ? [AI_SYSTEM_SLOT_OPTIONS.find(option => option.value === spec.stateSlots)!.researchId!] : [])];
   return ['A9', ...(spec.search === 'branching' || spec.maxPasses > 2 ? ['A10'] : []),
-    ...(spec.verifier === 'independent' ? ['A11'] : []), ...(spec.stopping === 'confidence' ? ['A12'] : [])];
+    ...(spec.verifier === 'independent' ? ['A11'] : []), ...(spec.stopping === 'confidence' ? ['A12'] : []),
+    ...(spec.maxPasses > 8 ? [AI_SYSTEM_PASS_OPTIONS.find(option => option.value === spec.maxPasses)!.researchId!] : [])];
 }
 export function aiSystemUnavailableReason(state: Readonly<GameState>, companyId: string, spec: AISystemSpec, atWeek = state.week): string | undefined {
   const malformed = aiSystemShapeRejection(spec); if (malformed) return malformed.message;
@@ -69,25 +72,27 @@ export function getAISystemEffects(spec: AISystemSpec): AISystemEffects {
     effects.latencyBps = Math.round(8000 + routeCost / 5 + spec.activeExperts * 450);
   } else if (spec.kind === 'stateful') {
     const compression = spec.memory === 'compressed' ? 5500 : spec.memory === 'selective' ? 7000 : 10000;
+    const slotTerm = spec.stateSlots <= 256 ? spec.stateSlots : 256 + 64 * Math.log2(spec.stateSlots / 256);
     effects.computeIntensityBps = (spec.memory === 'fixed' ? 11000 : spec.memory === 'compressed' ? 12500 : 15000) + (spec.repair ? 1000 : 0);
     effects.residentMemoryBps = 8500;
-    effects.workspaceMemoryBps = 9000 + spec.stateSlots * 6;
-    effects.servingWorkBps = mulDiv(8500 + spec.stateSlots * 10, spec.memory === 'fixed' ? 10000 : 9000, 10000, 'nearest') + (spec.repair ? 1800 : 0);
-    effects.evidenceBps = 11000 + spec.stateSlots * 10 + (spec.repair ? 1000 : 0);
-    effects.setupFeeBps = 12000 + spec.stateSlots * 15 + (spec.repair ? 2000 : 0);
+    effects.workspaceMemoryBps = 9000 + slotTerm * 6;
+    effects.servingWorkBps = mulDiv(8500 + slotTerm * 10, spec.memory === 'fixed' ? 10000 : 9000, 10000, 'nearest') + (spec.repair ? 1800 : 0);
+    effects.evidenceBps = 11000 + slotTerm * 10 + (spec.repair ? 1000 : 0);
+    effects.setupFeeBps = 12000 + slotTerm * 15 + (spec.repair ? 2000 : 0);
     effects.reliabilityDeltaBps = spec.repair ? 200 : -150;
     effects.skillBps = { conversation: 9300, documents: 9800, coding: 8950, tools: 9000, reasoning: 8800, longContext: 10600, multimodal: 8800 };
     effects.sessionMemoryMU = mulDiv(spec.stateSlots * 1_000_000, compression, 10000, 'ceil');
     effects.stateCapacity = spec.stateSlots * (spec.memory === 'selective' ? 1.5 : 1);
-    effects.latencyBps = 7800 + spec.stateSlots * 4 + (spec.repair ? 1200 : 0);
+    effects.latencyBps = 7800 + slotTerm * 4 + (spec.repair ? 1200 : 0);
   } else {
-    const passes = spec.stopping === 'confidence' ? 1 + (spec.maxPasses - 1) / 2 : spec.maxPasses;
-    effects.computeIntensityBps = 13000 + spec.maxPasses * 600 + (spec.search === 'branching' ? 1800 : 0) + (spec.verifier === 'independent' ? 2400 : 0);
+    const passTerm = spec.maxPasses <= 8 ? spec.maxPasses : 8 + 4 * Math.log2(spec.maxPasses / 8);
+    const passes = spec.stopping === 'confidence' ? 1 + (passTerm - 1) / 2 : passTerm;
+    effects.computeIntensityBps = 13000 + passTerm * 600 + (spec.search === 'branching' ? 1800 : 0) + (spec.verifier === 'independent' ? 2400 : 0);
     effects.residentMemoryBps = spec.verifier === 'independent' ? 13500 : 10500;
-    effects.workspaceMemoryBps = 11000 + spec.maxPasses * 500;
+    effects.workspaceMemoryBps = 11000 + passTerm * 500;
     effects.servingWorkBps = 10000 + (passes - 1) * 5500 + (spec.verifier === 'independent' ? 4500 : 1800) + (spec.search === 'branching' ? 2000 : 0);
-    effects.evidenceBps = 12000 + spec.maxPasses * 600 + (spec.verifier === 'independent' ? 3500 : 0);
-    effects.setupFeeBps = 14000 + spec.maxPasses * 700 + (spec.verifier === 'independent' ? 5000 : 0);
+    effects.evidenceBps = 12000 + passTerm * 600 + (spec.verifier === 'independent' ? 3500 : 0);
+    effects.setupFeeBps = 14000 + passTerm * 700 + (spec.verifier === 'independent' ? 5000 : 0);
     effects.reliabilityDeltaBps = (spec.verifier === 'independent' ? 100 : 0) - (spec.search === 'branching' ? 100 : 0);
     effects.skillBps = { conversation: 9200, documents: 9200, coding: 10200, tools: 10400, reasoning: 11000, longContext: 9500, multimodal: 8800 };
     effects.sessionMemoryMU = spec.maxPasses * (spec.search === 'branching' ? 5_000_000 : 2_500_000);
@@ -114,11 +119,12 @@ export function getAISystemMetrics(model: AISystemModel): AISystemMetrics {
     retentionBps = mulDiv(quality, capacityFit, 10000);
     retentionBps = mulDiv(retentionBps, spec.memory === 'compressed' ? 9000 : spec.memory === 'selective' ? 9800 : 10000, 10000);
     retentionBps = mulDiv(retentionBps, spec.repair ? 11200 : 10000, 10000);
+    retentionBps += model.modelDesign?.era?.retentionDeltaBps ?? 0;
   } else if (spec?.kind === 'adaptive') {
-    const effort = (spec.maxPasses === 2 ? 1000 : spec.maxPasses === 4 ? 2500 : 4000)
+    const effort = AI_SYSTEM_PASS_OPTIONS.find(option => option.value === spec.maxPasses)!.effortBps
       + (spec.search === 'branching' ? 1500 : 0) + (spec.verifier === 'independent' ? 1000 : 0) - (spec.stopping === 'confidence' ? 600 : 0);
     const recovered = mulDiv(mulDiv(9950 - baseCompletion, effort, 10000), advanced.reasoning, 10000);
-    verifiedCompletionBps = Math.min(model.reliabilityBps, baseCompletion + recovered);
+    verifiedCompletionBps = Math.min(model.reliabilityBps, baseCompletion + recovered + (model.modelDesign?.era?.verifiedDeltaBps ?? 0));
   } else if (spec?.kind === 'experts') verifiedCompletionBps = mulDiv(baseCompletion, effects?.routingQualityBps ?? 10000, 10000);
   const family = { edge: 0.5, compact: 1, medium: 2, large: 4, frontier: 8 }[model.family];
   const workBps = mulDiv(model.modelDesign?.servingWorkBps ?? (model.architecture === 'sparse' ? 6500 : 10000), model.runtimeVariant?.servingWorkBps ?? 10000, 10000);

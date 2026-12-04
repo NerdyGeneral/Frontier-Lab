@@ -13,6 +13,7 @@ import { evaluationSuite } from './lab-evaluation';
 import { isCapabilitySuite } from './evaluation-classification';
 import { buildTrainingPlan, getTrainingPreview } from './lab-planner';
 import { preparationTerms } from './lab-data';
+import { eraPreparationStaff } from './data-quality';
 import { studioDesignEvidenceChoices } from './studio-design-evidence';
 import { trainingSupervision } from './applied-research';
 import { getSystemsBriefOffers, isCanonicalSystemsBriefTerms } from './systems-briefs';
@@ -116,7 +117,7 @@ export function developmentFeasibility(state: Readonly<GameState>, spec: Develop
   for (const id of packetIds) {
     const packet = prepared.slices.data.packets[id];
     if (!packet || packet.prepared) continue;
-    const terms = preparationTerms(packet, content); preparationStaff += terms.staff; setupCents += terms.feeCents; unprepared++;
+    const terms = preparationTerms(packet, content); preparationStaff += eraPreparationStaff(state, owner, terms.staff); setupCents += terms.feeCents; unprepared++;
     packet.prepared = true; packet.readyUnits = packet.rawUnits;
   }
   const preview = getTrainingPreview(prepared, owner, spec.training, content);

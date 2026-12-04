@@ -105,7 +105,7 @@ test('W31-D05: data tools and the catalog have direct entries with one purchase 
   game.slices.data.packets[CONTENT.starterData.id].readyUnits = CONTENT.starterData.rawUnits;
   const studio = render(game), classic = render(game, CONTENT.starterData.id, true, false);
   assert.match(studio, /aria-label="Data workspace"/);
-  assert.match(studio, /Data catalog · 14 sources/);
+  assert.match(studio, new RegExp(`Data catalog · ${DATA_CATALOG.length} sources`));
   assert.doesNotMatch(studio, /More data options/);
   assert.match(studio, />Improve<\/button>/);
   assert.doesNotMatch(studio, /<details\b|<summary\b/);
@@ -115,7 +115,7 @@ test('W31-D05: data tools and the catalog have direct entries with one purchase 
   for (const html of [studio, classic]) {
     assert.equal((html.match(/data-studio-review="curate_data"/g) ?? []).length, 0, 'Quality tasks are a separate flat view');
     assert.equal((html.match(/data-studio-review="buy_data"/g) ?? []).length, 0, 'Purchases have their own direct catalog view');
-    assert.match(html, /Data catalog · 14 sources/);
+    assert.match(html, new RegExp(`Data catalog · ${DATA_CATALOG.length} sources`));
   }
   assert.doesNotMatch(classic, /studio-data-layout|More data options|What happens next/);
   assert.match(classic, /Training-ready data/);

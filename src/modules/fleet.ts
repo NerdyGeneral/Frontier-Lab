@@ -7,8 +7,9 @@ import { isBankrupt } from '../core/cash-crisis';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
 import { modelExecutionHints } from './model-runtime';
 import { legacyAssistantAssignment, legacyAssistantCapabilityReport, validateLegacyAssistantCommand } from './legacy-research-assistant';
+import { researchAssistantUpgrade } from './research-gates';
 import { slotDemand, slotEligibility, slotExecutedOutput, slotForecast, slotForecastForDemand, slotLogs, slotRiskMicro,
-  slotMonitorCoverage, slotStaffEffectUnits, slotSupportReliefBps, slotUnlockReason } from './slot-math';
+  researchAssistantTrialTargets, slotMonitorCoverage, slotStaffEffectUnits, slotSupportReliefBps, slotUnlockReason } from './slot-math';
 import type { SlotForecast } from './slot-math';
 import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
 import { drawPublicIncidents } from './incidents';
@@ -222,8 +223,10 @@ const investigationRequestId = (incidentId: string): string => `incident-investi
 function staffEffects(state: Readonly<GameState>, ctx: ModuleContext, assignment: SlotAssignment, outputUnits: number): SlotEffect[] {
   if (!outputUnits || (assignment.slotId !== 'research-assistant' && assignment.slotId !== 'data-curator')) return [];
   const slot = SLOT_DEFINITIONS[assignment.slotId], research = assignment.slotId === 'research-assistant';
+  const capBps = research ? researchAssistantUpgrade(state, assignment.companyId, assignment.modelId, ctx.week, ctx.content)?.capBps : undefined;
   const jobs = research
-    ? Object.values(state.slices.research.projects).filter(project => project.role === 'research' && project.researchId !== 'R15')
+    ? [...Object.values(state.slices.research.projects).filter(project => project.role === 'research' && project.researchId !== 'R15'),
+      ...researchAssistantTrialTargets(state, assignment.companyId, assignment.modelId)]
     : Object.values(state.slices.data.preparationJobs);
   const targets = jobs.filter(job => job.companyId === assignment.companyId && job.status === 'running').sort((a, b) => a.id.localeCompare(b.id));
   const effects: SlotEffect[] = [];
@@ -232,9 +235,12 @@ function staffEffects(state: Readonly<GameState>, ctx: ModuleContext, assignment
     // Fleet publishes its effects before the target owners advance their jobs.
     const ordinaryGrant = ctx.resources.staffGrants.find(grant => grant.requestId === target.id + ':work')
       ?.grants.find(grant => grant.role === slot.baselineRole)?.staffWeeks ?? 0;
-    const staffWeeks = slotStaffEffectUnits(slot, remaining, ordinaryGrant, target.requiredStaff - target.completedStaff);
-    if (staffWeeks > 0) effects.push(research ? { kind: 'research-staff', projectId: target.id, staffWeeks }
-      : { kind: 'data-staff', jobId: target.id, staffWeeks });
+    const staffWeeks = slotStaffEffectUnits(slot, remaining, ordinaryGrant, target.requiredStaff - target.completedStaff, capBps);
+    if (staffWeeks > 0) {
+      if ('modelFingerprint' in target) effects.push({ kind: 'trial-staff', trialId: target.id, staffWeeks });
+      else if (research) effects.push({ kind: 'research-staff', projectId: target.id, staffWeeks });
+      else effects.push({ kind: 'data-staff', jobId: target.id, staffWeeks });
+    }
     remaining -= staffWeeks;
     if (!remaining) break;
   }
@@ -281,7 +287,7 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     const { id, companyId, modelId, slotId, oversightBps } = assignment, slot = SLOT_DEFINITIONS[slotId];
     const model = state.slices.models.versions[modelId];
     const active = activeAssignment(state, assignment);
-    const demandUnits = active ? slotDemand(state, companyId, slotId, { week: ctx.week, ordinaryRequests }) : 0;
+    const demandUnits = active ? slotDemand(state, companyId, slotId, { week: ctx.week, ordinaryRequests, modelId }) : 0;
     const forecast = slotForecastForDemand(state, slotId, model, demandUnits, assignment.scaleCU, oversightBps);
     const requestId = slotRequestId(id), request = ctx.resources.requests.find(row => row.id === requestId);
     const grant = ctx.resources.computeGrants.find(row => row.requestId === requestId);

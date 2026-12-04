@@ -6,10 +6,10 @@ const U = 1_000_000_000;
  * Research unlocks a choice in future paid designs; it never changes an existing model. */
 export const STUDIO_RESEARCH_IDS = ['T1', 'T6', 'T9', 'T10', 'T2', 'T3', 'T4', 'T15', 'T7', 'T8', 'T14', 'G1', 'G2', 'T11', 'T5', 'T12', 'T13', 'T16', 'T17'] as const;
 /** Research that also needs a measured result on one of the company's own models (never cash alone). */
-export const STUDIO_RESEARCH_EVIDENCE: Readonly<Record<string, { suiteId: string; domain: 'longContext' | 'reasoning'; minimumBps: number; message: string }>> = {
+export const STUDIO_RESEARCH_EVIDENCE: Readonly<Record<string, { suiteId: string; domain: 'longContext' | 'reasoning'; minimumBps: number; message: string; paid?: true }>> = {
   T2: { suiteId: 'advanced-capabilities-1', domain: 'longContext', minimumBps: 4000,
     message: 'Test one of your models with a paid Advanced capabilities report showing long context 40 or more before researching State-space backbones.' },
-  T5: { suiteId: 'advanced-capabilities-1', domain: 'reasoning', minimumBps: 6000,
+  T5: { suiteId: 'advanced-capabilities-1', domain: 'reasoning', minimumBps: 6000, paid: true,
     message: 'Test one of your models with a paid Advanced capabilities report showing reasoning 60 or more before researching Neuro-symbolic backbones.' },
 };
 export const STUDIO_RESEARCH: ResearchDefinition[] = [

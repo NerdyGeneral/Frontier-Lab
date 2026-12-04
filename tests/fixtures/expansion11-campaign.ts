@@ -44,7 +44,7 @@ export class ExpansionCampaign extends NaturalBusinessCampaign {
 }
 
 /** One garage opening and paid training path used by both engines. Extra actions run from the hooks. */
-export function playExpansionCampaign(observations: CampaignObservations = {}): ExpansionCampaign {
+export function startExpansionCampaign(observations: CampaignObservations = {}): ExpansionCampaign {
   const lab = new ExpansionCampaign(observations);
   lab.queue({ kind: 'prepare_data', packetId: CONTENT.starterData.id });
   lab.queue({ kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 });
@@ -107,6 +107,11 @@ export function playExpansionCampaign(observations: CampaignObservations = {}): 
   lab.discover('R4');
   lab.discover('R4C');
   assert.ok(lab.week < EXPANSION_CAMPAIGN_WEEKS, `The playbook should finish its investments by Week ${EXPANSION_CAMPAIGN_WEEKS}, finished ${lab.week}.`);
+  return lab;
+}
+
+export function playExpansionCampaign(observations: CampaignObservations = {}): ExpansionCampaign {
+  const lab = startExpansionCampaign(observations);
   lab.step(EXPANSION_CAMPAIGN_WEEKS - lab.week);
   return lab;
 }

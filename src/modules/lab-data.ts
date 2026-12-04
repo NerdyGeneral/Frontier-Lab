@@ -6,7 +6,8 @@ import { canonicalStateHash } from '../core/canonical';
 import { toUnits } from '../core/math';
 import { hasResearch } from './research';
 import { packetOwnedBy, packetSources } from './lab-planner';
-import { createDeduplicationReceipt, dataProcessingProfile, deduplicationRollout } from './data-quality';
+import { createDeduplicationReceipt, dataCatalogResearch, dataProcessingProfile, deduplicationRollout, eraPreparationStaff, eraPurchaseQualityBps } from './data-quality';
+import { researchKnownAt } from './era-technology-effects';
 import { policyDataProvenance } from './policy-training';
 import { applyOperationalLogPackage, quoteOperationalLogPackage, validateOperationalLogPackage } from './operational-logs';
 export const DATA_COMMANDS = ['buy_data', 'prepare_data', 'curate_data', 'deduplicate_data', 'package_operational_logs'] as const;
@@ -22,6 +23,8 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
   if (p.kind === 'buy_data') {
     const catalog = DATA_CATALOG.find(item => item.id === p.catalogId);
     if (!catalog) return { code: 'NOT_READY', message: 'Choose an available specialist pack or general training dataset.' };
+    const research = dataCatalogResearch(catalog.id);
+    if (research && !researchKnownAt(state, command.companyId, research.id)) return { code: 'NOT_READY', message: `Complete ${research.name} before buying this dataset.` };
     if (Object.values(state.slices.data.packets).some(packet => packetOwnedBy(packet, command.companyId, state.playerCompanyId) && packet.catalogId === catalog.id)) return { code: 'NO_IMPROVEMENT', message: 'You already own this data. You can reuse it; buying it again would not add new examples.' };
     if (queued(other => other.payload.kind === 'buy_data' && other.payload.catalogId === p.catalogId)) return { code: 'ALREADY_ACTIVE', message: 'This data edition is already queued for purchase.' };
     return;
@@ -62,7 +65,9 @@ export function quoteDataCommand(state: Readonly<GameState>, command: GameComman
   if (p.kind === 'package_operational_logs') return quoteOperationalLogPackage(state, command);
   if (p.kind === 'buy_data') {
     const item = DATA_CATALOG.find(catalog => catalog.id === p.catalogId)!;
-    return { upfrontCostCents: item.feeCents, weeklyCostDeltaCents: 0, summary: `Buy ${item.rawUnits} raw data units at quality ${item.qualityBps / 100}. Preparation then takes ${formatWorkPoints(item.preparationStaff)} Data points. You pay the purchase fee once.` };
+    const quality = eraPurchaseQualityBps(state, command.companyId, item, command.issuedForWeek);
+    const preparation = eraPreparationStaff(state, command.companyId, item.preparationStaff, command.issuedForWeek);
+    return { upfrontCostCents: item.feeCents, weeklyCostDeltaCents: 0, summary: `Buy ${item.rawUnits} raw data units at quality ${quality / 100}. Preparation then takes ${formatWorkPoints(preparation)} Data points. You pay the purchase fee once.` };
   }
   if (p.kind === 'curate_data') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: 'Spend 60 Data points to create a new version with 10 more quality points, up to 95. It uses the same sources, skill coverage, and licenses.' };
   if (p.kind === 'deduplicate_data') {
@@ -71,7 +76,8 @@ export function quoteDataCommand(state: Readonly<GameState>, command: GameComman
   }
   if (p.kind !== 'prepare_data') throw new Error('Expected a data action.');
   const terms = preparationTerms(state.slices.data.packets[p.packetId], content);
-  return { upfrontCostCents: terms.feeCents, weeklyCostDeltaCents: 0, summary: `Prepare this dataset with ${formatWorkPoints(terms.staff)} Data points. Pay the fee once, then reuse the prepared data for training.` };
+  const staff = eraPreparationStaff(state, command.companyId, terms.staff, command.issuedForWeek);
+  return { upfrontCostCents: terms.feeCents, weeklyCostDeltaCents: 0, summary: `Prepare this dataset with ${formatWorkPoints(staff)} Data points. Pay the fee once, then reuse the prepared data for training.` };
 }
 export function applyDataCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): DomainResult {
   const p = command.payload;
@@ -80,7 +86,7 @@ export function applyDataCommand(state: Readonly<GameState>, command: GameComman
   if (p.kind === 'buy_data') {
     const item = DATA_CATALOG.find(catalog => catalog.id === p.catalogId)!;
     const packet: DataPacket = { id: `data-${command.companyId}-${item.id}`, name: item.name, companyId: command.companyId, catalogId: item.id,
-      sourceIds: [item.id], purchaseFactId: 'data-purchase-' + command.id, purchasedWeek: state.week, revision: 0, rawUnits: item.rawUnits, readyUnits: 0, qualityBps: item.qualityBps,
+      sourceIds: [item.id], purchaseFactId: 'data-purchase-' + command.id, purchasedWeek: state.week, revision: 0, rawUnits: item.rawUnits, readyUnits: 0, qualityBps: eraPurchaseQualityBps(state, command.companyId, item),
       coverageBps: structuredClone(item.coverageBps), ...(item.advancedCoverageBps ? { advancedCoverageBps: structuredClone(item.advancedCoverageBps) } : {}), rights: structuredClone(item.rights), behaviorUnits: item.behaviorUnits, broadUnits: item.broadUnits, prepared: false,
       ...(policyDataProvenance(item.id) ? { policy: policyDataProvenance(item.id)! } : {}) };
     data.packets[packet.id] = packet;
@@ -98,9 +104,10 @@ export function applyDataCommand(state: Readonly<GameState>, command: GameComman
     ...(isDeduplication ? { deduplication: createDeduplicationReceipt(source, deduplicationRollout(state, command.companyId)!.id) } : {}) } : source;
   if (derived) data.packets[packet.id] = packet;
   const terms = isCuration ? { feeCents: 0, staff: 3 * U } : isDeduplication ? { feeCents: 0, staff: dataProcessingProfile(source).requiredStaff } : preparationTerms(packet, content);
+  const requiredStaff = derived ? terms.staff : eraPreparationStaff(state, command.companyId, terms.staff);
   const job: PreparationJob = { id: 'preparation-' + command.id, companyId: command.companyId, packetId: packet.id,
     kind: isCuration ? 'curate' : isDeduplication ? 'deduplicate' : 'prepare', ...(derived ? { sourcePacketId: source.id } : {}), startedWeek: state.week,
-    requiredStaff: terms.staff, completedStaff: 0, status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for data staff.' };
+    requiredStaff, completedStaff: 0, status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for data staff.' };
   data.preparationJobs[job.id] = job;
   return { updates: { data }, facts: terms.feeCents ? [{ id: job.id + ':fee', companyId: command.companyId, week: state.week, sourceId: job.id,
     category: 'operating', amountCents: terms.feeCents, label: 'Data preparation', kind: 'expense' }] : [],

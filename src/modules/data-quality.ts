@@ -1,8 +1,43 @@
 import type { DataPacket, GameState } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
+import type { DataCatalogItem } from '../contracts/wave2-lab';
 import type { DataDeduplicationReceipt, TrainingDeduplicationReceipt } from '../contracts/wave6-data';
+import type { TechnologyDefinition } from '../contracts/research-eras';
+import { ERA_DATA_QUALITY_RULES } from '../content/era-data';
+import { ERA_TECHNOLOGIES } from '../content/research-eras';
 import { DATA_DEDUPLICATION, DATA_REPEAT_PROFILES } from '../content/wave6-data';
 import { checkedAdd, mulDiv } from '../core/math';
+import { technologyEffects } from './era-technology-effects';
+
+const dataResearchByCatalogId = new Map<string, TechnologyDefinition>();
+for (const technology of ERA_TECHNOLOGIES) {
+  if (!technology.implemented) continue;
+  for (const effect of technology.effects) {
+    if (effect.kind === 'data') for (const catalogId of effect.catalogIds ?? []) dataResearchByCatalogId.set(catalogId, technology);
+  }
+}
+
+export function dataCatalogResearch(itemId: string) {
+  return dataResearchByCatalogId.get(itemId);
+}
+
+export function eraPurchaseQualityBps(state: Readonly<GameState>, companyId: string, item: DataCatalogItem, atWeek = state.week): number {
+  let bonus = 0;
+  for (const { effect } of technologyEffects(state, companyId, atWeek)) {
+    if (effect.kind === 'data' && effect.purchaseQualityDeltaBps !== undefined
+      && (effect.purchaseQualityWhen !== 'multimodal-coverage-5000' || (item.advancedCoverageBps?.multimodal ?? 0) >= ERA_DATA_QUALITY_RULES.multimodalCoverageMinimumBps)) bonus += effect.purchaseQualityDeltaBps;
+  }
+  // An already better edition remains at its authored quality even if the bonus reaches its cap.
+  return Math.max(item.qualityBps, Math.min(ERA_DATA_QUALITY_RULES.maxBoostedQualityBps, item.qualityBps + bonus));
+}
+
+export function eraPreparationStaff(state: Readonly<GameState>, companyId: string, baseStaff: number, atWeek = state.week): number {
+  let factor = 10000;
+  for (const { effect } of technologyEffects(state, companyId, atWeek)) {
+    if (effect.kind === 'data' && effect.preparationStaffBps !== undefined) factor = mulDiv(factor, effect.preparationStaffBps, 10000);
+  }
+  return mulDiv(baseStaff, factor, 10000, 'ceil');
+}
 
 export function dataProcessingProfile(packet: DataPacket) {
   const profile = packet.catalogId ? DATA_REPEAT_PROFILES[packet.catalogId] : undefined;

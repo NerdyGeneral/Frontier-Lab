@@ -9,7 +9,8 @@ import { CONTENT } from '../content/catalog';
 import { DATA_CATALOG } from '../content/wave2-lab';
 import { ADVANCED_DOMAINS, ADVANCED_SKILL_LABELS } from '../content/advanced-skills';
 import { formatMoney, formatUnits } from '../core/math';
-import { getDataQualityView } from '../modules/data-quality';
+import { dataCatalogResearch, eraPreparationStaff, eraPurchaseQualityBps, getDataQualityView } from '../modules/data-quality';
+import { researchKnownAt } from '../modules/era-technology-effects';
 import { packetSources } from '../modules/lab-planner';
 import { getAvailableRoleCapacity } from '../modules/workforce';
 import { formatWorkPoints } from '../modules/workforce-points';
@@ -180,11 +181,16 @@ export function SelectedCatalogItem({ game, item, onOwned, canAct, onQueue }: Pi
   item: DataCatalogItem; onOwned: (id: string) => void;
 }) {
   const owned = ownPackets(game).find(packet => packet.catalogId === item.id);
+  const actions = useStudioTaskActions(), requirement = dataCatalogResearch(item.id);
+  const locked = requirement && !researchKnownAt(game, game.playerCompanyId, requirement.id);
+  const quote = { ...item, qualityBps: eraPurchaseQualityBps(game, game.playerCompanyId, item),
+    preparationStaff: eraPreparationStaff(game, game.playerCompanyId, item.preparationStaff) };
   return <section className="data-selected-item" data-selected-catalog={item.id} aria-label="Selected dataset and cost">
-    <header className="data-selection-heading"><h3>{item.name}</h3><span className="data-item-status">{owned ? 'In My datasets' : 'Catalog source'}</span></header>
-    <div className="data-selected-layout"><div className="data-item-inspection"><CatalogOverview item={item} />
+    <header className="data-selection-heading"><h3>{item.name}</h3><span className="data-item-status">{owned ? 'In My datasets' : locked ? 'Research needed' : 'Catalog source'}</span></header>
+    <div className="data-selected-layout"><div className="data-item-inspection"><CatalogOverview item={quote} />
     </div><aside className="data-action-rail" aria-label="Acquisition action and requirements"><h4>Acquire this source</h4>
       <ActionControl game={game} payload={{ kind: 'buy_data', catalogId: item.id }} label="Acquire dataset" canAct={canAct} onQueue={onQueue} />
+      {locked && <ResourceLink actions={actions} research={requirement.id} />}
       {owned && <button type="button" className="data-text-action" onClick={() => onOwned(owned.id)}>View owned dataset</button>}
       <section className="data-acquisition-permissions" aria-label="Source permissions"><h4>Permissions</h4><DataRights rights={item.rights} /><p>Acquire, prepare, then train. Purchase and preparation are separate actions; revisions keep these permissions.</p></section>
     </aside></div>

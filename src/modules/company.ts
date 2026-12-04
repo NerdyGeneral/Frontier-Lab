@@ -1,4 +1,5 @@
 import { RESOURCE_SCALE } from '../contracts/types';
+import { patentLicenceFactNamespaces } from '../contracts/patents';
 import type { CompanySlice, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection, RoleAllocation, StaffGrant } from '../contracts/types';
 import { CAMPAIGN_ORIGINS, originStaffId } from '../content/campaign-origins';
 import { checkedAdd, formatMoney } from '../core/math';
@@ -42,6 +43,11 @@ function periodicNamespaces(state: Readonly<GameState>): Set<string> {
   if (origin) for (const role of CAMPAIGN_ORIGINS[origin].crew) namespaces.add(`${originStaffId(origin, role)}:payroll`);
   for (const member of Object.values(state.slices.company.staff)) namespaces.add(`${member.id}:payroll`);
   for (const product of Object.values(state.slices.products.offers)) namespaces.add(`invoice:${product.id}`);
+  for (const licence of Object.values(state.slices.research.patentLicences ?? {})) {
+    const { payment, receipt } = patentLicenceFactNamespaces(licence.commandId);
+    namespaces.add(payment);
+    namespaces.add(receipt);
+  }
   return namespaces;
 }
 

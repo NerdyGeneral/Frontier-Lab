@@ -13,13 +13,14 @@ export const LICENSE_WEEKS = RIVAL_DEAL_RULES.licenseWeeks;
 export const rackSalePrice = (rack: HardwareRack) => mulDiv(rack.purchaseCents, 7, 10);
 export const licenseRoyalty = (feeCents: number) => Math.max(10_000, Math.floor(feeCents / 4));
 
-function buyerBudget(state: Readonly<GameState>, buyerId: string, content: GameContent, facts: readonly LedgerFact[] = []) {
+export function buyerBudget(state: Readonly<GameState>, buyerId: string, content: GameContent, facts: readonly LedgerFact[] = [], upcomingExpenseCents = 0) {
   const buyer = Object.hasOwn(state.slices.company.companies, buyerId) && state.slices.company.companies[buyerId];
   const rival = Object.hasOwn(state.slices.markets.rivals, buyerId) && state.slices.markets.rivals[buyerId];
-  if (!buyer || !rival || rival.withdrawn || buyer.arrearsCents) return 0;
+  if (!buyer || buyer.arrearsCents || (buyerId === state.playerCompanyId
+    ? operationsSuspended(state, buyerId) : !rival || rival.withdrawn)) return 0;
   const operatingReserve = getWeeklyBaseCost(state as GameState, content, buyerId) * 4;
   const pendingExpense = facts.filter(fact => fact.companyId === buyerId && fact.kind === 'expense' && !state.slices.company.postedFacts[fact.id])
-    .reduce((sum, fact) => sum + fact.amountCents, 0);
+    .reduce((sum, fact) => sum + fact.amountCents, upcomingExpenseCents);
   const commitments = state.queuedCommands.filter(command => command.companyId === buyerId)
     .reduce((sum, command) => sum + (command.reservedCents ?? 0), 0);
   return Math.max(0, buyer.cashCents - Math.max(operatingReserve, pendingExpense) - commitments);
@@ -78,7 +79,7 @@ export function rivalRackFactIds(deal: RivalRackSale) {
   return { payment: 'rival-rack-purchase:' + deal.commandId, receipt: 'rival-rack-sale:' + deal.commandId };
 }
 
-function paymentPair(sourceId: string, buyerId: string, sellerId: string, amountCents: number, week: number,
+export function paymentPair(sourceId: string, buyerId: string, sellerId: string, amountCents: number, week: number,
   ids: { payment: string; receipt: string }, expenseCategory: 'capital' | 'operating', label: string): LedgerFact[] {
   return [
     { id: ids.payment, sourceId, companyId: buyerId, week, amountCents, kind: 'expense', category: expenseCategory, label },

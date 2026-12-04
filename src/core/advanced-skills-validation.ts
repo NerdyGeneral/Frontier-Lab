@@ -1,6 +1,7 @@
 import type { AdvancedScores } from '../contracts/advanced-skills';
 import type { GameState, ModelVersion } from '../contracts/types';
 import { ADVANCED_DATA_CATALOG, ADVANCED_DOMAINS, ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
+import { ERA_DATA_CATALOG } from '../content/era-data';
 import { advancedScores, emptyAdvancedScores } from '../modules/advanced-skills';
 import { studioOverTrainingJump } from '../modules/studio-experimental-design';
 import { packetSources } from '../modules/lab-planner';
@@ -13,7 +14,7 @@ const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 /** Most cases a saved advanced report may hold, whatever the suite asks for today. */
 const MAX_REPORT_CASES = 1000;
-const ADVANCED_CATALOG_IDS: ReadonlySet<string> = new Set(ADVANCED_DATA_CATALOG.filter(item => item.advancedCoverageBps).map(item => item.id));
+const ADVANCED_CATALOG_IDS: ReadonlySet<string> = new Set([...ADVANCED_DATA_CATALOG, ...ERA_DATA_CATALOG].filter(item => item.advancedCoverageBps).map(item => item.id));
 function scores(value: unknown, label: string, bounded = true): asserts value is AdvancedScores {
   check(record(value) && Object.keys(value).sort().join() === [...ADVANCED_DOMAINS].sort().join(), `${label} needs exactly reasoning, long context and multimodal scores.`);
   for (const domain of ADVANCED_DOMAINS) {

@@ -45,6 +45,7 @@ export interface AutomationSetting {
 
 export type SlotEffect =
   | { kind: 'research-staff'; projectId: string; staffWeeks: number }
+  | { kind: 'trial-staff'; trialId: string; staffWeeks: number }
   | { kind: 'data-staff'; jobId: string; staffWeeks: number }
   | { kind: 'support-coverage'; productId: string; coveredAccounts: number; accounts: number; reliefBps: number }
   | { kind: 'monitor-coverage'; productId: string; coverageBps: number; reductionBps: number };

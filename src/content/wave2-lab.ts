@@ -1,18 +1,16 @@
 import { ADVANCED_DATA_CATALOG, ADVANCED_EVALUATION_SUITE } from './advanced-skills';
-import { DESIGN_RECIPES, DESIGN_RESEARCH_IDS } from './model-designs';
-import { CUSTOMIZATION_RESEARCH_IDS } from './model-customization-research';
-import { AI_SYSTEM_RESEARCH_IDS } from './ai-systems';
-import { STUDIO_RESEARCH_IDS } from './training-studio-research';
+import { ERA_DATA_CATALOG } from './era-data';
+import { DESIGN_RECIPES } from './model-designs';
 import type { DataCatalogItem, EvaluationSuiteId, TrainingProfile, TrainingRecipe } from '../contracts/wave2-lab';
 import { MODEL_CHALLENGES } from './model-challenges';
 import type { ModelVersion } from '../contracts/types';
-import { WAVE4_APPLIED_RESEARCH_IDS } from './wave4-research';
 import { POLICY_DATA_RULES, POLICY_HOLDOUT_RULES, POLICY_TRAINING_METHODS } from './wave11-policy';
 import { SYNTHETIC_RULES } from './wave26-synthetic';
 import { WORKLOAD_EVALUATION_SUITE } from './workload-evaluation';
 import { INDEPENDENT_HOLDOUT_RULES } from './wave7-holdouts';
 import { CHARACTER_AUDIT_SUITE } from './training-studio-character';
 import { PROBE_SUITE } from './training-studio-quirks';
+import { FRONTIER_EVALUATION_SUITE } from './frontier-evaluation';
 import { CONTENT } from './catalog';
 
 const U = 1_000_000_000;
@@ -36,6 +34,7 @@ export const DATA_CATALOG: readonly DataCatalogItem[] = [
     preparationStaff: POLICY_DATA_RULES.preparationStaff, rawUnits: POLICY_DATA_RULES.rawUnits, qualityBps: POLICY_DATA_RULES.qualityBps,
     coverageBps: { conversation: 0, documents: 0, coding: 0, tools: 0 }, behaviorUnits: 0, broadUnits: 0, rights },
   ...ADVANCED_DATA_CATALOG,
+  ...ERA_DATA_CATALOG,
 ];
 
 export const TRAINING_RECIPES: readonly TrainingRecipe[] = [
@@ -116,5 +115,6 @@ export const EVALUATION_SUITES: readonly { id: EvaluationSuiteId; name: string; 
   ...MODEL_CHALLENGES,
   CHARACTER_AUDIT_SUITE,
   PROBE_SUITE,
+  FRONTIER_EVALUATION_SUITE,
 ];
-export const IMPLEMENTED_RESEARCH_IDS = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R9', 'R10', 'R11', 'R12', 'R1A', 'R1B', 'R8B', 'R5A', 'R2A', 'R6A', 'R12A', 'R4B', 'R4C', 'R9A', 'R10A', 'R11A', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', ...WAVE4_APPLIED_RESEARCH_IDS, ...DESIGN_RESEARCH_IDS, ...CUSTOMIZATION_RESEARCH_IDS, ...AI_SYSTEM_RESEARCH_IDS, ...STUDIO_RESEARCH_IDS] as const;
+export const IMPLEMENTED_RESEARCH_IDS = CONTENT.research.filter(definition => definition.implemented).map(definition => definition.id);

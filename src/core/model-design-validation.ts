@@ -3,14 +3,15 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { TrainingPlan } from '../contracts/wave2-lab';
 import { customDesignIdentity, isCustomTrainingRecipe } from '../modules/model-design-training';
-import { modelDesignShapeRejection } from '../modules/model-design';
+import { familyMaxMillions, modelDesignShapeRejection } from '../modules/model-design';
+import { createEraDesignReceipt } from '../modules/era-design';
 import { assertStudioTeacher } from './studio-teacher-validation';
 import { studioModelExperimentForOutput } from '../modules/studio-model-lineage';
 import { ordinaryCharterDesignAt, studioFoundationBehavior, studioTrainedDesignAt } from '../modules/studio-charter-training';
 import { withBackboneConfidentErrors } from '../modules/studio-architecture';
 import { inheritStudioCharter } from '../modules/studio-character';
 import { studioFoundationAnchor } from '../modules/studio-experimental-design';
-import { topWeightedSkill } from '../modules/studio-curriculum';
+import { studioCheckpoints, topWeightedSkill } from '../modules/studio-curriculum';
 import { BASE_BEHAVIOR, DOMAINS } from '../modules/lab-planner';
 import { hasResearch } from '../modules/research';
 import { canonicalEqual } from './canonical';
@@ -70,8 +71,11 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
   // The identity is recomputed only from the saved receipt: the design, the research level and
   // focus frozen at admission, the rights marker and the stored corpus fingerprints.
   const receipt = plan!.modelDesign!;
+  const era = createEraDesignReceipt(state, run.companyId, spec!, run.startedWeek, base.modelDesign?.era);
+  check(same(receipt.era ?? null, era ?? null) && (!foundation || spec!.parameterMillions <= familyMaxMillions(state, run.companyId, spec!.family, run.startedWeek)),
+    'Custom design changed its admitted era technologies or exceeded the earned family limit.');
   check(plan!.advanced && plan!.identity === customDesignIdentity(state, run.companyId, base, spec!, plan!.foundationRights === 'independent', receipt.researchLevel,
-    receipt.researchFocus, plan!.corpus.fingerprint, plan!.advanced.corpus.fingerprint), 'Custom model targets, architecture, evidence or research changed after admission.');
+    receipt.researchFocus, plan!.corpus.fingerprint, plan!.advanced.corpus.fingerprint, receipt.era), 'Custom model targets, architecture, evidence or research changed after admission.');
   checkedInteger(receipt.researchLevel); checkedInteger(receipt.frontierRating); checkedInteger(receipt.servingWorkBps); checkedInteger(receipt.requiredEvidence);
   check(receipt.researchLevel >= 0 && receipt.servingWorkBps > 0 && receipt.requiredEvidence > 0, 'Custom design receipt is outside its bounds.');
   check(!identities.has(plan!.identity), 'An identical custom design was repeated to reroll its outcome.'); identities.add(plan!.identity);
@@ -192,6 +196,12 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
   // and 100%, carry a bounded overhead.
   check(plan.checkpoints.every((point, index) => point.overheadWork <= U && (point.overheadWork === 0 || (staged && index > 0 && point.atBps < 10000)
     || (every10 && point.atBps !== 5000 && point.atBps !== 10000))), 'Custom training checkpoint overhead is outside its schedule.');
+  const era = plan.modelDesign!.era;
+  if (era) {
+    const baseCheckpoints = studioCheckpoints(spec.run.checkpoints, spec.curriculum.stages);
+    check(plan.checkpoints.every((point, index) => point.overheadWork === mulDiv(baseCheckpoints[index].overheadWork, era.checkpointOverheadBps, 10000)),
+      'Custom training changed the saved era checkpoint cost.');
+  }
   // The backbone record names the window the design saved, when it names one.
   const architecture = plan.modelDesign!.studio.architecture;
   check(architecture.contextK === null || architecture.contextK === spec.architecture.contextK, 'Custom training context window differs from its saved design.');

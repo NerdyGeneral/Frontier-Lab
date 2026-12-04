@@ -37,21 +37,25 @@ function multipleCandidates(): GameState {
 }
 
 test('W30-T01: named task registry maps each task to one retained owner and rejects unknown anchors', () => {
-  assert.equal(Object.keys(STUDIO_TASKS).length, 33);
-  assert.equal(new Set(Object.values(STUDIO_TASKS).map(task => task.owner)).size, 26);
+  assert.equal(Object.keys(STUDIO_TASKS).length, 36);
+  assert.equal(new Set(Object.values(STUDIO_TASKS).map(task => task.owner)).size, 28);
   assert.equal(getStudioTaskForPanel('customer-briefs'), 'customer-brief');
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'product').map(([id]) => id), ['launch-basic-chat', 'manage-basic-chat']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'research').map(([id]) => id), ['research-method']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'research-programs').map(([id]) => id), ['research-program', 'architecture-research']);
   assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'business').map(([id]) => id), ['company-decision', 'raise-capital']);
+  assert.deepEqual(Object.entries(STUDIO_TASKS).filter(([, task]) => task.owner === 'patents-licensing').map(([id]) => id), ['file-patent', 'license-patent']);
+  const defaults: Partial<Record<(typeof STUDIO_TASKS)[keyof typeof STUDIO_TASKS]['owner'], keyof typeof STUDIO_TASKS>> = {
+    product: 'launch-basic-chat', people: 'staffing', compute: 'compute-decision', research: 'research-method',
+    'research-programs': 'research-program', business: 'company-decision', 'patents-licensing': 'file-patent',
+  };
   assert.deepEqual(STUDIO_TASKS['architecture-research'], { owner: 'research-programs', title: 'Architecture research', pauseOnEntry: true });
   assert.deepEqual(STUDIO_TASKS['development-plan'], { owner: 'development-plans', title: 'Develop a model · delegated', pauseOnEntry: true });
   assert.deepEqual(STUDIO_TASKS['model-challenge'], { owner: 'model-challenges', title: 'Run a research challenge', pauseOnEntry: true });
   for (const [id, task] of Object.entries(STUDIO_TASKS)) {
     assert.ok(task.title.trim());
     assert.equal(task.pauseOnEntry, true);
-    const defaultTask = task.owner === 'product' ? 'launch-basic-chat' : task.owner === 'people' ? 'staffing' : task.owner === 'compute' ? 'compute-decision' : task.owner === 'research' ? 'research-method' : task.owner === 'research-programs' ? 'research-program' : task.owner === 'business' ? 'company-decision' : id;
-    assert.equal(getStudioTaskForPanel(task.owner), defaultTask);
+    assert.equal(getStudioTaskForPanel(task.owner), defaults[task.owner] ?? id);
     assert.equal(isStudioTaskId(id), true);
   }
   for (const panel of Object.keys(STUDIO_PANEL_TITLES)) assert.equal(isStudioPanelId(panel), true);
@@ -62,7 +66,8 @@ test('W30-T01: named task registry maps each task to one retained owner and reje
   }
   assert.equal(getStudioTaskForPanel('product'), 'launch-basic-chat', '30B registers the ordinary first Basic Chat launch form');
   const game = createInitialState(CONTENT);
-  for (const [task, panel] of [['fill-slot', 'fleet'], ['respond-incident', 'public-trust'], ['raise-capital', 'business']] as const) {
+  for (const [task, panel] of [['fill-slot', 'fleet'], ['respond-incident', 'public-trust'], ['raise-capital', 'business'],
+    ['technology-trial', 'sandboxes-trials'], ['file-patent', 'patents-licensing'], ['license-patent', 'patents-licensing']] as const) {
     assert.deepEqual(resolveStudioIntent(game, { kind: 'task', task }), { ok: true, panel, task });
   }
   assert.deepEqual(resolveStudioIntent(game, { kind: 'task', task: 'architecture-research' }), {

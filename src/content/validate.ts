@@ -1,6 +1,7 @@
 import { DESIGN_RESEARCH_IDS } from './model-designs';
 import { CUSTOMIZATION_RESEARCH_IDS } from './model-customization-research';
 import { AI_SYSTEM_RESEARCH_IDS } from './ai-systems';
+import { validateResearchEraContent } from './research-era-validation';
 import { STUDIO_RESEARCH_IDS } from './training-studio-research';
 import { INCIDENT_TYPE_IDS, INCIDENT_TYPES } from './incidents';
 import { AUTOMATIONS, AUTOMATION_IDS, DIMENSION_RULES, OUTPUT_CURVE, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_IDS } from './slots';
@@ -394,6 +395,7 @@ export function validateContent(content: GameContent): string[] {
     visited.add(researchId);
   };
   for (const researchId of researchIds) visit(researchId, []);
+  errors.push(...validateResearchEraContent(researchMap, prerequisites));
 
   // Hiring on research ENTRY breaks the intentional R16/hardware dependency:
   // entering an eligible program exposes its role before that program finishes.

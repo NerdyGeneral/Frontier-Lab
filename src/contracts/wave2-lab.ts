@@ -15,7 +15,7 @@ export type CapabilityDomain = keyof ModelVersion['capabilityBps'];
 export type CapabilityScores = ModelVersion['capabilityBps'];
 export type TrainingWorkspace = 'recompute' | 'large-batch';
 export type TrainingProfile = 'stable' | 'balanced' | 'ambitious';
-export type EvaluationSuiteId = import('./model-challenges').ModelChallengeSuiteId | import('./studio-character-test').StudioCharacterSuiteId | 'workload-slices-1' | 'advanced-capabilities-1' | 'basic-conversation-1' | 'expanded-capabilities-1' | 'behavior-cases-1' | 'independent-holdouts-1' | 'policy-boundaries-1';
+export type EvaluationSuiteId = import('./model-challenges').ModelChallengeSuiteId | import('./studio-character-test').StudioCharacterSuiteId | 'workload-slices-1' | 'advanced-capabilities-1' | 'basic-conversation-1' | 'expanded-capabilities-1' | 'behavior-cases-1' | 'independent-holdouts-1' | 'policy-boundaries-1' | 'frontier-capability-1';
 export interface ModelBehavior { confidentErrorBps: number; falseRefusalBps: number }
 export interface DataProvenanceFields {
   operationalLog?: import('./operational-logs').OperationalLogProvenance;
@@ -114,10 +114,18 @@ export interface ResearchProject {
   completedWeek?: number; availableWeek?: number; assistanceStaff?: number;
   /** Entry fee charged when the project started (the `:fee` ledger fact). */
   feeCents: number;
+  eraGate?: import('./research-eras').EraGateProof;
+  technologyTrialId?: string;
+  staffFactorBps?: number;
+  staffBeforeFactor?: number;
+  assistantUpgrade?: { reportId: string; week: number; capBps: number; minScienceBps: number; minControlBps: number };
 }
 export interface ResearchSlice extends Wave4ResearchFields {
   experiments: Record<string, import('./studio-experiments').StudioExperiment>;
   trials: Record<string, import('./studio-experiments').StudioTrial>;
+  technologyTrials: Record<string, import('./technology-trials').TechnologyTrial>;
+  patents: Record<string, import('./patents').Patent>;
+  patentLicences: Record<string, import('./patents').PatentLicence>;
   rivalLicenses?: Record<string, import('./rival-deals').RivalResearchLicense>;
   modelResearch?: Record<string, import('./model-research').ModelResearchProject>;
   completed: string[]; active: string[];
@@ -126,6 +134,12 @@ export interface ResearchSlice extends Wave4ResearchFields {
 }
 export interface ResearchViewItem {
   id: string; name: string; description: string; parentId?: string;
+  era: import('./research-eras').EraId;
+  lane: import('./research-eras').ResearchLaneId;
+  track: import('./research-eras').TechnologyTrackId | null;
+  arrives: import('./research-eras').ReleaseId;
+  evidence?: import('./research-eras').TechnologyEvidenceGate;
+  trial?: import('./research-eras').TechnologyTrialSpec;
   implemented: boolean; status: 'planned' | 'locked' | 'available' | 'running' | 'paused' | 'pending' | 'complete';
   prerequisiteNames: string[]; missingPrerequisites: string[];
   feeCents: number; requiredWork: number; requiredStaff: number; role: StaffRole;

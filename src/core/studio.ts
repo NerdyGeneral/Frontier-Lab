@@ -15,7 +15,7 @@ import type { StudioIntent } from './studio-tasks';
 
 export type StudioStatus = 'idle' | 'working' | 'waiting' | 'blocked' | 'complete';
 export type StudioStationId = 'data' | 'lab' | 'models' | 'people' | 'compute' | 'product';
-export type StudioPanelId = 'data' | 'lab-projects' | 'models' | 'people' | 'compute' | 'product' | 'developer-api' | 'research' | 'research-programs' | 'infrastructure' | 'chips' | 'campaign' | 'synthetic-data' | 'release-desk' | 'campus' | 'applied-research' | 'capacity-forecast' | 'agents' | 'compute-costs';
+export type StudioPanelId = 'data' | 'lab-projects' | 'models' | 'people' | 'compute' | 'product' | 'developer-api' | 'research' | 'research-programs' | 'infrastructure' | 'chips' | 'campaign' | 'synthetic-data' | 'release-desk' | 'campus' | 'applied-research' | 'capacity-forecast' | 'agents' | 'compute-costs' | 'sandboxes-trials';
 export type StudioProjectKind = 'data' | 'synthetic data' | 'training' | 'evaluation' | 'deployment' | 'research' | 'facility' | 'site profile' | 'rack' | 'chip' | 'fabrication' | 'canary' | 'private appliance' | 'model application' | 'system rollout' | 'handover' | 'rollback';
 export interface StudioProject {
   id: string; title: string; kind: StudioProjectKind; status: StudioStatus;
@@ -94,7 +94,8 @@ function queuedStation(payload: CommandPayload): StudioStationId | null {
     case 'start_synthetic_generation': case 'start_synthetic_review': case 'set_synthetic_job_paused': return 'data';
     case 'start_training': return 'lab';
     case 'evaluate_model': case 'merge_models': case 'edit_model': case 'start_technology_trial':
-    case 'set_technology_trial_paused': case 'abandon_studio_experiment': return 'models';
+    case 'set_technology_trial_paused': case 'abandon_studio_experiment':
+    case 'file_patent': case 'license_patent_to_rival': case 'buy_patent_licence': return 'models';
     case 'hire_staff': case 'specialize_staff': case 'specialize_team': case 'dismiss_staff': case 'assign_founder': case 'set_staff_allocation': return 'people';
     case 'allocate_compute': case 'set_cloud_capacity': case 'set_batch_capacity':
     case 'start_facility_specialization': case 'set_facility_specialization_paused': case 'start_chip_successor':
@@ -197,6 +198,16 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
       detail: pending ? `Discovery available in Week ${project.availableWeek}`
         : `${units(project.completedWork)} / ${units(project.requiredWork)} CUw · ${formatWorkPoints(project.completedStaff)} / ${formatWorkPoints(project.requiredStaff)} ${WORK_POINT_LABELS[project.role]} points`,
       bottleneck: project.lastBottleneck, targetPanel: 'research', stationId: 'models', startedWeek: project.startedWeek });
+  }
+  for (const trial of mine(state.slices.research.technologyTrials)) {
+    const model = state.slices.models.versions[trial.modelId];
+    const technology = content.research.find(item => item.id === trial.researchId);
+    projects.push({ id: trial.id, title: `${technology?.name ?? trial.researchId} trial`, kind: 'research',
+      status: jobStatus(trial.status, trial.lastProgress || (trial.lastBottleneck ? 0 : trial.completedStaff), trial.lastBottleneck),
+      progressBps: Math.min(percent(trial.completedWork, trial.requiredWork), percent(trial.completedStaff, trial.requiredStaff)),
+      detail: `${model?.name ?? trial.modelId} · ${units(trial.completedWork)} / ${units(trial.requiredWork)} CUw · ${formatWorkPoints(trial.completedStaff)} / ${formatWorkPoints(trial.requiredStaff)} ${WORK_POINT_LABELS[trial.role]} points`,
+      bottleneck: trial.lastBottleneck, targetPanel: 'sandboxes-trials', targetIntent: { kind: 'technology-trial', trialId: trial.id },
+      stationId: 'models', startedWeek: trial.startedWeek });
   }
   for (const project of mine(state.slices.research.modelResearch ?? {})) {
     const pending = project.status === 'complete' && (project.availableWeek ?? 0) > state.week;

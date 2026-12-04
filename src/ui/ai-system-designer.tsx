@@ -4,7 +4,7 @@ import { useId } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import type { GameState } from '../contracts/types';
 import type { AISystemSpec, AISystemMetrics } from '../contracts/ai-systems';
-import { AI_SYSTEM_DEFAULTS, AI_SYSTEM_OPTIONS } from '../content/ai-systems';
+import { AI_SYSTEM_DEFAULTS, AI_SYSTEM_OPTIONS, AI_SYSTEM_PASS_OPTIONS, AI_SYSTEM_SLOT_OPTIONS } from '../content/ai-systems';
 import { CONTENT } from '../content/catalog';
 import { getAISystemResearchIds } from '../modules/ai-systems';
 import { hasResearch } from '../modules/research';
@@ -64,8 +64,8 @@ export function AISystemDesigner({ game, value, inherited, trainingBudgetCUw, on
       </select><small id={id + '-specialization-help'} hidden>Choose the skill your specialists concentrate on.</small></label>
     </fieldset>}
     {value?.kind === 'stateful' && <fieldset className="ai-system-controls" disabled={inherited}><legend className="visually-hidden">Persistent-state controls</legend>
-      <label htmlFor={id + '-slots'}>Memory slots<select id={id + '-slots'} aria-describedby={id + '-slots-help'} value={value.stateSlots} onChange={event => onChange({ ...value, stateSlots: Number(event.target.value) as 16 | 64 | 256 })}>
-        <option value={16}>16 slots</option><option value={64}>{optionLabel('64 slots', 'A6')}</option><option value={256}>{optionLabel('256 slots', 'A7')}</option>
+      <label htmlFor={id + '-slots'}>Memory slots<select id={id + '-slots'} aria-describedby={id + '-slots-help'} value={value.stateSlots} onChange={event => onChange({ ...value, stateSlots: Number(event.target.value) as typeof value.stateSlots })}>
+        {AI_SYSTEM_SLOT_OPTIONS.map(option => <option key={option.value} value={option.value}>{optionLabel(option.label, option.researchId)}</option>)}
       </select><small id={id + '-slots-help'} hidden>{value.stateSlots === 16 ? 'The 128-fact test can overwhelm 16 slots; a standard model may retain more.' : 'More slots can retain more of the 128-fact test, but need more account memory and evidence.'}</small></label>
       <label htmlFor={id + '-memory'}>Memory management<select id={id + '-memory'} aria-describedby={id + '-memory-help'} value={value.memory} onChange={event => onChange({ ...value, memory: event.target.value as typeof value.memory })}>
         <option value="fixed">Fixed state</option><option value="compressed">{optionLabel('Compressed state', 'A6')}</option><option value="selective">{optionLabel('Selective recall', 'A7')}</option>
@@ -75,8 +75,8 @@ export function AISystemDesigner({ game, value, inherited, trainingBudgetCUw, on
       </select><small id={id + '-repair-help'} hidden>Repair uses additional work to reconcile conflicting updates.</small></label>
     </fieldset>}
     {value?.kind === 'adaptive' && <fieldset className="ai-system-controls" disabled={inherited}><legend className="visually-hidden">Adaptive reasoning controls</legend>
-      <label htmlFor={id + '-passes'}>Maximum reasoning passes<select id={id + '-passes'} aria-describedby={id + '-passes-help'} value={value.maxPasses} onChange={event => onChange({ ...value, maxPasses: Number(event.target.value) as 2 | 4 | 8 })}>
-        <option value={2}>2 passes</option><option value={4}>{optionLabel('4 passes', 'A10')}</option><option value={8}>{optionLabel('8 passes', 'A10')}</option>
+      <label htmlFor={id + '-passes'}>Maximum reasoning passes<select id={id + '-passes'} aria-describedby={id + '-passes-help'} value={value.maxPasses} onChange={event => onChange({ ...value, maxPasses: Number(event.target.value) as typeof value.maxPasses })}>
+        {AI_SYSTEM_PASS_OPTIONS.map(option => <option key={option.value} value={option.value}>{optionLabel(option.value + ' passes', option.researchId)}</option>)}
       </select><small id={id + '-passes-help'} hidden>More attempts target verified completion. At a fixed training budget, learned scores can fall.</small></label>
       <label htmlFor={id + '-search'}>Candidate search<select id={id + '-search'} aria-describedby={id + '-search-help'} value={value.search} onChange={event => onChange({ ...value, search: event.target.value as typeof value.search })}>
         <option value="single">One reasoning path</option><option value="branching">{optionLabel('Branching candidates', 'A10')}</option>

@@ -10,6 +10,10 @@ Expansion 1.1 adds a Fleet workspace for evaluated models that assist with resea
 customer support, and monitoring. The Company workspace tracks public trust, incident responses,
 loans, equity, and dividends. The guided Company chapter opens after the first paid customer.
 
+Expansion 1.2 opens Industrial AI and General Intelligence in Discoveries. Earn Frontier reports
+on exact model versions, prove experimental technologies in paid trials, and file or license patents.
+The Industrial intelligence milestone also needs a single site with 64 owned CU behind fast fabric.
+
 ## Run it
 
 You need Node.js 22.13 or later.

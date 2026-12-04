@@ -37,7 +37,8 @@ function rootModel(state: Readonly<GameState>, model: ModelVersion): ModelVersio
  * customization left out, data mix reduced), the research level and focus frozen at admission,
  * and its corpus fingerprints. Admission and saved-run validation share it. */
 export function customDesignIdentity(state: Readonly<GameState>, companyId: string, base: ModelVersion, spec: ModelDesignSpec, independentFoundation: boolean,
-  researchLevel: number, researchFocus: ModelDesignReceipt['researchFocus'], corpusFingerprint: string, advancedCorpusFingerprint: string): string {
+  researchLevel: number, researchFocus: ModelDesignReceipt['researchFocus'], corpusFingerprint: string, advancedCorpusFingerprint: string,
+  era?: ModelDesignReceipt['era']): string {
   const { name: _name, architecture, curriculum, character, run, ...engineeringChoices } = structuredClone(spec);
   if (engineeringChoices.customization && isDefaultModelCustomization(engineeringChoices.customization)) delete engineeringChoices.customization;
   // Studio choices join the identity only where they differ from what the design meant before the
@@ -59,7 +60,8 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
   engineeringChoices.dataMix = Object.fromEntries(Object.entries(spec.dataMix).map(([key, value]) => [key, value / divisor])) as typeof spec.dataMix;
   return 'custom-design-' + canonicalStateHash({ companyId, lineage: spec.mode === 'foundation' ? spec.family : lineageId(state, base),
     ...(independentFoundation ? { foundationRights: 'independent' } : {}),
-    spec: engineeringChoices, ...(Object.keys(studio).length ? { studio } : {}), researchLevel, ...(researchFocus ? { researchFocus } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
+    spec: engineeringChoices, ...(Object.keys(studio).length ? { studio } : {}), researchLevel, ...(researchFocus ? { researchFocus } : {}),
+    ...(era ? { era } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
 }
 export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent, atWeek = state.week,
   foundationRights: TrainingPlan['foundationRights'] | null = 'independent', outlook: StudioPrototypeOutlook = 'actual'): PlannedTraining {
@@ -93,16 +95,19 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     ...(forecast.researchFocus ? { researchFocus: forecast.researchFocus } : {}),
     ...(customization ? { customization } : {}),
     ...(forecast.system ? { system: structuredClone(forecast.system) } : {}),
+    ...(forecast.era ? { era: structuredClone(forecast.era) } : {}),
     servingWorkBps: forecast.servingWorkBps, requiredEvidence: forecast.requiredEvidence,
     ceilings: forecast.ceilings, advancedCeilings: forecast.advancedCeilings, studio: structuredClone(forecast.studio) };
-  const checkpoints = studioCheckpoints(spec.run.checkpoints, spec.curriculum.stages);
+  const checkpoints = studioCheckpoints(spec.run.checkpoints, spec.curriculum.stages).map(point => ({
+    ...point, overheadWork: mulDiv(point.overheadWork, receipt.era?.checkpointOverheadBps ?? 10_000, 10_000),
+  }));
   const advanced = createAdvancedTrainingReceipt(state, base.id, corpus.packetIds, forecast.advancedTargets, forecast.advancedCeilings, forecast.requiredEvidence, foundation);
-  const identity = customDesignIdentity(state, companyId, base, spec, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
+  const identity = customDesignIdentity(state, companyId, base, spec, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint, receipt.era);
   // The risk profile's result is fixed by the plan's result: the identity with the checkpoint
   // schedule left at its default, so changing only when versions are saved cannot re-roll it.
   const profile = runProfile(spec.run.profile), varianceBps = profile.varianceBps + LEARNING_SCHEDULES[spec.curriculum.schedule].extraVarianceBps;
   const resultIdentity = spec.run.checkpoints === DEFAULT_STUDIO_RUN.checkpoints ? identity
-    : customDesignIdentity(state, companyId, base, { ...spec, run: { ...spec.run, checkpoints: DEFAULT_STUDIO_RUN.checkpoints } }, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint);
+    : customDesignIdentity(state, companyId, base, { ...spec, run: { ...spec.run, checkpoints: DEFAULT_STUDIO_RUN.checkpoints } }, independentFoundation, forecast.researchLevel, forecast.researchFocus, corpus.fingerprint, advanced.corpus.fingerprint, receipt.era);
   const savedAdjustments = Object.fromEntries(DOMAINS.map(domain => [domain, studioProfileDraw(state.seed, resultIdentity, domain, varianceBps)])) as CapabilityScores;
   const transfer = receipt.studio.transfer;
   const foundationAnchor: CapabilityScores = foundation ? studioFoundationAnchor(transfer, transfer ? state.slices.models.versions[transfer.sourceModelId] : undefined)

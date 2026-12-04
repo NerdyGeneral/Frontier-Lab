@@ -59,6 +59,7 @@ export type CommandPayload =
   | FinanceCommand
   | PackageOperationalLogsCommand
   | import('./studio-experiments').StudioExperimentCommand
+  | import('./patents').PatentCommand
   | import('./studio-model-experiments').StudioModelExperimentCommand
   | import('./rival-deals').RivalDealCommand
   | import('./company-progression').ResearchProgramCommand
@@ -179,7 +180,7 @@ export interface GameContent {
   firstTraining: { id: string; name: string; workCUw: number; relevantUnits: number; conversationTargetBps: number; reliabilityAnchorBps: number; reliabilityTargetBps: number };
   evaluation: { workCUw: number; researchStaffWeeks: number; cases: number };
   firstSale: FirstSaleContent;
-  staff: StaffDefinition[]; hardware: HardwareDefinition[]; research: ResearchDefinition[];
+  staff: StaffDefinition[]; hardware: HardwareDefinition[]; research: (ResearchDefinition | import('./research-eras').TechnologyDefinition)[];
   roadmap: { wave: number; title: string; description: string; status: 'complete' | 'current' | 'planned' }[];
 }
 export interface PreviewResult { accepted: boolean; reason?: Rejection; sourceRevision: number; summary: string; weeklyCostCents: number; upfrontCostCents: number; weeklyCostDeltaCents: number; cashAfterCommitmentsCents: number; availableCU: number; allocation?: Allocation

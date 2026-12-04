@@ -21,6 +21,7 @@ import { DISTILLATION_RULES, SPARSE_DESIGN } from '../content/wave4-research';
 import { hasCapabilityEvaluation, inheritedModelRights } from './model-runtime';
 import { getCompatibleComputePools } from './compute-pools';
 import { trainingDeduplicationReceipt } from './data-quality';
+import { eraCheckpointOverheadBps } from './era-design';
 import { getAdapterTrainingReceipt, validateAdapterTrainingOption } from './adapter-bank';
 import { plannerTarget } from './agent-planning';
 import type { PlannerTrait } from '../contracts/wave7-agents';
@@ -217,6 +218,10 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
   const checkpoints = options.automatedCheckpoints && hasResearch(state, companyId, 'R3')
     ? Array.from({ length: 10 }, (_, index) => ({ atBps: (index + 1) * 1000, overheadWork: [4, 9].includes(index) ? 0 : U / 4 }))
     : [{ atBps: 5000, overheadWork: 0 }, { atBps: 10000, overheadWork: 0 }];
+  if (options.automatedCheckpoints && checkpoints.length > 2) {
+    const factor = eraCheckpointOverheadBps(state, companyId);
+    if (factor !== 10000) for (const point of checkpoints) point.overheadWork = mulDiv(point.overheadWork, factor, 10000);
+  }
   const identity = trainingIdentity(state, companyId, options, recipe, corpus, foundationRights), savedAdjustments = zeros();
   for (const domain of DOMAINS) {
     if (trainedProperties) targets[domain] = Math.min(design.ceilings[domain], targets[domain] + profileData.targetBonusBps);

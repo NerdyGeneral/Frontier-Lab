@@ -44,11 +44,13 @@ test('the registry keeps the original stop order, adds Expansion stops and ends 
   assert.deepEqual(DECISION_STOP_RULES.map(rule => [rule.id, rule.policy]), [
     ['bankrupt', 'always'], ['cash-crisis', 'always'], ['cash-reserve', 'always'], ['development-plan', 'always'],
     ['systems-brief-finished', 'always'], ['customer-brief-finished', 'always'],
-    ['research-experiment', 'research'], ['architecture-research', 'research'], ['discovery', 'research'],
+    ['research-experiment', 'research'], ['architecture-research', 'research'],
+    ['technology-trial-completed', 'research'], ['research-era-opened', 'research'],
+    ['research-era-tier-lost', 'research'], ['patent-licence-ended', 'research'], ['discovery', 'research'],
     ['data-preparation', 'projects'], ['training-run', 'projects'], ['evaluation-run', 'projects'],
     ['deadline', 'deadlines'],
     ['product-service', 'service'], ['business-service', 'service'], ['assured-service', 'service'],
-    ['achievement', 'opportunities'], ['market-opportunity', 'opportunities'], ['commission-window', 'opportunities'],
+    ['achievement', 'opportunities'], ['rival-patent-filed', 'opportunities'], ['market-opportunity', 'opportunities'], ['commission-window', 'opportunities'],
     ['incident-new', 'incidents'], ['incident-deadline', 'deadlines'],
     ['slot-first-output', 'projects'], ['slot-stalled', 'projects'], ['automation-blocked', 'projects'],
     ['covenant-strike', 'always'], ['equity-open', 'opportunities'], ['rival-distress', 'opportunities'],
@@ -74,6 +76,36 @@ test('new incidents and approaching response deadlines obey independent switches
   due.week = 4;
   assertStop('incident-deadline', prior, due, { target: '#public-trust/example' });
   assert.equal(nextDecisionStop(due, { ...due, week: 5 }, { ...QUIET, deadlines: true }, due.week), null);
+});
+
+test('trial, era, lost hardware, and licence stops use newly recorded evidence and exact links', () => {
+  const before = createInitialState(), after = structuredClone(before), owner = before.playerCompanyId;
+  after.week = 1;
+  after.slices.research.technologyTrials['trial:proof'] = loose({
+    id: 'trial:proof', companyId: owner, researchId: 'trial-verify2', completedWeek: 1,
+    result: { outcome: 'accepted' },
+  });
+  assertStop('technology-trial-completed', before, after, { target: '#trial/trial%3Aproof' });
+  assert.equal(ruleById('technology-trial-completed').check({ ...after, week: 2 }, CONTENT, QUIET, { before: after, startedWeek: 1 }), null);
+
+  delete after.slices.research.technologyTrials['trial:proof'];
+  after.slices.research.completedByCompany[owner] = ['frontier2'];
+  assertStop('research-era-opened', before, after, { target: '#research-era/3' });
+  after.slices.research.completedByCompany[owner] = [];
+
+  after.slices.research.projects.gate = loose({
+    id: 'gate', companyId: owner, researchId: 'frontier2', status: 'running', eraGate: { tier: 'H2' },
+    lastBottleneck: 'Hardware tier H2 lost. Restore the fabric site.',
+  });
+  assertStop('research-era-tier-lost', before, after, { target: '#technology/frontier2' });
+  assert.equal(nextDecisionStop(after, { ...after, week: 2 }, { ...QUIET, research: true }, 1), null);
+  delete after.slices.research.projects.gate;
+
+  after.slices.research.patents['patent:case'] = loose({ id: 'patent:case', expiresWeek: 20 });
+  after.slices.research.patentLicences.case = loose({
+    patentId: 'patent:case', licenseeId: owner, status: 'defaulted', startWeek: 1, weeksElapsed: 1,
+  });
+  assertStop('patent-licence-ended', before, after, { target: '#patent/patent%3Acase' });
 });
 
 test('per-system rule lists join by order, and a repeated id or order is refused', () => {

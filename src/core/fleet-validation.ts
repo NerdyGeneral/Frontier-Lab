@@ -7,6 +7,7 @@ import { SLOT_EFFECT_RULES } from '../content/slots';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { isMigratedResearchAssistantAssignment } from '../modules/legacy-research-assistant';
 import { assertSlotAutomationLog } from '../modules/slot-automation';
+import { independentTrialAssistant } from '../modules/technology-trials';
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -160,14 +161,18 @@ export function assertFleetState(state: GameState): void {
           && count(effect.reductionBps, SLOT_EFFECT_RULES.monitor.maxReductionBps), 'Fleet monitoring coverage or reduction is invalid.');
         continue;
       }
-      const research = effect.kind === 'research-staff', data = effect.kind === 'data-staff';
-      check((research && slot.slotId === 'research-assistant') || (data && slot.slotId === 'data-curator'),
-        'Fleet effect scope is invalid.');
-      check(research || data, 'Fleet effect type is invalid.');
-      const id = research ? effect.projectId : effect.jobId;
-      const target = research ? state.slices.research.projects[id] : state.slices.data.preparationJobs[id];
+      const research = effect.kind === 'research-staff', trial = effect.kind === 'trial-staff', data = effect.kind === 'data-staff';
+      check(((research || trial) && slot.slotId === 'research-assistant') || (data && slot.slotId === 'data-curator'),
+        'Fleet effect scope or type is invalid.');
+      const id = research ? effect.projectId : trial ? effect.trialId : effect.jobId;
+      const target = research ? state.slices.research.projects[id] : trial ? state.slices.research.technologyTrials[id] : state.slices.data.preparationJobs[id];
       check(target?.companyId === slot.companyId && !targets.has(id) && count(effect.staffWeeks, remaining) && effect.staffWeeks > 0,
         'Fleet effect target or amount is invalid.');
+      if (trial) {
+        const tested = state.slices.research.technologyTrials[id];
+        check(tested.role === 'research' && tested.assistanceStaff >= effect.staffWeeks
+          && independentTrialAssistant(tested, state.slices.models.versions[receipt.modelId]), 'Fleet assistant cannot measure itself or exceed independently funded trial work.');
+      }
       targets.add(id);
       remaining -= effect.staffWeeks;
     }

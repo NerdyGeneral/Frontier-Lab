@@ -1,10 +1,12 @@
 // Times the engine's hot paths on a late-game save. Run with: npm run bench
 // Optional argument: a save file path (defaults to the largest bundled late-game fixture).
 // Expansion comparison: npm run bench -- --expansion-1.1 /path/to/alpha.10.1
+// Research era comparison: npm run bench -- --expansion-1.2 /path/to/alpha.11
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CONTENT } from '../src/content/catalog';
 import { RESOURCE_SCALE as U, type CommandPayload } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
@@ -64,9 +66,48 @@ function benchmarkExpansion(baselineRoot: string): void {
   assert.ok(assignmentMedian <= 25, `Assignment preview ${assignmentMedian.toFixed(1)} ms exceeds 25 ms.`);
 }
 
+async function benchmarkResearchEraWeeks(baselineRoot: string): Promise<void> {
+  const previous = resolve(baselineRoot);
+  const current = fileURLToPath(new URL('..', import.meta.url));
+  const save = readFileSync(new URL('../tests/fixtures/expansion12-alpha11-fleet-queued.json', import.meta.url), 'utf8');
+  process.env.FRONTIER_ENGINE_STRICT = '0';
+  const load = async (directory: string, version: string) => {
+    const packageVersion = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')).version;
+    assert.equal(packageVersion, version, 'Use a checkout of the published alpha.11 release for the baseline.');
+    const path = (name: string) => pathToFileURL(resolve(directory, 'src', name)).href;
+    const engine: typeof import('../src/core/engine') = await import(path('core/engine.ts'));
+    const snapshot: typeof import('../src/core/snapshot') = await import(path('core/snapshot.ts'));
+    const portable: typeof import('../src/persistence/portable-save') = await import(path('persistence/portable-save.ts'));
+    const loaded = portable.deserializePortableSave(save);
+    assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
+    return { engine, snapshot, state: loaded.state, samples: [] as number[] };
+  };
+  const earlier = await load(previous, '1.0.0-alpha.11'), next = await load(current, CONTENT.version);
+  // Interleave both versions to share the same machine load and alternate which runs first.
+  for (let week = 0; week < 67; week++) {
+    for (const run of week % 2 === 0 ? [earlier, next] : [next, earlier]) {
+      const began = process.cpuUsage();
+      const tick = run.engine.advanceWeek(run.state, undefined, undefined, { recover: false });
+      const cpu = process.cpuUsage(began);
+      assert.ok(tick.accepted && !tick.recovered, tick.reason?.message);
+      run.state = tick.state;
+      if (week >= 6) run.samples.push((cpu.user + cpu.system) / 1000);
+    }
+  }
+  const meanCpu = (samples: number[]) => samples.reduce((sum, tick) => sum + tick, 0) / samples.length;
+  const bytes = (run: typeof earlier) => Buffer.byteLength(run.snapshot.serializeState(run.state));
+  const earlierMs = meanCpu(earlier.samples), nextMs = meanCpu(next.samples), ratio = nextMs / earlierMs;
+  console.log(`Same released save, 61 measured weeks: ${nextMs.toFixed(1)} ms mean CPU vs ${earlierMs.toFixed(1)} ms (${ratio.toFixed(3)}x).`);
+  console.log(`Raw saves at the final week: ${bytes(next)} bytes vs ${bytes(earlier)} bytes.`);
+  assert.ok(ratio <= 1.10, 'Weekly advance exceeds the 1.10x CPU budget.');
+}
+
 if (process.argv[2] === '--expansion-1.1') {
   assert.ok(process.argv[3], 'Supply a local alpha.10.1 source checkout.');
   benchmarkExpansion(process.argv[3]);
+} else if (process.argv[2] === '--expansion-1.2') {
+  assert.ok(process.argv[3], 'Supply a local checkout of alpha.11.');
+  await benchmarkResearchEraWeeks(process.argv[3]);
 } else {
   benchmarkSnapshot(process.argv[2] ?? fileURLToPath(new URL('../tests/fixtures/systems-036-active-published.json', import.meta.url)));
 }

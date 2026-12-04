@@ -9,7 +9,7 @@ import type { ModelCustomization } from '../contracts/model-customization';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
 import { CONTENT } from '../content/catalog';
-import { MODEL_DESIGN_FAMILIES, getModelDesignForecast, getAISystemForecastModel } from '../modules/model-design';
+import { MODEL_DESIGN_FAMILIES, familyMaxMillions, getModelDesignForecast, getAISystemForecastModel } from '../modules/model-design';
 import { BASE_BEHAVIOR, buildTrainingPlan, getTrainingPreview } from '../modules/lab-planner';
 import { customSystemEvidenceRejection } from '../modules/model-design-training';
 import { getAISystemMetrics } from '../modules/ai-systems';
@@ -219,6 +219,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   const id = useId();
   const base = game.slices.models.versions[baseModelId];
   const family = MODEL_DESIGN_FAMILIES[value.family];
+  const sizeMaximum = familyMaxMillions(game, game.playerCompanyId, value.family);
   const foundations = value.mode === 'foundation';
   const dataTotal = mixTotal(value);
   const visibleShares = displayedShares(value);
@@ -275,7 +276,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   };
   const setSize = (next: number) => {
     if (!Number.isFinite(next)) return;
-    changed({ parameterMillions: Math.max(family.minMillions, Math.min(family.maxMillions, Math.round(next / 250) * 250)) }, 'size');
+    changed({ parameterMillions: Math.max(family.minMillions, Math.min(sizeMaximum, Math.round(next / 250) * 250)) }, 'size');
   };
   const setBudget = (next: number) => {
     if (!Number.isFinite(next)) return;
@@ -382,7 +383,7 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
               return <button type="button" key={key} aria-pressed={value.family === key} title={config.description}
                 onClick={() => selectFamily(key)} data-locked={locked}>
                 <strong>{config.name}{locked && <LockKeyhole size={13} aria-hidden="true" />}</strong>
-                <span>{billions(config.minMillions)}–{billions(config.maxMillions)}B</span>
+                <span>{billions(config.minMillions)}–{billions(familyMaxMillions(game, game.playerCompanyId, key))}B</span>
                 <small>{locked ? `Research level ${unlockLevel}` : key === 'edge' ? 'Low memory' : key === 'frontier' ? 'Highest capacity' : key === 'compact' ? 'Focused skills' : 'Broad skills'}</small>
               </button>;
             })}
@@ -390,8 +391,8 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
           <p className="model-design-help">{family.description}</p>
         <div className="model-design-knobs">
           <div className="model-design-control">
-            <div className="model-design-control-heading"><label htmlFor={`${id}-size`}>Model size</label><span><input id={`${id}-size-number`} aria-label="Model size in billions of parameters" type="number" min={family.minMillions / 1000} max={family.maxMillions / 1000} step={0.25} value={value.parameterMillions / 1000} disabled={!foundations} onChange={event => setSize(event.target.valueAsNumber * 1000)} /> B</span></div>
-            <input id={`${id}-size`} type="range" min={family.minMillions} max={family.maxMillions} step={250} value={value.parameterMillions} disabled={!foundations} aria-valuetext={`${billions(value.parameterMillions)} billion parameters`} onChange={event => setSize(event.target.valueAsNumber)} />
+            <div className="model-design-control-heading"><label htmlFor={`${id}-size`}>Model size</label><span><input id={`${id}-size-number`} aria-label="Model size in billions of parameters" type="number" min={family.minMillions / 1000} max={sizeMaximum / 1000} step={0.25} value={value.parameterMillions / 1000} disabled={!foundations} onChange={event => setSize(event.target.valueAsNumber * 1000)} /> B</span></div>
+            <input id={`${id}-size`} type="range" min={family.minMillions} max={sizeMaximum} step={250} value={value.parameterMillions} disabled={!foundations} aria-valuetext={`${billions(value.parameterMillions)} billion parameters`} onChange={event => setSize(event.target.valueAsNumber)} />
             <p className="model-design-help">More parameters raise potential and memory needs. They also need more training work.</p>
           </div>
           <div className="model-design-control">

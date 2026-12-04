@@ -14,6 +14,7 @@ export class NaturalBusinessCampaign {
   readonly milestones: { label: string; week: number; cashCents: number; revenueCents: number; expenseCents: number; consumers: number; developers: number; businesses: number; trustBps: number }[] = [];
   readonly contractWeeks: { week: number; contractId: string; termIndex: number; termStartedWeek: number | null; termEndsWeek: number | null; termWeeksServed: number; serviceBps: number; billedCents: number }[] = [];
   autoCapacity = false;
+  useOwnedCapacity = false;
   developmentCU = 0;
   researchCU = 0;
   workshopMemoryMU = 0;
@@ -61,9 +62,13 @@ export class NaturalBusinessCampaign {
       memory += demand.memory + (offer.status === 'active' ? Math.min(30, intake) * demand.meter.sessionMemory : 0);
     }
     const serving = Math.ceil(work / U) * U, development = this.developmentCU * U, research = this.researchCU * U;
-    const rented = Math.max(this.minimumCloudCU, Math.ceil((serving + development + research) / U), Math.ceil(memory / (2 * U)));
+    const current = this.fleet;
+    const ownedCU = this.useOwnedCapacity ? current.ownedCU : 0;
+    const ownedMemory = this.useOwnedCapacity ? Math.max(0, current.memoryMU - 2 * current.cloudCU) : 0;
+    const rented = Math.max(this.minimumCloudCU, Math.ceil((serving + development + research - ownedCU) / U),
+      Math.ceil((memory - ownedMemory) / (2 * U)));
     assert.ok(rented <= 128, `The campaign requested ${rented} cloud CU; add compatible owned capacity.`);
-    const current = this.fleet, available = current.cloudCU + current.ownedCU;
+    const available = current.cloudCU + current.ownedCU;
     const pending = this.state.queuedCommands.filter(item => item.companyId === this.state.playerCompanyId).map(item => item.payload.kind);
     if (rented * U > current.cloudCU && !pending.includes('set_cloud_capacity')) this.queue({ kind: 'set_cloud_capacity', cu: rented * U });
     const allocation = { serving: Math.min(serving, Math.max(0, available - development - research)), development, research };
