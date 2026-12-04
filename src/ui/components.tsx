@@ -73,6 +73,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'set_staff_allocation': return 'Change employee assignment';
     case 'set_cloud_capacity': return 'Change rented compute capacity';
     case 'prepare_data': return 'Prepare training data';
+    case 'set_dataset_archived': return payload.archived ? 'Archive dataset' : 'Restore dataset';
     case 'buy_data': return 'Acquire training data';
     case 'curate_data': return 'Curate training data';
     case 'deduplicate_data': return 'Deduplicate training data';
@@ -219,7 +220,7 @@ function actionKey(payload: CommandPayload): string {
     case 'dismiss_staff':
     case 'set_staff_allocation': return payload.kind + ':' + payload.staffId;
     case 'prepare_data':
-    case 'curate_data': case 'deduplicate_data': return payload.kind + ':' + payload.packetId;
+    case 'curate_data': case 'deduplicate_data': case 'set_dataset_archived': return payload.kind + ':' + payload.packetId;
     case 'buy_data': return payload.kind + ':' + payload.catalogId;
     case 'start_training': return payload.kind + ':' + payload.baseModelId + ':' + payload.packetId + ':' + (payload.recipeId ?? 'compact-conversation-adaptation');
     case 'evaluate_model': return payload.kind + ':' + payload.modelId + ':' + (payload.suiteId ?? 'basic-conversation-1');

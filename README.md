@@ -18,6 +18,9 @@ Expansion 1.3 adds Industry. Design native FP8 or INT4 silicon, compare exact mo
 fabricate racks at owned sites. Track energy and maintenance, qualify models for factory
 automation, and earn revenue from chip licences and spare compute.
 
+Use **Archive dataset** to move older editions to the Archived library. Their source history
+stays visible, and restoring an edition makes it available for new training again.
+
 ## Run it
 
 You need Node.js 22.13 or later.
