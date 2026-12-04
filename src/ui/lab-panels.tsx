@@ -21,6 +21,7 @@ import { ModelBlueprintTools } from './model-blueprint-tools';
 import { getAvailableRoleCapacity } from '../modules/workforce';
 import { getResearchView, hasResearch } from '../modules/research';
 import { getAppliedResearchView } from '../modules/applied-research';
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
 import { getGameSectionVisibility, researchApplicationLink } from './guide-links';
@@ -61,7 +62,7 @@ import { MODEL_DESIGN_FAMILIES, getModelDesignForBase } from '../modules/model-d
 import { withCurrentStudioTrainingDesign } from '../modules/studio-architecture';
 import { ModelDesigner, ModelDesignForecast } from './model-designer';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
-import { applyModelDesignResearch, inheritModelDesignDraft } from './model-design-draft';
+import { applyModelDesignResearch, foundationTrainingReference, inheritModelDesignDraft, newFoundationDraft } from './model-design-draft';
 import { ModelProfile } from './model-profile';
 import { AdvancedSkillsPanel } from './advanced-skills-panel';
 import { ADVANCED_EVALUATION_SUITE } from '../content/advanced-skills';
@@ -76,6 +77,8 @@ import { effectiveGovernance, governanceCorruptionBps, isGovernanceProtected } f
 import { WorkspaceTabs } from './workspace-views';
 import { StudioExperimentsPanel } from './studio-experiments-panel';
 import { StudioModelOperations } from './studio-model-operations';
+import { ModelLibrary, modelArchiveChanges, modelArchiveStatus } from './model-library';
+import { ModelEvaluationBatch } from './model-evaluation-batch';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 const score = (value: number) => String(value / SCORE_SCALE);
@@ -119,6 +122,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const customMode = designRoute === 'custom';
   const [visitedCustom, setVisitedCustom] = useState(false);
   const [baseId, setBaseId] = useState<string | null>(null);
+  const [foundationReferenceId, setFoundationReferenceId] = useState<string | null>(null);
   const [packetId, setPacketId] = useState<string | null>(null);
   const openDataLibrary = useOpenTrainingDataLibrary();
   const trainingSelection = useStudioTrainingSelection();
@@ -156,9 +160,14 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
       setRecipeId(saved.recipeId);
       // Earlier workspaces could save a custom draft before a route was selected.
       // Keep that exact design active when restoring those existing drafts.
-      setDesignRoute(saved.designRoute ?? (saved.designDraft ? 'custom' : 'methods'));
+      const route = saved.designRoute ?? (saved.designDraft ? 'custom' : 'methods');
+      setDesignRoute(route);
       setDesignDraft(saved.designDraft && structuredClone(saved.designDraft));
-      setBaseId(saved.baseId); setPacketId(saved.packetId); setExplicitPacket(saved.explicitPacket); setExtraPackets([...saved.extraPackets]);
+      const foundation = route === 'custom' ? saved.designDraft?.mode === 'foundation'
+        : TRAINING_RECIPES.some(recipe => recipe.id === saved.recipeId && recipe.kind === 'foundation');
+      setBaseId(foundation ? null : saved.baseId);
+      setFoundationReferenceId(foundation ? saved.baseId : null);
+      setPacketId(saved.packetId); setExplicitPacket(saved.explicitPacket); setExtraPackets([...saved.extraPackets]);
       setProfile(saved.profile); setWorkspace(saved.workspace); setAutomated(saved.automated); setAsAdapter(saved.asAdapter);
       setRetentionMode(saved.retentionMode); setReplayChoice(structuredClone(saved.replayChoice)); setCurriculumChoice(structuredClone(saved.curriculumChoice));
       setArchitecture(saved.architecture); setTeacherId(saved.teacherId); setTeacherDomain(saved.teacherDomain);
@@ -171,24 +180,22 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   }
   if (draftReady && trainingSelection && 'eraSized' in trainingSelection && trainingSelection.intentId !== appliedIntent) {
     const family = trainingSelection.eraSized === 2 ? 'large' : 'frontier';
-    const draft = designDraft ?? getModelDesignForBase(CONTENT.seedModel);
+    const draft = designDraft?.mode === 'foundation' ? designDraft : newFoundationDraft();
+    if (designDraft?.mode !== 'foundation') setFoundationReferenceId(null);
     setDesignDraft({ ...draft, mode: 'foundation', family, parameterMillions: trainingSelection.eraSized === 2 ? 64_000 : 256_000,
-      computeBudgetCUw: designDraft?.computeBudgetCUw ?? MODEL_DESIGN_FAMILIES[family].defaultComputeCUw });
+      computeBudgetCUw: designDraft?.mode === 'foundation' ? designDraft.computeBudgetCUw : MODEL_DESIGN_FAMILIES[family].defaultComputeCUw });
     setDesignRoute('custom'); setWorkspacePage('training'); setAppliedIntent(trainingSelection.intentId);
   }
-  const savedDraftText = JSON.stringify({ recipeId, designRoute, designDraft, baseId, packetId, explicitPacket, extraPackets,
-    profile, workspace, automated, asAdapter, retentionMode, replayChoice, curriculumChoice, architecture, teacherId,
-    teacherDomain, trainingView, designOpen, ...(projectDraft ? { project: projectDraft } : {}) } satisfies ManualTrainingDraft);
-  useEffect(() => {
-    if (modelWorkspace?.ready && restoredDraftEpoch === modelWorkspace.epoch) modelWorkspace.setDraft('manual', JSON.parse(savedDraftText) as ManualTrainingDraft);
-  }, [savedDraftText, modelWorkspace?.ready, modelWorkspace?.epoch, modelWorkspace?.setDraft, restoredDraftEpoch]);
   const recipe = TRAINING_RECIPES.find(item => item.id === recipeId) ?? TRAINING_RECIPES[0];
   if (draftReady && trainingSelection && 'designResearchId' in trainingSelection && trainingSelection.intentId !== appliedIntent) {
     setWorkspacePage('training');
     const designBase = (baseId === null ? latestTrainingBase(game, versions) : versions.find(model => model.id === baseId)) ?? CONTENT.seedModel;
-    const custom = applyModelDesignResearch(designDraft ?? getModelDesignForBase(designBase), trainingSelection.designResearchId);
+    const researchId = trainingSelection.designResearchId;
+    const custom = applyModelDesignResearch(designDraft ?? getModelDesignForBase(designBase), researchId);
     if (custom) {
-      setDesignRoute('custom'); setDesignDraft(custom);
+      setDesignRoute('custom');
+      if (custom.mode === 'foundation' && designDraft?.mode !== 'foundation') setFoundationReferenceId(null);
+      setDesignDraft(!designDraft && custom.mode === 'foundation' ? applyModelDesignResearch(newFoundationDraft(), researchId) : custom);
     } else {
       setDesignRoute('methods');
       const blueprint = DESIGN_RECIPES.find(item => item.requiredResearch === trainingSelection.designResearchId);
@@ -221,9 +228,19 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const profileApplies = recipe.kind === 'adaptation' || recipe.kind === 'foundation';
   const checkpointsApply = recipe.kind !== 'synthetic';
   const latestBase = latestTrainingBase(game, versions);
-  const base = baseId === null ? latestBase : versions.find(model => model.id === baseId);
-  const modelDesign = useMemo(() => withCurrentStudioTrainingDesign(designDraft ?? getModelDesignForBase(base ?? CONTENT.seedModel)), [designDraft, base]);
+  const adaptationBase = baseId === null ? latestBase : versions.find(model => model.id === baseId);
+  const archivedBase = !adaptationBase && baseId && archivedModelReason(game, game.playerCompanyId, baseId) ? game.slices.models.versions[baseId] : undefined;
+  const modelDesign = useMemo(() => withCurrentStudioTrainingDesign(designDraft ?? getModelDesignForBase(adaptationBase ?? CONTENT.seedModel)), [designDraft, adaptationBase]);
   const foundationMode = customMode ? modelDesign.mode === 'foundation' : recipe.kind === 'foundation';
+  const foundationReference = foundationMode || modelDesign.mode === 'foundation' ? foundationTrainingReference(game, foundationReferenceId) : undefined;
+  const base = foundationMode ? foundationReference : adaptationBase;
+  const customBase = modelDesign.mode === 'foundation' ? foundationReference : adaptationBase;
+  const savedDraftText = JSON.stringify({ recipeId, designRoute, designDraft, baseId: foundationMode ? foundationReferenceId : baseId,
+    packetId, explicitPacket, extraPackets, profile, workspace, automated, asAdapter, retentionMode, replayChoice, curriculumChoice, architecture, teacherId,
+    teacherDomain, trainingView, designOpen, ...(projectDraft ? { project: projectDraft } : {}) } satisfies ManualTrainingDraft);
+  useEffect(() => {
+    if (modelWorkspace?.ready && restoredDraftEpoch === modelWorkspace.epoch) modelWorkspace.setDraft('manual', JSON.parse(savedDraftText) as ManualTrainingDraft);
+  }, [savedDraftText, modelWorkspace?.ready, modelWorkspace?.epoch, modelWorkspace?.setDraft, restoredDraftEpoch]);
   const chooseBase = (id: string) => {
     setBaseId(id);
     const selected = versions.find(model => model.id === id);
@@ -232,12 +249,12 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     }
   };
   const choosePacket = (id: string) => {
-    if (base && baseId === null) setBaseId(base.id);
+    if (!foundationMode && adaptationBase && baseId === null) setBaseId(adaptationBase.id);
     setPacketId(id); setExplicitPacket(true); setSelectionProblem(undefined);
   };
   const chooseRecipe = (id: string) => {
-    if (base && baseId === null) setBaseId(base.id);
     const nextRecipe = TRAINING_RECIPES.find(item => item.id === id);
+    if (nextRecipe?.kind !== 'foundation' && adaptationBase && baseId === null) setBaseId(adaptationBase.id);
     if (packetId === null && nextRecipe) setPacketId(suggestedTrainingPacket(packets, nextRecipe)?.id ?? null);
     setRecipeId(id);
   };
@@ -248,9 +265,12 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     setWorkspacePage('training');
     setAppliedIntent(trainingSelection.intentId);
   }
-  const baseRun = base?.trainingRunId ? game.slices.models.trainingRuns[base.trainingRunId] : undefined;
-  const teachers = applied.teachers.filter(model => model.transferRights && model.id !== base?.id);
-  const teacher = teachers.find(model => model.id === teacherId) ?? teachers[teachers.length - 1];
+  const baseRun = !foundationMode && base?.trainingRunId ? game.slices.models.trainingRuns[base.trainingRunId] : undefined;
+  const teachers = applied.teachers.filter(model => model.id !== base?.id && (model.id === teacherId
+    || (model.transferRights && modelAvailableForNewWork(game, game.playerCompanyId, model.id))));
+  const teacher = teacherId ? teachers.find(model => model.id === teacherId) : teachers.at(-1);
+  const selectedTeacherId = teacherId || teacher?.id;
+  const teacherUnavailable = teacherId ? archivedModelReason(game, game.playerCompanyId, teacherId) : undefined;
   const effectiveArchitecture = recipe.kind === 'foundation' ? architecture : recipe.kind === 'distillation' ? 'dense' : base?.architecture ?? 'dense';
   const adapterInstalled = applied.rollouts.some(rollout => rollout.method === 'adapter-bank' && rollout.status === 'active');
   const adapterApplies = adapterInstalled && recipe.kind === 'adaptation' && effectiveArchitecture === 'dense';
@@ -260,7 +280,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   // data. Keep raw sources when switching from an automatically prepared plan.
   const packetIds = packet ? [packet.id, ...extraPackets.filter(id => id !== packet.id && ownedPackets.some(item => item.id === id))] : [];
   const pinDraftInputs = () => {
-    if (baseId === null && base) setBaseId(base.id);
+    if (!foundationMode && baseId === null && adaptationBase) setBaseId(adaptationBase.id);
     if (packetId === null && packet) setPacketId(packet.id);
   };
   const additionalPackets = ownedPackets.filter(item => item.id !== packet?.id && (!item.archived || extraPackets.includes(item.id)));
@@ -310,7 +330,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     ...(asAdapter && adapterApplies ? { asAdapter: true } : {}),
     ...(effectiveRetention === 'replay' ? { replay: effectiveReplay } : {}),
     ...(effectiveRetention === 'curriculum' ? { curriculum: effectiveCurriculum } : {}),
-    ...(recipe.kind === 'distillation' ? { teacherDomain, ...(teacher ? { teacherModelId: teacher.id } : {}) } : {}) } : null;
+    ...(recipe.kind === 'distillation' ? { teacherDomain, ...(selectedTeacherId ? { teacherModelId: selectedTeacherId } : {}) } : {}) } : null;
   const payload: CommandPayload | null = choices ? { kind: 'start_training', ...choices } : null;
   const forecast = choices ? getTrainingPreview(game, game.playerCompanyId, choices) : null;
   const placementKey = forecast?.placement && (focusedTraining || workspacePage !== 'history') ? JSON.stringify(forecast.placement) : null;
@@ -324,7 +344,10 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const baseRights = base ? inheritedModelRights(game, base.id, CONTENT) : null;
   const applyExperiment = (options: TrainingOptions) => {
     setWorkspacePage('training');
-    choosePacket(options.packetId); setBaseId(options.baseModelId);
+    choosePacket(options.packetId);
+    if (options.modelDesign?.mode === 'foundation' || TRAINING_RECIPES.some(item => item.id === options.recipeId && item.kind === 'foundation')) {
+      setFoundationReferenceId(options.baseModelId);
+    } else setBaseId(options.baseModelId);
     setExtraPackets((options.packetIds ?? []).filter(id => id !== options.packetId));
     if (options.modelDesign) { setDesignRoute('custom'); setDesignDraft(structuredClone(options.modelDesign)); return; }
     setDesignRoute('methods'); setRecipeId(options.recipeId ?? CONTENT.firstTraining.id);
@@ -379,21 +402,27 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   }
   const canBrowseData = view.progress.dataReady || packets.length > 1;
   const browseData = canBrowseData && (openDataLibrary
-    ? <button type="button" className="training-text-action" onClick={() => { if (base && baseId === null) setBaseId(base.id); openDataLibrary(); }}>Browse data catalog</button>
+    ? <button type="button" className="training-text-action" onClick={() => { if (!foundationMode && adaptationBase && baseId === null) setBaseId(adaptationBase.id); openDataLibrary(); }}>Browse data catalog</button>
     : <a href="#data">Browse data catalog</a>);
   const selectOperation = (mode: ModelDesignSpec['mode']) => {
     pinDraftInputs();
     if ((mode === 'foundation') === foundationMode) return;
-    const next = { ...modelDesign, mode };
-    setDesignDraft(mode === 'adaptation' && base ? inheritModelDesignDraft(next, base) : next);
+    if (mode === 'foundation') {
+      setFoundationReferenceId(null);
+      setDesignDraft(newFoundationDraft());
+    } else {
+      const next = { ...modelDesign, mode };
+      setDesignDraft(adaptationBase ? inheritModelDesignDraft(next, adaptationBase) : next);
+    }
     setDesignRoute('custom');
     setWorkspacePage('training');
   };
   const selectApproach = (route: 'custom' | 'methods') => {
     pinDraftInputs();
     if (route === 'custom') {
-      const next = { ...modelDesign, mode: foundationMode ? 'foundation' as const : 'adaptation' as const };
-      setDesignDraft(next.mode === 'adaptation' && base ? inheritModelDesignDraft(next, base) : next);
+      const next = foundationMode && modelDesign.mode !== 'foundation' ? newFoundationDraft()
+        : { ...modelDesign, mode: foundationMode ? 'foundation' as const : 'adaptation' as const };
+      setDesignDraft(next.mode === 'adaptation' && adaptationBase ? inheritModelDesignDraft(next, adaptationBase) : next);
     } else if ((recipe.kind === 'foundation') !== foundationMode) {
       setRecipeId(foundationMode ? 'compact-foundation' : CONTENT.firstTraining.id);
     }
@@ -405,12 +434,12 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
       <button type="button" aria-pressed={foundationMode} disabled={!canAct} onClick={() => selectOperation('foundation')}><strong>Build a new foundation</strong><span>Choose a new architecture, then train it.</span></button>
     </div>
     <p className="model-development-explanation">{foundationMode
-      ? 'Choose an independent architecture, then train it. Evaluation measures the finished model.'
+      ? 'Train a new model on prepared data. Its architecture starts a separate lineage. Evaluation measures the finished model.'
       : 'Train a separate improved version from examples. Your starting model stays available.'}</p>
     <TrainingWorkspaceTabs id={workspaceId} value={workspacePage} history={!focusedTraining} onChange={setWorkspacePage} />
     <div className="training-active-builder" hidden={!focusedTraining && workspacePage === 'history'}>
     <StudioDecisionLayout focused={focusedTraining} className={'studio-training-task training-builder training-workspace-layout' + (customMode ? ' custom-forecast' : '')} summaryLabel="Training forecast and requirements" summary={<>
-      <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? 'Choose a starting version.' : 'Choose training data for this run.'} />
+      <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? foundationMode ? 'This lab is missing its scenario reference.' : 'Choose a starting version.' : 'Choose training data for this run.'} />
       {readiness && placement && <TrainingReadinessSummary readiness={readiness} draftOptions={memoryOptions}
         cloudUpgrade={<TrainingCloudMemoryAction game={game} placement={placement} readiness={readiness} canAct={canAct} onQueue={onQueue} />}
         customFoundation={customMode && foundationMode} onReviewResources={taskActions?.reviewResources}
@@ -427,16 +456,16 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     </>}>
     <div className="training-form-controls" onChangeCapture={pinDraftInputs}>
       <section className="training-main-view" id={`${workspaceId}-panel-training`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-training`} hidden={workspacePage !== 'training'}>
-        <div className="training-context-toolbar">
-          <label className="training-context-model" htmlFor="training-base">{foundationMode ? 'Reference model' : 'Starting model'}<select id="training-base" value={base?.id ?? ''} onChange={event => chooseBase(event.target.value)} disabled={!canAct || !versions.length}>{!base && <option value="">Select an available model</option>}{versions.map(model => <option key={model.id} value={model.id}>{model.name} · {model.family}</option>)}</select></label>
+        <div className="training-context-toolbar" data-foundation={foundationMode || undefined}>
+          {!foundationMode && <label className="training-context-model" htmlFor="training-base">{recipe.kind === 'distillation' && !customMode ? 'Student model' : 'Starting model'}<select id="training-base" value={base?.id ?? archivedBase?.id ?? ''} onChange={event => chooseBase(event.target.value)} disabled={!canAct || !versions.length}>{!base && <option value="">Select an available model</option>}{archivedBase && <option value={archivedBase.id} disabled>{archivedBase.name} · unavailable</option>}{versions.map(model => <option key={model.id} value={model.id}>{model.name} · {model.family}</option>)}</select></label>}
           <div className="training-context-approach"><span>Approach</span><div className="model-design-route" role="group" aria-label="Training approach">
             <button type="button" aria-pressed={customMode} disabled={!canAct} title="Choose skills, responses and compute budget" onClick={() => selectApproach('custom')}>Custom design</button>
             <button type="button" aria-pressed={!customMode} disabled={!canAct} title="Choose a defined training recipe and run settings" onClick={() => selectApproach('methods')}>Guided methods</button>
           </div></div>
         </div>
-        {!base && <p className="small-note" role="status">This model is unavailable for further training. Choose an available starting version.</p>}
+        {!base && !foundationMode && <p className="small-note" role="status">{archivedBase ? archivedModelReason(game, game.playerCompanyId, archivedBase.id) : 'This model is unavailable for further training. Choose an available starting version.'}</p>}
         <div className="training-custom-editor" hidden={!customMode}>
-          {base && visitedCustom ? <ModelDesigner game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} onChange={setDesignDraft} canAct={canAct && customMode} showForecast={false} showModeChoice={false} compactHeader />
+          {customBase && visitedCustom ? <ModelDesigner game={game} baseModelId={customBase.id} packetIds={packetIds} value={modelDesign} onChange={setDesignDraft} canAct={canAct && customMode} showForecast={false} showModeChoice={false} compactHeader />
             : customMode && <p className="small-note">Choose an available starting model above.</p>}
         </div>
         <fieldset className="training-guided-editor" disabled={!canAct || customMode} hidden={customMode}>
@@ -450,9 +479,10 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
           <p className="small-note training-method-description">{recipe.description}</p>
           {missingResearch && <p className="studio-journey-warning small-note">Research <strong>{missingResearch}</strong> to unlock this method.</p>}
           {recipe.kind === 'distillation' && <div className="training-teacher-controls">
-            <label className="line-control wide-select" htmlFor="distillation-teacher">Teacher model<select id="distillation-teacher" value={teacher?.id ?? ''} disabled={!canAct || !teachers.length} onChange={event => setTeacherId(event.target.value)}>{!teachers.length && <option value="">Evaluate a teacher with transfer rights</option>}{teachers.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
+            <label className="line-control wide-select" htmlFor="distillation-teacher">Teacher model<select id="distillation-teacher" value={selectedTeacherId ?? ''} disabled={!canAct || !teachers.length} onChange={event => setTeacherId(event.target.value)}>{!teachers.length && <option value="">Evaluate a teacher with transfer rights</option>}{teacherId && !teacher && <option value={teacherId} disabled>Unavailable teacher</option>}{teachers.map(model => <option key={model.id} value={model.id} disabled={!model.transferRights || !modelAvailableForNewWork(game, game.playerCompanyId, model.id)}>{model.name}</option>)}</select></label>
             <label className="line-control wide-select" htmlFor="distillation-domain">Transfer domain<select id="distillation-domain" value={teacherDomain} disabled={!canAct} onChange={event => setTeacherDomain(event.target.value as CapabilityDomain)}>{Object.entries(SCORE_LABELS).map(([domain, label]) => <option key={domain} value={domain}>{label}</option>)}</select></label>
             <p className="small-note">{teacher && <>Teacher score: <strong>{score(teacher.capabilityBps[teacherDomain])}</strong>. </>}The teacher needs transfer rights, a score of 60, and 10 points above the student’s saved score. It uses serving compute to generate examples before training. Both models’ licenses must allow distribution.</p>
+            {teacherUnavailable && <p className="small-note" role="status">{teacherUnavailable}</p>}
           </div>}
           <div className="training-method-controls">
             {recipe.kind === 'foundation' && <label className="line-control wide-select" htmlFor="training-architecture">Architecture<select id="training-architecture" value={architecture} disabled={!canAct} onChange={event => setArchitecture(event.target.value as 'dense' | 'sparse')}><option value="dense">Dense</option><option value="sparse" disabled={!applied.available.sparse}>Sparse{applied.available.sparse ? '' : ' · requires Sparse architecture'}</option></select></label>}
@@ -527,11 +557,19 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   </Section>;
 }
 
+const MODEL_VIEWS = [
+  { id: 'evaluation', label: 'Evaluation' }, { id: 'profile', label: 'Model profile' }, { id: 'history', label: 'History' },
+  { id: 'library', label: 'Library' }, { id: 'batch', label: 'Batch evaluations' },
+] as const;
+type ModelsView = (typeof MODEL_VIEWS)[number]['id'];
+
 export function ModelsPanel(props: PanelProps) {
   const { game, canAct, onQueue } = props;
   const versions = Object.values(game.slices.models.versions)
     .filter(model => model.companyId === game.playerCompanyId)
     .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.id.localeCompare(b.id));
+  const archiveChanges = modelArchiveChanges(game);
+  const activeVersions = versions.filter(model => !model.archived && !archiveChanges.get(model.id)?.archived);
   const continueTraining = useContinueTraining();
   const [chosenId, setChosenId] = useState('');
   const [suiteId, setSuiteId] = useState<EvaluationSuiteId>('basic-conversation-1');
@@ -540,7 +578,8 @@ export function ModelsPanel(props: PanelProps) {
   const taskActions = useStudioTaskActions();
   const focusedEvaluation = useStudioTaskMode() === 'evaluate-model';
   const workspaceId = useId();
-  const [workspaceView, setWorkspaceView] = useState<'evaluation' | 'profile' | 'history'>('evaluation');
+  const [workspaceView, setWorkspaceView] = useState<ModelsView>('evaluation');
+  const [libraryVisited, setLibraryVisited] = useState(false), [batchVisited, setBatchVisited] = useState(false);
   const [experimentalOpen, setExperimentalOpen] = useState(false);
   const experimentalHeading = useRef<HTMLHeadingElement>(null);
   const profileId = useId();
@@ -556,7 +595,7 @@ export function ModelsPanel(props: PanelProps) {
   const applicationWins = incomingApplication && (!incoming || applicationSelection.intentId > selection.intentId);
   const requestedId = applicationWins && applicationSelection.modelId !== undefined ? applicationSelection.modelId : incoming ? selection.modelId : chosenId;
   const requestedReportId = applicationWins ? undefined : incoming ? selection.reportId : chosenReportId;
-  const selected = requestedId ? versions.find(model => model.id === requestedId) : incoming || explicitSelection ? undefined : latestTrainingBase(game, versions);
+  const selected = requestedId ? versions.find(model => model.id === requestedId) : incoming || explicitSelection ? undefined : latestTrainingBase(game, activeVersions);
   const requestedReport = requestedReportId ? game.slices.models.reports[requestedReportId] : undefined;
   const validRequestedReport = requestedReport?.companyId === game.playerCompanyId && requestedReport.modelId === selected?.id ? requestedReport : undefined;
   const effectiveSuiteId = applicationWins ? WORKLOAD_EVALUATION_SUITE.id : incoming ? validRequestedReport?.suiteId ?? selection.suiteId ?? suiteId : suiteId;
@@ -578,7 +617,40 @@ export function ModelsPanel(props: PanelProps) {
     setAppliedApplicationIntent(applicationSelection.intentId);
   }
   const chooseModel = (id: string) => { setChosenId(id); setExplicitSelection(true); setChosenReportId(undefined); setSelectionProblem(undefined); };
-  if (!selected) return <Section title="Models" id="models"><p className="small-note" role={incoming || explicitSelection ? 'status' : undefined}>{(incoming ? selection.unavailableReason : selectionProblem) ?? (incoming || explicitSelection ? 'This model is unavailable. Choose another to continue.' : 'Your lab has no models yet.')}</p>{versions.length > 0 && <label className="line-control model-select" htmlFor="inspect-model">Choose a model<select id="inspect-model" value="" onChange={event => chooseModel(event.target.value)}><option value="">Select an available model</option>{versions.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>}</Section>;
+  const chooseView = (view: ModelsView) => {
+    setWorkspaceView(view);
+    if (view === 'library') setLibraryVisited(true);
+    if (view === 'batch') setBatchVisited(true);
+  };
+  const openView = (view: ModelsView) => {
+    chooseView(view);
+    requestAnimationFrame(() => document.getElementById(workspaceId + '-tab-' + view)?.focus());
+  };
+  const activeView = incoming || applicationWins || (focusedEvaluation && (workspaceView === 'library' || workspaceView === 'batch')) ? 'evaluation' : workspaceView;
+  const quickVersions = activeVersions.slice(0, 12);
+  if (selected && !quickVersions.some(model => model.id === selected.id)) quickVersions.unshift(selected);
+  const picker = <label className="line-control model-select" htmlFor="inspect-model">{selected ? 'Model version' : 'Choose a model'}<select id="inspect-model" value={selected?.id ?? ''} onChange={event => chooseModel(event.target.value)}>
+    {!selected && <option value="">Select an available model</option>}
+    {quickVersions.map(model => <option value={model.id} key={model.id}>{model.name}{model.archived ? ' · Archived' : ''}</option>)}
+  </select></label>;
+  const workspaceViews = <>
+    <WorkspaceTabs id={workspaceId} label="Models workspace views" value={activeView} onChange={chooseView}
+      items={focusedEvaluation ? MODEL_VIEWS.slice(0, 3) : MODEL_VIEWS} />
+      <div id={workspaceId + '-panel-library'} role={focusedEvaluation ? undefined : 'tabpanel'} aria-labelledby={focusedEvaluation ? undefined : workspaceId + '-tab-library'} hidden={activeView !== 'library'}>
+        {libraryVisited && <ModelLibrary {...props} models={versions} selected={selected} changes={archiveChanges} onSelect={chooseModel}
+          onInspect={() => openView('profile')} onEvaluate={() => openView('batch')} />}
+      </div>
+      <div id={workspaceId + '-panel-batch'} role={focusedEvaluation ? undefined : 'tabpanel'} aria-labelledby={focusedEvaluation ? undefined : workspaceId + '-tab-batch'} hidden={activeView !== 'batch'}>
+        {batchVisited && <ModelEvaluationBatch {...props} selected={selected} onOpenLibrary={() => openView('library')} />}
+      </div>
+  </>;
+  if (!selected) return <Section title="Models" id="models"><div className="models-workspace">
+    <p className="small-note" role={incoming || explicitSelection ? 'status' : undefined}>{(incoming ? selection.unavailableReason : selectionProblem) ?? (incoming || explicitSelection ? 'This model is unavailable. Choose another to continue.' : 'Your lab has no active models yet.')}</p>
+    {quickVersions.length > 0 && picker}
+    {workspaceViews}
+  </div></Section>;
+  const selectedArchive = modelArchiveStatus(selected, archiveChanges.get(selected.id));
+  const selectedInactive = selected.archived || archiveChanges.get(selected.id)?.archived;
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId && report.modelId === selected.id);
   const report = requestedReportId ? reports.find(item => item.id === requestedReportId && (item.suiteId ?? 'basic-conversation-1') === suite.id) : reports.find(item => (item.suiteId ?? 'basic-conversation-1') === suite.id);
   const characterSuite = isStudioCharacterSuite(suite.id);
@@ -612,7 +684,6 @@ export function ModelsPanel(props: PanelProps) {
     { id: 'version', label: 'Behavior & version' },
   ];
   const activeProfile = profileViews.some(item => item.id === profileView) ? profileView : 'skills';
-  const activeView = incoming || applicationWins ? 'evaluation' : workspaceView;
   const showingExperimental = activeView === 'profile' && experimentalOpen;
   const toggleExperimental = () => {
     if (showingExperimental) { setExperimentalOpen(false); return; }
@@ -623,8 +694,9 @@ export function ModelsPanel(props: PanelProps) {
   return <Section title="Models" id="models">
     <div className="models-workspace" data-focused={focusedEvaluation}>
       <div className="models-workspace-header">
-        <label className="line-control model-select" htmlFor="inspect-model">Model version<select id="inspect-model" value={selected.id} onChange={event => chooseModel(event.target.value)}>{versions.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>
+        {picker}
         <p className="small-note">{selected.family} · {selected.architecture}{selected.createdWeek !== undefined ? ' · Saved Week ' + selected.createdWeek : ''}</p>
+        {selectedArchive && <p className="small-note" role="status">{selectedArchive}</p>}
         {(prototype || operation) && <p className="small-note">
           {prototype && <><span className="studio-tag">Prototype</span> Prove its experimental methods before using it for customers. </>}
           {operation && <span className="studio-tag">{operation.terms.kind === 'merge' ? 'Merged version' : 'Edited version'}</span>}
@@ -635,8 +707,7 @@ export function ModelsPanel(props: PanelProps) {
           {showingExperimental ? 'Close experimental work' : 'Open experimental work'}
         </button>}
       </div>
-      <WorkspaceTabs id={workspaceId} label="Models workspace views" value={activeView} onChange={setWorkspaceView}
-        items={[{ id: 'evaluation', label: 'Evaluation' }, { id: 'profile', label: 'Model profile' }, { id: 'history', label: 'History' }]} />
+      {workspaceViews}
       <div className="models-workspace-view" id={workspaceId + '-panel-evaluation'} role="tabpanel" aria-labelledby={workspaceId + '-tab-evaluation'} hidden={activeView !== 'evaluation'}>
         <label className="line-control wide-select models-suite-choice" htmlFor="evaluation-suite">Evaluation suite<select id="evaluation-suite" value={suite.id} onChange={event => { setSuiteId(event.target.value as EvaluationSuiteId); setChosenReportId(undefined); }}>{EVALUATION_SUITES.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch)
           ? isStudioCharacterSuite(item.id) ? ` · Complete ${CONTENT.research.find(research => research.id === item.requiredResearch)?.name ?? item.requiredResearch}` : ' · locked' : ''}</option>)}</select></label>
@@ -668,13 +739,15 @@ export function ModelsPanel(props: PanelProps) {
               <a href="#technology/frontier2">Check frontier milestone requirements</a>
             </section> : <ModelEvaluationReport report={report} model={selected} basicChatEligible={basicChatEligible} characterTest={characterTest} />}
             <div className="models-evaluation-next">
-      {taskActions && report && basicChatEligible && <div className="studio-journey-next" data-launch-model={selected.id} data-launch-report={report.id}>
+      {taskActions && report && basicChatEligible && !selectedInactive && <div className="studio-journey-next" data-launch-model={selected.id} data-launch-report={report.id}>
         <p className="studio-journey-eyebrow">Capability evaluation complete</p><p className="small-heading">{basicChat ? 'Review your Basic Chat product' : 'Ready to review Basic Chat'}</p>
         <p className="small-note">{basicChat ? selected.name + ' has passed the skill requirements. Open Basic Chat to check the model it currently uses.' : 'This capability report qualifies ' + selected.name + ' for Basic Chat. Set the price and check the resources needed before confirming the launch.'}</p>
         <div className="studio-journey-actions"><button type="button" className="studio-surface-button studio-surface-primary" disabled={!canAct && !basicChat} onClick={() => taskActions.launchBasicChat(selected.id, report.id)}>{basicChat ? 'Open Basic Chat' : 'Review Basic Chat launch'}</button></div>
       </div>}
+      {selectedInactive && reportQualifies && basicChat && <a className="studio-surface-button" href="#product">Open Basic Chat</a>}
+      {selectedInactive && reportQualifies && !basicChat && <p className="small-note">Restore this model in the Library, or withdraw its scheduled archive, before starting a Basic Chat launch.</p>}
       {taskActions && report && !capabilityReport && !characterSuite && !frontierSuite && <div className="studio-journey-callout"><p className="small-heading">Check skill test results</p><p className="small-note">This {suite.name.toLowerCase()} report does not qualify a Basic Chat release. Open a capability report for {selected.name} to review that next step.</p><div className="studio-journey-actions"><button type="button" className="studio-surface-button" onClick={() => { setSuiteId('basic-conversation-1'); setChosenReportId(undefined); }}>Review Basic conversation</button></div></div>}
-      {taskActions && report && capabilityReport && !basicChatEligible && <div className="studio-journey-warning"><p className="small-heading">Basic Chat requirements remain</p><p className="small-note">{releaseBlock?.message ?? (reportQualifies ? 'This model still needs to meet some Basic Chat launch requirements.' : 'This model’s test scores are too low for Basic Chat. Train a stronger model; repeating this test will not improve the result.')}</p></div>}
+      {taskActions && report && capabilityReport && !basicChatEligible && !selectedInactive && <div className="studio-journey-warning"><p className="small-heading">Basic Chat requirements remain</p><p className="small-note">{releaseBlock?.message ?? (reportQualifies ? 'This model still needs to meet some Basic Chat launch requirements.' : 'This model’s test scores are too low for Basic Chat. Train a stronger model; repeating this test will not improve the result.')}</p></div>}
             </div>
           </>}
         </div>
@@ -683,7 +756,7 @@ export function ModelsPanel(props: PanelProps) {
         <div id={workspaceId + '-experimental'} hidden={!showingExperimental}>
           {experimentalOpen && <>
             <h3 ref={experimentalHeading} tabIndex={-1}>Experimental work</h3>
-            <StudioExperimentsPanel {...props} selectedModelId={selected.id} />
+            {!selectedInactive && <StudioExperimentsPanel {...props} selectedModelId={selected.id} />}
             <StudioModelOperations key={selected.id} {...props} model={selected} onInspect={id => {
               chooseModel(id); setWorkspaceView('evaluation');
               requestAnimationFrame(() => document.getElementById('evaluation-suite')?.focus());
