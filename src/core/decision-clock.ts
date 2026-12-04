@@ -34,7 +34,7 @@ export function decisionCashGuard(state: GameState, policy: DecisionClockPolicy,
   const company = state.slices.company.companies[state.playerCompanyId];
   const reserved = state.queuedCommands.filter(c => c.companyId === state.playerCompanyId).reduce((n, c) => n + (c.reservedCents ?? 0), 0);
   if (isBankrupt(company)) return { reason: BANKRUPT_MESSAGE, target: '#save' };
-  if (company.arrearsCents) return { reason: 'Your company is in a cash crisis. Clear the unpaid bills, by cutting costs or borrowing, before running ahead.', target: '#business' };
+  if (company.arrearsCents) return { reason: 'Your company is in a cash crisis. Clear the unpaid bills, by cutting costs or borrowing, before running ahead.', target: '#business/loans' };
   if (company.cashCents - reserved - getKnownWeeklyBaseCost(state, content) < policy.cashReserveCents)
     return { reason: 'Queued spending and current or scheduled higher bills could cross your cash reserve. Pending savings count after they apply. Review the budget or adjust the decision-run reserve.', target: '#business' };
   return null;
@@ -135,7 +135,7 @@ export const CORE_DECISION_STOP_RULES: readonly DecisionStopRule[] = [
   { id: 'bankrupt', order: 100, policy: 'always', check: state => isBankrupt(playerCompany(state)) ? { reason: BANKRUPT_MESSAGE, target: '#save' } : null },
   { id: 'cash-crisis', order: 200, policy: 'always', check: state => {
     const company = playerCompany(state);
-    return company.arrearsCents ? { reason: `Cash crisis: bills are unpaid. You have until the end of Week ${company.crisis?.deadlineWeek ?? state.week} to clear them.`, target: '#business' } : null;
+    return company.arrearsCents ? { reason: `Cash crisis: bills are unpaid. You have until the end of Week ${company.crisis?.deadlineWeek ?? state.week} to clear them.`, target: '#business/loans' } : null;
   } },
   { id: 'cash-reserve', order: 300, policy: 'always', check: (state, _content, policy) => playerCompany(state).cashCents < policy.cashReserveCents
     ? { reason: 'Cash reached your decision-run reserve. Review company spending.', target: '#business' } : null },

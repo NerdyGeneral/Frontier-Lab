@@ -17,7 +17,7 @@ import type { StudioScreen } from './studio-navigation';
  * simulation, stores form fields, or reads/writes browser persistence. */
 
 export const STUDIO_PANEL_TITLES = {
-  'world-map': 'Map', 'world-governments': 'Governments & law', 'world-containment': 'Safety & containment', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
+  'world-map': 'Map', 'world-governments': 'Governments & law', 'world-containment': 'Safety & containment', 'world-crisis': 'Crisis response', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
   energy: 'Energy', reliability: 'Hardware reliability', sites: 'Sites & regions', fabs: 'Fabs', 'cloud-sales': 'Cloud & API sales',
   'supply-chain': 'Supply chain',
   'sandboxes-trials': 'Sandboxes & trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
@@ -135,7 +135,8 @@ export type WorldIntent =
   | { kind: 'world-jurisdiction'; jurisdictionId: string }
   | { kind: 'world-design'; jurisdictionId: string }
   | { kind: 'world-audit'; modelId: string }
-  | { kind: 'world-safety'; view: 'threat' | 'defender' | 'models' | 'model' | 'faction' | 'defence'; recordId?: string }
+  | { kind: 'world-safety'; view: 'model'; recordId: string; detail?: 'assignments' }
+  | { kind: 'world-safety'; view: 'threat' | 'defender' | 'models' | 'faction' | 'defence'; recordId?: string }
   | { kind: 'world-tender'; tenderId: string }
   | { kind: 'world-consortium'; consortiumId: string }
   | { kind: 'world-intelligence'; reportId?: string };

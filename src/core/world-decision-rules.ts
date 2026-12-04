@@ -31,10 +31,10 @@ export const WORLD_DECISION_RULES: readonly DecisionStopRule[] = [
   watch('model-rogue', 2611, state => {
     const rogue = state.slices.world.containment.last?.changes.find(row => row.companyId === state.playerCompanyId && row.rogue);
     return rogue && state.slices.world.containment.last?.week === state.week
-      ? stop(`${state.slices.models.versions[rogue.modelKey]?.name ?? 'A model'} went rogue. Review containment.`, exact('#world-containment/model', rogue.modelKey)) : null;
+      ? stop(`${state.slices.models.versions[rogue.modelKey]?.name ?? 'A model'} is compromised. Review exposure and repair options.`, exact('#world-containment/model', rogue.modelKey)) : null;
   }),
   watch('threat-spawned', 2612, state => state.slices.world.containment.threat?.startWeek === state.week
-    ? stop('A containment crisis has started. Review the fleet response.', '#world-containment/threat') : null),
+    ? stop('A containment crisis has started. Review the threat and affected models.', '#world-crisis') : null),
   watch('law-announced', 2613, state => {
     const { jurisdictions, certificates } = state.slices.world.governance;
     const law = Object.values(jurisdictions).find(row => row.proposal?.announcedWeek === state.week && row.proposal.level > row.level

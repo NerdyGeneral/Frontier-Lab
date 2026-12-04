@@ -159,7 +159,7 @@ test('disabled optional stops still obey bounded duration and terminal cash stat
   assert.match(nextDecisionStop(before, result.state, bounded, 0)?.reason ?? '', /Completed 1 weeks/);
   // Unpaid bills stop a run at Company finances, where the recovery options are.
   const crisis = structuredClone(result.state); crisis.slices.company.companies[crisis.playerCompanyId].arrearsCents = 1;
-  assert.equal(nextDecisionStop(result.state, crisis, bounded, 0)?.target, '#business');
+  assert.equal(nextDecisionStop(result.state, crisis, bounded, 0)?.target, '#business/loans');
   const ended = structuredClone(result.state); makeBankrupt(ended);
   assert.equal(nextDecisionStop(result.state, ended, bounded, 0)?.target, '#save');
 });

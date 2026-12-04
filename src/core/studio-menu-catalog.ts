@@ -36,6 +36,7 @@ const PANEL_COPY = {
   'world-map': { description: 'Inspect jurisdictions, owned sites and regional access.', keywords: 'world region map access sites laws pressure' },
   'world-governments': { description: 'Review laws, certify model versions and inspect regional grants.', keywords: 'government law policy certification grant jurisdiction access level audit' },
   'world-containment': { description: 'Manage model corruption, the defender, factions and shared defence.', keywords: 'safety containment threat crisis defender restore accord envoy faction collective defence' },
+  'world-crisis': { description: 'Find compromised models, affected products and the current containment response.', keywords: 'world crisis alerts compromised models sales billing repair threat defender' },
   'contracts-tenders': { description: 'Bid with a certified model and track public procurement deliveries.', keywords: 'government buyer tender procurement bidding programme deadline' },
   'rival-intelligence': { description: 'Commission reports on rivals and inspect their saved estimates.', keywords: 'intelligence analyst fleet compliance roadmap bid estimates' },
   'development-plans': { description: 'Delegate data preparation, model training and evaluation within a fee budget, reserve and deadline.', keywords: 'automation automatic pipeline prepare train test evaluate delegate handoff plan budget deadline' },

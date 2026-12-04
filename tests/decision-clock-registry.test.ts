@@ -159,7 +159,7 @@ test('cash, plan and brief stops fire in their original situations', () => {
   const bankrupt = structuredClone(before); makeBankrupt(bankrupt);
   assertStop('bankrupt', before, bankrupt, { target: '#save' });
   const crisis = structuredClone(before); crisis.slices.company.companies[owner].arrearsCents = 1; crisis.slices.company.companies[owner].crisis = { sinceWeek: 0, deadlineWeek: 4 };
-  assertStop('cash-crisis', before, crisis, { target: '#business', reason: 'Cash crisis: bills are unpaid. You have until the end of Week 4 to clear them.' });
+  assertStop('cash-crisis', before, crisis, { target: '#business/loans', reason: 'Cash crisis: bills are unpaid. You have until the end of Week 4 to clear them.' });
   assertStop('cash-reserve', before, structuredClone(before), { target: '#business', reason: 'Cash reached your decision-run reserve. Review company spending.' }, { ...QUIET, cashReserveCents: before.slices.company.companies[owner].cashCents + 1 });
 
   const planned = structuredClone(before);

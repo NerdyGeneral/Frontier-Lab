@@ -4,6 +4,7 @@
 .studio-mode[data-studio-panel="world-map"] .studio-content #world-map,
 .studio-mode[data-studio-panel="world-governments"] .studio-content #world-governments,
 .studio-mode[data-studio-panel="world-containment"] .studio-content #world-containment,
+.studio-mode[data-studio-panel="world-crisis"] .studio-content #world-crisis,
 .studio-mode[data-studio-panel="contracts-tenders"] .studio-content #contracts-tenders,
 .studio-mode[data-studio-panel="consortiums"] .studio-content #consortiums { display: block; }
 .studio-mode .studio-content .world-workbench-panels { display: contents; }
@@ -60,3 +61,22 @@
 .studio-mode .world-home-viewport { flex: 0 0 auto; min-width: 0; }
 .studio-mode .world-home-scene .governance-region-map { min-height: 270px; height: min(320px, 31vh); }
 .studio-mode .world-home-scene .governance-region-map .governance-region { display: block; text-align: center; overflow-wrap: normal; }
+
+.world-crisis-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--fl-danger-line); border-radius: 8px; background: var(--fl-danger-tint); color: var(--fl-text); font-size: .875rem; }
+.world-crisis-notice > svg, .world-crisis-notice strong { color: var(--fl-danger); }
+.world-crisis-notice > div { flex: 1 1 320px; min-width: 0; display: flex; flex-wrap: wrap; gap: 3px 12px; }
+.world-crisis-notice > a { font-weight: 650; }
+.studio-mode .studio-chrome > .world-crisis-notice { grid-column: 1 / -1; }
+.studio-mode .studio-content .world-crisis-notice { display: none; }
+.world-crisis-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; }
+.world-crisis-layout > section, .world-crisis-sidebar > section { min-width: 0; padding: 14px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+.world-crisis-sidebar { min-width: 0; display: grid; gap: 12px; align-content: start; }
+.world-crisis-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px; }
+.world-crisis :is(h3, h4) { margin: 0 0 4px; }
+.world-crisis :is(.world-crisis-cases, .world-crisis-products, .world-crisis-certificates) { display: grid; gap: 8px; list-style: none; margin: 8px 0; padding: 0; }
+.world-crisis-cases > li { padding: 12px; border: 1px solid var(--fl-line); border-left: 2px solid var(--fl-danger-line); border-radius: 6px; }
+.world-crisis-products > li, .world-crisis-certificates > li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--fl-line); }
+.world-crisis-products small { display: block; }
+.world-crisis :is(.world-crisis-products small, .world-crisis-certificates span) { color: var(--fl-muted); }
+.world-crisis .world-crisis-corruption { color: var(--fl-danger); }
+@media (max-width: 800px) { .world-crisis-layout { grid-template-columns: minmax(0, 1fr); } }

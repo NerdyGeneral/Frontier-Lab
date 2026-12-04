@@ -107,7 +107,7 @@ export function GovernmentsPanel({ game, canAct, onQueue }: PanelProps) {
               <tbody>{exact.productAccess.slice(accessPage * 5, (accessPage + 1) * 5).map(product => <tr key={product.productId}>
                 <th scope="row">{product.name}</th><td>{percent(product.jurisdictionAccessBps)}</td><td>{percent(product.accessBps)}</td>
               </tr>)}</tbody></table></div><WorkspacePager label="Active products" page={accessPage} count={exact.productAccess.length} size={5} onChange={setProductPage} /></> : <p>No active products.</p>}
-            <div className="world-record-links"><a href="#world-containment/exposed-models">Review exposed models and serving controls</a></div>
+            <div className="world-record-links"><a href="#world-crisis">Review crisis response</a><a href="#world-containment/exposed-models">Review exposed models and serving controls</a></div>
           </> },
           { id: 'slot', label: 'Model slot', content: <ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="world.policy-analyst" /> },
           { id: 'economics', label: 'Economics', content: <><Metrics><Metric label="Public budget">{formatMoney(exact.jurisdiction.budgetCents)}</Metric>

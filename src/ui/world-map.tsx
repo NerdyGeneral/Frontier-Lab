@@ -104,7 +104,7 @@ export function WorldMapPanel({ game }: PanelProps) {
         badge: { label: 'Tier ' + world.governance.jurisdictions[WORLD_REGION_JURISDICTIONS[row.id]].level } })) }]}
       status={{ label: 'World status', items: [{ id: 'pressure', label: 'World pressure', value: percent(world.pressureBps) },
         { id: 'jurisdictions', label: 'Jurisdictions', value: Object.keys(world.governance.jurisdictions).length },
-        { id: 'threat', label: 'Active threat', value: world.containment.threat ? <a href="#world-containment/threat">{world.containment.threat.strength} points</a> : 'None' },
+        { id: 'threat', label: 'Active threat', value: world.containment.threat ? <a href="#world-crisis">{world.containment.threat.strength} points · Crisis response</a> : 'None' },
         { id: 'progress', label: 'Act IV progress', value: world.actIV.streak + ' of 4 weeks' }] }}
       placeholder={<p role="status">This region is unavailable. Choose a region from the map or list.</p>}
       detail={region && jurisdictionId && jurisdiction ? { title: region.name, eyebrow: JURISDICTIONS[jurisdictionId].name,

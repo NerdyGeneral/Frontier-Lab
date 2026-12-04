@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { CORRUPTION_RULES } from '../src/content/governance/containment';
 import { WORLD_REGIONS } from '../src/content/industry/world-regions';
 import type { GameState } from '../src/contracts/types';
 import type { IntelReport } from '../src/contracts/world';
@@ -15,6 +16,8 @@ import { MarketPanel } from '../src/ui/product-panels';
 import { StudioWorldSelectionProvider } from '../src/ui/studio-interaction-context';
 import { WorldConsortiumsPanel } from '../src/ui/world-consortiums-panel';
 import { WorldContainmentPanel } from '../src/ui/world-containment-panel';
+import { WorldCrisisPanel } from '../src/ui/world-crisis';
+import { WorldCrisisNotice } from '../src/ui/world-crisis-notice';
 import { GovernmentsPanel } from '../src/ui/world-governments';
 import { WorldMapPanel } from '../src/ui/world-map';
 import { WorldTendersPanel } from '../src/ui/world-tenders-panel';
@@ -28,7 +31,7 @@ function earnedWorld() {
 
 test('World navigation keeps fresh games at the established altitude and with four Market views', () => {
   const game = createInitialState();
-  for (const Panel of [WorldMapPanel, GovernmentsPanel, WorldContainmentPanel, WorldConsortiumsPanel, WorldTendersPanel]) {
+  for (const Panel of [WorldMapPanel, GovernmentsPanel, WorldContainmentPanel, WorldCrisisPanel, WorldConsortiumsPanel, WorldTendersPanel]) {
     const html = renderToStaticMarkup(<Panel {...props(game)} />);
     assert.match(html, /Act IV opens when Act III is complete/);
     assert.doesNotMatch(html, /data-system-workspace/);
@@ -37,6 +40,35 @@ test('World navigation keeps fresh games at the established altitude and with fo
   const market = renderToStaticMarkup(<MarketPanel {...props(game)} />);
   assert.equal((market.match(/role="tabpanel"/g) ?? []).length, 4);
   assert.doesNotMatch(market, /panel-intelligence/);
+  assert.equal(renderToStaticMarkup(<WorldCrisisNotice game={game} />), '');
+});
+
+test('crisis response connects a compromised model to its actual billing decline and repair', () => {
+  const loaded = deserializePortableSave(readFileSync(new URL('./fixtures/alpha15-shared-live-model-and-route.json', import.meta.url), 'utf8'));
+  assert.ok(loaded.ok, loaded.ok ? undefined : loaded.error);
+  const products = Object.values(loaded.state.slices.products.offers).filter(offer => offer.companyId === loaded.state.playerCompanyId
+    && offer.status === 'active' && loaded.state.slices.products.lastUsage[offer.id]?.billedCents > 0);
+  assert.ok(products.length >= 2);
+  const modelId = products[0].publicModelId!;
+  const powerDown = submitCommand(loaded.state, { kind: 'set_model_offline', modelId, offline: true });
+  assert.ok(powerDown.accepted, powerDown.reason?.message);
+  const tick = advanceWeek(powerDown.state, undefined, undefined, { recover: false });
+  assert.ok(tick.accepted, tick.reason?.message);
+  const game = tick.state;
+  assert.ok(products.every(product => game.slices.products.lastUsage[product.id].billedCents === 0));
+  // Place the exact paid model at the alert boundary to exercise its rendering.
+  game.slices.world.containment.corruptionBps[modelId] = CORRUPTION_RULES.rogueBps;
+  const before = canonicalStateHash(game);
+  assert.deepEqual(resolveStudioHash('#world-crisis'), { screen: 'world', panel: 'world-crisis' });
+  const notice = renderToStaticMarkup(<WorldCrisisNotice game={game} />);
+  assert.match(notice, /is compromised/);
+  assert.match(notice, /Billing fell for 2 affected products this week/);
+  assert.match(notice, /href="#world-crisis"/);
+  const response = renderToStaticMarkup(<WorldCrisisPanel {...props(game)} />);
+  assert.match(response, /\$0 billed · Week/);
+  assert.match(response, /Down \$[\d,.]+ from Week/);
+  assert.ok(response.includes('href="#world-containment/model/' + encodeURIComponent(modelId) + '">Review model and repair'));
+  assert.equal(canonicalStateHash(game), before);
 });
 
 test('Act IV shows eight regions and keeps law, audit and containment routes exact', () => {

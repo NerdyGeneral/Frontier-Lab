@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GovernmentsPanel, WorldConsortiumsPanel, WorldContainmentPanel, WorldMapPanel, WorldTendersPanel } from './lazy-panels';
+import { GovernmentsPanel, WorldConsortiumsPanel, WorldContainmentPanel, WorldCrisisPanel, WorldMapPanel, WorldTendersPanel } from './lazy-panels';
 import { DEFAULT_DECISION_CLOCK_POLICY, decisionCashGuard, decisionStartGuard, nextDecisionStop } from '../core/decision-clock';
 import type { DecisionClockPolicy, DecisionStop } from '../core/decision-clock';
 import { DecisionClockControls } from './decision-clock-controls';
@@ -27,6 +27,7 @@ import {
 } from './lazy-panels';
 import { JournalPanel } from './journal-panel';
 import { CashCrisisBanner } from './cash-crisis';
+import { WorldCrisisNotice } from './world-crisis-notice';
 import { isBankrupt } from '../core/cash-crisis';
 import { getCampaignView } from '../modules/campaign';
 import { getGameSectionVisibility, milestoneLink } from './guide-links';
@@ -567,7 +568,8 @@ export default function FrontierLab() {
     {error && <p className="error-message classic-operation-error" role="alert">{error}</p>}
     {writeBlocked && <div className="error-message"><strong>The stored lab could not be opened.</strong> Your original save is safe. Download a backup under Your lab, then load a working save or start a new lab. The game and autosave are paused until you choose.</div>}
     {sessionMode === 'observer' && <div className="session-message"><strong>This is a read-only copy.</strong> Close the other Frontier Lab tab, then <button type="button" onClick={retrySession}>Use this tab</button>. Only one tab can run and save the game at a time.</div>}
-    <CashCrisisBanner game={game} onOpen={() => { window.location.hash = '#business'; }} />
+    <CashCrisisBanner game={game} onOpen={() => { window.location.hash = '#business/loans'; }} />
+    <WorldCrisisNotice game={game} />
     <CompanyNavigation sections={sections} />
     <PlayerGuide sections={sections} />
     {view.progress.firstSale && latestWeek && <section className="operating-brief" aria-label="Weekly operating summary">
@@ -587,7 +589,7 @@ export default function FrontierLab() {
     {sections.worldGovernance && <div className="main-columns world-workbench-panels">
       <div className="lab-column"><StudioWorkbenchPanel panelId="world-map"><WorldMapPanel {...panelProps} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="world-governments"><GovernmentsPanel {...panelProps} /></StudioWorkbenchPanel></div>
       <div className="lab-column"><StudioWorkbenchPanel panelId="world-containment"><WorldContainmentPanel {...panelProps} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="contracts-tenders"><WorldTendersPanel {...panelProps} /></StudioWorkbenchPanel></div>
-      <div className="lab-column"><StudioWorkbenchPanel panelId="consortiums"><WorldConsortiumsPanel {...panelProps} /></StudioWorkbenchPanel></div>
+      <div className="lab-column"><StudioWorkbenchPanel panelId="world-crisis"><WorldCrisisPanel {...panelProps} /></StudioWorkbenchPanel><StudioWorkbenchPanel panelId="consortiums"><WorldConsortiumsPanel {...panelProps} /></StudioWorkbenchPanel></div>
     </div>}
     <JournalPanel game={game} canAct={canAct} onWithdraw={withdraw} />
     <Section title="Your lab" id="save" className="save-section">

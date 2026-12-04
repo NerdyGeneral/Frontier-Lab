@@ -28,7 +28,7 @@ export interface StudioNavigationTarget {
 }
 
 export const STUDIO_PANEL_DESTINATIONS = {
-  'world-map': 'world', 'world-governments': 'world', 'world-containment': 'world', 'contracts-tenders': 'products', 'rival-intelligence': 'products',
+  'world-map': 'world', 'world-governments': 'world', 'world-containment': 'world', 'world-crisis': 'world', 'contracts-tenders': 'products', 'rival-intelligence': 'products',
   energy: 'operations', reliability: 'operations', sites: 'operations', fabs: 'operations', 'cloud-sales': 'products',
   'supply-chain': 'operations',
   'sandboxes-trials': 'projects', 'patents-licensing': 'research', consortiums: 'research',
@@ -69,6 +69,7 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   try { id = decodeURIComponent(hash.startsWith('#') ? hash.slice(1) : hash); }
   catch { return null; }
   if (id === 'research') return { screen: 'research', panel: null };
+  if (id === 'business/loans') return { screen: 'company', panel: 'business', intent: { kind: 'task', task: 'raise-capital' } };
   const region = /^world-map\/([^/]+)$/.exec(id);
   if (region) return { screen: 'world', panel: 'world-map', intent: { kind: 'world-region', regionId: region[1] } };
   const jurisdiction = /^world-governments\/([^/]+)$/.exec(id);
@@ -77,8 +78,10 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   if (lawDesign) return { screen: 'projects', panel: 'lab-projects', intent: { kind: 'world-design', jurisdictionId: lawDesign[1] } };
   const audit = /^models\/audit\/([^/]+)$/.exec(id);
   if (audit) return { screen: 'projects', panel: 'models', intent: { kind: 'world-audit', modelId: audit[1] } };
-  const safetyRecord = /^world-containment\/(model|faction|defence)\/([^/]+)$/.exec(id);
-  if (safetyRecord) return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: safetyRecord[1] as 'model' | 'faction' | 'defence', recordId: safetyRecord[2] } };
+  const safetyModel = /^world-containment\/model\/([^/]+)(\/assignments)?$/.exec(id);
+  if (safetyModel) return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: 'model', recordId: safetyModel[1], ...(safetyModel[2] ? { detail: 'assignments' } : {}) } };
+  const safetyRecord = /^world-containment\/(faction|defence)\/([^/]+)$/.exec(id);
+  if (safetyRecord) return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: safetyRecord[1] as 'faction' | 'defence', recordId: safetyRecord[2] } };
   if (id === 'world-containment/threat' || id === 'world-containment/defender' || id === 'world-containment/exposed-models') {
     const view = id.endsWith('/threat') ? 'threat' : id.endsWith('/defender') ? 'defender' : 'models';
     return { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view } };

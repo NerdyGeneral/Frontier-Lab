@@ -104,6 +104,7 @@ export const WorldMapPanel = lazyPanel<PanelProps>('world-map', () => import('./
 export const StudioWorldHomeScene = lazyPanel<import('react').ComponentProps<typeof import('./world-map').WorldHomeScene>>('world-home', () => import('./world-map').then(m => m.WorldHomeScene));
 export const GovernmentsPanel = lazyPanel<PanelProps>('world-governments', () => import('./world-governments').then(m => m.GovernmentsPanel));
 export const WorldContainmentPanel = lazyPanel<PanelProps>('world-containment', () => import('./world-containment-panel').then(m => m.WorldContainmentPanel));
+export const WorldCrisisPanel = lazyPanel<PanelProps>('world-crisis', () => import('./world-crisis').then(m => m.WorldCrisisPanel));
 export const WorldTendersPanel = lazyPanel<PanelProps>('contracts-tenders', () => import('./world-tenders-panel').then(m => m.WorldTendersPanel));
 export const WorldConsortiumsPanel = lazyPanel<PanelProps>('consortiums', () => import('./world-consortiums-panel').then(m => m.WorldConsortiumsPanel));
 export const CloudSalesPanel = lazyPanel<PanelProps>('cloud-sales', () => import('./cloud-sales-panel').then(m => m.CloudSalesPanel));
@@ -169,6 +170,7 @@ export function preloadAllPanels(): Promise<void> {
 
 const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree', readonly (() => Promise<unknown>)[]>> = {
   'world-map': [WorldMapPanel.preload], 'world-governments': [GovernmentsPanel.preload], 'world-containment': [WorldContainmentPanel.preload],
+  'world-crisis': [WorldCrisisPanel.preload],
   'contracts-tenders': [WorldTendersPanel.preload], consortiums: [WorldConsortiumsPanel.preload], 'rival-intelligence': [MarketPanel.preload],
   energy: [EnergyPanel.preload], reliability: [ReliabilityPanel.preload], sites: [SitesPanel.preload],
   'supply-chain': [SupplyChainPanel.preload],
