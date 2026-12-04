@@ -171,6 +171,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
     summary: 'Open the dataset review and training memory patch with the same saved state.',
     migrate: state => structuredClone(state),
   },
+  {
+    from: '1.0.0-alpha.14.1', to: '1.0.0-alpha.14.2',
+    summary: 'Open the model library update. Existing models remain active in the library.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has
