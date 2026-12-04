@@ -18,7 +18,7 @@ import { finiteOutcome, scheduledLearningProgress } from './lab-math';
 import { customizationBehaviorOutcome } from './model-customization';
 import { hasResearch } from './research';
 import { DISTILLATION_RULES, SPARSE_DESIGN } from '../content/wave4-research';
-import { hasCapabilityEvaluation, inheritedModelRights } from './model-runtime';
+import { hasCapabilityEvaluation, inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { getCompatibleComputePools } from './compute-pools';
 import { trainingDeduplicationReceipt } from './data-quality';
 import { eraCheckpointOverheadBps } from './era-design';
@@ -41,12 +41,14 @@ import { studioOverTrainingJump, type StudioExperimentScales, type StudioPrototy
 import { STUDIO_EXPERIMENT_RULES } from '../content/training-studio-experiments';
 import { studioExperimentStatus } from './experimental-models';
 import { archivedDatasetRejection, selectedTrainingPacketIds } from './dataset-availability';
+import type { TrainingPlacement } from './training-readiness';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 export const BASE_BEHAVIOR: ModelBehavior = { confidentErrorBps: 1000, falseRefusalBps: 700 };
 const zeros = (): CapabilityScores => ({ conversation: 0, documents: 0, coding: 0, tools: 0 });
 export interface TrainingOptions { modelDesign?: ModelDesignSpec; baseModelId: string; packetId: string; packetIds?: string[]; recipeId?: string; profile?: TrainingProfile; workspace?: TrainingWorkspace; continueFromParent?: true; automatedCheckpoints?: boolean; teacherModelId?: string; teacherDomain?: keyof ModelVersion['capabilityBps']; architecture?: 'dense' | 'sparse'; asAdapter?: boolean; replay?: ReplayTrainingChoice; curriculum?: TrainingCurriculumChoice }
 export interface TrainingPreview {
+  placement: TrainingPlacement;
   advancedCapabilityRange?: { minimum: AdvancedScores; maximum: AdvancedScores };
   recipeId: string; recipeName: string; workCUw: number; memoryMU: number; preparationStaff: number;
   feeCents: number; checkpointOverheadWork: number; varianceBps: number;
@@ -528,7 +530,10 @@ export function getTrainingPreview(state: Readonly<GameState>, companyId: string
   if (p.architecture === 'sparse' && !p.modelDesign) notes.push('Sparse models use 70% of a dense model’s training work and 65% of its serving work, but need 150% of its model memory. You must use a connected GPU pool with fast fabric.');
   const base = state.slices.models.versions[options.baseModelId];
   const reason = validateTrainingOptions(state, companyId, options, content) ?? (base && trainingImprovementRejection(base, expectedTrainingOutcome(fake, planned.requiredWork, content), p.kind));
-  return { ...(studio?.characterForecast && studio.characterRangeBps !== null ? { characterForecast: {
+  return { placement: { requiredMemoryMU: planned.requiredMemory, trainingWorkCUw: Math.min(planned.requiredWork + p.checkpointOverheadRequired,
+    studio?.architecture.weeklyTrainingCapCUw ?? Number.MAX_SAFE_INTEGER), hints: modelExecutionHints(p, 'training'), requestPriority: studio?.run.requestPriority ?? 40,
+    ...(prototypeMemorySamples.length > 1 ? { requiredMemoryRangeMU: range(prototypeMemorySamples) } : {}) },
+  ...(studio?.characterForecast && studio.characterRangeBps !== null ? { characterForecast: {
     profile: studio.characterForecast, rangeBps: studio.characterRangeBps, charter: studio.charter,
   } } : {}), recipeId: planned.recipe.id, recipeName: planned.recipe.name, workCUw: planned.requiredWork, memoryMU: planned.requiredMemory, preparationStaff: p.preparationRequired, feeCents: p.feeCents,
     checkpointOverheadWork: p.checkpointOverheadRequired, varianceBps: p.varianceBps,
