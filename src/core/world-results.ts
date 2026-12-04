@@ -3,6 +3,7 @@ import { INTEL_TOPICS } from '../content/governance/intelligence';
 import { JURISDICTIONS } from '../content/governance/jurisdictions';
 import { CONSORTIUMS } from '../content/governance/tenders-consortiums';
 import type { GameState } from '../contracts/types';
+import type { CompromiseSalesSnapshot, IntegrityCase } from '../contracts/world';
 import { formatMoney, formatUnits } from './math';
 import type { StudioResult, StudioResultKind } from './studio-results';
 import type { StudioIntent } from './studio-tasks';
@@ -11,12 +12,23 @@ type ResultKey = (kind: StudioResultKind, sourceId: string, week: number, identi
 const map: StudioIntent = { kind: 'world-region', regionId: 'north-america' };
 const threat: StudioIntent = { kind: 'world-safety', view: 'threat' };
 
+function salesEvidenceDetails(snapshot: CompromiseSalesSnapshot): StudioResult['details'] {
+  return snapshot.products.map(product => {
+    const { latestBill, previousBill } = product;
+    if (!latestBill) return { label: product.productName, value: 'No recorded bill at the time of compromise.' };
+    const billed = `${formatMoney(latestBill.amountCents)} billed in Week ${latestBill.week}`;
+    const decline = previousBill && previousBill.amountCents > latestBill.amountCents
+      ? `. Billing down ${formatMoney(previousBill.amountCents - latestBill.amountCents)} compared with Week ${previousBill.week}` : '';
+    return { label: product.productName, value: `${billed}${decline}.` };
+  });
+}
+
 export function selectWorldResults(state: GameState, resultKey: ResultKey): StudioResult[] {
   const world = state.slices.world;
   if (world?.unlockedWeek == null) return [];
   const owner = state.playerCompanyId, models = state.slices.models.versions, results: StudioResult[] = [];
-  const add = (id: string, week: number, title: string, summary: string, intent: StudioIntent, details: StudioResult['details'] = []) => {
-    results.push({ key: resultKey('world', id, week, title), kind: 'world', sourceId: id, week, title, summary, details,
+  const add = (id: string, week: number, title: string, summary: string, intent: StudioIntent, details: StudioResult['details'] = [], identity = title) => {
+    results.push({ key: resultKey('world', id, week, identity), kind: 'world', sourceId: id, week, title, summary, details,
       action: { label: 'Open details', target: { kind: 'intent', intent } } });
   };
   add(owner, world.unlockedWeek, 'Act IV Governance opened', 'AI law and fleet integrity are now active.', map);
@@ -55,9 +67,19 @@ export function selectWorldResults(state: GameState, resultKey: ResultKey): Stud
     if (membership.last?.matchedCUw) add(owner, membership.last.week, 'Consortium research matched', CONSORTIUMS[membership.consortiumId].name, intent,
       [{ label: 'Research work', value: `${formatUnits(membership.last.matchedCUw)} CUw` }]);
   }
-  for (const row of world.containment.recentRogue) {
-    if (row.companyId === owner) add(row.modelId, row.week, 'Model went rogue', models[row.modelId]?.name ?? 'Model',
-      { kind: 'world-safety', view: 'model', recordId: row.modelId });
+  const crossingKey = (modelId: string, week: number) => `${modelId}:${week}`;
+  const recentRogue = world.containment.recentRogue.filter(row => row.companyId === owner);
+  const crossingRows = new Map<string, Pick<IntegrityCase, 'modelId' | 'week' | 'salesImpact'>>(
+    recentRogue.map(row => [crossingKey(row.modelId, row.week), row]));
+  for (const row of world.containment.integrityCases) {
+    if (row.companyId === owner && row.salesImpact) crossingRows.set(crossingKey(row.modelId, row.week), row);
+  }
+  for (const row of crossingRows.values()) {
+    const label = models[row.modelId]?.name ?? 'Model';
+    const { salesImpact } = row;
+    const sales = salesImpact ? ` Public sales at risk on ${salesImpact.productCount} linked ${salesImpact.productCount === 1 ? 'product' : 'products'}. Bills shown are observed product totals.` : '';
+    add(row.modelId, row.week, 'Model compromised', sales ? `${label}.${sales}` : label,
+      { kind: 'world-safety', view: 'model', recordId: row.modelId }, salesImpact ? salesEvidenceDetails(salesImpact) : [], 'Model went rogue');
   }
   const containment = world.containment.last;
   if (containment?.contained) add(containment.contained, containment.week, 'Crisis contained', 'Fleet, governments and partners reduced the active threat to zero.', threat);

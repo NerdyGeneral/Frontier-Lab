@@ -109,7 +109,22 @@ export interface ContainmentWeek {
   mitigation: { defenders: Record<string, number>; factions: number; programmes: number; governments: number };
   spawned: string | null; contained: string | null;
 }
-export interface IntegrityCase { id: string; week: number; companyId: string; modelId: string; behaviorUnits: number; qualityBps: number; mintedPacketId: string | null }
+export type CompromiseSalesBindingRole = 'primary' | 'routed-secondary' | 'canary-incumbent' | 'canary-candidate';
+export interface CompromiseSalesBill { week: number; amountCents: number }
+export interface CompromiseSalesProduct {
+  productId: string; contractId: string; productName: string;
+  /** `serving` denotes traffic eligibility for this binding in the captured configuration. */
+  bindings: { modelId: string; sourceId: string; role: CompromiseSalesBindingRole; affected: boolean; serving: boolean }[];
+  /** Both points are for the whole product under the same billing contract. */
+  latestBill: CompromiseSalesBill | null; previousBill: CompromiseSalesBill | null;
+  marketAccessBps: number; servicePaused: boolean;
+}
+export interface CompromiseSalesSnapshot { productCount: number; products: CompromiseSalesProduct[] }
+export interface IntegrityCase {
+  id: string; week: number; companyId: string; modelId: string; behaviorUnits: number; qualityBps: number; mintedPacketId: string | null;
+  /** Public sales evidence held at the original compromise crossing. Older events have no snapshot. */
+  salesImpact?: CompromiseSalesSnapshot;
+}
 export interface IntegrityDataProvenance { caseId: string; modelId: string; week: number; behaviorUnits: number; qualityBps: number }
 
 export interface FactionsState {

@@ -33,6 +33,9 @@ export const CORRUPTION_RULES = {
   maxBps: 10000,
 } as const;
 
+/** Keep itemised sales evidence bounded on the existing integrity case history. */
+export const COMPROMISE_SALES_PRODUCTS_KEPT = 8;
+
 /** Crises (Standalone containmentTick L2864-2876 and containment-enable L3219). Strength 0..100 whole points. */
 export const THREAT_RULES = {
   firstCrisisWeeksAfterUnlock: 8,

@@ -1,5 +1,6 @@
-import { INTEGRITY_CASE_RULES, RESTORE_RULES } from '../content/governance/containment';
+import { COMPROMISE_SALES_PRODUCTS_KEPT, INTEGRITY_CASE_RULES, RESTORE_RULES } from '../content/governance/containment';
 import type { GameState, LedgerFact } from '../contracts/types';
+import type { CompromiseSalesBill, CompromiseSalesProduct, IntegrityCase } from '../contracts/world';
 import { restorationFeeCents } from '../modules/world-containment-math';
 import { integrityCaseId, integrityPacketId, INTEGRITY_CASE_CATALOG_ID } from '../modules/world-integrity-cases';
 import { containmentSnapshotKey } from '../modules/world-model-availability';
@@ -10,6 +11,65 @@ const count = (value: unknown, maximum = Number.MAX_SAFE_INTEGER, minimum = 0) =
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
+}
+
+function assertCompromiseSalesBill(state: GameState, row: IntegrityCase, product: CompromiseSalesProduct, bill: CompromiseSalesBill): void {
+  const products = state.slices.products;
+  const factId = `invoice:${product.productId}:${bill.week}`;
+  const invoice = products.invoices.find(item => item.id === factId);
+  const fact = state.slices.company.ledger.find(item => item.id === factId);
+  const usage = products.lastUsage[product.productId];
+  const usesExactBill = usage?.week === bill.week && usage.paidAccounts > 0 && usage.billedCents === bill.amountCents;
+  const matchesInvoice = invoice === undefined || invoice.companyId === row.companyId && invoice.productId === product.productId
+    && invoice.contractId === product.contractId && invoice.week === bill.week && invoice.accounts > 0 && invoice.amountCents === bill.amountCents;
+  const matchesFact = fact === undefined || fact.companyId === row.companyId && fact.sourceId === product.contractId && fact.week === bill.week
+    && fact.kind === 'receipt' && fact.category === 'revenue' && fact.amountCents === bill.amountCents;
+  const pruned = bill.week < state.week && products.invoices.length > 0 && products.invoices.every(item => item.week >= bill.week);
+  check(count(bill.week, row.week) && count(bill.amountCents) && matchesInvoice && matchesFact && (invoice || fact || usesExactBill || pruned),
+    'Compromise sales evidence must agree with the exact recorded product bill.');
+}
+
+function assertCompromiseSalesImpact(state: GameState, row: IntegrityCase): void {
+  const sales = row.salesImpact;
+  if (sales === undefined) return;
+  const { models, products } = state.slices;
+  const affectedKey = containmentSnapshotKey(models.versions[row.modelId]);
+  const allowedRoles = new Set(['primary', 'routed-secondary', 'canary-incumbent', 'canary-candidate']);
+  check(sales && row.companyId === state.playerCompanyId && Array.isArray(sales.products)
+    && count(sales.productCount, Object.keys(products.offers).length, 1) && sales.products.length === Math.min(sales.productCount, COMPROMISE_SALES_PRODUCTS_KEPT)
+    && new Set(sales.products.map(product => product.productId)).size === sales.products.length,
+    'Compromise sales evidence must retain bounded, unique products.');
+  for (const product of sales.products) {
+    const offer = products.offers[product.productId];
+    check(offer?.companyId === row.companyId && offer.createdWeek <= row.week && offer.contractId === product.contractId
+      && typeof product.productName === 'string' && product.productName.length > 0 && count(product.marketAccessBps, 10000)
+      && typeof product.servicePaused === 'boolean' && Array.isArray(product.bindings) && count(product.bindings.length, 3, 1)
+      && new Set(product.bindings.map(binding => binding.role)).size === product.bindings.length,
+      'Compromise sales product exposure must retain exact company and billing identity.');
+    check(product.bindings.some(binding => binding.affected) && product.bindings.every(binding => {
+      const model = models.versions[binding.modelId];
+      if (model?.companyId !== row.companyId || !allowedRoles.has(binding.role) || typeof binding.sourceId !== 'string' || !binding.sourceId
+        || typeof binding.serving !== 'boolean' || product.servicePaused && binding.serving
+        || binding.affected !== (containmentSnapshotKey(model) === affectedKey)) return false;
+      const isHistorical = row.week < state.week;
+      if (binding.role === 'primary') {
+        const deployment = products.deployments[binding.sourceId];
+        return deployment ? deployment.productId === product.productId && deployment.modelId === binding.modelId : isHistorical;
+      }
+      if (binding.role === 'routed-secondary') {
+        return binding.sourceId === `${product.productId}:routing`
+          && (isHistorical || products.efficiencyInstalls?.[binding.sourceId]?.secondaryModelId === binding.modelId);
+      }
+      const canary = products.canaryReleases?.[binding.sourceId];
+      return canary ? canary.productId === product.productId && canary.availableWeek <= row.week
+        && (binding.role === 'canary-incumbent' ? canary.sourceModelId : canary.candidateModelId) === binding.modelId : isHistorical;
+    }), 'Compromise sales evidence must include the exact compromised serving snapshot.');
+    if (product.latestBill !== null) assertCompromiseSalesBill(state, row, product, product.latestBill);
+    if (product.previousBill !== null) {
+      check(product.latestBill && product.previousBill.week < product.latestBill.week, 'Compromise sales evidence requires distinct ordered bill weeks.');
+      assertCompromiseSalesBill(state, row, product, product.previousBill);
+    }
+  }
 }
 
 export function assertContainmentEvidence(state: GameState): void {
@@ -44,6 +104,7 @@ export function assertContainmentEvidence(state: GameState): void {
     check(!caseIds.has(row.id) && row.id === integrityCaseId(row.companyId, row.modelId, row.week)
       && row.week >= world.unlockedWeek && row.behaviorUnits === INTEGRITY_CASE_RULES.behaviorUnitsPerRogueEvent && row.qualityBps === INTEGRITY_CASE_RULES.qualityBps
       && models.versions[row.modelId]?.companyId === row.companyId, 'Integrity case has an invalid event identity or data receipt.');
+    assertCompromiseSalesImpact(state, row);
     caseIds.add(row.id);
     if (row.week === state.week) {
       const snapshot = containmentSnapshotKey(models.versions[row.modelId]);

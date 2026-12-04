@@ -11,6 +11,7 @@ import { mulDiv } from '../core/math';
 import { getKnownWeeklyBaseCost } from '../core/selectors';
 import { researchKnownAt } from './era-technology-effects';
 import { effectiveGovernance, getGovernanceSlot, governanceAudit, hasEnhancedMonitoring, isGovernanceProtected } from './governance-profile';
+import { captureCompromiseSalesImpact } from './model-compromise-sales';
 import { slotOutputBps } from './slot-math';
 import { characterProfileForModel } from './studio-character';
 import { accordTermWeeks, humanDefenderMitigation, partnershipTerms, programmeAid, programmeBudget,
@@ -320,12 +321,15 @@ function recordCorruption(state: Readonly<GameState>, world: WorldSlice, week: n
     changes.push({ modelKey: key, companyId: exposure.companyId, before, after, rogue });
     if (!rogue) continue;
     const companyId = exposure.companyId, modelId = exposure.modelId;
+    const salesImpact = companyId === state.playerCompanyId ? captureCompromiseSalesImpact(state, companyId, key, week) : undefined;
     containment.rogueCount[companyId] = (containment.rogueCount[companyId] ?? 0) + 1;
     containment.recentRogue.push({ companyId, modelId, week });
     rogues.push({ id: integrityCaseId(companyId, modelId, week), modelId, companyId, week,
-      behaviorUnits: INTEGRITY_CASE_RULES.behaviorUnitsPerRogueEvent, qualityBps: INTEGRITY_CASE_RULES.qualityBps, mintedPacketId: null });
+      behaviorUnits: INTEGRITY_CASE_RULES.behaviorUnitsPerRogueEvent, qualityBps: INTEGRITY_CASE_RULES.qualityBps, mintedPacketId: null,
+      ...(salesImpact ? { salesImpact } : {}) });
+    const salesNotice = salesImpact ? ` Public sales are at risk on ${salesImpact.productCount} linked ${salesImpact.productCount === 1 ? 'product' : 'products'}.` : '';
     messages.push({ companyId, public: companyId !== state.playerCompanyId, category: 'market',
-      message: `${state.slices.models.versions[modelId].name} crossed the compromise threshold. Its integrity cases will be available next week.` });
+      message: `${state.slices.models.versions[modelId].name} crossed the compromise threshold.${salesNotice} Its integrity cases will be available next week.` });
   }
   containment.integrityCases = [...containment.integrityCases, ...rogues].slice(-INTEGRITY_CASE_RULES.maxRetainedCases);
   containment.recentRogue = containment.recentRogue.slice(-RECENT_ROGUE_LIMIT);
