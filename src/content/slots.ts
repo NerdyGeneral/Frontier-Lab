@@ -18,9 +18,10 @@
  */
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CapabilityDomain, EvaluationSuiteId, StaffRole, SystemRolloutKind } from '../contracts/types';
-import type { AutomationId, IndustryAutomationId, IndustrySlotId, SlotId } from '../contracts/fleet';
+import type { AutomationId, GovernanceAutomationId, GovernanceSlotId, IndustryAutomationId, IndustrySlotId, SlotId } from '../contracts/fleet';
 import { CHARACTER_STATS } from './training-studio-character';
 import { INDUSTRY_SLOTS } from './industry/industry-slots';
+import { GOVERNANCE_SLOTS } from './governance/slots';
 
 export { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
 export type { AutomationId, SlotId } from '../contracts/fleet';
@@ -78,6 +79,7 @@ export const SAFETY_WEIGHTS = { policy: 4, calibration: 3, reliability: 3 } as c
  * PlannerTrait baseline 10000 -> 0, trained target 8000 -> 10000 (src/content/wave7-agents.ts:6). (new)
  */
 export const PLANNING_RULES = { plannerEfficiencyMultiplier: 5, defaultRepeatBps: 10_000 } as const;
+export const SKILL_SLOT_CORRUPTION_FACTOR_BPS = 2500;
 
 /**
  * Output curve: piecewise-linear map from fit (bps) to output multiplier (bps of parity).
@@ -121,10 +123,10 @@ export type SlotEvidenceGate = { kind: 'suite'; suiteId: EvaluationSuiteId }
   | { kind: 'sandbox'; environmentId: string }
   | { kind: 'certification'; minimumLevel: number };
 export type SlotScope = 'company' | 'fab' | 'site' | 'region-commodity';
-export type SlotUnit = 'research-staff' | 'data-staff' | 'accounts' | 'exchanges' | 'effect';
+export type SlotUnit = 'research-staff' | 'data-staff' | 'accounts' | 'exchanges' | 'effect' | 'civic' | 'mitigation' | 'standing' | 'intel';
 export interface SlotDefinition {
   id: SlotId;
-  system: 'research' | 'data' | 'products' | 'chips' | 'fabs' | 'energy' | 'hardware' | 'sites';
+  system: 'research' | 'data' | 'products' | 'chips' | 'fabs' | 'energy' | 'hardware' | 'sites' | 'governments' | 'containment' | 'factions' | 'intelligence';
   name: string;
   description: string;
   scope: SlotScope;
@@ -194,8 +196,31 @@ const INDUSTRY_SLOT_DEFINITIONS = Object.fromEntries(INDUSTRY_SLOTS.map(row => {
   return [definition.id, definition];
 })) as Record<IndustrySlotId, SlotDefinition>;
 
+const governanceSlotDetails = {
+  'world.policy-analyst': { research: 'G2', description: 'Review law changes and assist with certification and public tenders.' },
+  'world.defender': { research: 'G3', description: 'Mitigate the current threat using funded compute and the model’s measured character.' },
+  'world.envoy': { research: 'G4', description: 'Build standing with factions and negotiate accords through their open channels.' },
+  'market.intelligence-analyst': { research: 'G4', description: 'Produce intelligence points to commission reports about rival labs.' },
+} satisfies Record<GovernanceSlotId, { research: string; description: string }>;
+
+const GOVERNANCE_SLOT_DEFINITIONS = Object.fromEntries(GOVERNANCE_SLOTS.map(row => {
+  const id = row.id as GovernanceSlotId, details = governanceSlotDetails[id], terms = row.release11!;
+  const definition: SlotDefinition = { id, name: row.name, description: details.description, system: row.system as SlotDefinition['system'],
+    scope: 'company', operating: row.operating, weights: row.weights, safetySensitivityBps: row.safetySensitivityBps,
+    requires: { research: [details.research], installStep: null,
+      evidence: [{ kind: 'suite', suiteId: id === 'market.intelligence-analyst' ? 'expanded-capabilities-1' : 'character-audit-1' }] },
+    baselineRole: row.baseline.role, unit: terms.unit, parityUnitsPerCUw: terms.parityUnitsPerCUw, demandCapBps: terms.demandCapBps,
+    scale: terms.scale, oversightRole: terms.oversightRole, priority: terms.priority, riskOutcome: terms.riskOutcome,
+    faultsPerCUwAtFullRiskMicro: terms.faultsPerCUwAtFullRiskMicro,
+    logs: { domain: row.logs?.domain === 'conversation' ? 'conversation' : 'documents', unitsPerCUw: terms.logsUnitsPerCUw },
+    automates: row.automates.map(automation => automation.id as GovernanceAutomationId),
+  };
+  return [id, definition];
+})) as Record<GovernanceSlotId, SlotDefinition>;
+
 export const SLOT_DEFINITIONS: Readonly<Record<SlotId, SlotDefinition>> = {
   ...INDUSTRY_SLOT_DEFINITIONS,
+  ...GOVERNANCE_SLOT_DEFINITIONS,
   // Replaces ResearchAssistant / configure_research_assistant (src/contracts/wave4-research.ts:58,72).
   // Standalone APPLIED_ROLES "research" (L713, quality L743: .40 verified + .25 skill[2] + .20 factuality + .15 calibration).
   'research-assistant': {
@@ -301,7 +326,7 @@ export interface AutomationDefinition {
   /** Weekly chance to act once eligible = clamp(5000 + (planning - minPlanning) x 2, 5000, 10000). */
   allowedInCrisis: boolean;
   /** Extra settings the player gives when enabling. */
-  params: readonly ('targetResearchId' | 'maxFeeCents')[];
+  params: readonly ('targetResearchId' | 'maxFeeCents' | 'priceBps')[];
 }
 /** Routine decisions a slotted model may take over (design doc §2.4, §6.4). (new) */
 const industryAutomations = {} as Record<IndustryAutomationId, AutomationDefinition>;
@@ -313,8 +338,16 @@ for (const slot of INDUSTRY_SLOTS) for (const automation of slot.automates) {
     params: [],
   };
 }
+const governanceAutomations = {} as Record<GovernanceAutomationId, AutomationDefinition>;
+for (const slot of GOVERNANCE_SLOTS) for (const automation of slot.automates) {
+  const id = automation.id as GovernanceAutomationId;
+  governanceAutomations[id] = { id, slotId: slot.id as GovernanceSlotId, name: automation.name, action: automation.name,
+    minPlanningBps: automation.minPlanningBps, allowedInCrisis: automation.id === 'incident-response',
+    params: automation.id === 'tender-bidding' ? ['priceBps'] : [] };
+}
 export const AUTOMATIONS: Readonly<Record<AutomationId, AutomationDefinition>> = {
   ...industryAutomations,
+  ...governanceAutomations,
   'auto-queue-research': { id: 'auto-queue-research', slotId: 'research-assistant', name: 'Queue the next discovery', action: 'start_research for the cheapest available prerequisite of your target, when no discovery is running', minPlanningBps: 5_000, allowedInCrisis: false, params: ['targetResearchId', 'maxFeeCents'] },
   'auto-prepare-data': { id: 'auto-prepare-data', slotId: 'data-curator', name: 'Prepare new datasets', action: 'prepare_data for an owned raw dataset with no job running or queued', minPlanningBps: 4_000, allowedInCrisis: false, params: ['maxFeeCents'] },
   'auto-renew-business': { id: 'auto-renew-business', slotId: 'support-agent', name: 'Renew healthy business licenses', action: 'set_business_renewal renew=true for an active contract delivering >= 95% service', minPlanningBps: 4_500, allowedInCrisis: true, params: [] },

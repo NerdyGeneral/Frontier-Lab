@@ -8,4 +8,5 @@ export interface SetSlotAutomationCommand {
   enabled: boolean;
   targetResearchId?: string;
   maxFeeCents?: number;
+  priceBps?: number;
 }

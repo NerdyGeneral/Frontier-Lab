@@ -7,6 +7,7 @@ import { validateIndustryContent } from './industry/validate';
 import { STUDIO_RESEARCH_IDS } from './training-studio-research';
 import { INCIDENT_TYPE_IDS, INCIDENT_TYPES } from './incidents';
 import { AUTOMATIONS, AUTOMATION_IDS, DIMENSION_RULES, OUTPUT_CURVE, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_IDS } from './slots';
+import { isGovernanceSlot } from '../contracts/fleet';
 import { EVALUATION_SUITES } from './wave2-lab';
 import { SYSTEM_RULES } from './wave4-research';
 import type { GameContent } from '../contracts/types';
@@ -445,7 +446,7 @@ export function validateContent(content: GameContent): string[] {
     text(slot.description, `${path}.description`);
     enumValue(slot.scope, ['company', 'fab', 'site', 'region-commodity'], `${path}.scope`);
     if (typeof slot.operating !== 'boolean') fail(`${path}.operating`, 'must be a boolean');
-    enumValue(slot.unit, ['research-staff', 'data-staff', 'accounts', 'exchanges', 'effect'], `${path}.unit`);
+    enumValue(slot.unit, ['research-staff', 'data-staff', 'accounts', 'exchanges', 'effect', 'civic', 'mitigation', 'standing', 'intel'], `${path}.unit`);
     enumValue(slot.baselineRole, staffIds, `${path}.baselineRole`);
     enumValue(slot.oversightRole, staffIds, `${path}.oversightRole`);
     const weights = Object.entries(slot.weights);
@@ -469,7 +470,8 @@ export function validateContent(content: GameContent): string[] {
     }
     score(slot.safetySensitivityBps, `${path}.safetySensitivityBps`);
     score(slot.demandCapBps, `${path}.demandCapBps`);
-    if (integer(slot.parityUnitsPerCUw, `${path}.parityUnitsPerCUw`, 1) && slot.parityUnitsPerCUw * OUTPUT_CURVE[0][1] < 10000) {
+    if (integer(slot.parityUnitsPerCUw, `${path}.parityUnitsPerCUw`, 1) && !isGovernanceSlot(slot.id)
+      && slot.parityUnitsPerCUw * OUTPUT_CURVE[0][1] < 10000) {
       fail(`${path}.parityUnitsPerCUw`, 'the lowest fit must produce at least one unit per CU-week');
     }
     integer(slot.priority, `${path}.priority`);
@@ -515,7 +517,7 @@ export function validateContent(content: GameContent): string[] {
     integer(definition.numerator, `${path}.numerator`);
     integer(definition.denominator, `${path}.denominator`, 1);
     score(definition.trustLossBps, `${path}.trustLossBps`);
-    integer(definition.responseCostCents, `${path}.responseCostCents`, 1);
+    integer(definition.responseCostCents, `${path}.responseCostCents`, key === 'integrity' ? 0 : 1);
     integer(definition.caseUnits, `${path}.caseUnits`, 1);
   }
 

@@ -1,4 +1,5 @@
 import { AUTOMATIONS } from '../content/slots';
+import { isTenderPriceBps } from '../content/governance/tenders-consortiums';
 import { slotAssignmentId } from '../contracts/fleet';
 import type { SetSlotAutomationCommand } from '../contracts/slot-automation';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
@@ -21,6 +22,9 @@ export function validateSlotAutomationCommand(state: Readonly<GameState>, comman
     && 'slotId' in other.payload && other.payload.slotId === payload.slotId && other.payload.scopeId === payload.scopeId))
     return { code: 'ALREADY_ACTIVE', message: 'This slot already has a queued change.' };
   const prior = assignment.automation[payload.automationId];
+  const needsPrice = payload.enabled && definition.params.includes('priceBps');
+  if (needsPrice ? !isTenderPriceBps(payload.priceBps) : payload.priceBps !== undefined)
+    return { code: 'INVALID_COMMAND', message: 'Choose a whole-percent tender price from 70% to 100% for this decision.' };
   if (!payload.enabled)
     return prior ? undefined : { code: 'NO_IMPROVEMENT', message: 'This decision is already handled manually.' };
   const receipt = state.slices.fleet.receipts[assignmentId];
@@ -35,7 +39,7 @@ export function validateSlotAutomationCommand(state: Readonly<GameState>, comman
   if (needsFee ? !Number.isSafeInteger(payload.maxFeeCents) || payload.maxFeeCents! < 0 || payload.maxFeeCents! > 10_000_000_000
     : payload.maxFeeCents !== undefined)
     return { code: 'INVALID_COMMAND', message: 'Choose a valid maximum fee for this decision.' };
-  if (prior && prior.targetResearchId === payload.targetResearchId && prior.maxFeeCents === payload.maxFeeCents)
+  if (prior && prior.targetResearchId === payload.targetResearchId && prior.maxFeeCents === payload.maxFeeCents && prior.priceBps === payload.priceBps)
     return { code: 'NO_IMPROVEMENT', message: 'This model already handles the decision with these settings.' };
 }
 
@@ -54,6 +58,7 @@ export function applySlotAutomationCommand(state: Readonly<GameState>, command: 
     sinceWeek: state.week,
     ...(payload.targetResearchId !== undefined ? { targetResearchId: payload.targetResearchId } : {}),
     ...(payload.maxFeeCents !== undefined ? { maxFeeCents: payload.maxFeeCents } : {}),
+    ...(payload.priceBps !== undefined ? { priceBps: payload.priceBps } : {}),
   };
   else delete settings[payload.automationId];
   return { updates: { fleet } };

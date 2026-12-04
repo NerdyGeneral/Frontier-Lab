@@ -11,6 +11,9 @@ import { automaticCanaryDecision } from './release-canary';
 import { getResearchView } from './research';
 import { industryAutomationCandidate } from './industry-automation';
 import { isIndustrySlot, validSlotScope } from './industry-slots';
+import { containmentAutomationCandidate } from './world-containment';
+import { governmentAutomationCandidate } from './world-government';
+import { intelligenceAutomationCandidate } from './world-intelligence';
 
 type Admit = (command: GameCommand) => { rejection?: Rejection; quote?: CommandQuote };
 const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
@@ -69,6 +72,12 @@ function candidate(state: GameState, content: GameContent, assignment: SlotAssig
       if (incident) return { kind: 'respond_to_incident', incidentId: incident.id, response: 'investigate' };
       break;
     }
+    case 'certification-renewal': case 'tender-bidding':
+      return governmentAutomationCandidate(state, assignment, automation, settings);
+    case 'incident-response': case 'channel-maintenance':
+      return containmentAutomationCandidate(state, assignment, automation);
+    case 'tender-watch':
+      return intelligenceAutomationCandidate(state, assignment);
     default:
       return industryAutomationCandidate(state, assignment, automation, content);
   }

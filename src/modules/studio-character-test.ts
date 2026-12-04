@@ -91,7 +91,7 @@ function findCharacterTest(state: Readonly<GameState>, modelId: string, suite: S
     if (report?.modelId !== modelId || report.companyId !== model.companyId || report.suiteId !== suite || report.week > atWeek) continue;
     const run = completedEvaluationRun(state, report.id);
     if (!run || run.modelId !== modelId || run.companyId !== model.companyId || run.suiteId !== suite || run.completedWeek !== report.week) continue;
-    if (paidPolicyCapabilityBaseline(state, model, test.admission.baselineReportId, report.week)) return { reportId: report.id, result: test.result };
+    if (paidPolicyCapabilityBaseline(state, model, test.admission.baselineReportId, report.week)) return { reportId: report.id, result: test.result, admission: test.admission };
   }
   return null;
 }
@@ -99,6 +99,13 @@ function findCharacterTest(state: Readonly<GameState>, modelId: string, suite: S
 export function getMeasuredCharacterAudit(state: Readonly<GameState>, modelId: string, atWeek = state.week) {
   const test = findCharacterTest(state, modelId, CHARACTER_AUDIT_SUITE.id, atWeek);
   return test?.result.kind === 'character-audit' ? { reportId: test.reportId, ...test.result.measured } : null;
+}
+
+/** Runtime effects recompute derived scores with the exact terms this paid audit froze. */
+export function paidCharacterAuditEvidence(state: Readonly<GameState>, modelId: string, atWeek = state.week) {
+  const test = findCharacterTest(state, modelId, CHARACTER_AUDIT_SUITE.id, atWeek);
+  return test?.result.kind === 'character-audit' && test.admission.kind === 'character-audit'
+    ? { reportId: test.reportId, measured: test.result.measured, derivation: test.admission.derivation } : null;
 }
 
 export function hasMeasuredCharacterProbe(state: Readonly<GameState>, modelId: string, atWeek = state.week): boolean {
