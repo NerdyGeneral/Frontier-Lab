@@ -14,6 +14,7 @@ import { WorkspaceTabs } from './workspace-views';
 import { RackRelocationControls } from './rack-relocation-controls';
 import { activeRackRelocation } from '../modules/rack-relocation';
 import { RegionalExpansionMap } from './regional-expansion-map';
+import { HardwarePurchasePreview } from './hardware-purchase-preview';
 
 type RackView = ReturnType<typeof getInfrastructureView>['racks'][number];
 type InfrastructureWorkspace = 'racks' | 'purchase' | 'facilities';
@@ -70,7 +71,8 @@ export function InfrastructurePanel(props: PanelProps) {
   const regionalExpansionAvailable = canBuildRegionalFacility(game);
   const facilityView = facilityViews[siteId] ?? 'overview';
   const hardware = CONTENT.hardware.find(item => item.id === hardwareId) ?? CONTENT.hardware[0];
-  const destination = location === 'colocation' || infrastructure.facilities.some(site => site.id === location) ? location : 'colocation';
+  const locationAvailable = location === 'colocation' || infrastructure.facilities.some(site => site.id === location);
+  const purchase = locationAvailable ? { kind: 'order_rack' as const, hardwareId: hardware.id, location } : null;
   const rack = infrastructure.racks.find(item => item.id === rackId) ?? infrastructure.racks[0];
   const site = infrastructure.facilities.find(item => item.id === siteId);
   const relocatingIds = new Set(infrastructure.racks.filter(item => activeRackRelocation(game, item.id)).map(item => item.id));
@@ -88,9 +90,10 @@ export function InfrastructurePanel(props: PanelProps) {
     <section id="infrastructure-purchase" hidden={workspace !== 'purchase'} aria-label="Purchase a GPU rack">
       <div className="infrastructure-purchase-layout"><div className="operations-card"><h3>Purchase a GPU rack</h3><p className="small-note">Choose hardware and a destination. Racks need space, power, cooling and Operations points.</p>
         <label className="line-control wide-select" htmlFor="rack-hardware">Hardware<select id="rack-hardware" value={hardware.id} onChange={event => setHardwareId(event.target.value)} disabled={!canAct}>{CONTENT.hardware.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label className="line-control wide-select" htmlFor="rack-location">Destination<select id="rack-location" value={destination} onChange={event => setLocation(event.target.value)} disabled={!canAct}><option value="colocation">Rented colocation space</option>{infrastructure.facilities.map(item => <option key={item.id} value={item.id}>{item.name}{item.status !== 'active' ? ' · under construction' : ''}</option>)}</select></label>
+        <label className="line-control wide-select" htmlFor="rack-location">Destination<select id="rack-location" value={location} onChange={event => setLocation(event.target.value)} disabled={!canAct}><option value="colocation">Rented colocation space</option>{!locationAvailable && <option value={location}>Selected destination unavailable</option>}{infrastructure.facilities.map(item => <option key={item.id} value={item.id}>{item.name}{item.status !== 'active' ? ' · under construction' : ''}</option>)}</select></label>
         <Metrics><Metric label="Rack capacity">{formatUnits(CONTENT.infrastructure.rackCU)} CU</Metric><Metric label="Memory per CU">{formatUnits(hardware.memoryMUPerCU)} MU</Metric><Metric label="Training / serving efficiency">{hardware.trainingMultiplier}× / {hardware.servingMultiplier}×</Metric><Metric label="GPU use cost / CUw">{formatMoney(hardware.variableCentsPerCUw)}</Metric></Metrics>
-      </div><aside className="operations-card" aria-label="Rack purchase cost and timing"><h3>Cost and delivery</h3><Metrics><Metric label="Delivery">{CONTENT.infrastructure.deliveryWeeks} weeks</Metric><Metric label="Installation effort">{formatWorkPoints(CONTENT.infrastructure.installationStaffWeeks)} Operations points</Metric></Metrics><ActionControl game={game} payload={{ kind: 'order_rack', hardwareId: hardware.id, location: destination }} label="Order GPU rack" canAct={canAct} onQueue={onQueue} /><p className="small-note">Delivered racks must be installed before they can work. Owned GPU use has an additional cost. After researching Enterprise operations, you can pay to move installed racks.</p></aside></div>
+      </div><aside className="operations-card" aria-label="Rack purchase cost and timing"><h3>Cost and delivery</h3><Metrics><Metric label="Delivery">{CONTENT.infrastructure.deliveryWeeks} weeks</Metric><Metric label="Installation effort">{formatWorkPoints(CONTENT.infrastructure.installationStaffWeeks)} Operations points</Metric></Metrics><ActionControl game={game} payload={purchase} label="Order GPU rack" canAct={canAct} onQueue={onQueue} emptyReason="Choose a listed destination for this rack." /><p className="small-note">Delivered racks must be installed before they can work. Owned GPU use has an additional cost. After researching Enterprise operations, you can pay to move installed racks.</p></aside></div>
+      <HardwarePurchasePreview game={game} payload={purchase} active={workspace === 'purchase'} />
     </section>
     <section id="infrastructure-facilities" className="facility-desktop-workspace" hidden={workspace !== 'facilities'} aria-label="Data centers">
       <label className="line-control wide-select" htmlFor="infrastructure-site">Site<select id="infrastructure-site" value={siteId} onChange={event => setSiteId(event.target.value)}><option value="new">{regionalExpansionAvailable ? 'Compare regions for a new data center' : 'Build a new data center'}</option>{siteId !== 'new' && !site && <option value={siteId}>Selected site unavailable</option>}{infrastructure.facilities.map(item => <option key={item.id} value={item.id}>{item.name} · {item.status === 'active' ? 'Operational' : item.paused ? 'Paused' : item.stageName}</option>)}</select></label>

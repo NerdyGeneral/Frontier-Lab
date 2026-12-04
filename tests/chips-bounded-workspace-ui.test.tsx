@@ -51,6 +51,7 @@ test('foundry comparison changes the same exact order and keeps one authoritativ
   invoke(choices[1].props.onClick); body = render();
   const payload = action(body, 'order_chip_batch').props.payload as CommandPayload;
   assert.deepEqual(payload, { kind: 'order_chip_batch', designId: design.id, racks: 2, location: 'colocation', foundry: 'express' });
+  assert.equal(find(body, item => name(item) === 'HardwarePurchasePreview').props.payload, payload);
   assert.equal(elements(body).filter(item => name(item) === 'ActionControl').length, 1);
   const quote = getUiCommandPreview(game, payload, CONTENT); assert.ok(html(body).includes(quote.reason?.message ?? quote.summary));
   tab(body, 'Production planning view', 'order'); body = render(); assert.equal(find(body, item => item.props.id === design.id + '-foundry').props.value, 'express');
@@ -67,10 +68,12 @@ test('production and payback drafts stay keyed to each chip and never substitute
   body = render(second); change(body, second.id + '-batch-size', '4'); body = render(second); change(body, second.id + '-foundry', 'high-yield');
   body = render(first); assert.equal(find(body, item => item.props.id === first.id + '-batch-size').props.value, 2); assert.equal(find(body, item => item.props.id === first.id + '-foundry').props.value, 'express');
   body = render(first, 'payback'); assert.equal(find(body, item => item.props.id === first.id + '-utilization').props.value, '42.50'); assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Payback estimate view').props.value, 'assumptions');
+  assert.doesNotMatch(html(body), /aria-label="Purchase preview"/);
   body = render(second); assert.equal(find(body, item => item.props.id === second.id + '-batch-size').props.value, 4);
   body = render(first, 'production', { ...chips, locations: chips.locations.filter(item => item.id !== 'colocation') });
   assert.equal(find(body, item => item.props.id === first.id + '-batch-location').props.value, 'colocation');
   assert.equal(find(body, item => name(item) === 'ActionControl').props.payload, null); assert.match(html(body), /saved location has not been replaced/);
+  assert.equal(find(body, item => name(item) === 'HardwarePurchasePreview').props.payload, null);
   assert.equal(canonicalStateHash(game), before);
 });
 

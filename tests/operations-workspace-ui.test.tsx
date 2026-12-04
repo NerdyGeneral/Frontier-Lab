@@ -6,10 +6,13 @@ import type { GameState } from '../src/contracts/types';
 import { advanceWeek, getGameView, submitCommand } from '../src/core/index';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { createStudioPlanDraft, previewStudioPlan } from '../src/core/studio-planning';
+import { formatMoney } from '../src/core/math';
+import { getHardwarePurchasePreview } from '../src/modules/hardware-purchase-preview';
 import { getInfrastructureView } from '../src/modules/infrastructure';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { StaffRosterPage, StudioStaffingForm, createStaffingDraft } from '../src/ui/studio-staffing';
 import { InfrastructurePanel, RackInventoryPage } from '../src/ui/infrastructure-panel';
+import { HardwarePurchasePreview } from '../src/ui/hardware-purchase-preview';
 import { StudioPlannerReview, StudioPlannerReports } from '../src/ui/studio-planner';
 
 const noAction = () => assert.fail('Reading and browsing must not change company state');
@@ -81,6 +84,7 @@ test('rack inventory paginates six rows while one selected rack exposes its acti
   assert.equal((html.match(/data-rack-id=/g) ?? []).length, 6);
   assert.doesNotMatch(element(html, 'id="infrastructure-racks"').match(/^<section[^>]*>/)![0], /hidden/);
   assert.match(element(html, 'id="infrastructure-purchase"').match(/^<section[^>]*>/)![0], /hidden=""/);
+  assert.doesNotMatch(html, /aria-label="Purchase preview"/);
   assert.ok(selected.indexOf('data-studio-review="set_rack_parked"') < selected.indexOf('<details'), 'Parking is outside the optional relocation disclosure');
   assert.doesNotMatch(commandButton(selected, 'set_rack_parked')!, /disabled/);
   assert.match(text(html), /1–6 of 8 racks/);
@@ -95,6 +99,7 @@ test('rack inventory paginates six rows while one selected rack exposes its acti
 test('fresh infrastructure opens purchase directly and queued or observer rack changes stay disabled', () => {
   const fresh = createPlayerOnlyState(), empty = renderToStaticMarkup(<InfrastructurePanel {...props(fresh)} />);
   assert.doesNotMatch(element(empty, 'id="infrastructure-purchase"').match(/^<section[^>]*>/)![0], /hidden/);
+  assert.match(element(empty, 'id="infrastructure-purchase"'), /aria-label="Purchase preview"/);
   assert.doesNotMatch(empty, /<details\b|<summary\b/);
   const game = grownCompany(), rack = getInfrastructureView(game).racks[0];
   const queued = submitCommand(game, { kind: 'set_rack_parked', rackId: rack.id, parked: true });
@@ -105,6 +110,43 @@ test('fresh infrastructure opens purchase directly and queued or observer rack c
   const observer = renderToStaticMarkup(<InfrastructurePanel {...props(game, false)} />);
   assert.match(commandButton(observer, 'set_rack_parked')!, /disabled=""/);
   assert.match(observer, /aria-label="GPU rack inventory"/);
+});
+
+test('purchase forecast shows connected capacity and a paid workload that fills its exact shortfall', () => {
+  const released = deserializeState(readFileSync(new URL('./fixtures/wave16-snapshot.json', import.meta.url), 'utf8'));
+  assert.ok(released.ok);
+  const game = released.state, before = serializeState(game);
+  const payload = { kind: 'order_rack', hardwareId: 'training', location: 'colocation' } as const;
+  const preview = getHardwarePurchasePreview(game, payload);
+  const job = preview.workloads.find(row => row.label === 'Archive tagging');
+  assert.ok(job && job.beforeCUw < job.requestedCUw && job.afterCUw === job.requestedCUw);
+  assert.ok(preview.destinationPool);
+  const html = renderToStaticMarkup(<HardwarePurchasePreview game={game} payload={payload} />);
+  assert.match(html, /Connected pool after installation/);
+  assert.ok(html.includes(preview.destinationPool.name));
+  assert.match(html, /Archive tagging/);
+  assert.match(html, /Current demand fully granted/);
+  assert.match(html, /Earliest installed/);
+  assert.match(html, /Earliest usable/);
+  assert.doesNotMatch(html, /data-studio-review=/);
+  assert.equal(serializeState(game), before);
+});
+
+test('an unaffordable valid order retains its quote and a rejected site renders the exact blocker', () => {
+  const game = createPlayerOnlyState();
+  game.slices.company.companies[game.playerCompanyId].cashCents = 0;
+  const payload = { kind: 'order_rack', hardwareId: 'general', location: 'colocation' } as const;
+  const priced = getHardwarePurchasePreview(game, payload);
+  assert.equal(priced.reason?.code, 'INSUFFICIENT_FUNDS');
+  const html = renderToStaticMarkup(<HardwarePurchasePreview game={game} payload={payload} />);
+  assert.ok(text(html).includes(priced.reason!.message));
+  assert.ok(text(html).includes(formatMoney(priced.upfrontCostCents)));
+  assert.match(html, /Capacity in this order/);
+  const invalid = { ...payload, location: 'missing-site' };
+  const unavailable = getHardwarePurchasePreview(game, invalid);
+  const blocked = renderToStaticMarkup(<HardwarePurchasePreview game={game} payload={invalid} />);
+  assert.ok(text(blocked).includes(unavailable.reason!.message));
+  assert.doesNotMatch(blocked, /\$0\.00|Earliest installed|Capacity in this order/);
 });
 
 test('a real forecast names acquisition and retrieval work and keeps identifiers out of warning and job labels', () => {

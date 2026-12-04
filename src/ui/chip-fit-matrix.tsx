@@ -14,7 +14,7 @@ const DESIGNS_PER_PAGE = 4;
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 const factorNames = { precision: 'Native precision', context: 'Memory per CU for this context window', experts: 'Expert routing' };
 
-export function chipFitExplanation(details: ReturnType<typeof chipFitDetails>) {
+export function chipFitExplanation(details: Pick<ReturnType<typeof chipFitDetails>, 'weakest'>) {
   return details.weakest ? factorNames[details.weakest] + ' is the weakest factor' : 'All fit factors match';
 }
 

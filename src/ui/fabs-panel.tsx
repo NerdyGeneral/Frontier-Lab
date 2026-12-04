@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { CONTENT } from '../content/catalog';
 import { FAB_RULES, ROBOT_RULES, type FabTypeId } from '../content/industry/fabs';
 import { slotAssignmentId } from '../contracts/fleet';
 import type { OwnedFab } from '../contracts/industry';
@@ -9,6 +8,7 @@ import { formatMoney, formatUnits } from '../core/math';
 import { getFabOrderQuote, getFabView } from '../modules/industry-fabs';
 import { hasResearch } from '../modules/research';
 import { formatWorkPoints } from '../modules/workforce-points';
+import { HardwarePurchasePreview } from './hardware-purchase-preview';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import { ModelSlotCard } from './model-slot-card';
 import type { PanelProps } from './panels';
@@ -49,7 +49,7 @@ function RobotProgramControls({ game, canAct, onQueue, fab }: Pick<PanelProps, '
   </section>;
 }
 
-export function FabsWorkspace({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>) {
+export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { previewActive?: boolean }) {
   const id = useId(), selection = useStudioIndustrySelection(), task = useStudioTaskMode(), view = getFabView(game), owner = game.playerCompanyId;
   const [seen, setSeen] = useState<number | null>(null), [problem, setProblem] = useState<string>();
   const [picked, setPicked] = useState<string>(), [page, setPage] = useState(0), [tab, setTab] = useState('overview');
@@ -78,6 +78,7 @@ export function FabsWorkspace({ game, canAct, onQueue }: Pick<PanelProps, 'game'
   const projectedRacks = view.fabs.reduce((total, row) => total + (row.paused || row.status !== 'active' ? 0 : row.lastWeek?.workAvailable ?? 0), 0);
   const yieldTotal = view.batches.reduce((total, row) => total + row.yieldBps, 0);
   const draft = fab ? batchDrafts[fab.id] ?? { designId: designs[0]?.id ?? '', location: 'colocation', racks: 1 } : null;
+  const purchase = fab?.status === 'active' && !batch && draft?.designId ? { kind: 'order_fab_batch' as const, fabId: fab.id, ...draft } : null;
   const quote = fab && draft?.designId && !batch ? getFabOrderQuote(game, { fabId: fab.id, ...draft }) : null;
   const update = (patch: Partial<NonNullable<typeof draft>>) => {
     if (!fab || !draft) return;
@@ -119,11 +120,12 @@ export function FabsWorkspace({ game, canAct, onQueue }: Pick<PanelProps, 'game'
             {fab.status !== 'active' && <><Metric label="Construction time">{fab.buildElapsedWeeks} / {type.buildWeeks} weeks</Metric><Metric label="Construction work">{formatWorkPoints(fab.buildStaffCompleted)} / {formatWorkPoints(fab.buildStaffRequired)} Operations points</Metric></>}</Metrics>
           {fab.lastWeek?.bottleneck && <p className="bottleneck">{fab.lastWeek.bottleneck}</p>}
           {fab.status === 'active' && draft && <div className="industry-form-row">
-            <label>Chip design<select value={draft.designId} onChange={event => update({ designId: event.target.value })}><option value="" disabled>Qualify a chip prototype</option>{designs.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+            <label>Chip design<select value={draft.designId} onChange={event => update({ designId: event.target.value })}><option value="" disabled>Qualify a chip prototype</option>{draft.designId && !designs.some(row => row.id === draft.designId) && <option value={draft.designId}>Selected design unavailable</option>}{designs.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
             <label>Batch size<select value={draft.racks} onChange={event => update({ racks: Number(event.target.value) })}>{Array.from({ length: FAB_RULES.maxRacksPerBatch }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1} {i === 0 ? 'rack' : 'racks'}</option>)}</select></label>
-            <label>Delivery destination<select value={draft.location} onChange={event => update({ location: event.target.value })}><option value="colocation">Colocation</option>{sites.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
+            <label>Delivery destination<select value={draft.location} onChange={event => update({ location: event.target.value })}><option value="colocation">Colocation</option>{draft.location !== 'colocation' && !sites.some(row => row.id === draft.location) && <option value={draft.location}>Selected destination unavailable</option>}{sites.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
           </div>}
-          {quote?.terms && <p className="small-note">{formatMoney(quote.terms.paidCents)} · {percent(quote.terms.yieldBps)} yield · {quote.estimatedArrivalWeek === null ? 'Finish estimate unavailable' : 'Estimated Week ' + quote.estimatedArrivalWeek}</p>}
+          {quote?.terms && <p className="small-note">Projected fab yield {percent(quote.terms.yieldBps)}</p>}
+          {fab.status === 'active' && <HardwarePurchasePreview game={game} payload={purchase} active={previewActive && tab === 'overview'} emptyReason="Choose a qualified chip design to preview its placement." />}
         </> : null },
         { id: 'slot', label: 'Model slot', hidden: !fab || !!batch, content: fab && <>
           <ModelSlotCard {...{ game, canAct, onQueue }} slotId="fabs.yield-controller" scopeId={fab.id} />
@@ -145,7 +147,7 @@ export function FabsWorkspace({ game, canAct, onQueue }: Pick<PanelProps, 'game'
       action: tab !== 'overview' ? null : building ? <ActionControl game={game} payload={siteId ? { kind: 'build_fab', type: buildType, name, siteId } : null} label="Build a fab" taskAction="fab-decision" canAct={canAct} onQueue={onQueue} emptyReason="Choose an active owned site." />
         : batch && (batch.status === 'queued' || batch.status === 'fabricating') ? <ActionControl game={game} payload={{ kind: 'cancel_fab_batch', batchId: batch.id }} label="Cancel fab batch" canAct={canAct} onQueue={onQueue} />
         : fab && !batch ? <>
-          {fab.status === 'active' && <ActionControl game={game} payload={draft?.designId ? { kind: 'order_fab_batch', fabId: fab.id, ...draft } : null} label="Order fab batch" taskAction="fab-decision" canAct={canAct} onQueue={onQueue} emptyReason="Qualify a chip prototype before ordering from a fab." />}
+          {fab.status === 'active' && <ActionControl game={game} payload={purchase} label="Order fab batch" taskAction="fab-decision" canAct={canAct} onQueue={onQueue} emptyReason="Qualify a chip prototype before ordering from a fab." />}
           <ActionControl game={game} payload={{ kind: 'set_fab_paused', fabId: fab.id, paused: !fab.paused }} label={fab.paused ? 'Resume fab' : 'Pause fab'} canAct={canAct} onQueue={onQueue} compact />
         </> : null,
     } : null} />;
