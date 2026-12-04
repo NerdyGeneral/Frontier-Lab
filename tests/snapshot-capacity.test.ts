@@ -85,6 +85,17 @@ test('ordinary evaluations can cross the old save ceiling and preserve every rep
   assert.ok(Buffer.byteLength(saved) < MAX_SNAPSHOT_BYTES);
   assert.deepEqual(load(saved), state);
   assert.equal(serializeState(load(saved)), saved);
+  const strict = process.env.FRONTIER_ENGINE_STRICT;
+  process.env.FRONTIER_ENGINE_STRICT = '0';
+  try {
+    const live = load(saved);
+    assertSnapshotCapacity(live);
+    assert.equal(serializeState(live), saved);
+    assert.equal(serializeState(live, CONTENT, { compress: true }), saved);
+  } finally {
+    if (strict === undefined) delete process.env.FRONTIER_ENGINE_STRICT;
+    else process.env.FRONTIER_ENGINE_STRICT = strict;
+  }
   inBrowser(new QuotaStorage(), () => {
     assert.deepEqual(writeBrowserSnapshotWithBytes(state), { ok: true, savedBytes: saved });
     const read = readBrowserSnapshotWithBytes(); assert.equal(read.kind, 'loaded');

@@ -29,7 +29,7 @@ import { JournalPanel } from './journal-panel';
 import { CashCrisisBanner } from './cash-crisis';
 import { WorldCrisisNotice } from './world-crisis-notice';
 import { isBankrupt } from '../core/cash-crisis';
-import { getCampaignView } from '../modules/campaign';
+import { ENDING_IDS, ENDING_RULES } from '../content/wave4-campaign';
 import { getGameSectionVisibility, milestoneLink } from './guide-links';
 import { CompanyNavigation, PlayerGuide } from './player-guide';
 import { StudioShell } from './studio-shell';
@@ -282,13 +282,14 @@ export default function FrontierLab() {
           : 'The next week could not be checked for saving. Your current lab is unchanged.');
         return;
       }
-      const firstSale = !getGameView(current, CONTENT).progress.firstSale && getGameView(result.state, CONTENT).progress.firstSale;
-      const newEndings = getCampaignView(result.state, CONTENT).routes.filter(route => route.achievedWeek !== null && !current.slices.campaign.endings[route.id]);
+      const settled = result.state.slices.company.companies[result.state.playerCompanyId], previously = current.slices.company.companies[current.playerCompanyId];
+      const firstSale = previously.earnedRevenueCents === 0 && settled.earnedRevenueCents > 0;
+      const newEndings = ENDING_IDS.filter(id => result.state.slices.campaign.endings[id] && !current.slices.campaign.endings[id]);
       commit(result.state);
       setError('');
       const cancelled = result.recovered?.cancelledCommandIds.filter(id => current.queuedCommands.some(command => command.id === id && command.companyId === current.playerCompanyId)).length ?? 0;
       if (result.recovered) setNotice('Week ' + result.state.week + ' finished, but ' + (cancelled === 1 ? 'one queued change' : cancelled + ' queued changes') + ' had to be cancelled for it to finish. Nothing was charged for ' + (cancelled === 1 ? 'it' : 'them') + '; the company log lists what was cancelled.');
-      else if (newEndings.length) setNotice(newEndings.map(route => route.name).join(' and ') + ' achieved in Week ' + result.state.week + '. Your company keeps running; the ending is saved with this run.');
+      else if (newEndings.length) setNotice(newEndings.map(id => ENDING_RULES[id].name).join(' and ') + ' achieved in Week ' + result.state.week + '. Your company keeps running; the ending is saved with this run.');
       else if (firstSale) setNotice('Your first sale! A customer has paid to use your product.');
       else if (manual) setNotice('Week ' + result.state.week + ' finished. The game is paused.');
       const planDecision = Object.values(result.state.slices.models.developmentPlans ?? {}).find(plan => ['review', 'blocked'].includes(plan.status) && current.slices.models.developmentPlans?.[plan.id]?.status !== plan.status);
@@ -297,7 +298,6 @@ export default function FrontierLab() {
       if (result.recovered) pause();
       else if (stop) { setDecisionStop(stop); pause(stop.reason); }
       else if (planDecision) pause(planDecision.name + ': ' + planDecision.message);
-      const settled = result.state.slices.company.companies[result.state.playerCompanyId], previously = current.slices.company.companies[current.playerCompanyId];
       if (isBankrupt(settled)) pause('The recovery window closed with bills still unpaid, so this run has ended. You can review it, download its save, or start a new lab.');
       else if (settled.crisis && !previously.crisis) pause('Cash crisis: your company could not pay all of this week’s bills. Open Company finances to cut costs or borrow before the window closes.');
       else if (!settled.crisis && previously.crisis) setNotice('The unpaid bills are cleared. The cash crisis is over.');
