@@ -6,6 +6,7 @@ import { JURISDICTIONS } from '../content/governance/jurisdictions';
 import { formatUnits, mulDiv } from '../core/math';
 import { certificationLevel, governmentModel, governmentRejection, usableCertificate } from './world-certificates';
 import { governanceCorruptionBps, isGovernanceFrontierModel, isGovernanceRestoring } from './governance-profile';
+import { manualModelOfflineReason } from './world-model-availability';
 
 type Join = GameCommand & { payload: Extract<GameCommand['payload'], { kind: 'join_consortium' }> };
 
@@ -20,6 +21,8 @@ function consortiumIssue(state: Readonly<GameState>, model: ModelVersion, defini
   const membership = state.slices.world.consortiums[model.companyId];
   if (membership && enrollmentWeek < membership.endWeek) return `Your active membership runs until Week ${membership.endWeek}.`;
   if (!isGovernanceFrontierModel(state, model.id, atWeek)) return 'Choose a frontier-class model with its own Expanded capabilities evaluation.';
+  const offline = manualModelOfflineReason(state, model.id);
+  if (offline) return offline;
   if (isGovernanceRestoring(state, model.id) || governanceCorruptionBps(state, model.id) >= CORRUPTION_RULES.rogueBps) return 'This model is offline or compromised.';
   if (!eligibleSponsor(state, model, definition)) return 'This exact model needs a valid certificate at a sponsoring jurisdiction’s current or announced tier.';
   return null;
@@ -73,6 +76,8 @@ export function getConsortiumView(state: Readonly<GameState>, consortiumId: Cons
 function matchingIssue(state: Readonly<GameState>, membership: ConsortiumMembership, week: number): string | null {
   if (week >= membership.endWeek) return 'Membership term ended.';
   if (membership.matchedCUw >= membership.termQuotaCUw) return 'Term matching quota is used.';
+  const offline = manualModelOfflineReason(state, membership.modelId);
+  if (offline) return offline;
   const sponsor = state.slices.world.governance.jurisdictions[membership.sponsorId];
   if (!usableCertificate(state, sponsor.id, membership.companyId, membership.modelId, sponsor.level)) return 'The sponsoring certificate is no longer sufficient.';
   return null;

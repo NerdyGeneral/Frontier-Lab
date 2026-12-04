@@ -4,7 +4,7 @@ import { PRIVATE_APPLIANCE_BUYER as BUYER, PRIVATE_APPLIANCE_RULES as RULES } fr
 import { isChipFoundry } from '../content/silicon-market';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { privateApplianceBundleReceiptId, privateApplianceContractId, privateApplianceDesignFingerprint, privateApplianceFabricationFactId, privateApplianceOrderId } from '../modules/private-appliances';
-import { evaluatedReleaseIdentityReason } from '../modules/release-identity';
+import { evaluatedReleaseEvidenceReason } from '../modules/release-identity';
 import { canonicalEqual } from './canonical';
 import { checkedInteger, mulDiv } from './math';
 
@@ -49,7 +49,7 @@ export function assertWave27ApplianceState(state: GameState, content: GameConten
     check(Object.values(state.slices.research.projects).some(project => project.companyId === order.companyId && project.researchId === RULES.requiredResearch
       && project.status === 'complete' && typeof project.availableWeek === 'number' && project.availableWeek < order.orderedWeek), 'Private appliance was ordered before S4 became available.');
     const configuration = order.configuration; record(configuration, 'Private appliance configuration'); record(configuration.release, 'Private appliance release');
-    check(configuration.release.modelId === order.modelId && !evaluatedReleaseIdentityReason(state, configuration.release, content, order.orderedWeek - 1), 'Private appliance lost its exact paid evaluation, policy, runtime or inherited release rights.');
+    check(configuration.release.modelId === order.modelId && !evaluatedReleaseEvidenceReason(state, configuration.release, content, order.orderedWeek - 1), 'Private appliance lost its exact paid evaluation, policy, runtime or inherited release rights.');
     // The buyer's model, chip and shipment requirements were admission rules; the order keeps
     // the configuration it was sold with, which must be consistent with its own records.
     const model = state.slices.models.versions[order.modelId];

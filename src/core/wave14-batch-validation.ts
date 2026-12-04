@@ -8,6 +8,7 @@ import type { BatchGrant, BatchInvoice, BatchJob, BatchScheduler, BatchWeekUsage
 import { batchInvoiceAmount, batchJobLive, batchReceiptKey, batchServingRequest, batchWorkId } from '../modules/batch-inference';
 import { chipFitBps, poolSupportsWorkload, workloadPoolMultiplierBps } from '../modules/compute-pools';
 import { inheritedModelRights, modelExecutionHints } from '../modules/model-runtime';
+import { manualModelOffline } from '../modules/world-model-availability';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -302,7 +303,8 @@ function assertUsage(state: GameState, job: BatchJob, usage: BatchWeekUsage, ind
     const actual = state.slices.compute.fleets[job.companyId].lastGrants.find(item => item.requestId === expected.id);
     check(usage.paused ? !actual : actual?.requestedWork === usage.requestedWorkCUw && actual.grantedWork === usage.executedWorkCUw,
       'Batch progress differs from the actual current capped shared-allocator grant.');
-    if (batchJobLive(job)) check(usage.paused === (job.status === 'paused'), 'The current batch operating choice differs from its actual service week.');
+    if (batchJobLive(job)) check(usage.paused === (job.status === 'paused' || manualModelOffline(state, job.model.modelId)),
+      'The current batch or model operating choice differs from its actual service week.');
   }
   const cost = state.slices.compute.costReports?.[job.companyId]?.find(item => item.week === usage.week);
   if (cost) {

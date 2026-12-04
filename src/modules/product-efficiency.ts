@@ -18,7 +18,7 @@ import { bindCalibratedService } from './calibrated-service';
 import { behaviorMeter, bindRoutedCharacterBehavior, executionErrorBps, hasSensitiveCharacterBehavior, segmentForProduct, sensitiveCharacterTraffic } from './product-models';
 import { effectiveStudioSkill } from './studio-quirks';
 import { operationsSuspended } from '../core/cash-crisis';
-import { modelUnavailableReason } from './world-model-availability';
+import { manualModelOfflineReason, modelUnavailableReason } from './world-model-availability';
 import { modelAtProductNativeFreshness, nativeStoreMemory } from './studio-native-serving';
 
 const U = 1_000_000_000;
@@ -201,14 +201,21 @@ export function applyProductEfficiency(state: Readonly<GameState>, command: Game
 export function commitProductEfficiency(products: ProductsSlice, week: number): void {
   for (const installation of Object.values(products.efficiencyInstalls ?? {})) if (installation.status === 'ready' && installation.readyWeek! <= week) { installation.status = 'active'; installation.lastBottleneck = ''; }
 }
+function efficiencyOfflineReason(state: Readonly<GameState>, install: ProductEfficiencyInstall): string | undefined {
+  return manualModelOfflineReason(state, install.modelId)
+    ?? (install.secondaryModelId ? manualModelOfflineReason(state, install.secondaryModelId) : undefined);
+}
+
 export function productEfficiencyRequests(state: Readonly<GameState>): WorkRequest[] {
-  return Object.values(state.slices.products.efficiencyInstalls ?? {}).filter(installation => installation.status === 'building').map(installation => ({
+  return Object.values(state.slices.products.efficiencyInstalls ?? {}).filter(installation => installation.status === 'building' && !efficiencyOfflineReason(state, installation)).map(installation => ({
     id: workId(installation.id), companyId: installation.companyId, taskId: installation.id, category: 'development', normalizedWorkCUw: installation.requiredWork - installation.completedWork,
     memoryMU: 0, workloadKind: 'general', priority: 15, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(U, installation.requiredStaff - installation.completedStaff) }],
   }));
 }
-export function advanceProductEfficiency(products: ProductsSlice, ctx: ModuleContext): void {
+export function advanceProductEfficiency(products: ProductsSlice, ctx: ModuleContext, state: Readonly<GameState>): void {
   for (const installation of Object.values(products.efficiencyInstalls ?? {})) if (installation.status === 'building') {
+    const offline = efficiencyOfflineReason(state, installation);
+    if (offline) { installation.lastBottleneck = offline; continue; }
     const work = ctx.resources.computeGrants.find(grant => grant.requestId === workId(installation.id))?.hardwareEffectiveCUw ?? 0;
     const staff = ctx.resources.staffGrants.find(grant => grant.requestId === workId(installation.id))?.grants.find(grant => grant.role === 'ml')?.staffWeeks ?? 0;
     installation.completedWork = checkedAdd(installation.completedWork, work); installation.completedStaff = checkedAdd(installation.completedStaff, staff);

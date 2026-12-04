@@ -15,8 +15,9 @@ import { applyChipFitToMultiplier, getCompatibleComputePools, getComputePools, g
 import { inheritedModelRights, modelExecutionHints, pairedModelExecutionHints } from './model-runtime';
 import { adversarialPolicyUnsafeBps, paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
 import { commercialReleaseRejection } from './commercial-models';
+import { manualModelOfflineReason } from './world-model-availability';
 import { activeEfficiency } from './product-efficiency';
-import { measureCapturedCalibration, resolveProductRouting } from './calibrated-routing';
+import { activeRoutingInstallation, measureCapturedCalibration, resolveProductRouting } from './calibrated-routing';
 import { bindCalibratedService } from './calibrated-service';
 import { behaviorMeter, bindRoutedCharacterBehavior, executionErrorBps, requestMeter, segmentForProduct, sensitiveCharacterTraffic } from './product-models';
 import { operationsSuspended } from '../core/cash-crisis';
@@ -77,14 +78,14 @@ function modelStillBound(state: Readonly<GameState>, bound: RuntimeGuardrailMode
  * model, routed model, route share, captured calibration and features, each model with the policy
  * report the installation stored. It compares stored ids and records only, so a later change to a
  * policy rule, a suite cost or a fingerprint formula never switches off a paid checker. */
-export function runtimeGuardrailInputsMatch(state: Readonly<GameState>, installation: RuntimeGuardrailInstallation): boolean {
+export function runtimeGuardrailInputsMatch(state: Readonly<GameState>, installation: RuntimeGuardrailInstallation, includeOffline = false): boolean {
   const { binding } = installation, product = state.slices.products.offers[installation.productId];
   const deployment = product && state.slices.products.deployments[product.deploymentId];
   if (!product || product.kind !== binding.productKind || !deployment || deployment.status !== 'active'
     || deployment.modelId !== binding.primary.modelId || !modelStillBound(state, binding.primary)) return false;
-  const secondaryId = activeEfficiency(state, product.id, 'routing')?.secondaryModelId ?? null;
+  const secondaryId = activeRoutingInstallation(state, product, includeOffline)?.secondaryModelId ?? null;
   if (secondaryId !== (binding.secondary?.modelId ?? null) || binding.secondary && !modelStillBound(state, binding.secondary)) return false;
-  const resolution = resolveProductRouting(state, product);
+  const resolution = resolveProductRouting(state, product, includeOffline);
   if (resolution.status === 'fallback' || resolution.secondaryShareBps !== binding.secondaryShareBps
     || (resolution.status === 'calibrated') !== !!binding.calibratedRouting
     || binding.calibratedRouting && !canonicalEqual(resolution.calibration, binding.calibratedRouting)) return false;
@@ -96,6 +97,14 @@ export function currentRuntimeGuardrail(state: Readonly<GameState>, productId: s
 export function pendingRuntimeGuardrail(state: Readonly<GameState>, productId: string): RuntimeGuardrailInstallation | null {
   return records(state.slices.products).find(item => item.productId === productId && item.status !== 'active') ?? null;
 }
+export function guardrailedOfflineSecondaryReason(state: Readonly<GameState>, product: ProductOffer): string | undefined {
+  const configured = activeRoutingInstallation(state, product, true), modelId = configured?.secondaryModelId;
+  if (!modelId || !manualModelOfflineReason(state, modelId)) return;
+  const checker = currentRuntimeGuardrail(state, product.id);
+  if (checker?.enabled && runtimeGuardrailInputsMatch(state, checker, true))
+    return 'The routed model is offline. This product needs both models online to keep its installed guardrail.';
+}
+
 export function activeRuntimeGuardrail(state: Readonly<GameState>, productId: string): RuntimeGuardrailInstallation | null {
   const installation = currentRuntimeGuardrail(state, productId);
   return installation?.enabled && runtimeGuardrailInputsMatch(state, installation) ? installation : null;
@@ -308,10 +317,15 @@ export function applyRuntimeGuardrail(state: Readonly<GameState>, command: GameC
   return { updates: { products }, messages: [{ companyId: command.companyId, category: 'project', message }] };
 }
 
+function guardrailOfflineReason(state: Readonly<GameState>, binding: RuntimeGuardrailBinding): string | undefined {
+  return manualModelOfflineReason(state, binding.primary.modelId)
+    ?? (binding.secondary ? manualModelOfflineReason(state, binding.secondary.modelId) : undefined);
+}
+
 export function runtimeGuardrailRequests(state: Readonly<GameState>): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const item of records(state.slices.products)) {
-    if (item.status !== 'building' || operationsSuspended(state, item.companyId)) continue;
+    if (item.status !== 'building' || operationsSuspended(state, item.companyId) || guardrailOfflineReason(state, item.binding)) continue;
     if (item.completedWork < item.requiredWork) {
       const primary = state.slices.models.versions[item.binding.primary.modelId];
       const secondary = item.binding.secondary ? state.slices.models.versions[item.binding.secondary.modelId] : undefined;
@@ -333,6 +347,8 @@ export function runtimeGuardrailReceiptKey(receipt: Pick<RuntimeGuardrailWorkRec
 export function advanceRuntimeGuardrails(state: Readonly<GameState>, products: ProductsSlice, context: ModuleContext): void {
   for (const item of records(products)) {
     if (item.status !== 'building') continue;
+    const offline = guardrailOfflineReason(state, item.binding);
+    if (offline) { item.lastBottleneck = offline; continue; }
     if (operationsSuspended(state, item.companyId)) { item.lastBottleneck = 'Unpaid expenses suspend the remaining rollout.'; continue; }
     const grant = context.resources.computeGrants.find(value => value.requestId === runtimeGuardrailWorkId(item.id, 'compute'));
     if (grant?.hardwareEffectiveCUw) {

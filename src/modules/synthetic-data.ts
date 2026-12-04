@@ -1,4 +1,5 @@
 import { operationsSuspended } from '../core/cash-crisis';
+import { manualModelOfflineReason } from './world-model-availability';
 import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariffs';
 import { CONTENT } from '../content/catalog';
 import { SYNTHETIC_RULES as RULES } from '../content/wave26-synthetic';
@@ -111,6 +112,7 @@ export function syntheticRequests(state: Readonly<GameState>): WorkRequest[] {
     if (job.paused || operationsSuspended(state, job.companyId)) continue;
     const common = { companyId: job.companyId, taskId: job.id, category: 'development' as const, priority: RULES.requestPriority, poolId: 'auto' };
     if (job.phase === 'generating') {
+      if (manualModelOfflineReason(state, job.teacherModelId)) continue;
       const remaining = job.generation.requiredWork - job.generation.completedWork;
       if (remaining) requests.push({ ...common, id: syntheticWorkId(job.id, 'generation'), normalizedWorkCUw: remaining, memoryMU: job.generation.memoryMU,
         ...modelExecutionHints(state.slices.models.versions[job.teacherModelId]),
@@ -165,6 +167,8 @@ export function advanceSyntheticJobs(state: Readonly<GameState>, context: Module
     job.lastProgress = 0;
     if (job.paused || operationsSuspended(state, job.companyId)) continue;
     if (job.phase === 'generating') {
+      const offline = manualModelOfflineReason(state, job.teacherModelId);
+      if (offline) { job.lastBottleneck = offline; continue; }
       job.lastProgress = advanceCompute(state, context, job, job.generation, 'generation');
       const ml = context.resources.staffGrants.find(item => item.requestId === syntheticWorkId(job.id, 'generation'))?.grants.find(item => item.role === 'ml')?.staffWeeks ?? 0;
       if (ml > 0) { job.generationStaffGranted = checkedAdd(job.generationStaffGranted, ml); job.generationStaffGrantCount++; }

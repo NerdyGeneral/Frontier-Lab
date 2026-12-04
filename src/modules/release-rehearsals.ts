@@ -212,10 +212,15 @@ export function applyReleaseRehearsalCommand(state: Readonly<GameState>, command
   return { updates: { products }, messages: [{ companyId: command.companyId, category: 'project', message }] };
 }
 
+function rehearsalOfflineReason(state: Readonly<GameState>, rehearsal: ReleaseRehearsal): string | undefined {
+  return manualModelOfflineReason(state, rehearsal.arms.source.modelId) ?? manualModelOfflineReason(state, rehearsal.arms.candidate.modelId);
+}
+
 export function releaseRehearsalRequests(state: Readonly<GameState>, _content: GameContent = CONTENT): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const rehearsal of records(state.slices.products)) {
-    if (rehearsal.status !== 'running' || rehearsal.paused || operationsSuspended(state, rehearsal.companyId)) continue;
+    if (rehearsal.status !== 'running' || rehearsal.paused || operationsSuspended(state, rehearsal.companyId)
+      || rehearsalOfflineReason(state, rehearsal)) continue;
     for (const name of ['source', 'candidate'] as const) {
       const arm = rehearsal.arms[name]; if (arm.completedWork === arm.requiredWork) continue;
       requests.push({ id: releaseRehearsalWorkId(rehearsal.id, name), companyId: rehearsal.companyId, taskId: rehearsal.id,
@@ -237,6 +242,8 @@ export function rehearsalReceiptKey(receipt: Pick<RehearsalWorkReceipt, 'hardwar
 export function advanceReleaseRehearsals(state: Readonly<GameState>, context: ModuleContext, products: ProductsSlice): void {
   for (const rehearsal of records(products)) {
     if (rehearsal.status !== 'running' || rehearsal.paused) continue;
+    const offline = rehearsalOfflineReason(state, rehearsal);
+    if (offline) { rehearsal.lastBottleneck = offline; continue; }
     if (operationsSuspended(state, rehearsal.companyId)) { rehearsal.lastBottleneck = 'Unpaid bills; rehearsal work is suspended.'; continue; }
     const pools = getComputePools(state, rehearsal.companyId, context.content, context.resources.staffGrants);
     for (const name of ['source', 'candidate'] as const) {
@@ -299,3 +306,4 @@ export function rehearsalTariffEstimateCents(arm: ReleaseRehearsalArm): number {
   return Number(Object.values(arm.workReceipts).reduce((sum, receipt) => sum + BigInt(receipt.physicalCUw) * BigInt(receipt.rateCentsPerCUw), BigInt(0)) / BigInt(1_000_000_000));
 }
 import { operationsSuspended } from '../core/cash-crisis';
+import { manualModelOfflineReason } from './world-model-availability';

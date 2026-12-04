@@ -11,6 +11,7 @@ import { WORKLOAD_SLICES, getPaidWorkloadReport, measureWorkloadSlices, workload
 import { behaviorMeter, executionErrorBps, familyMultiplier, requestMeter, segmentForProduct } from './product-models';
 import { bindCalibratedService } from './calibrated-service';
 import { modelWorkBps } from './model-runtime';
+import { manualModelOffline } from './world-model-availability';
 
 export const CALIBRATED_ROUTING_RESEARCH = 'R8B';
 const same = (a: unknown, b: unknown) => canonicalEqual(a, b);
@@ -46,10 +47,11 @@ export function installedRoutingMode(installation: ProductEfficiencyInstall | nu
 }
 
 /** A calibrated fallback still reserves both models and pays router overhead. */
-export function activeRoutingInstallation(state: Readonly<GameState>, product: ProductOffer): ProductEfficiencyInstall | null {
+export function activeRoutingInstallation(state: Readonly<GameState>, product: ProductOffer, includeOffline = false): ProductEfficiencyInstall | null {
   const route = state.slices.products.efficiencyInstalls?.[product.id + ':routing'];
   if (!route || route.status !== 'active' || !route.enabled) return null;
   const primaryId = state.slices.products.deployments[product.deploymentId]?.modelId;
+  if (!includeOffline && route.secondaryModelId && manualModelOffline(state, route.secondaryModelId)) return null;
   return route.modelId === primaryId || installedRoutingMode(route) === 'calibrated' ? route : null;
 }
 
@@ -180,8 +182,8 @@ function resolvedCalibration(state: Readonly<GameState>, product: ProductOffer, 
 }
 
 /** The sole live decision for shares, measurements, costs and evidence identity. */
-export function resolveProductRouting(state: Readonly<GameState>, product: ProductOffer): ProductRoutingResolution {
-  const route = activeRoutingInstallation(state, product);
+export function resolveProductRouting(state: Readonly<GameState>, product: ProductOffer, includeOffline = false): ProductRoutingResolution {
+  const route = activeRoutingInstallation(state, product, includeOffline);
   if (!route?.secondaryModelId) return empty();
   if (installedRoutingMode(route) === 'calibrated') return resolvedCalibration(state, product, route.calibration!);
   return { ...empty(), mode: 'preset', status: 'preset', secondaryModelId: route.secondaryModelId,

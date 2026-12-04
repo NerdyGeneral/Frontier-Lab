@@ -8,12 +8,15 @@ import { formatMoney, mulDiv } from '../core/math';
 import { governmentAnalystFit, governmentModel, governmentModelFit, governmentRejection, certificationLevel, usableCertificate } from './world-certificates';
 import { effectiveGovernance, governanceCorruptionBps, isGovernanceRestoring } from './governance-profile';
 import { slotOutputBps } from './slot-math';
+import { manualModelOfflineReason } from './world-model-availability';
 
 const BPS = 10_000;
 const workId = (id: string) => `${id}:delivery`;
 const bidPriceValid = (value: number) => Number.isSafeInteger(value) && value % 100 === 0 && value >= T.minPriceBps && value <= T.maxPriceBps;
 
 function tenderModelIssue(state: Readonly<GameState>, tender: Tender, companyId: string, model: ModelVersion, atWeek: number): string | null {
+  const offline = manualModelOfflineReason(state, model.id);
+  if (offline) return offline;
   if (isGovernanceRestoring(state, model.id) || governanceCorruptionBps(state, model.id) >= CORRUPTION_RULES.rogueBps) return 'This model is offline or compromised.';
   if (!usableCertificate(state, tender.jurisdictionId, companyId, model.id, tender.level)) return `This exact model needs a valid tier ${tender.level} certificate in ${JURISDICTIONS[tender.jurisdictionId].name}.`;
   if (!effectiveGovernance(state, model.id, atWeek)) return 'Run a Character audit on this exact model.';

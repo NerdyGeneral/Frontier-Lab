@@ -5,6 +5,7 @@ import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
 import { checkedAdd, mulDiv } from '../core/math';
 import { getAvailableRoleCapacity, getWorkforce } from './workforce';
 import { executionErrorBps, productBehaviorMeter, productDemand, requestMeter, segmentForProduct, standardServingRequests, taskScore } from './products';
+import { productRuntimeActive } from './product-runtime-availability';
 import { hasSensitiveCharacterBehavior, sensitiveCharacterTraffic } from './product-models';
 import { effectiveStudioSkill } from './studio-quirks';
 import { planRivals } from './rivals';
@@ -39,7 +40,7 @@ function billFit(product: ProductOffer, price: number, segment: SegmentDefinitio
   return Math.min(15000, mulDiv(segment.referencePriceCents, 10000, Math.max(1, expectedProductBill(product, price, meter))));
 }
 export function offerEligible(state: Readonly<GameState>, product: ProductOffer, segment: SegmentDefinition, content: GameContent): boolean {
-  if (product.retiredWeek !== undefined || product.status !== 'active' || operationsSuspended(state, product.companyId) || !segmentForProduct(product.kind).some(s => s.id === segment.id)) return false;
+  if (product.retiredWeek !== undefined || !productRuntimeActive(state, product) || operationsSuspended(state, product.companyId) || !segmentForProduct(product.kind).some(s => s.id === segment.id)) return false;
   const d = productDemand(state, product, content, state.week);
   const bonus = (d.features.deepReasoning ? 1000 : 0) + (d.features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? 500 : 0) + (segment.market === 'business' ? d.documentBonusBps : 0);
   if (effectiveStudioSkill(d.model, 'conversation') + bonus < segment.minConversationBps
@@ -131,7 +132,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
       reserve(state, ctx) {
         const workRequests: WorkRequest[] = [];
         // One shared commercial request per company; products never duplicate its staff.
-        for (const companyId of Object.keys(state.slices.company.companies)) if (Object.values(state.slices.products.offers).some(p => p.companyId === companyId && p.status === 'active')) {
+        for (const companyId of Object.keys(state.slices.company.companies)) if (Object.values(state.slices.products.offers).some(p => p.companyId === companyId && productRuntimeActive(state, p))) {
           const commercial = getAvailableRoleCapacity(state, companyId, 'commercial', ctx.week);
           if (commercial > 0) workRequests.push({ id: 'acquire-company:' + companyId, companyId, taskId: companyId, category: 'serving', normalizedWorkCUw: 0, memoryMU: 0, priority: 70, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: commercial }] });
         }
@@ -245,10 +246,11 @@ export function createMarketsModule(content: GameContent): DomainModule {
         const outside = (segment: SegmentDefinition) => Math.max(0, segment.population - market.cohorts.filter(c => (c.segmentId ?? 'regular') === segment.id).reduce((n, c) => n + c.count, 0) - market.trials.filter(t => (t.segmentId ?? 'regular') === segment.id).reduce((n, t) => n + t.count, 0) - (market.returnedNextWeek[segment.id] ?? 0) - (segment.market === 'business' ? commercialOrganizationCount(state, ctx.week) : 0));
         const reach: Record<string, number> = {};
         for (const p of offers) {
+          if (p.status === 'active' && !productRuntimeActive(state, p)) continue;
           const granted = ctx.resources.staffGrants.find(g => g.requestId === 'acquire-company:' + p.companyId)?.grants.find(g => g.role === 'commercial')?.staffWeeks ?? 0;
-          const activeCount = offers.filter(o => o.companyId === p.companyId && o.status === 'active').length || 1;
+          const activeCount = offers.filter(o => o.companyId === p.companyId && productRuntimeActive(state, o)).length || 1;
           const commercial = Math.floor(granted / activeCount), c = carry(market, p.companyId, 'reach:' + p.kind);
-          const sameKind = offers.filter(o => o.companyId === p.companyId && o.kind === p.kind && o.status === 'active').length || 1;
+          const sameKind = offers.filter(o => o.companyId === p.companyId && o.kind === p.kind && productRuntimeActive(state, o)).length || 1;
           const base = Math.floor((p.kind === 'basic-chat' ? 20 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 4) / sameKind);
           const perFte = p.kind === 'basic-chat' ? 15 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 2;
           const numerator = base + mulDiv(commercial, perFte, RESOURCE_SCALE) + c.reach;

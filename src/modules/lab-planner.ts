@@ -37,6 +37,7 @@ import type { StudioLearningSchedule, StudioStageReceipt } from '../contracts/tr
 import { domainEvidenceBps, isSingleStageReceipt, learnedProgress, studioBehaviorOutcome, targetAt } from './studio-curriculum';
 import { rushRejection } from './studio-run';
 import { createDistillationTeacher, distillationTargetBps, teacherStartWork } from './studio-teacher';
+import { manualModelOfflineReason } from './world-model-availability';
 import { studioOverTrainingJump, type StudioExperimentScales, type StudioPrototypeOutlook } from './studio-experimental-design';
 import { STUDIO_EXPERIMENT_RULES } from '../content/training-studio-experiments';
 import { studioExperimentStatus } from './experimental-models';
@@ -426,6 +427,8 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
     const teacher = options.teacherModelId ? state.slices.models.versions[options.teacherModelId] : undefined, domain = options.teacherDomain;
     if (base.family !== 'compact' || base.architecture !== 'dense') return { code: 'NOT_READY', message: 'Choose a compact dense student model for distillation.' };
     if (!teacher || teacher.companyId !== companyId || !hasCapabilityEvaluation(state, teacher.id) || !domain || !DOMAINS.includes(domain)) return { code: 'NOT_READY', message: 'Choose one of your tested teacher models and a skill to teach.' };
+    const offline = manualModelOfflineReason(state, teacher.id);
+    if (offline) return { code: 'NOT_READY', message: offline };
     const anchor = (base.foundationAnchor ?? anchorModel(state, base).capabilityBps)[domain];
     if (!inheritedModelRights(state, teacher.id, content).weights) return { code: 'NOT_READY', message: 'The teacher’s license and all its earlier model licenses must allow weight transfer. A license to host the model alone is not enough for distillation.' };
     if (teacher.capabilityBps[domain] < DISTILLATION_RULES.minimumDomainScoreBps || teacher.capabilityBps[domain] < anchor + DISTILLATION_RULES.minimumStudentLeadBps) return { code: 'NOT_READY', message: 'The teacher needs at least 60 in the chosen skill and a ten-point lead over the student’s saved starting score.' };

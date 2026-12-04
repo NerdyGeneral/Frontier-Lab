@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import type { SystemsBriefId, SystemsBriefOrder, SystemsBriefTerms } from '../contracts/systems-briefs';
 import type { DomainResult, GameCommand, GameContent, GameState, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -8,6 +9,7 @@ import { formatMoney, formatUnits } from '../core/math';
 import { getSystemsModelMeasures, isPaidChallengeReport } from './model-challenges';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { commercialReleaseRejection } from './commercial-models';
+import { manualModelOfflineReason } from './world-model-availability';
 import { getSystemsClientRelationships } from './systems-client-relationships';
 
 export function getSystemsBriefOrders(state: Readonly<GameState>): SystemsBriefOrder[] {
@@ -214,12 +216,13 @@ export function systemsBriefWorkRequest(state: Readonly<GameState>, order: Syste
   const model = state.slices.models.versions[order.modelId]; if (!model || order.status !== 'active') return null;
   const metrics = getSystemsModelMeasures(model);
   return { id: systemsBriefRequestId(order), taskId: order.id, companyId: state.playerCompanyId, category: 'serving', priority: 90,
+    servingModels: servingModelBinding('brief', order.id, systemsBriefDefinition(order.briefId)!.title, model.id),
     normalizedWorkCUw: Math.ceil(metrics.servingCUwPer1000 * order.terms.requestsPerWeek / 1000),
     memoryMU: metrics.residentMU + metrics.sessionMemoryMU * order.terms.concurrentSessions, poolId: 'auto', ...modelExecutionHints(model) };
 }
 
 export function reserveSystemsBrief(state: Readonly<GameState>): DomainResult {
-  const order = activeSystemsBrief(state), request = order && systemsBriefWorkRequest(state, order);
+  const order = activeSystemsBrief(state), request = order && !manualModelOfflineReason(state, order.modelId) && systemsBriefWorkRequest(state, order);
   return request ? { workRequests: [request] } : {};
 }
 
@@ -230,7 +233,7 @@ export function settleSystemsBrief(state: Readonly<GameState>, context: ModuleCo
   const qualifies = delivered === request.normalizedWorkCUw;
   const order: SystemsBriefOrder = { ...previous, qualifyingWeeks: qualifies ? previous.qualifyingWeeks + 1 : 0,
     deliveryWeeks: qualifies ? [...previous.deliveryWeeks, context.week] : [],
-    feedback: `${state.slices.models.versions[previous.modelId].name} · ${formatUnits(delivered)}/${formatUnits(request.normalizedWorkCUw)} serving CUw delivered. ${qualifies ? 'All client requests completed.' : 'Reserve the client’s compute and memory alongside ordinary customer service.'}` };
+    feedback: `${state.slices.models.versions[previous.modelId].name} · ${formatUnits(delivered)}/${formatUnits(request.normalizedWorkCUw)} serving CUw delivered. ${qualifies ? 'All client requests completed.' : manualModelOfflineReason(state, previous.modelId) ?? 'Reserve the client’s compute and memory alongside ordinary customer service.'}` };
   const result: DomainResult = { updates: { campaign: { ...state.slices.campaign, systemsBriefs: { ...state.slices.campaign.systemsBriefs, [order.id]: order } } } };
   if (qualifies) result.facts = [{ id: systemsBriefProofId(state, order, context.week), companyId: state.playerCompanyId, week: context.week,
     sourceId: order.id, category: 'operating', kind: 'expense', amountCents: 0, label: 'Systems commission · client requests delivered' }];

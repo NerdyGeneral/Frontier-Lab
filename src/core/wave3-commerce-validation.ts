@@ -8,6 +8,8 @@ import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { businessConductPrice, businessCredits, commercialConductProofId, commercialOrganizationCount, commercialWorkloadProofId, getModelCommerceRights, modelHasCommercialEvaluation, retrievalEvidence } from '../modules/business';
 import { getMeasuredCharacterAudit } from '../modules/studio-character-test';
+import { productRuntimeActive } from '../modules/product-runtime-availability';
+import { manualModelOffline } from '../modules/world-model-availability';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -112,8 +114,9 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
       check(installation.lastUpkeepRequired % installation.dataStaffPerOrganization === 0, 'Retrieval upkeep does not correspond to whole organizations.');
       const usage = products.lastUsage[key];
       check(usage && usage.week === state.week, 'An active index has no corresponding product usage.');
-      const required = product.status === 'active' ? (usage.paidAccounts + usage.trialAccounts) * installation.dataStaffPerOrganization : 0;
-      check(installation.lastUpkeepRequired === required && installation.lastFreshnessBps === (product.status === 'active' ? proportion(installation.lastUpkeepGranted, required) : 0), 'Retrieval quality is disconnected from actual organization upkeep.');
+      const active = productRuntimeActive(state, product);
+      const required = active ? (usage.paidAccounts + usage.trialAccounts) * installation.dataStaffPerOrganization : 0;
+      check(installation.lastUpkeepRequired === required && installation.lastFreshnessBps === (active ? proportion(installation.lastUpkeepGranted, required) : 0), 'Retrieval quality is disconnected from actual organization upkeep.');
     }
   }
 
@@ -224,7 +227,10 @@ export function assertWave3CommerceState(state: GameState, content: GameContent)
           && (usage.executedWorkCUw > 0 || usage.physicalWorkCUw === 0), 'Private tokens or GPU costs were created without real execution.');
         if (usage.week === state.week) {
           const grant = state.slices.compute.fleets[contract.companyId].lastGrants.find(grant => grant.requestId === 'business-serve:' + contract.id);
-          check(grant && grant.requestedWork === contract.reservedWorkCUw && grant.grantedWork === usage.executedWorkCUw, 'Private usage has no matching shared compute grant.');
+          check(manualModelOffline(state, contract.modelId)
+            ? !grant && usage.executedWorkCUw === 0 && usage.dataStaffGranted === 0 && usage.supportStaffGranted === 0
+            : grant && grant.requestedWork === contract.reservedWorkCUw && grant.grantedWork === usage.executedWorkCUw,
+          'Private usage has no matching shared compute grant.');
         }
       } else check(usage.technicalErrorBps === null && [usage.requestedWorkCUw, usage.executedWorkCUw, usage.physicalWorkCUw, usage.inputTokens, usage.outputTokens].every(value => value === 0), 'Customer-hosted license claimed company inference, tokens or model-answer observations.');
     }

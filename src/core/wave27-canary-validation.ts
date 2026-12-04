@@ -9,7 +9,7 @@ import type { CanaryObservation, CanaryRecordedDecision, CanaryRelease, CanaryRe
 import { addCanaryOutcomes, canaryFulfillment, canaryRequestId, splitExecutedRequests } from '../modules/canary-traffic';
 import { meteredBill } from '../modules/products';
 import { canaryConfigurationFingerprint, canaryIncumbentServiceBps, canaryRegressions, canaryStopConditions, canaryStopSeverity } from '../modules/release-canary';
-import { evaluatedReleaseIdentityReason } from '../modules/release-identity';
+import { evaluatedReleaseEvidenceReason } from '../modules/release-identity';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -249,7 +249,7 @@ export function assertWave27CanaryState(state: GameState, content: GameContent):
       && canary.consumedWorkCUw <= canary.budgetCUw && ['scheduled', 'collecting', 'qualified', 'stopped', 'promoted'].includes(canary.status), 'Canary terms, timing, budget or status changed.');
     check(canary.sourceDeploymentId === prepared.sourceDeployment.id && canary.sourceModelId === prepared.sourceModelId && canary.candidateModelId === prepared.candidateModelId
       && canary.sourceModelId !== canary.candidateModelId && canary.source.modelId === canary.sourceModelId && canary.candidate.modelId === canary.candidateModelId
-      && !evaluatedReleaseIdentityReason(state, canary.source, content, canary.startedWeek) && !evaluatedReleaseIdentityReason(state, canary.candidate, content, canary.startedWeek)
+      && !evaluatedReleaseEvidenceReason(state, canary.source, content, canary.startedWeek) && !evaluatedReleaseEvidenceReason(state, canary.candidate, content, canary.startedWeek)
       && canary.source.rights.hosted && canary.candidate.rights.hosted, 'Canary changed its evaluated model/runtime identity or release rights.');
     check(state.slices.models.versions[canary.sourceModelId].companyId === canary.companyId && state.slices.models.versions[canary.candidateModelId].companyId === canary.companyId,
       'Canary exposes a foreign model.');

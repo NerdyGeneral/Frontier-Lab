@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { findResearchProject } from './research-jobs';
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { facilityTariffBinding, facilityTariffIdentity } from './facility-tariffs';
@@ -12,6 +13,7 @@ import { applyChipFitToMultiplier, getCompatibleComputePools, getComputePools, g
 import { inheritedModelRights, modelArchitectureHints, modelExecutionHints, modelWorkBps } from './model-runtime';
 import { paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
 import { commercialReleaseRejection } from './commercial-models';
+import { manualModelOfflineReason } from './world-model-availability';
 import { nativeStoreMemory } from './studio-native-serving';
 
 export { BATCH_COMMANDS };
@@ -232,8 +234,10 @@ export function batchRequests(state: Readonly<GameState>, week = state.week): Wo
       category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: RULES.schedulerPriority, poolId: 'auto',
       staffDemand: [{ role: 'ml', staffWeeks: Math.min(scheduler.weeklyStaffCap, scheduler.requiredStaff - scheduler.completedStaff) }] });
   }
-  for (const job of jobs(state.slices.products)) if (job.status === 'active' && job.acceptedWeek <= week && job.deadlineWeek >= week && job.completedWork < job.requiredWork)
-    requests.push(batchServingRequest(job, week, modelExecutionHints(state.slices.models.versions[job.model.modelId]).modelFit));
+  for (const job of jobs(state.slices.products)) if (job.status === 'active' && job.acceptedWeek <= week && job.deadlineWeek >= week && job.completedWork < job.requiredWork
+    && !manualModelOfflineReason(state, job.model.modelId))
+    requests.push({ ...batchServingRequest(job, week, modelExecutionHints(state.slices.models.versions[job.model.modelId]).modelFit),
+      servingModels: servingModelBinding('batch', job.id, job.terms.name, job.model.modelId) });
   return requests;
 }
 
@@ -283,7 +287,8 @@ export function advanceBatch(state: Readonly<GameState>, products: ProductsSlice
   }
   for (const job of jobs(products)) {
     if (!batchJobLive(job) || job.acceptedWeek > ctx.week || job.deadlineWeek < ctx.week || job.usageHistory.some(item => item.week === ctx.week)) continue;
-    const paused = job.status === 'paused', completedWorkBefore = job.completedWork, completedRequestsBefore = job.completedRequests;
+    const offline = manualModelOfflineReason(state, job.model.modelId);
+    const paused = job.status === 'paused' || !!offline, completedWorkBefore = job.completedWork, completedRequestsBefore = job.completedRequests;
     const remainingBefore = job.requiredWork - completedWorkBefore, requestedWorkCUw = paused ? 0 : Math.min(job.weeklyWorkCapCUw, remainingBefore);
     const id = batchWorkId(job.id, 'serve'), grant = ctx.resources.computeGrants.find(item => item.requestId === id), staffRequired = paused ? 0 : job.commercialStaffPerWeek;
     const staffGranted = staff(id, 'commercial'), supervisedLimitCUw = staffRequired ? mulDiv(requestedWorkCUw, staffGranted, staffRequired) : 0;
@@ -300,7 +305,8 @@ export function advanceBatch(state: Readonly<GameState>, products: ProductsSlice
     const completedRequests = job.completedRequests - completedRequestsBefore;
     const selectedPoolReason = batchPlacementAtWeek(job, ctx.week) !== 'auto'
       ? state.slices.compute.fleets[job.companyId].lastGrants.find(item => item.requestId === id)?.reason : undefined;
-    const explanation = paused ? 'Paused; paid partial progress is retained and the original deadline continues.'
+    const explanation = offline ? `${offline} Paid progress and the original deadline are retained.`
+      : paused ? 'Paused; paid partial progress is retained and the original deadline continues.'
       : !staffGranted ? 'No commercial supervision was available for batch execution.'
         : !actual ? selectedPoolReason || 'No residual compatible serving capacity and full workspace were available after ordinary workloads.'
           : actual.effectiveCUw < requestedWorkCUw ? 'Partial batch progress: residual serving capacity or commercial supervision limited this week.' : 'The requested batch work executed after ordinary workloads.';

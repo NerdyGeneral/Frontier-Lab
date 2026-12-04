@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { ordinaryCharterDesignAt, studioTrainedDesignAt } from './studio-charter-training';
 import { characterForecast, characterRangeBps } from './studio-character';
 import { isModelChallengeSuite, validateModelChallengeAdmission, createModelChallengeAdmission } from './model-challenges';
@@ -26,6 +27,7 @@ import { FEEDBACK_REVIEW_COMMANDS, advanceFeedbackReviews, applyFeedbackReviewCo
 import { stampModelIdentity } from '../core/model-identity';
 import { studioModelResidentMU } from './studio-curriculum';
 import { teacherWorkPending, trainingWorkBeforeTeacher } from './studio-teacher';
+import { manualModelOfflineReason } from './world-model-availability';
 import { CHARACTER_TEST_BASELINE_MESSAGE, createCharacterTestAdmission, finishCharacterTest, isStudioCharacterSuite } from './studio-character-test';
 import { applyStudioQuirk, getRevealedStudioQuirk, inheritedStudioQuirk, resolveStudioCustomerReveals, revealStudioQuirk } from './studio-quirks';
 import { isCapabilitySuite } from './evaluation-classification';
@@ -144,8 +146,10 @@ function labRequests(state: Readonly<GameState>, content: GameContent): WorkRequ
     }
     const teacherWork = teacherWorkPending(run);
     if (teacherWork > 0 && run.plan?.teacher) {
+      if (manualModelOfflineReason(state, run.plan.teacher.modelId)) continue;
       const teacher = state.slices.models.versions[run.plan.teacher.modelId];
-      requests.push({ id: 'teacher-work:' + run.id, companyId: run.companyId, taskId: run.id, category: 'serving', normalizedWorkCUw: teacherWork, memoryMU: run.plan.teacher.residentMU, priority: 30, poolId: 'auto', ...modelExecutionHints(teacher) });
+      requests.push({ id: 'teacher-work:' + run.id, companyId: run.companyId, taskId: run.id, category: 'serving',
+        servingModels: servingModelBinding('teacher', run.id, 'Training teacher', teacher.id), normalizedWorkCUw: teacherWork, memoryMU: run.plan.teacher.residentMU, priority: 30, poolId: 'auto', ...modelExecutionHints(teacher) });
       continue;
     }
     // A recurrent run cannot spread across a large pool: its stored weekly cap limits each week's grant.
@@ -204,6 +208,8 @@ function advanceLab(state: Readonly<GameState>, ctx: ModuleContext): DomainResul
       continue;
     }
     if (teacherWorkPending(run) > 0) {
+      const offline = run.plan?.teacher && manualModelOfflineReason(state, run.plan.teacher.modelId);
+      if (offline) { run.lastProgress = 0; run.lastBottleneck = offline; continue; }
       const teacher = ctx.resources.computeGrants.find(grant => grant.requestId === 'teacher-work:' + run.id);
       run.teacherWorkCompleted = checkedAdd(run.teacherWorkCompleted ?? 0, teacher?.hardwareEffectiveCUw ?? 0); run.teacherPhysicalWork = checkedAdd(run.teacherPhysicalWork ?? 0, teacher?.physicalCUw ?? 0);
       run.lastProgress = teacher?.hardwareEffectiveCUw ?? 0;
@@ -439,13 +445,15 @@ export function createLabModule(content: GameContent): DomainModule {
         const messages = data ? [...commitFeedbackReviews(state, ctx, data), ...commitSyntheticJobs(ctx, data)] : [];
         if (data && experimentsDue) messages.push(...commitExperimentLogs(data, state, ctx.week));
         if (data && integrityDue) messages.push(...mintIntegrityCases(state, data));
-        const models = due.length ? structuredClone(state.slices.models) : undefined;
-        for (const item of due) {
+        const releasing = due.filter(item => !(item.id.startsWith('release-prepared:') || item.id.startsWith('release-rollback:'))
+          || !manualModelOfflineReason(state, item.targetId));
+        const models = releasing.length ? structuredClone(state.slices.models) : undefined;
+        for (const item of releasing) {
           const model = own(models!.versions, item.targetId);
           if (!model || model.companyId !== item.companyId) throw new Error('A release must belong to its scheduled company.');
           models!.versions[item.targetId] = { ...model, status: 'released' };
         }
-        return { updates: { ...(models ? { models } : {}), ...(data ? { data } : {}) }, fulfilledScheduleIds: due.map(item => item.id), messages: [...messages, ...due.map(item => ({ companyId: item.companyId, category: 'delivery' as const, message: `${models!.versions[item.targetId].name} is released at this weekly boundary.` }))] };
+        return { updates: { ...(models ? { models } : {}), ...(data ? { data } : {}) }, fulfilledScheduleIds: due.map(item => item.id), messages: [...messages, ...releasing.map(item => ({ companyId: item.companyId, category: 'delivery' as const, message: `${models!.versions[item.targetId].name} is released at this weekly boundary.` }))] };
       },
       reserve: state => ({ workRequests: labRequests(state, content) }), execute: advanceLab,
       resolve: (state, ctx) => resolveLab(state, ctx, content),

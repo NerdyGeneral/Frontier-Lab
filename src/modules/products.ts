@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { emptySessionHistory, SESSION_MEMORY_PER_TOKEN, SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality } from './consumer-sessions';
 import { BATCH_COMMANDS, validateBatchCommand, quoteBatchCommand, applyBatchCommand, commitBatch, batchRequests, advanceBatch, resolveBatch, settleBatch } from './batch-inference';
 import { ASSURANCE_COMMANDS, validateAssuranceCommand, quoteAssuranceCommand, applyAssuranceCommand, assuranceCommit, assuranceTermBoundary, assuranceRequests, advanceAssurance, resolveAssurance, settleAssurance } from './assured-api';
@@ -6,7 +7,8 @@ export { familyMultiplier, requestMeter, taskScore, executionErrorBps, segmentFo
 import type { DomainModule, DomainResult, GameContent, GameState, ModelVersion, ProductFeatures, ProductKind, ProductOffer, SegmentUsage, WeeklyUsage, WorkRequest, TrialBatch } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
-import { modelRestoringReason } from './world-model-availability';
+import { manualModelOfflineReason, modelRestoringReason } from './world-model-availability';
+import { productModelOfflineReason, productRuntimeActive } from './product-runtime-availability';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate } from './compute-pools';
 import { checkedAdd, mulDiv } from '../core/math';
@@ -131,13 +133,16 @@ export function productDemand(state: Readonly<GameState>, product: ProductOffer,
   return { contract, model, primaryModel, features, meter, paidMeter, retainedInput, historyMemory, accounts, trials, trialAccounts, paidWork, trialWork, memory: checkedAdd(memory, historyMemory), segments, retrieval, documentBonusBps, workload };
 }
 export function standardServingRequests(state: Readonly<GameState>, content: GameContent, week: number): WorkRequest[] {
-  return Object.values(state.slices.products.offers).filter(product => product.status === 'active' && !operationsSuspended(state, product.companyId)).flatMap(product => {
+  return Object.values(state.slices.products.offers).filter(product => productRuntimeActive(state, product) && !operationsSuspended(state, product.companyId)).flatMap(product => {
     const demand = productDemand(state, product, content, week);
     const canary = getCanaryTrafficPlan(state, product, demand, content, week); if (canary) return canary.requests;
     const sharedAdapterMemory = adapterSharingSpec(state, product.id, content);
     const secondaryId = activeEfficiency(state, product.id, 'routing')?.secondaryModelId;
     const hints = pairedModelExecutionHints(demand.primaryModel, secondaryId ? state.slices.models.versions[secondaryId] : undefined);
-    return [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id, category: 'serving', normalizedWorkCUw: checkedAdd(demand.paidWork, demand.trialWork), memoryMU: demand.memory, ...hints, priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps,
+    const secondaryShare = secondaryId ? resolveProductRouting(state, product).secondaryShareBps : 0;
+    const servingModels = servingModelBinding('product', product.id, product.name,
+      secondaryShare < 10_000 ? demand.primaryModel.id : null, secondaryShare > 0 ? secondaryId : null);
+    return [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id, category: 'serving', normalizedWorkCUw: checkedAdd(demand.paidWork, demand.trialWork), memoryMU: demand.memory, ...hints, servingModels, priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps,
       ...(sharedAdapterMemory ? { sharedAdapterMemory } : {}) } as WorkRequest];
   });
 }
@@ -228,7 +233,8 @@ export function createProductsModule(content: GameContent): DomainModule {
         if (p.kind === 'set_product_paused' && !p.paused) {
           const primary = state.slices.products.deployments[offer.deploymentId]?.modelId;
           const secondary = activeEfficiency(state, offer.id, 'routing')?.secondaryModelId;
-          const message = (primary ? modelRestoringReason(state, primary) : undefined) ?? (secondary ? modelRestoringReason(state, secondary) : undefined);
+          const message = productModelOfflineReason(state, offer) ?? (primary ? modelRestoringReason(state, primary) : undefined)
+            ?? (secondary ? modelRestoringReason(state, secondary) : undefined);
           if (message) return { code: 'NOT_READY', message };
         }
       } else return { code: 'INVALID_COMMAND', message: 'This is not a product action.' };
@@ -319,23 +325,24 @@ export function createProductsModule(content: GameContent): DomainModule {
         commercial.messages = [...(commercial.messages ?? []), ...assuranceMessages];
         const reservingState = { ...state, slices: { ...state.slices, products: reservingProducts } };
         const workRequests: WorkRequest[] = [...businessRequests(reservingState, ctx.week), ...productEfficiencyRequests(reservingState), ...releaseRehearsalRequests(reservingState, content), ...preparedReleaseRequests(reservingState, content), ...runtimeGuardrailRequests(reservingState), ...assuranceRequests(reservingState, ctx.week), ...batchRequests(reservingState, ctx.week)];
-        for (const d of Object.values(state.slices.products.deployments)) if (d.status === 'building') workRequests.push({ id: 'deploy-work:' + d.id, companyId: d.companyId, taskId: d.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(RESOURCE_SCALE, d.requiredStaff - d.completedStaff) }] });
+        for (const d of Object.values(state.slices.products.deployments)) if (d.status === 'building' && !manualModelOfflineReason(state, d.modelId)) workRequests.push({ id: 'deploy-work:' + d.id, companyId: d.companyId, taskId: d.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(RESOURCE_SCALE, d.requiredStaff - d.completedStaff) }] });
         workRequests.push(...nativeProductStoreRequests(reservingState, ctx.week), ...standardServingRequests(reservingState, content, ctx.week));
         return { ...commercial, workRequests };
       },
       execute(state, ctx) {
         const products = businessExecute(state, ctx).updates!.products!;
         products.studioNativeStores = captureNativeProductStores(state, ctx);
-        advanceProductEfficiency(products, ctx);
+        advanceProductEfficiency(products, ctx, state);
         advanceReleaseRehearsals(state, ctx, products);
-        advancePreparedReleases(products, ctx);
+        advancePreparedReleases(products, ctx, state);
         advanceRuntimeGuardrails(state, products, ctx);
         advanceAssurance({ ...state, slices: { ...state.slices, products } }, products, ctx);
         advanceBatch({ ...state, slices: { ...state.slices, products } }, products, ctx);
         const executingState = { ...state, slices: { ...state.slices, products } };
         for (const d of Object.values(products.deployments)) if (d.status === 'building') {
           const staff = ctx.resources.staffGrants.find(g => g.requestId === 'deploy-work:' + d.id)?.grants.find(g => g.role === 'ml')?.staffWeeks ?? 0;
-          d.completedStaff = Math.min(d.requiredStaff, checkedAdd(d.completedStaff, staff)); d.lastBottleneck = staff > 0 ? '' : 'Deployment is waiting for Design points. An ML engineer can increase weekly output.';
+          d.completedStaff = Math.min(d.requiredStaff, checkedAdd(d.completedStaff, staff));
+          d.lastBottleneck = manualModelOfflineReason(state, d.modelId) ?? (staff > 0 ? '' : 'Deployment is waiting for Design points. An ML engineer can increase weekly output.');
         }
         for (const p of Object.values(products.offers)) {
           const demand = productDemand(executingState, p, content, ctx.week);
@@ -345,9 +352,10 @@ export function createProductsModule(content: GameContent): DomainModule {
             if (p.kind === 'developer-api') products.contracts[p.contractId].tokenBillRemainder = canaryUsage.tokens!.billCarryOut!;
             continue;
           }
-          const grant = p.status === 'active' ? ctx.resources.computeGrants.find(g => g.requestId === 'serve:' + p.id) : undefined;
+          const active = productRuntimeActive(executingState, p);
+          const grant = active ? ctx.resources.computeGrants.find(g => g.requestId === 'serve:' + p.id) : undefined;
           const granted = grant?.hardwareEffectiveCUw ?? 0, paidExecutedWork = Math.min(granted, demand.paidWork), trialExecutedWork = Math.min(Math.max(0, granted - paidExecutedWork), demand.trialWork);
-          const fulfillmentBps = demand.paidWork > 0 ? mulDiv(paidExecutedWork, 10000, demand.paidWork) : p.status === 'active' ? 10000 : 0;
+          const fulfillmentBps = demand.paidWork > 0 ? mulDiv(paidExecutedWork, 10000, demand.paidWork) : active ? 10000 : 0;
           const inputTokens = mulDiv(paidExecutedWork, demand.paidMeter.inputTokens, demand.paidMeter.work), outputTokens = mulDiv(paidExecutedWork, demand.paidMeter.outputTokens, demand.paidMeter.work), internalTokens = mulDiv(paidExecutedWork, demand.paidMeter.internalTokens, demand.paidMeter.work);
           const inputPrice = mulDiv(demand.contract.weeklyPriceCents, 5, 3), outputPrice = mulDiv(demand.contract.weeklyPriceCents, 25, 3);
           const billCarryIn = p.kind === 'developer-api' ? demand.contract.tokenBillRemainder ?? 0 : 0;

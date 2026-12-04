@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { findResearchProject } from './research-jobs';
 import { formatWorkPoints } from './workforce-points';
 import { facilityTariffBinding } from './facility-tariffs';
@@ -25,6 +26,8 @@ import { measureCapturedCalibration } from './calibrated-routing';
 import { operationsSuspended } from '../core/cash-crisis';
 import { getMeasuredCharacterAudit } from './studio-character-test';
 import { nativeStoreMemory } from './studio-native-serving';
+import { productModelOfflineReason, productRuntimeActive } from './product-runtime-availability';
+import { manualModelOfflineReason } from './world-model-availability';
 
 export { ASSURANCE_COMMANDS };
 const records = (products: Readonly<ProductsSlice>): AssuranceContract[] => Object.values(products.assuranceContracts ?? {});
@@ -116,7 +119,14 @@ function qualificationFor(state: Readonly<GameState>, productId: string, version
     meter: assuranceMeter(state, installation.binding, installation.profile, installation.checkWorkPerRequest) };
 }
 
+function assuranceOfflineReason(state: Readonly<GameState>, contract: AssuranceContract): string | undefined {
+  const binding = currentAssuranceQualification(contract).binding;
+  return manualModelOfflineReason(state, binding.primary.modelId)
+    ?? (binding.secondary ? manualModelOfflineReason(state, binding.secondary.modelId) : undefined);
+}
+
 export function assuranceQualificationMatches(state: Readonly<GameState>, contract: AssuranceContract): boolean {
+  if (assuranceOfflineReason(state, contract)) return false;
   const qualification = currentAssuranceQualification(contract), current = activeRuntimeGuardrail(state, contract.productId);
   return !!current && current.id === qualification.installationId && current.profile === qualification.profile
     && current.bindingFingerprint === qualification.bindingFingerprint && canonicalStateHash(current.audit) === qualification.auditFingerprint;
@@ -185,7 +195,7 @@ export function assuranceQueuedCapacityRequests(state: Readonly<GameState>, comp
 function productQualificationRejection(state: Readonly<GameState>, productId: string, companyId: string, buyer: AssuranceBuyerDefinition, content: GameContent,
   requirements: AssuranceRequirements = buyer, characterRequirements: AssuranceCharacterRequirements | null = buyer.character): Rejection | undefined {
   const product = state.slices.products.offers[productId];
-  if (!product || product.companyId !== companyId || product.kind !== 'developer-api' || product.status !== 'active') return reject('NOT_READY', 'Choose one of your active developer API products.');
+  if (!product || product.companyId !== companyId || product.kind !== 'developer-api' || !productRuntimeActive(state, product)) return reject('NOT_READY', 'Choose one of your active developer API products.');
   const installation = activeRuntimeGuardrail(state, productId);
   // The stored audit is read, not generated again: it only has to agree with its own saved cases.
   if (!installation?.audit || installation.availableWeek === null || installation.availableWeek > state.week
@@ -297,13 +307,21 @@ export function assuranceTermBoundary(_state: Readonly<GameState>, products: Pro
 export function assuranceRequests(state: Readonly<GameState>, week = state.week): WorkRequest[] {
   const requests: WorkRequest[] = [];
   for (const contract of records(state.slices.products)) {
-    if (contract.status === 'building' && !operationsSuspended(state, contract.companyId)) requests.push({ id: assuranceWorkId(contract.id, 'onboard'),
+    if (contract.status === 'building' && !operationsSuspended(state, contract.companyId) && !assuranceOfflineReason(state, contract)) requests.push({ id: assuranceWorkId(contract.id, 'onboard'),
       companyId: contract.companyId, taskId: contract.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto',
       staffDemand: [{ role: 'commercial', staffWeeks: Math.min(contract.onboardingWeeklyCap, contract.requiredOnboardingStaff - contract.completedOnboardingStaff) }] });
     if (contract.status !== 'active' || contract.termEndsWeek === null || contract.termEndsWeek <= week) continue;
     requests.push({ id: assuranceWorkId(contract.id, 'support'), companyId: contract.companyId, taskId: contract.id, category: 'development',
       normalizedWorkCUw: 0, memoryMU: 0, priority: 0, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: contract.supportStaffPerWeek }] });
-    if (state.slices.products.offers[contract.productId]?.status === 'active' && assuranceQualificationMatches(state, contract)) requests.push(assuranceServingRequest(contract, state));
+    const product = state.slices.products.offers[contract.productId];
+    if (product && productRuntimeActive(state, product) && !assuranceOfflineReason(state, contract)
+      && assuranceQualificationMatches(state, contract)) {
+      const { binding } = currentAssuranceQualification(contract);
+      const share = binding.secondary ? binding.secondaryShareBps : 0;
+      requests.push({ ...assuranceServingRequest(contract, state),
+        servingModels: servingModelBinding('assured-api', contract.id, ASSURANCE_BY_ID[contract.buyerId].name,
+          share < 10_000 ? binding.primary.modelId : null, share > 0 ? binding.secondary?.modelId : null) });
+    }
   }
   return requests;
 }
@@ -322,12 +340,14 @@ export function advanceAssurance(state: Readonly<GameState>, products: ProductsS
         contract.latestOnboardingGrant = { week: ctx.week, remainingBefore: remaining, grantedStaff: granted };
         contract.completedOnboardingStaff = checkedAdd(contract.completedOnboardingStaff, granted);
       }
-      contract.lastBottleneck = contract.completedOnboardingStaff === contract.requiredOnboardingStaff ? '' : 'Generate Business points for the integration, up to 20 each week.';
+      contract.lastBottleneck = assuranceOfflineReason(state, contract) ?? (contract.completedOnboardingStaff === contract.requiredOnboardingStaff ? '' : 'Generate Business points for the integration, up to 20 each week.');
       continue;
     }
     if (contract.status !== 'active' || contract.termEndsWeek === null || contract.termEndsWeek <= ctx.week || contract.lastUsage?.week === ctx.week) continue;
     const qualification = currentAssuranceQualification(contract), meter = qualification.meter;
-    const qualified = assuranceQualificationMatches(state, contract), productActive = state.slices.products.offers[contract.productId]?.status === 'active';
+    const product = state.slices.products.offers[contract.productId];
+    const offline = assuranceOfflineReason(state, contract) ?? (product ? productModelOfflineReason(state, product) : undefined);
+    const qualified = assuranceQualificationMatches(state, contract), productActive = product ? productRuntimeActive(state, product) : false;
     const grant = ctx.resources.computeGrants.find(item => item.requestId === assuranceWorkId(contract.id, 'serve'));
     const requestedWorkCUw = contract.weeklyRequests * meter.workPerRequestCUw, executedWorkCUw = grant?.hardwareEffectiveCUw ?? 0;
     let computeReceipt: AssuranceUsage['computeReceipt'] = null;
@@ -344,7 +364,7 @@ export function advanceAssurance(state: Readonly<GameState>, products: ProductsS
     const fulfillmentBps = proportion(servedRequests, contract.weeklyRequests), supportBps = proportion(supportStaffGranted, contract.supportStaffPerWeek);
     const qualificationBps = qualified && productActive ? 10000 : 0, serviceBps = Math.min(fulfillmentBps, supportBps, qualificationBps);
     const grossCents = contract.weeklyPriceCents, billedCents = assuranceInvoiceAmount(grossCents, serviceBps);
-    const shortages = [!qualified ? 'accepted audit no longer matches the active checker' : '', !productActive ? 'API service paused' : '',
+    const shortages = [offline ?? (!qualified ? 'accepted audit no longer matches the active checker' : ''), !productActive ? 'API service paused' : '',
       qualificationBps && fulfillmentBps < 10000 ? 'GPU capacity' : '', supportBps < 10000 ? 'commercial support' : ''].filter(Boolean);
     contract.lastUsage = { week: ctx.week, qualificationVersion: qualification.version, installationId: qualification.installationId,
       bindingFingerprint: qualification.bindingFingerprint, qualified, productActive, requestedRequests: contract.weeklyRequests, servedRequests,

@@ -11,6 +11,7 @@ import { inheritedModelRights, modelWorkBps } from './model-runtime';
 import { trainingTeacherForModel } from './training-teacher-work';
 import { studioModelExperimentParentIds } from './studio-model-lineage';
 import { archivedDatasetRejection } from './dataset-availability';
+import { manualModelOfflineReason } from './world-model-availability';
 
 export const SYNTHETIC_DOMAINS: readonly CapabilityDomain[] = ['conversation', 'documents', 'coding', 'tools'];
 export function syntheticSourceIds(packet: DataPacket | undefined): string[] { return [...new Set(packet?.sourceIds ?? [])].sort(); }
@@ -86,6 +87,8 @@ export function paidSyntheticTeacherReport(state: Readonly<GameState>, modelId: 
 export function syntheticTeacherReason(state: Readonly<GameState>, companyId: string, modelId: string, domain?: CapabilityDomain, content: GameContent = CONTENT): string | null {
   const model = state.slices.models.versions[modelId];
   if (!model || model.companyId !== companyId) return 'Choose a teacher owned by your company.';
+  const offline = manualModelOfflineReason(state, model.id);
+  if (offline) return offline;
   if (!paidSyntheticTeacherReport(state, model.id)) return 'The teacher needs a completed paid capability evaluation on this exact model.';
   if (model.reliabilityBps < RULES.minimumTeacherReliabilityBps) return 'The teacher needs reliability of at least 60 before generating reviewed examples.';
   const rights = inheritedModelRights(state, model.id, content);

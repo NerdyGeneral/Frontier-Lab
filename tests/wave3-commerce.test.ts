@@ -157,6 +157,42 @@ test('W3-C04: customer-hosted licensing needs distribution rights, paid delivery
   state = step(state); assert.equal(agreement(state, 'vector-studio').status, 'terminated');
 });
 
+test('taking an exact model offline credits hosted service and preserves a customer-operated copy', () => {
+  let state = delivered(initial());
+  state = delivered(state, 'customer-hosted', 'vector-studio');
+  state = product(state);
+  state.slices.markets.cohorts[0].activeWeek = state.week;
+  state.slices.markets.cohorts[0].renewalWeek = state.week + 12;
+  state = queue(state, { kind: 'install_retrieval', productId: 'docs', packetId: CONTENT.starterData.id });
+  for (let i = 0; i < 3; i++) state = step(state);
+  const modelId = CONTENT.seedModel.id, endWeek = agreement(state).termEndsWeek;
+  const customerPrice = agreement(state, 'vector-studio').weeklyPriceCents;
+  const toggle = (offline: boolean) => {
+    const result = advanceWeek(queue(state, { kind: 'set_model_offline', modelId, offline }), CONTENT, [...modules, createLabModule(CONTENT)]);
+    assert.ok(result.accepted, result.reason?.message);
+    state = result.state;
+    assert.deepEqual(validateState(state, CONTENT), []);
+  };
+
+  assert.equal(agreement(state).lastUsage?.serviceBps, 10000);
+  assert.equal(state.slices.products.retrievalInstalls.docs.lastFreshnessBps, 10000);
+  toggle(true);
+  const hosted = agreement(state);
+  assert.equal(hosted.termEndsWeek, endWeek);
+  assert.equal(hosted.lastUsage?.executedWorkCUw, 0);
+  assert.equal(hosted.lastUsage?.creditsCents, hosted.weeklyPriceCents);
+  assert.equal(agreement(state, 'vector-studio').lastUsage?.billedCents, customerPrice);
+  assert.equal(state.slices.products.lastUsage.docs.executedWork, 0);
+  assert.equal(state.slices.products.retrievalInstalls.docs.lastUpkeepRequired, 0);
+  assert.equal(fleet(state).lastWork.serving, 0);
+
+  toggle(false);
+  assert.equal(agreement(state).lastUsage?.serviceBps, 10000);
+  assert.equal(agreement(state, 'vector-studio').lastUsage?.billedCents, customerPrice);
+  assert.ok(state.slices.products.lastUsage.docs.executedWork > 0);
+  assert.equal(state.slices.products.retrievalInstalls.docs.lastFreshnessBps, 10000);
+});
+
 test('W3-C05: twelve-week terms expire or renew once at the boundary; fixed board blocks contract spam and upfront cash loops', () => {
   let state = delivered(initial(), 'customer-hosted'); const started = agreement(state).termStartedWeek!, end = agreement(state).termEndsWeek!;
   while (state.week < end) state = step(state);

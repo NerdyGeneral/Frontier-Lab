@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { OPTIONAL_BRIEF_IDS, type BriefBinding, type BriefId, type CustomerBrief, type OptionalBriefId } from '../contracts/customer-briefs';
 import { RESOURCE_SCALE as U, type DomainResult, type GameCommand, type GameContent, type GameState, type LedgerFact, type ModuleContext, type Rejection } from '../contracts/types';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
@@ -6,6 +7,8 @@ import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
 import { modelExecutionHints } from './model-runtime';
 import { getResearchView } from './research';
+import { manualModelOfflineReason } from './world-model-availability';
+import { productRuntimeActive } from './product-runtime-availability';
 import { isSpecialistBrief, specialistBriefBinding, specialistBriefMeter, specialistBriefProofId, specialistBriefRequestId, specialistBriefWorkRequest } from './specialist-briefs';
 import { activeSystemsBrief, getSystemsBriefOrders } from './systems-briefs';
 import { systemsBriefDefinition } from '../content/systems-briefs';
@@ -147,20 +150,25 @@ export function applyBriefCommand(game: Readonly<GameState>, command: GameComman
 export function reserveBrief(game: Readonly<GameState>): DomainResult {
   const specialist = activeBrief(game);
   if (specialist && isSpecialistBrief(specialist.id)) {
+    if (specialist.targetId && manualModelOfflineReason(game, specialist.targetId)) return {};
     const request = specialistBriefWorkRequest(game, specialist);
     return request ? { workRequests: [request] } : {};
   }
   const brief = game.slices.campaign.customerBriefs?.['launch-window'];
-  if (!brief || brief.status !== 'active' || !brief.targetId || game.slices.products.offers[brief.targetId]?.status !== 'active') return {};
+  const offer = brief?.targetId ? game.slices.products.offers[brief.targetId] : undefined;
+  if (!brief || brief.status !== 'active' || !brief.targetId || !offer || !productRuntimeActive(game, offer)) return {};
   const model = game.slices.models.versions[getModelId(game, brief.targetId)];
   if (!model) return {};
   return { workRequests: [{ id: BURST_REQUEST, taskId: 'brief:launch-window', companyId: game.playerCompanyId,
-    category: 'serving', priority: 90, normalizedWorkCUw: U, memoryMU: checkedAdd(model.residentMU, U / 4), poolId: 'auto', ...modelExecutionHints(model) }] };
+    category: 'serving', priority: 90, normalizedWorkCUw: U,
+    servingModels: servingModelBinding('brief', 'brief:launch-window', 'Launch window', model.id), memoryMU: checkedAdd(model.residentMU, U / 4), poolId: 'auto', ...modelExecutionHints(model) }] };
 }
 
 function measureDelivery(game: Readonly<GameState>, ctx: ModuleContext, brief: CustomerBrief): { qualifies: boolean; feedback: string } {
   const owner = game.playerCompanyId;
   if (isSpecialistBrief(brief.id)) {
+    const offline = brief.targetId && manualModelOfflineReason(game, brief.targetId);
+    if (offline) return { qualifies: false, feedback: offline };
     const request = specialistBriefWorkRequest(game, brief);
     const work = ctx.resources.computeGrants.find(item => item.requestId === specialistBriefRequestId(brief))?.hardwareEffectiveCUw ?? 0;
     return { qualifies: !!request && work === request.normalizedWorkCUw,
@@ -169,7 +177,7 @@ function measureDelivery(game: Readonly<GameState>, ctx: ModuleContext, brief: C
   if (brief.id === 'launch-window') {
     const grant = ctx.resources.computeGrants.find(item => item.requestId === BURST_REQUEST)?.hardwareEffectiveCUw ?? 0;
     const product = game.slices.products.offers[brief.targetId!], usage = game.slices.products.lastUsage[brief.targetId!];
-    const live = product?.status === 'active' && usage?.week === ctx.week;
+    const live = product && productRuntimeActive(game, product) && usage?.week === ctx.week;
     const billed = live ? usage.billedCents : 0, fulfillment = live ? usage.fulfillmentBps : 0;
     return { qualifies: grant === U && billed > 0 && fulfillment >= 8500, feedback: 'Burst ' + formatUnits(grant) + '/1 CUw · Regular service ' + (fulfillment / 100) + '% · ' + formatMoney(billed) + ' billed.' };
   }
@@ -192,7 +200,7 @@ function measureDelivery(game: Readonly<GameState>, ctx: ModuleContext, brief: C
   const { runs, trained, tested } = getBriefModelProgress(game, brief);
   if (brief.id === 'model-acceptance') return { qualifies: tested.size > 0, feedback: tested.size ? 'New model passed the held-out Basic Chat gate.'
     : trained.size ? 'Training complete. Run a capability evaluation on the new model.' : runs.length ? 'New training run in progress.' : 'Waiting for a newly started training run.' };
-  const live = Object.values(game.slices.products.offers).some(p => p.companyId === owner && p.kind === 'basic-chat' && p.status === 'active' && tested.has(getModelId(game, p.id)));
+  const live = Object.values(game.slices.products.offers).some(p => p.companyId === owner && p.kind === 'basic-chat' && productRuntimeActive(game, p) && tested.has(getModelId(game, p.id)));
   return { qualifies: live, feedback: live ? 'The tested Basic Chat pilot is live.' : tested.size ? 'Model passed. Launch Basic Chat and allow deployment to go live.'
     : trained.size ? 'Model trained. Run its Basic Chat evaluation.' : runs.length ? 'Pilot training in progress.' : 'Prepare the training data and start pilot training.' };
 }

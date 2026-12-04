@@ -10,6 +10,7 @@ import { isCapabilitySuite } from './evaluation-classification';
 import { DOMAINS } from './lab-planner';
 import { inheritedModelRights, modelWorkBps } from './model-runtime';
 import { hasResearch } from './research';
+import { manualModelOfflineReason } from './world-model-availability';
 export { teacherStartOverhead, teacherStartWork, teacherWorkPending, trainingWorkBeforeTeacher } from './training-teacher-work';
 
 export function isCoreSkill(domain: DesignDomain): domain is CapabilityDomain {
@@ -54,7 +55,7 @@ export function studioTeacherOptions(state: Readonly<GameState>, companyId: stri
   return Object.values(state.slices.models.versions).filter(model => model.companyId === companyId).map(model => {
     const evidence = teacherEvidence(state, model, state.week);
     const licenseReason = inheritedModelRights(state, model.id, content).weights ? undefined : rightsReason;
-    const unavailable = researchReason ?? licenseReason;
+    const unavailable = researchReason ?? manualModelOfflineReason(state, model.id) ?? licenseReason;
     const reason = unavailable ?? (evidence.core || evidence.advanced ? undefined : 'Test this model before choosing it as a teacher.');
     const skills = [...DOMAINS, ...ADVANCED_DOMAINS].map(domain => ({ domain, scoreBps: teacherSkillScore(model, domain),
       reason: unavailable ?? ((isCoreSkill(domain) ? evidence.core : evidence.advanced) ? undefined : evaluatedSkillReason(domain)) }));
@@ -71,6 +72,8 @@ export function studioCompressionTeacher(state: Readonly<GameState>, companyId: 
   const research = teacherResearchReason(state, companyId);
   if (research) return { teacher: null, reason: { code: 'NOT_READY', message: research } };
   if (!model || model.companyId !== companyId || !domain) return { teacher: null, reason: { code: 'NOT_READY', message: 'Choose one of your own models and the skill it will teach.' } };
+  const offline = manualModelOfflineReason(state, model.id);
+  if (offline) return { teacher: null, reason: { code: 'NOT_READY', message: offline } };
   if (!hasTeacherSkillEvaluation(state, model, domain, atWeek)) return { teacher: null, reason: { code: 'NOT_READY', message: evaluatedSkillReason(domain) } };
   if (!inheritedModelRights(state, model.id, content).weights) return { teacher: null, reason: { code: 'NOT_READY', message: rightsReason } };
   return { teacher: { model, domain } };

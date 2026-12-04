@@ -3,6 +3,8 @@ import type { StudioNativeStoreWeek } from '../contracts/wave1';
 import { mulDiv } from '../core/math';
 import { operationsSuspended } from '../core/cash-crisis';
 import { activeRoutingInstallation } from './calibrated-routing';
+import { productRuntimeActive } from './product-runtime-availability';
+import { manualModelOffline } from './world-model-availability';
 
 export const nativeStoreMemory = (model: ModelVersion | undefined): number => model?.modelDesign?.studio.retrievalNative?.storeMemoryMU ?? 0;
 
@@ -14,12 +16,12 @@ function nativeProductStores(state: Readonly<GameState>, week: number): Omit<Stu
   const canaries = Object.values(state.slices.products.canaryReleases ?? {}).filter(canary =>
     (canary.status === 'scheduled' || canary.status === 'collecting') && canary.availableWeek <= week);
   for (const offer of Object.values(state.slices.products.offers)) {
-    if (offer.status !== 'active' || operationsSuspended(state, offer.companyId)) continue;
+    if (!productRuntimeActive(state, offer) || operationsSuspended(state, offer.companyId)) continue;
     const primary = state.slices.products.deployments[offer.deploymentId]?.modelId;
     const routing = activeRoutingInstallation(state, offer);
     const canary = canaries.find(row => row.productId === offer.id);
     for (const modelId of new Set([primary, routing?.secondaryModelId, canary?.candidateModelId])) {
-      if (!modelId) continue;
+      if (!modelId || manualModelOffline(state, modelId)) continue;
       const model = state.slices.models.versions[modelId], terms = model?.modelDesign?.studio.retrievalNative;
       if (terms) stores.push({ productId: offer.id, modelId, companyId: offer.companyId, week, requiredStaff: terms.upkeepStaff });
     }

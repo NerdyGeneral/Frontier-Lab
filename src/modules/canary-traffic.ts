@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { facilityTariffBinding } from './facility-tariffs';
 import { CANARY_RULES as RULES } from '../content/wave27-canary';
 import { SEGMENT_BY_ID } from '../content/wave2-market';
@@ -13,6 +14,8 @@ import { meteredBill } from './products';
 import type { productDemand } from './products';
 import { blendWorkloadMeasures, getProductWorkloadMeasure, workloadErrorBps } from './product-workloads';
 import { operationsSuspended } from '../core/cash-crisis';
+import { productRuntimeActive } from './product-runtime-availability';
+import { manualModelOffline } from './world-model-availability';
 import { modelAtProductNativeFreshness, nativeStoreMemory } from './studio-native-serving';
 
 export type CanaryDemand = ReturnType<typeof productDemand>;
@@ -34,7 +37,8 @@ export function canaryForTraffic(state: Readonly<GameState>, productId: string, 
 export function getCanaryTrafficPlan(state: Readonly<GameState>, product: ProductOffer, demand: CanaryDemand,
   content: GameContent, week: number): CanaryTrafficPlan | null {
   const canary = canaryForTraffic(state, product.id, week);
-  if (!canary || product.status !== 'active' || operationsSuspended(state, product.companyId)) return null;
+  if (!canary || !productRuntimeActive(state, product) || operationsSuspended(state, product.companyId)
+    || manualModelOffline(state, canary.sourceModelId) || manualModelOffline(state, canary.candidateModelId)) return null;
   const source = modelAtProductNativeFreshness(state, product, state.slices.models.versions[canary.sourceModelId]);
   const candidate = modelAtProductNativeFreshness(state, product, state.slices.models.versions[canary.candidateModelId]);
   // Both arms are metered as they were when the canary started.
@@ -55,9 +59,11 @@ export function getCanaryTrafficPlan(state: Readonly<GameState>, product: Produc
   const candidateMemoryMU = candidateRequests ? candidate.residentMU + nativeStoreMemory(candidate) + Math.min(demand.accounts, candidateRequests) * candidateMeter.sessionMemory : 0;
   const requests: WorkRequest[] = [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id,
     category: 'serving', normalizedWorkCUw: checkedAdd(sourcePaidWork, demand.trialWork), memoryMU: sourceMemoryMU,
-    ...modelExecutionHints(source), priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps }];
+    ...modelExecutionHints(source), priority: 0, poolId: 'auto',
+    servingModels: servingModelBinding('product', product.id, product.name, source.id), headroomBps: content.firstSale.servingHeadroomBps }];
   if (candidateRequests) requests.push({ id: canaryRequestId(canary.id), companyId: product.companyId, taskId: product.id,
     category: 'serving', normalizedWorkCUw: candidateWork, memoryMU: candidateMemoryMU, ...modelExecutionHints(candidate),
+    servingModels: servingModelBinding('canary', canary.id, product.name + ' canary', candidate.id),
     priority: RULES.candidatePriority, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps });
   return { canary, source, candidate, sourceMeter, candidateMeter, segments, sourcePaidWork, candidateWork,
     sourceMemoryMU, candidateMemoryMU, eligibleRequests, candidateBudgetBeforeCUw, requests };

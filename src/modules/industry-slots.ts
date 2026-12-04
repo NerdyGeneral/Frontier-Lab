@@ -3,6 +3,7 @@ import { INDUSTRY_SLOT_IDS, slotAssignmentId } from '../contracts/fleet';
 import type { IndustrySlotId, SlotId } from '../contracts/fleet';
 import type { GameState } from '../contracts/types';
 import { mulDiv } from '../core/math';
+import { manualModelOffline } from './world-model-availability';
 
 export function isIndustrySlot(id: SlotId): id is IndustrySlotId {
   return INDUSTRY_SLOT_IDS.some(slot => slot === id);
@@ -21,7 +22,7 @@ export function validSlotScope(state: Readonly<GameState>, companyId: string, sl
 export function getIndustrySlot(state: Readonly<GameState>, companyId: string, slotId: IndustrySlotId, scopeId?: string, atWeek = state.week) {
   const key = slotAssignmentId(companyId, slotId, scopeId);
   const assignment = state.slices.fleet.assignments[key];
-  if (assignment?.status !== 'active') return undefined;
+  if (assignment?.status !== 'active' || manualModelOffline(state, assignment.modelId)) return undefined;
   const receipt = state.slices.fleet.receipts[key];
   const current = receipt?.modelId === assignment.modelId && receipt.week >= atWeek - 1 && receipt.week <= atWeek ? receipt : undefined;
   const funded = !!current && !current.fault && current.executedCUw > 0 && current.outputUnits > 0;

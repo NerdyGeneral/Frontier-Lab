@@ -15,6 +15,10 @@ const isReleaseCommand = (command: GameCommand): command is GameCommand & { payl
 const workFor = (release: PreparedRelease): ReleasePreparationWork & { status: string } => release.rollback && pendingStatuses.includes(release.rollback.status) ? release.rollback : release;
 const isPending = (release: PreparedRelease): boolean => pendingStatuses.includes(release.status) || !!release.rollback && pendingStatuses.includes(release.rollback.status);
 
+export function preparedReleaseWorkModelId(release: PreparedRelease): string {
+  return workFor(release) === release ? release.candidateModelId : release.sourceModelId;
+}
+
 export function activePreparedRelease(state: Readonly<GameState>, productId: string): PreparedRelease | undefined {
   return Object.values(state.slices.products.preparedReleases ?? {}).find(release => release.productId === productId && isPending(release));
 }
@@ -163,7 +167,8 @@ export function preparedReleaseRequests(state: Readonly<GameState>, _content: Ga
   const requests: WorkRequest[] = [];
   for (const release of Object.values(state.slices.products.preparedReleases ?? {})) {
     const work = workFor(release); if (work.status !== 'preparing' || work.paused || operationsSuspended(state, release.companyId)) continue;
-    const rollback = work !== release, model = state.slices.models.versions[rollback ? release.sourceModelId : release.candidateModelId];
+    const rollback = work !== release, model = state.slices.models.versions[preparedReleaseWorkModelId(release)];
+    if (manualModelOfflineReason(state, model.id)) continue;
     const remainingWork = work.requiredWork - work.completedWork;
     requests.push({ id: (rollback ? 'rollback-work:' : 'release-work:') + release.id, companyId: release.companyId, taskId: release.id,
       category: 'development', normalizedWorkCUw: Math.min(work.weeklyWorkCap, remainingWork), memoryMU: remainingWork > 0 ? work.requiredMemory : 0,
@@ -173,12 +178,15 @@ export function preparedReleaseRequests(state: Readonly<GameState>, _content: Ga
   return requests;
 }
 
-export function advancePreparedReleases(products: ProductsSlice, ctx: ModuleContext): void {
+export function advancePreparedReleases(products: ProductsSlice, ctx: ModuleContext, state: Readonly<GameState>): void {
   for (const release of Object.values(products.preparedReleases ?? {})) {
     const work = workFor(release); if (work.status !== 'preparing' || work.paused) continue;
     const requestId = (work !== release ? 'rollback-work:' : 'release-work:') + release.id;
     if (!ctx.resources.requests.some(item => item.id === requestId)) {
-      work.lastProgress = 0; work.lastBottleneck = 'No preparation request was admitted this week; completed work is preserved.'; continue;
+      const modelId = preparedReleaseWorkModelId(release);
+      work.lastProgress = 0; work.lastBottleneck = manualModelOfflineReason(state, modelId)
+        ?? 'No preparation request was admitted this week; completed work is preserved.';
+      continue;
     }
     const grant = ctx.resources.computeGrants.find(item => item.requestId === requestId);
     const staff = ctx.resources.staffGrants.find(item => item.requestId === requestId)?.grants.find(item => item.role === 'ml')?.staffWeeks ?? 0;
@@ -218,6 +226,13 @@ export function commitPreparedReleases(state: Readonly<GameState>, products: Pro
       continue;
     }
     if (work.status !== 'scheduled' || work.cutoverWeek !== ctx.week) continue;
+    const offline = manualModelOfflineReason(state, preparedReleaseWorkModelId(release));
+    if (offline) {
+      work.status = 'ready'; work.promotionCommandId = null; work.promotionWeek = null; work.cutoverWeek = null;
+      work.lastBottleneck = `${offline} Paid preparation is ready for another handover.`;
+      messages.push({ category: 'project', companyId: release.companyId, message: work.lastBottleneck });
+      continue;
+    }
     const committing = { ...state, slices: { ...state.slices, products } }, reason = sourceReason(committing, release, rollback, ctx.content);
     if (reason) {
       work.status = 'discarded'; work.lastBottleneck = reason.message;
@@ -251,3 +266,4 @@ export function getPreparedReleaseView(state: GameState, productId: string, cont
     researched: (state.slices.research.completedByCompany[state.playerCompanyId] ?? []).includes(RULES.requiredResearch) };
 }
 import { operationsSuspended } from '../core/cash-crisis';
+import { manualModelOfflineReason } from './world-model-availability';

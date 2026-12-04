@@ -1,8 +1,10 @@
+import { servingModelBinding } from './serving-model-binding';
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { modelAvailableForNewWork } from './model-library';
 import { formatWorkPoints } from './workforce-points';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
+import { manualModelOfflineReason } from './world-model-availability';
 import { modelRestoringReason } from './world-model-availability';
 import type { CapabilityDomain, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import type { AgentCharacterTerms, AgentCompanyTotals, AgentConfiguration, AgentDraftOutcome, AgentJob, AgentModelSnapshot, AgentOrderDefinition, AgentSlice, AgentStage, AgentTool, AgentView } from '../contracts/wave3-agents';
@@ -345,17 +347,20 @@ function requests(state: Readonly<GameState>, content: GameContent): WorkRequest
   const result: WorkRequest[] = [];
   for (const job of Object.values(state.slices.agents.jobs)) {
     if (job.status !== 'running' || job.steps >= job.configuration.maxSteps || !agentToolAllowed(job) || !agentCanFundActionAudit(job)) continue;
-    if (job.stage === 'review' && job.humanDecision !== 'approved') continue;
+    if (manualModelOfflineReason(state, job.model.id) || job.stage === 'review' && job.humanDecision !== 'approved') continue;
     const spec = agentStageNeeds(job), work = Math.min(spec.work - job.stageWork, job.configuration.workBudget - job.spentWork), staff = spec.staff - job.stageStaff;
     if (spec.work > job.stageWork && work <= 0) continue;
-    result.push({ id: jobWorkId(job), companyId: job.companyId, taskId: job.id, category: 'serving', normalizedWorkCUw: work, memoryMU: spec.memory, ...modelExecutionHints(state.slices.models.versions[job.model.id]), priority: 5, poolId: 'auto', ...(staff > 0 ? { staffDemand: [{ role: 'commercial', staffWeeks: staff }] } : {}), headroomBps: content.firstSale.servingHeadroomBps });
+    result.push({ id: jobWorkId(job), companyId: job.companyId, taskId: job.id, category: 'serving', servingModels: servingModelBinding('agent', job.id, 'Agent order', job.model.id), normalizedWorkCUw: work, memoryMU: spec.memory, ...modelExecutionHints(state.slices.models.versions[job.model.id]), priority: 5, poolId: 'auto', ...(staff > 0 ? { staffDemand: [{ role: 'commercial', staffWeeks: staff }] } : {}), headroomBps: content.firstSale.servingHeadroomBps });
   }
   return result;
 }
 function advance(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const agents = structuredClone(state.slices.agents);
   for (const job of Object.values(agents.jobs)) {
-    if (job.status !== 'running' || !agentToolAllowed(job)) continue;
+    if (job.status !== 'running') continue;
+    const offline = manualModelOfflineReason(state, job.model.id);
+    if (offline) { job.lastBottleneck = offline; continue; }
+    if (!agentToolAllowed(job)) continue;
     const spec = agentStageNeeds(job), grant = ctx.resources.computeGrants.find(item => item.requestId === jobWorkId(job));
     const staff = ctx.resources.staffGrants.find(item => item.requestId === jobWorkId(job))?.grants.find(item => item.role === 'commercial')?.staffWeeks ?? 0;
     const work = grant?.hardwareEffectiveCUw ?? 0, physical = grant?.physicalCUw ?? 0;
@@ -375,7 +380,7 @@ function advance(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
 function resolve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const agents = structuredClone(state.slices.agents), facts: LedgerFact[] = [], messages: NonNullable<DomainResult['messages']> = [];
   for (const job of Object.values(agents.jobs)) {
-    if (job.status !== 'running') continue;
+    if (job.status !== 'running' || manualModelOfflineReason(state, job.model.id)) continue;
     if (!agentToolAllowed(job)) { job.permissionBlocks += 1; finish(agents, job, ctx.week, 'failed', job.terms.coding
       ? `Permission guard blocked ${agentStageNeeds(job).tool ?? 'the proposed tool'} during ${job.stage}. No patch was published. Previously executed calls remain paid.`
       : 'Permission guard blocked a missing or out-of-scope tool before any side effect. Previously executed calls remain paid.'); }

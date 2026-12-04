@@ -4,14 +4,15 @@ import type { EvaluatedReleaseIdentity } from '../contracts/wave27-canary';
 import { canonicalStateHash } from '../core/canonical';
 import { inheritedModelRights } from './model-runtime';
 import { paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
-import { commercialReleaseRejection } from './commercial-models';
+import { commercialReleaseEvidenceRejection } from './commercial-models';
+import { modelUnavailableReason } from './world-model-availability';
 
 const reject = (message: string): Rejection => ({ code: 'NOT_READY', message });
 
 /** Captured report IDs remain valid when another evaluation is later completed. The model is
  * compared by its stored identity and the policy report by the model's stored pointer, so a
  * formula change never makes a captured release look different. */
-export function evaluatedReleaseIdentityReason(state: Readonly<GameState>, identity: EvaluatedReleaseIdentity,
+export function evaluatedReleaseEvidenceReason(state: Readonly<GameState>, identity: EvaluatedReleaseIdentity,
   content: GameContent = CONTENT, atWeek = state.week): Rejection | undefined {
   const model = state.slices.models.versions[identity.modelId];
   if (!model || model.status === 'checkpoint') return reject('Choose a completed owned model version with paid release evidence.');
@@ -19,7 +20,7 @@ export function evaluatedReleaseIdentityReason(state: Readonly<GameState>, ident
     || identity.runtimeSourceModelId !== (model.runtimeVariant?.sourceModelId ?? null)
     || identity.runtimeFingerprint !== (model.runtimeVariant ? canonicalStateHash(model.runtimeVariant) : null)) return reject('The captured model or runtime identity changed.');
   if (!paidPolicyCapabilityBaseline(state, model, identity.capabilityReportId, atWeek)) return reject('This exact model needs a completed paid capability report before release.');
-  const policyReason = commercialReleaseRejection(state, model.id); if (policyReason) return policyReason;
+  const policyReason = commercialReleaseEvidenceRejection(state, model.id); if (policyReason) return policyReason;
   if (model.policy) {
     // The captured report must be the model's own paid report. A model has one policy report,
     // which its stored pointer names, so a later evaluation cannot replace it.
@@ -28,6 +29,12 @@ export function evaluatedReleaseIdentityReason(state: Readonly<GameState>, ident
   } else if (identity.policyReportId !== null) return reject('An ordinary model cannot invent policy qualification.');
   const rights = inheritedModelRights(state, model.id, content);
   if (identity.rights.hosted !== rights.hosted || identity.rights.weights !== rights.weights) return reject('Inherited model rights differ from the captured release identity.');
+}
+
+export function evaluatedReleaseIdentityReason(state: Readonly<GameState>, identity: EvaluatedReleaseIdentity,
+  content: GameContent = CONTENT, atWeek = state.week): Rejection | undefined {
+  const unavailable = modelUnavailableReason(state, identity.modelId, atWeek);
+  return unavailable ? reject(unavailable) : evaluatedReleaseEvidenceReason(state, identity, content, atWeek);
 }
 
 export function getEvaluatedReleaseIdentity(state: Readonly<GameState>, modelId: string,

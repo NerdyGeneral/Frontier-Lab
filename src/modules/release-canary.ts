@@ -14,6 +14,7 @@ import { releaseConfiguration } from './release-rehearsals';
 import { evaluatedReleaseIdentityReason, getEvaluatedReleaseIdentity } from './release-identity';
 import { requestMeter } from './product-models';
 import { operationsSuspended } from '../core/cash-crisis';
+import { manualModelOfflineReason } from './world-model-availability';
 
 export const CANARY_COMMANDS = ['start_release_canary', 'stop_release_canary'] as const;
 const reject = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
@@ -281,7 +282,10 @@ export function resolveCanaries(state: Readonly<GameState>, products: ProductsSl
   for (const canary of Object.values(products.canaryReleases ?? {})) {
     if (canary.status !== 'collecting') continue;
     const usage = products.lastUsage[canary.productId], receipt = usage?.week === ctx.week && usage.canary?.canaryId === canary.id ? usage.canary : undefined;
-    if (!receipt) { stop(canary, 'configuration', 'Experimental traffic stopped because the product is no longer eligible or active.', ctx.week, ctx.week + 1); }
+    if (!receipt) {
+      const offline = manualModelOfflineReason(state, canary.sourceModelId) ?? manualModelOfflineReason(state, canary.candidateModelId);
+      stop(canary, 'configuration', offline ?? 'Experimental traffic stopped because the product is no longer eligible or active.', ctx.week, ctx.week + 1);
+    }
     else {
       if (canary.observations.some(item => item.week === ctx.week)) throw new Error('A canary observation cannot be settled twice.');
       // The decision is recorded with the observation it was made on, under the canary's own thresholds.

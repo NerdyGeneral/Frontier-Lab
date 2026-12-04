@@ -1,3 +1,4 @@
+import { servingModelBinding } from './serving-model-binding';
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
 import { aiSystemSessionMemory } from './ai-systems';
 import { canonicalStateHash } from '../core/canonical';
@@ -11,6 +12,8 @@ import type { BusinessAdmissionContext, BusinessConductRule, BusinessCustomerDef
 import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameContent, GameState, ModuleContext, ProductsSlice, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
+import { productModelOfflineReason, productRuntimeActive } from './product-runtime-availability';
+import { manualModelOfflineReason } from './world-model-availability';
 import { archivedDatasetRejection, datasetAvailableForNewWork } from './dataset-availability';
 import { getMeasuredCharacterAudit } from './studio-character-test';
 import { effectiveStudioSkill } from './studio-quirks';
@@ -329,11 +332,14 @@ export function businessRequests(state: Readonly<GameState>, week: number): Work
   const requests: WorkRequest[] = [];
   for (const installation of Object.values(state.slices.products.retrievalInstalls)) {
     if (installation.status === 'building') requests.push({ id: 'retrieval-build:' + installation.id, companyId: installation.companyId, taskId: installation.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(U, installation.requiredStaff - installation.completedStaff) }] });
-    else if (installation.status === 'active' && state.slices.products.offers[installation.productId].status === 'active') requests.push({ id: 'retrieval-upkeep:' + installation.id, companyId: installation.companyId, taskId: installation.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 5, poolId: 'auto', staffDemand: [{ role: 'data', staffWeeks: retrievalUpkeepStaff(state, installation, week) }] });
+    else if (installation.status === 'active' && productRuntimeActive(state, state.slices.products.offers[installation.productId])) requests.push({ id: 'retrieval-upkeep:' + installation.id, companyId: installation.companyId, taskId: installation.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 5, poolId: 'auto', staffDemand: [{ role: 'data', staffWeeks: retrievalUpkeepStaff(state, installation, week) }] });
   }
   for (const contract of Object.values(state.slices.products.commercialContracts)) {
+    if ((contract.status === 'building' || contract.contractKind === 'private-hosted') && manualModelOfflineReason(state, contract.modelId)) continue;
     if (contract.status === 'building' && privateApplianceDeliveryAvailable(state.slices.products, contract.id)) requests.push({ id: 'business-delivery:' + contract.id, companyId: contract.companyId, taskId: contract.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(U, contract.requiredDeliveryStaff - contract.completedDeliveryStaff) }] });
-    if (contract.status === 'active') requests.push(contract.contractKind === 'private-hosted' ? commercialServingRequest(contract, state) : { id: 'business-support:' + contract.id, companyId: contract.companyId, taskId: contract.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 0, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: contract.supportStaffPerWeek }] });
+    if (contract.status === 'active') requests.push(contract.contractKind === 'private-hosted'
+      ? { ...commercialServingRequest(contract, state), servingModels: servingModelBinding('private-service', contract.id, customerName(contract.customerId), contract.modelId) }
+      : { id: 'business-support:' + contract.id, companyId: contract.companyId, taskId: contract.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 0, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: contract.supportStaffPerWeek }] });
   }
   return requests;
 }
@@ -352,14 +358,16 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
       const granted = staff('retrieval-build:' + installation.id, 'ml'); installation.completedStaff = Math.min(installation.requiredStaff, installation.completedStaff + granted);
       installation.lastBottleneck = granted ? '' : 'Building the index needs Design points.';
     } else if (installation.status === 'active') {
-      const active = products.offers[installation.productId].status === 'active';
+      const product = products.offers[installation.productId], active = productRuntimeActive(state, product);
       installation.lastUpkeepWeek = ctx.week; installation.lastUpkeepRequired = active ? retrievalUpkeepStaff(state, installation, ctx.week) : 0;
       installation.lastUpkeepGranted = staff('retrieval-upkeep:' + installation.id, 'data'); installation.lastFreshnessBps = active ? proportion(installation.lastUpkeepGranted, installation.lastUpkeepRequired) : 0;
-      installation.lastBottleneck = !active ? 'Product service is paused.' : installation.lastFreshnessBps < 10000 ? 'Data upkeep is short; the document-quality benefit scales down with fresh evidence.' : '';
+      installation.lastBottleneck = !active ? productModelOfflineReason(state, product) ?? 'Product service is paused.' : installation.lastFreshnessBps < 10000 ? 'Data upkeep is short; the document-quality benefit scales down with fresh evidence.' : '';
     }
   }
   for (const contract of Object.values(products.commercialContracts)) {
+    const offline = manualModelOfflineReason(state, contract.modelId);
     if (contract.status === 'building') {
+      if (offline) { contract.lastBottleneck = offline; continue; }
       if (!privateApplianceDeliveryAvailable(products, contract.id)) continue;
       const granted = staff('business-delivery:' + contract.id, 'ml');
       recordPrivateApplianceDelivery(products, contract.id, ctx.week, contract.requiredDeliveryStaff - contract.completedDeliveryStaff, granted);
@@ -385,7 +393,7 @@ export function businessExecute(state: Readonly<GameState>, ctx: ModuleContext):
       dataStaffRequired: contract.dataStaffPerWeek, dataStaffGranted: dataGranted, supportStaffRequired: contract.supportStaffPerWeek, supportStaffGranted: supportGranted,
       freshnessBps: freshness, fulfillmentBps: fulfillment, serviceBps: service, technicalErrorBps: error, grossCents: gross, creditsCents: credits, billedCents: gross - credits,
       ...(workload ? { workload } : {}),
-      explanation: (shortages.length ? `Service shortfall: ${shortages.join(', ')}. Unmet service receives credits and SLA penalties.` : hosted ? 'Fixed private workload served with current evidence and support.' : 'Fixed weights delivered; support available. The customer pays for and operates its own inference compute.')
+      explanation: (hosted && offline ? `${offline} Unmet service receives credits and SLA penalties.` : shortages.length ? `Service shortfall: ${shortages.join(', ')}. Unmet service receives credits and SLA penalties.` : hosted ? 'Fixed private workload served with current evidence and support.' : 'Fixed weights delivered; support available. The customer pays for and operates its own inference compute.')
         + (workload ? ' ' + productWorkloadExplanation(workload) : '') };
     contract.lastUsage = usage; contract.termWeeksServed++; contract.termServiceBpsTotal = checkedAdd(contract.termServiceBpsTotal, service);
     contract.breachWeeks = service < contract.breachServiceBps ? contract.breachWeeks + 1 : 0; contract.lastBottleneck = shortages.length ? usage.explanation : '';

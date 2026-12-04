@@ -9,6 +9,7 @@ import { assuranceCharacterProofId, assuranceLive, assuranceModelIds, assuranceQ
 import { getMeasuredCharacterAudit } from '../modules/studio-character-test';
 import { chipFitBps, poolSupportsWorkload, workloadPoolMultiplierBps } from '../modules/compute-pools';
 import { pairedModelExecutionHints } from '../modules/model-runtime';
+import { productRuntimeActive } from '../modules/product-runtime-availability';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -225,7 +226,7 @@ export function assertAssuranceUsage(state: GameState, contract: AssuranceContra
   assertReceipt(state, contract, usage, qualification!, content);
   if (usage.week === state.week) {
     check(usage.qualified === assuranceQualificationMatches(state, contract)
-      && usage.productActive === (state.slices.products.offers[contract.productId].status === 'active'), 'Current assurance availability differs from the actual product and exact active checker.');
+      && usage.productActive === productRuntimeActive(state, state.slices.products.offers[contract.productId]), 'Current assurance availability differs from the actual product and exact active checker.');
     const actual = state.slices.compute.fleets[contract.companyId].lastGrants.find(item => item.requestId === assuranceWorkId(contract.id, 'serve'));
     check(usage.qualified && usage.productActive ? actual?.requestedWork === usage.requestedWorkCUw && actual.grantedWork === usage.executedWorkCUw : !actual,
       'Assurance service differs from the current shared allocator request or GPU grant.');
