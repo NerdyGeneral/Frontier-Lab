@@ -18,6 +18,7 @@ import { isStudioExperimentId } from './experimental-models';
 import { advanceTechnologyTrials, applyTechnologyTrialCommand, quoteTechnologyTrialCommand, resolveTechnologyTrials,
   technologyTrialRequests, validateTechnologyTrialCommand } from './technology-trials';
 import { applyPatentCommand, commitPatents, PATENT_COMMANDS, quotePatentCommand, resolvePatentLicences, validatePatentCommand } from './patents';
+import { applyPriorConsortiumMatching } from './world-consortiums';
 
 const workId = (id: string) => id + ':work';
 function isEraTrialCommand(state: Readonly<GameState>, payload: GameCommand['payload']): boolean {
@@ -226,6 +227,7 @@ export function createResearchModule(content: GameContent): DomainModule {
     handlers: {
       commit(state, ctx) {
         const research = structuredClone(state.slices.research), messages: NonNullable<DomainResult['messages']> = [];
+        applyPriorConsortiumMatching(state, research, ctx.week);
         commitSystemRollouts(research, ctx.week);
         messages.push(...commitModelResearch(research, ctx.week));
         messages.push(...commitStudioTrials(research, state, ctx.week));

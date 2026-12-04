@@ -24,6 +24,7 @@ import { clientRelationshipAcquisitionBps } from './systems-client-relationships
 import { getCompanyWorld } from './company-progression';
 import { getResearchProgramLevel } from './research-programs';
 import { operationsSuspended } from '../core/cash-crisis';
+import { governmentProductAccessBps } from './world-certificates';
 
 export { MARKET_SEGMENTS } from '../content/wave2-market';
 const clamp = (n: number, min = 0, max = 10000) => Math.max(min, Math.min(max, n));
@@ -76,6 +77,10 @@ function conversionRate(state: Readonly<GameState>, market: MarketsSlice, p: Pro
   if (d.workload) {
     rate = mulDiv(rate, workloadAcquisitionBps(segment, d.workload), 10000);
     rate = mulDiv(rate, getProductDemandAccess(state, p).totalBps, 10000);
+  }
+  if (state.slices.world?.unlockedWeek != null) {
+    rate = mulDiv(rate, governmentProductAccessBps(state, p), 10_000);
+    rate = mulDiv(rate, 10_000 - Math.floor(state.slices.world.pressureBps / 5), 10_000);
   }
   return clamp(rate, 500, 8000);
 }
@@ -178,6 +183,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
             const behaviorFriction = mulDiv(400, confidentExcess, 10000) + mulDiv(200, refusalExcess, 10000)
               + mulDiv(EVIDENCE_LINKS.maximumWithheldChurnBps, evidenceWithheldBps(u.evidence), 10000);
             const unmet = 10000 - u.fulfillmentBps, lowAllowance = 10000 - Math.min(10000, mulDiv(d.contract.allowance, 10000, segment.exchanges));
+            const threatChurn = state.slices.world?.unlockedWeek == null ? 0 : mulDiv(state.slices.world.pressureBps, 150, 10_000);
             let lost = 0;
             if (segment.market === 'business') {
               for (const cohort of cohorts) {
@@ -194,7 +200,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
                     competitivePressure = Math.min(1000, Math.floor((bestAlternative - own) / 2));
                   }
                   const continuity = u.workload?.id === 'continuity' && u.workload.fitBps === 10000 ? 500 : 0;
-                  const renewalRate = breachWeeks >= 2 ? 0 : clamp((good ? 9000 : 6000) + continuity - Math.min(3000, mulDiv(unmet + excess, 3000, 10000) + behaviorFriction) - competitivePressure - lowTrust);
+                  const renewalRate = breachWeeks >= 2 ? 0 : clamp((good ? 9000 : 6000) + continuity - Math.min(3000, mulDiv(unmet + excess, 3000, 10000) + behaviorFriction) - competitivePressure - lowTrust - threatChurn);
                   const numerator = count * (10000 - renewalRate) + c.churn, churn = Math.min(count, Math.floor(numerator / 10000)); c.churn = numerator % 10000; count -= churn; lost += churn;
                 }
                 if (count > 0) retained.push({ ...cohort, count, breachWeeks, renewalWeek: renewal <= ctx.week ? ctx.week + 12 : renewal });
@@ -203,7 +209,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
               const baseChurn = d.features.memory && segment.market === 'consumer' && segment.id !== 'casual' ? mulDiv(segment.churnBps, 7500, 10000) : segment.churnBps;
               const supportRelief = mulDiv(baseChurn, supportBps, 10000);
               const churnBps = clamp(baseChurn - sessionChurnRelief(u, segment, baseChurn) - workloadChurnReliefBps(baseChurn, u.workload) - supportRelief
-                + mulDiv(600, unmet, 10000) + mulDiv(400, excess, 10000) + mulDiv(200, overprice, 10000) + mulDiv(600, lowAllowance, 10000) + behaviorFriction + lowTrust, 0, 2500);
+                + mulDiv(600, unmet, 10000) + mulDiv(400, excess, 10000) + mulDiv(200, overprice, 10000) + mulDiv(600, lowAllowance, 10000) + behaviorFriction + lowTrust + threatChurn, 0, 2500);
               const numerator = accounts * churnBps + c.churn; lost = Math.min(accounts, Math.floor(numerator / 10000)); c.churn = numerator % 10000;
               if (accounts > lost) {
                 const history = settledSessionHistory(sessionRow, accounts - lost, u);
