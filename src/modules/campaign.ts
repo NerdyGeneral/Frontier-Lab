@@ -4,14 +4,14 @@ import { advanceCampaignProgress, captureCampaignWeek } from './campaign-progres
 import { CHAPTER_COMMANDS, advanceChapters, applyChapterCommand, quoteChapterCommand, validateChapterCommand } from './chapters';
 import { activeSystemsBrief, applySystemsBriefCommand, quoteSystemsBriefCommand, reserveSystemsBrief, settleSystemsBrief, validateSystemsBriefCommand } from './systems-briefs';
 import { advanceCompanyAmbitions, advanceConnectedChapters, initializeCompanyProgression } from './company-progression';
-import { RESEARCH_PROGRAM_COMMANDS, advanceResearchExperiments, applyResearchProgramCommand, quoteResearchProgramCommand, researchExperimentRequests, validateResearchProgramCommand } from './research-programs';
+import { RESEARCH_PROGRAM_COMMANDS, advanceResearchExperiments, applyResearchProgramCommand, isResearchProgramCommand, quoteResearchProgramCommand, researchExperimentRequests, validateResearchProgramCommand } from './research-programs';
 export { getCampaignView } from './campaign-progress';
 
 export function createCampaignModule(): DomainModule {
   return { id: 'campaign', owns: ['campaign'], commandKinds: ['accept_customer_brief', 'accept_systems_brief', ...CHAPTER_COMMANDS, ...RESEARCH_PROGRAM_COMMANDS],
-    validateCommand: (state, command, content) => command.payload.kind === 'start_research_experiment' ? validateResearchProgramCommand(state, command) : command.payload.kind === 'select_chapter' ? validateChapterCommand(state, command) : command.payload.kind === 'accept_systems_brief' ? validateSystemsBriefCommand(state, command, content) : validateBriefCommand(state, command, content),
-    quoteCommand: (state, command, content) => command.payload.kind === 'start_research_experiment' ? quoteResearchProgramCommand(state, command) : command.payload.kind === 'select_chapter' ? quoteChapterCommand(command, state) : command.payload.kind === 'accept_systems_brief' ? quoteSystemsBriefCommand(state, command) : quoteBriefCommand(state, command, content),
-    applyCommand: (state, command, content) => command.payload.kind === 'start_research_experiment' ? applyResearchProgramCommand(state, command) : command.payload.kind === 'select_chapter' ? applyChapterCommand(state, command) : command.payload.kind === 'accept_systems_brief' ? applySystemsBriefCommand(state, command) : applyBriefCommand(state, command, content),
+    validateCommand: (state, command, content) => isResearchProgramCommand(command.payload) ? validateResearchProgramCommand(state, command) : command.payload.kind === 'select_chapter' ? validateChapterCommand(state, command) : command.payload.kind === 'accept_systems_brief' ? validateSystemsBriefCommand(state, command, content) : validateBriefCommand(state, command, content),
+    quoteCommand: (state, command, content) => isResearchProgramCommand(command.payload) ? quoteResearchProgramCommand(state, command) : command.payload.kind === 'select_chapter' ? quoteChapterCommand(command, state) : command.payload.kind === 'accept_systems_brief' ? quoteSystemsBriefCommand(state, command) : quoteBriefCommand(state, command, content),
+    applyCommand: (state, command, content) => isResearchProgramCommand(command.payload) ? applyResearchProgramCommand(state, command) : command.payload.kind === 'select_chapter' ? applyChapterCommand(state, command) : command.payload.kind === 'accept_systems_brief' ? applySystemsBriefCommand(state, command) : applyBriefCommand(state, command, content),
     handlers: { commit: state => {
       if (state.slices.campaign.progression) return {};
       const campaign = structuredClone(state.slices.campaign);

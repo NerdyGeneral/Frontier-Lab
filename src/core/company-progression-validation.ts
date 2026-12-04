@@ -28,6 +28,11 @@ function identifier(value: unknown, label: string): asserts value is string {
 }
 
 export function assertCompanyProgressionCommand(payload: CommandPayload): void {
+  if (payload.kind === 'cancel_research_experiment') {
+    keys(payload, ['kind', 'experimentId'], 'Cancel systems experiment command');
+    identifier(payload.experimentId, 'Experiment identity');
+    return;
+  }
   if (payload.kind !== 'start_research_experiment') return;
   keys(payload, ['kind', 'programId', 'modelId'], 'Systems experiment command');
   check(RESEARCH_PROGRAM_IDS.includes(payload.programId), 'Choose an authored systems research program.');
@@ -146,16 +151,29 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
   check(Object.keys(progression.experiments).length <= EXPERIMENT_ARCHIVE_HARD_LIMIT, 'Systems experiment archive is full.');
   check(Object.values(progression.experiments).filter(experiment => experiment.status === 'running').length <= 1, 'Only one systems experiment may run at a time.');
   const attempts = new Set<string>();
+  const cancellations = new Set<string>();
   for (const [id, experiment] of Object.entries(progression.experiments)) {
     record(experiment, 'Systems experiment');
     keys(experiment, ['id', 'commandId', 'programId', 'companyId', 'modelId', 'modelFingerprint', 'baselineReportId', 'startedWeek', 'terms',
-      'completedWork', 'physicalWork', 'completedStaff', 'grants', 'status', 'completedWeek', 'availableWeek', 'passed', 'lastBottleneck'], 'Systems experiment');
+      'completedWork', 'physicalWork', 'completedStaff', 'grants', 'status', 'completedWeek', 'availableWeek', 'passed', 'lastBottleneck',
+      ...(experiment.status === 'cancelled' ? ['cancellation'] : [])], 'Systems experiment');
     identifier(id, 'Experiment identity'); identifier(experiment.commandId, 'Experiment command');
     check(experiment.id === id && id === 'systems-experiment:' + experiment.commandId && experiment.companyId === state.playerCompanyId, 'Experiment identity or owner changed.');
     check(RESEARCH_PROGRAM_IDS.includes(experiment.programId), 'Unknown research program.');
     integer(experiment.startedWeek, 'Experiment funding week', progression.activatedWeek + 1, state.week);
     const receipt = state.commandReceipts[experiment.commandId];
     check(receipt?.status === 'accepted' && receipt.week === experiment.startedWeek, 'Experiment has no accepted funding command.');
+    if (experiment.status === 'cancelled') {
+      const cancellation = experiment.cancellation;
+      record(cancellation, 'Experiment cancellation');
+      keys(cancellation, ['commandId', 'week'], 'Experiment cancellation');
+      identifier(cancellation.commandId, 'Experiment cancellation command');
+      integer(cancellation.week, 'Experiment cancellation week', experiment.startedWeek + 1, state.week);
+      const cancelled = state.commandReceipts[cancellation.commandId];
+      check(cancelled?.status === 'accepted' && cancelled.week === cancellation.week && !cancellations.has(cancellation.commandId),
+        'Experiment has no unique accepted cancellation command.');
+      cancellations.add(cancellation.commandId);
+    }
     const model = state.slices.models.versions[experiment.modelId], report = state.slices.models.reports[experiment.baselineReportId];
     // The fingerprint was taken when the experiment was funded; the rules compare it again on completion.
     check(model?.companyId === state.playerCompanyId && typeof experiment.modelFingerprint === 'string' && /^[0-9a-f]{8,128}$/.test(experiment.modelFingerprint),
@@ -177,10 +195,11 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
     integer(experiment.completedWork, 'Experiment compute', 0, terms.requiredWork); integer(experiment.completedStaff, 'Experiment staff', 0, terms.requiredStaff);
     integer(experiment.physicalWork, 'Experiment physical work');
     check(Array.isArray(experiment.grants) && experiment.grants.length <= 2048, 'Experiment grant evidence is invalid or unbounded.');
+    const lastGrantWeek = experiment.cancellation ? experiment.cancellation.week - 1 : experiment.completedWeek ?? state.week;
     let work = 0, physical = 0, staff = 0;
     experiment.grants.forEach((grant, index) => {
       record(grant, 'Experiment resource grant'); keys(grant, ['week', 'work', 'physicalWork', 'staff'], 'Experiment resource grant');
-      integer(grant.week, 'Experiment grant week', experiment.startedWeek, experiment.completedWeek ?? state.week);
+      integer(grant.week, 'Experiment grant week', experiment.startedWeek, lastGrantWeek);
       integer(grant.work, 'Experiment granted work'); integer(grant.physicalWork, 'Experiment physical grant'); integer(grant.staff, 'Experiment staff grant');
       check((grant.work > 0 || grant.staff > 0) && (grant.work > 0 ? grant.physicalWork > 0 : grant.physicalWork === 0), 'Experiment work must have real resource grants.');
       if (index) check(grant.week > experiment.grants[index - 1].week, 'Experiment grant weeks are duplicated or out of order.');
@@ -195,7 +214,8 @@ export function validateCompanyProgressionState(state: GameState, content: GameC
         'Experiment completion lacks its full paid compute and staff work.');
       // Judged against the frozen constraints when the work completed; the result is history.
       check(typeof experiment.passed === 'boolean', 'Experiment result differs from the model and frozen constraints.');
-    } else check(experiment.status === 'running' && !finished && experiment.completedWeek === null && experiment.availableWeek === null && experiment.passed === null, 'Unfinished experiment contains unearned results.');
+    } else check((experiment.status === 'running' || experiment.status === 'cancelled') && !finished
+      && experiment.completedWeek === null && experiment.availableWeek === null && experiment.passed === null, 'Unfinished experiment contains unearned results.');
   }
   check(Array.isArray(progression.ambitionHistory) && progression.ambitionHistory.length <= COMPANY_AMBITION_HISTORY_LIMIT, 'Company ambition history is unbounded.');
   progression.ambitionHistory.forEach((row, index) => { ambitionRow(state, row); if (index) check(row.week > progression.ambitionHistory[index - 1].week, 'Company ambition weeks are not increasing.'); });

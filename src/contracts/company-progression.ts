@@ -4,7 +4,9 @@ export type CompanyWorldId = 'responsive-market' | 'local-market' | 'continuity-
 export type ResearchProgramId = 'efficient-systems' | 'persistent-systems' | 'verified-systems';
 export type CompanyAmbitionId = 'efficient-provider' | 'private-provider' | 'verified-provider' | 'silicon-supplier';
 
-export type ResearchProgramCommand = { kind: 'start_research_experiment'; programId: ResearchProgramId; modelId: string };
+export type ResearchProgramCommand =
+  | { kind: 'start_research_experiment'; programId: ResearchProgramId; modelId: string }
+  | { kind: 'cancel_research_experiment'; experimentId: string };
 
 /** A paid, immutable experiment protocol. Old model and benchmark receipts are never rewritten. */
 export interface ResearchExperimentTerms {
@@ -45,7 +47,8 @@ export interface ResearchExperiment {
   physicalWork: number;
   completedStaff: number;
   grants: ResearchExperimentGrant[];
-  status: 'running' | 'complete';
+  status: 'running' | 'complete' | 'cancelled';
+  cancellation?: { commandId: string; week: number };
   completedWeek: number | null;
   availableWeek: number | null;
   passed: boolean | null;

@@ -1,5 +1,5 @@
-import type { ResearchExperimentTerms, ResearchProgramId } from '../contracts/company-progression';
-import type { CommandQuote, DomainResult, GameCommand, GameState, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
+import type { ResearchExperimentTerms, ResearchProgramCommand, ResearchProgramId } from '../contracts/company-progression';
+import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameState, ModelVersion, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { RESEARCH_EXPERIMENT_LIMIT, RESEARCH_PROGRAMS, RESEARCH_PROGRAM_IDS, RESEARCH_PROGRAM_STAGES } from '../content/company-progression';
 import { canonicalStateHash } from '../core/canonical';
@@ -10,9 +10,13 @@ import { isPaidChallengeReport } from './model-challenges';
 import { earnedCompanyChapters, getCompanyWorld } from './progression-state';
 import { formatWorkPoints } from './workforce-points';
 
-export const RESEARCH_PROGRAM_COMMANDS = ['start_research_experiment'] as const;
+export const RESEARCH_PROGRAM_COMMANDS = ['start_research_experiment', 'cancel_research_experiment'] as const;
 export const experimentWorkId = (id: string) => id + ':work';
 export const experimentFeeId = (id: string) => id + ':fee';
+
+export function isResearchProgramCommand(payload: CommandPayload): payload is ResearchProgramCommand {
+  return payload.kind === 'start_research_experiment' || payload.kind === 'cancel_research_experiment';
+}
 
 export function researchModelFingerprint(model: ModelVersion): string {
   return canonicalStateHash({ id: model.id, capabilityBps: model.capabilityBps, advancedCapabilities: model.advancedCapabilities ?? null,
@@ -85,19 +89,34 @@ export function researchProgramGate(state: Readonly<GameState>, programId: Resea
   const model = state.slices.models.versions[modelId];
   if (!model || model.companyId !== state.playerCompanyId || !researchExperimentBaseline(state, modelId, atWeek)) return 'Choose your own model with a completed paid capability evaluation.';
   const fingerprint = researchModelFingerprint(model);
-  if (Object.values(progression.experiments).some(experiment => experiment.programId === programId && experiment.terms.stage === stage && experiment.modelFingerprint === fingerprint))
-    return 'This exact model has already been tested at this stage. Develop or evaluate a different model; the test cannot be rerolled.';
+  const attempt = Object.values(progression.experiments).find(experiment => experiment.programId === programId
+    && experiment.terms.stage === stage && experiment.modelFingerprint === fingerprint);
+  if (attempt?.status === 'cancelled') return 'This exact model already used its attempt at this stage. Choose a different model to continue.';
+  if (attempt) return 'This exact model has already been tested at this stage. Develop or evaluate a different model; the test cannot be rerolled.';
 }
 export function validateResearchProgramCommand(state: Readonly<GameState>, command: GameCommand): Rejection | undefined {
   const payload = command.payload;
-  if (payload.kind !== 'start_research_experiment') return { code: 'INVALID_COMMAND', message: 'Choose a research experiment.' };
+  if (!isResearchProgramCommand(payload)) return { code: 'INVALID_COMMAND', message: 'Choose a research experiment.' };
   if (command.companyId !== state.playerCompanyId) return { code: 'NOT_READY', message: 'This research program belongs to your company.' };
+  if (payload.kind === 'cancel_research_experiment') {
+    const experiment = state.slices.campaign.progression?.experiments[payload.experimentId];
+    if (!experiment || experiment.companyId !== command.companyId || experiment.status !== 'running') {
+      return { code: 'NOT_READY', message: 'Choose one of your running systems experiments.' };
+    }
+    if (state.queuedCommands.some(other => other.id !== command.id && other.payload.kind === 'cancel_research_experiment'
+      && other.payload.experimentId === experiment.id)) {
+      return { code: 'ALREADY_ACTIVE', message: 'Cancellation is already queued for this experiment.' };
+    }
+    return;
+  }
   const reason = researchProgramGate(state, payload.programId, payload.modelId, command.issuedForWeek);
   if (reason) return { code: 'NOT_READY', message: reason };
   if (state.queuedCommands.some(other => other.id !== command.id && other.payload.kind === 'start_research_experiment')) return { code: 'ALREADY_ACTIVE', message: 'A systems experiment is already queued.' };
 }
 export function quoteResearchProgramCommand(state: Readonly<GameState>, command: GameCommand): CommandQuote {
   const payload = command.payload;
+  if (payload.kind === 'cancel_research_experiment') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+    summary: 'Stop this experiment next week. The paid fee, baseline and completed work stay in its history. This attempt earns no accreditation.' };
   if (payload.kind !== 'start_research_experiment') throw new Error('Expected a systems experiment.');
   const stage = getResearchProgramLevel(state, payload.programId, command.issuedForWeek) + 1;
   const terms = createResearchExperimentTerms(state, payload.programId, stage, command.issuedForWeek);
@@ -106,8 +125,16 @@ export function quoteResearchProgramCommand(state: Readonly<GameState>, command:
 }
 export function applyResearchProgramCommand(state: Readonly<GameState>, command: GameCommand): DomainResult {
   const payload = command.payload;
-  if (payload.kind !== 'start_research_experiment') return {};
+  if (!isResearchProgramCommand(payload)) return {};
   const campaign = structuredClone(state.slices.campaign), progression = campaign.progression!;
+  if (payload.kind === 'cancel_research_experiment') {
+    const experiment = progression.experiments[payload.experimentId];
+    experiment.status = 'cancelled';
+    experiment.cancellation = { commandId: command.id, week: state.week };
+    experiment.lastBottleneck = 'Cancelled. The paid fee and completed work are preserved.';
+    return { updates: { campaign }, messages: [{ category: 'project',
+      message: `Cancelled ${RESEARCH_PROGRAMS[experiment.programId].name}, stage ${experiment.terms.stage}. Paid work is preserved with no accreditation awarded.` }] };
+  }
   const stage = getResearchProgramLevel(state, payload.programId, command.issuedForWeek) + 1;
   const terms = createResearchExperimentTerms(state, payload.programId, stage, command.issuedForWeek), model = state.slices.models.versions[payload.modelId];
   const id = 'systems-experiment:' + command.id;
