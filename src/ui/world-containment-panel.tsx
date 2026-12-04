@@ -71,7 +71,7 @@ export function WorldContainmentPanel({ game, canAct, onQueue }: PanelProps) {
   const limitValue = limitDraft ?? String(view.defenderLimitCU), limit = parseWhole(limitValue);
   const defence = Object.values(world.defense.programmes);
   const records: SystemWorkspaceListItem[] = area === 'models' ? filteredModels.map(model => ({ id: model.modelId, title: model.name,
-    meta: model.manualOffline && (model.exposed || model.pendingExposure) ? 'Offline · Related version exposed'
+    meta: model.manualOffline && (model.exposed || model.pendingExposure) ? 'Offline · Exposure remains'
       : model.exposed ? 'Live exposure · ' + modelOperatingStatus(model) : model.pendingExposure ? 'Pending exposure · ' + modelOperatingStatus(model) : modelOperatingStatus(model),
     badge: { label: model.protected ? 'Protected' : percent(model.corruptionBps) + ' corruption' } }))
     : area === 'threat' ? [{ id: 'threat', title: 'Current threat', meta: threat ? threat.strength + ' strength' : 'No active threat' }]
