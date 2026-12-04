@@ -2,6 +2,7 @@ import { initializeMarketOpportunities } from '../modules/market-opportunities';
 import { withCurrentStudioTrainingPayload } from '../modules/model-design';
 import { advanceDevelopmentPlans, developmentPlanForCommand, developmentStageAdmission } from '../modules/development-plans';
 import { advanceSlotAutomation } from '../modules/slot-automation';
+import { archivedModelAdmission } from '../modules/model-library';
 import { PHASES, RESOURCE_SCALE, SCHEMA_VERSION, SLICE_KEYS } from '../contracts/types';
 import type { CommandPayload, CommandQuote, DiagnosticResult, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Phase, PhaseRecord, PreviewResult, Rejection, ResourceFrame, SliceKey, SubmitResult, TickResult } from '../contracts/types';
 import { initializeOrigin } from './campaign-origins';
@@ -28,6 +29,8 @@ import { canReuseReadSnapshot, createReadSnapshot } from './read-snapshot';
 import { collectResourceResult } from './resources';
 import { assertQueuedCommand, assertSerializableStateValue, validateState as validateStateAgainst } from './validation';
 import { stampModelIdentity } from './model-identity';
+import { evaluationBatchMembers, queuedEvaluationInBatch } from './evaluation-batch';
+import { evaluationSuite } from '../modules/lab-evaluation';
 
 class EngineError extends Error { code: Rejection['code']; constructor(code: Rejection['code'], message: string) { super(message); this.code = code; } }
 const reason = (e: unknown): Rejection => ({ code: e instanceof EngineError ? e.code : 'INVARIANT_FAILED', message: e instanceof Error ? e.message : 'The weekly step could not be completed.' });
@@ -83,10 +86,19 @@ function commandQuote(state: Readonly<GameState>, command: GameCommand, content:
   checkedInteger(quote.upfrontCostCents, 'Upfront quote'); checkedInteger(quote.weeklyCostDeltaCents, 'Recurring quote', false);
   return quote;
 }
-interface CommandAssessment { rejection?: Rejection; quote?: CommandQuote }
+interface EvaluationBatchMember {
+  command: GameCommand;
+  quote: CommandQuote;
+}
+
+interface CommandAssessment {
+  rejection?: Rejection;
+  quote?: CommandQuote;
+  evaluationBatch?: readonly EvaluationBatchMember[];
+}
 const copyCommandState = (state: GameState) => freezeDeep(structuredClone(state));
 function assessCommand(state: GameState, command: GameCommand, content: GameContent, modules: readonly DomainModule[],
-  availableCash?: number, pendingDue?: readonly GameCommand[], readState = copyCommandState): CommandAssessment {
+  availableCash?: number, pendingDue?: readonly GameCommand[], readState = copyCommandState, reusableSnapshot?: Readonly<GameState>): CommandAssessment {
   const rejected = (rejection: Rejection): CommandAssessment => ({ rejection });
   const malformed = validatePayload(command.payload); if (malformed) return rejected(malformed);
   const planAdmission = developmentStageAdmission(state, command, content, availableCash, pendingDue); if (planAdmission) return rejected(planAdmission);
@@ -98,6 +110,7 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   const crisis = inCashCrisis(state, command.companyId);
   if (record.arrearsCents > 0 && !crisis) return rejected({ code: 'ARREARS', message: 'The company has unpaid bills and its operations are suspended.' });
   if (crisis && !crisisAllows(command.payload, state, command.companyId)) return rejected({ code: 'ARREARS', message: CRISIS_COMMAND_MESSAGE });
+  const archivedModel = archivedModelAdmission(state, command, pendingDue); if (archivedModel) return rejected(archivedModel);
   if (STUDIO_PLAN_CONFLICT_KINDS.includes(command.payload.kind)) {
     const conflict = state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId
       && STUDIO_PLAN_CONFLICT_KINDS.includes(other.payload.kind)
@@ -108,12 +121,18 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
     const staged = stageStudioPlan(state, command, content, modules, availableCash);
     return { rejection: staged.rejection, quote: staged.quote };
   }
+  if (command.payload.kind === 'queue_model_evaluations') {
+    return assessEvaluationBatch(state, command, content, modules, availableCash, pendingDue, readState);
+  }
+  if (queuedEvaluationInBatch(command, state.queuedCommands)) {
+    return rejected({ code: 'ALREADY_ACTIVE', message: 'This model already has this test queued in an evaluation batch.' });
+  }
   const owner = modules.find(m => m.commandKinds?.includes(command.payload.kind));
   if (!owner?.applyCommand) return rejected({ code: 'INVALID_COMMAND', message: 'This action has no registered implementation.' });
   // One immutable read view and one checked quote per assessment. This is never
   // retained across public calls; every submission still revalidates admission.
-  const snapshot = readState(state);
-  const reusable = canReuseReadSnapshot(snapshot);
+  const snapshot = reusableSnapshot ?? readState(state);
+  const reusable = reusableSnapshot !== undefined || canReuseReadSnapshot(snapshot);
   const rejection = owner.validateCommand?.(snapshot, structuredClone(command), content);
   if (rejection) return rejected(rejection);
   const quote = commandQuote(reusable ? snapshot : readState(state), command, content, modules);
@@ -126,6 +145,48 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   if (quote.upfrontCostCents > available) return { quote, rejection: { code: 'INSUFFICIENT_FUNDS', message: 'There is not enough uncommitted cash for this action. Queued fees already reserve part of your funds.' } };
   return { quote };
 }
+function assessEvaluationBatch(state: GameState, command: GameCommand, content: GameContent, modules: readonly DomainModule[],
+  availableCash: number | undefined, pendingDue: readonly GameCommand[] = [], readState = copyCommandState): CommandAssessment {
+  try { assertCommandShape(command.payload); } catch (error) {
+    return { rejection: { code: 'INVALID_COMMAND', message: reason(error).message } };
+  }
+  if (command.payload.kind !== 'queue_model_evaluations') throw new Error('Expected an evaluation batch.');
+  const members = evaluationBatchMembers(command);
+  const snapshot = readState(state);
+  const reusable = canReuseReadSnapshot(snapshot) ? snapshot : undefined;
+  const evaluationBatch: EvaluationBatchMember[] = [];
+  const quote: CommandQuote = {
+    upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+    summary: `${members.length} model ${members.length === 1 ? 'evaluation' : 'evaluations'} will start together at the next weekly boundary.`,
+  };
+  for (const [index, member] of members.entries()) {
+    if (Object.hasOwn(state.commandReceipts, member.id)
+      || state.queuedCommands.some(other => other.id === member.id) || pendingDue.some(other => other.id === member.id)) {
+      return { rejection: { code: 'DUPLICATE_COMMAND', message: 'An evaluation in this batch already has a command with the same ID.' } };
+    }
+    // Each suite keeps its ordinary eligibility and frozen quote. Check funding
+    // once for the whole batch so preview can report the full cost.
+    const assessed = assessCommand(state, member, content, modules, Number.MAX_SAFE_INTEGER, pendingDue, readState, reusable);
+    if (assessed.rejection) {
+      const pair = command.payload.evaluations[index];
+      const model = state.slices.models.versions[pair.modelId];
+      const suite = evaluationSuite(pair.suiteId)?.name ?? pair.suiteId;
+      const label = model?.companyId === command.companyId ? `${model.name} · ${suite}` : suite;
+      return { rejection: { ...assessed.rejection,
+        message: `${label}: ${assessed.rejection.message}` } };
+    }
+    const memberQuote = assessed.quote!;
+    quote.upfrontCostCents = checkedAdd(quote.upfrontCostCents, memberQuote.upfrontCostCents);
+    quote.weeklyCostDeltaCents = checkedAdd(quote.weeklyCostDeltaCents, memberQuote.weeklyCostDeltaCents);
+    evaluationBatch.push({ command: member, quote: memberQuote });
+  }
+  const available = availableCash ?? state.slices.company.companies[command.companyId].cashCents - reservedCash(state, command.companyId);
+  if (quote.upfrontCostCents > available) {
+    return { quote, rejection: { code: 'INSUFFICIENT_FUNDS', message: 'There is not enough uncommitted cash for every evaluation in this batch.' } };
+  }
+  return { quote, evaluationBatch };
+}
+
 function event(state: GameState, category: GameState['journal'][number]['category'], message: string): void {
   const id = 'event-' + state.nextId; state.nextId = checkedAdd(state.nextId, 1);
   state.journal.push({ id, week: state.week, category, message }); state.journal = state.journal.slice(-120);
@@ -199,7 +260,8 @@ export function submitCommand(state: GameState, payload: CommandPayload, content
     const invalid = knownValid(state, content) ? [] : validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
     const id = explicitId ?? `command-${state.nextId}`;
     if (typeof id !== 'string' || !id.length || id.length > 80 || ['__proto__', 'constructor', 'prototype'].includes(id)) return { state, accepted: false, reason: { code: 'INVALID_COMMAND', message: 'The command ID is invalid or too long.' } };
-    if (Object.hasOwn(state.commandReceipts, id) || state.queuedCommands.some(c => c.id === id)) return { state, accepted: false, reason: { code: 'DUPLICATE_COMMAND', message: 'This command has already been queued or applied.' } };
+    if (Object.hasOwn(state.commandReceipts, id)
+      || state.queuedCommands.some(c => c.id === id || evaluationBatchMembers(c).some(member => member.id === id))) return { state, accepted: false, reason: { code: 'DUPLICATE_COMMAND', message: 'This command has already been queued or applied.' } };
     if (state.queuedCommands.length >= 128) return { state, accepted: false, reason: { code: 'QUEUE_FULL', message: 'Apply the queued changes before adding more.' } };
     const command: GameCommand = { id, companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload: structuredClone(withCurrentStudioTrainingPayload(payload)) };
     const modules = createDefaultModules(content);
@@ -317,14 +379,17 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
           try {
             const assessment = assessCommand(next, command, content, modules, available, due.slice(index + 1), readSnapshot);
             if (assessment.rejection) { receipt(next, { id: command.id, week: next.week, status: 'rejected', reason: assessment.rejection }); if (command.companyId === next.playerCompanyId) event(next, 'command', assessment.rejection.message); continue; }
-            const owner = modules.find(m => m.commandKinds?.includes(command.payload.kind))!;
-            const quote = assessment.quote!;
-            const result = owner.applyCommand!(readSnapshot(next), command, content);
-            const cost = (result.facts ?? []).filter(f => f.kind === 'expense').reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
-            if (cost !== quote.upfrontCostCents) throw new EngineError('INVALID_FACT', 'The command charge does not match its validated quote.');
-            collectResourceResult(resources, owner, result, 'closed', candidate, content);
-            applyResult(candidate, owner, result, facts);
+            const actions = assessment.evaluationBatch ?? [{ command, quote: assessment.quote! }];
+            for (const action of actions) {
+              const owner = modules.find(m => m.commandKinds?.includes(action.command.payload.kind))!;
+              const result = owner.applyCommand!(readSnapshot(candidate), action.command, content);
+              const cost = (result.facts ?? []).filter(f => f.kind === 'expense').reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
+              if (cost !== action.quote.upfrontCostCents) throw new EngineError('INVALID_FACT', 'The command charge does not match its validated quote.');
+              collectResourceResult(resources, owner, result, 'closed', candidate, content);
+              applyResult(candidate, owner, result, facts);
+            }
             next.slices = candidate.slices; next.journal = candidate.journal; next.scheduled = candidate.scheduled; next.nextId = candidate.nextId;
+            for (const action of assessment.evaluationBatch ?? []) receipt(next, { id: action.command.id, week: next.week, status: 'accepted' });
             receipt(next, { id: command.id, week: next.week, status: 'accepted' });
           } catch (error) {
             facts.length = factsBefore;
