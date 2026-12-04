@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { CONTENT } from '../src/content/catalog';
+import { regionalEnergyTerms } from '../src/content/facility-regions';
+import { FAB_TYPES } from '../src/content/industry/fabs';
+import type { WorldRegionId } from '../src/content/industry/world-regions';
+import type { CommodityId } from '../src/contracts/supply';
+import { previewCommand, validateState } from '../src/core/engine';
+import { deserializeState, serializeState } from '../src/core/snapshot';
+import { constructionKitCount, fabSubstrateUnits } from '../src/modules/construction-materials';
+import { getFabBuildMaterials, getFabOrderQuote } from '../src/modules/industry-fabs';
+import { companyMaterialStock, supplyActiveSinceWeek } from '../src/modules/industry-supply-stock';
+import { facilityMaterialRequests, getWaitingFacilityMaterialClaim, infrastructureRequests } from '../src/modules/infrastructure';
+import { deserializePortableSave } from '../src/persistence/portable-save';
+import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+
+const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
+const buy = (region: WorldRegionId, commodity: CommodityId, quantity: number) =>
+  ({ kind: 'buy_materials', region, commodity, quantity, useContract: false } as const);
+
+test('construction kit thresholds and substrate tiers use the authored prices and hardware', () => {
+  assert.equal(constructionKitCount(2_500_000), 1);
+  assert.equal(constructionKitCount(2_500_001), 2);
+  assert.equal(constructionKitCount(14_000_000), 3);
+  const spec = { architecture: 'sparse', target: 'inference', memory: 'balanced' } as const;
+  assert.equal(fabSubstrateUnits({ spec }, 2), 200);
+  assert.equal(fabSubstrateUnits({ spec: { ...spec, precision: 'fp8' } }, 2), 200);
+  assert.equal(fabSubstrateUnits({ spec: { ...spec, precision: 'int4' } }, 2), 400);
+  assert.equal(fabSubstrateUnits({ spec: { ...spec, experts: 16 } }, 2), 400);
+  const successor = { generation: 2, parentDesignId: 'gen1', parentFingerprint: 'fingerprint', improvement: 'memory' } as const;
+  assert.equal(fabSubstrateUnits({ spec, successor }, 2), 400);
+  assert.equal(fabSubstrateUnits({ spec: { ...spec, precision: 'int4', experts: 16 }, successor }, 2), 400);
+});
+
+test('paid local orders and delivered freight satisfy the original construction and fabrication jobs', () => {
+  const save = deserializePortableSave(readFileSync(join(directory, 'expansion15-alpha143-act-iv-fab-queued.json'), 'utf8'));
+  assert.ok(save.ok, save.ok ? undefined : save.error);
+  const lab = new NaturalBusinessCampaign(save.state, 'material-consumers');
+  const owner = lab.state.playerCompanyId;
+  const stock = (region: WorldRegionId, kind: CommodityId) => companyMaterialStock(lab.state, owner, region, kind);
+  const supply = () => lab.state.slices.industry.supply!;
+  const legacyOrder = save.state.queuedCommands.find(command => command.payload.kind === 'order_fab_batch');
+  assert.ok(legacyOrder?.payload.kind === 'order_fab_batch');
+  const { fabId, designId } = legacyOrder.payload;
+  const oldBatchId = 'chip-batch-' + legacyOrder.id;
+  assert.equal(supplyActiveSinceWeek(lab.state, owner), null);
+  lab.founder('commercial');
+  lab.discover('SUP1');
+  lab.discover('FRT1');
+  assert.ok(supplyActiveSinceWeek(lab.state, owner));
+  assert.ok(lab.state.slices.industry.fabBatches[oldBatchId]);
+  assert.equal(lab.state.slices.industry.fabBatches[oldBatchId].substrate, undefined);
+
+  const construction = { kind: 'start_facility', region: 'europe', siteClass: 'campus' } as const;
+  const proposal = previewCommand(lab.state, construction);
+  assert.ok(proposal.accepted, proposal.reason?.message);
+  assert.match(proposal.summary, /construction kits in Europe \(0 in stock\)/i);
+  const siteId = 'facility-' + lab.queue(construction);
+  lab.step();
+  const site = () => lab.state.slices.compute.facilities[siteId];
+  assert.deepEqual(site().materials, { region: 'europe', kits: 3, grantedWeek: null });
+  assert.deepEqual(getWaitingFacilityMaterialClaim(lab.state), { siteId, siteName: site().name, region: 'europe', kits: 3, stock: 0 });
+  assert.equal(facilityMaterialRequests(lab.state).find(row => row.consumerId === siteId)?.quantity, 3);
+  assert.ok(!infrastructureRequests(lab.state, CONTENT).some(request => request.id === `${siteId}:construction`));
+  assert.equal(site().stages[0].elapsedWeeks, 0);
+  assert.equal(site().stages[0].completedStaff, 0);
+
+  lab.queue(buy('africa', 'kits', 3));
+  lab.queue({ kind: 'set_facility_paused', facilityId: siteId, paused: true });
+  lab.step();
+  assert.ok(!facilityMaterialRequests(lab.state).some(row => row.consumerId === siteId));
+  const shipmentId = 'shipment-' + lab.queue({ kind: 'dispatch_freight', from: 'africa', to: 'europe', commodity: 'kits', quantity: 3 });
+  lab.queue({ kind: 'set_facility_paused', facilityId: siteId, paused: false });
+  lab.until(() => supply().shipments[shipmentId]?.arrivedWeek != null, 8, 'construction cargo delivered');
+  const arrival = supply().shipments[shipmentId].arrivedWeek;
+  assert.equal(lab.week, arrival);
+  assert.equal(stock('africa', 'kits'), 0);
+  assert.equal(stock('europe', 'kits'), 3);
+  assert.equal(site().materials?.grantedWeek, null);
+  assert.equal(site().stages[0].elapsedWeeks, 0);
+  lab.step();
+  assert.deepEqual(site().materials, { region: 'europe', kits: 3, grantedWeek: lab.week });
+  assert.equal(stock('europe', 'kits'), 0);
+  assert.equal(site().stages[0].elapsedWeeks, 1);
+  assert.equal(site().stages[0].completedStaff, 0);
+  assert.ok(infrastructureRequests(lab.state, CONTENT).some(request => request.id === `${siteId}:construction`));
+  assert.equal(getWaitingFacilityMaterialClaim(lab.state), undefined);
+
+  const fab = lab.state.slices.industry.fabs[fabId];
+  const hostRegion = regionalEnergyTerms(lab.state.slices.compute.facilities[fab.siteId].region).worldRegion;
+  const campus = Object.values(lab.state.slices.compute.facilities).find(row => row.companyId === owner && row.status === 'active' && row.siteClass === 'campus');
+  assert.ok(campus);
+  const pilot = FAB_TYPES.find(type => type.id === 'pilot')!;
+  const build = { kind: 'build_fab', type: 'pilot', siteId: campus.id, name: 'Supply proof pilot line' } as const;
+  const buildMaterials = getFabBuildMaterials(lab.state, campus.id, pilot)!;
+  assert.equal(buildMaterials.quantity, constructionKitCount(pilot.buildCents));
+  assert.match(previewCommand(lab.state, build).reason?.message ?? '', /construction kits?.*0 in stock/);
+  lab.queue(buy(buildMaterials.region, 'kits', buildMaterials.quantity));
+  lab.step();
+  const buildId = 'fab-' + lab.queue(build);
+  lab.step();
+  assert.deepEqual(lab.state.slices.industry.fabs[buildId].materials, { kits: buildMaterials.quantity, consumedWeek: lab.week });
+  assert.equal(stock(buildMaterials.region, 'kits'), 0);
+
+  const order = { kind: 'order_fab_batch', fabId, designId, racks: 1, location: 'colocation' } as const;
+  const design = lab.state.slices.compute.chipDesigns[designId];
+  assert.equal(fabSubstrateUnits(design, 1), 100);
+  const otherRegion = hostRegion === 'north-america' ? 'middle-east' : 'north-america';
+  lab.queue(buy(otherRegion, 'substrate', 100));
+  lab.step();
+  assert.equal(stock(otherRegion, 'substrate'), 100);
+  assert.deepEqual(getFabOrderQuote(lab.state, order).materials, { region: hostRegion, kind: 'substrate', quantity: 100, stock: 0 });
+  assert.match(previewCommand(lab.state, order).reason?.message ?? '', /100 fabrication substrate units.*0 in stock/);
+  lab.queue(buy(hostRegion, 'substrate', 100));
+  lab.step();
+  const finalQuote = previewCommand(lab.state, order);
+  const batchId = 'chip-batch-' + lab.queue(order);
+  lab.step();
+  assert.deepEqual(lab.state.slices.industry.fabBatches[batchId].substrate, { region: hostRegion, units: 100 });
+  assert.equal(lab.state.slices.industry.fabBatches[batchId].paidCents, finalQuote.upfrontCostCents);
+  assert.equal(stock(hostRegion, 'substrate'), 0);
+  assert.equal(stock(otherRegion, 'substrate'), 100);
+  lab.step(2);
+  for (const [ref, quantity] of [[siteId, 3], [buildId, buildMaterials.quantity], [batchId, 100]]) {
+    const consumes = supply().events.filter(event => event.kind === 'consume' && event.ref === ref);
+    assert.equal(consumes.length, 1);
+    assert.equal(consumes[0].quantity, quantity);
+  }
+  const restored = deserializeState(serializeState(lab.state, CONTENT, { compress: true }));
+  assert.ok(restored.ok, restored.ok ? undefined : restored.error);
+  assert.deepEqual(restored.state, lab.state);
+
+  const forged = structuredClone(lab.state);
+  forged.slices.compute.facilities[siteId].materials!.grantedWeek = null;
+  assert.match(validateState(forged)[0]?.message ?? '', /kits|materials/i);
+  const wrongHost = structuredClone(lab.state);
+  wrongHost.slices.industry.fabBatches[batchId].substrate!.region = otherRegion;
+  assert.match(validateState(wrongHost)[0]?.message ?? '', /substrate/i);
+  const unsupportedConsumption = structuredClone(lab.state);
+  unsupportedConsumption.slices.industry.fabBatches[batchId].substrate!.units += 100;
+  assert.match(validateState(unsupportedConsumption)[0]?.message ?? '', /warehouse consumption/i);
+});
