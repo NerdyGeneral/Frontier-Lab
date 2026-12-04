@@ -1,4 +1,5 @@
 import { FAMILY_SERVING_MULTIPLIER } from './model-design';
+import { modelAvailableForNewWork } from './model-library';
 import { formatWorkPoints } from './workforce-points';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { commercialReleaseRejection } from './commercial-models';
@@ -448,7 +449,8 @@ export function getAgentView(state: Readonly<GameState>, companyId: string, cont
   return { unlocked: hasResearch(state, companyId, 'R9') && content.research.some(item => item.id === 'R9' && item.implemented), independentUnlocked: hasResearch(state, companyId, 'R10'), boundedUnlocked: hasResearch(state, companyId, 'R11'), nextCycleWeek: (cycle + 1) * AGENT_INTAKE_WEEKS,
     orders: ALL_AGENT_ORDERS.filter(order => !order.coding).map(orderView),
     codingOrders: hasResearch(state, companyId, 'R10') ? [orderView(CODING_AGENT_ORDER)] : [],
-    models: Object.values(state.slices.models.versions).map(model => qualifiedModel(state, companyId, model.id)).filter((model): model is AgentModelSnapshot => !!model)
+    models: Object.values(state.slices.models.versions).filter(model => modelAvailableForNewWork(state, companyId, model.id))
+      .map(model => qualifiedModel(state, companyId, model.id)).filter((model): model is AgentModelSnapshot => !!model)
       .map(({ id, name, family, residentMU, capabilityBps, reliabilityBps, workBps, characterTerms }) => {
         const bonus = characterTerms?.skillBonus;
         return { id, name, family, residentMU, capabilityBps: bonus ? { ...capabilityBps, [bonus.domain]: bonus.scoreBps } : capabilityBps, reliabilityBps, workBps,

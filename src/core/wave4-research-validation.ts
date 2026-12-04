@@ -16,9 +16,9 @@ function id(value: unknown): void { check(typeof value === 'string' && value.len
 function note(value: unknown): void { check(typeof value === 'string' && value.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(value), 'Application explanation is invalid.'); }
 function meter(done: number, required: number): void { checkedInteger(done); checkedInteger(required); check(required > 0 && done <= required, 'Application progress exceeds its fixed requirement.'); }
 function fixedModel(model: ModelVersion) {
-  return { id: model.id, name: model.name, companyId: model.companyId, family: model.family, architecture: model.architecture,
+  return { id: model.id, companyId: model.companyId, family: model.family, architecture: model.architecture,
     capabilityBps: model.capabilityBps, reliabilityBps: model.reliabilityBps, residentMU: model.residentMU,
-    source: model.source, parentModelId: model.parentModelId, createdWeek: model.createdWeek,
+    parentModelId: model.parentModelId, createdWeek: model.createdWeek,
     ...(model.behavior ? { behavior: model.behavior } : {}), ...(model.foundationAnchor ? { foundationAnchor: model.foundationAnchor } : {}),
     ...(model.planner ? { planner: model.planner } : {}),
     ...(model.policy ? { policy: model.policy } : {}),

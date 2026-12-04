@@ -1,4 +1,5 @@
 import { isOpenResearchJob } from './research-jobs';
+import { modelAvailableForNewWork } from './model-library';
 import { CONTENT } from '../content/catalog';
 import { technologyOf } from '../content/research-eras';
 import { TECHNOLOGY_TRIAL_METHODS, TECHNOLOGY_TRIAL_RULES } from '../content/technology-trials';
@@ -111,7 +112,7 @@ export function getTechnologyTrialCandidates(state: Readonly<GameState>, researc
     if (existing && (existing.week > report.week || (existing.week === report.week && byId(existing, report) < 0))) continue;
     if (isStudioTrialReport(state, report, trial.metric, state.week)) reports.set(report.modelId, report);
   }
-  return Object.values(state.slices.models.versions).filter(model => availableModel(model, companyId, state.week))
+  return Object.values(state.slices.models.versions).filter(model => availableModel(model, companyId, state.week) && modelAvailableForNewWork(state, companyId, model.id))
     .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || byId(a, b)).map(model => {
       const candidate = trialCandidate(model, trial.metric, reports.get(model.id));
       const usedMethods: Partial<Record<TrialMethodId, TechnologyTrial>> = {};

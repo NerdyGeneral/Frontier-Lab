@@ -37,11 +37,12 @@ import { STUDIO_MODEL_EXPERIMENT_COMMANDS, advanceStudioModelExperiments, applyS
 import { SANDBOX_COMMANDS, advanceSandboxRuns, applySandboxCommand, quoteSandboxCommand, resolveSandboxRuns, sandboxRequests, validateSandboxCommand } from './sandbox-runs';
 import { mintIntegrityCases, pendingIntegrityCases } from './world-integrity-cases';
 import { applyLabJobCancellation, labJobCancellationIssue } from './lab-job-cancellation';
+import { applyModelLibraryCommand, MODEL_LIBRARY_COMMANDS, quoteModelLibraryCommand, validateModelLibraryCommand } from './model-library';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
 
-const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, ...STUDIO_MODEL_EXPERIMENT_COMMANDS, ...SANDBOX_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused', 'cancel_lab_job'] as const;
+const LAB_COMMANDS = [...DEVELOPMENT_PLAN_COMMANDS, ...DATA_COMMANDS, ...SYNTHETIC_COMMANDS, ...MODEL_APPLICATION_COMMANDS, ...FEEDBACK_COMMANDS, ...FEEDBACK_REVIEW_COMMANDS, ...STUDIO_MODEL_EXPERIMENT_COMMANDS, ...SANDBOX_COMMANDS, ...MODEL_LIBRARY_COMMANDS, 'start_training', 'evaluate_model', 'set_job_paused', 'cancel_lab_job'] as const;
 const workId = (id: string) => id + ':work';
 function own<T>(records: Record<string, T>, id: unknown): T | undefined { return typeof id === 'string' && Object.hasOwn(records, id) ? records[id] : undefined; }
 const rejection = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -77,6 +78,7 @@ function validateLabCommand(state: Readonly<GameState>, command: GameCommand, co
   const p = command.payload;
   if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return validateDevelopmentCommand(state, command, content);
   if (!own(state.slices.company.companies, command.companyId)) return rejection('UNKNOWN_COMPANY', 'The company does not exist.');
+  if ((MODEL_LIBRARY_COMMANDS as readonly string[]).includes(p.kind)) return validateModelLibraryCommand(state, command);
   if (p.kind === 'cancel_lab_job') {
     if (typeof p.jobId !== 'string' || !p.jobId.trim() || p.jobId.length > 160 || Object.keys(p).sort().join() !== 'jobId,kind')
       return rejection('INVALID_COMMAND', 'Choose a valid Lab job to cancel.');
@@ -353,6 +355,7 @@ export function createLabModule(content: GameContent): DomainModule {
     validateCommand: (state, command) => validateLabCommand(state, command, content),
     quoteCommand(state, command) {
       const p = command.payload;
+      if ((MODEL_LIBRARY_COMMANDS as readonly string[]).includes(p.kind)) return quoteModelLibraryCommand(command);
       if (p.kind === 'cancel_lab_job') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
         summary: 'End this job at the next weekly boundary. Keep paid fees, completed work, and any checkpoints already saved. Weekly bills continue.' };
       if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return quoteDevelopmentCommand(state, command, content);
@@ -377,6 +380,7 @@ export function createLabModule(content: GameContent): DomainModule {
     },
     applyCommand(state, command) {
       const p = command.payload;
+      if ((MODEL_LIBRARY_COMMANDS as readonly string[]).includes(p.kind)) return applyModelLibraryCommand(state, command);
       if (p.kind === 'cancel_lab_job') return applyLabJobCancellation(state, command);
       if ((DEVELOPMENT_PLAN_COMMANDS as readonly string[]).includes(p.kind)) return applyDevelopmentCommand(state, command);
       if ((FEEDBACK_COMMANDS as readonly string[]).includes(p.kind)) return applyFeedbackCommand(state, command, content);

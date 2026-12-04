@@ -1,5 +1,6 @@
 'use client';
 
+import { modelAvailableForNewWork } from '../modules/model-library';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { CommandPayload } from '../contracts/types';
@@ -85,7 +86,7 @@ function InstallRetrieval(props: PanelProps & { business: BusinessView; productI
 function BusinessDocumentTerms(props: PanelProps & { business: BusinessView; productId?: string }) {
   const { game, canAct, onQueue, business, productId } = props;
   const current = productId ? getProductView(game, productId, CONTENT) : undefined;
-  const candidates = business.models.filter(model => model.evaluated);
+  const candidates = business.models.filter(model => model.evaluated && modelAvailableForNewWork(game, game.playerCompanyId, model.id));
   const launchSelection = useStudioLaunchSelection();
   const selection = !current && launchSelection?.productKind === 'business-docs' ? launchSelection : null;
   const [modelId, setModelId] = useState(candidates[candidates.length - 1]?.id ?? '');
@@ -210,7 +211,7 @@ function BusinessContractForm(props: PanelProps & { business: BusinessView }) {
   const { game, canAct, onQueue, business } = props;
   const [customerId, setCustomerId] = useState(business.board.find(customer => customer.available)?.id ?? '');
   const [chosenKind, setChosenKind] = useState<CommercialContractKind>('private-hosted');
-  const candidates = business.models.filter(model => model.evaluated);
+  const candidates = business.models.filter(model => model.evaluated && modelAvailableForNewWork(game, game.playerCompanyId, model.id));
   const [modelId, setModelId] = useState(candidates[candidates.length - 1]?.id ?? '');
   const [packetId, setPacketId] = useState(business.packets[0]?.id ?? '');
   const [workload, setWorkload] = useState<ProductWorkloadId>('general');

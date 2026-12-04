@@ -204,6 +204,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
     record(state.slices.models.versions, 'Models');
     for (const [key, m] of Object.entries(state.slices.models.versions)) {
       if (m.id !== key || !Object.hasOwn(cs.companies, m.companyId) || !['checkpoint', 'evaluated', 'released'].includes(m.status)) fail('Model identity or status is invalid.');
+      if (Object.hasOwn(m, 'archived') && m.archived !== true) fail('Model archive state is invalid.');
       text(m.name, 'Model name'); text(m.source, 'Model source'); choice(m.family, ['edge', 'compact', 'medium', 'large', 'frontier'], 'Model family'); choice(m.architecture, ['dense', 'sparse'], 'Model architecture');
       scores(m.capabilityBps, 'Model capabilities'); integer(m.reliabilityBps, 'Model reliability'); if (m.reliabilityBps > 10000) fail('Model reliability exceeds its scale.');
       integer(m.residentMU, 'Model memory');

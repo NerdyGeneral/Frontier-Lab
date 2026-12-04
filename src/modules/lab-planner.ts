@@ -41,6 +41,7 @@ import { studioOverTrainingJump, type StudioExperimentScales, type StudioPrototy
 import { STUDIO_EXPERIMENT_RULES } from '../content/training-studio-experiments';
 import { studioExperimentStatus } from './experimental-models';
 import { archivedDatasetRejection, selectedTrainingPacketIds } from './dataset-availability';
+import { archivedModelReason, archivedTrainingModelReason } from './model-library';
 import type { TrainingPlacement } from './training-readiness';
 
 export const DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
@@ -368,6 +369,7 @@ function trainingBaseRejection(state: Readonly<GameState>, companyId: string, ba
 export function trainingBaseUnavailableReason(state: Readonly<GameState>, modelId: string): string | undefined {
   const base = state.slices.models.versions[modelId], owner = state.playerCompanyId;
   return trainingBaseRejection(state, owner, base, CONTENT)?.message
+    ?? archivedModelReason(state, owner, modelId)
     ?? validateAdapterTrainingOption(state, owner, modelId, 'adaptation', false)?.message;
 }
 
@@ -381,6 +383,8 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
   }
   const archived = archivedDatasetRejection(state, companyId, selectedTrainingPacketIds(options));
   if (archived) return archived;
+  const archivedModel = archivedTrainingModelReason(state, companyId, options);
+  if (archivedModel) return { code: 'NOT_READY', message: archivedModel };
   const base = state.slices.models.versions[options.baseModelId];
   const baseProblem = trainingBaseRejection(state, companyId, base, content);
   if (baseProblem) return baseProblem;

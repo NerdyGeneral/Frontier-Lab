@@ -1,5 +1,6 @@
 'use client';
 
+import { modelAvailableForNewWork } from '../modules/model-library';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CommandPayload, GameState, ProductFeatures, ProductKind } from '../contracts/types';
@@ -45,7 +46,7 @@ type PlayerProductKind = Extract<ProductKind, 'basic-chat' | 'developer-api'>;
 const productName = (kind: PlayerProductKind) => kind === 'developer-api' ? 'Developer API' : 'Basic Chat';
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 const count = (amount: number) => amount.toLocaleString('en-US');
-const ownEvaluatedModels = (game: GameState) => Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId
+const ownEvaluatedModels = (game: GameState) => Object.values(game.slices.models.versions).filter(model => modelAvailableForNewWork(game, game.playerCompanyId, model.id)
   && Object.values(game.slices.models.reports).some(report => report.companyId === game.playerCompanyId && report.modelId === model.id && isCapabilitySuite(report.suiteId)));
 
 function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps & { kind: PlayerProductKind; current?: ProductDetails }) {

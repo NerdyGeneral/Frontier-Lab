@@ -1,4 +1,5 @@
 import { isOpenResearchJob } from './research-jobs';
+import { modelAvailableForNewWork } from './model-library';
 import { STUDIO_EXPERIMENT_IDS, STUDIO_EXPERIMENT_LINES, STUDIO_EXPERIMENT_RULES as RULES, STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import type { DesignDomain } from '../contracts/model-design';
 import type { StudioExperiment, StudioExperimentCommand, StudioExperimentId, StudioExperimentOutcome, StudioTrial, StudioTrialMethod, StudioTrialResult } from '../contracts/studio-experiments';
@@ -284,7 +285,7 @@ export function availableExperimentDiscount(research: Readonly<ResearchSlice>, c
 export function getStudioExperimentView(state: Readonly<GameState>, companyId = state.playerCompanyId) {
   const trials = Object.values(state.slices.research.trials).filter(trial => trial.companyId === companyId)
     .sort((a, b) => b.startedWeek - a.startedWeek || byId(a, b));
-  const models = Object.values(state.slices.models.versions).filter(model => model.companyId === companyId);
+  const models = Object.values(state.slices.models.versions).filter(model => modelAvailableForNewWork(state, companyId, model.id));
   const options = STUDIO_EXPERIMENT_IDS.map(researchId => {
     const status = studioExperimentStatus(state, companyId, researchId), experiment = state.slices.research.experiments[studioExperimentKey(companyId, researchId)];
     return { researchId, ...STUDIO_EXPERIMENTS[researchId], status,

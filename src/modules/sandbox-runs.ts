@@ -1,4 +1,5 @@
 import { SANDBOX_ENVIRONMENTS, SANDBOX_RULES } from '../content/industry/sandbox-environments';
+import { modelAvailableForNewWork } from './model-library';
 import type { SandboxEnvironmentDefinition } from '../content/industry/sandbox-environments';
 import { PLANNING_RULES } from '../content/slots';
 import type { ModelSlice } from '../contracts/wave1';
@@ -114,7 +115,7 @@ export function previewSandboxRun(state: Readonly<GameState>, payload: Start, co
 export function getSandboxView(state: Readonly<GameState>, companyId = state.playerCompanyId) {
   const runs = Object.values(state.slices.models.sandboxRuns ?? {}).filter(run => run.companyId === companyId)
     .sort((a, b) => b.startedWeek - a.startedWeek || a.id.localeCompare(b.id));
-  const models = Object.values(state.slices.models.versions).filter(model => model.companyId === companyId && !model.scenarioStart
+  const models = Object.values(state.slices.models.versions).filter(model => modelAvailableForNewWork(state, companyId, model.id) && !model.scenarioStart
     && (model.status === 'evaluated' || model.status === 'released')).map(model => ({
     id: model.id, name: model.name, reportId: baselineForSandbox(state, model)?.id ?? null,
   }));
