@@ -15,6 +15,7 @@ import { ModelSlotCard } from './model-slot-card';
 import type { PanelProps } from './panels';
 import { WorldRegionsMap } from './regional-expansion-map';
 import { researchPercent as percent } from './research-era-view';
+import { SiteMemory } from './site-memory';
 import { useStudioIndustrySelection, useStudioTaskMode } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 
@@ -79,6 +80,7 @@ export function SitesPanel({ game, canAct, onQueue }: PanelProps) {
             </>}
             {site && <><Metrics><Metric label="Status">{site.stageName}</Metric><Metric label="Installed / usable compute">{formatUnits(site.installedCU)} / {formatUnits(site.activeCU)} CU</Metric><Metric label="Power demand / limit">{formatUnits(site.powerDemand)} / {formatUnits(site.powerLimit)}</Metric><Metric label="Cooling demand / limit">{formatUnits(site.coolingDemand)} / {formatUnits(site.coolingLimit)}</Metric></Metrics>
               {lock && site.status !== 'active' && <p className="bottleneck">{lock}</p>}
+              {tab === 'overview' && <SiteMemory game={game} siteId={site.id} />}
               <div className="industry-record-links"><a href="#infrastructure">Manage racks and utilities</a><a href="#campus">Open Campus</a></div></>}
           </> },
           { id: 'slot', label: 'Model slot', content: <ModelSlotCard {...{ game, canAct, onQueue }} slotId="sites.capacity-planner" /> },
