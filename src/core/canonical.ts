@@ -4,6 +4,15 @@
 const deepFrozen = new WeakSet<object>();
 const canonicalText = new WeakMap<object, string>();
 const MEMO_TEXT_LIMIT = 65_536;
+const keyTokens = new Map<string, string>();
+function keyToken(key: string): string {
+  const existing = keyTokens.get(key);
+  if (existing !== undefined) return existing;
+  const token = JSON.stringify(key) + ':';
+  if (key.length <= 64 && keyTokens.size < 4096) keyTokens.set(key, token);
+  return token;
+}
+
 export function canonicalStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Nonfinite number.');
@@ -13,10 +22,22 @@ export function canonicalStringify(value: unknown): string {
   const remember = deepFrozen.has(value);
   if (remember) { const known = canonicalText.get(value); if (known !== undefined) return known; }
   let text: string;
-  if (Array.isArray(value)) text = '[' + value.map(canonicalStringify).join(',') + ']';
-  else {
+  if (Array.isArray(value)) {
+    text = '[';
+    for (let index = 0; index < value.length; index++) {
+      if (index > 0) text += ',';
+      if (index in value) text += canonicalStringify(value[index]);
+    }
+    text += ']';
+  } else {
     const obj = value as Record<string, unknown>;
-    text = '{' + Object.keys(obj).sort().map(key => JSON.stringify(key) + ':' + canonicalStringify(obj[key])).join(',') + '}';
+    text = '{';
+    let separator = '';
+    for (const key of Object.keys(obj).sort()) {
+      text += separator + keyToken(key) + canonicalStringify(obj[key]);
+      separator = ',';
+    }
+    text += '}';
   }
   if (remember && text.length <= MEMO_TEXT_LIMIT) canonicalText.set(value, text);
   return text;
