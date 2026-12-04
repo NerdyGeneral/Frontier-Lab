@@ -1,7 +1,8 @@
 import { RESOURCE_SCALE } from '../contracts/types';
 import type { ComputePool, DomainModule, DomainResult, GameContent, GameState, ResourceFrame, RoleAllocation, StaffDemand, StaffRole, WorkRequest } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
-import { facilityWorkClass, getComputePools, getPoolMultiplierBps, getPoolWorkCapacityCU, poolSupportsWorkload, usesCrossRackTraining } from '../modules/compute-pools';
+import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
+import { chipFitBps, facilityWorkClass, getComputePools, getPoolWorkCapacityCU, poolSupportsWorkload, usesCrossRackTraining, workloadPoolMultiplierBps } from '../modules/compute-pools';
 import { getWeeklyStaffSupply } from '../modules/workforce';
 import { assertAdapterSharingRequest, sharedAdapterKeys, sharedAdapterReuse } from '../modules/adapter-bank';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
@@ -77,6 +78,13 @@ export function collectResourceResult(
     if (request.modelArchitecture !== undefined && !['dense', 'sparse'].includes(request.modelArchitecture)) fail(`Request ${request.id} model architecture is invalid.`);
     if (request.modelFamily !== undefined && !['edge', 'compact', 'medium', 'large', 'frontier'].includes(request.modelFamily)) fail(`Request ${request.id} model family is invalid.`);
     if (request.workloadKind !== undefined && !['inference', 'training', 'general'].includes(request.workloadKind)) fail(`Request ${request.id} workload kind is invalid.`);
+    for (const fit of [request.modelFit, request.secondaryModelFit]) {
+      if (fit === undefined) continue;
+      object(fit, `Request ${request.id} model fit`);
+      const { precision, context, experts } = fit;
+      if (Object.keys(fit).sort().join() !== 'context,experts,precision' || !['full', 'int8', 'int4'].includes(precision)
+        || !['standard', 'extended', 'ultra'].includes(context) || ![0, 4, 8, 16].includes(experts)) fail(`Request ${request.id} model fit is invalid.`);
+    }
     assertAdapterSharingRequest(state, request, content);
     const requestDemand = staffByRole(request.staffDemand, `Request ${request.id} demand`);
     if (request.headroomBps !== undefined) {
@@ -160,6 +168,9 @@ export function collectResourceResult(
     const pool = pools.find(item => item.id === grant.poolId);
     if (!pool && (grant.physicalCUw || grant.memoryMU)) fail(`Compute grant ${request.id} refers to an unavailable compatible pool.`);
     if (pool && (grant.physicalCUw || grant.memoryMU) && !poolSupportsWorkload(pool, request)) fail(`Compute grant ${request.id} violates model/workload compatibility or lacks active fast fabric.`);
+    const fitBps = pool?.chipPrecision !== undefined && (grant.physicalCUw > 0 || grant.memoryMU > 0) ? chipFitBps(pool, request) : undefined;
+    if (grant.fitBps !== fitBps || (fitBps !== undefined && (fitBps < CHIP_FIT_RULES.minimumFitBps || fitBps > 10_000)))
+      fail(`Compute grant ${request.id} does not match its exact chip fit.`);
     // Reused weights are independently reconstructed from earlier, complete
     // placements in this company's exact pool. Logical workspaces stay full.
     const residentKey = JSON.stringify([request.companyId, grant.poolId]);
@@ -175,7 +186,7 @@ export function collectResourceResult(
     if (chargedMemory < 0) fail(`Compute grant ${request.id} has negative resident memory.`);
     if (pool?.ownership === 'owned' && grant.physicalCUw) {
       const crossRack = usesCrossRackTraining(pool, request.category, grant.physicalCUw, grant.memoryMU);
-      const multiplier = getPoolMultiplierBps(pool, request.category, crossRack, content, request.workloadKind);
+      const multiplier = workloadPoolMultiplierBps(pool, request, crossRack, content);
       const maximum = mulDiv(grant.physicalCUw, multiplier, 10_000);
       const expected = Math.min(request.normalizedWorkCUw, supervisedWork, maximum);
       if (grant.hardwareEffectiveCUw !== expected) fail(`Compute grant ${request.id} does not match its hardware and fabric conversion.`);

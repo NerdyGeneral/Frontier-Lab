@@ -9,7 +9,7 @@ import { commercialReleaseRejection } from './commercial-models';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
 import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate } from './compute-pools';
 import { checkedAdd, mulDiv } from '../core/math';
-import { modelExecutionHints, modelWorkBps, inheritedModelRights } from './model-runtime';
+import { modelExecutionHints, modelWorkBps, inheritedModelRights, pairedModelExecutionHints } from './model-runtime';
 import { PREFIX_CACHE, ROUTING } from '../content/wave4-research';
 import { PRODUCT_EFFICIENCY_COMMANDS, activeEfficiency, advanceProductEfficiency, applyProductEfficiency, cacheWarm, commitProductEfficiency, productEfficiencyMemory, productEfficiencyRequests, productRoutingStateMemory, quoteProductEfficiency, resolveProductEfficiency, routedModel, validateProductEfficiency, warmProductCache } from './product-efficiency';
 import { COMMERCE_COMMANDS, applyBusinessCommand, businessCommit, businessExecute, businessRequests, businessResolve, businessSettle, businessTermBoundary, commercialCapacityRequests, queuedBusinessCapacityRequests, getProductRetrieval, isCommerceCommand, quoteBusinessCommand, retrievalDocumentBonus, validateBusinessCommand } from './business';
@@ -134,7 +134,9 @@ export function standardServingRequests(state: Readonly<GameState>, content: Gam
     const demand = productDemand(state, product, content, week);
     const canary = getCanaryTrafficPlan(state, product, demand, content, week); if (canary) return canary.requests;
     const sharedAdapterMemory = adapterSharingSpec(state, product.id, content);
-    return [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id, category: 'serving', normalizedWorkCUw: checkedAdd(demand.paidWork, demand.trialWork), memoryMU: demand.memory, ...modelExecutionHints(demand.primaryModel), priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps,
+    const secondaryId = activeEfficiency(state, product.id, 'routing')?.secondaryModelId;
+    const hints = pairedModelExecutionHints(demand.primaryModel, secondaryId ? state.slices.models.versions[secondaryId] : undefined);
+    return [{ id: 'serve:' + product.id, companyId: product.companyId, taskId: product.id, category: 'serving', normalizedWorkCUw: checkedAdd(demand.paidWork, demand.trialWork), memoryMU: demand.memory, ...hints, priority: 0, poolId: 'auto', headroomBps: content.firstSale.servingHeadroomBps,
       ...(sharedAdapterMemory ? { sharedAdapterMemory } : {}) } as WorkRequest];
   });
 }

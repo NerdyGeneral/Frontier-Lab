@@ -6,7 +6,7 @@ import type { FeedbackStudy } from '../contracts/wave10-feedback';
 import type { FeedbackReview, FeedbackReviewMode, FeedbackReviewWorkReceipt } from '../contracts/wave10-feedback-review';
 import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
-import { getComputePools, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
+import { applyChipFitToMultiplier, getComputePools, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
 import { feedbackStudyFingerprint, feedbackStudySourceIds, getReviewableFeedbackStudy } from './feedback';
 import { inheritedModelRights } from './model-runtime';
 import { operationsSuspended } from '../core/cash-crisis';
@@ -129,7 +129,7 @@ export function advanceFeedbackReviews(state: Readonly<GameState>, context: Modu
       const pool = getComputePools(state, review.companyId, context.content, context.resources.staffGrants).find(item => item.id === grant.poolId);
       if (!pool || !poolSupportsWorkload(pool, { category: 'development', workloadKind: 'general' }) || grant.hardwareEffectiveCUw > remaining
         || grant.memoryMU !== review.memoryMU || grant.sharedMemoryMU) throw new Error('Feedback review grant exceeds remaining work or omits its separate 1 MU workspace.');
-      const multiplierBps = getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, review.memoryMU), context.content, 'general');
+      const multiplierBps = applyChipFitToMultiplier(getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, review.memoryMU), context.content, 'general'), grant.fitBps);
       if (grant.physicalCUw <= 0 || grant.hardwareEffectiveCUw !== Math.min(remaining, mulDiv(grant.physicalCUw, multiplierBps, 10000))) {
         throw new Error('Feedback review requires a matching actual physical GPU grant.');
       }

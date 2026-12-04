@@ -13,9 +13,9 @@ import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { createCompanyModule } from './company';
 import { createComputeModule } from './compute';
-import { getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload } from './compute-pools';
+import { applyChipFitToMultiplier, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload } from './compute-pools';
 import { infrastructureRequests } from './infrastructure';
-import { inheritedModelRights, modelExecutionHints } from './model-runtime';
+import { inheritedModelRights, modelArchitectureHints, pairedModelExecutionHints } from './model-runtime';
 import { requestMeter } from './product-models';
 import { aiSystemSessionMemory } from './ai-systems';
 import { commercialReleaseRejection } from './commercial-models';
@@ -56,7 +56,7 @@ export function assuranceMeter(state: Readonly<GameState>, binding: RuntimeGuard
     guardrailWorkPerRequestCUw: checker.workPerRequestCUw,
     reservedMemoryMU: checkedAdd(checkedAdd(primary.residentMU + nativeStoreMemory(primary), (secondary?.residentMU ?? 0) + nativeStoreMemory(secondary ?? undefined)), checkedAdd(primaryMeter.sessionMemory,
       checkedAdd(checker.memoryMU, secondary && secondary.id !== primary.id ? aiSystemSessionMemory(secondary) : 0))),
-    servingHeadroomBps: RULES.servingHeadroomBps, executionHints: { ...modelExecutionHints(primary),
+    servingHeadroomBps: RULES.servingHeadroomBps, executionHints: { ...modelArchitectureHints(primary),
       ...(secondary && ['edge', 'compact', 'medium', 'large', 'frontier'].indexOf(secondary.family) > ['edge', 'compact', 'medium', 'large', 'frontier'].indexOf(primary.family) ? { modelFamily: secondary.family } : {}),
       ...(secondary?.architecture === 'sparse' ? { requiresFastFabric: true } : {}) } };
 }
@@ -148,16 +148,20 @@ function newContract(state: Readonly<GameState>, command: GameCommand): Assuranc
     lastBottleneck: 'The paid integration needs Business points. The eight-week term begins after onboarding finishes.' };
 }
 
-export function assuranceServingRequest(contract: AssuranceContract): WorkRequest {
-  const meter = currentAssuranceQualification(contract).meter;
+export function assuranceServingRequest(contract: AssuranceContract, state?: Readonly<GameState>): WorkRequest {
+  const { meter, binding } = currentAssuranceQualification(contract);
+  const primary = state?.slices.models.versions[binding.primary.modelId];
+  const secondary = binding.secondary && state?.slices.models.versions[binding.secondary.modelId];
+  const hints = primary ? pairedModelExecutionHints(primary, secondary) : {};
   return { id: assuranceWorkId(contract.id, 'serve'), companyId: contract.companyId, taskId: contract.id, category: 'serving',
     normalizedWorkCUw: contract.weeklyRequests * meter.workPerRequestCUw, memoryMU: meter.reservedMemoryMU,
-    headroomBps: meter.servingHeadroomBps, priority: 0, poolId: 'auto', ...meter.executionHints };
+    headroomBps: meter.servingHeadroomBps, priority: 0, poolId: 'auto', ...hints, ...meter.executionHints };
 }
 
 /** Even suspended and onboarding commitments reserve their currently accepted fixed promise in forecasts. */
 export function assuranceCapacityRequests(state: Readonly<GameState>, companyId?: string): WorkRequest[] {
-  return records(state.slices.products).filter(item => assuranceLive(item) && (item.termEndsWeek === null || item.termEndsWeek > state.week) && (!companyId || item.companyId === companyId)).map(assuranceServingRequest);
+  return records(state.slices.products).filter(item => assuranceLive(item) && (item.termEndsWeek === null || item.termEndsWeek > state.week) && (!companyId || item.companyId === companyId))
+    .map(contract => assuranceServingRequest(contract, state));
 }
 
 export function assuranceQueuedCapacityRequests(state: Readonly<GameState>, companyId?: string, excludeCommandId?: string): WorkRequest[] {
@@ -165,14 +169,14 @@ export function assuranceQueuedCapacityRequests(state: Readonly<GameState>, comp
     && (!companyId || command.companyId === companyId)).flatMap(command => {
     if (command.payload.kind === 'sign_assurance_contract') {
       if (!ASSURANCE_BY_ID[command.payload.buyerId] || !activeRuntimeGuardrail(state, command.payload.productId)?.audit) return [];
-      return [assuranceServingRequest(newContract(state, command))];
+      return [assuranceServingRequest(newContract(state, command), state)];
     }
     if (command.payload.kind !== 'requalify_assurance_contract') return [];
     const contract = state.slices.products.assuranceContracts?.[command.payload.contractId];
     if (!contract || !assuranceLive(contract) || contract.companyId !== command.companyId || contract.termEndsWeek !== null && contract.termEndsWeek <= state.week
       || !activeRuntimeGuardrail(state, contract.productId)?.audit) return [];
     const candidate = structuredClone(contract); candidate.qualifications.push(qualificationFor(state, contract.productId, contract.qualifications.length + 1, command.id, contract.characterRequirements));
-    return [assuranceServingRequest(candidate)];
+    return [assuranceServingRequest(candidate, state)];
   });
 }
 
@@ -197,7 +201,7 @@ function productQualificationRejection(state: Readonly<GameState>, productId: st
 function capacityRejection(state: Readonly<GameState>, command: GameCommand, content: GameContent, admission: BusinessAdmissionContext | undefined, contract: AssuranceContract, replaceId?: string): Rejection | undefined {
   const existing = [...(admission?.standardRequests ?? []).filter(item => item.companyId === command.companyId),
     ...assuranceCapacityRequests(state, command.companyId), ...assuranceQueuedCapacityRequests(state, command.companyId, command.id)];
-  const requests = [...existing.filter(item => item.id !== assuranceWorkId(replaceId ?? '', 'serve')), assuranceServingRequest(contract)];
+  const requests = [...existing.filter(item => item.id !== assuranceWorkId(replaceId ?? '', 'serve')), assuranceServingRequest(contract, state)];
   const unique = [...new Map(requests.map(item => [item.id, item])).values()];
   const context: ModuleContext = { week: state.week + 1, phase: 'reserve', content, facts: [], random: { draw: () => 0 },
     resources: { requests: [...unique, ...infrastructureRequests(state, content).filter(item => item.companyId === command.companyId)], computeGrants: [], staffGrants: [] } };
@@ -298,7 +302,7 @@ export function assuranceRequests(state: Readonly<GameState>, week = state.week)
     if (contract.status !== 'active' || contract.termEndsWeek === null || contract.termEndsWeek <= week) continue;
     requests.push({ id: assuranceWorkId(contract.id, 'support'), companyId: contract.companyId, taskId: contract.id, category: 'development',
       normalizedWorkCUw: 0, memoryMU: 0, priority: 0, poolId: 'auto', staffDemand: [{ role: 'commercial', staffWeeks: contract.supportStaffPerWeek }] });
-    if (state.slices.products.offers[contract.productId]?.status === 'active' && assuranceQualificationMatches(state, contract)) requests.push(assuranceServingRequest(contract));
+    if (state.slices.products.offers[contract.productId]?.status === 'active' && assuranceQualificationMatches(state, contract)) requests.push(assuranceServingRequest(contract, state));
   }
   return requests;
 }
@@ -328,8 +332,8 @@ export function advanceAssurance(state: Readonly<GameState>, products: ProductsS
     let computeReceipt: AssuranceUsage['computeReceipt'] = null;
     if (executedWorkCUw > 0) {
       const pool = getComputePools(state, contract.companyId, ctx.content, ctx.resources.staffGrants).find(item => item.id === grant!.poolId);
-      if (!qualified || !productActive || !pool || !poolSupportsWorkload(pool, meter.executionHints) || grant!.memoryMU !== meter.reservedMemoryMU || grant!.sharedMemoryMU || executedWorkCUw > requestedWorkCUw) throw new Error('Assured API work lost its accepted qualification or separate compatible resident workspace.');
-      const multiplierBps = getPoolMultiplierBps(pool, 'serving', false, ctx.content, 'inference');
+      if (!qualified || !productActive || !pool || !poolSupportsWorkload(pool, assuranceServingRequest(contract, state)) || grant!.memoryMU !== meter.reservedMemoryMU || grant!.sharedMemoryMU || executedWorkCUw > requestedWorkCUw) throw new Error('Assured API work lost its accepted qualification or separate compatible resident workspace.');
+      const multiplierBps = applyChipFitToMultiplier(getPoolMultiplierBps(pool, 'serving', false, ctx.content, 'inference'), grant!.fitBps);
       if (grant!.physicalCUw <= 0 || executedWorkCUw !== Math.min(requestedWorkCUw, mulDiv(grant!.physicalCUw, multiplierBps, 10000))) throw new Error('Assured API service has no corresponding physical GPU grant.');
       computeReceipt = { poolId: pool.id, hardwareId: pool.hardwareId, ownership: pool.ownership, multiplierBps,
         rateCentsPerCUw: pool.ownership === 'cloud' ? ctx.content.opening.rentCentsPerCUWeek : getPoolWorkCostRate(pool, { category: 'serving' }), memoryMU: grant!.memoryMU, ...facilityTariffBinding(pool, { category: 'serving' }) };

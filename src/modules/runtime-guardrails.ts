@@ -10,8 +10,8 @@ import type { RuntimeGuardrailAudit, RuntimeGuardrailAuditCase, RuntimeGuardrail
 import { canonicalEqual, canonicalStateHash, hashText, rememberFor } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
 import { RIVAL_STARTS } from '../core/wave2-state';
-import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
-import { inheritedModelRights, modelExecutionHints } from './model-runtime';
+import { applyChipFitToMultiplier, getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
+import { inheritedModelRights, modelExecutionHints, pairedModelExecutionHints } from './model-runtime';
 import { adversarialPolicyUnsafeBps, paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
 import { commercialReleaseRejection } from './commercial-models';
 import { activeEfficiency } from './product-efficiency';
@@ -311,9 +311,13 @@ export function runtimeGuardrailRequests(state: Readonly<GameState>): WorkReques
   const requests: WorkRequest[] = [];
   for (const item of records(state.slices.products)) {
     if (item.status !== 'building' || operationsSuspended(state, item.companyId)) continue;
-    if (item.completedWork < item.requiredWork) requests.push({ id: runtimeGuardrailWorkId(item.id, 'compute'), companyId: item.companyId,
-      taskId: item.id, category: 'development', normalizedWorkCUw: Math.min(item.weeklyWorkCap, item.requiredWork - item.completedWork),
-      memoryMU: item.memoryMU, priority: RULES.requestPriority, poolId: 'auto', ...modelExecutionHints(state.slices.models.versions[item.binding.primary.modelId]) });
+    if (item.completedWork < item.requiredWork) {
+      const primary = state.slices.models.versions[item.binding.primary.modelId];
+      const secondary = item.binding.secondary ? state.slices.models.versions[item.binding.secondary.modelId] : undefined;
+      requests.push({ id: runtimeGuardrailWorkId(item.id, 'compute'), companyId: item.companyId,
+        taskId: item.id, category: 'development', normalizedWorkCUw: Math.min(item.weeklyWorkCap, item.requiredWork - item.completedWork),
+        memoryMU: item.memoryMU, priority: RULES.requestPriority, poolId: 'auto', ...pairedModelExecutionHints(primary, secondary) });
+    }
     if (item.completedStaff < item.requiredStaff) requests.push({ id: runtimeGuardrailWorkId(item.id, 'ml'), companyId: item.companyId,
       taskId: item.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: RULES.requestPriority, poolId: 'auto',
       staffDemand: [{ role: 'ml', staffWeeks: Math.min(item.weeklyStaffCap, item.requiredStaff - item.completedStaff) }] });
@@ -337,7 +341,7 @@ export function advanceRuntimeGuardrails(state: Readonly<GameState>, products: P
       if (!pool || !poolSupportsWorkload(pool, modelExecutionHints(primary)) || item.binding.secondary
         && !poolSupportsWorkload(pool, modelExecutionHints(state.slices.models.versions[item.binding.secondary.modelId]))
         || grant.hardwareEffectiveCUw > requested || grant.memoryMU !== item.memoryMU || grant.sharedMemoryMU) throw new Error('Runtime guardrail rollout lost its exact model workspace, compatible hardware, or bounded request.');
-      const multiplierBps = getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, item.memoryMU), context.content, 'inference');
+      const multiplierBps = applyChipFitToMultiplier(getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, item.memoryMU), context.content, 'inference'), grant.fitBps);
       if (grant.physicalCUw <= 0 || grant.hardwareEffectiveCUw !== Math.min(requested, mulDiv(grant.physicalCUw, multiplierBps, 10000))) throw new Error('Runtime guardrail rollout has no matching physical GPU grant.');
       const facilityBinding = facilityTariffBinding(pool, { category: 'development', workloadKind: 'inference' });
       const rateCentsPerCUw = pool.ownership === 'cloud' ? context.content.opening.rentCentsPerCUWeek : getPoolWorkCostRate(pool, { category: 'development', workloadKind: 'inference' });

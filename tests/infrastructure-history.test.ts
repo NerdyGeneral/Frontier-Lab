@@ -75,9 +75,12 @@ test('the tightest of staff, power and cooling coverage is the bottleneck a pool
   assert.equal(bindingLimitMessage(9 * U / 10, 8 * U / 10, 7 * U / 10, 4 * U), cooling);
   assert.equal(bindingLimitMessage(full, 6 * U / 10, 3 * U / 10, 4 * U), cooling);
   assert.equal(bindingLimitMessage(U / 4, U / 2, 3 * U / 10, 4 * U), staff);
-  // Ties name staff before power and power before cooling.
-  assert.equal(bindingLimitMessage(U / 2, U / 2, U / 2, 4 * U), staff);
+  // Ties name power before cooling and cooling before staff.
+  assert.equal(bindingLimitMessage(U / 2, U / 2, U / 2, 4 * U), power);
   assert.equal(bindingLimitMessage(full, U / 2, U / 2, 4 * U), power);
+  assert.equal(bindingLimitMessage(U / 2, full, U / 2, 4 * U), cooling);
+  assert.equal(bindingLimitMessage(U / 2, full, full, 4 * U, 4999), 'Rack condition limits this pool to 4 CU.');
+  assert.equal(bindingLimitMessage(U / 2, full, full, 4 * U, 5000), staff);
 });
 
 test('an old save keeps its racks, sites and stages when the rack, hardware and construction tables change', () => {

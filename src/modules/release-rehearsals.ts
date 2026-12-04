@@ -8,7 +8,7 @@ import type { CommandQuote, DomainResult, EvaluationReport, GameCommand, GameCon
 import type { ReleaseConfiguration, ReleaseRehearsal, ReleaseRehearsalArm, ReleaseRehearsalOutcomes, RehearsalWorkReceipt } from '../contracts/wave9-rehearsals';
 import { canonicalStateHash, hashText, canonicalEqual } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatUnits } from '../core/math';
-import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, usesCrossRackTraining } from './compute-pools';
+import { applyChipFitToMultiplier, getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, usesCrossRackTraining } from './compute-pools';
 import { isCapabilitySuite } from './evaluation-classification';
 import { facilityRetrofitResearchReady } from './facility-retrofits';
 import { BASE_BEHAVIOR } from './lab-planner';
@@ -245,7 +245,7 @@ export function advanceReleaseRehearsals(state: Readonly<GameState>, context: Mo
       if (!grant?.hardwareEffectiveCUw) continue;
       const remaining = arm.requiredWork - arm.completedWork, pool = pools.find(item => item.id === grant.poolId);
       if (!pool || grant.hardwareEffectiveCUw > remaining || grant.memoryMU !== arm.memoryMU || grant.sharedMemoryMU) throw new Error('Release rehearsal grant exceeds remaining work or omits its separate resident workspace.');
-      const multiplierBps = getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, arm.memoryMU), context.content, 'inference');
+      const multiplierBps = applyChipFitToMultiplier(getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, arm.memoryMU), context.content, 'inference'), grant.fitBps);
       const facilityBinding = facilityTariffBinding(pool, { category: 'development', workloadKind: 'inference' });
       const rateCentsPerCUw = pool.ownership === 'cloud' ? context.content.opening.rentCentsPerCUWeek : getPoolWorkCostRate(pool, { category: 'development', workloadKind: 'inference' });
       const key = rehearsalReceiptKey({ hardwareId: pool.hardwareId, ownership: pool.ownership, multiplierBps, rateCentsPerCUw, ...facilityBinding });

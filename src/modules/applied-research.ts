@@ -4,7 +4,7 @@ import type { AppliedResearchView, ModelApplicationRun, SystemRolloutKind } from
 import { CONTENT } from '../content/catalog';
 import { SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { checkedAdd, formatUnits, mulDiv } from '../core/math';
-import { getCompatibleComputePools, getPoolMultiplierBps } from './compute-pools';
+import { getCompatibleComputePools, workloadPoolMultiplierBps } from './compute-pools';
 import { hasCapabilityEvaluation, inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { operationsSuspended } from '../core/cash-crisis';
 import { stampModelIdentity } from '../core/model-identity';
@@ -160,12 +160,13 @@ export function trainingSupervision(state: Readonly<GameState>, run: TrainingRun
   const familiar = Object.values(state.slices.models.trainingRuns).some(previous => previous.companyId === run.companyId && previous.id !== run.id && previous.status === 'complete' && previous.plan?.family === run.plan?.family && previous.plan?.architecture === run.plan?.architecture && hasCapabilityEvaluation(state, previous.outputModelId));
   const staff = U / 2 + groups * U / 4 + (familiar ? 0 : U / 2);
   // This ceiling only releases work actually supplied by GPUs. A partial human grant scales it down.
-  const base = state.slices.models.versions[run.baseModelId], hints = modelExecutionHints({ ...base, architecture: run.plan?.architecture ?? base.architecture, family: run.plan?.family ?? base.family }, 'training');
-  const available = getCompatibleComputePools(state, run.companyId, hints, content).filter(pool => pool.memoryMU >= run.requiredMemory);
+  const base = state.slices.models.versions[run.baseModelId], hints = modelExecutionHints({ architecture: run.plan?.architecture ?? base.architecture, family: run.plan?.family ?? base.family, modelDesign: run.plan?.modelDesign }, 'training');
+  const request = { ...hints, category: 'development' as const };
+  const available = getCompatibleComputePools(state, run.companyId, request, content).filter(pool => pool.memoryMU >= run.requiredMemory);
   const ceiling = available.reduce((maximum, pool) => {
     const physical = Math.min(allocation, pool.capacityCU);
-    const single = pool.ownership === 'cloud' || run.requiredMemory <= pool.singleRackMemoryMU ? mulDiv(pool.ownership === 'cloud' ? physical : Math.min(physical, pool.singleRackCU), getPoolMultiplierBps(pool, 'development', false, content, 'training'), 10000) : 0;
-    const cross = pool.ownership === 'owned' && pool.rackCount > 1 ? mulDiv(physical, getPoolMultiplierBps(pool, 'development', true, content, 'training'), 10000) : 0;
+    const single = pool.ownership === 'cloud' || run.requiredMemory <= pool.singleRackMemoryMU ? mulDiv(pool.ownership === 'cloud' ? physical : Math.min(physical, pool.singleRackCU), workloadPoolMultiplierBps(pool, request, false, content), 10000) : 0;
+    const cross = pool.ownership === 'owned' && pool.rackCount > 1 ? mulDiv(physical, workloadPoolMultiplierBps(pool, request, true, content), 10000) : 0;
     return Math.max(maximum, single, cross);
   }, 0);
   const maximum = Math.max(1, Math.min(work, ceiling));

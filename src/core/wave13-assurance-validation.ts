@@ -7,7 +7,8 @@ import type { CommandPayload, GameContent, GameState } from '../contracts/types'
 import type { AssuranceContract, AssuranceInvoice, AssuranceQualification, AssuranceRequirements, AssuranceUsage } from '../contracts/wave13-assurance';
 import { assuranceCharacterProofId, assuranceLive, assuranceModelIds, assuranceQualificationMatches, assuranceWorkId } from '../modules/assured-api';
 import { getMeasuredCharacterAudit } from '../modules/studio-character-test';
-import { poolSupportsWorkload } from '../modules/compute-pools';
+import { chipFitBps, poolSupportsWorkload, workloadPoolMultiplierBps } from '../modules/compute-pools';
+import { pairedModelExecutionHints } from '../modules/model-runtime';
 import { canonicalStateHash, canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -235,17 +236,24 @@ export function assertAssuranceUsage(state: GameState, contract: AssuranceContra
   if (cost) {
     const id = assuranceWorkId(contract.id, 'serve'), request = cost.resources.requests.find(item => item.id === id), grant = cost.resources.computeGrants.find(item => item.requestId === id);
     if (usage.qualified && usage.productActive) {
+      const binding = qualification!.binding;
+      const hints = pairedModelExecutionHints(state.slices.models.versions[binding.primary.modelId],
+        binding.secondary ? state.slices.models.versions[binding.secondary.modelId] : undefined);
       // The retained request carries the accepted meter's workload, workspace, headroom and hardware hints.
       check(request && request.companyId === contract.companyId && request.taskId === contract.id && request.category === 'serving'
         && request.normalizedWorkCUw === usage.requestedWorkCUw && request.memoryMU === meter.reservedMemoryMU && request.headroomBps === meter.servingHeadroomBps
         && request.modelArchitecture === meter.executionHints.modelArchitecture && request.modelFamily === meter.executionHints.modelFamily
         && request.workloadKind === meter.executionHints.workloadKind && request.requiresFastFabric === meter.executionHints.requiresFastFabric
+        && (request.modelFit === undefined || canonicalEqual(request.modelFit, hints.modelFit))
+        && (request.secondaryModelFit === undefined || canonicalEqual(request.secondaryModelFit, hints.secondaryModelFit))
         && grant?.hardwareEffectiveCUw === usage.executedWorkCUw && grant.physicalCUw === usage.physicalWorkCUw && !grant.sharedMemoryMU,
         'Assurance service differs from the retained actual resource request and physical GPU grant.');
       if (usage.executedWorkCUw) {
         const receipt = usage.computeReceipt!, pool = cost.pools.find(item => item.id === receipt.poolId);
         check(pool && grant!.poolId === receipt.poolId && grant!.memoryMU === meter.reservedMemoryMU && pool.hardwareId === receipt.hardwareId
-          && pool.ownership === receipt.ownership && pool.servingBps === receipt.multiplierBps && poolSupportsWorkload(pool, meter.executionHints),
+          && pool.ownership === receipt.ownership && poolSupportsWorkload(pool, { category: 'serving', ...meter.executionHints, ...hints })
+          && workloadPoolMultiplierBps(pool, { category: 'serving', ...meter.executionHints, ...hints }, false, content) === receipt.multiplierBps
+          && grant!.fitBps === (pool.chipPrecision === undefined ? undefined : chipFitBps(pool, hints)),
         'Assurance receipt used another pool, incompatible chip or shared workspace.');
       }
     } else check(!request && !grant, 'Suspended assurance GPU service appeared in a paid resource frame.');

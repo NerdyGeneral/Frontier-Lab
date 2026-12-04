@@ -1,4 +1,5 @@
 import type { GameContent, GameState, ModelVersion, WorkRequest } from '../contracts/types';
+import type { ModelFit } from '../contracts/wave4-hardware';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { SPARSE_DESIGN } from '../content/wave4-research';
 import { mulDiv } from '../core/math';
@@ -9,8 +10,31 @@ import { studioModelExperimentParentIds } from './studio-model-lineage';
 export function modelWorkBps(model: ModelVersion): number {
   return mulDiv(model.modelDesign?.servingWorkBps ?? (model.architecture === 'sparse' ? SPARSE_DESIGN.servingWorkBps : 10000), model.runtimeVariant?.servingWorkBps ?? 10000, 10000);
 }
-export function modelExecutionHints(model: ModelVersion, workloadKind: 'inference' | 'training' | 'general' = 'inference'): Pick<WorkRequest, 'modelArchitecture' | 'modelFamily' | 'workloadKind' | 'requiresFastFabric'> {
-  return { modelArchitecture: model.architecture, modelFamily: model.family, workloadKind, ...(model.architecture === 'sparse' ? { requiresFastFabric: true } : {}) };
+export function modelArchitectureHints(model: Pick<ModelVersion, 'architecture' | 'family'>,
+  workloadKind: 'inference' | 'training' | 'general' = 'inference'): Pick<WorkRequest, 'modelArchitecture' | 'modelFamily' | 'workloadKind' | 'requiresFastFabric'> {
+  return { modelArchitecture: model.architecture, modelFamily: model.family, workloadKind,
+    ...(model.architecture === 'sparse' ? { requiresFastFabric: true } : {}) };
+}
+
+export function modelExecutionHints(model: Pick<ModelVersion, 'architecture' | 'family' | 'modelDesign'>,
+  workloadKind: 'inference' | 'training' | 'general' = 'inference'): ReturnType<typeof modelArchitectureHints> & Pick<WorkRequest, 'modelFit'> {
+  const customization = model.modelDesign?.customization?.choices, system = model.modelDesign?.system?.spec;
+  const precision = customization?.precision ?? 'full';
+  const context = customization?.contextWindow ?? 'standard';
+  const experts = system?.kind === 'experts' ? system.experts : 0;
+  return { ...modelArchitectureHints(model, workloadKind),
+    ...(precision !== 'full' || context !== 'standard' || experts !== 0 ? { modelFit: { precision, context, experts } } : {}) };
+}
+
+export function pairedModelExecutionHints(primary: ModelVersion, secondary?: ModelVersion | null): ReturnType<typeof modelExecutionHints> & Pick<WorkRequest, 'secondaryModelFit'> {
+  const hints = modelExecutionHints(primary);
+  if (!secondary) return hints;
+  const other = modelExecutionHints(secondary).modelFit;
+  if (!hints.modelFit && !other) return hints;
+  const empty: ModelFit = { precision: 'full', context: 'standard', experts: 0 };
+  const first = hints.modelFit ?? empty, second = other ?? empty;
+  return first.precision === second.precision && first.context === second.context && first.experts === second.experts
+    ? hints : { ...hints, secondaryModelFit: second };
 }
 export function hasCapabilityEvaluation(state: Readonly<GameState>, modelId: string): boolean {
   const model = state.slices.models.versions[modelId];

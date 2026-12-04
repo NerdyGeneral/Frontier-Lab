@@ -6,7 +6,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CanaryCohortReceipt, CanaryOutcomes, CanaryRelease, CanaryRequestMeter, CanarySegmentReceipt, CanaryUsageReceipt } from '../contracts/wave27-canary';
 import { hashText } from '../core/canonical';
 import { checkedAdd, mulDiv } from '../core/math';
-import { getComputePools, getPoolWorkCostRate, getPoolMultiplierBps } from './compute-pools';
+import { applyChipFitToMultiplier, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps } from './compute-pools';
 import { modelExecutionHints } from './model-runtime';
 import { behaviorMeter, executionErrorBps, sensitiveCharacterTraffic } from './product-models';
 import { meteredBill } from './products';
@@ -110,7 +110,7 @@ function cohort(state: Readonly<GameState>, plan: CanaryTrafficPlan, arm: 'incum
     requestedRequests, executedRequests, requestedWorkCUw, effectiveWorkCUw: effective, physicalWorkCUw: physical,
     requiredMemoryMU: arm === 'candidate' ? plan.candidateMemoryMU : plan.sourceMemoryMU, grantedMemoryMU: grant?.memoryMU ?? 0,
     poolId: grant?.poolId ?? null, hardwareId: pool?.hardwareId ?? null, ownership: pool?.ownership ?? null,
-    multiplierBps: pool ? getPoolMultiplierBps(pool, 'serving', false, ctx.content, 'inference') : 0, rateCentsPerCUw, ...(pool ? facilityTariffBinding(pool, { category: 'serving' }) : {}),
+    multiplierBps: pool ? applyChipFitToMultiplier(getPoolMultiplierBps(pool, 'serving', false, ctx.content, 'inference'), grant?.fitBps) : 0, rateCentsPerCUw, ...(pool ? facilityTariffBinding(pool, { category: 'serving' }) : {}),
     attributedComputeCents: mulDiv(physical, rateCentsPerCUw, U), ownedVariableCostCents: pool?.ownership === 'owned' ? mulDiv(physical, rateCentsPerCUw, U) : 0,
     inputTokens: mulDiv(effective, meter.inputTokens, meter.work), outputTokens: mulDiv(effective, meter.outputTokens, meter.work), internalTokens: mulDiv(effective, meter.internalTokens, meter.work),
     fulfillmentBps: requestedWorkCUw ? mulDiv(effective, 10000, requestedWorkCUw) : 10000,

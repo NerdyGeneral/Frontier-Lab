@@ -7,8 +7,8 @@ import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, I
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
-import { getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
-import { inheritedModelRights, modelExecutionHints, modelWorkBps } from './model-runtime';
+import { applyChipFitToMultiplier, getCompatibleComputePools, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, poolSupportsWorkload, usesCrossRackTraining } from './compute-pools';
+import { inheritedModelRights, modelArchitectureHints, modelExecutionHints, modelWorkBps } from './model-runtime';
 import { paidPolicyCapabilityBaseline, policyHoldoutReport } from './policy-holdouts';
 import { commercialReleaseRejection } from './commercial-models';
 import { nativeStoreMemory } from './studio-native-serving';
@@ -55,13 +55,15 @@ export function batchMeter(state: Readonly<GameState>, modelId: string, orderId:
   const family = FAMILY_SERVING_MULTIPLIER[model.family];
   return { inputTokensPerRequest: order.inputTokensPerRequest, outputTokensPerRequest: order.outputTokensPerRequest,
     workPerRequestCUw: mulDiv((order.inputTokensPerRequest * 200 + order.outputTokensPerRequest * 1000) * family, modelWorkBps(model), 10000),
-    memoryMU: checkedAdd(model.residentMU + nativeStoreMemory(model), RULES.jobWorkspaceMU), executionHints: modelExecutionHints(model) };
+    memoryMU: checkedAdd(model.residentMU + nativeStoreMemory(model), RULES.jobWorkspaceMU), executionHints: modelArchitectureHints(model) };
 }
 
-export function batchPlacementRejection(state: Readonly<GameState>, companyId: string, meter: BatchMeter, poolId: string, content: GameContent = CONTENT): Rejection | undefined {
+export function batchPlacementRejection(state: Readonly<GameState>, companyId: string, meter: BatchMeter, poolId: string, content: GameContent = CONTENT,
+  modelFit?: WorkRequest['modelFit']): Rejection | undefined {
   if (poolId === 'auto') return;
   const pool = getComputePools(state, companyId, content).find(item => item.id === poolId);
   if (!pool || !poolSupportsWorkload(pool, meter.executionHints)) return reject('NOT_READY', 'Choose one of your connected pools supporting this model architecture and inference workload.');
+  if (!poolSupportsWorkload(pool, { ...meter.executionHints, modelFit })) return reject('NOT_READY', 'Choose a connected pool that fits this exact model’s precision, context and expert routing.');
   if (pool.memoryMU < meter.memoryMU || pool.capacityCU <= 0) return reject('MISSING_MEMORY', 'The selected pool needs usable capacity and enough memory for this model and its separate batch workspace.');
 }
 
@@ -104,7 +106,7 @@ export function validateBatchCommand(state: Readonly<GameState>, command: GameCo
     if (!job || job.companyId !== command.companyId || !batchJobLive(job) || state.week > job.deadlineWeek) return reject('NOT_READY', 'Choose your unfinished batch order before its original deadline.');
     if (state.queuedCommands.some(item => item.id !== command.id && (item.payload.kind === 'set_batch_job_placement' || item.payload.kind === 'cancel_batch_job') && item.payload.jobId === job.id)) return reject('ALREADY_ACTIVE', 'This batch already has a queued placement or cancellation.');
     if (batchPlacementAtWeek(job) === p.poolId) return reject('ALREADY_ACTIVE', 'This batch already uses that placement choice.');
-    return batchPlacementRejection(state, command.companyId, job.meter, p.poolId, content);
+    return batchPlacementRejection(state, command.companyId, job.meter, p.poolId, content, modelExecutionHints(state.slices.models.versions[job.model.modelId]).modelFit);
   }
   if (p.kind === 'set_batch_job_paused' || p.kind === 'cancel_batch_job') {
     const job = state.slices.products.batchJobs?.[p.jobId];
@@ -136,9 +138,10 @@ export function validateBatchCommand(state: Readonly<GameState>, command: GameCo
   const releaseRejection = commercialReleaseRejection(state, p.modelId); if (releaseRejection) return releaseRejection;
   if (!batchModelEligible(state, p.modelId, p.orderId, command.companyId, content)) return reject('NOT_READY', `${order.name} needs an owned model with its exact paid capability report, hosted-use rights, normal commercial policy admission, ${order.domain} score at least ${order.minimumScoreBps / 100} and reliability at least ${order.minimumReliabilityBps / 100}.`);
   const meter = batchMeter(state, p.modelId, p.orderId);
-  const placement = batchPlacementRejection(state, command.companyId, meter, p.poolId ?? 'auto', content);
+  const modelFit = modelExecutionHints(state.slices.models.versions[p.modelId]).modelFit;
+  const placement = batchPlacementRejection(state, command.companyId, meter, p.poolId ?? 'auto', content, modelFit);
   if (placement) return placement;
-  if (!getCompatibleComputePools(state, command.companyId, meter.executionHints, content).some(pool => pool.memoryMU >= meter.memoryMU)) return reject('MISSING_MEMORY', 'Provide a connected inference-compatible pool with the frozen model and this batch’s separate workspace. Sparse models also need fast fabric.');
+  if (!getCompatibleComputePools(state, command.companyId, { ...meter.executionHints, modelFit }, content).some(pool => pool.memoryMU >= meter.memoryMU)) return reject('MISSING_MEMORY', 'Provide a connected inference-compatible pool with the frozen model and this batch’s separate workspace. Sparse models also need fast fabric.');
   // Best-effort backlog is deliberately absent from recurring serving commitments and their admission forecasts.
 }
 
@@ -207,11 +210,12 @@ export function commitBatch(_state: Readonly<GameState>, products: ProductsSlice
   return messages;
 }
 
-export function batchServingRequest(job: BatchJob, week = Infinity): WorkRequest {
+export function batchServingRequest(job: BatchJob, week = Infinity, modelFit?: WorkRequest['modelFit']): WorkRequest {
   const requested = Math.min(job.weeklyWorkCapCUw, job.requiredWork - job.completedWork);
   return { id: batchWorkId(job.id, 'serve'), companyId: job.companyId, taskId: job.id, category: 'serving',
     normalizedWorkCUw: requested, memoryMU: job.meter.memoryMU, priority: RULES.servingPriorityBase + job.deadlineWeek,
     staffPriority: 60, poolId: batchPlacementAtWeek(job, week), headroomBps: 0, ...job.meter.executionHints,
+    ...(modelFit ? { modelFit } : {}),
     staffDemand: [{ role: 'commercial', staffWeeks: job.commercialStaffPerWeek }],
     supervision: { role: 'commercial', workPerStaffWeek: mulDiv(requested, U, job.commercialStaffPerWeek) } };
 }
@@ -227,7 +231,8 @@ export function batchRequests(state: Readonly<GameState>, week = state.week): Wo
       category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: RULES.schedulerPriority, poolId: 'auto',
       staffDemand: [{ role: 'ml', staffWeeks: Math.min(scheduler.weeklyStaffCap, scheduler.requiredStaff - scheduler.completedStaff) }] });
   }
-  for (const job of jobs(state.slices.products)) if (job.status === 'active' && job.acceptedWeek <= week && job.deadlineWeek >= week && job.completedWork < job.requiredWork) requests.push(batchServingRequest(job, week));
+  for (const job of jobs(state.slices.products)) if (job.status === 'active' && job.acceptedWeek <= week && job.deadlineWeek >= week && job.completedWork < job.requiredWork)
+    requests.push(batchServingRequest(job, week, modelExecutionHints(state.slices.models.versions[job.model.modelId]).modelFit));
   return requests;
 }
 
@@ -239,7 +244,7 @@ function addWorkReceipt(state: Readonly<GameState>, ctx: ModuleContext, target: 
   const pool = getComputePools(state, target.companyId, ctx.content, ctx.resources.staffGrants).find(item => item.id === grant.poolId);
   if (!pool || !poolSupportsWorkload(pool, request) || grant.memoryMU !== request.memoryMU || grant.sharedMemoryMU
     || grant.hardwareEffectiveCUw <= 0 || grant.hardwareEffectiveCUw > request.normalizedWorkCUw || grant.physicalCUw <= 0) throw new Error('Batch work lost its compatible pool, separate resident memory or bounded physical grant.');
-  const multiplierBps = getPoolMultiplierBps(pool, request.category, usesCrossRackTraining(pool, request.category, grant.physicalCUw, request.memoryMU), ctx.content, request.workloadKind);
+  const multiplierBps = applyChipFitToMultiplier(getPoolMultiplierBps(pool, request.category, usesCrossRackTraining(pool, request.category, grant.physicalCUw, request.memoryMU), ctx.content, request.workloadKind), grant.fitBps);
   const supplied = request.supervision ? ctx.resources.staffGrants.find(item => item.requestId === request.id)?.grants.find(item => item.role === request.supervision!.role)?.staffWeeks ?? 0 : 0;
   const limit = request.supervision ? Math.min(request.normalizedWorkCUw, mulDiv(supplied, request.supervision.workPerStaffWeek, U)) : request.normalizedWorkCUw;
   if (grant.hardwareEffectiveCUw !== Math.min(limit, mulDiv(grant.physicalCUw, multiplierBps, 10000))) throw new Error('Batch work does not reconcile with its physical hardware conversion and supplied supervision.');

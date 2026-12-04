@@ -10,6 +10,7 @@ import { BASE_BEHAVIOR, DOMAINS, expectedTrainingOutcome, getCorpusEvidence, lin
 import { createAdvancedTrainingReceipt } from './advanced-skills';
 import { getAISystemForecastModel, getModelDesignForecast, getModelDesignForBase, modelDesignRejection, modelDesignShapeRejection, studioResearchIds } from './model-design';
 import { getCompatibleComputePools } from './compute-pools';
+import { modelExecutionHints } from './model-runtime';
 import { canonicalEqual, canonicalStateHash } from '../core/canonical';
 import { mulDiv } from '../core/math';
 import { buildCustomizationBehaviorTraining, isDefaultModelCustomization } from './model-customization';
@@ -243,7 +244,8 @@ export function validateCustomTrainingOptions(state: Readonly<GameState>, compan
   const focusedCore = DOMAINS.some(d => spec!.dataMix[d] > 0 && planned.plan.corpus.relevantUnits[d] > 0);
   const focusedAdvanced = Object.entries(planned.plan.advanced!.corpus.relevantUnits).some(([d, value]) => spec!.dataMix[d as keyof NonNullable<typeof spec>['dataMix']] > 0 && value > 0);
   if (!focusedCore && !focusedAdvanced) return { code: 'NOT_READY', message: 'Your selected data has no examples for the skills receiving training weight. Add suitable data or change the mix.' };
-  if ((spec!.sparsityBps || system?.kind === 'experts') && !getCompatibleComputePools(state, companyId, { modelArchitecture: 'sparse', workloadKind: 'training', requiresFastFabric: true }, content)
+  if ((spec!.sparsityBps || system?.kind === 'experts') && !getCompatibleComputePools(state, companyId,
+    modelExecutionHints({ architecture: 'sparse', family: planned.plan.family, modelDesign: planned.plan.modelDesign }, 'training'), content)
     .some(pool => pool.capacityCU >= 16 * U && pool.memoryMU >= planned.requiredMemory)) return { code: 'MISSING_MEMORY', message: `This sparse design needs compatible fast fabric, at least 16 CU, and ${planned.requiredMemory / U} MU of workspace in one pool.` };
 }
 export function isCustomTrainingRecipe(recipeId: string): boolean { return (CUSTOM_MODEL_RECIPES as readonly string[]).includes(recipeId); }

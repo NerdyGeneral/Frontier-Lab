@@ -7,7 +7,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { SyntheticComputeMeter, SyntheticGenerationOptions, SyntheticGenerationPreview, SyntheticJob, SyntheticStaffMeter, SyntheticView } from '../contracts/wave26-synthetic';
 import { canonicalStateHash, freezeDeep } from '../core/canonical';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
-import { getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, usesCrossRackTraining } from './compute-pools';
+import { applyChipFitToMultiplier, getComputePools, getPoolWorkCostRate, getPoolMultiplierBps, usesCrossRackTraining } from './compute-pools';
 import { inheritedModelRights, modelExecutionHints } from './model-runtime';
 import { hasResearch } from './research';
 import { SYNTHETIC_DOMAINS, paidSyntheticTeacherReport, syntheticAudit, syntheticDataPacket, syntheticGenerationTerms, syntheticModelAncestry, syntheticPacketTerms,
@@ -135,7 +135,7 @@ function advanceCompute(state: Readonly<GameState>, context: ModuleContext, job:
   const remaining = meter.requiredWork - meter.completedWork;
   const pool = getComputePools(state, job.companyId, context.content, context.resources.staffGrants).find(item => item.id === grant.poolId);
   if (!pool || grant.hardwareEffectiveCUw > remaining || grant.memoryMU !== meter.memoryMU || grant.sharedMemoryMU || grant.physicalCUw <= 0) throw new Error('Synthetic GPU progress requires its actual full-workspace physical grant.');
-  const multiplierBps = getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, meter.memoryMU), context.content, phase === 'generation' ? 'inference' : 'general');
+  const multiplierBps = applyChipFitToMultiplier(getPoolMultiplierBps(pool, 'development', usesCrossRackTraining(pool, 'development', grant.physicalCUw, meter.memoryMU), context.content, phase === 'generation' ? 'inference' : 'general'), grant.fitBps);
   const supervisionStaff = phase === 'generation' ? context.resources.staffGrants.find(item => item.requestId === syntheticWorkId(job.id, phase))?.grants.find(item => item.role === 'ml')?.staffWeeks ?? 0 : 0;
   const limit = phase === 'generation' ? Math.min(remaining, mulDiv(supervisionStaff, job.generationWorkPerMlWeek, U)) : remaining;
   if (grant.hardwareEffectiveCUw !== Math.min(limit, mulDiv(grant.physicalCUw, multiplierBps, 10000))) throw new Error('Synthetic useful work does not match hardware conversion and actual supervision.');

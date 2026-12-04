@@ -6,8 +6,8 @@ import { BATCH_ORDER_BY_ID, BATCH_RULES as RULES } from '../content/wave14-batch
 import type { CommandPayload, GameContent, GameState, WorkRequest } from '../contracts/types';
 import type { BatchGrant, BatchInvoice, BatchJob, BatchScheduler, BatchWeekUsage, BatchWorkReceipt } from '../contracts/wave14-batch';
 import { batchInvoiceAmount, batchJobLive, batchReceiptKey, batchServingRequest, batchWorkId } from '../modules/batch-inference';
-import { poolSupportsWorkload } from '../modules/compute-pools';
-import { inheritedModelRights } from '../modules/model-runtime';
+import { chipFitBps, poolSupportsWorkload, workloadPoolMultiplierBps } from '../modules/compute-pools';
+import { inheritedModelRights, modelExecutionHints } from '../modules/model-runtime';
 import { canonicalEqual } from './canonical';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
 
@@ -312,14 +312,18 @@ function assertUsage(state: GameState, job: BatchJob, usage: BatchWeekUsage, ind
     else {
       // Priorities are allocator inputs, not evidence: the retained request must match on everything else.
       const withoutPriority = (item: WorkRequest) => ({ ...item, priority: 0, staffPriority: 0 });
-      check(request && same(withoutPriority(request), withoutPriority(expected))
+      const { modelFit } = modelExecutionHints(state.slices.models.versions[job.model.modelId]);
+      const fittedRequest = modelFit ? { ...expected, modelFit } : expected;
+      check(request && same(withoutPriority(request), withoutPriority(request.modelFit ? fittedRequest : expected))
         && grant?.hardwareEffectiveCUw === usage.executedWorkCUw && grant.physicalCUw === usage.physicalWorkCUw && !grant.sharedMemoryMU
         && (staff?.grants.find(item => item.role === 'commercial')?.staffWeeks ?? 0) === usage.staffGranted,
       'Batch history changed its low GPU priority, commercial priority, cap, actual work or linked staff allocation.');
       if (usage.executedWorkCUw) {
         const receipt = job.workReceipts[usage.receiptKey!], pool = cost.pools.find(item => item.id === usage.poolId);
-        check(pool && poolSupportsWorkload(pool, expected) && pool.hardwareId === receipt.hardwareId && pool.ownership === receipt.ownership
-          && pool.servingBps === receipt.multiplierBps && grant!.poolId === usage.poolId && grant!.memoryMU === job.meter.memoryMU,
+        check(pool && poolSupportsWorkload(pool, fittedRequest) && pool.hardwareId === receipt.hardwareId && pool.ownership === receipt.ownership
+          && workloadPoolMultiplierBps(pool, fittedRequest, false, content) === receipt.multiplierBps
+          && grant!.fitBps === (pool.chipPrecision === undefined ? undefined : chipFitBps(pool, fittedRequest))
+          && grant!.poolId === usage.poolId && grant!.memoryMU === job.meter.memoryMU,
         'Batch historical service came from an incompatible pool or borrowed another tenant’s resident memory.');
       }
     }

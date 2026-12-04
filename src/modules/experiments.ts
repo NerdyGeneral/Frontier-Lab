@@ -183,11 +183,14 @@ export function applyStudioExperimentCommand(state: Readonly<GameState>, command
 }
 
 export function studioTrialRequests(state: Readonly<GameState>): WorkRequest[] {
-  return Object.values(state.slices.research.trials).filter(trial => trial.status === 'running' && !operationsSuspended(state, trial.companyId)).sort(byId).map(trial => ({
-    id: studioTrialWorkId(trial.id), companyId: trial.companyId, taskId: trial.id, category: 'research', workloadKind: 'inference',
-    normalizedWorkCUw: trial.requiredWork - trial.completedWork, memoryMU: trial.completedWork < trial.requiredWork ? trial.memoryMU : 0,
-    ...trial.executionHints, priority: RULES.requestPriority, poolId: 'auto', staffDemand: [{ role: trial.role, staffWeeks: trial.requiredStaff - trial.completedStaff }],
-  }));
+  return Object.values(state.slices.research.trials).filter(trial => trial.status === 'running' && !operationsSuspended(state, trial.companyId)).sort(byId).map(trial => {
+    const modelFit = modelExecutionHints(state.slices.models.versions[trial.modelId]).modelFit;
+    return {
+      id: studioTrialWorkId(trial.id), companyId: trial.companyId, taskId: trial.id, category: 'research', workloadKind: 'inference',
+      normalizedWorkCUw: trial.requiredWork - trial.completedWork, memoryMU: trial.completedWork < trial.requiredWork ? trial.memoryMU : 0,
+      ...trial.executionHints, ...(modelFit ? { modelFit } : {}), priority: RULES.requestPriority, poolId: 'auto', staffDemand: [{ role: trial.role, staffWeeks: trial.requiredStaff - trial.completedStaff }],
+    };
+  });
 }
 
 export function advanceStudioTrials(research: ResearchSlice, ctx: ModuleContext, staffGrants: Record<string, number>): void {
