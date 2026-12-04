@@ -12,6 +12,9 @@
 .fleet-desktop-table table { width: 100%; text-align: left; border-collapse: collapse; }
 .fleet-desktop-table :is(th, td) { padding: .65rem .55rem; border-bottom: 1px solid var(--fl-line, #d8dce4); vertical-align: top; overflow-wrap: anywhere; }
 .fleet-desktop-table thead th { color: var(--fl-muted, #4d5667); font-size: .76rem; font-weight: 600; }
+.fleet-desktop-table thead th:nth-child(n+3), .fleet-desktop-table .fleet-table-value { white-space: nowrap; }
+.fleet-desktop-table td:nth-child(n+3) { overflow-wrap: normal; }
+.fleet-desktop-table .fleet-table-value { font-variant-numeric: tabular-nums; }
 .fleet-desktop-table th button { border: 0; background: transparent; color: inherit; text-align: left; padding: .1rem 0; }
 .fleet-desktop-table :is(td, th) small { display: block; margin-top: .3rem; color: var(--fl-muted, #4d5667); }
 .studio-mode .fleet-desktop-table tr[data-selected] { background: var(--fl-panel); }

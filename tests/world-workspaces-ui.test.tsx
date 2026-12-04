@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { WORLD_REGIONS } from '../src/content/industry/world-regions';
 import type { GameState } from '../src/contracts/types';
 import type { IntelReport } from '../src/contracts/world';
-import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
+import { advanceWeek, canonicalStateHash, createInitialState, getGameView, submitCommand } from '../src/core/index';
 import { resolveStudioHash } from '../src/core/studio-navigation';
 import { homeSceneAltitude } from '../src/modules/industry-acts';
 import { getContainmentView } from '../src/modules/world-containment';
@@ -48,6 +48,8 @@ test('Act IV shows eight regions and keeps law, audit and containment routes exa
   </StudioWorldSelectionProvider>);
   assert.match(gov, /href="#world-governments\/pacific\/design"/);
   assert.match(gov, /70% effective alignment and 55% effective robustness/);
+  assert.match(gov, />Market access<\/button>/);
+  assert.match(gov, />Sites &amp; rates<\/button>/);
   const model = getContainmentView(game).models.at(-1)!;
   const scope = { kind: 'world-safety', view: 'model', recordId: model.modelId } as const;
   assert.deepEqual(resolveStudioHash('#world-containment/model/' + encodeURIComponent(model.modelId)), { screen: 'world', panel: 'world-containment', intent: scope });
@@ -57,7 +59,42 @@ test('Act IV shows eight regions and keeps law, audit and containment routes exa
   assert.ok(modelPanel.includes('href="#fleet/model/' + encodeURIComponent(model.modelId) + '"'));
   assert.ok(modelPanel.includes('>' + model.name + '<'), 'The exact model is present on its list page');
   assert.match(modelPanel, /Forecast increase/);
+  const checkpoint = Object.values(game.slices.models.versions).find(row => row.companyId === game.playerCompanyId && row.status === 'checkpoint');
+  assert.ok(checkpoint);
+  const checkpointPanel = renderToStaticMarkup(<StudioWorldSelectionProvider value={{ intentId: 3, ...scope, recordId: checkpoint.id }}>
+    <WorldContainmentPanel {...props(game)} />
+  </StudioWorldSelectionProvider>);
+  assert.match(checkpointPanel, /value="all" selected="">All saved models/);
+  assert.ok(checkpointPanel.includes('href="#fleet/model/' + encodeURIComponent(checkpoint.id) + '"'));
   assert.equal(canonicalStateHash(game), before);
+});
+
+test('exposed models show named live assignments and keep an exact manually offline model inspectable', () => {
+  const game = earnedWorld(), model = getContainmentView(game).models.find(row => row.exposed)!;
+  const target = resolveStudioHash('#world-containment/exposed-models');
+  assert.deepEqual(target, { screen: 'world', panel: 'world-containment', intent: { kind: 'world-safety', view: 'models' } });
+  const render = (state: GameState) => renderToStaticMarkup(<StudioWorldSelectionProvider value={{ intentId: 3, kind: 'world-safety', view: 'model', recordId: model.modelId }}>
+    <WorldContainmentPanel {...props(state)} />
+  </StudioWorldSelectionProvider>);
+  const active = render(game);
+  assert.match(active, /aria-selected="true"[^>]*>Exposed models<\/button>/);
+  assert.match(active, /value="exposed" selected="">Exposed/);
+  assert.match(active, /Live exposure/);
+  assert.match(active, /aria-label="Model exposure assignments"/);
+  assert.match(active, /Take model offline/);
+  assert.match(active, /Restore model integrity/);
+  assert.match(active, />Serving cost<\/button>/);
+  const queued = submitCommand(game, { kind: 'set_model_offline', modelId: model.modelId, offline: true });
+  assert.ok(queued.accepted, queued.reason?.message);
+  const next = advanceWeek(queued.state, undefined, undefined, { recover: false });
+  assert.ok(next.accepted, next.reason?.message);
+  assert.equal(next.state.slices.models.versions[model.modelId].offline, true);
+  const offline = render(next.state);
+  assert.match(offline, /value="offline" selected="">Offline/);
+  assert.match(offline, /Offline by request/);
+  assert.match(offline, /Suspended while offline/);
+  assert.match(offline, /Bring model online/);
+  assert.ok(offline.includes('href="#fleet/model/' + encodeURIComponent(model.modelId) + '"'));
 });
 
 test('Market opens a later exact Intelligence record without revealing foreign reports', () => {
