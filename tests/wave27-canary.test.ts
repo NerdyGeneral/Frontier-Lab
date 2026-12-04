@@ -29,6 +29,32 @@ function expectInvalidImport(state: GameState): void {
   assert.equal(result.ok, false);
 }
 
+test('a prepared cutover retains paid work if the target goes offline before the handover', () => {
+  const fixture = getCanaryReadyFixture();
+  let state = fixture.state;
+  const release = () => state.slices.products.preparedReleases![fixture.releaseId];
+  const candidate = () => state.slices.models.versions[fixture.candidateModelId];
+  const paidWork = release().completedWork, candidateStatus = candidate().status;
+  const promote = { kind: 'promote_prepared_release', releaseId: fixture.releaseId } as const;
+  state = queue(state, promote);
+  const promotionId = state.queuedCommands.find(command => command.payload.kind === promote.kind)!.id;
+  state = step(queue(state, { kind: 'set_model_offline', modelId: candidate().id, offline: true }));
+  assert.equal(release().status, 'scheduled');
+  assert.equal(candidate().offline, true);
+
+  state = reload(step(state));
+  assert.equal(state.commandReceipts[promotionId].status, 'accepted');
+  assert.equal(release().status, 'ready');
+  assert.equal(release().completedWork, paidWork);
+  assert.equal(candidate().status, candidateStatus);
+  assert.equal(state.slices.products.offers[fixture.productId].publicModelId, fixture.sourceModelId);
+
+  state = step(queue(state, { kind: 'set_model_offline', modelId: candidate().id, offline: false }));
+  state = step(step(queue(state, promote)));
+  assert.equal(release().status, 'released');
+  assert.equal(state.slices.products.offers[fixture.productId].publicModelId, fixture.candidateModelId);
+});
+
 test('W27-C01 paid regression canary observes disjoint traffic, restores the incumbent and invoices once', () => {
   const f = getCanaryFixture(), stopped = canary(f.observed, f.canaryId), receipt = stopped.observations[0];
   assert.equal(f.originalWeek, 537); assert.ok(f.minimumCashCents > 0); assert.deepEqual(validateState(f.restored), []);
