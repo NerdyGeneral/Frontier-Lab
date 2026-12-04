@@ -12,6 +12,8 @@ import { observeComputeReservation } from '../src/modules/compute-reservation-vi
 import { CONTENT } from '../src/content/catalog';
 import { getHardwarePurchasePreview } from '../src/modules/hardware-purchase-preview';
 import { getFabOrderQuote } from '../src/modules/industry-fabs';
+import { getTrainingPreview } from '../src/modules/lab-planner';
+import { getTrainingReadiness } from '../src/modules/training-readiness';
 
 function tick(game: GameState, weeks = 1): GameState {
   let state = game;
@@ -32,7 +34,21 @@ function actThree() {
 test('standard rack preview matches paid arrival and actual connected capacity only after installation', () => {
   let state = createInitialState();
   const draft = { kind: 'order_rack', hardwareId: 'general', location: 'colocation' } as const;
+  const trainingDraft = getTrainingPreview(state, state.playerCompanyId, { baseModelId: CONTENT.seedModel.id,
+    packetId: CONTENT.starterData.id, recipeId: 'medium-foundation' }).placement;
+  assert.equal(trainingDraft.requiredMemoryMU, 24 * U);
   const hash = canonicalStateHash(state), look = getHardwarePurchasePreview(state, draft);
+  const trainingLook = getHardwarePurchasePreview(state, draft, CONTENT, trainingDraft);
+  const rich = getHardwarePurchasePreview(state, { ...draft, hardwareId: 'memory-rich' }, CONTENT, trainingDraft);
+  assert.deepEqual([trainingLook.training?.freeMU, trainingLook.training?.shortfallMU], [16 * U, 8 * U],
+    'Eight cloud MU cannot be combined with a new sixteen-MU owned pool.');
+  assert.ok(rich.training);
+  assert.deepEqual([rich.training?.freeMU, rich.training?.shortfallMU], [32 * U, 0]);
+  assert.equal(rich.training.grantedPoolName, rich.destinationPool?.name);
+  const sparseDraft = { ...trainingDraft, hints: { ...trainingDraft.hints, modelArchitecture: 'sparse', requiresFastFabric: true } } as const;
+  const uncabled = getHardwarePurchasePreview(state, draft, CONTENT, sparseDraft);
+  assert.equal(uncabled.training?.compatibilityReason, 'requires-fabric');
+  assert.equal(uncabled.training?.freeMU, null);
   assert.equal(canonicalStateHash(state), hash);
   assert.deepEqual([look.orderWeek, look.arrivalWeek, look.earliestInstalledWeek, look.earliestOnlineWeek], [1, 7, 9, 9]);
   assert.deepEqual([look.footprintCU, look.hardwareCU, look.hardwareMU, look.installStaff], [8 * U, 8 * U, 16 * U, U]);
@@ -59,6 +75,8 @@ test('standard rack preview matches paid arrival and actual connected capacity o
   const actual = observed?.pools.find(pool => pool.id === look.destinationPool?.id);
   assert.equal(actual?.capacityCU, look.destinationPool?.capacityCU);
   assert.equal(actual?.memoryMU, look.destinationPool?.memoryMU);
+  const actualTraining = getTrainingReadiness(state, state.playerCompanyId, trainingDraft);
+  assert.equal(actualTraining.pools.find(pool => pool.id === actual?.id)?.freeMU, trainingLook.training?.freeMU);
 });
 
 test('a valid rack order at a construction site can have known inventory and installation weeks without an online week', () => {

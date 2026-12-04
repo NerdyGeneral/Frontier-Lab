@@ -23,7 +23,8 @@ import { getResearchView, hasResearch } from '../modules/research';
 import { getAppliedResearchView } from '../modules/applied-research';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
-import { researchApplicationLink } from './guide-links';
+import { getGameSectionVisibility, researchApplicationLink } from './guide-links';
+import { capacityForecastAvailability } from '../modules/capacity-forecast';
 import { ModelVersionHistoryChart } from './model-development-charts';
 import { trainingBaseUnavailableReason } from '../core/studio-tasks';
 import { useContinueTraining } from './studio-interaction-context';
@@ -39,7 +40,9 @@ import { TrainingTaskViews } from './training-task-views';
 import { TrainingDatasetChoices } from './training-dataset-choices';
 import { TrainingWorkQueue } from './training-work-queue';
 import { GuidedTrainingForecast } from './guided-training-forecast';
-import { TrainingReadinessSummary } from './training-readiness-summary';
+import { TrainingReadinessSummary, type TrainingMemoryDraftOption } from './training-readiness-summary';
+import { TrainingCloudMemoryAction } from './training-cloud-memory-action';
+import { TrainingMemoryRack } from './training-memory-rack';
 import { getTrainingReadiness, type TrainingPlacement } from '../modules/training-readiness';
 import { TrainingRecordSummary } from './training-insight-views';
 import { inheritedModelRights } from '../modules/model-runtime';
@@ -311,8 +314,11 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const payload: CommandPayload | null = choices ? { kind: 'start_training', ...choices } : null;
   const forecast = choices ? getTrainingPreview(game, game.playerCompanyId, choices) : null;
   const placementKey = forecast?.placement && (focusedTraining || workspacePage !== 'history') ? JSON.stringify(forecast.placement) : null;
-  const readiness = useMemo(() => placementKey
-    ? getTrainingReadiness(game, game.playerCompanyId, JSON.parse(placementKey) as TrainingPlacement) : null, [game, placementKey]);
+  const { placement, readiness } = useMemo(() => {
+    const placement = placementKey ? JSON.parse(placementKey) as TrainingPlacement : null;
+    return { placement, readiness: placement ? getTrainingReadiness(game, game.playerCompanyId, placement) : null };
+  }, [game, placementKey]);
+  const memorySections = readiness?.memoryShortfallMU ? getGameSectionVisibility(game, view) : null;
   const development = !customMode && choices && forecast ? getTrainingDevelopment(game, choices, forecast) : null;
   const retentionPending = !!((choices?.replay && !forecast?.replay) || (choices?.curriculum && !forecast?.curriculum));
   const baseRights = base ? inheritedModelRights(game, base.id, CONTENT) : null;
@@ -348,6 +354,29 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const teacherNeedsCompute = !!(forecast?.teacher && packet?.prepared && allocation?.serving === 0);
   const canRecompute = hasResearch(game, game.playerCompanyId, TRAINING_WORKSPACES.recompute.researchId)
     && (customMode ? modelDesign.run.workspace !== 'recompute' : profileApplies && workspace !== 'recompute');
+  const memoryOptions: TrainingMemoryDraftOption[] = [];
+  if (canAct && choices && forecast && readiness && readiness.memoryShortfallMU > 0 && readiness.computeConstraint !== 'suspended') {
+    if (canRecompute) {
+      const design = choices.modelDesign && { ...choices.modelDesign, run: { ...choices.modelDesign.run, workspace: 'recompute' as const } };
+      const projected = getTrainingPreview(game, game.playerCompanyId, design
+        ? { ...choices, modelDesign: design } : { ...choices, workspace: 'recompute' });
+      if (projected.memoryMU < forecast.memoryMU) memoryOptions.push({ label: 'Use recompute activations', memoryMU: projected.memoryMU,
+        extraWorkCUw: Math.max(0, projected.workCUw - forecast.workCUw), onUse: () => {
+          pinDraftInputs();
+          if (design) setDesignDraft(design);
+          else setWorkspace('recompute');
+        } });
+    }
+    if (foundationMode && !customMode && hasResearch(game, game.playerCompanyId, 'D4')
+      && (recipe.id !== 'compact-foundation' || effectiveArchitecture !== 'dense')) {
+      const projected = getTrainingPreview(game, game.playerCompanyId, { ...choices, recipeId: 'compact-foundation', architecture: 'dense' });
+      if (projected.memoryMU < forecast.memoryMU) memoryOptions.push({ label: 'Use Compact dense foundation', memoryMU: projected.memoryMU, onUse: () => {
+        pinDraftInputs();
+        chooseRecipe('compact-foundation');
+        setArchitecture('dense');
+      } });
+    }
+  }
   const canBrowseData = view.progress.dataReady || packets.length > 1;
   const browseData = canBrowseData && (openDataLibrary
     ? <button type="button" className="training-text-action" onClick={() => { if (base && baseId === null) setBaseId(base.id); openDataLibrary(); }}>Browse data catalog</button>
@@ -382,7 +411,12 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     <div className="training-active-builder" hidden={!focusedTraining && workspacePage === 'history'}>
     <StudioDecisionLayout focused={focusedTraining} className={'studio-training-task training-builder training-workspace-layout' + (customMode ? ' custom-forecast' : '')} summaryLabel="Training forecast and requirements" summary={<>
       <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? 'Choose a starting version.' : 'Choose training data for this run.'} />
-      {readiness && <TrainingReadinessSummary readiness={readiness} canRecompute={canRecompute} onReviewResources={taskActions?.reviewResources} />}
+      {readiness && placement && <TrainingReadinessSummary readiness={readiness} draftOptions={memoryOptions}
+        cloudUpgrade={<TrainingCloudMemoryAction game={game} placement={placement} readiness={readiness} canAct={canAct} onQueue={onQueue} />}
+        customFoundation={customMode && foundationMode} onReviewResources={taskActions?.reviewResources}
+        competingWorkHref={memorySections?.capacityForecast && capacityForecastAvailability(game).available ? '#capacity-forecast' : '#compute'}
+        fastFabricHref={memorySections?.chips ? '#chips' : '#technology/R14'}
+        rackUpgrade={<TrainingMemoryRack game={game} placement={placement} readiness={readiness} infrastructureAvailable={!!memorySections?.infrastructure} canAct={canAct} onQueue={onQueue} />} />}
       {teacherNeedsCompute && <p className="studio-journey-warning small-note" role="status">Assign Serving compute to generate teacher examples.</p>}
       {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} showAdmissionReason={false} readiness={readiness} />
         : <p className="training-outlook">Choose an available starting model to design its next version.</p>

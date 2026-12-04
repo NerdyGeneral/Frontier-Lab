@@ -32,11 +32,13 @@ export interface TrainingReadiness {
   computeReason: string | null;
 }
 
-function reserveForTraining(state: Readonly<GameState>, candidate: WorkRequest, content: GameContent) {
-  // Allocations, pool selection, chip fit, fabric, workload ceilings and the exact
-  // request order are all resolved by the scheduler. The added request does not ask for staff.
-  const observed = observeComputeReservation(state, candidate.companyId, content, candidate);
-  if (!observed) return undefined;
+export function trainingPlacementRequest(state: Pick<GameState, 'nextId'>, companyId: string, input: TrainingPlacement): WorkRequest {
+  const taskId = 'training-command-' + state.nextId;
+  return { id: taskId + ':work', companyId, taskId, category: 'development', poolId: 'auto',
+    memoryMU: input.requiredMemoryMU, normalizedWorkCUw: input.trainingWorkCUw, priority: input.requestPriority, ...input.hints };
+}
+
+export function readTrainingReservation(observed: NonNullable<ReturnType<typeof observeComputeReservation>>, candidate: WorkRequest) {
   const { pools, grants, fleet } = observed;
   const requests = new Map(observed.requests.map(request => [request.id, request]));
   const position = grants.findIndex(grant => grant.requestId === candidate.id);
@@ -53,9 +55,16 @@ function reserveForTraining(state: Readonly<GameState>, candidate: WorkRequest, 
     if (request.category === 'development') usedDevelopmentCU = checkedAdd(usedDevelopmentCU,
       mulDiv(grant.physicalCUw, 10_000 + (request.headroomBps ?? 0), 10_000, 'ceil'));
   }
-  const placed = grants[position].hardwareEffectiveCUw > 0;
+  const grant = grants[position];
+  const placed = grant.hardwareEffectiveCUw > 0;
   const reason = fleet?.lastGrants.find(grant => grant.requestId === candidate.id)?.reason;
-  return { pools, occupancy, usedDevelopmentCU, placed, reason };
+  return { pools, occupancy, usedDevelopmentCU, placed, grant, reason };
+}
+
+function reserveForTraining(state: Readonly<GameState>, candidate: WorkRequest, content: GameContent) {
+  // The scheduler uses its normal fit, allocations and priorities. This preview adds only GPU work.
+  const observed = observeComputeReservation(state, candidate.companyId, content, candidate);
+  return observed && readTrainingReservation(observed, candidate);
 }
 
 export function getTrainingReadiness(state: Readonly<GameState>, companyId: string, input: TrainingPlacement,
@@ -63,9 +72,7 @@ export function getTrainingReadiness(state: Readonly<GameState>, companyId: stri
   const { requiredMemoryMU, requiredMemoryRangeMU, hints } = input;
   const developmentCU = state.slices.compute.fleets[companyId]?.allocation.development ?? 0;
   const requiresFastFabric = hints.requiresFastFabric === true || hints.modelArchitecture === 'sparse';
-  const taskId = 'training-command-' + state.nextId;
-  const request: WorkRequest = { id: taskId + ':work', companyId, taskId, category: 'development', poolId: 'auto',
-    memoryMU: requiredMemoryMU, normalizedWorkCUw: input.trainingWorkCUw, priority: input.requestPriority, ...hints };
+  const request = trainingPlacementRequest(state, companyId, input);
   const suspended = operationsSuspended(state, companyId);
   let observation: ReturnType<typeof reserveForTraining>;
   if (!suspended && state.slices.compute.fleets[companyId]) {

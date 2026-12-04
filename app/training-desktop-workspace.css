@@ -26,6 +26,16 @@
 .training-readiness .metric dd { margin: 0; text-align: start; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .training-readiness .small-note { margin: 5px 0 0; }
 .training-readiness .training-text-action { margin-top: 3px; min-height: 36px; }
+.training-memory-upgrades { display: grid; gap: 6px; margin-block: 10px 4px; padding-block-start: 8px; border-top: 1px solid var(--fl-line); min-width: 0; }
+.training-memory-upgrades h4, .training-memory-upgrades > .small-note { margin: 0; }
+.training-memory-draft-option { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.training-rack-quote { display: grid; gap: 6px; padding-block: 4px; }
+.training-rack-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr)); gap: 6px 8px; }
+.training-rack-options label { display: grid; gap: 4px; min-width: 0; font-size: .8rem; }
+.training-rack-options select { width: 100%; min-width: 0; min-height: 36px; }
+.training-rack-quote .small-note, .training-cloud-memory-action .small-note { margin: 0; }
+.training-rack-quote .action-control, .training-cloud-memory-action .action-control { margin-block: 4px 0; }
+#lab-projects .training-readiness :is(.training-cloud-memory-action, .training-rack-quote) .quote-costs { display: none; }
 #lab-projects.training-desktop-workspace .training-step { padding: 0; margin: 0 0 10px; border: 0; }
 #lab-projects.training-desktop-workspace .training-step[aria-label="Starting version"] > h3,
 #lab-projects.training-desktop-workspace .training-step[aria-label="Starting version"] > .small-note:not([role="status"]) { display: none; }

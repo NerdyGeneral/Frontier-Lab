@@ -5,19 +5,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { TRAINING_RECIPES } from '../src/content/wave2-lab';
 import { CUSTOM_MODEL_RECIPES } from '../src/contracts/model-design';
-import type { CommandPayload, GameState } from '../src/contracts/types';
+import type { CommandPayload } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
-import { advanceWeek, submitCommand, validateState } from '../src/core/engine';
+import { advanceWeek, createInitialState, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash, deserializeState, getGameView } from '../src/core/index';
 import { CAREER_RANKS } from '../src/modules/staff-careers';
 import { withPassiveWorkforce } from '../src/modules/workforce';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { LabPanel } from '../src/ui/lab-panels';
 import { DevelopmentPlansPanel } from '../src/ui/development-plans-panel';
-import type { TrainingOptions } from '../src/modules/lab-planner';
-import type { TrainingReadiness } from '../src/modules/training-readiness';
+import { getTrainingPreview, type TrainingOptions } from '../src/modules/lab-planner';
+import { getTrainingReadiness, type TrainingReadiness } from '../src/modules/training-readiness';
 import { getTrainingRunChecks } from '../src/modules/training-insights';
-import { TrainingReadinessSummary } from '../src/ui/training-readiness-summary';
+import { TrainingReadinessSummary, type TrainingMemoryDraftOption } from '../src/ui/training-readiness-summary';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { componentName as name, elements, find, invoke, retainedTrainingUi, tabs } from './helpers/retained-training-ui';
 
@@ -90,12 +90,13 @@ test('readiness distinguishes occupied memory, missing compatibility, and exhaus
     largestCompatibleFreeMU: 5 * U, memoryShortfallMU: U, capacityShortfallMU: 0, developmentCU: 2 * U, remainingDevelopmentCU: 2 * U, snapshotWeek: 8,
     pools: [{ id: 'cloud:general', name: 'General cloud', capacityMU: 8 * U, freeMU: 5 * U, servingMU: 3 * U, otherWorkMU: 0 }],
     requiresFastFabric: false, incompatibility: null, computeConstraint: null, computeReason: null };
-  const render = (row: TrainingReadiness) => renderToStaticMarkup(<TrainingReadinessSummary readiness={row} canRecompute={false} />);
+  const render = (row: TrainingReadiness) => renderToStaticMarkup(<TrainingReadinessSummary readiness={row} />);
   const occupied = render(readiness);
   assert.match(occupied, /Needed in one pool<\/dt><dd>6 MU/);
   assert.match(occupied, /Most free in one pool<\/dt><dd>5 MU/);
   assert.match(occupied, /Memory shortfall<\/dt><dd>1 MU/);
   assert.match(occupied, /General cloud · 8 MU total · 3 MU serving/);
+  assert.match(occupied, /href="#compute">Review competing work/);
   assert.match(occupied, /href="#compute">Review staff and compute/);
   const game = createPlayerOnlyState();
   const checks = getTrainingRunChecks(game, game.playerCompanyId, { requiredMemory: 6 * U, feeCents: 0, preparationStaff: 0, fixedResult: true, readiness });
@@ -105,11 +106,64 @@ test('readiness distinguishes occupied memory, missing compatibility, and exhaus
     memoryShortfallMU: 6 * U, capacityShortfallMU: 6 * U, pools: [], requiresFastFabric: true, incompatibility: 'fast-fabric' });
   assert.match(noPool, /Most free in one pool<\/dt><dd>No compatible pool/);
   assert.match(noPool, /compatible owned GPUs connected by fast fabric/);
+  assert.match(noPool, /href="#technology\/R14">Review fast fabric/);
 
   const reserved = render({ ...readiness, requiredMemoryMU: 5 * U, memoryShortfallMU: 0, remainingDevelopmentCU: 0, computeConstraint: 'reserved' });
   assert.match(reserved, /Memory shortfall<\/dt><dd>0 MU/);
   assert.match(reserved, /Earlier jobs use the assigned Development compute/);
   assert.doesNotMatch(reserved, /data-memory-shortage/);
+  assert.doesNotMatch(reserved, /Fix memory/);
+});
+
+test('the recompute shortcut updates Guided and Custom drafts without scheduling training', () => {
+  for (const custom of [false, true]) {
+    const game = createPlayerOnlyState(), owner = game.playerCompanyId;
+    game.slices.research.completed.push('R3', 'D5');
+    game.slices.research.completedByCompany[owner] = [...game.slices.research.completed];
+    const fleet = game.slices.compute.fleets[owner];
+    fleet.cloudCU = U;
+    fleet.allocation = { serving: 0, development: U, research: 0 };
+    const before = canonicalStateHash(game), ui = retainedTrainingUi(game);
+    const render = () => ui.render('lab-panels', 'LabPanel', 'memory-upgrade');
+    let body = render();
+    if (custom) { invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick); body = render(); }
+    const original = child(body, 'TrainingReadinessSummary').props;
+    const option = (original.draftOptions as TrainingMemoryDraftOption[]).find(action => action.label === 'Use recompute activations');
+    assert.ok(option);
+    assert.ok(option.extraWorkCUw && option.extraWorkCUw > 0);
+    const originalReadiness = original.readiness as TrainingReadiness;
+    assert.ok(option.memoryMU < originalReadiness.requiredMemoryMU);
+    invoke(option.onUse);
+    const updated = child(render(), 'TrainingReadinessSummary').props;
+    assert.equal((updated.readiness as TrainingReadiness).requiredMemoryMU, option.memoryMU);
+    assert.ok(!(updated.draftOptions as TrainingMemoryDraftOption[]).some(action => action.label === option.label));
+    assert.deepEqual(game.queuedCommands, []);
+    assert.equal(canonicalStateHash(game), before);
+  }
+});
+
+test('the rack preview shows the selected connected pool and preserves the pre-sale order path', () => {
+  const game = createInitialState(), before = canonicalStateHash(game), ui = retainedTrainingUi(game);
+  const { placement } = getTrainingPreview(game, game.playerCompanyId, { baseModelId: CONTENT.seedModel.id,
+    packetId: CONTENT.starterData.id, recipeId: 'medium-foundation' });
+  const readiness = getTrainingReadiness(game, game.playerCompanyId, placement);
+  const render = () => ui.render('training-memory-rack', 'TrainingMemoryRack', 'rack', { placement, readiness, infrastructureAvailable: false });
+  const toggle = find(render(), element => element.type === 'button' && element.props.children === 'Preview a GPU rack');
+  assert.equal(toggle.props['aria-expanded'], false);
+  invoke(toggle.props.onClick);
+  const quote = () => ui.renderElement('rack-quote', child(render(), 'TrainingRackQuote'));
+  const rich = quote();
+  assert.deepEqual(child(rich, 'ActionControl').props.payload, { kind: 'order_rack', hardwareId: 'memory-rich', location: 'colocation' });
+  const html = renderToStaticMarkup(rich as ReturnType<typeof find>);
+  assert.match(html, /Memory-rich GPU · Colocation/);
+  assert.match(html, /32 MU free after earlier work in a separate pool/);
+  assert.match(html, /Delivery Week 7\. Online from Week 9 at the earliest/);
+  assert.match(html, /installation appear in Infrastructure after an order is applied/);
+  assert.doesNotMatch(html, /href="#infrastructure"/);
+  change(labelInput(rich, 'Hardware'), 'general');
+  assert.match(renderToStaticMarkup(quote() as ReturnType<typeof find>), /Still short by 8 MU/);
+  assert.deepEqual(game.queuedCommands, []);
+  assert.equal(canonicalStateHash(game), before);
 });
 
 test('Run history hides both draft and forecast while preserving exact training choices and mounted owners', () => {

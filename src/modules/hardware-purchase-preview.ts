@@ -4,7 +4,7 @@ import { assertCommandShape } from '../core/command-shape';
 import { previewCommand } from '../core/engine';
 import { studioWorkRequestLabel } from '../core/studio-planning';
 import { applyChipCommand } from './chips';
-import { chipFitDetails, getComputePools, getInfrastructureOperatingStaff, hasFastFabric, poolSupportsWorkload, poolSupportsWorkloadKind } from './compute-pools';
+import { chipFitDetails, getComputePools, getInfrastructureOperatingStaff, getPoolWorkCapacityCU, hasFastFabric, poolSupportsWorkload, poolSupportsWorkloadKind } from './compute-pools';
 import { observeComputeReservation } from './compute-reservation-view';
 import { isCapabilitySuite } from './evaluation-classification';
 import { applyInfrastructureCommand, syncInfrastructureFleets } from './infrastructure';
@@ -12,6 +12,7 @@ import { mirrorFabDeliveries } from './industry-fab-deliveries';
 import { applyFabCommand, getFabOrderQuote } from './industry-fabs';
 import { isPaidChallengeReport } from './model-challenges';
 import { modelExecutionHints } from './model-runtime';
+import { readTrainingReservation, trainingPlacementRequest, type TrainingPlacement } from './training-readiness';
 
 export type HardwarePurchasePayload = Extract<CommandPayload, { kind: 'order_rack' | 'order_chip_batch' | 'order_fab_batch' }>;
 
@@ -68,6 +69,7 @@ export interface HardwarePurchasePreview {
   pools: { before: Capacity; after: Capacity | null };
   workloads: HardwarePurchaseWorkload[];
   testedModel: (PoolFit & { id: string; name: string; category: WorkRequest['category']; memoryMU: number }) | null;
+  training?: PoolFit & { freeMU: number | null; shortfallMU: number | null; grantedPoolName: string | null; grantReason: string | null };
   outcome: 'not-orderable' | 'waiting-site' | 'no-active-work' | 'relieves-bottleneck' | 'unchanged' | 'tradeoff' | 'unavailable';
 }
 
@@ -148,7 +150,8 @@ function compareWorkloads(state: Readonly<GameState>, before: Reservation, after
     - (Math.abs(a.afterCUw - a.beforeCUw) + Math.abs(a.afterMemoryMU - a.beforeMemoryMU)) || a.id.localeCompare(b.id));
 }
 
-export function getHardwarePurchasePreview(state: Readonly<GameState>, payload: HardwarePurchasePayload, content: GameContent = CONTENT): HardwarePurchasePreview {
+export function getHardwarePurchasePreview(state: Readonly<GameState>, payload: HardwarePurchasePayload, content: GameContent = CONTENT,
+  trainingPlacement?: TrainingPlacement): HardwarePurchasePreview {
   const companyId = state.playerCompanyId, orderWeek = state.week + 1, location = payload.location;
   const command: GameCommand = { id: 'command-' + state.nextId, companyId, issuedForWeek: orderWeek, payload };
   const site = state.slices.compute.facilities[location];
@@ -182,11 +185,12 @@ export function getHardwarePurchasePreview(state: Readonly<GameState>, payload: 
   // Only this purchase changes. Current operations, allocations, outages, fabric and
   // site envelopes still apply. This is not a simulation of the delivery calendar.
   const installed = { ...state, slices: { ...state.slices, compute: projection.compute } };
+  const draft = trainingPlacement && trainingPlacementRequest(state, companyId, trainingPlacement);
   let baseline: ReturnType<typeof observeComputeReservation>, expanded: ReturnType<typeof observeComputeReservation>;
   try {
     syncInfrastructureFleets(state, projection.compute, content);
-    baseline = observeComputeReservation(state, companyId, content);
-    expanded = observeComputeReservation(installed, companyId, content);
+    baseline = observeComputeReservation(state, companyId, content, draft);
+    expanded = observeComputeReservation(installed, companyId, content, draft);
   } catch { return view; }
   if (!baseline || !expanded) return view;
   const pool = expanded.pools.find(item => item.id === `owned:${location}:${projection.racks[0].hardwareId}`);
@@ -195,6 +199,15 @@ export function getHardwarePurchasePreview(state: Readonly<GameState>, payload: 
   view.destinationPool = pool ? { id: pool.id, name: pool.name, capacityCU: pool.capacityCU, memoryMU: pool.memoryMU } : null;
   view.earliestOnlineWeek = view.earliestInstalledWeek === null || siteReadyWeek === null || !pool?.capacityCU
     ? null : Math.max(view.earliestInstalledWeek, siteReadyWeek);
+  if (draft) {
+    const fit = compareFit(pool, draft), training = readTrainingReservation(expanded, draft);
+    const occupied = pool && training?.occupancy.get(pool.id);
+    const freeMU = pool && training && fit.newPoolCompatible && getPoolWorkCapacityCU(pool, draft) > 0
+      ? pool.memoryMU - (occupied?.serving ?? 0) - (occupied?.other ?? 0) : null;
+    const grantedPool = training?.placed ? expanded.pools.find(item => item.id === training.grant.poolId) : undefined;
+    view.training = { ...fit, freeMU, shortfallMU: freeMU === null ? null : Math.max(0, draft.memoryMU - freeMU),
+      grantedPoolName: grantedPool?.name ?? null, grantReason: training?.reason || null };
+  }
   view.workloads = compareWorkloads(state, baseline, expanded, pool, content);
   if (!view.workloads.length) view.testedModel = testedExample(state, payload, pool);
   const worse = view.workloads.some(row => row.afterCUw < row.beforeCUw || row.afterMemoryMU < row.beforeMemoryMU);
