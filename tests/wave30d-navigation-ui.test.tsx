@@ -60,7 +60,7 @@ test('W30D-NU03: workspace sections group related management owners under one ca
     }
   }
   assert.deepEqual(getStudioWorkspaceSections('save'), []);
-  assert.deepEqual(getStudioWorkspaceSections('projects').map(section => section.label), ['Work queue', 'Models', 'Datasets', 'Compare', 'Fleet']);
+  assert.deepEqual(getStudioWorkspaceSections('projects').map(section => section.label), ['Work queue', 'Models', 'Datasets', 'Compare', 'Fleet', 'Sandboxes & trials']);
   assert.ok(getStudioWorkspaceSections('operations').some(section => section.id === 'capacity'));
   assert.equal(getStudioWorkspaceSections('company').some(section => section.id === 'compute-costs' || section.id === 'capacity-forecast'), false);
   assert.ok(getStudioWorkspaceSections('company').some(section => section.id === 'campaign' && section.label === 'Chapters & ambitions'));
@@ -95,7 +95,7 @@ test('Programs stays visible before unlocks and owns both programs and architect
   for (const { panel, activeTask, selected } of cases) {
     const html = renderToStaticMarkup(<StudioResearchNavigation panel={panel} activeTask={activeTask} sections={sections} disabled={false} onNavigate={noAction} />);
     const items = buttons(html);
-    assert.deepEqual(items.map(item => item.text.replace(/ — locked$/, '')), ['Discoveries', 'Programs', 'Challenges', 'Applications', 'Synthetic data']);
+    assert.deepEqual(items.map(item => item.text.replace(/ — locked$/, '')), ['Discoveries', 'Programs', 'Challenges', 'Applications', 'Synthetic data', 'Patents & licensing', 'Consortiums']);
     assert.deepEqual(items.filter(item => item.attributes.includes('aria-pressed="true"')).map(item => item.text), [selected]);
     assert.doesNotMatch(items.find(item => item.text === 'Programs')!.attributes, /disabled/);
     assert.equal(items.some(item => item.text === 'Architecture' || item.text === 'Catalog'), false);

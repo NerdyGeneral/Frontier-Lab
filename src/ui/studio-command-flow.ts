@@ -23,6 +23,12 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
     }
     case 'start_technology_trial':
       return 'This uses the selected trial method’s one attempt on this exact version.';
+    case 'file_patent':
+      return 'This pays the filing fee and starts the patent’s 156-week term.';
+    case 'license_patent_to_rival':
+      return 'This records the weekly royalties and gives the rival a progress bonus for eligible research.';
+    case 'buy_patent_licence':
+      return 'This commits your company to the licence’s weekly royalties for the reviewed term.';
     case 'abandon_studio_experiment':
       return 'Abandoning this bet exposes the weak result and leaves Trial logs for future training.';
     case 'merge_models':

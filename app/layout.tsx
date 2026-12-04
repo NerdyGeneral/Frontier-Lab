@@ -67,6 +67,7 @@ import "./lazy-panels.css";
 import "./training-studio-experimental.css";
 import "./expansion-finance-trust.css";
 import "./expansion-fleet.css";
+import "./expansion-research-eras.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",

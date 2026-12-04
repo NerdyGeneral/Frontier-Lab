@@ -1,8 +1,10 @@
+import type { EraId } from '../contracts/research-eras';
 import type { CommandPayload, EvaluationSuiteId, GameState, StaffRole } from '../contracts/types';
 import { SLOT_IDS, type SlotId } from '../contracts/fleet';
 import type { ResearchProgramId } from '../contracts/company-progression';
 import { RESEARCH_PROGRAM_IDS } from '../content/company-progression';
 import { canonicalStringify } from './canonical';
+import { technologyOf } from '../content/research-eras';
 import { CONTENT } from '../content/catalog';
 import { trainingBaseUnavailableReason } from '../modules/lab-planner';
 export { trainingBaseUnavailableReason };
@@ -13,6 +15,7 @@ import type { StudioScreen } from './studio-navigation';
  * simulation, stores form fields, or reads/writes browser persistence. */
 
 export const STUDIO_PANEL_TITLES = {
+  'sandboxes-trials': 'Sandboxes & trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
   'research-programs': 'Research programs', capacity: 'Capacity',
   'development-plans': 'Development plans', 'model-challenges': 'Research challenges', fleet: 'Fleet', 'public-trust': 'Public trust',
   data: 'Data desk', 'lab-projects': 'Develop a model', models: 'Test station', people: 'Your team',
@@ -32,6 +35,9 @@ export function isStudioPanelId(value: string): value is StudioPanelId {
 /** Each task has one existing retained form owner. Guided setup and inline
  * inspection use those same forms and drafts. */
 export const STUDIO_TASKS = {
+  'technology-trial': { owner: 'sandboxes-trials', title: 'Run a trial', pauseOnEntry: true },
+  'file-patent': { owner: 'patents-licensing', title: 'File a patent', pauseOnEntry: true },
+  'license-patent': { owner: 'patents-licensing', title: 'License a patent', pauseOnEntry: true },
   'research-program': { owner: 'research-programs', title: 'Manage research programs', pauseOnEntry: true },
   'development-plan': { owner: 'development-plans', title: 'Develop a model · delegated', pauseOnEntry: true },
   'model-challenge': { owner: 'model-challenges', title: 'Run a research challenge', pauseOnEntry: true },
@@ -94,6 +100,11 @@ export type StudioIntent =
   | { kind: 'first-launch'; candidateId: string; reportId?: string }
   | { kind: 'research-method'; researchId: string }
   | { kind: 'research-experiment'; experimentId: string }
+  | { kind: 'research-era'; era: EraId }
+  | { kind: 'technology-trial'; trialId?: string; researchId?: string }
+  | { kind: 'patent'; patentId: string }
+  | { kind: 'frontier-evaluation' }
+  | { kind: 'era-sized-training'; era: 2 | 3 }
   | { kind: 'slot'; slotId: SlotId }
   | { kind: 'slot-application'; slotId: 'research-assistant' }
   | { kind: 'slot-comparison'; slotId: SlotId }
@@ -114,6 +125,7 @@ export type StudioResolvedTarget =
   | { kind: 'first-launch'; modelId: string; reportId?: string; existingProductId?: string }
   | { kind: 'research-method'; researchId: string }
   | { kind: 'research-experiment'; experimentId: string; programId: ResearchProgramId }
+  | Extract<StudioIntent, { kind: 'research-era' | 'technology-trial' | 'patent' | 'frontier-evaluation' | 'era-sized-training' }>
   | { kind: 'slot'; slotId: SlotId }
   | { kind: 'slot-application'; slotId: 'research-assistant' }
   | { kind: 'slot-comparison'; slotId: SlotId }
@@ -205,6 +217,21 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
       return { ok: true, panel: 'research', task: 'research-method',
         target: { kind: 'research-method', researchId: intent.researchId } };
     }
+    case 'research-era': return { ok: true, panel: 'research', target: intent };
+    case 'frontier-evaluation': return { ok: true, panel: 'models', target: intent };
+    case 'era-sized-training': return { ok: true, panel: 'lab-projects', target: intent };
+    case 'technology-trial': {
+      if (intent.trialId) {
+        const trial = game.slices.research.technologyTrials[intent.trialId];
+        if (trial?.companyId !== owner) return { ok: false, reason: 'This technology trial is unavailable in the current lab.' };
+      } else if (intent.researchId && !technologyOf(intent.researchId, CONTENT)?.trial) {
+        return { ok: false, reason: 'This technology is unavailable in the current catalogue.' };
+      }
+      return { ok: true, panel: 'sandboxes-trials', target: intent };
+    }
+    case 'patent':
+      return game.slices.research.patents[intent.patentId] ? { ok: true, panel: 'patents-licensing', target: intent }
+        : { ok: false, reason: 'This patent is unavailable in the current lab.' };
     case 'research-experiment': {
       const experiment = game.slices.campaign.progression?.experiments[intent.experimentId];
       if (!experiment || experiment.id !== intent.experimentId || experiment.companyId !== owner || !RESEARCH_PROGRAM_IDS.includes(experiment.programId)) {
@@ -390,7 +417,11 @@ function intentOwner(intent: StudioIntent): StudioPanelId | 'planner' {
     case 'training-data': case 'training-base': return 'lab-projects';
     case 'model': case 'report': case 'training-result': return 'models';
     case 'first-launch': return 'product';
-    case 'research-method': return 'research';
+    case 'research-method': case 'research-era': return 'research';
+    case 'technology-trial': return 'sandboxes-trials';
+    case 'patent': return 'patents-licensing';
+    case 'frontier-evaluation': return 'models';
+    case 'era-sized-training': return 'lab-projects';
     case 'research-experiment': return 'research-programs';
     case 'slot': case 'fleet-model': return 'fleet';
     case 'slot-application': return 'applied-research';

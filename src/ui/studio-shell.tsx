@@ -21,6 +21,8 @@ import { getGameView } from '../core/selectors';
 import { actionCostLabel, commandLabel, isQueued } from './components';
 import { DevelopmentPlanList, ResearchProgramsWorkspace, StudioCampus, StudioPlanner, StudioReleaseDesk, StudioResearchTree, usePanelPrefetch } from './lazy-panels';
 import { developmentPlanCounts } from './development-plan-counts';
+import type { ResearchTreeSelection } from './studio-research-tree';
+import { eraSizingForModel } from '../modules/era-sizing';
 import type { ResearchProgramsSelection } from './research-programs-workspace';
 import { useStudioDesktopLayout } from './studio-desktop-layout';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
@@ -38,7 +40,8 @@ import type { StudioCommandAcknowledgement, StudioIntent, StudioPanelId, StudioR
 import { StudioContextMenu, StudioInspector, StudioResultCard, StudioTaskSurface } from './studio-surfaces';
 import { DevelopmentNavigationProvider, StudioDevelopmentSelectionProvider, StudioCommandReviewProvider, StudioDataSelectionProvider, StudioLaunchSelectionProvider, StudioModelSelectionProvider, StudioResearchApplicationProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioTaskModeProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
 import type { StudioDataSelection, StudioDevelopmentSelection, StudioTrainingSelection, StudioModelSelection, StudioLaunchSelection, StudioResearchApplicationSelection, StudioStaffingSelection, StudioTaskActions } from './studio-interaction-context';
-import { StudioFleetSelectionProvider, StudioIncidentSelectionProvider, type StudioFleetSelection, type StudioIncidentSelection } from './studio-interaction-context';
+import { StudioFleetSelectionProvider, StudioIncidentSelectionProvider, StudioTechnologyTrialSelectionProvider, StudioPatentSelectionProvider,
+  type StudioFleetSelection, type StudioIncidentSelection, type StudioPatentSelection, type StudioTechnologyTrialSelection } from './studio-interaction-context';
 import { StudioCommandReview } from './studio-command-review';
 import { getStudioCommandReviewReason } from './studio-command-flow';
 import { StudioCompanySummary } from './studio-company-summary';
@@ -151,6 +154,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const commandReviewVisible = !!task?.review && (task.phase === 'review'
     || task.phase === 'submitting' && !!getStudioCommandReviewReason(task.review.payload));
   const [modelSelection, setModelSelection] = useState<StudioModelSelection | null>(null);
+  const [technologyTrialSelection, setTechnologyTrialSelection] = useState<StudioTechnologyTrialSelection | null>(null);
+  const [patentSelection, setPatentSelection] = useState<StudioPatentSelection | null>(null);
   const [fleetSelection, setFleetSelection] = useState<StudioFleetSelection | null>(null);
   const [incidentSelection, setIncidentSelection] = useState<StudioIncidentSelection | null>(null);
   const [dataSelection, setDataSelection] = useState<StudioDataSelection | null>(null);
@@ -161,7 +166,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [launchSelection, setLaunchSelection] = useState<StudioLaunchSelection | null>(null);
   const [staffingSelection, setStaffingSelection] = useState<StudioStaffingSelection | null>(null);
   const [plannerContext, setPlannerContext] = useState<{ title: string; reason: string }>();
-  const [researchSelection, setResearchSelection] = useState<{ intentId: number; researchId: string } | null>(null);
+  const [researchSelection, setResearchSelection] = useState<ResearchTreeSelection | null>(null);
   const [researchApplicationSelection, setResearchApplicationSelection] = useState<StudioResearchApplicationSelection | null>(null);
   const [programSelection, setProgramSelection] = useState<ResearchProgramsSelection>();
   const resultsReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -286,7 +291,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     dispatchTask({ type: 'resetCompany', companyEpoch: plannerEpoch });
     reviewedStates.current = {}; inFlight.current = null;
     setModelSelection(null); setDataSelection(null); setTrainingSelection(null); setDevelopmentSelection(null); setLaunchSelection(null);
-    setFleetSelection(null); setIncidentSelection(null);
+    setFleetSelection(null); setIncidentSelection(null); setTechnologyTrialSelection(null); setPatentSelection(null);
     setStaffingSelection(null); setPlannerContext(undefined); setResultsOpen(false); setMenusOpen(false); setResearchSelection(null); setResearchApplicationSelection(null); setProgramSelection(undefined);
     setResultActionError(''); setCommandError(''); setCompletion(''); previousAnnouncement.current = null;
     setJourneyFocus({}); setInspectedProjectId(null); setNavigationMessage('');
@@ -541,7 +546,31 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (busy || forceSaveOpen || task?.phase === 'submitting' || inFlight.current) return;
     const resolved = resolveStudioIntent(game, intent);
     if (!resolved.ok) { showUnavailableTarget(resolved.reason, intent); return; }
-    if (intent.kind === 'slot' || intent.kind === 'fleet-model') {
+    if (intent.kind === 'panel') {
+      if (intent.panel === 'research') openResearchTree();
+      else { openPanel(intent.panel); revealClassicPanel(intent.panel); }
+    } else if (intent.kind === 'research-era') {
+      setResearchSelection({ intentId: nextIntentId.current++, era: intent.era });
+      if (mode === 'classic') setMode('studio');
+      openResearchTree();
+    } else if (intent.kind === 'research-method') {
+      if (mode === 'classic') setMode('studio');
+      openResearchMethod(intent.researchId);
+    } else if (intent.kind === 'technology-trial') {
+      setTechnologyTrialSelection({ ...intent, intentId: nextIntentId.current++ });
+      openPanel('sandboxes-trials'); revealClassicPanel('sandboxes-trials');
+    } else if (intent.kind === 'patent') {
+      setPatentSelection({ ...intent, intentId: nextIntentId.current++ });
+      openPanel('patents-licensing'); revealClassicPanel('patents-licensing');
+    } else if (intent.kind === 'frontier-evaluation') {
+      const models = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && !model.scenarioStart);
+      models.sort((a, b) => eraSizingForModel(b) - eraSizingForModel(a) || (b.createdWeek ?? 0) - (a.createdWeek ?? 0));
+      setModelSelection({ intentId: nextIntentId.current++, modelId: models[0]?.id ?? null, suiteId: 'frontier-capability-1' });
+      openPanel('models'); revealClassicPanel('models');
+    } else if (intent.kind === 'era-sized-training') {
+      setTrainingSelection({ intentId: nextIntentId.current++, eraSized: intent.era });
+      openPanel('lab-projects'); revealClassicPanel('lab-projects');
+    } else if (intent.kind === 'slot' || intent.kind === 'fleet-model') {
       setFleetSelection({ ...intent, intentId: nextIntentId.current++ });
       openPanel('fleet'); revealClassicPanel('fleet');
     } else if (intent.kind === 'incident') {
@@ -572,6 +601,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       closeResults();
       if (target.intent.kind === 'training-result' || target.intent.kind === 'model') openResultTask('evaluate-model', target.intent);
       else if (target.intent.kind === 'report') { openEntity(target.intent); revealClassicPanel('models'); }
+      else if (target.intent.kind === 'research-era' || target.intent.kind === 'research-method' || target.intent.kind === 'technology-trial'
+        || target.intent.kind === 'patent' || target.intent.kind === 'frontier-evaluation' || target.intent.kind === 'era-sized-training') openNavigationIntent(target.intent);
       else if (target.intent.kind === 'slot' || target.intent.kind === 'fleet-model' || target.intent.kind === 'incident') openNavigationIntent(target.intent);
       else if (resolved.task) openResultTask(resolved.task, target.intent);
       else if (resolved.panel !== 'planner') { openPanel(resolved.panel); revealClassicPanel(resolved.panel); }
@@ -785,6 +816,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (intent?.kind === 'research-method') {
       setResearchSelection({ intentId, researchId: intent.researchId });
       openTask('research-method');
+    } else if (intent?.kind === 'technology-trial') {
+      setTechnologyTrialSelection({ ...intent, intentId, unavailableReason: reason }); openPanel('sandboxes-trials'); revealClassicPanel('sandboxes-trials');
+    } else if (intent?.kind === 'patent') {
+      setPatentSelection({ ...intent, intentId, unavailableReason: reason }); openPanel('patents-licensing'); revealClassicPanel('patents-licensing');
     } else if (intent?.kind === 'research-experiment') {
       setProgramSelection({ intentId, programType: 'systems', experimentId: intent.experimentId });
       openPanel('research-programs');
@@ -995,7 +1030,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   // policy when another task opens, the clock changes or a hidden form is kept.
   const reviewHandler = useRef<(payload: CommandPayload, label: string, quotedState?: GameState) => boolean>(() => false);
   reviewHandler.current = (payload, _label, quotedState) => {
-    const ownerTask = payload.kind === 'start_research_experiment' ? 'research-program'
+    const ownerTask = payload.kind === 'file_patent' ? 'file-patent'
+      : payload.kind === 'license_patent_to_rival' || payload.kind === 'buy_patent_licence' ? 'license-patent'
+      : payload.kind === 'start_technology_trial' && panel === 'sandboxes-trials' ? 'technology-trial'
+      : payload.kind === 'start_research_experiment' ? 'research-program'
       : payload.kind === 'start_model_research' || payload.kind === 'set_model_research_paused' ? 'research-program'
       : task?.task ?? (panel ? taskForPanel(panel) : screen === 'research' ? 'research-method' : null);
     if (mode !== 'studio' || !ownerTask || ownerTask === 'plan-week') return false;
@@ -1285,7 +1323,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {finishedModelId && !trainingBaseUnavailableReason(game, finishedModelId) && <button type="button" className="studio-surface-button" onClick={() => continueTraining(finishedModelId)} disabled={busy}>Continue training this version</button>}
           </StudioInspector> : studio.nextAction.stage !== 'grow' ? <StudioOpeningJourney journey={journey} milestones={studio.milestones} paused={paused} disabled={forceSaveOpen || busy} weeklyBaseCostCents={s.weeklyBaseCostCents} onAction={followJourney} onChooseCandidate={candidateId => setJourneyFocus({ candidateId })} /> : <section className="studio-next-move studio-home-next-move"><span className="studio-eyebrow">YOUR NEXT MOVE</span><div className="studio-next-icon"><Sparkles size={24} strokeWidth={1.5} /></div><h2>{studio.nextAction.title}</h2><p>{studio.nextAction.detail}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}<ArrowUpRight size={16} /></button>{!studio.milestones.every(item => item.complete) && <div className="studio-journey"><h3>{studio.nextAction.stage === 'grow' ? 'Your first launch' : 'The road to your first sale'}</h3><ol>{studio.milestones.map((item, index) => <li key={item.id} className={item.complete ? 'is-done' : ''}><button type="button" onClick={() => openPanel(item.targetPanel)}><span className="studio-journey-step">{item.complete ? <Check size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{item.label}</span>{item.complete ? <CheckCircle2 size={14} /> : <ChevronRight size={14} />}</button></li>)}</ol></div>}<div className="studio-weekly-cost"><Wallet size={17} /><span>Keep the lights on<strong>{formatMoney(s.weeklyBaseCostCents)}<small> / week base costs</small></strong></span></div></section>}
         </div>
-        <StudioTaskModeProvider value={taskModal ? task.task : null}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}>
+        <StudioTaskModeProvider value={taskModal ? task.task : null}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}><StudioTechnologyTrialSelectionProvider value={technologyTrialSelection}><StudioPatentSelectionProvider value={patentSelection}>
         <DevelopmentNavigationProvider value={developmentNavigation}><StudioDataSelectionProvider value={dataSelection}><StudioTrainingSelectionProvider value={trainingSelection}><StudioDevelopmentSelectionProvider value={developmentSelection}><StudioLaunchSelectionProvider value={launchSelection}><StudioStaffingSelectionProvider value={staffingSelection}><StudioTaskActionsProvider value={mode === 'studio' ? taskActions : null}>
           <StudioTaskSurface docked={mode === 'studio'} id="studio-decision" className={'studio-desktop-task studio-task-' + (task?.task ?? 'inspect') + ' studio-task-phase-' + (task?.phase ?? 'inspect')} mode={surfaceModal ? 'dialog' : 'inline'} title={resultsOpen ? 'Results' : taskTitle} eyebrow={resultsOpen ? 'Your lab notebook' : commandReviewVisible ? 'Review your choice' : 'Make a plan'} description={resultsOpen ? 'Catch up on finished work and choose what to do next.' : task?.phase === 'editing' && !TASK_PRIMARY_ACTIONS[task.task] ? 'Choose your settings and schedule the action at the quoted cost.' : undefined}
             returnFocusRef={resultsOpen ? resultsReturnFocusRef : taskReturnFocusRef} fallbackFocusRef={inspectorRef} busy={resultsOpen ? false : taskBusy} closeDisabled={resultsOpen ? false : taskBusy || forceSaveOpen} onClose={resultsOpen ? closeResults : closeTask} closeLabel={resultsOpen ? 'Close Results' : 'Close and keep draft'}
@@ -1319,7 +1357,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
           </StudioTaskSurface>
         </StudioTaskActionsProvider></StudioStaffingSelectionProvider></StudioLaunchSelectionProvider></StudioDevelopmentSelectionProvider></StudioTrainingSelectionProvider></StudioDataSelectionProvider></DevelopmentNavigationProvider>
-        </StudioIncidentSelectionProvider></StudioFleetSelectionProvider></StudioModelSelectionProvider></StudioResearchApplicationProvider></StudioTaskModeProvider>
+        </StudioPatentSelectionProvider></StudioTechnologyTrialSelectionProvider></StudioIncidentSelectionProvider></StudioFleetSelectionProvider></StudioModelSelectionProvider></StudioResearchApplicationProvider></StudioTaskModeProvider>
         {mode === 'studio' && panel && screen === 'studio' && <nav className="studio-inspector-related" aria-label="Related workspaces"><span>Related workspaces</span>{['data', 'models', 'lab-projects'].includes(panel) && <><button type="button" onClick={() => openPanel('synthetic-data', 'research')}><Sparkles size={14} />Synthetic data<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel('model-corpus-compare', 'research')}><ClipboardCheck size={14} />Compare models & data<ChevronRight size={13} /></button></>}<button type="button" onClick={openPlanner}><SlidersHorizontal size={14} />Plan people & compute<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel(panel === 'people' ? 'compute' : 'people')}>{panel === 'people' ? <Server size={14} /> : <Users size={14} />}{panel === 'people' ? 'Compute allocation' : 'Staff & team output'}<ChevronRight size={13} /></button>{sections.infrastructure && <button type="button" onClick={() => openPanel('infrastructure')}><Server size={14} />Racks & facilities<ChevronRight size={13} /></button>}{sections.chips && <button type="button" onClick={() => openPanel('chips')}><FlaskConical size={14} />Chips & networking<ChevronRight size={13} /></button>}{sections.capacityForecast && <button type="button" onClick={() => openPanel('capacity-forecast')}><Activity size={14} />Capacity forecast<ChevronRight size={13} /></button>}</nav>}
       </aside>
     </div>

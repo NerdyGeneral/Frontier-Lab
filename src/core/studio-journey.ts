@@ -1,6 +1,9 @@
 import { TRAINING_RECIPES } from '../content/wave2-lab';
 import { trainingBaseUnavailableReason } from '../modules/lab-planner';
 import { CONTENT } from '../content/catalog';
+import { ERA_TECHNOLOGIES } from '../content/research-eras';
+import { openResearchEra } from '../modules/research-gates';
+import { getPaidFrontierReports } from '../modules/frontier-evaluation';
 import type { CommandPayload, EvaluationReport, GameState, TrainingRun } from '../contracts/types';
 import { evaluationSuite } from '../modules/lab-evaluation';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
@@ -34,6 +37,27 @@ export function getCompanyJourney(game: GameState, fleetVisited: boolean): Compa
       complete: achieved('first-incident-response') || achieved('public-trust-stable'), target: { kind: 'panel', panel: 'public-trust' } },
     { id: 'capital', title: 'Fund the next stage', detail: 'Close a term loan or an equity round.',
       complete: achieved('first-term-loan') || achieved('first-equity-round'), target: { kind: 'panel', panel: 'business' } },
+  ];
+}
+
+/** Company Act research guidance, derived from the current lab’s earned records. */
+export function getEraJourney(game: GameState): CompanyJourneyStep[] {
+  if (!game.slices.campaign.milestones.includes('first-paid-customer')) return [];
+  const owner = game.playerCompanyId;
+  const known = new Set(game.slices.research.completedByCompany[owner] ?? []);
+  const industrial = ERA_TECHNOLOGIES.filter(technology => technology.implemented && technology.era === 2);
+  if (!industrial.some(technology => technology.requires.every(id => known.has(id)))) return [];
+  const open = openResearchEra(game, owner) >= 3;
+  return [
+    { id: 'industrial', title: 'Explore Industrial AI', detail: 'Complete a discovery in era 2. Each path builds on Foundations research.',
+      complete: industrial.some(technology => known.has(technology.id)), target: { kind: 'research-era', era: 2 } },
+    { id: 'trial', title: 'Prove an experimental technology', detail: 'Run a paid trial on a tested model. An accepted result opens its research.',
+      complete: Object.values(game.slices.research.technologyTrials).some(trial => trial.companyId === owner && trial.result?.accepted && trial.availableWeek !== null && trial.availableWeek <= game.week),
+      target: { kind: 'panel', panel: 'sandboxes-trials' } },
+    { id: 'frontier-report', title: 'Run a frontier evaluation', detail: 'Test an era-sized model across eight dimensions after Frontier evaluation research.',
+      complete: getPaidFrontierReports(game, owner).length > 0, target: { kind: 'frontier-evaluation' } },
+    { id: 'frontier-era', title: 'Open General intelligence', detail: 'Meet the report and fabric requirements, then finish the Frontier milestone.',
+      complete: open, target: open ? { kind: 'research-era', era: 3 } : { kind: 'research-method', researchId: 'frontier2' } },
   ];
 }
 

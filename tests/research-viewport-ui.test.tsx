@@ -95,7 +95,7 @@ test('discovery and method workspaces keep a single selected view and action out
   const game = createPlayerOnlyState(), before = canonicalStateHash(game);
   const tree = renderToStaticMarkup(<StudioResearchTree {...props(game)} />);
   assert.doesNotMatch(tree, /research-tree-intro|research-available-now|research-tree-programs-link|<details\b/);
-  assert.match(tree, /aria-label="Pan research map"/); assert.match(tree, /aria-label="Zoom in research map"/);
+  assert.match(tree, /aria-label="Pan research map"/); assert.match(tree, /aria-label="Research map zoom"/);
   const panes = [...tree.matchAll(/<section[^>]*id="[^"]+-research-(?:benefits|timing|application|path)"[^>]*>/g)].map(match => match[0]);
   assert.equal(panes.length, 4); assert.equal(panes.filter(pane => !/hidden=/.test(pane)).length, 1);
   assert.match(tree, /Path &amp; requirements/);
@@ -228,6 +228,21 @@ test('filtering and paging preserve the exact discovery while missing navigation
   body = ui.render('studio-research-tree', 'StudioResearchTree', { ...current, selection: { intentId: 2, researchId: 'deleted-discovery' } });
   assert.match(text(body), /This discovery is unavailable/);
   assert.ok(!elements(body).some(node => name(node) === 'ActionControl' || node.props['data-research-method']));
+});
+
+test('search crosses era boundaries and selects the exact discovery without scheduling it', () => {
+  const ui = retainedResearch(), game = createPlayerOnlyState(), before = canonicalStateHash(game);
+  const current = { ...props(game), selection: { intentId: 1, era: 1 } };
+  let body = ui.render('studio-research-tree', 'StudioResearchTree', current);
+  assert.equal(elements(body).some(node => node.props.id && String(node.props.id).endsWith('-item-frontier2')), false);
+  invoke(find(body, node => node.type === 'input' && node.props.type === 'search').props.onChange, { target: { value: 'frontier2' } });
+  body = ui.render('studio-research-tree', 'StudioResearchTree', current);
+  const result = find(body, node => node.type === 'button' && String(node.props.id).endsWith('-item-frontier2'));
+  assert.match(text(result), /Era\s+2/);
+  invoke(result.props.onClick);
+  body = ui.render('studio-research-tree', 'StudioResearchTree', current);
+  assert.equal(find(body, node => node.type === 'aside').props['data-research-method'], 'frontier2');
+  assert.equal(canonicalStateHash(game), before);
 });
 
 test('method view changes preserve the authoritative exact action and unavailable identity remains explicit', () => {

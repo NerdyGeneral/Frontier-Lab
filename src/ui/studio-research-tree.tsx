@@ -2,10 +2,14 @@
 
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent } from 'react';
 import { ArrowRight, CheckCheck, Clock3, Compass, Cpu, Database, FlaskConical, Focus, GitBranch, Layers3, List, LockKeyhole, Network, Pause, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { CommandPayload, ComputePool, GameState, ResearchDefinition, ResearchViewItem, RoleAllocation } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
+import type { EraId } from '../contracts/research-eras';
+import { RESEARCH_ERAS, technologyOf } from '../content/research-eras';
+import { openResearchEra, qualifyResearchGate } from '../modules/research-gates';
+import { ResearchEraGate, ResearchEraSelector, ResearchEvidence } from './research-era-selector';
+import { ResearchMap } from './research-map';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { formatMoney, formatUnits, mulDiv } from '../core/index';
 import { reservedCash } from '../core/selectors';
@@ -27,6 +31,8 @@ import { developmentGoalName, developmentGoalResearch } from './development-goal
 import { humanizeDesignRequirement } from './model-design-insights';
 import { BANKRUPT_MESSAGE, CRISIS_COMMAND_MESSAGE, inCashCrisis, isBankrupt, operationsSuspended } from '../core/cash-crisis';
 
+export type ResearchTreeSelection = { intentId: number } & ({ researchId: string } | { era: EraId });
+
 export interface StudioResearchTreeProps {
   game: GameState;
   canAct: boolean;
@@ -39,15 +45,15 @@ export interface StudioResearchTreeProps {
   onOpenDesigner?: () => void;
   /** Inspection stays available while the ordinary catalog remains gated. */
   catalogLock?: string | null;
-  selection?: { intentId: number; researchId: string } | null;
+  selection?: ResearchTreeSelection | null;
 }
 
 const LANES = [
-  { id: 'data', name: 'Data & learning', short: 'Data', icon: Database, ids: ['R2', 'R2A', 'R4', 'R4B', 'R4C', 'S1', 'S2', 'D1', 'D2', 'M8', 'M11', 'T1', 'T9', 'T7', 'T14'] },
-  { id: 'evaluation', name: 'Evaluation & alignment', short: 'Evaluation', icon: FlaskConical, ids: ['R1', 'R1A', 'R1B', 'R5', 'R5A', 'R10A', 'S3', 'M12', 'M13', 'A9', 'A10', 'A11', 'A12', 'T10', 'G1', 'G2', 'T11'] },
-  { id: 'models', name: 'Models & serving', short: 'Models', icon: Layers3, ids: ['R3', 'R3B', 'R7', 'R7A', 'R8', 'R8A', 'R8B', 'R13', 'R14', 'D4', 'D5', 'D6', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'A1', 'A2', 'A3', 'A4', 'T6', 'T2', 'T3', 'T4', 'T15', 'T8', 'T5', 'T12', 'T13', 'T16', 'T17'] },
-  { id: 'agents', name: 'Retrieval & agents', short: 'Agents', icon: Network, ids: ['R6', 'R6A', 'R9', 'R9A', 'R10', 'R11', 'R11A', 'R15', 'D3', 'M9', 'M10', 'A5', 'A6', 'A7', 'A8'] },
-  { id: 'operations', name: 'Operations & silicon', short: 'Operations', icon: Cpu, ids: ['R12', 'R12A', 'R16', 'S4', 'S5', 'S6'] },
+  { id: 'data', name: 'Data & learning', icon: Database },
+  { id: 'evaluation', name: 'Evaluation & alignment', icon: FlaskConical },
+  { id: 'models', name: 'Models & serving', icon: Layers3 },
+  { id: 'agents', name: 'Retrieval & agents', icon: Network },
+  { id: 'operations', name: 'Operations & silicon', icon: Cpu },
 ] as const;
 const CUSTOMIZATION_ICONS = { attention: Network, 'context-precision': Cpu, objectives: FlaskConical, behavior: Sparkles } as const;
 const CUSTOMIZATION_LANES = CUSTOMIZATION_RESEARCH_GROUPS.map(group => ({ ...group, icon: CUSTOMIZATION_ICONS[group.id] }));
@@ -73,18 +79,12 @@ export function getStudioResearchPage<T>(items: readonly T[], requestedPage: num
   return { page, pageCount, start: page * size, items: items.slice(page * size, (page + 1) * size) };
 }
 
-type TreeNode = Omit<ResearchViewItem, 'status'> & { definition: ResearchDefinition; status: TreeStatus; gate: string | null; lane: number };
-type Position = { x: number; y: number; row: number; lane: number };
+type TreeNode = Omit<ResearchViewItem, 'status' | 'lane'> & { definition: ResearchDefinition; status: TreeStatus; gate: string | null; lane: number };
 type Estimate = { label: string; weeks: number | null; explanation: string; roleFte: number; weeklyWork: number; poolName: string | null };
 type ResearchCapacity = { roles: RoleAllocation; pools: readonly ComputePool[]; researchCU: number; suspended: boolean };
 type ApplicationState = { summary: string; detail: string; entries?: { name: string; status: string; staff?: string; work?: string; note?: string }[] };
-const NODE_WIDTH = 188;
-const NODE_HEIGHT = 124;
-const LANE_WIDTH = 216;
-const ROW_HEIGHT = 166;
-const GRAPH_TOP = 24;
 const STATUS_LABELS: Record<TreeStatus, string> = { planned: 'Planned', locked: 'Locked', available: 'Available', running: 'Researching', paused: 'Paused', pending: 'Ready next week', complete: 'Researched', queued: 'Start queued', blocked: 'Blocked' };
-const laneFor = (id: string) => Math.max(0, LANES.findIndex(lane => (lane.ids as readonly string[]).includes(id)));
+const laneFor = (id: ResearchViewItem['lane']) => Math.max(0, LANES.findIndex(lane => lane.id === id));
 const percentage = (value: number, total: number) => Math.min(100, Math.max(0, Math.round(value / Math.max(1, total) * 100)));
 const validateResearchCommand = createResearchModule(CONTENT).validateCommand!;
 /** The research tree keeps its established class names; the shared frame comes from system-workspace.css. */
@@ -114,7 +114,7 @@ export function getStudioResearchTreeNodes(game: GameState): TreeNode[] {
           ?? (item.feeCents > uncommittedCash ? 'You need more available cash. Other queued choices have already set some aside.' : null);
     }
     const status = queued ? 'queued' : item.status === 'available' && gate ? 'blocked' : item.status;
-    return { ...item, definition, status, gate, lane: laneFor(item.id) };
+    return { ...item, definition, status, gate, lane: laneFor(item.lane) };
   });
 }
 
@@ -160,32 +160,6 @@ export function getStudioResearchPrerequisiteChain(nodes: readonly TreeNode[], r
   };
   byId.get(researchId)?.definition.requires.forEach(visit);
   return chain;
-}
-
-/** Dependencies determine vertical order; a lane never overlaps two cards. */
-function graphLayout(nodes: readonly TreeNode[], laneCount: number = LANES.length) {
-  const byId = new Map(nodes.map(node => [node.id, node]));
-  const ranks = new Map<string, number>();
-  const rank = (id: string, visiting = new Set<string>()): number => {
-    if (ranks.has(id)) return ranks.get(id)!;
-    if (visiting.has(id)) return 0;
-    const next = new Set(visiting).add(id);
-    const parents = byId.get(id)?.definition.requires.filter(parent => byId.has(parent)) ?? [];
-    const value = parents.length ? Math.max(...parents.map(parent => rank(parent, next))) + 1 : 0;
-    ranks.set(id, value);
-    return value;
-  };
-  nodes.forEach(node => rank(node.id));
-  const ordered = [...nodes].sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)! || a.lane - b.lane || a.id.localeCompare(b.id, undefined, { numeric: true }));
-  const nextRow = Array.from({ length: laneCount }, () => 0);
-  const positions = new Map<string, Position>();
-  for (const node of ordered) {
-    const parents = node.definition.requires.map(id => positions.get(id)).filter((position): position is Position => !!position);
-    const row = Math.max(nextRow[node.lane], ...parents.map(parent => parent.row + 1), 0);
-    positions.set(node.id, { lane: node.lane, row, x: node.lane * LANE_WIDTH + 14, y: GRAPH_TOP + row * ROW_HEIGHT });
-    nextRow[node.lane] = row + 1;
-  }
-  return { positions, ordered: [...ordered].sort((a, b) => positions.get(a.id)!.row - positions.get(b.id)!.row || a.lane - b.lane), width: laneCount * LANE_WIDTH, height: Math.max(1, ...nextRow) * ROW_HEIGHT + GRAPH_TOP };
 }
 
 /** This is a solo, unassisted estimate, not a simulation of next week's grants. */
@@ -362,6 +336,17 @@ export function StudioResearchDesignerShortcut({ onOpenDesigner, onOpenPanel }: 
   return <button type="button" onClick={() => onOpenDesigner ? onOpenDesigner() : onOpenPanel('lab-projects')}>Open model designer</button>;
 }
 
+function defaultEra(nodes: readonly TreeNode[], highest: EraId): EraId {
+  const accessible = nodes.filter(node => node.era <= highest && ['available', 'running', 'paused', 'queued', 'pending'].includes(node.status));
+  return Math.max(1, ...accessible.map(node => node.era)) as EraId;
+}
+
+const firstOfEra = (nodes: readonly TreeNode[], era: EraId) => {
+  const group = nodes.filter(node => node.era === era);
+  return group.find(node => node.status === 'running' || node.status === 'paused')?.id
+    ?? group.find(node => node.status === 'available')?.id ?? group[0]?.id ?? '';
+};
+
 export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenDesigner, catalogLock, selection, submissionError }: StudioResearchTreeProps) {
   const uniqueId = useId().replaceAll(':', '');
   const developmentGoal = useModelWorkspace()?.developmentGoal;
@@ -379,6 +364,8 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
   const [pathPage, setPathPage] = useState(0);
   const [applicationPage, setApplicationPage] = useState(0);
   const [mapZoom, setMapZoom] = useState(0.8);
+  const [mapOverview, setMapOverview] = useState(false);
+  const [mapLocate, setMapLocate] = useState<{ id: string; revision: number } | null>(null);
   const [pathOnly, setPathOnly] = useState(false);
   useEffect(() => {
     const explorer = explorerRef.current;
@@ -391,13 +378,24 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
   const [detailTab, setDetailTab] = useState<DetailTab>('benefits');
   const [lastFilterKey, setLastFilterKey] = useState('');
   const summaryNodes = useMemo(() => getStudioResearchTreeNodes(game), [game]);
-  const [selectedId, setSelectedId] = useState(() => summaryNodes.find(node => node.status === 'running' || node.status === 'paused')?.id ?? summaryNodes.find(node => node.status === 'available')?.id ?? summaryNodes[0]?.id ?? 'R1');
+  const openEra = openResearchEra(game, game.playerCompanyId);
+  const [era, setEra] = useState(() => defaultEra(summaryNodes, openEra));
+  const [selectedId, setSelectedId] = useState(() => firstOfEra(summaryNodes, era));
+  function selectEra(next: EraId) {
+    setEra(next); setSelectedId(firstOfEra(summaryNodes, next)); setScope('all');
+    setQuery(''); setLaneFilter('all'); setStatusFilter('all'); setListStart(0);
+    setDetailTab('benefits'); setPathPage(0); setApplicationPage(0); setMapOverview(false);
+  }
   const [consumedSelection, setConsumedSelection] = useState<number | null>(null);
   if (selection && selection.intentId !== consumedSelection) {
     setConsumedSelection(selection.intentId);
-    {
-      setSelectedId(selection.researchId); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); setDetailTab('benefits'); setPathPage(0); setApplicationPage(0); setListAnchorId(selection.researchId);
-      setScope(isSystemResearch(selection.researchId) ? 'systems' : isCustomizationResearch(selection.researchId) ? 'customization' : 'all');
+    if ('era' in selection) selectEra(selection.era);
+    else {
+      const requested = summaryNodes.find(node => node.id === selection.researchId);
+      if (requested) setEra(requested.era);
+      setSelectedId(selection.researchId); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); setDetailTab('benefits'); setPathPage(0); setApplicationPage(0); setListAnchorId(selection.researchId); setMapOverview(false);
+      setScope(requested?.era !== 1 ? 'all' : isSystemResearch(selection.researchId) ? 'systems' : isCustomizationResearch(selection.researchId) ? 'customization' : 'all');
+      setMapLocate(old => ({ id: selection.researchId, revision: (old?.revision ?? 0) + 1 }));
     }
   }
   const selectedSummary = summaryNodes.find(node => node.id === selectedId);
@@ -423,14 +421,14 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
   const displayLane = (node: TreeNode) => scope === 'customization'
     ? CUSTOMIZATION_LANES.find(lane => (lane.ids as readonly string[]).includes(node.id)) ?? LANES[node.lane]
     : scope === 'systems' ? SYSTEM_LANES.find(lane => (lane.ids as readonly string[]).includes(node.id)) ?? LANES[node.lane] : LANES[node.lane];
-  const matches = nodes.filter(node => inScope(node.id)
+  const matches = nodes.filter(node => (normalizedQuery || (view === 'map' && mapOverview) || node.era === era) && (normalizedQuery || inScope(node.id))
     && (laneFilter === 'all' || displayLane(node).id === laneFilter)
     && (statusFilter === 'all' || statusFilter === 'available' && node.status === 'available' || statusFilter === 'active' && ['running', 'paused', 'queued', 'pending'].includes(node.status) || statusFilter === 'complete' && node.status === 'complete' || statusFilter === 'locked' && ['locked', 'blocked', 'planned'].includes(node.status))
     && (!normalizedQuery || [node.id, node.name, node.description, displayLane(node).name, WORK_POINT_LABELS[node.role]].join(' ').toLocaleLowerCase().includes(normalizedQuery)));
   const goalResearchIds = new Set<string>();
   const addGoalPath = (id: string) => { if (goalResearchIds.has(id)) return; goalResearchIds.add(id); byId.get(id)?.definition.requires.forEach(addGoalPath); };
   developmentGoalResearch(developmentGoal).forEach(addGoalPath);
-  const filterKey = [scope, laneFilter, statusFilter, normalizedQuery].join('|');
+  const filterKey = [era, scope, laneFilter, statusFilter, normalizedQuery].join('|');
   if (filterKey !== lastFilterKey) { setLastFilterKey(filterKey); setListStart(0); }
   const decisionOrder: Record<TreeStatus, number> = { running: 0, paused: 0, queued: 0, pending: 0, available: 1, blocked: 2, locked: 3, planned: 4, complete: 5 };
   const decisionMatches = [...matches].sort((a, b) => Number(goalResearchIds.has(b.id)) - Number(goalResearchIds.has(a.id)) || decisionOrder[a.status] - decisionOrder[b.status]);
@@ -445,18 +443,19 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
   const visibleIds = new Set(matchIds);
   const addPrerequisites = (id: string) => {
     for (const prerequisite of byId.get(id)?.definition.requires ?? []) if (!visibleIds.has(prerequisite)
-      && inScope(prerequisite)) { visibleIds.add(prerequisite); addPrerequisites(prerequisite); }
+      && inScope(prerequisite) && (mapOverview || byId.get(prerequisite)?.era === era)) { visibleIds.add(prerequisite); addPrerequisites(prerequisite); }
   };
   matches.forEach(node => addPrerequisites(node.id));
   const pathIds = new Set(selected ? [selected.id, ...getStudioResearchPrerequisiteChain(nodes, selected.id).map(node => node.id), ...nodes.filter(node => node.definition.requires.includes(selected.id)).map(node => node.id)] : []);
-  const layout = graphLayout(nodes.filter(node => visibleIds.has(node.id) && (!pathOnly || pathIds.has(node.id))).map(node => scope !== 'all'
-    ? { ...node, lane: displayLanes.findIndex(lane => (lane.ids as readonly string[]).includes(node.id)) } : node), displayLanes.length);
+  const mapCatalogue = nodes.map(node => ({ ...node, requires: node.definition.requires,
+    lane: scope !== 'all' && !mapOverview ? Math.max(0, displayLanes.findIndex(lane => lane.id === displayLane(node).id)) : node.lane }));
+  const mapNodes = mapCatalogue.filter(node => (mapOverview || node.era === era) && visibleIds.has(node.id) && (!pathOnly || pathIds.has(node.id)));
   const successors = selected ? nodes.filter(node => node.definition.requires.includes(selected.id)) : [];
   const prerequisiteChain = selected ? getStudioResearchPrerequisiteChain(nodes, selected.id) : [];
-  const prerequisiteIds = new Set([selected?.id, ...prerequisiteChain.map(node => node.id)]);
+  const prerequisiteIds = new Set([...(selected ? [selected.id] : []), ...prerequisiteChain.map(node => node.id)]);
   const relatedIds = new Set([...prerequisiteIds, ...successors.map(node => node.id)]);
   const nextPrerequisite = prerequisiteChain.find(node => node.status !== 'complete');
-  const collectionNodes = nodes.filter(node => inScope(node.id));
+  const collectionNodes = nodes.filter(node => node.era === era && inScope(node.id));
   const completed = collectionNodes.filter(node => node.status === 'complete').length;
   const active = collectionNodes.filter(node => ['running', 'paused', 'queued', 'pending'].includes(node.status)).length;
   const available = collectionNodes.filter(node => node.status === 'available').length;
@@ -464,34 +463,27 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
   const applicationLink = selected ? researchApplicationLink(selected.id) : undefined;
   const estimate = selected ? estimates.get(selected.id)! : null;
 
+  const selectNode = (id: string) => {
+    setSelectedId(id); setDetailTab('benefits'); setPathPage(0); setApplicationPage(0);
+  };
   const focusNode = (id: string, clearFilters = false) => {
     if (clearFilters) { setQuery(''); setLaneFilter('all'); setStatusFilter('all'); }
-    if (!inScope(id)) setScope('all');
-    setSelectedId(id);
-    setDetailTab('benefits'); setPathPage(0); setApplicationPage(0);
+    const entry = byId.get(id);
+    if (entry && entry.era !== era) { setEra(entry.era); setScope('all'); setMapOverview(false); }
+    else if (!inScope(id)) setScope('all');
+    selectNode(id);
     setListAnchorId(id);
+    if (view === 'map') {
+      setMapLocate(old => ({ id, revision: (old?.revision ?? 0) + 1 })); return;
+    }
     requestAnimationFrame(() => {
-      const mapNode = nodeRefs.current.get('map-' + id);
-      const listNode = nodeRefs.current.get('list-' + id);
-      const target = mapNode?.getClientRects().length ? mapNode : listNode ?? detailRef.current;
+      const target = nodeRefs.current.get('list-' + id) ?? detailRef.current;
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
     });
   };
-  const handleNodeKey = (event: KeyboardEvent<HTMLButtonElement>, id: string) => {
-    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const current = layout.positions.get(id);
-    if (!current) return;
-    const candidates = layout.ordered.filter(node => node.id !== id).map(node => ({ id: node.id, position: layout.positions.get(node.id)! }));
-    const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
-    const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
-    const directional = candidates.filter(({ position }) => vertical ? position.lane === current.lane && (forward ? position.row > current.row : position.row < current.row) : forward ? position.lane > current.lane : position.lane < current.lane);
-    directional.sort((a, b) => vertical ? Math.abs(a.position.row - current.row) - Math.abs(b.position.row - current.row) : Math.abs(a.position.lane - current.lane) - Math.abs(b.position.lane - current.lane) || Math.abs(a.position.row - current.row) - Math.abs(b.position.row - current.row));
-    const target = event.key === 'Home' ? layout.ordered[0]?.id : event.key === 'End' ? layout.ordered[layout.ordered.length - 1]?.id : directional[0]?.id;
-    event.preventDefault();
-    if (target) focusNode(target);
-  };
   const nodeDetail = (node: TreeNode) => {
+    if (node.status === 'planned') return 'Arrives in ' + node.arrives;
     if (node.status === 'complete') return 'Ready to use';
     if (node.status === 'queued') return 'Starts at Week ' + (game.week + 1);
     if (node.status === 'pending') return 'Unlocks Week ' + (node.project?.availableWeek ?? game.week + 1);
@@ -502,20 +494,16 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
     return formatMoney(node.feeCents) + ' · ' + (timing.weeks === null ? timing.label : '≈' + timing.weeks + 'w solo estimate');
   };
 
-  if (!selected || !estimate || !application) return <section className="research-tree research-selection-unavailable" aria-label="Research pathways"><h2>This discovery is unavailable</h2><p role="status">The exact selected discovery is not in this catalogue. Choose a method to continue.</p><label>Research method<select value="" onChange={event => { if (event.target.value) focusNode(event.target.value, true); }}><option value="">Choose a discovery</option>{nodes.map(node => <option key={node.id} value={node.id}>{node.id} · {node.name}</option>)}</select></label></section>;
-  const resources = readiness.get(selected.id)!;
-  const directPrerequisites = new Set(selected.definition.requires);
-  const orderedPath = [...prerequisiteChain].sort((a, b) => Number(directPrerequisites.has(b.id)) - Number(directPrerequisites.has(a.id)));
-  const path = getStudioResearchPage(orderedPath, pathPage, 3);
-  const applications = getStudioResearchPage(application.entries ?? [], applicationPage, 1);
   const showAvailable = () => { setQuery(''); setLaneFilter('all'); setStatusFilter('available'); };
-  const toolbar = <>
+  const toolbar = <div className="research-era-toolbar">
+    <ResearchEraSelector era={era} openEra={openEra} rows={nodes} firstRequirement={openEra < 3 ? byId.get('frontier2')?.gate ?? qualifyResearchGate(game, game.playerCompanyId, 'frontier2', CONTENT).reason : null} onChange={selectEra} />
+    {view === 'list' && <ResearchEraGate game={game} era={era} openEra={openEra} onTechnology={id => focusNode(id, true)} />}
     <div className="research-catalog-bar">
-      <div className="research-tree-scope" role="group" aria-label="Research collection">
-        <button type="button" aria-pressed={scope === 'all'} onClick={() => { setScope('all'); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); }}><GitBranch size={15} aria-hidden="true" />All research<span>{nodes.length}</span></button>
-        <button type="button" aria-pressed={scope === 'customization'} onClick={() => { setScope('customization'); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); if (!isCustomizationResearch(selected.id)) { setSelectedId('M1'); setDetailTab('benefits'); } }}><SlidersHorizontal size={15} aria-hidden="true" />Model customization<span>{CUSTOMIZATION_RESEARCH_IDS.length}</span></button>
-        <button type="button" aria-pressed={scope === 'systems'} onClick={() => { setScope('systems'); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); if (!isSystemResearch(selected.id)) { setSelectedId('A1'); setDetailTab('benefits'); } }}><Network size={15} aria-hidden="true" />AI systems<span>{AI_SYSTEM_RESEARCH_IDS.length}</span></button>
-      </div>
+      {era === 1 && <div className="research-tree-scope" role="group" aria-label="Research collection">
+        <button type="button" aria-pressed={scope === 'all'} onClick={() => { setScope('all'); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); }}><GitBranch size={15} aria-hidden="true" />All research<span>{nodes.filter(node => node.era === 1).length}</span></button>
+        <button type="button" aria-pressed={scope === 'customization'} onClick={() => { setScope('customization'); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); if (!selected || !isCustomizationResearch(selected.id)) { setSelectedId('M1'); setDetailTab('benefits'); } }}><SlidersHorizontal size={15} aria-hidden="true" />Model customization<span>{CUSTOMIZATION_RESEARCH_IDS.length}</span></button>
+        <button type="button" aria-pressed={scope === 'systems'} onClick={() => { setScope('systems'); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); if (!selected || !isSystemResearch(selected.id)) { setSelectedId('A1'); setDetailTab('benefits'); } }}><Network size={15} aria-hidden="true" />AI systems<span>{AI_SYSTEM_RESEARCH_IDS.length}</span></button>
+      </div>}
       <div className="research-catalog-counts" aria-label="Research status"><span><strong>{completed}</strong> researched</span><span><strong>{active}</strong> in progress</span><button type="button" onClick={showAvailable}><strong>{available}</strong> available</button></div>
       {scope !== 'all' && <StudioResearchDesignerShortcut onOpenDesigner={onOpenDesigner} onOpenPanel={onOpenPanel} />}<button type="button" className="research-programs-shortcut" aria-label="Open research programs" title="Programs develop architecture potential or test systems against harder workloads." onClick={() => onOpenPanel('research-programs')}>Programs<ArrowRight size={14} aria-hidden="true" /></button>
     </div>
@@ -523,42 +511,44 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
       <label className="research-tree-search" htmlFor={uniqueId + '-search'}><Search size={16} aria-hidden="true" /><span className="research-tree-sr-only">Search research</span><input id={uniqueId + '-search'} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Find a method, role or idea…" /></label>
       <label className="research-tree-filter" htmlFor={uniqueId + '-lane'}><span className="research-tree-sr-only">Pathway</span><select id={uniqueId + '-lane'} value={laneFilter} onChange={event => setLaneFilter(event.target.value)}><option value="all">All pathways</option>{displayLanes.map(lane => <option key={lane.id} value={lane.id}>{lane.name}</option>)}</select></label>
       <label className="research-tree-filter" htmlFor={uniqueId + '-status'}><span className="research-tree-sr-only">Stage</span><select id={uniqueId + '-status'} value={statusFilter} onChange={event => setStatusFilter(event.target.value as StatusFilter)}><option value="all">All stages</option><option value="available">Available</option><option value="active">In progress</option><option value="complete">Researched</option><option value="locked">Locked or blocked</option></select></label>
-      <div className="research-tree-view-toggle" role="group" aria-label="Research presentation"><button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={14} aria-hidden="true" />Choices</button><button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}><GitBranch size={14} aria-hidden="true" />Full map</button></div>
+      <div className="research-tree-view-toggle" role="group" aria-label="Research presentation"><button type="button" aria-pressed={view === 'list'} onClick={() => { setView('list'); setMapOverview(false); }}><List size={14} aria-hidden="true" />Choices</button><button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}><GitBranch size={14} aria-hidden="true" />Full map</button></div>
     </div>
-    <div className="research-tree-context"><p role="status">{filtered ? matches.length + ' matching ' + (matches.length === 1 ? 'method' : 'methods') : scope === 'customization' ? CUSTOMIZATION_RESEARCH_IDS.length + ' methods across four design pathways' : scope === 'systems' ? '12 discoveries across three operating designs' : nodes.length + ' methods across five pathways'}{developmentGoal && <span className="research-objective-inline"> · <Compass size={13} aria-hidden="true" />{developmentGoalName(developmentGoal)} first</span>}</p><div>{filtered && <button type="button" onClick={() => { setQuery(''); setLaneFilter('all'); setStatusFilter('all'); }}>Clear filters</button>}<span className="research-catalog-help">Discoveries unlock choices; applications earn their effects.</span></div></div>
-  </>;
+    <div className="research-tree-context"><p role="status">{filtered ? matches.length + ' matching ' + (matches.length === 1 ? 'method' : 'methods') : scope === 'customization' ? CUSTOMIZATION_RESEARCH_IDS.length + ' methods across four design pathways' : scope === 'systems' ? '12 discoveries across three operating designs' : collectionNodes.length + ' methods across five pathways'}{developmentGoal && <span className="research-objective-inline"> · <Compass size={13} aria-hidden="true" />{developmentGoalName(developmentGoal)} first</span>}</p><div>{filtered && <button type="button" onClick={() => { setQuery(''); setLaneFilter('all'); setStatusFilter('all'); }}>Clear filters</button>}<span className="research-catalog-help">Discoveries unlock choices; applications earn their effects.</span></div></div>
+  </div>;
   const mapView = <div className="research-tree-map-view">
     <div className="research-tree-map-legend"><span><i className="is-complete" />Researched</span><span><i className="is-available" />Available</span><span><i className="is-running" />In progress</span><span><i className="is-locked" />Locked</span><span className="research-tree-keyboard-note">Tab to a method · Arrow keys move · Enter selects</span></div>
-    <p className="research-tree-sr-only" id={uniqueId + '-map-help'}>The diagram runs from top to bottom. Use Tab to reach each research button, or arrow keys to move within and between pathways. The Choices view includes every prerequisite as a text link. Selecting a method highlights its full prerequisite chain and immediate successors.</p>
-    <div className="research-tree-map-scroll" ref={mapRef} tabIndex={0} role="region" aria-label="Research map pan area" aria-describedby={uniqueId + '-map-help'}>
-      {matches.length === 0 ? <div className="research-tree-empty"><Search size={22} aria-hidden="true" /><strong>No matching research</strong><p>Try a method name, role, or a different stage.</p><button type="button" onClick={() => { setScope('all'); setQuery(''); setLaneFilter('all'); setStatusFilter('all'); }}>Show every method</button></div> : <>
-        <div className="research-tree-scaled-map" style={{ zoom: mapZoom }}><div className="research-tree-lane-headings" style={{ width: layout.width, gridTemplateColumns: `repeat(${displayLanes.length}, ${LANE_WIDTH}px)` }}>{displayLanes.map((lane, index) => { const Icon = lane.icon; return <div key={lane.id} className={'research-tree-lane-heading lane-' + index}><Icon size={16} aria-hidden="true" /><span>{lane.name}<small>{nodes.filter(node => displayLane(node).id === lane.id && node.status === 'complete').length} / {nodes.filter(node => displayLane(node).id === lane.id).length} researched</small></span></div>; })}</div>
-        <div className="research-tree-canvas" style={{ width: layout.width, height: layout.height }}>
-          {displayLanes.map((lane, index) => <div key={lane.id} className={'research-tree-lane lane-' + index} style={{ left: index * LANE_WIDTH, width: LANE_WIDTH }} />)}
-          <svg className="research-tree-edges" width={layout.width} height={layout.height} aria-hidden="true">
-            <defs><marker id={uniqueId + '-arrow'} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 1 1 L 6 4 L 1 7" fill="none" stroke="context-stroke" strokeWidth="1.4" /></marker></defs>
-            {layout.ordered.flatMap(node => node.definition.requires.map((parentId, edgeIndex) => {
-              const from = layout.positions.get(parentId), to = layout.positions.get(node.id);
-              if (!from || !to) return null;
-              const selectedEdge = prerequisiteIds.has(node.id) && prerequisiteIds.has(parentId) || parentId === selected.id;
-              const parentDone = byId.get(parentId)?.status === 'complete';
-              const x1 = from.x + NODE_WIDTH / 2, y1 = from.y + NODE_HEIGHT;
-              const x2 = to.x + NODE_WIDTH / 2 + (edgeIndex - (node.definition.requires.length - 1) / 2) * 12, y2 = to.y - 4;
-              const bend = y1 + 13 + edgeIndex * 4;
-              const gutter = from.lane < to.lane ? to.lane * LANE_WIDTH + 4 + edgeIndex * 3 : (to.lane + 1) * LANE_WIDTH - 4 - edgeIndex * 3;
-              const path = from.lane === to.lane && to.row === from.row + 1 ? `M ${x1} ${y1} V ${bend} H ${x2} V ${y2}` : `M ${x1} ${y1} V ${bend} H ${gutter} V ${y2 - 12} H ${x2} V ${y2}`;
-              return <path key={parentId + '-' + node.id} data-research-from={parentId} data-research-to={node.id} d={path} className={(selectedEdge ? 'is-selected ' : '') + (parentDone ? 'is-satisfied' : 'is-unmet')} markerEnd={'url(#' + uniqueId + '-arrow)'} />;
-            }))}
-          </svg>
-          {layout.ordered.map(node => { const position = layout.positions.get(node.id)!; return <button key={node.id} type="button" ref={element => { if (element) nodeRefs.current.set('map-' + node.id, element); else nodeRefs.current.delete('map-' + node.id); }} className={'research-tree-node status-' + node.status + (selected.id === node.id ? ' is-selected' : '') + (relatedIds.has(node.id) && selected.id !== node.id ? ' is-related' : '') + (filtered && !matchIds.has(node.id) ? ' is-context' : '')} style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT } as CSSProperties} aria-pressed={selected.id === node.id} aria-controls="research-tree-details" aria-label={node.id + ': ' + node.name + '. ' + STATUS_LABELS[node.status] + '. ' + nodeDetail(node)} title={nodeDetail(node)} onClick={() => { setSelectedId(node.id); setDetailTab('benefits'); setPathPage(0); setApplicationPage(0); }} onKeyDown={event => handleNodeKey(event, node.id)}><span className="research-tree-node-top"><span>{node.id}</span><span className={'research-tree-status status-' + node.status}><StatusIcon status={node.status} />{STATUS_LABELS[node.status]}</span></span><strong>{node.name}</strong><span className="research-tree-node-detail">{nodeDetail(node)}</span>{node.project && node.status !== 'complete' && <progress aria-label={node.name + ' combined research progress'} value={node.progressBps} max={10000} />}</button>; })}
-        </div>
-      </div></>}
+    {mapNodes.length ? <ResearchMap nodes={mapNodes} catalogue={mapCatalogue} lanes={mapOverview ? LANES : displayLanes} era={mapOverview ? 'all' : era} eraName={id => RESEARCH_ERAS[id].name}
+      selectedId={selectedId} pathIds={prerequisiteIds} relatedIds={relatedIds} matchIds={matchIds} filtered={filtered} visible={view === 'map'} zoom={mapZoom} locate={mapLocate} onPanElement={element => { mapRef.current = element; }}
+      statusText={node => STATUS_LABELS[node.status]} statusIcon={node => <StatusIcon status={node.status} />} description={nodeDetail}
+      progress={node => node.project && node.status !== 'complete' ? node.progressBps : null} onSelect={(id, crossEra) => crossEra ? focusNode(id, true) : selectNode(id)} />
+      : <div className="research-tree-empty"><strong>No matching research</strong><p>Choose a different era or clear the filters.</p></div>}
+    <div className="research-tree-map-footer">
+      <button type="button" aria-pressed={mapOverview} onClick={() => { setMapOverview(!mapOverview); setScope('all'); setLaneFilter('all'); setPathOnly(false); }}>All eras</button>
+      <label><input type="checkbox" checked={pathOnly} onChange={event => setPathOnly(event.target.checked)} />Selected path only</label>
+      <div className="research-map-pan" role="group" aria-label="Pan research map">
+        <button type="button" aria-label="Pan map up" onClick={() => mapRef.current?.scrollBy({ top: -180 })}>↑</button><button type="button" aria-label="Pan map down" onClick={() => mapRef.current?.scrollBy({ top: 180 })}>↓</button>
+        <button type="button" aria-label="Pan map left" onClick={() => mapRef.current?.scrollBy({ left: -180 })}>←</button><button type="button" aria-label="Pan map right" onClick={() => mapRef.current?.scrollBy({ left: 180 })}>→</button>
+      </div>
+      <label>Zoom <select aria-label="Research map zoom" value={mapZoom} onChange={event => setMapZoom(Number(event.target.value))}><option value={0.5}>50%</option><option value={0.8}>80%</option><option value={1}>100%</option></select></label>
+      <button type="button" disabled={!selected} onClick={() => selected && focusNode(selected.id, true)}><Focus size={13} aria-hidden="true" />Find selected</button>
     </div>
-    <div className="research-tree-map-footer"><label><input type="checkbox" checked={pathOnly} onChange={event => setPathOnly(event.target.checked)} />Selected path only</label><div className="research-map-pan" role="group" aria-label="Pan research map"><button type="button" aria-label="Pan map up" onClick={() => mapRef.current?.scrollBy({ top: -180 })}>↑</button><button type="button" aria-label="Pan map down" onClick={() => mapRef.current?.scrollBy({ top: 180 })}>↓</button><button type="button" aria-label="Pan map left" onClick={() => mapRef.current?.scrollBy({ left: -180 })}>←</button><button type="button" aria-label="Pan map right" onClick={() => mapRef.current?.scrollBy({ left: 180 })}>→</button></div><button type="button" aria-label="Zoom out research map" disabled={mapZoom <= .4} onClick={() => setMapZoom(value => Math.max(.4, Math.round((value - .2) * 10) / 10))}>−</button><span>{Math.round(mapZoom * 100)}%</span><button type="button" aria-label="Zoom in research map" disabled={mapZoom >= 1.4} onClick={() => setMapZoom(value => Math.min(1.4, Math.round((value + .2) * 10) / 10))}>+</button><button type="button" onClick={() => focusNode(selected.id, true)}><Focus size={13} aria-hidden="true" />Find selected</button></div>
   </div>;
+  if (!selected || !estimate || !application) {
+    if (selectedId) {
+      return <section className="research-tree research-selection-unavailable" aria-label="Research pathways">{toolbar}<h2>This discovery is unavailable</h2><p role="status">The exact selected discovery is not in this catalogue. Choose a method to continue.</p><label>Research method<select value="" onChange={event => { if (event.target.value) focusNode(event.target.value, true); }}><option value="">Choose a discovery</option>{nodes.map(node => <option key={node.id} value={node.id}>{node.id} · {node.name}</option>)}</select></label></section>;
+    }
+    return SystemWorkspace({ id: uniqueId + '-research', label: 'Research pathways', view, classNames: RESEARCH_WORKSPACE_CLASSES, toolbar, alternateView: mapView,
+      listLabel: 'Research choices', groups: [], selectedId: null, onSelect: () => {}, detail: null, empty: <p>No discoveries in this era yet.</p> });
+  }
+  const resources = readiness.get(selected.id)!;
+  const directPrerequisites = new Set(selected.definition.requires);
+  const orderedPath = [...prerequisiteChain].sort((a, b) => Number(directPrerequisites.has(b.id)) - Number(directPrerequisites.has(a.id)));
+  const path = getStudioResearchPage(orderedPath, pathPage, 3);
+  const applications = getStudioResearchPage(application.entries ?? [], applicationPage, 1);
+  const technology = technologyOf(selected.id, CONTENT);
   const tabs: SystemWorkspaceTab[] = [
     { id: 'benefits', label: 'Overview', panelLabel: 'Discovery overview', panelClassName: 'research-decision-overview', content: <>
-      <p>{selected.description}</p>
+      <p>{selected.description}</p>{technology && <ResearchEvidence technology={technology} />}
       <dl className="research-tree-facts research-decision-costs"><div><dt>Entry fee{selected.project ? ' · paid' : ''}</dt><dd>{formatMoney(selected.feeCents)}</dd></div><div><dt>{WORK_POINT_LABELS[selected.role]} work</dt><dd>{formatWorkPoints(selected.requiredStaff)} points</dd></div><div><dt>Research compute</dt><dd>{formatUnits(selected.requiredWork)} CUw</dd></div></dl>
       {selected.project && <div className="research-tree-meters"><label><span>{WORK_POINT_LABELS[selected.role]} work<strong>{formatWorkPoints(selected.project.completedStaff)} / {formatWorkPoints(selected.requiredStaff)}</strong></span><progress value={selected.project.completedStaff} max={selected.requiredStaff} aria-label={selected.name + ' point progress: ' + percentage(selected.project.completedStaff, selected.requiredStaff) + ' percent'} /></label><label><span>Research work<strong>{formatUnits(selected.project.completedWork)} / {formatUnits(selected.requiredWork)} CUw</strong></span><progress value={selected.project.completedWork} max={selected.requiredWork} aria-label={selected.name + ' compute work: ' + percentage(selected.project.completedWork, selected.requiredWork) + ' percent'} /></label></div>}
       {selected.status === 'complete' ? <p className="research-tree-unlocked"><CheckCheck size={15} aria-hidden="true" />{application.summary}</p> : selected.status === 'pending' ? <p className="research-tree-unlocked"><Clock3 size={15} aria-hidden="true" />Both meters complete. Unlocks in Week {selected.project?.availableWeek ?? game.week + 1}.</p> : selected.gate ? <p className="research-tree-gate"><LockKeyhole size={14} aria-hidden="true" />{humanizeDesignRequirement(selected.gate)}</p> : <p className="research-readiness-summary"><Clock3 size={14} aria-hidden="true" />{resources.label}. Both meters must finish; unlocks the following week.</p>}
@@ -569,20 +559,25 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
     { id: 'application', label: 'Application', panelLabel: 'Discovery application', panelClassName: 'research-tree-application', content: <><h4>{application.summary}</h4><p>{application.detail}</p>{selected.status !== 'complete' && <p className="research-tree-application-gate">Unlock this discovery before using it.</p>}{applications.items.map(entry => <article key={entry.name} className="research-application-record"><strong>{entry.name} · {entry.status}</strong><p>{entry.staff}{entry.work ? ' · ' + entry.work : ''}</p>{entry.note && <p className="research-tree-bottleneck">{entry.note}</p>}</article>)}{applications.pageCount > 1 && <nav className="research-choice-pagination" aria-label="Application projects"><button type="button" disabled={!applications.page} onClick={() => setApplicationPage(applications.page - 1)}>Previous</button><span>{applications.page + 1} / {applications.pageCount}</span><button type="button" disabled={applications.page + 1 >= applications.pageCount} onClick={() => setApplicationPage(applications.page + 1)}>Next</button></nav>}{applicationLink && selected.status !== 'complete' && <button type="button" className="research-tree-open-application" onClick={() => onOpenPanel(applicationLink.href.slice(1), selected.id)}>{applicationLink.label}<ArrowRight size={15} aria-hidden="true" /></button>}{selected.id === 'R14' && <button type="button" className="research-tree-resource-link" onClick={() => onOpenPanel('lab-projects')}>Plan a sparse foundation<ArrowRight size={14} aria-hidden="true" /></button>}</> },
     { id: 'path', label: 'Path & requirements', panelLabel: 'Discovery path', content: <><h4>{directPrerequisites.size ? 'Finish all ' + directPrerequisites.size + ' direct prerequisites' : 'No earlier discoveries required'}</h4><p className="research-tree-cost-note">{prerequisiteChain.length} earlier discoveries in this path. Required discoveries become usable the week after completion.</p>{path.items.length ? <div className="research-tree-prerequisite-links">{path.items.map(node => <button type="button" key={node.id} onClick={() => focusNode(node.id, true)}><span>{node.id} · {node.name}</span><span>{directPrerequisites.has(node.id) ? 'Required · ' : 'Earlier step · '}{STATUS_LABELS[node.status]}</span><ArrowRight size={13} aria-hidden="true" /></button>)}</div> : <p>This discovery starts a new research path.</p>}{path.pageCount > 1 && <nav className="research-choice-pagination" aria-label="Prerequisite path pages"><button type="button" disabled={!path.page} onClick={() => setPathPage(path.page - 1)}>Previous</button><span>{path.start + 1}–{path.start + path.items.length} of {prerequisiteChain.length}</span><button type="button" disabled={path.page + 1 >= path.pageCount} onClick={() => setPathPage(path.page + 1)}>Next</button></nav>}{successors.length ? <label className="research-next-selector" htmlFor={uniqueId + '-successor'}>Opens the path to {successors.length} {successors.length === 1 ? 'discovery' : 'discoveries'}<select id={uniqueId + '-successor'} value="" onChange={event => { if (event.target.value) focusNode(event.target.value, true); }}><option value="">Choose a following discovery</option>{successors.map(node => <option key={node.id} value={node.id}>{node.id} · {node.name} · {STATUS_LABELS[node.status]}</option>)}</select></label> : <p className="research-tree-cost-note">This is the final discovery on this path. Put it to work in its application.</p>}</> },
   ];
-  const listItems: SystemWorkspaceListItem[] = list.items.map(node => ({ id: node.id, code: node.id, title: node.name, meta: nodeDetail(node), className: 'status-' + node.status,
+  const listItems: SystemWorkspaceListItem[] = list.items.map(node => ({ id: node.id, code: node.id, title: node.name, meta: normalizedQuery ? <><span className="research-era-chip">Era {node.era}</span> {nodeDetail(node)}</> : nodeDetail(node), className: 'status-' + node.status,
     badge: { label: STATUS_LABELS[node.status], icon: <StatusIcon status={node.status} />, className: 'research-tree-status status-' + node.status } }));
   // Called as a function so every slot stays in this component's element tree.
   return SystemWorkspace({
     id: uniqueId + '-research', label: 'Research pathways', view, attributes: { 'data-scope': scope }, classNames: RESEARCH_WORKSPACE_CLASSES,
     toolbar, alternateView: mapView, listLabel: 'Research choices', listReturnLabel: null,
     groups: [{ id: 'choices', items: listItems }], selectedId: selected.id,
-    onSelect: id => { setSelectedId(id); setDetailTab('benefits'); setPathPage(0); setApplicationPage(0); },
+    onSelect: id => {
+      const row = byId.get(id);
+      if (row && row.era !== era) { setEra(row.era); setScope('all'); setLaneFilter('all'); }
+      else if (!inScope(id)) { setScope('all'); setLaneFilter('all'); }
+      selectNode(id);
+    },
     empty: <div className="research-tree-empty"><Search size={22} aria-hidden="true" /><strong>No matching research</strong><p>Try another name, role or stage.</p></div>,
     listFooter: matches.length > 0 ? <nav className="research-choice-pagination" aria-label="Research choice pages"><button type="button" disabled={list.page === 0} onClick={() => setListStart((list.page - 1) * pageSize)}>Previous</button><span role="status">{list.start + 1}–{list.start + list.items.length} of {matches.length}</span><button type="button" disabled={list.page + 1 >= list.pageCount} onClick={() => setListStart((list.page + 1) * pageSize)}>Next</button></nav> : null,
     bindItem: (id, element) => { if (element) nodeRefs.current.set('list-' + id, element); else nodeRefs.current.delete('list-' + id); },
     bindExplorer: element => { explorerRef.current = element; }, bindDetail: element => { detailRef.current = element; },
     detail: {
-      id: 'research-tree-details', attributes: { 'data-research-method': selected.id }, eyebrow: <>{selected.id} · {displayLane(selected).name}</>, title: selected.name,
+      id: 'research-tree-details', attributes: { 'data-research-method': selected.id }, eyebrow: <>{selected.id} · {displayLane(selected).name}{selected.era > 1 && ' · Era ' + selected.era}</>, title: selected.name,
       badge: { label: STATUS_LABELS[selected.status], icon: <StatusIcon status={selected.status} />, className: 'research-tree-status status-' + selected.status },
       tabsLabel: 'Selected discovery details', tabs, activeTab: detailTab, onTabChange: id => setDetailTab(id as DetailTab),
       action: <>{submissionError && <p className="research-tree-submission-error" role="alert">{submissionError}</p>}{selected.status === 'complete' ? <p><strong>Discovery available.</strong> Using it is a separate project with its own costs and requirements.</p> : <p><strong>{formatMoney(selected.feeCents)}</strong> {selected.project ? 'entry fee paid' : selected.status === 'queued' ? 'reserved entry fee' : 'entry fee'} · <strong>{selected.status === 'pending' ? 'Ready next week' : estimate.label}</strong>{selected.status !== 'pending' && estimate.weeks !== null && estimate.weeks > 0 ? ' if working alone' : ''}</p>}

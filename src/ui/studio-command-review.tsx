@@ -1,6 +1,12 @@
 'use client';
 
 import { CONTENT } from '../content/catalog';
+import { technologyOf } from '../content/research-eras';
+import { TECHNOLOGY_TRIAL_METHODS } from '../content/technology-trials';
+import { getPatentOverview, patentFeeCents } from '../modules/patents';
+import { PATENT_RULES } from '../content/patents';
+import { previewTechnologyTrial } from '../modules/technology-trials';
+
 import { TRAINING_WORKSPACES } from '../content/model-designs';
 import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { PRINCIPLES } from '../content/training-studio-character';
@@ -108,12 +114,30 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     if (payload.replay) summary.push({ label: 'Skill retention', value: `Replay for ${payload.replay.domain}` });
     if (payload.curriculum) summary.push({ label: 'Skill retention', value: payload.curriculum.tracks.map(track => track.domain).join(' and ') });
   } else if (payload.kind === 'start_technology_trial') {
-    const trial = previewStudioTrial(game, payload);
-    summary.push({ label: 'Technology', value: STUDIO_EXPERIMENTS[payload.researchId].name }, { label: 'Tested model', value: modelName(payload.modelId) },
-      { label: 'Trial method', value: STUDIO_TRIAL_METHODS[payload.method].name });
+    const technology = technologyOf(payload.researchId, CONTENT);
+    const trial = technology?.trial ? previewTechnologyTrial(game, payload) : previewStudioTrial(game, payload);
+    const oldExperiment = Object.entries(STUDIO_EXPERIMENTS).find(([id]) => id === payload.researchId)?.[1];
+    const method = (technology?.trial ? TECHNOLOGY_TRIAL_METHODS : STUDIO_TRIAL_METHODS)[payload.method];
+    summary.push({ label: 'Technology', value: technology?.name ?? oldExperiment?.name ?? payload.researchId }, { label: 'Tested model', value: modelName(payload.modelId) },
+      { label: 'Trial method', value: method.name });
     if (trial.thresholdBps !== null) summary.push({ label: 'Proof target', value: `${trial.thresholdBps / 100} / 100` });
     if (trial.probabilityBps !== null) summary.push({ label: 'Chance of accepted proof', value: `${trial.probabilityBps / 100}%` });
+    if (technology?.trial) summary.push({ label: 'Trial work', value: `${formatWorkPoints(trial.requiredStaff)} ${WORK_POINT_LABELS[technology.role]} points and ${formatUnits(trial.requiredWork)} research CUw` });
     managementNotes.push('This trial uses paid research work and compute. Inspect its result when it becomes available.');
+  } else if (payload.kind === 'file_patent') {
+    const technology = CONTENT.research.find(item => item.id === payload.researchId);
+    summary.push({ label: 'Technology', value: technology?.name ?? payload.researchId });
+    if (technology) summary.push({ label: 'Filing fee', value: formatMoney(patentFeeCents(technology.feeCents)) });
+    summary.push({ label: 'Expiry', value: 'Week ' + (game.week + 1 + PATENT_RULES.termWeeks) });
+  } else if (payload.kind === 'license_patent_to_rival' || payload.kind === 'buy_patent_licence') {
+    const patent = game.slices.research.patents[payload.patentId];
+    const overview = getPatentOverview(game, CONTENT, payload.patentId);
+    const row = payload.kind === 'license_patent_to_rival' ? overview.own.find(item => item.patent.id === payload.patentId)?.rivals.find(item => item.rivalId === payload.rivalId)
+      : overview.rival.find(item => item.patent.id === payload.patentId);
+    const counterparty = payload.kind === 'license_patent_to_rival' ? payload.rivalId : patent?.companyId;
+    if (patent) summary.push({ label: 'Technology', value: CONTENT.research.find(item => item.id === patent.researchId)?.name ?? patent.researchId });
+    if (counterparty) summary.push({ label: 'Counterparty', value: game.slices.company.companies[counterparty]?.name ?? counterparty });
+    if (row?.royaltyCents != null && row.termWeeks != null) summary.push({ label: 'Royalty', value: formatMoney(row.royaltyCents) + ' / week' }, { label: 'Term', value: row.termWeeks + ' weeks' });
   } else if (payload.kind === 'abandon_studio_experiment') {
     summary.push({ label: 'Technology', value: STUDIO_EXPERIMENTS[payload.researchId].name });
   } else if (payload.kind === 'merge_models') {

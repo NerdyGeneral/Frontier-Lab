@@ -248,7 +248,10 @@ test('research offers one programs destination while keeping all discovery metho
   assert.match(html, /title="Programs develop architecture potential or test systems against harder workloads/);
   assert.match(html, /aria-label="Open research programs"/);
   assert.doesNotMatch(html, /research-tree-architecture-program|Fund architecture level/);
-  for (const id of ['M1', 'M6', 'M13']) assert.ok(html.includes(`aria-label="${id}:`));
+  for (const id of ['M1', 'M6', 'M13']) {
+    const selected = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} selection={{ intentId: 1, researchId: id }} />);
+    assert.ok(selected.includes(`data-research-method="${id}"`));
+  }
   assert.doesNotMatch(html, /class="research-tree-open-method"/);
   const decision = html.split('class="research-decision-action"')[1];
   assert.equal((decision.match(/data-studio-review="start_research"/g) ?? []).length, 1, 'Discovery inspection and its exact quoted action share one owner.');

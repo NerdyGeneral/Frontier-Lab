@@ -1,0 +1,84 @@
+'use client';
+
+import type { EraId, TechnologyDefinition } from '../contracts/research-eras';
+import type { GameState } from '../contracts/types';
+import { CONTENT } from '../content/catalog';
+import { RESEARCH_ERAS, technologyOf } from '../content/research-eras';
+import { formatUnits } from '../core/math';
+import { designSkillName, researchPercent } from './research-era-view';
+import { eraSizingForModel } from '../modules/era-sizing';
+import { getPaidFrontierReports } from '../modules/frontier-evaluation';
+import { qualifyResearchGate, researchHardwareTierProgress } from '../modules/research-gates';
+
+export const ERA_IDS = [1, 2, 3, 4, 5, 6, 7] as const;
+export function ResearchEraSelector({ era, openEra, rows, firstRequirement, onChange }: {
+  era: EraId; openEra: EraId; rows: readonly { era: EraId; status: string }[];
+  firstRequirement: string | null; onChange: (era: EraId) => void;
+}) {
+  return <div className="research-era-selector" role="group" aria-label="Research eras">
+    {ERA_IDS.map(number => {
+      const entries = rows.filter(row => row.era === number);
+      const open = number <= openEra;
+      const status = number > 3 ? 'Arrives in ' + RESEARCH_ERAS[number].arrives : open ? 'Open' : 'Locked';
+      return <button key={number} type="button" aria-pressed={number === era} title={number === 3 && !open ? 'Frontier milestone · ' + (firstRequirement ?? 'Finish the milestone.') : undefined}
+        aria-description={number === 3 && !open ? firstRequirement ?? undefined : undefined} onClick={() => onChange(number)}>
+        <strong>{number} {RESEARCH_ERAS[number].name}</strong>
+        <small>{entries.filter(row => row.status === 'complete').length} / {entries.length} researched · {status}</small>{number === 3 && !open && <small>Frontier milestone</small>}
+      </button>;
+    })}
+  </div>;
+}
+
+function reportRule(rule: NonNullable<NonNullable<TechnologyDefinition['evidence']>['report']>) {
+  return 'Frontier average ≥ ' + researchPercent(rule.minAverageBps) + (rule.qualified ? ' and qualified' : '');
+}
+
+export function ResearchEvidence({ technology }: { technology: TechnologyDefinition }) {
+  const { evidence, trial } = technology;
+  if (!evidence && !trial && technology.arrives === '1.2') return null;
+  return <section className="research-era-evidence" aria-label="Evidence">
+    <h4>Evidence</h4>
+    {technology.arrives !== '1.2' && <p>Arrives in {technology.arrives}.</p>}
+    {evidence?.report && <p>{reportRule(evidence.report)}{evidence.report.eraSized && ' on a model sized for era ' + evidence.report.eraSized}.</p>}
+    {evidence?.hardwareTier && <p>Hardware tier {evidence.hardwareTier} must remain available through completion.</p>}
+    {trial && <p>Accepted {designSkillName(trial.metric)} trial at {researchPercent(trial.thresholdBps)}. {technology.implemented && <a href={'#sandboxes-trials/technology/' + encodeURIComponent(technology.id)}>Run a trial</a>}</p>}
+  </section>;
+}
+
+export function ResearchEraGate({ game, era, openEra, onTechnology }: { game: GameState; era: EraId; openEra: EraId; onTechnology: (id: string) => void }) {
+  if (era === 1) return null;
+  if (era > 3) return <section className="research-era-gate" aria-label="Era milestone">
+    <strong>{RESEARCH_ERAS[era].name}</strong><p>Arrives in {RESEARCH_ERAS[era].arrives}.</p>
+  </section>;
+  const owner = game.playerCompanyId;
+  const gate = technologyOf('frontier2', CONTENT);
+  const rule = gate?.evidence?.report;
+  if (!gate || !rule) return null;
+  const result = qualifyResearchGate(game, owner, gate.id, CONTENT);
+  const project = Object.values(game.slices.research.projects).find(item => item.companyId === owner && item.researchId === gate.id);
+  const earned = project?.eraGate;
+  const missing = gate.requires.find(id => !game.slices.research.completedByCompany[owner]?.includes(id));
+  const reports = getPaidFrontierReports(game, owner);
+  const ordered = [...reports].sort((a, b) => b.frontier.averageBps - a.frontier.averageBps);
+  const meetsReport = (report: typeof ordered[number]) => report.frontier.averageBps >= rule.minAverageBps && (!rule.qualified || report.frontier.qualified);
+  const qualifies = ordered.find(report => meetsReport(report) && (!rule.eraSized || report.frontier.eraSized >= rule.eraSized));
+  const proofReport = earned || result.proof ? reports.find(report => report.id === (earned ?? result.proof)?.reportId) : null;
+  const closestReport = proofReport ?? qualifies ?? ordered[0];
+  const models = Object.values(game.slices.models.versions).filter(model => model.companyId === owner && !model.scenarioStart);
+  const nearest = models.filter(model => model.modelDesign).sort((a, b) => eraSizingForModel(b) - eraSizingForModel(a)
+    || (b.modelDesign?.spec.parameterMillions ?? 0) - (a.modelDesign?.spec.parameterMillions ?? 0))[0];
+  const tier = researchHardwareTierProgress(game, owner, CONTENT);
+  const complete = openEra >= 3;
+  const location = tier.location === 'colocation' ? 'Colocation' : tier.location ? game.slices.compute.facilities[tier.location]?.name ?? tier.location : 'No site';
+  const status = complete ? 'Frontier milestone completed.' : missing ? 'Finish ' + (CONTENT.research.find(technology => technology.id === missing)?.name ?? missing) + '.' : result.reason ?? 'Report and hardware evidence are ready.';
+  return <section className="research-era-gate" aria-label="Frontier milestone" data-era-gate={gate.id}>
+    <div className="research-era-gate-heading"><button type="button" onClick={() => onTechnology(gate.id)}>{gate.name}</button><span>{complete ? 'Era 3 open' : 'Opens era 3'}</span></div>
+    <p>{status}</p>
+    <dl>
+      <div><dt>{reportRule(rule)}</dt><dd>{closestReport ? <a href={'#models/report/' + encodeURIComponent(closestReport.id)}>{game.slices.models.versions[closestReport.modelId]?.name ?? 'Paid frontier report'} · {researchPercent(closestReport.frontier.averageBps)}</a> : 'No paid frontier report'}</dd></div>
+      <div><dt>Model sized for era {rule.eraSized}</dt><dd>{nearest ? nearest.name + ' · ' + (nearest.modelDesign!.spec.parameterMillions / 1000) + 'B · ' + (eraSizingForModel(nearest) >= (rule.eraSized ?? 0) ? 'meets size rule' : 'below size rule') : 'No designed model yet'}</dd></div>
+      <div><dt>H2 fabric site</dt><dd>{location} · {formatUnits(tier.capacityCU)} / {formatUnits(tier.minimumCU)} CU · {tier.fastFabric ? 'fast fabric' : 'needs fast fabric'}{!tier.researched && ' · Hardware discovery needed'}</dd></div>
+    </dl>
+    <div className="research-era-actions"><a href="#models/frontier-evaluation">Open frontier evaluation</a><a href="#lab-projects/era-sized/2">Develop an era-sized model</a><a href="#infrastructure">Open infrastructure</a></div>
+  </section>;
+}

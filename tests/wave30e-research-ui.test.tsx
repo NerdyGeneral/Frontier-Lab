@@ -120,7 +120,8 @@ test('W30E-R05: available choices lead the bounded list and retain the complete 
   assert.doesNotMatch(html, /class="research-available-now"/, 'The same discoveries are not repeated in a second header stack');
   assert.match(html, /research-tree-map-view/);
   assert.match(html, /research-tree-list-view/);
-  for (const definition of CONTENT.research) assert.ok(html.includes('aria-label="' + definition.id + ':'), definition.id + ' remains in the full map');
+  assert.match(html, /All eras/);
+  assert.ok([...html.matchAll(/data-research-map-id=/g)].length <= 120);
   assert.equal(serializeState(game), before);
 });
 
@@ -131,7 +132,8 @@ test('W30E-R06: a deep locked selection highlights every ancestor and offers the
   assert.match(html, /class="research-tree-next-prerequisite" data-research-target="R1"/);
   assert.match(html, /data-research-from="R1" data-research-to="R2"[^>]*class="is-selected is-unmet"/);
   assert.match(html, /data-research-from="R2" data-research-to="R4"[^>]*class="is-selected is-unmet"/);
-  assert.match(html, /data-research-from="R4" data-research-to="R4C"[^>]*class="is-selected is-unmet"/);
+  assert.match(html, /data-research-method="R4C"/);
+  assert.match(html, /R4[^<]* · [^<]+<\/span><span>Required/);
   assert.doesNotMatch(html, /data-research-from="R1" data-research-to="R7"[^>]*class="is-selected/);
   let completed = queue(researchCompute(researchStaff(game)), { kind: 'start_research', researchId: 'R1' }, 'first-prerequisite');
   completed = step(step(step(completed)));

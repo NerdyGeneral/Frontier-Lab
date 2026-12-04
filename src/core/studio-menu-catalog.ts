@@ -39,6 +39,9 @@ const PANEL_COPY = {
   'lab-projects': { label: 'Develop a model', description: 'Keep an objective, design an AI system, and choose manual or delegated development.', keywords: 'custom designer training bench foundation adaptation parameters sparsity budget recipes checkpoints replay curriculum retention experts stateful adaptive verification systems' },
   models: { label: 'Models & evaluations', description: 'Compare saved versions, test their skills, and inspect reports and training history.', keywords: 'test station benchmark advanced reasoning long context multimodal held out report checkpoints behavior policy holdout' },
   fleet: { description: 'See where each model works, what it earns or saves, and the work and oversight it needs.', keywords: 'slots assignments deployed models running cost risk oversight automation logs replace rollback retire specialist' },
+  'sandboxes-trials': { description: 'Run paid technology trials on exact model versions and review the evidence.', keywords: 'trial pilot controlled replication experiment experimental proof sandbox' },
+  'patents-licensing': { description: 'File discoveries and review licence offers, receipts and research agreements.', keywords: 'patent licence license royalty intellectual property rival' },
+  consortiums: { description: 'Shared research projects arrive in 1.4.', keywords: 'consortium shared research collaborators partners arrives 1.4' },
   'public-trust': { description: 'Review public trust, incidents, and available responses.', keywords: 'trust reputation incidents safety complaints harmful confident errors refusals outage investigate compensate monitoring' },
   people: { label: 'Team & hiring', description: 'Recruit specialists and see the work points your team produces each week.', keywords: 'staff hire employees wages salary roles points assignment allocation onboarding' },
   compute: { label: 'Compute & cloud rental', description: 'Allocate GPUs to projects and services, or rent and release cloud capacity.', keywords: 'compute rack allocation rent rental capacity gpu memory cu cuw mu serving development research' },
@@ -67,6 +70,9 @@ const PANEL_COPY = {
 } satisfies Record<StudioPanelId, MenuCopy>;
 
 const TASK_COPY = {
+  'technology-trial': 'Choose a technology, an evaluated model and a paid trial method.',
+  'file-patent': 'Choose a completed technology and review its filing fee and term.',
+  'license-patent': 'Compare rival interest, weekly royalties and terms before licensing your patent.',
   'fill-slot': 'Choose an evaluated model for a job and set its compute limit and oversight.',
   'respond-incident': 'Investigate or compensate for an incident before its response window closes.',
   'raise-capital': 'Compare a term loan and the next equity round.',
@@ -137,6 +143,8 @@ function taskAction(task: StudioTaskId, label?: string): StudioMenuAction {
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
  * task names remain search aliases without becoming another visible row. */
 const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
+  'panel:sandboxes-trials': [taskAction('technology-trial', 'Run a trial')],
+  'panel:patents-licensing': [taskAction('file-patent', 'File a patent'), taskAction('license-patent', 'License a patent')],
   'panel:fleet': [taskAction('fill-slot')],
   'panel:public-trust': [taskAction('respond-incident')],
   'panel:business': [taskAction('raise-capital', 'Loans & equity')],
@@ -153,7 +161,7 @@ function createMenuEntries(): StudioMenuEntry[] {
   const screens: StudioMenuEntry[] = [
     { id: 'screen:studio', label: 'Studio home', description: 'Return to your room, current goal, and pinned projects.', keywords: 'home room garage next goal', workspace: 'studio', target: { kind: 'screen', screen: 'studio' }, actions: [] },
     { id: 'screen:projects', label: 'Work queue', description: 'See running, blocked, completed, and scheduled work, including delegated development plans.', keywords: 'projects queue progress pending work results development plans', workspace: 'projects', target: { kind: 'screen', screen: 'projects' }, actions: [] },
-    { id: 'screen:research', label: 'Discoveries', description: 'Explore every discovery, its prerequisites, and what it unlocks.', keywords: 'research pathways tree map technology branches discovery discoveries catalog', workspace: 'research', target: { kind: 'screen', screen: 'research' }, actions: [] },
+    { id: 'screen:research', label: 'Discoveries', description: 'Explore every discovery, its prerequisites, and what it unlocks.', keywords: 'research pathways tree map technology branches discovery discoveries catalog era industrial general intelligence frontier milestone', workspace: 'research', target: { kind: 'screen', screen: 'research' }, actions: [] },
   ];
   const panels = (Object.keys(STUDIO_PANEL_TITLES) as StudioPanelId[]).filter(panel => !PANEL_FEATURES[panel]).map((panel): StudioMenuEntry => {
     const copy: MenuCopy = PANEL_COPY[panel];

@@ -15,6 +15,7 @@ import { annualRisk, ModelSlotCard } from './model-slot-card';
 import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
 import { useStudioFleetSelection, useStudioTaskMode } from './studio-interaction-context';
+import { ModelTechnologyEvidence } from './research-era-view';
 import { SystemWorkspace, systemWorkspaceIds } from './system-workspace';
 import { WorkspacePager } from './workspace-views';
 
@@ -119,6 +120,7 @@ export function FleetPanel(props: PanelProps) {
         <Metric label="Corruption"><span title="Arrives with Containment">—</span></Metric></Metrics>
       <p className="small-heading">Evidence</p>{record.details.reports.length ? <ul className="fleet-evidence">{record.details.reports.slice(0, 6).map(report => <li key={report.id}>
         <a href={'#models/report/' + encodeURIComponent(report.id)}>{evidenceName(report)} · Week {report.week}</a></li>)}</ul> : <p className="small-note">No saved evaluations.</p>}
+      <ModelTechnologyEvidence game={game} modelId={record.model.id} />
       <p className="small-heading">Where it works</p>{record.details.assignments.map(assignment => <button key={assignment.id} type="button" className="studio-surface-button"
         onClick={() => { setSlot(assignment.slotId); setTab('slots'); setSlotVisited(true); }}>{SLOT_DEFINITIONS[assignment.slotId].name} · {assignment.status}</button>)}
       {record.details.offers.map(offer => <FleetProductActions key={offer.id} {...props} offer={offer} />)}

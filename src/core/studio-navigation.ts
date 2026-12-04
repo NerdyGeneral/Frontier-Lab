@@ -1,3 +1,4 @@
+import type { EraId } from '../contracts/research-eras';
 import type { StudioIntent, StudioPanelId } from './studio-tasks';
 import { SLOT_IDS } from '../contracts/fleet';
 
@@ -25,6 +26,7 @@ export interface StudioNavigationTarget {
 }
 
 export const STUDIO_PANEL_DESTINATIONS = {
+  'sandboxes-trials': 'projects', 'patents-licensing': 'research', consortiums: 'research',
   'research-programs': 'research', capacity: 'operations',
   'development-plans': 'projects', 'model-challenges': 'research',
   data: 'projects', 'lab-projects': 'projects', models: 'projects', fleet: 'projects',
@@ -61,6 +63,19 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   try { id = decodeURIComponent(hash.startsWith('#') ? hash.slice(1) : hash); }
   catch { return null; }
   if (id === 'research') return { screen: 'research', panel: null };
+  const era = /^research-era\/([1-7])$/.exec(id);
+  if (era) return { screen: 'research', panel: null, intent: { kind: 'research-era', era: Number(era[1]) as EraId } };
+  const technology = /^technology\/([^/]+)$/.exec(id);
+  if (technology) return { screen: 'research', panel: null, intent: { kind: 'research-method', researchId: technology[1] } };
+  const trial = /^trial\/([^/]+)$/.exec(id);
+  if (trial) return { screen: 'projects', panel: 'sandboxes-trials', intent: { kind: 'technology-trial', trialId: trial[1] } };
+  const trialTechnology = /^sandboxes-trials\/technology\/([^/]+)$/.exec(id);
+  if (trialTechnology) return { screen: 'projects', panel: 'sandboxes-trials', intent: { kind: 'technology-trial', researchId: trialTechnology[1] } };
+  const patent = /^patent\/([^/]+)$/.exec(id);
+  if (patent) return { screen: 'research', panel: 'patents-licensing', intent: { kind: 'patent', patentId: patent[1] } };
+  if (id === 'models/frontier-evaluation') return { screen: 'projects', panel: 'models', intent: { kind: 'frontier-evaluation' } };
+  const size = /^lab-projects\/era-sized\/([23])$/.exec(id);
+  if (size) return { screen: 'projects', panel: 'lab-projects', intent: { kind: 'era-sized-training', era: size[1] === '2' ? 2 : 3 } };
   if (id === 'architecture-research') return { screen: 'research', panel: 'research-programs', intent: { kind: 'task', task: 'architecture-research' } };
   if (id.startsWith('research-experiment/') && id.length > 'research-experiment/'.length) {
     return { screen: 'research', panel: 'research-programs', intent: { kind: 'research-experiment', experimentId: id.slice('research-experiment/'.length) } };

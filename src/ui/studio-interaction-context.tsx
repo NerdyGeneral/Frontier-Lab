@@ -26,6 +26,7 @@ export interface StudioModelSelection {
   intentId: number;
   modelId: string | null;
   reportId?: string;
+  suiteId?: 'frontier-capability-1';
   unavailableReason?: string;
 }
 const ModelSelectionContext = createContext<StudioModelSelection | null>(null);
@@ -45,6 +46,7 @@ export const StudioDataSelectionProvider = DataSelectionContext.Provider;
 export function useStudioDataSelection() { return useContext(DataSelectionContext); }
 export type StudioTrainingSelection = StudioDataSelection
   | { intentId: number; designResearchId: string }
+  | { intentId: number; eraSized: 2 | 3 }
   | { intentId: number; guidedRecipeId: 'calibration-curriculum' }
   | { intentId: number; designer: 'custom' }
   | { intentId: number; blueprint: ModelBlueprint; project?: DevelopmentProjectDraft }
@@ -91,6 +93,16 @@ export interface StudioIncidentSelection { intentId: number; incidentId: string;
 const IncidentSelectionContext = createContext<StudioIncidentSelection | null>(null);
 export const StudioIncidentSelectionProvider = IncidentSelectionContext.Provider;
 export function useStudioIncidentSelection() { return useContext(IncidentSelectionContext); }
+
+export type StudioTechnologyTrialSelection = { intentId: number; unavailableReason?: string } & Extract<StudioIntent, { kind: 'technology-trial' }>;
+const TechnologyTrialSelectionContext = createContext<StudioTechnologyTrialSelection | null>(null);
+export const StudioTechnologyTrialSelectionProvider = TechnologyTrialSelectionContext.Provider;
+export function useStudioTechnologyTrialSelection() { return useContext(TechnologyTrialSelectionContext); }
+
+export type StudioPatentSelection = { intentId: number; unavailableReason?: string } & Extract<StudioIntent, { kind: 'patent' }>;
+const PatentSelectionContext = createContext<StudioPatentSelection | null>(null);
+export const StudioPatentSelectionProvider = PatentSelectionContext.Provider;
+export function useStudioPatentSelection() { return useContext(PatentSelectionContext); }
 
 /** An exact staffing request changes the retained People form once. A missing
  * employee stays unavailable until the player explicitly chooses another. */

@@ -79,7 +79,7 @@ test('pending operations disable directory navigation while leaving search and r
 test('Research navigation groups architecture under Programs and keeps locked applications inspectable', () => {
   const html = renderToStaticMarkup(<StudioResearchNavigation panel="research" activeTask="architecture-research" sections={locked} disabled={false} onNavigate={noAction} />);
   const entries = buttons(html);
-  assert.deepEqual(entries.map(item => item.text.replace(/ — locked$/, '')), ['Discoveries', 'Programs', 'Challenges', 'Applications', 'Synthetic data']);
+  assert.deepEqual(entries.map(item => item.text.replace(/ — locked$/, '')), ['Discoveries', 'Programs', 'Challenges', 'Applications', 'Synthetic data', 'Patents & licensing', 'Consortiums']);
   assert.equal(getStudioWorkspaceSections('projects').filter(item => item.id === 'model-corpus-compare').length, 1);
   assert.equal(getStudioDestinationForPanel('model-corpus-compare'), 'projects');
   assert.deepEqual(entries.filter(item => item.attributes.includes('aria-pressed="true"')).map(item => item.text), ['Programs']);

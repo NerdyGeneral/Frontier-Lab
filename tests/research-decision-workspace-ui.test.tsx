@@ -37,7 +37,11 @@ test('default research decisions stay bounded while the complete dependency map 
   assert.match(html, /aria-label="Research choice pages"/);
   const list = html.split('class="research-tree-list-view"')[1].split('<aside')[0];
   assert.equal([...list.matchAll(/class="research-tree-list-card /g)].length, RESEARCH_PAGE_SIZE);
-  for (const definition of CONTENT.research) assert.ok(html.includes('aria-label="' + definition.id + ':'), definition.id + ' is reachable through the full map');
+  assert.match(html, /All eras/);
+  const mapNodes = [...html.matchAll(/data-research-map-id=/g)];
+  assert.ok(mapNodes.length > 0 && mapNodes.length < CONTENT.research.length, 'The initial window mounts only part of the map.');
+  assert.ok(mapNodes.length <= 120);
+  assert.match(html, /aria-label="Research eras"/);
   assert.doesNotMatch(html, /<details/, 'Research benefits, requirements and successors use explicit views rather than nested disclosures');
   assert.match(html, /aria-label="Selected discovery details"/);
 });

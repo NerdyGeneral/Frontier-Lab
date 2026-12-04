@@ -7,6 +7,7 @@ import { CUSTOMIZATION_RESEARCH, CUSTOMIZATION_RESEARCH_IDS } from '../src/conte
 import { serializeState } from '../src/core/snapshot';
 import { researchApplicationLink } from '../src/ui/guide-links';
 import { StudioResearchMethod } from '../src/ui/studio-research-method';
+import { researchEraOf } from '../src/content/research-eras';
 import { getStudioResearchApplication, StudioResearchTree } from '../src/ui/studio-research-tree';
 import { StudioCommandReviewProvider } from '../src/ui/studio-interaction-context';
 import { earnResearch } from './fixtures/customization-research';
@@ -20,18 +21,20 @@ test('all customization choices remain visible and searchable in the full resear
   const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenMethod={noAction} />);
   assert.match(html, /data-scope="all"/);
   assert.match(html, /aria-label="Research collection"/);
-  const collectionSummary = `All research ${CONTENT.research.length} Model customization ${CUSTOMIZATION_RESEARCH.length} AI systems ${AI_SYSTEM_RESEARCH.length}`;
+  const collectionSummary = `All research ${CONTENT.research.filter(row => researchEraOf(row) === 1).length} Model customization ${CUSTOMIZATION_RESEARCH.length} AI systems ${AI_SYSTEM_RESEARCH.length}`;
   assert.ok(textOnly(html).includes(collectionSummary), 'Collection counts match the authored research');
   for (const id of ['T7', 'T8', 'T14']) {
-    const method = CONTENT.research.find(definition => definition.id === id)!;
-    assert.ok(html.includes(`aria-label="${id}: ${method.name}. Locked.`), id);
+    const opened = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} selection={{ intentId: 1, researchId: id }} />);
+    assert.ok(opened.includes('data-research-method="' + id + '"'));
+    assert.match(opened, /Locked/);
   }
   assert.ok(html.indexOf('aria-label="Research collection"') < html.indexOf('class="research-tree-body"'), 'Collections remain reachable before the bounded discovery workspace');
   assert.doesNotMatch(html, /model-architecture-research-/, 'Repeatable programs live in their own workspace');
   assert.match(html, /type="search"/);
   for (const definition of CUSTOMIZATION_RESEARCH) {
-    assert.ok(html.includes('aria-label="' + definition.id + ': ' + definition.name), definition.id);
-    assert.ok(html.includes(definition.name));
+    const opened = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} selection={{ intentId: 1, researchId: definition.id }} />);
+    assert.ok(opened.includes('data-research-method="' + definition.id + '"'), definition.id);
+    assert.ok(opened.includes(definition.name));
   }
   assert.equal(serializeState(game), before);
 });
