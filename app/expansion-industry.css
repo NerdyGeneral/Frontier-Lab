@@ -70,6 +70,7 @@
 .industry-case-bar [data-case="failed"] { background: var(--fl-danger, #e36d72); }
 .supply-chain-workspace .industry-form-row input { min-width: 0; width: 100%; }
 .supply-chain-workspace :is(.industry-form-row input, .industry-form-row select) { min-height: 44px; }
+.supply-chain-workspace a[href^="#technology/"] { text-decoration: underline; text-underline-offset: 0.18em; }
 .supply-chain-workspace :is(.metric dd, .system-workspace-status dd) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .supply-chain-workspace .supply-progress { display: grid; grid-template-columns: auto minmax(80px, 1fr) auto; align-items: center; gap: 8px; margin: 10px 0; }
 .supply-progress progress { width: 100%; accent-color: var(--fl-accent); }
