@@ -9,6 +9,7 @@ import { collectResourceResult } from '../src/core/resources';
 import { createComputeModule } from '../src/modules/compute';
 import { chipFitBps, chipFitDetails, chipFitProfile, getComputePools, getInfrastructureOperatingStaff, infrastructureOperationsId,
   poolSupportsWorkload, workloadPoolMultiplierBps } from '../src/modules/compute-pools';
+import { getTrainingReadiness, type TrainingPlacement } from '../src/modules/training-readiness';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
 const modelA: ModelFit = { precision: 'int4', context: 'standard', experts: 8 };
@@ -103,4 +104,24 @@ test('generic custom chips keep the existing physical conversion and omit the fi
   const grant = result.computeGrants!.find(item => item.requestId === request.id)!;
   assert.deepEqual(grant, { requestId: request.id, poolId, physicalCUw: mulDiv(4 * U, 10_000, 21_000, 'ceil'), hardwareEffectiveCUw: 4 * U, memoryMU: U });
   assert.throws(() => collectResourceResult(structuredClone(ctx.resources), module, { computeGrants: [{ ...grant, fitBps: 10_000 }] }, 'grant', state, CONTENT), /exact chip fit/);
+});
+
+test('training readiness uses the exact 40% fit boundary even with ample memory on the only eligible fabric', () => {
+  const { state, companyId, design, poolId } = setupChip();
+  design.spec.precision = 'fp8';
+  design.spec.target = 'training';
+  const fleet = state.slices.compute.fleets[companyId];
+  fleet.allocation = { serving: 0, development: 8 * U, research: 0 };
+  const placement: TrainingPlacement = { requiredMemoryMU: 4 * U, trainingWorkCUw: U, requestPriority: 40,
+    hints: { modelArchitecture: 'sparse', modelFamily: 'compact', workloadKind: 'training', requiresFastFabric: true,
+      modelFit: { precision: 'full', context: 'ultra', experts: 0 } } };
+  assert.equal(chipFitBps(chipFitProfile(design), placement.hints), 4000);
+  const equivalent = getTrainingReadiness(state, companyId, placement);
+  assert.equal(equivalent.status, 'ready');
+  assert.deepEqual(equivalent.pools.map(pool => [pool.id, pool.freeMU]), [[poolId, 16 * U]]);
+
+  const mismatch = getTrainingReadiness(state, companyId, { ...placement, hints: { ...placement.hints, modelFit: modelB } });
+  assert.equal(mismatch.status, 'no-compatible-pool');
+  assert.equal(mismatch.incompatibility, 'hardware-fit');
+  assert.equal(mismatch.largestCompatibleFreeMU, null);
 });
