@@ -70,7 +70,7 @@ export function selectIndustryResults(state: GameState, resultKey: ResultKey): S
     if (order.companyId !== owner) continue;
     const details = [detail('Paid fee', formatMoney(order.feeCents)), detail('Offline week', String(order.offlineWeek))];
     const intent = { kind: 'industry-asset', assetKey: order.assetKey } as const;
-    if (order.source === 'standing-order') add(order.id, order.orderedWeek, 'auto-scheduled', 'Maintenance planner scheduled an overhaul',
+    if (order.source === 'standing-order') add(order.id, order.orderedWeek, 'auto-scheduled', 'Automatic maintenance scheduled an overhaul',
       assetTitle(order.assetKey), details, 'Open asset', intent);
     if (order.status === 'complete') add(order.id, order.offlineWeek, 'completed', 'Overhaul complete',
       `${assetTitle(order.assetKey)} returned to full condition.`, details, 'Open asset', intent);

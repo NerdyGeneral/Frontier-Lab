@@ -184,6 +184,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'cancel_fab_batch': return 'Cancel fab batch';
     case 'sign_energy_contract': return 'Sign fixed electricity contract';
     case 'start_overhaul': return 'Start overhaul';
+    case 'start_overhaul_batch': return 'Schedule selected overhauls';
     case 'set_overhaul_threshold': return 'Set preventive maintenance threshold';
     case 'accept_cloud_tender': return 'Accept cloud capacity tender';
     case 'set_cloud_spot_offer': return payload.usePlanner ? 'Hand spot pricing back to planner' : 'Set cloud spot offer';
@@ -215,6 +216,7 @@ function actionKey(payload: CommandPayload): string {
     case 'order_fab_batch': return [payload.kind, payload.fabId, payload.designId, payload.location].join(':');
     case 'cancel_fab_batch': return [payload.kind, payload.batchId].join(':');
     case 'start_overhaul': return [payload.kind, payload.assetKey].join(':');
+    case 'start_overhaul_batch': return payload.kind + JSON.stringify([...payload.assetKeys].sort());
     case 'accept_cloud_tender': return [payload.kind, payload.tenderId].join(':');
     case 'cancel_robot_program': return [payload.kind, payload.programId].join(':');
     case 'license_chip_design': return [payload.kind, payload.designId, payload.rivalId].join(':');

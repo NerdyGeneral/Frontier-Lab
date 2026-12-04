@@ -1,11 +1,11 @@
-import type { IndustryCommand } from '../contracts/industry';
+import { OVERHAUL_BATCH_LIMIT, type IndustryCommand } from '../contracts/industry';
 import type { SandboxCommand } from '../contracts/sandbox-runs';
 import { WORLD_REGIONS } from '../content/industry/world-regions';
 import { SUPPLY_RULES, SUPPLY_TYPES } from '../content/supply/commodities';
 
 export const INDUSTRY_COMMAND_KINDS: readonly IndustryCommand['kind'][] = [
   'build_fab', 'set_fab_paused', 'order_fab_batch', 'cancel_fab_batch', 'sign_energy_contract',
-  'start_overhaul', 'set_overhaul_threshold', 'accept_cloud_tender', 'set_cloud_spot_offer',
+  'start_overhaul', 'start_overhaul_batch', 'set_overhaul_threshold', 'accept_cloud_tender', 'set_cloud_spot_offer',
   'start_robot_program', 'cancel_robot_program', 'license_chip_design',
   'buy_materials', 'dispatch_freight',
 ];
@@ -30,6 +30,10 @@ export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCom
   };
   const region = (value: unknown) => {
     if (!WORLD_REGIONS.some(item => item.id === value)) throw new Error('Choose a world region.');
+  };
+  const asset = (key: string) => {
+    id(key);
+    if (!/^(rack|fab):.+/.test(key)) throw new Error('Choose a rack or fabrication line to overhaul.');
   };
   switch (payload.kind) {
     case 'buy_materials': case 'dispatch_freight':
@@ -76,12 +80,18 @@ export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCom
       if (![13, 26, 52].includes(payload.termWeeks)) throw new Error('Choose a supported energy contract term.');
       break;
     case 'start_overhaul':
-      exact('assetKey'); id(payload.assetKey);
-      if (!/^(rack|fab):.+/.test(payload.assetKey)) throw new Error('Choose a rack or fabrication line to overhaul.');
+      exact('assetKey'); asset(payload.assetKey);
+      break;
+    case 'start_overhaul_batch':
+      exact('assetKeys');
+      if (!Array.isArray(payload.assetKeys) || payload.assetKeys.length < 1 || payload.assetKeys.length > OVERHAUL_BATCH_LIMIT
+        || new Set(payload.assetKeys).size !== payload.assetKeys.length) throw new Error(`Choose 1–${OVERHAUL_BATCH_LIMIT} different assets to overhaul.`);
+      for (const key of payload.assetKeys) asset(key);
       break;
     case 'set_overhaul_threshold':
-      exact('thresholdBps');
+      exact('thresholdBps', ...('crew' in payload ? ['crew'] : []));
       if (payload.thresholdBps !== null) integer(payload.thresholdBps, 2000, 9000);
+      if ('crew' in payload && (payload.crew !== true || payload.thresholdBps === null)) throw new Error('Choose a threshold for automatic maintenance.');
       break;
     case 'accept_cloud_tender':
       exact('tenderId', 'poolId'); id(payload.tenderId); id(payload.poolId);

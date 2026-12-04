@@ -29,6 +29,8 @@ export function getStudioCommandReviewReason(payload: CommandPayload): string | 
       return 'This commits your company to the reviewed electricity rate for the full term.';
     case 'start_overhaul':
       return 'This takes the selected asset offline for a week and restores it to full condition.';
+    case 'start_overhaul_batch':
+      return 'Review the total charge and offline week for each asset. Each overhaul restores the asset to full condition.';
     case 'build_fab':
       return 'This funds the fabrication line and reserves its space at the selected site.';
     case 'dispatch_freight':

@@ -5,6 +5,9 @@ import type { CloudTemplate, CloudTemplateId } from '../content/industry/cloud-m
 import type { EnergyTermWeeks } from '../content/industry/energy-market';
 import type { SupplyCommand, SupplySlice } from './supply';
 
+export const OVERHAUL_BATCH_LIMIT = 16;
+export const OVERHAUL_BATCH_HORIZON_WEEKS = 32;
+
 export interface IndustrySlice {
   /** Per company: activation, standing orders, bounded weekly history. Keyed by company id. */
   companies: Record<CompanyId, IndustryCompanyState>;
@@ -30,6 +33,8 @@ export interface IndustryCompanyState {
   energyBills: EnergyBill[];
   energyCarry: string;            // Canonical decimal remainder of the 10^21 billing denominator.
   overhaulThresholdBps: number | null;
+  /** Player opted into standing service without requiring a maintenance planner. */
+  maintenanceCrew?: true;
   spotOffer: CloudSpotOffer | null;
   /** Last 12 weeks of industry results, newest last (UI and Results). */
   history: IndustryWeekRecord[];
@@ -67,6 +72,7 @@ export interface OverhaulOrder {
   /** The asset is offline during this week and restored at its resolve. */
   offlineWeek: number; feeCents: number; conditionBeforeBps: number;
   source: 'player' | 'standing-order';
+  batchCommandId?: string;
   status: 'scheduled' | 'complete';
 }
 
@@ -166,7 +172,8 @@ export type IndustryCommand =
   | { kind: 'cancel_fab_batch'; batchId: string }
   | { kind: 'sign_energy_contract'; termWeeks: EnergyTermWeeks }
   | { kind: 'start_overhaul'; assetKey: string }
-  | { kind: 'set_overhaul_threshold'; thresholdBps: number | null }
+  | { kind: 'start_overhaul_batch'; assetKeys: string[] }
+  | { kind: 'set_overhaul_threshold'; thresholdBps: number | null; crew?: true }
   | { kind: 'accept_cloud_tender'; tenderId: string; poolId: string }
   | { kind: 'set_cloud_spot_offer'; priceCents: number; maxCU: number; poolId: string; usePlanner?: true }
   | { kind: 'start_robot_program'; fabId: string; sandboxRunId: string; termWeeks: 4 | 8 | 12 | 26 }

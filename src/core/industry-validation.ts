@@ -1,6 +1,6 @@
 import { CLOUD_RULES, CLOUD_TEMPLATES } from '../content/industry/cloud-market';
 import { WORLD_REGIONS } from '../content/industry/world-regions';
-import type { CloudContract, IndustryCompanyState } from '../contracts/industry';
+import { OVERHAUL_BATCH_HORIZON_WEEKS, OVERHAUL_BATCH_LIMIT, type CloudContract, type IndustryCompanyState, type OverhaulOrder } from '../contracts/industry';
 import type { GameState } from '../contracts/types';
 import { mulDiv } from './math';
 import { ENERGY_CARRY_DENOMINATOR } from '../modules/industry-energy';
@@ -33,6 +33,8 @@ function checkAccount(state: GameState, owner: string, account: IndustryCompanyS
   check(typeof account.energyCarry === 'string' && /^(0|[1-9]\d{0,20})$/.test(account.energyCarry)
     && BigInt(account.energyCarry) < ENERGY_CARRY_DENOMINATOR, 'Energy bill carry is invalid.');
   check(account.overhaulThresholdBps === null || integer(account.overhaulThresholdBps, 2000, 9000), 'Maintenance threshold is invalid.');
+  check(account.maintenanceCrew === undefined || account.maintenanceCrew === true && account.overhaulThresholdBps !== null,
+    'Automatic maintenance requires a threshold.');
   check(integer(account.profitStreak, 0, 13) && integer(account.slotStreak, 0, 4)
     && (account.actIICompletedWeek === null || past(account.actIICompletedWeek, state.week))
     && (account.actIIICompletedWeek === null || past(account.actIIICompletedWeek, state.week)), 'Industry chapter progress is invalid.');
@@ -72,6 +74,20 @@ function checkAccount(state: GameState, owner: string, account: IndustryCompanyS
   const offer = account.spotOffer;
   if (offer !== null) check(record(offer) && hasOwnedPoolShape(offer.poolId) && integer(offer.priceCents, 4000, 40000)
     && integer(offer.maxCU, U / 4, 256 * U) && offer.maxCU % (U / 4) === 0 && ['player', 'slot'].includes(offer.setBy), 'Compute spot offer is invalid.');
+}
+
+function validOverhaulSchedule(state: GameState, order: OverhaulOrder): boolean {
+  if (order.batchCommandId === undefined) return order.offlineWeek === order.orderedWeek + 1;
+  const commandId = order.batchCommandId;
+  if (typeof commandId !== 'string' || order.source !== 'player') return false;
+  const prefix = `workshop-batch:${commandId}:`;
+  if (!order.id.startsWith(prefix)) return false;
+  const index = Number(order.id.slice(prefix.length));
+  const receipt = Object.hasOwn(state.commandReceipts, commandId) ? state.commandReceipts[commandId] : undefined;
+  return integer(index, 1, OVERHAUL_BATCH_LIMIT) && order.id === prefix + index
+    && receipt?.status === 'accepted' && receipt.week === order.orderedWeek
+    && state.slices.company.postedFacts[`overhaul:${order.id}`] === true
+    && integer(order.offlineWeek, order.orderedWeek + 1, order.orderedWeek + OVERHAUL_BATCH_HORIZON_WEEKS);
 }
 
 function checkCloudContract(state: GameState, id: string, contract: CloudContract): void {
@@ -118,7 +134,7 @@ export function assertIndustryState(state: GameState): void {
   const pending = new Set<string>();
   for (const [id, order] of Object.entries(industry.overhauls)) {
     check(record(order) && id === order.id && owns(state, order.companyId) && (order.status === 'complete' || assetOwner(order.assetKey) === order.companyId)
-      && past(order.orderedWeek, state.week) && order.offlineWeek === order.orderedWeek + 1
+      && past(order.orderedWeek, state.week) && validOverhaulSchedule(state, order)
       && integer(order.conditionBeforeBps, 0, 9999) && integer(order.feeCents) && ['player', 'standing-order'].includes(order.source)
       && (order.status === 'scheduled' && order.offlineWeek > state.week && !pending.has(order.assetKey)
         || order.status === 'complete' && order.offlineWeek <= state.week), 'Overhaul identity, funding or schedule is invalid.');

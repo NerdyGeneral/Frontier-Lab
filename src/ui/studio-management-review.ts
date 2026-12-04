@@ -12,7 +12,7 @@ import { getHardwarePurchasePreview } from '../modules/hardware-purchase-preview
 import { getFabOrderQuote } from '../modules/industry-fabs';
 import { activeChipLicense, licensedChipProductionTerms } from '../modules/industry-licensing';
 import { getIndustryEnergyView } from '../modules/industry-energy';
-import { getIndustryReliabilityView } from '../modules/industry-reliability';
+import { getIndustryReliabilityView, getOverhaulBatchQuote } from '../modules/industry-reliability';
 import { previewSandboxRun, sandboxExportTerms } from '../modules/sandbox-runs';
 import { CHIP_FOUNDRIES, HARDWARE_BUYERS, chipProductionTerms } from '../content/silicon-market';
 import { FACILITY_RETROFITS } from '../content/wave8-retrofits';
@@ -414,6 +414,13 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       const asset = getIndustryReliabilityView(game).assets.find(row => row.assetKey === payload.assetKey);
       field('assetKey', 'Hardware', asset?.name ?? payload.assetKey);
       if (asset) { add('Current condition', percent(asset.conditionBps)); add('Review week', 'Offline in Week ' + (game.week + 2)); }
+      break;
+    }
+    case 'start_overhaul_batch': {
+      const quote = getOverhaulBatchQuote(game, payload.assetKeys);
+      field('assetKeys', 'Selected hardware', String(payload.assetKeys.length));
+      for (const order of quote.orders) add(order.name, `Offline Week ${order.offlineWeek} · ${formatMoney(order.feeCents)}`);
+      if (quote.reason) notes.push(quote.reason);
       break;
     }
     case 'build_fab': {

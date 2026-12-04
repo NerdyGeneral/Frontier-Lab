@@ -74,8 +74,10 @@ export function validateRackRelocationCommand(state: Readonly<GameState>, comman
     const rack = own(state.slices.compute.racks, p.rackId);
     if (!rack || rack.companyId !== command.companyId || !['installed', 'parked'].includes(rack.status)) return reject('Choose one of your installed or parked racks.');
     if (activeRackRelocation(state, rack.id)) return reject('Finish this rack’s current relocation before starting another.', 'ALREADY_ACTIVE');
-    if (Object.values(state.slices.industry?.overhauls ?? {}).some(order => order.assetKey === `rack:${rack.id}` && order.status === 'scheduled')
-      || state.queuedCommands.some(other => other.payload.kind === 'start_overhaul' && other.payload.assetKey === `rack:${rack.id}`))
+    const assetKey = `rack:${rack.id}`;
+    if (Object.values(state.slices.industry?.overhauls ?? {}).some(order => order.assetKey === assetKey && order.status === 'scheduled')
+      || state.queuedCommands.some(({ payload }) => payload.kind === 'start_overhaul' && payload.assetKey === assetKey
+        || payload.kind === 'start_overhaul_batch' && payload.assetKeys.includes(assetKey)))
       return reject('Finish this rack’s overhaul before moving it.', 'ALREADY_ACTIVE');
     if (state.queuedCommands.some(other => other.id !== command.id && other.companyId === command.companyId
       && ((other.payload.kind === 'start_rack_relocation' || other.payload.kind === 'set_rack_parked') && other.payload.rackId === rack.id))) return reject('This rack already has a queued movement or operating-state change.', 'ALREADY_ACTIVE');

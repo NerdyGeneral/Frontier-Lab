@@ -30,7 +30,7 @@ const supply = { validate: validateSupplyCommand, quote: quoteSupplyCommand, app
 const COMMAND_HANDLERS: Record<(typeof INDUSTRY_COMMAND_KINDS)[number], CommandHandlers> = {
   build_fab: fabrication, set_fab_paused: fabrication, order_fab_batch: fabrication, cancel_fab_batch: fabrication,
   start_robot_program: fabrication, cancel_robot_program: fabrication,
-  sign_energy_contract: electricity, start_overhaul: reliability, set_overhaul_threshold: reliability,
+  sign_energy_contract: electricity, start_overhaul: reliability, start_overhaul_batch: reliability, set_overhaul_threshold: reliability,
   accept_cloud_tender: sales, set_cloud_spot_offer: sales, license_chip_design: license,
   buy_materials: supply, dispatch_freight: supply,
 };
