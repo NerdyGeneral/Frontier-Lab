@@ -38,8 +38,16 @@ export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelPr
     ? Math.min(transactionPage.page, Math.max(0, Math.ceil(entries.length / TRANSACTIONS_PER_PAGE) - 1)) : 0;
   const ownedBaseCost = getInfrastructureBaseCost(game, game.playerCompanyId, CONTENT);
   const debtService = getDebtServiceCents(game);
+  function openLoans() {
+    setSelectedView('loans');
+    requestAnimationFrame(() => {
+      const tab = document.getElementById('company-finances-tab-loans');
+      tab?.scrollIntoView({ block: 'center' });
+      tab?.focus({ preventScroll: true });
+    });
+  }
   return <Section title="Company finances" id="business">
-    <CashRecoveryPanel game={game} canAct={canAct} onQueue={onQueue} />
+    <CashRecoveryPanel game={game} canAct={canAct} onQueue={onQueue} onOpenLoans={openLoans} />
     <div className="finance-workspace">
       <header className="finance-summary">
         <p className="company-name">{company.name}</p>

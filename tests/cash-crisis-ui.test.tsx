@@ -27,7 +27,7 @@ function overHired(): GameState {
 test('a healthy lab shows no crisis banner or recovery panel', () => {
   const game = createInitialState();
   assert.equal(renderToStaticMarkup(<CashCrisisBanner game={game} onOpen={noAction} />), '');
-  assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} />), '');
+  assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} onOpenLoans={noAction} />), '');
   assert.equal(crisisWeeksLeft(game), null);
 });
 
@@ -38,11 +38,11 @@ test('during a crisis the banner counts down and the recovery panel offers the l
   assert.match(banner, new RegExp(`Cash crisis\\. \\${unpaid} of bills are unpaid\\. ${CRISIS_WEEKS} weeks left to clear them`));
   assert.match(banner, /Open recovery$/);
 
-  const html = renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} />), panel = text(html);
+  const html = renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} onOpenLoans={noAction} />), panel = text(html);
   assert.match(panel, new RegExp(`Cash crisis: \\${unpaid} unpaid`));
   for (const lever of ['Reduce payroll', 'Release cloud compute', 'Pause or cancel work', 'Emergency loan']) assert.ok(panel.includes(lever), lever);
   for (const link of ['#people', '#capacity', '#studio-project-board']) assert.ok(html.includes(`href="${link}"`), link);
-  assert.match(html, /href="#business\/loans">Open Loans/);
+  assert.match(html, /<button[^>]+aria-controls="company-finances-panel-loans">Open Loans/);
   const terms = emergencyLoanTerms(game, CONTENT);
   assert.ok(panel.includes(`Borrow ${formatMoney(terms.principalCents)}`));
   assert.ok(panel.includes(`Repay ${formatMoney(terms.weeklyPaymentCents)} a week for ${terms.termWeeks} weeks`));
@@ -60,7 +60,7 @@ test('after the window closes the banner says the run has ended and offers no re
   const banner = renderToStaticMarkup(<CashCrisisBanner game={game} onOpen={noAction} />);
   assert.match(text(banner), /^This run has ended\./);
   assert.doesNotMatch(banner, /<button/);
-  assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} />), '');
+  assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} onOpenLoans={noAction} />), '');
 });
 
 test('once the bills are cleared the emergency loan appears in Loans', () => {
@@ -71,7 +71,7 @@ test('once the bills are cleared the emergency loan appears in Loans', () => {
   }
   const tick = advanceWeek(game, CONTENT); assert.ok(tick.accepted, tick.reason?.message); game = tick.state;
   assert.equal(renderToStaticMarkup(<CashCrisisBanner game={game} onOpen={noAction} />), '');
-  assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} />), '');
+  assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} onOpenLoans={noAction} />), '');
   const panel = text(renderToStaticMarkup(<CompanyLoans game={game} canAct onQueue={noAction} />));
   assert.match(panel, /Emergency loan Left to repay/);
   assert.ok(panel.includes('Left to repay ' + formatMoney(player(game).loan!.remainingCents)));

@@ -33,7 +33,9 @@ export function CashCrisisBanner({ game, onOpen }: { game: GameState; onOpen: ()
 }
 
 /** The recovery options at the top of Company finances during a crisis. */
-export function CashRecoveryPanel({ game, canAct, onQueue }: { game: GameState; canAct: boolean; onQueue: (payload: CommandPayload) => void }) {
+export function CashRecoveryPanel({ game, canAct, onQueue, onOpenLoans }: {
+  game: GameState; canAct: boolean; onQueue: (payload: CommandPayload) => void; onOpenLoans: () => void;
+}) {
   const owner = game.playerCompanyId, company = game.slices.company.companies[owner];
   const left = crisisWeeksLeft(game);
   if (left === null) return null;
@@ -55,7 +57,7 @@ export function CashRecoveryPanel({ game, canAct, onQueue }: { game: GameState; 
       <p>{company.loan || company.finance.termLoan
         ? 'You can request an early payoff. The full balance is paid only if cash remains after this week’s bills and all arrears.'
         : 'A term loan uses your recurring revenue and operating margin. Compare its weekly payment with emergency borrowing.'}</p>
-      <a href="#business/loans">Open Loans</a>
+      <button type="button" className="cash-recovery-loan-jump" aria-controls="company-finances-panel-loans" onClick={onOpenLoans}>Open Loans</button>
     </div>
     <div className="cash-recovery-loan">
       <h4>Emergency loan</h4>

@@ -17,6 +17,7 @@
 .cash-recovery-levers a { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--fl-control-border); border-radius: 6px; color: var(--fl-accent); text-decoration: none; font-size: .8125rem; font-weight: 600; }
 .cash-recovery-levers a:hover { border-color: var(--fl-control-hover); }
 .cash-recovery-loan { padding-top: 12px; border-top: 1px solid var(--fl-line); display: flex; flex-direction: column; gap: 8px; }
+.cash-recovery-loan-jump { align-self: start; }
 
 .quote-shortfall { color: var(--fl-warning); }
 
