@@ -8,6 +8,7 @@ import { CONTENT } from '../src/content/catalog';
 import { FACILITY_PROFILES } from '../src/content/wave28-facilities';
 import { GEN2_SILICON_RULES } from '../src/content/wave28-silicon';
 import { chipProductionTerms } from '../src/content/silicon-market';
+import { chipDesignValues } from '../src/content/wave4-hardware';
 import { PRIVATE_APPLIANCE_BUYER } from '../src/content/wave27-appliance';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
@@ -165,6 +166,10 @@ test('infrastructure reviews use the same player role label for rack, fabric and
   assert.equal(fact(game, { kind: 'install_rack', rackId: rack.id }, 'Installation effort'), '20 Operations points');
   assert.equal(fact(game, { kind: 'order_rack', hardwareId: 'general', location: 'colocation' }, 'Delivery and installation'),
     '6 delivery weeks · 20 Operations points to install');
+  const general: CommandPayload = { kind: 'order_rack', hardwareId: 'general', location: 'colocation' };
+  assert.equal(fact(game, general, 'Rack capacity'), '8 CU · 16 MU');
+  assert.equal(fact(game, { ...general, hardwareId: 'memory-rich' }, 'Rack capacity'), '8 CU · 32 MU');
+  assert.equal(fact(game, general, 'Scheduled arrival'), `Week ${game.week + 7}`);
   assert.equal(fact(game, { kind: 'install_fast_fabric', location: site.id }, 'Installation effort'),
     '3 weeks · 40 Operations points · 4 CUw');
   const retrofit: CommandPayload = { kind: 'start_facility_retrofit', facilityId: site.id, retrofitKind: 'power-feed' };
@@ -185,6 +190,9 @@ test('chip batch and successor reviews use exact parent identity and actual prod
   assert.ok(text.includes(design.name)); assert.ok(text.includes(design.id));
   assert.match(text, new RegExp(`${formatUnits(terms.usableCU)} useful CU`));
   assert.equal(fact(game, batch, 'Fabrication lead time'), `${terms.leadWeeks} weeks`);
+  const rackMU = Math.floor(terms.usableCU / 2 * chipDesignValues(design).memoryMUPerCU / U);
+  assert.equal(fact(game, batch, 'Produced memory'), `${formatUnits(2 * rackMU)} MU`);
+  assert.equal(fact(game, batch, 'Scheduled arrival'), `Week ${game.week + 1 + terms.leadWeeks}`);
   assert.doesNotMatch(text, /You earn money for completed requests|Deadlines keep counting down|chosen hardware and compute limit/);
   assert.match(fact(game, { ...batch, racks: 1 }, 'Fabrication'), /^1 rack · /);
   assert.match(fact(game, batch, 'Fabrication'), /^2 racks · /);

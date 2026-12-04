@@ -4,11 +4,12 @@ import { DATA_CATALOG } from '../content/wave2-lab';
 import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { AGENT_TOOLS } from '../content/wave3-agents';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
-import { CHIP_RULES, chipNativeExperts, chipNativePrecision, chipSpecificationValues, chipPrototypeValues } from '../content/wave4-hardware';
+import { CHIP_RULES, chipDesignValues, chipNativeExperts, chipNativePrecision, chipSpecificationValues, chipPrototypeValues } from '../content/wave4-hardware';
 import { FAB_TYPES, ROBOT_RULES } from '../content/industry/fabs';
 import { SANDBOX_ENVIRONMENTS } from '../content/industry/sandbox-environments';
 import { cloudTemplate } from '../modules/industry-cloud';
 import { getFabOrderQuote } from '../modules/industry-fabs';
+import { activeChipLicense, licensedChipProductionTerms } from '../modules/industry-licensing';
 import { getIndustryEnergyView } from '../modules/industry-energy';
 import { getIndustryReliabilityView } from '../modules/industry-reliability';
 import { previewSandboxRun, sandboxExportTerms } from '../modules/sandbox-runs';
@@ -23,8 +24,8 @@ import { SYNTHETIC_RULES } from '../content/wave26-synthetic';
 import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
 import { FACILITY_PROFILES } from '../content/wave28-facilities';
 import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
-import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
-import { formatMoney, formatUnits, toUnits } from '../core/math';
+import { RESOURCE_SCALE, type CommandPayload, type GameState, type StaffRole } from '../contracts/types';
+import { formatMoney, formatUnits, mulDiv, toUnits } from '../core/math';
 import { getAgentView } from '../modules/agents';
 import { getSystemsBriefOffers } from '../modules/systems-briefs';
 import { rackSalePrice } from '../modules/rival-deals';
@@ -57,6 +58,10 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
   const add = (label: string, value: string) => { facts.push({ label, value }); };
   const field = (key: string, label: string, value: string) => { handled.add(key); add(label, value); };
   const owned = <T extends { companyId?: string }>(item: T | undefined): T | undefined => item?.companyId === game.playerCompanyId ? item : undefined;
+  const productionDesign = (id: string) => {
+    const design = game.slices.compute.chipDesigns[id];
+    return design && (design.companyId === game.playerCompanyId || activeChipLicense(game, design, game.playerCompanyId, game.week + 1)) ? design : undefined;
+  };
   const identity = (kind: string, id: string, name?: string) => name ? `${name} · ${id}` : `Unavailable ${kind} (${id})`;
   const modelName = (id: string) => identity('model', id, owned(game.slices.models.versions[id])?.name);
   const packetName = (id: string) => {
@@ -156,7 +161,7 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     }
   }
   for (const key of ['designId', 'parentDesignId'] as const) { const id = captured[key]; if (typeof id !== 'string') continue;
-    const design = owned(game.slices.compute.chipDesigns[id]);
+    const design = payload.kind === 'order_chip_batch' ? productionDesign(id) : owned(game.slices.compute.chipDesigns[id]);
     field(key, key === 'parentDesignId' ? 'Parent chip design' : 'Chip design', identity('chip design', id, design?.name));
     if (design) {
       add('Chip state', `${words(design.status)}${design.paused ? ' · paused' : ''}`);
@@ -348,7 +353,16 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     case 'allocate_compute':
       for (const key of ['serving', 'development', 'research'] as const) field(key, words(key) + ' CU: current → proposed', `${formatUnits(game.slices.compute.fleets[game.playerCompanyId].allocation[key])} → ${formatUnits(payload[key])}`); break;
     case 'set_batch_capacity': field('cloudCU', 'Cloud reservation', units(payload.cloudCU, 'CU')); field('servingCU', 'Serving allocation', units(payload.servingCU, 'CU')); break;
-    case 'order_rack': add('Rack capacity', units(CONTENT.infrastructure.rackCU, 'CU')); add('Delivery and installation', `${CONTENT.infrastructure.deliveryWeeks} delivery weeks · ${staffEffort(CONTENT.infrastructure.installationStaffWeeks, 'infrastructure')} to install`); break;
+    case 'order_rack': {
+      const hardware = CONTENT.hardware.find(item => item.id === payload.hardwareId);
+      if (hardware) {
+        const rackCU = CONTENT.infrastructure.rackCU, rackMU = mulDiv(rackCU, hardware.memoryMUPerCU, RESOURCE_SCALE);
+        add('Rack capacity', `${units(rackCU, 'CU')} · ${units(rackMU, 'MU')}`);
+        add('Scheduled arrival', 'Week ' + (game.week + 1 + CONTENT.infrastructure.deliveryWeeks));
+      }
+      add('Delivery and installation', `${CONTENT.infrastructure.deliveryWeeks} delivery weeks · ${staffEffort(CONTENT.infrastructure.installationStaffWeeks, 'infrastructure')} to install`);
+      break;
+    }
     case 'sell_rack_to_rival': {
       const buyer = game.slices.company.companies[payload.rivalId];
       const rack = owned(game.slices.compute.racks[payload.rackId]);
@@ -472,13 +486,19 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       notes.push('Design and test a new prototype for this chip before ordering production. Both steps have their own costs.'); break;
     case 'order_chip_batch':
     case 'accept_hardware_order': {
-      const design = owned(game.slices.compute.chipDesigns[payload.designId]);
+      const design = payload.kind === 'order_chip_batch' ? productionDesign(payload.designId) : owned(game.slices.compute.chipDesigns[payload.designId]);
       const buyer = payload.kind === 'accept_hardware_order' ? HARDWARE_BUYERS[payload.buyerId] : undefined;
       const racks = payload.kind === 'order_chip_batch' ? payload.racks : buyer!.racks;
-      if (design) {
-        const terms = chipProductionTerms(design, racks, CONTENT.infrastructure.rackCU, payload.foundry ?? 'standard');
+      if (design && Number.isSafeInteger(racks) && racks > 0) {
+        const productionTerms = design.companyId === game.playerCompanyId ? chipProductionTerms : licensedChipProductionTerms;
+        const terms = productionTerms(design, racks, CONTENT.infrastructure.rackCU, payload.foundry ?? 'standard');
         add('Fabrication', `${racks} rack${racks === 1 ? '' : 's'} · ${units(terms.attemptedCU, 'attempted CU')} · ${units(terms.usableCU, 'useful CU')} · ${percent(terms.yieldBps)} yield`);
         add('Fabrication lead time', `${terms.leadWeeks} weeks`);
+        if (payload.kind === 'order_chip_batch') {
+          const rackMemoryMU = mulDiv(terms.usableCU / racks, chipDesignValues(design).memoryMUPerCU, RESOURCE_SCALE);
+          add('Produced memory', units(racks * rackMemoryMU, 'MU'));
+          add('Scheduled arrival', 'Week ' + (game.week + 1 + terms.leadWeeks));
+        }
         if (!payload.foundry) add('Foundry route', CHIP_FOUNDRIES.standard.name);
       }
       if (buyer) { add('Hardware sale payment', `${formatMoney(buyer.priceCents)} on shipment`); notes.push('These chips go to the customer, so your lab’s compute stays the same.'); }
