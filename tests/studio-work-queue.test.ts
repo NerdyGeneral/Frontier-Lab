@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/catalog';
 import { advanceWeek, submitCommand } from '../src/core/engine';
-import { getStudioView } from '../src/core/studio';
-import { getStudioWorkQueue } from '../src/core/studio-work-queue';
+import { getStudioView, type StudioProject } from '../src/core/studio';
+import { getStudioQueueGroups, getStudioWorkQueue } from '../src/core/studio-work-queue';
+import { resolveStudioHash } from '../src/core/studio-navigation';
 import { withPassiveWorkforce } from '../src/modules/workforce';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
@@ -55,4 +56,39 @@ test('delegated stages are grouped once, while unfinished cancelled or archived 
   for (const job of unfinished) assert.ok(afterArchive.individualProjects.some(item => item.id === job.id), job.id);
   assert.equal(afterArchive.planStageJobs[id], undefined);
   assert.equal(game.slices.models.developmentPlans![id], ended, 'Queue projection does not alter the campaign.');
+});
+
+test('queue groups retain exact status, help routes and paid history', () => {
+  let game = createPlayerOnlyState();
+  const packetId = CONTENT.starterData.id;
+  const queued = submitCommand(game, { kind: 'prepare_data', packetId }, CONTENT, 'queue-preparation');
+  assert.ok(queued.accepted, queued.reason?.message);
+  const started = advanceWeek(queued.state); assert.ok(started.accepted); game = started.state;
+  const prep = getStudioView(game).projects.find(project => project.id === 'preparation-queue-preparation')!;
+  assert.ok(prep);
+  const saved = getStudioQueueGroups(game, [prep]);
+  assert.equal(saved.ready[0]?.project.id, prep.id);
+  assert.deepEqual(saved.ready[0]?.fee, { cents: CONTENT.preparation.feeCents, paid: true });
+
+  const rows: StudioProject[] = [
+    { ...prep, id: 'needs-compute', status: 'blocked', bottleneck: 'No development capacity is available after existing reservations.' },
+    { ...prep, id: 'awaits-grant', status: 'blocked', bottleneck: 'Waiting for the next resource grant.' },
+    { ...prep, id: 'paused-work', status: 'waiting', queuePhase: 'paused', bottleneck: 'Paused by you.' },
+    { ...prep, status: 'blocked', bottleneck: 'Review the source before preparing this dataset.' },
+    { ...prep, id: 'fab-batch-example', status: 'working', targetPanel: 'fabs', targetIntent: { kind: 'industry-fab', fabId: 'fab-example', batchId: 'fab-batch-example' } },
+  ];
+  const groups = getStudioQueueGroups(game, rows);
+  assert.deepEqual(groups.blocked.map(row => row.project.id), ['needs-compute', prep.id]);
+  assert.deepEqual(groups.waiting.map(row => row.phase), ['waiting', 'paused']);
+  assert.equal(groups.waiting[0].reason, rows[1].bottleneck);
+  assert.equal(groups.blocked[0].action?.href, '#planner');
+  assert.deepEqual(resolveStudioHash(groups.blocked[1].action!.href!)?.intent, { kind: 'data', packetId });
+  assert.deepEqual(resolveStudioHash(groups.ready[0].action!.href!)?.intent, rows[4].targetIntent);
+
+  for (let week = 0; week < 8 && game.slices.data.preparationJobs[prep.id].status !== 'complete'; week++) {
+    const next = advanceWeek(game); assert.ok(next.accepted); game = next.state;
+  }
+  const completed = getStudioQueueGroups(game, getStudioView(game).projects).completed.find(row => row.project.id === prep.id)!;
+  assert.equal(completed.project.completedWeek, game.slices.data.preparationJobs[prep.id].completedWeek);
+  assert.deepEqual(completed.fee, saved.ready[0].fee);
 });

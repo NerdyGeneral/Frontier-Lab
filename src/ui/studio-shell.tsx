@@ -13,7 +13,7 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import { formatMoney } from '../core/index';
 import { getStudioView } from '../core/studio';
 import { isActComplete } from '../modules/industry-acts';
-import { getStudioWorkQueue } from '../core/studio-work-queue';
+import { getStudioQueueGroups, getStudioWorkQueue, type StudioQueueRow } from '../core/studio-work-queue';
 import type { StudioProject, StudioStationId, StudioStatus } from '../core/studio';
 import { getStudioJourney } from '../core/studio-journey';
 import type { StudioJourneyAction, StudioJourneyFocus } from '../core/studio-journey';
@@ -27,6 +27,7 @@ import { eraSizingForModel } from '../modules/era-sizing';
 import type { ResearchProgramsSelection } from './research-programs-workspace';
 import { useStudioDesktopLayout } from './studio-desktop-layout';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
+import { StudioWorkQueueGroups } from './studio-work-queue-groups';
 import { createResearchTrainingSelection } from './research-training-intent';
 import { getResearchApplicationNavigation, getResearchMethodNavigation } from './research-method-navigation';
 import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../core/studio-navigation';
@@ -1122,6 +1123,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     setPanel(null); setInspectedProjectId(project.id); setNavigationMessage('');
   }
 
+  function openProjectMenu(project: StudioProject) {
+    if (project.targetIntent) openNavigationIntent(project.targetIntent);
+    else if (project.targetTask) openNamedTask(project.targetTask);
+    else openPanel(project.targetPanel);
+  }
+
   function followLink(event: MouseEvent<HTMLElement>) {
     if (!(event.target instanceof Element)) return;
     const anchor = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
@@ -1142,18 +1149,17 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   const s = studio.summary;
   const ownDevelopmentPlans = Object.values(game.slices.models.developmentPlans ?? {}).filter(plan => plan.companyId === game.playerCompanyId);
-  const { individualProjects, planStageJobs, blockedPlanIds } = getStudioWorkQueue(game, studio.projects);
+  const { individualProjects, planStageJobs, blockedPlanIds } = useMemo(() => getStudioWorkQueue(game, studio.projects), [game, studio.projects]);
+  const groups = useMemo(() => getStudioQueueGroups(game, individualProjects), [game, individualProjects]);
   const planCounts = developmentPlanCounts(game, blockedPlanIds);
-  const projectMatches = (project: StudioProject, filter: ProjectFilter) => filter === 'complete' ? project.status === 'complete' : filter === 'blocked' ? project.status === 'blocked' : project.status !== 'complete';
-  const projectCounts = Object.fromEntries((['active', 'blocked', 'complete'] as const).map(filter => [filter, individualProjects.filter(project => projectMatches(project, filter)).length + planCounts[filter]])) as Record<ProjectFilter, number>;
-  const activeProjects = individualProjects.filter(project => project.status !== 'complete');
+  const individualCounts = { active: groups.blocked.length + groups.ready.length + groups.waiting.length, blocked: groups.blocked.length, complete: groups.completed.length };
   const pinnedProjects = pinned.map(id => studio.projects.find(project => project.id === id)).filter((item): item is StudioProject => !!item).slice(0, 4);
   const skipTarget = menusOpen ? 'studio-menu-directory' : surfaceModal ? 'studio-decision-title' : panel === 'capacity' ? 'studio-plan-workbench' : !panel && screen === 'studio' ? 'studio-workstations' : !panel && screen === 'projects' ? projectTab === 'plan' ? 'studio-plan-workbench' : 'studio-project-board' : !panel && screen === 'research' ? 'studio-research-tree' : 'studio-inspector';
   const expandedStudio = studio.roomTier !== 'garage';
   const campusStudio = studio.roomTier === 'campus';
   const pendingCommands = game.queuedCommands.filter(command => command.companyId === game.playerCompanyId);
   const queuedChanges = pendingCommands;
-  const filteredProjects = individualProjects.filter(project => projectMatches(project, projectFilter));
+  const filteredProjects = projectFilter === 'blocked' ? groups.blocked : groups.completed;
   const projectPage = Math.min(projectPages[projectFilter] ?? 0, Math.max(0, Math.ceil(filteredProjects.length / 4) - 1));
   const queuedDisplayPage = Math.min(queuedPage, Math.max(0, Math.ceil(queuedChanges.length / 5) - 1));
   const inspectedProject = inspectedProjectId ? studio.projects.find(project => project.id === inspectedProjectId) : null;
@@ -1198,16 +1204,27 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     { id: 'sound', label: sound ? 'Mute completion sounds' : 'Enable completion sounds', description: sound ? 'Completion sounds are on.' : 'Completion sounds are off.', onSelect: toggleSound },
   ];
 
-  const projectCard = (project: StudioProject, compact = false) => <article className={'studio-project-card ' + (compact ? 'compact' : '')} key={project.id}>
+  const projectCard = (project: StudioProject, compact = false, row?: StudioQueueRow) => <article className={'studio-project-card ' + (compact ? 'compact' : '')} key={project.id} data-queue-phase={row?.phase}>
     <button className="studio-project-open" type="button" onClick={() => inspectProject(project)}>
-      <span className="studio-project-kicker">{project.kind}<Status status={project.status} /></span>
+      <span className="studio-project-kicker">{project.kind}{row?.phase === 'cancelled' ? <span className="studio-status status-waiting">Cancelled</span>
+        : row?.phase === 'paused' ? <span className="studio-status status-waiting">Paused</span>
+        : row?.phase === 'ready' ? <span className="studio-status status-waiting">Ready for next step</span>
+          : <Status status={row?.phase === 'waiting' ? 'waiting' : project.status} />}</span>
       <strong>{project.title}</strong>
       <progress value={project.progressBps} max={10000} aria-label={project.title + ' progress'} />
-      <span className="studio-project-detail">{project.bottleneck || project.detail}</span>
+      <span className="studio-project-detail">{row?.reason ?? (project.bottleneck || project.detail)}</span>
+      {row && <span className="studio-project-history">{['rack', 'fabrication', 'private appliance'].includes(project.kind) ? 'Ordered' : 'Started'} Week {project.startedWeek}
+        {row.phase === 'complete' && project.completedWeek !== undefined && ` · Completed Week ${project.completedWeek}`}
+        {row.fee && ` · ${formatMoney(row.fee.cents)} ${row.fee.paid ? 'paid fee' : 'recorded fee'}`}</span>}
       <span className="studio-project-percent">{Math.floor(project.progressBps / 100)}% <ChevronRight size={14} aria-hidden="true" /></span>
     </button>
     <button type="button" className="studio-pin" aria-label={(pinned.includes(project.id) ? 'Unpin ' : 'Pin ') + project.title} aria-pressed={pinned.includes(project.id)} onClick={() => togglePin(project.id)}><Pin size={13} /></button>
+    {row?.action && (row.action.href && row.action.href !== '#planner'
+      ? <a className="studio-queue-job-action" href={row.action.href}>{row.action.label}</a>
+      : <button type="button" className="studio-queue-job-action" onClick={() => row.action?.href === '#planner'
+        ? openPlannerWithContext({ title: project.title, reason: row.reason }) : openProjectMenu(project)}>{row.action.label}</button>)}
   </article>;
+  const queueCard = (row: StudioQueueRow) => projectCard(row.project, false, row);
 
   return <StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandReviewProvider value={mode === 'studio' ? reviewCommand : null}><main id="lab" ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} onClickCapture={followLink}>
     <div className="studio-classic-entry"><button type="button" onClick={() => setMode('studio')}><LayoutGrid size={15} /> Open Studio</button><span>The same company, in a new light.</span><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={16} />Results<strong>{results?.unreadCount ?? 0}</strong></button></div>
@@ -1220,7 +1237,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <div className="studio-clock" aria-busy={busy}><span className="studio-week">Week <strong>{String(game.week).padStart(2, '0')}</strong></span><span className={'studio-clock-label ' + (!busy && !paused ? 'is-running' : '')}><span />{busy ? 'Working' : paused ? 'Paused' : decisionRunActive ? 'Decision run' : 'Continuous play'}</span><button className="studio-play" type="button" onClick={() => { activateSound(); onToggleRunning(); }} disabled={!canAct || busy} aria-label={paused ? 'Resume simulation' : 'Pause simulation'}>{paused ? <Play size={15} fill="currentColor" /> : <Pause size={15} fill="currentColor" />}</button><div className="studio-speeds" role="group" aria-label="Simulation speed">{([1, 2, 5] as const).map(value => <button type="button" key={value} aria-pressed={speed === value} onClick={() => onSpeed(value)} disabled={!isController || busy}>{value}×</button>)}</div><button className="studio-step" type="button" onClick={() => { activateSound(); onStep(); }} disabled={!canAct || busy}>Next week <ChevronRight size={15} /></button></div>
       </header>
       <div className="studio-sidebar" ref={sidebarRef}>
-        <StudioNavigation screen={screen} disabled={forceSaveOpen || task?.phase === 'submitting'} projectCount={activeProjects.length + planCounts.active} onSelect={selectWorkspace} />
+        <StudioNavigation screen={screen} disabled={forceSaveOpen || task?.phase === 'submitting'} projectCount={individualCounts.active + planCounts.active} onSelect={selectWorkspace} />
         <div className="studio-utilities" aria-label="Lab utilities"><button type="button" className="studio-all-menus-toggle" aria-expanded={menusOpen} aria-controls="studio-menu-directory" aria-keyshortcuts="Control+K Meta+K" onClick={menusOpen ? closeMenus : openMenus} disabled={forceSaveOpen || busy}><LayoutGrid size={17} />All menus</button><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={17} />Results<strong>{results?.unreadCount ?? 0}</strong></button>
           <button type="button" onClick={() => openPanel('save')}><Save size={15} />Save</button>
           <StudioContextMenu label="Settings and utilities" trigger={<button type="button" aria-label="Settings and utilities"><Settings size={15} />Settings</button>} items={preferenceItems} />
@@ -1287,7 +1304,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {queuedChanges.length > 0 ? <section id="studio-work-queue" className="studio-command-queue" tabIndex={-1} aria-label="Changes queued for next week"><div className="studio-block-title"><h2>Queued for Week {game.week + 1}<small>{queuedChanges.length} change{queuedChanges.length === 1 ? '' : 's'}</small></h2><span>{formatMoney(queuedChanges.reduce((total, command) => total + (command.reservedCents ?? 0), 0))} reserved</span></div><WorkspacePager label="Queued changes" page={queuedDisplayPage} count={queuedChanges.length} size={5} onChange={setQueuedPage} /><ol start={queuedDisplayPage * 5 + 1}>{queuedChanges.slice(queuedDisplayPage * 5, queuedDisplayPage * 5 + 5).map((command, index) => <li key={command.id}><span className="studio-queue-number">{String(queuedDisplayPage * 5 + index + 1).padStart(2, '0')}</span><div><strong>{commandLabel(command.payload)}</strong><small>{command.payload.kind === 'apply_studio_plan' ? command.payload.commands.length + (command.payload.commands.length === 1 ? ' change' : ' changes') + ' · all changes must be possible for this plan to go ahead' : 'Checked when next week starts'}</small></div><span className="studio-queue-fee">{command.reservedCents ? formatMoney(command.reservedCents) : 'No upfront fee'}</span>{onWithdraw && (developmentPlanForCommand(game, command.id) ? <small className="studio-queue-plan-note">Managed by its development plan</small> : <button type="button" className="studio-queue-withdraw" disabled={!canAct} aria-label={'Withdraw ' + commandLabel(command.payload)} onClick={() => onWithdraw(command.id)}>Withdraw</button>)}</li>)}</ol></section> : <p className="small-note">No changes are queued for next week.</p>}
             </div>
             <div hidden={queueView === 'queued'}>
-            <div className="studio-project-toolbar"><div className="studio-filter-row" role="group" aria-label="Filter projects">{(['active', 'blocked', 'complete'] as const).map(filter => <button type="button" key={filter} aria-pressed={projectFilter === filter} onClick={() => setProjectFilter(filter)}>{filter === 'active' ? 'Active' : filter === 'blocked' ? 'Blocked' : 'Complete'} <small>{queueView === 'plans' ? planCounts[filter] : individualProjects.filter(project => projectMatches(project, filter)).length}</small></button>)}</div><button type="button" onClick={openPlanner}>Review capacity</button></div>
+            <div className="studio-project-toolbar"><div className="studio-filter-row" role="group" aria-label="Filter projects">{(['active', 'blocked', 'complete'] as const).map(filter => <button type="button" key={filter} aria-pressed={projectFilter === filter} onClick={() => setProjectFilter(filter)}>{filter === 'active' ? 'Active' : filter === 'blocked' ? 'Blocked' : 'Complete'} <small>{queueView === 'plans' ? planCounts[filter] : individualCounts[filter]}</small></button>)}</div><button type="button" onClick={openPlanner}>Review capacity</button></div>
             {ownDevelopmentPlans.some(plan => plan.status === 'review') && (queueView !== 'plans' || projectFilter !== 'complete') && <button type="button" className="studio-project-ready" onClick={() => { setQueueView('plans'); setProjectFilter('complete'); }}>Review completed development plans ({ownDevelopmentPlans.filter(plan => plan.status === 'review').length})</button>}
             <div id="studio-work-queue-views-panel-plans" role="tabpanel" aria-labelledby="studio-work-queue-views-tab-plans" hidden={queueView !== 'plans'}>
             {planCounts[projectFilter] > 0 ? <DevelopmentNavigationProvider value={developmentNavigation}><StudioTaskActionsProvider value={taskActions}>
@@ -1298,10 +1315,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             </StudioTaskActionsProvider></DevelopmentNavigationProvider> : <p className="small-note">No {projectFilter === 'complete' ? 'completed' : projectFilter} development plans.</p>}
             </div>
             <div id="studio-work-queue-views-panel-jobs" role="tabpanel" aria-labelledby="studio-work-queue-views-tab-jobs" hidden={queueView !== 'jobs'}>
-            <WorkspacePager label="Individual projects" page={projectPage} count={filteredProjects.length} size={4} onChange={next => setProjectPages(previous => ({ ...previous, [projectFilter]: next }))} />
-            <div className="studio-project-grid">{filteredProjects.slice(projectPage * 4, projectPage * 4 + 4).map(project => projectCard(project))}</div>
-            {filteredProjects.length === 0 && projectCounts[projectFilter] > 0 && <p className="small-note">No individual jobs in this view. Check Development plans for delegated work.</p>}
-            {projectCounts[projectFilter] === 0 && <div className="studio-empty-board"><ListTodo size={30} /><h2>{projectFilter === 'blocked' ? 'No blocked projects' : projectFilter === 'complete' ? 'No finished projects yet' : 'No projects running'}</h2><p>{projectFilter === 'blocked' ? 'Projects with a missing resource will appear here.' : 'Prepare data, develop a model, or begin a discovery. Track individual jobs and delegated plans in their own views.'}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}</button></div>}
+            {projectFilter === 'active' ? <StudioWorkQueueGroups blocked={groups.blocked} ready={groups.ready} waiting={groups.waiting} renderRow={queueCard} /> : <>
+              <WorkspacePager label="Individual projects" page={projectPage} count={filteredProjects.length} size={4} onChange={next => setProjectPages(previous => ({ ...previous, [projectFilter]: next }))} />
+              <div className="studio-project-grid">{filteredProjects.slice(projectPage * 4, projectPage * 4 + 4).map(queueCard)}</div>
+            </>}
+            {individualCounts[projectFilter] === 0 && planCounts[projectFilter] > 0 && <p className="small-note">Check Development plans for delegated work.</p>}
+            {individualCounts[projectFilter] === 0 && planCounts[projectFilter] === 0 && <div className="studio-empty-board"><ListTodo size={30} /><h2>{projectFilter === 'blocked' ? 'No blocked projects' : projectFilter === 'complete' ? 'No finished projects yet' : 'No projects running'}</h2><p>{projectFilter === 'blocked' ? 'Projects with a missing resource will appear here.' : 'Prepare data, develop a model, or begin a discovery. Track individual jobs and delegated plans in their own views.'}</p><button className="studio-primary" type="button" onClick={() => { const nextTask = taskForPanel(studio.nextAction.targetPanel); if (nextTask) openTask(nextTask); else openPanel(studio.nextAction.targetPanel); }}>{studio.nextAction.actionLabel}</button></div>}
             </div></div>
           </div>
         </section>}
