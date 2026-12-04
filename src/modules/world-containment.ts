@@ -20,7 +20,8 @@ import { getIntegrityExposureView, modelContainmentExposures, modelContainmentPe
 import type { ContainmentExposure } from './world-exposure';
 import { advanceFactionEconomy, advanceFactionRelations, factionRelationKey, mostHostileFaction } from './world-factions';
 import { integrityCaseId, integrityPacketId } from './world-integrity-cases';
-import { containmentSnapshotKey, defenderLimitCU, hasPendingModelOnlineForSnapshot, manualModelOffline, modelCorruptionBps, modelRestorationUntilWeek, modelUnavailableReason } from './world-model-availability';
+import { containmentSnapshotKey, defenderLimitCU, hasPendingModelOnlineForSnapshot, manualModelOffline, modelCorruptionBps,
+  modelIntegrityUnavailableReason, modelRestorationUntilWeek, modelUnavailableReason } from './world-model-availability';
 export { defenderLimitCU } from './world-model-availability';
 import { WORK_POINTS_PER_UNIT } from './workforce-points';
 
@@ -301,6 +302,37 @@ function exposureGain(state: Readonly<GameState>, exposure: ContainmentExposure,
   return weeklyCorruptionGain(profile, pressure, exposure.operating, exposure.oversightBps, enhanced, exposure.hostileAlignment);
 }
 
+function forecastContainmentRisk(state: Readonly<GameState>, uses: readonly ContainmentExposure[], enhanced: boolean) {
+  let forecastGainBps = 0;
+  let driver: ContainmentExposure | null = null;
+  for (const use of uses) {
+    const gain = exposureGain(state, use, state.week, state.slices.world.pressureBps, enhanced);
+    if (gain > forecastGainBps || (gain === forecastGainBps && driver && use.modelId.localeCompare(driver.modelId) < 0)) {
+      forecastGainBps = gain;
+      driver = use;
+    }
+  }
+  return { forecastGainBps, driver };
+}
+
+/** Estimate drift for a selected snapshot at current pressure and oversight. A return only reactivates this exact version. */
+export function getModelContainmentRisk(state: Readonly<GameState>, modelId: string, includeReturn = false) {
+  const model = state.slices.models.versions[modelId];
+  if (!model || state.slices.world.unlockedWeek === null) return null;
+  const afterReturn = includeReturn && model.offline === true && !modelIntegrityUnavailableReason(state, modelId);
+  let operating = state;
+  if (afterReturn) {
+    const version = { ...model };
+    delete version.offline;
+    const models = { ...state.slices.models, versions: { ...state.slices.models.versions, [modelId]: version } };
+    operating = { ...state, slices: { ...state.slices, models } };
+  }
+  const key = containmentSnapshotKey(model);
+  const uses = modelContainmentExposures(operating).filter(row => row.key === key && row.companyId === model.companyId);
+  return { ...forecastContainmentRisk(operating, uses, hasEnhancedMonitoring(state, model.companyId)),
+    corruptionBps: modelCorruptionBps(state, modelId), protected: isGovernanceProtected(state, modelId), afterReturn };
+}
+
 function recordCorruption(state: Readonly<GameState>, world: WorldSlice, week: number, messages: DigestMessages) {
   const { containment } = world, changes: ContainmentWeek['changes'] = [], rogues: IntegrityCase[] = [];
   const enhanced = new Map(Object.keys(state.slices.company.companies).map(id => [id, hasEnhancedMonitoring(state, id, week)]));
@@ -406,14 +438,17 @@ export function getContainmentView(state: Readonly<GameState>, companyId = state
     else exposure.set(row.key, [row]);
   }
   const pending = modelContainmentPendingExposures(state, companyId);
-  const enhanced = hasEnhancedMonitoring(state, companyId), models = Object.values(state.slices.models.versions)
+  const enhanced = hasEnhancedMonitoring(state, companyId);
+  const forecasts = new Map([...exposure].map(([key, uses]) => [key, forecastContainmentRisk(state, uses, enhanced)]));
+  const models = Object.values(state.slices.models.versions)
     .filter(model => model.companyId === companyId
       && (includeSavedModels || model.status !== 'checkpoint' || model.offline === true || modelCorruptionBps(state, model.id) > 0))
     .map(model => {
       const key = containmentSnapshotKey(model);
       const uses = exposure.get(key) ?? [];
       const corruptionBps = modelCorruptionBps(state, model.id);
-      return { modelId: model.id, name: model.name, corruptionBps, forecastGainBps: Math.max(0, ...uses.map(row => exposureGain(state, row, state.week, world.pressureBps, enhanced))),
+      const forecast = forecasts.get(key);
+      return { modelId: model.id, name: model.name, corruptionBps, forecastGainBps: forecast?.forecastGainBps ?? 0, forecastDriver: forecast?.driver ?? null,
         protected: isGovernanceProtected(state, model.id), exposed: uses.length > 0, pendingExposure: pending.has(key),
         operating: uses.some(row => row.operating),
         restoringUntilWeek: modelRestorationUntilWeek(state, model.id), unavailableReason: modelUnavailableReason(state, model.id) ?? null,

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { CONTENT } from '../src/content/catalog';
+import { CORRUPTION_RULES } from '../src/content/governance/containment';
 import { FACTION_IDS } from '../src/content/governance/factions-defense';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { CommandPayload, GameState } from '../src/contracts/types';
@@ -11,10 +12,11 @@ import { advanceWeek, createInitialState, previewCommand, submitCommand, validat
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { selectWorldResults } from '../src/core/world-results';
 import { deserializePortableSave } from '../src/persistence/portable-save';
+import { getContainmentView, getModelContainmentRisk } from '../src/modules/world-containment';
 import { defenderMitigation, humanDefenderMitigation, partnershipTerms, programmeAid, programmeBudget,
   restorationFeeCents, threatenedStrength, weeklyCorruptionGain } from '../src/modules/world-containment-math';
 import { factionRelationKey, factionWeek } from '../src/modules/world-factions';
-import { getGovernanceSlot } from '../src/modules/governance-profile';
+import { effectiveGovernance, getGovernanceSlot } from '../src/modules/governance-profile';
 import { getModelCompromiseSalesAlerts } from '../src/modules/model-compromise-sales';
 import { manualModelOffline, modelCorruptionBps, modelUnavailableReason } from '../src/modules/world-model-availability';
 import { getIntegrityExposureView } from '../src/modules/world-exposure';
@@ -65,6 +67,14 @@ test('corruption, monitoring, oversight, and threat strength match the authored 
   }
   assert.equal(threatenedStrength(40, 1, 3, 0).escalation - threatenedStrength(40, 0, 3, 0).escalation, 15);
   assert.equal(restorationFeeCents(7600), 430000);
+});
+
+test('even maximum valid exposure cannot compromise a clean model in one week', () => {
+  const mostVulnerable = { alignment: 0, robustness: 0, corrigibility: 0, autonomy: 10_000, strategy: 0,
+    integrity: 0, containment: 0, goalStability: 0, opacity: 10_000 };
+  const maximum = weeklyCorruptionGain(mostVulnerable, 10_000, true, 0, false, 0);
+  assert.equal(maximum, 4605);
+  assert.ok(maximum < CORRUPTION_RULES.rogueBps);
 });
 
 test('faction accounts stay finite and collective defence uses funded budgets and the defender’s own alignment', () => {
@@ -159,13 +169,31 @@ test('manual shutdown keeps the paid incumbent bound and restoration keeps it ma
   assert.match(previewCommand(state, online).reason?.message ?? '', /restoration until Week 471/);
   const saved = deserializeState(serializeState(state));
   assert.ok(saved.ok);
+  const restoredBoundary = 471;
+  const reopening = week(saved.state).state;
+  const beforeRepair = effectiveGovernance(reopening, modelId, restoredBoundary - 1);
+  const healedForecast = effectiveGovernance(reopening, modelId, restoredBoundary);
+  assert.ok(healedForecast && beforeRepair && healedForecast.corrigibility > beforeRepair.corrigibility);
+  assert.equal(getModelContainmentRisk(reopening, modelId, true)?.afterReturn, false);
+  const directReturn = week(reopening, [online]).state;
+  assert.equal(manualModelOffline(directReturn, modelId), false);
+  assert.ok(modelCorruptionBps(directReturn, modelId) < CORRUPTION_RULES.rogueBps);
   state = week(week(saved.state).state).state;
   assert.equal(modelCorruptionBps(state, modelId), 0);
+  assert.deepEqual(effectiveGovernance(state, modelId), healedForecast);
   assert.equal(manualModelOffline(state, modelId), true);
   assert.equal(getIntegrityExposureView(state, modelId).live.length, 0);
+  const cleanHash = canonicalStateHash(state), risk = getModelContainmentRisk(state, modelId, true);
+  assert.ok(risk?.afterReturn);
+  assert.equal(risk.corruptionBps, 0);
+  assert.equal(canonicalStateHash(state), cleanHash);
   state = week(state, [online]).state;
   assert.equal(manualModelOffline(state, modelId), false);
   assert.ok(getIntegrityExposureView(state, modelId).live.some(row => row.source.id === deploymentId));
+  const row = getContainmentView(state).models.find(item => item.modelId === modelId);
+  const activeRisk = getModelContainmentRisk(state, modelId);
+  assert.equal(activeRisk?.forecastGainBps, row?.forecastGainBps);
+  assert.deepEqual(activeRisk?.driver, row?.forecastDriver);
 });
 
 test('a customer-operated licensed copy still exposes the snapshot after the lab model goes offline', () => {

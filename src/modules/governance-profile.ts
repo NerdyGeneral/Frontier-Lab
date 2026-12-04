@@ -17,11 +17,11 @@ export function isGovernanceRestoring(state: Readonly<GameState>, modelId: strin
   return modelRestorationUntilWeek(state, modelId, atWeek) !== null;
 }
 
-/** Profile of one audited version at its current runtime integrity. No forecast is evidence. */
+/** Profile of one audited version at the requested operating boundary. No forecast is evidence. */
 export function effectiveGovernance(state: Readonly<GameState>, modelId: string, atWeek = state.week): CharacterProfile | null {
   const evidence = paidCharacterAuditEvidence(state, modelId, atWeek);
   if (!evidence) return null;
-  const corruption = governanceCorruptionBps(state, modelId);
+  const corruption = governanceCorruptionBps(state, modelId, atWeek);
   if (!corruption) return { ...evidence.measured };
   const measured = Object.fromEntries(MEASURED_STATS.map(stat => [stat, Math.max(0,
     evidence.measured[stat] - mulDiv(corruption, CORRUPTION_PENALTY_FACTORS_BPS[stat], 10_000))])) as MeasuredCharacterProfile;
