@@ -1,5 +1,6 @@
 import { GOVERNANCE_SLOTS } from '../content/governance/slots';
 import type { GameState } from '../contracts/types';
+import type { CommercialContract } from '../contracts/wave3-commerce';
 import { containmentSnapshotKey, manualModelOffline, modelRestorationUntilWeek } from './world-model-availability';
 
 export interface ContainmentExposureSource {
@@ -7,6 +8,8 @@ export interface ContainmentExposureSource {
   /** Exact saved row selected by the link. Product subfeatures also keep their parent offer ID. */
   id: string;
   productId?: string;
+  /** The customer already operates its own copy of the weights. */
+  customerOperated?: true;
 }
 
 interface ContainmentBinding {
@@ -24,8 +27,17 @@ export interface ContainmentExposure extends ContainmentBinding {
   hostileAlignment?: number;
 }
 
-function manualBindingOffline(state: Readonly<GameState>, modelId: string, pairedModelId?: string): boolean {
-  return manualModelOffline(state, modelId) || (pairedModelId !== undefined && manualModelOffline(state, pairedModelId));
+function contractExposureSource(contract: CommercialContract): ContainmentExposureSource {
+  return { kind: 'commercial-contract', id: contract.id,
+    ...(contract.contractKind === 'customer-hosted' && contract.termStartedWeek !== null ? { customerOperated: true } : {}) };
+}
+
+function manualBindingOffline(state: Readonly<GameState>, modelId: string, source: ContainmentExposureSource, pairedModelId?: string): boolean {
+  if (!manualModelOffline(state, modelId) && (pairedModelId === undefined || !manualModelOffline(state, pairedModelId))) return false;
+  if (source.customerOperated) return false;
+  // A delivered bundle awaiting acceptance is committed to the customer's next boundary.
+  const commercial = source.kind === 'commercial-contract' ? state.slices.products.commercialContracts[source.id] : undefined;
+  return commercial?.contractKind !== 'customer-hosted' || commercial.status !== 'ready';
 }
 
 /** Distinct uses of the same trained snapshot are grouped by the caller before drift is applied. */
@@ -41,7 +53,7 @@ function boundContainmentExposures(state: Readonly<GameState>, atWeek: number, i
     { operating = false, oversightBps = 0, hostileAlignment, pairedModelId }: Partial<Pick<ContainmentExposure, 'operating' | 'oversightBps' | 'hostileAlignment' | 'pairedModelId'>> = {}) => {
     if (!modelId) return;
     const model = models.versions[modelId];
-    if (!model || (!includeOffline && (manualBindingOffline(state, modelId, pairedModelId) || modelRestorationUntilWeek(state, modelId, atWeek) !== null))) return;
+    if (!model || (!includeOffline && (manualBindingOffline(state, modelId, source, pairedModelId) || modelRestorationUntilWeek(state, modelId, atWeek) !== null))) return;
     exposures.push({ key: containmentSnapshotKey(model), companyId: model.companyId, modelId, source, operating, oversightBps, hostileAlignment,
       ...(pairedModelId ? { pairedModelId } : {}) });
   };
@@ -63,7 +75,7 @@ function boundContainmentExposures(state: Readonly<GameState>, atWeek: number, i
     }
   }
   for (const contract of Object.values(products.commercialContracts)) {
-    if (contract.lastUsage?.week === atWeek) add(contract.modelId, { kind: 'commercial-contract', id: contract.id });
+    if (contract.lastUsage?.week === atWeek) add(contract.modelId, contractExposureSource(contract));
   }
   for (const contract of Object.values(products.assuranceContracts ?? {})) {
     const offer = products.offers[contract.productId];
@@ -94,7 +106,7 @@ function pendingContainmentExposures(state: Readonly<GameState>, includeOffline 
   const pending: ContainmentBinding[] = [];
   const add = (modelId: string, source: ContainmentExposureSource, pairedModelId?: string) => {
     const model = models.versions[modelId];
-    if (model && (includeOffline || !manualBindingOffline(state, modelId, pairedModelId))) {
+    if (model && (includeOffline || !manualBindingOffline(state, modelId, source, pairedModelId))) {
       pending.push({ key: containmentSnapshotKey(model), companyId: model.companyId, modelId, source, ...(pairedModelId ? { pairedModelId } : {}) });
     }
   };
@@ -104,7 +116,7 @@ function pendingContainmentExposures(state: Readonly<GameState>, includeOffline 
   }
   for (const contract of Object.values(products.commercialContracts)) {
     if (contract.status === 'active' || contract.status === 'ready' || contract.status === 'building') {
-      add(contract.modelId, { kind: 'commercial-contract', id: contract.id });
+      add(contract.modelId, contractExposureSource(contract));
     }
   }
   for (const canary of Object.values(products.canaryReleases ?? {})) {
@@ -121,10 +133,6 @@ function pendingContainmentExposures(state: Readonly<GameState>, includeOffline 
   return pending;
 }
 
-export function hasPendingContainmentExposure(state: Readonly<GameState>, companyId: string, key: string): boolean {
-  return pendingContainmentExposures(state).some(exposure => exposure.companyId === companyId && exposure.key === key);
-}
-
 export function modelContainmentPendingExposures(state: Readonly<GameState>, companyId: string): Set<string> {
   return new Set(pendingContainmentExposures(state).filter(exposure => exposure.companyId === companyId).map(exposure => exposure.key));
 }
@@ -137,7 +145,7 @@ export function getIntegrityExposureView(state: Readonly<GameState>, modelId: st
   const matches = (row: ContainmentBinding) => row.companyId === model.companyId && row.key === key;
   const uses = boundContainmentExposures(state, state.week, true).filter(matches);
   const forthcoming = pendingContainmentExposures(state, true).filter(matches);
-  const offline = (row: ContainmentBinding) => manualBindingOffline(state, row.modelId, row.pairedModelId);
+  const offline = (row: ContainmentBinding) => manualBindingOffline(state, row.modelId, row.source, row.pairedModelId);
   const suspended = new Map<string, ContainmentBinding>();
   for (const row of [...uses, ...forthcoming].filter(offline)) suspended.set(JSON.stringify([row.modelId, row.source.kind, row.source.id]), row);
   return {

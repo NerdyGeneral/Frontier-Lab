@@ -166,6 +166,26 @@ test('manual shutdown keeps the paid incumbent bound and restoration keeps it ma
   assert.ok(getIntegrityExposureView(state, modelId).live.some(row => row.source.id === deploymentId));
 });
 
+test('a customer-operated licensed copy still exposes the snapshot after the lab model goes offline', () => {
+  const contractId = 'business:vector-studio';
+  const license = { kind: 'sign_business_contract' as const, customerId: 'vector-studio', contractKind: 'customer-hosted' as const, modelId };
+  let state = week(earnedWorld(), [license]).state;
+  for (let index = 0; index < 6 && state.slices.products.commercialContracts[contractId].status === 'building'; index++) {
+    state = week(state).state;
+  }
+  assert.equal(state.slices.products.commercialContracts[contractId].status, 'ready');
+  assert.ok(getIntegrityExposureView(state, modelId).pending.some(row => row.source.id === contractId));
+  state = week(state, [{ kind: 'set_model_offline', modelId, offline: true }]).state;
+  const contract = state.slices.products.commercialContracts[contractId];
+  assert.equal(contract.status, 'active');
+  assert.equal(contract.lastUsage?.week, state.week);
+  assert.equal(manualModelOffline(state, modelId), true);
+  const exposure = getIntegrityExposureView(state, modelId);
+  assert.ok(exposure.live.some(row => row.source.id === contractId && row.source.customerOperated));
+  assert.ok(!exposure.suspended.some(row => row.source.id === contractId));
+  assert.match(previewCommand(state, restore).reason?.message ?? '', /customer-hosted license still exposes this snapshot/);
+});
+
 test('funded Envoy work raises standing before accepting and reviewing an accord', () => {
   let state = earnedWorld();
   const factionId = 'guardian' as const;

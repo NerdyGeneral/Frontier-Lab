@@ -15,7 +15,7 @@ import { slotOutputBps } from './slot-math';
 import { characterProfileForModel } from './studio-character';
 import { accordTermWeeks, humanDefenderMitigation, partnershipTerms, programmeAid, programmeBudget,
   restorationFeeCents, threatenedStrength, weeklyCorruptionGain } from './world-containment-math';
-import { hasPendingContainmentExposure, modelContainmentExposures, modelContainmentPendingExposures } from './world-exposure';
+import { getIntegrityExposureView, modelContainmentExposures, modelContainmentPendingExposures } from './world-exposure';
 import type { ContainmentExposure } from './world-exposure';
 import { advanceFactionEconomy, advanceFactionRelations, factionRelationKey, mostHostileFaction } from './world-factions';
 import { integrityCaseId, integrityPacketId } from './world-integrity-cases';
@@ -89,7 +89,14 @@ export function validateContainmentCommand(state: Readonly<GameState>, command: 
     if (!modelCorruptionBps(state, model.id)) return reject('This model’s integrity is already clean.', 'NO_IMPROVEMENT');
     if (modelRestorationUntilWeek(state, model.id) !== null) return reject('Restoration is already under way for this snapshot.', 'ALREADY_ACTIVE');
     if (hasPendingModelOnlineForSnapshot(state, companyId, key)) return reject('Withdraw the scheduled return to live operation before restoring integrity.', 'ALREADY_ACTIVE');
-    if (modelContainmentExposures(state).some(exposure => exposure.key === key) || hasPendingContainmentExposure(state, companyId, key)) {
+    const exposure = getIntegrityExposureView(state, model.id);
+    const customerExposure = [...exposure.live, ...exposure.pending].some(({ source }) => {
+      if (source.customerOperated) return true;
+      const contract = source.kind === 'commercial-contract' ? state.slices.products.commercialContracts[source.id] : undefined;
+      return contract?.contractKind === 'customer-hosted' && contract.status === 'ready';
+    });
+    if (customerExposure) return reject('A committed customer-hosted license still exposes this snapshot. Its term must end before integrity restoration.');
+    if (exposure.live.length || exposure.pending.length) {
       return reject('Take this snapshot and every variant offline before restoring its integrity.');
     }
     if (!governanceAudit(state, model.id, state.week)) return reject('Run a paid Character audit on this exact model before restoring its integrity.');
