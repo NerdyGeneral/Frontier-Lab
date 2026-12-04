@@ -77,8 +77,8 @@ export function selectWorldResults(state: GameState, resultKey: ResultKey): Stud
   for (const row of crossingRows.values()) {
     const label = models[row.modelId]?.name ?? 'Model';
     const { salesImpact } = row;
-    const sales = salesImpact ? ` Public sales at risk on ${salesImpact.productCount} linked ${salesImpact.productCount === 1 ? 'product' : 'products'}. Bills shown are observed product totals.` : '';
-    add(row.modelId, row.week, 'Model compromised', sales ? `${label}.${sales}` : label,
+    const sales = salesImpact ? ` At the time, ${salesImpact.productCount} linked ${salesImpact.productCount === 1 ? 'product had' : 'products had'} sales at risk. Bills shown are recorded product totals.` : '';
+    add(row.modelId, row.week, 'Model compromised', `${label} crossed the corruption threshold in Week ${row.week}.${sales} Open the model to check its current integrity.`,
       { kind: 'world-safety', view: 'model', recordId: row.modelId }, salesImpact ? salesEvidenceDetails(salesImpact) : [], 'Model went rogue');
   }
   const containment = world.containment.last;

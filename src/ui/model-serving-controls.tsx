@@ -6,6 +6,7 @@ import { formatMoney, formatUnits } from '../core/math';
 import { researchKnownAt } from '../modules/era-technology-effects';
 import { governanceAudit } from '../modules/governance-profile';
 import { getModelServingCost } from '../modules/model-serving-costs';
+import { getModelContainmentRisk } from '../modules/world-containment';
 import { restorationFeeCents } from '../modules/world-containment-math';
 import { getIntegrityExposureView } from '../modules/world-exposure';
 import { containmentSnapshotKey, manualModelOffline, modelCorruptionBps, modelRestorationUntilWeek } from '../modules/world-model-availability';
@@ -13,6 +14,7 @@ import { ActionControl, Metric, Metrics } from './components';
 import { getUiCommandPreview } from './command-preview';
 import type { PanelProps } from './panels';
 import { researchPercent } from './research-era-view';
+import { modelExposureSourceLink } from './world-model-exposures';
 
 export function ModelPowerControl({ game, modelId, canAct, onQueue, taskAction }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
   modelId: string; taskAction?: string;
@@ -28,6 +30,10 @@ export function ModelIntegrityControl({ game, modelId, canAct, onQueue, taskActi
   const model = game.slices.models.versions[modelId];
   if (game.slices.world.unlockedWeek === null || model?.companyId !== game.playerCompanyId) return null;
   const corruption = modelCorruptionBps(game, modelId);
+  const offline = manualModelOffline(game, modelId);
+  const risk = getModelContainmentRisk(game, modelId, offline);
+  const driver = risk?.driver;
+  const driverLink = driver ? modelExposureSourceLink(game, driver.source) : null;
   const ends = modelRestorationUntilWeek(game, modelId);
   const key = containmentSnapshotKey(model);
   const scheduled = game.queuedCommands.find(command => {
@@ -70,7 +76,9 @@ export function ModelIntegrityControl({ game, modelId, canAct, onQueue, taskActi
       : <ActionControl game={game} canAct={canAct} onQueue={onQueue} taskAction={taskAction} payload={corruption > 0 ? payload : null}
         label="Repair model integrity" emptyReason="This model’s integrity is clean." />}
     {nextStep}
-    {corruption > 0 && manualModelOffline(game, modelId) && <p className="small-note">When repair finishes, bring this version online to resume eligible work.</p>}
+    {driver && driverLink && <p className="small-note">{risk.afterReturn ? 'If brought online' : 'With current assignments'}, forecast corruption rises by {(risk.forecastGainBps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })} percentage points per week. Largest source <a href={driverLink.href}>{driverLink.label}</a>{driver.source.kind === 'slot' && ' at ' + researchPercent(driver.oversightBps) + ' oversight'}.</p>}
+    {offline && <p className="small-note">{ends !== null || scheduled ? 'After repair, bringing this version online' : 'Bringing this version online'} can resume its retained assignments and expose it to drift again.
+      {!nextStep && <> <a href={coverageLink}>Review exposure assignments</a></>}</p>}
   </section>;
 }
 

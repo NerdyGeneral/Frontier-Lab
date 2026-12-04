@@ -11,7 +11,7 @@ import { WorkspacePager } from './workspace-views';
 
 const PAGE_SIZE = 6;
 
-function assignmentSource(game: GameState, source: ContainmentExposureSource): { label: string; href: string } {
+export function modelExposureSourceLink(game: GameState, source: ContainmentExposureSource): { label: string; href: string } {
   const { agents, fleet, products, world } = game.slices;
   const offer = source.productId ? products.offers[source.productId] : undefined;
   const productLink = offer?.kind === 'developer-api' ? '#developer-api' : offer?.kind === 'business-docs' ? '#business-commitments' : '#product';
@@ -53,7 +53,7 @@ export function ModelExposureAssignments({ game, modelId }: { game: GameState; m
     <p>Live and pending assignments can keep a model exposed. Versions trained from the same snapshot share integrity, and each version has its own online setting.</p>
     <ul className="world-record-list world-exposure-assignments" aria-label="Model exposure assignments">
       {rows.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map(row => {
-        const source = assignmentSource(game, row.source);
+        const source = modelExposureSourceLink(game, row.source);
         const sibling = row.modelId === modelId ? null : game.slices.models.versions[row.modelId];
         const paired = row.pairedModelId && row.pairedModelId !== modelId ? game.slices.models.versions[row.pairedModelId] : null;
         return <li key={row.id}>

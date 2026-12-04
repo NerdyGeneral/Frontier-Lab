@@ -307,10 +307,12 @@ export function selectStudioAttention(game: GameState, projects: readonly Studio
   }
   const compromises = getModelCompromiseSalesAlerts(game);
   if (compromises.length || game.slices.world.containment.threat) {
-    const affected = new Set(compromises.flatMap(model => model.products.map(product => product.productId))).size;
-    add({ key: 'world:crisis-response', title: compromises.length ? 'Compromised models' : 'Active containment threat', tone: 'warning',
-      detail: compromises.length ? `${compromises.length} compromised ${compromises.length === 1 ? 'model' : 'models'} · ${affected} affected ${affected === 1 ? 'product' : 'products'}.`
-        : 'Review the current threat and your fleet’s response.',
+    const current = compromises.filter(model => model.restoringUntilWeek === null);
+    const repairs = compromises.length - current.length;
+    const affected = new Set(current.flatMap(model => model.products.map(product => product.productId))).size;
+    add({ key: 'world:crisis-response', title: current.length ? 'Compromised models' : repairs ? 'Integrity repair in progress' : 'Active containment threat', tone: 'warning',
+      detail: current.length ? `${current.length} compromised ${current.length === 1 ? 'model' : 'models'} · ${affected} affected ${affected === 1 ? 'product' : 'products'}.`
+        : repairs ? `${repairs} ${repairs === 1 ? 'model is' : 'models are'} offline for integrity repair.` : 'Review the current threat and your fleet’s response.',
       action: { label: 'Open crisis response', target: { kind: 'intent', intent: { kind: 'panel', panel: 'world-crisis' } } } });
   }
   for (const order of getSystemsBriefOrders(game)) {

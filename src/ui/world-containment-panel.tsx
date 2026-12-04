@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { CORRUPTION_RULES, DEFENDER_RULES } from '../content/governance/containment';
 import { AI_FACTIONS, DEFENSE_PROGRAMMES, FACTION_IDS } from '../content/governance/factions-defense';
 import { formatMoney } from '../core/math';
@@ -50,8 +50,9 @@ export function WorldContainmentPanel({ game, canAct, onQueue }: PanelProps) {
   const [modelFilter, setModelFilter] = useState<ModelFilter>('exposed'), [modelQuery, setModelQuery] = useState('');
   const [limitDraft, setLimitDraft] = useState<string>();
   const modelIntent = intent?.kind === 'world-safety' && intent.view === 'model';
-  const view = world.unlockedWeek === null ? null : getContainmentView(game, owner, area === 'models' || modelIntent);
-  const models = view ? [...view.models].sort((a, b) => b.corruptionBps - a.corruptionBps || a.name.localeCompare(b.name) || a.modelId.localeCompare(b.modelId)) : [];
+  const includeSavedModels = area === 'models' || modelIntent;
+  const view = useMemo(() => world.unlockedWeek === null ? null : getContainmentView(game, owner, includeSavedModels), [game, owner, world.unlockedWeek, includeSavedModels]);
+  const models = useMemo(() => view ? [...view.models].sort((a, b) => b.corruptionBps - a.corruptionBps || a.name.localeCompare(b.name) || a.modelId.localeCompare(b.modelId)) : [], [view]);
   const filteredModels = models.filter(model => matchesModel(model, modelFilter, modelQuery.trim().toLocaleLowerCase('en-US')));
   if (intent?.kind === 'world-safety' && intent.intentId !== seen) {
     const next = intent.view === 'model' ? 'models' : intent.view === 'faction' ? 'factions' : intent.view;
@@ -101,7 +102,7 @@ export function WorldContainmentPanel({ game, canAct, onQueue }: PanelProps) {
     const audit = governanceAudit(game, model.modelId);
     detail = { ...shell, tabs: [{ id: 'overview', label: 'Overview', content: <>
       {!record && <p className="small-note" role="status">The selected model is outside this filter.</p>}
-      <Metrics><Metric label="Corruption">{percent(model.corruptionBps)}</Metric><Metric label="Forecast increase">+{percent(model.forecastGainBps)} / week</Metric>
+      <Metrics><Metric label="Current corruption">{percent(model.corruptionBps)}</Metric><Metric label="Forecast increase">+{percent(model.forecastGainBps)} / week</Metric>
         <Metric label="Protection">{model.protected ? 'Protected' : 'Can accumulate drift while exposed'}</Metric><Metric label="Status">{modelOperatingStatus(model)}</Metric></Metrics>
       {model.unavailableReason && <p className="small-note">{model.unavailableReason}</p>}
       <p className="small-note">Model version <code>{model.modelId}</code></p>

@@ -44,8 +44,9 @@ export function retainedWorkbenchPropsEqual(previous: RetainedWorkbenchProps, ne
  * A never-visited panel renders null. Reopening receives the latest child props.
  * Only the outer gate consumes visibility, so context updates cannot bypass this memo.
  */
-const RetainedWorkbench = memo(function RetainedWorkbench({ active, presentation = 'classic', children }: RetainedWorkbenchProps) {
-  return active ? <StudioWorkbenchPresentationContext.Provider value={presentation}>{children}</StudioWorkbenchPresentationContext.Provider> : null;
+export const RetainedWorkbench = memo(function RetainedWorkbench({ active, presentation, children }: RetainedWorkbenchProps) {
+  if (!active) return null;
+  return presentation ? <StudioWorkbenchPresentationContext.Provider value={presentation}>{children}</StudioWorkbenchPresentationContext.Provider> : children;
 }, retainedWorkbenchPropsEqual);
 
 export function StudioWorkbenchPanel({ panelId, studioOnly = false, children }: { panelId: string; studioOnly?: boolean; children: ReactNode }) {

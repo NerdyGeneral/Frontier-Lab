@@ -56,6 +56,7 @@ function retainedUi(game: GameState, task: StudioTaskId | null = 'evaluate-model
   }
   const hooks = {
     ...React, useState,
+    useMemo: (read: () => unknown) => read(),
     useId: () => useState(() => 'models-test-' + frames.size + '-' + active!.index)[0],
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
   };

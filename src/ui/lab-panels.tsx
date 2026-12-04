@@ -80,6 +80,7 @@ import { StudioModelOperations } from './studio-model-operations';
 import { ModelLibrary, modelArchiveChanges, modelArchiveStatus } from './model-library';
 import { ModelEvaluationBatch } from './model-evaluation-batch';
 import { ModelIntegrityControl, ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
+import { RetainedWorkbench } from './studio-workbench-context';
 import { manualModelOffline } from '../modules/world-model-availability';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
@@ -567,11 +568,11 @@ type ModelsView = (typeof MODEL_VIEWS)[number]['id'];
 
 export function ModelsPanel(props: PanelProps) {
   const { game, canAct, onQueue } = props;
-  const versions = Object.values(game.slices.models.versions)
+  const versions = useMemo(() => Object.values(game.slices.models.versions)
     .filter(model => model.companyId === game.playerCompanyId)
-    .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.id.localeCompare(b.id));
-  const archiveChanges = modelArchiveChanges(game);
-  const activeVersions = versions.filter(model => !model.archived && !archiveChanges.get(model.id)?.archived);
+    .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.id.localeCompare(b.id)), [game]);
+  const archiveChanges = useMemo(() => modelArchiveChanges(game), [game]);
+  const activeVersions = useMemo(() => versions.filter(model => !model.archived && !archiveChanges.get(model.id)?.archived), [versions, archiveChanges]);
   const continueTraining = useContinueTraining();
   const [chosenId, setChosenId] = useState('');
   const [suiteId, setSuiteId] = useState<EvaluationSuiteId>('basic-conversation-1');
@@ -651,11 +652,11 @@ export function ModelsPanel(props: PanelProps) {
     <WorkspaceTabs id={workspaceId} label="Models workspace views" value={activeView} onChange={chooseView}
       items={focusedEvaluation ? MODEL_VIEWS.slice(0, 3) : MODEL_VIEWS} />
       <div id={workspaceId + '-panel-library'} role={focusedEvaluation ? undefined : 'tabpanel'} aria-labelledby={focusedEvaluation ? undefined : workspaceId + '-tab-library'} hidden={activeView !== 'library'}>
-        {libraryVisited && <ModelLibrary {...props} models={versions} selected={selected} changes={archiveChanges} onSelect={chooseModel}
-          onInspect={() => openView('profile')} onEvaluate={() => openView('batch')} />}
+        {libraryVisited && <RetainedWorkbench epoch={0} active={activeView === 'library'}><ModelLibrary {...props} models={versions} selected={selected} changes={archiveChanges} onSelect={chooseModel}
+          onInspect={() => openView('profile')} onEvaluate={() => openView('batch')} /></RetainedWorkbench>}
       </div>
       <div id={workspaceId + '-panel-batch'} role={focusedEvaluation ? undefined : 'tabpanel'} aria-labelledby={focusedEvaluation ? undefined : workspaceId + '-tab-batch'} hidden={activeView !== 'batch'}>
-        {batchVisited && <ModelEvaluationBatch {...props} selected={selected} onOpenLibrary={() => openView('library')} />}
+        {batchVisited && <RetainedWorkbench epoch={0} active={activeView === 'batch'}><ModelEvaluationBatch {...props} selected={selected} onOpenLibrary={() => openView('library')} /></RetainedWorkbench>}
       </div>
   </>;
   if (!selected) return <Section title="Models" id="models"><div className="models-workspace">
@@ -729,10 +730,11 @@ export function ModelsPanel(props: PanelProps) {
         <label className="line-control wide-select models-suite-choice" htmlFor="evaluation-suite">Evaluation suite<select id="evaluation-suite" value={suite.id} onChange={event => { setSuiteId(event.target.value as EvaluationSuiteId); setChosenReportId(undefined); }}>{EVALUATION_SUITES.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch)
           ? isStudioCharacterSuite(item.id) ? ` · Complete ${CONTENT.research.find(research => research.id === item.requiredResearch)?.name ?? item.requiredResearch}` : ' · locked' : ''}</option>)}</select></label>
         {requestedReportId && !validRequestedReport && <p className="small-note" role="status">This model’s report is unavailable. Choose a test to continue.</p>}
-        <div className="models-workload-view" hidden={!showingWorkload}><WorkloadEvaluationWorkspace {...props} model={selected} models={versions}
+        <div className="models-workload-view" hidden={!showingWorkload}><RetainedWorkbench epoch={0} active={activeView === 'evaluation' && showingWorkload}><WorkloadEvaluationWorkspace {...props} model={selected} models={versions}
           reportId={showingWorkload && requestedReportId !== undefined ? requestedReportId : workloadReportIds[selected.id]}
-          onChooseReport={id => { setWorkloadReportIds(previous => ({ ...previous, [selected.id]: id })); setChosenReportId(id); }} /></div>
+          onChooseReport={id => { setWorkloadReportIds(previous => ({ ...previous, [selected.id]: id })); setChosenReportId(id); }} /></RetainedWorkbench></div>
         <div className="models-standard-view" hidden={showingWorkload}>
+          <RetainedWorkbench epoch={0} active={activeView === 'evaluation' && !showingWorkload}>
           {selected.id === CONTENT.seedModel.id && !characterSuite && !frontierSuite ? <section className="models-evaluation-intro">
             <h3>Test Seed 0 · tutorial report</h3>
             <p className="small-note">Seed 0 already has its free tutorial report. It can handle some conversation, but is weaker at documents, coding, and tools. Prepare data, train a better model, then return to test it on unfamiliar cases before launching Basic Chat.</p>
@@ -767,6 +769,7 @@ export function ModelsPanel(props: PanelProps) {
       {taskActions && report && capabilityReport && !basicChatEligible && !selectedInactive && <div className="studio-journey-warning"><p className="small-heading">Basic Chat requirements remain</p><p className="small-note">{releaseBlock?.message ?? (reportQualifies ? 'This model still needs to meet some Basic Chat launch requirements.' : 'This model’s test scores are too low for Basic Chat. Train a stronger model; repeating this test will not improve the result.')}</p></div>}
             </div>
           </>}
+          </RetainedWorkbench>
         </div>
       </div>
       <div className="models-workspace-view" id={workspaceId + '-panel-profile'} role="tabpanel" aria-labelledby={workspaceId + '-tab-profile'} hidden={activeView !== 'profile'}>
@@ -780,14 +783,14 @@ export function ModelsPanel(props: PanelProps) {
             }} />
           </>}
         </div>
-        <ModelTechnologyEvidence game={game} modelId={selected.id} />
+        <RetainedWorkbench epoch={0} active={activeView === 'profile'}><ModelTechnologyEvidence game={game} modelId={selected.id} /></RetainedWorkbench>
         <WorkspaceTabs id={profileId} label="Model profile views" value={activeProfile} onChange={setProfileView} items={profileViews} />
         <div className="models-profile-pages">
           <div className="models-profile-view" id={profileId + '-panel-skills'} role="tabpanel" aria-labelledby={profileId + '-tab-skills'} hidden={activeProfile !== 'skills'}><AdvancedSkillsPanel model={selected} report={advancedReport} baseline={advancedBaseline} /></div>
           {selected.modelDesign && <div className="models-profile-view" id={profileId + '-panel-design'} role="tabpanel" aria-labelledby={profileId + '-tab-design'} hidden={activeProfile !== 'design'}><ModelProfile model={selected} view="design" /></div>}
           {selected.modelDesign?.spec.system && <div className="models-profile-view" id={profileId + '-panel-system'} role="tabpanel" aria-labelledby={profileId + '-tab-system'} hidden={activeProfile !== 'system'}><ModelProfile model={selected} view="system" /></div>}
           <div className="models-profile-view" id={profileId + '-panel-serving'} role="tabpanel" aria-labelledby={profileId + '-tab-serving'} hidden={activeProfile !== 'serving'}>
-            {activeProfile === 'serving' && <div className="models-serving-layout">
+            {activeView === 'profile' && activeProfile === 'serving' && <div className="models-serving-layout">
               <ModelServingCostDetails game={game} modelId={selected.id} />
               <section className="models-profile-record" aria-label="Serving controls">
                 <h3>Serving controls</h3>
@@ -798,7 +801,7 @@ export function ModelsPanel(props: PanelProps) {
               </section>
             </div>}
           </div>
-          <div className="models-profile-view" id={profileId + '-panel-version'} role="tabpanel" aria-labelledby={profileId + '-tab-version'} hidden={activeProfile !== 'version'}><div className="models-profile-grid">
+          <div className="models-profile-view" id={profileId + '-panel-version'} role="tabpanel" aria-labelledby={profileId + '-tab-version'} hidden={activeProfile !== 'version'}><RetainedWorkbench epoch={0} active={activeView === 'profile' && activeProfile === 'version'}><div className="models-profile-grid">
             <div className="models-profile-column"><section className="models-profile-record" aria-label="Behavior and version details"><h3>Behavior and version details</h3><Metrics><Metric label="Status">{selected.status}</Metric><Metric label="Resident memory">{formatUnits(selected.residentMU)} MU</Metric>{selected.runtimeVariant && <Metric label="Serving work versus original">{score(selected.runtimeVariant.servingWorkBps)}%</Metric>}{selected.behavior && <><Metric label="Confident-error tendency">{score(selected.behavior.confidentErrorBps)}%</Metric><Metric label="False-refusal tendency">{score(selected.behavior.falseRefusalBps)}%</Metric></>}{selected.createdWeek !== undefined && <Metric label="Created">Week {selected.createdWeek}</Metric>}</Metrics><p className="small-note">{selected.source}</p><p className="small-note">These tendencies describe the model. Behavior tests show how it handles unfamiliar cases. Viewing another model does not change the one serving your customers.</p></section>    {selected.runtimeVariant && <p className="small-note">{VARIANT_RULES[selected.runtimeVariant.kind].name} from {game.slices.models.versions[selected.runtimeVariant.sourceModelId]?.name ?? 'its original model'}. This version has its own skill tradeoffs. Test it before release.</p>}
     {adapter && <p className="small-note">Adapter on the frozen base {game.slices.models.versions[adapter.baseModelId]?.name}. Base weights: {formatUnits(adapter.baseResidentMU)} MU; specialization: {formatUnits(adapter.adapterMemoryMU)} MU. Test each model separately. Compatible public products can share the base model only on the same GPU pool.</p>}
     {selected.planner && <p className="small-note">Trained planner: {score(10000 - selected.planner.currentRepeatBps)}% lower avoidable-repeat chance in bounded workflows. Required reads, checking, permission limits and actual answer quality keep their ordinary rules.</p>}
@@ -809,7 +812,7 @@ export function ModelsPanel(props: PanelProps) {
             {character.quirk && <section className="models-profile-record" aria-label="Discovered model quirk"><h3>{character.quirk.name}</h3>
               <p className="small-note">Discovered in Week {character.quirk.revealedWeek}. {character.quirk.effect}{character.quirk.skill && ` The affected skill is ${DESIGN_SKILL_NAMES[character.quirk.skill].toLowerCase()}.`}</p></section>}
           </>}
-          {game.slices.world.unlockedWeek !== null && <ModelGovernanceStatus game={game} modelId={selected.id} />}
+          {game.slices.world.unlockedWeek !== null && <ModelGovernanceStatus game={game} modelId={selected.id} />}</RetainedWorkbench>
           </div>
         </div>
     {continueTraining && <div className="model-continue-training">
@@ -823,11 +826,11 @@ export function ModelsPanel(props: PanelProps) {
     </div>}
       </div>
       <div className="models-workspace-view" id={workspaceId + '-panel-history'} role="tabpanel" aria-labelledby={workspaceId + '-tab-history'} hidden={activeView !== 'history'}>
-        <ModelVersionHistoryChart game={game} model={selected} trainingRecord={finishedRecord || replay || curriculum ? <>
+        <RetainedWorkbench epoch={0} active={activeView === 'history'}><ModelVersionHistoryChart game={game} model={selected} trainingRecord={finishedRecord || replay || curriculum ? <>
           {finishedRecord && <TrainingRecordSummary game={game} model={selected} />}
           {replay && <ReplayReceiptDetails replay={replay} title="Skill replay details" embedded />}
           {curriculum && <TrainingCurriculumDetails curriculum={curriculum} title="Training plan details" embedded />}
-        </> : undefined} />
+        </> : undefined} /></RetainedWorkbench>
       </div>
     </div>
   </Section>;

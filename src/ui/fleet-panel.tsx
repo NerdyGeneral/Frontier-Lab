@@ -13,7 +13,7 @@ import { manualModelOffline } from '../modules/world-model-availability';
 import { slotUnlockReason } from '../modules/slot-math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
-import { getFleetModelView } from './fleet-view';
+import { getFleetModelViews } from './fleet-view';
 import { annualRisk, ModelSlotCard, slotScore } from './model-slot-card';
 import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
@@ -26,12 +26,13 @@ import { WorkspacePager } from './workspace-views';
 const modelStatus = { checkpoint: 'Checkpoint', evaluated: 'Evaluated', released: 'Released' } as const;
 const pageSize = 6;
 const slotKey = (slotId: SlotId) => 'slot:' + slotId;
+type FleetModelDetails = ReturnType<typeof getFleetModelViews>[number]['details'];
 
-function evidenceName(report: ReturnType<typeof getFleetModelView>['reports'][number]): string {
+function evidenceName(report: FleetModelDetails['reports'][number]): string {
   return EVALUATION_SUITES.find(suite => suite.id === (report.suiteId ?? 'basic-conversation-1'))?.name ?? 'Held-out evaluation';
 }
 
-function FleetHistory({ game, record }: { game: PanelProps['game']; record: ReturnType<typeof getFleetModelView> }) {
+function FleetHistory({ game, record }: { game: PanelProps['game']; record: FleetModelDetails }) {
   const [page, setPage] = useState(0);
   const entries: { key: string; week: number; label: string; href?: string }[] = [
     ...record.assignments.map(assignment => ({ key: assignment.id, week: assignment.assignedWeek, label: `Assigned to ${SLOT_DEFINITIONS[assignment.slotId].name}` })),
@@ -48,7 +49,7 @@ function FleetHistory({ game, record }: { game: PanelProps['game']; record: Retu
 }
 
 function FleetProductActions({ game, canAct, onQueue, offer }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
-  offer: ReturnType<typeof getFleetModelView>['offers'][number];
+  offer: FleetModelDetails['offers'][number];
 }) {
   const id = encodeURIComponent(offer.id);
   const rollback = Object.values(game.slices.products.preparedReleases ?? {}).find(release => release.companyId === game.playerCompanyId && release.productId === offer.id
@@ -67,7 +68,7 @@ export function FleetPanel(props: PanelProps) {
   const navigation = useStudioFleetSelection(), focused = useStudioTaskMode() === 'fill-slot';
   const models = useMemo(() => Object.values(game.slices.models.versions).filter(model => model.companyId === owner)
     .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.name.localeCompare(b.name)), [game, owner]);
-  const modeled = useMemo(() => models.map(model => ({ model, details: getFleetModelView(game, model) })), [game, models]);
+  const modeled = useMemo(() => getFleetModelViews(game, models), [game, models]);
   const assignments = Object.values(game.slices.fleet.assignments).filter(item => item.companyId === owner);
   const [selectedId, setSelected] = useState<string | null>(null);
   const [selectedSlot, setSlot] = useState<SlotId>('research-assistant');

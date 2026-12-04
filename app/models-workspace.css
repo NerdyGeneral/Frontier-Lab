@@ -103,8 +103,8 @@
 .models-serving-layout > * { min-width: 0; }
 .model-integrity-controls { display: grid; gap: 8px; margin-block: 12px; padding-block: 10px; border-top: 1px solid var(--fl-line); }
 .model-integrity-controls :is(h4, p.small-note, .metrics) { margin: 0; }
-.model-integrity-controls .metric { display: grid; gap: 3px; }
-.model-integrity-controls .metric dd { margin: 0; text-align: left; }
+.model-integrity-controls .metric { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; }
+.model-integrity-controls .metric dd { margin: 0; text-align: end; }
 .model-serving-cost-lines { list-style: none; padding: 0; margin: 8px 0; }
 .model-serving-cost-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--fl-line); overflow-wrap: anywhere; }
 .models-profile-pages :is(.model-profile, .advanced-skills-panel, .ai-system-metrics) { margin: 0; }

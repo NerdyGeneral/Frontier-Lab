@@ -270,6 +270,7 @@ test('one rogue crossing creates its same-week incident and a once-minted behavi
     .filter(result => result.title === 'Model compromised' && result.sourceId === modelId);
   assert.equal(rogueResults(crossing).length, 1);
   assert.match(rogueResults(crossing)[0].key, /:Model went rogue$/);
+  assert.match(rogueResults(crossing)[0].summary, /crossed the corruption threshold in Week 468.*check its current integrity/);
   assert.match(rogueResults(crossing)[0].details[0].value, /Billing down .* compared with Week 467/);
   const alteredSale = structuredClone(crossing);
   alteredSale.slices.world.containment.integrityCases.find(row => row.id === item.id)!.salesImpact!.products[0].latestBill!.amountCents++;

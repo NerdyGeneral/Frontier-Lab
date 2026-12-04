@@ -167,6 +167,14 @@ test('integrity repair quotes the existing fee and routes live and cash blockers
   const active = advanceWeek(submitted.state, undefined, undefined, { recover: false });
   assert.ok(active.accepted, active.reason?.message);
   assert.match(render(active.state), /Repair in progress.*Week 471/);
+  const finishing = advanceWeek(active.state, undefined, undefined, { recover: false });
+  assert.ok(finishing.accepted, finishing.reason?.message);
+  const finished = advanceWeek(finishing.state, undefined, undefined, { recover: false });
+  assert.ok(finished.accepted, finished.reason?.message);
+  const repaired = render(finished.state);
+  assert.match(repaired, /Current corruption.*>0%<.*This model’s integrity is clean/);
+  assert.match(repaired, /bringing this version online|Bringing this version online/);
+  assert.ok(repaired.includes('href="' + href + '"'), 'The exact assignments stay one click away after repair.');
 });
 
 test('Market opens a later exact Intelligence record without revealing foreign reports', () => {

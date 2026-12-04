@@ -10,40 +10,91 @@ import { activeRoutingInstallation } from '../modules/calibrated-routing';
 import { productRuntimeActive } from '../modules/product-runtime-availability';
 import { manualModelOffline } from '../modules/world-model-availability';
 
+function indexByModel<T>(items: Iterable<T>, modelId: (item: T) => string | undefined) {
+  const index = new Map<string, T[]>();
+  for (const item of items) {
+    const id = modelId(item);
+    if (id === undefined) continue;
+    const group = index.get(id);
+    if (group) group.push(item);
+    else index.set(id, [item]);
+  }
+  return index;
+}
+
 export function getSlotCandidates(game: GameState, slotId: SlotId) {
   const companyId = game.playerCompanyId;
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === companyId && report.heldOut === true && isCapabilitySuite(report.suiteId))
     .sort((a, b) => b.week - a.week || a.id.localeCompare(b.id));
+  const byModel = indexByModel(reports, report => report.modelId);
   return Object.values(game.slices.models.versions).filter(model => model.companyId === companyId).map(model => {
-    const choices = reports.filter(report => report.modelId === model.id).map(report => ({ report, reason: slotEligibility(game, companyId, slotId, model.id, report.id) }));
-    const eligible = choices.find(choice => choice.reason === null);
-    return { model, report: eligible?.report ?? choices[0]?.report, fitBps: slotFitBps(SLOT_DEFINITIONS[slotId], slotDimensions(game, model), slotCorruptionBps(game, model.id)),
-      reason: eligible ? null : choices[0]?.reason ?? 'Run a held-out capability test on this exact version.' };
+    let report, reason: string | null = 'Run a held-out capability test on this exact version.';
+    for (const candidate of byModel.get(model.id) ?? []) {
+      const issue = slotEligibility(game, companyId, slotId, model.id, candidate.id);
+      if (!report || issue === null) { report = candidate; reason = issue; }
+      if (issue === null) break;
+    }
+    return { model, report, fitBps: slotFitBps(SLOT_DEFINITIONS[slotId], slotDimensions(game, model), slotCorruptionBps(game, model.id)), reason };
   }).sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || b.fitBps - a.fitBps || a.model.name.localeCompare(b.model.name));
 }
 
-export function getFleetModelView(game: GameState, model: ModelVersion) {
+export function getFleetModelViews(game: GameState, models: readonly ModelVersion[]) {
   const owner = game.playerCompanyId;
-  const assignments = Object.values(game.slices.fleet.assignments).filter(item => item.companyId === owner && item.modelId === model.id);
+  const { fleet, products, agents, models: lab } = game.slices;
+  const byAssignments = indexByModel(Object.values(fleet.assignments).filter(item => item.companyId === owner), item => item.modelId);
+  const activeAgents = new Set(agents.activeJobIds);
+  const byAgents = indexByModel(Object.values(agents.jobs).filter(job => job.companyId === owner && activeAgents.has(job.id)), job => job.model.id);
+  const byCanaries = indexByModel(Object.values(products.canaryReleases ?? {}).filter(canary => canary.companyId === owner
+    && (canary.status === 'scheduled' || canary.status === 'collecting')), canary => canary.candidateModelId);
+  const byReports = indexByModel(Object.values(lab.reports).filter(report => report.companyId === owner), report => report.modelId);
+  const byIncidents = indexByModel(Object.values(fleet.incidents).filter(incident => incident.companyId === owner), incident => incident.source.modelId);
+  const byArchive = indexByModel(fleet.archive.filter(row => row.companyId === owner), row => row.modelId);
+  const offers = Object.values(products.offers).filter(offer => offer.companyId === owner && offer.retiredWeek === undefined)
+    .map(offer => ({ offer, running: productRuntimeActive(game, offer) }));
+  const indexedOffers = offers.flatMap(({ offer, running }) => {
+    const deployed = products.deployments[offer.deploymentId]?.modelId;
+    const ids = new Set([deployed, offer.publicModelId]);
+    return [...ids].map(modelId => ({ modelId, offer, running }));
+  });
+  const byOffers = indexByModel(indexedOffers, entry => entry.modelId);
+  const indexedRoutes = offers.flatMap(({ offer, running }) => {
+    const modelId = activeRoutingInstallation(game, offer, true)?.secondaryModelId;
+    return modelId ? [{ modelId, offer, running: running && !manualModelOffline(game, modelId) }] : [];
+  });
+  const byRoutes = indexByModel(indexedRoutes, entry => entry.modelId);
+  const riskActive = incidentExposureActive(game, owner, game.week);
+  return models.map(model => ({ model, details: getFleetModelView(game, model, {
+    assignments: byAssignments.get(model.id) ?? [], offers: byOffers.get(model.id) ?? [], routes: byRoutes.get(model.id) ?? [],
+    agents: byAgents.get(model.id) ?? [], canaries: byCanaries.get(model.id) ?? [], reports: byReports.get(model.id) ?? [],
+    incidents: byIncidents.get(model.id) ?? [], archive: byArchive.get(model.id) ?? [], riskActive,
+  }) }));
+}
+
+function getFleetModelView(game: GameState, model: ModelVersion, grouped: {
+  assignments: GameState['slices']['fleet']['assignments'][string][];
+  offers: { offer: GameState['slices']['products']['offers'][string]; running: boolean }[];
+  routes: { offer: GameState['slices']['products']['offers'][string]; running: boolean }[];
+  agents: GameState['slices']['agents']['jobs'][string][];
+  canaries: NonNullable<GameState['slices']['products']['canaryReleases']>[string][];
+  reports: GameState['slices']['models']['reports'][string][];
+  incidents: GameState['slices']['fleet']['incidents'][string][];
+  archive: GameState['slices']['fleet']['archive'];
+  riskActive: boolean;
+}) {
+  const owner = game.playerCompanyId;
+  const { assignments, routes, agents, canaries, reports } = grouped;
   const receipts = assignments.flatMap(item => {
     const receipt = game.slices.fleet.receipts[item.id];
     return receipt?.modelId === model.id && receipt.week === game.week ? [receipt] : [];
   });
-  const offers = Object.values(game.slices.products.offers).filter(offer => offer.companyId === owner && offer.retiredWeek === undefined
-    && (game.slices.products.deployments[offer.deploymentId]?.modelId === model.id || offer.publicModelId === model.id));
-  const routes = Object.values(game.slices.products.offers).filter(offer => offer.companyId === owner && offer.retiredWeek === undefined
-    && activeRoutingInstallation(game, offer, true)?.secondaryModelId === model.id)
-    .map(offer => ({ offer, running: !manualModelOffline(game, model.id) && productRuntimeActive(game, offer) }));
+  const offers = grouped.offers.map(entry => entry.offer);
   const primaryOffers = offers.filter(offer => game.slices.products.deployments[offer.deploymentId]?.modelId === model.id);
   const usage = primaryOffers.flatMap(offer => {
     const receipt = game.slices.products.lastUsage[offer.id];
     return receipt?.week === game.week ? [receipt] : [];
   });
-  const agents = Object.values(game.slices.agents.jobs).filter(job => job.companyId === owner && job.model.id === model.id && game.slices.agents.activeJobIds.includes(job.id));
-  const canaries = Object.values(game.slices.products.canaryReleases ?? {}).filter(canary => canary.companyId === owner && canary.candidateModelId === model.id && (canary.status === 'scheduled' || canary.status === 'collecting'));
-  const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === owner && report.modelId === model.id);
-  const incidents = Object.values(game.slices.fleet.incidents).filter(incident => incident.companyId === owner && incident.source.modelId === model.id).sort((a, b) => b.week - a.week || a.id.localeCompare(b.id));
-  const archive = game.slices.fleet.archive.filter(row => row.companyId === owner && row.modelId === model.id).slice().reverse();
+  const incidents = [...grouped.incidents].sort((a, b) => b.week - a.week || a.id.localeCompare(b.id));
+  const archive = [...grouped.archive].reverse();
   const sum = (read: (receipt: SlotReceipt) => number) => receipts.reduce((total, receipt) => total + read(receipt), 0);
   const staffSavings = receipts.reduce((total, receipt) => {
     const assignment = game.slices.fleet.assignments[receipt.assignmentId], slot = SLOT_DEFINITIONS[assignment.slotId];
@@ -59,13 +110,13 @@ export function getFleetModelView(game: GameState, model: ModelVersion) {
     return sum + mulDiv(mulDiv(effect.accounts, CONTENT.firstSale.churnBps * price, 10000), effect.reliefBps, 10000);
   }, 0), 0);
   const monitoring = game.slices.fleet.receipts[owner + ':service-monitor'];
-  const productRisk = incidentExposureActive(game, owner, game.week) ? usage.reduce((total, receipt) => {
+  const productRisk = grouped.riskActive ? usage.reduce((total, receipt) => {
     const offer = game.slices.products.offers[receipt.productId];
     const covered = monitoring?.week === game.week ? monitoring.effects.find(effect => effect.kind === 'monitor-coverage' && effect.productId === offer.id) : undefined;
     const rates = productIncidentRates(model, receipt, offer.kind, covered?.kind === 'monitor-coverage' ? covered.reductionBps : 0);
     return total + Object.values(rates).reduce((sum, rate) => sum + rate, 0);
   }, 0) : 0;
-  const working = offers.some(offer => productRuntimeActive(game, offer)) || routes.some(route => route.running)
+  const working = grouped.offers.some(entry => entry.running) || routes.some(route => route.running)
     || assignments.some(assignment => assignment.status === 'active') || agents.length > 0 || canaries.length > 0;
   return { assignments, receipts, offers, routes, agents, canaries, reports, incidents, archive, working: !manualModelOffline(game, model.id) && working,
     incomeCents: usage.reduce((total, receipt) => total + receipt.billedCents, 0), savingsCents: staffSavings + supportSavings,

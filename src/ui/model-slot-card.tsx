@@ -14,7 +14,7 @@ import { getComputePools } from '../modules/compute-pools';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { effectiveGovernance } from '../modules/governance-profile';
 import { slotDimensions, slotFitBps, slotForecast, slotUnlockReason } from '../modules/slot-math';
-import { getContainmentView } from '../modules/world-containment';
+import { getModelContainmentRisk } from '../modules/world-containment';
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole } from './components';
 import { getSlotCandidates } from './fleet-view';
@@ -100,7 +100,7 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidat
   const waitingLogs = game.slices.data.operationalLogs?.[owner]?.[slot.logs.domain]?.units ?? 0;
   const governed = selected?.model ?? model;
   const governance = game.slices.world?.unlockedWeek != null && governed ? effectiveGovernance(game, governed.id) : null;
-  const corruption = governed && game.slices.world?.unlockedWeek != null ? getContainmentView(game).models.find(row => row.modelId === governed.id) : null;
+  const corruption = governed ? getModelContainmentRisk(game, governed.id) : null;
   const weeksToRogue = corruption && corruption.forecastGainBps > 0 && corruption.corruptionBps < CORRUPTION_RULES.rogueBps
     ? Math.ceil((CORRUPTION_RULES.rogueBps - corruption.corruptionBps) / corruption.forecastGainBps) : null;
 
@@ -140,9 +140,9 @@ export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidat
     </div>
     {lock && <p className="small-note">{humanizeDesignRequirement(lock)}</p>}
     {selected?.reason && <p className="small-note">{selected.reason}</p>}
-    {corruption && <div className="fleet-governance-summary"><strong>Governance{corruption.protected && ' · Protected'}</strong><p>
+    {corruption && governed && <div className="fleet-governance-summary"><strong>Governance{corruption.protected && ' · Protected'}</strong><p>
       {governance && `Effective alignment ${slotScore(governance.alignment)}% · Corrigibility ${slotScore(governance.corrigibility)}% · Autonomy ${slotScore(governance.autonomy)}% · `}
-      <a href={'#world-containment/model/' + encodeURIComponent(corruption.modelId)}>{slotScore(corruption.corruptionBps)}% corruption</a>
+      <a href={'#world-containment/model/' + encodeURIComponent(governed.id)}>{slotScore(corruption.corruptionBps)}% corruption</a>
       {' · '}+{slotScore(corruption.forecastGainBps)} points next week{weeksToRogue !== null && ` · Rogue threshold in ${weeksToRogue} weeks at this rate`}
     </p></div>}
     {fit && <><Metrics><Metric label="Projected fit">{slotScore(fit.fitBps)} / 100</Metric><Metric label="Projected output">{slotOutput(fit.outputUnits, slotId)}</Metric>
