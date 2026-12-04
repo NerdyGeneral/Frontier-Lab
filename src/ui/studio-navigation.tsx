@@ -29,7 +29,8 @@ export function StudioNavigation({ screen, disabled, projectCount, onSelect }: {
 /** Visibility describes discoverability only. It never admits a command or
  * fabricates an unlock; existing workbenches keep their authoritative gates. */
 export function getStudioPanelLock(panel: StudioPanelId, sections: GameSectionVisibility): string | null {
-  if ((panel === 'energy' || panel === 'reliability') && !sections.industryEnergy) return 'Complete Industrial operations (IND1) to open energy and hardware reliability.';
+  if (panel === 'energy' && !sections.industryEnergy) return 'Complete Industrial operations (IND1) to open energy.';
+  if (panel === 'reliability' && !(sections.hardwareReliability || sections.industryEnergy)) return 'Install a rack or complete Industrial operations (IND1) to open hardware reliability.';
   if (panel === 'fabs' && !sections.industryFabs) return 'Complete Owned fabrication (IND2) to build a fab.';
   if (panel === 'sites' && !sections.industrySites) return 'Finish an owned facility under Racks & facilities to open Sites & regions.';
   if (panel === 'cloud-sales' && !sections.cloudSales) return 'Complete Compute resale (IND6) to offer owned compute to customers.';

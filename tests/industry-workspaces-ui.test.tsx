@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WORLD_REGIONS } from '../src/content/industry/world-regions';
 import type { GameState } from '../src/contracts/types';
-import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
+import { canonicalStateHash, createInitialState, deserializeState, getGameView } from '../src/core/index';
 import { resolveStudioHash } from '../src/core/studio-navigation';
 import { getIndustryJourney } from '../src/core/studio-journey';
 import { getStudioView } from '../src/core/studio';
 import { emptyIndustryCompany } from '../src/modules/industry-state';
+import { getIndustryReliabilityView } from '../src/modules/industry-reliability';
 import { isQueued } from '../src/ui/components';
 import { EnergyPanel } from '../src/ui/energy-panel';
+import { getGameSectionVisibility } from '../src/ui/guide-links';
+import { MaintenancePlan } from '../src/ui/reliability-maintenance-plan';
+import { ReliabilityPanel } from '../src/ui/reliability-panel';
 import { SitesPanel } from '../src/ui/sites-panel';
+import { StudioIndustrySelectionProvider } from '../src/ui/studio-interaction-context';
+import { getStudioPanelLock } from '../src/ui/studio-navigation';
 
 test('industrial routes retain their exact site, fab batch, asset and exported data identities', () => {
   assert.deepEqual(resolveStudioHash('#sites/site-1'), { screen: 'operations', panel: 'sites', intent: { kind: 'industry-site', siteId: 'site-1' } });
@@ -46,4 +53,32 @@ test('one fab’s queued slot command leaves the same slot on another site avail
   game.queuedCommands.push({ id: 'pause-fab-1-slot', companyId: game.playerCompanyId, payload, issuedForWeek: game.week + 1 });
   assert.equal(isQueued(game, payload), true);
   assert.equal(isQueued(game, { ...payload, scopeId: 'fab-2' }), false);
+});
+
+test('an owned legacy rack opens Reliability before IND1 and keeps its exact identity in both asset and planning views', () => {
+  const imported = deserializeState(readFileSync(new URL('./fixtures/wave26-published.json', import.meta.url), 'utf8'));
+  assert.ok(imported.ok, imported.ok ? undefined : imported.error);
+  const game = imported.state;
+  const rack = Object.values(game.slices.compute.racks).find(row => row.companyId === game.playerCompanyId && row.status === 'installed');
+  assert.ok(rack);
+  const assetKey = `rack:${rack.id}`;
+  const sections = getGameSectionVisibility(game, getGameView(game));
+  assert.equal(getStudioPanelLock('reliability', sections), null);
+  assert.match(getStudioPanelLock('energy', sections) ?? '', /Industrial operations/);
+  const readOnly = { game, view: getGameView(game), canAct: false, onQueue: () => assert.fail('Reading maintenance cannot schedule work.') };
+  const view = renderToStaticMarkup(<StudioIndustrySelectionProvider value={{ kind: 'industry-asset', intentId: 1, assetKey }}>
+    <ReliabilityPanel {...readOnly} />
+  </StudioIndustrySelectionProvider>);
+  assert.match(view, />Maintenance plan<\/button>/);
+  assert.match(view, />Automatic maintenance<\/button>/);
+  assert.ok(view.includes(`<code>${rack.id}</code>`));
+  assert.match(view, /Next week online \/ nameplate/);
+  game.slices.industry.condition[assetKey] = { assetKey, companyId: game.playerCompanyId, conditionBps: 6900, lastWearWeek: game.week, lastWearBps: 100, lastLoadBps: 6000 };
+  const before = canonicalStateHash(game);
+  const plan = renderToStaticMarkup(<MaintenancePlan {...readOnly} assets={getIndustryReliabilityView(game).assets} />);
+  assert.match(plan, /Select up to 16 matching assets/);
+  assert.match(plan, /aria-label="Proposed outage schedule"|Select assets to see the fee and offline weeks/);
+  assert.ok(plan.includes(rack.id));
+  assert.match(plan, /69% condition/);
+  assert.equal(canonicalStateHash(game), before);
 });

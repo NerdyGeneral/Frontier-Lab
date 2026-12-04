@@ -32,6 +32,25 @@
 .industry-form-row, .industry-record-links { display: flex; align-items: start; flex-wrap: wrap; gap: 8px 13px; }
 .industry-form-row label { display: grid; gap: 4px; flex: 1 1 130px; min-width: 0; }
 .industry-form-row select { width: 100%; min-width: 0; }
+.reliability-workspace > [role="tabpanel"] { margin-block-start: 10px; }
+.reliability-filters { margin-block: 8px; }
+.reliability-filters :is(input[type="search"], select) { min-width: 0; width: 100%; }
+.reliability-filters label.reliability-checkbox { display: flex; align-items: center; align-self: end; min-height: 40px; gap: 8px; }
+.reliability-checkbox input, .reliability-asset-choice input { width: 1rem; height: 1rem; flex: 0 0 1rem; accent-color: var(--fl-accent, #146899); }
+.reliability-plan-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.reliability-plan-layout > section, .reliability-policy { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--fl-line, #d8dce4); border-radius: 8px; background: var(--fl-panel); }
+.reliability-workspace :is(.reliability-plan-layout, .reliability-policy) :is(h3, p, dl) { margin: 0; }
+.reliability-plan-list { list-style: none; padding: 0; margin: 0; }
+.reliability-plan-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; border-bottom: 1px solid var(--fl-line, #d8dce4); padding: 7px 0; }
+.reliability-plan-list :is(strong, small) { display: block; }
+.reliability-plan-list small { color: var(--fl-muted, #4d5667); overflow-wrap: anywhere; }
+.reliability-asset-choice { display: flex; align-items: start; gap: 7px; min-width: 0; }
+.reliability-row-status { text-align: end; max-width: 14rem; }
+.reliability-row-status :is(strong, span) { white-space: nowrap; }
+.reliability-row-id { display: block; font-size: 11px; overflow-wrap: anywhere; }
+.reliability-asset-id { overflow-wrap: anywhere; }
+.reliability-schedule { border-top: 1px solid var(--fl-line, #d8dce4); padding-top: 8px; }
+@media (max-width: 750px) { .reliability-plan-layout { grid-template-columns: minmax(0, 1fr); } }
 .industry-history { display: grid; gap: 6px; padding: 0; list-style: none; }
 .industry-history li { display: flex; gap: 12px; flex-wrap: wrap; padding: 3px 0; border-bottom: 1px solid var(--fl-line, #d8dce4); }
 .industry-energy-forecast { margin: 0; }
