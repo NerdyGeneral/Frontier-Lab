@@ -9,6 +9,7 @@ import ts from 'typescript';
 import type { EvaluationReport, GameState } from '../src/contracts/types';
 import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
 import { deserializeState } from '../src/core/snapshot';
+import type { StudioTaskId } from '../src/core/studio-tasks';
 import { ModelsPanel } from '../src/ui/lab-panels';
 import { ModelEvaluationReport } from '../src/ui/model-evaluation-report';
 import { IndependentHoldoutDetails } from '../src/ui/independent-holdout-details';
@@ -41,7 +42,7 @@ function tabs(node: unknown, label: string) { return find(node, element => name(
 
 // Run the production hook owners with retained frames. Only React hook storage
 // and navigation context are adapted; model/report records and handlers are real.
-function retainedUi(game: GameState) {
+function retainedUi(game: GameState, task: StudioTaskId | null = 'evaluate-model') {
   const frames = new Map<string, Frame>(), modules = new Map<string, Record<string, unknown>>();
   let active: Frame | undefined, modelSelection: StudioModelSelection | null = null, application: StudioResearchApplicationSelection | null = null;
   const continued: string[] = [];
@@ -60,10 +61,10 @@ function retainedUi(game: GameState) {
   };
   const context = {
     useStudioModelSelection: () => modelSelection, useStudioResearchApplicationSelection: () => application,
-    useStudioTaskMode: () => 'evaluate-model', useContinueTraining: () => (modelId: string) => continued.push(modelId),
+    useStudioTaskMode: () => task, useContinueTraining: () => (modelId: string) => continued.push(modelId),
     useStudioTaskActions: () => ({ launchBasicChat: noAction, reviewResources: noAction, openResearchApplication: noAction }),
   };
-  const adapted = ['lab-panels', 'model-evaluation-report', 'model-development-charts', 'workload-evaluation-panel'];
+  const adapted = ['lab-panels', 'model-evaluation-report', 'model-development-charts', 'workload-evaluation-panel', 'model-library', 'model-evaluation-batch'];
   function load(moduleName: string): Record<string, unknown> {
     const cached = modules.get(moduleName); if (cached) return cached;
     const file = new URL('../src/ui/' + moduleName + '.tsx', import.meta.url), require = createRequire(file);
@@ -87,17 +88,17 @@ function retainedUi(game: GameState) {
     return renderElement(key, React.createElement(load(moduleName)[component] as React.ComponentType<Record<string, unknown>>,
       { game, view: getGameView(game), canAct: false, onQueue: noAction, ...extra }));
   }
-  return { render, renderElement, continued, model: (value: StudioModelSelection) => { modelSelection = value; }, application: (value: StudioResearchApplicationSelection) => { application = value; } };
+  return { render, renderElement, continued, task: (value: StudioTaskId | null) => { task = value; }, model: (value: StudioModelSelection) => { modelSelection = value; }, application: (value: StudioResearchApplicationSelection) => { application = value; } };
 }
 
-test('progressed Models has three retained flat views and one standard evaluation command for observers', () => {
+test('progressed Models retains its three evidence views and exposes Library and Batch evaluations to observers', () => {
   const game = fixture(), hash = canonicalStateHash(game);
   const tested = reports(game).find(report => report.suiteId === 'expanded-capabilities-1' && !reports(game).some(other => other.modelId === report.modelId && other.suiteId === 'basic-conversation-1'))!;
   const html = renderToStaticMarkup(<StudioModelSelectionProvider value={{ intentId: 1, modelId: tested.modelId }}>
     <ModelsPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />
   </StudioModelSelectionProvider>);
   assert.doesNotMatch(html, /<(?:details|summary)\b/);
-  for (const label of ['Evaluation', 'Model profile', 'History']) assert.ok(html.includes('>' + label + '</button>'));
+  for (const label of ['Evaluation', 'Model profile', 'History', 'Library', 'Batch evaluations']) assert.ok(html.includes('>' + label + '</button>'));
   assert.equal((html.match(/class="models-workspace-view"/g) ?? []).length, 3);
   assert.equal((html.match(/class="models-workspace-view"[^>]*hidden=""/g) ?? []).length, 2);
   const standard = html.split('class="models-standard-view"')[1].split('class="models-profile-grid"')[0];
@@ -150,6 +151,109 @@ test('the workload pair and exact unavailable report remain mounted through Mode
   parent = render(); change(parent, 'evaluation-suite', 'workload-slices-1'); invoke(tabs(parent, 'Models workspace views').props.onChange, 'evaluation'); body = comparisonView(render());
   assert.equal(find(body, element => element.type === 'select' && String(element.props.id).endsWith('-comparison-model')).props.value, comparison.id);
   assert.equal(find(body, element => name(element) === 'WorkloadReportSelect' && element.props.label === 'Saved comparison evidence').props.value, 'exact-unavailable-report');
+});
+
+function actionPayload(node: unknown, kind: string) {
+  return find(node, item => name(item) === 'ActionControl' && (item.props.payload as { kind: string } | null)?.kind === kind).props.payload;
+}
+
+function buttonText(node: unknown, label: string) {
+  return find(node, item => item.type === 'button' && React.Children.toArray(item.props.children as React.ReactNode).join('') === label);
+}
+
+test('model library bounds 500 versions and selects at most 50 exact matching archive targets', () => {
+  const game = fixture(), owner = game.playerCompanyId;
+  const base = Object.values(game.slices.models.versions).find(model => model.companyId === owner && !model.scenarioStart)!;
+  const run = Object.values(game.slices.models.trainingRuns).find(item => item.companyId === owner && item.status === 'complete')!;
+  const displayBase = { ...base };
+  delete displayBase.trainingRunId;
+  for (let index = 0; index < 520; index++) {
+    const id = 'library-' + String(index).padStart(3, '0');
+    game.slices.models.versions[id] = { ...displayBase, id, name: 'Library sample ' + index, status: 'checkpoint', createdWeek: game.week,
+      ...(index === 200 ? { trainingRunId: run.id } : {}), ...(index === 519 ? { archived: true as const } : {}) };
+  }
+  run.checkpointModelIds = [...(run.checkpointModelIds ?? []), 'library-200'];
+  const initial = canonicalStateHash(game), ui = retainedUi(game, null);
+  ui.model({ intentId: 1, modelId: 'library-200' });
+  const parent = () => ui.render('lab-panels', 'ModelsPanel', 'models', { canAct: true });
+  const library = () => ui.renderElement('library', find(parent(), item => name(item) === 'ModelLibrary'));
+  const visibleIds = (body: unknown) => elements(body).map(item => item.props['data-model-library-row']).filter(Boolean);
+  let body = parent();
+  const picker = find(body, item => item.props.id === 'inspect-model');
+  assert.equal(picker.props.value, 'library-200');
+  assert.ok(elements(picker).filter(item => item.type === 'option').length <= 13);
+  invoke(tabs(body, 'Models workspace views').props.onChange, 'library');
+  body = library();
+  assert.equal(visibleIds(body).length, 8);
+  assert.ok(visibleIds(body).includes('library-200'), 'Selecting an exact model opens its row on a later page');
+  invoke(find(body, item => item.type === 'select').props.onChange, { target: { value: 'intermediate' } }); body = library();
+  assert.deepEqual(visibleIds(body).filter(id => String(id).startsWith('library-')), ['library-200']);
+  invoke(find(body, item => item.type === 'select').props.onChange, { target: { value: 'checkpoint' } }); body = library();
+  invoke(find(body, item => item.props.type === 'search').props.onChange, { target: { value: 'Library sample' } }); body = library();
+  invoke(buttonText(body, 'Select up to 50 matching models').props.onClick); body = library();
+  const bulk = actionPayload(body, 'set_models_archived') as { modelIds: string[]; archived: boolean };
+  assert.deepEqual(bulk.modelIds, Array.from({ length: 50 }, (_, index) => 'library-' + String(index).padStart(3, '0')));
+  assert.equal(bulk.archived, true);
+  ui.task('evaluate-model');
+  assert.equal(find(parent(), item => item.type === 'div' && String(item.props.id).endsWith('-panel-library')).props.hidden, true);
+  assert.deepEqual(actionPayload(library(), 'set_models_archived'), bulk, 'Review hides rather than unmounts the library draft');
+  ui.task(null); body = library();
+  assert.equal((find(body, item => name(item) === 'ModelManagement').props.model as { id: string }).id, 'library-200');
+  const management = ui.renderElement('management', find(body, item => name(item) === 'ModelManagement'));
+  assert.equal(find(management, item => item.type === 'code').props.children, 'library-200');
+  invoke(find(management, item => item.props.type === 'text').props.onChange, { target: { value: '  Renamed checkpoint  ' } });
+  assert.deepEqual(actionPayload(ui.renderElement('management', find(body, item => name(item) === 'ModelManagement')), 'rename_model'),
+    { kind: 'rename_model', modelId: 'library-200', name: 'Renamed checkpoint' });
+  invoke(find(body, item => item.props['aria-label'] === 'Archived models').props.onClick); body = library();
+  assert.deepEqual(visibleIds(body), ['library-519']);
+  const archivedRow = find(body, item => item.props['data-model-library-row'] === 'library-519');
+  invoke(find(archivedRow, item => item.type === 'button').props.onClick); body = library();
+  assert.deepEqual(actionPayload(ui.renderElement('archived-management', find(body, item => name(item) === 'ModelManagement')), 'set_model_archived'),
+    { kind: 'set_model_archived', modelId: 'library-519', archived: false });
+  assert.equal(canonicalStateHash(game), initial);
+});
+
+test('Add eligible tests respects exact models, prerequisites, existing choices and the batch limit', () => {
+  const game = fixture(), owner = game.playerCompanyId;
+  const base = Object.values(game.slices.models.versions).find(model => model.companyId === owner && !model.scenarioStart)!;
+  const modelIds = Array.from({ length: 9 }, (_, index) => 'evaluate-batch-' + index);
+  for (const id of modelIds) game.slices.models.versions[id] = { ...base, id, name: 'Selectable ' + id, status: 'checkpoint', createdWeek: game.week };
+  const initial = canonicalStateHash(game), ui = retainedUi(game, null);
+  const parent = () => ui.render('lab-panels', 'ModelsPanel', 'models', { canAct: true });
+  const target = (id: string) => change(parent(), 'inspect-model', id);
+  const batch = () => ui.renderElement('batch', find(parent(), item => name(item) === 'ModelEvaluationBatch'));
+  ui.model({ intentId: 1, modelId: modelIds[0] });
+  invoke(tabs(parent(), 'Models workspace views').props.onChange, 'batch');
+  let body = batch();
+  const pick = (id: string) => find(find(body, item => item.props['data-batch-suite'] === id), item => item.props.type === 'checkbox');
+  assert.equal(pick('frontier-capability-1').props.disabled, true);
+  invoke(pick('basic-conversation-1').props.onChange);
+  body = batch();
+  const fill = () => { invoke(buttonText(body, 'Add eligible tests').props.onClick); body = batch(); };
+  fill();
+  const selected = () => (actionPayload(body, 'queue_model_evaluations') as { evaluations: { modelId: string; suiteId: string }[] }).evaluations;
+  const first = selected();
+  assert.ok(first.length >= 2);
+  assert.deepEqual(first[0], { modelId: modelIds[0], suiteId: 'basic-conversation-1' });
+  assert.ok(first.every(choice => choice.modelId === modelIds[0] && choice.suiteId !== 'frontier-capability-1'));
+  assert.equal(buttonText(body, 'Add eligible tests').props.disabled, true);
+  for (const id of modelIds.slice(1)) {
+    target(id); body = batch();
+    if (buttonText(body, 'Add eligible tests').props.disabled) break;
+    fill();
+  }
+  const all = selected();
+  assert.equal(all.length, 16);
+  assert.equal(new Set(all.map(choice => choice.modelId + ':' + choice.suiteId)).size, 16);
+  assert.ok(new Set(all.map(choice => choice.modelId)).size > 1);
+  assert.deepEqual(all.slice(0, first.length), first);
+  ui.task('evaluate-model');
+  assert.equal(find(parent(), item => item.type === 'div' && String(item.props.id).endsWith('-panel-batch')).props.hidden, true);
+  body = batch(); assert.deepEqual(selected(), all, 'Review keeps every selected evaluation mounted');
+  ui.task(null); body = batch(); assert.deepEqual(selected(), all);
+  const metric = find(body, item => name(item) === 'Metric' && item.props.label === 'Upfront cost');
+  assert.equal(metric.props.children, '$0');
+  assert.equal(canonicalStateHash(game), initial);
 });
 
 test('report case pages are bounded and retained per exact report across result and model comparisons', () => {

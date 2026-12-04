@@ -266,8 +266,9 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
   const experimentReview = payload.kind === 'start_technology_trial' || payload.kind === 'abandon_studio_experiment' || payload.kind === 'merge_models'
     || payload.kind === 'edit_model' || (payload.kind === 'start_training' && hasExperimentalTrainingChoice(payload.modelDesign))
     ? ' studio-experimental-review' : '';
+  const modelLibraryReview = payload.kind === 'queue_model_evaluations' || payload.kind === 'set_models_archived' ? ' studio-model-library-review' : '';
 
-  if (concise) return <section className={'studio-task-review studio-task-review-concise' + charterReview + experimentReview} aria-label="Review your choice" aria-busy={busy}>
+  if (concise) return <section className={'studio-task-review studio-task-review-concise' + charterReview + experimentReview + modelLibraryReview} aria-label="Review your choice" aria-busy={busy}>
     {showTitle && <h3>{label.trim() || commandLabel(payload)}</h3>}
     {staleNotice}
     <p className="studio-command-consequence">{getStudioCommandReviewReason(payload)}</p>
@@ -276,7 +277,7 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     <p className="small-note">Scheduled for Week {game.week + 1}. Your lab stays paused until you advance or resume.</p>
   </section>;
 
-  return <section className={'studio-task-review' + charterReview + experimentReview} aria-label="Review your choice" aria-busy={busy}>
+  return <section className={'studio-task-review' + charterReview + experimentReview + modelLibraryReview} aria-label="Review your choice" aria-busy={busy}>
     {showTitle && <h3>{label.trim() || commandLabel(payload)}</h3>}
     {staleNotice}
     <StudioDecisionLayout focused className="studio-review-layout" summary={<>

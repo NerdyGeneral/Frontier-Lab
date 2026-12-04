@@ -6,6 +6,7 @@ import { EDIT_RULES, MERGE_RULES } from '../content/studio-model-experiments';
 import type { ModelVersion } from '../contracts/types';
 import { formatUnits } from '../core/math';
 import { getStudioModelExperimentView } from '../modules/studio-model-experiments';
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { getRevealedStudioQuirk } from '../modules/studio-quirks';
 import { hasResearch } from '../modules/research';
 import { ActionControl, Metric, Metrics } from './components';
@@ -22,10 +23,13 @@ export function StudioModelOperations({ model, onInspect, ...props }: PanelProps
   const [otherId, setOtherId] = useState('');
   const [name, setName] = useState(model.name.slice(0, 38) + ' merged');
   const [page, setPage] = useState(0);
-  const other = view.mergeCandidates.find(model => model.id === otherId);
-  const merge = other && name.trim() ? { kind: 'merge_models' as const, modelIdA: model.id, modelIdB: other.id, name: name.trim() } : null;
+  const archiveReason = archivedModelReason(game, companyId, model.id);
+  const candidates = view.mergeCandidates.filter(candidate => candidate.id === otherId || modelAvailableForNewWork(game, companyId, candidate.id));
+  const other = candidates.find(candidate => candidate.id === otherId);
+  const otherArchiveReason = otherId ? archivedModelReason(game, companyId, otherId) : undefined;
+  const merge = !archiveReason && !otherArchiveReason && other && name.trim() ? { kind: 'merge_models' as const, modelIdA: model.id, modelIdB: other.id, name: name.trim() } : null;
   const quirk = getRevealedStudioQuirk(model);
-  const edit = view.edit ? { kind: 'edit_model' as const, modelId: model.id, quirkId: view.edit.quirkId } : null;
+  const edit = !archiveReason && view.edit ? { kind: 'edit_model' as const, modelId: model.id, quirkId: view.edit.quirkId } : null;
   const newest = [...view.jobs].reverse();
   const selectedPage = Math.min(page, Math.max(0, newest.length - 1));
   const job = newest[selectedPage];
@@ -37,20 +41,23 @@ export function StudioModelOperations({ model, onInspect, ...props }: PanelProps
       <h4>Merge related models</h4>
       <p className="small-note">Combine two evaluated versions from the same lineage and architecture. Some skill gains can be lost through interference.</p>
       {!known(MERGE_RULES.researchId) && <p className="small-note">Complete {humanizeDesignRequirement(MERGE_RULES.researchId)} to merge models.</p>}
-      <label className="line-control wide-select" htmlFor={`${id}-partner`}>Second model<select id={`${id}-partner`} value={otherId} onChange={event => setOtherId(event.target.value)} disabled={!canAct || !view.mergeCandidates.length}>
-        <option value="">{view.mergeCandidates.length ? 'Choose a related model' : 'No other models available'}</option>
-        {otherId && !other && <option disabled value={otherId}>Selected model unavailable</option>}
-        {view.mergeCandidates.map(candidate => <option key={candidate.id} value={candidate.id} disabled={!!candidate.reason}>{candidate.name}{candidate.reason ? ` · ${humanizeDesignRequirement(candidate.reason)}` : ''}</option>)}
+      <label className="line-control wide-select" htmlFor={`${id}-partner`}>Second model<select id={`${id}-partner`} value={otherId} onChange={event => setOtherId(event.target.value)} disabled={!canAct || !!archiveReason || !candidates.length}>
+        <option value="">{candidates.length ? 'Choose a related model' : 'No other models available'}</option>
+        {otherId && !other && <option disabled value={otherId}>{game.slices.models.versions[otherId]?.name ?? 'Selected model unavailable'}{otherArchiveReason ? ' · Archived or scheduled for archive' : ''}</option>}
+        {candidates.map(candidate => {
+          const reason = candidate.id === otherId && otherArchiveReason ? otherArchiveReason : candidate.reason;
+          return <option key={candidate.id} value={candidate.id} disabled={!!reason}>{candidate.name}{reason ? ` · ${humanizeDesignRequirement(reason)}` : ''}</option>;
+        })}
       </select></label>
-      <label className="line-control wide-select" htmlFor={`${id}-name`}>Merged version name<input id={`${id}-name`} disabled={!canAct} maxLength={48} value={name} onChange={event => setName(event.target.value)} /></label>
-      <ActionControl game={game} payload={merge} label="Merge model versions" canAct={canAct} onQueue={onQueue} emptyReason="Choose a related evaluated model and name the merged version." />
+      <label className="line-control wide-select" htmlFor={`${id}-name`}>Merged version name<input id={`${id}-name`} disabled={!canAct || !!archiveReason} maxLength={48} value={name} onChange={event => setName(event.target.value)} /></label>
+      <ActionControl game={game} payload={merge} label="Merge model versions" canAct={canAct} onQueue={onQueue} emptyReason={archiveReason ?? otherArchiveReason ?? 'Choose a related evaluated model and name the merged version.'} />
     </section>
     <section aria-label="Edit model quirk">
       <h4>Edit a discovered quirk</h4>
       {!known(EDIT_RULES.researchId) && <p className="small-note">Complete {humanizeDesignRequirement(EDIT_RULES.researchId)} to edit a model.</p>}
       {quirk && <p className="small-note"><strong>{quirk.name}</strong> · {quirk.effect}</p>}
       <ActionControl game={game} payload={edit} label="Edit model quirk" canAct={canAct} onQueue={onQueue}
-        emptyReason="Discover a quirk on this model first." />
+        emptyReason={archiveReason ?? 'Discover a quirk on this model first.'} />
     </section>
     {job && <section aria-label="Model operation history">
       <h4>Model operation records</h4>
