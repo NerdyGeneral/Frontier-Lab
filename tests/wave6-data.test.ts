@@ -110,6 +110,28 @@ test('W6-D02: cleanup pays data effort, pauses without free progress, and preser
   assert.deepEqual(validateState(run.state), []);
 });
 
+test('cleanup directs the player to the usable improved version before asking to restore an older clean match', () => {
+  const run = installedCompany(), originalId = CONTENT.starterData.id;
+  const olderId = run.clean(originalId), betterId = 'curated-' + run.queue({ kind: 'curate_data', packetId: olderId });
+  run.step();
+  const better = run.state.slices.data.packets[betterId];
+  assert.equal(better.prepared, false);
+  assert.ok(better.deduplication);
+  const action = { kind: 'deduplicate_data', packetId: originalId } as const;
+  run.queue({ kind: 'set_dataset_archived', packetId: olderId, archived: true });
+  assert.deepEqual(previewCommand(run.state, action).reason, { code: 'ALREADY_ACTIVE', message: `Finish preparing ${better.name} to use it.` });
+  run.until(() => run.state.slices.data.packets[betterId].prepared);
+  assert.equal(run.state.slices.data.packets[olderId].archived, true);
+  const duplicate = submitCommand(run.state, action);
+  assert.equal(duplicate.accepted, false);
+  assert.deepEqual(duplicate.reason, { code: 'NO_IMPROVEMENT', message: `${better.name} is already cleaned and ready to use at equal or better quality.` });
+  assert.deepEqual(duplicate.state, run.state);
+  run.queue({ kind: 'set_dataset_archived', packetId: betterId, archived: true });
+  assert.deepEqual(previewCommand(run.state, action).reason, { code: 'NO_IMPROVEMENT', message: `Withdraw the scheduled archive for ${better.name} to use it again.` });
+  run.step();
+  assert.deepEqual(previewCommand(run.state, action).reason, { code: 'NO_IMPROVEMENT', message: `Restore ${better.name} from Archived datasets to use it again.` });
+});
+
 test('W6-D03: cleaned evidence saves future update work without changing targets, identity, or distinct source accounting', () => {
   const run = installedCompany(), cleanedId = run.clean();
   const original = buildTrainingPlan(run.state, run.id, options(CONTENT.starterData.id), CONTENT, true);

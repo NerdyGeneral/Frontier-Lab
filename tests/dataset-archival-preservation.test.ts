@@ -154,6 +154,32 @@ test('archive admission rejects malformed choices and save import rejects noncan
   }
 });
 
+test('curation directs the player to the usable prepared revision before asking to restore an older match', () => {
+  let state = loadFixture();
+  const action = { kind: 'curate_data', packetId: originalId } as const;
+  const original = state.slices.data.packets[originalId];
+  const first = state.slices.data.packets[curatedId], next = state.slices.data.packets[nextCurationId];
+  assert.deepEqual([original.qualityBps, first.qualityBps, next.qualityBps], [8000, 9000, 9500]);
+  assert.equal(first.prepared, true);
+  assert.equal(next.prepared, false);
+  assert.deepEqual(previewCommand(state, action).reason, { code: 'NO_IMPROVEMENT', message: `${first.name} is already prepared and meets the target quality.` });
+
+  state = submit(state, archive(curatedId), 'archive-shallower-curation');
+  assert.deepEqual(previewCommand(state, action).reason, { code: 'ALREADY_ACTIVE', message: `Finish preparing ${next.name} to use it.` });
+  for (let week = 0; week < 10 && !state.slices.data.packets[nextCurationId].prepared; week++) state = advance(state);
+  assert.equal(state.slices.data.packets[curatedId].archived, true);
+  assert.equal(state.slices.data.packets[nextCurationId].prepared, true);
+  const duplicate = submitCommand(state, action);
+  assert.equal(duplicate.accepted, false);
+  assert.deepEqual(duplicate.reason, { code: 'NO_IMPROVEMENT', message: `${next.name} is already prepared and meets the target quality.` });
+  assert.deepEqual(duplicate.state, state);
+
+  state = submit(state, archive(nextCurationId), 'archive-final-curation');
+  assert.deepEqual(previewCommand(state, action).reason, { code: 'NO_IMPROVEMENT', message: `Withdraw the scheduled archive for ${next.name} to use it again.` });
+  state = load(serializeState(advance(state)));
+  assert.deepEqual(previewCommand(state, action).reason, { code: 'NO_IMPROVEMENT', message: `Restore ${next.name} from Archived datasets to use it again.` });
+});
+
 test('a paused paid run resumes from its frozen evidence after its dataset is archived', () => {
   let state = loadFixture(), control = loadFixture();
   const funded = state.slices.models.trainingRuns[trainingId];

@@ -11,9 +11,28 @@ import { createDeduplicationReceipt, dataCatalogResearch, dataProcessingProfile,
 import { researchKnownAt } from './era-technology-effects';
 import { policyDataProvenance } from './policy-training';
 import { applyOperationalLogPackage, quoteOperationalLogPackage, validateOperationalLogPackage } from './operational-logs';
-import { archivedDatasetRejection, cancelledDatasetRevision, commandUsesDataset, selectedTrainingPacketIds, validDatasetArchiveCommand } from './dataset-availability';
+import { archivedDatasetRejection, cancelledDatasetRevision, commandUsesDataset, datasetAvailableForNewWork, selectedTrainingPacketIds, validDatasetArchiveCommand } from './dataset-availability';
 export const DATA_COMMANDS = ['buy_data', 'prepare_data', 'curate_data', 'deduplicate_data', 'package_operational_logs', 'set_dataset_archived'] as const;
 function sourceKey(packet: DataPacket): string { return canonicalStateHash(packetSources(packet)); }
+
+function retainedRevisionIssue(state: Readonly<GameState>, companyId: string, source: DataPacket, targetQualityBps: number, cleanup = false): Rejection | undefined {
+  const key = sourceKey(source);
+  const matching = Object.values(state.slices.data.packets).filter(packet => packetOwnedBy(packet, companyId, state.playerCompanyId)
+    && packet.qualityBps >= targetQualityBps && (!cleanup || !!packet.deduplication) && sourceKey(packet) === key
+    && !cancelledDatasetRevision(state, packet.id));
+  matching.sort((left, right) => right.qualityBps - left.qualityBps || (right.revision ?? 0) - (left.revision ?? 0) || left.id.localeCompare(right.id));
+  const available = matching.filter(packet => datasetAvailableForNewWork(state, companyId, packet.id));
+  const prepared = available.find(packet => packet.prepared);
+  if (prepared) return { code: 'NO_IMPROVEMENT', message: prepared.name + (cleanup
+    ? ' is already cleaned and ready to use at equal or better quality.' : ' is already prepared and meets the target quality.') };
+  if (available.length) return { code: 'ALREADY_ACTIVE', message: `Finish preparing ${available[0].name} to use it.` };
+  const pendingArchive = matching.find(packet => !packet.archived);
+  if (pendingArchive) return { code: pendingArchive.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE',
+    message: `Withdraw the scheduled archive for ${pendingArchive.name} to use it again.` };
+  const archived = matching[0];
+  if (archived) return { code: archived.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: `Restore ${archived.name} from Archived datasets to use it again.` };
+}
+
 export function preparationTerms(packet: DataPacket, content: GameContent): { feeCents: number; staff: number } {
   const catalog = DATA_CATALOG.find(item => item.id === packet.catalogId);
   return catalog ? { feeCents: 0, staff: catalog.preparationStaff } : { feeCents: content.preparation.feeCents, staff: toUnits(content.preparation.staffWeeks) };
@@ -63,11 +82,8 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
     if (!packet.prepared || packet.readyUnits !== packet.rawUnits) return { code: 'NOT_READY', message: 'Finish preparing this data before removing repeated processing.' };
     if (packet.deduplication) return { code: 'NO_IMPROVEMENT', message: 'This data has already been cleaned. Cleaning it again will not increase the saving.' };
     if (!dataProcessingProfile(packet).reductionBps) return { code: 'NO_IMPROVEMENT', message: 'This source has no repeated processing to remove.' };
-    const existing = Object.values(state.slices.data.packets).find(other => packetOwnedBy(other, command.companyId, state.playerCompanyId)
-      && !!other.deduplication && sourceKey(other) === sourceKey(packet) && other.qualityBps >= packet.qualityBps && !cancelledDatasetRevision(state, other.id));
-    if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.archived
-      ? 'Restore the archived cleaned version of this source to use it again.' : existing.prepared
-        ? 'You already have a cleaned version of this source with equal or better quality.' : 'This source is already being cleaned. Resume the job if it is paused.' };
+    const retained = retainedRevisionIssue(state, command.companyId, packet, packet.qualityBps, true);
+    if (retained) return retained;
     if (queued(other => other.payload.kind === 'deduplicate_data' && sourceKey(state.slices.data.packets[other.payload.packetId] ?? packet) === sourceKey(packet))) return { code: 'ALREADY_ACTIVE', message: 'Cleanup is already queued for this source.' };
     return;
   }
@@ -75,11 +91,8 @@ export function validateDataCommand(state: Readonly<GameState>, command: GameCom
   if (!packet.prepared) return { code: 'NOT_READY', message: 'Prepare this data before improving its quality.' };
   if (packet.qualityBps >= 9500) return { code: 'NO_IMPROVEMENT', message: 'Curation can raise quality to 95. It does not add data, expand skill coverage, or change licenses.' };
   const target = Math.min(9500, packet.qualityBps + 1000);
-  const existing = Object.values(state.slices.data.packets).find(other => packetOwnedBy(other, command.companyId, state.playerCompanyId)
-    && sourceKey(other) === sourceKey(packet) && other.qualityBps >= target && !cancelledDatasetRevision(state, other.id));
-  if (existing) return { code: existing.prepared ? 'NO_IMPROVEMENT' : 'ALREADY_ACTIVE', message: existing.archived
-    ? 'Restore the archived version of this source at the target quality to use it again.' : existing.prepared
-      ? 'You already have a version of this source at the target quality.' : 'A better-quality version of this source is already being prepared.' };
+  const retained = retainedRevisionIssue(state, command.companyId, packet, target);
+  if (retained) return retained;
   if (queued(other => other.payload.kind === 'curate_data' && sourceKey(state.slices.data.packets[other.payload.packetId] ?? packet) === sourceKey(packet))) return { code: 'ALREADY_ACTIVE', message: 'Curation is already queued for this source.' };
   return;
 }
