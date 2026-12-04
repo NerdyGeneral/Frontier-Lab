@@ -17,9 +17,9 @@ export const MAX_DECODED_SNAPSHOT_BYTES = 32 * 1024 * 1024;
 const COMPRESSED_FORMAT = 'frontier-lab-compressed';
 const LARGE_RAW_SNAPSHOT_BYTES = 256 * 1024;
 const snapshotEncoder = new TextEncoder();
-// Engine-issued states are immutable. Reuse compressed bytes prepared during
-// capacity checks or saves while the same state remains open.
-const compressedStates = new WeakMap<GameState, { content: GameContent; packed: string; required: boolean }>();
+// The capacity check and the next save can share compression when their full
+// snapshot text matches. Retain only the most recent compressed value.
+let preparedCompression: { compact: string; packed: string } | undefined;
 export class SnapshotTooLargeError extends Error {
   constructor(bound: 'encoded' | 'decoded' = 'encoded') {
     super(bound === 'decoded'
@@ -40,32 +40,30 @@ function decodedSnapshotBytes(compact: string): Uint8Array {
   return bytes;
 }
 
-function compressedSnapshot(bytes: Uint8Array): string {
+function compressedSnapshot(compact: string, bytes: Uint8Array): string {
+  if (preparedCompression?.compact === compact) return preparedCompression.packed;
   const payload = encodeBase64(gzipSync(bytes, { level: 6, mtime: 0 }));
   const packed = JSON.stringify({ format: COMPRESSED_FORMAT, version: 1, encoding: 'gzip-base64', decodedBytes: bytes.byteLength, payload });
   // All wrapper fields and base64 are ASCII, so code units equal UTF-8 bytes.
   if (packed.length > MAX_SNAPSHOT_BYTES) throw new SnapshotTooLargeError();
+  preparedCompression = { compact, packed };
   return packed;
 }
 
 /** A capacity check for an already validated engine result. It does not replace
  * validation when a state is saved. Ordinary weeks need only a compact size pass. */
 export function assertSnapshotCapacity(state: GameState, content: GameContent = CONTENT): void {
-  const trusted = knownValid(state, content);
-  if (trusted && compressedStates.get(state)?.content === content) return;
   const envelope = snapshotEnvelope(state, content, '00000000');
   const bytes = decodedSnapshotBytes(JSON.stringify(envelope));
   if (bytes.byteLength <= MAX_SNAPSHOT_BYTES) return;
   // The checksum has a fixed width, but its real bytes matter to compressed size.
   envelope.checksum = canonicalStateHash(state);
-  const packed = compressedSnapshot(decodedSnapshotBytes(JSON.stringify(envelope)));
-  if (trusted) compressedStates.set(state, { content, packed, required: true });
+  const compact = JSON.stringify(envelope);
+  compressedSnapshot(compact, decodedSnapshotBytes(compact));
 }
 
 export function serializeState(state: GameState, content: GameContent = CONTENT, options: { compress?: boolean } = {}): string {
-  const trusted = knownValid(state, content), saved = trusted ? compressedStates.get(state) : undefined;
-  if (saved?.content === content && (saved.required || options.compress)) return saved.packed;
-  const invalid = trusted ? [] : validateState(state, content); if (invalid.length) throw new Error(invalid[0].message);
+  const invalid = knownValid(state, content) ? [] : validateState(state, content); if (invalid.length) throw new Error(invalid[0].message);
   const envelope = snapshotEnvelope(state, content, canonicalStateHash(state));
   const compact = JSON.stringify(envelope), bytes = decodedSnapshotBytes(compact);
   const required = bytes.byteLength > MAX_SNAPSHOT_BYTES;
@@ -73,11 +71,8 @@ export function serializeState(state: GameState, content: GameContent = CONTENT,
     // Browser storage and downloads ask for the smaller form. A save that does not
     // shrink (a tiny or incompressible one) stays ordinary JSON.
     try {
-      const packed = compressedSnapshot(bytes);
-      if (required || packed.length < bytes.byteLength) {
-        if (trusted) compressedStates.set(state, { content, packed, required });
-        return packed;
-      }
+      const packed = compressedSnapshot(compact, bytes);
+      if (required || packed.length < bytes.byteLength) return packed;
     } catch (error) {
       if (required || !(error instanceof SnapshotTooLargeError)) throw error;
     }

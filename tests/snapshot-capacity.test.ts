@@ -133,6 +133,15 @@ test('compressed imports reject corrupt payloads, altered checksums, unsupported
   assert.equal(deserializeState(JSON.stringify({ ...valid, decodedBytes: 64, payload: encodeBase64(expansion) })).ok, false);
 });
 
+test('compressing an existing state saves later edits to the same record', () => {
+  const game = createInitialState();
+  const saved = serializeState(game, CONTENT, { compress: true });
+  game.slices.company.companies[game.playerCompanyId].name = 'Changed after first save';
+  const updated = serializeState(game, CONTENT, { compress: true });
+  assert.notEqual(updated, saved);
+  assert.equal(load(updated).slices.company.companies[game.playerCompanyId].name, 'Changed after first save');
+});
+
 test('capacity preflight and the writer share both finite bounds and leave the previous usable save intact', () => {
   const original = serializeState(createInitialState()), decodedTooLarge = createInitialState();
   for (let index = 0; index < 6000; index++) {
