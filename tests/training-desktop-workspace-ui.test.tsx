@@ -265,7 +265,9 @@ test('a Guided foundation leaves the hidden Custom adaptation bound to its exact
     kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'compact-foundation',
   } } });
   const guided = render();
-  assert.equal(child(guided, 'GuidedTrainingForecast').props.base.id, CONTENT.seedModel.id);
+  const comparison = child(guided, 'GuidedTrainingForecast').props.base;
+  assert.ok(comparison && typeof comparison === 'object' && 'id' in comparison);
+  assert.equal(comparison.id, CONTENT.seedModel.id);
   assert.equal(child(guided, 'ModelDesigner').props.baseModelId, parent);
   assert.equal(child(guided, 'ModelDesigner').props.canAct, false);
 });
