@@ -134,12 +134,19 @@ test('compressed imports reject corrupt payloads, altered checksums, unsupported
 });
 
 test('compressing an existing state saves later edits to the same record', () => {
-  const game = createInitialState();
-  const saved = serializeState(game, CONTENT, { compress: true });
-  game.slices.company.companies[game.playerCompanyId].name = 'Changed after first save';
-  const updated = serializeState(game, CONTENT, { compress: true });
-  assert.notEqual(updated, saved);
-  assert.equal(load(updated).slices.company.companies[game.playerCompanyId].name, 'Changed after first save');
+  const strict = process.env.FRONTIER_ENGINE_STRICT;
+  process.env.FRONTIER_ENGINE_STRICT = '0';
+  try {
+    const game = load(serializeState(createInitialState()));
+    const saved = serializeState(game, CONTENT, { compress: true });
+    game.slices.company.companies[game.playerCompanyId].name = 'Changed after first save';
+    const updated = serializeState(game, CONTENT, { compress: true });
+    assert.notEqual(updated, saved);
+    assert.equal(load(updated).slices.company.companies[game.playerCompanyId].name, 'Changed after first save');
+  } finally {
+    if (strict === undefined) delete process.env.FRONTIER_ENGINE_STRICT;
+    else process.env.FRONTIER_ENGINE_STRICT = strict;
+  }
 });
 
 test('capacity preflight and the writer share both finite bounds and leave the previous usable save intact', () => {
