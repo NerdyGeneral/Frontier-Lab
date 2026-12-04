@@ -12,6 +12,7 @@ import type { ChipDesign } from '../contracts/wave4-hardware';
 import { operationsSuspended } from '../core/cash-crisis';
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getResourceCoverage, getSiteEnvelope } from './compute-pools';
+import { observeComputeReservation } from './compute-reservation-view';
 import { researchKnownAt } from './era-technology-effects';
 import { committedCompanyRackCount } from './industry-fab-capacity';
 import { assetPerformanceBps } from './industry-reliability';
@@ -108,20 +109,61 @@ function orderRejection(state: Readonly<GameState>, p: FabOrder, companyId: stri
   }
 }
 
-export function getFabOrderQuote(state: Readonly<GameState>, payload: Omit<FabOrder, 'kind'>, companyId = state.playerCompanyId, content = CONTENT, excludeCommandId?: string) {
+function orderTerms(state: Readonly<GameState>, p: FabOrder, fab: OwnedFab, type: FabTypeDefinition, design: ChipDesign, content: GameContent) {
+  return fabOrderTerms(type, design, p.racks, content.infrastructure.rackCU, fab.completedRacksByDesign[design.id] ?? 0,
+    getIndustrySlot(state, fab.companyId, 'fabs.yield-controller', fab.id)?.qBps ?? 0);
+}
+
+function pendingBatch(p: FabOrder, companyId: string, commandId: string, orderedWeek: number, terms: ReturnType<typeof fabOrderTerms>): FabBatch {
+  const id = fabBatchId(commandId);
+  return { ...terms, id, companyId, fabId: p.fabId, designId: p.designId, racks: p.racks, location: p.location, paymentFactId: fabBatchFeeId(id),
+    orderedWeek, workRequired: p.racks * FAB_RULES.workPerRack, workDone: 0, status: 'queued', completedWeek: null };
+}
+
+function estimateFabArrival(state: Readonly<GameState>, fab: OwnedFab, batch: FabBatch, commandId: string, content: GameContent) {
+  const due = state.queuedCommands.filter(command => command.companyId === batch.companyId && command.id !== commandId && command.issuedForWeek <= batch.orderedWeek);
+  const cancellations = new Set(due.flatMap(command => command.payload.kind === 'cancel_fab_batch' ? [command.payload.batchId] : []));
+  const existing = Object.values(state.slices.industry.fabBatches).filter(row => row.fabId === fab.id && liveBatch(row)
+    && !cancellations.has(row.id) && batchOrder(row, batch) < 0);
+  const pendingWork = due.reduce((total, command) => {
+    if (command.payload.kind !== 'order_fab_batch' || command.payload.fabId !== fab.id) return total;
+    const week = Math.max(state.week, command.issuedForWeek);
+    return week < batch.orderedWeek || week === batch.orderedWeek && fabBatchId(command.id).localeCompare(batch.id) < 0
+      ? total + command.payload.racks * FAB_RULES.workPerRack : total;
+  }, 0);
+  const workAhead = existing.reduce((sum, row) => sum + row.workRequired - row.workDone, pendingWork);
+  const paused = due.reduce((status, command) => command.payload.kind === 'set_fab_paused' && command.payload.fabId === fab.id ? command.payload.paused : status, fab.paused);
+  if (paused || operationsSuspended(state, batch.companyId)) return { workAhead, estimatedArrivalWeek: null };
+  const industry = structuredClone(state.slices.industry);
+  industry.fabs[fab.id].paused = paused;
+  for (const id of cancellations) if (industry.fabBatches[id]) industry.fabBatches[id].status = 'cancelled';
+  industry.fabBatches[batch.id] = batch;
+  const snapshot = { ...state, week: batch.orderedWeek, slices: { ...state.slices, industry } };
+  try {
+    const observed = observeComputeReservation(snapshot, batch.companyId, content);
+    if (observed) {
+      advanceFabs(snapshot, industry, { week: batch.orderedWeek, phase: 'execute', content, facts: [],
+        resources: { requests: observed.requests, staffGrants: observed.staffGrants, computeGrants: observed.grants },
+        random: { draw: () => { throw new Error('The fabrication estimate cannot advance the random stream.'); } } });
+      const weeklyWork = industry.fabs[fab.id].lastWeek?.workAvailable ?? 0;
+      if (weeklyWork > 0) return { workAhead, estimatedArrivalWeek: batch.orderedWeek + Math.ceil((workAhead + batch.workRequired) / weeklyWork) };
+    }
+  } catch { /* Preserve paid terms if a legacy resource frame cannot be projected. */ }
+  return { workAhead, estimatedArrivalWeek: null };
+}
+
+export function getFabOrderQuote(state: Readonly<GameState>, payload: Omit<FabOrder, 'kind'>, companyId = state.playerCompanyId, content = CONTENT,
+  commandId = 'command-' + state.nextId, orderWeek = state.week + 1) {
   const p = { ...payload, kind: 'order_fab_batch' as const };
-  const reason = orderRejection(state, p, companyId, content, excludeCommandId);
+  const reason = orderRejection(state, p, companyId, content, commandId);
   const fab = ownsFab(state, companyId, p.fabId), type = fabType(fab?.type), design = state.slices.compute.chipDesigns[p.designId];
   if (!fab || !type || !design || design.companyId !== companyId || !Number.isSafeInteger(p.racks) || p.racks < 1 || p.racks > FAB_RULES.maxRacksPerBatch) {
     return { accepted: false, reason, terms: null, estimatedArrivalWeek: null, workAhead: 0 };
   }
-  const terms = fabOrderTerms(type, design, p.racks, content.infrastructure.rackCU, fab.completedRacksByDesign[design.id] ?? 0,
-    getIndustrySlot(state, companyId, 'fabs.yield-controller', fab.id)?.qBps ?? 0);
-  const earlier = Object.values(state.slices.industry.fabBatches).filter(batch => batch.fabId === fab.id && liveBatch(batch));
-  const workAhead = earlier.reduce((sum, batch) => sum + batch.workRequired - batch.workDone, 0);
-  const weekWork = fab.lastWeek?.workAvailable || type.rateRacksPerWeek * FAB_RULES.workPerRack;
-  const estimatedArrivalWeek = fab.paused ? null : state.week + Math.ceil((workAhead + p.racks * FAB_RULES.workPerRack) / weekWork) + 1;
-  return { accepted: !reason, reason, terms, estimatedArrivalWeek, workAhead };
+  const terms = orderTerms(state, p, fab, type, design, content);
+  const timing = reason ? { workAhead: 0, estimatedArrivalWeek: null }
+    : estimateFabArrival(state, fab, pendingBatch(p, companyId, commandId, Math.max(state.week, orderWeek), terms), commandId, content);
+  return { accepted: !reason, reason, terms, ...timing };
 }
 
 export function getFabView(state: Readonly<GameState>, companyId = state.playerCompanyId) {
@@ -202,9 +244,10 @@ export function quoteFabCommand(state: Readonly<GameState>, command: GameCommand
       summary: `${type.name} occupies ${formatUnits(FAB_RULES.siteSlotsCU[type.id])} CU of rack space. Allow at least ${type.buildWeeks} weeks and ${formatWorkPoints(type.buildStaffWeeks)} Operations points. Commissioning starts weekly upkeep, half priced by the energy index.` };
   }
   if (p.kind === 'order_fab_batch') {
-    const quote = getFabOrderQuote(state, p, command.companyId, content, command.id), terms = quote.terms!;
+    const id = command.id === 'preview' ? 'command-' + state.nextId : command.id;
+    const quote = getFabOrderQuote(state, p, command.companyId, content, id, command.issuedForWeek), terms = quote.terms!;
     return { upfrontCostCents: terms.paidCents, weeklyCostDeltaCents: 0,
-      summary: `${p.racks} racks at ${formatMoney(terms.unitCents)} each, ${formatMoney(terms.setupCents)} setup, ${(terms.yieldBps / 100).toFixed(2)}% fixed yield. ${quote.estimatedArrivalWeek === null ? 'Resume the fabrication line to estimate delivery.' : `Estimated inventory delivery in Week ${quote.estimatedArrivalWeek}.`}` };
+      summary: `${p.racks} racks at ${formatMoney(terms.unitCents)} each, ${formatMoney(terms.setupCents)} setup, ${(terms.yieldBps / 100).toFixed(2)}% fixed yield. ${quote.estimatedArrivalWeek === null ? 'Inventory delivery depends on productive fabrication time.' : `Estimated inventory delivery in Week ${quote.estimatedArrivalWeek}.`}` };
   }
   if (p.kind === 'start_robot_program') {
     return { upfrontCostCents: p.termWeeks * ROBOT_RULES.feeCentsPerWeek, weeklyCostDeltaCents: 0,
@@ -232,13 +275,12 @@ export function applyFabCommand(state: Readonly<GameState>, command: GameCommand
     facts.push(expense(state, command, buildFactId, id, type.buildCents, p.name.trim() + ': fab construction', 'capital'));
   } else if (p.kind === 'set_fab_paused') industry.fabs[p.fabId].paused = p.paused;
   else if (p.kind === 'order_fab_batch') {
-    const id = fabBatchId(command.id), paymentFactId = fabBatchFeeId(id);
-    const terms = getFabOrderQuote(state, p, companyId, content, command.id).terms!;
-    industry.fabBatches[id] = { ...terms, id, companyId, fabId: p.fabId, designId: p.designId, racks: p.racks,
-      location: p.location, paymentFactId, orderedWeek: state.week, workRequired: p.racks * FAB_RULES.workPerRack, workDone: 0,
-      status: 'queued', completedWeek: null };
-    industry.fabs[p.fabId].lastOrder = { designId: p.designId, location: p.location };
-    facts.push(expense(state, command, paymentFactId, id, terms.paidCents, industry.fabs[p.fabId].name + ': rack fabrication', 'capital'));
+    const fab = industry.fabs[p.fabId], design = state.slices.compute.chipDesigns[p.designId];
+    const terms = orderTerms(state, p, fab, fabType(fab.type)!, design, content);
+    const batch = pendingBatch(p, companyId, command.id, state.week, terms);
+    industry.fabBatches[batch.id] = batch;
+    fab.lastOrder = { designId: p.designId, location: p.location };
+    facts.push(expense(state, command, batch.paymentFactId, batch.id, terms.paidCents, fab.name + ': rack fabrication', 'capital'));
   } else if (p.kind === 'cancel_fab_batch') industry.fabBatches[p.batchId].status = 'cancelled';
   else if (p.kind === 'start_robot_program') {
     const run = state.slices.models.sandboxRuns![p.sandboxRunId], id = programId(command.id), paymentFactId = robotProgramFeeId(id);

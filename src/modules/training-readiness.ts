@@ -1,10 +1,9 @@
 import { CONTENT } from '../content/catalog';
-import type { DomainModule, GameContent, GameState, LedgerFact, ModuleContext, ResourceFrame, WorkRequest } from '../contracts/types';
+import type { GameContent, GameState, WorkRequest } from '../contracts/types';
 import { operationsSuspended } from '../core/cash-crisis';
-import { createDefaultModules } from '../core/foundation-modules';
 import { checkedAdd, mulDiv } from '../core/math';
-import { drawOnce } from '../core/random';
 import { getComputePools, getPoolWorkCapacityCU, poolSupportsWorkload, poolSupportsWorkloadKind } from './compute-pools';
+import { observeComputeReservation } from './compute-reservation-view';
 import type { modelExecutionHints } from './model-runtime';
 
 export interface TrainingPlacement {
@@ -33,36 +32,13 @@ export interface TrainingReadiness {
   computeReason: string | null;
 }
 
-/** Reuse the live reserve handlers and grants at the current boundary. Domain updates
- * emitted by reservation feed the next handler locally. No due orders or week phases advance. */
 function reserveForTraining(state: Readonly<GameState>, candidate: WorkRequest, content: GameContent) {
-  const modules = createDefaultModules(content);
-  const resources: ResourceFrame = { requests: [], staffGrants: [], computeGrants: [] };
-  const facts: LedgerFact[] = [];
-  let snapshot = state;
-  const context = (owner: DomainModule): ModuleContext => ({ week: state.week, phase: 'reserve', content, facts, resources,
-    random: { draw: key => drawOnce(state.seed, owner.id + ':' + key) } });
-  const reserveOrder = [...modules].sort((a, b) => Number(a.owns.includes('fleet')) - Number(b.owns.includes('fleet')));
-  for (const owner of reserveOrder) {
-    const result = owner.handlers.reserve?.(snapshot, context(owner));
-    if (!result) continue;
-    if (result.updates) snapshot = { ...snapshot, slices: { ...snapshot.slices, ...result.updates } };
-    resources.requests.push(...(result.workRequests ?? []).filter(request => request.companyId === candidate.companyId));
-    facts.push(...(result.facts ?? []));
-  }
-  const company = modules.find(module => module.owns.includes('company'))!;
-  const compute = modules.find(module => module.owns.includes('compute'))!;
-  const staffing = company.grantResources!(snapshot, context(company));
-  resources.staffGrants = staffing.staffGrants ?? [];
-  if (staffing.updates) snapshot = { ...snapshot, slices: { ...snapshot.slices, ...staffing.updates } };
-  const pools = getComputePools(snapshot, candidate.companyId, content, resources.staffGrants);
-  const requests = new Map(resources.requests.map(request => [request.id, request]));
-  if (requests.has(candidate.id)) return undefined;
-  resources.requests.push(candidate);
   // Allocations, pool selection, chip fit, fabric, workload ceilings and the exact
   // request order are all resolved by the scheduler. The added request does not ask for staff.
-  const result = compute.grantResources!(snapshot, context(compute));
-  const grants = result.computeGrants ?? [];
+  const observed = observeComputeReservation(state, candidate.companyId, content, candidate);
+  if (!observed) return undefined;
+  const { pools, grants, fleet } = observed;
+  const requests = new Map(observed.requests.map(request => [request.id, request]));
   const position = grants.findIndex(grant => grant.requestId === candidate.id);
   if (position < 0) return undefined;
   const occupancy = new Map<string, { serving: number; other: number }>();
@@ -78,7 +54,7 @@ function reserveForTraining(state: Readonly<GameState>, candidate: WorkRequest, 
       mulDiv(grant.physicalCUw, 10_000 + (request.headroomBps ?? 0), 10_000, 'ceil'));
   }
   const placed = grants[position].hardwareEffectiveCUw > 0;
-  const reason = result.updates?.compute?.fleets[candidate.companyId]?.lastGrants.find(grant => grant.requestId === candidate.id)?.reason;
+  const reason = fleet?.lastGrants.find(grant => grant.requestId === candidate.id)?.reason;
   return { pools, occupancy, usedDevelopmentCU, placed, reason };
 }
 

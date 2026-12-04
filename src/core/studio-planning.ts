@@ -76,7 +76,7 @@ function conflictReason(state: GameState): string | null {
     ? 'Advance one week to apply your pending staff or compute changes, then refresh this plan.' : null;
 }
 
-function requestLabel(state: GameState, taskId: string, content: GameContent): string {
+export function studioWorkRequestLabel(state: Readonly<GameState>, taskId: string, content: GameContent): string {
   const s = state.slices;
   const assignment = s.fleet.assignments[taskId];
   if (assignment) return `${SLOT_DEFINITIONS[assignment.slotId].name} · model slot`;
@@ -143,7 +143,7 @@ function projectBoundary(source: GameState, content: GameContent, planId?: strin
     const actualPool = grant && (grant.physicalCUw > 0 || grant.memoryMU > 0) ? pools.find(pool => pool.id === grant.poolId) : undefined;
     const computeReason = observation.state.slices.compute.fleets[owner].lastGrants.find(item => item.requestId === request.id)?.reason ?? '';
     const staffReasons = staffing.filter(item => item.granted < item.requested).map(item => `${WORK_POINT_LABELS[item.role]}: ${formatWorkPoints(item.granted)} of ${formatWorkPoints(item.requested)} points allocated.`);
-    return { id: request.id, taskId: request.taskId, label: requestLabel(observation.state, request.taskId, content) + (request.id.startsWith('canary-serve:') ? ' · canary candidate' : ''), category: request.category,
+    return { id: request.id, taskId: request.taskId, label: studioWorkRequestLabel(observation.state, request.taskId, content) + (request.id.startsWith('canary-serve:') ? ' · canary candidate' : ''), category: request.category,
       requestedWork: request.normalizedWorkCUw, grantedWork: grant?.hardwareEffectiveCUw ?? 0, physicalWork: grant?.physicalCUw ?? 0,
       requestedMemory: request.memoryMU, grantedMemory: grant?.memoryMU ?? 0, poolId: actualPool?.id ?? null, poolName: actualPool?.name ?? null,
       largestCompatibleMemory: Math.max(0, ...compatible.map(pool => pool.memoryMU)), staff: staffing,
