@@ -1,7 +1,10 @@
 # Release 1.2: research eras, trials and intellectual property
 
-Status: build-ready specification. No game code has been changed. Everything here is a proposal against
-the 1.0 foundation branch of Frontier Lab (FL) and the Frontier Labs Standalone 1.14.0-alpha.1 source.
+**Alpha.12 implementation.** Foundations contains 87 discoveries. Industrial AI adds 16 and General
+intelligence adds 14, including 15 experimental discoveries across the two eras. Training Studio's
+existing state-space discovery (`T2`) covers the proposed `arch2` and its role in the Era 3 milestone.
+Fast fabric uses the alpha.11 link efficiency of 95%. The design below records the original proposal
+against the 1.0 foundation branch of Frontier Lab (FL) and Frontier Labs Standalone 1.14.0-alpha.1.
 
 Files in this folder:
 
