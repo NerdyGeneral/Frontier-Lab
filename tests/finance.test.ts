@@ -65,7 +65,8 @@ test('an ordinarily funded term loan settles 52 principal and interest charges a
     assert.equal(charge?.paidCents, due.interestCents);
     if (payment === 0) {
       const report = lab.state.slices.compute.costReports![owner].at(-1)!;
-      assert.equal(report.protocol, 'compute-costs-2');
+      assert.equal(report.protocol, 'compute-costs-3');
+      assert.equal(report.ownedWorkNonEnergyShareBps, 4000);
       assert.equal(report.totals.companyOperatingCents, lab.company.lastWeek.operatingExpenseCents);
       const legacy = calculateComputeCostReport({ ...report, protocol: 'compute-costs-1' });
       assert.equal(legacy.totals.companyOperatingCents - report.totals.companyOperatingCents, due.principalCents + due.interestCents);
