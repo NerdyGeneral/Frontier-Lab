@@ -55,7 +55,7 @@ export interface TrainingDevelopment {
 }
 
 function developmentAdvice(base: ModelVersion, options: TrainingOptions, forecast: TrainingPreview, recipe: TrainingRecipe): string {
-  if (recipe.kind === 'foundation') return 'This blueprint builds an independent foundation. The comparison shows how its scores would differ from the selected reference model.';
+  if (recipe.kind === 'foundation') return 'This blueprint builds a separate foundation using the selected data. The comparison shows how its results could differ from an existing model.';
   if (recipe.kind === 'behavior') return 'Behavior examples train reliability while preserving the version’s four skill scores. Higher-quality behavior data can raise the result.';
   if (recipe.kind === 'calibration') return 'Behavior examples teach the model when to ask for clarification. Look for a lower confident-mistake rate.';
   if (recipe.kind === 'policy') return 'Paired examples teach which requests to allow or refuse. Compare both error rates to see the effect of the chosen approach.';

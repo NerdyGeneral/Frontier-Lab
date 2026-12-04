@@ -8,6 +8,7 @@ import type { GameState } from '../contracts/types';
 import { formatUnits } from '../core/math';
 import { hasResearch } from '../modules/research';
 import { studioExperimentStatus } from '../modules/experimental-models';
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { studioTransferRejection } from '../modules/studio-experimental-design';
 import { topWeightedSkill } from '../modules/studio-curriculum';
 import { formatWorkPoints } from '../modules/workforce-points';
@@ -22,8 +23,9 @@ export function ExperimentalArchitectureChoices({ game, value, advanced, onChang
   const retrieval = studioExperimentStatus(game, owner, RETRIEVAL_NATIVE.researchId);
   const recurrent = value.architecture.backbone === 'recurrent';
   const transfer = (transferFromModelId: string | null) => ({ ...value, architecture: { ...value.architecture, transferFromModelId } });
-  const choices = advanced ? Object.values(game.slices.models.versions).filter(model => model.companyId === owner).map(model => ({
-    id: model.id, name: model.name, reason: studioTransferRejection(game, owner, transfer(model.id), CONTENT)?.message,
+  const choices = advanced ? Object.values(game.slices.models.versions).filter(model => model.companyId === owner
+    && (model.id === value.architecture.transferFromModelId || modelAvailableForNewWork(game, owner, model.id))).map(model => ({
+    id: model.id, name: model.name, reason: archivedModelReason(game, owner, model.id) ?? studioTransferRejection(game, owner, transfer(model.id), CONTENT)?.message,
   })) : [];
   const selected = choices.find(model => model.id === value.architecture.transferFromModelId);
   const transferResearch = hasResearch(game, owner, TRANSFER_RULES.researchId);

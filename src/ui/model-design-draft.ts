@@ -2,10 +2,11 @@ import { RESOURCE_SCALE as U, type ModelVersion } from '../contracts/types';
 import type { ModelDesignSpec } from '../contracts/model-design';
 import type { ModelCustomization } from '../contracts/model-customization';
 import { DEFAULT_MODEL_CUSTOMIZATION, MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
+import { CONTENT } from '../content/catalog';
 import { AI_SYSTEM_DEFAULTS } from '../content/ai-systems';
-import { MODEL_DESIGN_FAMILIES, getModelDesignForBase } from '../modules/model-design';
+import { DEFAULT_MODEL_DESIGN, MODEL_DESIGN_FAMILIES, getModelDesignForBase } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
-import { backboneDefinition, withBackbone, withCaution, withContextK, withLegacyStudioFields } from '../modules/studio-architecture';
+import { backboneDefinition, withBackbone, withCaution, withContextK, withCurrentStudioTrainingDesign, withLegacyStudioFields } from '../modules/studio-architecture';
 import { LEGACY_CONTEXT_K } from '../content/training-studio-architecture';
 import { LEGACY_CAUTION_BPS } from '../content/training-studio-curriculum';
 import { STUDIO_TEMPLATES, type StudioTemplate } from '../content/training-studio-templates';
@@ -21,6 +22,17 @@ import { DESIGN_SKILL_NAMES } from './model-design-insights';
 export const MODEL_CUSTOMIZATION_KEYS = ['attention', 'contextWindow', 'precision', 'objective', 'behavior'] as const;
 export type ModelCustomizationKey = typeof MODEL_CUSTOMIZATION_KEYS[number];
 export const MODEL_HARDWARE_KEYS = ['attention', 'contextWindow', 'precision'] as const;
+
+export function newFoundationDraft(): ModelDesignSpec {
+  return withCurrentStudioTrainingDesign({ ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'New foundation', mode: 'foundation' });
+}
+
+/** The command records a comparison reference even though the model starts a new lineage. */
+export function foundationTrainingReference(game: GameState, retainedId: string | null) {
+  const references = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && !model.runtimeVariant);
+  return references.find(model => model.id === retainedId) ?? references.find(model => model.id === CONTENT.seedModel.id)
+    ?? references.find(model => !model.trainingRunId) ?? references[0];
+}
 
 export interface ModelDesignPurpose {
   id: 'balanced' | 'support' | 'coding' | 'analyst' | 'visual';

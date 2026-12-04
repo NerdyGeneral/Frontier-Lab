@@ -142,11 +142,13 @@ test('W30B-L05: Classic separates improvement and foundation recipes while prese
   assert.equal(selectedValue(foundation, 'training-recipe'), 'medium-foundation');
   assert.doesNotMatch(improvement, /id="training-architecture"/);
   assert.match(foundation, /id="training-architecture"/);
+  assert.equal(selectedValue(improvement, 'training-base'), CONTENT.seedModel.id);
+  assert.equal((improvement.match(/id="training-base"/g) ?? []).length, 1);
+  assert.doesNotMatch(foundation, /id="training-base"/);
+  assert.match(foundation, new RegExp(`Scores compared with <strong>${CONTENT.seedModel.name}</strong>`));
   for (const html of [improvement, foundation]) {
     assert.match(html, /aria-label="Training approach"/); assert.match(html, /Custom design/); assert.match(html, /Guided methods/);
-    assert.equal(selectedValue(html, 'training-base'), CONTENT.seedModel.id);
     assert.equal(selectedValue(html, 'training-data'), CONTENT.starterData.id);
-    assert.equal((html.match(/id="training-base"/g) ?? []).length, 1);
     assert.equal((html.match(/id="training-data"/g) ?? []).length, 1);
     assert.equal((html.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
     assert.match(html, /id="training-profile"/);

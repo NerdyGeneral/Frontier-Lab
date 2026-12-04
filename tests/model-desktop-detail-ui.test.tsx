@@ -88,7 +88,7 @@ test('the compact custom forecast keeps all seven exact starting values and expe
     assert.equal(cells[2].props.children, '—', 'Missing prepared data never invents a forecast or improvement.');
   }
   packetIds = [CONTENT.starterData.id]; value = { ...value, mode: 'foundation' }; body = render();
-  assert.ok(elements(body).some(element => element.type === 'th' && element.props.scope === 'col' && element.props.children === 'Reference'), 'A new foundation compares its reference; it does not claim to start from those scores.');
+  assert.ok(elements(body).some(element => element.type === 'th' && element.props.scope === 'col' && element.props.children === 'Comparison'), 'A new foundation compares its reference; it does not claim to start from those scores.');
   invoke(find(body, element => name(element) === 'DesignTabs').props.onChange, 'costs'); body = render();
   assert.equal(find(body, element => String(element.props.id).endsWith('-cost-view')).props.value, 'plan');
   assert.equal(canonicalStateHash(game), before, 'Forecast reading and navigation never start a run or alter the saved model.');
@@ -126,9 +126,11 @@ test('operating payoffs stay beside all seven learned skills and use earned evid
   assert.ok(morePasses.metrics.verifiedCompletionBps > first.metrics.verifiedCompletionBps);
   assert.equal(benefit(body, 'verifiedCompletionBps').props.children, displayScore(morePasses.metrics.verifiedCompletionBps) + '%');
   assert.equal(reference(body), initialReference, 'Changing passes never turns the previous draft into the comparison reference.');
-  assert.ok(elements(body).some(element => element.type === 'th' && element.props.children === 'vs Reference'));
+  assert.ok(elements(body).some(element => element.type === 'th' && element.props.children === 'vs Comparison'));
   const markup = renderToStaticMarkup(reading(body));
-  assert.match(markup, /Change is vs the saved model, not the last edit/);
+  assert.match(markup, /Scores compared with/);
+  assert.ok(markup.includes(base.name));
+  assert.match(markup, /The foundation starts a separate lineage/);
   assert.ok(markup.includes(morePasses.metrics.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })));
   assert.match(markup, /500 input tokens and 100 output tokens/);
   const supportedMix = value.dataMix;

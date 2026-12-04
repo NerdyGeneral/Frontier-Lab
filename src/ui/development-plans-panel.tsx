@@ -14,6 +14,7 @@ import { getModelDesignForBase, getModelDesignForecast, getAISystemForecastModel
 import { withCurrentStudioTrainingDesign } from '../modules/studio-architecture';
 import { packetOwnedBy } from '../modules/lab-planner';
 import { selectedTrainingPacketIds } from '../modules/dataset-availability';
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { hasResearch } from '../modules/research';
 import { formatMoney } from '../core/math';
 import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
@@ -23,7 +24,7 @@ import { useStudioDevelopmentSelection, useStudioTaskActions } from './studio-in
 import { isBlockedDevelopmentPlan } from './development-plan-counts';
 import type { DevelopmentPlanFilter } from './development-plan-counts';
 import { buildDevelopmentTrainingOrder } from './development-plan-draft';
-import { customizationOptionName, inheritModelDesignDraft } from './model-design-draft';
+import { customizationOptionName, foundationTrainingReference, inheritModelDesignDraft } from './model-design-draft';
 import { ModelBlueprintTools } from './model-blueprint-tools';
 import { useModelWorkspace } from './model-workspace-context';
 import type { DelegatedTrainingDraft, DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
@@ -164,7 +165,7 @@ export function DevelopmentPlansPanel(props: Props) {
   const packets = Object.values(game.slices.data.packets).filter(packet => packetOwnedBy(packet, owner, owner) && packet.rawUnits);
   const [name, setName] = useState('Next model release');
   const [baseId, setBaseId] = useState(models[0]?.id ?? '');
-  const base = models.find(model => model.id === baseId);
+  const [foundationReferenceId, setFoundationReferenceId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>(() => {
     const first = packets.find(packet => !packet.archived);
     return first ? [first.id] : [];
@@ -175,6 +176,8 @@ export function DevelopmentPlansPanel(props: Props) {
   const [teacherId, setTeacherId] = useState('');
   const [teacherDomain, setTeacherDomain] = useState<CapabilityDomain>('conversation');
   const [design, setDesign] = useState(() => getModelDesignForBase(models[0] ?? CONTENT.seedModel));
+  const foundation = method === 'custom' ? design.mode === 'foundation' : recipe?.kind === 'foundation';
+  const base = foundation ? foundationTrainingReference(game, foundationReferenceId) : models.find(model => model.id === baseId);
   const [suiteId, setSuiteId] = useState<EvaluationSuiteId>('basic-conversation-1');
   const [budget, setBudget] = useState('5000');
   const [reserve, setReserve] = useState('5000');
@@ -187,6 +190,8 @@ export function DevelopmentPlansPanel(props: Props) {
   if (workspace?.ready && restoredDraftEpoch !== workspace.epoch) {
     const saved = workspace.delegated;
     if (saved) {
+      setFoundationReferenceId((saved.method === 'custom' ? saved.design.mode === 'foundation'
+        : TRAINING_RECIPES.some(item => item.id === saved.method && item.kind === 'foundation')) ? saved.baseId : null);
       setName(saved.name); setBaseId(saved.baseId); setSelected([...saved.selected]); setMethod(saved.method); setProfile(saved.profile);
       setTeacherId(saved.teacherId); setTeacherDomain(saved.teacherDomain); setDesign(structuredClone(saved.design)); setSuiteId(saved.suiteId);
       setBudget(saved.budget); setReserve(saved.reserve); setDuration(saved.duration); setLeadStaffId(saved.leadStaffId ?? 'founder'); setCapacityShareBps(saved.capacityShareBps ?? 10000); setImportedTraining(saved.importedTraining && structuredClone(saved.importedTraining));
@@ -208,7 +213,7 @@ export function DevelopmentPlansPanel(props: Props) {
     }
   };
   if (draftReady && selection && selection.intentId !== appliedIntent) { loadBlueprint(selection.blueprint, selection.project); setWorkspacePage('plan'); setAppliedIntent(selection.intentId); }
-  const savedDraftText = JSON.stringify({ name, baseId, selected, method, profile, teacherId, teacherDomain, design, suiteId,
+  const savedDraftText = JSON.stringify({ name, baseId: importedTraining?.baseModelId ?? (foundation ? base?.id ?? '' : baseId), selected, method, profile, teacherId, teacherDomain, design, suiteId,
     budget, reserve, duration, importedTraining, ...({ leadStaffId, capacityShareBps }) } satisfies DelegatedTrainingDraft);
   useEffect(() => {
     if (workspace?.ready && restoredDraftEpoch === workspace.epoch) workspace.setDraft('delegated', JSON.parse(savedDraftText) as DelegatedTrainingDraft);
@@ -241,9 +246,13 @@ export function DevelopmentPlansPanel(props: Props) {
   }) : undefined;
   const queuedPlan = game.queuedCommands.some(command => command.companyId === owner && command.payload.kind === 'start_development_plan');
   const hasArchivedSource = importedTraining && selectedTrainingPacketIds(importedTraining).some(id => game.slices.data.packets[id]?.archived);
+  const importedFoundation = importedTraining?.modelDesign?.mode === 'foundation'
+    || TRAINING_RECIPES.some(item => item.id === importedTraining?.recipeId && item.kind === 'foundation');
+  const selectableModels = models.filter(model => model.id === baseId || modelAvailableForNewWork(game, owner, model.id));
   const importedSummary = importedTraining && <section className="development-imported-design" aria-label="Training design from workbench">
     <h4>{importedTraining.modelDesign?.name || TRAINING_RECIPES.find(r => r.id === importedTraining.recipeId)?.name || 'Training plan'}</h4>
-    <p className="small-note">Starting model: {game.slices.models.versions[importedTraining.baseModelId]?.name || 'Unavailable model'}. Sources: {(importedTraining.packetIds ?? [importedTraining.packetId]).map(id => game.slices.data.packets[id]?.name || 'Unavailable data').join(', ')}.</p>
+    <p className="small-note">{importedFoundation ? 'Scores compared with' : 'Starting model'} <strong>{game.slices.models.versions[importedTraining.baseModelId]?.name || 'Unavailable model'}</strong>. Training data {(importedTraining.packetIds ?? [importedTraining.packetId]).map(id => game.slices.data.packets[id]?.name || 'Unavailable data').join(', ')}.</p>
+    {importedTraining.modelDesign?.architecture.transferFromModelId && <p className="small-note">Transfers skills from {game.slices.models.versions[importedTraining.modelDesign.architecture.transferFromModelId]?.name ?? 'an unavailable source'}.</p>}
     {importedTraining.modelDesign && <p className="small-note">{importedTraining.modelDesign.mode === 'foundation' ? 'New foundation' : 'Continued training'} · {importedTraining.modelDesign.parameterMillions / 1000}B parameters · {importedTraining.modelDesign.sparsityBps / 100}% sparse · {(importedTraining.modelDesign.computeBudgetCUw / 1e9).toFixed(1)} CUw budget.</p>}
     {importedTraining.modelDesign?.system && <p className="small-note"><strong>{aiSystemName(importedTraining.modelDesign.system)}</strong> · {aiSystemChoiceSummary(importedTraining.modelDesign.system)}</p>}
     <p className="small-note">Workspace, checkpoints, replay and curriculum choices remain in this saved training plan.</p>
@@ -263,11 +272,11 @@ export function DevelopmentPlansPanel(props: Props) {
       <TrainingTaskViews label="Development plan setup" items={[
         { id: 'setup', label: 'Setup', content: <TrainingSelectViews label="Project setup" items={[
           { id: 'details', label: 'Project details', content: <>
-            <div className="form-grid"><label>Project name<input value={name} maxLength={60} disabled={!canAct} onChange={e => setName(e.target.value)} /></label>{!importedTraining && <label>Starting model<select value={baseId} disabled={!canAct} onChange={e => { setBaseId(e.target.value); const model = models.find(m => m.id === e.target.value); if (model) setDesign(current => inheritModelDesignDraft(current, model)); }}>{!base && <option value={baseId}>Unavailable starting model</option>}{models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>}</div>
+            <div className="form-grid"><label>Project name<input value={name} maxLength={60} disabled={!canAct} onChange={e => setName(e.target.value)} /></label>{!importedTraining && !foundation && <label>{recipe?.kind === 'distillation' ? 'Student model' : 'Starting model'}<select value={baseId} disabled={!canAct} onChange={e => { setBaseId(e.target.value); const model = models.find(m => m.id === e.target.value); if (model) setDesign(current => inheritModelDesignDraft(current, model)); }}>{!base && <option value={baseId}>Unavailable starting model</option>}{selectableModels.map(model => <option key={model.id} value={model.id} disabled={!!archivedModelReason(game, owner, model.id)}>{model.name}{archivedModelReason(game, owner, model.id) ? ' · unavailable' : ''}</option>)}</select></label>}</div>
             {importedTraining ? importedSummary : <>
               <label className="development-method">Training method<select value={method} disabled={!canAct} onChange={e => setMethod(e.target.value)}><option value="custom">Design a custom model</option>{TRAINING_RECIPES.filter(item => !item.id.startsWith('custom-model-')).map(recipe => <option key={recipe.id} value={recipe.id} disabled={!!recipe.requiredResearch && !hasResearch(game, owner, recipe.requiredResearch)}>{recipe.name}{recipe.requiredResearch && !hasResearch(game, owner, recipe.requiredResearch) ? ' · requires ' + (CONTENT.research.find(node => node.id === recipe.requiredResearch)?.name ?? recipe.requiredResearch) : ''}</option>)}</select></label>
               {method !== 'custom' && <><p className="small-note">{recipe?.description}</p>{(recipe?.kind === 'adaptation' || recipe?.kind === 'foundation') && <label className="development-method">Training approach<select value={profile} disabled={!canAct} onChange={e => setProfile(e.target.value as TrainingProfile)}>{Object.entries(TRAINING_PROFILES).map(([id, item]) => <option key={id} value={id}>{item.name}</option>)}</select><span className="small-note">{TRAINING_PROFILES[profile].description}</span></label>}</>}
-              {recipe?.kind === 'distillation' && <div className="form-grid"><label>Teacher model<select value={teacherId} disabled={!canAct} onChange={e => setTeacherId(e.target.value)}><option value="">Choose a tested teacher</option>{models.filter(model => model.id !== base?.id).map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label><label>Skill to distill<select value={teacherDomain} disabled={!canAct} onChange={e => setTeacherDomain(e.target.value as CapabilityDomain)}>{(['conversation', 'documents', 'coding', 'tools'] as const).map(domain => <option key={domain} value={domain}>{domain[0].toUpperCase() + domain.slice(1)}</option>)}</select></label></div>}
+              {recipe?.kind === 'distillation' && <div className="form-grid"><label>Teacher model<select value={teacherId} disabled={!canAct} onChange={e => setTeacherId(e.target.value)}><option value="">Choose a tested teacher</option>{models.filter(model => model.id !== base?.id && (model.id === teacherId || modelAvailableForNewWork(game, owner, model.id))).map(model => <option key={model.id} value={model.id} disabled={!!archivedModelReason(game, owner, model.id)}>{model.name}{archivedModelReason(game, owner, model.id) ? ' · unavailable' : ''}</option>)}</select></label><label>Skill to distill<select value={teacherDomain} disabled={!canAct} onChange={e => setTeacherDomain(e.target.value as CapabilityDomain)}>{(['conversation', 'documents', 'coding', 'tools'] as const).map(domain => <option key={domain} value={domain}>{domain[0].toUpperCase() + domain.slice(1)}</option>)}</select></label></div>}
             </>}
           </> },
           { id: 'goal', label: 'Objective & workbench', content: <DevelopmentWorkspaceHeader game={game} mode="delegated" canAct={canAct} onManual={editCurrentTraining} /> },
@@ -281,7 +290,7 @@ export function DevelopmentPlansPanel(props: Props) {
         </> },
         { id: 'design', label: 'Design', content: importedTraining ? importedSummary : method === 'custom' && base
           ? <ModelDesigner game={prepared} baseModelId={base.id} packetIds={selected} value={currentDesign} onChange={setDesign} canAct={canAct} showForecast={false} />
-          : <div className="development-guided-design"><h3>{recipe?.name || 'Choose a training method'}</h3><p>{recipe?.description}</p><p className="small-note">The selected method uses the starting model and sources in this project. Setup holds its training approach; Forecast shows the expected resources and target.</p>{editCurrentTraining && <button type="button" onClick={editCurrentTraining}>Edit training in the workbench</button>}</div> },
+          : <div className="development-guided-design"><h3>{recipe?.name || 'Choose a training method'}</h3><p>{recipe?.description}</p><p className="small-note">{foundation ? 'The foundation uses the project’s prepared data to train a new model.' : 'The selected method uses the starting model and sources in this project.'} Review the expected resources and target in Forecast.</p>{editCurrentTraining && <button type="button" onClick={editCurrentTraining}>Edit training in the workbench</button>}</div> },
         { id: 'limits', label: 'Limits & test', content: <>
           <div className="form-grid"><label>Final evaluation<select value={suiteId} disabled={!canAct} onChange={e => setSuiteId(e.target.value as EvaluationSuiteId)}>{EVALUATION_SUITES.filter(s => ['basic-conversation-1', 'expanded-capabilities-1', 'advanced-capabilities-1', 'behavior-cases-1'].includes(s.id)).map(s => <option key={s.id} value={s.id} disabled={!!objectiveChallenge && !isCapabilitySuite(s.id) || !!s.requiredResearch && !hasResearch(game, owner, s.requiredResearch)}>{s.name}{objectiveChallenge && !isCapabilitySuite(s.id) ? ' · separate diagnostic after the project' : ''}{s.requiredResearch && !hasResearch(game, owner, s.requiredResearch) ? ' · requires ' + (CONTENT.research.find(node => node.id === s.requiredResearch)?.name ?? s.requiredResearch) : ''}</option>)}</select></label><label>Finish within (weeks)<input type="number" min="3" max="520" value={duration} disabled={!canAct} onChange={e => setDuration(e.target.value)} /></label><label>Project-fee budget ($)<input inputMode="decimal" value={budget} disabled={!canAct} onChange={e => setBudget(e.target.value)} /></label><label>Keep cash reserve ($)<input inputMode="decimal" value={reserve} disabled={!canAct} onChange={e => setReserve(e.target.value)} /></label></div>
           {<ProjectResponsibility game={game} canAct={canAct} leadStaffId={leadStaffId} capacityShareBps={capacityShareBps} onLead={setLeadStaffId} onShare={setCapacityShareBps} />}

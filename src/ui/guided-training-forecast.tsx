@@ -25,6 +25,7 @@ export function GuidedTrainingForecast({ game, base, recipe, forecast, developme
   options?: TrainingOptions | null;
   readiness?: TrainingReadiness | null;
 }) {
+  const foundation = recipe.kind === 'foundation';
   const usable = !!forecast && !!options && !!base && !!development?.forecastUsable && !retentionPending;
   const insights = useMemo(() => usable ? {
     curve: getTrainingCurve(game, game.playerCompanyId, options!), limits: getSkillLimits(game, game.playerCompanyId, options!), rivals: getRivalBenchmarks(game),
@@ -49,11 +50,11 @@ export function GuidedTrainingForecast({ game, base, recipe, forecast, developme
     {retentionPending && <p className="small-note" role="status">Test the base with Expanded capabilities and choose suitable replay data to calculate the full costs and skill estimates.</p>}
     <TrainingTaskViews label="Training forecast views" items={[
       { id: 'skills', label: 'Skills', content: <>
-        {base && <p className="training-forecast-context">{base.name}<span aria-hidden="true"> · </span>{recipe.name}</p>}
+        {base && <p className="training-forecast-context">{foundation ? <>Scores compared with <strong>{base.name}</strong></> : base.name}<span aria-hidden="true"> · </span>{recipe.name}</p>}
         {development?.forecastUsable && !retentionPending && development.rows.length > 0
-          ? <TrainingForecastChart compact rows={development.rows} baselineLabel={recipe.kind === 'foundation' ? 'Reference model' : 'Starting version'} />
-          : base && <TrainingBaselineChart model={base} />}
-        <p className="training-outlook">{development?.explanation ?? 'Choose a starting model and prepared data to preview the next version.'}</p>
+          ? <TrainingForecastChart compact rows={development.rows} baselineLabel={foundation ? 'Comparison model' : 'Starting version'} />
+          : !foundation && base && <TrainingBaselineChart model={base} />}
+        <p className="training-outlook">{development?.explanation ?? (foundation ? 'Choose prepared data to forecast your foundation.' : 'Choose a starting model and prepared data to preview the next version.')}</p>
         {development?.nextAction === 'data' && browseData}
         {development?.nextAction === 'recipe' && <button type="button" className="training-text-action" onClick={onChangeMethod}>Change training method</button>}
         {development?.nextAction === 'evaluate' && onEvaluate && <button type="button" className="training-text-action" onClick={onEvaluate}>Evaluate this version</button>}
@@ -61,7 +62,7 @@ export function GuidedTrainingForecast({ game, base, recipe, forecast, developme
       ...(insights ? [{ id: 'progress', label: 'Progress', content: <TrainingCurveView curve={insights.curve} /> }] : []),
       { id: 'resources', label: 'Resources', content: <>
         {forecast ? <Metrics><Metric label="Setup fee">{formatMoney(forecast.feeCents)}</Metric><Metric label={retentionPending ? 'Compute before replay' : 'Training compute'}>{formatUnits(forecast.workCUw)} CUw</Metric><Metric label="Memory needed">{formatUnits(forecast.memoryMU)} MU</Metric>{forecast.preparationStaff > 0 && <Metric label="Architecture design">{formatWorkPoints(forecast.preparationStaff)} Research points</Metric>}{forecast.checkpointOverheadWork > 0 && <Metric label="Checkpoint overhead">{formatUnits(forecast.checkpointOverheadWork)} CUw</Metric>}</Metrics>
-          : <p className="small-note">Choose a starting model and data to calculate the resources.</p>}
+          : <p className="small-note">{foundation ? 'Choose training data to calculate the resources.' : 'Choose a starting model and data to calculate the resources.'}</p>}
         {forecast && !readiness && <p className="small-note">The full MU must fit in one compatible GPU pool. CUw measures work spread over weeks. Check Hardware groups in Compute for pool sizes.</p>}
         <p className="small-note">Staff contribute Design points automatically. Starting schedules work for next week and keeps the current live model in place. Test the finished version separately before release.</p>
         {forecast && insights && <TrainingSelectViews label="Resource view" items={[
@@ -70,7 +71,7 @@ export function GuidedTrainingForecast({ game, base, recipe, forecast, developme
             preparationStaff: forecast.preparationStaff, readiness: readiness ?? undefined, fixedResult: insights.curve.points.every(point => insights.curve.domains.every(domain => point.minimum[domain] === point.maximum[domain])) })} /> },
         ]} />}
       </> },
-      { id: 'evidence', label: 'Evidence', content: evidence.length ? <TrainingSelectViews label="Inspect training evidence" items={evidence} /> : <p className="small-note">The selected model and data will supply this forecast’s evidence.</p> },
+      { id: 'evidence', label: 'Evidence', content: evidence.length ? <TrainingSelectViews label="Inspect training evidence" items={evidence} /> : <p className="small-note">{foundation ? 'Prepared data supplies the training evidence.' : 'The selected model and data will supply this forecast’s evidence.'}</p> },
     ]} />
   </div>;
 }

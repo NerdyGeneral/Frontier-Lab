@@ -204,8 +204,10 @@ test('one Training view exposes every valid method and its run settings without 
   invoke(find(body, element => element.type === 'button' && elements(element).some(part => part.type === 'strong' && part.props.children === 'Build a new foundation')).props.onClick); body = render();
   invoke(find(body, element => element.type === 'button' && element.props.children === 'Guided methods').props.onClick); body = render();
   assert.deepEqual(methodIds(), expected(true), 'The foundation operation exposes its complete recipe set without admitting adaptation recipes.');
+  assert.ok(!elements(main()).some(element => element.props.id === 'training-base'));
   const action = child(body, 'ActionControl').props.payload as Extract<CommandPayload, { kind: 'start_training' }>;
   assert.equal(TRAINING_RECIPES.find(recipe => recipe.id === action.recipeId)?.kind, 'foundation');
+  assert.equal(action.baseModelId, CONTENT.seedModel.id, 'A new foundation uses the opening version for its comparison.');
   assert.equal(canonicalStateHash(game), before);
 });
 
@@ -251,6 +253,21 @@ test('new design and parent intents open Training once without reclaiming a user
   assert.equal(find(body, element => element.props.id === 'training-base').props.value, CONTENT.seedModel.id);
   assert.equal(find(body, element => element.type === 'button' && element.props.children === 'Guided methods').props['aria-pressed'], true);
   assert.equal(canonicalStateHash(game), before);
+});
+
+test('a Guided foundation leaves the hidden Custom adaptation bound to its exact parent', () => {
+  const game = paidFixture(), ui = retainedTrainingUi(game);
+  const render = () => ui.render('lab-panels', 'LabPanel', 'retained-parent');
+  ui.training({ intentId: 812, designer: 'custom' });
+  const custom = render(), parent = child(custom, 'ModelDesigner').props.baseModelId;
+  assert.notEqual(parent, CONTENT.seedModel.id);
+  ui.training({ intentId: 813, blueprint: { id: 'guided-foundation', name: 'Guided foundation', suiteId: 'basic-conversation-1', training: {
+    kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'compact-foundation',
+  } } });
+  const guided = render();
+  assert.equal(child(guided, 'GuidedTrainingForecast').props.base.id, CONTENT.seedModel.id);
+  assert.equal(child(guided, 'ModelDesigner').props.baseModelId, parent);
+  assert.equal(child(guided, 'ModelDesigner').props.canAct, false);
 });
 
 test('dataset pages and searches preserve off-page selections and route preparation to the exact raw packet', () => {

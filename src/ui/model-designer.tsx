@@ -16,7 +16,7 @@ import { getAISystemMetrics } from '../modules/ai-systems';
 import { hasResearch } from '../modules/research';
 import { formatMoney, formatUnits } from '../core/math';
 import { formatWorkPoints } from '../modules/workforce-points';
-import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, type ModelCustomizationKey } from './model-design-draft';
+import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, STUDIO_TEMPLATES, applyModelDesignPurpose, applyStudioTemplate, customizationOptionName, inheritModelDesignDraft, newFoundationDraft, type ModelCustomizationKey } from './model-design-draft';
 import { CautionDial, ContextWindowChoices, NetworkShapeChoices, RunChoices, StagePlanEditor, runSummary } from './studio-design-controls';
 import { CharterChoices } from './studio-character-controls';
 import { CharacterScores } from './studio-character-views';
@@ -268,8 +268,9 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
   }, [base, value, onChange]);
 
   const setMode = (mode: ModelDesignSpec['mode']) => {
+    if (mode === value.mode) return;
     const next = { ...value, mode };
-    applyChange(mode === 'adaptation' && base ? inheritModelDesignDraft(next, base) : next);
+    applyChange(mode === 'foundation' ? newFoundationDraft() : base ? inheritModelDesignDraft(next, base) : next);
   };
   const selectFamily = (next: Family) => {
     const config = MODEL_DESIGN_FAMILIES[next];
@@ -512,6 +513,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const goal = useModelWorkspace()?.developmentGoal;
   const design = getModelDesignForecast(game, game.playerCompanyId, baseModelId, packetIds, value);
   const base = game.slices.models.versions[baseModelId];
+  const foundation = value.mode === 'foundation';
   const preview = useMemo(() => base && packetIds.length ? getTrainingPreview(game, game.playerCompanyId, {
     baseModelId, packetId: packetIds[0], packetIds, modelDesign: value,
     recipeId: value.mode === 'foundation' ? 'custom-model-foundation' : 'custom-model-adaptation',
@@ -601,14 +603,15 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     <label className="model-design-detail-choice" htmlFor={id + '-skill-view'}>Skill forecast<select id={id + '-skill-view'} value={skillView} onChange={event => setSkillView(event.target.value as SkillView)}>{skillViews.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}</select></label>
     <div className="model-design-subpage" hidden={skillView !== 'skills'}>
     {!visiblePreview && <p className="model-design-forecast-caption">Choose prepared data to calculate expected skills.</p>}
+    {foundation && value.architecture.transferFromModelId && <p className="model-design-forecast-caption">Transfer source <strong>{game.slices.models.versions[value.architecture.transferFromModelId]?.name ?? 'Unavailable model'}</strong></p>}
     {learning && <p className="tiv-lead"><strong>{learning.gainedBps ? `+${score(learning.gainedBps)} points` : 'No skill gains'}</strong><span>{learning.skillsGained ? `across ${learning.skillsGained} ${learning.skillsGained === 1 ? 'skill' : 'skills'}` : ''}{learning.lostBps ? ` · −${score(learning.lostBps)} across ${learning.skillsLost} that fall` : ' · no skill falls'}</span></p>}
     <div className="model-design-skill-display"><span>Skills · 0–100</span><SkillViewSwitch value={skillDisplay} onChange={setSkillDisplay} /></div>
-    <div hidden={skillDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={value.mode === 'foundation' ? 'Reference' : 'Start'}
-      label={visiblePreview ? 'Expected skills after training, on a 0–100 scale' : 'Skills of the saved model, on a 0–100 scale'}
+    <div hidden={skillDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={foundation ? 'Comparison' : 'Start'}
+      label={visiblePreview ? 'Expected skills after training, on a 0–100 scale' : 'Skills of the comparison model, on a 0–100 scale'}
       rows={skillRows} /></div>
     <div className="model-design-skill-table-scroll" hidden={skillDisplay !== 'table'}><table className="model-design-skill-table">
-      <caption className="visually-hidden">Learned skills after training on a 0–100 scale. {value.mode === 'foundation' ? 'Reference compares the selected saved model; this foundation creates a separate lineage.' : 'Start is the saved model before training.'} Changes compare to that saved model, not the previous draft or last control position. Evaluate the finished model to measure results.</caption>
-      <thead><tr><th scope="col">Skill</th><th scope="col">{value.mode === 'foundation' ? 'Reference' : 'Start'}</th><th scope="col">Expected</th><th scope="col">{value.mode === 'foundation' ? 'vs Reference' : 'vs Start'}</th></tr></thead>
+      <caption className="visually-hidden">Learned skills after training on a 0–100 scale. {foundation ? 'Comparison shows the existing model’s scores alongside the new foundation.' : 'Start shows the saved model before training.'} Evaluate the finished model to measure results.</caption>
+      <thead><tr><th scope="col">Skill</th><th scope="col">{foundation ? 'Comparison' : 'Start'}</th><th scope="col">Expected</th><th scope="col">{foundation ? 'vs Comparison' : 'vs Start'}</th></tr></thead>
       <tbody>
       {skillRows.map(({ id, label, minBps: min, maxBps: max, currentBps: start }) => {
         const low = min - start, high = max - start;
@@ -625,7 +628,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
       {operatingBenefit && <p className="model-design-operating-payoff"><span>{operatingBenefit.label}</span><strong data-operating-benefit={operatingBenefit.key} title={operatingEvidenceReason?.message}>{operatingRange ?? (visiblePreview ? 'Check Data mix' : 'Needs prepared data')}</strong></p>}
       <p className="model-design-operating-costs"><span><strong>{operatingWork(operating.servingCUwPer1000)}</strong> CUw / 1,000 <abbr title="Standard request: 500 input tokens and 100 output tokens">standard requests</abbr></span><span><strong>{formatUnits(value.system ? operating.sessionMemoryMU : operating.residentMU)}</strong> MU {value.system ? '/ account' : 'model memory'}</span>
         <span><strong>{billions(activeMillions)}B</strong> active of {billions(value.parameterMillions)}B</span>{(operating.latencyBps !== 10000 || responseTimeRange) && <span><strong>{responseTimeRange ? forecastSpan(responseTimeRange.minimum, responseTimeRange.maximum, workMultiple) : workMultiple(operating.latencyBps)}×</strong> response time</span>}</p>
-      <p className="model-design-comparison-context">Change is vs the saved model, not the last edit.</p>
+      <p className="model-design-comparison-context">{foundation ? <>Scores compared with <strong>{base?.name ?? 'the saved reference'}</strong>. The foundation starts a separate lineage.</> : 'Change is vs the saved model, not the last edit.'}</p>
     </div>
     {stageForecast && <StudioStageStrip forecast={stageForecast} mode={value.mode} prototype={prototypes.length > 0} estimated={!!behaviorRange} />}
     {visiblePreview && <WhatChanged game={game} baseModelId={baseModelId} packetIds={packetIds} edits={edits} domains={DOMAINS.map(domain => domain.id)} />}
@@ -647,7 +650,7 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
     <label className="model-design-detail-choice studio-character-forecast-choice" htmlFor={id + '-behavior-view'}>Response forecast<select id={id + '-behavior-view'} value={responseView} onChange={event => setBehaviorView(event.target.value as typeof behaviorView)}><option value="responses">Reliability & responses</option>{design.systemMetrics && <option value="system">Operating performance</option>}<option value="character">Character forecast</option></select></label>
     <div className="model-design-subpage" hidden={responseView !== 'responses'}><section className="model-design-behavior" aria-labelledby={`${id}-behavior`}>
       <div className="model-design-skill-display"><h4 id={`${id}-behavior`}>Reliability and responses</h4><SkillViewSwitch value={behaviorDisplay} onChange={setBehaviorDisplay} /></div>
-      <div hidden={behaviorDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={value.mode === 'foundation' ? 'Reference' : 'Start'}
+      <div hidden={behaviorDisplay !== 'bars'}><SkillBars pending={!visiblePreview} baselineLabel={foundation ? 'Comparison' : 'Start'}
         label="Reliability and response tendencies after training, on a 0–100 scale"
         rows={behaviorRows.map(row => ({ id: row.label, label: row.label, lowerIsBetter: row.lower, currentBps: row.current ?? 0,
           minBps: visiblePreview && row.minimum !== undefined ? row.minimum : row.current ?? 0, maxBps: visiblePreview && row.maximum !== undefined ? row.maximum : row.current ?? 0 }))} /></div>

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { TRAINING_RECIPES } from '../src/content/wave2-lab';
 import { RESOURCE_SCALE as U, type CommandPayload, type GameState } from '../src/contracts/types';
-import { advanceWeek, submitCommand } from '../src/core/engine';
+import { advanceWeek, previewCommand, submitCommand } from '../src/core/engine';
 import { canonicalStateHash, getGameView } from '../src/core/index';
 import { getModelDesignForBase } from '../src/modules/model-design';
 import type { ManualTrainingDraft } from '../src/persistence/model-workspace';
@@ -41,6 +41,11 @@ function renderLab(game: GameState, manual: ManualTrainingDraft | null = null, s
     </StudioTrainingSelectionProvider></StudioTaskModeProvider>
   </StudioTaskActionsProvider></ModelWorkspaceProvider>);
 }
+const guidedFoundation: StudioTrainingSelection = { intentId: 9, blueprint: {
+  id: 'guided-foundation', name: 'Guided foundation', suiteId: 'basic-conversation-1', training: {
+    kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'compact-foundation',
+  },
+} };
 function operationStates(html: string) {
   const group = html.match(/aria-label="Model development goal"[^>]*>([\s\S]*?)<\/div>/)?.[1];
   assert.ok(group);
@@ -90,13 +95,46 @@ test('restored foundation and adaptation drafts keep their operation and all hid
     assert.match(html, /value="137"/);
     assert.match(html, /aria-valuetext="45 priority, 45% of training mix"/);
     assert.doesNotMatch(html, /aria-label="Custom training approach"/, 'Only the outer operation selector is shown.');
-    assert.equal((html.match(/id="training-base"/g) ?? []).length, 1);
+    assert.equal((html.match(/id="training-base"/g) ?? []).length, mode === 'foundation' ? 0 : 1);
+    if (mode === 'foundation') assert.match(html, new RegExp(`Scores compared with <strong>${CONTENT.seedModel.name}</strong>`));
     assert.equal((html.match(/id="training-data"/g) ?? []).length, 1);
     assert.equal((html.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
     assert.match(html, mode === 'foundation' ? /Start foundation training/ : /Start training/);
     assert.equal(JSON.stringify(manual), saved);
   }
   assert.equal(canonicalStateHash(game), before);
+});
+
+test('new foundations default to a score comparison with the scenario model and preserve an old exact comparison', () => {
+  const game = ordinaryLab(), existing = game.slices.models.versions['model-workspace-first'];
+  const fresh = renderLab(game, null, { intentId: 10, eraSized: 2 });
+  assert.doesNotMatch(fresh, /id="training-base"/);
+  assert.match(fresh, new RegExp(`Scores compared with <strong>${CONTENT.seedModel.name}</strong>`));
+  const retained = renderLab(game, { ...savedDraft('foundation'), baseId: existing.id });
+  assert.match(retained, new RegExp(`Scores compared with <strong>${existing.name}</strong>`));
+  assert.doesNotMatch(retained, /Include data from the parent run|The parent run used the same data source/);
+  const transfer = savedDraft('foundation');
+  transfer.designDraft!.architecture.transferFromModelId = existing.id;
+  const withTransfer = renderLab(game, transfer);
+  assert.match(withTransfer, new RegExp(`Transfer source <strong>${existing.name}</strong>`));
+  assert.match(withTransfer, new RegExp(`Scores compared with <strong>${CONTENT.seedModel.name}</strong>`));
+});
+
+test('an archived comparison model cannot block a new foundation or substitute for an adaptation input', () => {
+  let game = ordinaryLab();
+  const existing = game.slices.models.versions['model-workspace-first'];
+  game = queue(game, { kind: 'set_models_archived', modelIds: [CONTENT.seedModel.id, existing.id], archived: true }, 'workspace-archive-models');
+  game = until(game, state => !!state.slices.models.versions[existing.id].archived);
+  const fresh = renderLab(game, null, guidedFoundation);
+  assert.doesNotMatch(fresh, /id="training-base"|Restore the archived model/);
+  assert.match(fresh, new RegExp(`Scores compared with <strong>${CONTENT.seedModel.name}</strong>`));
+  const adaptation = renderLab(game, { ...savedDraft(), baseId: existing.id });
+  assert.match(adaptation, new RegExp(`${existing.name} · unavailable`));
+  assert.match(adaptation, /Restore the archived model/);
+  const order = { kind: 'start_training' as const, baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id };
+  assert.match(previewCommand(game, order).reason?.message ?? '', /Restore the archived model/);
+  const foundation = previewCommand(game, { ...order, recipeId: 'compact-foundation' });
+  assert.doesNotMatch(foundation.reason?.message ?? '', /Restore the archived model/);
 });
 
 test('an explicit continue-training intent overrides a saved foundation draft and selects the exact ordinary parent', () => {

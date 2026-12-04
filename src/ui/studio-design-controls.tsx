@@ -17,6 +17,7 @@ import { branchDraft } from './model-design-draft';
 import { hasResearch } from '../modules/research';
 import { stageLearnWeight, stageName, topWeightedSkill } from '../modules/studio-curriculum';
 import { studioTeacherOptions } from '../modules/studio-teacher';
+import { archivedModelReason, modelAvailableForNewWork } from '../modules/model-library';
 import { withCaution, withContextK } from '../modules/studio-architecture';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { cautionText } from './training-insight-views';
@@ -128,8 +129,10 @@ function LearningScheduleChoice({ game, value, onChange }: { game: GameState; va
 }
 
 function CompressionTeacherChoices({ game, item, onChange }: { game: GameState; item: StudioStageSpec; onChange: (next: StudioStageSpec) => void }) {
-  const id = useId();
-  const options = useMemo(() => studioTeacherOptions(game, game.playerCompanyId, CONTENT), [game]);
+  const id = useId(), owner = game.playerCompanyId;
+  const options = useMemo(() => studioTeacherOptions(game, owner, CONTENT)
+    .filter(teacher => teacher.id === item.teacherModelId || modelAvailableForNewWork(game, owner, teacher.id))
+    .map(teacher => ({ ...teacher, reason: archivedModelReason(game, owner, teacher.id) ?? teacher.reason })), [game, owner, item.teacherModelId]);
   const selected = options.find(teacher => teacher.id === item.teacherModelId);
   const research = known(game, 'R13');
   function chooseTeacher(teacherId: string) {
@@ -143,7 +146,7 @@ function CompressionTeacherChoices({ game, item, onChange }: { game: GameState; 
       {item.teacherModelId && !selected && <option value={item.teacherModelId} disabled>Unavailable model</option>}
       {options.map(teacher => <option key={teacher.id} value={teacher.id} disabled={!research || !!teacher.reason}>{teacher.name}{teacher.reason ? ` · ${teacher.reason}` : ''}</option>)}
     </select></label>
-    {selected && <label htmlFor={`${id}-teacher-skill`}>Teacher skill<select id={`${id}-teacher-skill`} value={item.focus ?? ''} onChange={event => onChange({ ...item, focus: event.target.value as DesignDomain })}>
+    {selected && <label htmlFor={`${id}-teacher-skill`}>Teacher skill<select id={`${id}-teacher-skill`} value={item.focus ?? ''} disabled={!!selected.reason} onChange={event => onChange({ ...item, focus: event.target.value as DesignDomain })}>
       {!item.focus && <option value="" disabled>Choose a skill</option>}
       {selected.skills.map(skill => <option key={skill.domain} value={skill.domain} disabled={!!skill.reason}>{DESIGN_SKILL_NAMES[skill.domain]} · {skill.reason ?? skill.scoreBps / 100}</option>)}
     </select></label>}
