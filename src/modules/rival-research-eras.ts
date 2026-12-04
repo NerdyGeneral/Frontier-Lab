@@ -79,8 +79,11 @@ function proposeFrontierEvidence(state: Readonly<GameState>, owner: string, live
   const reports = Object.values(state.slices.models.reports);
   const paidBaseline = (model: ModelVersion) => reports.some(report => report.modelId === model.id && isCapabilitySuite(report.suiteId)
     && isPaidChallengeReport(state, report, state.week));
-  const sized = Object.values(state.slices.models.versions).filter(model => model.companyId === owner && !model.scenarioStart
-    && eraSizingForModel(model) >= 2).sort((a, b) => a.id.localeCompare(b.id));
+  const sized = Object.values(state.slices.models.versions).filter(model => {
+    if (model.companyId !== owner || model.scenarioStart || eraSizingForModel(model) < 2) return false;
+    const training = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
+    return !training || model.runtimeVariant || model.status === 'released' || (training.status === 'complete' && training.outputModelId === model.id);
+  }).sort((a, b) => a.id.localeCompare(b.id));
   const frontier = getPaidFrontierReports(state, owner);
   for (const model of sized) {
     const hasFrontier = frontier.some(report => report.modelId === model.id);
@@ -96,7 +99,8 @@ function proposeFrontierEvidence(state: Readonly<GameState>, owner: string, live
   const payload: Extract<CommandPayload, { kind: 'start_training' }> = {
     kind: 'start_training', baseModelId: live.id, packetId: packet.id, recipeId: 'custom-model-foundation',
     modelDesign: { ...structuredClone(DEFAULT_MODEL_DESIGN), name: LARGE_WORKBENCH, mode: 'foundation', family: 'large', parameterMillions: 64_000,
-      computeBudgetCUw: MODEL_DESIGN_FAMILIES.large.defaultComputeCUw },
+      computeBudgetCUw: MODEL_DESIGN_FAMILIES.large.defaultComputeCUw,
+      dataMix: { conversation: 15, documents: 15, coding: 15, tools: 15, reasoning: 15, longContext: 15, multimodal: 10 } },
   };
   const preview = getTrainingPreview(state, owner, payload, content);
   if (preview.reason) return false;
