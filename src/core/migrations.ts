@@ -151,6 +151,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
     summary: 'Open the Expansion 1.3 training readiness and dataset comparison patch.',
     migrate: state => structuredClone(state),
   },
+  {
+    from: '1.0.0-alpha.13.2', to: '1.0.0-alpha.13.3',
+    summary: 'Open the Expansion 1.3 hardware purchase preview and work queue patch.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has

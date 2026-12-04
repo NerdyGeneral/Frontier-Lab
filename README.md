@@ -4,7 +4,7 @@ Frontier Lab is a browser strategy game about running an AI lab. You prepare dat
 and evaluate models, ship them as products, and run the company (staff, compute, hardware,
 customers and cash) week by week against rival labs that play by the same rules. The game is a
 deterministic weekly simulation written in TypeScript with a React interface; this is version
-1.0.0-alpha.13.2.
+1.0.0-alpha.13.3.
 
 Expansion 1.1 adds a Fleet workspace for evaluated models that assist with research, data,
 customer support, and monitoring. The Company workspace tracks public trust, incident responses,
