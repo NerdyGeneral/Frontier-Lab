@@ -19,6 +19,8 @@
 .data-collection-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .data-workspace .data-collection-switch button { border: 1px solid var(--fl-control-border); border-radius: 6px; padding: 6px 8px; background: var(--fl-panel); color: var(--fl-muted); }
 .data-workspace .data-collection-switch button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-raised); color: var(--fl-accent); }
+.data-library-filter { display: grid; gap: 4px; }
+.data-library-filter select { min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-panel); color: var(--fl-text); }
 .data-browser-search { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .data-browser-search > svg { flex: 0 0 auto; color: var(--fl-muted); }
 .data-browser-search input { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-panel); color: var(--fl-text); }
@@ -50,6 +52,14 @@
 .data-overview > * + *, .data-source-details > * + * { margin-top: 12px; }
 .data-overview > .data-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; }
 .data-workspace .data-item-inspection h4 { font-size: 14px; line-height: 1.4; font-weight: 650; }
+.data-version-comparison { display: grid; gap: 10px; }
+.data-comparison-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 1.4; text-align: start; }
+.data-comparison-table caption { text-align: start; font-weight: 650; padding-bottom: 6px; }
+.data-comparison-table :is(th, td) { vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--fl-line); overflow-wrap: anywhere; }
+.data-comparison-table thead { background: var(--fl-raised); }
+.data-comparison-table thead th:first-child { width: 28%; }
+.data-comparison-table thead small { display: block; font-weight: 400; color: var(--fl-muted); }
+.data-comparison-table .data-comparison-group th { color: var(--fl-accent); padding-top: 10px; }
 .data-coverage { padding-top: 10px; border-top: 1px solid var(--fl-line); }
 .data-workspace .data-coverage-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .data-coverage-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--fl-line); }

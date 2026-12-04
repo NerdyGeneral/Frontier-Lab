@@ -137,10 +137,10 @@ test('flat quality tasks retain authoritative curation, installation, cleanup an
   assert.match(markup(body), /Hosted use/); assert.match(markup(body), /Weight distribution/); assert.match(markup(body), /Feedback reuse/);
 });
 
-test('dataset Details presents all seven exact skill coverages with three task views and no inner navigation', () => {
+test('dataset Details presents all seven exact skill coverages with flat task views', () => {
   const game = createInitialState(), ui = retainedData(game), body = ui.render(), item = selected(body);
   const tabs = find(item, element => name(element) === 'WorkspaceTabs');
-  assert.deepEqual(tabs.props.items, [{ id: 'overview', label: 'Details' }, { id: 'quality', label: 'Improve' }, { id: 'sources', label: 'Sources' }]);
+  assert.deepEqual(tabs.props.items, [{ id: 'overview', label: 'Details' }, { id: 'quality', label: 'Improve' }, { id: 'sources', label: 'Sources' }, { id: 'compare', label: 'Compare' }]);
   const html = markup(body), packet = game.slices.data.packets[CONTENT.starterData.id];
   const skills = { ...packet.coverageBps, reasoning: packet.advancedCoverageBps?.reasoning ?? 0, longContext: packet.advancedCoverageBps?.longContext ?? 0, multimodal: packet.advancedCoverageBps?.multimodal ?? 0 };
   assert.equal([...html.matchAll(/data-skill="/g)].length, 7);
@@ -252,6 +252,76 @@ test('an exact archived source remains visible despite independent collection se
   invoke(find(body, item => item.type === 'button' && item.props.children === 'Active').props.onClick); body = ui.render();
   assert.equal(find(body, item => item.type === 'button' && item.props.children === 'Active').props['aria-pressed'], true);
   assert.equal(find(body, item => item.type === 'input' && item.props.type === 'search').props.value, 'unmatched active search');
+});
+
+function comparisonLibrary() {
+  const game = createInitialState(), root = game.slices.data.packets[CONTENT.starterData.id];
+  Object.assign(root, { prepared: true, readyUnits: root.rawUnits });
+  const add = (id: string, name: string, changes: Partial<typeof root>) => {
+    game.slices.data.packets[id] = { ...structuredClone(root), ...changes, id, name };
+  };
+  add('revision-one', 'First curated revision', { parentPacketId: root.id, revision: 1, qualityBps: 8500, readyUnits: 0, prepared: false });
+  add('revision-two', 'Second curated revision', { parentPacketId: 'revision-one', revision: 2, qualityBps: 9200 });
+  add('sibling', 'Cleanup branch', { parentPacketId: root.id, revision: 1 });
+  add('archived-child', 'Archived cleanup revision', { parentPacketId: 'sibling', revision: 2, archived: true });
+  add('same-sources', 'Independent copy', { revision: 9 });
+  add('overlapping', 'Mixed source copy', { parentPacketId: root.id, revision: 3, sourceIds: [root.id, 'distinct-source'] });
+  add('foreign-copy', 'Foreign dataset', { companyId: 'rival-atlas', parentPacketId: root.id, revision: 3 });
+  return game;
+}
+
+test('Compare shows exact version differences and traces relations only through shared sources and recorded parents', () => {
+  const game = comparisonLibrary(), hash = canonicalStateHash(game), ui = retainedData(game, { intentId: 1, packetId: 'revision-one' });
+  let body = ui.render(); tab(selected(body), 'Dataset details', 'compare'); body = ui.render();
+  const compare = () => child(selected(body), 'DatasetComparison');
+  const select = () => find(compare(), item => item.type === 'select');
+  assert.equal(select().props.value, 'revision-two');
+  let html = markup(compare());
+  assert.match(html, /Dataset version comparison/);
+  assert.match(html, /<th scope="row">Quality<\/th><td>85 \/ 100<\/td><td>92 \/ 100<\/td>/);
+  assert.match(html, /<th scope="row">Preparation<\/th><td>Unprepared<\/td><td>Prepared<\/td>/);
+  assert.equal([...html.matchAll(/data-skill="/g)].length, 7);
+  assert.match(html, /Cleanup branch · Sibling branch/);
+  assert.match(html, /Independent copy · Shared sources/);
+  assert.match(html, /Archived cleanup revision · Sibling branch · Archived/);
+  assert.doesNotMatch(html, /Mixed source copy|Foreign dataset/);
+  invoke(select().props.onChange, { target: { value: 'archived-child' } }); body = ui.render();
+  html = markup(compare());
+  assert.match(html, /href="#data\/packet\/archived-child"/);
+  assert.match(html, /<th scope="row">Library status<\/th><td>Active<\/td><td>Archived<\/td>/);
+  tab(body, 'Data workspace', 'catalog'); body = ui.render(); tab(body, 'Data workspace', 'library'); body = ui.render();
+  assert.equal(select().props.value, 'archived-child');
+  ui.intent({ intentId: 2, packetId: 'overlapping' }); body = ui.render(); tab(selected(body), 'Dataset details', 'compare'); body = ui.render();
+  assert.match(markup(compare()), /Other versions appear here/);
+  assert.equal(canonicalStateHash(game), hash);
+});
+
+test('Archive candidates filter keeps exact selections and offers review of unprepared or truly superseded datasets', () => {
+  const game = comparisonLibrary(), hash = canonicalStateHash(game), ui = retainedData(game, { intentId: 1, packetId: 'same-sources' });
+  let body = ui.render();
+  const filter = () => find(body, item => item.type === 'select' && elements(item.props.children).some(option => option.props.value === 'candidates'));
+  const visibleIds = () => elements(body).filter(item => item.props['data-data-choice']).map(item => item.props['data-data-choice']);
+  invoke(filter().props.onChange, { target: { value: 'candidates' } }); body = ui.render();
+  assert.deepEqual(visibleIds(), [CONTENT.starterData.id, 'revision-one']);
+  assert.match(markup(body), /Unprepared · Older revision/);
+  assert.match(markup(body), /Selected item kept in view outside this filter/);
+  assert.match(markup(body), /data-selected-packet="same-sources"/);
+  assert.match(markup(body), /Archive dataset/);
+  search(body, 'curated'); body = ui.render(); assert.deepEqual(visibleIds(), ['revision-one']);
+  // This library models extra branches for display. The earlier archive test
+  // exercises real admission and settlement with an earned packet.
+  const pending = structuredClone(game);
+  pending.queuedCommands.push({ id: 'hide-successor', companyId: game.playerCompanyId, issuedForWeek: game.week + 1,
+    payload: { kind: 'set_dataset_archived', archived: true, packetId: 'revision-two' } });
+  ui.game(pending); body = ui.render();
+  assert.doesNotMatch(markup(body), /Unprepared · Older revision/);
+  invoke(find(body, item => item.type === 'button' && item.props.children === 'Archived').props.onClick); body = ui.render();
+  assert.deepEqual(visibleIds(), ['archived-child']);
+  assert.equal(elements(body).some(item => item.type === 'option' && item.props.value === 'candidates'), false);
+  invoke(find(body, item => item.type === 'button' && item.props.children === 'Active').props.onClick); body = ui.render();
+  assert.equal(filter().props.value, 'candidates');
+  assert.equal(find(body, item => item.type === 'input' && item.props.type === 'search').props.value, 'curated');
+  assert.equal(canonicalStateHash(game), hash);
 });
 
 test('observers can inspect without actions; unaffordable purchases preserve exact rejection and keyboard navigation', () => {

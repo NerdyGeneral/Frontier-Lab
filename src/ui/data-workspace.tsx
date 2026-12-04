@@ -16,6 +16,7 @@ import { getAvailableRoleCapacity } from '../modules/workforce';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Section } from './components';
 import { searchDataCatalog } from './data-catalog';
+import { archiveCandidateReasons, compareDatasetVersions, type DatasetRelationship } from './dataset-comparison';
 import type { PanelProps } from './panels';
 import { useStudioDataSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioTaskActions } from './studio-interaction-context';
@@ -26,8 +27,8 @@ import { OPERATIONAL_LOG_LABELS } from '../modules/operational-logs';
 
 type DataArea = 'library' | 'catalog';
 type DatasetCollection = 'active' | 'archived';
-type DetailView = 'overview' | 'sources' | 'quality';
-interface ItemViews { detail: DetailView; quality: 'curation' | 'deduplication'; sourcePage: number }
+type DetailView = 'overview' | 'sources' | 'quality' | 'compare';
+interface ItemViews { detail: DetailView; quality: 'curation' | 'deduplication'; sourcePage: number; comparisonId?: string }
 interface BrowseDraft { query: string; page: number }
 type QualityView = ReturnType<typeof getDataQualityView>;
 type Preparation = GameState['slices']['data']['preparationJobs'][string];
@@ -37,6 +38,23 @@ const ownsPacket = (game: GameState, packet: DataPacket) => packet.companyId ===
 const ownPackets = (game: GameState) => Object.values(game.slices.data.packets).filter(packet => ownsPacket(game, packet));
 const packetCollection = (packet: DataPacket): DatasetCollection => packet.archived ? 'archived' : 'active';
 const sourceName = (game: GameState, id: string) => DATA_CATALOG.find(item => item.id === id)?.name ?? game.slices.data.packets[id]?.name ?? (id.startsWith('legacy-') ? 'Original source (legacy record)' : 'Retained source ' + id);
+const packetHref = (id: string) => '#data/packet/' + encodeURIComponent(id);
+
+function skillCoverageRows(item: Pick<DataPacket, 'coverageBps' | 'advancedCoverageBps'>) {
+  return [
+    ...Object.entries(CORE_LABELS).map(([domain, label]) => ({ domain, label, value: item.coverageBps[domain as keyof typeof CORE_LABELS] })),
+    ...ADVANCED_DOMAINS.map(domain => ({ domain, label: ADVANCED_SKILL_LABELS[domain], value: item.advancedCoverageBps?.[domain] ?? 0 })),
+  ];
+}
+
+function matchesDatasetSearch(item: DataPacket, words: readonly string[]) {
+  if (!words.length) return true;
+  const skills = skillCoverageRows(item).filter(row => row.value >= 5000).map(row => row.label);
+  const haystack = [item.name, item.prepared ? 'ready prepared' : 'unprepared', ...skills,
+    item.broadUnits ? 'foundation general broad' : '', item.behaviorUnits ? 'behavior reliability' : '',
+    item.policy ? 'policy' : '', item.feedback ? 'feedback' : '', item.synthetic ? 'synthetic' : ''].join(' ').toLocaleLowerCase();
+  return words.every(word => haystack.includes(word));
+}
 
 function DataFacts({ rows }: { rows: Array<{ label: string; value: ReactNode }> }) {
   return <dl className="data-facts">{rows.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>;
@@ -79,14 +97,45 @@ function CatalogOverview({ item }: { item: DataCatalogItem }) {
 }
 
 function SkillCoverage({ item }: { item: Pick<DataPacket, 'coverageBps' | 'advancedCoverageBps'> }) {
-  const rows = [
-    ...Object.entries(CORE_LABELS).map(([domain, label]) => ({ domain, label, value: item.coverageBps[domain as keyof typeof CORE_LABELS] })),
-    ...ADVANCED_DOMAINS.map(domain => ({ domain, label: ADVANCED_SKILL_LABELS[domain], value: item.advancedCoverageBps?.[domain] ?? 0 })),
-  ];
   return <section className="data-coverage" aria-label="Coverage by skill"><h4>Skill coverage</h4>
-    <dl className="data-coverage-rows">{rows.map(row => <div key={row.domain} data-skill={row.domain}><dt>{row.label}</dt><dd>{row.value / 100}%</dd></div>)}</dl>
+    <dl className="data-coverage-rows">{skillCoverageRows(item).map(row => <div key={row.domain} data-skill={row.domain}><dt>{row.label}</dt><dd>{row.value / 100}%</dd></div>)}</dl>
     <p>Share of examples relevant to each skill, not a trained model score.</p>
   </section>;
+}
+
+const RELATIONSHIPS: Record<DatasetRelationship, { label: string; detail: string }> = {
+  newer: { label: 'Newer revision', detail: 'This revision descends from the selected dataset.' },
+  earlier: { label: 'Earlier revision', detail: 'The selected dataset descends from this earlier revision.' },
+  branch: { label: 'Sibling branch', detail: 'Both datasets descend from a common earlier version on separate branches.' },
+  'shared-sources': { label: 'Shared sources', detail: 'These datasets share the same underlying sources. Their recorded revision histories are separate.' },
+};
+
+function DatasetComparison({ game, packet, selection, onViews }: { game: GameState; packet: DataPacket; selection: ItemViews; onViews: (patch: Partial<ItemViews>) => void }) {
+  const related = compareDatasetVersions(ownPackets(game), packet);
+  const comparison = related.find(item => item.packet.id === selection.comparisonId) ?? related[0];
+  if (!comparison) return <p role="status">Other versions appear here when your lab has a revision or another dataset with the same sources.</p>;
+  const other = comparison.packet, otherCoverage = skillCoverageRows(other);
+  const facts: { label: string; value: (item: DataPacket) => string | number }[] = [
+    { label: 'Revision', value: item => item.revision ?? 0 },
+    { label: 'Library status', value: item => item.archived ? 'Archived' : 'Active' },
+    { label: 'Quality', value: item => item.qualityBps / 100 + ' / 100' },
+    { label: 'Preparation', value: item => item.prepared ? 'Prepared' : 'Unprepared' },
+    { label: 'Training-ready data', value: item => item.readyUnits + ' units' },
+  ];
+  return <div className="data-version-comparison">
+    <label className="data-improvement-choice">Compare with<select value={other.id} onChange={event => onViews({ comparisonId: event.target.value })}>
+      {related.map(item => <option key={item.packet.id} value={item.packet.id}>{item.packet.name} · {RELATIONSHIPS[item.relation].label}{item.packet.archived ? ' · Archived' : ''}</option>)}
+    </select></label>
+    <p>{RELATIONSHIPS[comparison.relation].detail}</p>
+    <table className="data-comparison-table">
+      <caption>Dataset version comparison</caption>
+      <thead><tr><th scope="col">Measure</th><th scope="col">{packet.name}<small>Selected dataset</small></th><th scope="col"><a href={packetHref(other.id)}>{other.name}</a><small>{RELATIONSHIPS[comparison.relation].label}</small></th></tr></thead>
+      <tbody>{facts.map(row => <tr key={row.label}><th scope="row">{row.label}</th><td>{row.value(packet)}</td><td>{row.value(other)}</td></tr>)}</tbody>
+      <tbody><tr className="data-comparison-group"><th colSpan={3} scope="rowgroup">Skill coverage</th></tr>{skillCoverageRows(packet).map((row, index) => <tr key={row.domain} data-skill={row.domain}>
+        <th scope="row">{row.label}</th><td>{row.value / 100}%</td><td>{otherCoverage[index].value / 100}%</td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
 }
 
 function DataRights({ rights }: { rights: DataPacket['rights'] }) {
@@ -95,7 +144,7 @@ function DataRights({ rights }: { rights: DataPacket['rights'] }) {
 
 function DatasetSourceLink({ game, id }: { game: GameState; id: string }) {
   const packet = game.slices.data.packets[id], label = sourceName(game, id);
-  return packet && ownsPacket(game, packet) ? <a href={'#data/packet/' + encodeURIComponent(id)}>{label}</a> : <span>{label}</span>;
+  return packet && ownsPacket(game, packet) ? <a href={packetHref(id)}>{label}</a> : <span>{label}</span>;
 }
 
 function PacketSources({ game, packet, selection, onViews }: { game: GameState; packet: DataPacket; selection: ItemViews; onViews: (patch: Partial<ItemViews>) => void }) {
@@ -181,7 +230,7 @@ export function SelectedPacket({ game, packet, selection, onViews, dataCapacity,
   const queued = game.queuedCommands.some(command => command.companyId === game.playerCompanyId && command.payload.kind === 'prepare_data' && command.payload.packetId === packet.id);
   const archiveChange = game.queuedCommands.find(command => command.companyId === game.playerCompanyId && command.payload.kind === 'set_dataset_archived' && command.payload.packetId === packet.id);
   const archiveStatus = archiveChange?.payload.kind === 'set_dataset_archived' ? (archiveChange.payload.archived ? 'Archive' : 'Restore') + ' scheduled for Week ' + archiveChange.issuedForWeek : null;
-  const tabs = [{ id: 'overview' as const, label: 'Details' }, ...(!packet.archived ? [{ id: 'quality' as const, label: 'Improve' }] : []), { id: 'sources' as const, label: 'Sources' }];
+  const tabs = [{ id: 'overview' as const, label: 'Details' }, ...(!packet.archived ? [{ id: 'quality' as const, label: 'Improve' }] : []), { id: 'sources' as const, label: 'Sources' }, { id: 'compare' as const, label: 'Compare' }];
   const detailView = packet.archived && selection.detail === 'quality' ? 'overview' : selection.detail;
   return <section className="data-selected-item" data-selected-packet={packet.id} aria-label="Selected dataset">
     <header className="data-selection-heading"><h3>{packet.name}</h3><span className="data-item-status" data-ready={!packet.archived && packet.prepared}>{packet.archived ? 'Archived' : preparationStatus(packet, preparation, queued, dataCapacity)}</span>
@@ -190,7 +239,10 @@ export function SelectedPacket({ game, packet, selection, onViews, dataCapacity,
     <div className="data-selected-layout"><div className="data-item-inspection">
       <WorkspaceTabs id="data-item-detail" label="Dataset details" items={tabs} value={detailView} onChange={detail => onViews({ detail })} />
       {tabs.map(tab => <div key={tab.id} id={'data-item-detail-panel-' + tab.id} role="tabpanel" aria-labelledby={'data-item-detail-tab-' + tab.id} tabIndex={0} hidden={detailView !== tab.id}>
-        {detailView === tab.id && (tab.id === 'overview' ? <PacketOverview packet={packet} /> : tab.id === 'sources' ? <PacketSources game={game} packet={packet} selection={selection} onViews={onViews} /> : <QualityTools packet={packet} quality={quality} selection={selection} onViews={onViews} />)}
+        {detailView === tab.id && tab.id === 'overview' && <PacketOverview packet={packet} />}
+        {detailView === tab.id && tab.id === 'sources' && <PacketSources game={game} packet={packet} selection={selection} onViews={onViews} />}
+        {detailView === tab.id && tab.id === 'quality' && <QualityTools packet={packet} quality={quality} selection={selection} onViews={onViews} />}
+        {detailView === tab.id && tab.id === 'compare' && <DatasetComparison game={game} packet={packet} selection={selection} onViews={onViews} />}
       </div>)}
     </div><PacketAction game={game} packet={packet} quality={quality} preparation={preparation} selection={selection} dataCapacity={dataCapacity} actions={actions} canAct={canAct} onQueue={onQueue} /></div>
   </section>;
@@ -221,6 +273,7 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
   const packets = ownPackets(game), actions = useStudioTaskActions(), intent = useStudioDataSelection();
   const [area, setArea] = useState<DataArea | 'slot'>('library');
   const [collection, setCollection] = useState<DatasetCollection>('active');
+  const [archiveCandidatesOnly, setArchiveCandidatesOnly] = useState(false);
   const [slotVisited, setSlotVisited] = useState(false);
   const [packetId, setPacketId] = useState(() => packets.some(item => item.id === CONTENT.starterData.id && !item.archived) ? CONTENT.starterData.id : '');
   const [catalogId, setCatalogId] = useState(DATA_CATALOG[0].id);
@@ -260,9 +313,10 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
   }, []);
   const browsingArea = activeArea === 'catalog' ? 'catalog' : activeCollection === 'archived' ? 'archived' : 'library';
   const browse = browsing[browsingArea], words = browse.query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const filteredPackets = library.filter(item => { const haystack = [item.name, item.prepared ? 'ready prepared' : 'unprepared', ...Object.entries(CORE_LABELS).filter(([key]) => item.coverageBps[key as keyof typeof CORE_LABELS] >= 5000).map(([, label]) => label), ...(item.advancedCoverageBps ? ADVANCED_DOMAINS.filter(domain => item.advancedCoverageBps![domain] >= 5000).map(domain => ADVANCED_SKILL_LABELS[domain]) : []), item.broadUnits ? 'foundation general broad' : '', item.behaviorUnits ? 'behavior reliability' : '', item.policy ? 'policy' : '', item.feedback ? 'feedback' : '', item.synthetic ? 'synthetic' : ''].join(' ').toLocaleLowerCase(); return words.every(word => haystack.includes(word)); });
+  const candidates = activeArea === 'library' && activeCollection === 'active' && archiveCandidatesOnly ? archiveCandidateReasons(game, packets) : null;
+  const filteredPackets = library.filter(item => (!candidates || candidates.has(item.id)) && matchesDatasetSearch(item, words));
   const catalog = DATA_CATALOG.find(item => item.id === catalogId), offers = searchDataCatalog(browse.query);
-  const rows = activeArea === 'library' ? filteredPackets.map(item => ({ id: item.id, name: item.name, meta: (item.prepared ? 'Ready' : 'Unprepared') + ' · ' + item.qualityBps / 100 + '% quality', tag: item.readyUnits + ' ready units' }))
+  const rows = activeArea === 'library' ? filteredPackets.map(item => ({ id: item.id, name: item.name, meta: (candidates?.get(item.id) ?? (item.prepared ? 'Ready' : 'Unprepared')) + ' · ' + item.qualityBps / 100 + '% quality', tag: item.readyUnits + ' ready units' }))
     : offers.map(item => ({ id: item.id, name: item.name, meta: item.rawUnits + ' units · ' + item.qualityBps / 100 + '% quality', tag: formatMoney(item.feeCents) }));
   const page = Math.min(browse.page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
   const selectedId = activeArea === 'library' ? packet?.id ?? requestedId : catalogId;
@@ -292,11 +346,15 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
         {activeArea === 'library' && <div className="data-collection-switch" role="group" aria-label="Dataset collections">
           <button type="button" aria-pressed={activeCollection === 'active'} onClick={() => chooseCollection('active')}>Active</button><button type="button" aria-pressed={activeCollection === 'archived'} onClick={() => chooseCollection('archived')}>Archived</button>
         </div>}
+        {activeArea === 'library' && activeCollection === 'active' && <label className="data-library-filter">Show datasets<select value={archiveCandidatesOnly ? 'candidates' : 'all'} onChange={event => { setArchiveCandidatesOnly(event.target.value === 'candidates'); onBrowse({ page: 0 }); }}>
+          <option value="all">All active datasets</option><option value="candidates">Archive candidates</option>
+        </select></label>}
+        {candidates && <p>Unprepared datasets and older revisions with a prepared successor.</p>}
         <label className="data-browser-search"><Search size={17} aria-hidden="true" /><span className="visually-hidden">{activeArea === 'catalog' ? 'Search training data' : activeCollection === 'archived' ? 'Search archived datasets' : 'Search my datasets'}</span><input type="search" placeholder="Find a dataset or skill" value={browse.query} onChange={event => onBrowse({ query: event.target.value, page: 0 })} /></label>
         <div className="data-browser-list" role="group" aria-label={activeArea === 'catalog' ? 'Available datasets' : activeCollection === 'archived' ? 'Archived datasets' : 'Active datasets'}>{rows.slice(page * pageSize, (page + 1) * pageSize).map(item => <button type="button" className="data-browser-item" key={item.id} data-data-choice={item.id} aria-pressed={selectedId === item.id} onClick={() => choose(item.id)}><strong>{item.name}</strong><span>{item.tag}</span><small>{item.meta}</small></button>)}</div>
-        {!rows.length && browse.query && <p className="data-empty-results" role="status">No matching datasets. Clear the search or try a skill name.</p>}
+        {!rows.length && (candidates || browse.query) && <p className="data-empty-results" role="status">{candidates ? browse.query ? 'No archive candidates match this search.' : 'No archive candidates in your active datasets.' : 'No matching datasets. Clear the search or try a skill name.'}</p>}
         <DataPager label={activeArea === 'catalog' ? 'catalog datasets' : activeCollection === 'archived' ? 'archived datasets' : 'library datasets'} page={page} size={pageSize} count={rows.length} onPage={page => onBrowse({ page })} />
-        {selectedId && !rows.slice(page * pageSize, (page + 1) * pageSize).some(item => item.id === selectedId) && <p className="data-selection-retained">Selected item kept in view{browse.query && !rows.some(item => item.id === selectedId) ? ' outside this search' : ' while browsing'}.</p>}
+        {selectedId && !rows.slice(page * pageSize, (page + 1) * pageSize).some(item => item.id === selectedId) && <p className="data-selection-retained">Selected item kept in view{candidates && !candidates.has(selectedId) ? ' outside this filter' : browse.query && !rows.some(item => item.id === selectedId) ? ' outside this search' : ' while browsing'}.</p>}
       </aside>
       {activeArea === 'catalog' ? catalog ? <SelectedCatalogItem game={game} item={catalog} onOwned={chooseOwned} canAct={canAct} onQueue={onQueue} /> : <div className="data-selection-unavailable" role="status">This catalog source is unavailable. Select an available source.</div>
         : packet ? <SelectedPacket game={game} packet={packet} selection={selectedViews} onViews={onViews} dataCapacity={dataCapacity} actions={actions} canAct={canAct} onQueue={onQueue} /> : <div className="data-selection-unavailable" role="status">{(incoming ? intent.unavailableReason : selectionProblem) ?? (explicitSelection || incomingPacket ? 'This dataset is unavailable. Choose another to continue.' : activeCollection === 'archived' ? 'No archived datasets.' : 'No active datasets.')}</div>}
