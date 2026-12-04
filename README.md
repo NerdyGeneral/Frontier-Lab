@@ -20,13 +20,15 @@ automation, and earn revenue from chip licences and spare compute.
 
 Use **Archive dataset** to move older editions to the Archived library. Their source history
 stays visible, and restoring an edition makes it available for new training again.
-Open **Compare** on a dataset to inspect quality, preparation and skill coverage alongside
-another version. The **Archive candidates** filter shows unprepared data and older revisions
-with a prepared successor.
+An active dataset is marked **Outdated** when that exact revision has a prepared successor
+from the same sources. Open the suggested comparison to review its quality and skill coverage
+before archiving. **Archive candidates** also includes unprepared data.
 
 Guided and Custom training show the MU needed in one compatible GPU pool and how much
-memory is available under the current workload. Use **Review staff and compute** to adjust
-capacity and allocations.
+memory is available under the current workload. **Free or add memory** can quote a compatible cloud
+rental or preview how a GPU rack would fit the draft after installation. When the draft
+supports **Recompute activations**, preview the memory saved and extra training work before
+switching the workspace. Use **Review staff and compute** to adjust existing allocations.
 
 Rack purchases and chip production show a **Purchase preview** for the exact destination.
 Review delivery, installation, usable capacity and fit for current workloads before ordering.
