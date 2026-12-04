@@ -17,6 +17,7 @@ import { getMarketView } from '../src/modules/markets';
 import { activeEfficiency, cacheWarm } from '../src/modules/product-efficiency';
 import { featureConfig, productRequestMeter, requestMeter, standardServingRequests } from '../src/modules/products';
 import { activeRuntimeGuardrail } from '../src/modules/runtime-guardrails';
+import { getIntegrityExposureView } from '../src/modules/world-exposure';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { installGuardrail } from './fixtures/wave12-guardrails';
 import { activeAssuranceScenario, assuranceScenario, signAssurance } from './fixtures/wave13-assurance';
@@ -96,6 +97,25 @@ test('W13-I02: routed assurance retains both models, all checker work and its ow
   assert.equal(latestCost(run).resources.requests.find(row => row.id === 'assurance-serve:' + initial.contractId)!.memoryMU, meter.reservedMemoryMU);
   assert.deepEqual(currentAssuranceQualification(contract(off, initial.contractId)), qualification);
   assertOneRetainer(run, initial.contractId); assertOneRetainer(off, initial.contractId); assertValid(run); assertValid(off);
+});
+
+test('W13-I02: an offline required secondary suspends guarded exposure while regular public fallback remains exposed', () => {
+  const { state, modelId, secondaryModelId, productId, installationId, contractId } = activeAssuranceScenario('continuity-systems', { routed: true });
+  // The exact route and qualification are earned in the fixture. This selector test opens the World view on that snapshot.
+  state.slices.world.unlockedWeek = state.week;
+  const deploymentId = state.slices.products.offers[productId].deploymentId;
+  const exposure = () => getIntegrityExposureView(state, modelId);
+  assert.ok(exposure().live.some(row => row.source.id === deploymentId));
+  assert.ok(exposure().live.some(row => row.source.id === contractId));
+  assert.ok(secondaryModelId);
+  state.slices.models.versions[secondaryModelId].offline = true;
+  for (const id of [deploymentId, contractId]) {
+    assert.equal(exposure().live.some(row => row.source.id === id), false);
+    assert.ok(exposure().suspended.some(row => row.source.id === id && row.pairedModelId === secondaryModelId));
+  }
+  state.slices.products.runtimeGuardrails![installationId].enabled = false;
+  assert.ok(exposure().live.some(row => row.source.id === deploymentId));
+  assert.ok(exposure().suspended.some(row => row.source.id === contractId && row.pairedModelId === secondaryModelId));
 });
 
 test('W13-I03: commercial review and GPUs are independent service constraints with proportional credits and no SLA fine', () => {

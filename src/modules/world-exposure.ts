@@ -1,6 +1,8 @@
 import { GOVERNANCE_SLOTS } from '../content/governance/slots';
 import type { GameState } from '../contracts/types';
 import type { CommercialContract } from '../contracts/wave3-commerce';
+import { currentAssuranceQualification } from './assured-api';
+import { guardrailedOfflineSecondaryReason } from './runtime-guardrails';
 import { containmentSnapshotKey, manualModelOffline, modelRestorationUntilWeek } from './world-model-availability';
 
 export interface ContainmentExposureSource {
@@ -17,7 +19,7 @@ interface ContainmentBinding {
   companyId: string;
   modelId: string;
   source: ContainmentExposureSource;
-  /** A route or canary needs its companion serving model online as well. */
+  /** This binding needs its companion serving model online as well. */
   pairedModelId?: string;
 }
 
@@ -49,6 +51,7 @@ function boundContainmentExposures(state: Readonly<GameState>, atWeek: number, i
   const { models, products, fleet, agents, world } = state.slices;
   if (world?.unlockedWeek == null) return [];
   const exposures: ContainmentExposure[] = [];
+  const blockedGuardrailSecondaries = new Map<string, string>();
   const add = (modelId: string | undefined, source: ContainmentExposureSource,
     { operating = false, oversightBps = 0, hostileAlignment, pairedModelId }: Partial<Pick<ContainmentExposure, 'operating' | 'oversightBps' | 'hostileAlignment' | 'pairedModelId'>> = {}) => {
     if (!modelId) return;
@@ -61,8 +64,12 @@ function boundContainmentExposures(state: Readonly<GameState>, atWeek: number, i
     if (offer.status !== 'active' || offer.retiredWeek !== undefined) continue;
     const deployment = products.deployments[offer.deploymentId];
     if (deployment?.status !== 'active') continue;
-    add(deployment.modelId, { kind: 'product', id: deployment.id, productId: offer.id });
     const route = products.efficiencyInstalls?.[offer.id + ':routing'];
+    const secondaryId = route?.secondaryModelId;
+    const guardedSecondaryId = secondaryId && manualModelOffline(state, secondaryId) && guardrailedOfflineSecondaryReason(state, offer)
+      ? secondaryId : undefined;
+    if (guardedSecondaryId) blockedGuardrailSecondaries.set(offer.id, guardedSecondaryId);
+    add(deployment.modelId, { kind: 'product', id: deployment.id, productId: offer.id }, { pairedModelId: guardedSecondaryId });
     if (route?.status === 'active' && route.enabled && route.modelId === deployment.modelId) {
       add(route.secondaryModelId, { kind: 'routing', id: route.id, productId: offer.id }, { pairedModelId: deployment.modelId });
     }
@@ -80,7 +87,10 @@ function boundContainmentExposures(state: Readonly<GameState>, atWeek: number, i
   for (const contract of Object.values(products.assuranceContracts ?? {})) {
     const offer = products.offers[contract.productId];
     if (contract.status === 'active' && offer?.status === 'active') {
-      add(products.deployments[offer.deploymentId]?.modelId, { kind: 'assurance-contract', id: contract.id, productId: offer.id });
+      const acceptedSecondary = currentAssuranceQualification(contract).binding.secondary?.modelId;
+      const pairedModelId = acceptedSecondary && manualModelOffline(state, acceptedSecondary)
+        ? acceptedSecondary : blockedGuardrailSecondaries.get(offer.id) ?? acceptedSecondary;
+      add(products.deployments[offer.deploymentId]?.modelId, { kind: 'assurance-contract', id: contract.id, productId: offer.id }, { pairedModelId });
     }
   }
   for (const job of Object.values(agents.jobs)) {
