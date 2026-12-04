@@ -95,7 +95,8 @@ export function SandboxesTrialsPanel({ game, canAct, onQueue }: PanelProps) {
   const ordered = GROUPS.flatMap(group => filtered.filter(row => row.group === group));
   const selected = !unavailable ? all.find(row => row.technology.id === researchId) ?? ordered[0] : undefined;
   const technology = selected?.technology;
-  const candidates = useMemo(() => technology ? getTechnologyTrialCandidates(game, technology.id).filter(row => !!row.baselineReportId) : [], [game, technology]);
+  const selectedTechnologyId = technology?.id;
+  const candidates = useMemo(() => selectedTechnologyId ? getTechnologyTrialCandidates(game, selectedTechnologyId).filter(row => !!row.baselineReportId) : [], [game, selectedTechnologyId]);
   const retained = candidates.find(candidate => candidate.modelId === modelId);
   const model = retained ?? candidates.find(candidate => METHODS.some(item => !candidate.usedMethods[item.id])) ?? candidates[0];
   const candidateMethod = model && (model.usedMethods[method] ? METHODS.find(item => !model.usedMethods[item.id])?.id : method);
