@@ -52,7 +52,8 @@ export function assertAdvancedSkillsState(state: GameState): void {
     if (packet.parentPacketId) {
       const parent = state.slices.data.packets[packet.parentPacketId];
       check(same(packet.advancedCoverageBps ?? null, parent?.advancedCoverageBps ?? null), 'Data revision invented advanced skill coverage.');
-    } else check((packet.advancedCoverageBps !== undefined) === ADVANCED_CATALOG_IDS.has(packet.catalogId ?? ''), 'Advanced skill coverage has no authored data source.');
+    } else check((packet.advancedCoverageBps !== undefined) === (ADVANCED_CATALOG_IDS.has(packet.catalogId ?? '') || packet.sandboxExport !== undefined),
+      'Advanced skill coverage has no authored data source.');
   }
   for (const run of Object.values(state.slices.models.trainingRuns)) {
     if (run.evidence.advancedCoverageBps !== undefined) scores(run.evidence.advancedCoverageBps, 'Saved advanced data coverage');
