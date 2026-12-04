@@ -23,6 +23,7 @@ import { isFacilityRegion } from '../content/facility-regions';
 import { AUTOMATION_IDS, SLOT_IDS } from '../contracts/fleet';
 import { OPERATIONAL_LOG_SOURCES } from '../contracts/operational-logs';
 import { assertIndustryCommandShape } from './industry-command-shape';
+import { assertWorldCommandShape } from './world-command-shape';
 import { validDatasetArchiveCommand } from '../modules/dataset-availability';
 
 /** Every command kind, once. The type checker requires an entry for each kind of
@@ -60,6 +61,9 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   sign_energy_contract: true, start_overhaul: true, set_overhaul_threshold: true,
   accept_cloud_tender: true, set_cloud_spot_offer: true, start_robot_program: true, cancel_robot_program: true, license_chip_design: true,
   start_sandbox_run: true, set_sandbox_run_paused: true, export_sandbox_dataset: true,
+  certify_model: true, claim_government_grant: true, bid_tender: true, cancel_tender_bid: true, set_tender_programme_paused: true,
+  join_consortium: true, set_defender_limit: true, restore_model_integrity: true, open_faction_channel: true, cancel_faction_channel: true,
+  propose_faction_accord: true, cancel_faction_accord: true, fund_defense_partnership: true, commission_intelligence_report: true,
 };
 export const COMMAND_KINDS: readonly CommandPayload['kind'][] = Object.keys(COMMAND_KIND_TABLE) as CommandPayload['kind'][];
 /** A command kind with no shape check is refused; the type checker also flags it. */
@@ -76,6 +80,11 @@ export function assertCommandShape(payload: CommandPayload): void {
     return Object.keys(payload).sort().join() === keys.sort().join();
   };
   switch (payload.kind) {
+    case 'certify_model': case 'claim_government_grant': case 'bid_tender': case 'cancel_tender_bid': case 'set_tender_programme_paused':
+    case 'join_consortium': case 'set_defender_limit': case 'restore_model_integrity': case 'open_faction_channel': case 'cancel_faction_channel':
+    case 'propose_faction_accord': case 'cancel_faction_accord': case 'fund_defense_partnership': case 'commission_intelligence_report':
+      assertWorldCommandShape(payload);
+      break;
     case 'build_fab': case 'set_fab_paused': case 'order_fab_batch': case 'cancel_fab_batch':
     case 'sign_energy_contract': case 'start_overhaul': case 'set_overhaul_threshold':
     case 'accept_cloud_tender': case 'set_cloud_spot_offer': case 'start_robot_program': case 'cancel_robot_program':
@@ -86,6 +95,7 @@ export function assertCommandShape(payload: CommandPayload): void {
       const fields = ['kind', 'slotId', 'automationId', 'enabled'];
       if (Object.hasOwn(payload, 'targetResearchId')) { id(payload.targetResearchId); fields.push('targetResearchId'); }
       if (Object.hasOwn(payload, 'maxFeeCents')) { number(payload.maxFeeCents); fields.push('maxFeeCents'); }
+      if (Object.hasOwn(payload, 'priceBps')) { number(payload.priceBps); fields.push('priceBps'); }
       if (!SLOT_IDS.includes(payload.slotId) || !AUTOMATION_IDS.includes(payload.automationId) || typeof payload.enabled !== 'boolean'
         || !payload.enabled && fields.length > 4 || !slotKeys(...fields))
         throw new Error('Choose a slot, its automation, and the relevant settings.');

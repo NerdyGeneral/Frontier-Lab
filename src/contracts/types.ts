@@ -6,6 +6,7 @@ import type { Wave28FacilityCommand, Wave28FacilityFields } from './wave28-facil
 import type { CanaryCommand } from './wave27-canary';
 import type { Wave27ApplianceCommand } from './wave27-appliance';
 import type { InfrastructureCommandPayload, InfrastructureSliceFields, ComputeInfrastructureFields, InfrastructureContent } from './wave2-infrastructure';
+import type { WorldCommandPayload, WorldSlice } from './world';
 /** Shared simulation contracts. All stored money is cents; CU/CUw/MU use 1e9. */
 import type { CommandQuote, ComputeWave1Fields, DataSlice, FirstSaleContent, MarketsSlice, ModelSlice, ModelWave1Fields, ProductsSlice, RoleAllocation, StaffSpecialty, WorkforceFields } from './wave1';
 import type { CapabilityScores, DataProvenanceFields, EvaluationSuiteId, ModelBehavior, ResearchSlice, TrainingProfile, TrainingWorkspace, Wave2LabCommand } from './wave2-lab';
@@ -93,6 +94,7 @@ export type CommandPayload =
   | Wave3AgentCommand
   | Wave3CommerceCommand
   | InfrastructureCommandPayload
+  | WorldCommandPayload
   | Wave2LabCommand
   | Wave2ProductCommand
   | { kind: 'rename_company'; name: string }
@@ -142,6 +144,7 @@ export interface DomainSlices {
   company: CompanySlice;
   compute: ComputeSlice;
   industry: IndustrySlice;
+  world: WorldSlice;
   fleet: FleetSlice;
   models: ModelSlice;
   data: DataSlice;
@@ -152,7 +155,7 @@ export interface DomainSlices {
   campaign: Wave4CampaignFields & { milestones: string[]; endingStreaks: { frontier: number; platform: number; specialist: number } };
 }
 export type SliceKey = keyof DomainSlices;
-export const SLICE_KEYS: readonly SliceKey[] = ['company', 'compute', 'industry', 'fleet', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
+export const SLICE_KEYS: readonly SliceKey[] = ['company', 'compute', 'industry', 'fleet', 'world', 'models', 'data', 'research', 'products', 'markets', 'agents', 'campaign'];
 export interface StaffDemand { role: StaffRole; staffWeeks: ResourceUnits }
 export interface WorkRequest extends WorkloadCompatibility { id: string; companyId: string; taskId: string; category: WorkCategory; workClass?: 'operations'; normalizedWorkCUw: number; memoryMU: number; priority: number; staffPriority?: number; poolId: string; staffDemand?: readonly StaffDemand[]; supervision?: { role: StaffRole; workPerStaffWeek: ResourceUnits }; headroomBps?: number; sharedAdapterMemory?: SharedAdapterMemory }
 export interface ResourceGrant { requestId: string; physicalCUw: number; hardwareEffectiveCUw: number; memoryMU: number; poolId: string; sharedMemoryMU?: number; fitBps?: number }

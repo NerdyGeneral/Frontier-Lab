@@ -18,11 +18,12 @@ import { formatMoney } from './math';
 import { selectExpansionResults } from './expansion-results';
 import { selectResearchEraResults } from './research-era-results';
 import { selectIndustryResults } from './industry-results';
+import { selectWorldResults } from './world-results';
 import type { StudioProject } from './studio';
 import { trainingBaseUnavailableReason, type StudioIntent } from './studio-tasks';
 
 export const STUDIO_RESULT_LIMIT = 200;
-export type StudioResultKind = 'data' | 'training' | 'evaluation' | 'research' | 'deployment' | 'staff' | 'brief' | 'slot' | 'incident' | 'finance' | 'industry';
+export type StudioResultKind = 'data' | 'training' | 'evaluation' | 'research' | 'deployment' | 'staff' | 'brief' | 'slot' | 'incident' | 'finance' | 'industry' | 'world';
 export type StudioResultTarget =
   | { kind: 'intent'; intent: StudioIntent }
   | { kind: 'research'; researchId: string; projectId: string }
@@ -84,6 +85,7 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
   for (const entry of selectExpansionResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
   for (const entry of selectResearchEraResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
   for (const entry of selectIndustryResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
+  for (const entry of selectWorldResults(game, resultKey)) if (realWeek(entry.week)) add(entry);
 
   const developmentAction = (modelId: string): StudioResultAction | undefined => trainingBaseUnavailableReason(game, modelId)
     ? undefined : { label: 'Continue training this version', target: { kind: 'intent', intent: { kind: 'training-base', baseModelId: modelId } } };

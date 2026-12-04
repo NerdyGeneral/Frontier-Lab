@@ -7,6 +7,7 @@ import { CONTENT } from '../src/content/catalog';
 import type { GameState } from '../src/contracts/types';
 import { advanceWeek, validateState } from '../src/core/engine';
 import { emptyIndustrySlice } from '../src/modules/industry-state';
+import { createInitialWorld } from '../src/modules/world-state';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
 
 const orders = [
@@ -32,6 +33,7 @@ for (const [feature, commandId, kind] of orders) test(`alpha.13 carries the queu
       ...original.slices,
       models: { ...original.slices.models, sandboxRuns: {} },
       industry: emptyIndustrySlice(original.seed, original.week),
+      world: createInitialWorld(original.playerCompanyId, Object.keys(original.slices.company.companies)),
     },
   });
   assert.deepEqual(loaded.workspace, envelope.workspace);

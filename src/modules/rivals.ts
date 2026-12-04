@@ -15,6 +15,8 @@ import { proposeRivalFinanceAndResponse, proposeRivalSlotStep } from './rival-fl
 import { proposeRivalResearchEraStep, proposeStalledRivalEraResearchStaff } from './rival-research-eras';
 import { proposeRivalIndustryStep } from './rival-industry';
 import { createIndustryModule } from './industry';
+import { createWorldModule } from './world';
+import { proposeRivalGovernance } from './rival-governance';
 import { careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
@@ -246,7 +248,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
   const messages: NonNullable<DomainResult['messages']> = [];
   const announcement = marketOpportunityAnnouncement(state, ctx.week);
   if (announcement) messages.push({ category: 'market', message: announcement });
-  const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content), createFleetModule(), createIndustryModule()];
+  const owners: DomainModule[] = [createLabModule(ctx.content), createResearchModule(ctx.content), createProductsModule(ctx.content), createComputeModule(ctx.content), createCompanyModule(ctx.content), createFleetModule(), createIndustryModule(), createWorldModule()];
   for (const rival of Object.values(markets.rivals)) {
     const company = state.slices.company.companies[rival.companyId], fleet = state.slices.compute.fleets[rival.companyId];
     // Only bankruptcy takes a rival out of the market. Inside its recovery window it
@@ -285,6 +287,7 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       if (quote.upfrontCostCents + Math.max(0, quote.weeklyCostDeltaCents) * 8 > financial.budget + newCapital) return false;
       action = payload; activity = label; return true;
     };
+    proposeRivalGovernance(state, rival, live, propose);
     const incomingRack = Object.values(state.slices.compute.racks).find(rack => rack.companyId === company.id && rack.status === 'inventory'
       && state.slices.compute.rivalRackSales?.[rack.id]?.settled);
     if (incomingRack) {

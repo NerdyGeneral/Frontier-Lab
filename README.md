@@ -33,6 +33,11 @@ Review delivery, installation, usable capacity and fit for current workloads bef
 **Projects → Work queue** puts blocked jobs beside ready or running work and links to the
 controls that can address the recorded blocker.
 
+Expansion 1.4 opens the **World** workspace after Act III. Certify serving models under local AI
+law, bid on government programmes, and join a consortium to match paid research. In **Safety &
+containment**, track runtime corruption, assign a defender, restore audited models, and negotiate
+faction accords. Rival intelligence and all certification gates use exact paid model evidence.
+
 ## Run it
 
 You need Node.js 22.13 or later.

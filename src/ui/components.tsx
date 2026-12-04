@@ -32,6 +32,20 @@ export function Metric({ label, children, className = '' }: { label: string; chi
 
 export function commandLabel(payload: CommandPayload): string {
   switch (payload.kind) {
+    case 'certify_model': return 'Certify this model';
+    case 'claim_government_grant': return 'Claim government grant';
+    case 'bid_tender': return 'Submit tender bid';
+    case 'cancel_tender_bid': return 'Withdraw tender bid';
+    case 'set_tender_programme_paused': return payload.paused ? 'Pause public programme' : 'Resume public programme';
+    case 'join_consortium': return 'Join research consortium';
+    case 'set_defender_limit': return 'Change defender compute limit';
+    case 'restore_model_integrity': return 'Restore model integrity';
+    case 'open_faction_channel': return 'Open faction channel';
+    case 'cancel_faction_channel': return 'Close faction channel';
+    case 'propose_faction_accord': return 'Negotiate faction accord';
+    case 'cancel_faction_accord': return 'End faction accord';
+    case 'fund_defense_partnership': return 'Fund defense partnership';
+    case 'commission_intelligence_report': return 'Commission intelligence report';
     case 'start_research_experiment': return 'Fund research experiment';
     case 'configure_product_offer': return 'Update product name and workload';
     case 'retire_product': return 'Retire empty product';
@@ -175,6 +189,13 @@ export function commandLabel(payload: CommandPayload): string {
 /** This only groups pending UI actions; admission remains in the engine. */
 function actionKey(payload: CommandPayload): string {
   switch (payload.kind) {
+    case 'certify_model': case 'claim_government_grant': return [payload.kind, payload.jurisdictionId, payload.modelId].join(':');
+    case 'bid_tender': case 'cancel_tender_bid': case 'set_tender_programme_paused': return [payload.kind, payload.tenderId].join(':');
+    case 'join_consortium': return [payload.kind, payload.consortiumId].join(':');
+    case 'restore_model_integrity': return [payload.kind, payload.modelId].join(':');
+    case 'open_faction_channel': case 'cancel_faction_channel': case 'propose_faction_accord': case 'cancel_faction_accord': return [payload.kind, payload.factionId].join(':');
+    case 'fund_defense_partnership': return [payload.kind, payload.partnerCompanyId].join(':');
+    case 'commission_intelligence_report': return [payload.kind, payload.targetCompanyId, payload.topic, payload.tenderId].join(':');
     case 'assign_model_slot': case 'clear_model_slot': case 'set_slot_paused': case 'configure_model_slot': return [payload.kind, payload.slotId, payload.scopeId].filter(Boolean).join(':');
     case 'set_slot_automation': return [payload.kind, payload.slotId, payload.scopeId, payload.automationId].filter(Boolean).join(':');
     case 'build_fab': return [payload.kind, payload.siteId, payload.type, payload.name].join(':');

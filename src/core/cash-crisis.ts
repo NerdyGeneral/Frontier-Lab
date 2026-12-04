@@ -4,6 +4,7 @@ import { checkedAdd } from './math';
 import { getKnownWeeklyBaseCost } from './selectors';
 import { slotAssignmentId } from '../contracts/fleet';
 import { fixedEnergyRateBps } from '../modules/industry-energy';
+import { defenderLimitCU } from '../modules/world-model-availability';
 
 /** Weeks a company has to clear unpaid bills before it goes bankrupt. */
 export const CRISIS_WEEKS = 4;
@@ -43,11 +44,12 @@ export function operationsSuspended(state: Readonly<GameState>, companyId: strin
 export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>, companyId: string): boolean {
   switch (payload.kind) {
     case 'rename_company': case 'dismiss_staff': case 'set_staff_allocation': case 'assign_founder': case 'allocate_compute':
-    case 'set_dataset_archived':
+    case 'set_dataset_archived': case 'claim_government_grant':
     case 'sell_rack_to_rival': case 'license_research_to_rival': case 'license_patent_to_rival': case 'stop_release_canary': case 'retire_product':
     case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan': case 'clear_model_slot': case 'raise_equity_round':
     case 'accept_cloud_tender': case 'set_cloud_spot_offer': case 'license_chip_design':
       return true;
+    case 'set_defender_limit': return payload.limitCU <= defenderLimitCU(state, companyId);
     case 'set_overhaul_threshold': return payload.thresholdBps === null;
     case 'sign_energy_contract': return fixedEnergyRateBps(state.slices.industry.energy.nextSpotBps, payload.termWeeks) < state.slices.industry.energy.nextSpotBps;
     case 'configure_model_slot': {

@@ -12,6 +12,7 @@ import { withPassiveWorkforce } from '../modules/workforce';
 import { emptyCompanyFinance } from '../contracts/finance';
 import { emptyFleetSlice } from '../modules/fleet';
 import { emptyIndustrySlice } from '../modules/industry-state';
+import { createInitialWorld } from '../modules/world-state';
 import { CONTENT } from '../content/catalog';
 import { validateContent } from '../content/validate';
 import { canonicalStateHash, freezeDeep, canonicalEqual } from './canonical';
@@ -42,6 +43,7 @@ export function createInitialState(content: GameContent = CONTENT, origin: Campa
       compute: { fleets: { [o.companyId]: { companyId: o.companyId, cloudCU: o.cloudCU, ownedCU: 0, memoryMU: o.memoryMU, occupiedMemoryMU: 0, allocation: structuredClone(o.allocation), lastWork: { serving: 0, development: 0, research: 0 }, lastOperationsWork: 0, reservedCU: 0, deliveredEquipmentIds: [], inventory: {}, lastBottleneck: '', lastReservedMemoryMU: 0, lastGrants: [], variableCostCarry: 0 } }, racks: {}, facilities: {}, chipDesigns: {}, chipBatches: {}, fabricProjects: {}, servingHistory: {} },
       fleet: emptyFleetSlice(),
       industry: emptyIndustrySlice(o.seed, 0),
+      world: createInitialWorld(o.companyId),
       models: { versions: { [content.seedModel.id]: stampModelIdentity(structuredClone(content.seedModel)) }, trainingRuns: {}, evaluationRuns: {}, reports: {}, applicationRuns: {}, characterTests: {}, studioModelExperiments: {}, sandboxRuns: {} },
       data: { packets: { [content.starterData.id]: structuredClone(content.starterData) }, preparationJobs: {}, operationalLogs: {} },
       research: { completed: [], active: [], completedByCompany: {}, projects: {}, systemRollouts: {}, legacyAssistants: {}, legacyAssistantCommands: {}, experiments: {}, trials: {}, technologyTrials: {}, patents: {}, patentLicences: {} }, products: { activeIds: [], offers: {}, deployments: {}, contracts: {}, lastUsage: {}, invoices: [], retrievalInstalls: {}, commercialContracts: {}, commercialInvoices: [], efficiencyInstalls: {}, studioNativeStores: {} },
@@ -51,6 +53,7 @@ export function createInitialState(content: GameContent = CONTENT, origin: Campa
     queuedCommands: [], commandReceipts: {}, scheduled: [], journal: [{ id: 'event-1', week: 0, category: 'system', message: 'Company founded. Seed 0 is ready for inspection. The lab clock is paused.' }], lastTick: null,
   };
   initializeWave2Fields(state, content);
+  state.slices.world = createInitialWorld(state.playerCompanyId, Object.keys(state.slices.company.companies));
   initializeOrigin(state, origin);
   initializeCompanyProgression(state);
   initializeMarketOpportunities(state);

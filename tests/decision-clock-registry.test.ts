@@ -16,7 +16,7 @@ import { makeBankrupt } from './fixtures/bankrupt';
  * pin that order and show each rule still produces its stop, and that the
  * evaluator returns it, in the situation the original code handled. */
 
-const QUIET: DecisionClockPolicy = { ...DEFAULT_DECISION_CLOCK_POLICY, cashReserveCents: 0, maxWeeks: 1000, projects: false, research: false, deadlines: false, opportunities: false, service: false, incidents: false };
+const QUIET: DecisionClockPolicy = { ...DEFAULT_DECISION_CLOCK_POLICY, cashReserveCents: 0, maxWeeks: 1000, projects: false, research: false, deadlines: false, opportunities: false, service: false, incidents: false, world: false };
 const only = (rule: DecisionStopRule): DecisionClockPolicy => rule.policy === 'always' ? QUIET : { ...QUIET, [rule.policy]: true };
 const ruleById = (id: string) => { const rule = DECISION_STOP_RULES.find(item => item.id === id); assert.ok(rule, id); return rule; };
 // Synthetic records carry only the fields the stop rules read.
@@ -59,6 +59,9 @@ test('the registry keeps the original stop order, adds Expansion stops and ends 
     ['industry-cloud-delivery-missed', 'service'], ['industry-condition-crossed', 'service'], ['industry-fab-queue-empty', 'projects'],
     ['industry-energy-contract-ending', 'deadlines'], ['industry-sandbox-complete', 'projects'],
     ['industry-robot-program-suspended', 'projects'], ['industry-spot-shock-ahead', 'opportunities'],
+    ['world-opened', 'world'], ['model-rogue', 'world'], ['threat-spawned', 'world'], ['law-announced', 'world'],
+    ['certificate-suspended', 'world'], ['corruption-warning', 'world'], ['tender-opened', 'world'], ['tender-decided', 'world'],
+    ['accord-expiring', 'world'], ['consortium-expiring', 'world'], ['threat-contained', 'world'], ['intel-detected', 'world'], ['act-iv-complete', 'world'],
     ['run-duration', 'always'],
   ]);
   const coreIds = new Set(CORE_DECISION_STOP_RULES.map(rule => rule.id));

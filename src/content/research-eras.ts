@@ -25,7 +25,7 @@ export function isIndustryResearch(researchId: string): boolean {
 
 export const FOUNDATION_RESEARCH_LANES: Readonly<Record<ResearchLaneId, readonly string[]>> = {
   data: ['R2', 'R2A', 'R4', 'R4B', 'R4C', 'S1', 'S2', 'D1', 'D2', 'M8', 'M11', 'T1', 'T9', 'T7', 'T14'],
-  evaluation: ['R1', 'R1A', 'R1B', 'R5', 'R5A', 'R10A', 'S3', 'M12', 'M13', 'A9', 'A10', 'A11', 'A12', 'T10', 'G1', 'G2', 'T11'],
+  evaluation: ['R1', 'R1A', 'R1B', 'R5', 'R5A', 'R10A', 'S3', 'M12', 'M13', 'A9', 'A10', 'A11', 'A12', 'T10', 'G1', 'G2', 'G3', 'G4', 'T11'],
   models: ['R3', 'R3B', 'R7', 'R7A', 'R8', 'R8A', 'R8B', 'R13', 'R14', 'D4', 'D5', 'D6', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'A1', 'A2', 'A3', 'A4', 'T6', 'T2', 'T3', 'T4', 'T15', 'T8', 'T5', 'T12', 'T13', 'T16', 'T17'],
   agents: ['R6', 'R6A', 'R9', 'R9A', 'R10', 'R11', 'R11A', 'R15', 'D3', 'M9', 'M10', 'A5', 'A6', 'A7', 'A8'],
   operations: ['R12', 'R12A', 'R16', 'S4', 'S5', 'S6'],

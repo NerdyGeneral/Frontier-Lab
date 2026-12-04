@@ -69,12 +69,27 @@ import { WorkloadEvaluationWorkspace } from './workload-evaluation-panel';
 import { ModelEvaluationReport } from './model-evaluation-report';
 import { CharacterScores } from './studio-character-views';
 import { getCharacterTestReport, getModelCharacterView, isStudioCharacterSuite } from '../modules/studio-character-test';
+import { effectiveGovernance, governanceCorruptionBps, isGovernanceProtected } from '../modules/governance-profile';
 import { WorkspaceTabs } from './workspace-views';
 import { StudioExperimentsPanel } from './studio-experiments-panel';
 import { StudioModelOperations } from './studio-model-operations';
 
 const SCORE_LABELS = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use' };
 const score = (value: number) => String(value / SCORE_SCALE);
+
+function ModelGovernanceStatus({ game, modelId }: { game: GameState; modelId: string }) {
+  const current = effectiveGovernance(game, modelId);
+  const certificates = Object.values(game.slices.world.governance.certificates).filter(item => item.modelId === modelId
+    && item.companyId === game.playerCompanyId && item.status === 'valid');
+  return <section className="models-profile-record" aria-label="Governance readiness"><h3>Governance readiness</h3>
+    <Metrics><Metric label="Corruption">{score(governanceCorruptionBps(game, modelId))}%</Metric>
+      {current && <><Metric label="Effective alignment">{score(current.alignment)}</Metric><Metric label="Effective robustness">{score(current.robustness)}</Metric>
+        <Metric label="Integrity protection">{isGovernanceProtected(game, modelId) ? 'Protected' : 'Exposed to drift'}</Metric></>}
+      <Metric label="Valid certificates">{certificates.length}</Metric></Metrics>
+    {current ? <a href="#world-governments">Review jurisdiction requirements</a>
+      : <a href={'#models/audit/' + encodeURIComponent(modelId)}>Choose a Character audit for this version</a>}
+  </section>;
+}
 const ownPackets = (game: GameState): DataPacket[] => Object.values(game.slices.data.packets).filter(packet =>
   packet.companyId === game.playerCompanyId || (!packet.companyId && packet.id === CONTENT.starterData.id));
 function suggestedDesignPacket(packets: DataPacket[], design: ModelDesignSpec) {
@@ -658,6 +673,7 @@ export function ModelsPanel(props: PanelProps) {
             {character.quirk && <section className="models-profile-record" aria-label="Discovered model quirk"><h3>{character.quirk.name}</h3>
               <p className="small-note">Discovered in Week {character.quirk.revealedWeek}. {character.quirk.effect}{character.quirk.skill && ` The affected skill is ${DESIGN_SKILL_NAMES[character.quirk.skill].toLowerCase()}.`}</p></section>}
           </>}
+          {game.slices.world.unlockedWeek !== null && <ModelGovernanceStatus game={game} modelId={selected.id} />}
           </div>
         </div>
     {continueTraining && <div className="model-continue-training">

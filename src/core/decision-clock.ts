@@ -8,6 +8,7 @@ import { BANKRUPT_MESSAGE, isBankrupt } from './cash-crisis';
 import { EXPANSION_DECISION_RULES } from './expansion-decision-rules';
 import { RESEARCH_ERA_DECISION_RULES } from './research-era-decision-rules';
 import { INDUSTRY_DECISION_RULES } from './industry-decision-rules';
+import { WORLD_DECISION_RULES, worldLawStartGuard } from './world-decision-rules';
 
 export interface DecisionClockPolicy {
   cashReserveCents: number;
@@ -18,10 +19,11 @@ export interface DecisionClockPolicy {
   opportunities: boolean;
   service: boolean;
   incidents: boolean;
+  world: boolean;
 }
 export const DEFAULT_DECISION_CLOCK_POLICY: DecisionClockPolicy = {
   cashReserveCents: 500_000, maxWeeks: 24,
-  projects: true, research: true, deadlines: true, opportunities: true, service: true, incidents: true,
+  projects: true, research: true, deadlines: true, opportunities: true, service: true, incidents: true, world: true,
 };
 export interface DecisionStop { reason: string; target: string }
 
@@ -55,7 +57,7 @@ export function decisionStartGuard(state: GameState, policy: DecisionClockPolicy
   if (blocked) return { reason: `${blocked.name}: ${blocked.message}`, target: '#development-plans' };
   const due = policy.deadlines && deadlineEntries(state).find(p => p.week <= state.week + 1);
   if (due) return { reason: `${due.label} is due in Week ${due.week}. Review delivery, then use Next week when ready.`, target: due.target };
-  return null;
+  return policy.world ? worldLawStartGuard(state) : null;
 }
 function deadlineEntries(state: GameState): Array<{ id: string; week: number; label: string; target: string; incident?: true }> {
   const plans = Object.values(state.slices.models.developmentPlans ?? {}).filter(p => p.companyId === state.playerCompanyId && !['review', 'cancelled'].includes(p.status));
@@ -98,7 +100,7 @@ export function decisionRunPreview(state: GameState, policy: DecisionClockPolicy
  * precede; the duration limit is always last. */
 
 /** The policy switches a rule can belong to; `always` rules cannot be turned off. */
-export type DecisionStopPolicyKey = 'projects' | 'research' | 'deadlines' | 'opportunities' | 'service' | 'incidents';
+export type DecisionStopPolicyKey = 'projects' | 'research' | 'deadlines' | 'opportunities' | 'service' | 'incidents' | 'world';
 export interface DecisionStopContext {
   /** The state before the committed week. */
   before: GameState;
@@ -215,7 +217,7 @@ export function assembleDecisionStopRules(...groups: readonly (readonly Decision
 }
 
 /** Every stop rule, in evaluation order. Add a system's rules here as another argument. */
-export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES, EXPANSION_DECISION_RULES, RESEARCH_ERA_DECISION_RULES, INDUSTRY_DECISION_RULES);
+export const DECISION_STOP_RULES: readonly DecisionStopRule[] = assembleDecisionStopRules(CORE_DECISION_STOP_RULES, EXPANSION_DECISION_RULES, RESEARCH_ERA_DECISION_RULES, INDUSTRY_DECISION_RULES, WORLD_DECISION_RULES);
 
 /** Observe committed engine transitions only. This never skips work, issues a
  * command, invents evidence, or simulates a different outcome from Next week. */

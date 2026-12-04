@@ -124,5 +124,6 @@ export function qualifyResearchGate(state: Readonly<GameState>, companyId: strin
 }
 
 export function researchEvidenceGate(state: Readonly<GameState>, companyId: string, researchId: string, content: GameContent = CONTENT): string | null {
+  if ((researchId === 'G3' || researchId === 'G4') && state.slices.world?.unlockedWeek == null) return 'Act IV Governance must be open.';
   return qualifyResearchGate(state, companyId, researchId, content).reason;
 }

@@ -1,6 +1,7 @@
 import type { GameContent, GameState } from '../../src/contracts/types';
 import { CONTENT } from '../../src/content/catalog';
 import { createInitialState } from '../../src/core/engine';
+import { createInitialWorld } from '../../src/modules/world-state';
 
 /** Manual staffing: founder assignments and employee time are set explicitly, as
  * rival companies always run. New player companies staff work automatically;
@@ -31,5 +32,6 @@ export function createPlayerOnlyState(content: GameContent = CONTENT): GameState
   state.slices.markets.trials = [];
   state.slices.markets.rivals = {}; state.slices.markets.activeRivalIds = [];
   state.slices.markets.companyTrustBps = { [id]: 5000 };
+  state.slices.world = createInitialWorld(id);
   return state;
 }
