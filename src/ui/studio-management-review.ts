@@ -419,7 +419,10 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
     case 'start_overhaul_batch': {
       const quote = getOverhaulBatchQuote(game, payload.assetKeys);
       field('assetKeys', 'Selected hardware', String(payload.assetKeys.length));
-      for (const order of quote.orders) add(order.name, `Offline Week ${order.offlineWeek} · ${formatMoney(order.feeCents)}`);
+      for (const order of quote.orders) {
+        const id = order.assetKey.slice(order.assetKey.indexOf(':') + 1);
+        add(order.name, `${id} · Offline Week ${order.offlineWeek} · ${formatMoney(order.feeCents)}`);
+      }
       if (quote.reason) notes.push(quote.reason);
       break;
     }
