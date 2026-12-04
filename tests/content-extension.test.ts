@@ -87,8 +87,8 @@ test('command kinds come from one table that every kind and every owner module m
   assert.equal(new Set(COMMAND_KINDS).size, COMMAND_KINDS.length);
   const owned = createDefaultModules(CONTENT).flatMap(module => module.commandKinds ?? []);
   assert.equal(new Set(owned).size, owned.length, 'each kind has one owner');
-  // The engine itself applies a Studio plan by applying its member commands.
-  const engineApplied = ['apply_studio_plan'];
+  // The engine applies these groups by applying their member commands.
+  const engineApplied = ['apply_studio_plan', 'queue_model_evaluations'];
   assert.deepEqual([...owned, ...engineApplied].sort(), [...COMMAND_KINDS].sort(), 'every listed kind has an owner and every owned kind is listed');
 
   // A new kind that is not in the table is refused everywhere.
