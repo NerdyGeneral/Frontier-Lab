@@ -1,7 +1,8 @@
 import { AUTOMATIONS } from '../content/slots';
 import { ENERGY_RULES } from '../content/industry/energy-market';
 import type { AutomationId, IndustrySlotId } from '../contracts/fleet';
-import type { GameState } from '../contracts/types';
+import type { GameContent, GameState } from '../contracts/types';
+import { getSiteEnvelope } from '../modules/compute-pools';
 import { energyContractCovers } from '../modules/industry-energy';
 import { conditionBand } from '../modules/industry-reliability';
 import { getIndustrySlot } from '../modules/industry-slots';
@@ -22,6 +23,39 @@ export function industryAssetTarget(assetKey: string): string {
   return '#reliability/' + assetKey.slice(0, assetKey.indexOf(':')) + '/' + encodeURIComponent(assetKey.slice(assetKey.indexOf(':') + 1));
 }
 
+function unmanagedCriticalAssets(state: GameState) {
+  const owner = state.playerCompanyId, { compute, industry } = state.slices;
+  const covered = new Set(Object.values(industry.overhauls).filter(order => order.companyId === owner
+    && order.status === 'scheduled' && order.offlineWeek >= state.week).map(order => order.assetKey));
+  return Object.values(industry.condition).flatMap(item => {
+    if (item.companyId !== owner || covered.has(item.assetKey)) return [];
+    const rack = item.assetKey.startsWith('rack:') ? compute.racks[item.assetKey.slice(5)] : undefined;
+    const fab = item.assetKey.startsWith('fab:') ? industry.fabs[item.assetKey.slice(4)] : undefined;
+    if (rack?.status !== 'installed' && (fab?.status !== 'active' || fab.paused)) return [];
+    const band = conditionBand(item.conditionBps).label;
+    if (band !== 'Degraded' && band !== 'Failing') return [];
+    return [{ ...item, band, urgency: band === 'Failing' ? 2 : 1 }];
+  });
+}
+
+function newCriticalWear(state: GameState, before: GameState) {
+  const affected = unmanagedCriticalAssets(state).sort((a, b) => a.conditionBps - b.conditionBps || a.assetKey.localeCompare(b.assetKey));
+  const worst = affected[0];
+  if (!worst) return null;
+  const previous = new Map(unmanagedCriticalAssets(before).map(asset => [asset.assetKey, asset.urgency]));
+  // A critical severity already present in the operating fleet stays visible in Reliability.
+  // Once those assets are addressed, another asset can raise a fresh stop at the same severity.
+  const continuing = affected.some(asset => asset.urgency === worst.urgency && (previous.get(asset.assetKey) ?? 0) >= worst.urgency);
+  if (continuing) return null;
+  return { reason: `An operating asset is now ${worst.band.toLowerCase()}. Review its capacity and overhaul cost.`,
+    target: industryAssetTarget(worst.assetKey) };
+}
+
+function coolingConstrained(state: GameState, siteId: string, content: GameContent): boolean {
+  const envelope = getSiteEnvelope(state, siteId, content);
+  return envelope.coolingDemand > envelope.coolingLimit;
+}
+
 export const INDUSTRY_DECISION_RULES: readonly DecisionStopRule[] = [
   { id: 'industry-cloud-delivery-missed', order: 2700, policy: 'service', check: state => {
     const contract = Object.values(state.slices.industry.cloudContracts).find(item => item.companyId === state.playerCompanyId
@@ -29,16 +63,13 @@ export const INDUSTRY_DECISION_RULES: readonly DecisionStopRule[] = [
     return contract ? { reason: 'A compute tender missed its promised capacity. Review the delivered work and penalty.',
       target: '#cloud-sales/' + encodeURIComponent(contract.id) } : null;
   } },
-  { id: 'industry-condition-crossed', order: 2710, policy: 'service', check: (state, _content, _policy, { before }) => {
-    for (const item of Object.values(state.slices.industry.condition)) {
-      if (item.companyId !== state.playerCompanyId || item.lastWearWeek !== state.week) continue;
-      const label = conditionBand(item.conditionBps).label;
-      const previous = before.slices.industry.condition[item.assetKey]?.conditionBps ?? 10000;
-      if ((label === 'Degraded' || label === 'Failing') && label !== conditionBand(previous).label)
-        return { reason: `An owned asset is now ${label.toLowerCase()}. Review its capacity and overhaul cost.`, target: industryAssetTarget(item.assetKey) };
-    }
-    return null;
+  { id: 'industry-site-cooling-constrained', order: 2705, policy: 'service', check: (state, content, _policy, { before }) => {
+    const site = Object.values(state.slices.compute.facilities).find(item => item.companyId === state.playerCompanyId && item.status === 'active'
+      && coolingConstrained(state, item.id, content)
+      && (before.slices.compute.facilities[item.id]?.status !== 'active' || !coolingConstrained(before, item.id, content)));
+    return site ? { reason: `Cooling capacity is below hardware demand at ${site.name}. Review cooling or move equipment.`, target: '#sites/' + encodeURIComponent(site.id) } : null;
   } },
+  { id: 'industry-condition-crossed', order: 2710, policy: 'service', check: (state, _content, _policy, { before }) => newCriticalWear(state, before) },
   { id: 'industry-fab-queue-empty', order: 2720, policy: 'projects', check: (state, _content, _policy, { before }) => {
     const fab = Object.values(state.slices.industry.fabs).find(item => item.companyId === state.playerCompanyId && item.status === 'active'
       && !hasFabQueue(state, item.id) && (before.slices.industry.fabs[item.id]?.status !== 'active' || hasFabQueue(before, item.id))

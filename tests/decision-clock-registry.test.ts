@@ -7,6 +7,7 @@ import { advanceWeek, createInitialState } from '../src/core/engine';
 import { assembleDecisionStopRules, CORE_DECISION_STOP_RULES, DECISION_STOP_RULES, DEFAULT_DECISION_CLOCK_POLICY, nextDecisionStop } from '../src/core/decision-clock';
 import type { DecisionClockPolicy, DecisionStop, DecisionStopRule } from '../src/core/decision-clock';
 import type { GameState } from '../src/contracts/types';
+import { RESOURCE_SCALE } from '../src/contracts/types';
 import { deserializeState } from '../src/core/snapshot';
 import { slotAssignmentId } from '../src/contracts/fleet';
 import { emptyIndustryCompany } from '../src/modules/industry-state';
@@ -59,7 +60,7 @@ test('the registry keeps the original stop order, adds Expansion stops and ends 
     ['world-opened', 'world'], ['model-rogue', 'world'], ['threat-spawned', 'world'], ['law-announced', 'world'],
     ['certificate-suspended', 'world'], ['corruption-warning', 'world'], ['tender-opened', 'world'], ['tender-decided', 'world'],
     ['accord-expiring', 'world'], ['consortium-expiring', 'world'], ['threat-contained', 'world'], ['intel-detected', 'world'], ['act-iv-complete', 'world'],
-    ['industry-cloud-delivery-missed', 'service'], ['industry-condition-crossed', 'service'], ['industry-fab-queue-empty', 'projects'],
+    ['industry-cloud-delivery-missed', 'service'], ['industry-site-cooling-constrained', 'service'], ['industry-condition-crossed', 'service'], ['industry-fab-queue-empty', 'projects'],
     ['industry-energy-contract-ending', 'deadlines'], ['industry-sandbox-complete', 'projects'],
     ['industry-robot-program-suspended', 'projects'], ['industry-spot-shock-ahead', 'opportunities'],
     ['run-duration', 'always'],
@@ -90,6 +91,7 @@ test('industrial stops follow the recorded transition, and qualified grid automa
   const before = createInitialState(), after = structuredClone(before), owner = before.playerCompanyId;
   before.week = 18;
   after.week = 19;
+  after.slices.compute.racks['owned:example'] = loose({ id: 'owned:example', companyId: owner, status: 'installed' });
   after.slices.industry.condition['rack:owned:example'] = {
     assetKey: 'rack:owned:example', companyId: owner, conditionBps: 4950, lastWearWeek: after.week, lastWearBps: 100, lastLoadBps: 4000,
   };
@@ -111,6 +113,56 @@ test('industrial stops follow the recorded transition, and qualified grid automa
   after.slices.industry.energy.nextSpotBps = 13200;
   assertStop('industry-spot-shock-ahead', before, after, { target: '#energy' });
   assert.equal(nextDecisionStop(after, { ...after, week: after.week + 1 }, { ...QUIET, opportunities: true }, after.week), null);
+});
+
+test('wear only interrupts for newly urgent operating hardware until the current maintenance need is addressed', () => {
+  const before = createInitialState(), owner = before.playerCompanyId;
+  before.week = 21;
+  const condition = (state: GameState, id: string, conditionBps: number) => {
+    const assetKey = `rack:${id}`;
+    state.slices.industry.condition[assetKey] = { assetKey, companyId: owner, conditionBps, lastWearWeek: state.week, lastWearBps: 50, lastLoadBps: 5000 };
+  };
+  for (const id of ['first', 'second', 'parked', 'scheduled']) {
+    before.slices.compute.racks[id] = loose({ id, companyId: owner, status: id === 'parked' ? 'parked' : 'installed' });
+    condition(before, id, id === 'first' ? 4500 : 5100);
+  }
+  const after = structuredClone(before);
+  after.week++;
+  condition(after, 'second', 4900);
+  condition(after, 'parked', 1700);
+  condition(after, 'scheduled', 1700);
+  after.slices.industry.overhauls.approved = loose({ assetKey: 'rack:scheduled', companyId: owner, status: 'scheduled', offlineWeek: after.week + 1 });
+  const services = { ...QUIET, service: true };
+  assert.equal(nextDecisionStop(before, after, services, before.week), null);
+  condition(after, 'second', 1950);
+  assertStop('industry-condition-crossed', before, after, { target: '#reliability/rack/second' });
+
+  const next = structuredClone(after);
+  next.week++;
+  next.slices.industry.overhauls.second = loose({ assetKey: 'rack:second', companyId: owner, status: 'scheduled', offlineWeek: next.week + 1 });
+  condition(next, 'first', 1850);
+  assertStop('industry-condition-crossed', after, next, { target: '#reliability/rack/first' });
+});
+
+test('a newly cooling-constrained site stops once and can alert again after capacity is restored', () => {
+  const before = createInitialState(), owner = before.playerCompanyId, siteId = 'site:north';
+  before.week = 21;
+  before.slices.compute.facilities[siteId] = loose({ id: siteId, name: 'North site', companyId: owner, status: 'active' });
+  before.slices.compute.racks.extra = loose({ id: 'extra', companyId: owner, status: 'parked', location: siteId, hardwareId: 'general', usableCU: 1000 * RESOURCE_SCALE });
+  const after = structuredClone(before);
+  after.week++;
+  after.slices.compute.racks.extra.status = 'installed';
+  const target = '#sites/site%3Anorth';
+  assertStop('industry-site-cooling-constrained', before, after, { target });
+  const ongoing = { ...after, week: after.week + 1 };
+  const services = { ...QUIET, service: true };
+  assert.equal(nextDecisionStop(after, ongoing, services, before.week), null);
+  const resolved = structuredClone(ongoing);
+  resolved.week++;
+  resolved.slices.compute.racks.extra.status = 'parked';
+  assert.equal(nextDecisionStop(ongoing, resolved, services, before.week), null);
+  const recurred = { ...after, week: resolved.week + 1 };
+  assertStop('industry-site-cooling-constrained', resolved, recurred, { target });
 });
 
 test('trial, era, lost hardware, and licence stops use newly recorded evidence and exact links', () => {
