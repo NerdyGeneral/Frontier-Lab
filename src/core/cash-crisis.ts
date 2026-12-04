@@ -48,6 +48,7 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
     case 'set_dataset_archived': case 'rename_model': case 'set_model_archived': case 'set_models_archived': case 'claim_government_grant':
     case 'sell_rack_to_rival': case 'license_research_to_rival': case 'license_patent_to_rival': case 'stop_release_canary': case 'retire_product':
     case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan': case 'clear_model_slot': case 'raise_equity_round':
+    case 'take_term_loan': case 'repay_term_loan': case 'repay_emergency_loan':
     case 'accept_cloud_tender': case 'set_cloud_spot_offer': case 'license_chip_design':
       return true;
     case 'set_defender_limit': return payload.limitCU <= defenderLimitCU(state, companyId);
@@ -62,7 +63,7 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
     case 'set_product_efficiency_enabled': case 'set_runtime_guardrail_enabled': return payload.enabled === false;
     case 'set_slot_automation': return payload.enabled === false;
     case 'respond_to_incident': return payload.response === 'investigate';
-    case 'take_term_loan': case 'repay_term_loan': case 'pay_dividend': case 'assign_model_slot': case 'package_operational_logs': return false;
+    case 'pay_dividend': case 'assign_model_slot': case 'package_operational_logs': return false;
     case 'apply_studio_plan': return payload.commands.every(member => crisisAllows(member as CommandPayload, state, companyId));
     // Ending an assurance contract early can carry a penalty, so it waits for the crisis to end.
     case 'cancel_assurance_contract': return false;
@@ -76,8 +77,15 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
 }
 
 export interface EmergencyLoanTerms { principalCents: number; totalRepaidCents: number; weeklyPaymentCents: number; termWeeks: number }
+export const LOAN_CHANGE_COMMANDS = ['take_term_loan', 'take_emergency_loan', 'repay_term_loan', 'repay_emergency_loan'] as const;
+
+export function loanChangeQueued(state: Readonly<GameState>, companyId: string, exceptId?: string): boolean {
+  return state.queuedCommands.some(command => command.companyId === companyId && command.id !== exceptId
+    && LOAN_CHANGE_COMMANDS.some(kind => kind === command.payload.kind));
+}
+
 /** What the lender offers today. The amount is fixed when the loan is drawn. */
-export function emergencyLoanTerms(state: GameState, content: GameContent, companyId: string = state.playerCompanyId): EmergencyLoanTerms {
+export function emergencyLoanTerms(state: Readonly<GameState>, content: GameContent, companyId: string = state.playerCompanyId): EmergencyLoanTerms {
   const company = state.slices.company.companies[companyId];
   const principalCents = checkedAdd(company.arrearsCents, LOAN_RULES.runwayWeeks * getKnownWeeklyBaseCost(state, content, { companyId }));
   const totalRepaidCents = Math.ceil(principalCents * LOAN_RULES.repaymentPercent / 100);
@@ -85,12 +93,13 @@ export function emergencyLoanTerms(state: GameState, content: GameContent, compa
 }
 
 /** Why the emergency loan is unavailable, or null when it can be drawn. */
-export function emergencyLoanBlocker(state: Readonly<GameState>, companyId: string, atWeek = state.week + 1): string | null {
+export function emergencyLoanBlocker(state: Readonly<GameState>, companyId: string, atWeek = state.week + 1, exceptId?: string): string | null {
   const company = state.slices.company.companies[companyId];
   if (!company) return 'The company does not exist.';
   if (isBankrupt(company)) return BANKRUPT_MESSAGE;
   if (company.loan && company.loan.remainingCents > 0) return 'The emergency loan is still being repaid. Only one can be open at a time.';
   if (company.finance?.termLoan) return 'The term loan is still being repaid. Only one loan can be open at a time.';
+  if (loanChangeQueued(state, companyId, exceptId)) return 'A loan change is already queued.';
   if (company.arrearsCents <= 0) return 'An emergency loan is offered only while bills are unpaid.';
   const dividend = company.finance?.dividends.at(-1);
   if (dividend && atWeek - dividend.week < DIVIDEND_RULES.emergencyLoanCooldownWeeks)

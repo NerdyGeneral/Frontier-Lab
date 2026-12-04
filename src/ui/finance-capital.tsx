@@ -3,6 +3,7 @@
 import { useState, type CSSProperties } from 'react';
 import { DIVIDEND_RULES, EQUITY_ROUNDS, TERM_LOAN_COVENANTS, TERM_LOAN_OPTIONS, TERM_LOAN_RULES } from '../content/finance';
 import { dividendCapacity, nextEquityRoundQuote, termLoanQuote } from '../core/finance';
+import { emergencyLoanBlocker, inCashCrisis } from '../core/cash-crisis';
 import { formatMoney, mulDiv } from '../core/math';
 import { ActionControl, Metric, Metrics, parseFixed } from './components';
 import type { PanelProps } from './panels';
@@ -42,6 +43,7 @@ export function CompanyLoans({ game, canAct, onQueue, active = true }: CapitalPr
   if (!active) return null;
   const company = game.slices.company.companies[game.playerCompanyId];
   const { termLoan: loan, closedLoans } = company.finance;
+  const distressed = inCashCrisis(game);
   const minimum = TERM_LOAN_RULES.minimumCents;
   const parsed = amount === null ? minimum : parseFixed(amount, 2);
   const quote = termLoanQuote(game, termWeeks, parsed ?? minimum);
@@ -66,6 +68,7 @@ export function CompanyLoans({ game, canAct, onQueue, active = true }: CapitalPr
         <ActionControl game={game} payload={{ kind: 'repay_term_loan' }} label="Repay term loan early" canAct={canAct} onQueue={onQueue} />
       </section> : <section className="finance-card" aria-label="Term loan quote">
         <h3>Term loan quote</h3>
+        {distressed && <p>{formatMoney(company.arrearsCents)} of bills are unpaid. A funded loan contributes cash at the next settlement.</p>}
         <div className="capital-form-row">
           <span id="term-loan-term">Loan term</span>
           <div className="capital-term-choices" role="group" aria-labelledby="term-loan-term">
@@ -96,12 +99,15 @@ export function CompanyLoans({ game, canAct, onQueue, active = true }: CapitalPr
         <LoanCovenant strikes={loan?.covenantStrikes} rateIncrease={loan?.steppedUp ? loan.aprBps - loan.baseAprBps : undefined} />
         <section className="finance-card" aria-label="Emergency loan">
           <h3>Emergency loan</h3>
-          {company.loan ? <Metrics>
-            <Metric label="Left to repay">{formatMoney(company.loan.remainingCents)}</Metric>
-            <Metric label="Weekly payment">{formatMoney(company.loan.weeklyPaymentCents)}</Metric>
-            <Metric label="Drawn">Week {company.loan.takenWeek}</Metric>
-            <Metric label="Original principal">{formatMoney(company.loan.principalCents)}</Metric>
-          </Metrics> : <p>Emergency borrowing is available during cash recovery, subject to its terms.</p>}
+          {company.loan ? <>
+            <Metrics>
+              <Metric label="Left to repay">{formatMoney(company.loan.remainingCents)}</Metric>
+              <Metric label="Weekly payment">{formatMoney(company.loan.weeklyPaymentCents)}</Metric>
+              <Metric label="Drawn">Week {company.loan.takenWeek}</Metric>
+              <Metric label="Original principal">{formatMoney(company.loan.principalCents)}</Metric>
+            </Metrics>
+            <ActionControl game={game} payload={{ kind: 'repay_emergency_loan' }} label="Repay emergency loan early" canAct={canAct} onQueue={onQueue} />
+          </> : <p>{emergencyLoanBlocker(game, company.id) ?? 'Use the emergency loan offer in Cash recovery above.'}</p>}
         </section>
       </div>
     </div>

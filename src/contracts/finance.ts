@@ -4,6 +4,7 @@ export type EquityRoundId = 'seed' | 'series-a' | 'growth' | 'industrial';
 export type FinanceCommand =
   | { kind: 'take_term_loan'; amountCents: number; termWeeks: TermLoanWeeks }
   | { kind: 'repay_term_loan' }
+  | { kind: 'repay_emergency_loan' }
   | { kind: 'raise_equity_round'; roundId: EquityRoundId }
   | { kind: 'pay_dividend'; amountCents: number };
 

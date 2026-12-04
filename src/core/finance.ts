@@ -3,11 +3,11 @@ import { DIVIDEND_RULES, EQUITY_ROUNDS, EQUITY_RULES, TERM_LOAN_COVENANTS, TERM_
 import type { EquityRoundId, FinanceCommand, LoanAprAdjustment, RevenueWindowRow, TermLoan, TermLoanWeeks } from '../contracts/finance';
 import type { CommandQuote, CompanyRecord, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection } from '../contracts/types';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
-import { inCashCrisis, isBankrupt } from './cash-crisis';
+import { BANKRUPT_MESSAGE, inCashCrisis, isBankrupt, loanChangeQueued } from './cash-crisis';
 import { checkedAdd, formatMoney, mulDiv } from './math';
 import { getKnownWeeklyBaseCost, getRecentRecurringRevenueCents, getWeeklyBaseCost, reservedCash } from './selectors';
 
-export const FINANCE_COMMANDS = ['take_term_loan', 'repay_term_loan', 'raise_equity_round', 'pay_dividend'] as const;
+export const FINANCE_COMMANDS = ['take_term_loan', 'repay_term_loan', 'repay_emergency_loan', 'raise_equity_round', 'pay_dividend'] as const;
 const RATE_DENOMINATOR = TERM_LOAN_RULES.periodsPerYear * 10000;
 const clamp = (value: number, minimum: number, maximum: number) => Math.min(maximum, Math.max(minimum, value));
 const rejection = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
@@ -75,7 +75,7 @@ export function termLoanQuote(state: Readonly<GameState>, termWeeks: TermLoanWee
   const amountValid = Number.isSafeInteger(amountCents) && amountCents >= minimumCents && amountCents <= absoluteLimitCents;
   const weeklyPaymentCents = option && amountValid ? termLoanPaymentCents(amountCents, aprBps, termWeeks) : 0;
   const reason = !option ? 'Choose a 52-week or 104-week term.'
-    : isBankrupt(company) || inCashCrisis(state, companyId) || company.cashCents < 0 ? 'Clear unpaid bills before taking a term loan.'
+    : isBankrupt(company) ? BANKRUPT_MESSAGE
       : company.loan || company.finance?.termLoan ? 'Pay off the outstanding loan before borrowing again.'
         : limitCents < minimumCents ? 'Build more recurring revenue and operating margin before borrowing.'
           : !amountValid || amountCents % stepCents !== 0 || amountCents > limitCents ? `Choose ${formatMoney(minimumCents)} to ${formatMoney(limitCents)} in ${formatMoney(stepCents)} increments.`
@@ -157,14 +157,15 @@ export function validateFinanceCommand(state: Readonly<GameState>, command: Fina
   const queued = (kinds: readonly GameCommand['payload']['kind'][]) => state.queuedCommands.some(other => other.id !== command.id
     && other.companyId === companyId && kinds.includes(other.payload.kind));
   if (payload.kind === 'take_term_loan') {
-    if (company.loan || company.finance.termLoan || queued(['take_term_loan', 'take_emergency_loan', 'repay_term_loan', 'pay_dividend']))
+    if (company.loan || company.finance.termLoan || loanChangeQueued(state, companyId, command.id) || queued(['pay_dividend']))
       return rejection('Settle the existing loan or pending financing change first.', 'ALREADY_ACTIVE');
     const quote = termLoanQuote(state, payload.termWeeks, payload.amountCents, companyId, content);
     return quote.reason ? rejection(quote.reason) : undefined;
   }
-  if (payload.kind === 'repay_term_loan') {
-    if (queued(['repay_term_loan', 'take_term_loan'])) return rejection('A loan change is already queued.', 'ALREADY_ACTIVE');
-    if (inCashCrisis(state, companyId) || !company.finance.termLoan) return rejection('Choose an outstanding term loan and clear unpaid bills before making an early repayment.');
+  if (payload.kind === 'repay_term_loan' || payload.kind === 'repay_emergency_loan') {
+    if (loanChangeQueued(state, companyId, command.id)) return rejection('A loan change is already queued.', 'ALREADY_ACTIVE');
+    const balance = payload.kind === 'repay_term_loan' ? company.finance.termLoan?.balanceCents : company.loan?.remainingCents;
+    if (!balance) return rejection('There is no outstanding balance on this loan.');
     return;
   }
   if (payload.kind === 'raise_equity_round') {
@@ -189,10 +190,10 @@ export function quoteFinanceCommand(state: Readonly<GameState>, command: Finance
       return { upfrontCostCents: 0, weeklyCostDeltaCents: q.weeklyPaymentCents,
         summary: `${q.aprBps / 100}% APR from a ${q.baseAprBps / 100}% base rate.${adjustments} Repay ${formatMoney(q.weeklyPaymentCents)} per week for ${q.termWeeks} weeks, with ${formatMoney(q.totalInterestCents)} interest at this rate. The rate rises once if public trust stays below ${TERM_LOAN_COVENANTS.trustFloorBps / 100}% for ${TERM_LOAN_COVENANTS.strikeWeeks} weeks.` };
     }
-    case 'repay_term_loan': {
-      const loan = company.finance.termLoan;
-      return { upfrontCostCents: loan?.balanceCents ?? 0, weeklyCostDeltaCents: -getDebtServiceCents(state, companyId),
-        summary: `Pay the remaining ${formatMoney(loan?.balanceCents ?? 0)} principal in full at the next boundary.` };
+    case 'repay_term_loan': case 'repay_emergency_loan': {
+      const balance = (payload.kind === 'repay_term_loan' ? company.finance.termLoan?.balanceCents : company.loan?.remainingCents) ?? 0;
+      return { upfrontCostCents: balance, weeklyCostDeltaCents: -getDebtServiceCents(state, companyId), payoffAfterBills: true,
+        summary: `Pay the full ${formatMoney(balance)} balance only if enough cash remains after this week’s bills and all arrears. If cash is short, the loan continues on its usual schedule.` };
     }
     case 'raise_equity_round': {
       const q = equityRoundQuote(state, payload.roundId, companyId, content);
@@ -225,10 +226,11 @@ export function applyFinanceCommand(state: Readonly<GameState>, command: Finance
       weeklyPaymentCents: q.weeklyPaymentCents, elapsedWeeks: 0, interestPaidCents: 0, covenantStrikes: 0, steppedUp: false };
     return finish(id, 'receipt', q.amountCents, 'Term loan funded', `Received a ${formatMoney(q.amountCents)} term loan. Repayments start next week.`);
   }
-  if (payload.kind === 'repay_term_loan') {
-    const loan = finance.termLoan!;
-    closeLoan(record, loan, week, true);
-    return finish('term-loan-repay:' + command.id, 'expense', loan.balanceCents, 'Term loan paid off', 'The term loan was paid off early.', loan.id);
+  if (payload.kind === 'repay_term_loan' || payload.kind === 'repay_emergency_loan') {
+    const term = payload.kind === 'repay_term_loan';
+    return { facts: [{ id: `${term ? 'term' : 'emergency'}-loan-repay:${command.id}`, companyId, week,
+      sourceId: term ? finance.termLoan!.id : 'emergency-loan', category: 'financing', kind: 'expense',
+      amountCents: term ? finance.termLoan!.balanceCents : record.loan!.remainingCents, label: `${term ? 'Term' : 'Emergency'} loan paid off early` }] };
   }
   if (payload.kind === 'raise_equity_round') {
     const q = equityRoundQuote(state, payload.roundId, companyId, content), name = EQUITY_ROUNDS.find(round => round.id === q.roundId)!.name;
@@ -251,6 +253,66 @@ export function termLoanFacts(company: Readonly<CompanyRecord>, week: number): L
   const { interestCents, principalCents } = termLoanInstallment(loan);
   return (['interest', 'principal'] as const).map(part => ({ id: `${company.id}:term-loan-${part}:${week}`, companyId: company.id,
     week, sourceId: loan.id, category: 'financing', amountCents: part === 'interest' ? interestCents : principalCents, kind: 'expense', label: `Term loan ${part}` }));
+}
+
+export function isConditionalLoanPayoff(fact: LedgerFact): boolean {
+  return fact.category === 'financing' && fact.kind === 'expense'
+    && (fact.id.startsWith('term-loan-repay:') || fact.id.startsWith('emergency-loan-repay:'));
+}
+
+function isScheduledLoanPayment(fact: LedgerFact, week: number): boolean {
+  return fact.id === `${fact.companyId}:term-loan-principal:${week}` || fact.id === `${fact.companyId}:term-loan-interest:${week}`
+    || fact.id === `${fact.companyId}:loan-repayment:${week}`;
+}
+
+/** Accounting after the company settles only sees the chosen payoff or ordinary instalment. */
+export function settledLoanFacts(state: Readonly<GameState>, facts: readonly LedgerFact[], week: number): readonly LedgerFact[] {
+  const attempts = new Set(facts.filter(isConditionalLoanPayoff).map(fact => fact.companyId));
+  if (!attempts.size) return facts;
+  const posted = state.slices.company.postedFacts;
+  return facts.filter(fact => !attempts.has(fact.companyId) || !isConditionalLoanPayoff(fact) && !isScheduledLoanPayment(fact, week)
+    || Object.hasOwn(posted, fact.id));
+}
+
+/** Payoffs replace the normal instalment only when actual cash can cover every other bill and existing arrears. */
+export function selectLoanPayoffs(state: Readonly<GameState>, facts: readonly LedgerFact[], week: number) {
+  const requests = facts.filter(isConditionalLoanPayoff), finance = state.slices.company;
+  const funded = new Map<string, LedgerFact>();
+  const skipped: NonNullable<DomainResult['messages']> = [];
+  if (!requests.length) return { facts, funded, skipped };
+
+  for (const payoff of requests) {
+    if (funded.has(payoff.companyId) || Object.hasOwn(finance.postedFacts, payoff.id)) continue;
+    const company = finance.companies[payoff.companyId];
+    let cashAfterBills = checkedAdd(company.cashCents, -company.arrearsCents);
+    const counted = new Set<string>();
+    for (const fact of facts) {
+      if (fact.companyId !== company.id || counted.has(fact.id) || Object.hasOwn(finance.postedFacts, fact.id)
+        || isConditionalLoanPayoff(fact) || isScheduledLoanPayment(fact, week)) continue;
+      counted.add(fact.id);
+      cashAfterBills = checkedAdd(cashAfterBills, fact.kind === 'receipt' ? fact.amountCents : -fact.amountCents);
+    }
+    if (cashAfterBills >= payoff.amountCents) funded.set(company.id, payoff);
+    else skipped.push({ category: 'finance', companyId: company.id,
+      message: 'Early loan repayment was skipped because cash did not cover the full balance after this week’s bills and arrears. The ordinary repayment schedule continues.' });
+  }
+
+  return { funded, skipped, facts: facts.filter(fact => {
+    const payoff = funded.get(fact.companyId);
+    return isConditionalLoanPayoff(fact) ? payoff?.id === fact.id : !payoff || !isScheduledLoanPayment(fact, week);
+  }) };
+}
+
+export function closeEarlyLoan(company: CompanyRecord, payoff: LedgerFact, week: number): NonNullable<DomainResult['messages']>[number] {
+  if (payoff.id.startsWith('term-loan-repay:')) {
+    const loan = company.finance.termLoan;
+    if (!loan || loan.id !== payoff.sourceId || loan.balanceCents !== payoff.amountCents) throw new Error('Early term loan payoff must match the full open balance.');
+    closeLoan(company, loan, week, true);
+    return { category: 'finance', companyId: company.id, message: 'The term loan was paid off early.' };
+  }
+  if (!company.loan || company.loan.remainingCents !== payoff.amountCents) throw new Error('Early emergency loan payoff must match the full open balance.');
+  delete company.loan;
+  return { category: 'finance', companyId: company.id, message: 'The emergency loan was paid off early.' };
 }
 
 export function settleCompanyFinance(company: CompanyRecord, state: Readonly<GameState>, week: number, facts: readonly LedgerFact[]): NonNullable<DomainResult['messages']> {

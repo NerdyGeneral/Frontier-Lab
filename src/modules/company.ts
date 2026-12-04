@@ -3,8 +3,8 @@ import { patentLicenceFactNamespaces } from '../contracts/patents';
 import type { CompanySlice, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection, RoleAllocation, StaffGrant } from '../contracts/types';
 import { CAMPAIGN_ORIGINS, originStaffId } from '../content/campaign-origins';
 import { checkedAdd, formatMoney } from '../core/math';
-import { BANKRUPT_MESSAGE, CRISIS_WEEKS, emergencyLoanBlocker, emergencyLoanTerms, isBankrupt, operationsSuspended } from '../core/cash-crisis';
-import { FINANCE_COMMANDS, applyFinanceCommand, isFinanceCommand, quoteFinanceCommand, settleCompanyFinance, termLoanFacts, validateFinanceCommand } from '../core/finance';
+import { BANKRUPT_MESSAGE, CRISIS_WEEKS, emergencyLoanBlocker, emergencyLoanTerms, isBankrupt, loanChangeQueued, operationsSuspended } from '../core/cash-crisis';
+import { FINANCE_COMMANDS, applyFinanceCommand, closeEarlyLoan, isFinanceCommand, quoteFinanceCommand, selectLoanPayoffs, settleCompanyFinance, termLoanFacts, validateFinanceCommand } from '../core/finance';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { compareStaffPriority, emptyRoleAllocation, getWeeklyStaffSupply, usesPassiveWorkforce, isQuarterFte, STAFF_ROLES } from './workforce';
 import {
@@ -77,8 +77,8 @@ export function createCompanyModule(content: GameContent): DomainModule {
       const payload = command.payload;
       switch (payload.kind) {
         case 'take_emergency_loan': {
-          const blocker = emergencyLoanBlocker(state, command.companyId, command.issuedForWeek);
-          return blocker ? rejection(record.loan || record.finance?.termLoan ? 'ALREADY_ACTIVE' : 'NOT_READY', blocker) : undefined;
+          const blocker = emergencyLoanBlocker(state, command.companyId, command.issuedForWeek, command.id);
+          return blocker ? rejection(record.loan || record.finance?.termLoan || loanChangeQueued(state, command.companyId, command.id) ? 'ALREADY_ACTIVE' : 'NOT_READY', blocker) : undefined;
         }
         case 'rename_company':
           if (typeof payload.name !== 'string' || !payload.name.trim() || payload.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) {
@@ -172,7 +172,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
         }
       }
       if (payload.kind === 'take_emergency_loan') {
-        const terms = emergencyLoanTerms(state as GameState, content, command.companyId);
+        const terms = emergencyLoanTerms(state, content, command.companyId);
         return { upfrontCostCents: 0, weeklyCostDeltaCents: terms.weeklyPaymentCents,
           summary: `Borrow ${formatMoney(terms.principalCents)} next week to cover the unpaid bills and about four weeks of costs. Repay ${formatMoney(terms.weeklyPaymentCents)} a week for ${terms.termWeeks} weeks, ${formatMoney(terms.totalRepaidCents)} in total.` };
       }
@@ -204,7 +204,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
       switch (payload.kind) {
         case 'take_emergency_loan': {
           // The amount is fixed here, from the bills as they stand when the loan is drawn.
-          const terms = emergencyLoanTerms(state as GameState, content, command.companyId);
+          const terms = emergencyLoanTerms(state, content, command.companyId);
           next.companies[command.companyId].loan = { takenWeek: state.week, principalCents: terms.principalCents, weeklyPaymentCents: terms.weeklyPaymentCents, remainingCents: terms.totalRepaidCents, totalRepayableCents: terms.totalRepaidCents };
           return { updates: { company: next },
             facts: [{ id: `emergency-loan:${command.id}`, companyId: command.companyId, week: state.week, sourceId: command.id, category: 'financing', amountCents: terms.principalCents, label: 'Emergency loan', kind: 'receipt' }],
@@ -320,8 +320,9 @@ export function createCompanyModule(content: GameContent): DomainModule {
       settle(state, context) {
         const next = structuredClone(state.slices.company);
         const periodic = periodicNamespaces(state);
+        const loanPayoffs = selectLoanPayoffs(state, context.facts, context.week);
         for (const company of Object.values(next.companies)) company.lastWeek = { revenueCents: 0, operatingExpenseCents: 0, cashChangeCents: 0 };
-        const ordered = [...context.facts].sort((a, b) => Number(a.kind !== 'receipt') - Number(b.kind !== 'receipt') || Number(a.category !== 'capital') - Number(b.category !== 'capital') || a.id.localeCompare(b.id));
+        const ordered = [...loanPayoffs.facts].sort((a, b) => Number(a.kind !== 'receipt') - Number(b.kind !== 'receipt') || Number(a.category !== 'capital') - Number(b.category !== 'capital') || a.id.localeCompare(b.id));
         for (const fact of ordered) {
           const datedWeek = periodicWeek(fact.id, periodic);
           if (datedWeek !== null && (datedWeek !== context.week || fact.week !== context.week)) {
@@ -352,13 +353,19 @@ export function createCompanyModule(content: GameContent): DomainModule {
         }
         // Loan repayments, old unpaid bills, and the recovery window, the same for every
         // company. A rival's crisis is public news: the player sees when it starts and ends.
-        const crisisMessages: NonNullable<DomainResult['messages']> = [];
+        const crisisMessages: NonNullable<DomainResult['messages']> = [...loanPayoffs.skipped];
         for (const company of Object.values(next.companies)) {
           // A bankrupt company has left the market; its records stay as they were.
           if (isBankrupt(company)) continue;
-          crisisMessages.push(...settleCompanyFinance(company, state, context.week, context.facts));
+          const payoff = loanPayoffs.funded.get(company.id);
+          if (payoff) {
+            const settled = next.ledger.find(entry => entry.id === payoff.id);
+            if (settled?.paidCents !== payoff.amountCents) throw new Error('An early loan payoff must be paid in full.');
+            crisisMessages.push(closeEarlyLoan(company, payoff, context.week));
+          }
+          crisisMessages.push(...settleCompanyFinance(company, state, context.week, loanPayoffs.facts));
           const player = company.id === state.playerCompanyId;
-          const repayment = context.facts.find(fact => fact.id === `${company.id}:loan-repayment:${context.week}`);
+          const repayment = loanPayoffs.facts.find(fact => fact.id === `${company.id}:loan-repayment:${context.week}`);
           if (company.loan && repayment) {
             company.loan.remainingCents = Math.max(0, company.loan.remainingCents - repayment.amountCents);
             if (company.loan.remainingCents === 0) { delete company.loan; if (player) crisisMessages.push({ category: 'finance', companyId: company.id, message: 'The emergency loan is fully repaid.' }); }

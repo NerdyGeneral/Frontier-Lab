@@ -198,7 +198,7 @@ export interface GameContent {
   staff: StaffDefinition[]; hardware: HardwareDefinition[]; research: (ResearchDefinition | import('./research-eras').TechnologyDefinition)[];
   roadmap: { wave: number; title: string; description: string; status: 'complete' | 'current' | 'planned' }[];
 }
-export interface PreviewResult { accepted: boolean; reason?: Rejection; sourceRevision: number; summary: string; weeklyCostCents: number; upfrontCostCents: number; weeklyCostDeltaCents: number; cashAfterCommitmentsCents: number; availableCU: number; allocation?: Allocation
+export interface PreviewResult { accepted: boolean; reason?: Rejection; sourceRevision: number; summary: string; weeklyCostCents: number; upfrontCostCents: number; weeklyCostDeltaCents: number; cashAfterCommitmentsCents: number; availableCU: number; allocation?: Allocation; payoffAfterBills?: true
   /** True when the action is allowed but would leave next week's known bills unpaid, starting a cash crisis. */
   leavesBillsUnpaid?: boolean }
 export interface SubmitResult { state: GameState; accepted: boolean; commandId?: string; reason?: Rejection }

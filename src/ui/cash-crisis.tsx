@@ -51,6 +51,13 @@ export function CashRecoveryPanel({ game, canAct, onQueue }: { game: GameState; 
       <li><div><strong>Pause or cancel work</strong><span>Pausing jobs, stopping a canary, retiring a product or cancelling a plan stops their future costs. Starting anything new waits until the bills are cleared.</span></div><a href="#studio-project-board">Open work queue</a></li>
     </ul>
     <div className="cash-recovery-loan">
+      <h4>Term loans and early repayment</h4>
+      <p>{company.loan || company.finance.termLoan
+        ? 'You can request an early payoff. The full balance is paid only if cash remains after this week’s bills and all arrears.'
+        : 'A term loan uses your recurring revenue and operating margin. Compare its weekly payment with emergency borrowing.'}</p>
+      <a href="#business/loans">Open Loans</a>
+    </div>
+    <div className="cash-recovery-loan">
       <h4>Emergency loan</h4>
       {blocker ? <p className="small-note">{blocker}</p> : <>
         <p>Borrow <strong>{formatMoney(terms.principalCents)}</strong>: the unpaid bills plus about four weeks of costs. Repay {formatMoney(terms.weeklyPaymentCents)} a week for {terms.termWeeks} weeks, {formatMoney(terms.totalRepaidCents)} in total. One loan at a time.</p>

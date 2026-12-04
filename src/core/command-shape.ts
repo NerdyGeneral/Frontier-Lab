@@ -59,7 +59,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   promote_prepared_release: true, start_release_rollback: true,
   assign_model_slot: true, clear_model_slot: true, set_slot_paused: true, configure_model_slot: true,
   set_slot_automation: true, respond_to_incident: true, package_operational_logs: true,
-  take_term_loan: true, repay_term_loan: true, raise_equity_round: true, pay_dividend: true,
+  take_term_loan: true, repay_term_loan: true, repay_emergency_loan: true, raise_equity_round: true, pay_dividend: true,
   build_fab: true, set_fab_paused: true, order_fab_batch: true, cancel_fab_batch: true,
   buy_materials: true, dispatch_freight: true,
   sign_energy_contract: true, start_overhaul: true, set_overhaul_threshold: true,
@@ -125,8 +125,8 @@ export function assertCommandShape(payload: CommandPayload): void {
       if (Object.keys(payload).sort().join() !== 'amountCents,kind,termWeeks' || ![52, 104].includes(payload.termWeeks))
         throw new Error('Choose a loan amount and an available term.');
       break;
-    case 'repay_term_loan':
-      if (Object.keys(payload).length !== 1) throw new Error('This action repays the full term loan balance.');
+    case 'repay_term_loan': case 'repay_emergency_loan':
+      if (Object.keys(payload).length !== 1) throw new Error('This action repays the full loan balance.');
       break;
     case 'raise_equity_round':
       id(payload.roundId);

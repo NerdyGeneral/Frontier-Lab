@@ -7,9 +7,9 @@ import { RESOURCE_SCALE as U, type CommandPayload, type GameState } from '../src
 import type { EquityRoundId } from '../src/contracts/finance';
 import { canonicalStateHash } from '../src/core/canonical';
 import { crisisAllows, emergencyLoanBlocker } from '../src/core/cash-crisis';
-import { previewCommand, submitCommand, validateState } from '../src/core/engine';
+import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { dividendCapacity, equityRoundQuote, getDebtServiceCents, termLoanInstallment, termLoanPaymentCents, termLoanQuote } from '../src/core/finance';
-import { getKnownWeeklyBaseCost, getWeeklyBaseCost } from '../src/core/selectors';
+import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from '../src/core/selectors';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { calculateComputeCostReport } from '../src/modules/compute-costs';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
@@ -157,17 +157,25 @@ test('all four equity rounds preserve paid evidence at commit, and dividends pre
   assert.deepEqual(roundTrip(lab.state), lab.state);
 });
 
-test('a cash crisis accepts distressed equity but rejects new term debt, early payoff and dividends for every company', () => {
+test('a cash crisis permits underwritten term borrowing, early payoff and distressed equity, and still refuses dividends', () => {
   const lab = profitableLab('distressed-equity'), owner = lab.state.playerCompanyId;
   const company = lab.company;
   company.cashCents = 0; company.arrearsCents = 1_000_000;
   company.crisis = { sinceWeek: lab.week, deadlineWeek: lab.week + 4 };
   const equity = { kind: 'raise_equity_round', roundId: 'seed' } as const;
-  const blocked: CommandPayload[] = [{ kind: 'take_term_loan', amountCents: 1_000_000, termWeeks: 52 }, { kind: 'repay_term_loan' }, { kind: 'pay_dividend', amountCents: 10_000 }];
+  const term = { kind: 'take_term_loan', amountCents: 1_000_000, termWeeks: 52 } as const;
+  const allowed: CommandPayload[] = [equity, term, { kind: 'repay_term_loan' }, { kind: 'repay_emergency_loan' }];
   for (const companyId of [owner, 'rival-atlas']) {
-    assert.equal(crisisAllows(equity, lab.state, companyId), true);
-    for (const payload of blocked) assert.equal(crisisAllows(payload, lab.state, companyId), false);
+    for (const payload of allowed) assert.equal(crisisAllows(payload, lab.state, companyId), true);
+    assert.equal(crisisAllows({ kind: 'pay_dividend', amountCents: 10_000 }, lab.state, companyId), false);
   }
+  const borrowing = new NaturalBusinessCampaign(structuredClone(lab.state), 'distressed-term-loan');
+  const borrowedId = 'term-loan:' + borrowing.queue(term);
+  assert.equal(previewCommand(borrowing.state, { kind: 'take_emergency_loan' }).reason?.code, 'ALREADY_ACTIVE');
+  borrowing.step();
+  assert.equal(borrowing.company.arrearsCents, 0);
+  assert.equal(borrowing.company.finance.termLoan?.balanceCents, term.amountCents);
+  assert.equal(borrowing.state.slices.company.ledger.find(entry => entry.id === borrowedId)?.paidCents, term.amountCents);
   const quote = equityRoundQuote(lab.state, 'seed');
   assert.ok(quote.distressed);
   assert.ok(previewCommand(lab.state, equity).accepted);
@@ -176,3 +184,57 @@ test('a cash crisis accepts distressed equity but rejects new term debt, early p
   assert.equal(lab.company.arrearsCents, 0);
   assert.deepEqual(lab.company.finance.rounds.map(round => round.stakeBps), [quote.stakeBps]);
 });
+
+for (const loan of ['term', 'emergency'] as const) {
+  test(`an early ${loan} payoff uses actual cash after bills and replaces only a fully funded instalment`, () => {
+    const lab = profitableLab(`${loan}-conditional-payoff`), companyId = lab.state.playerCompanyId;
+    const makeDistressed = (state: GameState, arrearsCents: number) => {
+      const company = state.slices.company.companies[companyId];
+      company.cashCents = 0;
+      company.arrearsCents = arrearsCents;
+      company.crisis = { sinceWeek: state.week, deadlineWeek: state.week + 4 };
+    };
+    if (loan === 'emergency') {
+      lab.queue({ kind: 'raise_equity_round', roundId: 'seed' });
+      lab.step();
+      makeDistressed(lab.state, 100_000);
+    }
+    lab.queue(loan === 'emergency' ? { kind: 'take_emergency_loan' } : { kind: 'take_term_loan', amountCents: 2_000_000, termWeeks: 52 });
+    lab.step();
+    const balance = loan === 'emergency' ? lab.company.loan!.remainingCents : lab.company.finance.termLoan!.balanceCents;
+    const repay = { kind: loan === 'emergency' ? 'repay_emergency_loan' : 'repay_term_loan' } as const;
+    const payoff = `${loan}-loan-repay:`;
+    const scheduled = loan === 'emergency' ? 'loan-repayment' : 'term-loan-principal';
+    const short = structuredClone(lab.state);
+    makeDistressed(short, 25_000_000);
+    const request = submitCommand(short, repay);
+    assert.ok(request.accepted && request.commandId, request.reason?.message);
+    const withheld = advanceWeek(request.state, CONTENT, undefined, { recover: false });
+    assert.ok(withheld.accepted, withheld.reason?.message);
+    assert.equal(withheld.state.slices.company.postedFacts[payoff + request.commandId], undefined);
+    assert.equal(withheld.state.slices.company.postedFacts[`${companyId}:${scheduled}:${withheld.state.week}`], true);
+    assert.ok(withheld.state.journal.some(entry => /Early loan repayment was skipped/.test(entry.message)));
+    assert.ok(withheld.state.slices.company.companies[companyId].arrearsCents > 0);
+
+    makeDistressed(lab.state, 150_000);
+    const quote = previewCommand(lab.state, repay);
+    assert.equal(quote.payoffAfterBills, true);
+    assert.equal(quote.upfrontCostCents, balance);
+    const id = payoff + lab.queue(repay);
+    assert.equal(reservedCash(lab.state), 0);
+    assert.equal(previewCommand(lab.state, repay).reason?.code, 'ALREADY_ACTIVE');
+    lab.queue({ kind: 'raise_equity_round', roundId: loan === 'emergency' ? 'series-a' : 'seed' });
+    lab.state = roundTrip(lab.state);
+    lab.step();
+    assert.equal(lab.company.arrearsCents, 0);
+    assert.equal(lab.company.loan, undefined);
+    assert.equal(lab.company.finance.termLoan, null);
+    const paid = lab.state.slices.company.ledger.find(entry => entry.id === id);
+    assert.equal(paid?.paidCents, balance);
+    assert.equal(paid?.unpaidCents, 0);
+    assert.equal(lab.state.slices.company.postedFacts[`${companyId}:${scheduled}:${lab.week}`], undefined);
+    const report = lab.state.slices.compute.costReports?.[companyId]?.at(-1);
+    assert.equal(report?.ledgerFacts.find(entry => entry.id === id)?.amountCents, balance);
+    assert.ok(!report?.ledgerFacts.some(entry => entry.id === `${companyId}:${scheduled}:${lab.week}`));
+  });
+}

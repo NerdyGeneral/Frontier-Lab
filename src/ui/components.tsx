@@ -156,6 +156,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'package_operational_logs': return 'Package operational logs';
     case 'take_term_loan': return 'Take a term loan';
     case 'repay_term_loan': return 'Repay the term loan';
+    case 'repay_emergency_loan': return 'Repay the emergency loan';
     case 'raise_equity_round': return 'Raise an equity round';
     case 'pay_dividend': return 'Pay a dividend';
     case 'start_chip_design': return 'Start chip design “' + payload.name + '”';
@@ -326,10 +327,10 @@ export function Quote({ preview, queuedWeek, emptyReason, id }: { preview: Previ
   if (!preview) return <p id={id} className="action-explanation blocked-explanation">{emptyReason ?? 'Fill in the options to see the cost.'}</p>;
   return <div id={id} className="action-quote">
     {(preview.upfrontCostCents > 0 || preview.weeklyCostDeltaCents !== 0) && <p className="quote-costs">
-      {preview.upfrontCostCents > 0 && <span>{formatMoney(preview.upfrontCostCents)} upfront</span>}
-      {preview.weeklyCostDeltaCents !== 0 && <span>{preview.weeklyCostDeltaCents > 0 ? '+' : ''}{formatMoney(preview.weeklyCostDeltaCents)} / week</span>}
+      {preview.upfrontCostCents > 0 && <span>{formatMoney(preview.upfrontCostCents)} {preview.payoffAfterBills ? 'after bills' : 'upfront'}</span>}
+      {preview.weeklyCostDeltaCents !== 0 && <span>{preview.weeklyCostDeltaCents > 0 ? '+' : ''}{formatMoney(preview.weeklyCostDeltaCents)} / week{preview.payoffAfterBills ? ' if paid off' : ''}</span>}
     </p>}
-    {preview.upfrontCostCents > 0 && <p className="quote-remaining">Cash after planned actions: {formatMoney(preview.cashAfterCommitmentsCents)}</p>}
+    {preview.upfrontCostCents > 0 && !preview.payoffAfterBills && <p className="quote-remaining">Cash after planned actions: {formatMoney(preview.cashAfterCommitmentsCents)}</p>}
     <p className={'action-explanation ' + (!preview.accepted ? 'blocked-explanation' : '')}>{preview.reason?.message ?? preview.summary}</p>
     {preview.leavesBillsUnpaid && <p className="action-explanation quote-shortfall">Careful: with this, your cash would not cover next week’s known bills. Unpaid bills start a cash crisis.</p>}
   </div>;

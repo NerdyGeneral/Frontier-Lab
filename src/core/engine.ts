@@ -20,6 +20,7 @@ import { validateContent } from '../content/validate';
 import { canonicalStateHash, freezeDeep, canonicalEqual } from './canonical';
 import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, checkedInteger, mulDiv } from './math';
+import { isConditionalLoanPayoff, settledLoanFacts } from './finance';
 import { COMMAND_KINDS, assertCommandShape } from './command-shape';
 import { STUDIO_PLAN_CONFLICT_KINDS } from '../contracts/wave25-studio';
 import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from './selectors';
@@ -148,7 +149,7 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   const available = availableCash ?? state.slices.company.companies[command.companyId].cashCents - reservedCash(state, command.companyId);
   // In a crisis there is no cash by definition, and the allowed commands are the way
   // out. Their one-off costs, such as severance, join the unpaid bills at settlement.
-  if (crisis) return { quote };
+  if (crisis || quote.payoffAfterBills) return { quote };
   if (quote.upfrontCostCents > available) return { quote, rejection: { code: 'INSUFFICIENT_FUNDS', message: 'There is not enough uncommitted cash for this action. Queued fees already reserve part of your funds.' } };
   return { quote };
 }
@@ -257,10 +258,11 @@ export function previewCommand(state: GameState, payload: CommandPayload, conten
   const command = { id: 'preview', companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload: withCurrentStudioTrainingPayload(payload) };
   const modules = createDefaultModules(content);
   try { const assessment = assessCommand(state, command, content, modules); r = assessment.rejection; if (!r || r.code === 'INSUFFICIENT_FUNDS') quote = assessment.quote ?? quote; } catch (e) { r = reason(e); }
-  const cashAfterCommitmentsCents = state.slices.company.companies[state.playerCompanyId].cashCents - reservedCash(state) - quote.upfrontCostCents;
+  const cashAfterCommitmentsCents = state.slices.company.companies[state.playerCompanyId].cashCents - reservedCash(state) - (quote.payoffAfterBills ? 0 : quote.upfrontCostCents);
   // Known bills only: current costs, queued increases and this action's own weekly cost. Revenue is not assumed.
-  const leavesBillsUnpaid = !r && !inCashCrisis(state) && cashAfterCommitmentsCents - getKnownWeeklyBaseCost(state, content) - Math.max(0, quote.weeklyCostDeltaCents) < 0;
-  return { accepted: !r, ...(r ? { reason: r } : {}), ...(leavesBillsUnpaid ? { leavesBillsUnpaid } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents, availableCU: f.cloudCU + f.ownedCU, ...(payload?.kind === 'allocate_compute' ? { allocation: { serving: payload.serving, development: payload.development, research: payload.research } } : {}) };
+  const leavesBillsUnpaid = !r && !quote.payoffAfterBills && !inCashCrisis(state) && cashAfterCommitmentsCents - getKnownWeeklyBaseCost(state, content) - Math.max(0, quote.weeklyCostDeltaCents) < 0;
+  return { accepted: !r, ...(r ? { reason: r } : {}), ...(leavesBillsUnpaid ? { leavesBillsUnpaid } : {}),
+    ...(quote.payoffAfterBills ? { payoffAfterBills: true } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents, availableCU: f.cloudCU + f.ownedCU, ...(payload?.kind === 'allocate_compute' ? { allocation: { serving: payload.serving, development: payload.development, research: payload.research } } : {}) };
 }
 export function submitCommand(state: GameState, payload: CommandPayload, content: GameContent = CONTENT, explicitId?: string): SubmitResult {
   try {
@@ -273,7 +275,7 @@ export function submitCommand(state: GameState, payload: CommandPayload, content
     const command: GameCommand = { id, companyId: state.playerCompanyId, issuedForWeek: state.week + 1, payload: structuredClone(withCurrentStudioTrainingPayload(payload)) };
     const modules = createDefaultModules(content);
     const assessment = assessCommand(state, command, content, modules); if (assessment.rejection) return { state, accepted: false, reason: assessment.rejection };
-    const quote = assessment.quote!; command.reservedCents = quote.upfrontCostCents;
+    const quote = assessment.quote!; command.reservedCents = quote.payoffAfterBills ? 0 : quote.upfrontCostCents;
     const next = structuredClone(state); next.nextId = checkedAdd(next.nextId, 1); next.revision = checkedAdd(next.revision, 1); next.queuedCommands.push(command);
     event(next, 'command', 'Queued: ' + quote.summary);
     // Queuing only appends a checked command and a journal line. From a state already
@@ -336,7 +338,8 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
             const command: GameCommand = { id: 'rival-command-' + next.nextId, companyId: planned.companyId, issuedForWeek: next.week + 1, payload: structuredClone(withCurrentStudioTrainingPayload(planned.payload)) };
             const assessment = assessCommand(next, command, content, modules, undefined, undefined, readSnapshot);
             if (assessment.rejection) continue;
-            command.reservedCents = assessment.quote!.upfrontCostCents;
+            const quote = assessment.quote!;
+            command.reservedCents = quote.payoffAfterBills ? 0 : quote.upfrontCostCents;
             next.nextId = checkedAdd(next.nextId, 1); next.queuedCommands.push(command);
           }
         }
@@ -364,7 +367,8 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
             dropped.push(command.id);
             continue;
           }
-          const committed = facts.filter(f => f.companyId === command.companyId && f.kind === 'expense' && !Object.hasOwn(next.slices.company.postedFacts, f.id)).reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
+          const committed = facts.filter(f => f.companyId === command.companyId && f.kind === 'expense' && !isConditionalLoanPayoff(f)
+            && !Object.hasOwn(next.slices.company.postedFacts, f.id)).reduce((sum, f) => checkedAdd(sum, f.amountCents), 0);
           const available = next.slices.company.companies[command.companyId].cashCents - committed - reservedCash(next, command.companyId);
           if (command.payload.kind === 'apply_studio_plan') {
             const staged = stageStudioPlan(next, command, content, modules, available, facts);
@@ -407,6 +411,10 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
         }
       }
       phases.push({ phase, facts: facts.length - beforeFacts, events: next.nextId - beforeEvents });
+      if (phase === 'settle') {
+        const settled = settledLoanFacts(next, facts, next.week);
+        if (settled !== facts) facts.splice(0, facts.length, ...settled);
+      }
     }
     try { advanceDevelopmentPlans(next, content, command => assessCommand(next, command, content, modules), message => event(next, 'project', message)); }
     catch (error) { throw failedIn(error, 'development-plans', 'commit'); }
