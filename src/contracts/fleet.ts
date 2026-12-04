@@ -5,13 +5,20 @@ import type { IncidentTypeId } from '../content/incidents';
 export const INDUSTRY_SLOT_IDS = ['chips.design-copilot', 'fabs.yield-controller', 'fabs.automation', 'energy.grid-dispatcher',
   'hardware.maintenance-planner', 'sites.capacity-planner'] as const;
 export type IndustrySlotId = (typeof INDUSTRY_SLOT_IDS)[number];
-export const SLOT_IDS = ['research-assistant', 'data-curator', 'support-agent', 'service-monitor', ...INDUSTRY_SLOT_IDS] as const;
+export const GOVERNANCE_SLOT_IDS = ['world.policy-analyst', 'world.defender', 'world.envoy', 'market.intelligence-analyst'] as const;
+export type GovernanceSlotId = (typeof GOVERNANCE_SLOT_IDS)[number];
+export function isGovernanceSlot(id: SlotId): id is GovernanceSlotId {
+  return (GOVERNANCE_SLOT_IDS as readonly SlotId[]).includes(id);
+}
+export const SLOT_IDS = ['research-assistant', 'data-curator', 'support-agent', 'service-monitor', ...INDUSTRY_SLOT_IDS, ...GOVERNANCE_SLOT_IDS] as const;
 export type SlotId = (typeof SLOT_IDS)[number];
 export const INDUSTRY_AUTOMATION_IDS = ['fab-batch-scheduling', 'robot-program-renewal', 'energy-contract-renewal', 'energy-spot-switch',
   'overhaul-scheduling', 'cloud-tender-acceptance', 'cloud-spot-pricing', 'compute-allocation'] as const;
 export type IndustryAutomationId = (typeof INDUSTRY_AUTOMATION_IDS)[number];
+export const GOVERNANCE_AUTOMATION_IDS = ['certification-renewal', 'tender-bidding', 'incident-response', 'channel-maintenance', 'tender-watch'] as const;
+export type GovernanceAutomationId = (typeof GOVERNANCE_AUTOMATION_IDS)[number];
 export const AUTOMATION_IDS = ['auto-queue-research', 'auto-prepare-data', 'auto-renew-business', 'auto-promote-canary', 'auto-investigate-incidents',
-  ...INDUSTRY_AUTOMATION_IDS] as const;
+  ...INDUSTRY_AUTOMATION_IDS, ...GOVERNANCE_AUTOMATION_IDS] as const;
 export type AutomationId = (typeof AUTOMATION_IDS)[number];
 export type SlotOversightBps = 2500 | 5000 | 7500 | 10000;
 
@@ -52,6 +59,7 @@ export interface AutomationSetting {
   sinceWeek: number;
   targetResearchId?: string;
   maxFeeCents?: number;
+  priceBps?: number;
 }
 
 export type SlotEffect =
@@ -88,6 +96,7 @@ export interface SlotReceipt {
 
 export type IncidentSource =
   | { kind: 'product'; productId: string; modelId: string }
+  | { kind: 'model'; modelId: string }
   | { kind: 'slot'; assignmentId: string; slotId: SlotId; modelId: string };
 
 export interface IncidentRecord {

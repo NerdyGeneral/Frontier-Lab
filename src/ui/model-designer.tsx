@@ -35,7 +35,7 @@ import { backboneName, cautionText, contextName } from './training-insight-views
 import { studioResearchIds } from '../modules/model-design';
 import { stageName } from '../modules/studio-curriculum';
 import { canonicalStateHash, canonicalEqual } from '../core/canonical';
-import { useStudioTaskActions } from './studio-interaction-context';
+import { useStudioTaskActions, useStudioTrainingSelection } from './studio-interaction-context';
 import { copyModelDesignCandidate, DESIGN_SKILL_NAMES, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign, type ModelDesignCandidate } from './model-design-insights';
 import { SkillBars, SkillViewSwitch } from './model-development-charts';
 import { ModelDesignComparison } from './model-design-comparison';
@@ -500,6 +500,8 @@ function useDesignEdits(value: ModelDesignSpec): readonly DesignEdit[] {
 
 export function ModelDesignForecast({ game, baseModelId, packetIds, value, showAdmissionReason = true, readiness }: Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean; readiness?: TrainingReadiness | null }) {
   const edits = useDesignEdits(value);
+  const selection = useStudioTrainingSelection();
+  const lawTarget = selection && 'governanceTarget' in selection ? selection.governanceTarget : undefined;
   const id = useId();
   const [activeSection, setActiveSection] = useState<ForecastSection>('skills');
   const [chosenSkillView, setSkillView] = useState<SkillView>('skills');
@@ -585,6 +587,11 @@ export function ModelDesignForecast({ game, baseModelId, packetIds, value, showA
   const activeMillions = value.system?.kind === 'experts' ? operating.activeParameterMillions : Math.round(value.parameterMillions * (10000 - value.sparsityBps) / 10000);
 
   return <section className="model-design-forecast" aria-label="Live forecast">
+    {lawTarget && <div className="model-design-help" aria-label="Pinned law targets">
+      <strong>{lawTarget.jurisdiction} · Tier {lawTarget.tier}</strong>
+      <p>Targets are {score(lawTarget.alignmentBps)}% effective alignment and {score(lawTarget.robustnessBps)}% effective robustness.</p>
+      {visiblePreview && preview.characterForecast && <p>Forecast alignment {score(preview.characterForecast.profile.alignment)}% and robustness {score(preview.characterForecast.profile.robustness)}%. Certification reads the paid Character audit and runtime condition.</p>}
+    </div>}
     {requiredResearch.length > 0 && <div className="model-design-research-needed"><LockKeyhole size={14} aria-hidden="true" /><div><strong>Research needed for this design</strong><DesignResearchRequirements game={game} ids={requiredResearch} /></div></div>}
     {showAdmissionReason && reason && <p className="model-design-warning" role="status"><strong>Before this run can start</strong>{humanizeDesignRequirement(reason.message)}</p>}
     {prototypes.length > 0 && <p className="model-design-help"><span className="studio-tag">Prototype</span> {behaviorRange ? 'The ranges include uncertainty about the experimental design.' : 'This design still needs an accepted trial.'} Prove it before customers use it.</p>}

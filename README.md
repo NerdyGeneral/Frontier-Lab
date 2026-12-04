@@ -36,7 +36,8 @@ controls that can address the recorded blocker.
 Expansion 1.4 opens the **World** workspace after Act III. Certify serving models under local AI
 law, bid on government programmes, and join a consortium to match paid research. In **Safety &
 containment**, track runtime corruption, assign a defender, restore audited models, and negotiate
-faction accords. Rival intelligence and all certification gates use exact paid model evidence.
+faction accords. Certification reads the paid Character audit and Workload slices for the exact
+model. In **Market**, commission rival intelligence on fleets, compliance, roadmaps or open bids.
 
 ## Run it
 

@@ -34,6 +34,7 @@ import { commitExperimentLogs, experimentLogsPending } from './experiments';
 import { STUDIO_MODEL_EXPERIMENT_COMMANDS, advanceStudioModelExperiments, applyStudioModelExperiment, quoteStudioModelExperiment,
   resolveStudioModelExperiments, studioModelExperimentRequests, validateStudioModelExperiment } from './studio-model-experiments';
 import { SANDBOX_COMMANDS, advanceSandboxRuns, applySandboxCommand, quoteSandboxCommand, resolveSandboxRuns, sandboxRequests, validateSandboxCommand } from './sandbox-runs';
+import { mintIntegrityCases, pendingIntegrityCases } from './world-integrity-cases';
 export { finiteOutcome } from './lab-math';
 export type { FiniteOutcomeInput } from './lab-math';
 export { getTrainingPreview, getCorpusEvidence } from './lab-planner';
@@ -416,10 +417,12 @@ export function createLabModule(content: GameContent): DomainModule {
         const feedbackDue = Object.values(state.slices.data.feedbackReviews ?? {}).some(review => review.status === 'ready' && review.availableWeek !== null && review.availableWeek <= ctx.week);
         const syntheticDue = Object.values(state.slices.data.syntheticJobs ?? {}).some(job => job.phase === 'ready' && job.availableWeek !== null && job.availableWeek <= ctx.week);
         const experimentsDue = experimentLogsPending(state, ctx.week);
-        if (!due.length && !feedbackDue && !syntheticDue && !experimentsDue) return {};
-        const data = feedbackDue || syntheticDue || experimentsDue ? structuredClone(state.slices.data) : undefined;
+        const integrityDue = pendingIntegrityCases(state).length > 0;
+        if (!due.length && !feedbackDue && !syntheticDue && !experimentsDue && !integrityDue) return {};
+        const data = feedbackDue || syntheticDue || experimentsDue || integrityDue ? structuredClone(state.slices.data) : undefined;
         const messages = data ? [...commitFeedbackReviews(state, ctx, data), ...commitSyntheticJobs(ctx, data)] : [];
         if (data && experimentsDue) messages.push(...commitExperimentLogs(data, state, ctx.week));
+        if (data && integrityDue) messages.push(...mintIntegrityCases(state, data));
         const models = due.length ? structuredClone(state.slices.models) : undefined;
         for (const item of due) {
           const model = own(models!.versions, item.targetId);

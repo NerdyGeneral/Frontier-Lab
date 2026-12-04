@@ -13,9 +13,11 @@ import { slotDemand, slotEligibility, slotExecutedOutput, slotForecast, slotFore
 import type { SlotForecast } from './slot-math';
 import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
 import { drawPublicIncidents } from './incidents';
+import { integrityIncidentsThisWeek } from './world-integrity-cases';
 import { applyIncidentResponse, quoteIncidentResponse, validateIncidentResponse } from './incident-response';
 import { applySlotAutomationCommand, quoteSlotAutomationCommand, validateSlotAutomationCommand } from './slot-automation-command';
 import { validSlotScope } from './industry-slots';
+import { modelUnavailableReason } from './world-model-availability';
 
 export function emptyFleetSlice(): FleetSlice {
   return { assignments: {}, receipts: {}, incidents: {}, automationLog: [], archive: [] };
@@ -67,6 +69,10 @@ function validateFleetCommand(state: Readonly<GameState>, command: GameCommand, 
     return;
   }
   if (!assignment) return rejected('NOT_READY', 'Assign a model to this slot first.');
+  if (payload.kind === 'set_slot_paused' && !payload.paused) {
+    const unavailable = modelUnavailableReason(state, assignment.modelId);
+    if (unavailable) return rejected('NOT_READY', unavailable);
+  }
   if (payload.kind === 'set_slot_paused' && payload.paused === (assignment.status === 'paused')) {
     return rejected('NO_IMPROVEMENT', payload.paused ? 'This model slot is already paused.' : 'This model slot is already active.');
   }
@@ -192,7 +198,8 @@ function applyFleetCommand(state: Readonly<GameState>, command: GameCommand): Do
 }
 
 function activeAssignment(state: Readonly<GameState>, assignment: SlotAssignment): boolean {
-  return assignment.status === 'active' && !isBankrupt(state.slices.company.companies[assignment.companyId]);
+  return assignment.status === 'active' && !isBankrupt(state.slices.company.companies[assignment.companyId])
+    && !modelUnavailableReason(state, assignment.modelId);
 }
 
 function reserve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
@@ -291,8 +298,9 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     const { id, companyId, modelId, slotId, oversightBps } = assignment, slot = SLOT_DEFINITIONS[slotId];
     const model = state.slices.models.versions[modelId];
     const active = activeAssignment(state, assignment);
-    const demandUnits = active ? slotDemand(state, companyId, slotId, { week: ctx.week, ordinaryRequests, modelId }) : 0;
-    const forecast = slotForecastForDemand(state, slotId, model, demandUnits, assignment.scaleCU, oversightBps);
+    const demand = active ? slotDemand(state, companyId, slotId, { week: ctx.week, ordinaryRequests, modelId }) : 0;
+    const forecast = slotForecastForDemand(state, slotId, model, demand, assignment.scaleCU, oversightBps);
+    const { demandUnits } = forecast;
     const requestId = slotRequestId(id), request = ctx.resources.requests.find(row => row.id === requestId);
     const grant = ctx.resources.computeGrants.find(row => row.requestId === requestId);
     const oversightStaff = ctx.resources.staffGrants.find(row => row.requestId === requestId)
@@ -307,7 +315,7 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
       ? productEffects(state, ctx, assignment, outputUnits, forecast.outputBps) : staffEffects(state, ctx, assignment, outputUnits);
     const { logUnits, logCarry, logQualityBps } = slotLogs(slot, forecast.fitBps, executedCUw, assignment.logCarry, fault);
     const grantReason = state.slices.compute.fleets[companyId].lastGrants.find(row => row.requestId === requestId)?.reason;
-    const bottleneck = !active ? 'Paused' : !demandUnits ? 'No eligible work this week.'
+    const bottleneck = !active ? (assignment.status === 'paused' ? 'Paused' : modelUnavailableReason(state, modelId) ?? 'Paused') : !demand ? 'No eligible work this week.'
       : fault ? 'Review caught a fault; this week’s output was discarded.'
         : grantReason || (oversightStaff < (request?.staffDemand?.[0]?.staffWeeks ?? 0) ? 'Oversight points limited this week.' : '');
     fleet.receipts[id] = {
@@ -380,13 +388,16 @@ function resolve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
 function settle(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const costs = new Map<string, { count: number; amountCents: number }>();
   for (const incident of Object.values(state.slices.fleet.incidents)) {
-    if (incident.week !== ctx.week) continue;
+    if (incident.week !== ctx.week || !incident.responseCostCents) continue;
     const cost = costs.get(incident.companyId) ?? { count: 0, amountCents: 0 };
     cost.count++;
     cost.amountCents = checkedAdd(cost.amountCents, incident.responseCostCents);
     costs.set(incident.companyId, cost);
   }
-  return { facts: [...costs].map(([companyId, { count, amountCents }]) => ({ id: `${companyId}:incident-response:${ctx.week}`,
+  const integrity = integrityIncidentsThisWeek(state, ctx.week);
+  const updates = integrity.length ? { fleet: { ...state.slices.fleet, incidents: { ...state.slices.fleet.incidents,
+    ...Object.fromEntries(integrity.map(incident => [incident.id, incident])) } } } : undefined;
+  return { ...(updates ? { updates } : {}), facts: [...costs].map(([companyId, { count, amountCents }]) => ({ id: `${companyId}:incident-response:${ctx.week}`,
     companyId, amountCents, week: ctx.week, sourceId: 'public-incidents', category: 'operating', kind: 'expense', label: `Incident response (${count})` })) };
 }
 
@@ -401,8 +412,8 @@ function pruneIncidentHistory(state: Readonly<GameState>): DomainResult {
   const expired: IncidentRecord[] = [];
   for (const records of byCompany.values()) {
     const excess = records.length - INCIDENT_RULES.maxIncidentsPerCompany;
-    if (excess > 0) expired.push(...records.filter(incident => incident.status !== 'open')
-      .sort((a, b) => a.week - b.week || a.id.localeCompare(b.id)).slice(0, excess));
+    if (excess > 0) expired.push(...records.sort((a, b) => Number(a.status === 'open') - Number(b.status === 'open')
+      || a.week - b.week || a.id.localeCompare(b.id)).slice(0, excess));
   }
   if (!expired.length) return {};
   const fleet = structuredClone(state.slices.fleet);

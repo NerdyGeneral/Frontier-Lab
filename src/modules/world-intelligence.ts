@@ -28,8 +28,8 @@ export function validateIntelligenceCommand(state: Readonly<GameState>, command:
     return { code: 'NOT_READY', message: 'Choose another company that is still operating.' };
   const { intelligence, governance } = state.slices.world;
   if (p.topic === 'tender' && (!p.tenderId || governance.tenders[p.tenderId]?.status !== 'open'
-    || governance.tenders[p.tenderId].closesWeek <= command.issuedForWeek))
-    return { code: 'NOT_READY', message: 'Choose a tender that will still accept bids while the report is commissioned.' };
+    || governance.tenders[p.tenderId].closesWeek < command.issuedForWeek))
+    return { code: 'NOT_READY', message: 'Choose a tender that will still be open when the report is commissioned.' };
   const reserved = state.queuedCommands.reduce((sum, row) => row.id !== command.id && row.companyId === command.companyId
     && row.payload.kind === INTELLIGENCE_COMMAND ? sum + INTEL_TOPICS[row.payload.topic].points : sum, 0);
   const cost = INTEL_TOPICS[p.topic].points;
@@ -129,7 +129,7 @@ export function intelligenceResolve(state: Readonly<GameState>, world: WorldSlic
 
 export function intelligenceAutomationCandidate(state: Readonly<GameState>, assignment: SlotAssignment): CommandPayload | undefined {
   const { governance, intelligence } = state.slices.world, companyId = assignment.companyId;
-  const tenders = Object.values(governance.tenders).filter(row => row.status === 'open' && row.closesWeek > state.week + 1
+  const tenders = Object.values(governance.tenders).filter(row => row.status === 'open' && row.closesWeek >= state.week + 1
     && row.bids[companyId] && !row.bids[companyId].withdrawn).sort(byId);
   const rivals = Object.values(state.slices.markets.rivals).filter(row => !row.withdrawn && row.companyId !== companyId)
     .sort((a, b) => a.companyId.localeCompare(b.companyId));
