@@ -6,10 +6,8 @@ export function hasExperimentalTrainingChoice(design: ModelDesignSpec | undefine
     || !!design.architecture.transferFromModelId || design.run.overTraining);
 }
 
-/** Routine actions already show an authoritative quote in their editor. Keep
- * an extra decision only where the action permanently removes earned work or
- * fixes a choice that cannot be changed later. Expense alone is not a reason
- * to repeat an already visible quote. */
+/** Routine actions show their quote in the editor. Keep an extra decision for
+ * committed choices and grouped work that benefits from reviewing its members. */
 export function getStudioCommandReviewReason(payload: CommandPayload): string | undefined {
   switch (payload.kind) {
     case 'start_training': {

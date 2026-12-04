@@ -66,7 +66,8 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
   } else if (payload.kind === 'start_training') {
     const recipeId = payload.recipeId ?? CONTENT.firstTraining.id;
     const recipe = TRAINING_RECIPES.find(item => item.id === recipeId);
-    summary.push({ label: recipe?.kind === 'foundation' ? 'Reference model' : 'Base model', value: modelName(payload.baseModelId) },
+    const foundation = payload.modelDesign?.mode === 'foundation' || recipe?.kind === 'foundation';
+    summary.push({ label: foundation ? 'Score comparison model' : recipe?.kind === 'distillation' ? 'Student model' : 'Base model', value: modelName(payload.baseModelId) },
       { label: 'Training method', value: recipe?.name ?? `Unavailable method (${recipeId})` },
       { label: 'Primary dataset', value: dataName(payload.packetId) });
     const additional = [...new Set(payload.packetIds ?? [])].filter(id => id !== payload.packetId);
@@ -77,8 +78,8 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
       const development = getTrainingDevelopment(game, payload, forecast);
       if (development.forecastUsable) {
         const highlights = modelScoreHighlights(development.rows);
-        if (highlights.gain) summary.push({ label: recipe?.kind === 'foundation' ? 'Projected advantage over reference' : 'Projected improvement', value: highlights.gain });
-        if (highlights.loss) summary.push({ label: recipe?.kind === 'foundation' ? 'Projected weakness against reference' : 'Projected tradeoff', value: highlights.loss });
+        if (highlights.gain) summary.push({ label: foundation ? 'Projected advantage over comparison model' : 'Projected improvement', value: highlights.gain });
+        if (highlights.loss) summary.push({ label: foundation ? 'Projected weakness against comparison model' : 'Projected tradeoff', value: highlights.loss });
         if (!highlights.gain && !highlights.loss) managementNotes.push(development.explanation);
       }
     }
@@ -153,6 +154,22 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     const suiteId = payload.suiteId ?? 'basic-conversation-1';
     summary.push({ label: 'Candidate', value: modelName(payload.modelId) },
       { label: 'Evaluation suite', value: EVALUATION_SUITES.find(item => item.id === suiteId)?.name ?? `Unavailable suite (${suiteId})` });
+  } else if (payload.kind === 'queue_model_evaluations') {
+    let computeWork = 0, researchWork = 0;
+    for (const { modelId, suiteId } of payload.evaluations) {
+      const suite = EVALUATION_SUITES.find(item => item.id === suiteId);
+      computeWork += suite?.workCUw ?? 0;
+      researchWork += suite?.researchStaff ?? 0;
+      summary.push({ label: suite?.name ?? suiteId, value: `${modelName(modelId)} · ${modelId}` });
+    }
+    summary.unshift({ label: 'Development work', value: `${formatUnits(computeWork)} CUw` },
+      { label: 'Research work', value: `${formatWorkPoints(researchWork)} points` });
+    managementNotes.push('Each evaluation has its own job and report. Running jobs share your available Research points and development compute.');
+  } else if (payload.kind === 'set_models_archived') {
+    summary.push({ label: payload.archived ? 'Versions to archive' : 'Versions to restore', value: String(payload.modelIds.length) });
+    for (const modelId of payload.modelIds.slice(0, 8)) summary.push({ label: modelName(modelId), value: modelId });
+    if (payload.modelIds.length > 8) summary.push({ label: 'Additional selected versions', value: String(payload.modelIds.length - 8) });
+    if (payload.archived) managementNotes.push('Archived versions and their reports stay available in the library. Restore a version whenever you want to use it for new work.');
   } else if (payload.kind === 'deploy_product') {
     const model = game.slices.models.versions[payload.modelId];
     const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId && report.modelId === payload.modelId && isCapabilitySuite(report.suiteId));
