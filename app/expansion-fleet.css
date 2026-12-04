@@ -1,7 +1,7 @@
 .studio-mode[data-studio-panel="fleet"] .studio-content #fleet,
 .studio-mode[data-studio-panel="public-trust"] .studio-content #public-trust { display: block; }
 
-.fleet-panel .system-workspace-body { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+.fleet-panel .system-workspace-body { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
 .fleet-panel .system-workspace-status dl { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
 .fleet-panel .system-workspace-status dd { white-space: normal; overflow-wrap: anywhere; }
 .fleet-toolbar, .fleet-slot-links, .fleet-slot-secondary { display: flex; align-items: center; gap: .75rem 1rem; flex-wrap: wrap; }
