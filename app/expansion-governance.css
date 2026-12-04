@@ -15,7 +15,11 @@
 .studio-mode .world-workspace .system-workspace[data-view="map"] > .system-workspace-body { display: block; }
 .studio-mode .world-workspace .system-workspace[data-view="map"] .system-workspace-explorer { display: none; }
 .studio-mode .world-view-switch { margin: 8px 0; }
-.studio-mode .world-view-switch button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-accent); color: var(--fl-on-accent); }
+.studio-mode .world-view-switch button[aria-pressed="true"],
+.studio-mode .world-view-switch button[aria-pressed="true"]:hover:not(:disabled),
+.studio-mode .studio-world:has(> .world-home-viewport) .studio-room-view button[aria-pressed="true"] {
+  border-color: var(--fl-accent); background: var(--fl-accent); color: var(--fl-on-accent);
+}
 .studio-mode .world-record-list { display: grid; gap: 5px; list-style: none; margin: 8px 0; padding: 0; }
 .studio-mode .world-record-list li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; padding: 5px 0; border-bottom: 1px solid var(--fl-line); }
 .studio-mode :is(.world-record-list span, .world-record-links) { color: var(--fl-muted); }
