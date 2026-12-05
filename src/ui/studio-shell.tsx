@@ -230,6 +230,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const chromeRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
   const menuReturnFocusRef = useRef<HTMLElement | null>(null);
+  const menuReturnScrollRef = useRef({ top: 0, left: 0 });
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const focusRequested = useRef(false);
   const lastFocusedIntent = useRef(0);
@@ -546,12 +547,17 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (forceSaveOpen || busy || inFlight.current || task?.phase === 'submitting') return;
     const active = document.activeElement;
     menuReturnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    menuReturnScrollRef.current = { top: window.scrollY, left: window.scrollX };
     setResultsOpen(false); setResultActionError(''); setMenusOpen(true);
   }
 
   function closeMenus() {
     setMenusOpen(false);
     requestAnimationFrame(() => {
+      // Hiding the workspace can clamp document scroll on a compact viewport.
+      // The retained desktop content panes restore their own scroll positions.
+      const savedScroll = menuReturnScrollRef.current;
+      if (savedScroll.top !== window.scrollY || savedScroll.left !== window.scrollX) window.scrollTo({ ...savedScroll, behavior: 'instant' });
       const target = menuReturnFocusRef.current;
       if (isStudioFocusTarget(target)) target.focus({ preventScroll: true });
       else focusStudioTarget(shellRef.current?.querySelector<HTMLButtonElement>('.studio-all-menus-toggle'));

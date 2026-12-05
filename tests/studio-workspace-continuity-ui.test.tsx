@@ -74,13 +74,14 @@ function navigationHarness() {
     queueView: 'jobs', projectFilter: 'blocked', menuQuery: '', menuWorkspace: 'all', recentIds: [] as string[],
     plannerEpoch: 4, taskSession: createStudioTaskSession(4), menusOpen: false, resultsOpen: false,
     forceSaveOpen: false, busy: false, pauses: 0,
-    hash: '',
+    hash: '', scrollX: 0, scrollY: 0,
     researchSelection: null as { intentId: number; researchId: string } | null,
   };
   const workspaceVisits = { current: { epoch: state.plannerEpoch, targets: {} as Partial<Record<StudioScreen, StudioReturnTarget>> } };
   const refs: Record<string, { current: unknown }> = Object.fromEntries([
     'inFlight', 'menuReturnFocusRef', 'returnFocusRef', 'taskReturnFocusRef', 'inspectorRef', 'shellRef', 'resultsReturnFocusRef', 'returningFromResults',
   ].map(name => [name, { current: null }]));
+  refs.menuReturnScrollRef = { current: { left: 0, top: 0 } };
   const focusRequested = { current: false }, nextIntentId = { current: 1 };
   const focused: string[] = [];
   let openerFocusOptions: FocusOptions | undefined;
@@ -115,7 +116,10 @@ function navigationHarness() {
       sections: getGameSectionVisibility(game, getGameView(game, CONTENT)), workspaceVisits, focusRequested, nextIntentId,
       dispatchTask: dispatch, getStudioScreenTarget, getStudioDestinationForPanel, resolveStudioHash, isStudioPanelId, getStudioPanelLock,
       getStudioTaskForPanel, resolveStudioIntent, getResearchMethodNavigation, developmentPlanCounts, document, HTMLElement: FocusTarget,
-      requestAnimationFrame: (callback: () => void) => { callback(); return 1; }, window: { scrollTo: ignore, location: { hash: state.hash } }, Element: ClickedAnchor,
+      requestAnimationFrame: (callback: () => void) => { callback(); return 1; },
+      window: { get scrollX() { return state.scrollX; }, get scrollY() { return state.scrollY; }, location: { hash: state.hash },
+        scrollTo: ({ left, top }: ScrollToOptions) => { state.scrollX = left ?? state.scrollX; state.scrollY = top ?? state.scrollY; } },
+      Element: ClickedAnchor,
       setScreen: (value: StudioScreen) => { state.screen = value; },
       setPanel: (value: StudioPanelId | null) => { state.panel = value; },
       setProjectTab: (value: 'work' | 'plan') => { state.projectTab = value; },
@@ -240,7 +244,9 @@ test('explicit All menus screens, Work queue and brand remain exact despite reme
 test('search opens Results and Queued changes exactly, preserving the Work queue filter and never applying a change', () => {
   const ui = navigationHarness();
   ui.invoke('openPanel', 'data');
+  ui.state.scrollY = 721;
   ui.invoke('openMenus');
+  ui.state.scrollY = 0;
   ui.state.menuQuery = 'resu';
   ui.state.menuWorkspace = 'projects';
   ui.invoke('closeMenus');
@@ -248,6 +254,7 @@ test('search opens Results and Queued changes exactly, preserving the Work queue
   assert.equal(ui.state.menuWorkspace, 'projects');
   assert.equal(ui.focused.at(-1), 'menu-origin');
   assert.deepEqual(ui.openerFocusOptions, { preventScroll: true });
+  assert.equal(ui.state.scrollY, 721);
 
   ui.invoke('openMenus');
   ui.jsx('StudioMenuDirectory', 'onNavigate', [{ kind: 'utility', utility: 'results' }]);
