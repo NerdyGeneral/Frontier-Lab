@@ -1,6 +1,8 @@
-.studio-mode[data-screen="world"] .studio-play-area { display: block; }
 .studio-mode[data-screen="world"] .studio-world { display: none; }
-.studio-mode[data-screen="world"] .studio-inspector { position: static; max-height: none; margin-top: 0; }
+@media (max-width: 1179px), (max-height: 699px) {
+  .studio-mode[data-screen="world"] .studio-play-area { display: block; }
+  .studio-mode[data-screen="world"] .studio-inspector { position: static; max-height: none; margin-top: 0; }
+}
 .studio-mode[data-studio-panel="world-map"] .studio-content #world-map,
 .studio-mode[data-studio-panel="world-governments"] .studio-content #world-governments,
 .studio-mode[data-studio-panel="world-containment"] .studio-content #world-containment,

@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { KeyboardEvent, ReactNode } from 'react';
+import { focusStudioTarget } from './studio-focus';
 
 /* SystemWorkspace is the shared list-and-detail screen: an optional status
  * strip, a list (or an alternate view such as a map) on the left and the
@@ -175,8 +176,7 @@ const frame = (callback: () => void) => typeof requestAnimationFrame === 'functi
 function focusById(id: string, block: ScrollLogicalPosition = 'nearest') {
   frame(() => {
     const target = typeof document === 'undefined' ? null : document.getElementById(id);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block, behavior: 'auto' });
+    focusStudioTarget(target, block);
   });
 }
 
@@ -203,7 +203,7 @@ export function SystemWorkspace(props: SystemWorkspaceProps) {
     const target = getSystemWorkspaceListTarget(buttons.length, buttons.indexOf(event.currentTarget), event.key);
     if (target === null) return;
     event.preventDefault();
-    buttons[target]?.focus();
+    focusStudioTarget(buttons[target]);
   };
   const handleTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!detail || !activeTab) return;
@@ -212,7 +212,7 @@ export function SystemWorkspace(props: SystemWorkspaceProps) {
     event.preventDefault();
     detail.onTabChange(target);
     const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    buttons?.[tabs.findIndex(tab => tab.id === target)]?.focus();
+    focusStudioTarget(buttons?.[tabs.findIndex(tab => tab.id === target)]);
   };
   const returnToList = () => focusById(selectedId ? ids.item(selectedId) : ids.detail, 'center');
 

@@ -159,7 +159,7 @@ test('W30-U05: busy task status stays outside its busy body and unsafe Close and
   assert.match(buttonNamed(html, 'Close and keep draft'), /disabled=""/);
   assert.match(buttonNamed(html, 'Back'), /disabled=""/);
   assert.match(buttonNamed(html, 'Confirm decision'), /disabled=""/);
-  assert.match(html, /class="studio-surface-body" aria-busy="true"/);
+  assert.match(html, /<div\b(?=[^>]*class="studio-surface-body")(?=[^>]*aria-busy="true")[^>]*>/);
   const status = html.indexOf('role="status"'), body = html.indexOf('class="studio-surface-body"');
   assert.ok(status >= 0 && status < body);
   assert.match(html.slice(status, body), /Working…/);

@@ -27,8 +27,10 @@ import type { ResearchTreeSelection } from './studio-research-tree';
 import { eraSizingForModel } from '../modules/era-sizing';
 import type { ResearchProgramsSelection } from './research-programs-workspace';
 import { useStudioDesktopLayout } from './studio-desktop-layout';
+import { focusStudioTarget, isStudioFocusTarget } from './studio-focus';
+import { useStudioScrollMemory } from './studio-scroll-memory';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
-import { StudioWorkQueueGroups } from './studio-work-queue-groups';
+import { StudioQueuedChanges, StudioWorkQueueGroups } from './studio-work-queue-groups';
 import { StudioQueueCancel } from './studio-queue-cancel';
 import { createResearchTrainingSelection } from './research-training-intent';
 import { getResearchApplicationNavigation, getResearchMethodNavigation } from './research-method-navigation';
@@ -50,7 +52,7 @@ import { StudioCommandReview } from './studio-command-review';
 import { getStudioCommandReviewReason } from './studio-command-flow';
 import { StudioCompanySummary } from './studio-company-summary';
 import { getUiCommandPreview } from './command-preview';
-import { activeDevelopmentPlan, developmentPlanForCommand } from '../modules/development-plans';
+import { activeDevelopmentPlan } from '../modules/development-plans';
 import { CashCrisisBanner } from './cash-crisis';
 import { WorldCrisisNotice } from './world-crisis-notice';
 import { getCustomerBriefSpotlight } from '../modules/customer-briefs';
@@ -178,6 +180,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [researchApplicationSelection, setResearchApplicationSelection] = useState<StudioResearchApplicationSelection | null>(null);
   const [programSelection, setProgramSelection] = useState<ResearchProgramsSelection>();
   const resultsReturnFocusRef = useRef<HTMLElement | null>(null);
+  const returningFromResults = useRef(false);
+  const reviewReturnFocusRef = useRef<{ origin: HTMLElement; actionId?: string; returning?: boolean } | null>(null);
   const [journeyFocus, setJourneyFocus] = useState<StudioJourneyFocus>({});
   const journey = useMemo(() => getStudioJourney(game, journeyFocus, studio.projects), [game, journeyFocus, studio.projects]);
   const [inspectedProjectId, setInspectedProjectId] = useState<string | null>(null);
@@ -202,20 +206,25 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [pinned, setPinned] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>('active');
   const [queueView, setQueueView] = useState<'jobs' | 'plans' | 'queued'>('jobs');
-  const [projectPages, setProjectPages] = useState<Record<string, number>>({});
   const [queuedPage, setQueuedPage] = useState(0);
+  const [projectPages, setProjectPages] = useState<Record<string, number>>({});
   const [projectTab, setProjectTab] = useState<'work' | 'plan'>('work');
   const workspaceVisits = useRef<{ epoch: number; targets: Partial<Record<Screen, StudioReturnTarget>> }>({ epoch: plannerEpoch, targets: {} });
   const [completion, setCompletion] = useState('');
   const inspectorRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLElement>(null);
   useStudioDesktopLayout(shellRef, `${mode}:${screen}:${panel ?? ''}:${surfaceModal}`);
+  useStudioScrollMemory(shellRef, plannerEpoch);
   const headerRef = useRef<HTMLElement>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
   const menuReturnFocusRef = useRef<HTMLElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const focusRequested = useRef(false);
+  const lastFocusedIntent = useRef(0);
+  const focusIntentId = Math.max(0, ...[modelSelection, industrySelection, worldSelection, technologyTrialSelection, patentSelection,
+    fleetSelection, incidentSelection, dataSelection, trainingSelection, developmentSelection, launchSelection, staffingSelection, researchApplicationSelection]
+    .map(selection => selection?.intentId ?? 0));
   const previousAnnouncement = useRef<number | null>(null);
   const soundRef = useRef<AudioContext | null>(null);
   const [sceneFailed, setSceneFailed] = useState(false);
@@ -434,22 +443,28 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   useEffect(() => {
     if ((panel || inspectedProjectId) && mode === 'studio' && !taskModal && focusRequested.current) {
       focusRequested.current = false;
+      const exact = focusIntentId > lastFocusedIntent.current;
+      lastFocusedIntent.current = focusIntentId;
       const id = requestAnimationFrame(() => {
-        if (panel === 'capacity') document.getElementById('studio-plan-workbench')?.focus({ preventScroll: true });
-        else inspectorRef.current?.focus({ preventScroll: true });
-        if (window.matchMedia('(max-width: 899px)').matches) inspectorRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
+        if (panel === 'capacity') focusStudioTarget(document.getElementById('studio-plan-workbench'), 'start');
+        else {
+          const inspector = inspectorRef.current;
+          const details = exact && inspector?.querySelectorAll<HTMLElement>('[data-workspace-part="detail"], #inspect-model');
+          const target = details ? Array.from(details).find(isStudioFocusTarget) : undefined;
+          focusStudioTarget(target ?? inspector, 'start');
+        }
       });
       return () => cancelAnimationFrame(id);
     }
-  }, [panel, mode, screen, inspectedProjectId, taskModal]);
+  }, [panel, mode, screen, inspectedProjectId, taskModal, focusIntentId]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && mode === 'studio' && !surfaceModal && (panel || inspectedProjectId)) { event.preventDefault(); closePanel(); }
+      if (event.key === 'Escape' && !event.defaultPrevented && mode === 'studio' && !surfaceModal && !menusOpen && (panel || inspectedProjectId)) { event.preventDefault(); closePanel(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [mode, panel, closePanel, surfaceModal, inspectedProjectId]);
+  }, [mode, panel, closePanel, surfaceModal, menusOpen, inspectedProjectId]);
 
   useEffect(() => { if (forceSaveOpen) { dispatchTask({ type: 'close' }); setResultsOpen(false); setPanel('save'); setScreen('save'); } }, [forceSaveOpen]);
 
@@ -488,11 +503,18 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function openResults() {
     if (forceSaveOpen || busy || task?.phase === 'submitting' || inFlight.current) return;
+    returningFromResults.current = false;
     resultsReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setMenusOpen(false); setResultActionError(''); setResultsOpen(true);
   }
 
   function closeResults() { setResultsOpen(false); setResultActionError(''); }
+
+  function dismissResults() {
+    // Results can cover an already open docked task without closing its surface.
+    returningFromResults.current = mode === 'studio' && !!task && task.owner !== 'planner' && task.owner !== 'research';
+    closeResults();
+  }
 
   function openMenus() {
     if (forceSaveOpen || busy || inFlight.current || task?.phase === 'submitting') return;
@@ -1029,6 +1051,27 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     dispatchTask({ type: 'review', sourceRevision: revision.current.value, payload: task.review.payload });
   }
 
+  function backToSetup() {
+    if (reviewReturnFocusRef.current) reviewReturnFocusRef.current.returning = true;
+    dispatchTask({ type: 'back' });
+  }
+
+  function restoreSetupFocus() {
+    if (returningFromResults.current) {
+      returningFromResults.current = false;
+      if (focusStudioTarget(resultsReturnFocusRef.current)) return true;
+    }
+    const saved = reviewReturnFocusRef.current;
+    if (!saved?.returning) return false;
+    reviewReturnFocusRef.current = null;
+    if (focusStudioTarget(saved.origin)) return true;
+    // A sticky footer can have mirrored the original control. Resolve its
+    // exact action within the setup that stayed mounted behind the review.
+    const controls = inspectorRef.current?.querySelectorAll<HTMLElement>('[data-studio-action-id]');
+    const exact = controls && Array.from(controls).find(control => control.dataset.studioActionId === saved.actionId && isStudioFocusTarget(control));
+    return focusStudioTarget(exact);
+  }
+
   async function submitCapturedCommand(payload: CommandPayload, context: StudioSubmissionContext, expectedState: GameState, event: StudioTaskEvent) {
     if (!onSubmitTask || !canAct || busy || forceSaveOpen || inFlight.current) return;
     if (expectedState !== game) {
@@ -1091,6 +1134,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     }
     setCommandError('');
     const requiresReview = !!getStudioCommandReviewReason(payload);
+    if (requiresReview && document.activeElement instanceof HTMLElement) {
+      const origin = document.activeElement;
+      reviewReturnFocusRef.current = { origin, actionId: origin.dataset.studioActionId ?? origin.dataset.studioMirrorsAction };
+    }
     if (!task || task.task !== ownerTask) {
       taskReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (requiresReview) dispatchTask({ type: 'open', task: ownerTask, returnTo: { screen, panel, projectTab } });
@@ -1182,6 +1229,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const individualCounts = { active: groups.blocked.length + groups.ready.length + groups.waiting.length, blocked: groups.blocked.length, complete: groups.completed.length };
   const pinnedProjects = pinned.map(id => studio.projects.find(project => project.id === id)).filter((item): item is StudioProject => !!item).slice(0, 4);
   const skipTarget = menusOpen ? 'studio-menu-directory' : surfaceModal ? 'studio-decision-title' : panel === 'capacity' ? 'studio-plan-workbench' : !panel && screen === 'studio' ? 'studio-workstations' : !panel && screen === 'projects' ? projectTab === 'plan' ? 'studio-plan-workbench' : 'studio-project-board' : !panel && screen === 'research' ? 'studio-research-tree' : 'studio-inspector';
+  const boundedWorkbench = mode === 'studio' && screen !== 'studio' && !surfaceModal && !menusOpen
+    ? panel === 'capacity' || (!panel && screen === 'projects' && projectTab === 'plan') ? 'planner'
+      : panel ? 'inspector' : screen === 'research' ? 'research' : screen === 'projects' && !inspectedProjectId ? 'queue' : undefined
+    : undefined;
+  const scrollScope = menusOpen ? 'menus' : resultsOpen ? 'results' : `${screen}:${panel ?? projectTab}:${surfaceModal && commandReviewVisible ? 'review' : 'setup'}`;
   const expandedStudio = studio.roomTier !== 'garage';
   const campusStudio = studio.roomTier === 'campus';
   const regionStudio = studio.roomTier === 'region-map';
@@ -1189,7 +1241,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const queuedChanges = pendingCommands;
   const filteredProjects = projectFilter === 'blocked' ? groups.blocked : groups.completed;
   const projectPage = Math.min(projectPages[projectFilter] ?? 0, Math.max(0, Math.ceil(filteredProjects.length / 4) - 1));
-  const queuedDisplayPage = Math.min(queuedPage, Math.max(0, Math.ceil(queuedChanges.length / 5) - 1));
   const inspectedProject = inspectedProjectId ? studio.projects.find(project => project.id === inspectedProjectId) : null;
   const resultIntent: StudioIntent | null = inspectedProject?.status === 'complete' && inspectedProject.kind === 'training'
     ? { kind: 'training-result', runId: inspectedProject.id }
@@ -1259,11 +1310,13 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   </article>;
   const queueCard = (row: StudioQueueRow) => projectCard(row.project, false, row);
 
-  return <StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandReviewProvider value={mode === 'studio' ? reviewCommand : null}><main id="lab" ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} onClickCapture={followLink}>
+  return <StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandReviewProvider value={mode === 'studio' ? reviewCommand : null}><main id="lab" ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} data-studio-workspace-frame={boundedWorkbench} data-studio-scroll-scope={scrollScope} onClickCapture={followLink}>
     <div className="studio-classic-entry"><button type="button" onClick={() => setMode('studio')}><LayoutGrid size={15} /> Open Studio</button><span>The same company, in a new light.</span><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={16} />Results<strong>{results?.unreadCount ?? 0}</strong></button></div>
     {mode === 'classic' && oldSaveNotice}
     <div className="studio-only studio-chrome" ref={chromeRef}>
-      <a className="skip-link" href={'#' + skipTarget}>{skipTarget === 'studio-workstations' ? 'Skip to workstations' : skipTarget === 'studio-project-board' ? 'Skip to projects' : 'Skip to workbench'}</a>
+      <a className="skip-link" href={'#' + skipTarget} onClick={event => {
+        if (focusStudioTarget(document.getElementById(skipTarget), 'start')) event.preventDefault();
+      }}>{skipTarget === 'studio-workstations' ? 'Skip to workstations' : skipTarget === 'studio-project-board' ? 'Skip to projects' : 'Skip to workbench'}</a>
       <header className="studio-header" ref={headerRef}>
         <button className="studio-brand" type="button" onClick={() => selectScreen('studio')} aria-label="Frontier Lab studio home"><span className="studio-brand-symbol"><FlaskConical size={24} strokeWidth={1.7} /></span><span><strong>Frontier Lab<span className="studio-brand-dot">.</span></strong><small>THE STUDIO ERA</small></span></button>
         <StudioCompanySummary summary={s} disabled={forceSaveOpen || busy} onOpenPanel={openPanel} />
@@ -1300,7 +1353,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <div className="studio-project-heading"><h1>Research</h1><span className="studio-research-count">{CONTENT.research.length}<small>discoveries</small></span></div>
         <StudioResearchNavigation panel={panel} activeTask={task?.task} sections={sections} disabled={forceSaveOpen || task?.phase === 'submitting'} onNavigate={navigateMenuTarget} />
       </section>
-      <div className="studio-world studio-only">
+      <div className="studio-world studio-only" data-studio-scroll-region={screen === 'studio' ? 'studio-home' : undefined}>
         {screen === 'studio' && <>
           <div className="studio-scene-heading"><div><span className="studio-eyebrow">{regionStudio ? 'CHAPTER 04 / GOVERNANCE' : campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{regionStudio ? 'Your regions' : campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />{regionStudio ? 'Map' : 'Room'}</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>
           <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? 'Your first sale unlocked the Studio' : 'Make your first sale to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Plan next week<ArrowUpRight size={13} /></button></div>
@@ -1328,9 +1381,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           {pinnedProjects.length > 0 && <section className="studio-pinned" aria-label="Pinned projects"><div className="studio-block-title"><h2><Pin size={14} />Pinned projects <small>{pinnedProjects.length}/4</small></h2><button type="button" onClick={() => { setProjectTab('work'); selectScreen('projects'); }}>All projects <ArrowUpRight size={14} /></button></div><div className="studio-pinned-grid">{pinnedProjects.map(project => projectCard(project, true))}</div></section>}
         </>}
 
-        {screen === 'projects' && <section className="studio-project-board" id="studio-project-board" tabIndex={-1}>
+        {screen === 'projects' && <section className="studio-project-board" id="studio-project-board" tabIndex={-1} data-studio-scroll-region="queue">
           <span className="studio-eyebrow">THE WORKBENCH</span>
-          <div className="studio-project-heading"><div><h1>{projectTab === 'plan' ? 'Make next week count.' : 'Ideas in motion.'}</h1><p>{projectTab === 'plan' ? 'Put your people and machines behind the work that matters.' : 'See what’s running and what needs your help.'}</p></div><span className="studio-planning-week">W{game.week + 1}<small>next week</small></span></div>
+          <div className="studio-project-heading"><div><h1>{projectTab === 'plan' ? 'Plan week' : 'Work queue'}</h1><p>{projectTab === 'plan' ? 'Put your people and machines behind the work that matters.' : 'See what’s running and what needs your help.'}</p></div><span className="studio-planning-week">W{game.week + 1}<small>next week</small></span></div>
           <div className="studio-project-tabs" role="group" aria-label="Project workbench">
             <button type="button" aria-pressed={projectTab === 'work'} onClick={() => setProjectTab('work')}><ListTodo size={15} />Work queue</button>
             <button type="button" aria-pressed={projectTab === 'plan'} onClick={openPlanner}><SlidersHorizontal size={15} />Plan week</button>
@@ -1338,17 +1391,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           <div hidden={projectTab !== 'work'}>
             <WorkspaceTabs id="studio-work-queue-views" label="Work queue views" value={queueView} onChange={setQueueView} items={[{ id: 'jobs', label: 'Individual jobs' }, { id: 'plans', label: 'Development plans · ' + (planCounts.active + planCounts.complete) }, { id: 'queued', label: 'Queued changes · ' + queuedChanges.length }]} />
             <div id="studio-work-queue-views-panel-queued" role="tabpanel" aria-labelledby="studio-work-queue-views-tab-queued" hidden={queueView !== 'queued'}>
-            {queuedChanges.length > 0 ? <section id="studio-work-queue" className="studio-command-queue" tabIndex={-1} aria-label="Changes queued for next week">
-              <div className="studio-block-title"><h2>Queued for Week {game.week + 1}<small>{queuedChanges.length} change{queuedChanges.length === 1 ? '' : 's'}</small></h2><span>{formatMoney(queuedChanges.reduce((total, command) => total + (command.reservedCents ?? 0), 0))} reserved</span></div>
-              <WorkspacePager label="Queued changes" page={queuedDisplayPage} count={queuedChanges.length} size={5} onChange={setQueuedPage} />
-              <ol start={queuedDisplayPage * 5 + 1}>{queuedChanges.slice(queuedDisplayPage * 5, queuedDisplayPage * 5 + 5).map((command, index) => <li key={command.id}>
-                <span className="studio-queue-number">{String(queuedDisplayPage * 5 + index + 1).padStart(2, '0')}</span>
-                <div><strong>{commandLabel(command.payload)}</strong><small>{command.payload.kind === 'apply_studio_plan' ? command.payload.commands.length + (command.payload.commands.length === 1 ? ' change' : ' changes') + ' · all changes must be possible for this plan to go ahead' : 'Checked when next week starts'}</small></div>
-                <span className="studio-queue-fee">{command.reservedCents ? formatMoney(command.reservedCents) : 'No upfront fee'}</span>
-                {onWithdraw && (developmentPlanForCommand(game, command.id) ? <small className="studio-queue-plan-note">Managed by its development plan</small>
-                  : <button type="button" className="studio-queue-withdraw" disabled={!canAct} aria-label={'Cancel queued change: ' + commandLabel(command.payload)} onClick={() => onWithdraw(command.id)}>Cancel change</button>)}
-              </li>)}</ol>
-            </section> : <p className="small-note">No changes are queued for next week.</p>}
+              <StudioQueuedChanges game={game} canAct={canAct} onWithdraw={onWithdraw} page={queuedPage} onPage={setQueuedPage} onViewPlan={() => { setQueueView('plans'); setProjectFilter('active'); }} />
             </div>
             <div hidden={queueView === 'queued'}>
             <div className="studio-project-toolbar"><div className="studio-filter-row" role="group" aria-label="Filter projects">{(['active', 'blocked', 'complete'] as const).map(filter => <button type="button" key={filter} aria-pressed={projectFilter === filter} onClick={() => setProjectFilter(filter)}>{filter === 'active' ? 'Active' : filter === 'blocked' ? 'Blocked' : queueView === 'plans' ? 'Complete' : 'History'} <small>{queueView === 'plans' ? planCounts[filter] : individualCounts[filter]}</small></button>)}</div><button type="button" onClick={openPlanner}>Review capacity</button></div>
@@ -1373,12 +1416,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         </section>}
       </div>
 
-      <div className="studio-planner-host studio-only" id="studio-plan-workbench" tabIndex={-1} hidden={panel !== 'capacity' && (screen !== 'projects' || projectTab !== 'plan' || panel !== null)}>
+      <div className="studio-planner-host studio-only" id="studio-plan-workbench" tabIndex={-1} data-studio-scroll-region="planner" hidden={panel !== 'capacity' && (screen !== 'projects' || projectTab !== 'plan' || panel !== null)}>
         {task?.owner === 'planner' && <div className="studio-task-return"><span>Planning keeps the lab paused.</span><button type="button" onClick={closeTask} disabled={busy}>Back and keep plan<ChevronRight size={15} /></button><button type="button" onClick={resetTaskDraft} disabled={busy}>Reset plan</button></div>}
         <div className="studio-workbench-shortcuts" aria-label="Focused staffing decisions"><button type="button" disabled={forceSaveOpen || busy} onClick={() => hireStaff(undefined, plannerContext?.reason)}>Hire staff<ChevronRight size={14} /></button><button type="button" disabled={forceSaveOpen || busy} onClick={() => assignStaff(undefined, plannerContext?.reason)}>Team output<ChevronRight size={14} /></button></div>
         <StudioWorkbenchPanel panelId="planner" studioOnly><StudioPlanner key={plannerEpoch} game={game} paused={paused} canAct={canAct} onApplyPlan={onApplyPlan} context={plannerContext} /></StudioWorkbenchPanel>
       </div>
-      <div className="studio-research-host studio-only" id="studio-research-tree" tabIndex={-1} hidden={screen !== 'research' || panel !== null}>
+      <div className="studio-research-host studio-only" id="studio-research-tree" tabIndex={-1} data-studio-scroll-region="research" hidden={screen !== 'research' || panel !== null}>
         <StudioWorkbenchPanel panelId="research-tree" studioOnly><StudioResearchTree key={plannerEpoch} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openResearchPanel} selection={researchSelection} onOpenDesigner={openModelDesigner} submissionError={researchActionError} catalogLock={getStudioPanelLock('research', sections)} /></StudioWorkbenchPanel>
       </div>
       <aside id="studio-inspector" className={'studio-inspector ' + ((panel || inspectedProject) && !taskModal ? 'has-selection' : '')} ref={inspectorRef} tabIndex={-1} aria-label={mode === 'studio' ? panel ? PANEL_TITLES[panel] + ' inspector' : 'Company workbench' : undefined}>
@@ -1411,8 +1454,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         <StudioTaskModeProvider value={taskModal ? task.task : null}><StudioResearchApplicationProvider value={researchApplicationSelection}><StudioModelSelectionProvider value={modelSelection}><StudioFleetSelectionProvider value={fleetSelection}><StudioIncidentSelectionProvider value={incidentSelection}><StudioTechnologyTrialSelectionProvider value={technologyTrialSelection}><StudioPatentSelectionProvider value={patentSelection}><StudioIndustrySelectionProvider value={industrySelection}><StudioWorldSelectionProvider value={worldSelection}>
         <DevelopmentNavigationProvider value={developmentNavigation}><StudioDataSelectionProvider value={dataSelection}><StudioTrainingSelectionProvider value={trainingSelection}><StudioDevelopmentSelectionProvider value={developmentSelection}><StudioLaunchSelectionProvider value={launchSelection}><StudioStaffingSelectionProvider value={staffingSelection}><StudioTaskActionsProvider value={mode === 'studio' ? taskActions : null}>
           <StudioTaskSurface docked={mode === 'studio'} id="studio-decision" className={'studio-desktop-task studio-task-' + (task?.task ?? 'inspect') + ' studio-task-phase-' + (task?.phase ?? 'inspect')} mode={surfaceModal ? 'dialog' : 'inline'} title={resultsOpen ? 'Results' : taskTitle} eyebrow={resultsOpen ? 'Your lab notebook' : commandReviewVisible ? 'Review your choice' : 'Make a plan'} description={resultsOpen ? 'Catch up on finished work and choose what to do next.' : task?.phase === 'editing' && !TASK_PRIMARY_ACTIONS[task.task] ? 'Choose your settings and schedule the action at the quoted cost.' : undefined}
-            returnFocusRef={resultsOpen ? resultsReturnFocusRef : taskReturnFocusRef} fallbackFocusRef={inspectorRef} busy={resultsOpen ? false : taskBusy} closeDisabled={resultsOpen ? false : taskBusy || forceSaveOpen} onClose={resultsOpen ? closeResults : closeTask} closeLabel={resultsOpen ? 'Close Results' : 'Close and keep draft'}
-            onBack={resultsOpen ? undefined : task?.phase === 'review' ? () => dispatchTask({ type: 'back' }) : detourParent ? closeTask : undefined} backLabel={task?.phase === 'review' ? 'Back to setup' : detourParent ? returnLabel : 'Back'}
+            returnFocusRef={resultsOpen ? resultsReturnFocusRef : taskReturnFocusRef} fallbackFocusRef={inspectorRef} busy={resultsOpen ? false : taskBusy} closeDisabled={resultsOpen ? false : taskBusy || forceSaveOpen} onClose={resultsOpen ? dismissResults : closeTask} closeLabel={resultsOpen ? 'Close Results' : 'Close and keep draft'}
+            onBack={resultsOpen ? undefined : task?.phase === 'review' ? backToSetup : detourParent ? closeTask : undefined} backLabel={task?.phase === 'review' ? 'Back to setup' : detourParent ? returnLabel : 'Back'} onRestoreSetupFocus={restoreSetupFocus}
             utilities={task && !resultsOpen && !commandReviewVisible ? <button type="button" className="studio-surface-button studio-task-reset" onClick={resetTaskDraft} disabled={taskBusy}>Reset choices</button> : undefined}
             status={busyMessage || !isController || errorMessage ? <>{busyMessage && <span role="status" aria-live="polite">{busyMessage}</span>}{!isController && <span className="studio-task-warning">You can look around. To make changes, wait for the lab to load or take control from the other tab.</span>}{errorMessage && errorMessage !== (task?.acknowledgement?.status !== 'accepted' ? task?.acknowledgement?.reason : '') && <span role="alert" className="studio-task-warning">{errorMessage}</span>}</> : undefined}
             editingAction={taskModal && task && !commandReviewVisible ? {

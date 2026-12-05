@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ArrowRight } from 'lucide-react';
+import { isStudioTargetInView } from './studio-focus';
 
 export interface StudioVisibleAction {
   id: string;
@@ -56,14 +57,13 @@ export function StudioTaskPrimaryActions({ bodyRef, actionKey }: {
         if (!actionId) continue;
         current.set(actionId, button);
         const label = button.textContent?.trim() || 'Schedule action';
-        const box = button.getBoundingClientRect();
-        const bodyBox = body.getBoundingClientRect();
-        const inViewport = box.top >= Math.max(0, bodyBox.top) && box.bottom <= Math.min(window.innerHeight, bodyBox.bottom)
-          && box.left >= Math.max(0, bodyBox.left) && box.right <= Math.min(window.innerWidth, bodyBox.right);
+        const inViewport = isStudioTargetInView(button, body);
         next.push({ id: actionId, actionKey: button.dataset.studioPrimaryFor, label,
           disabled: button.disabled, reason: button.dataset.studioBlockedReason ?? '', inViewport });
       }
       buttons.current = current;
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.studioMirrorsAction : undefined;
+      if (active && next.some(action => action.id === active && action.inViewport && !action.disabled)) current.get(active)?.focus({ preventScroll: true });
       setActions(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
@@ -71,14 +71,15 @@ export function StudioTaskPrimaryActions({ bodyRef, actionKey }: {
     observer.observe(body, { childList: true, subtree: true, characterData: true, attributes: true,
       attributeFilter: ['disabled', 'hidden', 'inert', 'aria-hidden', 'open', 'class', 'style', 'data-studio-primary-for', 'data-studio-action-id', 'data-studio-blocked-reason'] });
     window.addEventListener('resize', schedule);
-    body.addEventListener('scroll', schedule, true);
+    const viewport = body.closest('.studio-task-surface') ?? body;
+    viewport.addEventListener('scroll', schedule, true);
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
     resize?.observe(body);
     update();
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', schedule);
-      body.removeEventListener('scroll', schedule, true);
+      viewport.removeEventListener('scroll', schedule, true);
       resize?.disconnect();
       if (frame) cancelAnimationFrame(frame);
       buttons.current.clear();
@@ -90,7 +91,7 @@ export function StudioTaskPrimaryActions({ bodyRef, actionKey }: {
   const displayedReason = selected.reason === 'Wait until this lab is ready to make choices.'
     ? 'Lab is not ready for changes.' : selected.reason;
   return <div className="studio-task-primary-controls">
-    <button type="button" className="studio-surface-button studio-surface-primary" disabled={selected.disabled}
+    <button type="button" className="studio-surface-button studio-surface-primary" disabled={selected.disabled} data-studio-mirrors-action={selected.id}
       aria-describedby={selected.disabled && selected.reason ? id + '-reason' : undefined}
       onClick={() => {
         const body = bodyRef.current;

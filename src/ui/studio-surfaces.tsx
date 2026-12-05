@@ -5,6 +5,7 @@ import type { ReactElement, ReactNode, RefObject } from 'react';
 import { ArrowLeft, ArrowUpRight, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { StudioTaskPrimaryActions } from './studio-task-primary';
+import { focusStudioTarget, isStudioFocusTarget as visibleFocusTarget } from './studio-focus';
 
 export type StudioTaskSurfaceMode = 'hidden' | 'inline' | 'dialog';
 export type StudioTaskCloseReason = 'close' | 'escape';
@@ -24,6 +25,7 @@ export interface StudioTaskSurfaceProps {
   children: ReactNode;
   onClose: (reason: StudioTaskCloseReason) => void;
   onBack?: () => void;
+  onRestoreSetupFocus?: () => boolean;
   closeDisabled?: boolean;
   busy?: boolean;
   closeLabel?: string;
@@ -44,17 +46,6 @@ const FOCUSABLE = [
   'textarea', 'summary', 'iframe', '[contenteditable="true"]', '[tabindex]',
   'audio[controls]', 'video[controls]',
 ].join(',');
-
-function visibleFocusTarget(element: HTMLElement | null | undefined): element is HTMLElement {
-  if (!element?.isConnected) return false;
-  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-    if (ancestor instanceof HTMLDetailsElement && !ancestor.open
-      && !ancestor.querySelector(':scope > summary')?.contains(element)) return false;
-  }
-  return !element.closest('[hidden], [inert], [aria-hidden="true"]')
-    && !element.matches(':disabled') && element.getClientRects().length > 0
-    && window.getComputedStyle(element).visibility !== 'hidden';
-}
 
 function tabbableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE))
@@ -128,7 +119,7 @@ function lockPageScroll(): () => void {
  * This component never changes the simulation clock or submits a command.
  */
 export function StudioTaskSurface({
-  mode, title, description, eyebrow, status, utilities, footer, editingAction, children, onClose, onBack,
+  mode, title, description, eyebrow, status, utilities, footer, editingAction, children, onClose, onBack, onRestoreSetupFocus,
   closeDisabled = false, busy = false, closeLabel = 'Close and keep draft', backLabel = 'Back',
   initialFocusRef, returnFocusRef, fallbackFocusRef, headingId, id, className = '', docked = false,
 }: StudioTaskSurfaceProps) {
@@ -146,6 +137,7 @@ export function StudioTaskSurface({
   const requestClose = useEffectEvent((reason: StudioTaskCloseReason) => {
     if (!closeDisabled) onClose(reason);
   });
+  const restoreSetupFocus = useEffectEvent(() => onRestoreSetupFocus?.() ?? false);
 
   // The visual viewport also shrinks when a software keyboard opens. Both
   // presentations must keep their focused controls above it.
@@ -196,7 +188,6 @@ export function StudioTaskSurface({
     };
     focusInside();
     host.scrollTop = 0;
-    if (bodyRef.current) bodyRef.current.scrollTop = 0;
     const restoreBackground = isolateTask(host, docked);
     const restoreScroll = lockPageScroll();
 
@@ -248,7 +239,7 @@ export function StudioTaskSurface({
             .find(visibleFocusTarget);
         const target = visibleFocusTarget(returnAtEntry) ? returnAtEntry
           : visibleFocusTarget(opener) ? opener : visibleFocusTarget(fallback) ? fallback : null;
-        target?.focus({ preventScroll: true });
+        focusStudioTarget(target);
       });
     };
   }, [shown, docked, initialFocusRef, returnFocusRef, fallbackFocusRef]);
@@ -258,9 +249,8 @@ export function StudioTaskSurface({
   useEffect(() => {
     const previous = previousHeading.current;
     if (shown && previous.modal && (previous.title !== title || previous.titleId !== titleId)) {
-      headingRef.current?.focus({ preventScroll: true });
+      if (!restoreSetupFocus()) focusStudioTarget(headingRef.current);
       if (hostRef.current) hostRef.current.scrollTop = 0;
-      if (bodyRef.current) bodyRef.current.scrollTop = 0;
     }
     previousHeading.current = { modal: shown, title, titleId };
   }, [shown, title, titleId]);
@@ -287,7 +277,7 @@ export function StudioTaskSurface({
           {status ?? (busy ? <span role="status">Working…</span> : null)}
         </div>
       </header>
-      <div className="studio-surface-body" ref={bodyRef} aria-busy={busy || undefined}>{children}</div>
+      <div className="studio-surface-body" ref={bodyRef} data-studio-scroll-region="content" aria-busy={busy || undefined}>{children}</div>
       <footer className="studio-surface-footer" ref={footerRef} hidden={!shown || (!footer && !onBack && !editingAction)}>
         {onBack && <div className="studio-surface-back">
           <button type="button" className="studio-surface-button" disabled={busy || closeDisabled}
