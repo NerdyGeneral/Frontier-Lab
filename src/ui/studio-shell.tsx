@@ -387,12 +387,26 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     onPause();
   }, [prefsReady, forceSaveOpen, onPause]);
 
-  useEffect(() => {
-    if (!prefsReady || !initialNavigationIntent.current || forceSaveOpen || busy) return;
-    const intent = initialNavigationIntent.current;
-    initialNavigationIntent.current = null;
-    openNavigationIntent(intent);
-  }, [prefsReady, forceSaveOpen, busy]);
+  function openResearchTree(focusId?: 'research-tree-details') {
+    if (forceSaveOpen || task?.phase === 'submitting') return;
+    if (task?.owner === 'research') dispatchTask({ type: 'close' });
+    else if (!task && panel === 'lab-projects' && !taskSession.detour) {
+      // The ordinary Training bench owns the same retained fields as its
+      // focused task. Register that owner without changing its draft or intent.
+      taskReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dispatchTask({ type: 'open', task: 'train-model', returnTo: { screen, panel, projectTab } });
+      dispatchTask({ type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
+    }
+    else if (task && !taskSession.detour) dispatchTask({ type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
+    else if (taskSession.detour && task) dispatchTask({ type: 'close' });
+    setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setNavigationMessage(''); setScreen('research'); setPanel(null);
+    requestAnimationFrame(() => {
+      const target = document.getElementById(focusId ?? 'studio-research-tree');
+      target?.focus({ preventScroll: true });
+      if (focusId) target?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      else { shellRef.current?.querySelector<HTMLElement>('.studio-play-area')?.scrollTo({ top: 0, behavior: 'auto' }); window.scrollTo({ top: 0, behavior: 'auto' }); }
+    });
+  }
 
   const openPanel = useCallback((id: string, _legacyScreen?: Screen) => {
     if (!isStudioPanelId(id) || task?.phase === 'submitting') return;
@@ -691,6 +705,13 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     } else if (resolved.task) openResultTask(resolved.task, intent);
   }
 
+  useEffect(() => {
+    if (!prefsReady || !initialNavigationIntent.current || forceSaveOpen || busy) return;
+    const intent = initialNavigationIntent.current;
+    initialNavigationIntent.current = null;
+    openNavigationIntent(intent);
+  }, [prefsReady, forceSaveOpen, busy]);
+
   function followResult(target: StudioResultTarget) {
     if (busy || forceSaveOpen || task?.phase === 'submitting' || inFlight.current) return;
     if (target.kind === 'intent') {
@@ -808,27 +829,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       return;
     }
     dispatchTask({ type: 'resetDraft' });
-  }
-
-  function openResearchTree(focusId?: 'research-tree-details') {
-    if (forceSaveOpen || task?.phase === 'submitting') return;
-    if (task?.owner === 'research') dispatchTask({ type: 'close' });
-    else if (!task && panel === 'lab-projects' && !taskSession.detour) {
-      // The ordinary Training bench owns the same retained fields as its
-      // focused task. Register that owner without changing its draft or intent.
-      taskReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      dispatchTask({ type: 'open', task: 'train-model', returnTo: { screen, panel, projectTab } });
-      dispatchTask({ type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
-    }
-    else if (task && !taskSession.detour) dispatchTask({ type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
-    else if (taskSession.detour && task) dispatchTask({ type: 'close' });
-    setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setNavigationMessage(''); setScreen('research'); setPanel(null);
-    requestAnimationFrame(() => {
-      const target = document.getElementById(focusId ?? 'studio-research-tree');
-      target?.focus({ preventScroll: true });
-      if (focusId) target?.scrollIntoView({ block: 'start', behavior: 'auto' });
-      else { shellRef.current?.querySelector<HTMLElement>('.studio-play-area')?.scrollTo({ top: 0, behavior: 'auto' }); window.scrollTo({ top: 0, behavior: 'auto' }); }
-    });
   }
 
   function openPlanner() {
