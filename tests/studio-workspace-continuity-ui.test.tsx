@@ -83,10 +83,11 @@ function navigationHarness() {
   ].map(name => [name, { current: null }]));
   const focusRequested = { current: false }, nextIntentId = { current: 1 };
   const focused: string[] = [];
+  let openerFocusOptions: FocusOptions | undefined;
   class FocusTarget {
     isConnected = true;
     getClientRects() { return [1]; }
-    focus() { focused.push('menu-origin'); }
+    focus(options?: FocusOptions) { openerFocusOptions = options; focused.push('menu-origin'); }
   }
   class ClickedAnchor {
     constructor(readonly href: string) {}
@@ -141,7 +142,8 @@ function navigationHarness() {
   const unchanged = () => assert.equal(canonicalStateHash(game), before);
   const link = (hash: string) => { let prevented = false; invoke('followLink', { target: new ClickedAnchor(hash), preventDefault: () => { prevented = true; } }); assert.equal(prevented, true); };
   const hashchange = (hash: string) => { state.hash = hash; invoke('followHash'); };
-  return { game, state, workspaceVisits, focused, activeElement, invoke, remember, sidebar, jsx, route, dispatch, unchanged, link, hashchange };
+  return { game, state, workspaceVisits, focused, get openerFocusOptions() { return openerFocusOptions; },
+    activeElement, invoke, remember, sidebar, jsx, route, dispatch, unchanged, link, hashchange };
 }
 
 test('sidebar round trips restore independent regular sections, including canonical screen aliases', () => {
@@ -245,6 +247,7 @@ test('search opens Results and Queued changes exactly, preserving the Work queue
   assert.equal(ui.state.menuQuery, 'resu');
   assert.equal(ui.state.menuWorkspace, 'projects');
   assert.equal(ui.focused.at(-1), 'menu-origin');
+  assert.deepEqual(ui.openerFocusOptions, { preventScroll: true });
 
   ui.invoke('openMenus');
   ui.jsx('StudioMenuDirectory', 'onNavigate', [{ kind: 'utility', utility: 'results' }]);

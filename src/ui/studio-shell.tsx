@@ -161,7 +161,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [menusOpen, setMenusOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const [menuWorkspace, setMenuWorkspace] = useState<NonNullable<StudioMenuFilter['workspace']>>('all');
-  const { favoriteIds, recentIds, toggleFavorite, recordVisit } = useStudioDestinations();
+  const { favoriteIds, recentIds, toggleFavorite, unpinFavorite, recordVisit } = useStudioDestinations();
   const [resultActionError, setResultActionError] = useState('');
   const [commandError, setCommandError] = useState('');
   const taskModal = mode === 'studio' && !!task && task.owner !== 'planner' && task.owner !== 'research' && !forceSaveOpen && !resultsOpen && !menusOpen;
@@ -1367,7 +1367,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           <StudioContextMenu label="Settings and utilities" trigger={<button type="button" aria-label="Settings and utilities"><Settings size={15} />Settings</button>} items={preferenceItems} />
         </div>
         <StudioFavorites favoriteIds={favoriteIds} currentEntryId={surfaceModal || menusOpen ? null : currentMenuId} sections={sections}
-          disabled={forceSaveOpen || busy || task?.phase === 'submitting'} onNavigate={navigateMenuTarget} onUnpin={toggleFavorite} />
+          disabled={forceSaveOpen || busy || task?.phase === 'submitting'} onNavigate={navigateMenuTarget} onUnpin={unpinFavorite} />
       </div>
       <div className="studio-status-line" role="status" aria-live="polite" aria-atomic="true"><span><span className="studio-status-dot" />{busyMessage || notice}</span>{s.queuedCount > 0 && <button type="button" onClick={viewQueuedDecision} disabled={forceSaveOpen || busy}>{s.queuedCount} queued for W{game.week + 1}<ChevronRight size={13} /></button>}</div>
       {decisionControls}
