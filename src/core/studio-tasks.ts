@@ -232,8 +232,9 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
     const industry = game.slices.industry;
     const found = (() => {
       switch (intent.kind) {
-        case 'industry-asset': return intent.assetKey.startsWith('rack:') ? game.slices.compute.racks[intent.assetKey.slice(5)]?.companyId === owner
-          : intent.assetKey.startsWith('fab:') && industry.fabs[intent.assetKey.slice(4)]?.companyId === owner;
+        case 'industry-asset': return (intent.assetKey.startsWith('rack:') ? game.slices.compute.racks[intent.assetKey.slice(5)]?.companyId === owner
+          : intent.assetKey.startsWith('fab:') && industry.fabs[intent.assetKey.slice(4)]?.companyId === owner)
+          || Object.values(industry.overhauls).some(order => order.companyId === owner && order.assetKey === intent.assetKey);
         case 'industry-site': return game.slices.compute.facilities[intent.siteId]?.companyId === owner;
         case 'industry-fab': return industry.fabs[intent.fabId]?.companyId === owner
           && (!intent.batchId || industry.fabBatches[intent.batchId]?.fabId === intent.fabId);

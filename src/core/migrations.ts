@@ -10,6 +10,7 @@ import { ALPHA_10_BACKFILLS } from './migrations-alpha10';
 import { ALPHA_11_BACKFILLS } from './migrations-alpha11';
 import { ALPHA_12_BACKFILLS } from './migrations-alpha12';
 import { ALPHA_13_BACKFILLS } from './migrations-alpha13';
+import { migrateHardwareUpkeep } from './migrations-alpha155';
 import { createInitialWorld } from '../modules/world-state';
 
 /** One step that upgrades a save from content version `from` to content version `to`.
@@ -208,8 +209,8 @@ export const MIGRATIONS: readonly StateMigration[] = [
   },
   {
     from: '1.0.0-alpha.15.4', to: '1.0.0-alpha.15.5',
-    summary: 'Open the desktop workspace and hardware upkeep update.',
-    migrate: state => structuredClone(state),
+    summary: 'Cancel unpaid routine maintenance orders. Keep paid schedules and history.',
+    migrate: migrateHardwareUpkeep,
   },
 ];
 

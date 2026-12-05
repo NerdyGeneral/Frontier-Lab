@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'fflate';
 import { CONTENT } from '../src/content/catalog';
 import { RETIRED_IDS, isKnownOrRetired } from '../src/content/retired-ids';
-import type { GameState, ModelVersion } from '../src/contracts/types';
+import type { GameCommand, GameState, ModelVersion } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { canonicalStateHash } from '../src/core/canonical';
 import { createInitialState, validateState } from '../src/core/engine';
@@ -190,6 +190,34 @@ test('retired ids resolve history without being part of today\'s tables', () => 
     const unknown = structuredClone(state); unknown.slices.research.completed.push('R-never-authored'); unknown.slices.research.completedByCompany[unknown.playerCompanyId].push('R-never-authored');
     assert.ok(validateState(unknown).some(error => /Research reference is unknown/.test(error.message)));
   } finally { list.pop(); }
+});
+
+test('the upkeep upgrade releases unpaid maintenance while preserving unrelated reservations and history', () => {
+  const old = createInitialState();
+  old.contentVersion = old.buildVersion = '1.0.0-alpha.15.4';
+  const queue = (id: string, payload: GameCommand['payload'], reservedCents = 0): GameCommand =>
+    ({ id, payload, reservedCents, companyId: old.playerCompanyId, issuedForWeek: old.week + 1 });
+  const retained = queue('ordinary-rack-order', { kind: 'order_rack', hardwareId: 'general', location: 'colocation' }, 1_800_000);
+  const cancelled = [
+    queue('unpaid-overhaul', { kind: 'start_overhaul', assetKey: 'rack:legacy' }, 48_000),
+    queue('unpaid-batch', { kind: 'start_overhaul_batch', assetKeys: ['rack:another'] }, 40_000),
+    queue('unpaid-policy', { kind: 'set_overhaul_threshold', thresholdBps: 8000, crew: true }),
+    queue('unpaid-planner-change', { kind: 'set_slot_paused', slotId: 'hardware.maintenance-planner', paused: true }),
+  ];
+  old.queuedCommands = [...cancelled, retained];
+  const didMigrate = migrateState(old, CONTENT.version, CONTENT.buildVersion);
+  assert.ok(didMigrate.ok);
+  const next = didMigrate.state;
+  assert.deepEqual(next.queuedCommands, [retained]);
+  assert.deepEqual(next.slices, old.slices);
+  for (const command of cancelled) {
+    assert.equal(next.commandReceipts[command.id].status, 'rejected');
+    assert.match(next.commandReceipts[command.id].reason?.message ?? '', /cancelled with no charge/);
+  }
+  assert.match(next.journal.at(-1)?.message ?? '', /Released \$880 in reservations/);
+  assert.deepEqual(validateState(next), []);
+  assert.deepEqual(migrateState(next, CONTENT.version, CONTENT.buildVersion), { ok: true, state: next });
+  assert.equal(old.queuedCommands.length, 5);
 });
 
 test('every released version has an unbroken path to the current one', () => {

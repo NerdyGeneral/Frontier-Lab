@@ -1,167 +1,195 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { CONDITION_BANDS, RELIABILITY_RULES } from '../content/industry/reliability';
-import { inCashCrisis } from '../core/cash-crisis';
-import { formatMoney, formatUnits } from '../core/math';
-import { getIndustrySlot } from '../modules/industry-slots';
-import { getIndustryReliabilityView } from '../modules/industry-reliability';
-import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
-import { ModelSlotCard } from './model-slot-card';
-import type { PanelProps } from './panels';
-import { MaintenancePlan, type ReliabilityAsset } from './reliability-maintenance-plan';
-import { researchPercent as percent } from './research-era-view';
+import type { GameState } from '../contracts/types';
+import { checkedAdd, formatMoney, formatUnits } from '../core/math';
+import { operationsSuspended } from '../core/cash-crisis';
+import { getInfrastructureView } from '../modules/infrastructure';
+import { fabType } from '../modules/industry-fabs';
 import { useStudioIndustrySelection } from './studio-interaction-context';
-import { RetainedWorkbench } from './studio-workbench-context';
+import { Metric, Metrics, Section } from './components';
+import type { PanelProps } from './panels';
 import { SystemWorkspace } from './system-workspace';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 
-const ASSETS_PER_PAGE = 6;
-const RELIABILITY_VIEWS = [{ id: 'assets', label: 'Asset condition' }, { id: 'plan', label: 'Maintenance plan' },
-  { id: 'policy', label: 'Automatic maintenance' }] as const;
-type ReliabilityView = typeof RELIABILITY_VIEWS[number]['id'];
-const FILTER_OPTIONS = [
-  { id: 'all', label: 'All assets' }, { id: 'worn', label: 'Below full performance' }, { id: 'racks', label: 'Installed racks' },
-  { id: 'parked', label: 'Parked racks' }, { id: 'fabs', label: 'Active fabs' }, { id: 'scheduled', label: 'Overhaul scheduled' },
-] as const;
-type AssetFilter = typeof FILTER_OPTIONS[number]['id'];
+const PAGE_SIZE = 8;
+const VIEWS = [{ id: 'capacity', label: 'Capacity & upkeep' }, { id: 'assets', label: 'Hardware records' }] as const;
+type ReliabilityView = typeof VIEWS[number]['id'];
 
-function assetMatches(row: ReliabilityAsset, filter: AssetFilter, query: string) {
-  if (query && ![row.name, row.location, row.id].some(value => value.toLocaleLowerCase('en-US').includes(query))) return false;
-  if (filter === 'worn') return row.conditionBps < CONDITION_BANDS[0].minConditionBps;
-  if (filter === 'racks') return row.kind === 'rack' && row.status === 'installed';
-  if (filter === 'parked') return row.status === 'parked';
-  if (filter === 'fabs') return row.kind === 'fab';
-  if (filter === 'scheduled') return row.overhaul?.status === 'scheduled';
-  return true;
-}
+const showCU = (value: number) => formatUnits(value) + ' CU';
+const showMU = (value: number) => formatUnits(value) + ' MU';
+const names = { rack: 'Rack', fab: 'Fabrication line' };
+const assetLink = (key: string) => '#reliability/' + key.split(':', 1)[0] + '/' + encodeURIComponent(key.slice(key.indexOf(':') + 1));
 
-const assetTone = (row: ReliabilityAsset) => row.band.label === 'Failing' ? 'critical' : row.band.label === 'Good' ? 'neutral' : 'warning';
-
-function assetCondition(row: ReliabilityAsset) {
-  if (row.overhaul?.status === 'scheduled') return 'Offline Week ' + row.overhaul.offlineWeek;
-  return row.status === 'parked' ? row.location + ' · Parked' : row.location;
-}
-
-function PreventiveMaintenance({ game, canAct, onQueue, reliability }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
-  reliability: ReturnType<typeof getIndustryReliabilityView>;
-}) {
-  const [threshold, setThreshold] = useState<string>();
-  const [useCrew, setUseCrew] = useState<boolean>();
-  const planner = getIndustrySlot(game, game.playerCompanyId, 'hardware.maintenance-planner');
-  const qualified = planner?.funded && planner.planningBps >= 6000 && !!planner.assignment.automation['overhaul-scheduling'];
-  const savedThreshold = reliability.thresholdBps;
-  const savedMode = savedThreshold === null ? 'Off' : reliability.crewEnabled ? 'Maintenance crew' : qualified ? 'Maintenance Planner' : 'Waiting for planner';
-  const standardThreshold = String(CONDITION_BANDS[0].minConditionBps / 100);
-  const thresholdValue = threshold ?? (savedThreshold === null ? standardThreshold : String(savedThreshold / 100));
-  const crew = useCrew ?? (reliability.crewEnabled || savedThreshold === null);
-  const draft = thresholdValue === '' ? null : parseFixed(thresholdValue, 2);
-  const valid = thresholdValue === '' || draft !== null && draft >= RELIABILITY_RULES.minimumThresholdBps && draft <= RELIABILITY_RULES.maximumThresholdBps;
-  const below = savedThreshold === null ? 0 : reliability.assets.filter(row => row.conditionBps < savedThreshold).length;
-  const weeklyStarts = qualified ? RELIABILITY_RULES.plannerOverhaulsPerWeek : RELIABILITY_RULES.crewOverhaulsPerWeek;
-  const actionLabel = thresholdValue === '' ? 'Turn off automatic maintenance' : savedThreshold === null ? 'Enable automatic maintenance' : 'Save automatic maintenance';
-  return <section className="reliability-policy" aria-label="Standing overhaul settings">
-    <h3>Automatic overhauls</h3>
-    <p>A maintenance crew can schedule paid overhauls as assets wear, without a model assignment.</p>
-    <Metrics><Metric label="Standing threshold">{savedThreshold === null ? 'Off' : percent(savedThreshold)}</Metric>
-      <Metric label="Scheduling">{savedMode}</Metric><Metric label="Assets below threshold">{below}</Metric>
-      <Metric label="Overhaul spend · 12 weeks">{formatMoney(reliability.overhaulSpendCents)}</Metric></Metrics>
-    <div className="industry-form-row reliability-filters">
-      <label>Standing overhaul threshold (%)<input type="number" min={RELIABILITY_RULES.minimumThresholdBps / 100} max={RELIABILITY_RULES.maximumThresholdBps / 100} step="0.01" value={thresholdValue} placeholder="Off" onChange={event => setThreshold(event.target.value)} /></label>
-      <label className="reliability-checkbox"><input type="checkbox" checked={crew} onChange={event => setUseCrew(event.target.checked)} />Use a maintenance crew</label>
-    </div>
-    <p>A funded Maintenance Planner can reduce wear. Its overhaul automation allows it to schedule work and raise the weekly limit.</p>
-    {!crew && !qualified && thresholdValue !== '' && <p role="status" className="small-note">Planner scheduling needs a funded model with at least 60% Planning and overhaul scheduling enabled.</p>}
-    {!reliability.active && <p role="status" className="small-note">Automatic scheduling starts when industrial operations activate. Eligible hardware can be overhauled from Maintenance plan now.</p>}
-    {savedThreshold !== null && inCashCrisis(game, game.playerCompanyId) && <p role="status" className="small-note">Automatic overhauls pause while bills are unpaid. <a href="#business/loans">Open cash recovery</a>.</p>}
-    <p className="small-note">{(crew || qualified) && <>Up to {weeklyStarts} overhauls can be scheduled per week. </>}Standing overhauls leave {RELIABILITY_RULES.overhaulRunwayWeeks} weeks of known bills in reserve and stagger outages across shared compute pools and fab sites. A lone asset still goes offline for one week.</p>
-    <div className="industry-record-links"><button type="button" onClick={() => setThreshold(standardThreshold)} disabled={!canAct}>Set {standardThreshold}% threshold</button>
-      <button type="button" onClick={() => setThreshold('')} disabled={!canAct || thresholdValue === ''}>Clear threshold</button>
-      <a href="#fleet/hardware.maintenance-planner">Open Maintenance Planner slot</a></div>
-    <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={valid ? { kind: 'set_overhaul_threshold', thresholdBps: draft, ...(draft !== null && crew ? { crew: true } : {}) } : null}
-      label={actionLabel} taskAction="reliability-decision" emptyReason="Enter a percentage from 20 to 90, or clear the field." />
-  </section>;
-}
-
-export function ReliabilityPanel({ game, canAct, onQueue }: PanelProps) {
-  const id = useId(), selection = useStudioIndustrySelection();
-  const view = useMemo(() => getIndustryReliabilityView(game), [game]);
-  const [workspace, setWorkspace] = useState<ReliabilityView>('assets');
-  const [assetKey, setAsset] = useState<string>(), [tab, setTab] = useState('overview'), [page, setPage] = useState(0);
-  const [seen, setSeen] = useState<number | null>(null), [problem, setProblem] = useState<string>();
-  const [filter, setFilter] = useState<AssetFilter>('all'), [query, setQuery] = useState('');
-  const account = game.slices.industry.companies[game.playerCompanyId];
-  if (selection?.kind === 'industry-asset' && selection.intentId !== seen) {
-    setSeen(selection.intentId); setAsset(selection.assetKey); setProblem(selection.unavailableReason); setWorkspace('assets');
-    setTab('overview'); setFilter('all'); setQuery('');
-    setPage(Math.max(0, Math.floor(view.assets.findIndex(asset => asset.assetKey === selection.assetKey) / ASSETS_PER_PAGE)));
+function hardwareReport(game: GameState) {
+  const owner = game.playerCompanyId, industry = game.slices.industry;
+  const nextWeek = game.week + 1;
+  const infrastructure = getInfrastructureView({ ...game, week: nextWeek });
+  const pools = infrastructure.pools.filter(pool => pool.ownership === 'owned');
+  const operating = !operationsSuspended(game, owner);
+  const racks = infrastructure.racks.filter(rack => rack.status === 'installed' || rack.status === 'parked');
+  const fabs = Object.values(industry.fabs).filter(fab => fab.companyId === owner && fab.status === 'active');
+  const orders = Object.values(industry.overhauls).filter(order => order.companyId === owner)
+    .sort((a, b) => a.offlineWeek - b.offlineWeek || a.id.localeCompare(b.id));
+  const ordersByAsset = new Map<string, typeof orders>();
+  for (const order of orders) {
+    const entries = ordersByAsset.get(order.assetKey) ?? [];
+    entries.push(order);
+    ordersByAsset.set(order.assetKey, entries);
   }
-  const matching = view.assets.filter(item => assetMatches(item, filter, query.trim().toLocaleLowerCase('en-US')));
-  const selected = assetKey ? view.assets.find(asset => asset.assetKey === assetKey) : matching[0];
-  const current = Math.min(page, Math.max(0, Math.ceil(matching.length / ASSETS_PER_PAGE) - 1));
-  const asset = !problem ? selected : undefined;
-  const failing = view.assets.filter(row => row.band.label === 'Failing').length;
-  const scheduled = view.assets.filter(row => row.overhaul?.status === 'scheduled').length;
+  const offline = new Set(orders.filter(order => order.offlineWeek === nextWeek).map(order => order.assetKey));
+  const poolsById = new Map(pools.map(pool => [pool.id, pool]));
+  const assets = [
+    ...racks.map(rack => ({
+      assetKey: 'rack:' + rack.id, id: rack.id, kind: 'rack' as const, name: rack.name + ' rack', location: rack.locationName,
+      siteId: rack.location, upkeep: rack.fixedCostCents, cu: rack.usableCU, mu: rack.memoryMU,
+      pool: poolsById.get(`owned:${rack.location}:${rack.hardwareId}`), stopped: rack.status === 'parked',
+      stoppedLabel: 'Parked', href: '#infrastructure',
+    })),
+    ...fabs.map(fab => ({
+      assetKey: 'fab:' + fab.id, id: fab.id, kind: 'fab' as const, name: fab.name,
+      location: game.slices.compute.facilities[fab.siteId]?.name ?? 'Site', siteId: fab.siteId,
+      upkeep: fabType(fab.type)!.upkeepCentsPerWeek, cu: undefined, mu: undefined, pool: undefined,
+      stopped: fab.paused, stoppedLabel: 'Paused', href: '#fabs/' + encodeURIComponent(fab.id),
+    })),
+  ].sort((a, b) => a.location.localeCompare(b.location) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const assetNames = new Map(assets.map(asset => [asset.assetKey, asset.name]));
+  const historicalAssets = [...ordersByAsset.keys()].filter(key => !assetNames.has(key)).map(assetKey => ({
+    assetKey, id: assetKey.slice(assetKey.indexOf(':') + 1), name: assetKey.startsWith('rack:') ? 'Former rack' : 'Former fabrication line',
+  }));
+  const sites = infrastructure.facilities.filter(site => site.status === 'active'
+    && (site.powerDemand > site.powerLimit || site.coolingDemand > site.coolingLimit));
+  return {
+    nextWeek, pools, sites, operating, assets, historicalAssets, assetNames, offline, ordersByAsset,
+    scheduled: orders.filter(order => order.status === 'scheduled'),
+    rackUpkeep: racks.map(rack => rack.fixedCostCents).reduce(checkedAdd, 0),
+    fabUpkeep: fabs.map(fab => fabType(fab.type)!.upkeepCentsPerWeek).reduce(checkedAdd, 0),
+    usableCU: operating ? pools.map(pool => pool.capacityCU).reduce(checkedAdd, 0) : 0,
+  };
+}
+
+type Report = ReturnType<typeof hardwareReport>;
+type Asset = Report['assets'][number];
+type HardwareRecord = Asset | Report['historicalAssets'][number];
+
+function assetStatus(asset: Asset, report: Report): string {
+  if (!report.operating) return 'Lab closed';
+  if (report.offline.has(asset.assetKey)) return 'Offline in Week ' + report.nextWeek;
+  if (asset.stopped) return asset.stoppedLabel;
+  if (asset.pool?.bottleneck) return asset.pool.capacityCU ? 'Limited by pool' : 'Unavailable';
+  return 'Available';
+}
+
+function Overview({ report }: { report: Report }) {
+  const [poolPage, setPoolPage] = useState(0), [outagePage, setOutagePage] = useState(0);
+  const poolIndex = Math.min(poolPage, Math.max(0, Math.ceil(report.pools.length / PAGE_SIZE) - 1));
+  const outageIndex = Math.min(outagePage, Math.max(0, Math.ceil(report.scheduled.length / PAGE_SIZE) - 1));
+  return <div className="reliability-overview">
+    <section className="reliability-upkeep" aria-label="Upkeep and capacity summary">
+      <h3>Maintenance included in upkeep</h3>
+      <Metrics>
+        <Metric label={'Usable owned compute · Week ' + report.nextWeek}>{showCU(report.usableCU)}</Metric>
+        <Metric label="Rack upkeep per week">{formatMoney(report.rackUpkeep)}</Metric>
+        <Metric label="Fab upkeep base rate per week">{formatMoney(report.fabUpkeep)}</Metric>
+        <Metric label="Paid overhauls remaining">{report.scheduled.length}</Metric>
+      </Metrics>
+      {!report.operating && <p>Operations have ended. Upkeep rates are shown for reference.</p>}
+      {report.fabUpkeep > 0 && <p className="small-note">Industrial electricity terms affect the final fab bill. <a href="#energy">Review electricity</a>.</p>}
+    </section>
+    <section className="reliability-pools" aria-label="Connected pools">
+      <h3>Connected pools</h3>
+      <p>Week {report.nextWeek} capacity, based on installed hardware, current staffing and paid outages. Work must fit in one compatible pool.</p>
+      {report.pools.length ? <>
+        <table className="compact-table reliability-table">
+          <thead><tr><th scope="col">Pool</th><th scope="col">Usable compute</th><th scope="col">Usable memory</th><th scope="col">Availability</th></tr></thead>
+          <tbody>{report.pools.slice(poolIndex * PAGE_SIZE, (poolIndex + 1) * PAGE_SIZE).map(pool => <tr key={pool.id}>
+            <th scope="row">{pool.name}</th>
+            <td>{showCU(report.operating ? pool.capacityCU : 0)}</td>
+            <td>{showMU(report.operating ? pool.memoryMU : 0)}</td>
+            <td>{!report.operating ? 'Lab closed' : pool.bottleneck || 'Ready'}</td>
+          </tr>)}</tbody>
+        </table>
+        <WorkspacePager label="Connected pools" page={poolIndex} count={report.pools.length} size={PAGE_SIZE} onChange={setPoolPage} />
+      </> : <p>Once a rack is installed, its capacity appears here. <a href="#infrastructure">Open Racks &amp; facilities</a>.</p>}
+      {report.sites.length > 0 && <div className="reliability-site-limits">
+        <h4>Sites over their operating limits</h4>
+        <ul>{report.sites.map(site => <li key={site.id}>
+          <a href={'#sites/' + encodeURIComponent(site.id)}>{site.name}</a>
+          {site.powerDemand > site.powerLimit && <span>Power {formatUnits(site.powerDemand)} / {formatUnits(site.powerLimit)} units</span>}
+          {site.coolingDemand > site.coolingLimit && <span>Cooling {formatUnits(site.coolingDemand)} / {formatUnits(site.coolingLimit)} units</span>}
+        </li>)}</ul>
+      </div>}
+      <a href="#capacity">Review capacity and allocations</a>
+    </section>
+    {report.scheduled.length > 0 && <section className="reliability-outages" aria-label="Paid overhauls">
+      <h3>Paid overhauls</h3>
+      <ul className="industry-history">{report.scheduled.slice(outageIndex * PAGE_SIZE, (outageIndex + 1) * PAGE_SIZE).map(order => <li key={order.id}>
+        <a href={assetLink(order.assetKey)}>{report.assetNames.get(order.assetKey) ?? 'Hardware record'} · {order.assetKey.slice(order.assetKey.indexOf(':') + 1)}</a>
+        <span>Offline in Week {order.offlineWeek}</span><span>{formatMoney(order.feeCents)} paid</span>
+      </li>)}</ul>
+      <WorkspacePager label="Paid overhauls" page={outageIndex} count={report.scheduled.length} size={PAGE_SIZE} onChange={setOutagePage} />
+    </section>}
+  </div>;
+}
+
+export function ReliabilityPanel({ game }: PanelProps) {
+  const id = useId(), selection = useStudioIndustrySelection();
+  const report = useMemo(() => hardwareReport(game), [game]);
+  const [view, setView] = useState<ReliabilityView>('capacity');
+  const [assetKey, setAsset] = useState<string>(), [page, setPage] = useState(0);
+  const [seen, setSeen] = useState<number | null>(null), [problem, setProblem] = useState<string>();
+  const [query, setQuery] = useState('');
+  const records: HardwareRecord[] = [...report.assets, ...report.historicalAssets];
+  if (selection?.kind === 'industry-asset' && selection.intentId !== seen) {
+    setSeen(selection.intentId); setAsset(selection.assetKey); setProblem(selection.unavailableReason); setView('assets'); setQuery('');
+    setPage(Math.max(0, Math.floor(records.findIndex(asset => asset.assetKey === selection.assetKey) / PAGE_SIZE)));
+  }
+  const search = query.trim().toLocaleLowerCase('en-US');
+  const matching = records.filter(asset => [asset.name, asset.id, 'location' in asset ? asset.location : ''].some(value => value.toLocaleLowerCase('en-US').includes(search)));
+  const selected = (assetKey ? records.find(asset => asset.assetKey === assetKey) : matching[0]);
+  const index = Math.min(page, Math.max(0, Math.ceil(matching.length / PAGE_SIZE) - 1));
+  const record = !problem ? selected : undefined;
+  const asset = record && 'location' in record ? record : undefined;
+  const orders = report.ordersByAsset.get(record?.assetKey ?? '') ?? [];
+  const badge = asset ? assetStatus(asset, report) : 'Historical record';
   return <Section id="reliability" title="Hardware reliability" className="industry-workspace reliability-workspace">
-    <WorkspaceTabs id={id + '-views'} label="Reliability views" value={workspace} onChange={setWorkspace} items={RELIABILITY_VIEWS} />
-    <div id={id + '-views-panel-assets'} role="tabpanel" aria-labelledby={id + '-views-tab-assets'} hidden={workspace !== 'assets'}>
-      <RetainedWorkbench epoch={0} active={workspace === 'assets'}>
-        <SystemWorkspace id={id} label="Hardware condition and maintenance" listLabel="Installed racks and active fabs"
-          toolbar={<div className="industry-form-row reliability-filters">
-            <label>Search assets<input type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
-            <label>Asset view<select value={filter} onChange={event => { setFilter(event.target.value as AssetFilter); setPage(0); }}>
-              {FILTER_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-            </select></label>
-          </div>}
-          selectedId={asset?.assetKey ?? null} onSelect={value => { setAsset(value); setTab('overview'); setProblem(undefined); }}
-          groups={[{ id: 'assets', items: matching.slice(current * ASSETS_PER_PAGE, (current + 1) * ASSETS_PER_PAGE).map(row => ({
-            id: row.assetKey, title: row.name, meta: <>{percent(row.conditionBps)} condition · {assetCondition(row)}<span className="reliability-row-id">{row.id}</span></>, badge: { label: row.band.label, tone: assetTone(row) },
-          })) }]}
-          empty={view.assets.length ? <p role="status">No assets match these filters.</p> : <p>No installed or parked racks or active fabs. <a href="#infrastructure">Open Racks &amp; facilities</a>.</p>}
-          listFooter={<WorkspacePager label="Condition records" page={current} count={matching.length} size={ASSETS_PER_PAGE} onChange={setPage} />}
-          status={{ label: 'Hardware status', items: [
-            { id: 'capacity', label: 'Next week online / nameplate', value: formatUnits(view.onlineCU) + ' / ' + formatUnits(view.nominalCU) + ' CU' },
-            { id: 'wear', label: 'Below full performance', value: view.below80 },
-            { id: 'failing', label: 'Failing assets', value: failing, tone: failing ? 'critical' : 'neutral', bottleneck: failing > 0 },
-            { id: 'scheduled', label: 'Scheduled overhauls', value: scheduled },
-          ] }}
-          placeholder={<p role="status">{problem ?? (assetKey ? 'This hardware is no longer installed. Choose another asset.' : 'Choose an asset to assess its condition.')}</p>}
-          detail={asset ? { title: asset.name, eyebrow: asset.kind === 'rack' ? 'Owned rack' : 'Owned fab', badge: { label: asset.band.label, tone: assetTone(asset) },
-            tabsLabel: 'Reliability details', activeTab: tab, onTabChange: setTab,
-            tabs: [
-              { id: 'overview', label: 'Overview', content: <>
-                {!matching.some(row => row.assetKey === asset.assetKey) && <p className="small-note" role="status">The selected asset is outside this filter.</p>}
-                <p className="small-note reliability-asset-id">{asset.location} · <code>{asset.id}</code></p>
-                <Metrics><Metric label="Condition">{percent(asset.conditionBps)}</Metric><Metric label="Performance next week">{percent(asset.performanceBps)}</Metric>
-                  <Metric label="Wear last week">{percent(asset.wearBps)}</Metric><Metric label="Load last week">{percent(asset.loadBps)}</Metric>
-                  <Metric label="Time to next condition band">{asset.weeksToNextBand === null ? 'No estimate' : asset.weeksToNextBand + ' weeks at last week’s wear'}</Metric>
-                  {asset.kind === 'rack' && <Metric label="Online / nameplate capacity">{formatUnits(asset.onlineCU)} / {formatUnits(asset.nominalCU)} CU</Metric>}</Metrics>
-                <p className="small-note">Operating load wears hardware. Idle and parked equipment keep their condition.</p>
-                {asset.overhaul?.status === 'scheduled' && <p role="status">Offline in Week {asset.overhaul.offlineWeek} for overhaul.</p>}
-                <div className="industry-record-links">
-                  {asset.kind === 'fab' && <a href={'#fabs/' + encodeURIComponent(asset.id)}>Review fab queue</a>}
-                  <button type="button" onClick={() => setWorkspace('plan')}>Open maintenance plan</button>
-                </div>
-              </> },
-              { id: 'slot', label: 'Model slot', content: <RetainedWorkbench epoch={0} active={workspace === 'assets' && tab === 'slot'}>
-                <ModelSlotCard {...{ game, canAct, onQueue }} slotId="hardware.maintenance-planner" />
-              </RetainedWorkbench> },
-              { id: 'economics', label: 'Economics', content: <Metrics><Metric label="Overhaul now">{formatMoney(asset.feeCents)}</Metric><Metric label="Overhaul in next condition band">{asset.nextBandFeeCents === null ? 'No estimate' : formatMoney(asset.nextBandFeeCents)}</Metric>
-                <Metric label="Reference hardware cost">{formatMoney(asset.priceCents)}</Metric></Metrics> },
-              { id: 'history', label: 'History', content: <>
-                {asset.overhaul && <p>{asset.overhaul.status === 'complete' ? 'Overhauled' : 'Overhaul planned for'} Week {asset.overhaul.offlineWeek} · {formatMoney(asset.overhaul.feeCents)}</p>}
-                {account?.history.length ? <ul className="industry-history">{account.history.slice().reverse().map(row => <li key={row.week}><strong>Week {row.week}</strong><span>{formatMoney(row.overhaulCents)} maintenance · {formatUnits(row.derateLostCU)} CU lost to wear</span></li>)}</ul> : <p>No industrial operating weeks yet.</p>}
-              </> },
-            ],
-            action: tab === 'overview' ? <ActionControl game={game} payload={{ kind: 'start_overhaul', assetKey: asset.assetKey }} label="Overhaul" taskAction="reliability-decision" canAct={canAct} onQueue={onQueue} /> : null,
-          } : null} />
-      </RetainedWorkbench>
-    </div>
-    <div id={id + '-views-panel-plan'} role="tabpanel" aria-labelledby={id + '-views-tab-plan'} hidden={workspace !== 'plan'}>
-      <RetainedWorkbench epoch={0} active={workspace === 'plan'}><MaintenancePlan {...{ game, canAct, onQueue }} assets={view.assets} /></RetainedWorkbench>
-    </div>
-    <div id={id + '-views-panel-policy'} role="tabpanel" aria-labelledby={id + '-views-tab-policy'} hidden={workspace !== 'policy'}>
-      <RetainedWorkbench epoch={0} active={workspace === 'policy'}><PreventiveMaintenance {...{ game, canAct, onQueue }} reliability={view} /></RetainedWorkbench>
+    <WorkspaceTabs id={id} label="Reliability views" value={view} onChange={setView} items={VIEWS} />
+    <div id={id + '-panel-capacity'} role="tabpanel" aria-labelledby={id + '-tab-capacity'} hidden={view !== 'capacity'}><Overview report={report} /></div>
+    <div id={id + '-panel-assets'} role="tabpanel" aria-labelledby={id + '-tab-assets'} hidden={view !== 'assets'}>
+      <SystemWorkspace id={id + '-hardware'} label="Hardware records" listLabel="Assets"
+        toolbar={<label className="reliability-search">Search hardware<input type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>}
+        selectedId={record?.assetKey ?? null} onSelect={key => { setAsset(key); setProblem(undefined); }}
+        groups={[{ id: 'assets', items: matching.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE).map(row => ({
+          id: row.assetKey, title: row.name,
+          meta: 'location' in row ? row.location + ' · ' + assetStatus(row, report) : 'Historical record',
+        })) }]}
+        empty={<p role="status">{records.length ? 'No hardware matches your search.' : 'Installed racks and fabrication lines will appear here.'}</p>}
+        listFooter={<WorkspacePager label="Hardware records" page={index} count={matching.length} size={PAGE_SIZE} onChange={setPage} />}
+        placeholder={<p role="status">{problem ?? (assetKey ? 'This hardware record is unavailable.' : 'Choose a hardware record.')}</p>}
+        detail={record ? {
+          title: record.name, eyebrow: asset ? names[asset.kind] : undefined, badge: { label: badge, tone: badge.startsWith('Offline') ? 'warning' : 'neutral' },
+          tabsLabel: 'Hardware record', activeTab: 'overview', onTabChange: () => {},
+          tabs: [{ id: 'overview', label: 'Overview', content: <div className="reliability-record">
+            <p>Asset ID <code>{record.id}</code></p>
+            {asset && <>
+              <Metrics><Metric label="Site">{asset.location}</Metric><Metric label="Weekly upkeep base rate">{formatMoney(asset.upkeep)}</Metric>
+                {asset.kind === 'rack' && <Metric label="Installed capacity">{showCU(asset.cu)} · {showMU(asset.mu)}</Metric>}
+              </Metrics>
+              {asset.pool?.bottleneck && <p>{asset.pool.bottleneck}</p>}
+              <div className="industry-record-links">
+                <a href={asset.href}>{asset.kind === 'rack' ? 'Open Racks & facilities' : 'Open fabrication line'}</a>
+                {asset.siteId !== 'colocation' && <a href={'#sites/' + encodeURIComponent(asset.siteId)}>Inspect site</a>}
+              </div>
+            </>}
+            {orders.length > 0 && <>
+              <h4>Overhaul receipts</h4>
+              <ul className="industry-history">{orders.map(order => <li key={order.id}>
+                <span>{order.status === 'complete' ? 'Completed in Week ' : 'Offline in Week '}{order.offlineWeek}</span>
+                <span>{formatMoney(order.feeCents)} paid in Week {order.orderedWeek}</span>
+              </li>)}</ul>
+            </>}
+          </div> }],
+        } : null} />
     </div>
   </Section>;
 }

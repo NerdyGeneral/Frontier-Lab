@@ -9,7 +9,7 @@ import type { FacilityProfile, FacilitySpecialization, FacilitySpecializationPoo
 import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/index';
 import { getFacilitySpecializationView } from '../modules/facility-specialization';
-import { getIndustryReliabilityView } from '../modules/industry-reliability';
+import { getRackHardware } from '../modules/compute-pools';
 import { getWorkforce } from '../modules/workforce';
 import { ActionControl } from './components';
 import { ChipSuccessorWorkbench } from './chips-panel';
@@ -96,16 +96,20 @@ function ProfileProject({ project, game, canAct, onQueue }: Pick<StudioCampusPro
 
 function CampusIndustryAssets({ game, siteId }: { game: GameState; siteId: string }) {
   const fabs = Object.values(game.slices.industry.fabs).filter(fab => fab.companyId === game.playerCompanyId && fab.siteId === siteId);
-  const reliability = getIndustryReliabilityView(game);
-  const racks = reliability.active ? reliability.assets.filter(asset =>
-    asset.kind === 'rack' && game.slices.compute.racks[asset.id]?.location === siteId) : [];
+  const racks = Object.values(game.slices.compute.racks).filter(rack => rack.companyId === game.playerCompanyId
+    && rack.location === siteId && (rack.status === 'installed' || rack.status === 'parked'));
+  const nextWeek = game.week + 1;
+  const outages = new Set(Object.values(game.slices.industry.overhauls).filter(order =>
+    order.companyId === game.playerCompanyId && order.offlineWeek === nextWeek).map(order => order.assetKey));
   if (!fabs.length && !racks.length) return null;
   return <div className="campus-industry-assets">
     {!!fabs.length && <div className="campus-industry-fabs" aria-label="On-site fabrication plants">{fabs.map(fab => <a href={'#fabs/' + encodeURIComponent(fab.id)} key={fab.id}>
-      <Factory size={25} aria-hidden="true" /><span><strong>{fab.name}</strong><small>{fab.status === 'active' ? 'Operating' : fab.paused ? 'Construction paused' : 'Under construction'}</small></span><ArrowUpRight size={14} aria-hidden="true" />
+      <Factory size={25} aria-hidden="true" /><span><strong>{fab.name}</strong><small>{outages.has('fab:' + fab.id) ? 'Offline in Week ' + nextWeek
+        : fab.status === 'active' ? fab.paused ? 'Paused' : 'Operating' : fab.paused ? 'Construction paused' : 'Under construction'}</small></span><ArrowUpRight size={14} aria-hidden="true" />
     </a>)}</div>}
-    {!!racks.length && <ul className="campus-industry-racks" aria-label="Rack condition">{racks.map(rack => <li key={rack.assetKey} data-condition={rack.band.label.toLowerCase()}>
-      <a href={'#reliability/rack/' + encodeURIComponent(rack.id)}><Server size={18} aria-hidden="true" /><strong>{rack.name}</strong><span>{rack.band.label} · {percent(rack.conditionBps)}</span></a>
+    {!!racks.length && <ul className="campus-industry-racks" aria-label="Rack availability">{racks.map(rack => <li key={rack.id}>
+      <a href={'#reliability/rack/' + encodeURIComponent(rack.id)}><Server size={18} aria-hidden="true" /><strong>{getRackHardware(game, rack, CONTENT).name} rack</strong>
+        <span>{outages.has('rack:' + rack.id) ? 'Offline in Week ' + nextWeek : rack.status === 'parked' ? 'Parked' : 'Installed'}</span></a>
     </li>)}</ul>}
   </div>;
 }

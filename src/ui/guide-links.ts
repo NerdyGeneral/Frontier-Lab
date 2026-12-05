@@ -23,7 +23,8 @@ export function getGameSectionVisibility(game: GameState, view: GameView): GameS
     publicTrust: incidentExposureActive(game, owner, game.week),
     industryEnergy: known.has('IND1'), industryFabs: known.has('IND2'), cloudSales: known.has('IND6'),
     hardwareReliability: known.has('IND1') || Object.values(game.slices.compute.racks).some(rack => rack.companyId === owner && (rack.status === 'installed' || rack.status === 'parked'))
-      || Object.values(game.slices.industry.fabs).some(fab => fab.companyId === owner && fab.status === 'active'),
+      || Object.values(game.slices.industry.fabs).some(fab => fab.companyId === owner && fab.status === 'active')
+      || Object.values(game.slices.industry.overhauls).some(order => order.companyId === owner),
     industrySites: Object.values(game.slices.compute.facilities).some(item => item.companyId === owner && item.status === 'active'),
     market: true,
     campaign: true,

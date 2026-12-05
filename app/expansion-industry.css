@@ -33,24 +33,21 @@
 .industry-form-row label { display: grid; gap: 4px; flex: 1 1 130px; min-width: 0; }
 .industry-form-row select { width: 100%; min-width: 0; }
 .reliability-workspace > [role="tabpanel"] { margin-block-start: 10px; }
-.reliability-filters { margin-block: 8px; }
-.reliability-filters :is(input[type="search"], select) { min-width: 0; width: 100%; }
-.reliability-filters label.reliability-checkbox { display: flex; align-items: center; align-self: end; min-height: 40px; gap: 8px; }
-.reliability-checkbox input, .reliability-asset-choice input { width: 1rem; height: 1rem; flex: 0 0 1rem; accent-color: var(--fl-accent, #146899); }
-.reliability-plan-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.reliability-plan-layout > section, .reliability-policy { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--fl-line, #d8dce4); border-radius: 8px; background: var(--fl-panel); }
-.reliability-workspace :is(.reliability-plan-layout, .reliability-policy) :is(h3, p, dl) { margin: 0; }
-.reliability-plan-list { list-style: none; padding: 0; margin: 0; }
-.reliability-plan-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; border-bottom: 1px solid var(--fl-line, #d8dce4); padding: 7px 0; }
-.reliability-plan-list :is(strong, small) { display: block; }
-.reliability-plan-list small { color: var(--fl-muted, #4d5667); overflow-wrap: anywhere; }
-.reliability-asset-choice { display: flex; align-items: start; gap: 7px; min-width: 0; }
-.reliability-row-status { text-align: end; max-width: 14rem; }
-.reliability-row-status :is(strong, span) { white-space: nowrap; }
-.reliability-row-id { display: block; font-size: 11px; overflow-wrap: anywhere; }
-.reliability-asset-id { overflow-wrap: anywhere; }
-.reliability-schedule { border-top: 1px solid var(--fl-line, #d8dce4); padding-top: 8px; }
-@media (max-width: 750px) { .reliability-plan-layout { grid-template-columns: minmax(0, 1fr); } }
+.reliability-overview { display: grid; gap: 14px; }
+.reliability-overview > section {
+  min-width: 0; padding: 14px; border: 1px solid var(--fl-line, #d8dce4);
+  border-radius: 8px; background: var(--fl-panel);
+}
+.reliability-overview h3 { margin: 0 0 8px; }
+.reliability-overview :is(p, .metrics) { margin-block: 8px; }
+.reliability-overview .compact-table { width: 100%; }
+.reliability-table :is(th, td) { text-align: start; }
+.reliability-table tbody td:nth-child(2), .reliability-table tbody td:nth-child(3) { font-variant-numeric: tabular-nums; }
+.reliability-site-limits ul { padding-inline-start: 18px; }
+.reliability-site-limits li > span { margin-inline-start: 12px; }
+.reliability-search { display: grid; gap: 5px; max-width: 26rem; margin-block: 8px 12px; }
+.reliability-search input { width: 100%; min-width: 0; }
+.reliability-record code, .reliability-outages a { overflow-wrap: anywhere; }
 .industry-history { display: grid; gap: 6px; padding: 0; list-style: none; }
 .industry-history li { display: flex; gap: 12px; flex-wrap: wrap; padding: 3px 0; border-bottom: 1px solid var(--fl-line, #d8dce4); }
 .industry-energy-forecast { margin: 0; }
@@ -78,9 +75,6 @@
 .studio-mode[data-studio-panel="fabs"] .studio-content #fabs,
 .studio-mode[data-studio-panel="supply-chain"] .studio-content #supply-chain,
 .studio-mode[data-studio-panel="cloud-sales"] .studio-content #cloud-sales { display: block; }
-@media (min-width: 1180px) and (min-height: 700px) {
-  .studio-mode[data-studio-panel="sites"] .studio-inspector.has-selection { flex-shrink: 0; }
-}
 .industry-workspace [hidden], .industry-sandboxes [hidden], .chips-workspace > [role="tabpanel"][hidden] { display: none; }
 .industry-workspace .fleet-slot-card + .fleet-slot-card, .industrial-robot-program { margin-top: 12px; }
 .industry-case-bar { display: flex; width: 100%; min-height: 13px; border-radius: 6px; overflow: hidden; background: var(--fl-line, #e2e8f1); }
@@ -93,9 +87,6 @@
 .supply-chain-workspace :is(.metric dd, .system-workspace-status dd) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .supply-chain-workspace .supply-progress { display: grid; grid-template-columns: auto minmax(80px, 1fr) auto; align-items: center; gap: 8px; margin: 10px 0; }
 .supply-progress progress { width: 100%; accent-color: var(--fl-accent); }
-@media (min-width: 1180px) and (min-height: 700px) {
-  .studio-mode[data-studio-panel="supply-chain"] .studio-inspector.has-selection { flex-shrink: 0; }
-}
 .campus-industry-assets { display: grid; gap: 10px; margin-block: 12px; }
 .campus-industry-fabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 8px; }
 .campus-industry-fabs a, .campus-industry-racks a { align-items: center; display: grid; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto; padding: 8px; text-decoration: none; }
@@ -103,6 +94,3 @@
 .campus-industry-fabs small { display: block; margin-top: 2px; }
 .campus-industry-racks { display: grid; gap: 5px; list-style: none; margin: 0; padding: 0; }
 .campus-industry-racks li { background: #10282a; border-inline-start: 3px solid #6abeab; }
-.campus-industry-racks li[data-condition="worn"] { background: #2d2b1d; border-color: #cca660; }
-.campus-industry-racks li[data-condition="degraded"] { background: #36271e; border-color: #de925b; }
-.campus-industry-racks li[data-condition="failing"] { background: #38232b; border-color: #de7588; }
