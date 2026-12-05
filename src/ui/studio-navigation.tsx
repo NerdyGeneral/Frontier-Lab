@@ -80,15 +80,14 @@ export function StudioCapacityNavigation({ panel, sections, disabled, onSelect }
 
 export function getStudioWorkspaceSections(screen: StudioScreen): readonly StudioWorkspaceSection[] {
   return getStudioWorkspaceMenuGroups(screen).flatMap(group => group.entries.flatMap(entry => {
-    const id = workspaceEntryPanel(entry) ?? (entry.target.kind === 'screen' && entry.target.screen === 'projects' ? 'work' : null);
+    const root = entry.target.kind === 'screen' ? entry.target.screen : undefined;
+    const id = root === 'projects' ? 'work' : root === 'research' ? 'research' : workspaceEntryPanel(entry);
     return id ? [{ id, label: entry.label }] : [];
   }));
 }
 
 function workspaceEntryPanel(entry: StudioMenuEntry): StudioPanelId | undefined {
-  if (entry.target.kind === 'panel') return entry.target.panel;
-  if (entry.target.kind === 'screen' && entry.target.screen === 'research') return 'research';
-  return entry.panel;
+  return entry.target.kind === 'panel' ? entry.target.panel : entry.panel;
 }
 
 export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, activeTask, sections, disabled, onNavigate, onDevelop, favoriteControl }: {
@@ -116,10 +115,6 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
   const selectedLock = currentPanel ? getStudioPanelLock(currentPanel, sections) : null;
   const breadcrumb = [activeGroup?.direct ? undefined : activeGroup?.label, activeEntry?.label,
     active?.label === activeEntry?.label ? undefined : active?.label].filter((label): label is string => !!label);
-  const openEntry = (entry: StudioMenuEntry) => {
-    if (entry.target.kind === 'panel' && entry.target.panel === 'lab-projects' && onDevelop) onDevelop();
-    else onNavigate(entry.target);
-  };
   return <section className="studio-workspace-heading studio-only is-compact" aria-label={`${canonical} workspace`}>
     <div className="studio-workspace-location">
       <nav aria-label="Workspace location"><ol>
@@ -139,7 +134,7 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
           const lock = entryPanel ? getStudioPanelLock(entryPanel, sections) : null;
           return entry && <button key={group.id} type="button" disabled={disabled} aria-current={current ? 'page' : undefined}
             data-workspace-group={group.id} data-current={current || undefined} data-locked={lock ? 'true' : undefined}
-            data-prefetch-panel={entryPanel} title={lock ?? undefined} onClick={() => openEntry(entry)}>
+            data-prefetch-panel={entryPanel} title={lock ?? undefined} onClick={() => onNavigate(entry.target)}>
             {entry.label}{lock && <><LockKeyhole size={13} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
           </button>;
         }
@@ -149,10 +144,13 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
         </button>} items={group.entries.map(entry => {
           const entryPanel = workspaceEntryPanel(entry);
           const lock = entryPanel ? getStudioPanelLock(entryPanel, sections) : null;
+          const prefetchPanel = entry.target.kind === 'screen' && entry.target.screen === 'research' ? 'research-tree' : entryPanel;
           return { id: entry.id, label: entry.label, description: lock ?? undefined, locked: !!lock,
-            current: entry.id === activeEntry?.id, disabled, prefetchPanel: entryPanel === 'research' ? 'research-tree' : entryPanel, onSelect: () => openEntry(entry) };
+            current: entry.id === activeEntry?.id, disabled, prefetchPanel, onSelect: () => onNavigate(entry.target) };
         })} />;
       })}
+      {canonical === 'projects' && panel !== 'lab-projects' && panel !== 'development-plans' && onDevelop &&
+        <button type="button" className="studio-workspace-designer" data-prefetch-panel="lab-projects" disabled={disabled} onClick={onDevelop}>Open model designer</button>}
     </div>
     {selectedLock && <p className="studio-navigation-lock-note"><LockKeyhole size={14} aria-hidden="true" />{selectedLock}</p>}
   </section>;

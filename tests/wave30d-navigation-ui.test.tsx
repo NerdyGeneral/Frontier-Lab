@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { Children, isValidElement } from 'react';
+import type { ReactNode, ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { createInitialState, canonicalStateHash, getGameView, deserializeState } from '../src/core/index';
@@ -12,12 +14,19 @@ import { getGameSectionVisibility } from '../src/ui/guide-links';
 import type { GameSectionVisibility } from '../src/ui/guide-links';
 import { StudioNavigation, StudioWorkspaceHeader, StudioCapacityNavigation, StudioLockedWorkbench, getStudioWorkspaceSections, getStudioPanelLock } from '../src/ui/studio-navigation';
 import { StudioShell } from '../src/ui/studio-shell';
+import { StudioContextMenu } from '../src/ui/studio-surfaces';
+import type { StudioContextMenuProps } from '../src/ui/studio-surfaces';
 
 const noAction = () => assert.fail('Rendering navigation must not invoke an action');
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
 const buttons = (html: string) => [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map(match => ({ attributes: match[1], text: textOnly(match[2]) }));
 const breadcrumb = (html: string) => [...(html.match(/<nav aria-label="Workspace location">([\s\S]*?)<\/nav>/)?.[1] ?? '')
   .matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(match => textOnly(match[1]));
+function workspaceControls(header: ReturnType<typeof StudioWorkspaceHeader>) {
+  const controls = Children.toArray(header?.props.children).find((child): child is ReactElement<{ role: string; children: ReactNode }> =>
+    isValidElement<{ role: string; children: ReactNode }>(child) && child.props.role === 'group');
+  return Children.toArray(controls?.props.children);
+}
 const advanced = () => {
   const loaded = deserializeState(readFileSync(new URL('./fixtures/wave16-snapshot.json', import.meta.url), 'utf8'));
   if (!loaded.ok) throw new Error(loaded.error);
@@ -102,6 +111,38 @@ test('Programs stays visible before unlocks and owns both programs and architect
     assert.ok(items.every(item => item.attributes.includes('aria-haspopup="menu"') && !item.attributes.includes('disabled=""')));
     assert.deepEqual(breadcrumb(html).slice(0, 3), ['Research', 'Discover', selected]);
   }
+});
+
+test('the Discoveries tree remains available before the research catalog opens', () => {
+  const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
+  assert.ok(getStudioPanelLock('research', sections));
+  const destinations: unknown[] = [];
+  const controls = workspaceControls(StudioWorkspaceHeader({ screen: 'research', panel: null, projectTab: 'work', sections, disabled: false,
+    onNavigate: destination => destinations.push(destination) }));
+  const discover = controls.find((child): child is ReactElement<StudioContextMenuProps> =>
+    isValidElement<StudioContextMenuProps>(child) && child.type === StudioContextMenu && child.props.label === 'Discover');
+  const discoveries = discover?.props.items.find(item => item.label === 'Discoveries');
+  assert.equal(discoveries?.locked, false);
+  assert.equal(discoveries?.prefetchPanel, 'research-tree');
+  discoveries?.onSelect();
+  assert.deepEqual(destinations, [{ kind: 'screen', screen: 'research' }]);
+});
+
+test('Build opens the same development workbench as other menus and keeps a separate direct designer action', () => {
+  const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
+  const destinations: unknown[] = [];
+  let designerOpens = 0;
+  const controls = workspaceControls(StudioWorkspaceHeader({ screen: 'projects', panel: 'models', projectTab: 'work', sections, disabled: false,
+    onNavigate: destination => destinations.push(destination), onDevelop: () => { designerOpens++; } }));
+  const build = controls.find((child): child is ReactElement<StudioContextMenuProps> =>
+    isValidElement<StudioContextMenuProps>(child) && child.type === StudioContextMenu && child.props.label === 'Build');
+  build?.props.items.find(item => item.label === 'Develop a model')?.onSelect();
+  assert.deepEqual(destinations, [{ kind: 'panel', panel: 'lab-projects' }]);
+  assert.equal(designerOpens, 0);
+  const designer = controls.find((child): child is ReactElement<{ children: string; onClick: () => void }> =>
+    isValidElement<{ children: string; onClick: () => void }>(child) && child.type === 'button' && child.props.children === 'Open model designer');
+  designer?.props.onClick();
+  assert.equal(designerOpens, 1);
 });
 
 test('Release desk is a direct workspace destination with its own breadcrumb', () => {
