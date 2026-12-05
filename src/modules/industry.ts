@@ -5,12 +5,11 @@ import type { IndustrySlice, IndustryWeekRecord } from '../contracts/industry';
 import type { CommandQuote, DomainModule, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Rejection } from '../contracts/types';
 import { updateIndustryActs } from './industry-acts';
 import { advanceEnergyMarket, applyEnergyCommand, executeIndustryEnergy, quoteEnergyCommand, validateEnergyCommand } from './industry-energy';
-import { applyReliabilityCommand, quoteReliabilityCommand, resolveIndustryReliability, validateReliabilityCommand } from './industry-reliability';
+import { applyReliabilityCommand, getRackOnlineCU, quoteReliabilityCommand, resolveIndustryReliability, validateReliabilityCommand } from './industry-reliability';
 import { advanceFabs, applyFabCommand, fabRequests, fabUpkeepEntries, quoteFabCommand, resolveFabs, validateFabCommand } from './industry-fabs';
 import { applyCloudCommand, cloudWorkRequests, quoteCloudCommand, settleCloudMarket, updateCloudTenders, validateCloudCommand } from './industry-cloud';
 import { applyChipLicenseCommand, quoteChipLicenseCommand, settleChipLicences, validateChipLicenseCommand } from './industry-licensing';
 import { getIndustrySlot } from './industry-slots';
-import { conditionBand } from './industry-reliability';
 import { rivalIdleOwnedPool } from './rival-industry';
 import { WORLD_REGIONS } from '../content/industry/world-regions';
 import { commodityDefinition } from '../content/supply/commodities';
@@ -52,8 +51,7 @@ function recordHistory(state: Readonly<GameState>, industry: IndustrySlice, ctx:
   for (const rack of Object.values(state.slices.compute.racks)) {
     const total = totals.get(rack.companyId);
     if (!total || rack.status !== 'installed') continue;
-    const condition = industry.condition[`rack:${rack.id}`]?.conditionBps ?? 10000;
-    total.derateLostCU += rack.usableCU - mulDiv(rack.usableCU, conditionBand(condition).performanceBps, 10000);
+    total.derateLostCU += rack.usableCU - getRackOnlineCU(state, rack, ctx.week);
   }
   for (const fact of [...ctx.facts, ...settled]) {
     const total = totals.get(fact.companyId);
@@ -101,18 +99,13 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
 function resolve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const current = state.slices.industry;
   if (!Object.keys(current.companies).length && !Object.keys(current.fabs).length
-    && !Object.keys(current.cloudContracts).length && !Object.keys(current.chipLicenses).length) return {};
+    && !Object.keys(current.cloudContracts).length && !Object.keys(current.chipLicenses).length
+    && !Object.values(current.overhauls).some(order => order.status === 'scheduled')) return {};
   const industry = structuredClone(current);
-  const { facts, messages } = resolveIndustryReliability(state, ctx, industry, companyId => {
-    const { wearReductionBps, penaltyBps } = INDUSTRY_SLOT_EFFECTS['hardware.maintenance-planner'];
-    const slot = getIndustrySlot(state, companyId, 'hardware.maintenance-planner', undefined, ctx.week);
-    const q = slot?.qBps ?? 0;
-    return { wearReductionBps: Math.sign(q) * mulDiv(Math.abs(q), q >= 0 ? wearReductionBps : penaltyBps, 10000),
-      scheduling: !!slot?.funded && slot.planningBps >= 6000 && !!slot.assignment.automation['overhaul-scheduling'] };
-  });
+  const messages = resolveIndustryReliability(state, ctx, industry);
   const cloudFacts = settleCloudMarket(industry, ctx);
-  const royalties = settleChipLicences(state, { ...ctx, facts: [...ctx.facts, ...facts, ...cloudFacts] }, industry);
-  const settled = [...facts, ...cloudFacts, ...royalties];
+  const royalties = settleChipLicences(state, { ...ctx, facts: [...ctx.facts, ...cloudFacts] }, industry);
+  const settled = [...cloudFacts, ...royalties];
   const fabMessages = resolveFabs(state, industry, ctx);
   recordHistory(state, industry, ctx, settled);
   return { updates: { industry }, facts: settled, messages: [...messages, ...fabMessages] };

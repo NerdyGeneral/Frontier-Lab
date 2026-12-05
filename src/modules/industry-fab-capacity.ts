@@ -35,7 +35,7 @@ export function fabPowerUnitsAtSite(state: Readonly<GameState>, siteId: string):
   const fabs = Object.values(state.slices.industry?.fabs ?? {});
   if (!fabs.length) return 0;
   const running = new Set(Object.values(state.slices.industry.fabBatches).filter(batch => batch.status === 'queued' || batch.status === 'fabricating').map(batch => batch.fabId));
-  const offline = new Set(Object.values(state.slices.industry.overhauls).filter(order => order.status === 'scheduled' && order.offlineWeek === state.week).map(order => order.assetKey));
+  const offline = new Set(Object.values(state.slices.industry.overhauls).filter(order => order.offlineWeek === state.week).map(order => order.assetKey));
   return fabs.filter(fab => fab.siteId === siteId && fab.status === 'active' && !fab.paused && running.has(fab.id) && !offline.has('fab:' + fab.id))
     .reduce((sum, fab) => sum + (FAB_TYPES.find(type => type.id === fab.type)?.powerUnits ?? 0), 0);
 }

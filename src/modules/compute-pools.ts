@@ -168,14 +168,14 @@ export function getSiteEnvelope(state: Readonly<GameState>, facilityId: string, 
 }
 
 /** Names the lowest coverage. Ties favor power, then cooling, then staff. */
-export function bindingLimitMessage(staffCoverage: number, powerCoverage: number, coolingCoverage: number, capacityCU: number, conditionPerformanceBps = 10_000): string {
-  const conditionCoverage = mulDiv(conditionPerformanceBps, RESOURCE_SCALE, 10_000);
-  const tightest = Math.min(staffCoverage, powerCoverage, coolingCoverage, conditionCoverage);
+export function bindingLimitMessage(staffCoverage: number, powerCoverage: number, coolingCoverage: number, capacityCU: number, maintenanceAvailabilityBps = 10_000): string {
+  const maintenanceCoverage = mulDiv(maintenanceAvailabilityBps, RESOURCE_SCALE, 10_000);
+  const tightest = Math.min(staffCoverage, powerCoverage, coolingCoverage, maintenanceCoverage);
   if (tightest >= RESOURCE_SCALE) return '';
   if (powerCoverage === tightest) return 'The site power envelope limits active capacity. Park equipment or use another site.';
   if (coolingCoverage === tightest) return 'The site cooling envelope limits active capacity. Park equipment or use another site.';
   if (staffCoverage === tightest) return `Infrastructure staff coverage limits this pool to ${formatUnits(capacityCU)} CU.`;
-  return `Rack condition limits this pool to ${formatUnits(capacityCU)} CU.`;
+  return `Paid overhauls limit this pool to ${formatUnits(capacityCU)} CU.`;
 }
 
 /** A job must fit one connected pool; cloud, sites and hardware classes do not lend memory to each other. */
@@ -221,7 +221,7 @@ export function getComputePools(
     const liveCU = live.reduce((sum, entry) => checkedAdd(sum, entry.onlineCU), 0);
     const liveMemoryMU = live.reduce((sum, entry) => checkedAdd(sum, entry.rack.memoryMU), 0);
     const largestRackCU = Math.max(0, ...live.map(entry => entry.onlineCU));
-    const conditionPerformanceBps = installedCU ? mulDiv(liveCU, 10000, installedCU) : 10000;
+    const maintenanceAvailabilityBps = installedCU ? mulDiv(liveCU, 10000, installedCU) : 10000;
     const capacityCU = mulDiv(liveCU, availability, RESOURCE_SCALE);
     const memoryMU = liveCU ? mulDiv(capacityCU, liveMemoryMU, liveCU) : 0;
     const singleRackMemoryMU = Math.max(0, ...live.map(({ rack }) => rack.usableCU
@@ -229,7 +229,7 @@ export function getComputePools(
     const bottleneck = !commissioned ? 'Waiting for site commissioning.'
       : !installedRacks.length ? 'All racks in this pool are parked; installed upkeep continues.'
         : !liveRacks ? 'All installed racks in this pool are offline for overhaul.'
-          : bindingLimitMessage(staffCoverage, envelope.powerCoverage, envelope.coolingCoverage, capacityCU, conditionPerformanceBps);
+          : bindingLimitMessage(staffCoverage, envelope.powerCoverage, envelope.coolingCoverage, capacityCU, maintenanceAvailabilityBps);
     pools.push({
       id, companyId, name: `${hardware.name} · ${site?.name ?? 'Colocation'}`, ownership: 'owned', location: first.location, hardwareId: first.hardwareId,
       nominalCU: racks.reduce((sum, rack) => checkedAdd(sum, getRackCapacity(rack)), 0), capacityCU, memoryMU, rackCount: liveRacks,
@@ -240,7 +240,7 @@ export function getComputePools(
       staffCoverageBps: mulDiv(staffCoverage, 10_000, RESOURCE_SCALE),
       powerCoverageBps: mulDiv(envelope.powerCoverage, 10_000, RESOURCE_SCALE), coolingCoverageBps: mulDiv(envelope.coolingCoverage, 10_000, RESOURCE_SCALE),
       bottleneck,
-      ...(conditionPerformanceBps < 10000 ? { conditionPerformanceBps } : {}),
+      ...(maintenanceAvailabilityBps < 10000 ? { conditionPerformanceBps: maintenanceAvailabilityBps } : {}),
       ...(hasFastFabric(state, companyId, first.location) ? { fastFabric: true } : {}),
       ...(chip ? { architectures: [chip.spec.architecture], workloads: [chip.spec.target], ...chipFitProfile(chip) } : {}),
       ...(specialization ? { specialization: facilityPoolSpecialization(specialization) } : {}),

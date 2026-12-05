@@ -5,13 +5,12 @@ import { RIVAL_SLOT_RULES } from '../content/rival-parity';
 import { SLOT_DEFINITIONS } from '../content/slots';
 import { slotAssignmentId } from '../contracts/fleet';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { CommandPayload, ComputePool, GameCommand, GameState, HardwareRack, ModuleContext, WorkRequest } from '../contracts/types';
+import type { CommandPayload, ComputePool, GameCommand, GameState, ModuleContext, WorkRequest } from '../contracts/types';
 import { mulDiv } from '../core/math';
 import { facilityWorkClass, getComputePools, getInfrastructureOperatingStaff, getPoolWorkCapacityCU, poolSupportsWorkload, workloadPoolMultiplierBps } from './compute-pools';
 import { cloudTemplate, cloudTenderProblem } from './industry-cloud';
 import { validateEnergyCommand } from './industry-energy';
 import { activeChipLicense, licensedChipProductionTerms } from './industry-licensing';
-import { quoteReliabilityCommand, validateReliabilityCommand } from './industry-reliability';
 import { isIndustryActive } from './industry-state';
 import { isPaidChallengeReport } from './model-challenges';
 import { hasResearch, researchEvidenceGate } from './research';
@@ -190,17 +189,6 @@ export function proposeRivalIndustryStep(state: Readonly<GameState>, companyId: 
     const energy = { kind: 'sign_energy_contract', termWeeks: RULES.electricityTermWeeks } as const;
     if (state.slices.industry.energy.nextSpotBps >= RULES.electricityThresholdBps && !validateEnergyCommand(state, command(energy), ctx.content)
       && propose(energy, 'Fixed the electricity rate after a high spot quote.')) return true;
-    const funds = Math.min(budget, buyerBudget(state, companyId, ctx.content, ctx.facts));
-    const condition = (rack: HardwareRack) => state.slices.industry.condition[`rack:${rack.id}`]?.conditionBps ?? 10_000;
-    const worn = installed.filter(rack => condition(rack) < RULES.overhaulThresholdBps)
-      .sort((a, b) => condition(a) - condition(b) || a.id.localeCompare(b.id));
-    for (const rack of worn) {
-      const overhaul = { kind: 'start_overhaul', assetKey: `rack:${rack.id}` } as const;
-      const candidate = command(overhaul);
-      if (!validateReliabilityCommand(state, candidate, ctx.content)
-        && funds >= RULES.investmentReserveMultiple * quoteReliabilityCommand(state, candidate, ctx.content).upfrontCostCents
-        && propose(overhaul, 'Scheduled an overhaul of the most worn affordable rack.')) return true;
-    }
     if (proposeCloudStep(state, companyId, ctx, propose)) return true;
   }
   const hasLicensedHardware = Object.values(state.slices.industry.chipLicenses).some(license => license.licenseeId === companyId)
