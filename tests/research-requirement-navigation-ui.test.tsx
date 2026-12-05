@@ -86,7 +86,8 @@ test('short viewport keeps an explicitly named, scrollable All menus path to eve
   assert.match(host, /overflow-y: auto/);
   for (const variable of ['--studio-visual-viewport-top', '--studio-measured-header-height', '--studio-visual-viewport-bottom', '--studio-measured-sidebar-height']) assert.ok(host.includes(variable));
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game));
-  const html = renderToStaticMarkup(<StudioMenuDirectory sections={sections} onNavigate={noAction} onClose={noAction} />);
+  const html = renderToStaticMarkup(<StudioMenuDirectory sections={sections} query="" workspace="all"
+    onQueryChange={noAction} onWorkspaceChange={noAction} onNavigate={noAction} onClose={noAction} />);
   assert.match(html, /aria-label="Find a feature or action"/);
   assert.match(textOnly(html), /All menus/);
   for (const group of STUDIO_MENU_GROUPS) assert.ok(textOnly(html).includes(group.label), group.label);
