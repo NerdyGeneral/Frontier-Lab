@@ -346,7 +346,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (mode !== 'studio' || forceSaveOpen || menusOpen || surfaceModal || currentDestinationLocked) return;
     if (lastMenuVisit.current === currentMenuId) return;
     lastMenuVisit.current = currentMenuId;
-    if (currentMenuId) recordVisit(currentMenuId);
+    // The shell can return Home during startup, save recovery or panel dismissal.
+    // Explicit Home navigation records its visit in selectScreen.
+    if (currentMenuId && currentMenuId !== 'screen:studio') recordVisit(currentMenuId);
   }, [mode, forceSaveOpen, menusOpen, surfaceModal, currentDestinationLocked, currentMenuId, recordVisit]);
 
   useEffect(() => {
@@ -741,6 +743,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   function selectScreen(next: Screen, remembered?: StudioReturnTarget) {
     if (forceSaveOpen && next !== 'save' || task?.phase === 'submitting') return;
     const target = remembered ?? getStudioScreenTarget(next);
+    if (mode === 'studio' && target.screen === 'studio') recordVisit('screen:studio');
     dispatchTask({ type: 'close' }); dispatchTask({ type: 'clearDetour' });
     if (target.panel === 'capacity') {
       dispatchTask({ type: 'open', task: 'plan-week', returnTo: { screen: 'operations', panel: 'people' } });
