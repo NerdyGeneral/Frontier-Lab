@@ -1,5 +1,5 @@
 import { SLOT_DEFINITIONS } from '../content/slots';
-import { INDUSTRY_SLOT_IDS, slotAssignmentId } from '../contracts/fleet';
+import { INDUSTRY_SLOT_IDS, isRetiredSlot, slotAssignmentId } from '../contracts/fleet';
 import type { IndustrySlotId, SlotId } from '../contracts/fleet';
 import type { GameState } from '../contracts/types';
 import { mulDiv } from '../core/math';
@@ -20,6 +20,7 @@ export function validSlotScope(state: Readonly<GameState>, companyId: string, sl
 /** The command boundary can use the preceding funded week. Active work uses the receipt
  * already published by Fleet for the current week. Unfunded or faulted slots confer no benefit. */
 export function getIndustrySlot(state: Readonly<GameState>, companyId: string, slotId: IndustrySlotId, scopeId?: string, atWeek = state.week) {
+  if (isRetiredSlot(slotId)) return undefined;
   const key = slotAssignmentId(companyId, slotId, scopeId);
   const assignment = state.slices.fleet.assignments[key];
   if (assignment?.status !== 'active' || manualModelOffline(state, assignment.modelId)) return undefined;

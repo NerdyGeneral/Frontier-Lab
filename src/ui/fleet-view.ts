@@ -2,6 +2,7 @@ import { CONTENT } from '../content/catalog';
 import { SLOT_DEFINITIONS } from '../content/slots';
 import { RESOURCE_SCALE as U, type GameState, type ModelVersion } from '../contracts/types';
 import type { SlotId, SlotReceipt } from '../contracts/fleet';
+import { isRetiredSlot } from '../contracts/fleet';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { slotCorruptionBps, slotDimensions, slotEligibility, slotFitBps } from '../modules/slot-math';
@@ -23,6 +24,7 @@ function indexByModel<T>(items: Iterable<T>, modelId: (item: T) => string | unde
 }
 
 export function getSlotCandidates(game: GameState, slotId: SlotId) {
+  if (isRetiredSlot(slotId)) return [];
   const companyId = game.playerCompanyId;
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === companyId && report.heldOut === true && isCapabilitySuite(report.suiteId))
     .sort((a, b) => b.week - a.week || a.id.localeCompare(b.id));
@@ -82,7 +84,9 @@ function getFleetModelView(game: GameState, model: ModelVersion, grouped: {
   riskActive: boolean;
 }) {
   const owner = game.playerCompanyId;
-  const { assignments, routes, agents, canaries, reports } = grouped;
+  const { routes, agents, canaries, reports } = grouped;
+  const assignments = grouped.assignments.filter(item => !isRetiredSlot(item.slotId));
+  const retiredAssignments = grouped.assignments.filter(item => isRetiredSlot(item.slotId));
   const receipts = assignments.flatMap(item => {
     const receipt = game.slices.fleet.receipts[item.id];
     return receipt?.modelId === model.id && receipt.week === game.week ? [receipt] : [];
@@ -118,7 +122,7 @@ function getFleetModelView(game: GameState, model: ModelVersion, grouped: {
   }, 0) : 0;
   const working = grouped.offers.some(entry => entry.running) || routes.some(route => route.running)
     || assignments.some(assignment => assignment.status === 'active') || agents.length > 0 || canaries.length > 0;
-  return { assignments, receipts, offers, routes, agents, canaries, reports, incidents, archive, working: !manualModelOffline(game, model.id) && working,
+  return { assignments, retiredAssignments, receipts, offers, routes, agents, canaries, reports, incidents, archive, working: !manualModelOffline(game, model.id) && working,
     incomeCents: usage.reduce((total, receipt) => total + receipt.billedCents, 0), savingsCents: staffSavings + supportSavings,
     servingWork: sum(receipt => receipt.physicalCUw) + usage.reduce((total, receipt) => total + (receipt.tokens?.physicalWork ?? receipt.executedWork), 0),
     oversight: sum(receipt => receipt.oversightStaff), riskMicro: productRisk + sum(receipt => receipt.riskMicro) };

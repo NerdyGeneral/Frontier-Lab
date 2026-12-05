@@ -57,6 +57,22 @@ test('a new lab sees its Seed model and an exact requested slot opens the ordina
   assert.equal(canonicalStateHash(game), before);
 });
 
+test('the retired Maintenance Planner stays linkable as history and is absent from live model slot choices', () => {
+  const game = createInitialState(), props = { game, view: getGameView(game), onQueue: noAction, canAct: true };
+  const live = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ intentId: 1, kind: 'slot', slotId: 'data-curator' }}>
+    <FleetPanel {...props} />
+  </StudioFleetSelectionProvider>);
+  assert.doesNotMatch(live, /hardware\.maintenance-planner|Maintenance planner/i);
+  const oldHash = '#fleet/hardware.maintenance-planner';
+  const route = resolveStudioHash(oldHash);
+  assert.deepEqual(route?.intent, { kind: 'slot', slotId: 'hardware.maintenance-planner' });
+  const history = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ intentId: 2, kind: 'slot', slotId: 'hardware.maintenance-planner' }}>
+    <FleetPanel {...props} />
+  </StudioFleetSelectionProvider>);
+  assert.match(visibleText(history), /Maintenance Planner model slot is retired/i);
+  assert.doesNotMatch(history, /Model version<select|Serving compute limit|Enable overhaul/i);
+});
+
 test('slot links keep their target through comparison and the existing pinned development objective', () => {
   const game = createInitialState();
   const ui = renderToStaticMarkup(<ModelSlotCard game={game} slotId="service-monitor" canAct={false} onQueue={noAction} />);

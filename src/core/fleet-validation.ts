@@ -1,4 +1,4 @@
-import { AUTOMATION_IDS, GOVERNANCE_AUTOMATION_IDS, SLOT_IDS, isGovernanceSlot, slotAssignmentId } from '../contracts/fleet';
+import { AUTOMATION_IDS, GOVERNANCE_AUTOMATION_IDS, SLOT_IDS, isGovernanceSlot, isRetiredSlot, slotAssignmentId } from '../contracts/fleet';
 import type { IncidentRecord, SlotAssignment } from '../contracts/fleet';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameState } from '../contracts/types';
@@ -151,7 +151,7 @@ export function assertFleetState(state: GameState): void {
   check(Array.isArray(fleet.archive) && fleet.archive.length <= 320, 'Fleet archive exceeds its history limit.');
   for (const [key, assignment] of Object.entries(fleet.assignments)) {
     checkAssignment(state, key, assignment);
-    check(assignment.status !== 'active' || fleet.receipts[key]?.week === state.week
+    check(isRetiredSlot(assignment.slotId) || assignment.status !== 'active' || fleet.receipts[key]?.week === state.week
       || (assignment.assignedWeek === state.week && isMigratedResearchAssistantAssignment(state, assignment)),
     'Active Fleet slot needs this week’s receipt.');
   }

@@ -4,6 +4,7 @@ import type { CommandPayload, DomainModule, DomainResult, GameContent, GameState
 import type { RivalCampaign, RivalCampaignKind } from '../contracts/market-dynamics';
 import type { RivalState } from '../contracts/wave2-market';
 import { RESOURCE_SCALE } from '../contracts/types';
+import { isRetiredSlot } from '../contracts/fleet';
 import { BUSINESS_BY_ID, COMMERCE_RULES } from '../content/wave3-commerce';
 import { RIVAL_CAMPAIGN_RULES, RIVAL_TACTIC_RULES } from '../content/market-dynamics';
 import { DEFAULT_FEATURES, SEGMENT_BY_ID } from '../content/wave2-market';
@@ -223,7 +224,7 @@ function rivalCrisisStep(state: Readonly<GameState>, ctx: ModuleContext, company
         return run ? { kind, jobId: run.id, paused: true } : undefined;
       }
       case 'clear_model_slot': {
-        const slot = Object.values(state.slices.fleet.assignments).filter(item => item.companyId === companyId)
+        const slot = Object.values(state.slices.fleet.assignments).filter(item => item.companyId === companyId && !isRetiredSlot(item.slotId))
           .sort((a, b) => b.scaleCU - a.scaleCU || a.id.localeCompare(b.id))[0];
         return slot ? { kind, slotId: slot.slotId } : undefined;
       }

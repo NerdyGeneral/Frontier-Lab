@@ -13,6 +13,7 @@ import { useStudioTaskActions } from './studio-interaction-context';
 import { MODEL_DESIGN_PURPOSES } from './model-design-draft';
 import { BRIEF_GOAL_NAMES, SYSTEMS_GOAL_NAMES, developmentGoalChecks, developmentGoalName, developmentGoalResearch } from './development-goals';
 import { SLOT_DEFINITIONS, SLOT_IDS } from '../content/slots';
+import { isRetiredSlot } from '../contracts/fleet';
 
 export function DevelopmentWorkspaceHeader({ game, mode, canAct, onManual, onDelegate }: {
   game: GameState; mode: 'manual' | 'delegated'; canAct: boolean; onManual?: () => void; onDelegate?: () => void;
@@ -40,7 +41,8 @@ export function DevelopmentWorkspaceHeader({ game, mode, canAct, onManual, onDel
       <optgroup label="General objectives">{MODEL_DESIGN_PURPOSES.map(item => <option key={item.id} value={'purpose:' + item.id}>{item.name}</option>)}</optgroup>
       <optgroup label="Systems challenges">{Object.entries(SYSTEMS_GOAL_NAMES).map(([key, name]) => <option key={key} value={'system-challenge:' + key}>{name}</option>)}</optgroup>
       <optgroup label="Renewable customer briefs">{Object.entries(BRIEF_GOAL_NAMES).map(([key, name]) => <option key={key} value={'renewable-brief:' + key}>{name}</option>)}</optgroup>
-      <optgroup label="Model slots">{SLOT_IDS.map(slotId => <option key={slotId} value={'slot-fit:' + slotId}>Fit for {SLOT_DEFINITIONS[slotId].name.toLowerCase()}</option>)}</optgroup>
+      {goal?.kind === 'slot-fit' && isRetiredSlot(goal.id) && <option value={'slot-fit:' + goal.id} disabled>Retired objective · {SLOT_DEFINITIONS[goal.id].name}</option>}
+      <optgroup label="Model slots">{SLOT_IDS.filter(slotId => !isRetiredSlot(slotId)).map(slotId => <option key={slotId} value={'slot-fit:' + slotId}>Fit for {SLOT_DEFINITIONS[slotId].name.toLowerCase()}</option>)}</optgroup>
     </select></label>
     <p id={id + '-goal-help'} className="small-note development-objective-help">Guides research suggestions and success checks. Apply a starting design separately to change model settings.</p>
     {goal && <DevelopmentGoalSummary game={game} goal={goal} compact />}

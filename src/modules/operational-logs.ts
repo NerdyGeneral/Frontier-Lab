@@ -1,4 +1,5 @@
 import { SLOT_DEFINITIONS } from '../content/slots';
+import { isRetiredSlot } from '../contracts/fleet';
 import { OPERATIONAL_LOG_SOURCES } from '../contracts/operational-logs';
 import type { LogSource, OperationalLogProvenance } from '../contracts/operational-logs';
 import type { CommandQuote, DataPacket, DataSlice, DomainResult, GameCommand, GameState, Rejection } from '../contracts/types';
@@ -93,6 +94,7 @@ export function resolveFleetData(data: DataSlice, state: Readonly<GameState>, we
   for (const receipt of Object.values(state.slices.fleet.receipts)) {
     if (receipt.week !== week) continue;
     const assignment = state.slices.fleet.assignments[receipt.assignmentId];
+    if (isRetiredSlot(assignment.slotId)) continue;
     if (assignment.slotId === 'data-curator') {
       for (const effect of receipt.effects) {
         if (effect.kind !== 'data-staff') continue;

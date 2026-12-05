@@ -2,6 +2,7 @@ import { INTEL_RULES, INTEL_TOPICS } from '../content/governance/intelligence';
 import type { IntelPayload, IntelReport, WorldSlice } from '../contracts/world';
 import type { CommandPayload, CommandQuote, DomainResult, GameCommand, GameState, ModuleContext, Rejection } from '../contracts/types';
 import type { SlotAssignment } from '../contracts/fleet';
+import { isRetiredSlot } from '../contracts/fleet';
 import { isBankrupt } from '../core/cash-crisis';
 import { formatMoney } from '../core/math';
 import { effectiveGovernance, getGovernanceSlot, governanceCorruptionBps } from './governance-profile';
@@ -73,7 +74,7 @@ function observeRival(state: Readonly<GameState>, report: IntelReport): IntelPay
   const target = report.targetCompanyId, band = report.bandBps;
   const models = state.slices.models.versions;
   switch (report.topic) {
-    case 'fleet': return { topic: 'fleet', slots: Object.values(state.slices.fleet.assignments).filter(row => row.companyId === target && row.status === 'active')
+    case 'fleet': return { topic: 'fleet', slots: Object.values(state.slices.fleet.assignments).filter(row => row.companyId === target && row.status === 'active' && !isRetiredSlot(row.slotId))
       .sort(byId).slice(0, 24).map(row => {
         const fit = range(state.slices.fleet.receipts[row.id]?.fitBps ?? 0, band);
         return { slotId: row.slotId, modelName: models[row.modelId]?.name ?? 'Unavailable model', fitLowBps: fit.low, fitHighBps: fit.high };

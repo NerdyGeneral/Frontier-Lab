@@ -1,4 +1,5 @@
 import { GOVERNANCE_SLOTS } from '../content/governance/slots';
+import { isRetiredSlot } from '../contracts/fleet';
 import type { GameState } from '../contracts/types';
 import type { CommercialContract } from '../contracts/wave3-commerce';
 import { currentAssuranceQualification } from './assured-api';
@@ -97,7 +98,7 @@ function boundContainmentExposures(state: Readonly<GameState>, atWeek: number, i
     if (job.status === 'running' || job.status === 'awaiting-approval') add(job.model.id, { kind: 'agent', id: job.id }, { operating: true });
   }
   for (const slot of Object.values(fleet.assignments)) {
-    if (slot.status !== 'active') continue;
+    if (slot.status !== 'active' || isRetiredSlot(slot.slotId)) continue;
     const spec = GOVERNANCE_SLOTS.find(row => row.id === slot.slotId);
     const operating = !!spec?.operating || slot.slotId === 'research-assistant' || Object.keys(slot.automation).length > 0;
     const envoyChannel = slot.slotId === 'world.envoy' ? Object.values(world.factions.channels).find(row => row.companyId === slot.companyId) : undefined;

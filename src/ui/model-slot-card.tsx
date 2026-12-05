@@ -6,7 +6,7 @@ import { CONTENT } from '../content/catalog';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { AUTOMATIONS, DIMENSION_RULES, REVIEW_RULES, SLOT_DEFINITIONS, type SlotDimension } from '../content/slots';
 import type { CommandPayload, GameState } from '../contracts/types';
-import { slotAssignmentId, type AutomationId, type SlotAssignment, type SlotId, type SlotOversightBps } from '../contracts/fleet';
+import { isRetiredSlot, RETIRED_MAINTENANCE_SLOT_REASON, slotAssignmentId, type AutomationId, type SlotAssignment, type SlotId, type SlotOversightBps } from '../contracts/fleet';
 import { formatUnits } from '../core/math';
 import { CORRUPTION_RULES } from '../content/governance/containment';
 import { TENDER_RULES } from '../content/governance/tenders-consortiums';
@@ -64,8 +64,27 @@ function SlotAutomationControl({ game, canAct, onQueue, assignment, automationId
   </div>;
 }
 
+type ModelSlotCardProps = SlotControls & { slotId: SlotId; scopeId?: string; candidateId?: string; primary?: boolean };
+
 /** The same exact-model assignment and quote are used from Fleet and the owner's workspace. */
-export function ModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidateId, primary = false }: SlotControls & { slotId: SlotId; scopeId?: string; candidateId?: string; primary?: boolean }) {
+export function ModelSlotCard(props: ModelSlotCardProps) {
+  if (!isRetiredSlot(props.slotId)) return <ActiveModelSlotCard {...props} />;
+  const { game, canAct, onQueue, slotId } = props;
+  const assignmentId = slotAssignmentId(game.playerCompanyId, slotId);
+  const assignment = game.slices.fleet.assignments[assignmentId];
+  const receipt = game.slices.fleet.receipts[assignmentId];
+  const modelName = assignment && game.slices.models.versions[assignment.modelId]?.name;
+  return <section className="fleet-slot-card"><h3>{SLOT_DEFINITIONS[slotId].name}</h3>
+    <p className="small-note">{RETIRED_MAINTENANCE_SLOT_REASON}</p>
+    {assignment && <><p>Assigned {modelName ?? 'model'} in Week {assignment.assignedWeek}.</p>
+      {receipt && <Metrics><Metric label="Last recorded output">Week {receipt.week} · {slotOutput(receipt.outputUnits, slotId)}</Metric>
+        <Metric label="Recorded serving work">{formatUnits(receipt.physicalCUw)} CUw</Metric></Metrics>}
+      <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'clear_model_slot', slotId }} label="Archive retired assignment" compact />
+    </>}
+  </section>;
+}
+
+function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidateId, primary = false }: ModelSlotCardProps) {
   const id = useId(), owner = game.playerCompanyId, slot = SLOT_DEFINITIONS[slotId];
   const scope = scopeId ? { scopeId } : {};
   const assignment = game.slices.fleet.assignments[slotAssignmentId(owner, slotId, scopeId)];

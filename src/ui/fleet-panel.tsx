@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import { SLOT_DEFINITIONS } from '../content/slots';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
-import { SLOT_IDS, type SlotId } from '../contracts/fleet';
+import { isRetiredSlot, SLOT_IDS, type SlotId } from '../contracts/fleet';
 import type { ModelVersion } from '../contracts/types';
 import { formatMoney, formatUnits } from '../core/math';
 import { getPublicTrustOverview } from '../modules/incidents';
@@ -34,11 +34,16 @@ function evidenceName(report: FleetModelDetails['reports'][number]): string {
 
 function FleetHistory({ game, record }: { game: PanelProps['game']; record: FleetModelDetails }) {
   const [page, setPage] = useState(0);
+  const storedAssignments = [...record.assignments, ...record.retiredAssignments];
   const entries: { key: string; week: number; label: string; href?: string }[] = [
     ...record.assignments.map(assignment => ({ key: assignment.id, week: assignment.assignedWeek, label: `Assigned to ${SLOT_DEFINITIONS[assignment.slotId].name}` })),
+    ...record.retiredAssignments.map(assignment => ({ key: assignment.id, week: assignment.assignedWeek,
+      label: `${SLOT_DEFINITIONS[assignment.slotId].name} · Retired assignment`, href: '#fleet/' + assignment.slotId })),
     ...record.archive.map((entry, index) => ({ key: 'archive:' + index, week: entry.toWeek, label: `Left ${SLOT_DEFINITIONS[entry.slotId].name} · ${entry.incidents} incidents · ${entry.faults} faults` })),
     ...record.incidents.map(incident => ({ key: incident.id, week: incident.week, label: 'Incident · ' + incident.type.replaceAll('-', ' '), href: '#public-trust/' + encodeURIComponent(incident.id) })),
-    ...game.slices.fleet.automationLog.filter(entry => record.assignments.some(assignment => assignment.id === entry.assignmentId && entry.week >= assignment.assignedWeek))
+    ...game.slices.fleet.automationLog.filter(entry => storedAssignments.some(assignment => assignment.id === entry.assignmentId && entry.week >= assignment.assignedWeek)
+      || record.archive.some(assignment => isRetiredSlot(assignment.slotId) && assignment.assignmentId === entry.assignmentId
+        && entry.week >= assignment.fromWeek && entry.week <= assignment.toWeek))
       .map(entry => ({ key: entry.id, week: entry.week, label: entry.message })),
   ].sort((a, b) => b.week - a.week || a.key.localeCompare(b.key));
   const current = Math.min(page, Math.max(0, Math.ceil(entries.length / pageSize) - 1));
@@ -69,7 +74,7 @@ export function FleetPanel(props: PanelProps) {
   const models = useMemo(() => Object.values(game.slices.models.versions).filter(model => model.companyId === owner)
     .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.name.localeCompare(b.name)), [game, owner]);
   const modeled = useMemo(() => getFleetModelViews(game, models), [game, models]);
-  const assignments = Object.values(game.slices.fleet.assignments).filter(item => item.companyId === owner);
+  const assignments = Object.values(game.slices.fleet.assignments).filter(item => item.companyId === owner && !isRetiredSlot(item.slotId));
   const [selectedId, setSelected] = useState<string | null>(null);
   const [selectedSlot, setSlot] = useState<SlotId>('research-assistant');
   const [tab, setTab] = useState('overview');
@@ -85,7 +90,8 @@ export function FleetPanel(props: PanelProps) {
     setHandledIntent(pending.intentId); setMissing(pending.unavailableReason);
     const requestedModel = pending.kind === 'slot' ? assignments.find(assignment => assignment.slotId === pending.slotId)?.modelId : pending.modelId;
     if (pending.kind === 'slot') {
-      setSlot(pending.slotId); setSelected(requestedModel ?? slotKey(pending.slotId)); setTab('slots'); setSlotVisited(true);
+      if (!isRetiredSlot(pending.slotId)) setSlot(pending.slotId);
+      setSelected(requestedModel ?? slotKey(pending.slotId)); setTab('slots'); setSlotVisited(true);
     } else { setSelected(pending.modelId); setTab('overview'); }
     setQuery(''); setWorking(false);
     setPage(Math.max(0, Math.floor(models.findIndex(model => model.id === requestedModel) / pageSize)));
@@ -96,7 +102,7 @@ export function FleetPanel(props: PanelProps) {
   }
   const effectiveId = selectedId ?? models[0]?.id ?? slotKey(selectedSlot);
   const record = modeled.find(item => item.model.id === effectiveId);
-  const companySlots = SLOT_IDS.filter(slotId => SLOT_DEFINITIONS[slotId].scope === 'company');
+  const companySlots = SLOT_IDS.filter(slotId => !isRetiredSlot(slotId) && SLOT_DEFINITIONS[slotId].scope === 'company');
   const slots = companySlots.filter(slotId => !assignments.some(item => item.slotId === slotId));
   const explicitSlot = SLOT_IDS.find(slotId => slotKey(slotId) === effectiveId);
   const activeSlot = explicitSlot ?? selectedSlot;
@@ -144,10 +150,10 @@ export function FleetPanel(props: PanelProps) {
       <a href="#model-corpus-compare">Compare models</a>
     </> },
     { id: 'slots', label: 'Model slot', content: slotVisited && <>
-      <label className="line-control fleet-slot-select" htmlFor={id + '-slot'}>Job<select id={id + '-slot'} value={activeSlot} onChange={event => {
+      {!isRetiredSlot(activeSlot) && <label className="line-control fleet-slot-select" htmlFor={id + '-slot'}>Job<select id={id + '-slot'} value={activeSlot} onChange={event => {
         const slotId = event.target.value as SlotId;
         setSlot(slotId); if (explicitSlot) setSelected(slotKey(slotId));
-      }}>{(companySlots.includes(activeSlot) ? companySlots : [...companySlots, activeSlot]).map(slotId => <option key={slotId} value={slotId}>{SLOT_DEFINITIONS[slotId].name}</option>)}</select></label>
+      }}>{(companySlots.includes(activeSlot) ? companySlots : [...companySlots, activeSlot]).map(slotId => <option key={slotId} value={slotId}>{SLOT_DEFINITIONS[slotId].name}</option>)}</select></label>}
       <ModelSlotCard key={activeSlot + ':' + (activeModel?.id ?? 'slot')} {...props} slotId={activeSlot} candidateId={activeModel?.id} primary={focused} />
     </> },
     { id: 'economics', label: 'Economics', hidden: !record, content: record && <><Metrics>

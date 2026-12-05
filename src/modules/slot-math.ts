@@ -4,7 +4,7 @@ import {
   SAFETY_WEIGHTS, SKILL_SLOT_CORRUPTION_FACTOR_BPS, SLOT_DEFINITIONS, SLOT_DIMENSIONS, SLOT_EFFECT_RULES,
 } from '../content/slots';
 import type { AutomationId, SlotDefinition, SlotDimension, SlotId } from '../content/slots';
-import { isGovernanceSlot } from '../contracts/fleet';
+import { isGovernanceSlot, isRetiredSlot, RETIRED_MAINTENANCE_SLOT_REASON } from '../contracts/fleet';
 import { CHARACTER_STATS } from '../content/training-studio-character';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { SYSTEM_RULES } from '../content/wave4-research';
@@ -45,6 +45,7 @@ function slotModel(state: Readonly<GameState>, companyId: string, modelId: strin
 }
 
 export function slotUnlockReason(state: Readonly<GameState>, companyId: string, slotId: SlotId, atWeek = state.week): string | null {
+  if (isRetiredSlot(slotId)) return RETIRED_MAINTENANCE_SLOT_REASON;
   const requires = SLOT_DEFINITIONS[slotId]?.requires;
   if (!requires) return 'Choose an available model slot.';
   if (isGovernanceSlot(slotId) && (state.slices.world?.unlockedWeek == null || state.slices.world.unlockedWeek > atWeek))
@@ -68,6 +69,7 @@ export function slotUnlockReason(state: Readonly<GameState>, companyId: string, 
 }
 
 export function slotEligibility(state: Readonly<GameState>, companyId: string, slotId: SlotId, modelId: string, reportId: string): string | null {
+  if (isRetiredSlot(slotId)) return RETIRED_MAINTENANCE_SLOT_REASON;
   const slot = SLOT_DEFINITIONS[slotId];
   if (!slot) return 'Choose an available model slot.';
   if (state.slices.models.versions[modelId]?.companyId !== companyId) return 'Choose a model your company owns.';
@@ -217,6 +219,7 @@ export function researchAssistantTrialTargets(state: Readonly<GameState>, compan
 }
 
 export function slotDemand(state: Readonly<GameState>, companyId: string, slotId: SlotId, options: SlotDemandOptions = {}): number {
+  if (isRetiredSlot(slotId)) return 0;
   const week = options.week ?? state.week + 1;
   const slot = SLOT_DEFINITIONS[slotId];
   if (!state.slices.company.companies[companyId]) return 0;
@@ -296,6 +299,7 @@ type SlotForecastOptions = SlotDemandOptions & { logCarry?: number };
 
 export function slotForecast(state: Readonly<GameState>, companyId: string, slotId: SlotId, modelId: string, reportId: string,
   scaleCU: number, oversightBps: number, options: SlotForecastOptions = {}): SlotForecast | null {
+  if (isRetiredSlot(slotId)) return null;
   const model = slotModel(state, companyId, modelId, reportId);
   return model && SLOT_DEFINITIONS[slotId] ? slotForecastForDemand(state, slotId, model,
     slotDemand(state, companyId, slotId, { ...options, modelId }), scaleCU, oversightBps, options.logCarry) : null;

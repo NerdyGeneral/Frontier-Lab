@@ -1,6 +1,6 @@
 import { AUTOMATIONS } from '../content/slots';
 import { isTenderPriceBps } from '../content/governance/tenders-consortiums';
-import { slotAssignmentId } from '../contracts/fleet';
+import { isRetiredAutomation, isRetiredSlot, RETIRED_MAINTENANCE_SLOT_REASON, slotAssignmentId } from '../contracts/fleet';
 import type { SetSlotAutomationCommand } from '../contracts/slot-automation';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
 import { hasResearch } from './research';
@@ -13,6 +13,7 @@ function automationPayload(command: GameCommand): SetSlotAutomationCommand {
 
 export function validateSlotAutomationCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const payload = automationPayload(command);
+  if (isRetiredSlot(payload.slotId) || isRetiredAutomation(payload.automationId)) return { code: 'NOT_READY', message: RETIRED_MAINTENANCE_SLOT_REASON };
   const assignmentId = slotAssignmentId(command.companyId, payload.slotId, payload.scopeId);
   const assignment = state.slices.fleet.assignments[assignmentId];
   const definition = AUTOMATIONS[payload.automationId];

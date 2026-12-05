@@ -5,6 +5,7 @@ import type { IncidentTypeId } from '../content/incidents';
 export const INDUSTRY_SLOT_IDS = ['chips.design-copilot', 'fabs.yield-controller', 'fabs.automation', 'energy.grid-dispatcher',
   'hardware.maintenance-planner', 'sites.capacity-planner'] as const;
 export type IndustrySlotId = (typeof INDUSTRY_SLOT_IDS)[number];
+
 export const GOVERNANCE_SLOT_IDS = ['world.policy-analyst', 'world.defender', 'world.envoy', 'market.intelligence-analyst'] as const;
 export type GovernanceSlotId = (typeof GOVERNANCE_SLOT_IDS)[number];
 export function isGovernanceSlot(id: SlotId): id is GovernanceSlotId {
@@ -20,6 +21,10 @@ export type GovernanceAutomationId = (typeof GOVERNANCE_AUTOMATION_IDS)[number];
 export const AUTOMATION_IDS = ['auto-queue-research', 'auto-prepare-data', 'auto-renew-business', 'auto-promote-canary', 'auto-investigate-incidents',
   ...INDUSTRY_AUTOMATION_IDS, ...GOVERNANCE_AUTOMATION_IDS] as const;
 export type AutomationId = (typeof AUTOMATION_IDS)[number];
+/** Remain valid save and history identifiers after the operating role is retired. */
+export const isRetiredSlot = (id: SlotId): boolean => id === 'hardware.maintenance-planner';
+export const isRetiredAutomation = (id: AutomationId): boolean => id === 'overhaul-scheduling';
+export const RETIRED_MAINTENANCE_SLOT_REASON = 'The Maintenance Planner model slot is retired. Existing assignments remain in Fleet history.';
 export type SlotOversightBps = 2500 | 5000 | 7500 | 10000;
 
 export const FLEET_COMMANDS = ['assign_model_slot', 'clear_model_slot', 'set_slot_paused', 'configure_model_slot', 'respond_to_incident', 'set_slot_automation'] as const;

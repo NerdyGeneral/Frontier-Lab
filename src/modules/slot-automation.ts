@@ -1,7 +1,7 @@
 import { datasetAvailableForNewWork } from './dataset-availability';
 import { isActiveLabJob } from '../contracts/wave1';
 import { AUTOMATIONS, AUTOMATION_RULES } from '../content/slots';
-import { AUTOMATION_IDS, SLOT_IDS, slotAssignmentId } from '../contracts/fleet';
+import { AUTOMATION_IDS, isRetiredAutomation, isRetiredSlot, SLOT_IDS, slotAssignmentId } from '../contracts/fleet';
 import type { AutomationId, AutomationLogEntry, AutomationSetting, SlotAssignment } from '../contracts/fleet';
 import type { CommandPayload, CommandQuote, GameCommand, GameContent, GameState, Rejection } from '../contracts/types';
 import { inCashCrisis, isBankrupt } from '../core/cash-crisis';
@@ -85,7 +85,7 @@ function candidate(state: GameState, content: GameContent, assignment: SlotAssig
 }
 
 export function advanceSlotAutomation(state: GameState, content: GameContent, admit: Admit): void {
-  const assignments = Object.values(state.slices.fleet.assignments).filter(assignment => assignment.status === 'active'
+  const assignments = Object.values(state.slices.fleet.assignments).filter(assignment => !isRetiredSlot(assignment.slotId) && assignment.status === 'active'
     && Object.keys(assignment.automation).length).sort(byId);
   if (!assignments.length) return;
   const entries: AutomationLogEntry[] = [];
@@ -100,6 +100,7 @@ export function advanceSlotAutomation(state: GameState, content: GameContent, ad
     const receipt = state.slices.fleet.receipts[assignment.id];
     if (isBankrupt(company) || !receipt || receipt.week !== state.week || !receipt.executedCUw || receipt.fault) continue;
     for (const id of AUTOMATION_IDS) {
+      if (isRetiredAutomation(id)) continue;
       const settings = assignment.automation[id];
       if (!settings) continue;
       const definition = AUTOMATIONS[id], planning = receipt.planningBps;

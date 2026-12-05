@@ -1,5 +1,6 @@
 import { INCIDENT_TYPES } from '../content/incidents';
 import { SLOT_DEFINITIONS } from '../content/slots';
+import { isRetiredAutomation, isRetiredSlot } from '../contracts/fleet';
 import { nextEquityRoundQuote } from './finance';
 import { inCashCrisis, isBankrupt } from './cash-crisis';
 import type { DecisionStopRule } from './decision-clock';
@@ -17,20 +18,20 @@ export const EXPANSION_DECISION_RULES: readonly DecisionStopRule[] = [
       target: '#public-trust/' + encodeURIComponent(incident.id) } : null;
   } },
   { id: 'slot-first-output', order: 2100, policy: 'projects', check: state => {
-    const slot = Object.values(state.slices.fleet.assignments).find(item => item.companyId === state.playerCompanyId && item.firstOutputWeek === state.week);
+    const slot = Object.values(state.slices.fleet.assignments).find(item => item.companyId === state.playerCompanyId && !isRetiredSlot(item.slotId) && item.firstOutputWeek === state.week);
     return slot ? { reason: SLOT_DEFINITIONS[slot.slotId].name + ' delivered its first useful work.', target: '#fleet/' + slot.slotId } : null;
   } },
   { id: 'slot-stalled', order: 2200, policy: 'projects', check: (state, _content, _policy, { before }) => {
     const slot = Object.values(state.slices.fleet.assignments).find(item => {
       const previous = before.slices.fleet.receipts[item.id], current = state.slices.fleet.receipts[item.id];
-      return item.companyId === state.playerCompanyId && item.status === 'active'
+      return item.companyId === state.playerCompanyId && !isRetiredSlot(item.slotId) && item.status === 'active'
         && previous?.week === before.week && current?.week === state.week && previous.modelId === current.modelId
         && previous.demandUnits > 0 && current.demandUnits > 0 && previous.executedCUw === 0 && current.executedCUw === 0;
     });
     return slot ? { reason: SLOT_DEFINITIONS[slot.slotId].name + ' has work but received no usable compute for two weeks.', target: '#fleet/' + slot.slotId } : null;
   } },
   { id: 'automation-blocked', order: 2300, policy: 'projects', check: state => {
-    const entry = state.slices.fleet.automationLog.find(item => item.companyId === state.playerCompanyId && item.outcome === 'blocked' && item.week === state.week);
+    const entry = state.slices.fleet.automationLog.find(item => item.companyId === state.playerCompanyId && !isRetiredAutomation(item.automationId) && item.outcome === 'blocked' && item.week === state.week);
     return entry ? { reason: entry.message, target: '#fleet/' + entry.assignmentId.slice(state.playerCompanyId.length + 1) } : null;
   } },
   { id: 'covenant-strike', order: 2400, policy: 'always', check: (state, _content, _policy, { before }) => {

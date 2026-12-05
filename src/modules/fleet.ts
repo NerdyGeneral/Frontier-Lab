@@ -1,7 +1,7 @@
 import { servingModelBinding } from './serving-model-binding';
 import { AUTOMATIONS, REVIEW_RULES, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
 import { INCIDENT_RESPONSES, INCIDENT_RULES, INCIDENT_TYPES } from '../content/incidents';
-import { FLEET_COMMANDS, slotAssignmentId } from '../contracts/fleet';
+import { FLEET_COMMANDS, isRetiredSlot, RETIRED_MAINTENANCE_SLOT_REASON, slotAssignmentId } from '../contracts/fleet';
 import type { FleetCommand, FleetSlice, IncidentRecord, SlotAssignment, SlotEffect, SlotId, SlotOversightBps } from '../contracts/fleet';
 import type { CommandQuote, DomainModule, DomainResult, GameCommand, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import { isBankrupt } from '../core/cash-crisis';
@@ -41,6 +41,7 @@ function validateFleetCommand(state: Readonly<GameState>, command: GameCommand, 
   if (payload.kind === 'respond_to_incident') return validateIncidentResponse(state, command);
   if (payload.kind === 'set_slot_automation') return validateSlotAutomationCommand(state, command, content);
   if (!Object.hasOwn(SLOT_DEFINITIONS, payload.slotId)) return rejected('INVALID_COMMAND', 'Choose an available model slot.');
+  if (isRetiredSlot(payload.slotId) && payload.kind !== 'clear_model_slot') return rejected('NOT_READY', RETIRED_MAINTENANCE_SLOT_REASON);
   if (!validSlotScope(state, companyId, payload.slotId, payload.scopeId))
     return rejected('NOT_READY', 'Choose a model slot on an owned fabrication line, or a company-level slot.');
   const slot = SLOT_DEFINITIONS[payload.slotId], assignment = existingAssignment(state, companyId, slot.id, payload.scopeId);
@@ -121,7 +122,8 @@ function quoteFleetCommand(state: Readonly<GameState>, command: GameCommand): Co
     }
     case 'clear_model_slot': {
       const model = state.slices.models.versions[assignment.modelId];
-      summary = `Clear ${slot.name} and free up to ${formatUnits(assignment.scaleCU)} CU and ${formatUnits(model.residentMU)} MU from next week.`;
+      summary = isRetiredSlot(slot.id) ? `Archive the retired ${slot.name} assignment.`
+        : `Clear ${slot.name} and free up to ${formatUnits(assignment.scaleCU)} CU and ${formatUnits(model.residentMU)} MU from next week.`;
       break;
     }
     case 'set_slot_paused':
@@ -199,7 +201,7 @@ function applyFleetCommand(state: Readonly<GameState>, command: GameCommand): Do
 }
 
 function activeAssignment(state: Readonly<GameState>, assignment: SlotAssignment): boolean {
-  return assignment.status === 'active' && !isBankrupt(state.slices.company.companies[assignment.companyId])
+  return !isRetiredSlot(assignment.slotId) && assignment.status === 'active' && !isBankrupt(state.slices.company.companies[assignment.companyId])
     && !modelUnavailableReason(state, assignment.modelId);
 }
 
@@ -293,10 +295,11 @@ function productEffects(state: Readonly<GameState>, ctx: ModuleContext, assignme
 
 function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const researching = Object.values(state.slices.fleet.incidents).filter(incident => incident.status === 'investigating');
-  if (!Object.keys(state.slices.fleet.assignments).length && !researching.length) return {};
+  if (!Object.values(state.slices.fleet.assignments).some(assignment => !isRetiredSlot(assignment.slotId)) && !researching.length) return {};
   const fleet = structuredClone(state.slices.fleet);
   const ordinaryRequests = ctx.resources.requests.filter(request => request.workClass !== 'operations');
   for (const assignment of Object.values(fleet.assignments)) {
+    if (isRetiredSlot(assignment.slotId)) continue;
     const { id, companyId, modelId, slotId, oversightBps } = assignment, slot = SLOT_DEFINITIONS[slotId];
     const model = state.slices.models.versions[modelId];
     const active = activeAssignment(state, assignment);
@@ -345,7 +348,7 @@ function execute(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
 }
 
 function commit(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
-  const paused = Object.values(state.slices.fleet.assignments).filter(assignment => assignment.status === 'active'
+  const paused = Object.values(state.slices.fleet.assignments).filter(assignment => !isRetiredSlot(assignment.slotId) && assignment.status === 'active'
     && isBankrupt(state.slices.company.companies[assignment.companyId]));
   const overdue = Object.values(state.slices.fleet.incidents).filter(incident => incident.status === 'open' && incident.respondByWeek < ctx.week);
   const expired = Object.values(state.slices.fleet.incidents).filter(incident => incident.resolvedWeek !== null

@@ -1,16 +1,58 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONTENT } from '../src/content/catalog';
-import type { SlotAssignment } from '../src/contracts/fleet';
+import type { SlotAssignment, SlotReceipt } from '../src/contracts/fleet';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
-import { advanceWeek, previewCommand, validateState } from '../src/core/engine';
+import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { drawOnce } from '../src/core/random';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { slotAssignmentId } from '../src/modules/fleet';
 import { systemApplied } from '../src/modules/applied-research';
+import { getIndustrySlot } from '../src/modules/industry-slots';
+import { slotDemand } from '../src/modules/slot-math';
 import { withPassiveWorkforce } from '../src/modules/workforce';
 import { createPlayerOnlyState, withManualStaffing } from './fixtures/player-only';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+
+test('retired Maintenance Planner keeps prior Fleet evidence and releases all future operational work', () => {
+  const lab = new NaturalBusinessCampaign(withPassiveWorkforce(createPlayerOnlyState()), 'fleet-retired');
+  const modelId = CONTENT.seedModel.id;
+  lab.queue({ kind: 'allocate_compute', serving: U, development: 2 * U, research: U });
+  lab.step();
+  lab.evaluate(modelId, 'basic-conversation-1');
+  const game = structuredClone(lab.state), companyId = game.playerCompanyId, slotId = 'hardware.maintenance-planner' as const;
+  const reportId = game.slices.models.versions[modelId].evaluationReportId!;
+  const id = slotAssignmentId(companyId, slotId), commandId = 'legacy-maintenance-planner';
+  const assignment: SlotAssignment = { id, companyId, slotId, siteId: null, modelId, reportId, assignedWeek: game.week,
+    commandId, status: 'active', scaleCU: U / 2, oversightBps: 5000, automation: { 'overhaul-scheduling': { sinceWeek: game.week } },
+    logCarry: 0, firstOutputWeek: game.week, totals: { outputUnits: 4, executedCUw: U / 4, faults: 0, incidents: 0, logUnits: 2 }, previous: null };
+  const receipt: SlotReceipt = { assignmentId: id, week: game.week, modelId, fitBps: 6200, outputBps: 10500, safetyBps: 6500,
+    planningBps: 6200, demandUnits: 8, requestedCUw: U / 2, executedCUw: U / 4, physicalCUw: U / 4, memoryMU: U, oversightStaff: U / 8,
+    outputUnits: 4, riskMicro: 150, fault: false, logUnits: 2, logQualityBps: 6200, effects: [], bottleneck: '' };
+  game.commandReceipts[commandId] = { id: commandId, week: game.week, status: 'accepted' };
+  game.slices.fleet.assignments[id] = assignment;
+  game.slices.fleet.receipts[id] = receipt;
+  assert.deepEqual(validateState(game), []);
+  assert.match(previewCommand(game, { kind: 'assign_model_slot', slotId, modelId, reportId, scaleCU: U / 2, oversightBps: 5000 }).reason?.message ?? '', /retired/i);
+  assert.match(previewCommand(game, { kind: 'set_slot_automation', slotId, automationId: 'overhaul-scheduling', enabled: true }).reason?.message ?? '', /retired/i);
+  assert.match(previewCommand(game, { kind: 'configure_model_slot', slotId, scaleCU: U, oversightBps: 5000 }).reason?.message ?? '', /retired/i);
+  assert.match(previewCommand(game, { kind: 'set_slot_paused', slotId, paused: true }).reason?.message ?? '', /retired/i);
+  assert.match(previewCommand(game, { kind: 'clear_model_slot', slotId }).summary, /Archive the retired/);
+  const next = advanceWeek(game, CONTENT, undefined, { recover: false });
+  assert.ok(next.accepted, next.reason?.message);
+  assert.deepEqual(next.state.slices.fleet.assignments[id], assignment);
+  assert.deepEqual(next.state.slices.fleet.receipts[id], receipt);
+  assert.equal(next.state.slices.compute.fleets[companyId].lastOperationsWork, 0);
+  assert.ok(!next.state.slices.compute.fleets[companyId].lastGrants.some(grant => grant.requestId === `slot:${id}`));
+  assert.equal(slotDemand(next.state, companyId, slotId), 0);
+  assert.equal(getIndustrySlot(next.state, companyId, slotId), undefined);
+  const cleanup = submitCommand(next.state, { kind: 'clear_model_slot', slotId });
+  assert.ok(cleanup.accepted, cleanup.reason?.message);
+  const cleared = advanceWeek(cleanup.state, CONTENT, undefined, { recover: false });
+  assert.ok(cleared.accepted, cleared.reason?.message);
+  assert.equal(cleared.state.slices.fleet.assignments[id], undefined);
+  assert.equal(cleared.state.slices.fleet.archive.find(row => row.assignmentId === id)?.outputUnits, assignment.totals.outputUnits);
+});
 
 test('data curator uses the exact capability report, serving budget, and data grants', () => {
   const state = withPassiveWorkforce(createPlayerOnlyState());

@@ -172,7 +172,7 @@ const INDUSTRY_SLOT_DEFINITIONS = Object.fromEntries(INDUSTRY_SLOTS.map(row => {
       'fabs.yield-controller': 'Improve fabrication yield and schedule repeat batches.',
       'fabs.automation': 'Run fabrication automation using the model’s exact factory qualification.',
       'energy.grid-dispatcher': 'Reduce the training electricity bill and review energy contract offers.',
-      'hardware.maintenance-planner': 'Reduce equipment wear and schedule preventative overhauls.',
+      'hardware.maintenance-planner': 'Retired hardware maintenance role. Existing assignments stay in Fleet history.',
       'sites.capacity-planner': 'Plan owned compute offers and balance serving capacity.',
     }[row.id],
     scope: row.scope,

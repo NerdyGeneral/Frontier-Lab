@@ -16,7 +16,7 @@ const U = 1_000_000_000;
 export const INDUSTRY_RESEARCH: readonly ResearchDefinition[] = [
   { id: 'IND1', name: 'Industrial operations', requires: ['S5'], feeCents: 2_500_000,
     role: 'infrastructure', staffWeeks: 6, workCUw: 12 * U, implemented: true,
-    description: 'Buy electricity on the spot market or under fixed 13, 26 or 52 week contracts, track hardware condition and schedule overhauls. Unlocks the grid dispatcher and maintenance planner slots.' },
+    description: 'Buy electricity on the spot market or under fixed 13, 26 or 52 week contracts. Unlocks the Grid dispatcher slot.' },
   { id: 'IND2', name: 'Owned fabrication', requires: ['S6', 'IND1'], feeCents: 4_000_000,
     role: 'hardware', staffWeeks: 8, workCUw: 20 * U, implemented: true,
     description: 'Build a pilot fabrication line that produces racks of your own qualified chip designs at less than half the foundry price. Unlocks the yield controller slot.' },

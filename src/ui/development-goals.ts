@@ -1,5 +1,6 @@
 import type { DevelopmentGoal } from '../persistence/model-workspace';
 import type { GameState, ModelVersion } from '../contracts/types';
+import { isRetiredSlot, RETIRED_MAINTENANCE_SLOT_REASON } from '../contracts/fleet';
 import { MODEL_CHALLENGES } from '../content/model-challenges';
 import { getModelChallengeCaseViews } from '../modules/model-challenges';
 import { getSystemsBriefOffers, systemsBriefRequirementText, systemsBriefRequirements } from '../modules/systems-briefs';
@@ -28,7 +29,7 @@ export function developmentGoalName(goal: DevelopmentGoal | null | undefined): s
 }
 export function developmentGoalResearch(goal: DevelopmentGoal | null | undefined): readonly string[] {
   if (!goal) return [];
-  if (goal.kind === 'slot-fit') return SLOT_DEFINITIONS[goal.id].requires.research;
+  if (goal.kind === 'slot-fit') return isRetiredSlot(goal.id) ? [] : SLOT_DEFINITIONS[goal.id].requires.research;
   if (goal.kind === 'purpose') return ({ balanced: ['R2', 'R3', 'R4'], support: ['M10', 'M12', 'A5', 'A6', 'A8'], coding: ['M9', 'A9', 'A10', 'A11'], analyst: ['M8', 'M4', 'A9', 'A10', 'A11', 'A12'], visual: ['M11', 'M4'] } as const)[goal.id];
   const suite = goal.kind === 'system-challenge' ? goal.id : BRIEF_CHALLENGES[goal.id];
   return ({ 'systems-cost-1': ['M1', 'M2', 'M6', 'A1', 'A2', 'A3'], 'systems-memory-1': ['M1', 'M6', 'M7', 'A5', 'A6'],
@@ -39,6 +40,8 @@ export function developmentGoalResearch(goal: DevelopmentGoal | null | undefined
  * A preview is planning advice and never creates a report or awards a title. */
 export function developmentGoalChecks(game: GameState, goal: DevelopmentGoal, model?: ModelVersion) {
   if (goal.kind === 'slot-fit') {
+    if (isRetiredSlot(goal.id)) return { description: RETIRED_MAINTENANCE_SLOT_REASON, requirements: [], customerMissing: [] as string[],
+      checks: [] as ReturnType<typeof getModelChallengeCaseViews>, destination: '#fleet/' + goal.id, destinationLabel: 'View retired slot' };
     const slot = SLOT_DEFINITIONS[goal.id];
     const weights = (Object.entries(slot.weights) as [SlotDimension, number][]).sort((a, b) => b[1] - a[1]);
     const fit = model ? slotFitBps(slot, slotDimensions(game, model)) : undefined;
