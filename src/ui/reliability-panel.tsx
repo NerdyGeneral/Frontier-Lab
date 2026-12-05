@@ -55,7 +55,8 @@ function hardwareReport(game: GameState) {
   ].sort((a, b) => a.location.localeCompare(b.location) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const assetNames = new Map(assets.map(asset => [asset.assetKey, asset.name]));
   const historicalAssets = [...ordersByAsset.keys()].filter(key => !assetNames.has(key)).map(assetKey => ({
-    assetKey, id: assetKey.slice(assetKey.indexOf(':') + 1), name: assetKey.startsWith('rack:') ? 'Former rack' : 'Former fabrication line',
+    assetKey, id: assetKey.slice(assetKey.indexOf(':') + 1), kind: 'historical' as const,
+    name: assetKey.startsWith('rack:') ? 'Former rack' : 'Former fabrication line',
   }));
   const sites = infrastructure.facilities.filter(site => site.status === 'active'
     && (site.powerDemand > site.powerLimit || site.coolingDemand > site.coolingLimit));
@@ -145,11 +146,12 @@ export function ReliabilityPanel({ game }: PanelProps) {
     setPage(Math.max(0, Math.floor(records.findIndex(asset => asset.assetKey === selection.assetKey) / PAGE_SIZE)));
   }
   const search = query.trim().toLocaleLowerCase('en-US');
-  const matching = records.filter(asset => [asset.name, asset.id, 'location' in asset ? asset.location : ''].some(value => value.toLocaleLowerCase('en-US').includes(search)));
+  const matching = records.filter(asset => [asset.name, asset.id, asset.kind === 'historical' ? '' : asset.location]
+    .some(value => value.toLocaleLowerCase('en-US').includes(search)));
   const selected = (assetKey ? records.find(asset => asset.assetKey === assetKey) : matching[0]);
   const index = Math.min(page, Math.max(0, Math.ceil(matching.length / PAGE_SIZE) - 1));
   const record = !problem ? selected : undefined;
-  const asset = record && 'location' in record ? record : undefined;
+  const asset = record?.kind !== 'historical' ? record : undefined;
   const orders = report.ordersByAsset.get(record?.assetKey ?? '') ?? [];
   const badge = asset ? assetStatus(asset, report) : 'Historical record';
   return <Section id="reliability" title="Hardware reliability" className="industry-workspace reliability-workspace">
@@ -161,7 +163,7 @@ export function ReliabilityPanel({ game }: PanelProps) {
         selectedId={record?.assetKey ?? null} onSelect={key => { setAsset(key); setProblem(undefined); }}
         groups={[{ id: 'assets', items: matching.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE).map(row => ({
           id: row.assetKey, title: row.name,
-          meta: 'location' in row ? row.location + ' · ' + assetStatus(row, report) : 'Historical record',
+          meta: row.kind === 'historical' ? 'Historical record' : row.location + ' · ' + assetStatus(row, report),
         })) }]}
         empty={<p role="status">{records.length ? 'No hardware matches your search.' : 'Installed racks and fabrication lines will appear here.'}</p>}
         listFooter={<WorkspacePager label="Hardware records" page={index} count={matching.length} size={PAGE_SIZE} onChange={setPage} />}
