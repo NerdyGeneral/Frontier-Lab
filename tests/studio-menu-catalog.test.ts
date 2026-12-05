@@ -5,7 +5,8 @@ import { serializeState } from '../src/core/snapshot';
 import { freezeDeep } from '../src/core/canonical';
 import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../src/core/studio-navigation';
 import { STUDIO_PANEL_TITLES, STUDIO_TASKS, resolveStudioIntent } from '../src/core/studio-tasks';
-import { STUDIO_MENU_ENTRIES, STUDIO_MENU_GROUPS, findStudioMenuEntries } from '../src/core/studio-menu-catalog';
+import { STUDIO_MENU_ENTRIES, STUDIO_MENU_GROUPS, findStudioMenuEntries, getStudioActiveMenuResult, getStudioMenuResult,
+  getStudioWorkspaceMenuGroups, isRetainableStudioMenuResult, rankStudioMenuResults } from '../src/core/studio-menu-catalog';
 
 test('directory has one canonical row per feature while every panel and task name remains searchable', () => {
   assert.equal(new Set(STUDIO_MENU_ENTRIES.map(entry => entry.id)).size, STUDIO_MENU_ENTRIES.length);
@@ -38,8 +39,11 @@ test('feature links and contextual shortcuts preserve their exact owners without
         } else {
           assert.deepEqual(route, { screen: getStudioDestinationForPanel(target.panel), panel: target.panel === 'research' ? null : target.panel }, entry.id);
         }
-      } else {
+      } else if (target.kind === 'screen') {
         assert.equal(getStudioScreenTarget(target.screen).screen, entry.workspace);
+      } else {
+        assert.equal(entry.id, 'utility:' + target.utility);
+        assert.equal(entry.workspace, 'projects');
       }
       assert.equal(Object.keys(target).length, 2, 'Directory targets contain navigation only');
     }
@@ -81,4 +85,72 @@ test('workspace filtering keeps programs and locked report shortcuts discoverabl
   assert.deepEqual(capacity[0].actions.map(action => action.panel), ['compute', 'capacity-forecast', 'compute-costs']);
   assert.deepEqual(findStudioMenuEntries({ workspace: 'company', query: 'compute costs' }), []);
   assert.equal(JSON.stringify(STUDIO_MENU_ENTRIES), before, 'Searching does not mutate the catalog');
+});
+
+test('the grouped header uses the same canonical entries as the directory in the approved order', () => {
+  const expected = {
+    projects: [['Build', 'Develop a model', 'Datasets'], ['Evaluate', 'Models & evaluations', 'Compare models & data', 'Sandboxes & trials'], ['Track', 'Work queue', 'Fleet']],
+    research: [['Discover', 'Discoveries', 'Research programs', 'Challenges'], ['Apply', 'Research applications', 'Synthetic data'], ['Collaborate', 'Patents & licensing', 'Consortiums']],
+    products: [['Services', 'Basic Chat', 'Developer API', 'Business customers', 'Agent workflows'], ['Customers & markets', 'Customer briefs', 'Cloud capacity sales', 'Market & rivals', 'Public tenders'], ['Release desk', 'Release desk']],
+    operations: [['Team & capacity', 'Team', 'Capacity'], ['Infrastructure', 'Racks & facilities', 'Hardware reliability', 'Sites & regions', 'Campus', 'Energy'], ['Manufacturing & supply', 'Chips & networking', 'Owned fabs', 'Supply chain']],
+    company: [['Finances', 'Finances & company'], ['Company records', 'Journal', 'Chapters & ambitions', 'Public trust']],
+    world: [['Regions & laws', 'Map', 'Governments & law'], ['Safety & crises', 'Safety & containment', 'Crisis response']],
+  } as const;
+  for (const screen of Object.keys(expected) as (keyof typeof expected)[]) {
+    const groups = getStudioWorkspaceMenuGroups(screen);
+    assert.deepEqual(groups.map(group => [group.label, ...group.entries.map(entry => entry.label)]), expected[screen]);
+    assert.equal(new Set(groups.flatMap(group => group.entries.map(entry => entry.id))).size,
+      findStudioMenuEntries({ workspace: screen }).filter(entry => entry.target.kind !== 'utility').length);
+    for (const group of groups) for (const entry of group.entries) {
+      assert.equal(entry.workspace, screen);
+      assert.equal(getStudioMenuResult(entry.id)?.entry, entry);
+      assert.equal(getStudioMenuResult(entry.id)?.groupLabel, group.label);
+      assert.ok(entry.section?.id);
+    }
+  }
+  const direct = getStudioWorkspaceMenuGroups('products').filter(group => group.direct);
+  assert.deepEqual(direct.map(group => group.entries.map(entry => entry.target)), [[{ kind: 'panel', panel: 'release-desk' }]]);
+  assert.deepEqual(getStudioWorkspaceMenuGroups('campus'), getStudioWorkspaceMenuGroups('operations'));
+});
+
+test('search ranks the exact utility, feature or shortcut and retains old hardware wording', () => {
+  const phrases = [
+    ['Results', 'utility:results'], ['queued changes', 'utility:queued-changes'], ['hardware upkeep', 'panel:reliability'],
+    ['maintain your hardware', 'panel:reliability'], ['evaluate a model', 'task:evaluate-model'], ['hire staff', 'task:hire-staff'],
+    ['capacity forecast', 'panel:capacity-forecast'], ['compute costs', 'panel:compute-costs'], ['allocate compute', 'panel:compute'],
+    ['capacity', 'panel:capacity'], ['basic chat', 'panel:product'], ['license a patent', 'task:license-patent'],
+    ['rival intelligence', 'panel:rival-intelligence'],
+  ];
+  for (const [query, id] of phrases) {
+    const results = rankStudioMenuResults({ query });
+    assert.equal(results[0]?.id, id, query);
+    assert.equal(results[0], getStudioMenuResult(id), query);
+    assert.equal(new Set(results.map(row => row.entry.id)).size, results.length, query);
+  }
+  assert.equal(getStudioMenuResult('task:reliability-decision'), undefined);
+  assert.deepEqual(getStudioMenuResult('panel:reliability')?.target, { kind: 'panel', panel: 'reliability' });
+  assert.deepEqual(resolveStudioHash('#reliability'), { screen: 'operations', panel: 'reliability' });
+  assert.deepEqual(rankStudioMenuResults({ workspace: 'operations', query: 'Results' }), []);
+});
+
+test('current path keeps exact supported capacity rows and separates queued changes and Results for retention', () => {
+  for (const panel of ['capacity', 'compute', 'capacity-forecast', 'compute-costs'] as const) {
+    const active = getStudioActiveMenuResult('operations', panel);
+    assert.equal(active?.id, 'panel:' + panel);
+    assert.equal(active?.entry.id, 'panel:capacity');
+    assert.equal(active?.panel, panel);
+    assert.equal(active?.path, 'Operations › Team & capacity');
+    assert.ok(isRetainableStudioMenuResult(active));
+  }
+  assert.equal(getStudioActiveMenuResult('projects', 'development-plans')?.id, 'screen:projects');
+  assert.equal(getStudioActiveMenuResult('projects', null, { queueView: 'queued' })?.id, 'utility:queued-changes');
+  assert.equal(getStudioActiveMenuResult('projects', 'models', { queueView: 'queued' })?.id, 'panel:models');
+  assert.equal(getStudioActiveMenuResult('research', null, { activeTask: 'architecture-research' })?.id, 'panel:research-programs');
+  assert.equal(getStudioActiveMenuResult('research', null)?.id, 'screen:research');
+  assert.equal(getStudioActiveMenuResult('finance', null)?.id, 'panel:business');
+  assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('utility:queued-changes')!), true);
+  assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('utility:results')!), false);
+  assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('utility:results')!, 'recents'), true);
+  assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('task:evaluate-model')!, 'recents'), false);
+  assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('panel:save')!, 'recents'), false);
 });
