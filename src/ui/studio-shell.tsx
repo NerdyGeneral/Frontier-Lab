@@ -434,37 +434,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     }
   }, [panel, forceSaveOpen, task, taskSession.detour, screen, projectTab, openPlannerWithContext, game]);
 
-  function openResearchPanel(panelId: string, researchId?: string) {
-    const target = resolveStudioHash(panelId);
-    if (target?.intent && (isIndustryIntent(target.intent) || isWorldIntent(target.intent))) { openNavigationIntent(target.intent); return; }
-    if (researchId === 'R1B' || researchId === 'R8B') { openResearchApplication(researchId); return; }
-    if (researchId === 'R15' && panelId === 'applied-research') {
-      openNavigationIntent({ kind: 'slot-application', slotId: 'research-assistant' }); return;
-    }
-    const selection = createResearchTrainingSelection(panelId, researchId, nextIntentId.current);
-    if (selection) { nextIntentId.current++; setTrainingSelection(selection); }
-    openPanel(panelId, 'research');
-  }
-
   function openResearchApplication(researchId: 'R1B' | 'R8B', modelId?: string, productId?: string) {
     const target = getResearchApplicationNavigation(game, researchId, nextIntentId.current++, modelId, productId);
     setResearchApplicationSelection(target.selection);
     openPanel(target.panelId, 'research');
   }
-
-  useEffect(() => {
-    const followHash = () => {
-      const target = resolveStudioHash(window.location.hash);
-      if (!target || forceSaveOpen || task?.phase === 'submitting') return;
-      if (target.intent) openNavigationIntent(target.intent);
-      else if (target.screen === 'research' && target.panel === null) openResearchTree();
-      else if (window.location.hash === '#development-plans') openPanel('development-plans');
-      else if (target.panel) openPanel(target.panel);
-      else { dispatchTask({ type: 'close' }); setScreen(target.screen); setPanel(null); if (target.screen === 'projects') setProjectTab('work'); }
-    };
-    window.addEventListener('hashchange', followHash);
-    return () => window.removeEventListener('hashchange', followHash);
-  }, [openPanel, forceSaveOpen, task?.phase]);
 
   const closePanel = useCallback(() => {
     if (forceSaveOpen) return;
@@ -576,22 +550,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       if (isStudioFocusTarget(target)) target.focus({ preventScroll: true });
       else focusStudioTarget(shellRef.current?.querySelector<HTMLButtonElement>('.studio-all-menus-toggle'));
     });
-  }
-
-  function navigateMenuTarget(target: StudioMenuTarget) {
-    if (forceSaveOpen || busy || inFlight.current || task?.phase === 'submitting') return;
-    const destination = target.kind === 'panel' ? target.panel : target.kind === 'task' ? STUDIO_TASKS[target.task].owner : null;
-    if (menusOpen && (!destination || destination === 'planner' || !getStudioPanelLock(destination, sections))) {
-      setMenuQuery(''); setMenuWorkspace('all');
-    }
-    setMenusOpen(false);
-    if (target.kind === 'utility') {
-      if (target.utility === 'results') openResults();
-      else viewQueuedDecision();
-    } else if (target.kind === 'screen') selectScreen(target.screen);
-    else if (target.kind === 'panel' && target.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
-    else if (target.kind === 'panel') openPanel(target.panel);
-    else openNamedTask(target.task);
   }
 
   useEffect(() => {
@@ -711,6 +669,48 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     initialNavigationIntent.current = null;
     openNavigationIntent(intent);
   }, [prefsReady, forceSaveOpen, busy]);
+
+  function openResearchPanel(panelId: string, researchId?: string) {
+    const target = resolveStudioHash(panelId);
+    if (target?.intent && (isIndustryIntent(target.intent) || isWorldIntent(target.intent))) { openNavigationIntent(target.intent); return; }
+    if (researchId === 'R1B' || researchId === 'R8B') { openResearchApplication(researchId); return; }
+    if (researchId === 'R15' && panelId === 'applied-research') {
+      openNavigationIntent({ kind: 'slot-application', slotId: 'research-assistant' }); return;
+    }
+    const selection = createResearchTrainingSelection(panelId, researchId, nextIntentId.current);
+    if (selection) { nextIntentId.current++; setTrainingSelection(selection); }
+    openPanel(panelId, 'research');
+  }
+
+  useEffect(() => {
+    const followHash = () => {
+      const target = resolveStudioHash(window.location.hash);
+      if (!target || forceSaveOpen || task?.phase === 'submitting') return;
+      if (target.intent) openNavigationIntent(target.intent);
+      else if (target.screen === 'research' && target.panel === null) openResearchTree();
+      else if (window.location.hash === '#development-plans') openPanel('development-plans');
+      else if (target.panel) openPanel(target.panel);
+      else { dispatchTask({ type: 'close' }); setScreen(target.screen); setPanel(null); if (target.screen === 'projects') setProjectTab('work'); }
+    };
+    window.addEventListener('hashchange', followHash);
+    return () => window.removeEventListener('hashchange', followHash);
+  }, [openPanel, forceSaveOpen, task?.phase]);
+
+  function navigateMenuTarget(target: StudioMenuTarget) {
+    if (forceSaveOpen || busy || inFlight.current || task?.phase === 'submitting') return;
+    const destination = target.kind === 'panel' ? target.panel : target.kind === 'task' ? STUDIO_TASKS[target.task].owner : null;
+    if (menusOpen && (!destination || destination === 'planner' || !getStudioPanelLock(destination, sections))) {
+      setMenuQuery(''); setMenuWorkspace('all');
+    }
+    setMenusOpen(false);
+    if (target.kind === 'utility') {
+      if (target.utility === 'results') openResults();
+      else viewQueuedDecision();
+    } else if (target.kind === 'screen') selectScreen(target.screen);
+    else if (target.kind === 'panel' && target.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
+    else if (target.kind === 'panel') openPanel(target.panel);
+    else openNamedTask(target.task);
+  }
 
   function followResult(target: StudioResultTarget) {
     if (busy || forceSaveOpen || task?.phase === 'submitting' || inFlight.current) return;
