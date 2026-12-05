@@ -212,6 +212,11 @@ export const MIGRATIONS: readonly StateMigration[] = [
     summary: 'Cancel unpaid routine maintenance orders. Keep paid schedules and history.',
     migrate: migrateHardwareUpkeep,
   },
+  {
+    from: '1.0.0-alpha.15.5', to: '1.0.0-alpha.15.6',
+    summary: 'Open grouped desktop navigation using the same saved game data.',
+    migrate: state => structuredClone(state),
+  },
 ];
 
 /** The steps that take a save from `from` to `to`, in order, or null when the table has
