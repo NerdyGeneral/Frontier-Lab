@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { ReactElement, ReactNode, RefObject } from 'react';
-import { ArrowLeft, ArrowUpRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, LockKeyhole, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { StudioTaskPrimaryActions } from './studio-task-primary';
 import { focusStudioTarget, isStudioFocusTarget as visibleFocusTarget } from './studio-focus';
@@ -294,6 +294,9 @@ export interface StudioContextMenuItem {
   label: string;
   description?: string;
   disabled?: boolean;
+  current?: boolean;
+  locked?: boolean;
+  prefetchPanel?: string;
   onSelect: () => void;
 }
 
@@ -335,9 +338,11 @@ export function StudioContextMenu({ label, trigger, items, open, onOpenChange, p
         }}>
         <DropdownMenu.Label id={menuId} className="studio-surface-menu-label">{label}</DropdownMenu.Label>
         {items.map(item => <DropdownMenu.Item key={item.id} className="studio-surface-menu-item"
-          disabled={item.disabled} textValue={item.label} onSelect={() => { pendingSelection.current = item.onSelect; }}>
+          disabled={item.disabled} textValue={item.label} aria-current={item.current ? 'page' : undefined}
+          aria-label={item.locked ? item.label + ' — locked' : undefined} aria-description={item.locked ? item.description : undefined}
+          data-prefetch-panel={item.prefetchPanel} onSelect={() => { pendingSelection.current = item.onSelect; }}>
           <span><strong>{item.label}</strong>{item.description && <small>{item.description}</small>}</span>
-          <ArrowUpRight size={16} aria-hidden="true" />
+          {item.locked ? <LockKeyhole size={16} aria-hidden="true" /> : item.current ? <Check size={16} aria-hidden="true" /> : <ArrowUpRight size={16} aria-hidden="true" />}
         </DropdownMenu.Item>)}
       </DropdownMenu.Content>
     </DropdownMenu.Portal>

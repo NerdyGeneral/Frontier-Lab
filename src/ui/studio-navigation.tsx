@@ -1,11 +1,14 @@
 'use client';
 
-import { BookOpen, Building2, ChevronRight, Globe2, LayoutGrid, ListTodo, LockKeyhole, Rocket, Wallet } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { BookOpen, Building2, ChevronDown, ChevronRight, Globe2, LayoutGrid, ListTodo, LockKeyhole, Rocket, Wallet } from 'lucide-react';
 import { STUDIO_DESTINATIONS, getStudioScreenTarget } from '../core/studio-navigation';
 import type { StudioDestination, StudioScreen } from '../core/studio-navigation';
 import type { StudioPanelId, StudioTaskId } from '../core/studio-tasks';
-import type { StudioMenuTarget } from '../core/studio-menu-catalog';
+import { getStudioActiveMenuResult, getStudioWorkspaceMenuGroups } from '../core/studio-menu-catalog';
+import type { StudioMenuEntry, StudioMenuTarget } from '../core/studio-menu-catalog';
 import type { GameSectionVisibility } from './guide-links';
+import { StudioContextMenu } from './studio-surfaces';
 
 const ICONS = { studio: LayoutGrid, projects: ListTodo, research: BookOpen, products: Rocket, operations: Building2, company: Wallet, world: Globe2 };
 
@@ -74,86 +77,85 @@ export function StudioCapacityNavigation({ panel, sections, disabled, onSelect }
     })}
   </nav>;
 }
-const SECTIONS: Partial<Record<StudioDestination, readonly StudioWorkspaceSection[]>> = {
-  projects: [{ id: 'work', label: 'Work queue' }, { id: 'models', label: 'Models' }, { id: 'data', label: 'Datasets' }, { id: 'model-corpus-compare', label: 'Compare' }, { id: 'fleet', label: 'Fleet' }, { id: 'sandboxes-trials', label: 'Sandboxes & trials' }],
-  products: [{ id: 'product', label: 'Basic Chat' }, { id: 'developer-api', label: 'Developer API' }, { id: 'business-commitments', label: 'Business' }, { id: 'customer-briefs', label: 'Customer briefs' }, { id: 'agents', label: 'Agents' }, { id: 'release-desk', label: 'Release desk' }, { id: 'cloud-sales', label: 'Cloud & API sales' }, { id: 'market', label: 'Market & rivals' }, { id: 'contracts-tenders', label: 'Contracts & tenders' }],
-  world: [{ id: 'world-map', label: 'Map' }, { id: 'world-governments', label: 'Governments & law' }, { id: 'world-containment', label: 'Safety & containment' }, { id: 'world-crisis', label: 'Crisis response' }],
-  operations: [{ id: 'people', label: 'Team' }, { id: 'capacity', label: 'Capacity' }, { id: 'infrastructure', label: 'Racks & facilities' }, { id: 'reliability', label: 'Hardware reliability' }, { id: 'sites', label: 'Sites & regions' }, { id: 'energy', label: 'Energy' }, { id: 'campus', label: 'Campus' }, { id: 'chips', label: 'Chips & fabs' }, { id: 'fabs', label: 'Fabs' }, { id: 'supply-chain', label: 'Supply chain' }],
-  company: [{ id: 'business', label: 'Overview & ledger' }, { id: 'company-log', label: 'Journal' }, { id: 'campaign', label: 'Chapters & ambitions' }, { id: 'public-trust', label: 'Public trust' }],
-};
+
 export function getStudioWorkspaceSections(screen: StudioScreen): readonly StudioWorkspaceSection[] {
-  const canonical = getStudioScreenTarget(screen).screen;
-  return canonical === 'save' ? [] : SECTIONS[canonical] ?? [];
-}
-const HEADINGS: Partial<Record<StudioDestination, { eyebrow: string; title: string; detail: string }>> = {
-  world: { eyebrow: 'ACT IV / GOVERNANCE', title: 'World', detail: 'Review regional access, laws and containment.' },
-  projects: { eyebrow: 'The workbench', title: 'Projects', detail: 'Develop models, follow your plans and review completed work.' },
-  products: { eyebrow: 'Out into the world', title: 'Build something people use.', detail: 'Manage your products, customers and next launch.' },
-  operations: { eyebrow: 'Behind every breakthrough', title: 'Give your ideas room to grow.', detail: 'Put people and machines behind the work that matters.' },
-  company: { eyebrow: 'The longer view', title: 'Keep your company running.', detail: 'Check your income, bills and company history.' },
-};
-
-export function StudioWorkspaceHeader({ screen, panel, projectTab, sections, disabled, onSelect, onDevelop }: {
-  screen: StudioScreen; panel: StudioPanelId | null; projectTab: 'work' | 'plan'; sections: GameSectionVisibility;
-  disabled: boolean; onSelect: (id: StudioWorkspaceSection['id']) => void; onDevelop?: () => void;
-}) {
-  const canonical = getStudioScreenTarget(screen).screen;
-  const copy = canonical === 'save' ? undefined : HEADINGS[canonical];
-  if (!copy) return null;
-  const selectedLock = panel ? getStudioPanelLock(panel, sections) : null;
-  const compact = true;
-  const title = compact ? isCapacityPanel(panel) ? 'Capacity' : canonical === 'operations' ? 'Operations' : canonical === 'company' ? 'Company' : canonical === 'projects' ? 'Projects' : canonical === 'world' ? 'World' : 'Products' : copy.title;
-  return <section className={'studio-workspace-heading studio-only' + (compact ? ' is-compact' : '')} aria-label={`${canonical} workspace`}>
-    <span className="studio-eyebrow">{copy.eyebrow}</span>
-    <div className="studio-workspace-title"><h1>{title}</h1>{canonical === 'projects' && panel !== 'lab-projects' && panel !== 'development-plans' && onDevelop && <button type="button" className="studio-primary" disabled={disabled} onClick={onDevelop}>Develop a model</button>}</div><p>{copy.detail}</p>
-    <div className="studio-workspace-sections" role="group" aria-label={`${canonical} workspace sections`}>
-      {getStudioWorkspaceSections(screen).map(item => {
-        const locked = item.id === 'work' || item.id === 'plan' ? null : getStudioPanelLock(item.id, sections);
-        const active = item.id === panel || panel === null && item.id === projectTab
-          || item.id === 'capacity' && isCapacityPanel(panel)
-          || item.id === 'work' && panel === 'development-plans';
-        return <button type="button" key={item.id} data-prefetch-panel={item.id === 'work' || item.id === 'plan' ? undefined : item.id} aria-pressed={active} disabled={disabled} title={locked ?? undefined} aria-description={locked ?? undefined} data-locked={locked ? 'true' : undefined} onClick={() => onSelect(item.id)}>
-          {item.label}{locked && <><LockKeyhole size={12} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
-        </button>;
-      })}
-    </div>
-    {selectedLock && <p className="studio-navigation-lock-note"><LockKeyhole size={14} aria-hidden="true" />{selectedLock}</p>}
-  </section>;
+  return getStudioWorkspaceMenuGroups(screen).flatMap(group => group.entries.flatMap(entry => {
+    const id = workspaceEntryPanel(entry) ?? (entry.target.kind === 'screen' && entry.target.screen === 'projects' ? 'work' : null);
+    return id ? [{ id, label: entry.label }] : [];
+  }));
 }
 
-const RESEARCH_SECTIONS: readonly { id: string; label: string; target: StudioMenuTarget; panel?: StudioPanelId }[] = [
-  { id: 'pathways', label: 'Discoveries', target: { kind: 'screen', screen: 'research' } },
-  { id: 'programs', label: 'Programs', panel: 'research-programs', target: { kind: 'panel', panel: 'research-programs' } },
-  { id: 'challenges', label: 'Challenges', panel: 'model-challenges', target: { kind: 'panel', panel: 'model-challenges' } },
-  { id: 'applications', label: 'Applications', panel: 'applied-research', target: { kind: 'panel', panel: 'applied-research' } },
-  { id: 'synthetic', label: 'Synthetic data', panel: 'synthetic-data', target: { kind: 'panel', panel: 'synthetic-data' } },
-  { id: 'patents', label: 'Patents & licensing', panel: 'patents-licensing', target: { kind: 'panel', panel: 'patents-licensing' } },
-  { id: 'consortiums', label: 'Consortiums', panel: 'consortiums', target: { kind: 'panel', panel: 'consortiums' } },
-];
+function workspaceEntryPanel(entry: StudioMenuEntry): StudioPanelId | undefined {
+  if (entry.target.kind === 'panel') return entry.target.panel;
+  if (entry.target.kind === 'screen' && entry.target.screen === 'research') return 'research';
+  return entry.panel;
+}
 
-export function StudioResearchNavigation({ panel, activeTask, sections, disabled, onNavigate }: {
+export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, activeTask, sections, disabled, onNavigate, onDevelop, favoriteControl }: {
+  screen: StudioScreen;
   panel: StudioPanelId | null;
+  projectTab: 'work' | 'plan';
+  queueView?: 'jobs' | 'plans' | 'queued';
   activeTask?: StudioTaskId | null;
   sections: GameSectionVisibility;
   disabled: boolean;
   onNavigate: (target: StudioMenuTarget) => void;
+  onDevelop?: () => void;
+  favoriteControl?: ReactNode;
 }) {
-  const architecture = activeTask === 'architecture-research';
-  const selectedLock = !architecture && panel ? getStudioPanelLock(panel, sections) : null;
-  return <>
-    <div className="studio-research-tabs studio-workspace-sections" role="group" aria-label="Research workspace sections">
-      {RESEARCH_SECTIONS.map(item => {
-        const active = item.id === 'programs' ? architecture || panel === 'research-programs'
-          : item.id === 'pathways' ? (panel === null || panel === 'research') && !architecture : panel === item.panel && !architecture;
-        const lock = item.panel ? getStudioPanelLock(item.panel, sections) : null;
-        return <button type="button" key={item.id} data-prefetch-panel={item.panel ?? 'research-tree'} aria-pressed={active} disabled={disabled} title={lock ?? undefined}
-          aria-description={lock ?? undefined} data-locked={lock ? 'true' : undefined} onClick={() => onNavigate(item.target)}>
-          {item.label}{lock && <><LockKeyhole size={12} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
-        </button>;
+  const canonical = getStudioScreenTarget(screen).screen;
+  const workspace = STUDIO_DESTINATIONS.find(destination => destination.id === canonical);
+  const groups = getStudioWorkspaceMenuGroups(screen);
+  if (!workspace || !groups.length) return null;
+  const activePanel = canonical === 'projects' && panel === null && projectTab === 'plan' ? 'capacity' : panel;
+  const active = getStudioActiveMenuResult(screen, activePanel, { queueView, activeTask });
+  const activeGroup = groups.find(group => group.entries.some(entry => entry.id === active?.entry.id))
+    ?? groups.find(group => group.label === active?.groupLabel);
+  const activeEntry = activeGroup?.entries.find(entry => entry.id === active?.entry.id);
+  const currentPanel = active?.panel ?? panel;
+  const selectedLock = currentPanel ? getStudioPanelLock(currentPanel, sections) : null;
+  const breadcrumb = [activeGroup?.direct ? undefined : activeGroup?.label, activeEntry?.label,
+    active?.label === activeEntry?.label ? undefined : active?.label].filter((label): label is string => !!label);
+  const openEntry = (entry: StudioMenuEntry) => {
+    if (entry.target.kind === 'panel' && entry.target.panel === 'lab-projects' && onDevelop) onDevelop();
+    else onNavigate(entry.target);
+  };
+  return <section className="studio-workspace-heading studio-only is-compact" aria-label={`${canonical} workspace`}>
+    <div className="studio-workspace-location">
+      <nav aria-label="Workspace location"><ol>
+        <li aria-current={!breadcrumb.length ? 'page' : undefined}><h1>{workspace.label}</h1></li>
+        {breadcrumb.map((label, index) => <li key={`${index}:${label}`} aria-current={index === breadcrumb.length - 1 ? 'page' : undefined}>
+          <ChevronRight size={14} aria-hidden="true" /><span>{label}</span>
+        </li>)}
+      </ol></nav>
+      {favoriteControl}
+    </div>
+    <div className="studio-workspace-sections studio-grouped-sections" role="group" aria-label={`${canonical} workspace sections`}>
+      {groups.map(group => {
+        const current = group.id === activeGroup?.id;
+        if (group.direct) {
+          const [entry] = group.entries;
+          const entryPanel = entry && workspaceEntryPanel(entry);
+          const lock = entryPanel ? getStudioPanelLock(entryPanel, sections) : null;
+          return entry && <button key={group.id} type="button" disabled={disabled} aria-current={current ? 'page' : undefined}
+            data-workspace-group={group.id} data-current={current || undefined} data-locked={lock ? 'true' : undefined}
+            data-prefetch-panel={entryPanel} title={lock ?? undefined} onClick={() => openEntry(entry)}>
+            {entry.label}{lock && <><LockKeyhole size={13} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
+          </button>;
+        }
+        return <StudioContextMenu key={group.id} label={group.label} trigger={<button type="button" disabled={disabled}
+          data-workspace-group={group.id} data-current={current || undefined}>
+          {group.label}<ChevronDown size={14} aria-hidden="true" />
+        </button>} items={group.entries.map(entry => {
+          const entryPanel = workspaceEntryPanel(entry);
+          const lock = entryPanel ? getStudioPanelLock(entryPanel, sections) : null;
+          return { id: entry.id, label: entry.label, description: lock ?? undefined, locked: !!lock,
+            current: entry.id === activeEntry?.id, disabled, prefetchPanel: entryPanel === 'research' ? 'research-tree' : entryPanel, onSelect: () => openEntry(entry) };
+        })} />;
       })}
     </div>
     {selectedLock && <p className="studio-navigation-lock-note"><LockKeyhole size={14} aria-hidden="true" />{selectedLock}</p>}
-  </>;
+  </section>;
 }
 
 export function StudioLockedWorkbench({ title, reason, onResearch, onStudio }: {
