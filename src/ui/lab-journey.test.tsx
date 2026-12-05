@@ -230,7 +230,7 @@ test('Models opens the latest finished version from a saved company, and exposes
   </DevelopmentNavigationProvider>);
   const selectedId = selectedValue(html, 'inspect-model');
   assert.ok(ownedOutputs.some(model => model.id === selectedId && model.createdWeek === latestWeek));
-  assert.match(html, />Version history</);
+  assert.match(html, /<button\b[^>]*role="tab"[^>]*aria-selected="false"[^>]*>History<\/button>/);
   assert.match(html, />Continue training this model</);
 });
 

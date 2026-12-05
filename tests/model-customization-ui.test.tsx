@@ -151,7 +151,7 @@ test('research bridge retains existing design links and leaves unrelated navigat
   assert.doesNotMatch(html, /class="model-designer"/);
 });
 
-test('a selected model profile stays visible in evaluation and version history rather than inside collapsed history', () => {
+test('a selected model has its own profile tab alongside Evaluation and History', () => {
   const game = createInitialState(), model = savedModel();
   game.slices.models.versions[model.id] = model;
   const before = canonicalStateHash(game);
@@ -160,13 +160,15 @@ test('a selected model profile stays visible in evaluation and version history r
   </StudioModelSelectionProvider></StudioTaskModeProvider>);
   const profileIndex = html.indexOf('aria-label="Model profile for Saved specialized model"');
   assert.ok(profileIndex >= 0);
-  // History is its own tab now; the profile must be a tab of the same view, not nested inside it.
-  assert.match(html, /role="tab"[^>]*>(?:<[^>]+>)*Model profile/);
+  const modelTabs = html.match(/<div\b[^>]*role="tablist"[^>]*aria-label="Models workspace views"[^>]*>(.*?)<\/div>/)?.[1];
+  assert.ok(modelTabs);
+  for (const label of ['Evaluation', 'Model profile', 'History']) {
+    assert.match(modelTabs, new RegExp(`<button\\b[^>]*role="tab"[^>]*>${label}</button>`));
+  }
   assert.doesNotMatch(html, /<summary>Model details and training history<\/summary>/);
   for (const field of MODEL_CUSTOMIZATION_KEYS) {
     const label = MODEL_CUSTOMIZATION_OPTIONS[field].find(option => option.value === model.modelDesign!.spec.customization![field])!.name;
     assert.ok(html.includes(label), label);
   }
-  assert.match(html, /<th scope="col">Profile<\/th>/);
   assert.equal(canonicalStateHash(game), before);
 });

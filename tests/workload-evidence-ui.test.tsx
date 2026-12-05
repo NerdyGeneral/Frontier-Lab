@@ -53,6 +53,7 @@ function retainedUi(lab: NaturalBusinessCampaign) {
     }];
   }
   const hooks = { ...React, useState,
+    useMemo: (read: () => unknown) => read(),
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useId: () => useState(() => 'evidence-ui-' + frames.size + '-' + frame().index)[0],
     useEffect: (effect: () => void, dependencies?: unknown[]) => {

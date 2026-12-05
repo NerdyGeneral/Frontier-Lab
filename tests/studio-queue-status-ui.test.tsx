@@ -12,7 +12,8 @@ test('queued changes show the next billing boundary, the quoted fee, and a separ
   assert.ok(queued.accepted);
   const game = queued.state;
   game.queuedCommands.unshift({ ...game.queuedCommands[0], id: 'later-control', issuedForWeek: game.week + 3, reservedCents: 0 });
-  const html = renderToStaticMarkup(<StudioQueuedChanges game={game} canAct={true} onWithdraw={assert.fail} onViewPlan={assert.fail} page={0} onPage={assert.fail} />);
+  const html = renderToStaticMarkup(<StudioQueuedChanges game={game} canAct={true} onWithdraw={assert.fail} onViewPlan={assert.fail} page={0}
+    onPage={() => assert.fail('Rendering must not change the queue page.')} />);
   assert.match(html, /Scheduled for Week 1<small>1 change<\/small>/);
   assert.ok(html.includes(`${formatMoney(CONTENT.preparation.feeCents)} reserved for Week 1`));
   assert.match(html, />W1<\/span>/);

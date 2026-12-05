@@ -131,6 +131,8 @@ test('exact report and research intents open Evaluation once without taking over
   invoke(tabs(body, 'Models workspace views').props.onChange, 'profile'); body = render();
   assert.equal(tabs(body, 'Models workspace views').props.value, 'profile');
   assert.equal(find(body, element => element.props.id === 'evaluation-suite').props.value, 'behavior-cases-1');
+  invoke(buttonText(body, 'Continue training this model').props.onClick);
+  assert.deepEqual(ui.continued, [report.modelId]);
   ui.model({ intentId: 3, modelId: 'missing-exact-model', reportId: report.id }); body = render();
   assert.equal(find(body, element => element.props.id === 'inspect-model').props.value, '');
   assert.ok(!elements(body).some(element => name(element) === 'ActionControl'));
@@ -356,7 +358,11 @@ test('history keeps the selected skill and page while bounding a long saved bran
   const render = () => ui.render('model-development-charts', 'ModelVersionHistoryChart', 'history', { model });
   let body = render(); const skill = find(body, element => element.type === 'select'); invoke(skill.props.onChange, { target: { value: 'documents' } });
   invoke(tabs(body, 'Model history views').props.onChange, 'versions'); body = render();
-  const versionRows = () => elements(find(body, element => element.props.role === 'tabpanel' && String(element.props.id).endsWith('-panel-versions'))).filter(element => element.type === 'th' && element.props.scope === 'row');
+  const versionsPanel = () => find(body, element => element.props.role === 'tabpanel' && String(element.props.id).endsWith('-panel-versions'));
+  assert.equal(versionsPanel().props.hidden, false);
+  const versionColumns = elements(versionsPanel()).filter(element => element.type === 'th' && element.props.scope === 'col');
+  assert.deepEqual(versionColumns.map(column => column.props.children), ['Version', 'Profile', 'Week', 'Score']);
+  const versionRows = () => elements(versionsPanel()).filter(element => element.type === 'th' && element.props.scope === 'row');
   assert.equal(versionRows().length, 8); assert.equal(versionRows()[0].props.children, 'Saved version 22');
   const pager = find(body, element => name(element) === 'WorkspacePager'); assert.equal(pager.props.count, 23);
   invoke(pager.props.onChange, 2); body = render(); assert.equal(versionRows().length, 7);
