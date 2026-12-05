@@ -113,6 +113,13 @@ test('readiness distinguishes occupied memory, missing compatibility, and exhaus
   assert.match(reserved, /Earlier jobs use the assigned Development compute/);
   assert.doesNotMatch(reserved, /data-memory-shortage/);
   assert.doesNotMatch(reserved, /Fix memory/);
+
+  const selected = render({ ...readiness, status: 'ready', requiredMemoryMU: 4 * U, memoryShortfallMU: 0, selectedPoolId: 'owned:colocation:training',
+    pools: [...readiness.pools, { id: 'owned:colocation:training', name: 'Training rack', capacityMU: 4 * U, freeMU: 4 * U, servingMU: 0, otherWorkMU: 0 }] });
+  assert.match(selected, /Needed in one pool<\/dt><dd>4 MU/);
+  assert.match(selected, /Free on selected pool<\/dt><dd>4 MU/);
+  assert.match(selected, /data-training-pool="owned:colocation:training">Selected pool · Training rack · 4 MU total/);
+  assert.doesNotMatch(selected, /Most free in one pool|General cloud/);
 });
 
 test('the recompute shortcut updates Guided and Custom drafts without scheduling training', () => {

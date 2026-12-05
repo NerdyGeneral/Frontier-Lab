@@ -241,7 +241,9 @@ export function SelectedPacket({ game, packet, selection, onViews, dataCapacity,
   const detailView = (packet.archived || cancelled) && selection.detail === 'quality' ? 'overview' : selection.detail;
   return <section className="data-selected-item" data-selected-packet={packet.id} aria-label="Selected dataset">
     <header className="data-selection-heading"><h3>{packet.name}</h3><span className="data-item-status" data-ready={!packet.archived && packet.prepared}>{packet.archived ? 'Archived' : cancelled ? 'Cancelled' : preparationStatus(packet, preparation, queued, dataCapacity)}</span>
-      {successor && <div className="data-outdated-notice"><b className="data-outdated-badge">Outdated</b><p>A newer revision is ready to use at {successor.qualityBps / 100}% quality.</p>
+      {successor && <div className="data-outdated-notice"><b className="data-outdated-badge">Outdated</b><p>A newer revision of the same sources is prepared and ready to use.
+        {successor.qualityBps !== packet.qualityBps && <> Quality {packet.qualityBps / 100}% → {successor.qualityBps / 100}%.</>}</p>
+        <a className="data-text-action" href={packetHref(successor.id)}>Open {successor.name}</a>
         <button type="button" className="data-outdated-compare" aria-controls="data-item-detail-panel-compare" onClick={() => onViews({ detail: 'compare', comparisonId: successor.id })}>Compare with {successor.name}</button>
       </div>}
       {archiveStatus && <p className="data-archive-status" role="status">{archiveStatus}</p>}

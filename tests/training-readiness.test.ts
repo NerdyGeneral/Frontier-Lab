@@ -29,6 +29,7 @@ test('current GPU data is available before cost tracking and excludes unapplied 
   const ready = getTrainingReadiness(queued.state, owner, placement);
   assert.equal(ready.status, 'ready');
   assert.equal(ready.snapshotWeek, 0);
+  assert.equal(ready.selectedPoolId, 'general-cloud');
   assert.deepEqual([ready.requiredMemoryMU, ready.largestCompatiblePoolMU, ready.largestCompatibleFreeMU, ready.remainingDevelopmentCU], [4, 8, 8, 2].map(n => n * U));
   assert.deepEqual(ready.pools, [{ id: 'general-cloud', name: 'General cloud', capacityMU: 8 * U, freeMU: 8 * U, servingMU: 0, otherWorkMU: 0 }]);
   assert.equal(canonicalStateHash(queued.state), before);
@@ -44,6 +45,7 @@ test('one compatible pool must fit the draft, with earlier serving and research 
   const { placement } = getTrainingPreview(state, owner, starter);
   const contended = getTrainingReadiness(state, owner, { ...placement, requiredMemoryMU: 100 * U });
   assert.equal(contended.status, 'contended');
+  assert.equal(contended.selectedPoolId, undefined);
   assert.equal(contended.largestCompatiblePoolMU, 112 * U);
   assert.equal(contended.largestCompatibleFreeMU, 97_750_000_000);
   assert.equal(contended.memoryShortfallMU, 2_250_000_000);

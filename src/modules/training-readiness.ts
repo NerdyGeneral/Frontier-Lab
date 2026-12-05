@@ -25,6 +25,7 @@ export interface TrainingReadiness {
   developmentCU: number;
   remainingDevelopmentCU: number | null;
   snapshotWeek: number | null;
+  selectedPoolId?: string;
   pools: { id: string; name: string; capacityMU: number; freeMU: number | null; servingMU: number | null; otherWorkMU: number | null }[];
   requiresFastFabric: boolean;
   incompatibility: 'fast-fabric' | 'hardware-fit' | 'no-capacity' | null;
@@ -90,6 +91,7 @@ export function getTrainingReadiness(state: Readonly<GameState>, companyId: stri
   });
   const largestCompatiblePoolMU = Math.max(0, ...pools.map(pool => pool.capacityMU));
   const largestCompatibleFreeMU = observation && pools.length ? Math.max(...pools.map(pool => pool.freeMU!)) : null;
+  const selectedPoolId = observation?.placed && pools.some(pool => pool.id === observation.grant.poolId) ? observation.grant.poolId : undefined;
   const remainingDevelopmentCU = observation ? developmentCU - observation.usedDevelopmentCU : null;
   const capacityShortfallMU = Math.max(0, requiredMemoryMU - largestCompatiblePoolMU);
   const memoryShortfallMU = Math.max(0, requiredMemoryMU - (largestCompatibleFreeMU ?? largestCompatiblePoolMU));
@@ -101,5 +103,6 @@ export function getTrainingReadiness(state: Readonly<GameState>, companyId: stri
     : status === 'contended' && memoryShortfallMU === 0 ? 'reserved' : null;
   return { status, requiredMemoryMU, ...(requiredMemoryRangeMU ? { requiredMemoryRangeMU } : {}), largestCompatiblePoolMU, largestCompatibleFreeMU,
     memoryShortfallMU, capacityShortfallMU, developmentCU, remainingDevelopmentCU, snapshotWeek: observation ? state.week : null, pools,
+    ...(selectedPoolId ? { selectedPoolId } : {}),
     requiresFastFabric, incompatibility, computeConstraint, computeReason: observation?.reason || null };
 }

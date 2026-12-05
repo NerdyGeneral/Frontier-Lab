@@ -42,15 +42,15 @@ export function TrainingReadinessSummary({ readiness, draftOptions, customFounda
 }) {
   const { requiredMemoryMU, requiredMemoryRangeMU, largestCompatibleFreeMU, largestCompatiblePoolMU, memoryShortfallMU,
     remainingDevelopmentCU, developmentCU, capacityShortfallMU, incompatibility, snapshotWeek, pools } = readiness;
-  const bestPool = largestCompatibleFreeMU === null
+  const selectedPool = pools.find(pool => pool.id === readiness.selectedPoolId);
+  const bestPool = selectedPool ?? (largestCompatibleFreeMU === null
     ? pools.find(pool => pool.capacityMU === largestCompatiblePoolMU)
-    : pools.find(pool => pool.freeMU === largestCompatibleFreeMU);
+    : pools.find(pool => pool.freeMU === largestCompatibleFreeMU));
   const hasRange = requiredMemoryRangeMU && requiredMemoryRangeMU.minimum !== requiredMemoryRangeMU.maximum;
   const requirement = hasRange
     ? `${trainingMemory(requiredMemoryRangeMU.minimum)}–${trainingMemory(requiredMemoryRangeMU.maximum)}` : trainingMemory(requiredMemoryMU);
   const freeUnknown = largestCompatibleFreeMU === null;
   const shortage = memoryShortfallMU > 0 || pools.length === 0;
-  const totals = bestPool ? `${bestPool.name} · ${trainingMemory(bestPool.capacityMU)} total` : null;
   const use = bestPool?.servingMU != null && bestPool.otherWorkMU != null
     ? [bestPool.servingMU > 0 && `${trainingMemory(bestPool.servingMU)} serving`, bestPool.otherWorkMU > 0 && `${trainingMemory(bestPool.otherWorkMU)} other work`].filter(Boolean).join(' · ')
     : '';
@@ -60,13 +60,16 @@ export function TrainingReadinessSummary({ readiness, draftOptions, customFounda
 
   return <section className="training-readiness" aria-label="Training readiness" data-memory-shortage={shortage || undefined}>
     <header><h3>Training memory</h3>{snapshotWeek !== null && <p className="small-note">Current setup · Week {snapshotWeek}</p>}</header>
+    <p className="small-note" role="status">{readinessAdvice(readiness)}</p>
     <Metrics>
       <Metric label="Needed in one pool">{requirement}</Metric>
-      <Metric label="Most free in one pool">{pools.length === 0 ? 'No compatible pool' : freeUnknown ? 'Unavailable' : trainingMemory(largestCompatibleFreeMU)}</Metric>
-      <Metric label={shortfallLabel}>{trainingMemory(shortfall)}{hasRange && <small> at {trainingMemory(requiredMemoryMU)} forecast</small>}</Metric>
+      <Metric label={selectedPool ? 'Free on selected pool' : 'Most free in one pool'}>{pools.length === 0 ? 'No compatible pool' : freeUnknown ? 'Unavailable'
+        : trainingMemory(selectedPool?.freeMU ?? largestCompatibleFreeMU)}</Metric>
+      {!selectedPool && <Metric label={shortfallLabel}>{trainingMemory(shortfall)}{hasRange && <small> at {trainingMemory(requiredMemoryMU)} forecast</small>}</Metric>}
     </Metrics>
-    {totals && <p className="small-note">{totals}{use && ` · ${use}`}</p>}
-    <p className="small-note" role="status">{readinessAdvice(readiness)}</p>
+    {bestPool && <p className="small-note" data-training-pool={bestPool.id}>
+      {selectedPool && 'Selected pool · '}{bestPool.name} · {trainingMemory(bestPool.capacityMU)} total{use && ` · ${use}`}
+    </p>}
     {showUpgrades && <div className="training-memory-upgrades">
       <h4>Fix memory</h4>
       {!freeUnknown && memoryShortfallMU > 0 && use && <p className="small-note"><a href={competingWorkHref}>Review competing work</a>{capacityShortfallMU === 0 && ' and free memory in the compatible pool.'}</p>}

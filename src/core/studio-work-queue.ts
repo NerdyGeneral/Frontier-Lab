@@ -1,4 +1,6 @@
 import type { CommandPayload, GameState } from '../contracts/types';
+import { developmentPlanForCommand } from '../modules/development-plans';
+import { manualModelOffline } from '../modules/world-model-availability';
 import type { StudioProject } from './studio';
 
 type QueuePhase = 'blocked' | 'running' | 'ready' | 'paused' | 'waiting' | 'complete' | 'cancelled';
@@ -65,7 +67,16 @@ function queueAction(game: GameState, project: StudioProject, phase: QueuePhase,
   };
   if (phase === 'paused') return { label: 'Open pause controls' };
   if (phase === 'blocked') {
-    if (/unpaid bills|cash reserve|arrears/i.test(reason)) return { label: 'Review finances', href: '#business' };
+    if (/unpaid bills|arrears/i.test(reason)) return { label: 'Open cash recovery', href: '#business/loans' };
+    if (/cash reserve|insufficient funds/i.test(reason)) return { label: 'Review finances', href: '#business' };
+    const teacher = game.slices.models.trainingRuns[project.id]?.plan?.teacher;
+    if (teacher && /offline/i.test(reason) && manualModelOffline(game, teacher.modelId))
+      return { label: 'Review the offline teacher', href: `#fleet/model/${encodeURIComponent(teacher.modelId)}` };
+    const site = game.slices.compute.facilities[project.id];
+    if (site?.materials?.grantedWeek === null && site.stages[site.stageIndex]?.paidCents && /\bkits?\b/i.test(reason)) {
+      return { label: 'Open the regional kit market', href: `#supply-chain/markets/${encodeURIComponent(site.materials.region)}/kits` };
+    }
+    if (site?.region && /^fund /i.test(reason)) return { label: 'Review this construction stage', href: `#sites/${encodeURIComponent(site.id)}` };
     if (/fast fabric|site power|site cooling|infrastructure staff|fund .+ to continue construction/i.test(reason)) return { label: 'Review infrastructure', href: '#infrastructure' };
     if (/\bcompute\b|\bmemory\b|\bcapacity\b|\bstaff\b|\bpoints\b|\bsupervision\b/i.test(reason)) return { label: 'Review capacity', href: '#planner' };
   }
@@ -78,6 +89,15 @@ function queueAction(game: GameState, project: StudioProject, phase: QueuePhase,
     return { label: 'Review research', href: researchId ? `#technology/${encodeURIComponent(researchId)}` : '#research' };
   }
   return { label: phase === 'ready' ? 'Open next step' : 'Review this job' };
+}
+
+export function getStudioQueuedChanges(game: GameState) {
+  const nextWeek = game.week + 1;
+  const rows = game.queuedCommands.filter(command => command.companyId === game.playerCompanyId)
+    .sort((a, b) => a.issuedForWeek - b.issuedForWeek)
+    .map(command => ({ command, plan: developmentPlanForCommand(game, command.id) }));
+  const due = rows.filter(({ command }) => command.issuedForWeek === nextWeek);
+  return { rows, nextWeek, due: due.length, reservedCents: due.reduce((total, { command }) => total + (command.reservedCents ?? 0), 0) };
 }
 
 /** Job rows retain recorded phases and fee facts. Pending grants and explicit

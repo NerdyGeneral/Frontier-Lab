@@ -9,9 +9,11 @@ import ts from 'typescript';
 import type { EvaluationReport, GameState } from '../src/contracts/types';
 import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
 import { deserializeState } from '../src/core/snapshot';
+import { deserializePortableSave } from '../src/persistence/portable-save';
 import type { StudioTaskId } from '../src/core/studio-tasks';
 import { ModelsPanel } from '../src/ui/lab-panels';
 import { ModelEvaluationReport } from '../src/ui/model-evaluation-report';
+import { ModelWorkStatus } from '../src/ui/model-work-status';
 import { IndependentHoldoutDetails } from '../src/ui/independent-holdout-details';
 import { PolicyHoldoutDetails } from '../src/ui/policy-details';
 import { ModelChallengeReportDetails } from '../src/ui/model-challenges-panel';
@@ -117,6 +119,7 @@ test('exact report and research intents open Evaluation once without taking over
   let body = render(); assert.equal(tabs(body, 'Models workspace views').props.value, 'evaluation');
   assert.equal(find(body, element => element.props.id === 'evaluation-suite').props.value, report.suiteId);
   assert.equal((find(body, element => name(element) === 'ModelEvaluationReport').props.report as EvaluationReport).id, report.id);
+  assert.equal(find(body, element => name(element) === 'ModelWorkStatus').props.report, report);
   invoke(tabs(body, 'Models workspace views').props.onChange, 'history'); body = render();
   assert.equal(tabs(body, 'Models workspace views').props.value, 'history');
   assert.ok(find(body, element => name(element) === 'ModelEvaluationReport'));
@@ -132,6 +135,25 @@ test('exact report and research intents open Evaluation once without taking over
   assert.equal(find(body, element => element.props.id === 'inspect-model').props.value, '');
   assert.ok(!elements(body).some(element => name(element) === 'ActionControl'));
   assert.equal(canonicalStateHash(game), hash);
+});
+
+test('Model status identifies a saved report and only this version’s live assignments', () => {
+  const result = deserializePortableSave(readFileSync(new URL('./fixtures/alpha15-shared-live-model-and-route.json', import.meta.url), 'utf8'));
+  assert.ok(result.ok, result.ok ? undefined : result.error);
+  const game = result.state, modelId = 'model-alpha133-act-iv-audit-command-16', model = game.slices.models.versions[modelId];
+  const report = reports(game).find(item => item.modelId === modelId && item.suiteId === 'character-audit-1')!;
+  assert.ok(report);
+  const render = () => renderToStaticMarkup(<ModelWorkStatus game={game} model={model} suiteId="character-audit-1"
+    suiteName="Character audit" report={report} viewingEvaluation={false} />);
+  const live = render();
+  assert.match(live, /Character audit · Report ready · Week \d+/);
+  assert.ok(live.includes(`#models/report/${report.id}`));
+  assert.ok(live.includes(`#fleet/model/${modelId}`));
+  assert.match(live, /Live assignments<\/dt><dd>[1-9]/);
+  model.offline = true;
+  const offline = render();
+  assert.match(offline, /Live assignments<\/dt><dd>None/);
+  assert.ok(offline.includes(`#models/report/${report.id}`));
 });
 
 test('the workload pair and exact unavailable report remain mounted through Models views and suite changes', () => {

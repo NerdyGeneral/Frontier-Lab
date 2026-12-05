@@ -30,6 +30,10 @@
 .models-profile-grid :is(.model-profile, .advanced-skills-panel, .training-preview) { margin-top: 0; }
 .models-profile-record { padding: 16px; border: 1px solid var(--fl-line); border-radius: 10px; background: var(--fl-panel); }
 .models-profile-record > h3 { margin: 0 0 10px; }
+.models-workspace > .model-work-status { margin-block-end: 12px; padding: 8px 12px; }
+.model-work-status .metrics { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.model-work-status .metric { margin: 0; }
+.model-work-status > .small-note { margin: 4px 0 0; }
 .models-workspace .model-continue-training { border-top: 1px solid var(--fl-line); padding-top: 14px; }
 .models-workspace .mdc-history { margin: 0; }
 .mdc-history > .focused-view-tabs { margin: 12px 0; }

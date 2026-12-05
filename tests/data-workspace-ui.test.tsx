@@ -307,7 +307,8 @@ test('Active datasets automatically flag older revisions and compare with their 
   assert.deepEqual(flaggedIds(), [CONTENT.starterData.id, 'revision-one']);
   let detail = selected(body);
   assert.match(markup(detail), /Ready for training/);
-  assert.match(markup(detail), /A newer revision is ready to use at 92% quality/);
+  assert.match(markup(detail), /A newer revision of the same sources is prepared and ready to use\. Quality [\d.]+% → 92%/);
+  assert.match(markup(detail), /href="#data\/packet\/revision-two">Open Second curated revision<\/a>/);
   const compare = find(detail, element => element.props.className === 'data-outdated-compare');
   assert.equal(markup(compare.props.children), 'Compare with Second curated revision');
   invoke(compare.props.onClick); body = ui.render(); detail = selected(body);

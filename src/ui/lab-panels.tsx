@@ -71,6 +71,7 @@ import type { AdvancedDomain } from '../contracts/advanced-skills';
 import { WORKLOAD_EVALUATION_SUITE } from '../content/workload-evaluation';
 import { WorkloadEvaluationWorkspace } from './workload-evaluation-panel';
 import { ModelEvaluationReport } from './model-evaluation-report';
+import { ModelWorkStatus } from './model-work-status';
 import { CharacterScores } from './studio-character-views';
 import { getCharacterTestReport, getModelCharacterView, isStudioCharacterSuite } from '../modules/studio-character-test';
 import { effectiveGovernance, governanceCorruptionBps, isGovernanceProtected } from '../modules/governance-profile';
@@ -442,7 +443,6 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     <TrainingWorkspaceTabs id={workspaceId} value={workspacePage} history={!focusedTraining} onChange={setWorkspacePage} />
     <div className="training-active-builder" hidden={!focusedTraining && workspacePage === 'history'}>
     <StudioDecisionLayout focused={focusedTraining} className={'studio-training-task training-builder training-workspace-layout' + (customMode ? ' custom-forecast' : '')} summaryLabel="Training forecast and requirements" summary={<>
-      <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? foundationMode ? 'This lab is missing its scenario reference.' : 'Choose a starting version.' : 'Choose training data for this run.'} />
       {readiness && placement && <TrainingReadinessSummary readiness={readiness} draftOptions={memoryOptions}
         cloudUpgrade={<TrainingCloudMemoryAction game={game} placement={placement} readiness={readiness} canAct={canAct} onQueue={onQueue} />}
         customFoundation={customMode && foundationMode} onReviewResources={taskActions?.reviewResources}
@@ -450,6 +450,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
         fastFabricHref={memorySections?.chips ? '#chips' : '#technology/R14'}
         rackUpgrade={<TrainingMemoryRack game={game} placement={placement} readiness={readiness} infrastructureAvailable={!!memorySections?.infrastructure} canAct={canAct} onQueue={onQueue} />} />}
       {teacherNeedsCompute && <p className="studio-journey-warning small-note" role="status">Assign Serving compute to generate teacher examples.</p>}
+      <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? foundationMode ? 'This lab is missing its scenario reference.' : 'Choose a starting version.' : 'Choose training data for this run.'} />
       {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} showAdmissionReason={false} readiness={readiness} />
         : <p className="training-outlook">Choose an available starting model to design its next version.</p>
         : <GuidedTrainingForecast game={game} base={base} recipe={recipe} forecast={forecast} development={development}
@@ -725,6 +726,8 @@ export function ModelsPanel(props: PanelProps) {
           {showingExperimental ? 'Close experimental work' : 'Open experimental work'}
         </button>}
       </div>
+      {activeView !== 'library' && activeView !== 'batch' && <ModelWorkStatus game={game} model={selected}
+        suiteId={suite.id} suiteName={suite.name} report={report} viewingEvaluation={activeView === 'evaluation'} />}
       {workspaceViews}
       <div className="models-workspace-view" id={workspaceId + '-panel-evaluation'} role="tabpanel" aria-labelledby={workspaceId + '-tab-evaluation'} hidden={activeView !== 'evaluation'}>
         <label className="line-control wide-select models-suite-choice" htmlFor="evaluation-suite">Evaluation suite<select id="evaluation-suite" value={suite.id} onChange={event => { setSuiteId(event.target.value as EvaluationSuiteId); setChosenReportId(undefined); }}>{EVALUATION_SUITES.map(item => <option key={item.id} value={item.id}>{item.name}{item.requiredResearch && !hasResearch(game, game.playerCompanyId, item.requiredResearch)
