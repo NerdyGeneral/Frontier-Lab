@@ -80,9 +80,17 @@ export function StudioMenuDirectory({ sections, currentWorkspace, disabled = fal
     const top = list.getBoundingClientRect().top + list.clientTop;
     const bottom = top + list.clientHeight;
     const row = active.getBoundingClientRect();
-    if (row.top < top) list.scrollTop += row.top - top;
+    if (row.top < top || row.height > list.clientHeight) list.scrollTop += row.top - top;
     else if (row.bottom > bottom) list.scrollTop += row.bottom - bottom;
-  }, [activeId]);
+
+    const host = list.closest<HTMLElement>('.studio-mode[data-studio-short-viewport="true"] .studio-menu-host');
+    const search = searchRef.current;
+    if (!host || !search) return;
+    const viewport = host.getBoundingClientRect();
+    const searchClearance = search.getBoundingClientRect().top - viewport.top - 4;
+    const rowOverflow = active.getBoundingClientRect().bottom - viewport.bottom + 4;
+    if (rowOverflow > 0 && searchClearance > 0) host.scrollTop += Math.min(rowOverflow, searchClearance);
+  }, [activeId, query, workspace]);
 
   function changeQuery(value: string) {
     setSelection(0);
@@ -142,7 +150,7 @@ export function StudioMenuDirectory({ sections, currentWorkspace, disabled = fal
     })}</ul>;
   }
 
-  return <section className="studio-menu-directory" aria-labelledby={id + '-title'} onKeyDown={closeOnEscape}>
+  return <section className="studio-menu-directory" data-has-results={results.length ? true : undefined} aria-labelledby={id + '-title'} onKeyDown={closeOnEscape}>
     <header className="studio-menu-heading">
       <div><h1 id={id + '-title'}>All menus</h1><p>Search for an action or browse by workspace. Your current draft stays open.</p></div>
       {onClose && <button type="button" className="studio-surface-button" onClick={onClose}><X size={16} aria-hidden="true" />Back to work</button>}
