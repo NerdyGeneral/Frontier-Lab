@@ -256,6 +256,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     const documentRoot = document.documentElement;
     if (!header || !shell || !sidebar || typeof ResizeObserver === 'undefined') return;
     const syncHeader = () => {
+      const viewport = window.visualViewport;
+      const viewportHeight = viewport?.height ?? window.innerHeight;
+      // All menus replaces the workspace navigation, so it can use compact
+      // chrome to fit the search box and an active result at high browser zoom.
+      shell.dataset.studioShortViewport = String(viewportHeight < (menusOpen ? 620 : 480));
       const height = Math.ceil(header.getBoundingClientRect().height);
       if (height > 0) {
         shell.style.setProperty('--studio-measured-header-height', `${height}px`);
@@ -274,10 +279,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         shell.style.setProperty('--studio-measured-sidebar-height', `${sidebarHeight}px`);
         documentRoot.style.setProperty('--studio-measured-sidebar-height', `${sidebarHeight}px`);
       }
-      const viewport = window.visualViewport;
       shell.style.setProperty('--studio-visual-viewport-top', `${viewport?.offsetTop ?? 0}px`);
-      shell.style.setProperty('--studio-visual-viewport-bottom', `${Math.max(0, window.innerHeight - (viewport?.offsetTop ?? 0) - (viewport?.height ?? window.innerHeight))}px`);
-      shell.dataset.studioShortViewport = String((viewport?.height ?? window.innerHeight) < 480);
+      shell.style.setProperty('--studio-visual-viewport-bottom', `${Math.max(0, window.innerHeight - (viewport?.offsetTop ?? 0) - viewportHeight)}px`);
     };
     syncHeader();
     const observer = new ResizeObserver(syncHeader);
@@ -296,7 +299,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       documentRoot.style.removeProperty('--studio-measured-chrome-height');
       documentRoot.style.removeProperty('--studio-measured-sidebar-height');
     };
-  }, [mode]);
+  }, [mode, menusOpen]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
