@@ -35,9 +35,13 @@ import { StudioQueueCancel } from './studio-queue-cancel';
 import { createResearchTrainingSelection } from './research-training-intent';
 import { getResearchApplicationNavigation, getResearchMethodNavigation } from './research-method-navigation';
 import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../core/studio-navigation';
-import { StudioNavigation, StudioResearchNavigation, StudioWorkspaceHeader, StudioCapacityNavigation, StudioLockedWorkbench, getStudioPanelLock } from './studio-navigation';
+import { StudioNavigation, StudioWorkspaceHeader, StudioCapacityNavigation, StudioLockedWorkbench, getStudioPanelLock } from './studio-navigation';
 import { StudioMenuDirectory } from './studio-menu-directory';
-import type { StudioMenuTarget } from '../core/studio-menu-catalog';
+import { getStudioActiveMenuResult } from '../core/studio-menu-catalog';
+import type { StudioMenuFilter, StudioMenuTarget } from '../core/studio-menu-catalog';
+import { getRetainableStudioMenuEntry, STUDIO_DESTINATION_LIMIT } from '../persistence/studio-destinations';
+import { StudioFavorites } from './studio-favorites';
+import { useStudioDestinations } from './use-studio-destinations';
 import { StudioWorkbenchPanel, StudioWorkbenchProvider } from './studio-workbench-context';
 import type { StudioWorkbenchVisibility } from './studio-workbench-context';
 import type { StudioPlanDraft } from '../contracts/wave25-studio';
@@ -155,6 +159,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const task = taskSession.companyEpoch === plannerEpoch ? getActiveStudioTask(taskSession) : null;
   const [resultsOpen, setResultsOpen] = useState(false);
   const [menusOpen, setMenusOpen] = useState(false);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [menuWorkspace, setMenuWorkspace] = useState<NonNullable<StudioMenuFilter['workspace']>>('all');
+  const { favoriteIds, recentIds, toggleFavorite, recordVisit } = useStudioDestinations();
   const [resultActionError, setResultActionError] = useState('');
   const [commandError, setCommandError] = useState('');
   const taskModal = mode === 'studio' && !!task && task.owner !== 'planner' && task.owner !== 'research' && !forceSaveOpen && !resultsOpen && !menusOpen;
@@ -209,6 +216,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [queuedPage, setQueuedPage] = useState(0);
   const [projectPages, setProjectPages] = useState<Record<string, number>>({});
   const [projectTab, setProjectTab] = useState<'work' | 'plan'>('work');
+  const currentMenuId = getStudioActiveMenuResult(screen, panel, { queueView: projectTab === 'work' ? queueView : undefined, activeTask: task?.task })?.id;
+  const currentMenuEntry = currentMenuId ? getRetainableStudioMenuEntry(currentMenuId) : undefined;
+  const currentDestinationLocked = !!(panel && getStudioPanelLock(panel, sections));
+  const lastMenuVisit = useRef(currentMenuId);
   const workspaceVisits = useRef<{ epoch: number; targets: Partial<Record<Screen, StudioReturnTarget>> }>({ epoch: plannerEpoch, targets: {} });
   const [completion, setCompletion] = useState('');
   const inspectorRef = useRef<HTMLElement>(null);
@@ -309,7 +320,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     reviewedStates.current = {}; inFlight.current = null;
     setModelSelection(null); setDataSelection(null); setTrainingSelection(null); setDevelopmentSelection(null); setLaunchSelection(null);
     setFleetSelection(null); setIncidentSelection(null); setTechnologyTrialSelection(null); setPatentSelection(null); setIndustrySelection(null); setWorldSelection(null);
-    setStaffingSelection(null); setPlannerContext(undefined); setResultsOpen(false); setMenusOpen(false); setResearchSelection(null); setResearchApplicationSelection(null); setProgramSelection(undefined);
+    setStaffingSelection(null); setPlannerContext(undefined); setResultsOpen(false); setMenusOpen(false); setMenuQuery(''); setMenuWorkspace('all');
+    setResearchSelection(null); setResearchApplicationSelection(null); setProgramSelection(undefined);
     setResultActionError(''); setCommandError(''); setCompletion(''); previousAnnouncement.current = null;
     setJourneyFocus({}); setInspectedProjectId(null); setNavigationMessage('');
   }, [plannerEpoch]);
@@ -329,6 +341,13 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   }
 
   useEffect(rememberWorkspaceSection, [screen, panel, projectTab, task?.owner, task?.phase, plannerEpoch, forceSaveOpen, menusOpen, resultsOpen]);
+
+  useEffect(() => {
+    if (mode !== 'studio' || forceSaveOpen || menusOpen || surfaceModal || currentDestinationLocked) return;
+    if (lastMenuVisit.current === currentMenuId) return;
+    lastMenuVisit.current = currentMenuId;
+    if (currentMenuId) recordVisit(currentMenuId);
+  }, [mode, forceSaveOpen, menusOpen, surfaceModal, currentDestinationLocked, currentMenuId, recordVisit]);
 
   useEffect(() => {
     if (!prefsReady) return;
@@ -504,7 +523,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   function openResults() {
     if (forceSaveOpen || busy || task?.phase === 'submitting' || inFlight.current) return;
     returningFromResults.current = false;
-    resultsReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    resultsReturnFocusRef.current = menusOpen ? menuReturnFocusRef.current ?? shellRef.current?.querySelector<HTMLButtonElement>('.studio-all-menus-toggle') ?? null : active;
+    if (mode === 'studio') recordVisit('utility:results');
     setMenusOpen(false); setResultActionError(''); setResultsOpen(true);
   }
 
@@ -518,7 +539,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function openMenus() {
     if (forceSaveOpen || busy || inFlight.current || task?.phase === 'submitting') return;
-    menuReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = document.activeElement;
+    menuReturnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setResultsOpen(false); setResultActionError(''); setMenusOpen(true);
   }
 
@@ -526,14 +548,22 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     setMenusOpen(false);
     requestAnimationFrame(() => {
       const target = menuReturnFocusRef.current;
-      if (target?.isConnected && target.getClientRects().length) target.focus({ preventScroll: true });
+      if (isStudioFocusTarget(target)) target.focus({ preventScroll: true });
+      else focusStudioTarget(shellRef.current?.querySelector<HTMLButtonElement>('.studio-all-menus-toggle'));
     });
   }
 
   function navigateMenuTarget(target: StudioMenuTarget) {
-    if (forceSaveOpen || busy || inFlight.current) return;
+    if (forceSaveOpen || busy || inFlight.current || task?.phase === 'submitting') return;
+    const destination = target.kind === 'panel' ? target.panel : target.kind === 'task' ? STUDIO_TASKS[target.task].owner : null;
+    if (menusOpen && (!destination || destination === 'planner' || !getStudioPanelLock(destination, sections))) {
+      setMenuQuery(''); setMenuWorkspace('all');
+    }
     setMenusOpen(false);
-    if (target.kind === 'screen') selectScreen(target.screen);
+    if (target.kind === 'utility') {
+      if (target.utility === 'results') openResults();
+      else viewQueuedDecision();
+    } else if (target.kind === 'screen') selectScreen(target.screen);
     else if (target.kind === 'panel' && target.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
     else if (target.kind === 'panel') openPanel(target.panel);
     else openNamedTask(target.task);
@@ -1027,13 +1057,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
 
   function viewQueuedDecision() {
     if (forceSaveOpen || busy || task?.phase === 'submitting' || inFlight.current) return;
-    dispatchTask({ type: 'close' }); setScreen('projects'); setProjectTab('work'); setQueueView('queued'); setProjectFilter('active'); setPanel(null); setInspectedProjectId(null);
+    dispatchTask({ type: 'close' }); setScreen('projects'); setProjectTab('work'); setQueueView('queued'); setPanel(null); setInspectedProjectId(null);
+    setMenusOpen(false); setResultsOpen(false); setResultActionError('');
     if (taskSession.detour) dispatchTask({ type: 'clearDetour' });
     requestAnimationFrame(() => {
       const queue = document.getElementById('studio-work-queue');
-      const target = queue ?? document.getElementById('studio-project-board');
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      focusStudioTarget(queue ?? document.getElementById('studio-work-queue-views-tab-queued'), 'start');
     });
   }
 
@@ -1228,6 +1257,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const planCounts = developmentPlanCounts(game, blockedPlanIds);
   const individualCounts = { active: groups.blocked.length + groups.ready.length + groups.waiting.length, blocked: groups.blocked.length, complete: groups.completed.length };
   const pinnedProjects = pinned.map(id => studio.projects.find(project => project.id === id)).filter((item): item is StudioProject => !!item).slice(0, 4);
+  const currentFavorite = !!currentMenuEntry && favoriteIds.includes(currentMenuEntry.id);
+  const favoritesFull = !currentFavorite && favoriteIds.length >= STUDIO_DESTINATION_LIMIT;
+  const favoriteControl = currentMenuEntry && !currentDestinationLocked && !surfaceModal && !forceSaveOpen && <button type="button"
+    className="studio-destination-pin" aria-label={'Pin ' + currentMenuEntry.label + ' to Favorites'} aria-pressed={currentFavorite}
+    aria-disabled={favoritesFull || undefined} disabled={busy}
+    title={favoritesFull ? 'Unpin a favorite to make room.' : currentFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+    onClick={() => { if (!favoritesFull) toggleFavorite(currentMenuEntry.id); }}>
+    <Pin size={15} aria-hidden="true" />{currentFavorite ? 'Pinned' : favoritesFull ? 'Favorites full' : 'Pin'}
+  </button>;
   const skipTarget = menusOpen ? 'studio-menu-directory' : surfaceModal ? 'studio-decision-title' : panel === 'capacity' ? 'studio-plan-workbench' : !panel && screen === 'studio' ? 'studio-workstations' : !panel && screen === 'projects' ? projectTab === 'plan' ? 'studio-plan-workbench' : 'studio-project-board' : !panel && screen === 'research' ? 'studio-research-tree' : 'studio-inspector';
   const boundedWorkbench = mode === 'studio' && screen !== 'studio' && !surfaceModal && !menusOpen
     ? panel === 'capacity' || (!panel && screen === 'projects' && projectTab === 'plan') ? 'planner'
@@ -1328,6 +1366,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           <button type="button" onClick={() => openPanel('save')}><Save size={15} />Save</button>
           <StudioContextMenu label="Settings and utilities" trigger={<button type="button" aria-label="Settings and utilities"><Settings size={15} />Settings</button>} items={preferenceItems} />
         </div>
+        <StudioFavorites favoriteIds={favoriteIds} currentEntryId={surfaceModal || menusOpen ? null : currentMenuId} sections={sections}
+          disabled={forceSaveOpen || busy || task?.phase === 'submitting'} onNavigate={navigateMenuTarget} onUnpin={toggleFavorite} />
       </div>
       <div className="studio-status-line" role="status" aria-live="polite" aria-atomic="true"><span><span className="studio-status-dot" />{busyMessage || notice}</span>{s.queuedCount > 0 && <button type="button" onClick={viewQueuedDecision} disabled={forceSaveOpen || busy}>{s.queuedCount} queued for W{game.week + 1}<ChevronRight size={13} /></button>}</div>
       {decisionControls}
@@ -1341,18 +1381,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       {!taskModal && !taskSession.detour && resumeDrafts.length > 0 && <div className="studio-task-drafts" aria-label="Task drafts"><span>Drafts</span>{resumeDrafts.map(record => <button key={record.owner} type="button" onClick={() => openTask(record.task)} disabled={forceSaveOpen || busy}>Continue: {STUDIO_TASKS[record.task].title}<ChevronRight size={14} /></button>)}</div>}
     </div>
 
-    {menusOpen && <div className="studio-menu-host studio-only" id="studio-menu-directory" role="region" aria-label="All menus workspace" tabIndex={-1}><StudioMenuDirectory sections={sections} currentWorkspace={getStudioScreenTarget(screen).screen} disabled={forceSaveOpen || busy} onNavigate={navigateMenuTarget} onClose={closeMenus} /></div>}
+    {menusOpen && <div className="studio-menu-host studio-only" id="studio-menu-directory" role="region" aria-label="All menus workspace" tabIndex={-1}>
+      <StudioMenuDirectory sections={sections} currentWorkspace={getStudioScreenTarget(screen).screen} disabled={forceSaveOpen || busy}
+        query={menuQuery} workspace={menuWorkspace} onQueryChange={setMenuQuery} onWorkspaceChange={setMenuWorkspace}
+        recentIds={recentIds} onNavigate={navigateMenuTarget} onClose={closeMenus} />
+    </div>}
     <div className="studio-play-area" hidden={menusOpen}>
-      <StudioWorkspaceHeader screen={screen} panel={panel} projectTab={projectTab} sections={sections} disabled={forceSaveOpen || task?.phase === 'submitting'} onDevelop={openModelDesigner} onSelect={id => {
-        if (id === 'plan' || id === 'capacity') openPlanner();
-        else if (id === 'work') { setProjectTab('work'); selectScreen('projects'); }
-        else openPanel(id);
-      }} />
+      <StudioWorkspaceHeader screen={screen} panel={panel} projectTab={projectTab} queueView={queueView} activeTask={task?.task} sections={sections}
+        disabled={forceSaveOpen || task?.phase === 'submitting'} onDevelop={openModelDesigner} onNavigate={navigateMenuTarget} favoriteControl={favoriteControl} />
       {screen === 'operations' && <StudioCapacityNavigation panel={panel} sections={sections} disabled={forceSaveOpen || task?.phase === 'submitting'} onSelect={id => id === 'capacity' ? openPlanner() : openPanel(id)} />}
-      <section className="studio-research-heading studio-only" hidden={screen !== 'research'} aria-label="Research workspace">
-        <div className="studio-project-heading"><h1>Research</h1><span className="studio-research-count">{CONTENT.research.length}<small>discoveries</small></span></div>
-        <StudioResearchNavigation panel={panel} activeTask={task?.task} sections={sections} disabled={forceSaveOpen || task?.phase === 'submitting'} onNavigate={navigateMenuTarget} />
-      </section>
       <div className="studio-world studio-only" data-studio-scroll-region={screen === 'studio' ? 'studio-home' : undefined}>
         {screen === 'studio' && <>
           <div className="studio-scene-heading"><div><span className="studio-eyebrow">{regionStudio ? 'CHAPTER 04 / GOVERNANCE' : campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{regionStudio ? 'Your regions' : campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />{regionStudio ? 'Map' : 'Room'}</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>

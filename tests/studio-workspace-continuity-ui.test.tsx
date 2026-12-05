@@ -71,6 +71,7 @@ function navigationHarness() {
   const before = canonicalStateHash(game);
   const state = {
     screen: 'studio' as StudioScreen, panel: null as StudioPanelId | null, projectTab: 'work' as 'work' | 'plan',
+    queueView: 'jobs', projectFilter: 'blocked', menuQuery: '', menuWorkspace: 'all', recentIds: [] as string[],
     plannerEpoch: 4, taskSession: createStudioTaskSession(4), menusOpen: false, resultsOpen: false,
     forceSaveOpen: false, busy: false, pauses: 0,
     hash: '',
@@ -78,7 +79,7 @@ function navigationHarness() {
   };
   const workspaceVisits = { current: { epoch: state.plannerEpoch, targets: {} as Partial<Record<StudioScreen, StudioReturnTarget>> } };
   const refs: Record<string, { current: unknown }> = Object.fromEntries([
-    'inFlight', 'menuReturnFocusRef', 'returnFocusRef', 'taskReturnFocusRef', 'inspectorRef', 'shellRef',
+    'inFlight', 'menuReturnFocusRef', 'returnFocusRef', 'taskReturnFocusRef', 'inspectorRef', 'shellRef', 'resultsReturnFocusRef', 'returningFromResults',
   ].map(name => [name, { current: null }]));
   const focusRequested = { current: false }, nextIntentId = { current: 1 };
   const focused: string[] = [];
@@ -99,7 +100,7 @@ function navigationHarness() {
   };
   const dispatch = (event: StudioTaskEvent) => { state.taskSession = studioTaskReducer(state.taskSession, event); };
   const methods = ['rememberWorkspaceSection', 'selectWorkspace', 'selectScreen', 'openPanel', 'openMenus', 'closeMenus',
-    'navigateMenuTarget', 'openPlannerWithContext', 'openTask', 'openNamedTask', 'openResultTask', 'revealClassicPanel',
+    'navigateMenuTarget', 'openResults', 'viewQueuedDecision', 'openPlannerWithContext', 'openTask', 'openNamedTask', 'openResultTask', 'revealClassicPanel',
     'taskForPanel', 'applyReturnTarget', 'closeTask', 'openResearchTree', 'openResearchMethod', 'returnFromDetour', 'followLink', 'followHash'];
   const functions = Object.fromEntries(methods.map(name => [name, (...args: unknown[]) => invoke(name, ...args)]));
   const ignore = () => {};
@@ -119,6 +120,13 @@ function navigationHarness() {
       setProjectTab: (value: 'work' | 'plan') => { state.projectTab = value; },
       setMenusOpen: (value: boolean) => { state.menusOpen = value; },
       setResultsOpen: (value: boolean) => { state.resultsOpen = value; },
+      setMenuQuery: (value: string) => { state.menuQuery = value; },
+      setMenuWorkspace: (value: string) => { state.menuWorkspace = value; },
+      setQueueView: (value: string) => { state.queueView = value; },
+      setProjectFilter: (value: string) => { state.projectFilter = value; },
+      recordVisit: (value: string) => { state.recentIds.push(value); },
+      isStudioFocusTarget: (element: FocusTarget | null | undefined) => !!element?.isConnected,
+      focusStudioTarget: (element: { focus(): void } | null | undefined) => { element?.focus(); return !!element; },
       setResearchSelection: (value: typeof state.researchSelection) => { state.researchSelection = value; },
       onPause: () => { state.pauses++; }, onQueue: noGameAction, onStep: noGameAction, onApplyPlan: noGameAction,
       showUnavailableTarget: (reason: string) => assert.fail(reason), ...extra,
@@ -218,12 +226,41 @@ test('explicit All menus screens, Work queue and brand remain exact despite reme
   assert.deepEqual(ui.route(), { screen: 'research', panel: null, projectTab: 'work' });
   ui.jsx('StudioMenuDirectory', 'onNavigate', [{ kind: 'panel', panel: 'models' }]);
   assert.equal(ui.state.panel, 'models');
-  ui.jsx('StudioWorkspaceHeader', 'onSelect', ['work']);
+  ui.jsx('StudioWorkspaceHeader', 'onNavigate', [{ kind: 'screen', screen: 'projects' }]);
   assert.deepEqual(ui.route(), { screen: 'projects', panel: null, projectTab: 'work' });
   ui.jsx('button', 'onClick', [], node => node.getText(tree).includes('className="studio-brand"'));
   assert.deepEqual(ui.route(), { screen: 'studio', panel: null, projectTab: 'work' });
   assert.equal(ui.state.pauses, 0);
   assert.equal(getActiveStudioTask(ui.state.taskSession), null);
+  ui.unchanged();
+});
+
+test('search opens Results and Queued changes exactly, preserving the Work queue filter and never applying a change', () => {
+  const ui = navigationHarness();
+  ui.invoke('openPanel', 'data');
+  ui.invoke('openMenus');
+  ui.state.menuQuery = 'resu';
+  ui.state.menuWorkspace = 'projects';
+  ui.invoke('closeMenus');
+  assert.equal(ui.state.menuQuery, 'resu');
+  assert.equal(ui.state.menuWorkspace, 'projects');
+  assert.equal(ui.focused.at(-1), 'menu-origin');
+
+  ui.invoke('openMenus');
+  ui.jsx('StudioMenuDirectory', 'onNavigate', [{ kind: 'utility', utility: 'results' }]);
+  assert.equal(ui.state.resultsOpen, true);
+  assert.equal(ui.state.panel, 'data');
+  assert.equal(ui.state.menuQuery, '');
+  assert.equal(ui.state.menuWorkspace, 'all');
+  assert.deepEqual(ui.state.recentIds, ['utility:results']);
+
+  ui.invoke('openMenus');
+  ui.jsx('StudioMenuDirectory', 'onNavigate', [{ kind: 'utility', utility: 'queued-changes' }]);
+  assert.deepEqual(ui.route(), { screen: 'projects', panel: null, projectTab: 'work' });
+  assert.equal(ui.state.queueView, 'queued');
+  assert.equal(ui.state.projectFilter, 'blocked');
+  assert.equal(ui.state.resultsOpen, false);
+  assert.equal(ui.state.pauses, 0);
   ui.unchanged();
 });
 
