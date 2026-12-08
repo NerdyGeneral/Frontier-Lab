@@ -17,7 +17,7 @@ import { createComputeModule } from '../src/modules/compute';
 const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
 function fixture(name: string): GameState {
   const loaded = deserializeState(readFileSync(join(directory, name), 'utf8'));
-  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error.message);
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
   return loaded.state;
 }
 let ids = 0;
