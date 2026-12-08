@@ -179,7 +179,7 @@ export type StudioIntent =
   | { kind: 'technology-trial'; trialId?: string; researchId?: string }
   | { kind: 'patent'; patentId: string }
   | { kind: 'frontier-evaluation' }
-  | { kind: 'era-sized-training'; era: 2 | 3 }
+  | { kind: 'era-sized-training'; era: 2 | 3 | 4 | 5 | 6 | 7 }
   | { kind: 'slot'; slotId: SlotId }
   | { kind: 'slot-application'; slotId: 'research-assistant' }
   | { kind: 'slot-comparison'; slotId: SlotId }

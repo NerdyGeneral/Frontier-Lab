@@ -140,10 +140,9 @@ export interface ResearchViewItem {
   era: import('./research-eras').EraId;
   lane: import('./research-eras').ResearchLaneId;
   track: import('./research-eras').TechnologyTrackId | null;
-  arrives: import('./research-eras').ReleaseId;
   evidence?: import('./research-eras').TechnologyEvidenceGate;
   trial?: import('./research-eras').TechnologyTrialSpec;
-  implemented: boolean; status: 'planned' | 'locked' | 'available' | 'running' | 'paused' | 'pending' | 'complete';
+  implemented: boolean; status: 'locked' | 'available' | 'running' | 'paused' | 'pending' | 'complete';
   prerequisiteNames: string[]; missingPrerequisites: string[];
   feeCents: number; requiredWork: number; requiredStaff: number; role: StaffRole;
   progressBps: number; project: ResearchProject | null;

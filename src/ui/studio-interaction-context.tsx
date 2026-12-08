@@ -66,7 +66,7 @@ export const StudioDataSelectionProvider = DataSelectionContext.Provider;
 export function useStudioDataSelection() { return useContext(DataSelectionContext); }
 export type StudioTrainingSelection = StudioDataSelection
   | { intentId: number; designResearchId: string }
-  | { intentId: number; eraSized: 2 | 3 }
+  | { intentId: number; eraSized: 2 | 3 | 4 | 5 | 6 | 7 }
   | { intentId: number; guidedRecipeId: 'calibration-curriculum' }
   | { intentId: number; designer: 'custom'; governanceTarget?: { jurisdiction: string; tier: number; alignmentBps: number; robustnessBps: number } }
   | { intentId: number; blueprint: ModelBlueprint; project?: DevelopmentProjectDraft }

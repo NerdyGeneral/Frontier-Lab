@@ -64,7 +64,7 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
     if (evidenceGate) missingPrerequisites.push(evidenceGate);
     const available = definition.implemented;
     const status: ResearchViewItem['status'] = hasResearch(state, companyId, definition.id) ? 'complete'
-      : project?.status === 'complete' ? 'pending' : project && isOpenResearchJob(project.status) ? project.status : (!available ? 'planned' : missingPrerequisites.length ? 'locked' : 'available');
+      : project?.status === 'complete' ? 'pending' : project && isOpenResearchJob(project.status) ? project.status : (!available || missingPrerequisites.length ? 'locked' : 'available');
     const progressBps = project ? Math.min(10000, mulDiv(project.completedWork, 5000, project.requiredWork) + mulDiv(project.completedStaff, 5000, project.requiredStaff)) : 0;
     const baseStaff = toUnits(definition.staffWeeks);
     const requiredStaff = project ? discountedProjects.has(project.id) || project.staffFactorBps !== undefined ? project.requiredStaff : baseStaff
@@ -73,7 +73,6 @@ export function getResearchView(state: Readonly<GameState>, companyId: string, c
       id: definition.id, name: definition.name, description: definition.description,
       ...(definition.parentId ? { parentId: definition.parentId } : {}),
       era: researchEraOf(definition), lane: researchLaneOf(definition), track: technology?.track ?? null,
-      arrives: technology?.arrives ?? (isSupplyResearch(definition.id) ? '1.5' : isIndustryResearch(definition.id) ? '1.3' : '1.2'),
       ...(technology?.evidence ? { evidence: technology.evidence } : {}), ...(technology?.trial ? { trial: technology.trial } : {}),
       implemented: available, status, prerequisiteNames: definition.requires.map(id => content.research.find(item => item.id === id)?.name ?? id),
       missingPrerequisites, feeCents: definition.feeCents, requiredWork: definition.workCUw,

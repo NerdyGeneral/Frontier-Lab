@@ -1,8 +1,8 @@
 import { CONTENT } from '../content/catalog';
-import { FOUNDATION_EVIDENCE_GATES, H2_RULE } from '../content/research-era-rules';
+import { FOUNDATION_EVIDENCE_GATES, HARDWARE_TIER_RULES, hardwareTierRule } from '../content/research-era-rules';
 import { ERA_GATE_IDS, technologyOf } from '../content/research-eras';
 import { STUDIO_RESEARCH_EVIDENCE } from '../content/training-studio-research';
-import type { EraGateProof, EraId } from '../contracts/research-eras';
+import type { EraGateProof, EraId, HardwareTierId } from '../contracts/research-eras';
 import type { GameContent, GameState } from '../contracts/types';
 import { checkedAdd, formatUnits } from '../core/math';
 import { getServingHistoryWeeks } from './chips';
@@ -24,35 +24,82 @@ export function openResearchEra(state: Readonly<GameState>, companyId: string, a
   return open;
 }
 
+/** The technology that opens `era`, with its evidence terms. */
+export function eraGateTechnology(era: EraId, content: GameContent = CONTENT) {
+  const id = era >= 3 ? ERA_GATE_IDS[era - 3] : undefined;
+  return id ? technologyOf(id, content) : undefined;
+}
+
+/** A plain list of what opening `era` needs: the gate technology, its report and its hardware tier. */
+export function eraRequirementText(era: EraId, content: GameContent = CONTENT): string | null {
+  const gate = eraGateTechnology(era, content);
+  if (!gate) return null;
+  const report = gate.evidence?.report, tier = gate.evidence?.hardwareTier;
+  const parts = [`complete ${gate.name}`];
+  if (report) parts.push(`${report.qualified ? 'a qualifying ' : 'a '}Frontier capability report${report.eraSized ? ` on an era-${report.eraSized}-sized model` : ''} averaging at least ${report.minAverageBps / 100}`);
+  if (tier) parts.push(hardwareTierText(tier));
+  return `Open era ${era}: ${parts.join('; ')}.`;
+}
+
 export function eraLockedReason(state: Readonly<GameState>, companyId: string, era: EraId, content: GameContent = CONTENT): string | null {
   if (era <= openResearchEra(state, companyId)) return null;
   const id = ERA_GATE_IDS[era - 3];
   return `Open era ${era} first: complete ${content.research.find(row => row.id === id)?.name ?? id}.`;
 }
 
-export function researchHardwareTierProgress(state: Readonly<GameState>, companyId: string, content: GameContent = CONTENT) {
+/** What a hardware tier needs, in the player's words. */
+export function hardwareTierText(tier: HardwareTierId): string {
+  const rule = hardwareTierRule(tier);
+  const parts = [`${formatUnits(rule.minimumCU)} owned CU behind fast fabric at one location`];
+  if (rule.minimumTotalCU > rule.minimumCU) parts.push(`${formatUnits(rule.minimumTotalCU)} CU behind fast fabric in total`);
+  if (rule.minimumOwnChipCU) parts.push(`${formatUnits(rule.minimumOwnChipCU)} CU of your own chip designs installed`);
+  return `hardware tier ${tier}: ${parts.join(', ')}`;
+}
+
+function installedTierCompute(state: Readonly<GameState>, companyId: string, content?: GameContent) {
   const byLocation = new Map<string, number>();
+  let ownChipCU = 0;
   for (const rack of Object.values(state.slices.compute.racks)) {
     if (rack.companyId !== companyId || rack.status !== 'installed') continue;
-    byLocation.set(rack.location, checkedAdd(byLocation.get(rack.location) ?? 0, getRackCapacity(rack, content)));
+    const capacity = getRackCapacity(rack, content);
+    byLocation.set(rack.location, checkedAdd(byLocation.get(rack.location) ?? 0, capacity));
+    if (rack.chipDesignId) ownChipCU = checkedAdd(ownChipCU, capacity);
   }
   const locations = [...byLocation].map(([location, capacityCU]) => ({ location, capacityCU, fastFabric: hasFastFabric(state, companyId, location) }));
-  locations.sort((a, b) => Number(b.fastFabric && b.capacityCU >= H2_RULE.minimumCU) - Number(a.fastFabric && a.capacityCU >= H2_RULE.minimumCU)
+  const fabricCU = locations.filter(row => row.fastFabric).reduce((sum, row) => checkedAdd(sum, row.capacityCU), 0);
+  return { locations, fabricCU, ownChipCU };
+}
+
+/** Progress toward one hardware tier (H2 by default), naming the strongest location. */
+export function researchHardwareTierProgress(state: Readonly<GameState>, companyId: string, content: GameContent = CONTENT, tier: HardwareTierId = 'H2') {
+  const rule = hardwareTierRule(tier);
+  const { locations, fabricCU, ownChipCU } = installedTierCompute(state, companyId, content);
+  locations.sort((a, b) => Number(b.fastFabric && b.capacityCU >= rule.minimumCU) - Number(a.fastFabric && a.capacityCU >= rule.minimumCU)
     || b.capacityCU - a.capacityCU || Number(b.fastFabric) - Number(a.fastFabric) || a.location.localeCompare(b.location));
-  return { tier: H2_RULE.tier, minimumCU: H2_RULE.minimumCU, researched: researchKnownAt(state, companyId, H2_RULE.requiredResearch),
+  return { tier: rule.tier, minimumCU: rule.minimumCU, minimumTotalCU: rule.minimumTotalCU, minimumOwnChipCU: rule.minimumOwnChipCU,
+    researched: researchKnownAt(state, companyId, rule.requiredResearch), fabricCU, ownChipCU,
     ...(locations[0] ?? { location: null, capacityCU: 0, fastFabric: false }) };
 }
 
-export function researchHardwareTier(state: Readonly<GameState>, companyId: string, content?: GameContent) {
-  const progress = researchHardwareTierProgress(state, companyId, content);
-  return progress.researched && progress.location && progress.fastFabric && progress.capacityCU >= progress.minimumCU
-    ? { tier: progress.tier, location: progress.location, capacityCU: progress.capacityCU } : null;
+function tierMet(progress: ReturnType<typeof researchHardwareTierProgress>): boolean {
+  return progress.researched && !!progress.location && progress.fastFabric && progress.capacityCU >= progress.minimumCU
+    && progress.fabricCU >= progress.minimumTotalCU && progress.ownChipCU >= progress.minimumOwnChipCU;
+}
+
+/** The highest tier the company holds now, or only the named tier when `tier` is given. */
+export function researchHardwareTier(state: Readonly<GameState>, companyId: string, content?: GameContent, tier?: HardwareTierId) {
+  const rules = tier ? [hardwareTierRule(tier)] : [...HARDWARE_TIER_RULES].reverse();
+  for (const rule of rules) {
+    const progress = researchHardwareTierProgress(state, companyId, content, rule.tier);
+    if (tierMet(progress)) return { tier: progress.tier, location: progress.location!, capacityCU: progress.capacityCU };
+  }
+  return null;
 }
 
 /** A gated project can resume at another qualifying site. Its admission report remains the original one. */
 export function researchTierBottleneck(state: Readonly<GameState>, companyId: string, tier: EraGateProof['tier'], content: GameContent = CONTENT): string | null {
-  if (!tier || (tier === H2_RULE.tier && researchHardwareTier(state, companyId, content))) return null;
-  return `Hardware tier ${tier} lost: restore ${formatUnits(H2_RULE.minimumCU)} CU behind fast fabric at one location.`;
+  if (!tier || researchHardwareTier(state, companyId, content, tier)) return null;
+  return `Hardware tier ${tier} lost: restore ${hardwareTierText(tier).replace(/^hardware tier H\d: /, '')}.`;
 }
 
 export function researchAssistantUpgrade(state: Readonly<GameState>, companyId: string, modelId: string | undefined, atWeek: number, content?: GameContent) {
@@ -114,10 +161,8 @@ export function qualifyResearchGate(state: Readonly<GameState>, companyId: strin
     const qualification = rule.qualified ? 'qualifying ' : '';
     return { reason: `Earn a ${qualification}Frontier capability report${size} averaging at least ${rule.minAverageBps / 100}.`, proof: null, trialId: null };
   }
-  const tier = tierRule === H2_RULE.tier ? researchHardwareTier(state, companyId, content) : null;
-  if (tierRule && !tier) {
-    return { reason: `Reach hardware tier ${tierRule}: install ${formatUnits(H2_RULE.minimumCU)} owned CU behind fast fabric at one location.`, proof: null, trialId: null };
-  }
+  const tier = tierRule ? researchHardwareTier(state, companyId, content, tierRule) : null;
+  if (tierRule && !tier) return { reason: `Reach ${hardwareTierText(tierRule)}.`, proof: null, trialId: null };
   const proof = rule && report && frontier ? { reportId: report.id, averageBps: frontier.averageBps, thresholdBps: rule.minAverageBps,
     eraSized: frontier.eraSized, tier: tier?.tier ?? null, tierLocation: tier?.location ?? null, tierCU: tier?.capacityCU ?? 0 } : null;
   return { reason: null, proof, trialId: trial?.id ?? null };

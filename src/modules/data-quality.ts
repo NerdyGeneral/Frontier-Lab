@@ -11,7 +11,6 @@ import { technologyEffects } from './era-technology-effects';
 
 const dataResearchByCatalogId = new Map<string, TechnologyDefinition>();
 for (const technology of ERA_TECHNOLOGIES) {
-  if (!technology.implemented) continue;
   for (const effect of technology.effects) {
     if (effect.kind === 'data') for (const catalogId of effect.catalogIds ?? []) dataResearchByCatalogId.set(catalogId, technology);
   }
@@ -36,7 +35,7 @@ export function eraPreparationStaff(state: Readonly<GameState>, companyId: strin
   for (const { effect } of technologyEffects(state, companyId, atWeek)) {
     if (effect.kind === 'data' && effect.preparationStaffBps !== undefined) factor = mulDiv(factor, effect.preparationStaffBps, 10000);
   }
-  return mulDiv(baseStaff, factor, 10000, 'ceil');
+  return mulDiv(baseStaff, Math.max(ERA_DATA_QUALITY_RULES.minimumPreparationStaffBps, factor), 10000, 'ceil');
 }
 
 export function dataProcessingProfile(packet: DataPacket) {

@@ -31,7 +31,7 @@ import { canonicalEqual } from '../core/canonical';
 import { RIVAL_STARTS } from '../core/wave2-state';
 import { stampModelIdentity } from '../core/model-identity';
 import { BASE_FRONTIER_MAX_MILLIONS, ERA_FRONTIER_MAX_MILLIONS } from '../content/era-design';
-import { createEraDesignReceipt, researchedFamilyMaxMillions } from './era-design';
+import { createEraDesignReceipt, eraCostedMillions, researchedFamilyMaxMillions } from './era-design';
 import { scaleStudioEffect, studioDesignExperiments, studioFoundationAnchor, studioOverTrainingReceipt, studioRetrievalNativeTerms, studioTransferReceipt, studioTransferRejection,
   type StudioPrototypeOutlook } from './studio-experimental-design';
 
@@ -178,7 +178,7 @@ export function modelDesignRejection(state: Readonly<GameState>, companyId: stri
     const gate = getModelFamilyGate(state, companyId, spec.family, atWeek);
     if (gate) return { code: 'NOT_READY', message: gate };
     const maximum = familyMaxMillions(state, companyId, spec.family, atWeek);
-    if (spec.parameterMillions > maximum) return { code: 'NOT_READY', message: `Complete Neuro-symbolic systems (arch3) to design a Frontier foundation above ${maximum / 1000} billion parameters.` };
+    if (spec.parameterMillions > maximum) return { code: 'NOT_READY', message: `Research the next Architecture technology to design a Frontier foundation above ${(maximum / 1000).toLocaleString('en-US')} billion parameters.` };
     if (['medium', 'large', 'frontier'].includes(spec.family) && !knownAt(state, companyId, 'R3', atWeek)) return { code: 'NOT_READY', message: 'Complete Checkpoint automation (R3) before designing a medium, large or frontier foundation.' };
   }
   if (spec.sparsityBps > 0 && !knownAt(state, companyId, 'R14', atWeek)) return { code: 'NOT_READY', message: 'Complete Sparse architecture research before using sparse custom models.' };
@@ -230,6 +230,8 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const researchLevel = getModelResearchLevel(state, companyId, atWeek);
   const researchFocus = getModelResearchFocus(state, companyId, atWeek);
   const era = createEraDesignReceipt(state, companyId, spec, atWeek, base?.modelDesign?.era);
+  // Scale technologies lower the cost of parameters above the base Frontier maximum; capability still uses the full size.
+  const costB = eraCostedMillions(spec.parameterMillions, era) / 1000;
   // The studio's architecture effects; a design without customization that keeps every neutral
   // network value applies none, exactly as before the studio.
   const studioEffects = getStudioEffects(spec, scales);
@@ -253,7 +255,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const beforeEraReliability = systemEffects ? Math.min(9950, originalReliability + systemEffects.reliabilityDeltaBps) : originalReliability;
   const learnedReliabilityBps = era && era.reliabilityFailureBps !== 10000
     ? Math.min(9950, 10000 - mulDiv(Math.max(0, 10000 - beforeEraReliability), era.reliabilityFailureBps, 10000)) : beforeEraReliability;
-  const computeRatio = effectiveBudgetCUw / U / ((spec.mode === 'foundation' ? 10 : 3) * sizeB + 2) / (1 - sparse * 0.55) / researchEfficiency / ((effects?.computeIntensityBps ?? 10000) / 10000) / ((systemEffects?.computeIntensityBps ?? 10000) / 10000) / (charterEffects.computeIntensityBps / 10000) * ((era?.computeEfficiencyBps ?? 10000) / 10000);
+  const computeRatio = effectiveBudgetCUw / U / ((spec.mode === 'foundation' ? 10 : 3) * costB + 2) / (1 - sparse * 0.55) / researchEfficiency / ((effects?.computeIntensityBps ?? 10000) / 10000) / ((systemEffects?.computeIntensityBps ?? 10000) / 10000) / (charterEffects.computeIntensityBps / 10000) * ((era?.computeEfficiencyBps ?? 10000) / 10000);
   const computeFit = Math.min(1, Math.log2(1 + computeRatio) / 2.5);
   let codingFit = computeFit;
   if (spec.dataMix.coding > 0 && spec.architecture.backbone === STATE_SPACE_CODING_FIT.backbone && spec.run.version === STATE_SPACE_CODING_FIT.runVersion) {
@@ -302,7 +304,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const advancedTargets: AdvancedScores = { reasoning: skillTargets.reasoning, longContext: skillTargets.longContext, multimodal: skillTargets.multimodal };
   const ceilings: CapabilityScores = { conversation: Math.max(skillCeilings.conversation, targets.conversation), documents: Math.max(skillCeilings.documents, targets.documents), coding: Math.max(skillCeilings.coding, targets.coding), tools: Math.max(skillCeilings.tools, targets.tools) };
   const advancedCeilings: AdvancedScores = { reasoning: Math.max(skillCeilings.reasoning, advancedTargets.reasoning), longContext: Math.max(skillCeilings.longContext, advancedTargets.longContext), multimodal: Math.max(skillCeilings.multimodal, advancedTargets.multimodal) };
-  const foundationMemory = Math.ceil(sizeB / 2 * U * (1 + sparse * 0.25));
+  const foundationMemory = Math.ceil(costB / 2 * U * (1 + sparse * 0.25));
   const customizedMemory = effects ? mulDiv(foundationMemory, effects.residentMemoryBps, 10000, 'ceil') : foundationMemory;
   const inheritedCompression = spec.mode === 'adaptation' ? base?.modelDesign?.studio.compression : null;
   const systemResidentMU = systemEffects ? mulDiv(customizedMemory, systemEffects.residentMemoryBps, 10000, 'ceil') : customizedMemory;
@@ -321,7 +323,7 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const workCUw = overTraining ? mulDiv(convertedWork, 10000 + overTraining.extraWorkBps, 10000, 'ceil') : convertedWork;
   const originalServingWorkBps = spec.mode === 'adaptation' && base?.modelDesign ? inheritedCompression?.uncompressedServingWorkBps ?? parentStudio?.charterTerms?.baseServingWorkBps ?? base.modelDesign.servingWorkBps
     : spec.mode === 'adaptation' && base ? (base.architecture === 'sparse' ? 6500 : 10000)
-      : Math.max(500, Math.round(spec.parameterMillions / family.defaultMillions * 10000 * (1 - sparse * 0.75) * researchEfficiency));
+      : Math.max(500, Math.round(costB * 1000 / family.defaultMillions * 10000 * (1 - sparse * 0.75) * researchEfficiency));
   const beforeEraServing = systemEffects && spec.mode === 'foundation' ? Math.max(500, mulDiv(originalServingWorkBps, systemEffects.servingWorkBps, 10000, 'nearest')) : originalServingWorkBps;
   const systemServingWorkBps = era && spec.mode === 'foundation' ? Math.max(500, mulDiv(beforeEraServing, era.servingWorkBps, 10000, 'nearest')) : beforeEraServing;
   const hardwareServingWorkBps = effects ? spec.mode === 'adaptation' && base
@@ -332,17 +334,17 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const baseServingWorkBps = compression ? studioServingWorkBps(compression) : uncompressedServingWorkBps;
   const charterTerms = buildStudioCharterTerms(parentStudio, charter, baseServingWorkBps, transferredCharter);
   const servingWorkBps = charterTerms ? charterServingWorkBps(baseServingWorkBps, charterTerms.afterServingBps) : baseServingWorkBps;
-  const customizedEvidence = Math.ceil(Math.ceil(65 + Math.sqrt(sizeB) * (spec.mode === 'foundation' ? 35 : 15)) * (effects?.evidenceBps ?? 10000) / 10000) * U;
+  const customizedEvidence = Math.ceil(Math.ceil(65 + Math.sqrt(costB) * (spec.mode === 'foundation' ? 35 : 15)) * (effects?.evidenceBps ?? 10000) / 10000) * U;
   const systemEvidence = systemEffects ? Math.ceil(customizedEvidence / U * systemEffects.evidenceBps / 10000) * U : customizedEvidence;
   const requiredEvidence = era ? mulDiv(systemEvidence / U, era.evidenceBps, 10000, 'ceil') * U : systemEvidence;
   const frontierRating = Math.round(100 * Math.log2(1 + sizeB) + 100 * Math.log2(1 + computeRatio) + 20 * researchLevel);
-  const customizedFee = mulDiv(Math.round((spec.mode === 'foundation' ? 50000 + sizeB * 15000 : 15000 + sizeB * 2000) * (1 + sparse * 0.2)), effects?.setupFeeBps ?? 10000, 10000, 'nearest');
+  const customizedFee = mulDiv(Math.round((spec.mode === 'foundation' ? 50000 + costB * 15000 : 15000 + costB * 2000) * (1 + sparse * 0.2)), effects?.setupFeeBps ?? 10000, 10000, 'nearest');
   const stageFee = stagedFee(systemEffects ? mulDiv(customizedFee, systemEffects.setupFeeBps, 10000, 'nearest') : customizedFee, spec.curriculum.stages.length);
   const fullFeeCents = transfer ? mulDiv(stageFee, transfer.feeBps, 10000, 'nearest') : stageFee;
   // A branch from a saved checkpoint pays the share of the source run that is left, at least 20%.
   runReceipt.branch = spec.run.branch && spec.mode === 'adaptation' ? branchReceipt(state, baseModelId, fullFeeCents) : null;
   const feeCents = runReceipt.branch ? branchFee(fullFeeCents, runReceipt.branch.feeShareBps) : fullFeeCents;
-  const preparationStaff = spec.mode === 'foundation' ? Math.ceil(0.5 + sizeB / 8) * U : 0;
+  const preparationStaff = spec.mode === 'foundation' ? Math.ceil(0.5 + costB / 8) * U : 0;
   const studio: StudioReceipt = { version: 1, effects: studioEffects, effectiveBudgetCUw, compression, charter, charterTerms, characterForecast: null, characterRangeBps: null,
     experimental, transfer, overTraining, retrievalNative,
     stages: buildStageReceipts(spec.curriculum.stages, workCUw, finishing.stages, spec.system?.kind === 'adaptive' && spec.system.verifier === 'independent'),

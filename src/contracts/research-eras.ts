@@ -4,14 +4,15 @@ import type { ResearchDefinition } from './types';
 export type EraId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type TechnologyTrackId = 'arch' | 'learn' | 'reason' | 'memory' | 'vision' | 'verify' | 'hardware' | 'energy' | 'auto' | 'frontier' | 'planet';
 export type ResearchLaneId = 'data' | 'evaluation' | 'models' | 'agents' | 'operations';
-export type ReleaseId = '1.2' | '1.3' | '1.4' | '1.5' | '1.6' | '1.7';
 export type HardwareTierId = 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'H7';
 
 export type TechnologyEffect =
   | { kind: 'design-option'; field: 'contextK' | 'stateSlots' | 'maxPasses'; value: number }
   | { kind: 'design-option'; field: 'familyMaxMillions'; family: 'frontier'; value: number }
   | { kind: 'design-modifier'; servingWorkBps?: number; residentMemoryBps?: number; computeEfficiencyBps?: number; capacityBonusBps?: number;
-      reliabilityFailureBps?: number; evidenceBps?: number; checkpointOverheadBps?: number; reasoningCeilingDeltaBps?: number }
+      reliabilityFailureBps?: number; evidenceBps?: number; checkpointOverheadBps?: number; reasoningCeilingDeltaBps?: number;
+      /** Memory, compute, evidence, preparation, fee and serving cost of each parameter above the base Frontier maximum. */
+      scaleCostBps?: number }
   | { kind: 'system-metric'; when: 'adaptive' | 'stateful'; verifiedDeltaBps?: number; retentionDeltaBps?: number; sessionMemoryBps?: number }
   | { kind: 'report-bonus'; controlDeltaBps?: number; methodBonus?: { bps: number; when: 'adaptation-mode' | 'reinforce-stage' } }
   | { kind: 'data'; catalogIds?: readonly string[]; purchaseQualityDeltaBps?: number; purchaseQualityWhen?: 'multimodal-coverage-5000'; preparationStaffBps?: number }
@@ -20,7 +21,13 @@ export type TechnologyEffect =
   | { kind: 'hardware-tier'; tier: HardwareTierId; fabricCrossRackBps?: number }
   | { kind: 'assistant-upgrade'; maxBonusBps: number; minScienceBps: number; minControlBps: number }
   | { kind: 'era-gate'; opensEra: EraId }
-  | { kind: 'inert'; until: ReleaseId; standaloneKey: string; text: string };
+  /** Company operations outside model design. Read through eraOperationsModifiers, once per system. */
+  | { kind: 'operations'; energyBps?: number; sitePowerBps?: number; siteCoolingBps?: number; fabYieldDeltaBps?: number;
+      fabWorkBps?: number; fabricDeltaBps?: number; incidentBps?: number; freightBps?: number }
+  /** The last technology of the tree. It completes the research campaign. */
+  | { kind: 'capstone' };
+
+export type OperationsModifierKey = Exclude<keyof Extract<TechnologyEffect, { kind: 'operations' }>, 'kind'>;
 
 export interface TechnologyEvidenceGate {
   report?: { suiteId: 'frontier-capability-1'; minAverageBps: number; qualified: boolean; eraSized: EraId | null };
@@ -43,7 +50,6 @@ export interface TechnologyDefinition extends ResearchDefinition {
   effects: readonly TechnologyEffect[];
   evidence?: TechnologyEvidenceGate;
   trial?: TechnologyTrialSpec;
-  arrives: ReleaseId;
   consortiumEligible: boolean;
 }
 
@@ -93,6 +99,8 @@ export interface EraDesignReceipt {
   reliabilityFailureBps: number;
   evidenceBps: number;
   checkpointOverheadBps: number;
+  /** Cost share of each parameter above the base Frontier maximum (10000 = full cost). */
+  scaleCostBps: number;
   sessionMemoryBps: number;
   verifiedDeltaBps: number;
   retentionDeltaBps: number;

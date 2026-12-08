@@ -1,8 +1,9 @@
 import { TRAINING_RECIPES } from '../content/wave2-lab';
 import { trainingBaseUnavailableReason } from '../modules/lab-planner';
 import { CONTENT } from '../content/catalog';
-import { ERA_TECHNOLOGIES } from '../content/research-eras';
-import { openResearchEra } from '../modules/research-gates';
+import { CAPSTONE_TECHNOLOGY_ID, ERA_TECHNOLOGIES, RESEARCH_ERAS, technologyOf } from '../content/research-eras';
+import { eraRequirementText, openResearchEra } from '../modules/research-gates';
+import { researchTreeComplete } from '../modules/era-technology-effects';
 import { getPaidFrontierReports } from '../modules/frontier-evaluation';
 import { governanceAudit } from '../modules/governance-profile';
 import { isActiveLabJob } from '../contracts/wave1';
@@ -52,7 +53,15 @@ export function getEraJourney(game: GameState): CompanyJourneyStep[] {
   const known = new Set(game.slices.research.completedByCompany[owner] ?? []);
   const industrial = ERA_TECHNOLOGIES.filter(technology => technology.implemented && technology.era === 2);
   if (!industrial.some(technology => technology.requires.every(id => known.has(id)))) return [];
-  const open = openResearchEra(game, owner) >= 3;
+  const openEra = openResearchEra(game, owner);
+  // One step per era already opened and one for the next: each names what its milestone needs.
+  const eraSteps: CompanyJourneyStep[] = ([3, 4, 5, 6, 7] as const).filter(era => era <= openEra + 1).map(era => ({
+    id: era === 3 ? 'frontier-era' : `frontier-era-${era}`, title: 'Open ' + RESEARCH_ERAS[era].name,
+    detail: eraRequirementText(era) ?? 'Finish the previous Frontier milestone.',
+    complete: openEra >= era, target: openEra >= era ? { kind: 'research-era', era } : { kind: 'research-method', researchId: `frontier${era - 1}` } }));
+  if (openEra === 7) eraSteps.push({ id: 'research-capstone', title: 'Complete the research tree',
+    detail: technologyOf(CAPSTONE_TECHNOLOGY_ID)?.description ?? 'Finish the last Frontier milestone.',
+    complete: researchTreeComplete(game, owner), target: { kind: 'research-method', researchId: CAPSTONE_TECHNOLOGY_ID } });
   return [
     { id: 'industrial', title: 'Explore Industrial AI', detail: 'Complete a discovery in era 2. Each path builds on Foundations research.',
       complete: industrial.some(technology => known.has(technology.id)), target: { kind: 'research-era', era: 2 } },
@@ -61,8 +70,7 @@ export function getEraJourney(game: GameState): CompanyJourneyStep[] {
       target: { kind: 'panel', panel: 'sandboxes-trials' } },
     { id: 'frontier-report', title: 'Run a frontier evaluation', detail: 'Test an era-sized model across eight dimensions after Frontier evaluation research.',
       complete: getPaidFrontierReports(game, owner).length > 0, target: { kind: 'frontier-evaluation' } },
-    { id: 'frontier-era', title: 'Open General intelligence', detail: 'Meet the report and fabric requirements, then finish the Frontier milestone.',
-      complete: open, target: open ? { kind: 'research-era', era: 3 } : { kind: 'research-method', researchId: 'frontier2' } },
+    ...eraSteps,
   ];
 }
 

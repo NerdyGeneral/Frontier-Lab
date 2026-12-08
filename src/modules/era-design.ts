@@ -12,7 +12,7 @@ type Delta = keyof typeof ERA_DESIGN_DELTA_LIMITS;
 const boundedBelowKeys = Object.keys(ERA_DESIGN_MULTIPLIER_MINIMUMS) as BoundedBelow[];
 const multiplierKeys: Multiplier[] = [...boundedBelowKeys, 'computeEfficiencyBps'];
 const deltaKeys = Object.keys(ERA_DESIGN_DELTA_LIMITS) as Delta[];
-const inheritedOperation = ['servingWorkBps', 'residentMemoryBps', 'sessionMemoryBps'] as const;
+const inheritedOperation = ['servingWorkBps', 'residentMemoryBps', 'sessionMemoryBps', 'scaleCostBps'] as const;
 const isOperation = (key: Multiplier) => (inheritedOperation as readonly Multiplier[]).includes(key);
 
 function usesDesignOption(spec: ModelDesignSpec, effect: Extract<TechnologyEffect, { kind: 'design-option' }>): boolean {
@@ -37,7 +37,7 @@ export function createEraDesignReceipt(state: Readonly<GameState>, companyId: st
   atWeek = state.week, base?: EraDesignReceipt): EraDesignReceipt | undefined {
   const receipts: EraDesignReceipt = {
     version: 1, researchIds: [], servingWorkBps: 10_000, residentMemoryBps: 10_000, computeEfficiencyBps: 10_000,
-    capacityBonusBps: 0, reliabilityFailureBps: 10_000, evidenceBps: 10_000, checkpointOverheadBps: 10_000,
+    capacityBonusBps: 0, reliabilityFailureBps: 10_000, evidenceBps: 10_000, checkpointOverheadBps: 10_000, scaleCostBps: 10_000,
     sessionMemoryBps: 10_000, verifiedDeltaBps: 0, retentionDeltaBps: 0, controlDeltaBps: 0,
     reasoningCeilingDeltaBps: 0, methodBonusBps: 0,
   };
@@ -58,6 +58,8 @@ export function createEraDesignReceipt(state: Readonly<GameState>, companyId: st
     } else if (effect.kind === 'design-modifier' || effect.kind === 'system-metric' && spec.system?.kind === effect.when) {
       for (const key of multiplierKeys) {
         if (!(key in effect)) continue;
+        // Scale savings only exist for parameters above the base Frontier maximum.
+        if (key === 'scaleCostBps' && spec.parameterMillions <= BASE_FRONTIER_MAX_MILLIONS) continue;
         if (adaptation && isOperation(key)) {
           if (base?.researchIds.includes(researchId)) contributors.add(researchId);
         } else {
@@ -79,6 +81,13 @@ export function createEraDesignReceipt(state: Readonly<GameState>, companyId: st
   for (const key of deltaKeys) receipts[key] = Math.min(ERA_DESIGN_DELTA_LIMITS[key], receipts[key]);
   receipts.researchIds = [...contributors].sort(ERA_TECHNOLOGY_ORDER);
   return receipts;
+}
+
+/** The parameter count that prices memory, compute, evidence, preparation, setup and serving:
+ * every parameter above the base Frontier maximum costs `scaleCostBps` of an ordinary one. */
+export function eraCostedMillions(parameterMillions: number, era: Pick<EraDesignReceipt, 'scaleCostBps'> | undefined): number {
+  if (!era || era.scaleCostBps >= 10_000 || parameterMillions <= BASE_FRONTIER_MAX_MILLIONS) return parameterMillions;
+  return BASE_FRONTIER_MAX_MILLIONS + mulDiv(parameterMillions - BASE_FRONTIER_MAX_MILLIONS, era.scaleCostBps, 10_000, 'ceil');
 }
 
 /** Repeatable costs for a new checkpoint schedule. Existing jobs keep their saved amounts. */

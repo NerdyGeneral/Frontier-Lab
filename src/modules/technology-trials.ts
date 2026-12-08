@@ -63,7 +63,7 @@ function startTrialRejection(state: Readonly<GameState>, command: GameCommand, p
   if (operationsSuspended(state, companyId)) return reject('This lab has unpaid bills and cannot continue. Inspect or export this run, or start a new lab.', 'ARREARS');
   if (!isStudioTrialMethod(payload.method)) return reject('Choose an available trial method.', 'INVALID_COMMAND');
   if (!technology) return reject('Choose an experimental technology.');
-  if (!technology.implemented || technology.arrives !== '1.2') return reject(`Arrives in release ${technology.arrives}.`);
+  if (!technology.implemented) return reject('Choose an experimental technology.');
   if (!technology.trial) return reject('Choose an experimental technology.');
   const locked = eraLockedReason(state, companyId, technology.era, content);
   if (locked) return reject(locked);

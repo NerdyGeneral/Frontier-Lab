@@ -1,4 +1,4 @@
-import { ERA_MIN_RESEARCH_FACTOR_BPS, H2_RULE } from '../content/research-era-rules';
+import { ERA_MIN_RESEARCH_FACTOR_BPS, HARDWARE_TIER_RULES } from '../content/research-era-rules';
 import { SLOT_DEFINITIONS } from '../content/slots';
 import type { TechnologyDefinition } from '../contracts/research-eras';
 import type { GameState } from '../contracts/types';
@@ -20,9 +20,10 @@ export function assertEraResearchProject(state: GameState, project: ResearchProj
       && Number.isSafeInteger(gate.thresholdBps) && gate.thresholdBps >= 0 && gate.averageBps >= gate.thresholdBps,
     'Research project changed its exact frontier evidence.');
     if (gate.tier !== null) {
-      check(gate.tier === H2_RULE.tier && gate.eraSized >= 2 && typeof gate.tierLocation === 'string' && gate.tierLocation.length > 0
-        && Number.isSafeInteger(gate.tierCU) && gate.tierCU >= H2_RULE.minimumCU
-        && researchKnownAt(state, project.companyId, H2_RULE.requiredResearch, project.startedWeek), 'Research project has invalid installed tier evidence.');
+      const tierRule = HARDWARE_TIER_RULES.find(rule => rule.tier === gate.tier);
+      check(tierRule && gate.eraSized >= 2 && typeof gate.tierLocation === 'string' && gate.tierLocation.length > 0
+        && Number.isSafeInteger(gate.tierCU) && gate.tierCU > 0
+        && researchKnownAt(state, project.companyId, tierRule.requiredResearch, project.startedWeek), 'Research project has invalid installed tier evidence.');
     } else check(!definition?.evidence?.hardwareTier && gate.tierLocation === null && gate.tierCU === 0, 'Research project lost its required hardware tier evidence.');
   }
   check(Boolean(project.technologyTrialId) === Boolean(definition?.trial), 'Experimental research lost its trial admission.');

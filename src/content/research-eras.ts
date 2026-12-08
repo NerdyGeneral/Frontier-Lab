@@ -1,21 +1,24 @@
-import type { EraId, ReleaseId, ResearchLaneId, TechnologyDefinition } from '../contracts/research-eras';
+import type { EraId, ResearchLaneId, TechnologyDefinition } from '../contracts/research-eras';
 import type { GameContent, ResearchDefinition } from '../contracts/types';
-import { PLANNED_ERA_TECHNOLOGIES } from './research-era-planned';
+import { INDUSTRY_ERA_TECHNOLOGIES } from './research-era-industry';
+import { LATE_ERA_TECHNOLOGIES } from './research-era-late';
 import { IMPLEMENTED_ERA_TECHNOLOGIES } from './research-era-technologies';
 import { INDUSTRY_RESEARCH, SUPPLY_RESEARCH } from './industry/industry-research';
 
-export const RESEARCH_ERAS: Readonly<Record<EraId, { id: EraId; name: string; arrives: ReleaseId }>> = {
-  1: { id: 1, name: 'Foundations', arrives: '1.2' },
-  2: { id: 2, name: 'Industrial AI', arrives: '1.2' },
-  3: { id: 3, name: 'General intelligence', arrives: '1.2' },
-  4: { id: 4, name: 'Post-silicon computing', arrives: '1.5' },
-  5: { id: 5, name: 'Autonomous industry', arrives: '1.5' },
-  6: { id: 6, name: 'Planetary computing', arrives: '1.5' },
-  7: { id: 7, name: 'Beyond the frontier', arrives: '1.7' },
+export const RESEARCH_ERAS: Readonly<Record<EraId, { id: EraId; name: string }>> = {
+  1: { id: 1, name: 'Foundations' },
+  2: { id: 2, name: 'Industrial AI' },
+  3: { id: 3, name: 'General intelligence' },
+  4: { id: 4, name: 'Post-silicon computing' },
+  5: { id: 5, name: 'Autonomous industry' },
+  6: { id: 6, name: 'Planetary computing' },
+  7: { id: 7, name: 'Beyond the frontier' },
 };
 
 export const ERA_GATE_IDS = ['frontier2', 'frontier3', 'frontier4', 'frontier5', 'frontier6'] as const;
-export const ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [...IMPLEMENTED_ERA_TECHNOLOGIES, ...PLANNED_ERA_TECHNOLOGIES];
+/** The last technology of the tree. */
+export const CAPSTONE_TECHNOLOGY_ID = 'frontier7';
+export const ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [...IMPLEMENTED_ERA_TECHNOLOGIES, ...INDUSTRY_ERA_TECHNOLOGIES, ...LATE_ERA_TECHNOLOGIES];
 export const ERA_TECHNOLOGY_ORDER = new Intl.Collator('en', { numeric: true }).compare;
 const INDUSTRY_RESEARCH_IDS = new Set([...INDUSTRY_RESEARCH, ...SUPPLY_RESEARCH].map(definition => definition.id));
 const SUPPLY_RESEARCH_IDS = new Set(SUPPLY_RESEARCH.map(definition => definition.id));

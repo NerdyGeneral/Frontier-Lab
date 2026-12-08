@@ -1,4 +1,4 @@
-import type { EraId } from '../contracts/research-eras';
+import type { EraId, HardwareTierId } from '../contracts/research-eras';
 import type { StudioBackbone } from '../contracts/training-studio';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 
@@ -11,8 +11,33 @@ export const ERA_MODEL_SIZING: readonly { era: EraId; minimumMillions: number; c
   { era: 2, minimumMillions: 64_000, contextK: 1024, backbones: ['state-space', 'hybrid'] },
 ];
 
-export const H2_RULE = { tier: 'H2', requiredResearch: 'hardware2', minimumCU: 64 * U } as const;
-export const ERA_MIN_RESEARCH_FACTOR_BPS = 5000;
+export interface HardwareTierRule {
+  tier: HardwareTierId;
+  requiredResearch: string;
+  /** Installed owned CU behind fast fabric at the strongest single location. */
+  minimumCU: number;
+  /** Installed owned CU behind fast fabric across every location. */
+  minimumTotalCU: number;
+  /** Installed CU built from the company's own validated chip designs, at any location. */
+  minimumOwnChipCU: number;
+}
+
+/** Each tier needs its hardware technology and more installed compute. The largest owned
+ * location holds 160 racks of 8 CU (colocation) or 256 CU (a campus); a company owns at most
+ * 160 racks. H5 to H7 also need installed racks of the company's own chip designs. */
+export const HARDWARE_TIER_RULES: readonly HardwareTierRule[] = [
+  { tier: 'H2', requiredResearch: 'hardware2', minimumCU: 64 * U, minimumTotalCU: 64 * U, minimumOwnChipCU: 0 },
+  { tier: 'H3', requiredResearch: 'hardware3', minimumCU: 128 * U, minimumTotalCU: 192 * U, minimumOwnChipCU: 0 },
+  { tier: 'H4', requiredResearch: 'hardware4', minimumCU: 192 * U, minimumTotalCU: 384 * U, minimumOwnChipCU: 0 },
+  { tier: 'H5', requiredResearch: 'hardware5', minimumCU: 224 * U, minimumTotalCU: 576 * U, minimumOwnChipCU: 128 * U },
+  { tier: 'H6', requiredResearch: 'hardware6', minimumCU: 224 * U, minimumTotalCU: 768 * U, minimumOwnChipCU: 256 * U },
+  { tier: 'H7', requiredResearch: 'hardware7', minimumCU: 224 * U, minimumTotalCU: 960 * U, minimumOwnChipCU: 512 * U },
+];
+export const H2_RULE = HARDWARE_TIER_RULES[0];
+export function hardwareTierRule(tier: HardwareTierId): HardwareTierRule {
+  return HARDWARE_TIER_RULES.find(rule => rule.tier === tier)!;
+}
+export const ERA_MIN_RESEARCH_FACTOR_BPS = 2000;
 
 type FoundationEvidenceGate =
   | { kind: 'teacher'; minimumBps: number; leadBps: number; message: string }

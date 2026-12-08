@@ -176,8 +176,8 @@ export function characterForecast(model: CharacterModel, options: CharacterForec
 
   const { verifiedCompletionBps: verifiedCompletion, retentionBps: retention } = getAISystemMetrics(model);
   const planner = Math.floor((BPS - (model.planner?.currentRepeatBps ?? BPS)) / adjust.plannerDivisor);
-  const autonomyBonus = (system?.kind === 'adaptive' ? adjust.autonomyAdaptivePassesBps[system.maxPasses === 16 || system.maxPasses === 32 ? 8 : system.maxPasses] : 0)
-    + (system?.kind === 'stateful' ? adjust.autonomyStateSlotsBps[system.stateSlots === 1024 || system.stateSlots === 4096 ? 256 : system.stateSlots] : 0)
+  const autonomyBonus = (system?.kind === 'adaptive' ? adjust.autonomyAdaptivePassesBps[(system.maxPasses >= 16 ? 8 : system.maxPasses) as 2 | 4 | 8] : 0)
+    + (system?.kind === 'stateful' ? adjust.autonomyStateSlotsBps[(system.stateSlots >= 1024 ? 256 : system.stateSlots) as 16 | 64 | 256] : 0)
     + (customization?.objective === 'agentic' ? adjust.autonomyAgenticObjectiveBps : 0);
   const autonomy = clamp(Math.floor(weighted(PROFILE_WEIGHTS.autonomy, { verifiedCompletion, tools, retention }) / 100) + planner + autonomyBonus + delta('autonomy'));
   const strategyBonus = customization?.objective === 'reasoning' ? adjust.strategyReasoningObjectiveBps : 0;

@@ -6,8 +6,8 @@ export type AISystemSpec =
   | { version: 1; kind: 'experts'; experts: 4 | 8 | 16; activeExperts: 1 | 2 | 4; routing: 'uniform' | 'learned' | 'balanced'; specialization: DesignDomain }
   | { version: 1; kind: 'stateful'; stateSlots: AISystemStateSlots; memory: 'fixed' | 'compressed' | 'selective'; repair: boolean }
   | { version: 1; kind: 'adaptive'; maxPasses: AISystemMaxPasses; search: 'single' | 'branching'; verifier: 'self' | 'independent'; stopping: 'fixed' | 'confidence' };
-export type AISystemStateSlots = 16 | 64 | 256 | 1024 | 4096;
-export type AISystemMaxPasses = 2 | 4 | 8 | 16 | 32;
+export type AISystemStateSlots = 16 | 64 | 256 | 1024 | 4096 | 16384 | 65536 | 262144;
+export type AISystemMaxPasses = 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256;
 export type AISystemKind = AISystemSpec['kind'];
 
 export interface AISystemEffects {

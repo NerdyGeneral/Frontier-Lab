@@ -132,8 +132,8 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   const patent = /^patent\/([^/]+)$/.exec(id);
   if (patent) return { screen: 'research', panel: 'patents-licensing', intent: { kind: 'patent', patentId: patent[1] } };
   if (id === 'models/frontier-evaluation') return { screen: 'projects', panel: 'models', intent: { kind: 'frontier-evaluation' } };
-  const size = /^lab-projects\/era-sized\/([23])$/.exec(id);
-  if (size) return { screen: 'projects', panel: 'lab-projects', intent: { kind: 'era-sized-training', era: size[1] === '2' ? 2 : 3 } };
+  const size = /^lab-projects\/era-sized\/([2-7])$/.exec(id);
+  if (size) return { screen: 'projects', panel: 'lab-projects', intent: { kind: 'era-sized-training', era: Number(size[1]) as 2 | 3 | 4 | 5 | 6 | 7 } };
   if (id === 'architecture-research') return { screen: 'research', panel: 'research-programs', intent: { kind: 'task', task: 'architecture-research' } };
   if (id.startsWith('research-experiment/') && id.length > 'research-experiment/'.length) {
     return { screen: 'research', panel: 'research-programs', intent: { kind: 'research-experiment', experimentId: id.slice('research-experiment/'.length) } };

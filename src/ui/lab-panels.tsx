@@ -78,6 +78,7 @@ import { effectiveGovernance, governanceCorruptionBps, isGovernanceProtected } f
 import { WorkspaceTabs } from './workspace-views';
 import { StudioExperimentsPanel } from './studio-experiments-panel';
 import { StudioModelOperations } from './studio-model-operations';
+import { ERA_MODEL_SIZING } from '../content/research-era-rules';
 import { ModelLibrary, modelArchiveChanges, modelArchiveStatus } from './model-library';
 import { ModelEvaluationBatch } from './model-evaluation-batch';
 import { ModelIntegrityControl, ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
@@ -190,7 +191,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     const family = trainingSelection.eraSized === 2 ? 'large' : 'frontier';
     const draft = designDraft?.mode === 'foundation' ? designDraft : newFoundationDraft();
     if (designDraft?.mode !== 'foundation') setFoundationReferenceId(null);
-    setDesignDraft({ ...draft, mode: 'foundation', family, parameterMillions: trainingSelection.eraSized === 2 ? 64_000 : 256_000,
+    setDesignDraft({ ...draft, mode: 'foundation', family, parameterMillions: ERA_MODEL_SIZING.find(row => row.era === trainingSelection.eraSized)?.minimumMillions ?? 256_000,
       computeBudgetCUw: designDraft?.mode === 'foundation' ? designDraft.computeBudgetCUw : MODEL_DESIGN_FAMILIES[family].defaultComputeCUw });
     setDesignRoute('custom'); setWorkspacePage('training'); setAppliedIntent(trainingSelection.intentId);
   }

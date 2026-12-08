@@ -89,7 +89,7 @@ type TreeNode = Omit<ResearchViewItem, 'status' | 'lane'> & { definition: Resear
 type Estimate = { label: string; weeks: number | null; explanation: string; roleFte: number; weeklyWork: number; poolName: string | null };
 type ResearchCapacity = { roles: RoleAllocation; pools: readonly ComputePool[]; researchCU: number; suspended: boolean };
 type ApplicationState = { summary: string; detail: string; entries?: { name: string; status: string; staff?: string; work?: string; note?: string }[] };
-const STATUS_LABELS: Record<TreeStatus, string> = { planned: 'Planned', locked: 'Locked', available: 'Available', running: 'Researching', paused: 'Paused', pending: 'Ready next week', complete: 'Researched', queued: 'Start queued', blocked: 'Blocked' };
+const STATUS_LABELS: Record<TreeStatus, string> = { locked: 'Locked', available: 'Available', running: 'Researching', paused: 'Paused', pending: 'Ready next week', complete: 'Researched', queued: 'Start queued', blocked: 'Blocked' };
 const laneFor = (id: ResearchViewItem['lane']) => Math.max(0, LANES.findIndex(lane => lane.id === id));
 const percentage = (value: number, total: number) => Math.min(100, Math.max(0, Math.round(value / Math.max(1, total) * 100)));
 const validateResearchCommand = createResearchModule(CONTENT).validateCommand!;
@@ -433,14 +433,14 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
     : scope === 'systems' ? SYSTEM_LANES.find(lane => (lane.ids as readonly string[]).includes(node.id)) ?? LANES[node.lane] : LANES[node.lane];
   const matches = nodes.filter(node => (normalizedQuery || (view === 'map' && mapOverview) || node.era === era) && (normalizedQuery || inScope(node.id))
     && (laneFilter === 'all' || displayLane(node).id === laneFilter)
-    && (statusFilter === 'all' || statusFilter === 'available' && node.status === 'available' || statusFilter === 'active' && ['running', 'paused', 'queued', 'pending'].includes(node.status) || statusFilter === 'complete' && node.status === 'complete' || statusFilter === 'locked' && ['locked', 'blocked', 'planned'].includes(node.status))
+    && (statusFilter === 'all' || statusFilter === 'available' && node.status === 'available' || statusFilter === 'active' && ['running', 'paused', 'queued', 'pending'].includes(node.status) || statusFilter === 'complete' && node.status === 'complete' || statusFilter === 'locked' && ['locked', 'blocked'].includes(node.status))
     && (!normalizedQuery || [node.id, node.name, node.description, displayLane(node).name, WORK_POINT_LABELS[node.role]].join(' ').toLocaleLowerCase().includes(normalizedQuery)));
   const goalResearchIds = new Set<string>();
   const addGoalPath = (id: string) => { if (goalResearchIds.has(id)) return; goalResearchIds.add(id); byId.get(id)?.definition.requires.forEach(addGoalPath); };
   developmentGoalResearch(developmentGoal).forEach(addGoalPath);
   const filterKey = [era, scope, laneFilter, statusFilter, normalizedQuery].join('|');
   if (filterKey !== lastFilterKey) { setLastFilterKey(filterKey); setListStart(0); }
-  const decisionOrder: Record<TreeStatus, number> = { running: 0, paused: 0, queued: 0, pending: 0, available: 1, blocked: 2, locked: 3, planned: 4, complete: 5 };
+  const decisionOrder: Record<TreeStatus, number> = { running: 0, paused: 0, queued: 0, pending: 0, available: 1, blocked: 2, locked: 3, complete: 5 };
   const decisionMatches = [...matches].sort((a, b) => Number(goalResearchIds.has(b.id)) - Number(goalResearchIds.has(a.id)) || decisionOrder[a.status] - decisionOrder[b.status]);
   if (listAnchorId) {
     const index = decisionMatches.findIndex(node => node.id === listAnchorId);
@@ -493,7 +493,6 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
     });
   };
   const nodeDetail = (node: TreeNode) => {
-    if (node.status === 'planned') return 'Arrives in ' + node.arrives;
     if (node.status === 'complete') return 'Ready to use';
     if (node.status === 'queued') return 'Starts at Week ' + (game.week + 1);
     if (node.status === 'pending') return 'Unlocks Week ' + (node.project?.availableWeek ?? game.week + 1);
