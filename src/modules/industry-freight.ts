@@ -4,6 +4,7 @@ import type { WorldRegionId } from '../content/industry/world-regions';
 import type { CommodityId, Shipment, SupplyCommand, SupplySlice } from '../contracts/supply';
 import type { CommandQuote, DomainResult, GameCommand, GameState, Rejection } from '../contracts/types';
 import { checkedAdd, checkedInteger, formatMoney, mulDiv } from '../core/math';
+import { eraOperationsModifiers } from './era-technology-effects';
 import { companyMaterialStock, mutableStock, recordSupplyEvent, storedAndCommittedUnits, supplyActiveSinceWeek, supplyAvailabilityBps } from './industry-supply-stock';
 
 type FreightCommand = GameCommand & { payload: Extract<SupplyCommand, { kind: 'dispatch_freight' }> };
@@ -60,7 +61,8 @@ function inspectFreight(state: Readonly<GameState>, command: FreightCommand): { 
     return p.kind === 'dispatch_freight' && other.issuedForWeek === departureWeek && freightLane(p.from, p.to)?.id === lane.id
       ? checkedAdd(sum, p.quantity * FREIGHT_RULES.weightPerUnit[p.commodity]) : sum;
   }, usedNow);
-  const feeCents = validQuantity ? checkedAdd(FREIGHT_RULES.baseFeeCents, weight * (2 + lane.transitWeeks) * FREIGHT_RULES.perSlotWeekCents) : 0;
+  const listCents = validQuantity ? checkedAdd(FREIGHT_RULES.baseFeeCents, weight * (2 + lane.transitWeeks) * FREIGHT_RULES.perSlotWeekCents) : 0;
+  const feeCents = mulDiv(listCents, eraOperationsModifiers(state, companyId, departureWeek).freightBps, 10_000, 'ceil');
   const estimatedArrivalWeek = checkedAdd(departureWeek, freightTravelWeeks(shipmentWork(lane.transitWeeks), availabilityBps) - 1);
   const reservedSource = queued.reduce((sum, other) => {
     const p = other.payload;

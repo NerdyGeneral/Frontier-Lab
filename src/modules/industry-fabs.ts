@@ -14,6 +14,7 @@ import type { ChipDesign } from '../contracts/wave4-hardware';
 import { operationsSuspended } from '../core/cash-crisis';
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getResourceCoverage, getSiteEnvelope } from './compute-pools';
+import { eraOperationsModifiers } from './era-technology-effects';
 import { constructionKitCount, constructionMaterialLabel, fabSubstrateUnits, materialDiscountCents } from './construction-materials';
 import { observeComputeReservation } from './compute-reservation-view';
 import { researchKnownAt } from './era-technology-effects';
@@ -58,10 +59,10 @@ export function fabLearningBps(completedRacks: number) {
 }
 
 export function fabOrderTerms(type: FabTypeDefinition, design: Pick<ChipDesign, 'spec' | 'successor' | 'qualifiedYieldBps' | 'designFeeCents'>, racks: number, rackFootprintCU: number,
-  completedRacks: number, qualityBps: number) {
+  completedRacks: number, qualityBps: number, researchYieldBps = 0) {
   const values = chipDesignValues(design), effects = INDUSTRY_SLOT_EFFECTS['fabs.yield-controller'];
   const signedBonus = (qualityBps < 0 ? -1 : 1) * mulDiv(Math.abs(qualityBps), qualityBps < 0 ? effects.penaltyBps : effects.yieldBonusBps, BPS);
-  const yieldBps = Math.min(FAB_RULES.maxYieldBps, (design.qualifiedYieldBps ?? 0) + type.yieldBonusBps + fabLearningBps(completedRacks) + signedBonus);
+  const yieldBps = Math.min(FAB_RULES.maxYieldBps, (design.qualifiedYieldBps ?? 0) + type.yieldBonusBps + fabLearningBps(completedRacks) + signedBonus + researchYieldBps);
   const referenceUnitCents = mulDiv(rackFootprintCU, values.purchaseCentsPerCU, U);
   const unitCents = mulDiv(referenceUnitCents, FAB_RULES.ownedPriceBps, BPS, 'ceil');
   const setupCents = Math.max(FAB_RULES.minSetupCents, mulDiv(design.designFeeCents, FAB_RULES.setupBps, BPS));
@@ -69,8 +70,8 @@ export function fabOrderTerms(type: FabTypeDefinition, design: Pick<ChipDesign, 
     rackFootprintCU, memoryMUPerCU: values.memoryMUPerCU };
 }
 
-export function fabWeeklyWork(racksPerWeek: number, staffBps: number, conditionBps: number, siteBps: number, boostBps: number, carry: number): number {
-  const normal = mulDiv(racksPerWeek * FAB_RULES.workPerRack, staffBps * conditionBps * siteBps, BPS ** 3);
+export function fabWeeklyWork(racksPerWeek: number, staffBps: number, conditionBps: number, siteBps: number, boostBps: number, carry: number, researchBps = BPS): number {
+  const normal = mulDiv(mulDiv(racksPerWeek * FAB_RULES.workPerRack, researchBps, BPS), staffBps * conditionBps * siteBps, BPS ** 3);
   return mulDiv(normal, BPS + boostBps, BPS) + carry;
 }
 
@@ -160,7 +161,8 @@ function orderTerms(state: Readonly<GameState>, p: FabOrder, fab: OwnedFab, type
 
 function baseOrderTerms(state: Readonly<GameState>, p: FabOrder, fab: OwnedFab, type: FabTypeDefinition, design: ChipDesign, content: GameContent) {
   return fabOrderTerms(type, design, p.racks, content.infrastructure.rackCU, fab.completedRacksByDesign[design.id] ?? 0,
-    getIndustrySlot(state, fab.companyId, 'fabs.yield-controller', fab.id)?.qBps ?? 0);
+    getIndustrySlot(state, fab.companyId, 'fabs.yield-controller', fab.id)?.qBps ?? 0,
+    eraOperationsModifiers(state, fab.companyId, state.week, content).fabYieldDeltaBps);
 }
 
 function pendingBatch(p: FabOrder, companyId: string, commandId: string, orderedWeek: number, terms: ReturnType<typeof fabOrderTerms>): FabBatch {
@@ -424,7 +426,8 @@ export function advanceFabs(state: Readonly<GameState>, industry: IndustrySlice,
     let envelope = siteEnvelopes.get(fab.siteId);
     if (queue.length && !envelope) { envelope = getSiteEnvelope(state, fab.siteId, ctx.content); siteEnvelopes.set(fab.siteId, envelope); }
     const site = envelope ? mulDiv(Math.min(envelope.powerCoverage, envelope.coolingCoverage), BPS, U) : BPS;
-    const work = !paused && performance && queue.length ? fabWeeklyWork(type.rateRacksPerWeek, staffing, performance, site, boost, fab.workCarry) : 0;
+    const work = !paused && performance && queue.length ? fabWeeklyWork(type.rateRacksPerWeek, staffing, performance, site, boost, fab.workCarry,
+      eraOperationsModifiers(state, fab.companyId, ctx.week, ctx.content).fabWorkBps) : 0;
     let left = work;
     for (const batch of queue) {
       if (!left) break;

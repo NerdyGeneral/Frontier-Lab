@@ -15,6 +15,7 @@ import { fabPowerUnitsAtSite } from './industry-fab-capacity';
 import { getRackOnlineCU, isAssetOfflineForOverhaul } from './industry-reliability';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { facilityPoolSpecialization, getFacilitySpecializationAtWeek } from './facility-specialization';
+import { eraOperationsModifiers } from './era-technology-effects';
 
 export const GENERAL_CLOUD_POOL = 'general-cloud';
 const installed = (rack: HardwareRack) => rack.status === 'installed' || rack.status === 'parked';
@@ -161,7 +162,10 @@ export function getSiteEnvelope(state: Readonly<GameState>, facilityId: string, 
   const site = state.slices.compute.facilities[facilityId], companyId = site?.companyId;
   const terms = getRegionalSiteTerms(content.infrastructure, site?.region, site?.siteClass);
   const extensions = companyId ? getActiveFacilityRetrofitEffects(state, companyId, facilityId) : null;
-  const powerLimit = Math.max(terms.powerUnits, extensions?.powerUnits ?? 0), coolingLimit = Math.max(terms.coolingUnits, extensions?.coolingUnits ?? 0);
+  // Era operations research raises the owner's site envelopes; companies without it keep the regional terms.
+  const research = companyId ? eraOperationsModifiers(state, companyId, state.week, content) : null;
+  const powerLimit = mulDiv(Math.max(terms.powerUnits, extensions?.powerUnits ?? 0), research?.sitePowerBps ?? 10_000, 10_000);
+  const coolingLimit = mulDiv(Math.max(terms.coolingUnits, extensions?.coolingUnits ?? 0), research?.siteCoolingBps ?? 10_000, 10_000);
   const powerCoverage = getResourceCoverage(powerLimit, powerDemand);
   const coolingCoverage = getResourceCoverage(coolingLimit, coolingDemand);
   return { powerDemand, coolingDemand, powerLimit, coolingLimit, powerCoverage, coolingCoverage };
@@ -241,12 +245,17 @@ export function getComputePools(
       powerCoverageBps: mulDiv(envelope.powerCoverage, 10_000, RESOURCE_SCALE), coolingCoverageBps: mulDiv(envelope.coolingCoverage, 10_000, RESOURCE_SCALE),
       bottleneck,
       ...(maintenanceAvailabilityBps < 10000 ? { conditionPerformanceBps: maintenanceAvailabilityBps } : {}),
-      ...(hasFastFabric(state, companyId, first.location) ? { fastFabric: true } : {}),
+      ...(hasFastFabric(state, companyId, first.location) ? { fastFabric: true, ...fabricBonus(state, companyId, content) } : {}),
       ...(chip ? { architectures: [chip.spec.architecture], workloads: [chip.spec.target], ...chipFitProfile(chip) } : {}),
       ...(specialization ? { specialization: facilityPoolSpecialization(specialization) } : {}),
     });
   }
   return pools;
+}
+
+function fabricBonus(state: Readonly<GameState>, companyId: string, content: GameContent) {
+  const { fabricDeltaBps } = eraOperationsModifiers(state, companyId, state.week, content);
+  return fabricDeltaBps > 0 ? { fabricBonusBps: fabricDeltaBps } : {};
 }
 
 export function usesCrossRackTraining(pool: ComputePool, category: WorkCategory, physicalCUw: number, memoryMU: number): boolean {
@@ -260,7 +269,7 @@ export function getPoolMultiplierBps(pool: ComputePool, category: WorkCategory, 
   const inference = pool.workloads ? workloadKind === 'inference' || (!workloadKind && category === 'serving') : category === 'serving';
   const hardware = inference ? pool.servingBps : pool.trainingBps;
   const ordinary = crossRack && category !== 'serving' && pool.ownership === 'owned' && !(pool.workloads && inference)
-    ? mulDiv(hardware, pool.fastFabric ? CHIP_RULES.fabricCrossRackBps : content.infrastructure.crossRackTrainingBps, 10_000) : hardware;
+    ? mulDiv(hardware, pool.fastFabric ? Math.min(10_000, CHIP_RULES.fabricCrossRackBps + (pool.fabricBonusBps ?? 0)) : content.infrastructure.crossRackTrainingBps, 10_000) : hardware;
   return crossRack && category !== 'serving' && pool.ownership === 'owned' && workloadKind === 'training'
     && (!pool.workloads || pool.workloads.includes('training')) && pool.specialization?.profile === 'training'
     ? mulDiv(ordinary, pool.specialization.crossRackTrainingBps, 10_000) : ordinary;

@@ -6,10 +6,11 @@ import type { EnergyBill, EnergyContract, EnergyMarketState, IndustrySlice } fro
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Rejection } from '../contracts/types';
 import { isBankrupt } from '../core/cash-crisis';
-import { checkedInteger } from '../core/math';
+import { checkedInteger, mulDiv } from '../core/math';
 import { drawOnce } from '../core/random';
 import { getComputePools, getPoolWorkCostRate } from './compute-pools';
 import { isIndustryActive } from './industry-state';
+import { eraOperationsModifiers } from './era-technology-effects';
 
 const BPS = 10_000;
 const BIG_BPS = BigInt(BPS);
@@ -54,6 +55,12 @@ export function ownedWorkNumerator(physicalCUw: number, centsPerCUw: number): bi
 
 export function ownedWorkNonEnergyShareBps(state: Readonly<GameState>, companyId: string, week: number): number {
   return isIndustryActive(state, companyId, week) ? BPS - ENERGY_RULES.ownedWorkEnergyShareBps : BPS;
+}
+
+/** Regional electricity basis after the company's energy research; unchanged without it. */
+export function companyEnergyBasisBps(state: Readonly<GameState>, companyId: string, basisBps: number, week: number, content?: GameContent): number {
+  const { energyBps } = eraOperationsModifiers(state, companyId, week, content);
+  return energyBps === BPS ? basisBps : mulDiv(basisBps, energyBps, BPS);
 }
 
 /** Keep the fleet's existing carry in billionths of a cent. Energy carries its full precision separately. */
@@ -116,6 +123,12 @@ export function executeIndustryEnergy(state: Readonly<GameState>, ctx: ModuleCon
     .map(grant => requests.get(grant.requestId)?.companyId).filter((owner): owner is string => !!owner && active.has(owner)));
   const pools = new Map([...ownersWithWork].flatMap(owner => getComputePools(state, owner, ctx.content, ctx.resources.staffGrants)
     .filter(pool => pool.ownership === 'owned').map(pool => [`${owner}:${pool.id}`, pool] as const)));
+  const basisFor = new Map<string, number>();
+  const basis = (owner: string, basisBps: number) => {
+    const key = `${owner}:${basisBps}`;
+    if (!basisFor.has(key)) basisFor.set(key, companyEnergyBasisBps(state, owner, basisBps, ctx.week, ctx.content));
+    return basisFor.get(key)!;
+  };
   const loadFor = (owner: string) => {
     const found = loads.get(owner);
     if (found) return found;
@@ -129,7 +142,7 @@ export function executeIndustryEnergy(state: Readonly<GameState>, ctx: ModuleCon
     const pool = pools.get(`${request.companyId}:${grant.poolId}`);
     if (!pool) continue;
     const { worldRegion, energyBasisBps } = regionalEnergyTerms(state.slices.compute.facilities[pool.location]?.region);
-    loadFor(request.companyId).push({ region: worldRegion, basisBps: energyBasisBps, shareBps: ENERGY_RULES.ownedWorkEnergyShareBps,
+    loadFor(request.companyId).push({ region: worldRegion, basisBps: basis(request.companyId, energyBasisBps), shareBps: ENERGY_RULES.ownedWorkEnergyShareBps,
       workNumerator: ownedWorkNumerator(grant.physicalCUw, getPoolWorkCostRate(pool, request)),
       training: request.workloadKind === 'training' || request.category === 'development' });
   }
@@ -142,7 +155,7 @@ export function executeIndustryEnergy(state: Readonly<GameState>, ctx: ModuleCon
       category: 'operating', kind: 'expense', label: 'Fabrication line upkeep', amountCents });
     if (split) {
       const { worldRegion, energyBasisBps } = regionalEnergyTerms(state.slices.compute.facilities[fab.siteId]?.region);
-      loadFor(fab.companyId).push({ region: worldRegion, basisBps: energyBasisBps, shareBps,
+      loadFor(fab.companyId).push({ region: worldRegion, basisBps: basis(fab.companyId, energyBasisBps), shareBps,
         workNumerator: BigInt(fab.upkeepCents) * UNIT, training: false });
     }
   }
@@ -222,7 +235,7 @@ export function getIndustryEnergyView(state: Readonly<GameState>, companyId = st
   for (const location of locations) {
     const { worldRegion, energyBasisBps } = regionalEnergyTerms(state.slices.compute.facilities[location]?.region);
     const bases = basisByRegion.get(worldRegion) ?? new Set<number>();
-    bases.add(energyBasisBps);
+    bases.add(companyEnergyBasisBps(state, companyId, energyBasisBps, nextWeek));
     basisByRegion.set(worldRegion, bases);
   }
   const regions = Object.entries(latestBill?.byRegion ?? {}).map(([id, chargedCents]) => {

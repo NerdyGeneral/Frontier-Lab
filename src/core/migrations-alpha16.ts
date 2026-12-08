@@ -1,4 +1,5 @@
 import type { GameState } from '../contracts/types';
+import { backfillEraScaleCost } from './migrations-alpha16-era-scale-cost';
 
 /** What the 1.0.0-alpha.15.6 to 1.0.0-alpha.16 step fills in. A playable 1.0.0-alpha.15.6
  * build has been given out, so its step is closed: every saved field added after it
@@ -10,4 +11,5 @@ import type { GameState } from '../contracts/types';
  * A released version's step never changes. Once a build with this version has been
  * given to a player, new saved fields need the next version and a new list. */
 export const ALPHA_16_BACKFILLS: readonly ((state: GameState) => void)[] = [
+  backfillEraScaleCost,
 ];

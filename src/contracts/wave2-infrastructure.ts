@@ -130,6 +130,8 @@ export interface ComputePool {
   bottleneck: string;
   /** Optional fields keep standard historical pools compatible with old snapshots. */
   fastFabric?: boolean;
+  /** Cross-rack efficiency added to fast fabric by era research, in bps. */
+  fabricBonusBps?: number;
   architectures?: readonly ('dense' | 'sparse')[];
   workloads?: readonly ('inference' | 'training' | 'general')[];
   chipPrecision?: 'bf16' | 'fp8' | 'int4';

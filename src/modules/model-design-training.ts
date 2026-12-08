@@ -62,7 +62,12 @@ export function customDesignIdentity(state: Readonly<GameState>, companyId: stri
   return 'custom-design-' + canonicalStateHash({ companyId, lineage: spec.mode === 'foundation' ? spec.family : lineageId(state, base),
     ...(independentFoundation ? { foundationRights: 'independent' } : {}),
     spec: engineeringChoices, ...(Object.keys(studio).length ? { studio } : {}), researchLevel, ...(researchFocus ? { researchFocus } : {}),
-    ...(era ? { era } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
+    ...(era ? { era: eraIdentity(era) } : {}), corpus: corpusFingerprint, advancedCorpus: advancedCorpusFingerprint });
+}
+/** A receipt without parameter scale research hashes as it did before the scale cost existed. */
+function eraIdentity(era: NonNullable<ModelDesignReceipt['era']>) {
+  const { scaleCostBps, ...rest } = era;
+  return scaleCostBps === 10_000 ? rest : era;
 }
 export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: string, options: TrainingOptions, content: GameContent, atWeek = state.week,
   foundationRights: TrainingPlan['foundationRights'] | null = 'independent', outlook: StudioPrototypeOutlook = 'actual'): PlannedTraining {

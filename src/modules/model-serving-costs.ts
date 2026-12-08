@@ -6,7 +6,7 @@ import type { ComputePool, GameState, ModuleContext } from '../contracts/types';
 import { checkedAdd, mulDiv } from '../core/math';
 import { largestRemainders } from './compute-costs';
 import { getPoolWorkCostRate } from './compute-pools';
-import { ENERGY_CARRY_DENOMINATOR, ownedWorkNonEnergyShareBps, ownedWorkNumerator } from './industry-energy';
+import { companyEnergyBasisBps, ENERGY_CARRY_DENOMINATOR, ownedWorkNonEnergyShareBps, ownedWorkNumerator } from './industry-energy';
 
 const BPS = 10_000;
 const emptyAmounts = (): ModelServingAmounts => ({ physicalCUw: 0, cloudCents: 0, ownedWorkCents: 0, electricityCents: 0, totalCents: 0 });
@@ -72,7 +72,8 @@ export function recordModelServingCosts(state: Readonly<GameState>, ctx: ModuleC
     if (tagged.has(id) && nonEnergyShare !== BPS) {
       if (!indexBps) throw new Error('Owned model serving lost its settled electricity tariff.');
       const { energyBasisBps } = regionalEnergyTerms(state.slices.compute.facilities[pool.location]?.region);
-      energyRows.push({ id, numerator: raw * BigInt(ENERGY_RULES.ownedWorkEnergyShareBps) * BigInt(energyBasisBps) * BigInt(indexBps) });
+      const basisBps = companyEnergyBasisBps(state, companyId, energyBasisBps, week, ctx.content);
+      energyRows.push({ id, numerator: raw * BigInt(ENERGY_RULES.ownedWorkEnergyShareBps) * BigInt(basisBps) * BigInt(indexBps) });
     }
   }
   const cloudAttribution = largestRemainders(cloudRows, BigInt(cloud?.nominalCU || 1));

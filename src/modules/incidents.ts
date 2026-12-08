@@ -8,6 +8,7 @@ import { isBankrupt } from '../core/cash-crisis';
 import { checkedAdd, mulDiv } from '../core/math';
 import { BASE_BEHAVIOR } from './lab-planner';
 import { routedModel } from './product-efficiency';
+import { eraOperationsModifiers } from './era-technology-effects';
 
 const BPS = 10_000;
 type IncidentRates = Record<(typeof EXCHANGE_INCIDENT_TYPE_IDS)[number], number>;
@@ -95,11 +96,13 @@ export function drawPublicIncidents(state: Readonly<GameState>, ctx: ModuleConte
   for (const companyId of Object.keys(state.slices.company.companies).sort()) {
     if (!incidentExposureActive(state, companyId, ctx.week)) continue;
     const exposures = incidentExposures(state, companyId, ctx.week);
+    const { incidentBps } = eraOperationsModifiers(state, companyId, ctx.week, ctx.content);
     for (const type of EXCHANGE_INCIDENT_TYPE_IDS) {
       const total = exposures.reduce((sum, exposure) => checkedAdd(sum, exposure.rates[type]), 0);
       if (!total) continue;
       const key = `incident:${companyId}:${ctx.week}:${type}`;
-      const count = drawnIncidentCount(total, ctx.random.draw(`incident:${companyId}:${type}:${ctx.week}`));
+      // Era operations research lowers how often incidents occur; the source draw keeps the raw exposure.
+      const count = drawnIncidentCount(mulDiv(total, incidentBps, 10_000), ctx.random.draw(`incident:${companyId}:${type}:${ctx.week}`));
       const terms = INCIDENT_TYPES[type];
       for (let index = 0; index < count; index++) {
         let marker = Math.floor(ctx.random.draw(`incident-source:${companyId}:${type}:${ctx.week}:${index}`) * total);
