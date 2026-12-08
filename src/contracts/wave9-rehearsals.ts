@@ -4,7 +4,9 @@ import type { RuntimeGuardrailConfiguration } from './wave12-guardrails';
 import type { RoutingPolicy } from './strategic-variety';
 
 export type Wave9RehearsalCommand =
-  | { kind: 'start_release_rehearsal'; productId: string; candidateModelId: string }
+  /** `autoAdvance: true` is a safe rollout: once the rehearsal passes, the lab prepares the
+   * switch, runs a live test when it can and switches, each step as its ordinary command. */
+  | { kind: 'start_release_rehearsal'; productId: string; candidateModelId: string; autoAdvance?: boolean }
   | { kind: 'set_release_rehearsal_paused'; rehearsalId: string; paused: boolean };
 
 /** Settings are captured once; changes can make old evidence stale without rewriting it. */
@@ -95,6 +97,10 @@ export interface ReleaseRehearsal {
   latestReview: { week: number; remainingBefore: number; grantedStaff: number } | null;
   arms: { source: ReleaseRehearsalArm; candidate: ReleaseRehearsalArm };
   lastBottleneck: string;
+  /** Chosen when the comparison started: a safe rollout carries itself from rehearsal to live
+   * test to switch (see src/core/safe-rollout.ts). False for a comparison started on its own
+   * and for every comparison saved before alpha.16. */
+  autoAdvance: boolean;
 }
 
 export interface Wave9RehearsalFields {

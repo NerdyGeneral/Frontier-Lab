@@ -144,6 +144,7 @@ function pruneIdsFor(state: Readonly<GameState>, productId: string): string[] | 
 export function validateReleaseRehearsalCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent = CONTENT): Rejection | undefined {
   const p = command.payload;
   if (p.kind === 'start_release_rehearsal') {
+    if (p.autoAdvance !== undefined && typeof p.autoAdvance !== 'boolean') return reject('INVALID_COMMAND', 'Choose whether the rollout carries on by itself.');
     const reason = releaseCandidateReason(state, command.companyId, p.productId, p.candidateModelId, content); if (reason) return reason;
     const product = state.slices.products.offers[p.productId], deployment = state.slices.products.deployments[product.deploymentId];
     const source = state.slices.models.versions[deployment.modelId];
@@ -202,8 +203,9 @@ export function applyReleaseRehearsalCommand(state: Readonly<GameState>, command
       status: 'running', paused: false, startedWeek: state.week, completedWeek: null, availableWeek: null,
       requiredStaff: RULES.reviewStaff, completedStaff: 0, lastStaffWeek: null, latestReview: null,
       arms: { source: newArm(state, sourceModelId, configuration), candidate: newArm(state, p.candidateModelId, configuration) },
-      lastBottleneck: 'The review uses development compute and Design points. Ordinary serving has priority.' };
-    message = 'Release comparison queued against the same reserved cases. Customer service and billing continue on the current model.';
+      lastBottleneck: 'The review uses development compute and Design points. Ordinary serving has priority.', autoAdvance: p.autoAdvance === true };
+    message = p.autoAdvance ? 'Safe rollout started: the rehearsal runs first. Customer service and billing continue on the current model.'
+      : 'Release comparison queued against the same reserved cases. Customer service and billing continue on the current model.';
   } else if (p.kind === 'set_release_rehearsal_paused') {
     const rehearsal = products.releaseRehearsals![p.rehearsalId]; rehearsal.paused = p.paused;
     rehearsal.lastBottleneck = p.paused ? 'Rehearsal paused; all paid progress is retained.' : 'Rehearsal resumed.';

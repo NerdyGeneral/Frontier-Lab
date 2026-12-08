@@ -29,6 +29,7 @@ function hash(value: unknown, label: string): void { check(typeof value === 'str
 export function assertReleaseRehearsalCommand(payload: CommandPayload): void {
   if (payload.kind === 'start_release_rehearsal') {
     identifier(payload.productId, 'Rehearsal product'); identifier(payload.candidateModelId, 'Rehearsal candidate');
+    check(payload.autoAdvance === undefined || typeof payload.autoAdvance === 'boolean', 'Safe rollout choice is invalid.');
   } else if (payload.kind === 'set_release_rehearsal_paused') {
     identifier(payload.rehearsalId, 'Release rehearsal'); check(typeof payload.paused === 'boolean', 'Rehearsal pause choice is invalid.');
   }
@@ -208,6 +209,7 @@ export function assertWave9ReleaseRehearsals(state: GameState, content: GameCont
     check(rehearsal.startedWeek >= product!.createdWeek && rehearsal.startedWeek <= state.week && rehearsal.sourceModelId !== rehearsal.candidateModelId
       && facilityRetrofitResearchReady(state, rehearsal.companyId, rehearsal.startedWeek), 'Rehearsal started before its product or researched operations method.');
     check(['running', 'ready', 'complete'].includes(rehearsal.status) && typeof rehearsal.paused === 'boolean', 'Rehearsal status or pause choice is invalid.');
+    check(typeof rehearsal.autoAdvance === 'boolean', 'Rehearsal safe rollout choice is invalid.');
     check(typeof rehearsal.lastBottleneck === 'string' && rehearsal.lastBottleneck.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(rehearsal.lastBottleneck), 'Rehearsal explanation is invalid.');
     assertConfiguration(rehearsal.configuration, rehearsal, state);
     const pair = `${rehearsal.productId}:${rehearsal.sourceDeploymentId}:${rehearsal.candidateModelId}:${rehearsal.configurationFingerprint}`;

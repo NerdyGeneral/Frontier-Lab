@@ -369,7 +369,9 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
     case 'set_rack_relocation_paused': id(payload.relocationId); if (typeof payload.paused !== 'boolean') throw new Error('Rack relocation pause flag is invalid.'); break;
     case 'fund_facility_stage': id(payload.facilityId); break;
     case 'set_facility_paused': id(payload.facilityId); if (typeof payload.paused !== 'boolean') throw new Error('Pause flag is invalid.'); break;
-    case 'start_release_rehearsal': case 'start_prepared_release': id(payload.productId); id(payload.candidateModelId); break;
+    case 'start_release_rehearsal': case 'start_prepared_release': id(payload.productId); id(payload.candidateModelId);
+      if (payload.kind === 'start_release_rehearsal' && payload.autoAdvance !== undefined && typeof payload.autoAdvance !== 'boolean') throw new Error('Safe rollout choice is invalid.');
+      break;
     case 'set_release_rehearsal_paused': id(payload.rehearsalId); if (typeof payload.paused !== 'boolean') throw new Error('Rehearsal pause flag is invalid.'); break;
     case 'set_prepared_release_paused': id(payload.releaseId); if (typeof payload.paused !== 'boolean') throw new Error('Release preparation pause flag is invalid.'); break;
     case 'discard_prepared_release': case 'promote_prepared_release': case 'start_release_rollback': id(payload.releaseId); break;

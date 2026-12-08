@@ -48,6 +48,10 @@ export function withoutAlpha16Fields(state: GameState): GameState {
     if (incident.promptUntilWeek === row.week && incident.trustCharge?.week === row.week && !incident.trustCharge.prompt
       && incident.trustCharge.bps === row.trustLossBps) { delete incident.promptUntilWeek; delete incident.trustCharge; }
   }
+  // Release comparisons gained `autoAdvance`; an older comparison was started on its own.
+  for (const rehearsal of Object.values(copy.slices.products.releaseRehearsals ?? {})) {
+    if (rehearsal.autoAdvance === false) delete (rehearsal as Partial<typeof rehearsal>).autoAdvance;
+  }
   // Chip successors gained `lineage`; an older successor's lineage is its one improvement.
   const designs = (copy.slices.compute as Partial<GameState['slices']['compute']>).chipDesigns ?? {};
   for (const design of Object.values(designs)) {
@@ -96,4 +100,10 @@ export function alpha16Fleet(fleet: GameState['slices']['fleet']): GameState['sl
     incidents: Object.fromEntries(Object.entries(fleet.incidents).map(([id, row]) => [id, { ...row,
       promptUntilWeek: row.week, trustCharge: { week: row.week, bps: row.trustLossBps, prompt: false } }])),
   };
+}
+
+/** The products slice of an older save as the alpha.16 step fills it: no older release comparison was a safe rollout. */
+export function alpha16Products(products: GameState['slices']['products']): GameState['slices']['products'] {
+  if (!products.releaseRehearsals) return products;
+  return { ...products, releaseRehearsals: Object.fromEntries(Object.entries(products.releaseRehearsals).map(([id, row]) => [id, { ...row, autoAdvance: row.autoAdvance ?? false }])) };
 }

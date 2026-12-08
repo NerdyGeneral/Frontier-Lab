@@ -33,6 +33,7 @@ import { assertQueuedCommand, assertSerializableStateValue, validateState as val
 import { stampModelIdentity } from './model-identity';
 import { evaluationBatchMembers, queuedEvaluationInBatch } from './evaluation-batch';
 import { advanceAutoEvaluations } from './standard-evaluation';
+import { advanceSafeRollouts } from './safe-rollout';
 import { evaluationSuite } from '../modules/lab-evaluation';
 import { isCapacityChange, projectQueuedCompute } from '../modules/compute-allocation-fit';
 
@@ -441,6 +442,8 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
     catch (error) { throw failedIn(error, 'fleet', 'plan'); }
     try { advanceAutoEvaluations(next, content, command => assessCommand(next, command, content, modules)); }
     catch (error) { throw failedIn(error, 'lab', 'plan'); }
+    try { advanceSafeRollouts(next, content, command => assessCommand(next, command, content, modules), (companyId, message) => { if (companyId === next.playerCompanyId) event(next, 'project', message); }); }
+    catch (error) { throw failedIn(error, 'products', 'plan'); }
     const newlyPosted = next.slices.company.ledger.filter(f => !Object.hasOwn(state.slices.company.postedFacts, f.id));
     next.lastTick = { week: next.week, phases, chargedCents: newlyPosted.filter(f => f.kind === 'expense').reduce((a, f) => a + f.amountCents, 0), receivedCents: newlyPosted.filter(f => f.kind === 'receipt').reduce((a, f) => a + f.amountCents, 0), scheduledCount: next.scheduled.length };
     const errors = validateState(next, content); if (errors.length) throw failedIn(new EngineError('INVARIANT_FAILED', errors[0].message), 'engine', 'validation');

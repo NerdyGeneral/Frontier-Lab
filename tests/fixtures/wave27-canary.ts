@@ -45,23 +45,32 @@ function baseFixture(): NonNullable<typeof baseCache> {
   return structuredClone(baseCache);
 }
 
+export interface CanaryCandidateFixture { run: NaturalBusinessCampaign; base: ReturnType<typeof baseFixture>; productId: string; candidateModelId: string }
+
+/** The published company with S3, one offer ready for a canary and the candidate chosen, before
+ * any release comparison. Safe rollout tests start their rollout from here. */
+export function getCanaryCandidateFixture(kind: CanaryFixtureKind = 'regression'): CanaryCandidateFixture {
+  const base = baseFixture(), run = new NaturalBusinessCampaign(base.state, 'wave27-canary-' + kind + '-ready');
+  const productId = run.offers().find(item => item.kind === (kind === 'api' ? 'developer-api' : 'basic-chat'))!.id;
+  if (kind === 'regression') {
+    run.queue({ kind: 'upgrade_product', productId, modelId: 'model-natural-business-command-159' });
+    run.until(state => state.slices.products.offers[productId].status === 'active'
+      && state.slices.products.deployments[state.slices.products.offers[productId].deploymentId].modelId === 'model-natural-business-command-159', 12, 'Paid stronger incumbent deployment');
+    run.mark('Stronger incumbent serving');
+  }
+  for (const method of ['routing', 'prefix-cache', 'evidence-links'] as const) if (activeEfficiency(run.state, productId, method))
+    run.queue({ kind: 'set_product_efficiency_enabled', productId, method, enabled: false });
+  if (currentRuntimeGuardrail(run.state, productId)?.enabled) run.queue({ kind: 'set_runtime_guardrail_enabled', productId, enabled: false });
+  if (run.state.queuedCommands.length) run.step();
+  assert.equal(canaryUnsupportedReason(run.state, productId), undefined);
+  const candidateModelId = kind === 'regression' ? 'model-natural-business-command-4'
+    : kind === 'api' ? 'variant:wave14-natural-command-2' : 'model-natural-business-command-68';
+  return { run, base, productId, candidateModelId };
+}
+
 export function getCanaryReadyFixture(kind: CanaryFixtureKind = 'regression'): CanaryReadyFixture {
   if (!readyCache.has(kind)) {
-    const base = baseFixture(), run = new NaturalBusinessCampaign(base.state, 'wave27-canary-' + kind + '-ready');
-    const productId = run.offers().find(item => item.kind === (kind === 'api' ? 'developer-api' : 'basic-chat'))!.id;
-    if (kind === 'regression') {
-      run.queue({ kind: 'upgrade_product', productId, modelId: 'model-natural-business-command-159' });
-      run.until(state => state.slices.products.offers[productId].status === 'active'
-        && state.slices.products.deployments[state.slices.products.offers[productId].deploymentId].modelId === 'model-natural-business-command-159', 12, 'Paid stronger incumbent deployment');
-      run.mark('Stronger incumbent serving');
-    }
-    for (const method of ['routing', 'prefix-cache', 'evidence-links'] as const) if (activeEfficiency(run.state, productId, method))
-      run.queue({ kind: 'set_product_efficiency_enabled', productId, method, enabled: false });
-    if (currentRuntimeGuardrail(run.state, productId)?.enabled) run.queue({ kind: 'set_runtime_guardrail_enabled', productId, enabled: false });
-    if (run.state.queuedCommands.length) run.step();
-    assert.equal(canaryUnsupportedReason(run.state, productId), undefined);
-    const candidateModelId = kind === 'regression' ? 'model-natural-business-command-4'
-      : kind === 'api' ? 'variant:wave14-natural-command-2' : 'model-natural-business-command-68';
+    const { run, base, productId, candidateModelId } = getCanaryCandidateFixture(kind);
     const sourceModelId = run.state.slices.products.deployments[run.state.slices.products.offers[productId].deploymentId].modelId;
     run.queue({ kind: 'start_release_rehearsal', productId, candidateModelId });
     run.until(state => !!getQualifiedReleaseRehearsal(state, productId, candidateModelId), 20, 'Paid paired release rehearsal');
