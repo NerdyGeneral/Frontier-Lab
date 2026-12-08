@@ -23,7 +23,7 @@ import { BATCH_COMMANDS, BATCH_ORDERS } from '../content/wave14-batch';
 import { SYNTHETIC_RULES } from '../content/wave26-synthetic';
 import { PRIVATE_APPLIANCE_BUYER } from '../content/wave27-appliance';
 import { FACILITY_PROFILES } from '../content/wave28-facilities';
-import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
+import { CHIP_GENERATION_RULES, chipGenerationStep } from '../content/wave28-silicon';
 import { RESOURCE_SCALE, type CommandPayload, type GameState, type StaffRole } from '../contracts/types';
 import { formatMoney, formatUnits, mulDiv, toUnits } from '../core/math';
 import { getAgentView } from '../modules/agents';
@@ -474,9 +474,17 @@ export function getStudioManagementReview(game: GameState, payload: CommandPaylo
       if (run?.result?.qualified) { const terms = sandboxExportTerms(run); add('Exported data', terms.units.toLocaleString('en-US') + ' raw units · ' + percent(terms.qualityBps) + ' quality'); }
       break;
     }
-    case 'start_chip_successor':
-      add('Successor design effort', `${units(GEN2_SILICON_RULES.designWorkCUw, 'CUw')} · ${staffEffort(GEN2_SILICON_RULES.designHardwareStaff, 'hardware')}`);
+    case 'start_chip_successor': {
+      const parent = owned(game.slices.compute.chipDesigns[payload.parentDesignId]);
+      const generation = (parent?.successor?.generation ?? 1) + 1;
+      if (generation > CHIP_GENERATION_RULES.maximumGeneration) break;
+      const step = chipGenerationStep(generation);
+      add('New design generation', String(generation));
+      add('Successor design effort', `${units(step.designWorkCUw, 'CUw')} · ${staffEffort(step.designHardwareStaff, 'hardware')}`);
       notes.push('Design and test a new prototype for this chip before ordering production. Both steps have their own costs.'); break;
+    }
+    case 'retire_chip_design':
+      notes.push('The design stays in your records but can no longer be prototyped, produced or upgraded. Its upgrade place becomes free.'); break;
     case 'order_chip_batch':
     case 'accept_hardware_order': {
       const design = payload.kind === 'order_chip_batch' ? productionDesign(payload.designId) : owned(game.slices.compute.chipDesigns[payload.designId]);

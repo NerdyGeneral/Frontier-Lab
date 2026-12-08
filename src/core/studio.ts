@@ -111,7 +111,7 @@ function queuedStation(payload: CommandPayload): StudioStationId | null {
     case 'file_patent': case 'license_patent_to_rival': case 'buy_patent_licence': return 'models';
     case 'hire_staff': case 'specialize_staff': case 'specialize_team': case 'dismiss_staff': case 'assign_founder': case 'set_staff_allocation': return 'people';
     case 'allocate_compute': case 'set_cloud_capacity': case 'set_batch_capacity':
-    case 'start_facility_specialization': case 'set_facility_specialization_paused': case 'start_chip_successor':
+    case 'start_facility_specialization': case 'set_facility_specialization_paused': case 'start_chip_successor': case 'retire_chip_design':
     case 'sell_rack_to_rival': case 'order_rack': case 'install_rack': case 'set_rack_parked': case 'start_facility': case 'fund_facility_stage':
     case 'buy_materials': case 'dispatch_freight': return 'compute';
     case 'accept_systems_brief': case 'accept_customer_brief': case 'deploy_product': case 'set_product_terms': case 'set_product_paused':
@@ -310,7 +310,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   for (const design of mine(state.slices.compute.chipDesigns)) {
     const meters = design.prototypeRun ?? design.design;
     const complete = design.status === 'validated', ready = design.status === 'design-ready' || meters.readyWeek !== null;
-    projects.push({ id: design.id, title: design.successor ? `${design.name} · Gen 2 ${design.successor.improvement}` : design.name, kind: 'chip',
+    projects.push({ id: design.id, title: design.successor ? `${design.name} · Gen ${design.successor.generation} ${design.successor.improvement}` : design.name, kind: 'chip',
       status: complete ? 'complete' : design.paused || ready ? 'waiting' : jobStatus('running', meters.lastProgress, meters.lastBottleneck),
       progressBps: complete ? 10000 : Math.min(percent(meters.completedWorkCUw, meters.requiredWorkCUw), percent(meters.completedHardwareStaff, meters.requiredHardwareStaff), percent(meters.completedMlStaff, meters.requiredMlStaff)),
       detail: design.status === 'design-ready' ? 'Design ready · build and test a prototype'

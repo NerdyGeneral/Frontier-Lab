@@ -12,6 +12,7 @@ import { openResearchEra, qualifyResearchGate } from '../modules/research-gates'
 import { ResearchEraGate, ResearchEraSelector, ResearchEvidence } from './research-era-selector';
 import { ResearchMap } from './research-map';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
+import { CHIP_GENERATION_RULES } from '../content/wave28-silicon';
 import { formatMoney, formatUnits, mulDiv } from '../core/index';
 import { reservedCash } from '../core/selectors';
 import { getCompatibleComputePools, getPoolMultiplierBps } from '../modules/compute-pools';
@@ -327,7 +328,7 @@ export function getStudioResearchApplication(game: GameState, id: string): Appli
   }
   if (id === 'S6') {
     const designs = Object.values(game.slices.compute.chipDesigns).filter(item => item.companyId === companyId && item.successor);
-    return { summary: designs.length + ' successor designs · ' + designs.filter(item => item.status === 'validated').length + ' qualified', detail: 'Choose a qualified first-generation chip to build on. Add +1 MU per useful CU or +10% compatible throughput. Pay for the new design and prototype, then order chips to install or sell to an eligible buyer.' };
+    return { summary: designs.length + ' successor designs · ' + designs.filter(item => item.status === 'validated').length + ' qualified', detail: 'Choose a qualified chip to build on, up to generation ' + CHIP_GENERATION_RULES.maximumGeneration + '. Add memory, speed or efficiency; each generation costs more and gains less. Pay for the new design and prototype, then order chips to install or sell to an eligible buyer.' };
   }
   const runs = Object.values(game.slices.models.trainingRuns).filter(run => run.companyId === companyId && run.plan?.methods.includes(id));
   return { summary: runs.length + ' training runs using this method · ' + runs.filter(run => run.status === 'complete').length + ' completed', detail: 'Each training plan lists the methods it uses. A new run still needs suitable data, staff, compute, and a test of the finished model.' };

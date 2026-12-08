@@ -60,7 +60,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'accept_customer_brief': return 'Accept ' + CUSTOMER_BRIEFS[payload.briefId].title;
     case 'start_facility_specialization': return 'Fund ' + payload.profile + ' site profile';
     case 'set_facility_specialization_paused': return payload.paused ? 'Pause site profile retrofit' : 'Resume site profile retrofit';
-    case 'start_chip_successor': return 'Fund Gen 2 ' + payload.improvement + ' design “' + payload.name + '”';
+    case 'start_chip_successor': return 'Fund upgraded ' + payload.improvement + ' design “' + payload.name + '”';
     case 'start_release_canary': return 'Start ' + (payload.shareBps / 100) + '% paid release canary';
     case 'stop_release_canary': return 'Stop live test and use the current model';
     case 'accept_private_appliance_order': return 'Accept Cedar Records private appliance';
@@ -163,6 +163,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'start_chip_design': return 'Start chip design “' + payload.name + '”';
     case 'start_chip_prototype': return 'Build and validate chip prototype';
     case 'set_chip_project_paused': return payload.paused ? 'Pause chip project' : 'Resume chip project';
+    case 'retire_chip_design': return 'Retire chip design';
     case 'order_chip_batch': return 'Order custom chip production';
     case 'accept_hardware_order': return 'Accept accelerator order';
     case 'sell_rack_to_rival': return 'Offer rack to rival';
@@ -308,6 +309,7 @@ function actionKey(payload: CommandPayload): string {
     case 'start_chip_design': return payload.kind + ':' + payload.spec.architecture + ':' + payload.spec.target + ':' + payload.spec.memory;
     case 'start_chip_prototype':
     case 'set_chip_project_paused': return payload.kind + ':' + payload.designId;
+    case 'retire_chip_design': return payload.kind + ':' + payload.designId;
     case 'order_chip_batch': return payload.kind + ':' + payload.designId + ':' + payload.location + ':' + (payload.foundry ?? 'standard');
     case 'accept_hardware_order': return payload.kind + ':' + payload.buyerId;
     case 'sell_rack_to_rival': return payload.kind + ':' + payload.rackId;

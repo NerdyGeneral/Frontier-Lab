@@ -12,7 +12,6 @@ import { getFacilitySpecializationView } from '../modules/facility-specializatio
 import { getRackHardware } from '../modules/compute-pools';
 import { getWorkforce } from '../modules/workforce';
 import { ActionControl } from './components';
-import { ChipSuccessorWorkbench } from './chips-panel';
 import { WorkspaceTabs } from './workspace-views';
 import { RegionalExpansionMap } from './regional-expansion-map';
 import { operationsSuspended } from '../core/cash-crisis';
@@ -177,18 +176,13 @@ const RetainedFacilities = memo(function RetainedFacilities(props: StudioCampusP
   return props.active === false ? null : <FacilityWorkspace {...props} />;
 }, retainedCampusPropsEqual);
 
-const RetainedSilicon = memo(function RetainedSilicon(props: StudioCampusProps) {
-  return props.active === false ? null : <ChipSuccessorWorkbench game={props.game} canAct={props.canAct} onQueue={props.onQueue} idPrefix="campus" onOpenPanel={props.onOpenPanel} />;
-}, retainedCampusPropsEqual);
-
 function CampusContent(props: StudioCampusProps) {
-  const [tab, setTab] = useState<'facilities' | 'silicon' | 'expansion'>('facilities');
+  const [tab, setTab] = useState<'facilities' | 'expansion'>('facilities');
   const commissioned = Object.values(props.game.slices.compute.facilities).filter(site => site.companyId === props.game.playerCompanyId && site.status === 'active').length;
   return <section id="campus" className="campus-workspace campus-desktop-workspace" data-campus-view={tab} aria-label="Campus workspace">
     <header className="campus-compact-heading"><h2>Hardware campus</h2><span className={'campus-status' + (commissioned ? ' is-good' : '')}>{commissioned ? commissioned + ' commissioned owned site' + (commissioned === 1 ? '' : 's') : 'Commission your first owned data center to use site profiles'}</span></header>
-    <div className="campus-tabs" role="group" aria-label="Campus workspaces"><button type="button" aria-pressed={tab === 'facilities'} aria-controls="campus-facility-panel" onClick={() => setTab('facilities')}><Building2 size={16} aria-hidden="true" /> Site profiles</button><button type="button" aria-pressed={tab === 'silicon'} aria-controls="campus-silicon-panel" onClick={() => setTab('silicon')}><Cpu size={16} aria-hidden="true" /> Gen 2 silicon</button><button type="button" aria-pressed={tab === 'expansion'} aria-controls="campus-expansion-panel" onClick={() => setTab('expansion')}><MapPin size={16} aria-hidden="true" /> Expansion map</button></div>
+    <div className="campus-tabs" role="group" aria-label="Campus workspaces"><button type="button" aria-pressed={tab === 'facilities'} aria-controls="campus-facility-panel" onClick={() => setTab('facilities')}><Building2 size={16} aria-hidden="true" /> Site profiles</button><a className="campus-link" href="#chips" onClick={event => { if (props.onOpenPanel) { event.preventDefault(); props.onOpenPanel('chips'); } }}><Cpu size={16} aria-hidden="true" /> Chip upgrades<ArrowUpRight size={14} aria-hidden="true" /></a><button type="button" aria-pressed={tab === 'expansion'} aria-controls="campus-expansion-panel" onClick={() => setTab('expansion')}><MapPin size={16} aria-hidden="true" /> Expansion map</button></div>
     <div id="campus-facility-panel" hidden={tab !== 'facilities'}><RetainedFacilities {...props} active={tab === 'facilities'} /></div>
-    <div id="campus-silicon-panel" hidden={tab !== 'silicon'}><RetainedSilicon {...props} active={tab === 'silicon'} /></div>
     <div id="campus-expansion-panel" hidden={tab !== 'expansion'}>{tab === 'expansion' && <RegionalExpansionMap {...props} />}</div>
   </section>;
 }

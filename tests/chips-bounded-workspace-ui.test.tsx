@@ -96,7 +96,7 @@ test('Gen 2 views retain an exact parent draft and the engine rejects a second s
   const render = () => ui.render('SuccessorWorkbenchContent', 'successor', game, { chips: getChipView(game), idPrefix: 'bounded' });
   let body = render(); change(body, 'bounded-successor-name', 'Exact retained successor'); body = render();
   const radios = elements(body).filter(item => item.type === 'input' && item.props.type === 'radio'); invoke(radios[1].props.onChange); body = render();
-  for (const view of ['costs', 'project', 'new']) { tab(body, 'Gen 2 work area', view); body = render(); }
+  for (const view of ['costs', 'project', 'new']) { tab(body, 'Upgrade work area', view); body = render(); }
   tab(body, 'Successor design details', 'comparison'); body = render();
   assert.equal(find(body, item => item.props.id === 'bounded-successor-name').props.value, 'Exact retained successor');
   assert.equal(find(body, item => item.props.id === 'bounded-successor-parent').props.value, f.parentDesignId);
@@ -105,7 +105,7 @@ test('Gen 2 views retain an exact parent draft and the engine rejects a second s
   assert.equal(getUiCommandPreview(game, payload, CONTENT).accepted, true);
   assert.doesNotMatch(html(body), /<details\b|<summary\b/); verifyTargets(html(body));
   const queued = submitCommand(game, payload, CONTENT, 'bounded-gen2-real-funding'); assert.ok(queued.accepted); const advanced = advanceWeek(queued.state); assert.ok(advanced.accepted); game = advanced.state;
-  body = render(); assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Gen 2 work area').props.value, 'new');
+  body = render(); assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Upgrade work area').props.value, 'new');
   assert.equal(find(body, item => item.props.id === 'bounded-successor-name').props.value, 'Exact retained successor');
   assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Successor design details').props.value, 'comparison');
   const duplicate = action(body, 'start_chip_successor').props.payload as CommandPayload, rejected = getUiCommandPreview(game, duplicate, CONTENT);
