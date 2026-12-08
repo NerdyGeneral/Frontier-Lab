@@ -113,6 +113,7 @@ export type CommandPayload =
   | { kind: 'prepare_data'; packetId: string }
   | { kind: 'set_dataset_archived'; packetId: string; archived: boolean }
   | ModelLibraryCommand
+  | import('./model-housekeeping').ModelHousekeepingCommand
   | { kind: 'start_training'; modelDesign?: import('./model-design').ModelDesignSpec; baseModelId: string; packetId: string; recipeId?: string; packetIds?: string[]; profile?: TrainingProfile; workspace?: TrainingWorkspace; continueFromParent?: true; automatedCheckpoints?: boolean; teacherModelId?: string; teacherDomain?: keyof CapabilityScores; architecture?: 'dense' | 'sparse'; asAdapter?: boolean; replay?: ReplayTrainingChoice; curriculum?: TrainingCurriculumChoice }
   | { kind: 'evaluate_model'; modelId: string; suiteId?: EvaluationSuiteId }
   | { kind: 'queue_model_evaluations'; evaluations: ModelEvaluationSelection[] }

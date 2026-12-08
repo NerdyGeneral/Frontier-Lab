@@ -75,7 +75,7 @@ export function createModelChallengeReceipt(model: ModelVersion, suiteId: string
   const passedCases = cases.filter(item => item.passed).length;
   const passed = passedCases >= tier.requiredPasses && CHALLENGE_SKILLS.every(domain => skills[domain].passed >= tier.minimumPassesPerSkill);
   return { admission: structuredClone(admission), passedCases, totalCases: tier.cases, requiredPasses: tier.requiredPasses, minimumPassesPerSkill: tier.minimumPassesPerSkill,
-    skills, passed, earnedTitle: passed ? tier.title : null };
+    skills, passed, earnedTitle: passed ? tier.title : null, reward: passed && tier.reward ? { ...tier.reward } : null };
 }
 
 /** Fixed reference workload: one model copy with twenty-five simultaneous sessions. */

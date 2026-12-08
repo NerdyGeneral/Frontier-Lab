@@ -46,6 +46,7 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
     case 'set_model_offline': return payload.offline;
     case 'rename_company': case 'dismiss_staff': case 'set_staff_allocation': case 'assign_founder': case 'allocate_compute':
     case 'set_dataset_archived': case 'rename_model': case 'set_model_archived': case 'set_models_archived': case 'claim_government_grant':
+    case 'set_model_pinned': case 'set_model_housekeeping':
     case 'sell_rack_to_rival': case 'license_research_to_rival': case 'license_patent_to_rival': case 'stop_release_canary': case 'retire_product':
     case 'set_product_terms': case 'set_business_renewal': case 'take_emergency_loan': case 'clear_model_slot': case 'raise_equity_round':
     case 'take_term_loan': case 'repay_term_loan': case 'repay_emergency_loan':

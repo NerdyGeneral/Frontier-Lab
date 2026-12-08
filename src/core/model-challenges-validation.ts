@@ -8,7 +8,7 @@ const check = (value: unknown, message: string): void => { if (!value) throw new
 const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 const count = (value: unknown, max = Number.MAX_SAFE_INTEGER): boolean => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max;
 const ADMISSION_KEYS = ['admittedWeek', 'baselineReportId', 'benchmarkVersion', 'identityFingerprint', 'modelFingerprint', 'previousAchievementReportId', 'tierId'];
-const RECEIPT_KEYS = ['admission', 'earnedTitle', 'minimumPassesPerSkill', 'passed', 'passedCases', 'requiredPasses', 'skills', 'totalCases'];
+const RECEIPT_KEYS = ['admission', 'earnedTitle', 'minimumPassesPerSkill', 'passed', 'passedCases', 'requiredPasses', 'reward', 'skills', 'totalCases'];
 const SKILLS = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'];
 
 /** The saved admission: a supported benchmark, the model's stored identity, and baseline and
@@ -69,5 +69,8 @@ export function assertModelChallengesState(state: GameState, _content: GameConte
       && receipt!.passed === (receipt!.passedCases >= receipt!.requiredPasses && skills.every(([, tally]) => tally.passed >= receipt!.minimumPassesPerSkill))
       && (receipt!.passed ? typeof receipt!.earnedTitle === 'string' && receipt!.earnedTitle.length > 0 : receipt!.earnedTitle === null),
     'Challenge title, threshold, skill counts or earned result changed.');
+    const reward = receipt!.reward;
+    check(reward === null || (receipt!.passed && typeof reward === 'object' && Object.keys(reward).sort().join() === 'offerValueBonusBps,trustGainBps'
+      && count(reward.trustGainBps, 1000) && count(reward.offerValueBonusBps, 1000)), 'Challenge reward is malformed or was given for a failed attempt.');
   }
 }

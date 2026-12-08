@@ -5,6 +5,7 @@ import { assertCalibratedRoutingState } from './calibrated-routing-validation';
 import { assertSystemsBriefsState } from './systems-brief-validation';
 import { validateStrategicVarietyState } from './strategic-variety-validation';
 import { assertModelChallengesState } from './model-challenges-validation';
+import { assertModelHousekeepingState } from './model-housekeeping-validation';
 import { assertMarketDynamicsState } from './market-dynamics-validation';
 import { assertDevelopmentPlansState } from './development-plan-validation';
 import { assertAdvancedSkillsState } from './advanced-skills-validation';
@@ -114,6 +115,7 @@ export const STATE_VALIDATORS: readonly (readonly [string, (state: GameState, co
   ['assertModelResearchState', state => assertModelResearchState(state)],
   ['assertDevelopmentPlansState', (state, content) => assertDevelopmentPlansState(state, content)],
   ['assertModelChallengesState', (state, content) => assertModelChallengesState(state, content)],
+  ['assertModelHousekeepingState', state => assertModelHousekeepingState(state)],
   ['assertMarketDynamicsState', state => assertMarketDynamicsState(state)],
   ['validateStrategicVarietyState', state => validateStrategicVarietyState(state)],
   ['assertRivalDealsState', (state, content) => assertRivalDealsState(state, content)],

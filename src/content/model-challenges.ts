@@ -1,5 +1,5 @@
 import type { DesignDomain } from '../contracts/model-design';
-import type { ModelChallengeSuiteId, ModelChallengeTier, SystemsChallengeFormat } from '../contracts/model-challenges';
+import type { ModelChallengeReward, ModelChallengeSuiteId, ModelChallengeTier, SystemsChallengeFormat } from '../contracts/model-challenges';
 import { SYSTEMS_CHALLENGE_CASES } from './systems-challenges';
 
 const U = 1_000_000_000;
@@ -21,16 +21,19 @@ export interface ModelChallengeDefinition {
   minimumPassesPerSkill: number;
   description: string;
   format?: SystemsChallengeFormat;
+  /** Real reward of a title-only tier. Roughly repays its compute and Research points over a year of
+   * selling; never large enough to be a must-buy. */
+  reward?: ModelChallengeReward;
 }
 export const MODEL_CHALLENGES: readonly ModelChallengeDefinition[] = [
   { id: 'challenge-applied-1', tierId: 'applied', name: 'Applied challenge', title: 'Applied Researcher', cases: 21, workCUw: 8 * U, researchStaff: 2 * U, requiredResearch: 'R1', previousTier: null,
-    difficulty: [4500, 5400, 6200], reliability: [7800, 8300, 8800], requiredPasses: 17, minimumPassesPerSkill: 2,
+    difficulty: [4500, 5400, 6200], reliability: [7800, 8300, 8800], requiredPasses: 17, minimumPassesPerSkill: 2, reward: { trustGainBps: 100, offerValueBonusBps: 100 },
     description: 'Resolve short customer, document, code and visual tasks using two skills together. Earn Applied Researcher by passing 17 of 21 cases, including at least two of three in every skill.' },
   { id: 'challenge-frontier-1', tierId: 'frontier', name: 'Frontier challenge', title: 'Frontier Fellow', cases: 21, workCUw: 16 * U, researchStaff: 3 * U, requiredResearch: 'R1', previousTier: 'applied',
-    difficulty: [6400, 7200, 8000], reliability: [8500, 8900, 9200], requiredPasses: 17, minimumPassesPerSkill: 2,
+    difficulty: [6400, 7200, 8000], reliability: [8500, 8900, 9200], requiredPasses: 17, minimumPassesPerSkill: 2, reward: { trustGainBps: 150, offerValueBonusBps: 150 },
     description: 'Handle conflicting evidence, dependent tools and long documents. Requires Applied Researcher; earn Frontier Fellow with 17 of 21 cases and at least two passes in every skill.' },
   { id: 'challenge-horizon-1', tierId: 'horizon', name: 'Horizon challenge', title: 'Horizon Laureate', cases: 21, workCUw: 28 * U, researchStaff: 4 * U, requiredResearch: 'R1', previousTier: 'frontier',
-    difficulty: [7900, 8500, 9000], reliability: [9000, 9250, 9450], requiredPasses: 17, minimumPassesPerSkill: 2,
+    difficulty: [7900, 8500, 9000], reliability: [9000, 9250, 9450], requiredPasses: 17, minimumPassesPerSkill: 2, reward: { trustGainBps: 200, offerValueBonusBps: 200 },
     description: 'Combine distant evidence, unfamiliar procedures and ambiguous visual records. Requires Frontier Fellow; earn Horizon Laureate with 17 of 21 cases and at least two passes in every skill.' },
   { id: 'systems-cost-1', tierId: 'systems-cost', format: 'cost', name: 'Cost challenge', title: 'Efficient Systems Engineer', cases: 6, workCUw: 5 * U, researchStaff: U, requiredResearch: 'R1', previousTier: null,
     difficulty: [4300, 5000, 5100], reliability: [8300, 8600, 8700], requiredPasses: 5, minimumPassesPerSkill: 0,

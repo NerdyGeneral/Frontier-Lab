@@ -7,6 +7,7 @@ import { backfillWorldTerms } from './migrations-alpha16-world';
 import { backfillEquityBuybacks } from './migrations-alpha16-equity-buybacks';
 import { backfillFacilityMaterialPurchases } from './migrations-alpha16-order-materials';
 import { backfillIncidentTrustCharges } from './migrations-alpha16-incidents';
+import { backfillAlpha16Models } from './migrations-alpha16-models';
 
 /** What the 1.0.0-alpha.15.6 to 1.0.0-alpha.16 step fills in. A playable 1.0.0-alpha.15.6
  * build has been given out, so its step is closed: every saved field added after it
@@ -26,4 +27,5 @@ export const ALPHA_16_BACKFILLS: readonly ((state: GameState) => void)[] = [
   backfillEquityBuybacks,
   backfillFacilityMaterialPurchases,
   backfillIncidentTrustCharges,
+  backfillAlpha16Models,
 ];

@@ -23,5 +23,16 @@ export interface ModelChallengeReceipt {
   skills: Record<DesignDomain, { passed: number; total: number }>;
   passed: boolean;
   earnedTitle: string | null;
+  /** What this result earned beyond the title, as it stood when the report completed. Null for a
+   * failed attempt and for tiers whose reward is what they unlock (the systems challenges). */
+  reward: ModelChallengeReward | null;
+}
+/** The standing reward of a title-only challenge tier. */
+export interface ModelChallengeReward {
+  /** Public trust gained once, in the week the title is earned. */
+  trustGainBps: number;
+  /** Standing acquisition bonus (added to 10000 bps) on the holder's offers that serve a model with a
+   * paid capability report. Only the holder's best reward applies. */
+  offerValueBonusBps: number;
 }
 
