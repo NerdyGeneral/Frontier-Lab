@@ -112,11 +112,11 @@ export function bindingLimit(growth: OfferGrowthLimit | null): GrowthLimit | nul
   return growth.limits.find(limit => limit.id === id) ?? null;
 }
 
-/** "Reach: 27 of 27 trials a week" — what this week achieved against the binding limit. */
+/** "Reach: 27 trials a week next week (24 last week)": the binding limit and what last week achieved. */
 export function growthLimitSentence(growth: OfferGrowthLimit, limit: GrowthLimit): string {
   if (limit.id === 'model-gate') return 'Model gate: the model qualifies for no customer segment.';
   if (limit.id === 'market-size') return `Market size: ${count(limit.trialsPerWeek ?? 0)} people left to reach.`;
-  return `${limit.label}: ${count(growth.lastWeek.trials)} of ${count(limit.trialsPerWeek ?? 0)} trials a week`;
+  return `${limit.label}: ${count(limit.trialsPerWeek ?? 0)} trials a week next week (${count(growth.lastWeek.trials)} last week)`;
 }
 
 /** "Hire one commercial staff member adds 22 trials a week ($… upfront, $… a week)". */

@@ -116,15 +116,15 @@
   :is(.studio-mode, .classic-mode) .offers-screen .sites-screen-heading { grid-template-columns: minmax(0, 1fr); }
   :is(.studio-mode, .classic-mode) .offers-jump { justify-content: flex-start; }
   :is(.studio-mode, .classic-mode) .offers-table-wrap { overflow-x: visible; }
-  :is(.studio-mode, .classic-mode) .offers-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  :is(.studio-mode, .classic-mode) .offers-table, :is(.studio-mode, .classic-mode) .offers-table :is(tbody, tr, th, td) { display: block; width: 100%; box-sizing: border-box; }
-  :is(.studio-mode, .classic-mode) .offers-table tbody { margin-bottom: 10px; border: 1px solid var(--fl-line); border-radius: 10px; overflow: hidden; }
+  :is(.studio-mode, .classic-mode) .offers-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  :is(.studio-mode, .classic-mode) .offers-table, :is(.studio-mode, .classic-mode) .offers-table > tbody, :is(.studio-mode, .classic-mode) .offers-table > tbody > tr, :is(.studio-mode, .classic-mode) .offers-table > tbody > tr > :is(th, td) { display: block; width: 100%; box-sizing: border-box; }
+  :is(.studio-mode, .classic-mode) .offers-table > tbody { margin-bottom: 10px; border: 1px solid var(--fl-line); border-radius: 10px; overflow: hidden; }
   :is(.studio-mode, .classic-mode) .offers-table .offers-row :is(th, td) { border-bottom: 0; padding: 4px 10px; }
   :is(.studio-mode, .classic-mode) .offers-table .offers-row td[data-label] { display: flex; justify-content: space-between; gap: 12px; }
-  :is(.studio-mode, .classic-mode) .offers-table .offers-row td[data-label]::before { content: attr(data-label); color: var(--fl-muted); font-size: 12px; flex: none; }
+  :is(.studio-mode, .classic-mode) .offers-table .offers-row td[data-label]::before { content: attr(data-label); color: var(--fl-muted); font-size: 12px; flex: 1 0 auto; text-align: start; }
   :is(.studio-mode, .classic-mode) .offers-table .offers-row td[data-label] { text-align: end; }
-  :is(.studio-mode, .classic-mode) .offers-table td[data-growth-limit] { min-width: 0; }
-  :is(.studio-mode, .classic-mode) .offers-detail-row > td { padding: 8px; }
+  :is(.studio-mode, .classic-mode) .offers-table .offers-row td[data-growth-limit] { min-width: 0; }
+  :is(.studio-mode, .classic-mode) .offers-detail-row > td { padding: 4px 0; }
   :is(.studio-mode, .classic-mode) .offer-selected { padding: 8px; }
   :is(.studio-mode, .classic-mode) .offer-tabs { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   :is(.studio-mode, .classic-mode) .offer-tabs button { padding: 6px 4px; }

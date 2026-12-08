@@ -148,7 +148,7 @@ test('the all-offers table lists every Chat and API offer with model, price, acc
     const row = html.slice(html.indexOf('data-offer-row="' + offer.id + '"'));
     assert.match(row, /data-label="Model"/); assert.match(row, /data-label="Margin"/);
     const growth = getOfferGrowthLimit(game, offer.id, CONTENT)!, id = growth.nextWeek.binding ?? growth.lastWeek.binding, limit = growth.limits.find(item => item.id === id)!;
-    assert.match(text(row.slice(0, row.indexOf('</tr>'))), new RegExp(limit.label + ': ' + growth.lastWeek.trials + ' of ' + limit.trialsPerWeek + ' trials a week'));
+    assert.match(text(row.slice(0, row.indexOf('</tr>'))), new RegExp(limit.label + ': ' + limit.trialsPerWeek + ' trials a week next week \\(' + growth.lastWeek.trials + ' last week\\)'));
   }
   assert.equal((html.match(/role="tab"/g) ?? []).length, 4, 'one row of four tabs and no nested tab sets');
   assert.doesNotMatch(html, /Model slot|Release desk/);
@@ -162,7 +162,7 @@ test('Overview names the growth limit with its numbers, the cheapest fix and the
   assert.equal(growth.nextWeek.binding, 'reach');
   const reach = growth.limits.find(limit => limit.id === 'reach')!;
   const overview = text(html.slice(html.indexOf('data-offer-part="overview"')));
-  assert.match(overview, new RegExp(`Growth limited by Reach: ${growth.lastWeek.trials} of ${reach.trialsPerWeek} trials a week`));
+  assert.match(overview, new RegExp(`Growth limited by Reach: ${reach.trialsPerWeek} trials a week next week \\(${growth.lastWeek.trials} last week\\)`));
   assert.match(overview, new RegExp(`Cheapest fix: Hire one commercial staff member adds ${reach.fix!.liftsTrialsPerWeek} trials a week`));
   assert.match(html, /<button[^>]*class="offer-link-button"[^>]*>Hire commercial staff<\/button>/);
   const demand = getOfferDemandBreakdown(game, productId, CONTENT)!;
