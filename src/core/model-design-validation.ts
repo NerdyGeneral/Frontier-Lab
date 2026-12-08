@@ -145,9 +145,6 @@ function assertStudioPlan(state: GameState, run: TrainingRun, spec: ModelDesignS
       && source?.companyId === run.companyId && !source.runtimeVariant && source.identityFingerprint === transfer.sourceFingerprint
       && (source.modelDesign?.spec.architecture.backbone ?? 'transformer') !== spec.architecture.backbone, 'Custom training changed its transfer source.');
     check(same(plan.foundationAnchor, studioFoundationAnchor(transfer, source)), 'Transferred foundation skills disagree with the saved transfer.');
-  } else if (plan.kind === 'foundation') {
-    // A custom foundation that transfers nothing starts its own rights lineage, and says so.
-    check(plan.foundationRights === 'independent', 'A new custom foundation lost its independent rights lineage.');
   }
   if (overTraining) check(overTraining.skill === topWeightedSkill(spec.dataMix)
     && (run.status === 'complete' ? overTraining.resultBps === 0 || overTraining.resultBps === overTraining.jumpBps : overTraining.resultBps === null),
