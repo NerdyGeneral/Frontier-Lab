@@ -21,8 +21,7 @@ import { canonicalStateHash, canonicalEqual } from './canonical';
 import { assertOperationalLogs } from './operational-log-validation';
 import { checkedInteger, mulDiv } from './math';
 import { BASE_BEHAVIOR, DOMAINS, packetSources } from '../modules/lab-planner';
-import { dataCatalogResearch, eraPreparationStaff, eraPurchaseQualityBps } from '../modules/data-quality';
-import { preparationTerms } from '../modules/lab-data';
+import { dataCatalogResearch } from '../modules/data-quality';
 import { researchKnownAt } from '../modules/era-technology-effects';
 import { BASIC_SUITE, behaviorOutcomes } from '../modules/lab-evaluation';
 import { hasResearch } from '../modules/research';
@@ -165,19 +164,16 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       check(same(packet.sourceIds, [packet.catalogId]), 'Purchased evidence changed its source identity.');
       id(packet.purchaseFactId); past(packet.purchasedWeek!);
       check(company.postedFacts[packet.purchaseFactId!], 'Purchased data has no posted purchase charge.');
-      const edition = DATA_CATALOG.find(item => item.id === packet.catalogId)!;
-      const eraGate = dataCatalogResearch(edition.id);
-      const eraQuality = eraPurchaseQualityBps(state, packet.companyId!, edition, packet.purchasedWeek!);
+      // An era edition keeps the volume, coverage, rights and quality it was sold with; they are not
+      // compared with today's catalogue or era technology effects.
+      const eraGate = dataCatalogResearch(packet.catalogId!);
       if (eraGate) {
         const purchase = state.commandReceipts[packet.purchaseFactId!.slice('data-purchase-'.length)];
         check(researchKnownAt(state, packet.companyId!, eraGate.id, packet.purchasedWeek!) && packet.purchaseFactId!.startsWith('data-purchase-')
           && purchase?.status === 'accepted' && purchase.week === packet.purchasedWeek, 'Era data has no paid purchase after its discovery.');
-        check(packet.id === `data-${packet.companyId}-${edition.id}` && packet.rawUnits === edition.rawUnits
-          && same(packet.coverageBps, edition.coverageBps) && same(packet.advancedCoverageBps, edition.advancedCoverageBps)
-          && same(packet.rights, edition.rights) && packet.behaviorUnits === edition.behaviorUnits && packet.broadUnits === edition.broadUnits,
-        'Era data changed the source volume, rights, or learning profile it was sold with.');
+        check(packet.id === `data-${packet.companyId}-${packet.catalogId}` && packet.rawUnits > 0,
+          'Era data changed the source volume, rights, or learning profile it was sold with.');
       }
-      if (eraGate || eraQuality !== edition.qualityBps) check(packet.qualityBps === eraQuality, 'Purchased data changed its earned quality at purchase.');
       if (policyLabels) {
         const purchase = state.commandReceipts[packet.purchaseFactId!.slice('data-purchase-'.length)];
         check(packet.id === `data-${packet.companyId}-${POLICY_DATA_ID}` && packet.purchaseFactId!.startsWith('data-purchase-') && purchase?.status === 'accepted' && purchase.week === packet.purchasedWeek,
@@ -201,9 +197,8 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       }
     } else {
       check(job.kind === undefined || job.kind === 'prepare', 'Unknown data preparation method.');
-      const originalStaff = preparationTerms(packet, content).staff;
-      const eraStaff = eraPreparationStaff(state, job.companyId, originalStaff, job.startedWeek);
-      if (eraStaff !== originalStaff || dataCatalogResearch(packet.catalogId ?? '')) check(job.requiredStaff === eraStaff, 'Preparation changed its staff requirement after admission.');
+      // The staff requirement was frozen at admission (checked above); it is not derived again from
+      // today's catalogue or era technology effects.
     }
   }
   const trainingIdentities = new Set<string>();

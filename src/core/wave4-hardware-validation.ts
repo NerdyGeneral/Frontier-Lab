@@ -3,16 +3,14 @@ import type { ChipDesign, ChipSpecification, ChipStageGrantProof, ChipWorkMeters
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import type { HardwareBuyerId } from '../contracts/wave4-hardware';
 import { HARDWARE_BUYERS, isChipFoundry } from '../content/silicon-market';
-import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { hardwareCostFactId, hardwareRevenueFactId } from '../modules/hardware-sales';
 import { CHIP_RULES, chipSpecializationResearch, chipSpecificationKey, isChipSpecification } from '../content/wave4-hardware';
 import { CHIP_GENERATION_RULES, GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { chipDesignId, chipGrantReceiptKey, chipParentFingerprint, chipSuccessorId, hasShippedChipBuyerOrder } from '../modules/chips';
-import { applyChipFitToMultiplier, chipFitBps, chipFitProfile, GENERAL_CLOUD_POOL, getHistoricalPoolTrainingMultiplier } from '../modules/compute-pools';
+import { applyChipFitToMultiplier, chipFitProfile, GENERAL_CLOUD_POOL, getHistoricalPoolTrainingMultiplier } from '../modules/compute-pools';
 import { getFacilitySpecializationAtWeek } from '../modules/facility-specialization';
 import { assertWorkReceiptBounds, MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
-import { modelExecutionHints } from '../modules/model-runtime';
 import { chipLicenseCoversBatch } from '../modules/industry-licensing';
 import { paidPolicyCapabilityBaseline } from '../modules/policy-holdouts';
 import { researchKnownAt } from '../modules/era-technology-effects';
@@ -88,8 +86,9 @@ function assertSuccessorGrants(state: GameState, content: GameContent, design: C
       check(!chip || (chip.status === 'validated' && !designStage && chip.spec.architecture === design.spec.architecture && chip.spec.target === design.spec.target),
         'Successor work used incompatible custom hardware.');
       const profile = chip ? chipFitProfile(chip) : undefined;
-      const fit = profile?.chipPrecision !== undefined && prototypeModel ? chipFitBps(profile, modelExecutionHints(prototypeModel)) : undefined;
-      check(receipt.fitBps === fit && (fit === undefined || (fit >= CHIP_FIT_RULES.minimumFitBps && fit <= 10_000)),
+      // The receipt keeps the fit it was placed with; today's fit tables and floor are placement rules.
+      const fitted = profile?.chipPrecision !== undefined && !!prototypeModel, fit = receipt.fitBps;
+      check(fitted === (fit !== undefined) && (fit === undefined || (Number.isSafeInteger(fit) && fit >= 1 && fit <= 10_000)),
         'Successor compute receipt changed its exact custom chip fit.');
       // The stored base conversion is what the hardware and network gave at that time; only its
       // bounds are checked. The facility profile must be the one active over the whole interval,

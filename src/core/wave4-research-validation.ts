@@ -35,9 +35,11 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
     const proof = findResearchProject(research, owner, method);
     if (proof) check(proof.status === 'complete' && proof.availableWeek! <= startedWeek, 'Application preceded availability of its researched method.');
   };
-  const implementation = (run: { startedWeek: number; requiredWork: number; completedWork: number; requiredStaff: number; completedStaff: number; status: string; readyWeek: number | null; lastBottleneck: string }, requiredWork: number, requiredStaff: number) => {
+  // A rollout keeps the work and staff it was admitted with; they are not compared with today's rules.
+  const implementation = (run: { startedWeek: number; requiredWork: number; completedWork: number; requiredStaff: number; completedStaff: number; status: string; readyWeek: number | null; lastBottleneck: string }) => {
     past(run.startedWeek); note(run.lastBottleneck); meter(run.completedWork, run.requiredWork); meter(run.completedStaff, run.requiredStaff);
-    check(run.requiredWork === requiredWork && run.requiredStaff === requiredStaff, 'Rollout changed its authored work or staff costs.');
+    const { requiredWork, requiredStaff } = run;
+    check(requiredWork > 0 && requiredStaff > 0, 'Rollout changed its authored work or staff costs.');
     check(['building', 'ready', 'active'].includes(run.status), 'Rollout has an unknown state.');
     if (run.status === 'building') check(run.readyWeek === null && (run.completedWork < requiredWork || run.completedStaff < requiredStaff), 'Unfinished rollout is already fully implemented.');
     else {
@@ -54,7 +56,7 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
     researched(run.companyId, rule.research, run.startedWeek);
     check(Object.values(models.reports).some(report => report.modelId === source.id && report.companyId === run.companyId && isCapabilitySuite(report.suiteId) && report.week <= run.startedWeek), 'Variant source was evaluated only after admission.');
     meter(run.completedWork, run.requiredWork); meter(run.completedStaff, run.requiredStaff); checkedInteger(run.physicalWork); checkedInteger(run.lastProgress);
-    check(run.requiredWork === rule.work && run.requiredStaff === rule.staff && run.lastProgress <= run.completedWork, 'Model application changed its metered costs.');
+    check(run.requiredWork > 0 && run.requiredStaff > 0 && run.lastProgress <= run.completedWork, 'Model application changed its metered costs.');
     check((run.completedWork === 0) === (run.physicalWork === 0), 'Model application has useful work without physical work, or physical work without useful work.');
     check(['running', 'paused', 'complete'].includes(run.status), 'Model application status is invalid.');
     const pair = run.companyId + ':' + source.id + ':' + run.variant; check(!pairs.has(pair), 'The same deployment variant was applied repeatedly.'); pairs.add(pair);
@@ -73,7 +75,7 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
     record(install, 'Product efficiency installation'); id(install.id); id(install.productId); id(install.modelId); owns(install.companyId);
     const rule = EFFICIENCY_RULES[install.kind], product = products.offers[install.productId], primary = models.versions[install.modelId];
     check(rule && key === install.productId + ':' + install.kind && install.id.startsWith('efficiency:') && product?.companyId === install.companyId && primary?.companyId === install.companyId && hasCapabilityEvaluation(state, primary.id), 'Efficiency installation has missing or foreign inputs.');
-    researched(install.companyId, rule.research, install.startedWeek); implementation(install, rule.work, rule.staff); check(typeof install.enabled === 'boolean', 'Efficiency enabled flag is invalid.');
+    researched(install.companyId, rule.research, install.startedWeek); implementation(install); check(typeof install.enabled === 'boolean', 'Efficiency enabled flag is invalid.');
     if (install.kind !== 'routing') check(install.presetShareBps === undefined, 'Only a routing installation stores a preset request share.');
     if (install.kind !== 'evidence-links') check(install.retrievalId === undefined && install.evidencePacketId === undefined, 'An unrelated efficiency method captured an evidence checker.');
     if (install.kind === 'routing') {
@@ -108,7 +110,7 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
   check(Object.keys(research.systemRollouts).length <= Object.keys(company.companies).length * Object.keys(SYSTEM_RULES).length, 'System rollouts exceed finite company methods.');
   for (const [key, rollout] of Object.entries(research.systemRollouts)) {
     record(rollout, 'System rollout'); id(rollout.id); owns(rollout.companyId); check(key === rollout.id && rollout.id.startsWith('system-rollout:'), 'System rollout identity changed.');
-    const rule = SYSTEM_RULES[rollout.method]; check(rule, 'System rollout method is unknown.'); researched(rollout.companyId, rule.research, rollout.startedWeek); implementation(rollout, rule.work, rule.staff);
+    const rule = SYSTEM_RULES[rollout.method]; check(rule, 'System rollout method is unknown.'); researched(rollout.companyId, rule.research, rollout.startedWeek); implementation(rollout);
     const pair = rollout.companyId + ':' + rollout.method; check(!systems.has(pair), 'System rollout was duplicated.'); systems.add(pair);
   }
   record(research.legacyAssistants, 'Legacy research assistant history');

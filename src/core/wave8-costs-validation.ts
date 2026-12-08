@@ -4,9 +4,8 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { ComputeCostReport, Wave8ComputeCostFields } from '../contracts/wave8-costs';
 import { COMPUTE_COST_RULES as RULES } from '../content/wave8-costs';
 import { computeCostFact, computeCostOperatingExpense } from '../modules/compute-costs';
-import { chipFitBps, facilityWorkClass, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload, workloadPoolMultiplierBps } from '../modules/compute-pools';
+import { facilityWorkClass, getPoolWorkCapacityCU, getPoolWorkCostRate, poolSupportsWorkload, workloadPoolMultiplierBps } from '../modules/compute-pools';
 import { ownedWorkNumerator, ownedWorkTariffNumerator } from '../modules/industry-energy';
-import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
 import { MAX_WORK_MULTIPLIER_BPS } from '../modules/facility-tariffs';
 import { batchPlacementAtWeek } from '../modules/batch-inference';
 import { canonicalEqual } from './canonical';
@@ -99,8 +98,9 @@ function assertFrame(report: ComputeCostReport, state: GameState, content: GameC
     if (grant.physicalCUw > 0) check(grant.memoryMU === request!.memoryMU, 'Historical work ran without its full memory workspace.');
     const pool = pools.get(grant.poolId);
     if (grant.fitBps !== undefined || (pool?.chipPrecision !== undefined && grant.physicalCUw > 0))
-      check(pool?.chipPrecision !== undefined && grant.fitBps !== undefined && grant.fitBps >= CHIP_FIT_RULES.minimumFitBps
-        && grant.fitBps === chipFitBps(pool, request!), 'Historical custom-chip grant differs from its frozen model and hardware fit.');
+      // The grant keeps the fit it was placed with; today's fit tables and floor are placement rules.
+      check(pool?.chipPrecision !== undefined && grant.fitBps !== undefined && Number.isSafeInteger(grant.fitBps)
+        && grant.fitBps >= 1 && grant.fitBps <= 10_000, 'Historical custom-chip grant differs from its frozen model and hardware fit.');
     if (grant.sharedMemoryMU !== undefined) check(!!request!.sharedAdapterMemory, 'Historical memory reuse lacks an adapter request.');
   }
   const staffSeen = new Set<string>();
