@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SLOT_IDS } from '../src/contracts/fleet';
+import { GOVERNANCE_SLOT_IDS, INDUSTRY_SLOT_IDS, SLOT_IDS } from '../src/contracts/fleet';
 import { canonicalStateHash } from '../src/core/canonical';
 import { assertRoundTrip } from './fixtures/campaign-budget';
 import { EXPANSION_CAMPAIGN_WEEKS, EXPANSION_RESEARCH_PATH } from './fixtures/expansion11-campaign';
@@ -40,7 +40,10 @@ test('an ordinary 260-week garage campaign funds all four slots, drives conseque
     assert.ok(state.journal.length <= JOURNAL_LIMIT);
     assert.ok(trust >= 5_000 && trust <= 9_000, `Player trust ended at ${trust}.`);
     assert.ok(played.incidents.size >= 10 && played.incidents.size <= 120, `${played.incidents.size} total incidents.`);
-    assert.deepEqual([...played.paidSlots].sort(), [...SLOT_IDS].sort());
+    // The garage campaign never opens the Industry (Expansion 1.3) or Governance (1.4) roles; it funds the four 1.1 model slots.
+    const modelSlots = SLOT_IDS.filter(id => !(INDUSTRY_SLOT_IDS as readonly string[]).includes(id) && !(GOVERNANCE_SLOT_IDS as readonly string[]).includes(id));
+    assert.equal(modelSlots.length, 4);
+    assert.deepEqual([...played.paidSlots].sort(), [...modelSlots].sort());
     const finance = state.slices.company.companies[owner].finance;
     assert.ok(finance.rounds.length > 0, 'The player funded at least one round.');
     assert.ok(finance.termLoan || finance.closedLoans.length > 0, 'The player took an offered term loan.');
