@@ -1,15 +1,16 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { BookOpen, Building2, ChevronDown, ChevronRight, Globe2, LayoutGrid, ListTodo, LockKeyhole, Rocket, Wallet } from 'lucide-react';
-import { STUDIO_DESTINATIONS, getStudioScreenTarget } from '../core/studio-navigation';
-import type { StudioDestination, StudioScreen } from '../core/studio-navigation';
+import { BookOpen, Building2, ChevronRight, Globe2, LayoutGrid, ListTodo, LockKeyhole, Rocket, Wallet } from 'lucide-react';
+import { STUDIO_DESTINATIONS, getStudioScreenTarget, getStudioSection, getStudioSectionForLocation, getStudioSectionMemberPanel, getStudioWorkspaceSectionList } from '../core/studio-navigation';
+import type { StudioDestination, StudioScreen, StudioSection, StudioSectionMember } from '../core/studio-navigation';
 import type { StudioPanelId, StudioTaskId } from '../core/studio-tasks';
-import { getStudioActiveMenuResult, getStudioWorkspaceMenuGroups } from '../core/studio-menu-catalog';
-import type { StudioMenuEntry, StudioMenuTarget } from '../core/studio-menu-catalog';
+import { getStudioActiveMenuResult, getStudioSectionMemberLabel, getStudioWorkspaceMenuSections } from '../core/studio-menu-catalog';
+import type { StudioMenuTarget } from '../core/studio-menu-catalog';
 import type { GameSectionVisibility } from './guide-links';
-import { StudioContextMenu } from './studio-surfaces';
 import { StudioLockNote } from './studio-lock-note';
+import { STUDIO_SECTION_SCREENS } from './studio-section-screens';
+import type { StudioSectionScreenRegistry } from './studio-section-screens';
 
 const ICONS = { studio: LayoutGrid, projects: ListTodo, research: BookOpen, products: Rocket, operations: Building2, company: Wallet, world: Globe2 };
 
@@ -51,47 +52,80 @@ export function getStudioPanelLock(panel: StudioPanelId, sections: GameSectionVi
   return null;
 }
 
-export type StudioWorkspaceSection = { id: StudioPanelId | 'work' | 'plan'; label: string };
-
-export function isCapacityPanel(panel: StudioPanelId | null): boolean {
-  return panel === 'capacity' || panel === 'compute' || panel === 'capacity-forecast' || panel === 'compute-costs';
-}
-
-/** Allocation, cost and forecast are views of the same resource decision. */
-export function StudioCapacityNavigation({ panel, sections, disabled, onSelect }: {
-  panel: StudioPanelId | null; sections: GameSectionVisibility; disabled: boolean;
-  onSelect: (panel: StudioPanelId) => void;
-}) {
-  if (!isCapacityPanel(panel)) return null;
-  const views = [
-    { id: 'capacity', label: 'Plan resources' },
-    { id: 'compute', label: 'Allocation & rental' },
-    { id: 'capacity-forecast', label: 'Forecast' },
-    { id: 'compute-costs', label: 'Costs' },
-  ] as const;
-  return <nav className="studio-capacity-navigation" aria-label="Capacity views">
-    {views.map(view => {
-      const reason = getStudioPanelLock(view.id, sections);
-      return <button key={view.id} type="button" data-prefetch-panel={view.id} aria-current={panel === view.id ? 'page' : undefined}
-        disabled={disabled} title={reason ?? undefined} aria-description={reason ?? undefined}
-        onClick={() => onSelect(view.id)}>{view.label}{reason && <><LockKeyhole size={13} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}</button>;
-    })}
-  </nav>;
-}
+/** Every member destination of a workspace in tab order, flattened. `work` is
+ * the Projects work queue and `research` the Discoveries tree. */
+export type StudioWorkspaceSection = { id: StudioPanelId | 'work' | 'research'; label: string };
 
 export function getStudioWorkspaceSections(screen: StudioScreen): readonly StudioWorkspaceSection[] {
-  return getStudioWorkspaceMenuGroups(screen).flatMap(group => group.entries.flatMap(entry => {
+  return getStudioWorkspaceMenuSections(screen).flatMap(section => section.entries.flatMap(entry => {
     const root = entry.target.kind === 'screen' ? entry.target.screen : undefined;
-    const id = root === 'projects' ? 'work' : root === 'research' ? 'research' : workspaceEntryPanel(entry);
+    const id = root === 'projects' ? 'work' : root === 'research' ? 'research' : entry.target.kind === 'panel' ? entry.target.panel : entry.panel;
     return id ? [{ id, label: entry.label }] : [];
   }));
 }
 
-function workspaceEntryPanel(entry: StudioMenuEntry): StudioPanelId | undefined {
-  return entry.target.kind === 'panel' ? entry.target.panel : entry.panel;
+/** A section is locked only when every member is locked; the reason shown is
+ * its home's requirement. A workspace board is never locked. */
+export function getStudioSectionLock(section: StudioSection, sections: GameSectionVisibility): string | null {
+  const locks = section.members.map(member => member === 'board' ? null : getStudioPanelLock(member, sections));
+  return locks.every(Boolean) ? locks[0] : null;
 }
 
-export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, activeTask, sections, disabled, onNavigate, onDevelop, favoriteControl }: {
+/** A tab opens the section's home, or its first open member while the home is locked. */
+export function getStudioSectionLanding(section: StudioSection, sections: GameSectionVisibility): StudioSectionMember {
+  return section.members.find(member => member === 'board' || !getStudioPanelLock(member, sections)) ?? section.members[0];
+}
+
+export function getStudioSectionMemberTarget(section: StudioSection, member: StudioSectionMember): StudioMenuTarget {
+  return member === 'board' ? { kind: 'screen', screen: section.workspace } : { kind: 'panel', panel: member };
+}
+
+function prefetchPanel(member: StudioSectionMember, section: StudioSection): string | undefined {
+  return member !== 'board' ? member : section.workspace === 'research' ? 'research-tree' : undefined;
+}
+
+export interface StudioWorkspaceLocation {
+  section?: StudioSection;
+  member?: StudioSectionMember;
+}
+
+/** Which section and member the shell is showing. Older panel ids that a
+ * section absorbed (redirects) show the section's home member as current. */
+export function getStudioWorkspaceLocation(screen: StudioScreen, panel: StudioPanelId | null, { projectTab = 'work', queueView, activeTask }: {
+  projectTab?: 'work' | 'plan'; queueView?: 'jobs' | 'plans' | 'queued'; activeTask?: StudioTaskId | null;
+} = {}): StudioWorkspaceLocation {
+  const canonical = getStudioScreenTarget(screen).screen;
+  const activePanel = canonical === 'projects' && panel === null && projectTab === 'plan' ? 'capacity' : panel;
+  const active = getStudioActiveMenuResult(screen, activePanel, { queueView, activeTask });
+  const section = (active?.entry.section && getStudioSection(active.entry.section.id)) || getStudioSectionForLocation(screen, activePanel);
+  if (!section || section.workspace !== canonical) return {};
+  const wanted: StudioSectionMember = active?.panel ?? activePanel ?? 'board';
+  return { section, member: section.members.find(member => member === wanted) ?? section.members[0] };
+}
+
+/** Arrow keys, Home and End move focus between tabs; Enter or Space opens one. */
+export function moveStudioSectionTabFocus(event: { key: string; target: EventTarget | null; currentTarget: Pick<ParentNode, 'querySelectorAll'>; preventDefault: () => void }) {
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not(:disabled)'));
+  const index = tabs.indexOf(event.target as HTMLElement);
+  if (index < 0 || !tabs.length) return;
+  const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
+    : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+  if (next < 0) return;
+  event.preventDefault();
+  tabs[next].focus();
+}
+
+/** Keeps the current tab visible in a row that scrolls sideways on a phone,
+ * without scrolling the page. */
+function revealCurrentTab(tab: HTMLButtonElement | null) {
+  const row = tab?.parentElement;
+  if (!tab || !row || row.scrollWidth <= row.clientWidth) return;
+  const start = tab.offsetLeft - row.offsetLeft, end = start + tab.offsetWidth;
+  if (start < row.scrollLeft) row.scrollLeft = Math.max(0, start - 16);
+  else if (end > row.scrollLeft + row.clientWidth) row.scrollLeft = end - row.clientWidth + 16;
+}
+
+export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, activeTask, sections, disabled, onNavigate, favoriteControl, sectionScreens = STUDIO_SECTION_SCREENS }: {
   screen: StudioScreen;
   panel: StudioPanelId | null;
   projectTab: 'work' | 'plan';
@@ -100,23 +134,21 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
   sections: GameSectionVisibility;
   disabled: boolean;
   onNavigate: (target: StudioMenuTarget) => void;
-  onDevelop?: () => void;
   favoriteControl?: ReactNode;
+  /** Sections with a registered unified screen show no sub-row. */
+  sectionScreens?: StudioSectionScreenRegistry;
 }) {
   const canonical = getStudioScreenTarget(screen).screen;
   const workspace = STUDIO_DESTINATIONS.find(destination => destination.id === canonical);
-  const groups = getStudioWorkspaceMenuGroups(screen);
-  if (!workspace || !groups.length) return null;
-  const activePanel = canonical === 'projects' && panel === null && projectTab === 'plan' ? 'capacity' : panel;
-  const active = getStudioActiveMenuResult(screen, activePanel, { queueView, activeTask });
-  const activeGroup = groups.find(group => group.entries.some(entry => entry.id === active?.entry.id))
-    ?? groups.find(group => group.label === active?.groupLabel);
-  const activeEntry = activeGroup?.entries.find(entry => entry.id === active?.entry.id);
-  const currentPanel = active?.panel ?? panel;
+  const sectionList = getStudioWorkspaceSectionList(screen);
+  if (!workspace || !sectionList.length) return null;
+  const { section: current, member } = getStudioWorkspaceLocation(screen, panel, { projectTab, queueView, activeTask });
+  const showSubrow = !!current && current.members.length > 1 && !sectionScreens[current.id];
+  const memberLabel = current && member && showSubrow ? getStudioSectionMemberLabel(current, member) : undefined;
+  const breadcrumb = [current?.label, memberLabel === current?.label ? undefined : memberLabel].filter((label): label is string => !!label);
+  const currentPanel = member && member !== 'board' ? member : panel;
   const selectedLock = currentPanel ? getStudioPanelLock(currentPanel, sections) : null;
-  const breadcrumb = [activeGroup?.direct ? undefined : activeGroup?.label, activeEntry?.label,
-    active?.label === activeEntry?.label ? undefined : active?.label].filter((label): label is string => !!label);
-  return <section className="studio-workspace-heading studio-only is-compact" aria-label={`${canonical} workspace`}>
+  return <section className="studio-workspace-heading studio-only is-compact" aria-label={`${workspace.label} workspace`} data-workspace={canonical}>
     <div className="studio-workspace-location">
       <nav aria-label="Workspace location"><ol>
         <li aria-current={!breadcrumb.length ? 'page' : undefined}><h1>{workspace.label}</h1></li>
@@ -126,33 +158,31 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
       </ol></nav>
       {favoriteControl}
     </div>
-    <div className="studio-workspace-sections studio-grouped-sections" role="group" aria-label={`${canonical} workspace sections`}>
-      {groups.map(group => {
-        const current = group.id === activeGroup?.id;
-        if (group.direct) {
-          const [entry] = group.entries;
-          const entryPanel = entry && workspaceEntryPanel(entry);
-          const lock = entryPanel ? getStudioPanelLock(entryPanel, sections) : null;
-          return entry && <button key={group.id} type="button" disabled={disabled} aria-current={current ? 'page' : undefined}
-            data-workspace-group={group.id} data-current={current || undefined} data-locked={lock ? 'true' : undefined}
-            data-prefetch-panel={entryPanel} title={lock ?? undefined} onClick={() => onNavigate(entry.target)}>
-            {entry.label}{lock && <><LockKeyhole size={13} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
-          </button>;
-        }
-        return <StudioContextMenu key={group.id} label={group.label} trigger={<button type="button" disabled={disabled}
-          data-workspace-group={group.id} data-current={current || undefined}>
-          {group.label}<ChevronDown size={14} aria-hidden="true" />
-        </button>} items={group.entries.map(entry => {
-          const entryPanel = workspaceEntryPanel(entry);
-          const lock = entryPanel ? getStudioPanelLock(entryPanel, sections) : null;
-          const prefetchPanel = entry.target.kind === 'screen' && entry.target.screen === 'research' ? 'research-tree' : entryPanel;
-          return { id: entry.id, label: entry.label, description: lock ?? undefined, locked: !!lock,
-            current: entry.id === activeEntry?.id, disabled, prefetchPanel, onSelect: () => onNavigate(entry.target) };
-        })} />;
+    <div className="studio-section-tabs" role="tablist" aria-label={`${workspace.label} sections`} onKeyDown={moveStudioSectionTabFocus}>
+      {sectionList.map((section, index) => {
+        const selected = section.id === current?.id;
+        const lock = getStudioSectionLock(section, sections);
+        const landing = getStudioSectionLanding(section, sections);
+        return <button key={section.id} type="button" role="tab" id={'studio-section-tab-' + section.id} aria-selected={selected}
+          aria-current={selected ? 'page' : undefined} tabIndex={selected || (!current && index === 0) ? 0 : -1} disabled={disabled}
+          data-section={section.id} data-locked={lock ? 'true' : undefined} data-prefetch-panel={prefetchPanel(landing, section)}
+          title={lock ?? section.description} aria-description={lock ?? section.description} ref={selected ? revealCurrentTab : undefined}
+          onClick={() => onNavigate(getStudioSectionMemberTarget(section, landing))}>
+          <span>{section.label}</span>{lock && <><LockKeyhole size={13} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
+        </button>;
       })}
-      {canonical === 'projects' && panel !== 'lab-projects' && panel !== 'development-plans' && onDevelop &&
-        <button type="button" className="studio-workspace-designer" data-prefetch-panel="lab-projects" disabled={disabled} onClick={onDevelop}>Open model designer</button>}
     </div>
+    {showSubrow && current && <nav className="studio-section-subrow" aria-label={`${current.label} pages`}>
+      {current.members.map(item => {
+        const itemPanel = getStudioSectionMemberPanel(item);
+        const lock = itemPanel ? getStudioPanelLock(itemPanel, sections) : null;
+        return <button key={item} type="button" aria-current={item === member ? 'page' : undefined} disabled={disabled}
+          data-section-member={item} data-locked={lock ? 'true' : undefined} data-prefetch-panel={prefetchPanel(item, current)}
+          title={lock ?? undefined} aria-description={lock ?? undefined} onClick={() => onNavigate(getStudioSectionMemberTarget(current, item))}>
+          {getStudioSectionMemberLabel(current, item)}{lock && <><LockKeyhole size={12} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}
+        </button>;
+      })}
+    </nav>}
     {selectedLock && <StudioLockNote>{selectedLock}</StudioLockNote>}
   </section>;
 }

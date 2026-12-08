@@ -8,12 +8,12 @@ import { SUPPLY_TYPES } from '../content/supply/commodities';
  * in the existing selectors and engine; a route does not queue a decision. */
 export const STUDIO_DESTINATIONS = [
   { id: 'studio', label: 'Studio', description: 'Your room, current goal and pinned work.' },
-  { id: 'projects', label: 'Projects', description: 'Your work queue, development plans, models and datasets.' },
-  { id: 'research', label: 'Research', description: 'Discoveries, applications and synthetic data.' },
-  { id: 'products', label: 'Products', description: 'Services, customers, releases and the market.' },
-  { id: 'operations', label: 'Operations', description: 'People, capacity planning, facilities and hardware.' },
-  { id: 'company', label: 'Company', description: 'Finances, history and ambitions.' },
-  { id: 'world', label: 'World', description: 'Governments, safety, crises and the frontier.' },
+  { id: 'projects', label: 'Projects', description: 'Your work queue, data, model development and your models.' },
+  { id: 'research', label: 'Research', description: 'Discoveries, data generation and research partnerships.' },
+  { id: 'products', label: 'Products', description: 'Your offers, customers and contracts, and the market.' },
+  { id: 'operations', label: 'Operations', description: 'Your team, compute capacity, sites and power, and silicon.' },
+  { id: 'company', label: 'Company', description: 'Finances, goals and reputation.' },
+  { id: 'world', label: 'World', description: 'Jurisdictions and safety.' },
 ] as const;
 
 export type StudioDestination = (typeof STUDIO_DESTINATIONS)[number]['id'];
@@ -27,22 +27,107 @@ export interface StudioNavigationTarget {
   intent?: StudioIntent;
 }
 
-export const STUDIO_PANEL_DESTINATIONS = {
-  'world-map': 'world', 'world-governments': 'world', 'world-containment': 'world', 'world-crisis': 'world', 'contracts-tenders': 'products', 'rival-intelligence': 'products',
-  energy: 'operations', reliability: 'operations', sites: 'operations', fabs: 'operations', 'cloud-sales': 'products',
-  'supply-chain': 'operations',
-  'sandboxes-trials': 'projects', 'patents-licensing': 'research', consortiums: 'research',
-  'research-programs': 'research', capacity: 'operations',
-  'development-plans': 'projects', 'model-challenges': 'research',
-  data: 'projects', 'lab-projects': 'projects', models: 'projects', fleet: 'projects',
-  'model-corpus-compare': 'projects',
-  research: 'research', 'applied-research': 'research', 'synthetic-data': 'research',
-  product: 'products', 'developer-api': 'products', 'business-commitments': 'products', 'customer-briefs': 'products',
-  agents: 'products', 'release-desk': 'products', market: 'products',
-  people: 'operations', compute: 'operations', infrastructure: 'operations', chips: 'operations', campus: 'operations',
-  business: 'company', 'compute-costs': 'operations', 'capacity-forecast': 'operations',
-  'company-log': 'company', campaign: 'company', 'public-trust': 'company', save: 'save',
-} as const satisfies Readonly<Record<StudioPanelId, StudioCanonicalScreen>>;
+/** A section member is an existing panel, or `board`: the workspace's own
+ * board that has no panel id (the Projects work queue, the Research tree). */
+export type StudioSectionMember = StudioPanelId | 'board';
+
+export interface StudioSectionDefinition {
+  readonly id: string;
+  readonly workspace: Exclude<StudioDestination, 'studio'>;
+  readonly label: string;
+  readonly description: string;
+  /** Visible member destinations in sub-row order. The first is the home. */
+  readonly members: readonly StudioSectionMember[];
+  /** Older panel ids that open inside this section without a sub-row link of
+   * their own (aliases, and views another member already shows). */
+  readonly redirects: readonly StudioPanelId[];
+}
+
+/** Each workspace shows its sections as one visible row of tabs. Every panel
+ * id except `save` (a global utility, not a workspace) belongs to exactly one
+ * section, as a member or as a redirect. A section's tab opens its home: its
+ * first member, or the first unlocked member when the home is locked. */
+export const STUDIO_SECTIONS = [
+  { id: 'work-queue', workspace: 'projects', label: 'Work queue', description: 'Running, blocked, finished and scheduled work, including delegated development plans.', members: ['board'], redirects: ['development-plans'] },
+  { id: 'data', workspace: 'projects', label: 'Data', description: 'Prepare, buy and improve datasets for training.', members: ['data'], redirects: [] },
+  { id: 'develop', workspace: 'projects', label: 'Develop', description: 'Design and train a model, by hand or delegated.', members: ['lab-projects'], redirects: [] },
+  { id: 'models', workspace: 'projects', label: 'Models', description: 'Saved models, evaluations, comparisons, deployed jobs, trials and certification challenges.', members: ['models', 'model-corpus-compare', 'fleet', 'sandboxes-trials', 'model-challenges'], redirects: [] },
+  { id: 'offers', workspace: 'products', label: 'Offers', description: 'Basic Chat, the Developer API and model releases.', members: ['product', 'developer-api', 'release-desk'], redirects: [] },
+  { id: 'customers', workspace: 'products', label: 'Customers & contracts', description: 'Client briefs, business contracts and appliances, agent orders and public tenders.', members: ['customer-briefs', 'business-commitments', 'agents', 'contracts-tenders'], redirects: [] },
+  { id: 'market', workspace: 'products', label: 'Market', description: 'Demand, rivals and intelligence reports.', members: ['market'], redirects: ['rival-intelligence'] },
+  { id: 'discoveries', workspace: 'research', label: 'Discoveries', description: 'Every discovery, research programs and the applications they unlock.', members: ['board', 'research-programs', 'applied-research'], redirects: ['research'] },
+  { id: 'data-generation', workspace: 'research', label: 'Data generation', description: 'Generate and audit synthetic training data.', members: ['synthetic-data'], redirects: [] },
+  { id: 'partnerships', workspace: 'research', label: 'Partnerships', description: 'Patents, licensing and research consortiums.', members: ['patents-licensing', 'consortiums'], redirects: [] },
+  { id: 'team', workspace: 'operations', label: 'Team', description: 'Hire specialists and see what your team produces.', members: ['people'], redirects: [] },
+  { id: 'capacity', workspace: 'operations', label: 'Capacity', description: 'Plan, allocate, rent and sell compute, with forecasts and costs.', members: ['capacity', 'compute', 'capacity-forecast', 'compute-costs', 'cloud-sales'], redirects: [] },
+  { id: 'sites-power', workspace: 'operations', label: 'Sites & power', description: 'Racks, sites, the region map, energy and the campus.', members: ['infrastructure', 'sites', 'world-map', 'energy', 'reliability', 'campus'], redirects: [] },
+  { id: 'silicon', workspace: 'operations', label: 'Silicon', description: 'Chips, fabs and materials.', members: ['chips', 'fabs', 'supply-chain'], redirects: [] },
+  { id: 'finances', workspace: 'company', label: 'Finances', description: 'Cash, income, costs, loans and equity.', members: ['business'], redirects: [] },
+  { id: 'goals', workspace: 'company', label: 'Goals', description: 'Chapters, ambitions and achievements.', members: ['campaign'], redirects: [] },
+  { id: 'reputation', workspace: 'company', label: 'Reputation', description: 'Public trust, incidents and the company journal.', members: ['public-trust', 'company-log'], redirects: [] },
+  { id: 'jurisdictions', workspace: 'world', label: 'Jurisdictions', description: 'Laws, certification and regional grants.', members: ['world-governments'], redirects: [] },
+  { id: 'safety', workspace: 'world', label: 'Safety', description: 'Containment, threats and crisis response.', members: ['world-containment', 'world-crisis'], redirects: [] },
+] as const satisfies readonly StudioSectionDefinition[];
+
+export type StudioSectionId = (typeof STUDIO_SECTIONS)[number]['id'];
+export type StudioSection = StudioSectionDefinition & { readonly id: StudioSectionId };
+
+const SECTIONS: readonly StudioSection[] = STUDIO_SECTIONS;
+const sectionsById = new Map<string, StudioSection>(SECTIONS.map(section => [section.id, section]));
+const sectionPanels = (section: StudioSection): StudioPanelId[] =>
+  [...section.members.filter((member): member is StudioPanelId => member !== 'board'), ...section.redirects];
+const sectionsByPanel = new Map<StudioPanelId, StudioSection>(SECTIONS.flatMap(section => sectionPanels(section).map(panel => [panel, section] as const)));
+const boardSections = new Map<StudioCanonicalScreen, StudioSection>(SECTIONS.filter(section => section.members.includes('board')).map(section => [section.workspace, section]));
+
+export function getStudioSection(id: StudioSectionId): StudioSection {
+  return sectionsById.get(id)!;
+}
+
+export function isStudioSectionId(value: string): value is StudioSectionId {
+  return sectionsById.has(value);
+}
+
+/** The sections of a workspace, in tab order. Empty for Studio and Save. */
+export function getStudioWorkspaceSectionList(screen: StudioScreen): readonly StudioSection[] {
+  const workspace = getStudioScreenTarget(screen).screen;
+  return SECTIONS.filter(section => section.workspace === workspace);
+}
+
+/** The section that owns a panel id; `undefined` only for Save. */
+export function getStudioSectionForPanel(panel: StudioPanelId): StudioSection | undefined {
+  return sectionsByPanel.get(panel);
+}
+
+/** The panel a member opens; `null` is the workspace's own board. */
+export function getStudioSectionMemberPanel(member: StudioSectionMember): StudioPanelId | null {
+  return member === 'board' ? null : member;
+}
+
+export function getStudioSectionHome(section: StudioSection): StudioPanelId | null {
+  return getStudioSectionMemberPanel(section.members[0]);
+}
+
+/** The section a shell location shows. A workspace screen without a panel
+ * shows its board's section; Studio and Save have no sections. */
+export function getStudioSectionForLocation(screen: StudioScreen, panel: StudioPanelId | null, projectTab: 'work' | 'plan' = 'work'): StudioSection | undefined {
+  const workspace = getStudioScreenTarget(screen).screen;
+  if (panel) return getStudioSectionForPanel(panel);
+  if (workspace === 'projects' && projectTab === 'plan') return getStudioSection('capacity');
+  return boardSections.get(workspace);
+}
+
+/** `#<workspace>/<section>`, e.g. `#projects/models`. Panel ids never contain
+ * a slash and no older route starts with a workspace id and a slash, so a
+ * section hash cannot shadow a panel anchor or an older deep link. */
+export function getStudioSectionHash(section: StudioSection): string {
+  return '#' + section.workspace + '/' + section.id;
+}
+
+/** Derived from the section table, so a panel's workspace and section agree. */
+export const STUDIO_PANEL_DESTINATIONS = Object.fromEntries([
+  ...SECTIONS.flatMap(section => sectionPanels(section).map(panel => [panel, section.workspace] as const)),
+  ['save', 'save'] as const,
+]) as Readonly<Record<StudioPanelId, StudioCanonicalScreen>>;
 
 export function getStudioDestinationForPanel(panel: StudioPanelId): StudioCanonicalScreen {
   return STUDIO_PANEL_DESTINATIONS[panel];
@@ -57,7 +142,7 @@ export function getStudioScreenTarget(screen: StudioScreen): StudioNavigationTar
     case 'company': case 'finance': return { screen: 'company', panel: 'business' };
     case 'release': return { screen: 'products', panel: 'release-desk' };
     case 'campus': return { screen: 'operations', panel: 'campus' };
-    case 'world': return { screen: 'world', panel: 'world-map' };
+    case 'world': return { screen: 'world', panel: 'world-governments' };
     case 'save': return { screen: 'save', panel: 'save' };
   }
 }
@@ -170,6 +255,12 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   if (Object.hasOwn(STUDIO_PANEL_DESTINATIONS, id)) {
     const panel = id as StudioPanelId;
     return { screen: getStudioDestinationForPanel(panel), panel };
+  }
+  // Section hashes are checked after every panel anchor and older route.
+  const sectionRoute = /^([a-z]+)\/([a-z-]+)$/.exec(id);
+  if (sectionRoute && isStudioSectionId(sectionRoute[2])) {
+    const section = getStudioSection(sectionRoute[2]);
+    if (section.workspace === sectionRoute[1]) return { screen: section.workspace, panel: getStudioSectionHome(section) };
   }
   if (id === 'lab') return getStudioScreenTarget('studio');
   if (id === 'studio-project-board') return getStudioScreenTarget('projects');

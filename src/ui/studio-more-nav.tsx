@@ -2,10 +2,14 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Building2, ChevronDown, Globe2, Inbox, LayoutGrid, MoreHorizontal, Save, Settings, Wallet } from 'lucide-react';
-import { STUDIO_DESTINATIONS, getStudioScreenTarget } from '../core/studio-navigation';
+import { Building2, ChevronDown, Globe2, Inbox, LayoutGrid, LockKeyhole, MoreHorizontal, Save, Settings, Wallet } from 'lucide-react';
+import { STUDIO_DESTINATIONS, getStudioScreenTarget, getStudioWorkspaceSectionList } from '../core/studio-navigation';
 import type { StudioDestination, StudioScreen } from '../core/studio-navigation';
+import type { StudioPanelId } from '../core/studio-tasks';
+import type { StudioMenuTarget } from '../core/studio-menu-catalog';
+import type { GameSectionVisibility } from './guide-links';
 import type { StudioContextMenuItem } from './studio-surfaces';
+import { getStudioSectionLanding, getStudioSectionLock, getStudioSectionMemberTarget, getStudioWorkspaceLocation } from './studio-navigation';
 
 /** On a phone the bar keeps these four workspaces; the rest live behind More. */
 export const STUDIO_PHONE_PRIMARY_DESTINATIONS = ['studio', 'projects', 'research', 'products'] as const satisfies readonly StudioDestination[];
@@ -16,6 +20,12 @@ const ICONS = { operations: Building2, company: Wallet, world: Globe2 };
 export interface StudioMoreSheetProps {
   id: string;
   screen: StudioScreen;
+  /** The open panel, to mark the current section. */
+  panel?: StudioPanelId | null;
+  /** Unlock state, to show which sections are still locked. */
+  sections?: GameSectionVisibility;
+  /** Opens one section of a More workspace directly. */
+  onSection?: (target: StudioMenuTarget) => void;
   /** Disables the workspace destinations (matches the main navigation). */
   navigationDisabled: boolean;
   /** Disables All menus and Results (matches the sidebar utilities). */
@@ -33,8 +43,9 @@ export interface StudioMoreSheetProps {
 }
 
 /** The sheet body is hook-free so tests can render or call it directly. */
-export function StudioMoreSheet({ id, screen, navigationDisabled, utilitiesDisabled, unreadCount, menusOpen, settingsOpen, settingsItems, onSelect, onAllMenus, onResults, onSave, onToggleSettings, onSetting }: StudioMoreSheetProps) {
+export function StudioMoreSheet({ id, screen, panel = null, sections, onSection, navigationDisabled, utilitiesDisabled, unreadCount, menusOpen, settingsOpen, settingsItems, onSelect, onAllMenus, onResults, onSave, onToggleSettings, onSetting }: StudioMoreSheetProps) {
   const current = getStudioScreenTarget(screen).screen;
+  const currentSection = getStudioWorkspaceLocation(screen, panel).section?.id;
   const settingsId = id + '-settings';
   const item = (key: string, icon: ReactNode, label: ReactNode, onClick: () => void, extra: Record<string, unknown> = {}) =>
     <li key={key}><button type="button" onClick={onClick} {...extra}>{icon}<span>{label}</span></button></li>;
@@ -43,8 +54,19 @@ export function StudioMoreSheet({ id, screen, navigationDisabled, utilitiesDisab
       {STUDIO_PHONE_MORE_DESTINATIONS.map(destinationId => {
         const destination = STUDIO_DESTINATIONS.find(entry => entry.id === destinationId)!;
         const Icon = ICONS[destinationId];
-        return item(destinationId, <Icon size={18} strokeWidth={1.7} aria-hidden="true" />, destination.label, () => onSelect(destinationId),
-          { disabled: navigationDisabled, 'aria-current': current === destinationId ? 'page' : undefined, 'aria-description': destination.description, 'data-destination': destinationId });
+        return <li key={destinationId}><button type="button" onClick={() => onSelect(destinationId)} disabled={navigationDisabled}
+          aria-current={current === destinationId ? 'page' : undefined} aria-description={destination.description} data-destination={destinationId}>
+          <Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{destination.label}</span></button>
+          {onSection && sections && <ul className="studio-more-sections" aria-label={destination.label + ' sections'}>
+            {getStudioWorkspaceSectionList(destinationId).map(section => {
+              const lock = getStudioSectionLock(section, sections);
+              return <li key={section.id}><button type="button" disabled={navigationDisabled} data-section={section.id} data-locked={lock ? 'true' : undefined}
+                aria-current={section.id === currentSection ? 'true' : undefined} aria-description={lock ?? section.description}
+                onClick={() => onSection(getStudioSectionMemberTarget(section, getStudioSectionLanding(section, sections)))}>
+                <span>{section.label}</span>{lock && <><LockKeyhole size={12} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}</button></li>;
+            })}
+          </ul>}
+        </li>;
       })}
     </ul>
     <ul className="studio-more-list" aria-label="Lab utilities">
@@ -62,6 +84,7 @@ export function StudioMoreSheet({ id, screen, navigationDisabled, utilitiesDisab
 }
 
 export function StudioMoreNavigation(props: Omit<StudioMoreSheetProps, 'id' | 'settingsOpen' | 'onToggleSettings' | 'onSetting'>) {
+  const { onSection } = props;
   const [open, setOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -90,6 +113,7 @@ export function StudioMoreNavigation(props: Omit<StudioMoreSheetProps, 'id' | 's
     </button>
     {open && <StudioMoreSheet {...props} id={id} settingsOpen={settingsOpen}
       onSelect={destination => { close(); props.onSelect(destination); }}
+      onSection={onSection && (target => { close(); onSection(target); })}
       onAllMenus={run(props.onAllMenus)} onResults={run(props.onResults)} onSave={run(props.onSave)}
       onToggleSettings={() => setSettingsOpen(value => !value)}
       onSetting={setting => { close(); setting.onSelect(); }} />}

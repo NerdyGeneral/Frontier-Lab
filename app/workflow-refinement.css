@@ -1,10 +1,6 @@
 /* Shared workspace refinements. Forms retain one owner and their existing gates. */
 .studio-workspace-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .studio-mode .studio-workspace-title > button { min-height: 44px; padding: 10px 18px; font-size: 1rem; }
-.studio-mode .studio-workspace-sections button { font-size: .875rem; }
-.studio-capacity-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; grid-column: 1 / -1; margin: -8px 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--fl-line); }
-.studio-mode .studio-capacity-navigation button { min-height: 44px; padding: 9px 14px; font-size: .875rem; color: var(--fl-muted); background: transparent; border: 1px solid var(--fl-control-border); }
-.studio-mode .studio-capacity-navigation button[aria-current="page"] { background: var(--fl-selected); border-color: var(--fl-accent); color: var(--fl-accent); }
 .studio-mode[data-studio-panel="capacity"] .studio-inspector { display: none; }
 .studio-mode[data-studio-panel="capacity"] .studio-planner-host { width: 100%; max-width: 1180px; margin-inline: auto; padding-bottom: 24px; }
 .studio-mode[data-screen="projects"][data-studio-panel=""]:not([data-task-modal="true"]) .studio-play-area { grid-template-columns: minmax(0, 1fr); }
@@ -80,7 +76,6 @@
 @media (max-width: 699px) {
   .studio-mode .studio-desktop-task .studio-surface-header { padding: 12px; }
   .studio-mode .studio-surface-close { padding: 8px 10px; }
-  .studio-mode .studio-capacity-navigation button { flex: 1 1 120px; }
   .studio-mode .development-workspace-header { padding: 12px; }
   .studio-workspace-title > button { width: 100%; }
   .studio-mode .studio-planner-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -81,10 +81,12 @@ test('Research navigation groups architecture under Programs and keeps locked ap
   const entries = buttons(html);
   assert.equal(getStudioWorkspaceSections('projects').filter(item => item.id === 'model-corpus-compare').length, 1);
   assert.equal(getStudioDestinationForPanel('model-corpus-compare'), 'projects');
-  assert.deepEqual(entries.filter(item => item.attributes.includes('data-current="true"')).map(item => item.text), ['Discover']);
+  assert.deepEqual(entries.filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Discoveries']);
   assert.match(html, /aria-current="page">.*?<span>Research programs<\/span>/);
-  const applications = entries.find(item => item.text === 'Apply')!;
+  assert.deepEqual(entries.filter(item => item.attributes.includes('data-section-member') && item.attributes.includes('aria-current="page"')).map(item => item.text), ['Research programs']);
+  const applications = entries.find(item => item.attributes.includes('data-section-member="applied-research"'))!;
   assert.doesNotMatch(applications.attributes, /disabled/);
+  assert.match(applications.attributes, /data-locked="true"/);
   const selected = renderToStaticMarkup(<StudioWorkspaceHeader screen="research" panel="applied-research" projectTab="work"
     sections={locked} disabled={false} onNavigate={noAction} />);
   assert.match(text(selected), /Finish a discovery with an upgrade you can build/);
@@ -169,8 +171,9 @@ test('workspace filtering exposes its whole group and empty-result recovery rest
   assert.match(html, /<details[^>]*open=""[^>]*data-menu-workspace="research"/);
   assert.deepEqual(elements(tree).filter(element => element.props['data-menu-feature']).map(element => element.props['data-menu-feature']).sort(),
     STUDIO_MENU_ENTRIES.filter(entry => entry.workspace === 'research').map(entry => entry.id).sort());
-  assert.match(html, /data-menu-category="discover"[^>]*><h3[^>]*>Discover<\/h3>/);
-  assert.match(html, /data-menu-category="apply"[^>]*><h3[^>]*>Apply<\/h3>/);
+  assert.match(html, /data-menu-category="discoveries"[^>]*><h3[^>]*>Discoveries<\/h3>/);
+  assert.match(html, /data-menu-category="data-generation"[^>]*><h3[^>]*>Data generation<\/h3>/);
+  assert.match(html, /data-menu-category="partnerships"[^>]*><h3[^>]*>Partnerships<\/h3>/);
   const architecture = elements(tree).find(element => element.props['data-menu-action'] === 'task:architecture-research')!;
   (architecture.props.onClick as () => void)();
   assert.deepEqual(directory.navigations, [{ target: { kind: 'task', task: 'architecture-research' }, id: 'task:architecture-research' }]);

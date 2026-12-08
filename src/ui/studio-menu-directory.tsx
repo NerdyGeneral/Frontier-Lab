@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { ChevronRight, LockKeyhole, Search, X } from 'lucide-react';
-import { STUDIO_MENU_GROUPS, findStudioMenuEntries, getStudioMenuResult, getStudioWorkspaceMenuGroups, rankStudioMenuResults } from '../core/studio-menu-catalog';
+import { STUDIO_MENU_GROUPS, findStudioMenuEntries, getStudioMenuResult, getStudioWorkspaceMenuSections, rankStudioMenuResults } from '../core/studio-menu-catalog';
 import type { StudioMenuEntry, StudioMenuFilter, StudioMenuResult, StudioMenuTarget } from '../core/studio-menu-catalog';
 import type { StudioCanonicalScreen } from '../core/studio-navigation';
 import type { GameSectionVisibility } from './guide-links';
@@ -193,7 +193,7 @@ export function StudioMenuDirectory({ sections, currentWorkspace, disabled = fal
         const matches = groups.filter(entry => entry.workspace === group.id);
         if (!matches.length) return null;
         const headingId = id + '-group-' + group.id;
-        const categories = getStudioWorkspaceMenuGroups(group.id);
+        const categories = getStudioWorkspaceMenuSections(group.id);
         const mappedIds = new Set(categories.flatMap(category => category.entries.map(entry => entry.id)));
         const extraEntries = matches.filter(entry => !mappedIds.has(entry.id));
         const ungrouped = extraEntries.filter(entry => !categories.some(category => category.label === getStudioMenuResult(entry.id)?.groupLabel));
@@ -207,8 +207,8 @@ export function StudioMenuDirectory({ sections, currentWorkspace, disabled = fal
             if (!entries.length) return null;
             const categoryId = headingId + '-' + category.id;
             return <div key={category.id} className="studio-menu-browse-section" data-menu-category={category.id}>
-              {!category.direct && <h3 id={categoryId}>{category.label}</h3>}
-              {browseEntries(entries, category.direct ? headingId : categoryId)}
+              <h3 id={categoryId}>{category.label}</h3>
+              {browseEntries(entries, categoryId)}
             </div>;
           })}{!!ungrouped.length && browseEntries(ungrouped, headingId)}</div>
         </details>;

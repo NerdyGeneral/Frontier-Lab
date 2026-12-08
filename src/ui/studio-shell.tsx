@@ -35,7 +35,9 @@ import { StudioQueueCancel } from './studio-queue-cancel';
 import { createResearchTrainingSelection } from './research-training-intent';
 import { getResearchApplicationNavigation, getResearchMethodNavigation } from './research-method-navigation';
 import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../core/studio-navigation';
-import { StudioNavigation, StudioWorkspaceHeader, StudioCapacityNavigation, StudioLockedWorkbench, getStudioPanelLock } from './studio-navigation';
+import { StudioNavigation, StudioWorkspaceHeader, StudioLockedWorkbench, getStudioPanelLock, getStudioWorkspaceLocation } from './studio-navigation';
+import { STUDIO_SECTION_SCREENS } from './studio-section-screens';
+import type { StudioSectionScreenRegistry } from './studio-section-screens';
 import { StudioMenuDirectory } from './studio-menu-directory';
 import { getStudioActiveMenuResult } from '../core/studio-menu-catalog';
 import type { StudioMenuFilter, StudioMenuTarget } from '../core/studio-menu-catalog';
@@ -111,6 +113,8 @@ interface StudioShellProps {
   oldSaveNotice?: ReactNode;
   /** Take one of the player's queued changes back before next week starts. */
   onWithdraw?: (commandId: string) => void;
+  /** Unified section screens; defaults to the shared registry. */
+  sectionScreens?: StudioSectionScreenRegistry;
 }
 
 function StudioStageJobs({ jobs, render }: { jobs: StudioProject[]; render: (project: StudioProject) => ReactNode }) {
@@ -125,7 +129,7 @@ function Status({ status }: { status: StudioStatus }) {
 }
 
 /** The scene owns only presentation preferences. All commands, forms and saves remain in FrontierLab. */
-export function StudioShell({ game, paused, speed, canAct, isController, notice, saveMessage, forceSaveOpen, busyMessage, errorMessage, saveKind, onToggleRunning, onStep, onSpeed, plannerEpoch, onPause, onQueue, onApplyPlan, onSubmitTask, results, children, decisionControls, decisionRunActive = false, onRunToDecision, oldSaveNotice, onWithdraw }: StudioShellProps) {
+export function StudioShell({ game, paused, speed, canAct, isController, notice, saveMessage, forceSaveOpen, busyMessage, errorMessage, saveKind, onToggleRunning, onStep, onSpeed, plannerEpoch, onPause, onQueue, onApplyPlan, onSubmitTask, results, children, decisionControls, decisionRunActive = false, onRunToDecision, oldSaveNotice, onWithdraw, sectionScreens = STUDIO_SECTION_SCREENS }: StudioShellProps) {
   usePanelPrefetch();
   const studio = useMemo(() => getStudioView(game, CONTENT), [game]);
   const resultEntries = useMemo(() => selectStudioResults(game), [game]);
@@ -137,7 +141,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   }, [game, studio.projects, saveKind, saveMessage, isController, results?.ready]);
   const developmentPlan = useMemo(() => activeDevelopmentPlan(game) ?? Object.values(game.slices.models.developmentPlans ?? {}).filter(plan => plan.status === 'review').at(-1), [game]);
   const brief = useMemo(() => getCustomerBriefSpotlight(game), [game]);
-  const sections = useMemo(() => getGameSectionVisibility(game, getGameView(game, CONTENT)), [game]);
+  const gameView = useMemo(() => getGameView(game, CONTENT), [game]);
+  const sections = useMemo(() => getGameSectionVisibility(game, gameView), [game, gameView]);
   const [mode, setMode] = useState<ViewMode>('studio');
   const [screen, setScreen] = useState<Screen>('studio');
   const [panel, setPanel] = useState<StudioPanelId | null>(null);
@@ -179,6 +184,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const journey = useMemo(() => getStudioJourney(game, journeyFocus, studio.projects), [game, journeyFocus, studio.projects]);
   const [inspectedProjectId, setInspectedProjectId] = useState<string | null>(null);
   const [navigationMessage, setNavigationMessage] = useState('');
+  // Every navigation into a section is a new request for a registered section
+  // screen, carrying the deep-link intent that caused it, if any.
+  const [sectionRequest, setSectionRequest] = useState<{ id: number; intent: StudioIntent | null }>({ id: 0, intent: null });
+  const pendingSectionIntent = useRef<StudioIntent | null>(null);
+  const requestSection = useCallback(() => {
+    const intent = pendingSectionIntent.current;
+    pendingSectionIntent.current = null;
+    setSectionRequest(previous => ({ id: previous.id + 1, intent }));
+  }, []);
   const nextIntentId = useRef(1);
   const inFlight = useRef<object | null>(null);
   // Only an explicit reset remounts a retained form with empty choices.
@@ -222,11 +236,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const soundRef = useRef<AudioContext | null>(null);
   const [sceneFailed, setSceneFailed] = useState(false);
   const busy = !!busyMessage;
+  // A section with a registered unified screen replaces its member panels.
+  const location = getStudioWorkspaceLocation(screen, panel, { projectTab, queueView: projectTab === 'work' ? queueView : undefined, activeTask: activeEntryTask });
+  const SectionScreen = mode === 'studio' && location.section ? sectionScreens[location.section.id] : undefined;
+  const sectionScreenId = SectionScreen && !resultsOpen && !menusOpen ? location.section?.id : undefined;
   const workbenchVisibility = useMemo<StudioWorkbenchVisibility>(() => ({
-    mode, panel: resultsOpen || menusOpen ? null : panel, epoch: plannerEpoch, draftGenerations,
-    standalone: resultsOpen || menusOpen ? null : panel === null && screen === 'research' ? 'research-tree'
+    mode, panel: resultsOpen || menusOpen || sectionScreenId ? null : panel, epoch: plannerEpoch, draftGenerations,
+    standalone: resultsOpen || menusOpen || sectionScreenId ? null : panel === null && screen === 'research' ? 'research-tree'
       : panel === 'capacity' || panel === null && screen === 'projects' && projectTab === 'plan' ? 'planner' : null,
-  }), [mode, panel, screen, projectTab, plannerEpoch, draftGenerations, resultsOpen, menusOpen]);
+  }), [mode, panel, screen, projectTab, plannerEpoch, draftGenerations, resultsOpen, menusOpen, sectionScreenId]);
 
   // Keep the sidebar below the real header even when a mature company's large
   // balances or enlarged text make a metric wrap. This is presentation only.
@@ -344,9 +362,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     setPlannerContext(context); setMenusOpen(false); setResultsOpen(false); setResultActionError('');
     setInspectedProjectId(null); setNavigationMessage(''); setCommandError(''); setEntryTask(null);
     if (panel !== 'capacity') setPlannerReturn({ screen, panel, projectTab });
-    onPause(); setScreen('operations'); setPanel('capacity');
+    onPause(); setScreen('operations'); setPanel('capacity'); requestSection();
     requestAnimationFrame(() => { document.getElementById('studio-plan-workbench')?.focus({ preventScroll: true }); shellRef.current?.querySelector<HTMLElement>('.studio-play-area')?.scrollTo({ top: 0, behavior: 'auto' }); window.scrollTo({ top: 0, behavior: 'auto' }); });
-  }, [forceSaveOpen, busy, screen, panel, projectTab, onPause]);
+  }, [forceSaveOpen, busy, screen, panel, projectTab, onPause, requestSection]);
 
   useEffect(() => {
     if (!prefsReady || !initialCapacityRoute.current) return;
@@ -359,7 +377,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   function openResearchTree(focusId?: 'research-tree-details') {
     if (forceSaveOpen || submitting) return;
     setEntryTask(null);
-    setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setNavigationMessage(''); setScreen('research'); setPanel(null);
+    setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setNavigationMessage(''); setScreen('research'); setPanel(null); requestSection();
     requestAnimationFrame(() => {
       const target = document.getElementById(focusId ?? 'studio-research-tree');
       target?.focus({ preventScroll: true });
@@ -386,13 +404,14 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     focusRequested.current = true;
     setScreen(destination.screen);
     setPanel(destination.panel);
+    requestSection();
     if (id === 'development-plans' && !exact) {
       setProjectTab('work');
       setQueueView('plans');
       const plans = developmentPlanCounts(game);
       setProjectFilter(plans.active > 0 || plans.complete === 0 ? 'active' : 'complete');
     }
-  }, [panel, forceSaveOpen, submitting, projectTab, openPlannerWithContext, game]);
+  }, [panel, forceSaveOpen, submitting, projectTab, openPlannerWithContext, game, requestSection]);
 
   function openResearchApplication(researchId: 'R1B' | 'R8B', modelId?: string, productId?: string) {
     const target = getResearchApplicationNavigation(game, researchId, nextIntentId.current++, modelId, productId);
@@ -542,6 +561,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (busy || forceSaveOpen || inFlight.current) return;
     const resolved = resolveStudioIntent(game, intent);
     if (!resolved.ok) { showUnavailableTarget(resolved.reason, intent); return; }
+    // The navigation below hands this intent to a registered section screen;
+    // an intent that opens no section is dropped once this handler finishes.
+    pendingSectionIntent.current = intent;
+    queueMicrotask(() => { pendingSectionIntent.current = null; });
     if (intent.kind === 'world-design') {
       const jurisdictionId = JURISDICTION_IDS.find(id => id === intent.jurisdictionId);
       if (!jurisdictionId || game.slices.world.unlockedWeek === null) {
@@ -728,7 +751,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       setPlannerReturn({ screen: 'operations', panel: 'people' });
       onPause();
     }
-    setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setCommandError(''); setInspectedProjectId(null); setNavigationMessage(''); setScreen(target.screen); setPanel(target.panel);
+    setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setCommandError(''); setInspectedProjectId(null); setNavigationMessage(''); setScreen(target.screen); setPanel(target.panel); requestSection();
     if (target.screen === 'projects') setProjectTab(remembered?.projectTab ?? 'work');
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(target.panel === 'capacity' ? '#studio-plan-workbench' : target.panel ? '#studio-inspector' : target.screen === 'research' ? '#studio-research-tree' : target.screen === 'projects' ? '#studio-project-board' : '.studio-brand')?.focus({ preventScroll: true });
@@ -1109,7 +1132,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   </button>;
   const skipTarget = menusOpen ? 'studio-menu-directory' : surfaceModal ? 'studio-decision-title' : panel === 'capacity' ? 'studio-plan-workbench' : !panel && screen === 'studio' ? 'studio-workstations' : !panel && screen === 'projects' ? projectTab === 'plan' ? 'studio-plan-workbench' : 'studio-project-board' : !panel && screen === 'research' ? 'studio-research-tree' : 'studio-inspector';
   const boundedWorkbench = mode === 'studio' && screen !== 'studio' && !surfaceModal && !menusOpen
-    ? panel === 'capacity' || (!panel && screen === 'projects' && projectTab === 'plan') ? 'planner'
+    ? sectionScreenId ? 'inspector' : panel === 'capacity' || (!panel && screen === 'projects' && projectTab === 'plan') ? 'planner'
       : panel ? 'inspector' : screen === 'research' ? 'research' : screen === 'projects' && !inspectedProjectId ? 'queue' : undefined
     : undefined;
   const scrollScope = menusOpen ? 'menus' : resultsOpen ? 'results' : `${screen}:${panel ?? projectTab}`;
@@ -1169,7 +1192,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   </article>;
   const queueCard = (row: StudioQueueRow) => projectCard(row.project, false, row);
 
-  return <StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandFlowProvider value={mode === 'studio' ? commandFlow : null}><main id="lab" ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} data-studio-workspace-frame={boundedWorkbench} data-studio-scroll-scope={scrollScope} onClickCapture={followLink}>
+  return <StudioWorkbenchProvider value={workbenchVisibility}><StudioCommandFlowProvider value={mode === 'studio' ? commandFlow : null}><main id="lab" ref={shellRef} className={'lab-shell ' + (mode === 'studio' ? 'studio-mode' : 'classic-mode') + (reducedMotion ? ' reduced-motion' : '')} data-studio-panel={panel ?? ''} data-studio-section-screen={sectionScreenId} data-screen={screen} data-project-tab={projectTab} data-task-modal={surfaceModal || undefined} data-studio-workspace-frame={boundedWorkbench} data-studio-scroll-scope={scrollScope} onClickCapture={followLink}>
     <div className="studio-classic-entry"><button type="button" onClick={() => setMode('studio')}><LayoutGrid size={15} /> Open Studio</button><span>The same company, in a new light.</span><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={16} />Results<strong>{results?.unreadCount ?? 0}</strong></button></div>
     {mode === 'classic' && oldSaveNotice}
     <div className="studio-only studio-chrome" ref={chromeRef}>
@@ -1183,7 +1206,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       </header>
       <div className="studio-sidebar" ref={sidebarRef}>
         <StudioNavigation screen={screen} disabled={forceSaveOpen || submitting} projectCount={individualCounts.active + planCounts.active} onSelect={selectWorkspace} />
-        <StudioMoreNavigation screen={screen} navigationDisabled={forceSaveOpen || submitting} utilitiesDisabled={forceSaveOpen || busy} unreadCount={results?.unreadCount ?? 0} menusOpen={menusOpen}
+        <StudioMoreNavigation screen={screen} panel={panel} sections={sections} onSection={navigateMenuTarget} navigationDisabled={forceSaveOpen || submitting} utilitiesDisabled={forceSaveOpen || busy} unreadCount={results?.unreadCount ?? 0} menusOpen={menusOpen}
           settingsItems={preferenceItems.filter(item => item.id !== 'results' && item.id !== 'save')} onSelect={selectWorkspace} onAllMenus={menusOpen ? closeMenus : openMenus} onResults={openResults} onSave={() => openPanel('save')} />
         <div className="studio-utilities" aria-label="Lab utilities"><button type="button" className="studio-all-menus-toggle" aria-expanded={menusOpen} aria-controls="studio-menu-directory" aria-keyshortcuts="Control+K Meta+K" onClick={menusOpen ? closeMenus : openMenus} disabled={forceSaveOpen || busy}><LayoutGrid size={17} />All menus</button><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={17} />Results<strong>{results?.unreadCount ?? 0}</strong></button>
           <button type="button" onClick={() => openPanel('save')}><Save size={15} />Save</button>
@@ -1209,8 +1232,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     </div>}
     <div className="studio-play-area" hidden={menusOpen}>
       <StudioWorkspaceHeader screen={screen} panel={panel} projectTab={projectTab} queueView={queueView} activeTask={activeEntryTask} sections={sections}
-        disabled={forceSaveOpen || submitting} onDevelop={openModelDesigner} onNavigate={navigateMenuTarget} favoriteControl={favoriteControl} />
-      {screen === 'operations' && <StudioCapacityNavigation panel={panel} sections={sections} disabled={forceSaveOpen || submitting} onSelect={id => id === 'capacity' ? openPlanner() : openPanel(id)} />}
+        disabled={forceSaveOpen || submitting} onNavigate={navigateMenuTarget} favoriteControl={favoriteControl} sectionScreens={sectionScreens} />
       <div className="studio-world studio-only" data-studio-scroll-region={screen === 'studio' ? 'studio-home' : undefined}>
         {screen === 'studio' && <>
           <div className="studio-scene-heading"><div><span className="studio-eyebrow">{regionStudio ? 'CHAPTER 04 / GOVERNANCE' : campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{regionStudio ? 'Your regions' : campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />{regionStudio ? 'Map' : 'Room'}</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>
@@ -1239,7 +1261,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           {pinnedProjects.length > 0 && <section className="studio-pinned" aria-label="Pinned projects"><div className="studio-block-title"><h2><Pin size={14} />Pinned projects <small>{pinnedProjects.length}/4</small></h2><button type="button" onClick={() => { setProjectTab('work'); selectScreen('projects'); }}>All projects <ArrowUpRight size={14} /></button></div><div className="studio-pinned-grid">{pinnedProjects.map(project => projectCard(project, true))}</div></section>}
         </>}
 
-        {screen === 'projects' && <section className="studio-project-board" id="studio-project-board" tabIndex={-1} data-studio-scroll-region="queue">
+        {screen === 'projects' && !sectionScreenId && <section className="studio-project-board" id="studio-project-board" tabIndex={-1} data-studio-scroll-region="queue">
           <span className="studio-eyebrow">THE WORKBENCH</span>
           <div className="studio-project-heading"><div><h1>{projectTab === 'plan' ? 'Plan week' : 'Work queue'}</h1><p>{projectTab === 'plan' ? 'Put your people and machines behind the work that matters.' : 'See what’s running and what needs your help.'}</p></div><span className="studio-planning-week">W{game.week + 1}<small>next week</small></span></div>
           <div className="studio-project-tabs" role="group" aria-label="Project workbench">
@@ -1274,15 +1296,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         </section>}
       </div>
 
-      <div className="studio-planner-host studio-only" id="studio-plan-workbench" tabIndex={-1} data-studio-scroll-region="planner" hidden={panel !== 'capacity' && (screen !== 'projects' || projectTab !== 'plan' || panel !== null)}>
+      <div className="studio-planner-host studio-only" id="studio-plan-workbench" tabIndex={-1} data-studio-scroll-region="planner" hidden={!!sectionScreenId || panel !== 'capacity' && (screen !== 'projects' || projectTab !== 'plan' || panel !== null)}>
         {plannerReturn && <div className="studio-task-return"><span>Planning keeps the lab paused.</span><button type="button" onClick={closePlanner} disabled={busy}>Back and keep plan<ChevronRight size={15} /></button><button type="button" onClick={() => setPlannerGeneration(value => value + 1)} disabled={busy}>Reset plan</button></div>}
         <div className="studio-workbench-shortcuts" aria-label="Focused staffing decisions"><button type="button" disabled={forceSaveOpen || busy} onClick={() => hireStaff(undefined, plannerContext?.reason)}>Hire staff<ChevronRight size={14} /></button><button type="button" disabled={forceSaveOpen || busy} onClick={() => assignStaff(undefined, plannerContext?.reason)}>Team output<ChevronRight size={14} /></button></div>
         <StudioWorkbenchPanel panelId="planner" studioOnly><StudioPlanner key={plannerEpoch} game={game} paused={paused} canAct={canAct} onApplyPlan={onApplyPlan} context={plannerContext} /></StudioWorkbenchPanel>
       </div>
-      <div className="studio-research-host studio-only" id="studio-research-tree" tabIndex={-1} data-studio-scroll-region="research" hidden={screen !== 'research' || panel !== null}>
+      <div className="studio-research-host studio-only" id="studio-research-tree" tabIndex={-1} data-studio-scroll-region="research" hidden={!!sectionScreenId || screen !== 'research' || panel !== null}>
         <StudioWorkbenchPanel panelId="research-tree" studioOnly><StudioResearchTree key={plannerEpoch} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openResearchPanel} selection={researchSelection} onOpenDesigner={openModelDesigner} catalogLock={getStudioPanelLock('research', sections)} /></StudioWorkbenchPanel>
       </div>
-      <aside id="studio-inspector" className={'studio-inspector ' + (panel || inspectedProject ? 'has-selection' : '')} ref={inspectorRef} tabIndex={-1} aria-label={mode === 'studio' ? panel ? PANEL_TITLES[panel] + ' inspector' : 'Company workbench' : undefined}>
+      <aside id="studio-inspector" className={'studio-inspector ' + (panel || inspectedProject || sectionScreenId ? 'has-selection' : '')} ref={inspectorRef} tabIndex={-1} aria-label={mode === 'studio' ? panel ? PANEL_TITLES[panel] + ' inspector' : 'Company workbench' : undefined}>
         <div className="studio-only" hidden={surfaceModal}>
           {screen === 'studio' && !panel && !inspectedProject && developmentPlan && <section className="studio-brief-reminder" aria-label="Current development plan"><div className="studio-brief-heading"><FlaskConical size={16} /><strong>{developmentPlan.status === 'review' ? 'Ready for your decision' : 'Delegated development'}</strong><span>Due week {developmentPlan.deadlineWeek}</span></div><h2>{developmentPlan.name}</h2><p>{developmentPlan.message}</p><button type="button" onClick={() => openPanel('development-plans', 'projects')}>Open development plan</button></section>}
           {screen === 'studio' && !panel && !inspectedProject && (brief || expandedStudio) && (
@@ -1294,7 +1316,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
               <button type="button" className="studio-brief-link" onClick={() => openTask('customer-brief')} disabled={forceSaveOpen || busy}>{brief?.status === 'active' ? 'Review delivery' : 'Open brief board'}</button>
             </section>
           )}
-          {panel ? <>
+          {sectionScreenId ? null : panel ? <>
             <div className="studio-inspector-top"><span className="studio-eyebrow">{screen === 'studio' || screen === 'projects' ? 'WORKSTATION' : screen.toUpperCase()}</span><button type="button" className="studio-close" disabled={forceSaveOpen} aria-label="Close inspector" onClick={closePanel}><X size={18} /></button></div>
             {forceSaveOpen && <p className="studio-review-note">Finish or cancel loading this save to return to your lab.</p>}
             <div className="studio-inspector-title"><h2>{PANEL_TITLES[panel]}</h2>{station && <Status status={station.status} />}</div>
@@ -1314,7 +1336,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           <StudioSurface docked={mode === 'studio'} id="studio-decision" className="studio-desktop-task" mode={resultsOpen ? 'dialog' : 'inline'} title={resultsOpen ? 'Results' : 'Company workbench'} eyebrow={resultsOpen ? 'Your lab notebook' : undefined} description={resultsOpen ? 'Catch up on finished work and choose what to do next.' : undefined}
             returnFocusRef={resultsReturnFocusRef} fallbackFocusRef={inspectorRef} onClose={closeResults} closeLabel="Close Results">
             <div className="studio-workbench-content" hidden={resultsOpen}>
-              <div className="studio-content">{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
+              <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <div className="studio-section-screen" data-section-screen={sectionScreenId}>
+                <SectionScreen game={game} view={gameView} canAct={canAct} onQueue={onQueue} paused={paused} section={location.section}
+                  requestedPanel={panel} intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} />
+              </div>}{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>
           </StudioSurface>

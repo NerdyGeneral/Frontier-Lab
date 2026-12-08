@@ -6,7 +6,7 @@ import { freezeDeep } from '../src/core/canonical';
 import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../src/core/studio-navigation';
 import { STUDIO_PANEL_TITLES, STUDIO_TASKS, resolveStudioIntent } from '../src/core/studio-tasks';
 import { STUDIO_MENU_ENTRIES, STUDIO_MENU_GROUPS, findStudioMenuEntries, getStudioActiveMenuResult, getStudioMenuResult,
-  getStudioWorkspaceMenuGroups, isRetainableStudioMenuResult, rankStudioMenuResults } from '../src/core/studio-menu-catalog';
+  getStudioWorkspaceMenuSections, isRetainableStudioMenuResult, rankStudioMenuResults } from '../src/core/studio-menu-catalog';
 
 test('directory has one canonical row per feature while every panel and task name remains searchable', () => {
   assert.equal(new Set(STUDIO_MENU_ENTRIES.map(entry => entry.id)).size, STUDIO_MENU_ENTRIES.length);
@@ -74,7 +74,8 @@ test('workspace filtering keeps programs and locked report shortcuts discoverabl
   const before = JSON.stringify(STUDIO_MENU_ENTRIES);
   assert.deepEqual(findStudioMenuEntries(), STUDIO_MENU_ENTRIES);
   const research = findStudioMenuEntries({ workspace: 'research' });
-  for (const id of ['screen:research', 'panel:research-programs', 'panel:applied-research', 'panel:synthetic-data', 'panel:model-challenges']) {
+  assert.ok(findStudioMenuEntries({ workspace: 'projects' }).some(entry => entry.id === 'panel:model-challenges'), 'Challenges moved to Projects › Models');
+  for (const id of ['screen:research', 'panel:research-programs', 'panel:applied-research', 'panel:synthetic-data']) {
     assert.ok(research.some(entry => entry.id === id), id);
   }
   const programs = research.find(entry => entry.id === 'panel:research-programs')!;
@@ -87,30 +88,31 @@ test('workspace filtering keeps programs and locked report shortcuts discoverabl
   assert.equal(JSON.stringify(STUDIO_MENU_ENTRIES), before, 'Searching does not mutate the catalog');
 });
 
-test('the grouped header uses the same canonical entries as the directory in the approved order', () => {
+test('the section tabs use the same canonical entries as the directory in the approved order', () => {
   const expected = {
-    projects: [['Build', 'Develop a model', 'Datasets'], ['Evaluate', 'Models & evaluations', 'Compare models & data', 'Sandboxes & trials'], ['Track', 'Work queue', 'Fleet']],
-    research: [['Discover', 'Discoveries', 'Research programs', 'Challenges'], ['Apply', 'Research applications', 'Synthetic data'], ['Collaborate', 'Patents & licensing', 'Consortiums']],
-    products: [['Services', 'Basic Chat', 'Developer API', 'Business customers', 'Agent workflows'], ['Customers & markets', 'Customer briefs', 'Cloud capacity sales', 'Market & rivals', 'Public tenders'], ['Release desk', 'Release desk']],
-    operations: [['Team & capacity', 'Team', 'Capacity'], ['Infrastructure', 'Racks & facilities', 'Hardware reliability', 'Sites & regions', 'Campus', 'Energy'], ['Manufacturing & supply', 'Chips & networking', 'Owned fabs', 'Supply chain']],
-    company: [['Finances', 'Finances & company'], ['Company records', 'Journal', 'Chapters & ambitions', 'Public trust']],
-    world: [['Regions & laws', 'Map', 'Governments & law'], ['Safety & crises', 'Safety & containment', 'Crisis response']],
+    projects: [['Work queue', 'Work queue'], ['Data', 'Datasets'], ['Develop', 'Develop a model'],
+      ['Models', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Sandboxes & trials', 'Challenges']],
+    research: [['Discoveries', 'Discoveries', 'Research programs', 'Research applications'], ['Data generation', 'Synthetic data'], ['Partnerships', 'Patents & licensing', 'Consortiums']],
+    products: [['Offers', 'Basic Chat', 'Developer API', 'Release desk'], ['Customers & contracts', 'Customer briefs', 'Business customers', 'Agent workflows', 'Public tenders'], ['Market', 'Market & rivals']],
+    operations: [['Team', 'Team'], ['Capacity', 'Capacity', 'Cloud capacity sales'], ['Sites & power', 'Racks & facilities', 'Sites & regions', 'Region map', 'Energy', 'Hardware reliability', 'Campus'],
+      ['Silicon', 'Chips & networking', 'Owned fabs', 'Supply chain']],
+    company: [['Finances', 'Finances & company'], ['Goals', 'Chapters & ambitions'], ['Reputation', 'Public trust', 'Journal']],
+    world: [['Jurisdictions', 'Governments & law'], ['Safety', 'Safety & containment', 'Crisis response']],
   } as const;
   for (const screen of Object.keys(expected) as (keyof typeof expected)[]) {
-    const groups = getStudioWorkspaceMenuGroups(screen);
-    assert.deepEqual(groups.map(group => [group.label, ...group.entries.map(entry => entry.label)]), expected[screen]);
-    assert.equal(new Set(groups.flatMap(group => group.entries.map(entry => entry.id))).size,
+    const sections = getStudioWorkspaceMenuSections(screen);
+    assert.deepEqual(sections.map(section => [section.label, ...section.entries.map(entry => entry.label)]), expected[screen]);
+    assert.equal(new Set(sections.flatMap(section => section.entries.map(entry => entry.id))).size,
       findStudioMenuEntries({ workspace: screen }).filter(entry => entry.target.kind !== 'utility').length);
-    for (const group of groups) for (const entry of group.entries) {
+    for (const section of sections) for (const entry of section.entries) {
       assert.equal(entry.workspace, screen);
       assert.equal(getStudioMenuResult(entry.id)?.entry, entry);
-      assert.equal(getStudioMenuResult(entry.id)?.groupLabel, group.label);
-      assert.ok(entry.section?.id);
+      assert.equal(getStudioMenuResult(entry.id)?.groupLabel, section.label);
+      assert.equal(entry.section?.id, section.id);
     }
   }
-  const direct = getStudioWorkspaceMenuGroups('products').filter(group => group.direct);
-  assert.deepEqual(direct.map(group => group.entries.map(entry => entry.target)), [[{ kind: 'panel', panel: 'release-desk' }]]);
-  assert.deepEqual(getStudioWorkspaceMenuGroups('campus'), getStudioWorkspaceMenuGroups('operations'));
+  assert.deepEqual(getStudioWorkspaceMenuSections('campus'), getStudioWorkspaceMenuSections('operations'));
+  assert.deepEqual(getStudioWorkspaceMenuSections('studio'), []);
 });
 
 test('search ranks the exact utility, feature or shortcut and retains old hardware wording', () => {
@@ -139,7 +141,7 @@ test('current path keeps exact supported capacity rows and separates queued chan
     assert.equal(active?.id, 'panel:' + panel);
     assert.equal(active?.entry.id, 'panel:capacity');
     assert.equal(active?.panel, panel);
-    assert.equal(active?.path, 'Operations › Team & capacity');
+    assert.equal(active?.path, 'Operations › Capacity');
     assert.ok(isRetainableStudioMenuResult(active));
   }
   assert.equal(getStudioActiveMenuResult('projects', 'development-plans')?.id, 'screen:projects');

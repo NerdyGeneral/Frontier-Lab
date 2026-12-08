@@ -32,7 +32,8 @@ test('30D-N01 destinations consolidate management while Save remains a named uti
   assert.deepEqual(getStudioScreenTarget('products'), { screen: 'products', panel: 'product' });
   assert.deepEqual(getStudioScreenTarget('operations'), { screen: 'operations', panel: 'people' });
   assert.deepEqual(getStudioScreenTarget('company'), { screen: 'company', panel: 'business' });
-  assert.deepEqual(getStudioScreenTarget('world'), { screen: 'world', panel: 'world-map' });
+  // The region map moved to Operations › Sites & power; World opens on Jurisdictions.
+  assert.deepEqual(getStudioScreenTarget('world'), { screen: 'world', panel: 'world-governments' });
   assert.deepEqual(resolveStudioHash('#save'), { screen: 'save', panel: 'save' });
 });
 

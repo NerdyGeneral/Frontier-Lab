@@ -373,6 +373,10 @@
   .studio-mode .studio-more-sheet .studio-results-toggle strong { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px; color: var(--fl-on-accent); background: var(--fl-accent); font-size: 11px; line-height: 20px; text-align: center; }
   .studio-mode .studio-more-sheet .studio-more-settings-toggle svg:last-child { margin-left: auto; }
   .studio-mode .studio-more-settings button > span { display: grid; gap: 2px; }
+  .studio-mode .studio-more-list:has(.studio-more-sections) { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .studio-more-sections { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; padding: 0 0 0 26px; list-style: none; }
+  .studio-mode .studio-more-sheet .studio-more-sections button { width: auto; min-height: 40px; padding: 6px 11px; border-radius: 999px; background: transparent; font-size: 13px; }
+  .studio-mode .studio-more-sheet .studio-more-sections button[aria-current=true] { border-color: var(--fl-accent); color: var(--fl-accent); background: var(--fl-selected); }
   .studio-mode .studio-more-settings small { color: var(--fl-muted); font-size: 12px; }
 }
 @media (max-width: 379px) {

@@ -1,5 +1,5 @@
-import { STUDIO_DESTINATIONS, getStudioDestinationForPanel, getStudioScreenTarget } from './studio-navigation';
-import type { StudioCanonicalScreen, StudioDestination, StudioScreen } from './studio-navigation';
+import { STUDIO_DESTINATIONS, STUDIO_SECTIONS, getStudioDestinationForPanel, getStudioScreenTarget, getStudioSection } from './studio-navigation';
+import type { StudioCanonicalScreen, StudioDestination, StudioScreen, StudioSection, StudioSectionId, StudioSectionMember } from './studio-navigation';
 import { STUDIO_PANEL_TITLES, STUDIO_TASKS } from './studio-tasks';
 import type { StudioPanelId, StudioTaskId } from './studio-tasks';
 
@@ -30,12 +30,12 @@ export interface StudioMenuEntry {
   actions: readonly StudioMenuAction[];
   /** The existing workbench gate, if any. Locked entries remain discoverable. */
   panel?: StudioPanelId;
-  section?: { id: string; label: string };
+  section?: { id: StudioSectionId; label: string };
 }
 
 interface MenuCopy { label?: string; description: string; keywords: string }
 const PANEL_COPY = {
-  'world-map': { label: 'Map', description: 'Inspect jurisdictions, owned sites and regional access.', keywords: 'world region map access sites laws pressure' },
+  'world-map': { label: 'Region map', description: 'Inspect jurisdictions, owned sites and regional access.', keywords: 'world region map access sites laws pressure' },
   'world-governments': { label: 'Governments & law', description: 'Review laws, certify model versions and inspect regional grants.', keywords: 'government law policy certification grant jurisdiction access level audit' },
   'world-containment': { label: 'Safety & containment', description: 'Manage model corruption, the defender, factions and shared defence.', keywords: 'safety containment threat crisis defender restore accord envoy faction collective defence' },
   'world-crisis': { label: 'Crisis response', description: 'Find compromised models, affected products and the current containment response.', keywords: 'world crisis alerts compromised models sales billing repair threat defender' },
@@ -140,47 +140,6 @@ export const STUDIO_MENU_GROUPS: readonly { id: StudioCanonicalScreen; label: st
   { id: 'save', label: 'Save & session', description: 'Protect your progress and manage this browser session.' },
 ];
 
-interface WorkspaceGroupDefinition {
-  id: string;
-  label: string;
-  members: readonly (`panel:${StudioPanelId}` | 'screen:projects' | 'screen:research')[];
-  direct?: true;
-}
-
-const WORKSPACE_GROUPS: Partial<Record<StudioDestination, readonly WorkspaceGroupDefinition[]>> = {
-  projects: [
-    { id: 'build', label: 'Build', members: ['panel:lab-projects', 'panel:data'] },
-    { id: 'evaluate', label: 'Evaluate', members: ['panel:models', 'panel:model-corpus-compare', 'panel:sandboxes-trials'] },
-    { id: 'track', label: 'Track', members: ['screen:projects', 'panel:fleet'] },
-  ],
-  research: [
-    { id: 'discover', label: 'Discover', members: ['screen:research', 'panel:research-programs', 'panel:model-challenges'] },
-    { id: 'apply', label: 'Apply', members: ['panel:applied-research', 'panel:synthetic-data'] },
-    { id: 'collaborate', label: 'Collaborate', members: ['panel:patents-licensing', 'panel:consortiums'] },
-  ],
-  products: [
-    { id: 'services', label: 'Services', members: ['panel:product', 'panel:developer-api', 'panel:business-commitments', 'panel:agents'] },
-    { id: 'customers-markets', label: 'Customers & markets', members: ['panel:customer-briefs', 'panel:cloud-sales', 'panel:market', 'panel:contracts-tenders'] },
-    { id: 'release-desk', label: 'Release desk', members: ['panel:release-desk'], direct: true },
-  ],
-  operations: [
-    { id: 'team-capacity', label: 'Team & capacity', members: ['panel:people', 'panel:capacity'] },
-    { id: 'infrastructure', label: 'Infrastructure', members: ['panel:infrastructure', 'panel:reliability', 'panel:sites', 'panel:campus', 'panel:energy'] },
-    { id: 'manufacturing-supply', label: 'Manufacturing & supply', members: ['panel:chips', 'panel:fabs', 'panel:supply-chain'] },
-  ],
-  company: [
-    { id: 'finances', label: 'Finances', members: ['panel:business'] },
-    { id: 'company-records', label: 'Company records', members: ['panel:company-log', 'panel:campaign', 'panel:public-trust'] },
-  ],
-  world: [
-    { id: 'regions-laws', label: 'Regions & laws', members: ['panel:world-map', 'panel:world-governments'] },
-    { id: 'safety-crises', label: 'Safety & crises', members: ['panel:world-containment', 'panel:world-crisis'] },
-  ],
-};
-
-const groupLabels = new Map<string, string>(Object.values(WORKSPACE_GROUPS).flatMap(groups => groups.flatMap(group =>
-  group.members.map(id => [id, group.label] as const))));
-
 /** Old routes remain valid. The directory groups them under the feature where
  * the player can make the whole decision, instead of showing each form twice. */
 const PANEL_FEATURES: Partial<Record<StudioPanelId, string>> = {
@@ -269,28 +228,57 @@ function createMenuEntries(): StudioMenuEntry[] {
   }
   return entries.map(entry => {
     const actions = FEATURE_ACTIONS[entry.id] ?? [];
-    if (!groupLabels.has(entry.id)) return { ...entry, actions };
-    const id = entry.id === 'screen:projects' ? 'work' : entry.id === 'screen:research' ? 'pathways' : entry.id.slice('panel:'.length);
-    return { ...entry, actions, section: { id, label: entry.label } };
+    const section = entrySections.get(entry.id);
+    return section ? { ...entry, actions, section: { id: section.id, label: section.label } } : { ...entry, actions };
   });
 }
+
+/** The menu entry that represents a section member: the workspace board's
+ * screen, or the canonical feature a panel belongs to. */
+function memberEntryId(section: StudioSection, member: StudioSectionMember): string {
+  return member === 'board' ? 'screen:' + section.workspace : PANEL_FEATURES[member] ?? 'panel:' + member;
+}
+
+const entrySections = new Map<string, StudioSection>([
+  ...STUDIO_SECTIONS.flatMap(section => [...section.members, ...section.redirects].map(member => [memberEntryId(section, member), section] as const)),
+  ['utility:results', getStudioSection('work-queue')], ['utility:queued-changes', getStudioSection('work-queue')],
+]);
 
 export const STUDIO_MENU_ENTRIES: readonly StudioMenuEntry[] = createMenuEntries();
 const entriesById = new Map(STUDIO_MENU_ENTRIES.map(entry => [entry.id, entry]));
 
-export interface StudioWorkspaceMenuGroup {
-  id: string;
+/** One workspace section with the directory rows it holds, in sub-row order. */
+export interface StudioWorkspaceMenuSection {
+  id: StudioSectionId;
   label: string;
+  description: string;
+  section: StudioSection;
   entries: readonly StudioMenuEntry[];
-  direct?: true;
 }
 
-const workspaceMenuGroups = Object.fromEntries(Object.entries(WORKSPACE_GROUPS).map(([screen, groups]) => [
-  screen, groups.map(({ members, ...definition }) => ({ ...definition, entries: members.map(id => entriesById.get(id)!) })),
-])) as Partial<Record<StudioCanonicalScreen, readonly StudioWorkspaceMenuGroup[]>>;
+const workspaceMenuSections = new Map<StudioCanonicalScreen, StudioWorkspaceMenuSection[]>();
+for (const section of STUDIO_SECTIONS) {
+  const ids = [...new Set(section.members.map(member => memberEntryId(section, member)))];
+  const row: StudioWorkspaceMenuSection = { id: section.id, label: section.label, description: section.description, section, entries: ids.map(id => entriesById.get(id)!) };
+  workspaceMenuSections.set(section.workspace, [...workspaceMenuSections.get(section.workspace) ?? [], row]);
+}
 
-export function getStudioWorkspaceMenuGroups(screen: StudioScreen): readonly StudioWorkspaceMenuGroup[] {
-  return workspaceMenuGroups[getStudioScreenTarget(screen).screen] ?? [];
+export function getStudioWorkspaceMenuSections(screen: StudioScreen): readonly StudioWorkspaceMenuSection[] {
+  return workspaceMenuSections.get(getStudioScreenTarget(screen).screen) ?? [];
+}
+
+const MEMBER_LABELS: Partial<Record<StudioSectionMember, string>> = { capacity: 'Plan resources' };
+
+/** The visible name of one member link in a section's sub-row. A member that
+ * is a shortcut of another feature uses that shortcut's name. */
+export function getStudioSectionMemberLabel(section: StudioSection, member: StudioSectionMember): string {
+  if (member === 'board') return section.id === 'discoveries' ? 'All discoveries' : section.label;
+  const named = MEMBER_LABELS[member];
+  if (named) return named;
+  const entry = entriesById.get('panel:' + member);
+  if (entry) return entry.label;
+  return entriesById.get(memberEntryId(section, member))?.actions.find(action => action.panel === member && action.target.kind === 'panel')?.label
+    ?? STUDIO_PANEL_TITLES[member];
 }
 
 export interface StudioMenuFilter {
@@ -317,8 +305,7 @@ const workspaceLabels = new Map(STUDIO_MENU_GROUPS.map(group => [group.id, group
 const resultsById = new Map<string, StudioMenuResult>();
 for (const entry of STUDIO_MENU_ENTRIES) {
   const workspaceLabel = workspaceLabels.get(entry.workspace) ?? '';
-  const groupLabel = entry.target.kind === 'utility' ? 'Track' :
-    groupLabels.get(entry.id) ?? workspaceLabel;
+  const groupLabel = entry.section?.label ?? workspaceLabel;
   const path = groupLabel === workspaceLabel ? workspaceLabel : `${workspaceLabel} › ${groupLabel}`;
   for (const item of [entry, ...entry.actions]) {
     const { id, label, description, target, panel } = item;

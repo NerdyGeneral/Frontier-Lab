@@ -134,7 +134,7 @@ function navigationHarness() {
       isStudioFocusTarget: (element: FocusTarget | null | undefined) => !!element?.isConnected,
       focusStudioTarget: (element: { focus(): void } | null | undefined) => { element?.focus(); return !!element; },
       setResearchSelection: (value: typeof state.researchSelection) => { state.researchSelection = value; },
-      onPause: () => { state.pauses++; }, onQueue: noGameAction, onStep: noGameAction, onApplyPlan: noGameAction,
+      onPause: () => { state.pauses++; }, onQueue: noGameAction, onStep: noGameAction, onApplyPlan: noGameAction, requestSection: ignore,
       showUnavailableTarget: (reason: string) => assert.fail(reason), ...extra,
     };
   }

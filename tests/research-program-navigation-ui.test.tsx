@@ -94,7 +94,7 @@ test('decision-stop links preserve explicit research targets in Studio and Class
   for (const mode of ['studio', 'classic']) {
     const calls: Array<{ task: string; intent: StudioIntent }> = [];
     const openNavigationIntent = bindCallback('openNavigationIntent', {
-      game, busy: false, forceSaveOpen: false, task: null, inFlight: { current: null }, resolveStudioIntent, isIndustryIntent, isWorldIntent,
+      game, busy: false, forceSaveOpen: false, task: null, inFlight: { current: null }, pendingSectionIntent: { current: null }, resolveStudioIntent, isIndustryIntent, isWorldIntent,
       openResultTask: (task: string, intent: StudioIntent) => calls.push({ task, intent }),
       showUnavailableTarget: () => assert.fail('Owned experiment is available'),
     });

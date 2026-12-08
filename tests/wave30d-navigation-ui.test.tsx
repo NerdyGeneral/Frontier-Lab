@@ -12,20 +12,18 @@ import { STUDIO_TASKS } from '../src/core/studio-tasks';
 import type { StudioPanelId } from '../src/core/studio-tasks';
 import { getGameSectionVisibility } from '../src/ui/guide-links';
 import type { GameSectionVisibility } from '../src/ui/guide-links';
-import { StudioNavigation, StudioWorkspaceHeader, StudioCapacityNavigation, StudioLockedWorkbench, getStudioWorkspaceSections, getStudioPanelLock } from '../src/ui/studio-navigation';
+import { StudioNavigation, StudioWorkspaceHeader, StudioLockedWorkbench, getStudioWorkspaceSections, getStudioPanelLock } from '../src/ui/studio-navigation';
 import { StudioShell } from '../src/ui/studio-shell';
-import { StudioContextMenu } from '../src/ui/studio-surfaces';
-import type { StudioContextMenuProps } from '../src/ui/studio-surfaces';
 
 const noAction = () => assert.fail('Rendering navigation must not invoke an action');
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
 const buttons = (html: string) => [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map(match => ({ attributes: match[1], text: textOnly(match[2]) }));
 const breadcrumb = (html: string) => [...(html.match(/<nav aria-label="Workspace location">([\s\S]*?)<\/nav>/)?.[1] ?? '')
   .matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(match => textOnly(match[1]));
-function workspaceControls(header: ReturnType<typeof StudioWorkspaceHeader>) {
-  const controls = Children.toArray(header?.props.children).find((child): child is ReactElement<{ role: string; children: ReactNode }> =>
-    isValidElement<{ role: string; children: ReactNode }>(child) && child.props.role === 'group');
-  return Children.toArray(controls?.props.children);
+type AnyElement = ReactElement<Record<string, unknown>>;
+function elementTree(node: ReactNode): AnyElement[] {
+  return Children.toArray(node).flatMap(child => isValidElement<Record<string, unknown>>(child)
+    ? [child, ...elementTree(child.props.children as ReactNode)] : []);
 }
 const advanced = () => {
   const loaded = deserializeState(readFileSync(new URL('./fixtures/wave16-snapshot.json', import.meta.url), 'utf8'));
@@ -59,7 +57,7 @@ test('W30D-NU03: workspace sections group related management owners under one ca
   const all = STUDIO_DESTINATIONS.flatMap(destination => getStudioWorkspaceSections(destination.id).map(section => ({ destination: destination.id, section })));
   for (const { destination, section } of all) {
     assert.ok(section.label.trim());
-    if (section.id !== 'work' && section.id !== 'plan') assert.equal(getStudioDestinationForPanel(section.id), destination);
+    if (section.id !== 'work') assert.equal(getStudioDestinationForPanel(section.id), destination);
   }
   const ids = all.map(item => item.section.id);
   assert.equal(new Set(ids).size, ids.length, 'A workbench has one canonical section');
@@ -69,7 +67,7 @@ test('W30D-NU03: workspace sections group related management owners under one ca
   }
   assert.deepEqual(getStudioWorkspaceSections('save'), []);
   assert.deepEqual(getStudioWorkspaceSections('projects').map(section => section.label), [
-    'Develop a model', 'Datasets', 'Models & evaluations', 'Compare models & data', 'Sandboxes & trials', 'Work queue', 'Fleet',
+    'Work queue', 'Datasets', 'Develop a model', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Sandboxes & trials', 'Challenges',
   ]);
   assert.ok(getStudioWorkspaceSections('operations').some(section => section.id === 'capacity'));
   assert.equal(getStudioWorkspaceSections('company').some(section => section.id === 'compute-costs' || section.id === 'capacity-forecast'), false);
@@ -77,16 +75,16 @@ test('W30D-NU03: workspace sections group related management owners under one ca
   assert.ok(getStudioWorkspaceSections('company').some(section => section.id === 'public-trust' && section.label === 'Public trust'));
 });
 
-test('Capacity keeps allocation, forecast and costs within Operations with visible locked report links', () => {
+test('Capacity keeps allocation, forecast, costs and cloud sales within Operations with visible locked report links', () => {
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
+  const labels = { capacity: 'Plan resources', compute: 'Allocation & rental', 'capacity-forecast': 'Forecast', 'compute-costs': 'Costs' } as const;
   for (const panel of ['capacity', 'compute', 'capacity-forecast', 'compute-costs'] as const) {
     const header = renderToStaticMarkup(<StudioWorkspaceHeader screen="operations" panel={panel} projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
-    assert.deepEqual(buttons(header).filter(item => item.attributes.includes('data-current="true"')).map(item => item.text), ['Team & capacity']);
-    assert.deepEqual(breadcrumb(header).slice(0, 3), ['Operations', 'Team & capacity', 'Capacity']);
-    const html = renderToStaticMarkup(<StudioCapacityNavigation panel={panel} sections={sections} disabled={false} onSelect={noAction} />);
-    const views = buttons(html);
-    assert.deepEqual(views.map(item => item.text.replace(/ — locked$/, '')), ['Plan resources', 'Allocation & rental', 'Forecast', 'Costs']);
-    assert.equal(views.filter(item => item.attributes.includes('aria-current="page"')).length, 1);
+    assert.deepEqual(buttons(header).filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Capacity']);
+    assert.deepEqual(breadcrumb(header), ['Operations', 'Capacity', labels[panel]]);
+    const views = buttons(header).filter(item => item.attributes.includes('data-section-member'));
+    assert.deepEqual(views.map(item => item.text.replace(/ — locked$/, '')), ['Plan resources', 'Allocation & rental', 'Forecast', 'Costs', 'Cloud capacity sales']);
+    assert.deepEqual(views.filter(item => item.attributes.includes('aria-current="page"')).map(item => item.text.replace(/ — locked$/, '')), [labels[panel]]);
     for (const label of ['Forecast', 'Costs']) {
       const report = views.find(item => item.text.startsWith(label))!;
       assert.match(report.attributes, /aria-description="Research Enterprise operations/);
@@ -98,18 +96,18 @@ test('Capacity keeps allocation, forecast and costs within Operations with visib
 test('Programs stays visible before unlocks and owns both programs and architecture research navigation', () => {
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   const cases = [
-    { panel: null, activeTask: undefined, selected: 'Discoveries' },
+    { panel: null, activeTask: undefined, selected: 'All discoveries' },
     { panel: 'research-programs', activeTask: undefined, selected: 'Research programs' },
     { panel: 'research-programs', activeTask: 'research-program', selected: 'Research programs' },
     { panel: 'research', activeTask: 'architecture-research', selected: 'Research programs' },
   ] as const;
   for (const { panel, activeTask, selected } of cases) {
     const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="research" panel={panel} projectTab="work" activeTask={activeTask} sections={sections} disabled={false} onNavigate={noAction} />);
-    const items = buttons(html);
-    assert.deepEqual(items.map(item => item.text), ['Discover', 'Apply', 'Collaborate']);
-    assert.deepEqual(items.filter(item => item.attributes.includes('data-current="true"')).map(item => item.text), ['Discover']);
-    assert.ok(items.every(item => item.attributes.includes('aria-haspopup="menu"') && !item.attributes.includes('disabled=""')));
-    assert.deepEqual(breadcrumb(html).slice(0, 3), ['Research', 'Discover', selected]);
+    const tabs = buttons(html).filter(item => item.attributes.includes('role="tab"'));
+    assert.deepEqual(tabs.map(item => item.text), ['Discoveries', 'Data generation', 'Partnerships']);
+    assert.deepEqual(tabs.filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Discoveries']);
+    assert.ok(tabs.every(item => !item.attributes.includes('aria-haspopup') && !item.attributes.includes('disabled=""')));
+    assert.deepEqual(breadcrumb(html), ['Research', 'Discoveries', selected]);
   }
 });
 
@@ -117,53 +115,48 @@ test('the Discoveries tree remains available before the research catalog opens',
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   assert.ok(getStudioPanelLock('research', sections));
   const destinations: unknown[] = [];
-  const controls = workspaceControls(StudioWorkspaceHeader({ screen: 'research', panel: null, projectTab: 'work', sections, disabled: false,
+  const tree = elementTree(StudioWorkspaceHeader({ screen: 'research', panel: 'research-programs', projectTab: 'work', sections, disabled: false,
     onNavigate: destination => destinations.push(destination) }));
-  const discover = controls.find((child): child is ReactElement<StudioContextMenuProps> =>
-    isValidElement<StudioContextMenuProps>(child) && child.type === StudioContextMenu && child.props.label === 'Discover');
-  const discoveries = discover?.props.items.find(item => item.label === 'Discoveries');
-  assert.equal(discoveries?.locked, false);
-  assert.equal(discoveries?.prefetchPanel, 'research-tree');
-  discoveries?.onSelect();
-  assert.deepEqual(destinations, [{ kind: 'screen', screen: 'research' }]);
+  const discoveries = tree.find(element => element.props['data-section-member'] === 'board')!;
+  assert.equal(discoveries.props['data-locked'], undefined);
+  assert.equal(discoveries.props['data-prefetch-panel'], 'research-tree');
+  (discoveries.props.onClick as () => void)();
+  const tab = tree.find(element => element.props['data-section'] === 'discoveries')!;
+  assert.equal(tab.props['data-locked'], undefined);
+  (tab.props.onClick as () => void)();
+  assert.deepEqual(destinations, [{ kind: 'screen', screen: 'research' }, { kind: 'screen', screen: 'research' }]);
 });
 
-test('Build opens the same development workbench as other menus and keeps a separate direct designer action', () => {
+test('the Develop tab opens the same development workbench as other menus, with no separate designer shortcut', () => {
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   const destinations: unknown[] = [];
-  let designerOpens = 0;
-  const controls = workspaceControls(StudioWorkspaceHeader({ screen: 'projects', panel: 'models', projectTab: 'work', sections, disabled: false,
-    onNavigate: destination => destinations.push(destination), onDevelop: () => { designerOpens++; } }));
-  const build = controls.find((child): child is ReactElement<StudioContextMenuProps> =>
-    isValidElement<StudioContextMenuProps>(child) && child.type === StudioContextMenu && child.props.label === 'Build');
-  build?.props.items.find(item => item.label === 'Develop a model')?.onSelect();
+  const tree = elementTree(StudioWorkspaceHeader({ screen: 'projects', panel: 'models', projectTab: 'work', sections, disabled: false,
+    onNavigate: destination => destinations.push(destination) }));
+  (tree.find(element => element.props['data-section'] === 'develop')!.props.onClick as () => void)();
   assert.deepEqual(destinations, [{ kind: 'panel', panel: 'lab-projects' }]);
-  assert.equal(designerOpens, 0);
-  const designer = controls.find((child): child is ReactElement<{ children: string; onClick: () => void }> =>
-    isValidElement<{ children: string; onClick: () => void }>(child) && child.type === 'button' && child.props.children === 'Open model designer');
-  designer?.props.onClick();
-  assert.equal(designerOpens, 1);
+  assert.equal(tree.some(element => element.props.className === 'studio-workspace-designer'), false);
 });
 
-test('Release desk is a direct workspace destination with its own breadcrumb', () => {
+test('the Release desk is a member of Offers with its own breadcrumb', () => {
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="products" panel="release-desk" projectTab="work"
     sections={sections} disabled={false} onNavigate={noAction} favoriteControl={<button type="button">Pin current page</button>} />);
-  assert.deepEqual(breadcrumb(html), ['Products', 'Release desk']);
+  assert.deepEqual(breadcrumb(html), ['Products', 'Offers', 'Release desk']);
   const items = buttons(html);
-  assert.deepEqual(items.map(item => item.text), ['Pin current page', 'Services', 'Customers & markets', 'Release desk']);
-  const release = items.at(-1)!;
+  assert.deepEqual(items.filter(item => item.attributes.includes('role="tab"')).map(item => item.text), ['Offers', 'Customers & contracts', 'Market']);
+  assert.equal(items[0].text, 'Pin current page');
+  const release = items.find(item => item.attributes.includes('data-section-member="release-desk"'))!;
   assert.match(release.attributes, /aria-current="page"/);
   assert.match(release.attributes, /data-prefetch-panel="release-desk"/);
-  assert.doesNotMatch(release.attributes, /aria-haspopup/);
+  assert.doesNotMatch(html, /aria-haspopup/);
 });
 
-test('Queued changes keeps the Track group current while using its exact view name', () => {
+test('Queued changes keeps the Work queue section current', () => {
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel={null} projectTab="work" queueView="queued"
     sections={sections} disabled={false} onNavigate={noAction} />);
-  assert.deepEqual(breadcrumb(html), ['Projects', 'Track', 'Queued changes']);
-  assert.deepEqual(buttons(html).filter(item => item.attributes.includes('data-current="true"')).map(item => item.text), ['Track']);
+  assert.deepEqual(breadcrumb(html), ['Projects', 'Work queue']);
+  assert.deepEqual(buttons(html).filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Work queue']);
 });
 
 test('strategy workbenches expose the chapter and market briefing from the opening, with stable visible panel hosts', () => {
@@ -189,10 +182,10 @@ test('W30D-NU04: unavailable workspaces remain labelled and explain the authorit
   }
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="products" panel="developer-api" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
-  const services = buttons(html).find(item => item.text === 'Services')!;
-  assert.deepEqual(breadcrumb(html), ['Products', 'Services', 'Developer API']);
-  assert.match(services.attributes, /data-current="true"/);
-  assert.doesNotMatch(services.attributes, /disabled/);
+  const offers = buttons(html).find(item => item.text === 'Offers')!;
+  assert.deepEqual(breadcrumb(html), ['Products', 'Offers', 'Developer API']);
+  assert.match(offers.attributes, /aria-selected="true"/);
+  assert.doesNotMatch(offers.attributes, /disabled/);
   assert.match(textOnly(html), /Make your first sale to unlock the Developer API/);
   const locked = renderToStaticMarkup(<StudioLockedWorkbench title="Developer API" reason={getStudioPanelLock('developer-api', sections)!} onResearch={noAction} onStudio={noAction} />);
   assert.match(textOnly(locked), /first sale/);
