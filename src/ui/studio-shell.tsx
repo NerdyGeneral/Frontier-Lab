@@ -36,7 +36,7 @@ import { createResearchTrainingSelection } from './research-training-intent';
 import { getResearchApplicationNavigation, getResearchMethodNavigation } from './research-method-navigation';
 import { getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash } from '../core/studio-navigation';
 import { StudioNavigation, StudioWorkspaceHeader, StudioLockedWorkbench, getStudioPanelLock, getStudioWorkspaceLocation } from './studio-navigation';
-import { STUDIO_SECTION_SCREENS } from './studio-section-screens';
+import { STUDIO_SECTION_SCREENS, StudioSectionScreenHost, getStudioSectionScreen } from './studio-section-screens';
 import type { StudioSectionScreenRegistry } from './studio-section-screens';
 import { StudioMenuDirectory } from './studio-menu-directory';
 import { getStudioActiveMenuResult } from '../core/studio-menu-catalog';
@@ -238,7 +238,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const busy = !!busyMessage;
   // A section with a registered unified screen replaces its member panels.
   const location = getStudioWorkspaceLocation(screen, panel, { projectTab, queueView: projectTab === 'work' ? queueView : undefined, activeTask: activeEntryTask });
-  const SectionScreen = mode === 'studio' && location.section ? sectionScreens[location.section.id] : undefined;
+  const SectionScreen = getStudioSectionScreen(sectionScreens, location.section, mode);
   const sectionScreenId = SectionScreen && !resultsOpen && !menusOpen ? location.section?.id : undefined;
   const workbenchVisibility = useMemo<StudioWorkbenchVisibility>(() => ({
     mode, panel: resultsOpen || menusOpen || sectionScreenId ? null : panel, epoch: plannerEpoch, draftGenerations,
@@ -1336,10 +1336,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           <StudioSurface docked={mode === 'studio'} id="studio-decision" className="studio-desktop-task" mode={resultsOpen ? 'dialog' : 'inline'} title={resultsOpen ? 'Results' : 'Company workbench'} eyebrow={resultsOpen ? 'Your lab notebook' : undefined} description={resultsOpen ? 'Catch up on finished work and choose what to do next.' : undefined}
             returnFocusRef={resultsReturnFocusRef} fallbackFocusRef={inspectorRef} onClose={closeResults} closeLabel="Close Results">
             <div className="studio-workbench-content" hidden={resultsOpen}>
-              <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <div className="studio-section-screen" data-section-screen={sectionScreenId}>
-                <SectionScreen game={game} view={gameView} canAct={canAct} onQueue={onQueue} paused={paused} section={location.section}
-                  requestedPanel={panel} intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} />
-              </div>}{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
+              <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <StudioSectionScreenHost screen={SectionScreen} game={game} view={gameView}
+                canAct={canAct} onQueue={onQueue} paused={paused} section={location.section} requestedPanel={panel}
+                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} />}{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>
           </StudioSurface>

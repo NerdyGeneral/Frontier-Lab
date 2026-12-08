@@ -44,3 +44,15 @@ export type StudioSectionScreenRegistry = Readonly<Partial<Record<StudioSectionI
 
 /** Register a section's unified screen here, keyed by its section id. */
 export const STUDIO_SECTION_SCREENS: StudioSectionScreenRegistry = {};
+
+/** The registered screen for the section the shell shows, if any. Studio
+ * mode only; Classic keeps its stacked panels. */
+export function getStudioSectionScreen(registry: StudioSectionScreenRegistry, section: StudioSection | undefined, mode: 'studio' | 'classic'):
+  ComponentType<StudioSectionScreenProps> | undefined {
+  return mode === 'studio' && section ? registry[section.id] : undefined;
+}
+
+/** Where the shell mounts a registered section screen. */
+export function StudioSectionScreenHost({ screen: Screen, ...props }: StudioSectionScreenProps & { screen: ComponentType<StudioSectionScreenProps> }) {
+  return <div className="studio-section-screen" data-section-screen={props.section.id}><Screen {...props} /></div>;
+}

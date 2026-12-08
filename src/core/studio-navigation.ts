@@ -156,7 +156,7 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   if (id === 'research') return { screen: 'research', panel: null };
   if (id === 'business/loans') return { screen: 'company', panel: 'business', intent: { kind: 'task', task: 'raise-capital' } };
   const region = /^world-map\/([^/]+)$/.exec(id);
-  if (region) return { screen: 'world', panel: 'world-map', intent: { kind: 'world-region', regionId: region[1] } };
+  if (region) return { screen: getStudioDestinationForPanel('world-map'), panel: 'world-map', intent: { kind: 'world-region', regionId: region[1] } };
   const jurisdiction = /^world-governments\/([^/]+)$/.exec(id);
   if (jurisdiction) return { screen: 'world', panel: 'world-governments', intent: { kind: 'world-jurisdiction', jurisdictionId: jurisdiction[1] } };
   const lawDesign = /^world-governments\/([^/]+)\/design$/.exec(id);
@@ -186,7 +186,7 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   const fab = /^fabs\/([^/]+)(?:\/batch\/([^/]+))?$/.exec(id);
   if (fab) return { screen: 'operations', panel: 'fabs', intent: { kind: 'industry-fab', fabId: fab[1], ...(fab[2] ? { batchId: fab[2] } : {}) } };
   const cloud = /^cloud-sales\/([^/]+)$/.exec(id);
-  if (cloud) return { screen: 'products', panel: 'cloud-sales', intent: { kind: 'industry-cloud', recordId: cloud[1] } };
+  if (cloud) return { screen: getStudioDestinationForPanel('cloud-sales'), panel: 'cloud-sales', intent: { kind: 'industry-cloud', recordId: cloud[1] } };
   if (id.startsWith('supply-chain/')) {
     const parts = id.split('/');
     const view = parts[1];
