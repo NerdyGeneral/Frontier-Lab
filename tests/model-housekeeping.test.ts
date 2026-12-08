@@ -203,6 +203,31 @@ test('older saves gain housekeeping defaults and keep loading', () => {
   }
 });
 
+test('a lab started from the interface has housekeeping on; other new states and old saves keep the defaults', () => {
+  const plain = createInitialState(CONTENT), started = createInitialState(CONTENT, 'garage', { housekeepingOn: true });
+  assert.deepEqual(plain.slices.models.housekeeping, {}, 'callers without the option keep the content defaults');
+  assert.equal(housekeepingSettings(plain, plain.playerCompanyId).autoEvaluate, AUTO_EVALUATION_RULES.defaultEnabled);
+  assert.deepEqual(Object.keys(started.slices.models.housekeeping), [started.playerCompanyId], 'only the player gets a saved entry');
+  const settings = housekeepingSettings(started, started.playerCompanyId);
+  assert.equal(settings.autoEvaluate, true);
+  assert.equal(settings.autoArchive, true);
+  assert.equal(settings.autoEvaluationWeeklyCapCUw, AUTO_EVALUATION_RULES.defaultWeeklyCapCUw);
+  assert.deepEqual(settings.pinnedModelIds, []);
+  for (const companyId of Object.keys(started.slices.company.companies).filter(id => id !== started.playerCompanyId))
+    assert.deepEqual(housekeepingSettings(started, companyId), defaultHousekeepingSettings(), 'rivals use the same defaults as before');
+  assert.deepEqual(validateState(started, CONTENT), []);
+  assert.deepEqual(load(serializeState(started)).slices.models.housekeeping, started.slices.models.housekeeping, 'the choice is saved');
+  // Everything else about the new lab is the same as a plain new state.
+  const withoutEntry = structuredClone(started); withoutEntry.slices.models.housekeeping = {};
+  assert.equal(serializeState(withoutEntry), serializeState(plain));
+  const next = step(started);
+  assert.equal(housekeepingSettings(next, next.playerCompanyId).autoArchive, true);
+  // Turning them off again is an ordinary lab command.
+  const off = step(queue(started, { kind: 'set_model_housekeeping', autoEvaluate: false, autoArchive: false, autoEvaluationWeeklyCapCUw: settings.autoEvaluationWeeklyCapCUw }, 'housekeeping-off'));
+  assert.equal(housekeepingSettings(off, off.playerCompanyId).autoEvaluate, false);
+  assert.equal(housekeepingSettings(off, off.playerCompanyId).autoArchive, false);
+});
+
 test('offer selectors explain demand and preview changes without touching the game', () => {
   const state = fixture('wave16-snapshot.json'), before = serializeState(state);
   const offers = Object.values(state.slices.products.offers).filter(offer => offer.companyId === state.playerCompanyId);

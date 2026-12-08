@@ -529,7 +529,8 @@ export default function FrontierLab() {
 
   function startOrigin(origin: CampaignOrigin) {
     const seed = 'campaign-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
-    replaceRun(createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } }, origin), CAMPAIGN_ORIGINS[origin].openingNotice);
+    // A lab the player starts here keeps its models tidy on its own: automatic evaluation and archive start on.
+    replaceRun(createInitialState({ ...CONTENT, opening: { ...CONTENT.opening, seed } }, origin, { housekeepingOn: true }), CAMPAIGN_ORIGINS[origin].openingNotice);
   }
 
   function retrySave() {

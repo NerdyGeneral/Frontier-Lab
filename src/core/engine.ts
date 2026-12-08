@@ -34,13 +34,20 @@ import { stampModelIdentity } from './model-identity';
 import { evaluationBatchMembers, queuedEvaluationInBatch } from './evaluation-batch';
 import { advanceAutoEvaluations } from './standard-evaluation';
 import { advanceSafeRollouts } from './safe-rollout';
+import { defaultHousekeepingSettings } from '../modules/model-housekeeping';
 import { evaluationSuite } from '../modules/lab-evaluation';
 import { isCapacityChange, projectQueuedCompute } from '../modules/compute-allocation-fit';
 
 class EngineError extends Error { code: Rejection['code']; constructor(code: Rejection['code'], message: string) { super(message); this.code = code; } }
 const reason = (e: unknown): Rejection => ({ code: e instanceof EngineError ? e.code : 'INVARIANT_FAILED', message: e instanceof Error ? e.message : 'The weekly step could not be completed.' });
 export function validateState(state: GameState, content: GameContent = CONTENT): Rejection[] { return validateStateAgainst(state, content); }
-export function createInitialState(content: GameContent = CONTENT, origin: CampaignOrigin = 'garage'): GameState {
+/** Choices a player makes when starting a lab from the interface. Tests and tools that omit them get the content defaults. */
+export interface NewLabOptions {
+  /** Write the player's model housekeeping at creation with automatic evaluation and automatic archive on
+   * (the weekly cap stays at its default). Older saves and labs created without this keep both off. */
+  housekeepingOn?: boolean;
+}
+export function createInitialState(content: GameContent = CONTENT, origin: CampaignOrigin = 'garage', options: NewLabOptions = {}): GameState {
   const errors = validateContent(content); if (errors.length) throw new EngineError('INVALID_CONTENT', errors.join(' '));
   const o = content.opening;
   const state: GameState = {
@@ -65,6 +72,7 @@ export function createInitialState(content: GameContent = CONTENT, origin: Campa
   initializeOrigin(state, origin);
   initializeCompanyProgression(state);
   initializeMarketOpportunities(state);
+  if (options.housekeepingOn) state.slices.models.housekeeping[state.playerCompanyId] = { ...defaultHousekeepingSettings(), autoEvaluate: true, autoArchive: true };
   const invalid = validateState(state, content); if (invalid.length) throw new EngineError('INVALID_CONTENT', invalid[0].message);
   return withPassiveWorkforce(state);
 }
