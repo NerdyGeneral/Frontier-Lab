@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { INCIDENT_RULES } from '../src/content/incidents';
 import type { IncidentRecord } from '../src/contracts/fleet';
+import { lateTrustRecoveryBps, promptTrustCostBps } from '../src/modules/incidents';
 import { createInitialState, getGameView } from '../src/core/index';
 import { PublicTrustPanel } from '../src/ui/public-trust-panel';
 import { StudioIncidentSelectionProvider, StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
@@ -17,13 +19,56 @@ function incidents() {
   const open: IncidentRecord = { id: 'open-incident', companyId: owner, week: 10, type: 'confident-error',
     source: { kind: 'slot', assignmentId: owner + ':support-agent', slotId: 'support-agent', modelId: model.id },
     responseCostCents: 18_000, trustLossBps: 50, status: 'open', respondByWeek: 14, investigation: null,
-    compensation: null, resolvedWeek: null, trustRecoveredBps: 0, caseUnits: 0 };
-  const resolved: IncidentRecord = { ...open, id: 'resolved-incident', week: 11, type: 'over-refusal', status: 'compensated',
-    resolvedWeek: 12, compensation: { commandId: 'compensation-command', costCents: 16_000 }, trustRecoveredBps: 15, trustLossBps: 30 };
+    compensation: null, resolvedWeek: null, trustRecoveredBps: 0, caseUnits: 0,
+    promptUntilWeek: 10 + INCIDENT_RULES.promptResponseWeeks, trustCharge: null };
+  // Answered at the first decision point: the smaller prompt charge, no late recovery.
+  const resolved: IncidentRecord = { ...open, id: 'resolved-incident', week: 11, type: 'over-refusal', status: 'compensated', trustLossBps: 30,
+    resolvedWeek: 12, compensation: { commandId: 'compensation-command', costCents: 16_000 }, trustRecoveredBps: 0,
+    promptUntilWeek: 11 + INCIDENT_RULES.promptResponseWeeks, trustCharge: { week: 12, bps: promptTrustCostBps({ trustLossBps: 30 }, 'compensate'), prompt: true } };
   const rival = { ...open, id: 'private-rival-incident', companyId: 'atlas', type: 'unsafe-answer' as const };
   game.slices.fleet.incidents = { [open.id]: open, [resolved.id]: resolved, [rival.id]: rival };
   return { game, open, resolved, rival };
 }
+
+const points = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' pp';
+function renderIncident(game: ReturnType<typeof incidents>['game'], incidentId: string) {
+  return renderToStaticMarkup(<StudioEntryTaskProvider value="respond-incident">
+    <StudioIncidentSelectionProvider value={{ intentId: 1, incidentId }}>
+      <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
+    </StudioIncidentSelectionProvider>
+  </StudioEntryTaskProvider>).replaceAll('&#x27;', "'");
+}
+
+test('a new incident shows what each prompt response costs and saves', () => {
+  const { game, open } = incidents();
+  const fresh: IncidentRecord = { ...open, id: 'fresh-incident', week: game.week, respondByWeek: game.week + INCIDENT_RULES.respondWeeks,
+    promptUntilWeek: game.week + INCIDENT_RULES.promptResponseWeeks };
+  game.slices.fleet.incidents[fresh.id] = fresh;
+  const html = renderIncident(game, fresh.id);
+  for (const response of ['investigate', 'compensate'] as const) {
+    const line = `Respond this week: trust −${points(promptTrustCostBps(fresh, response))} instead of −${points(fresh.trustLossBps)}</strong>, and this week's trust gain is kept.`;
+    assert.ok(html.includes(line), response + ': ' + line);
+  }
+  assert.ok(promptTrustCostBps(fresh, 'compensate') < fresh.trustLossBps && promptTrustCostBps(fresh, 'investigate') < fresh.trustLossBps);
+  assert.match(html, new RegExp(`A response chosen by Week ${fresh.promptUntilWeek - 1} counts as prompt`));
+  assert.match(html, /Trust at stake/);
+  assert.match(html, /data-studio-review="respond_to_incident"[^>]*>Compensate customers/);
+});
+
+test('an incident past its prompt window says so and offers only the late recovery', () => {
+  const { game, open } = incidents();
+  const waiting = renderIncident(game, open.id);
+  assert.match(waiting, /Past the prompt window: the full −0\.5 pp and that week's trust gain are charged at the next weekly boundary/);
+  assert.doesNotMatch(waiting, /Respond this week/);
+  const charged: IncidentRecord = { ...open, id: 'charged-incident', week: 9, respondByWeek: 13, promptUntilWeek: 9 + INCIDENT_RULES.promptResponseWeeks,
+    trustCharge: { week: 9 + INCIDENT_RULES.promptResponseWeeks + 1, bps: open.trustLossBps, prompt: false } };
+  game.slices.fleet.incidents[charged.id] = charged;
+  const html = renderIncident(game, charged.id);
+  assert.match(html, new RegExp(`Past the prompt window: the full −0\\.5 pp was charged in Week ${charged.trustCharge!.week} and that week's trust gain was lost`));
+  assert.ok(html.includes(`Late response: restores ${points(lateTrustRecoveryBps(charged, 'compensate'))} of the ${points(charged.trustLossBps)} already lost when the payment settles.`));
+  assert.ok(html.includes(`Late response: restores ${points(lateTrustRecoveryBps(charged, 'investigate'))} of the ${points(charged.trustLossBps)} already lost when the investigation completes.`));
+  assert.doesNotMatch(html, /Respond this week/);
+});
 
 test('an exact incident intent opens its two response paths and never shows rival incidents', () => {
   const { game, open } = incidents();
@@ -50,6 +95,7 @@ test('resolved incident responses show their settlement and an unavailable deep 
   const html = render(resolved.id);
   assert.match(html, /Compensated in Week 12/);
   assert.match(html, /Compensation paid<\/dt><dd>\$160/);
+  assert.ok(html.replaceAll('&#x27;', "'").includes(`Answered promptly: trust −${points(resolved.trustCharge!.bps)} instead of −${points(resolved.trustLossBps)}, and that week's trust gain was kept.`));
   assert.doesNotMatch(html, /data-studio-review="respond_to_incident"/);
   const unavailable = render(rival.id);
   assert.match(unavailable, /This incident is unavailable in the current lab/);

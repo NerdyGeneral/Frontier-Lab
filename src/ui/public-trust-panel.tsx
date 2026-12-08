@@ -6,7 +6,8 @@ import { SLOT_DEFINITIONS } from '../content/slots';
 import type { IncidentRecord, IncidentSource, IncidentTypeId } from '../contracts/fleet';
 import type { GameState } from '../contracts/types';
 import { formatMoney } from '../core/math';
-import { getPublicTrustOverview } from '../modules/incidents';
+import { getPublicTrustOverview, lateTrustRecoveryBps, promptResponseOpen, promptTrustCostBps } from '../modules/incidents';
+import type { IncidentResponseKind } from '../modules/incidents';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
@@ -46,22 +47,43 @@ function sourceName(game: GameState, source: IncidentSource) {
   return game.slices.products.offers[source.productId]?.name ?? 'Previous product';
 }
 
+/** What each response does to this incident's trust if chosen now (it takes effect at the next weekly boundary). */
+function responseTrustLine(incident: IncidentRecord, response: IncidentResponseKind, week: number) {
+  if (promptResponseOpen(incident, week + 1)) return <><strong>Respond this week: trust −{points(promptTrustCostBps(incident, response))} instead of −{points(incident.trustLossBps)}</strong>, and this week&apos;s trust gain is kept.</>;
+  const restored = points(lateTrustRecoveryBps(incident, response));
+  return <>Late response: restores {restored} of the {points(incident.trustLossBps)} already lost{response === 'investigate' ? ' when the investigation completes' : ' when the payment settles'}.</>;
+}
+
+function trustChargeText(incident: IncidentRecord) {
+  const charge = incident.trustCharge;
+  if (!charge) return `−${points(incident.trustLossBps)} unless answered by Week ${incident.promptUntilWeek}`;
+  return charge.prompt ? `−${points(charge.bps)} (a prompt response saved ${points(incident.trustLossBps - charge.bps)})` : `−${points(charge.bps)}`;
+}
+
 function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { incident: IncidentRecord }) {
   const weeksLeft = incident.respondByWeek - game.week;
   const investigation = incident.investigation;
+  const prompt = promptResponseOpen(incident, game.week + 1);
   return <div className="trust-response">
     {incident.status === 'open' && <>
       <p className="trust-response-deadline"><strong>Respond by Week {incident.respondByWeek}.</strong> {weeksLeft > 0 ? `${weeksLeft} ${weeksLeft === 1 ? 'week' : 'weeks'} remaining.` : 'The response window has closed.'}</p>
+      <p className="small-note">{prompt
+        ? `A response chosen by Week ${incident.promptUntilWeek - 1} counts as prompt: a smaller trust cost, and the trust gain is kept. Ignored, the incident costs −${points(incident.trustLossBps)} and that week's trust gain.`
+        : incident.trustCharge && !incident.trustCharge.prompt
+          ? `Past the prompt window: the full −${points(incident.trustCharge.bps)} was charged in Week ${incident.trustCharge.week} and that week's trust gain was lost. A late response restores part of it.`
+          : `Past the prompt window: the full −${points(incident.trustLossBps)} and that week's trust gain are charged at the next weekly boundary. A late response restores part of it.`}</p>
       <div className="trust-response-options">
         <section className="finance-card" aria-label="Investigation option">
           <h4>Investigate</h4>
-          <p>Uses {formatWorkPoints(INCIDENT_RESPONSES.investigate.staffWeeks)} ML engineering points over at least two weeks. Restores {percent(INCIDENT_RESPONSES.investigate.recoveryShareBps)} of the lost trust and produces behavior cases.</p>
+          <p>Uses {formatWorkPoints(INCIDENT_RESPONSES.investigate.staffWeeks)} ML engineering points over at least two weeks and produces behavior cases.</p>
+          <p>{responseTrustLine(incident, 'investigate', game.week)}</p>
           <ActionControl game={game} payload={{ kind: 'respond_to_incident', incidentId: incident.id, response: 'investigate' }}
             label="Investigate incident" canAct={canAct} onQueue={onQueue} />
         </section>
         <section className="finance-card" aria-label="Compensation option">
           <h4>Compensate</h4>
-          <p>Pays compensation to affected customers. Restores {percent(INCIDENT_RESPONSES.compensate.recoveryShareBps)} of the lost trust when the payment settles.</p>
+          <p>Pays compensation to affected customers.</p>
+          <p>{responseTrustLine(incident, 'compensate', game.week)}</p>
           <ActionControl game={game} payload={{ kind: 'respond_to_incident', incidentId: incident.id, response: 'compensate' }}
             label="Compensate customers" canAct={canAct} onQueue={onQueue} />
         </section>
@@ -72,10 +94,13 @@ function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 
       <progress aria-label="Investigation progress" value={investigation.completedStaff} max={investigation.requiredStaff} />
       <p className="small-note">{formatWorkPoints(investigation.completedStaff)} of {formatWorkPoints(investigation.requiredStaff)} ML engineering points completed.</p>
     </>}
+    {incident.status !== 'open' && incident.trustCharge && <p>{incident.trustCharge.prompt
+      ? `Answered promptly: trust −${points(incident.trustCharge.bps)} instead of −${points(incident.trustLossBps)}, and that week's trust gain was kept.`
+      : `Trust −${points(incident.trustCharge.bps)} was charged in Week ${incident.trustCharge.week}, and that week's trust gain was lost.`}</p>}
     {incident.resolvedWeek !== null && <>
       <p>{INCIDENT_STATUS[incident.status].label} in Week {incident.resolvedWeek}.</p>
       <Metrics>
-        <Metric label="Trust recovered">{points(incident.trustRecoveredBps)}</Metric>
+        {incident.trustRecoveredBps > 0 && <Metric label="Trust recovered">{points(incident.trustRecoveredBps)}</Metric>}
         {incident.compensation && <Metric label="Compensation paid">{formatMoney(incident.compensation.costCents)}</Metric>}
         {incident.caseUnits > 0 && <Metric label="Behavior cases">{incident.caseUnits.toLocaleString('en-US')}</Metric>}
       </Metrics>
@@ -148,7 +173,7 @@ export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
         <Metrics>
           <Metric label="Source">{sourceName(game, selected.source)}</Metric>
           <Metric label="Exact model version">{selectedModel?.name ?? selected.source.modelId}</Metric>
-          <Metric label="Trust lost">{points(selected.trustLossBps)}</Metric>
+          <Metric label={selected.trustCharge ? 'Trust lost' : 'Trust at stake'}>{trustChargeText(selected)}</Metric>
           <Metric label="Initial incident cost">{formatMoney(selected.responseCostCents)}</Metric>
           {selected.status === 'open' && <Metric label="Respond by">Week {selected.respondByWeek}</Metric>}
         </Metrics>
