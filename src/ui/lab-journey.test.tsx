@@ -7,8 +7,9 @@ import { CONTENT } from '../content/catalog';
 import { canonicalStateHash, createInitialState, deserializeState, getGameView } from '../core/index';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { eligibleModel } from '../modules/product-models';
-import { DataPanel, LabPanel, ModelsPanel } from './lab-panels';
-import { DevelopmentNavigationProvider, StudioDataSelectionProvider, StudioModelSelectionProvider, StudioTaskActionsProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
+import { DataPanel, LabPanel } from './lab-panels';
+import { renderModels, selectedModelId } from '../../tests/helpers/models-screen';
+import { StudioDataSelectionProvider, StudioTaskActionsProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
 import { developRoute, startingPointStates } from '../../tests/helpers/develop-page';
 
 // These are rendered-contract checks. Mounted acceptance covers one-shot hook
@@ -42,12 +43,11 @@ function twoDatasets() {
   return { game, exactId };
 }
 
+/** Projects › Models opened from a report link. Only the open report carries its next step. */
 function reportHtml(game: GameState, modelId: string, reportId: string) {
-  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}>
-    <StudioModelSelectionProvider value={{ intentId: 30, modelId, reportId }}>
-      <ModelsPanel {...props(game)} />
-    </StudioModelSelectionProvider>
-  </StudioTaskActionsProvider>);
+  const html = renderModels(game, { model: { intentId: 30, modelId, reportId }, actions: actions as never });
+  assert.match(html, new RegExp('id="models-report-' + reportId + '" data-report-id="' + reportId + '"><details class="models-report" open=""'), 'The linked report is open');
+  return html;
 }
 
 function qualifyingReport(game: GameState) {
@@ -167,7 +167,7 @@ test('W30B-L06: qualifying report handoff names the exact older candidate and re
   const before = canonicalStateHash(game), html = reportHtml(game, report.modelId, report.id);
   const owned = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId);
   assert.notEqual(report.modelId, owned[owned.length - 1].id, 'This report belongs to an older candidate');
-  assert.equal(selectedValue(html, 'inspect-model'), report.modelId);
+  assert.equal(selectedModelId(html), report.modelId);
   assert.ok(html.includes('data-launch-model="' + report.modelId + '"'));
   assert.ok(html.includes('data-launch-report="' + report.id + '"'));
   assert.match(html, />Review Basic Chat launch<\/button>/);
@@ -189,10 +189,9 @@ test('W30B-L08: diagnostic evidence never becomes a capability handoff even if a
   const diagnostic = { ...structuredClone(passing), id: 'exact-diagnostic-report', suiteId: 'behavior-cases-1' as const, basicChatEligible: true };
   game.slices.models.reports[diagnostic.id] = diagnostic;
   const html = reportHtml(game, diagnostic.modelId, diagnostic.id);
-  assert.equal(selectedValue(html, 'evaluation-suite'), diagnostic.suiteId);
+  assert.equal(selectedModelId(html), diagnostic.modelId);
   assert.match(html, /Capability report required/);
-  assert.match(html, /This behavior cases report does not qualify a Basic Chat release/);
-  assert.match(html, />Review Basic conversation<\/button>/);
+  assert.match(html, /This behavior cases report does not qualify a Basic Chat release; a capability report does\./);
   assert.doesNotMatch(html, /data-launch-report=/);
 });
 
@@ -228,12 +227,10 @@ test('Models opens the latest finished version from a saved company, and exposes
     .map(run => game.slices.models.versions[run.outputModelId]);
   const latestWeek = Math.max(...ownedOutputs.map(model => model.createdWeek ?? 0));
   assert.ok(latestWeek > 0);
-  const html = renderToStaticMarkup(<DevelopmentNavigationProvider value={{ continueTraining: noAction, openDataLibrary: noAction }}>
-    <ModelsPanel {...props(game)} />
-  </DevelopmentNavigationProvider>);
-  const selectedId = selectedValue(html, 'inspect-model');
+  const html = renderModels(game, { continueTraining: noAction, actions: null });
+  const selectedId = selectedModelId(html);
   assert.ok(ownedOutputs.some(model => model.id === selectedId && model.createdWeek === latestWeek));
-  assert.match(html, /<button\b[^>]*role="tab"[^>]*aria-selected="false"[^>]*>History<\/button>/);
+  assert.match(html, /<details id="models-history" class="models-part-disclosure"><summary><span>Version history<\/span>/);
   assert.match(html, />Continue training this model</);
 });
 

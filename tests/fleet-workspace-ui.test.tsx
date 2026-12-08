@@ -8,9 +8,8 @@ import { canonicalStateHash, createInitialState, getGameView } from '../src/core
 import { STUDIO_TASKS, resolveStudioIntent } from '../src/core/studio-tasks';
 import { resolveStudioHash } from '../src/core/studio-navigation';
 import { isDevelopmentGoal } from '../src/contracts/development-objectives';
-import { FleetPanel } from '../src/ui/fleet-panel';
 import { ModelSlotCard } from '../src/ui/model-slot-card';
-import { StudioFleetSelectionProvider, StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
+import { modelsTarget, renderModels, selectedModelId } from './helpers/models-screen';
 import { developmentGoalName } from '../src/ui/development-goals';
 import { getGameSectionVisibility } from '../src/ui/guide-links';
 import { getStudioPanelLock, getStudioWorkspaceSections } from '../src/ui/studio-navigation';
@@ -41,16 +40,16 @@ test('Fleet and Trust preserve the six destinations and route known slot and exa
   assert.equal(STUDIO_TASKS['raise-capital'].owner, 'business');
 });
 
-test('a new lab sees its Seed model and an exact requested slot opens the ordinary commitment form', () => {
-  const game = createInitialState(), props = { game, view: getGameView(game), onQueue: noAction, canAct: true };
+test('a new lab sees its Seed model and an exact requested slot opens the ordinary commitment form in Projects › Models', () => {
+  const game = createInitialState();
   const before = canonicalStateHash(game);
-  const initial = renderToStaticMarkup(<FleetPanel {...props} />);
-  assert.match(initial, /Saved model versions with current uses/);
+  const initial = renderModels(game);
+  const work = initial.split('id="models-work"')[1].split('id="models-exams"')[0];
+  assert.match(work, /Where models work/);
   assert.match(initial, /Seed 0/);
-  assert.match(visibleText(initial), /Models working 0.*Serving CU on slots 0 of 0/);
-  const exact = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ intentId: 1, kind: 'slot', slotId: 'data-curator' }}>
-    <StudioEntryTaskProvider value="fill-slot"><FleetPanel {...props} /></StudioEntryTaskProvider>
-  </StudioFleetSelectionProvider>);
+  assert.match(visibleText(work), /Serving CU on slots 0 of 0/);
+  const exact = renderModels(game, { fleet: { intentId: 1, kind: 'slot', slotId: 'data-curator' }, task: 'fill-slot' });
+  assert.equal(modelsTarget(exact), 'work');
   assert.match(exact, /<h3[^>]*>Data curator<\/h3>/);
   assert.match(exact, /data-studio-primary-for="fill-slot"/);
   assert.match(visibleText(exact), /This job produces no extra work until a model is assigned/);
@@ -58,17 +57,13 @@ test('a new lab sees its Seed model and an exact requested slot opens the ordina
 });
 
 test('the retired Maintenance Planner stays linkable as history and is absent from live model slot choices', () => {
-  const game = createInitialState(), props = { game, view: getGameView(game), onQueue: noAction, canAct: true };
-  const live = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ intentId: 1, kind: 'slot', slotId: 'data-curator' }}>
-    <FleetPanel {...props} />
-  </StudioFleetSelectionProvider>);
+  const game = createInitialState();
+  const live = renderModels(game, { fleet: { intentId: 1, kind: 'slot', slotId: 'data-curator' } });
   assert.doesNotMatch(live, /hardware\.maintenance-planner|Maintenance planner/i);
   const oldHash = '#fleet/hardware.maintenance-planner';
   const route = resolveStudioHash(oldHash);
   assert.deepEqual(route?.intent, { kind: 'slot', slotId: 'hardware.maintenance-planner' });
-  const history = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ intentId: 2, kind: 'slot', slotId: 'hardware.maintenance-planner' }}>
-    <FleetPanel {...props} />
-  </StudioFleetSelectionProvider>);
+  const history = renderModels(game, { fleet: { intentId: 2, kind: 'slot', slotId: 'hardware.maintenance-planner' } });
   assert.match(visibleText(history), /Maintenance Planner model slot is retired/i);
   assert.doesNotMatch(history, /Model version<select|Serving compute limit|Enable overhaul/i);
 });
@@ -86,18 +81,17 @@ test('slot links keep their target through comparison and the existing pinned de
   assert.equal(developmentGoalName(objective), 'Fit for service monitor');
 });
 
-test('an older exact model opens its own page and row instead of the newest versions', () => {
+test('an older exact model opens its own row and work instead of the newest versions', () => {
   const game = createInitialState(), baseline = game.slices.models.versions[CONTENT.seedModel.id];
   for (let index = 1; index <= 8; index++) {
     const modelId = `display-model-${index}`;
     game.slices.models.versions[modelId] = { ...baseline, id: modelId, name: `Version ${index}`, createdWeek: index };
   }
-  const text = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ kind: 'fleet-model', modelId: baseline.id, intentId: 1 }}>
-    <FleetPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />
-  </StudioFleetSelectionProvider>);
+  const text = renderModels(game, { fleet: { kind: 'fleet-model', modelId: baseline.id, intentId: 1 }, canAct: false });
+  assert.equal(selectedModelId(text), baseline.id);
   assert.match(text, /aria-pressed="true"[^>]+>Seed 0<\/button>/);
-  assert.match(visibleText(text), /7–9 of 9/);
-  assert.doesNotMatch(text, />Version 8<\/button>/);
+  assert.match(text, /<details id="models-model-work"[^>]*open=""/);
+  assert.match(text, /aria-pressed="false"[^>]+>Version 8<\/button>/);
 });
 
 test('an archived model stays configurable in its existing Fleet slot and disappears from new assignments', () => {

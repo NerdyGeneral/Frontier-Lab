@@ -10,9 +10,8 @@ import { createInitialState } from '../src/core/engine';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { getCharacterTestReport, getModelCharacterView } from '../src/modules/studio-character-test';
 import { paidPolicyCapabilityBaseline } from '../src/modules/policy-holdouts';
-import { getGameView } from '../src/core/selectors';
 import { selectStudioResults } from '../src/core/studio-results';
-import { ModelsPanel } from '../src/ui/lab-panels';
+import { renderModels } from './helpers/models-screen';
 import { ModelEvaluationReport } from '../src/ui/model-evaluation-report';
 import { CharterChoices } from '../src/ui/studio-character-controls';
 import { CharacterScores } from '../src/ui/studio-character-views';
@@ -55,10 +54,11 @@ test('the character profile offers a chart and table and model tests show why ne
   assert.match(chart, /<table/);
   for (const stat of CHARACTER_STATS) assert.ok(chart.includes(`data-bar-skill="${stat.id}"`));
 
-  const models = renderToStaticMarkup(<ModelsPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />);
-  assert.match(visibleText(models), /Character audit · Complete Character audits/);
-  assert.ok(visibleText(models).includes(`${PROBE_SUITE.name} · Complete Interpretability probes`));
-  assert.match(models, /Test Seed 0 · tutorial report/);
+  // Locked tests are not offered on the Models screen; Seed 0 explains the next step instead of a report.
+  const models = renderModels(game);
+  assert.doesNotMatch(visibleText(models), /Run character audit|Character audit/);
+  assert.ok(!visibleText(models).includes(PROBE_SUITE.name));
+  assert.match(visibleText(models), /Seed 0 is your starting model\. .* Prepare data, train a better model, then test it on unfamiliar cases before launching Basic Chat\./);
   assert.doesNotMatch(models, /Discovered model quirk/);
 });
 

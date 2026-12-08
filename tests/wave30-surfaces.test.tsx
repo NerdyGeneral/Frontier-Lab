@@ -4,15 +4,15 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { GameState } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
-import { canonicalStateHash, createInitialState, deserializeState, getGameView } from '../src/core/index';
+import { canonicalStateHash, createInitialState, deserializeState } from '../src/core/index';
 import { resolveStudioIntent, STUDIO_TASKS } from '../src/core/studio-tasks';
 import { ActionControl, actionCostLabel } from '../src/ui/components';
 import { getUiCommandPreview } from '../src/ui/command-preview';
-import { ModelsPanel } from '../src/ui/lab-panels';
+import { renderModels, selectedModelId } from './helpers/models-screen';
 import { StudioShell } from '../src/ui/studio-shell';
 import { queue, step } from './fixtures/wave25-studio';
 import { StudioCommandReview } from '../src/ui/studio-command-review';
-import { StudioCommandFlowProvider, StudioModelSelectionProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider } from '../src/ui/studio-interaction-context';
 import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { StudioContextMenu, StudioInspector, StudioResultCard, StudioSurface } from '../src/ui/studio-surfaces';
 import { StudioWorkbenchPanel } from '../src/ui/studio-workbench-context';
@@ -46,15 +46,6 @@ function buttonNamed(html: string, label: string): string {
     .find(match => match[2].replace(/<[^>]*>/g, '').trim() === label || attribute(match[1], 'aria-label') === label);
   assert.ok(button, 'Missing named button: ' + label);
   return button[1];
-}
-
-function selectedValue(html: string, id: string): string | undefined {
-  const select = [...html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)]
-    .find(match => attribute(match[1], 'id') === id);
-  assert.ok(select, 'Missing select: ' + id);
-  const selected = [...select[2].matchAll(/<option\b([^>]*)>/g)]
-    .find(match => /\bselected=""/.test(match[1]));
-  return selected ? attribute(selected[1], 'value') : undefined;
 }
 
 test('W30-U01: opening and advanced cold shells keep every unvisited workbench lazy and leave the company intact', () => {
@@ -226,12 +217,10 @@ test('W30-U09: a resolved older training result selects its actual output in the
   assert.ok(run, 'The fixture must contain an older completed output alongside newer models');
   const resolved = resolveStudioIntent(game, { kind: 'training-result', runId: run.id });
   assert.ok(resolved.ok && resolved.target?.kind === 'training-result');
-  const html = renderToStaticMarkup(<StudioModelSelectionProvider value={{ intentId: 7, modelId: resolved.target.modelId }}>
-    <ModelsPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />
-  </StudioModelSelectionProvider>);
-  assert.equal(selectedValue(html, 'inspect-model'), run.outputModelId);
-  assert.notEqual(selectedValue(html, 'inspect-model'), latest.id);
-  assert.equal((html.match(/id="models"/g) ?? []).length, 1);
+  const html = renderModels(game, { model: { intentId: 7, modelId: resolved.target.modelId }, canAct: false });
+  assert.equal(selectedModelId(html), run.outputModelId);
+  assert.notEqual(selectedModelId(html), latest.id);
+  assert.equal((html.match(/data-selected-model=/g) ?? []).length, 1);
   assert.equal(canonicalStateHash(game), before);
 });
 
@@ -242,13 +231,10 @@ test('W30-U10: an exact report intent selects both its model and its real evalua
   assert.ok(report, 'The fixture must include a non-default report');
   const resolved = resolveStudioIntent(game, { kind: 'report', reportId: report.id });
   assert.ok(resolved.ok && resolved.target?.kind === 'report');
-  const html = renderToStaticMarkup(<StudioModelSelectionProvider value={{ intentId: 8,
-    modelId: resolved.target.modelId, reportId: resolved.target.reportId }}>
-    <ModelsPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />
-  </StudioModelSelectionProvider>);
-  assert.equal(selectedValue(html, 'inspect-model'), report.modelId);
-  assert.equal(selectedValue(html, 'evaluation-suite'), report.suiteId);
-  assert.match(html, new RegExp('Held-out report · Week ' + report.week + '<'));
+  const html = renderModels(game, { model: { intentId: 8, modelId: resolved.target.modelId, reportId: resolved.target.reportId }, canAct: false });
+  assert.equal(selectedModelId(html), report.modelId);
+  assert.match(html, /class="models-screen"[^>]*data-models-target="reports"/);
+  assert.match(html, new RegExp('id="models-report-' + report.id + '" data-report-id="' + report.id + '"><details class="models-report" open=""><summary><strong>Expanded capabilities</strong><span>Week ' + report.week + ' · '));
 });
 
 test('W30-U11: explicit missing or foreign candidates show a recovery choice without selecting the newest model', () => {
@@ -256,11 +242,9 @@ test('W30-U11: explicit missing or foreign candidates show a recovery choice wit
   const foreign = Object.values(game.slices.models.versions).find(model => model.companyId !== game.playerCompanyId);
   assert.ok(foreign);
   for (const modelId of ['missing-output', foreign.id, null]) {
-    const html = renderToStaticMarkup(<StudioModelSelectionProvider value={{ intentId: 9, modelId,
-      unavailableReason: modelId === null ? 'The original result is unavailable in this lab.' : undefined }}>
-      <ModelsPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />
-    </StudioModelSelectionProvider>);
-    assert.equal(selectedValue(html, 'inspect-model'), '');
+    const html = renderModels(game, { model: { intentId: 9, modelId,
+      unavailableReason: modelId === null ? 'The original result is unavailable in this lab.' : undefined }, canAct: false });
+    assert.equal(selectedModelId(html), null);
     assert.match(html, /role="status"/);
     assert.match(html, /Choose a model|Select an available model/);
     assert.doesNotMatch(html, /class="model-name"|>Evaluate model<\/button>/);
@@ -273,13 +257,10 @@ test('W30-U12: a mismatched report keeps the requested candidate and does not di
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId);
   const requested = reports[0], wrongReport = reports.find(report => report.modelId !== requested.modelId);
   assert.ok(wrongReport);
-  const html = renderToStaticMarkup(<StudioModelSelectionProvider value={{ intentId: 10,
-    modelId: requested.modelId, reportId: wrongReport.id }}>
-    <ModelsPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />
-  </StudioModelSelectionProvider>);
-  assert.equal(selectedValue(html, 'inspect-model'), requested.modelId);
+  const html = renderModels(game, { model: { intentId: 10, modelId: requested.modelId, reportId: wrongReport.id }, canAct: false });
+  assert.equal(selectedModelId(html), requested.modelId);
   assert.match(html, /This model’s report is unavailable/);
-  assert.doesNotMatch(html, /Held-out report · Week/);
+  assert.ok(!html.includes('data-report-id="' + wrongReport.id + '"'), 'Another model’s report is never shown as this result');
 });
 
 test('W30-U13: commitment review names the captured setup and describes acceptance timing without claiming it was queued', () => {

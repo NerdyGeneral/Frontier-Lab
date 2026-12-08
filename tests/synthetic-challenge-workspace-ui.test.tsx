@@ -9,8 +9,9 @@ import ts from 'typescript';
 import { canonicalStateHash, deserializeState } from '../src/core/index';
 import { MODEL_CHALLENGES } from '../src/content/model-challenges';
 import { getCorpusEvidence } from '../src/modules/lab-planner';
-import { ModelChallengesPanel } from '../src/ui/model-challenges-panel';
-import { SyntheticDataPanel, ModelCorpusComparison } from '../src/ui/synthetic-data-panel';
+import { getModelChallengeCaseViews } from '../src/modules/model-challenges';
+import { CertificationExams } from '../src/ui/certification-exams';
+import { SyntheticDataPanel, TrainingDataComparison } from '../src/ui/synthetic-data-panel';
 
 type Element = ReactElement<Record<string, unknown>>;
 type Component = (props: Record<string, unknown>) => unknown;
@@ -35,7 +36,7 @@ function retained() {
     const file = new URL('../src/ui/' + moduleName + '.tsx', import.meta.url), require = createRequire(file);
     const source = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
     const module = { exports: {} };
-    const extra = moduleName === 'synthetic-data-panel' ? '; return { ...module.exports, SyntheticGeneration, TargetedTraining, CorpusComparison, CorpusPicker, ComparisonTable };' : '; return module.exports;';
+    const extra = moduleName === 'synthetic-data-panel' ? '; return { ...module.exports, SyntheticGeneration, TargetedTraining, TrainingDataComparison, CorpusPicker, ComparisonTable };' : '; return module.exports;';
     const loaded = new Function('require', 'module', 'exports', source + extra)((id: string) => id === 'react' ? hooks : require(id), module, module.exports) as Record<string, Component>;
     modules.set(moduleName, loaded); return loaded;
   }
@@ -75,7 +76,7 @@ test('synthetic stages and generation details retain the exact teacher, source a
 
 test('corpus paging keeps all dataset selections and comparisons use their real source evidence', () => {
   const game = fixture(), before = canonicalStateHash(game), ui = retained();
-  let body = ui.render('synthetic-data-panel', 'CorpusComparison', { game });
+  let body = ui.render('synthetic-data-panel', 'TrainingDataComparison', { game });
   const seen: string[] = [], selected: string[] = [];
   for (let requestedPage = 0; ; requestedPage++) {
     const picker = find(body, item => name(item) === 'CorpusPicker' && item.props.label === 'Data group A');
@@ -84,52 +85,42 @@ test('corpus paging keeps all dataset selections and comparisons use their real 
     invoke(pager.props.onChange, requestedPage); rendered = ui.render('synthetic-data-panel', 'CorpusPicker', picker.props, 'group-a');
     const inputs = elements(rendered).filter(item => item.type === 'input'); assert.ok(inputs.length <= 4);
     for (const input of inputs) seen.push(String(input.props.id).replace('synthetic-corpus-a-', ''));
-    if (inputs[0]) { const packetId = String(inputs[0].props.id).replace('synthetic-corpus-a-', ''); selected.push(packetId); invoke(inputs[0].props.onChange, { target: { checked: true } }); body = ui.render('synthetic-data-panel', 'CorpusComparison', { game }); }
+    if (inputs[0]) { const packetId = String(inputs[0].props.id).replace('synthetic-corpus-a-', ''); selected.push(packetId); invoke(inputs[0].props.onChange, { target: { checked: true } }); body = ui.render('synthetic-data-panel', 'TrainingDataComparison', { game }); }
     if ((requestedPage + 1) * 4 >= Number(pager.props.count)) break;
   }
   const owned = Object.values(game.slices.data.packets).filter(packet => packet.companyId === game.playerCompanyId && packet.prepared);
   assert.deepEqual([...new Set(seen)].sort(), owned.map(packet => packet.id).sort());
-  tab(body, 'Data comparison views', 'comparison'); body = ui.render('synthetic-data-panel', 'CorpusComparison', { game });
+  tab(body, 'Data comparison views', 'comparison'); body = ui.render('synthetic-data-panel', 'TrainingDataComparison', { game });
   const evidence = getCorpusEvidence(game, game.playerCompanyId, selected), rows = find(body, item => name(item) === 'ComparisonTable').props.rows as { label: string; left: unknown }[];
   assert.equal(rows.find(row => row.label === 'Distinct sources')?.left, evidence.sourceIds.length);
   assert.equal(rows.find(row => row.label === 'Selected packets')?.left, selected.length);
-  tab(body, 'Data comparison views', 'selection'); body = ui.render('synthetic-data-panel', 'CorpusComparison', { game });
+  tab(body, 'Data comparison views', 'selection'); body = ui.render('synthetic-data-panel', 'TrainingDataComparison', { game });
   assert.deepEqual(find(body, item => name(item) === 'CorpusPicker' && item.props.label === 'Data group A').props.selected, selected);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('all seven challenges remain selectable with one exact action and bounded retained requirements', () => {
-  const game = fixture(), before = canonicalStateHash(game), ui = retained(), props = { game, canAct: true, onQueue: noAction };
-  let body = ui.render('model-challenges-panel', 'ModelChallengesPanel', props);
+test('all seven certification exams offer one exact entry for the selected model and count its task requirements', () => {
+  const game = fixture(), before = canonicalStateHash(game), props = { game, canAct: true, onQueue: noAction };
+  const model = Object.values(game.slices.models.versions).find(item => item.companyId === game.playerCompanyId && item.status === 'evaluated' && !item.archived)!;
+  assert.ok(model);
+  const body = CertificationExams({ ...props, model });
   for (const tier of MODEL_CHALLENGES) {
-    invoke(find(body, item => item.type === 'select' && String(item.props.id).startsWith('challenge-suite-')).props.onChange, { target: { value: tier.id } });
-    body = ui.render('model-challenges-panel', 'ModelChallengesPanel', props);
-    const actions = elements(body).filter(item => name(item) === 'ActionControl'); assert.equal(actions.length, 1);
-    const modelId = find(body, item => item.type === 'select' && String(item.props.id).startsWith('challenge-model-')).props.value;
-    assert.deepEqual(actions[0].props.payload, { kind: 'evaluate_model', modelId, suiteId: tier.id });
-    tab(body, 'Challenge views', 'requirements'); body = ui.render('model-challenges-panel', 'ModelChallengesPanel', props);
-    const panel = find(body, item => item.props.role === 'tabpanel' && !item.props.hidden);
-    assert.ok(elements(panel).filter(item => item.type === 'li').length <= 3);
-    const pager = find(panel, item => name(item) === 'WorkspacePager');
-    const count = Number(pager.props.count), visited = new Set<number>();
-    for (let page = 0; page < Math.ceil(count / 3); page++) {
-      invoke(pager.props.onChange, page); body = ui.render('model-challenges-panel', 'ModelChallengesPanel', props);
-      const visible = find(body, item => item.props.role === 'tabpanel' && !item.props.hidden);
-      elements(visible).filter(item => item.type === 'li').forEach(item => visited.add(Number(item.key)));
-    }
-    assert.equal(visited.size, tier.cases);
+    const row = find(body, item => item.props['data-exam'] === tier.tierId);
+    const actions = elements(row).filter(item => name(item) === 'ActionControl');
+    const report = Object.values(game.slices.models.reports).some(item => item.modelId === model.id && item.suiteId === tier.id);
+    if (!report) { assert.equal(actions.length, 1, tier.id); assert.deepEqual(actions[0].props.payload, { kind: 'evaluate_model', modelId: model.id, suiteId: tier.id }); }
+    const html = renderToStaticMarkup(row);
+    assert.match(html, new RegExp('meets \\d+ of ' + getModelChallengeCaseViews(model, tier.id).length + ' task requirements'));
+    assert.match(html, new RegExp('Pass mark.*' + tier.requiredPasses + ' of ' + tier.cases + ' cases'));
   }
-  const chosen = find(body, item => item.type === 'select' && String(item.props.id).startsWith('challenge-model-')).props.value as string;
-  const next = structuredClone(game); delete next.slices.models.versions[chosen];
-  body = ui.render('model-challenges-panel', 'ModelChallengesPanel', { ...props, game: next });
-  assert.equal(find(body, item => name(item) === 'ActionControl').props.payload, null);
-  assert.equal(find(body, item => item.type === 'select' && String(item.props.id).startsWith('challenge-model-')).props.value, chosen);
+  const none = CertificationExams({ ...props, model: null });
+  for (const action of elements(none).filter(item => name(item) === 'ActionControl')) assert.equal(action.props.payload, null);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('flat synthetic, comparison and challenge tabs identify real retained panels', () => {
+test('flat synthetic and training data comparison tabs identify real retained panels', () => {
   const game = fixture();
-  for (const node of [<SyntheticDataPanel key="synthetic" game={game} canAct onQueue={noAction} />, <ModelCorpusComparison key="compare" game={game} />, <ModelChallengesPanel key="challenges" game={game} canAct onQueue={noAction} />]) {
+  for (const node of [<SyntheticDataPanel key="synthetic" game={game} canAct onQueue={noAction} />, <TrainingDataComparison key="compare" game={game} />]) {
     const html = renderToStaticMarkup(node); assert.doesNotMatch(html, /<details\b|<summary\b/);
     for (const [, target] of html.matchAll(/aria-controls="([^"]+)"/g)) assert.ok(html.includes('id="' + target + '"'), 'Tab must control an existing retained panel: ' + target);
   }

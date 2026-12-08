@@ -6,10 +6,11 @@ import { createInitialState } from '../src/core/engine';
 import { CONTENT } from '../src/content/catalog';
 import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
-import { LabPanel, ModelsPanel, ResearchPanel } from '../src/ui/lab-panels';
+import { LabPanel, ResearchPanel } from '../src/ui/lab-panels';
+import { renderModels } from './helpers/models-screen';
 import { StudioResearchTree } from '../src/ui/studio-research-tree';
 import { canonicalStateHash, deserializeState, getGameView } from '../src/core/index';
-import { StudioModelSelectionProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
+import { StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
 import { TrainingBudgetExplorer } from '../src/ui/training-budget-explorer';
 import { developRoute } from './helpers/develop-page';
 
@@ -111,9 +112,7 @@ test('advanced report cases have readable labels and remain separate from a rele
       { id: 'image', domain: 'multimodal', difficultyBps: 2000, passed: false },
     ],
   };
-  const html = renderToStaticMarkup(<StudioModelSelectionProvider value={{ intentId: 1, modelId: model.id, reportId: id }}>
-    <ModelsPanel game={game} view={getGameView(game)} canAct onQueue={() => assert.fail('Rendering cannot submit a command')} />
-  </StudioModelSelectionProvider>);
+  const html = renderModels(game, { model: { intentId: 1, modelId: model.id, reportId: id } });
   for (const [index, label] of ['Reasoning', 'Long context', 'Multimodal'].entries()) assert.ok(html.includes(`${index + 1}. ${label}`));
   assert.match(html, /Held-out advanced skills/);
   assert.match(html, /Capability report required/);

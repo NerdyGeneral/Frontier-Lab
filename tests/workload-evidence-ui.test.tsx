@@ -12,12 +12,12 @@ import { getStudioSection } from '../src/core/studio-navigation';
 import { deserializeState } from '../src/core/snapshot';
 import { resolveProductRouting } from '../src/modules/calibrated-routing';
 import { efficiencyInstall } from '../src/modules/product-efficiency';
-import { ModelsPanel } from '../src/ui/lab-panels';
+import { renderModels, selectedModelId } from './helpers/models-screen';
 import { ProductRoutingControls, RoutingModeChoices } from '../src/ui/calibrated-routing-controls';
 import { ProductControlSectionsProvider } from '../src/ui/product-control-section';
 import { StudioResearchTree } from '../src/ui/studio-research-tree';
 import { getResearchApplicationNavigation } from '../src/ui/research-method-navigation';
-import { StudioModelSelectionProvider, StudioResearchApplicationProvider } from '../src/ui/studio-interaction-context';
+import { StudioResearchApplicationProvider } from '../src/ui/studio-interaction-context';
 import type { StudioModelSelection, StudioResearchApplicationSelection } from '../src/ui/studio-interaction-context';
 import { paidWorkloadScenario, type PaidWorkloadScenario } from './fixtures/workload-evaluation';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
@@ -79,13 +79,13 @@ function retainedUi(lab: NaturalBusinessCampaign) {
   const submitted: CommandPayload[] = [], navigated: [string, string | undefined, string | undefined][] = [];
   const queue = (payload: CommandPayload) => { submitted.push(structuredClone(payload)); lab.queue(payload); };
   const context = {
-    useStudioResearchApplicationSelection: () => application, useStudioModelSelection: () => modelSelection,
+    useStudioResearchApplicationSelection: () => application, useStudioModelSelection: () => modelSelection, useStudioFleetSelection: () => null,
     useStudioLaunchSelection: () => null, useStudioEntryTask: () => 'evaluate-model', useContinueTraining: () => undefined,
     useStudioTaskActions: () => ({ openResearchApplication: (researchId: string, modelId?: string, productId?: string) => navigated.push([researchId, modelId, productId]) }),
     useStudioCommandFlow: () => queueingCommandFlow(() => lab.state, queue),
   };
   const modules = new Map<string, Record<string, unknown>>();
-  const adapted = ['lab-panels', 'offers-screen', 'offer-change-model', 'offer-forms', 'business-panels', 'workload-evaluation-panel', 'calibrated-routing-controls', 'product-strategy-controls', 'components'];
+  const adapted = ['models-screen', 'model-detail', 'offers-screen', 'offer-change-model', 'offer-forms', 'business-panels', 'workload-evaluation-panel', 'calibrated-routing-controls', 'product-strategy-controls', 'components'];
   function load(moduleName: string): Record<string, unknown> {
     const cached = modules.get(moduleName); if (cached) return cached;
     const file = new URL('../src/ui/' + moduleName + '.tsx', import.meta.url), require = createRequire(file);
@@ -123,34 +123,36 @@ function retainedUi(lab: NaturalBusinessCampaign) {
 
 test('paid slice reports render eight readable rows and an honest flat scope; observers retain inspection', () => {
   const f = fixture(), game = f.state, before = canonicalStateHash(game);
-  const html = renderToStaticMarkup(<StudioResearchApplicationProvider value={{ intentId: 2, researchId: 'R1B' }}><StudioModelSelectionProvider value={{ intentId: 1, modelId: f.primaryModelId }}>
-    <ModelsPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />
-  </StudioModelSelectionProvider></StudioResearchApplicationProvider>);
-  const workload = html.split('class="models-workload-view"')[1].split('class="models-standard-view"')[0];
-  assert.doesNotMatch(workload, /<details\b|<summary\b/);
+  const html = renderModels(game, { application: { intentId: 2, researchId: 'R1B' }, model: { intentId: 1, modelId: f.primaryModelId }, canAct: false });
+  assert.equal(selectedModelId(html), f.primaryModelId);
+  assert.match(html, /<details id="models-workload"[^>]*open=""/, 'The research handoff opens the workload slices');
+  const workload = html.split('id="models-workload"')[1].split('<h5 id="models-reports"')[0];
   const results = workload.split('40 fixed cases per slice')[1].split('</table>')[0];
   assert.equal([...results.matchAll(/<th scope="row">/g)].length, 8);
   assert.equal([...results.matchAll(/scope="colgroup" colSpan="3"|scope="colgroup" colSpan="3"/g)].length, 2);
   assert.match(workload, /not a confidence interval/); assert.match(workload, /retrieval-assisted requests/);
   assert.match(workload, /capability report for release/); assert.match(workload, /40 Research points and 8 development CUw/);
-  const suite = html.match(/<select\b[^>]*id="evaluation-suite"[^>]*>/)?.[0]; assert.ok(suite); assert.doesNotMatch(suite, /disabled/);
   for (const [button] of workload.matchAll(/<button\b[^>]*role="tab"[^>]*>/g)) assert.doesNotMatch(button, /disabled/);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('exact research and report handoffs select the workload suite once and preserve later user navigation', () => {
+test('exact research and report handoffs open the workload slices once on the right model and keep later choices', () => {
   const f = fixture(), lab = new NaturalBusinessCampaign(f.state, 'ui-navigation'), ui = retainedUi(lab);
-  const render = () => ui.render('lab-panels', 'ModelsPanel', 'models');
+  const screen = { section: null, requestedPanel: null, intent: null, requestId: 1, paused: true, onOpenPanel: noAction };
+  const render = () => ui.render('models-screen', 'ModelsScreen', 'models', screen);
+  const detail = (body: unknown) => find(body, element => name(element) === 'ModelDetail');
+  const workload = (body: unknown) => find(ui.renderElement('detail', detail(body)), element => name(element) === 'Part' && element.props.id === 'models-workload');
   ui.application({ intentId: 1, researchId: 'R1B', modelId: f.primaryModelId });
-  let body = render(); assert.equal(find(body, element => element.props.id === 'evaluation-suite').props.value, 'workload-slices-1');
-  change(body, 'evaluation-suite', 'basic-conversation-1'); body = render();
-  assert.equal(find(body, element => element.props.id === 'evaluation-suite').props.value, 'basic-conversation-1');
+  let body = render();
+  assert.equal((detail(body).props.model as { id: string }).id, f.primaryModelId);
+  const opened = workload(body).props.request; assert.notEqual(opened, null);
+  body = render(); assert.equal(workload(body).props.request, opened, 'A later render does not reopen the slices');
   ui.application({ intentId: 2, researchId: 'R1B', modelId: f.secondaryModelId }); body = render();
-  assert.equal(find(body, element => element.props.id === 'inspect-model').props.value, f.secondaryModelId);
+  assert.equal((detail(body).props.model as { id: string }).id, f.secondaryModelId);
   ui.model({ intentId: 3, modelId: f.primaryModelId, reportId: f.primaryReportId! }); body = render();
-  assert.equal(find(body, element => element.props.id === 'inspect-model').props.value, f.primaryModelId);
-  assert.equal(find(body, element => element.props.id === 'evaluation-suite').props.value, 'workload-slices-1');
-  assert.equal(find(body, element => name(element) === 'WorkloadEvaluationWorkspace').props.reportId, f.primaryReportId);
+  assert.equal((detail(body).props.model as { id: string }).id, f.primaryModelId);
+  const part = workload(body); assert.notEqual(part.props.request, null);
+  assert.equal((invoke(part.props.children) as Element).props.reportId, f.primaryReportId);
   assert.equal(ui.submitted.length, 0);
 });
 

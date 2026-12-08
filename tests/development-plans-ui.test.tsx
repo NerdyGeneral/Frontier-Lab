@@ -7,7 +7,7 @@ import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
 import { DevelopmentPlanLimitEditor, DevelopmentPlanList, DevelopmentPlansPanel, developmentPlanCounts } from '../src/ui/development-plans-panel';
-import { ModelChallengesPanel } from '../src/ui/model-challenges-panel';
+import { modelsTarget, renderModels } from './helpers/models-screen';
 import { StudioDevelopmentSelectionProvider, StudioTaskActionsProvider } from '../src/ui/studio-interaction-context';
 import type { DevelopmentProjectDraft } from '../src/persistence/model-workspace';
 import { createPlayerOnlyState } from './fixtures/player-only';
@@ -285,14 +285,14 @@ test('finished plan displays its actual evaluation and explicit release link wit
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('challenge workbench keeps its stable panel id and exposes locked tiers with prerequisites before any paid evidence', () => {
-  const game = createPlayerOnlyState(), html = renderToStaticMarkup(<ModelChallengesPanel game={game} canAct onQueue={noAction} />);
-  assert.equal((html.match(/id="model-challenges"/g) ?? []).length, 1);
-  assert.match(html, /No titles earned yet/); assert.match(html, /paid capability test/);
+test('the old Model challenges address opens Certification exams with locked tiers and prerequisites before any paid evidence', () => {
+  const game = createPlayerOnlyState(), page = renderModels(game, { requestedPanel: 'model-challenges' });
+  assert.equal(modelsTarget(page), 'exams');
+  const html = page.split('id="models-exams"')[1];
+  assert.match(html, /No titles held yet/); assert.match(html, /paid capability test/);
   const evaluations = buttons(html).filter(button => button.attributes.includes('data-studio-review="evaluate_model"'));
-  assert.equal(evaluations.length, 1); assert.ok(evaluations.every(button => button.attributes.includes('disabled')));
-  for (const id of ['challenge-applied-1', 'challenge-frontier-1', 'challenge-horizon-1', 'systems-cost-1', 'systems-memory-1', 'systems-retention-1', 'systems-verification-1']) assert.ok(html.includes('value="' + id + '"'));
-  assert.doesNotMatch(html, /<details\b/);
+  assert.equal(evaluations.length, 7); assert.ok(evaluations.every(button => button.attributes.includes('disabled')));
+  for (const tier of ['applied', 'frontier', 'horizon', 'systems-cost', 'systems-memory', 'systems-retention', 'systems-verification']) assert.ok(html.includes('data-exam="' + tier + '"'), tier);
 });
 
 test('completed projects retain their own goal and route specialist releases without reading the current draft goal', () => {

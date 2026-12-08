@@ -11,8 +11,10 @@ import { getModelDesignForecast, getModelDesignForBase } from '../src/modules/mo
 import { withLegacyStudioFields } from '../src/modules/studio-architecture';
 import { ModelDesigner } from '../src/ui/model-designer';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, applyModelDesignPurpose, applyModelDesignResearch, inheritModelDesignDraft } from '../src/ui/model-design-draft';
-import { LabPanel, ModelsPanel } from '../src/ui/lab-panels';
-import { StudioModelSelectionProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
+import { LabPanel } from '../src/ui/lab-panels';
+import { ModelProfile } from '../src/ui/model-profile';
+import { StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
+import { renderModels, selectedModelId } from './helpers/models-screen';
 import { createResearchTrainingSelection } from '../src/ui/research-training-intent';
 import { developRoute } from './helpers/develop-page';
 
@@ -151,24 +153,20 @@ test('research bridge retains existing design links and leaves unrelated navigat
   assert.notEqual(developRoute(html), 'custom');
 });
 
-test('a selected model has its own profile tab alongside Evaluation and History', () => {
+test('a selected model has its own profile part on the Models screen, with every saved customization', () => {
   const game = createInitialState(), model = savedModel();
   game.slices.models.versions[model.id] = model;
   const before = canonicalStateHash(game);
-  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="evaluate-model"><StudioModelSelectionProvider value={{ intentId: 4, modelId: model.id }}>
-    <ModelsPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
-  </StudioModelSelectionProvider></StudioEntryTaskProvider>);
-  const profileIndex = html.indexOf('aria-label="Model profile for Saved specialized model"');
-  assert.ok(profileIndex >= 0);
-  const modelTabs = html.match(/<div\b[^>]*role="tablist"[^>]*aria-label="Models workspace views"[^>]*>(.*?)<\/div>/)?.[1];
-  assert.ok(modelTabs);
-  for (const label of ['Evaluation', 'Model profile', 'History']) {
-    assert.match(modelTabs, new RegExp(`<button\\b[^>]*role="tab"[^>]*>${label}</button>`));
-  }
-  assert.doesNotMatch(html, /<summary>Model details and training history<\/summary>/);
+  const html = renderModels(game, { task: 'evaluate-model', model: { intentId: 4, modelId: model.id } });
+  assert.equal(selectedModelId(html), model.id);
+  assert.match(html, /<details id="models-profile" class="models-part-disclosure"><summary><span>Profile and design<\/span>/);
+  assert.match(html, /<details id="models-history" class="models-part-disclosure"><summary><span>Version history<\/span>/);
+  assert.match(html, /id="models-evaluation"/);
+  const profile = renderToStaticMarkup(<ModelProfile model={model} view="design" />);
+  assert.ok(profile.includes('aria-label="Model profile for Saved specialized model"'));
   for (const field of MODEL_CUSTOMIZATION_KEYS) {
     const label = MODEL_CUSTOMIZATION_OPTIONS[field].find(option => option.value === model.modelDesign!.spec.customization![field])!.name;
-    assert.ok(html.includes(label), label);
+    assert.ok(profile.includes(label), label);
   }
   assert.equal(canonicalStateHash(game), before);
 });

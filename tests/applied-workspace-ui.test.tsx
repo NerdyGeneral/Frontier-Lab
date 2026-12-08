@@ -15,11 +15,11 @@ import { getAdapterBankView } from '../src/modules/adapter-bank';
 import { getUiCommandPreview } from '../src/ui/command-preview';
 import { AdapterRecords, initialAdapterBankSelection } from '../src/ui/adapter-bank-panel';
 import { AiStaffPanel } from '../src/ui/ai-staff-panel';
-import { DeploymentVariantsPanel, VariantRecords } from '../src/ui/deployment-variants-panel';
+import { VariantJob } from '../src/ui/deployment-variants-panel';
+import { renderModels } from './helpers/models-screen';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
 type Element = ReactElement<Record<string, unknown>>;
-type Component = (props: Record<string, unknown>) => unknown;
 const noAction = () => assert.fail('Inspection must not queue work.');
 const props = (game: GameState) => ({ game, view: getGameView(game), canAct: true, onQueue: noAction });
 let baseline: GameState | undefined;
@@ -34,20 +34,21 @@ function elements(node: unknown): Element[] { if (Array.isArray(node)) return no
 function name(element: Element) { return typeof element.type === 'function' ? element.type.name : element.type; }
 function find(node: unknown, predicate: (element: Element) => boolean) { const found = elements(node).find(predicate); assert.ok(found, 'Expected a production control'); return found; }
 function invoke(callback: unknown, ...args: unknown[]) { assert.equal(typeof callback, 'function'); return Reflect.apply(callback as (...args: unknown[]) => unknown, undefined, args); }
-function child(node: unknown, component: string) { const element = find(node, item => name(item) === component); return (element.type as Component)(element.props); }
 const html = (node: unknown) => renderToStaticMarkup(node as React.ReactNode);
 
-test('Deployment variants is its own Models panel: create, jobs, saved variants and the adapter bank, no format dropdown', () => {
+test('Deployment variants sit on the selected model in Projects › Models: create, jobs and the adapter bank, no format dropdown', () => {
   const game = fixture(), before = canonicalStateHash(game);
-  const markup = renderToStaticMarkup(<DeploymentVariantsPanel {...props(game)} />);
-  assert.match(markup, /id="deployment-variants"/);
-  assert.match(markup, /aria-label="Deployment variant view"/);
-  assert.match(markup, /name="variant-method"/);
-  assert.doesNotMatch(markup, /<select[^>]*id="variant-method"/);
-  assert.match(markup, /data-studio-review="create_model_variant"/);
-  assert.doesNotMatch(markup, /Run supervisor|Research assistant/, 'Team owns the run supervisor and research assistant.');
-  const observer = renderToStaticMarkup(<DeploymentVariantsPanel {...props(game)} canAct={false} />);
-  for (const [button] of observer.matchAll(/<button\b[^>]*data-studio-review="[^"]+"[^>]*>/g)) assert.match(button, /disabled=""/);
+  const teacher = getAppliedResearchView(game, game.playerCompanyId).teachers.find(model => !game.slices.models.versions[model.id].runtimeVariant)!;
+  assert.ok(teacher);
+  const markup = renderModels(game, { requestedPanel: 'deployment-variants', model: { intentId: 1, modelId: teacher.id } });
+  const part = markup.split('id="models-variants"')[1].split('</details>')[0];
+  assert.match(markup, /<details id="models-variants"[^>]*open=""/, 'The old Deployment variants address opens this part');
+  assert.match(part, new RegExp('name="variant-method-' + teacher.id + '"'));
+  assert.doesNotMatch(part, /<select/);
+  assert.match(part, /data-studio-review="create_model_variant"/);
+  assert.doesNotMatch(part, /Run supervisor|Research assistant/, 'Team owns the run supervisor and research assistant.');
+  const observer = renderModels(game, { requestedPanel: 'deployment-variants', model: { intentId: 1, modelId: teacher.id }, canAct: false });
+  for (const [button] of observer.split('id="models-variants"')[1].split('</details>')[0].matchAll(/<button\b[^>]*data-studio-review="[^"]+"[^>]*>/g)) assert.match(button, /disabled=""/);
   assert.equal(canonicalStateHash(game), before);
 });
 
@@ -74,22 +75,13 @@ test('an installed research assistant is assigned and read from Team, with its r
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('variant records and adapters page through every record while inspecting only one exact selection', () => {
-  const game = fixture(), applied = getAppliedResearchView(game, game.playerCompanyId), group = getAdapterBankView(game).groups[0];
+test('adapters page through every record while inspecting only one exact selection', () => {
+  const game = fixture(), group = getAdapterBankView(game).groups[0];
   assert.ok(group);
   // Extra display rows exercise bounded presentation only; no game records are changed.
-  const expanded = { ...applied, variants: Array.from({ length: 8 }, (_, i) => ({ ...applied.variants[0], id: 'display-variant-' + i, name: 'Display variant ' + i })) };
-  let selection = { page: 0, id: null as string | null };
-  const render = () => VariantRecords({ ...props(game), applied: expanded, mode: 'saved', selection, onSelection: next => { selection = next; } });
-  let body = render(); assert.equal(elements(body).filter(item => item.props['data-variant-choice']).length, 3);
-  invoke(find(child(body, 'WorkspacePager'), item => item.type === 'button' && item.props.children === 'Next').props.onClick);
-  body = render(); invoke(find(body, item => item.props['data-variant-choice'] === 'display-variant-4').props.onClick); body = render();
-  assert.match(html(body), /data-selected-variant="display-variant-4"/); assert.equal([...html(body).matchAll(/data-selected-variant="/g)].length, 1);
-  invoke(find(child(body, 'WorkspacePager'), item => item.type === 'button' && item.props.children === 'Next').props.onClick); body = render();
-  assert.equal(elements(body).filter(item => item.props['data-variant-choice']).length, 2); assert.match(html(body), /data-selected-variant="display-variant-4"/);
   const many = { ...group, adapters: Array.from({ length: 8 }, (_, i) => ({ ...group.adapters[0], id: 'display-adapter-' + i, name: 'Display adapter ' + i, activeProducts: Array.from({ length: 7 }, (_, j) => 'Product ' + j) })) };
   let bank = initialAdapterBankSelection(); const renderBank = () => AdapterRecords({ group: many, selection: bank, update: patch => { bank = { ...bank, ...patch }; } });
-  body = renderBank(); assert.equal(elements(body).filter(item => item.props['data-adapter-choice']).length, 3);
+  let body = renderBank(); assert.equal(elements(body).filter(item => item.props['data-adapter-choice']).length, 3);
   const pager = find(body, item => name(item) === 'WorkspacePager' && item.props.label === 'Adapters'); invoke(pager.props.onChange, 1);
   body = renderBank(); invoke(find(body, item => item.props['data-adapter-choice'] === 'display-adapter-5').props.onClick); body = renderBank();
   assert.match(html(body), /data-selected-adapter="display-adapter-5"/); assert.equal(elements(body).filter(item => item.type === 'li').length, 3);
@@ -105,8 +97,9 @@ test('a genuine running variant retains one canonical pause action and its recor
   const id = lab.queue({ kind: 'create_model_variant', modelId: source.id, variant: 'compression' }); lab.step();
   const jobId = 'application:' + id, job = lab.state.slices.models.applicationRuns[jobId]; assert.equal(job.status, 'running');
   const before = canonicalStateHash(lab.state), current = getAppliedResearchView(lab.state, lab.state.playerCompanyId);
-  const body = VariantRecords({ ...props(lab.state), applied: current, mode: 'jobs', selection: { page: 0, id: jobId }, onSelection: noAction });
-  const record = child(body, 'ApplicationRow'), payload = find(record, item => name(item) === 'ActionControl').props.payload as CommandPayload;
+  assert.ok(current.applications.some(item => item.id === jobId));
+  const body = VariantJob({ ...props(lab.state), application: job });
+  const payload = find(body, item => name(item) === 'ActionControl').props.payload as CommandPayload;
   assert.deepEqual(payload, { kind: 'set_job_paused', jobId, paused: true });
   assert.equal(getUiCommandPreview(lab.state, payload, CONTENT).accepted, true);
   assert.equal([...html(body).matchAll(/data-studio-review="set_job_paused"/g)].length, 1);
