@@ -12,6 +12,7 @@ import { getStaffingComparison, type StaffingComparisonRow } from '../modules/ai
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { ActionControl, Section } from './components';
 import { ModelSlotCard } from './model-slot-card';
+import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
 import { RolloutStatus } from './product-efficiency-controls';
 import { useStudioFleetSelection } from './studio-interaction-context';
@@ -94,7 +95,7 @@ export function AiStaffPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game' 
         <td>{line.outputPerWeek ? formatWorkPoints(line.outputPerWeek) + ' points' : '—'}</td>
         <td>{line.costPerWeekCents ? formatMoney(line.costPerWeekCents) : '—'}</td>
         <td>{line.costPerUnitCents ? formatMoney(line.costPerUnitCents) : '—'}</td>
-        <td>{line.limiter}</td>
+        <td>{humanizeDesignRequirement(line.limiter)}</td>
       </tr>)}</tbody>
     </table></div>
     {rows.filter(row => row.ai).map(row => {

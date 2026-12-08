@@ -67,7 +67,7 @@
 .studio-mode :is(.discovery-trial-table, .discovery-focus-table, .ai-staff-table, .fab-qualification table) :is(th, td) { padding: 4px 6px; border-bottom: 1px solid var(--fl-line); vertical-align: middle; text-align: left; }
 .studio-mode :is(.discovery-trial-table, .ai-staff-table) caption { padding-bottom: 4px; color: var(--fl-muted); font-size: 11px; text-align: left; }
 .studio-mode .discovery-trial-table button { min-height: 30px; min-width: 56px; padding: 3px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.studio-mode .discovery-trial-table button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); box-shadow: 0 0 0 1px var(--fl-accent); }
+.studio-mode .discovery-trial-table button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); box-shadow: 0 0 0 1px var(--fl-accent); color: var(--fl-text); }
 .studio-mode .discovery-trial-table small { color: var(--fl-muted); }
 .studio-mode .discovery-trial-used { color: var(--fl-muted); font-size: 11px; }
 .studio-mode .discovery-trial-methods { margin: 6px 0; padding-left: 16px; color: var(--fl-muted); font-size: 12px; }
@@ -96,6 +96,8 @@
 .studio-mode .fab-qualification-review { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .studio-mode .fab-qualification label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; white-space: nowrap; }
 .studio-mode :is(.fab-qualification, .discovery-screen, .ai-staff, .variant-format-choice) input[type="radio"] { width: auto; min-width: 0; min-height: 0; height: auto; margin: 0; flex: none; }
+.studio-mode .variant-format-choice { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 10px 0; padding: 6px 10px; border: 1px solid var(--fl-control-border); border-radius: 6px; }
+.studio-mode .variant-format-choice label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
 .studio-mode .fab-qualification-history ol { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 .studio-mode .fab-qualification-history li { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--fl-line); border-radius: 6px; font-size: 12px; }
 .studio-mode .fab-qualification-history li[data-highlight] { border-color: var(--fl-accent); box-shadow: 0 0 0 1px var(--fl-accent); }

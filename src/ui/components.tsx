@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { CONTENT } from '../content/catalog';
+import { ERA_TECHNOLOGIES } from '../content/research-eras';
 import { EFFICIENCY_RULES, SYSTEM_RULES } from '../content/wave4-research';
 import { formatMoney } from '../core/index';
 import type { CommandPayload, GameState, PreviewResult, StaffRole } from '../contracts/types';
@@ -356,15 +357,16 @@ type ActionOutcome =
   | { status: 'accepted'; commandId: string; effectiveWeek: number; label: string }
   | { status: 'rejected'; reason: string };
 
-/** A panel's primary action. In Studio it acts in place: a command that earns
- * a confirmation expands one directly beneath the button, and the outcome
- * stays beside the button while the form remains usable for the next action. */
 /** Engine reasons cite discoveries by id; players see their names only. */
 function nameResearchIds(message: string): string {
-  const named = message.replace(/ \(([A-Z]\d+[A-Z]?)\)/g, (match, id: string) => CONTENT.research.some(item => item.id === id) ? '' : match);
+  const named = message.replace(/ \(([A-Z]\d+[A-Z]?)\)/g, (match, id: string) => CONTENT.research.some(item => item.id === id) ? '' : match)
+    .replace(/\b[a-z]+\d\b/g, id => ERA_TECHNOLOGIES.find(item => item.id === id)?.name ?? id);
   return humanizeDesignRequirement(named);
 }
 
+/** A panel's primary action. In Studio it acts in place: a command that earns
+ * a confirmation expands one directly beneath the button, and the outcome
+ * stays beside the button while the form remains usable for the next action. */
 export function ActionControl({ game, payload, label, canAct, onQueue, emptyReason, extraDisabled = false, compact = false, taskAction }: {
   game: GameState; payload: CommandPayload | null; label: string; canAct: boolean;
   onQueue: (payload: CommandPayload) => void; emptyReason?: string; extraDisabled?: boolean; compact?: boolean;
@@ -380,9 +382,7 @@ export function ActionControl({ game, payload, label, canAct, onQueue, emptyReas
   const [outcome, setOutcome] = useState<ActionOutcome | null>(null);
   const [pending, setPending] = useState(false);
   const rawQuote = payload ? getUiCommandPreview(game, payload, CONTENT) : null;
-  const customDesign = payload?.kind === 'start_training' ? payload.modelDesign : payload?.kind === 'start_development_plan' ? payload.training.modelDesign : null;
-  const namesResearch = !!customDesign || payload?.kind === 'start_research' || payload?.kind === 'start_model_research';
-  const quote = namesResearch && rawQuote?.reason ? { ...rawQuote, reason: { ...rawQuote.reason, message: nameResearchIds(rawQuote.reason.message) } } : rawQuote;
+  const quote = rawQuote?.reason ? { ...rawQuote, reason: { ...rawQuote.reason, message: nameResearchIds(rawQuote.reason.message) } } : rawQuote;
   const queued = payload ? isQueued(game, payload) : false;
   const reviewReason = flow && payload ? getStudioCommandReviewReason(payload) : undefined;
   const actionLabel = payload && /^(review|confirm)\b/i.test(label) ? commandLabel(payload) : label;

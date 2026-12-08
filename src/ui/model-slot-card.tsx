@@ -206,7 +206,7 @@ function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidate
     <div className="fleet-slot-choices">
       <label className="line-control" htmlFor={id + '-candidate'}>Model version<select id={id + '-candidate'} value={current.modelId} disabled={!canAct} onChange={event => setDraft({ ...current, modelId: event.target.value })}>
         <option value="">Choose an evaluated model</option>{current.modelId && !selected && <option value={current.modelId} disabled>Selected model unavailable</option>}
-        {candidates.map(choice => <option key={choice.model.id} value={choice.model.id} disabled={!!choice.reason}>{choice.model.name} · {choice.reason ?? `fit ${slotScore(choice.fitBps)}`}</option>)}
+        {candidates.map(choice => <option key={choice.model.id} value={choice.model.id} disabled={!!choice.reason}>{choice.model.name} · {choice.reason ? humanizeDesignRequirement(choice.reason) : `fit ${slotScore(choice.fitBps)}`}</option>)}
       </select></label>
       <label className="line-control" htmlFor={id + '-scale'}>Serving compute limit (CU)<select id={id + '-scale'} value={current.scaleCU} disabled={!canAct} onChange={event => setDraft({ ...current, scaleCU: Number(event.target.value) })}>
         {Array.from({ length: 1 + (slot.scale.maxCU - slot.scale.minCU) / slot.scale.stepCU }, (_, index) => slot.scale.minCU + index * slot.scale.stepCU).map(value => <option key={value} value={value}>{formatUnits(value)}</option>)}
@@ -216,7 +216,7 @@ function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidate
       </select></label>
     </div>
     {lock && <p className="small-note">{humanizeDesignRequirement(lock)}</p>}
-    {selected?.reason && <p className="small-note">{selected.reason}</p>}
+    {selected?.reason && <p className="small-note">{humanizeDesignRequirement(selected.reason)}</p>}
     {corruption && governed && <div className="fleet-governance-summary"><strong>Governance{corruption.protected && ' · Protected'}</strong><p>
       {governance && `Effective alignment ${slotScore(governance.alignment)}% · Corrigibility ${slotScore(governance.corrigibility)}% · Autonomy ${slotScore(governance.autonomy)}% · `}
       <a href={'#world-containment/model/' + encodeURIComponent(governed.id)}>{slotScore(corruption.corruptionBps)}% corruption</a>
@@ -234,7 +234,7 @@ function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidate
         values: proven ? <strong>{slotScore(dimensions[dimension])}</strong> : <a href="#models">Unproven · run {EVALUATION_SUITES.find(item => item.id === suite)?.name ?? 'a capability test'}</a> };
     })} />}
     <ActionControl game={game} payload={payload} label={action} canAct={canAct} onQueue={onQueue} taskAction={primary ? 'fill-slot' : undefined}
-      emptyReason={selected?.reason ?? (lock ? humanizeDesignRequirement(lock) : null) ?? 'Choose a model with held-out evidence.'} />
+      emptyReason={humanizeDesignRequirement(selected?.reason ?? lock ?? 'Choose a model with held-out evidence.')} />
     <div className="fleet-slot-links"><a className="studio-link-button" href={'#model-corpus-compare/slot/' + slotId}>Compare candidates</a><a className="studio-link-button" href={'#lab-projects/slot/' + slotId}>Train a specialist</a></div>
     {slotId === 'fabs.automation' && <FabQualificationTest game={game} canAct={canAct} onQueue={onQueue} />}
     {assignment && <div className="fleet-slot-secondary"><ActionControl game={game} payload={{ kind: 'set_slot_paused', slotId, ...scope, paused: assignment.status !== 'paused' }}
