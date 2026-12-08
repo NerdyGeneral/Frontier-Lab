@@ -2,6 +2,7 @@
 
 import { modelAvailableForNewWork } from '../modules/model-library';
 import { useId, useMemo, useState } from 'react';
+import { CheckCircle2, Circle } from 'lucide-react';
 import { CONTENT } from '../content/catalog';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
 import { AUTOMATIONS, DIMENSION_RULES, REVIEW_RULES, SLOT_DEFINITIONS, type SlotDimension } from '../content/slots';
@@ -15,6 +16,8 @@ import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { effectiveGovernance } from '../modules/governance-profile';
 import { slotDimensions, slotFitBps, slotForecast, slotUnlockReason } from '../modules/slot-math';
 import { getModelContainmentRisk } from '../modules/world-containment';
+import { findResearchProject } from '../modules/research-jobs';
+import { SYSTEM_RULES } from '../content/wave4-research';
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole } from './components';
 import { getSlotCandidates } from './fleet-view';
@@ -61,6 +64,60 @@ function SlotAutomationControl({ game, canAct, onQueue, assignment, automationId
     {saved?.priceBps != null && <p className="small-note">Bid price {slotScore(saved.priceBps)}% of ceiling</p>}
     <ActionControl game={game} payload={saved ? { kind: 'set_slot_automation', slotId: assignment.slotId, ...scope, automationId, enabled: false } : enable}
       label={(saved ? 'Disable ' : 'Enable ') + option.name.toLowerCase()} canAct={canAct} onQueue={onQueue} compact emptyReason="Enter the required automation settings." />
+  </div>;
+}
+
+export interface SlotRequirementItem { key: string; label: string; href: string; met: boolean }
+
+/** An empty slot's requirements as a checklist. A discovery and an evaluation
+ * suite can share a display name (Service monitor needs both the Behavior cases
+ * discovery and the Behavior cases evaluation), so each entry names its kind;
+ * entries that are still identical are listed once. `modelIds` are the
+ * company's models that could fill the slot. */
+export function getSlotRequirementChecklist(game: GameState, slotId: SlotId, modelIds: readonly string[]): SlotRequirementItem[] {
+  const owner = game.playerCompanyId, requires = SLOT_DEFINITIONS[slotId].requires, research = game.slices.research;
+  const models = new Set(modelIds);
+  const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === owner && models.has(report.modelId) && report.week <= game.week);
+  const completed = research.completedByCompany[owner] ?? research.completed;
+  const items: SlotRequirementItem[] = [];
+  for (const researchId of requires.research) {
+    const project = findResearchProject(research, owner, researchId);
+    const met = completed.includes(researchId) && (!project || (project.status === 'complete' && project.availableWeek !== undefined && project.availableWeek <= game.week));
+    items.push({ key: 'research:' + researchId, label: `Complete the ${CONTENT.research.find(item => item.id === researchId)?.name ?? researchId} discovery`, href: '#research', met });
+  }
+  if (requires.installStep) {
+    const install = requires.installStep;
+    const met = Object.values(research.systemRollouts ?? {}).some(rollout => rollout.companyId === owner && rollout.method === install && rollout.status === 'active');
+    items.push({ key: 'install:' + install, label: `Activate the ${SYSTEM_RULES[install]?.name ?? install} application`,
+      href: slotId === 'research-assistant' ? '#applied-research/research-assistant' : '#applied-research', met });
+  }
+  items.push({ key: 'held-out', label: 'Run a held-out capability test on the exact version', href: '#models',
+    met: reports.some(report => report.heldOut === true && isCapabilitySuite(report.suiteId)) });
+  for (const gate of requires.evidence) {
+    if (gate.kind === 'suite') {
+      items.push({ key: 'suite:' + gate.suiteId, label: `Run the ${EVALUATION_SUITES.find(suite => suite.id === gate.suiteId)?.name ?? gate.suiteId} evaluation on the exact version`, href: '#models',
+        met: reports.some(report => report.suiteId === gate.suiteId) });
+    } else if (gate.kind === 'sandbox') {
+      items.push({ key: 'sandbox:' + gate.environmentId, label: 'Qualify the exact model in a factory sandbox run', href: '#sandboxes-trials/sandboxes',
+        met: Object.values(game.slices.models.sandboxRuns ?? {}).some(run => run.companyId === owner && models.has(run.modelId) && run.environmentId === gate.environmentId
+          && run.status === 'complete' && run.completedWeek !== null && run.completedWeek <= game.week && !!run.result?.qualified) });
+    }
+  }
+  const seen = new Set<string>();
+  return items.filter(item => !seen.has(item.label) && !!seen.add(item.label));
+}
+
+/** Hook-free so tests can render it directly. */
+export function SlotRequirementChecklist({ items, slotName }: { items: readonly SlotRequirementItem[]; slotName: string }) {
+  const met = items.filter(item => item.met).length;
+  return <div className="fleet-slot-requirements">
+    <p className="small-heading">Requirements <small>{met} of {items.length} met</small></p>
+    <ul aria-label={slotName + ' requirements'}>
+      {items.map(item => <li key={item.key} data-met={item.met}>
+        {item.met ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}
+        <span className="visually-hidden">{item.met ? 'Met: ' : 'Not met: '}</span><a href={item.href}>{item.label}</a>
+      </li>)}
+    </ul>
   </div>;
 }
 
@@ -126,13 +183,8 @@ function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidate
   return <section className="fleet-slot-card" aria-labelledby={id + '-title'}>
     <header className="fleet-slot-title"><h3 id={id + '-title'}>{slot.name}</h3><span className="studio-tag">{status}</span></header>
     <p className="small-note">{slot.description}</p>
-    {!assignment && <><p className="small-note">This job produces no extra work until a model is assigned.</p><ul className="fleet-slot-requirements">
-      {slot.requires.research.map(researchId => <li key={researchId}><a href="#research">{CONTENT.research.find(item => item.id === researchId)?.name ?? researchId}</a></li>)}
-      {slot.requires.installStep && <li><a href="#applied-research/research-assistant">Activate the research application</a></li>}
-      <li><a href="#models">Held-out capability test on the exact version</a></li>
-      {slot.requires.evidence.map(gate => gate.kind === 'suite' ? <li key={gate.suiteId}><a href="#models">{EVALUATION_SUITES.find(suite => suite.id === gate.suiteId)?.name ?? gate.suiteId}</a></li>
-        : gate.kind === 'sandbox' ? <li key={gate.environmentId}><a href="#sandboxes-trials/sandboxes">Qualified factory sandbox run on the exact model</a></li> : null)}
-    </ul></>}
+    {!assignment && <><p className="small-note">This job produces no extra work until a model is assigned.</p>
+      <SlotRequirementChecklist slotName={slot.name} items={getSlotRequirementChecklist(game, slotId, candidates.map(choice => choice.model.id))} /></>}
     {model && <p className="small-note">Assigned <strong>{model.name}</strong>{savedReport && <> · <a href={'#models/report/' + encodeURIComponent(savedReport.id)}>Tested Week {savedReport.week}</a></>}{delta !== null && delta !== 0 && ` · Fit ${delta > 0 ? '+' : '−'}${slotScore(Math.abs(delta))} points`}</p>}
     {receipt && receipt.modelId === assignment?.modelId && <>
       <Metrics><Metric label="Last output">{slotOutput(receipt.outputUnits, slotId)} of {slotOutput(receipt.demandUnits, slotId)}</Metric>
@@ -177,7 +229,7 @@ function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidate
     })} />}
     <ActionControl game={game} payload={payload} label={action} canAct={canAct} onQueue={onQueue} taskAction={primary ? 'fill-slot' : undefined}
       emptyReason={selected?.reason ?? lock ?? 'Choose a model with held-out evidence.'} />
-    <div className="fleet-slot-links"><a href={'#model-corpus-compare/slot/' + slotId}>Compare candidates</a><a href={'#lab-projects/slot/' + slotId}>Train a specialist</a></div>
+    <div className="fleet-slot-links"><a className="studio-link-button" href={'#model-corpus-compare/slot/' + slotId}>Compare candidates</a><a className="studio-link-button" href={'#lab-projects/slot/' + slotId}>Train a specialist</a></div>
     {assignment && <div className="fleet-slot-secondary"><ActionControl game={game} payload={{ kind: 'set_slot_paused', slotId, ...scope, paused: assignment.status !== 'paused' }}
       label={assignment.status === 'paused' ? 'Resume slot' : 'Pause slot'} canAct={canAct} onQueue={onQueue} compact />
       {assignment.previous && assignment.previous.untilWeek >= game.week && <ActionControl game={game} payload={{ kind: 'assign_model_slot', slotId, ...scope, modelId: assignment.previous.modelId,

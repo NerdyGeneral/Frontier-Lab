@@ -42,7 +42,11 @@
 .applied-workspace .focused-view-pager { margin-top: 10px; font-size: 14px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .applied-workspace .focused-view-pager button { padding: 7px 10px; background: var(--fl-panel); border: 1px solid var(--fl-control-border); border-radius: 6px; color: var(--fl-text); }
 .applied-workspace .focused-view-pager button:disabled { color: var(--fl-disabled-text); opacity: .65; }
-.applied-text-link { display: inline-flex; align-items: center; justify-content: center; padding: 7px 11px; border: 1px solid var(--fl-control-border); border-radius: 6px; color: var(--fl-accent); text-decoration: none; line-height: 1.4; }
+.applied-text-link, .studio-mode .studio-link-button { display: inline-flex; align-items: center; justify-content: center; padding: 7px 11px; border: 1px solid var(--fl-control-border); border-radius: 6px; color: var(--fl-accent); text-decoration: none; line-height: 1.4; }
+/* The shared secondary link button: a hash link that looks like a quiet button. */
+.studio-mode .studio-link-button { gap: 6px; min-height: 36px; max-width: 100%; background: var(--fl-panel); font-size: 14px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.studio-mode .studio-link-button:hover { border-color: var(--fl-accent); background: var(--fl-raised); }
+@media (max-width: 759px) { .studio-mode .studio-link-button { min-height: 44px; } }
 .applied-workspace-heading { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .applied-workspace-heading > span { font-size: 14px; color: var(--fl-muted); }
 .applied-link-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

@@ -30,7 +30,16 @@
 .fleet-slot-card .metric dd, .fleet-slot-card .small-note { white-space: normal; overflow-wrap: anywhere; }
 .fleet-slot-card .fleet-slot-automation { display: grid; gap: .55rem; padding-top: .75rem; border-top: 1px solid var(--fl-line, #d8dce4); }
 .fleet-slot-title + .small-note { line-height: 1.45; }
-.fleet-slot-requirements, .fleet-evidence { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; padding-inline-start: 1.2rem; }
+.fleet-evidence { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; padding-inline-start: 1.2rem; }
+.fleet-slot-requirements .small-heading { margin: 0 0 .4rem; }
+.fleet-slot-requirements .small-heading small { margin-left: .4rem; color: var(--fl-muted); font-weight: 400; }
+.fleet-slot-requirements ul { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.fleet-slot-requirements li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .5rem; min-width: 0; line-height: 1.4; }
+.fleet-slot-requirements li > svg { margin-top: .1rem; color: var(--fl-muted); }
+.fleet-slot-requirements li[data-met="true"] > svg { color: var(--fl-success); }
+.fleet-slot-requirements li > .visually-hidden { grid-column: 1; grid-row: 1; }
+.fleet-slot-requirements a { min-width: 0; color: var(--fl-accent); text-underline-offset: .18em; overflow-wrap: anywhere; }
+.fleet-slot-requirements li[data-met="true"] a { color: var(--fl-muted); }
 .fleet-history { display: grid; gap: .45rem; padding: 0; list-style: none; }
 .fleet-history li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .6rem; padding-block: .3rem; }
 .fleet-product-action { display: grid; gap: .35rem; margin-block: .6rem; }
