@@ -7,7 +7,7 @@ import type { CommandPayload, GameState } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, submitCommand } from '../src/core/engine';
 import { canonicalStateHash } from '../src/core/canonical';
-import { deserializeState, serializeState, MAX_SNAPSHOT_BYTES } from '../src/core/snapshot';
+import { deserializeState, serializeState, LARGE_RAW_SNAPSHOT_BYTES, MAX_SNAPSHOT_BYTES } from '../src/core/snapshot';
 import { validateState } from '../src/core/validation';
 import { getComputeCostView } from '../src/modules/compute-costs';
 import { getReviewableFeedbackStudy } from '../src/modules/feedback';
@@ -164,8 +164,15 @@ test('W12-N01: an earned company audits two profiles, pays recurring GPU costs, 
   const saveObservations: { week: number; installations: number; hash: string; prettyBytes: number; compactBytes: number; savedBytes: number; compacted: boolean }[] = [];
   const envelopeFor = (state: GameState) => ({ format: 'frontier-lab', schemaVersion: state.schemaVersion,
     contentVersion: CONTENT.version, checksum: canonicalStateHash(state), state });
-  const initialPretty = JSON.stringify(envelopeFor(saveBranch.state), null, 2);
+  // Since Expansion 1.1 a large uncompressed save is indented by one space instead of two.
+  const prettyFor = (envelope: ReturnType<typeof envelopeFor>) => JSON.stringify(envelope, null,
+    Buffer.byteLength(JSON.stringify(envelope)) > LARGE_RAW_SNAPSHOT_BYTES ? 1 : 2);
+  const initialPretty = prettyFor(envelopeFor(saveBranch.state));
   assert.equal(initialPretty, final, 'Saves that still fit must retain their exact published formatting.');
+  // A file exported in the earlier two-space layout still imports unchanged.
+  const twoSpace = deserializeState(JSON.stringify(envelopeFor(saveBranch.state), null, 2));
+  assert.ok(twoSpace.ok, twoSpace.ok ? '' : twoSpace.error);
+  assert.equal(canonicalStateHash(twoSpace.state), canonicalStateHash(saveBranch.state));
   // Record the starting pretty save too: modern secondary staff output changes
   // which paid boundary first crosses the portable snapshot size threshold.
   const initialCompact = JSON.stringify(envelopeFor(saveBranch.state));
@@ -178,7 +185,7 @@ test('W12-N01: an earned company audits two profiles, pays recurring GPU costs, 
     const profile = current.profile === 'strict' ? 'balanced' : 'strict';
     const id = 'guardrail:' + saveBranch.queue({ kind: 'install_runtime_guardrail', productId, profile });
     saveBranch.until(state => activeRuntimeGuardrail(state, productId)?.id === id, 8, 'paid alternating-profile save limit check');
-    const envelope = envelopeFor(saveBranch.state), pretty = JSON.stringify(envelope, null, 2), compact = JSON.stringify(envelope);
+    const envelope = envelopeFor(saveBranch.state), pretty = prettyFor(envelope), compact = JSON.stringify(envelope);
     const saved = serializeState(saveBranch.state), prettyBytes = Buffer.byteLength(pretty), compactBytes = Buffer.byteLength(compact);
     assert.equal(saved, prettyBytes <= MAX_SNAPSHOT_BYTES ? pretty : compact);
     assert.ok(Buffer.byteLength(saved) <= MAX_SNAPSHOT_BYTES);

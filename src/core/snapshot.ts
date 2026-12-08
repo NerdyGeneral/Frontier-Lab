@@ -15,7 +15,8 @@ export const OLD_SAVE_MESSAGE = 'This save comes from a version before 1.0 and c
 export const MAX_SNAPSHOT_BYTES = 2_000_000;
 export const MAX_DECODED_SNAPSHOT_BYTES = 32 * 1024 * 1024;
 const COMPRESSED_FORMAT = 'frontier-lab-compressed';
-const LARGE_RAW_SNAPSHOT_BYTES = 256 * 1024;
+/** Above this many compact bytes, an uncompressed save is indented by one space instead of two. */
+export const LARGE_RAW_SNAPSHOT_BYTES = 256 * 1024;
 const snapshotEncoder = new TextEncoder();
 // The capacity check and the next save can share compression when their full
 // snapshot text matches. Retain only the most recent compressed value.
