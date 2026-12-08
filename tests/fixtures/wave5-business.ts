@@ -14,6 +14,8 @@ export class NaturalBusinessCampaign {
   readonly milestones: { label: string; week: number; cashCents: number; revenueCents: number; expenseCents: number; consumers: number; developers: number; businesses: number; trustBps: number }[] = [];
   readonly contractWeeks: { week: number; contractId: string; termIndex: number; termStartedWeek: number | null; termEndsWeek: number | null; termWeeksServed: number; serviceBps: number; billedCents: number }[] = [];
   autoCapacity = false;
+  /** Pay to compensate customers for each public incident while its response window is open. */
+  compensateIncidents = false;
   useOwnedCapacity = false;
   developmentCU = 0;
   researchCU = 0;
@@ -76,8 +78,19 @@ export class NaturalBusinessCampaign {
     if (rented * U < current.cloudCU && current.allocation.serving + current.allocation.development + current.allocation.research <= rented * U + current.ownedCU && !pending.includes('set_cloud_capacity')) this.queue({ kind: 'set_cloud_capacity', cu: rented * U });
   }
 
+  /** Expansion 1.1 incidents cost public trust; an ordinary operator answers each one through the public response command. */
+  respondToIncidents() {
+    if (!this.compensateIncidents) return;
+    const queued = new Set(this.state.queuedCommands.flatMap(command => command.payload.kind === 'respond_to_incident' ? [command.payload.incidentId] : []));
+    for (const incident of Object.values(this.state.slices.fleet.incidents).sort((a, b) => a.id.localeCompare(b.id))) {
+      if (incident.companyId !== this.state.playerCompanyId || incident.status !== 'open' || queued.has(incident.id)) continue;
+      this.queue({ kind: 'respond_to_incident', incidentId: incident.id, response: 'compensate' });
+    }
+  }
+
   step(count = 1) {
     for (let i = 0; i < count; i++) {
+      this.respondToIncidents();
       this.manageCapacity();
       const queued = this.state.queuedCommands.filter(command => command.companyId === this.state.playerCompanyId);
       const result = advanceWeek(this.state);
@@ -185,7 +198,9 @@ export interface NaturalBusinessPlaythrough {
  * All state changes are submitted player commands or ordinary weekly settlement.
  */
 export function playNaturalBusiness(report?: (milestone: NaturalBusinessCampaign['milestones'][number]) => void, target?: 'platform' | 'specialist'): NaturalBusinessPlaythrough {
-  const lab = openNaturalBusiness().funded(10_000_000);
+  const lab = openNaturalBusiness();
+  lab.compensateIncidents = true;
+  lab.funded(10_000_000);
   const mark = (label: string) => { lab.mark(label); report?.(lab.milestones.at(-1)!); };
   mark('Consumer revenue funds expansion');
   for (const [role, count] of [['ml', 2], ['research', 1], ['data', 1], ['commercial', 1]] as const) lab.hire(role, count);
