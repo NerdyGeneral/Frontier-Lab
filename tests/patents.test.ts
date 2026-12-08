@@ -8,6 +8,7 @@ import { createDefaultModules } from '../src/core/foundation-modules';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { mulDiv } from '../src/core/math';
 import { getWeeklyBaseCost } from '../src/core/selectors';
+import { getRecurringCommitments } from '../src/modules/recurring-commitments';
 import { commitPatents, getPatentOverview, licensedResearchToStart, patentFeeCents, patentFeeFactId, patentId, patentLicenceEndedWeek, patentLicenceFactIds, patentResearchCostToBuyer, patentRoyaltyCents } from '../src/modules/patents';
 import { lastRoyaltyDefaultWeek, royaltyLimitRejection } from '../src/modules/royalty-limits';
 import { buyerBudget } from '../src/modules/rival-deals';
@@ -118,6 +119,8 @@ test('one fee files each non-exclusive patent and a rival licenses only technolo
   assert.equal(licence.termWeeks, PATENT_RULES.maxLicenceWeeks);
   assert.equal(licence.weeksPaid, 0);
   assert.equal(previewCommand(state, direct).reason?.code, 'ALREADY_ACTIVE');
+  // The royalty is a known weekly commitment of the licensee from its first week.
+  assert.equal(getRecurringCommitments(state, atlas).patentRoyaltyCents, licence.royaltyCents);
 
   const unfunded = structuredClone(state);
   unfunded.slices.company.companies[atlas].cashCents = 0;
