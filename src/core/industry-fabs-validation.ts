@@ -108,7 +108,7 @@ export function assertIndustryFabs(state: GameState): void {
       && count(fab.buildElapsedWeeks, fab.buildWeeksRequired) && count(fab.buildStaffRequired, Number.MAX_SAFE_INTEGER, 1)
       && count(fab.buildStaffCompleted, fab.buildStaffRequired) && typeof fab.paused === 'boolean' && count(fab.workCarry, 120000),
     'Fabrication line has invalid frozen construction or work progress.');
-    check((fab.materials !== undefined) === (supplyActiveSinceWeek(state, fab.companyId, fab.startedWeek) !== null), 'Fab construction must retain its original kit receipt.');
+    check(fab.materials === undefined || supplyActiveSinceWeek(state, fab.companyId, fab.startedWeek) !== null, 'Fab construction used kits before supply markets.');
     if (fab.materials !== undefined) check(!!fab.materials && Object.keys(fab.materials).sort().join() === 'consumedWeek,kits'
       && count(fab.materials.kits, Number.MAX_SAFE_INTEGER, 1) && fab.materials.consumedWeek === fab.startedWeek, 'Fab construction kit receipt is invalid.');
     payment(state, ledger, key, fab.buildFactId, fab.companyId, fab.startedWeek, fab.buildPaidCents, 'capital');
@@ -145,7 +145,7 @@ export function assertIndustryFabs(state: GameState): void {
       && count(batch.referenceUnitCents, Number.MAX_SAFE_INTEGER, batch.unitCents) && batch.paidCents === batch.unitCents * batch.racks + batch.setupCents
       && batch.paymentFactId === fabBatchFeeId(key) && count(batch.workRequired, Number.MAX_SAFE_INTEGER, 1) && count(batch.workDone, batch.workRequired),
     'Fab batch has inconsistent unit cost, yield, footprint, or work.');
-    check((batch.substrate !== undefined) === (supplyActiveSinceWeek(state, batch.companyId, batch.orderedWeek) !== null), 'Fab batch must retain its original substrate receipt.');
+    check(batch.substrate === undefined || supplyActiveSinceWeek(state, batch.companyId, batch.orderedWeek) !== null, 'Fab batch used substrate before supply markets.');
     if (batch.substrate !== undefined) check(!!batch.substrate && Object.keys(batch.substrate).sort().join() === 'region,units'
       && count(batch.substrate.units, Number.MAX_SAFE_INTEGER, 1) && batch.substrate.units % batch.racks === 0
       && batch.substrate.region === regionalEnergyTerms(compute.facilities[fab.siteId].region).worldRegion, 'Fab batch substrate receipt is invalid.');

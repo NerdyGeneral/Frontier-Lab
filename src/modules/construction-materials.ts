@@ -1,9 +1,15 @@
 import { WORLD_REGIONS } from '../content/industry/world-regions';
 import type { WorldRegionId } from '../content/industry/world-regions';
-import { MATERIAL_REQUIREMENTS } from '../content/supply/commodities';
+import { commodityDefinition, MATERIAL_DISCOUNTS, MATERIAL_REQUIREMENTS } from '../content/supply/commodities';
 import type { CommodityId } from '../content/supply/commodities';
 import { chipNativeExperts, chipNativePrecision } from '../content/wave4-hardware';
 import type { ChipDesign } from '../contracts/wave4-hardware';
+
+/** The price cut for using `quantity` units of stock on a purchase of `priceCents`. */
+export function materialDiscountCents(kind: CommodityId, quantity: number, priceCents: number): number {
+  const value = Math.floor(commodityDefinition(kind).basePriceCents * quantity * MATERIAL_DISCOUNTS.valueBps / 10_000);
+  return Math.max(0, Math.min(value, Math.floor(priceCents * MATERIAL_DISCOUNTS.maxShareOfPriceBps / 10_000)));
+}
 
 export function constructionKitCount(feeCents: number): number {
   return Math.ceil(Math.sqrt(feeCents / MATERIAL_REQUIREMENTS.facilityKitsFeeDivisorCents));

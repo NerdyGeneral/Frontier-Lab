@@ -49,6 +49,19 @@ export const MATERIAL_REQUIREMENTS = {
   substratePerRackTier: 100,
 } as const;
 
+/**
+ * Materials are never required (alpha.16 redesign). A build or batch that finds enough of its
+ * material in regional stock uses it and is discounted by the material's base value times
+ * valueBps; without stock it proceeds at the full price, exactly as before supply existed.
+ * At 1.5x base value, materials bought from a well-stocked nearby market save money, while
+ * scarce markets, disrupted availability or freight can cost more than the discount.
+ */
+export const MATERIAL_DISCOUNTS = {
+  valueBps: 15_000,
+  /** The discount never takes more than this share of the discounted price. */
+  maxShareOfPriceBps: 5_000,
+} as const;
+
 export function isCommodityId(value: unknown): value is CommodityId {
   return SUPPLY_TYPES.some(commodity => commodity.id === value);
 }

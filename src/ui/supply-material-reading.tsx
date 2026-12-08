@@ -9,7 +9,7 @@ export function SupplyMaterialReading({ game, region, kind, quantity, consumedWe
 }) {
   if (consumedWeek != null) return <p className="small-note">Used {constructionMaterialLabel(region, kind, quantity)} in Week {consumedWeek}.</p>;
   const stock = companyMaterialStock(game, game.playerCompanyId, region, kind);
-  return <p className="small-note">Needs {constructionMaterialLabel(region, kind, quantity, stock)}.{' '}
+  return <p className="small-note">Optional: {constructionMaterialLabel(region, kind, quantity, stock)} lowers the price; without stock it proceeds at full price.{' '}
     <a href={`#supply-chain/markets/${region}/${kind}`}>Open regional market</a>
   </p>;
 }

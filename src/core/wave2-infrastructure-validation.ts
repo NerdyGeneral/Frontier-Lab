@@ -53,7 +53,7 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
     check(site.slotsCU > 0 && site.slotsCU <= 256 * RESOURCE_SCALE, 'Facility rack space is invalid.');
     check(Array.isArray(site.stages) && site.stages.length > 0 && site.stages.length <= MAX_CONSTRUCTION_STAGES && site.stageIndex <= site.stages.length, 'Facility stage sequence is invalid.');
     const claim = site.materials;
-    check((claim !== undefined) === (supplyActiveSinceWeek(state, site.companyId, site.startedWeek) !== null), 'Facility must retain its original construction materials requirement.');
+    check(claim === undefined || supplyActiveSinceWeek(state, site.companyId, site.startedWeek) !== null, 'Facility claimed kits before supply markets.');
     if (claim !== undefined) {
       record(claim, 'Facility materials');
       checkedInteger(claim.kits, 'Facility kit quantity');

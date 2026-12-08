@@ -21,7 +21,7 @@ import { activeRackRelocation, committedRackSlotsCU } from './rack-relocation';
 import { committedCompanyRackCount } from './industry-fab-capacity';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { hasResearch } from './research';
-import { constructionKitCount, constructionMaterialLabel } from './construction-materials';
+import { constructionKitCount, constructionMaterialLabel, materialDiscountCents } from './construction-materials';
 import { companyMaterialStock, supplyActiveSinceWeek } from './industry-supply';
 
 export { getComputePools, getInfrastructureBaseCost } from './compute-pools';
@@ -46,6 +46,7 @@ export function getRegionalFacilityForecast(state: Readonly<GameState>, region: 
   const stages = getRegionalConstructionStages(c, region, siteClass);
   const constructionCents = stages.reduce((total, stage) => total + stage.costCents, 0);
   const materials = facilityMaterialClaim(state, state.playerCompanyId, region, constructionCents, state.week + 1);
+  // Shown as the optional discount; construction never waits for kits.
   return { ...terms, usableCU, requiredStaff, utilityDemand,
     memoryMU: mulDiv(usableCU, hardware.memoryMUPerCU, RESOURCE_SCALE),
     constructionCents, ...(materials ? { materials } : {}),
@@ -62,13 +63,27 @@ function facilityMaterialClaim(state: Readonly<GameState>, companyId: string, re
   return { region: regionalEnergyTerms(region).worldRegion, kits: constructionKitCount(feeCents), grantedWeek: null };
 }
 
-function awaitingFacilityMaterials(site: FacilityProject) {
-  return site.status === 'building' && !site.paused && site.stages[site.stageIndex]?.paidCents > 0 && site.materials?.grantedWeek === null;
+/** Kits are optional: a site claims them only when regional stock covers the whole claim. */
+function stockedFacilityClaim(state: Readonly<GameState>, companyId: string, region: FacilityRegionId | undefined, feeCents: number, week: number) {
+  const claim = facilityMaterialClaim(state, companyId, region, feeCents, week);
+  return claim && companyMaterialStock(state, companyId, claim.region, 'kits') >= claim.kits ? claim : undefined;
 }
 
-function waitingForMaterials(state: Readonly<GameState>, site: FacilityProject) {
-  const { region, kits } = site.materials!;
-  return `Needs ${constructionMaterialLabel(region, 'kits', kits, companyMaterialStock(state, site.companyId, region, 'kits'))}.`;
+/** Kits delivered to a site lower the price of its last stage, which is always unfunded when they arrive. */
+function facilityKitDiscountCents(stages: readonly { costCents: number }[], kits: number): number {
+  return materialDiscountCents('kits', kits, stages[stages.length - 1].costCents);
+}
+
+function facilityMaterialNote(state: Readonly<GameState>, companyId: string, stages: readonly { costCents: number }[], claim: FacilityProject['materials']): string {
+  if (!claim) return '';
+  const stock = companyMaterialStock(state, companyId, claim.region, 'kits'), saving = facilityKitDiscountCents(stages, claim.kits);
+  const label = constructionMaterialLabel(claim.region, 'kits', claim.kits, stock);
+  return stock >= claim.kits ? ` Uses ${label}, taking ${formatMoney(saving)} off the final stage; without that stock construction proceeds at full price.`
+    : ` Optional: with ${label}, the final stage would cost ${formatMoney(saving)} less. Construction does not wait for kits.`;
+}
+
+function awaitingFacilityMaterials(site: FacilityProject) {
+  return site.status === 'building' && !site.paused && site.stages[site.stageIndex]?.paidCents > 0 && site.materials?.grantedWeek === null;
 }
 
 export function getWaitingFacilityMaterialClaim(state: Readonly<GameState>, companyId = state.playerCompanyId) {
@@ -193,7 +208,7 @@ export function quoteInfrastructureCommand(state: Readonly<GameState>, command: 
     const name = p.region ? `${FACILITY_REGIONS[p.region].name} ${site.name.toLowerCase()} (${slots} CU in rack slots)` : `a ${site.name.toLowerCase()} with ${slots} CU in rack slots`;
     const materials = facilityMaterialClaim(state, command.companyId, p.region, total, command.issuedForWeek);
     return { upfrontCostCents: stages[0].costCents, weeklyCostDeltaCents: 0,
-      summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week; hardware is separate.${materials ? ` Construction begins after delivery of ${constructionMaterialLabel(materials.region, 'kits', materials.kits, companyMaterialStock(state, command.companyId, materials.region, 'kits'))}.` : ''}` };
+      summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week; hardware is separate.${facilityMaterialNote(state, command.companyId, stages, materials)}` };
   }
   if (p.kind === 'fund_facility_stage') {
     const site = state.slices.compute.facilities[p.facilityId], stage = site.stages[site.stageIndex];
@@ -242,7 +257,7 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
     const id = `facility-${command.id}`;
     const count = Object.values(next.facilities).filter(site => site.companyId === command.companyId).length;
     const stages = getRegionalConstructionStages(c, p.region, p.siteClass);
-    const materials = facilityMaterialClaim(state, command.companyId, p.region, stages.reduce((total, stage) => total + stage.costCents, 0), state.week);
+    const materials = stockedFacilityClaim(state, command.companyId, p.region, stages.reduce((total, stage) => total + stage.costCents, 0), state.week);
     const siteLabel = p.siteClass === 'campus' ? 'Campus' : 'Site';
     const name = p.region ? `${FACILITY_REGIONS[p.region].name} · ${siteLabel} ${count + 1}` : `${siteLabel} ${count + 1}`;
     // The whole build plan is fixed at reservation: each stage's price, weeks and staff work, and the rack space.
@@ -251,7 +266,6 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
       stages: stages.map((stage, i) => ({ costCents: stage.costCents, requiredWeeks: stage.elapsedWeeks, requiredStaff: stage.staffWeeks,
         paidCents: i === 0 ? stage.costCents : 0, paymentId: i === 0 ? `capital:${command.id}` : null, startedWeek: i === 0 ? state.week : null, elapsedWeeks: 0, completedStaff: 0, completedWeek: null })),
       slotsCU: c.siteSlotsCU * siteClassDefinition(p.siteClass).slotsMultiplier, startedWeek: state.week, readyWeek: null, lastBottleneck: 'Site reservation is funded; elapsed time and infrastructure work are required.' };
-    if (materials) next.facilities[id].lastBottleneck = waitingForMaterials(state, next.facilities[id]);
     facts.push(capitalFact(command, state, id, stages[0].costCents, `${name}: ${stages[0].name}`));
     message = `${next.facilities[id].name} reserved. Later stages each require a separate payment after their predecessor completes.`;
   } else if (p.kind === 'fund_facility_stage') {
@@ -318,7 +332,7 @@ export function infrastructureRequests(state: Readonly<GameState>, content: Game
       Math.max(0, rack.requiredInstallStaff - rack.completedInstallStaff), 10));
   }
   for (const site of Object.values(state.slices.compute.facilities)) {
-    if (site.status !== 'building' || site.paused || site.materials?.grantedWeek === null) continue;
+    if (site.status !== 'building' || site.paused) continue;
     const stage = site.stages[site.stageIndex];
     if (stage.paidCents) requests.push(request(siteWorkId(site.id), site.companyId, site.id, Math.max(0, stage.requiredStaff - stage.completedStaff), 15));
   }
@@ -340,8 +354,12 @@ export function advanceInfrastructure(state: Readonly<GameState>, context: Modul
     const stage = site.stages[site.stageIndex];
     if (!stage.paidCents) { site.lastBottleneck = `Fund ${stageName(site, site.stageIndex, c)} to continue construction.`; continue; }
     if (site.materials?.grantedWeek === null) {
-      if (materials.get(facilityMaterialsId(site.id)) !== site.materials.kits) { site.lastBottleneck = waitingForMaterials(state, site); continue; }
-      site.materials.grantedWeek = context.week;
+      // Kits are optional: delivered kits discount the unfunded final stage; otherwise the claim lapses and work goes on.
+      const last = site.stages[site.stages.length - 1];
+      if (materials.get(facilityMaterialsId(site.id)) === site.materials.kits && last.paidCents === 0 && site.stages.length > 1) {
+        last.costCents -= facilityKitDiscountCents(site.stages, site.materials.kits);
+        site.materials.grantedWeek = context.week;
+      } else delete site.materials;
     }
     stage.elapsedWeeks = Math.min(stage.requiredWeeks, stage.elapsedWeeks + 1);
     stage.completedStaff = checkedAdd(stage.completedStaff, Math.min(stage.requiredStaff - stage.completedStaff, staff(siteWorkId(site.id))));
@@ -360,9 +378,9 @@ export function resolveInfrastructure(state: Readonly<GameState>, context: Modul
     }
   }
   for (const site of Object.values(next.facilities)) {
-    if (site.status !== 'building' || site.paused || site.materials?.grantedWeek === null) continue;
+    if (site.status !== 'building' || site.paused) continue;
     if (site.materials?.grantedWeek === context.week) messages.push({ category: 'project', companyId: site.companyId,
-      message: `${site.name} received ${constructionMaterialLabel(site.materials.region, 'kits', site.materials.kits)}. Construction has begun.` });
+      message: `${site.name} used ${constructionMaterialLabel(site.materials.region, 'kits', site.materials.kits)}, lowering the price of its final stage.` });
     const stage = site.stages[site.stageIndex], name = stageName(site, site.stageIndex, c);
     if (stage.paidCents !== stage.costCents || stage.elapsedWeeks < stage.requiredWeeks || stage.completedStaff < stage.requiredStaff) continue;
     stage.completedWeek = context.week; site.stageIndex++;

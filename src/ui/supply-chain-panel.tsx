@@ -193,8 +193,8 @@ export function SupplyChainPanel({ game, canAct, onQueue }: PanelProps) {
           { id: 'kits', label: 'Construction kits', value: number(stockTotal('kits')) + ' in stock' },
           { id: 'substrate', label: 'Fabrication substrate', value: number(stockTotal('substrate')) + ' in stock' },
           { id: 'shipments', label: 'Live shipments', value: currentShipments.length + ' / ' + FREIGHT_RULES.maxActiveShipmentsPerCompany },
-          ...(shortage ? [{ id: 'shortage', label: 'Construction waiting', bottleneck: true, value: <a href={'#supply-chain/markets/' + shortage.region + '/kits'}>
-            {shortage.siteName} · {number(shortage.kits)} kits required, {number(shortage.stock)} in {regionLabel(shortage.region)}</a> }] : []),
+          ...(shortage ? [{ id: 'shortage', label: 'Kits reserved for construction', value: <a href={'#supply-chain/markets/' + shortage.region + '/kits'}>
+            {shortage.siteName} · {number(shortage.kits)} kits next week, {number(shortage.stock)} in {regionLabel(shortage.region)}</a> }] : []),
         ] }}
         selectedId={selected} onSelect={value => {
           if (area === 'freight') setShipmentId(value); else setMarkets(old => ({ ...old, [area]: value }));

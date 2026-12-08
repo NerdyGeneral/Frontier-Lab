@@ -1,5 +1,7 @@
 # Release 1.5 — Supply chain and planetary network
 
+> **Status note (alpha.16):** Materials are no longer required. Kits and substrate in regional stock are used automatically for a discount on site, fab and batch prices (`MATERIAL_DISCOUNTS` in `src/content/supply/commodities.ts`); without stock, building and fabrication go ahead at the full price, as before SUP1. Where this spec says construction or fabrication waits for materials, read it as this discount rule. Records already in flight keep the materials they recorded.
+
 Status: alpha.15 implements regional materials and freight. This specification also describes later Expansion 1.5 work. Written against `docs/EXPANSION_DESIGN.md`
 (the design doc), the Original at this repository as read on 2026-12-02, and the
 release 1.3 spec next to this folder (`../release-1.3/SPEC.md`), on which it builds.
