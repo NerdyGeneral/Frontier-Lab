@@ -163,10 +163,13 @@ test('fabrication lead time counts only same-week accepted orders ranked ahead o
   assert.ok(paid.accepted, paid.reason?.message);
   const ordered = tick(paid.state), openingRate = ordered.slices.industry.fabs[fabDraft.fabId].lastWeek!.workAvailable;
   assert.equal(shared.estimatedArrivalWeek, ordered.week + Math.ceil(60_000 / openingRate));
-  const estimatedWeek = tick(ordered, shared.estimatedArrivalWeek - ordered.week), batchId = `chip-batch-${paid.commandId}`;
-  assert.ok(estimatedWeek.slices.industry.fabs[fabDraft.fabId].lastWeek!.workAvailable < openingRate);
-  assert.equal(estimatedWeek.slices.industry.fabBatches[batchId].completedWeek, estimatedWeek.week);
-  assert.equal(estimatedWeek.slices.compute.chipBatches[batchId], undefined);
-  const delivery = tick(estimatedWeek);
-  assert.equal(delivery.slices.compute.chipBatches[batchId]?.deliveredWeek, estimatedWeek.week + 1);
+  // Routine wear no longer slows a fab, so the opening rate holds and the estimate is the exact
+  // delivery week: the batch completes the week before and arrives as inventory on the estimate.
+  const completionWeek = tick(ordered, shared.estimatedArrivalWeek - 1 - ordered.week), batchId = `chip-batch-${paid.commandId}`;
+  assert.equal(completionWeek.slices.industry.fabs[fabDraft.fabId].lastWeek!.workAvailable, openingRate);
+  assert.equal(completionWeek.slices.industry.fabBatches[batchId].completedWeek, completionWeek.week);
+  assert.equal(completionWeek.slices.compute.chipBatches[batchId], undefined);
+  const delivery = tick(completionWeek);
+  assert.equal(delivery.week, shared.estimatedArrivalWeek);
+  assert.equal(delivery.slices.compute.chipBatches[batchId]?.deliveredWeek, shared.estimatedArrivalWeek);
 });
