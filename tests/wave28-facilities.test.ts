@@ -16,6 +16,7 @@ import { facilityWorkClass, getComputePools, getHistoricalPoolTrainingMultiplier
   getPoolMultiplierBps, getPoolWorkCapacityCU, getPoolWorkCostRate, usesCrossRackTraining } from '../src/modules/compute-pools';
 import { facilitySpecializationWorkId, getFacilitySpecializationAtWeek, getFacilitySpecializationView, validateFacilitySpecializationCommand } from '../src/modules/facility-specialization';
 import { infrastructureRequests } from '../src/modules/infrastructure';
+import { ownedWorkNonEnergyShareBps } from '../src/modules/industry-energy';
 import { getFacilityFixture, getFacilityPublicServingFixture, getFacilityReadyFixture, getFacilityTrainingFixture } from './fixtures/wave28-facilities';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
@@ -125,14 +126,19 @@ test('W28-F03: elapsed time cannot replace staff or GPU qualification; pause and
 
 test('W28-F04: serving specialization bills only actual eligible work once; live Chat, API and delivered enterprise support retain their ordinary obligations', () => {
   const f = getFacilityFixture(), state = f.servingActive, snapshot = latestCost(state), report = calculateComputeCostReport(snapshot);
-  let raw = BigInt(snapshot.variableCostCarryIn), undiscounted = BigInt(snapshot.variableCostCarryIn), discountedWork = 0;
+  let work = BigInt(0), undiscountedWork = BigInt(0), discountedWork = 0;
   for (const grant of snapshot.resources.computeGrants) {
     const pool = snapshot.pools.find(item => item.id === grant.poolId)!, request = snapshot.resources.requests.find(item => item.id === grant.requestId)!;
     if (pool.ownership !== 'owned') continue;
-    raw += BigInt(grant.physicalCUw) * BigInt(getPoolWorkCostRate(pool, request));
-    undiscounted += BigInt(grant.physicalCUw) * BigInt(pool.variableCentsPerCUw);
+    work += BigInt(grant.physicalCUw) * BigInt(getPoolWorkCostRate(pool, request));
+    undiscountedWork += BigInt(grant.physicalCUw) * BigInt(pool.variableCentsPerCUw);
     if (pool.specialization && facilityWorkClass(request) === 'serving') discountedWork += grant.physicalCUw;
   }
+  // Once Industry is active the electricity share of owned work is settled on the separate energy bill.
+  const shareBps = ownedWorkNonEnergyShareBps(state, state.playerCompanyId, snapshot.week);
+  assert.equal(snapshot.ownedWorkNonEnergyShareBps ?? 10000, shareBps);
+  const raw = work * BigInt(shareBps) / BigInt(10000) + BigInt(snapshot.variableCostCarryIn);
+  const undiscounted = undiscountedWork * BigInt(shareBps) / BigInt(10000) + BigInt(snapshot.variableCostCarryIn);
   assert.ok(discountedWork > 0, 'Existing Documents work must actually use the specialized site.');
   assert.equal(report.totals.ownedVariableCents, Number(raw / BigInt(U)));
   assert.equal(snapshot.variableCostCarryOut, Number(raw % BigInt(U)));
