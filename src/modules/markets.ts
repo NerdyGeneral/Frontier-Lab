@@ -1,5 +1,5 @@
 import { sessionChurnRelief, settledSessionHistory } from './consumer-sessions';
-import type { CustomerCohort, DomainModule, GameContent, GameState, MarketSegmentId, MarketsSlice, ProductOffer, SegmentDefinition, TrialBatch, WorkRequest } from '../contracts/types';
+import type { CustomerCohort, DomainModule, GameContent, GameState, MarketSegmentId, MarketsSlice, ModuleContext, ProductOffer, SegmentDefinition, TrialBatch, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
 import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
 import { checkedAdd, mulDiv } from '../core/math';
@@ -26,6 +26,7 @@ import { getCompanyWorld } from './company-progression';
 import { getResearchProgramLevel } from './research-programs';
 import { operationsSuspended } from '../core/cash-crisis';
 import { governmentProductAccessBps } from './world-certificates';
+import { certificationOfferBonusBps, certificationTrustGainBps } from './model-challenges';
 
 export { MARKET_SEGMENTS } from '../content/wave2-market';
 const clamp = (n: number, min = 0, max = 10000) => Math.max(min, Math.min(max, n));
@@ -61,32 +62,45 @@ export function getProductDemandAccess(state: Readonly<GameState>, product: Prod
   const originBps = product.companyId === state.playerCompanyId && state.slices.campaign.origin === 'consultancy' && relationshipBps > 10000 ? 10300 : 10000;
   return { relationshipBps, researchBps, worldBps, originBps, totalBps: mulDiv(mulDiv(mulDiv(relationshipBps, researchBps, 10000), worldBps, 10000), originBps, 10000) };
 }
-function conversionRate(state: Readonly<GameState>, market: MarketsSlice, p: ProductOffer, segment: SegmentDefinition, content: GameContent, service = 10000): number {
+/** The multipliers behind an offer's trial-to-paid conversion in one segment, in the order the
+ * market applies them (each floors), and the bounded rate they multiply out to. */
+export function conversionFactors(state: Readonly<GameState>, market: MarketsSlice, p: ProductOffer, segment: SegmentDefinition, content: GameContent, service = 10000) {
   const d = productDemand(state, p, content, state.week);
   const requirement = segment.market === 'developer' ? 5000 : segment.market === 'business' ? 5500 : segment.minConversationBps;
-  let rate = mulDiv(4500, Math.min(15000, mulDiv(taskScore(d.model, segment, d.features, d.documentBonusBps), 10000, requirement)), 10000);
-  rate = mulDiv(rate, billFit(p, d.contract.weeklyPriceCents, segment, d.meter), 10000);
-  rate = mulDiv(rate, Math.min(15000, 5000 + (market.companyTrustBps[p.companyId] ?? 5000)), 10000);
-  rate = mulDiv(rate, Math.min(10000, mulDiv(d.contract.allowance, 10000, segment.exchanges)), 10000);
-  rate = mulDiv(rate, service, 10000);
-  rate = mulDiv(rate, audienceAcquisitionBps(p, segment, {
+  const factors: { id: string; label: string; bps: number }[] = [];
+  const push = (id: string, label: string, bps: number) => { factors.push({ id, label, bps }); };
+  push('base', 'Base conversion', 4500);
+  push('fit', 'Model fit', Math.min(15000, mulDiv(taskScore(d.model, segment, d.features, d.documentBonusBps), 10000, requirement)));
+  push('price', 'Price', billFit(p, d.contract.weeklyPriceCents, segment, d.meter));
+  push('trust', 'Trust', Math.min(15000, 5000 + (market.companyTrustBps[p.companyId] ?? 5000)));
+  push('allowance', 'Allowance', Math.min(10000, mulDiv(d.contract.allowance, 10000, segment.exchanges)));
+  push('fulfilment', 'Fulfilment', service);
+  push('audience', 'Audience strategy', audienceAcquisitionBps(p, segment, {
     expectedBillCents: expectedProductBill(p, d.contract.weeklyPriceCents, d.meter),
     taskScoreBps: taskScore(d.model, segment, d.features, d.documentBonusBps), reliabilityBps: d.model.reliabilityBps,
     fulfillmentBps: state.slices.products.lastUsage[p.id]?.fulfillmentBps ?? 10000,
-  }), 10000);
-  if (d.features.memory && segment.market === 'consumer' && segment.id !== 'casual') rate = mulDiv(rate, 10500, 10000);
+  }));
+  if (d.features.memory && segment.market === 'consumer' && segment.id !== 'casual') push('memory', 'Memory feature', 10500);
   if (d.workload) {
-    rate = mulDiv(rate, workloadAcquisitionBps(segment, d.workload), 10000);
-    rate = mulDiv(rate, getProductDemandAccess(state, p).totalBps, 10000);
+    push('workload', 'Workload fit', workloadAcquisitionBps(segment, d.workload));
+    push('access', 'Client access', getProductDemandAccess(state, p).totalBps);
   }
   if (state.slices.world?.unlockedWeek != null) {
-    rate = mulDiv(rate, governmentProductAccessBps(state, p), 10_000);
-    rate = mulDiv(rate, 10_000 - Math.floor(state.slices.world.pressureBps / 5), 10_000);
+    push('government', 'Government access', governmentProductAccessBps(state, p));
+    push('pressure', 'World pressure', 10_000 - Math.floor(state.slices.world.pressureBps / 5));
   }
-  return clamp(rate, 500, 8000);
+  // A held research title (Applied, Frontier, Horizon) adds a small standing bonus.
+  const certified = certificationOfferBonusBps(state, p.companyId, d.model.id);
+  if (certified) push('certification', 'Research title', 10000 + certified);
+  let rate = 10000;
+  for (const factor of factors) rate = mulDiv(rate, factor.bps, 10000);
+  return { factors, rateBps: clamp(rate, 500, 8000) };
+}
+export function conversionRate(state: Readonly<GameState>, market: MarketsSlice, p: ProductOffer, segment: SegmentDefinition, content: GameContent, service = 10000): number {
+  return conversionFactors(state, market, p, segment, content, service).rateBps;
 }
 /** Compare only published terms and observed service. Qualification is checked separately. */
-function shortlistWeight(state: Readonly<GameState>, market: MarketsSlice, product: ProductOffer, segment: SegmentDefinition, content: GameContent): number {
+export function shortlistWeight(state: Readonly<GameState>, market: MarketsSlice, product: ProductOffer, segment: SegmentDefinition, content: GameContent): number {
   const base = conversionRate(state, market, product, segment, content);
   const demand = productDemand(state, product, content, state.week);
   const usage = state.slices.products.lastUsage[product.id];
@@ -98,6 +112,56 @@ function shortlistWeight(state: Readonly<GameState>, market: MarketsSlice, produ
     ? billFit(product, demand.contract.weeklyPriceCents, segment, demand.meter)
     : Math.floor((demand.model.reliabilityBps + taskScore(demand.model, segment, demand.features, demand.documentBonusBps)) / 2);
   return Math.max(1, mulDiv(mulDiv(base, 5000 + Math.floor(value / 2), 10000), fulfilled, 10000));
+}
+
+/** Members of a segment who are neither customers, in a trial, returning next week nor committed elsewhere. */
+export function segmentOutsideCount(state: Readonly<GameState>, market: Readonly<MarketsSlice>, segment: SegmentDefinition, week: number): number {
+  return Math.max(0, segment.population - market.cohorts.filter(c => (c.segmentId ?? 'regular') === segment.id).reduce((n, c) => n + c.count, 0) - market.trials.filter(t => (t.segmentId ?? 'regular') === segment.id).reduce((n, t) => n + t.count, 0) - (market.returnedNextWeek[segment.id] ?? 0) - (segment.market === 'business' ? commercialOrganizationCount(state, week) : 0));
+}
+
+/** One offer's weekly trial reach before the saved remainder: a base split among the company's
+ * offers of the same kind plus its share of the commercial staff granted to acquisition. */
+export function offerReachTerms(state: Readonly<GameState>, offers: readonly ProductOffer[], p: ProductOffer, grantedCommercial: number) {
+  const activeCount = offers.filter(o => o.companyId === p.companyId && productRuntimeActive(state, o)).length || 1;
+  const commercial = Math.floor(grantedCommercial / activeCount);
+  const sameKind = offers.filter(o => o.companyId === p.companyId && o.kind === p.kind && productRuntimeActive(state, o)).length || 1;
+  const base = Math.floor((p.kind === 'basic-chat' ? 20 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 4) / sameKind);
+  const perFte = p.kind === 'basic-chat' ? 15 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 2;
+  return { activeCount, sameKind, commercial, base, perFte, numerator: base + mulDiv(commercial, perFte, RESOURCE_SCALE) };
+}
+
+/** Offers that qualify for a segment with their shopper weights after each company's offers split
+ * one competitive share, highest first. `ownWeight` is the weight before the split. */
+export function segmentShortlist(state: Readonly<GameState>, market: MarketsSlice, offers: readonly ProductOffer[], segment: SegmentDefinition, content: GameContent) {
+  const eligible = offers.filter(p => offerEligible(state, p, segment, content)).map(p => { const weight = shortlistWeight(state, market, p, segment, content); return { p, weight, ownWeight: weight }; });
+  // One company earns one competitive share. Its offers split that
+  // share; cloning the same product cannot manufacture new shoppers.
+  const groups = new Map<string, { total: number; best: number }>();
+  for (const item of eligible) { const group = groups.get(item.p.companyId) ?? { total: 0, best: 0 }; group.total += item.weight; group.best = Math.max(group.best, item.weight); groups.set(item.p.companyId, group); }
+  for (const item of eligible) { const group = groups.get(item.p.companyId)!; item.weight = Math.max(1, mulDiv(item.weight, group.best, group.total)); }
+  eligible.sort((a, b) => b.weight - a.weight || a.p.id.localeCompare(b.p.id));
+  return eligible;
+}
+
+/** The most new trials an offer's serving capacity and memory can take next week, up to `limit`,
+ * keeping the company's other work at its real size and priority. */
+export function offerTrialSlots(state: Readonly<GameState>, content: GameContent, compute: DomainModule, ctx: ModuleContext, p: ProductOffer, segment: SegmentDefinition, limit: number): number {
+  const demand = productDemand(state, p, content, ctx.week + 1);
+  const serving = standardServingRequests(state, content, ctx.week + 1).filter(request => request.companyId === p.companyId);
+  const fits = (extra: number) => {
+    // New trials remain with the incumbent while the candidate keeps its
+    // real work, resident memory and allocator priority in the forecast.
+    const requests: WorkRequest[] = serving.map(request => request.id === 'serve:' + p.id ? { ...request,
+      normalizedWorkCUw: request.normalizedWorkCUw + extra * segment.trialExchanges * demand.meter.work,
+      memoryMU: request.memoryMU + extra * (demand.meter.sessionMemory + (activeEfficiency(state, p.id, 'prefix-cache') ? PREFIX_CACHE.tenantMemoryMU : 0)) } : request);
+    requests.push(...commercialCapacityRequests(state, p.companyId));
+    const forecast = compute.grantResources!(state, { ...ctx, resources: { requests, computeGrants: [], staffGrants: ctx.resources.staffGrants } });
+    return requests.every(request => { const grant = forecast.computeGrants?.find(item => item.requestId === request.id); return grant && grant.hardwareEffectiveCUw === request.normalizedWorkCUw && grant.memoryMU >= request.memoryMU; });
+  };
+  let low = 0, high = Math.max(0, limit);
+  if (!high || !fits(0)) return 0;
+  while (low < high) { const middle = Math.ceil((low + high) / 2); if (fits(middle)) low = middle; else high = middle - 1; }
+  return low;
 }
 
 export function getMarketView(state: GameState, content: GameContent) {
@@ -233,47 +297,30 @@ export function createMarketsModule(content: GameContent): DomainModule {
           if (p.companyId === state.playerCompanyId) { market.lastGained += gainedTotal; market.lastLost += lostTotal; }
           if (gainedTotal || lostTotal || expiredTotal) messages.push({ category: 'market', companyId: p.companyId, message: `${p.name}: ${gainedTotal} subscriptions start next week; ${lostTotal} accounts left; ${expiredTotal} unfinished trials expired.` });
         }
+        // A newly earned research title gives its one-time trust gain this week.
+        const certified: Record<string, number> = {};
+        for (const companyId of Object.keys(state.slices.company.companies)) { const gain = certificationTrustGainBps(state, companyId, ctx.week); if (gain) certified[companyId] = gain; }
         const affected = new Set([...Object.keys(trustObservations), ...incidents.filter(incident => incident.trustCharge?.week === ctx.week || incident.resolvedWeek === ctx.week)
-          .map(incident => incident.companyId)]);
+          .map(incident => incident.companyId), ...Object.keys(certified)]);
         for (const companyId of affected) {
           const observation = trustObservations[companyId];
-          const change = weeklyIncidentTrust(incidents.filter(incident => incident.companyId === companyId), ctx.week);
+          const incidentChange = weeklyIncidentTrust(incidents.filter(incident => incident.companyId === companyId), ctx.week);
+          const change = { ...incidentChange, recoveryBps: incidentChange.recoveryBps + (certified[companyId] ?? 0) };
           const pacing = !observation ? 0 : !observation.good ? -TRUST_PACING.poorWeekLossBps
             : observation.calibrated ? TRUST_PACING.calibratedGoodWeekBps : TRUST_PACING.goodWeekBps;
           market.companyTrustBps[companyId] = nextPublicTrustBps(market.companyTrustBps[companyId] ?? 5000, pacing, change);
         }
         const transient = (): GameState => ({ ...state, slices: { ...state.slices, markets: market } });
-        const outside = (segment: SegmentDefinition) => Math.max(0, segment.population - market.cohorts.filter(c => (c.segmentId ?? 'regular') === segment.id).reduce((n, c) => n + c.count, 0) - market.trials.filter(t => (t.segmentId ?? 'regular') === segment.id).reduce((n, t) => n + t.count, 0) - (market.returnedNextWeek[segment.id] ?? 0) - (segment.market === 'business' ? commercialOrganizationCount(state, ctx.week) : 0));
+        const outside = (segment: SegmentDefinition) => segmentOutsideCount(state, market, segment, ctx.week);
         const reach: Record<string, number> = {};
         for (const p of offers) {
           if (p.status === 'active' && !productRuntimeActive(state, p)) continue;
           const granted = ctx.resources.staffGrants.find(g => g.requestId === 'acquire-company:' + p.companyId)?.grants.find(g => g.role === 'commercial')?.staffWeeks ?? 0;
-          const activeCount = offers.filter(o => o.companyId === p.companyId && productRuntimeActive(state, o)).length || 1;
-          const commercial = Math.floor(granted / activeCount), c = carry(market, p.companyId, 'reach:' + p.kind);
-          const sameKind = offers.filter(o => o.companyId === p.companyId && o.kind === p.kind && productRuntimeActive(state, o)).length || 1;
-          const base = Math.floor((p.kind === 'basic-chat' ? 20 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 4) / sameKind);
-          const perFte = p.kind === 'basic-chat' ? 15 * RESOURCE_SCALE : p.kind === 'developer-api' ? 3 * RESOURCE_SCALE : RESOURCE_SCALE / 2;
-          const numerator = base + mulDiv(commercial, perFte, RESOURCE_SCALE) + c.reach;
+          const c = carry(market, p.companyId, 'reach:' + p.kind);
+          const numerator = offerReachTerms(state, offers, p, granted).numerator + c.reach;
           reach[p.id] = Math.floor(numerator / RESOURCE_SCALE); c.reach = numerator % RESOURCE_SCALE;
         }
-        const slots = (p: ProductOffer, segment: SegmentDefinition) => {
-          const s = transient(), demand = productDemand(s, p, content, ctx.week + 1);
-          const serving = standardServingRequests(s, content, ctx.week + 1).filter(request => request.companyId === p.companyId);
-          const fits = (extra: number) => {
-            // New trials remain with the incumbent while the candidate keeps its
-            // real work, resident memory and allocator priority in the forecast.
-            const requests: WorkRequest[] = serving.map(request => request.id === 'serve:' + p.id ? { ...request,
-              normalizedWorkCUw: request.normalizedWorkCUw + extra * segment.trialExchanges * demand.meter.work,
-              memoryMU: request.memoryMU + extra * (demand.meter.sessionMemory + (activeEfficiency(s, p.id, 'prefix-cache') ? PREFIX_CACHE.tenantMemoryMU : 0)) } : request);
-            requests.push(...commercialCapacityRequests(s, p.companyId));
-            const forecast = forecastCompute.grantResources!(s, { ...ctx, resources: { requests, computeGrants: [], staffGrants: ctx.resources.staffGrants } });
-            return requests.every(request => { const grant = forecast.computeGrants?.find(item => item.requestId === request.id); return grant && grant.hardwareEffectiveCUw === request.normalizedWorkCUw && grant.memoryMU >= request.memoryMU; });
-          };
-          let low = 0, high = Math.max(0, reach[p.id] ?? 0);
-          if (!high || !fits(0)) return 0;
-          while (low < high) { const middle = Math.ceil((low + high) / 2); if (fits(middle)) low = middle; else high = middle - 1; }
-          return low;
-        };
+        const slots = (p: ProductOffer, segment: SegmentDefinition) => offerTrialSlots(transient(), content, forecastCompute, ctx, p, segment, reach[p.id] ?? 0);
         const admit = (p: ProductOffer, segment: SegmentDefinition, requested: number) => {
           const count = Math.min(requested, outside(segment), slots(p, segment)); if (count <= 0) return 0;
           const d = productDemand(transient(), p, content, ctx.week + 1), perAccount = segment.trialExchanges * d.meter.work;
@@ -288,15 +335,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
           const shoppingBps = mulDiv(segment.shoppingBps, marketOpportunityDemandMultiplierBps(state, segment.id, ctx.week), 10000);
           const available = outside(segment), numerator = available * shoppingBps + (market.shopperCarry[segment.id] ?? 0);
           let shoppers = Math.floor(numerator / 10000); market.shopperCarry[segment.id] = numerator % 10000;
-          const eligible = offers.filter(p => offerEligible(state, p, segment, content)).map(p => ({ p, weight: shortlistWeight(state, market, p, segment, content) }));
-          {
-            // One company earns one competitive share. Its offers split that
-            // share; cloning the same product cannot manufacture new shoppers.
-            const groups = new Map<string, { total: number; best: number }>();
-            for (const item of eligible) { const group = groups.get(item.p.companyId) ?? { total: 0, best: 0 }; group.total += item.weight; group.best = Math.max(group.best, item.weight); groups.set(item.p.companyId, group); }
-            for (const item of eligible) { const group = groups.get(item.p.companyId)!; item.weight = Math.max(1, mulDiv(item.weight, group.best, group.total)); }
-          }
-          eligible.sort((a, b) => b.weight - a.weight || a.p.id.localeCompare(b.p.id));
+          const eligible = segmentShortlist(state, market, offers, segment, content);
           // Reallocate leftover shares only among offers with remaining reach and capacity.
           for (let round = 0; shoppers > 0 && round < eligible.length + 1; round++) {
             const candidates = eligible.filter(x => slots(x.p, segment) > 0); if (!candidates.length) break;

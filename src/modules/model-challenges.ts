@@ -6,6 +6,7 @@ import { advancedScores } from './advanced-skills';
 import { isCapabilitySuite } from './evaluation-classification';
 import { getAISystemMetrics } from './ai-systems';
 import { SYSTEMS_CHALLENGE_CASES, type SystemsChallengeCase } from '../content/systems-challenges';
+import { SYSTEMS_BRIEFS } from '../content/systems-briefs';
 import { formatUnits } from '../core/math';
 
 export const isModelChallengeSuite = (id: string | undefined): boolean => !!modelChallengeDefinition(id);
@@ -118,3 +119,56 @@ export function getModelChallengeCaseViews(model: ModelVersion, suiteId: string)
   });
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Title rewards (Applied, Frontier, Horizon). Read from the saved reward on each paid result.
+
+interface RewardIndex { week: number; best: Map<string, number>; evaluated: Set<string> }
+const rewardIndexCache = new WeakMap<object, RewardIndex>();
+/** Built once per models slice and week: the market reads it for every offer and segment. */
+function rewardIndex(state: Readonly<GameState>): RewardIndex {
+  const cached = rewardIndexCache.get(state.slices.models);
+  if (cached && cached.week === state.week) return cached;
+  const reports = Object.values(state.slices.models.reports), best = new Map<string, number>(), evaluated = new Set<string>();
+  for (const companyId of new Set(reports.filter(report => report.challenge?.reward).map(report => report.companyId))) {
+    for (const achievement of getModelChallengeAchievements(state, companyId)) {
+      const reward = state.slices.models.reports[achievement.reportId]?.challenge?.reward;
+      if (reward) best.set(companyId, Math.max(best.get(companyId) ?? 0, reward.offerValueBonusBps));
+    }
+  }
+  if (best.size) for (const report of reports) if (report.heldOut && isCapabilitySuite(report.suiteId)) evaluated.add(report.companyId + '\u0000' + report.modelId);
+  const index = { week: state.week, best, evaluated };
+  rewardIndexCache.set(state.slices.models, index);
+  return index;
+}
+
+/** Standing acquisition bonus (bps over 10000) for an offer of this company serving this model: the
+ * company's best held title reward, while the served model has a paid capability report. */
+export function certificationOfferBonusBps(state: Readonly<GameState>, companyId: string, modelId: string): number {
+  const index = rewardIndex(state), best = index.best.get(companyId) ?? 0;
+  return best && index.evaluated.has(companyId + '\u0000' + modelId) ? best : 0;
+}
+
+/** One-time trust gain for titles first earned by this company in `week`. */
+export function certificationTrustGainBps(state: Readonly<GameState>, companyId: string, week: number): number {
+  return getModelChallengeAchievements(state, companyId, week).filter(achievement => achievement.week === week)
+    .reduce((sum, achievement) => sum + (state.slices.models.reports[achievement.reportId]?.challenge?.reward?.trustGainBps ?? 0), 0);
+}
+
+/** Every exam with what it rewards or unlocks, which customer briefs require it, and whether this
+ * company holds it. */
+export function getCertificationExams(state: Readonly<GameState>, companyId = state.playerCompanyId) {
+  const held = getModelChallengeAchievements(state, companyId);
+  return MODEL_CHALLENGES.map(tier => {
+    const achievement = held.find(item => item.tierId === tier.tierId) ?? null;
+    const briefs = SYSTEMS_BRIEFS.filter(brief => brief.challengeSuiteId === tier.id).map(brief => ({ briefId: brief.id, title: brief.title }));
+    return { suiteId: tier.id, tierId: tier.tierId, name: tier.name, title: tier.title, description: tier.description,
+      cost: { workCUw: tier.workCUw, researchStaff: tier.researchStaff, feeCents: 0 },
+      requires: { research: tier.requiredResearch, previousTier: tier.previousTier, capabilityReport: true },
+      reward: tier.reward ? { ...tier.reward } : null,
+      unlocks: tier.format ? `Customer briefs that need ${tier.title}` : tier.tierId === 'horizon' ? null : `Entry to the ${MODEL_CHALLENGES.find(next => next.previousTier === tier.tierId)?.name ?? 'next'} tier`,
+      requiredByBriefs: briefs,
+      held: achievement ? { reportId: achievement.reportId, modelId: achievement.modelId, week: achievement.week,
+        reward: state.slices.models.reports[achievement.reportId]?.challenge?.reward ?? null } : null };
+  });
+}
