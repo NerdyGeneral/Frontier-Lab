@@ -19,7 +19,7 @@ import type { StudioIntent } from './studio-tasks';
 
 export type StudioStatus = 'idle' | 'working' | 'waiting' | 'blocked' | 'complete';
 export type StudioStationId = 'data' | 'lab' | 'models' | 'people' | 'compute' | 'product';
-export type StudioPanelId = 'data' | 'lab-projects' | 'models' | 'people' | 'compute' | 'product' | 'developer-api' | 'research' | 'research-programs' | 'infrastructure' | 'chips' | 'fabs' | 'campaign' | 'synthetic-data' | 'release-desk' | 'campus' | 'applied-research' | 'capacity-forecast' | 'agents' | 'compute-costs' | 'sandboxes-trials' | 'supply-chain';
+export type StudioPanelId = 'data' | 'lab-projects' | 'models' | 'people' | 'compute' | 'product' | 'developer-api' | 'research' | 'research-programs' | 'infrastructure' | 'chips' | 'fabs' | 'campaign' | 'synthetic-data' | 'release-desk' | 'campus' | 'applied-research' | 'capacity-forecast' | 'agents' | 'compute-costs' | 'sandboxes-trials' | 'supply-chain' | 'fleet' | 'deployment-variants' | 'accreditation';
 export type StudioProjectKind = 'data' | 'synthetic data' | 'training' | 'evaluation' | 'sandbox' | 'deployment' | 'research' | 'facility' | 'site profile' | 'rack' | 'chip' | 'fabrication' | 'canary' | 'private appliance' | 'model application' | 'system rollout' | 'handover' | 'rollback' | 'freight';
 export interface StudioProject {
   id: string; title: string; kind: StudioProjectKind; status: StudioStatus;
@@ -63,7 +63,7 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 const statusOrder: Record<StudioStatus, number> = { blocked: 0, working: 1, waiting: 2, idle: 3, complete: 4 };
 
 const rolloutPanels: Record<SystemRolloutKind, StudioPanelId> = {
-  'run-supervisor': 'applied-research', 'research-assistant': 'applied-research', 'adapter-bank': 'applied-research',
+  'run-supervisor': 'people', 'research-assistant': 'people', 'adapter-bank': 'deployment-variants',
   deduplication: 'data', 'capacity-forecast': 'capacity-forecast', 'action-receipts': 'agents', 'cost-accounting': 'compute-costs',
 };
 
@@ -172,7 +172,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
       progressBps: Math.min(percent(run.completedWorkCUw, run.requiredWorkCUw), percent(run.completedMlStaff, run.requiredMlStaff)),
       detail: run.result ? run.result.qualified ? 'Qualified · reviewed examples available to export' : 'Completed · review sandbox results'
         : `${units(run.completedWorkCUw)} / ${units(run.requiredWorkCUw)} CUw · ${formatWorkPoints(run.completedMlStaff)} / ${formatWorkPoints(run.requiredMlStaff)} Design points`,
-      bottleneck: '', targetPanel: 'sandboxes-trials', targetIntent: { kind: 'industry-sandbox', runId: run.id }, stationId: 'lab', startedWeek: run.startedWeek,
+      bottleneck: '', targetPanel: 'fleet', targetIntent: { kind: 'industry-sandbox', runId: run.id }, stationId: 'lab', startedWeek: run.startedWeek,
       ...(run.completedWeek !== null ? { completedWeek: run.completedWeek } : {}), ...queueJobStatus(run) });
   }
   for (const run of mine(state.slices.models.applicationRuns ?? {})) {
@@ -181,7 +181,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
     const source = state.slices.models.versions[run.sourceModelId];
     projects.push({ id: run.id, title: `${VARIANT_RULES[run.variant].name} · ${source?.name ?? run.sourceModelId}`, kind: 'model application',
       status, progressBps: work.progressBps, detail: status === 'complete' ? 'Variant created and available for evaluation' : run.status === 'paused' ? 'Paused · ' + work.detail : work.detail,
-      bottleneck: status === 'blocked' ? run.lastBottleneck : '', targetPanel: 'applied-research', stationId: 'models', startedWeek: run.startedWeek,
+      bottleneck: status === 'blocked' ? run.lastBottleneck : '', targetPanel: 'deployment-variants', stationId: 'models', startedWeek: run.startedWeek,
       ...(run.status === 'paused' ? { queuePhase: 'paused' } : {}) });
   }
   for (const rollout of mine(state.slices.research.systemRollouts ?? {})) {
@@ -265,7 +265,7 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
       detail: `${candidate} · ` + (pending ? `Experiment evidence available in Week ${experiment.availableWeek}`
         : complete ? experiment.passed ? 'Passed · accreditation earned' : 'Constraints unmet · review the paid evidence'
           : `${units(experiment.completedWork)} / ${units(experiment.terms.requiredWork)} CUw · ${formatWorkPoints(experiment.completedStaff)} / ${formatWorkPoints(experiment.terms.requiredStaff)} Research points`),
-      bottleneck: complete ? '' : experiment.lastBottleneck, targetPanel: 'research-programs', targetTask: 'research-program',
+      bottleneck: complete ? '' : experiment.lastBottleneck, targetPanel: 'accreditation', targetTask: 'research-program',
       targetIntent: { kind: 'research-experiment', experimentId: experiment.id }, stationId: 'models', startedWeek: experiment.startedWeek,
       ...queueJobStatus(experiment) });
   }

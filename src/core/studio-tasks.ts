@@ -20,12 +20,13 @@ export const STUDIO_PANEL_TITLES = {
   'world-map': 'Map', 'world-governments': 'Governments & law', 'world-containment': 'Safety & containment', 'world-crisis': 'Crisis response', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
   energy: 'Energy', reliability: 'Hardware reliability', sites: 'Sites & regions', fabs: 'Fabs', 'cloud-sales': 'Cloud & API sales',
   'supply-chain': 'Supply chain',
-  'sandboxes-trials': 'Sandboxes & trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
-  'research-programs': 'Research programs', capacity: 'Capacity',
+  'sandboxes-trials': 'Technology trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
+  'research-programs': 'Architecture program', capacity: 'Capacity',
+  'deployment-variants': 'Deployment variants', accreditation: 'Accreditation',
   'development-plans': 'Development plans', 'model-challenges': 'Research challenges', fleet: 'Fleet', 'public-trust': 'Public trust',
   data: 'Data desk', 'lab-projects': 'Develop a model', models: 'Test station', people: 'Your team',
   compute: 'Compute rack', product: 'Basic Chat', 'release-desk': 'Release desk', research: 'Research catalog',
-  'applied-research': 'Applied research', market: 'Market & rivals', 'developer-api': 'Developer API',
+  'applied-research': 'Research applications', market: 'Market & rivals', 'developer-api': 'Developer API',
   'business-commitments': 'Business customers', 'customer-briefs': 'Customer briefs', agents: 'Agent workflows', business: 'Company finances',
   infrastructure: 'Infrastructure', chips: 'Chips & fabs', 'compute-costs': 'Compute costs',
   'capacity-forecast': 'Capacity forecast', campaign: 'Chapters & ambitions', 'company-log': 'Company journal',
@@ -51,11 +52,11 @@ export const STUDIO_TASKS = {
   'fab-decision': { owner: 'fabs', title: 'Manage fabrication', pauseOnEntry: true },
   'supply-chain': { owner: 'supply-chain', title: 'Manage materials and freight', pauseOnEntry: true },
   'cloud-sale': { owner: 'cloud-sales', title: 'Sell cloud capacity', pauseOnEntry: true },
-  'sandbox-run': { owner: 'sandboxes-trials', title: 'Run a sandbox', pauseOnEntry: true },
+  'sandbox-run': { owner: 'fleet', title: 'Run a fab qualification test', pauseOnEntry: true },
   'technology-trial': { owner: 'sandboxes-trials', title: 'Run a trial', pauseOnEntry: true },
   'file-patent': { owner: 'patents-licensing', title: 'File a patent', pauseOnEntry: true },
   'license-patent': { owner: 'patents-licensing', title: 'License a patent', pauseOnEntry: true },
-  'research-program': { owner: 'research-programs', title: 'Manage research programs', pauseOnEntry: true },
+  'research-program': { owner: 'accreditation', title: 'Earn accreditation', pauseOnEntry: true },
   'development-plan': { owner: 'development-plans', title: 'Develop a model · delegated', pauseOnEntry: true },
   'model-challenge': { owner: 'model-challenges', title: 'Run a research challenge', pauseOnEntry: true },
   'prepare-data': { owner: 'data', title: 'Prepare data', pauseOnEntry: true },
@@ -68,7 +69,7 @@ export const STUDIO_TASKS = {
   'plan-week': { owner: 'planner', title: 'Change capacity and allocation', pauseOnEntry: true },
   'research-method': { owner: 'research', title: 'Research a method', pauseOnEntry: true },
   'architecture-research': { owner: 'research-programs', title: 'Architecture research', pauseOnEntry: true },
-  'apply-research': { owner: 'applied-research', title: 'Apply a discovery', pauseOnEntry: true },
+  'apply-research': { owner: 'deployment-variants', title: 'Create a deployment variant', pauseOnEntry: true },
   'synthetic-data': { owner: 'synthetic-data', title: 'Create training data', pauseOnEntry: true },
   'release-decision': { owner: 'release-desk', title: 'Manage releases', pauseOnEntry: true },
   'compute-decision': { owner: 'compute', title: 'Manage compute', pauseOnEntry: true },
@@ -124,7 +125,7 @@ export function industryIntentPanel(intent: IndustryIntent): StudioPanelId {
     case 'industry-site': return 'sites';
     case 'industry-fab': return 'fabs';
     case 'industry-cloud': return 'cloud-sales';
-    case 'industry-sandbox': return 'sandboxes-trials';
+    case 'industry-sandbox': return 'fleet';
     case 'industry-supply': return 'supply-chain';
     case 'industry-chip-view': return 'chips';
   }
@@ -339,12 +340,12 @@ export function resolveStudioIntent(game: GameState, intent: StudioIntent): Reso
       if (!experiment || experiment.id !== intent.experimentId || experiment.companyId !== owner || !RESEARCH_PROGRAM_IDS.includes(experiment.programId)) {
         return { ok: false, reason: 'This research experiment is unavailable in the current lab. Choose another program or result.' };
       }
-      return { ok: true, panel: 'research-programs', task: 'research-program',
+      return { ok: true, panel: 'accreditation', task: 'research-program',
         target: { kind: 'research-experiment', experimentId: experiment.id, programId: experiment.programId } };
     }
     case 'slot':
       return SLOT_IDS.includes(intent.slotId) ? { ok: true, panel: 'fleet', target: intent } : { ok: false, reason: 'This model slot is unavailable.' };
-    case 'slot-application': return { ok: true, panel: 'applied-research', target: intent };
+    case 'slot-application': return { ok: true, panel: 'people', target: intent };
     case 'slot-comparison': case 'slot-training':
       return SLOT_IDS.includes(intent.slotId) ? { ok: true, panel: intent.kind === 'slot-comparison' ? 'model-corpus-compare' : 'lab-projects', target: intent }
         : { ok: false, reason: 'This model slot is unavailable.' };

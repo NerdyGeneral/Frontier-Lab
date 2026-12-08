@@ -42,7 +42,7 @@ export function getStudioPanelLock(panel: StudioPanelId, sections: GameSectionVi
   if (['world-map', 'world-governments', 'world-containment', 'world-crisis', 'contracts-tenders', 'rival-intelligence', 'consortiums'].includes(panel) && !sections.worldGovernance) return 'Act IV opens when Act III is complete.';
   if (panel === 'public-trust' && !sections.publicTrust) return 'Public trust starts four weeks after your first recurring revenue.';
   if (panel === 'research' && !sections.research) return 'Prepare your starter data to open the research catalog. Discoveries need money, staff and compute.';
-  if (panel === 'applied-research' && !sections.appliedResearch) return 'Finish a discovery with an upgrade you can build. Open Research to see what to unlock and how to use it.';
+  if (panel === 'deployment-variants' && !sections.appliedResearch) return 'Research a smaller deployment format (quantization, distillation or adapter banks) to create deployment variants. Discoveries shows what each needs.';
   if (panel === 'developer-api' && !sections.developerApi) return 'Make your first sale to unlock the Developer API. You can also enter with an existing API, batch scheduler or Enterprise operations research.';
   if (panel === 'business-commitments' && !sections.businessCommitments) return 'Make your first sale, or research Retrieval or Enterprise operations, to find business customers. You can also manage existing business services here.';
   if (panel === 'agents' && !sections.agents) return 'Make your first sale or research Defined workflows to unlock agent services. Existing jobs are also available here.';

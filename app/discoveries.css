@@ -1,0 +1,113 @@
+/* Discoveries: one screen. Era tabs, a dense pathway-grouped list beside the
+   selected discovery's detail (below it on narrow screens). */
+.studio-mode .discovery-screen { display: grid; gap: 8px; min-width: 0; }
+.studio-mode .discovery-screen:focus-visible,
+.studio-mode .discovery-detail:focus-visible,
+.studio-mode .ai-staff-role:focus-visible,
+.studio-mode .fab-qualification:focus-visible,
+.studio-mode .fab-qualification li:focus-visible { outline: 3px solid var(--fl-accent); outline-offset: 2px; }
+.studio-mode .discovery-screen > .research-era-gate { margin: 0; }
+.studio-mode .discovery-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.studio-mode .discovery-search { display: flex; align-items: center; gap: 6px; flex: 1 1 220px; min-width: 0; padding: 0 8px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-panel); color: var(--fl-muted); }
+.studio-mode .discovery-search input { flex: 1; min-width: 0; min-height: 34px; border: 0; background: transparent; color: var(--fl-text); }
+.studio-mode .discovery-search:focus-within { border-color: var(--fl-accent); }
+.studio-mode .discovery-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.studio-mode .discovery-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.studio-mode .discovery-filters button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 9px; font-size: 12px; }
+.studio-mode .discovery-filters button > span { color: var(--fl-muted); font-variant-numeric: tabular-nums; }
+.studio-mode .discovery-filters button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); color: var(--fl-text); }
+.studio-mode .discovery-count { margin: 0; color: var(--fl-muted); font-size: 12px; }
+
+.studio-mode .discovery-body { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.15fr); gap: 12px; align-items: start; min-width: 0; }
+.studio-mode .discovery-list { min-width: 0; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+.studio-mode .discovery-group + .discovery-group { border-top: 1px solid var(--fl-line); }
+.studio-mode .discovery-group h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 10px 3px; color: var(--fl-muted); font-size: 11px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; }
+.studio-mode .discovery-group ul { margin: 0; padding: 0; list-style: none; }
+.studio-mode .discovery-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px; width: 100%; min-height: 40px; margin: 0; padding: 4px 10px; border: 0; border-radius: 0; background: transparent; color: var(--fl-text); text-align: left; }
+.studio-mode .discovery-row:hover { background: var(--fl-raised); }
+.studio-mode .discovery-row[aria-current="true"] { background: var(--fl-selected); box-shadow: inset 3px 0 0 var(--fl-accent); }
+.studio-mode .discovery-row:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: -2px; }
+.studio-mode .discovery-row-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.studio-mode .discovery-row-meta { grid-column: 1; color: var(--fl-muted); font-size: 11px; line-height: 1.3; }
+.studio-mode .discovery-row > .discovery-status { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.studio-mode .discovery-status { display: inline-flex; align-items: center; gap: 4px; color: var(--fl-muted); font-size: 11px; white-space: nowrap; }
+.studio-mode .discovery-status.status-complete, .studio-mode .discovery-status.status-available { color: var(--fl-success); }
+.studio-mode .discovery-status.status-running, .studio-mode .discovery-status.status-queued, .studio-mode .discovery-status.status-paused, .studio-mode .discovery-status.status-pending { color: var(--fl-accent); }
+.studio-mode .discovery-status.status-blocked { color: var(--fl-warning); }
+.studio-mode .discovery-empty { display: grid; justify-items: center; gap: 6px; padding: 24px 12px; color: var(--fl-muted); text-align: center; }
+
+.studio-mode .discovery-detail { display: grid; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+.studio-mode .discovery-detail h2 { margin: 2px 0 4px; font-size: 20px; line-height: 1.2; }
+.studio-mode .discovery-detail h3 { margin: 0 0 6px; font-size: 14px; }
+.studio-mode .discovery-detail h4 { margin: 6px 0 4px; font-size: 13px; }
+.studio-mode .discovery-detail p { margin: 0; font-size: 13px; line-height: 1.45; }
+.studio-mode .discovery-detail > section, .studio-mode .discovery-trial-wrap { padding-top: 10px; border-top: 1px solid var(--fl-line); }
+.studio-mode .discovery-trial-wrap.is-needed { padding: 10px; border: 1px solid var(--fl-accent); border-radius: 7px; }
+.studio-mode .discovery-eyebrow { color: var(--fl-muted); font-size: 11px !important; }
+.studio-mode .discovery-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 8px; }
+.studio-mode .discovery-facts dt { color: var(--fl-muted); font-size: 11px; }
+.studio-mode .discovery-facts dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.studio-mode .discovery-progress { display: grid; gap: 3px; margin: 6px 0; font-size: 12px; }
+.studio-mode .discovery-progress progress { width: 100%; }
+.studio-mode .discovery-ok { display: flex; align-items: center; gap: 6px; color: var(--fl-success); }
+.studio-mode .discovery-blocker { display: flex; align-items: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--fl-warning-line); border-radius: 6px; background: var(--fl-warning-tint); color: var(--fl-text); font-size: 12px !important; }
+.studio-mode .discovery-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.studio-mode .discovery-jumps { display: grid; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; }
+.studio-mode .discovery-jumps button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; text-align: left; font-size: 13px; }
+.studio-mode .discovery-jumps button > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.studio-mode .discovery-link-button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; margin-top: 6px; padding: 5px 10px; font-size: 13px; }
+
+/* Prove it: one trial table, quote and history. */
+.studio-mode .discovery-table-scroll { max-width: 100%; overflow-x: auto; }
+.studio-mode .discovery-trial-table, .studio-mode .discovery-focus-table, .studio-mode .ai-staff-table, .studio-mode .fab-qualification table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+.studio-mode :is(.discovery-trial-table, .discovery-focus-table, .ai-staff-table, .fab-qualification table) :is(th, td) { padding: 4px 6px; border-bottom: 1px solid var(--fl-line); vertical-align: middle; text-align: left; }
+.studio-mode :is(.discovery-trial-table, .ai-staff-table) caption { padding-bottom: 4px; color: var(--fl-muted); font-size: 11px; text-align: left; }
+.studio-mode .discovery-trial-table button { min-height: 30px; min-width: 56px; padding: 3px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.studio-mode .discovery-trial-table button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); box-shadow: 0 0 0 1px var(--fl-accent); }
+.studio-mode .discovery-trial-table small { color: var(--fl-muted); }
+.studio-mode .discovery-trial-used { color: var(--fl-muted); font-size: 11px; }
+.studio-mode .discovery-trial-methods { margin: 6px 0; padding-left: 16px; color: var(--fl-muted); font-size: 12px; }
+.studio-mode .discovery-trial-quote { margin: 6px 0 !important; }
+.studio-mode .discovery-trial-history ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.studio-mode .discovery-trial-history li { padding: 6px 8px; border: 1px solid var(--fl-line); border-radius: 6px; }
+.studio-mode .discovery-trial-history li[data-highlight] { border-color: var(--fl-accent); box-shadow: 0 0 0 1px var(--fl-accent); }
+.studio-mode .discovery-trial-attempt { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.studio-mode .discovery-trial-outcome { color: var(--fl-muted); font-size: 12px; }
+.studio-mode .discovery-trial-outcome.is-accepted { color: var(--fl-success); }
+.studio-mode .discovery-trial-outcome.is-running { color: var(--fl-accent); }
+.studio-mode .discovery-focus-choice { margin: 0; padding: 8px; border: 1px solid var(--fl-control-border); border-radius: 6px; }
+.studio-mode .discovery-focus-table tr[data-selected] { background: var(--fl-selected); }
+.studio-mode .discovery-focus-table label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+
+/* AI staff on Team and the fab qualification test in the fab automation slot. */
+.studio-mode .ai-staff-table tr[data-assigned] td:nth-child(2) { font-weight: 650; }
+.studio-mode .ai-staff-table .studio-tag { margin-left: 6px; }
+.studio-mode .ai-staff-table-scroll { max-width: 100%; overflow-x: auto; margin-bottom: 10px; }
+.studio-mode .ai-staff-role { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--fl-line); }
+.studio-mode .ai-staff-role > h3 { margin: 0; font-size: 15px; }
+.studio-mode .ai-staff-setup { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--fl-control-border); border-radius: 6px; }
+.studio-mode .fab-qualification { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border: 1px solid var(--fl-line); border-radius: 7px; }
+.studio-mode .fab-qualification h4, .studio-mode .fab-qualification h5 { margin: 0; font-size: 14px; }
+.studio-mode .fab-qualification fieldset { min-width: 0; margin: 0; padding: 6px 8px; border: 1px solid var(--fl-control-border); border-radius: 6px; }
+.studio-mode .fab-qualification-review { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.studio-mode .fab-qualification label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.studio-mode .fab-qualification-history ol { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.studio-mode .fab-qualification-history li { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--fl-line); border-radius: 6px; font-size: 12px; }
+.studio-mode .fab-qualification-history li[data-highlight] { border-color: var(--fl-accent); box-shadow: 0 0 0 1px var(--fl-accent); }
+.studio-mode .fab-qualification-history p { margin: 0; }
+.studio-mode .fab-qualification-outcome.is-qualified { color: var(--fl-success); font-weight: 650; }
+
+@media (min-width: 1180px) {
+  .studio-mode .discovery-list { position: sticky; top: 8px; max-height: calc(100dvh - 230px); overflow-y: auto; overscroll-behavior: contain; }
+}
+@media (max-width: 1179px) {
+  .studio-mode .discovery-body { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .discovery-list { max-height: 60dvh; overflow-y: auto; }
+}
+@media (max-width: 759px) {
+  .studio-mode .discovery-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studio-mode .discovery-row { min-height: 44px; }
+  .studio-mode .discovery-filters button, .studio-mode .discovery-jumps button, .studio-mode .discovery-link-button,
+  .studio-mode .discovery-trial-table button, .studio-mode .discovery-search input { min-height: 44px; }
+  .studio-mode .discovery-filters { width: 100%; }
+}

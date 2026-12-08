@@ -18,7 +18,7 @@ import { SESSION_PROFILES } from '../modules/consumer-sessions';
 import { getProductView, productDemand, requestMeter } from '../modules/products';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import type { PanelProps } from './panels';
-import { ProductEfficiencyControls } from './applied-research-panel';
+import { ProductEfficiencyControls } from './product-efficiency-controls';
 import { MarketOpportunityPanel, RivalCampaignDetails } from './market-dynamics-panel';
 import { RivalIntelligenceWorkspace } from './world-intelligence-panel';
 import { useStudioWorldSelection } from './studio-interaction-context';

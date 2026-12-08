@@ -19,9 +19,13 @@ function experimentStatus(experiment: ResearchExperiment) {
   return experiment.passed ? 'Passed' : 'Constraints unmet';
 }
 
-export function ResearchProgramsPanel({ game, canAct, onQueue, selection }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
+export type AccreditationPanelProps = Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
   selection?: { intentId: number; experimentId: string };
-}) {
+};
+
+/** Systems experiments earn accreditation: matching products win more customer
+ * interest. They are a commercial credential, so they live with customers. */
+export function AccreditationPanel({ game, canAct, onQueue, selection }: AccreditationPanelProps) {
   const uid = useId().replaceAll(':', '');
   const [selected, setSelected] = useState<ResearchProgramId>('efficient-systems');
   const [modelChoices, setModelChoices] = useState<Partial<Record<ResearchProgramId, string>>>({});
@@ -41,9 +45,9 @@ export function ResearchProgramsPanel({ game, canAct, onQueue, selection }: Pick
   }
   const selectedExperiment = selectedExperimentId ? ownedExperiment(selectedExperimentId) : undefined;
   const definition = RESEARCH_PROGRAMS[selected];
-  const programChoices = <div className="guide-actions research-program-choices" role="group" aria-label="Choose a systems research program">{RESEARCH_PROGRAM_IDS.map(id => <button key={id} type="button" aria-pressed={id === selected} onClick={() => { setSelected(id); setSelectedExperimentId(null); }}>{RESEARCH_PROGRAMS[id].name} · {getResearchProgramLevel(game, id)}/4</button>)}</div>;
-  if (selectedExperimentId && !selectedExperiment) return <Section title="Systems research programs" id={'systems-research-programs-' + uid} className="research-systems-workspace"><p className="bottleneck" role="status">This research experiment is unavailable in the current lab. Choose another program or result.</p>{programChoices}</Section>;
-  if (!progression) return <Section title="Systems research programs" id={'systems-research-programs-' + uid} className="research-systems-workspace"><p className="small-note">Develop a useful system, then fund an independent experiment against published operating constraints. Passed stages earn accreditation for matching products.</p>{programChoices}<h3>{definition.name}</h3><p className="small-note">{definition.description}</p><ol className="milestone-steps" aria-label="Research program stages">{RESEARCH_PROGRAM_STAGES.map(name => <li key={name}>{name}</li>)}</ol><p className="planned-note" role="status">{'Program costs and eligibility will load after your next week. Your first trained, independently tested paying service is required before funding.'}</p><p className="guide-actions"><a href="#campaign">Review company milestones</a></p></Section>;
+  const programChoices = <div className="guide-actions research-program-choices" role="group" aria-label="Choose an accreditation program">{RESEARCH_PROGRAM_IDS.map(id => <button key={id} type="button" aria-pressed={id === selected} onClick={() => { setSelected(id); setSelectedExperimentId(null); }}>{RESEARCH_PROGRAMS[id].name} · {getResearchProgramLevel(game, id)}/4</button>)}</div>;
+  if (selectedExperimentId && !selectedExperiment) return <Section title="Accreditation" id="accreditation" className="research-systems-workspace"><p className="bottleneck" role="status">This research experiment is unavailable in the current lab. Choose another program or result.</p>{programChoices}</Section>;
+  if (!progression) return <Section title="Accreditation" id="accreditation" className="research-systems-workspace"><p className="small-note">Develop a useful system, then fund an independent experiment against published operating constraints. Passed stages earn accreditation for matching products.</p>{programChoices}<h3>{definition.name}</h3><p className="small-note">{definition.description}</p><ol className="milestone-steps" aria-label="Research program stages">{RESEARCH_PROGRAM_STAGES.map(name => <li key={name}>{name}</li>)}</ol><p className="planned-note" role="status">{'Program costs and eligibility will load after your next week. Your first trained, independently tested paying service is required before funding.'}</p><p className="guide-actions"><a href="#campaign">Review company milestones</a></p></Section>;
   const experiments = Object.values(progression.experiments).filter(experiment => experiment.companyId === game.playerCompanyId), active = experiments.find(experiment => experiment.status === 'running');
   const level = getResearchProgramLevel(game, selected), planningLevel = getResearchProgramLevel(game, selected, game.week + 1), stage = Math.min(4, planningLevel + 1);
   const terms = createResearchExperimentTerms(game, selected, stage, game.week + 1);
@@ -59,7 +63,7 @@ export function ResearchProgramsPanel({ game, canAct, onQueue, selection }: Pick
   const views = [{ id: 'plan' as const, label: 'Next experiment' }, { id: 'active' as const, label: 'In progress' }, { id: 'evidence' as const, label: 'Paid evidence' }, { id: 'about' as const, label: 'Program & rewards' }];
   const panel = (id: ProgramView) => ({ id: uid + '-panel-' + id, role: 'tabpanel', 'aria-labelledby': uid + '-tab-' + id, hidden: view !== id, tabIndex: 0 });
   const checks = (rows: ReturnType<typeof researchExperimentChecks>, label: string) => <ul className="campaign-criteria research-program-constraints" aria-label={label}>{rows.map(check => <li key={check.id}><span aria-hidden="true">{check.passed ? '✓' : '·'}</span><strong>{check.label}</strong><span>{check.detail}</span></li>)}</ul>;
-  return <Section title="Systems research programs" id={'systems-research-programs-' + uid} className="research-systems-workspace">
+  return <Section title="Accreditation" id="accreditation" className="research-systems-workspace">
     {programChoices}
     <div className="research-program-title"><h3>{definition.name}</h3><span>{level}/4 stages · {level * 2}% accreditation</span></div>
     {active && <div className="research-program-active-status" role="status"><strong>{RESEARCH_PROGRAMS[active.programId].name} · {RESEARCH_PROGRAM_STAGES[active.terms.stage - 1]} in progress.</strong><span>{active.lastBottleneck || 'Funded work is advancing.'}</span><button type="button" onClick={() => setView('active')}>View progress</button></div>}

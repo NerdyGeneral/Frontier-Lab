@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import type { StudioSection, StudioSectionId } from '../core/studio-navigation';
 import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
 import type { PanelProps } from './panels';
-import { CapacityScreen, SiliconScreen, SitesPowerScreen } from './lazy-panels';
+import { CapacityScreen, DiscoveriesScreen, SiliconScreen, SitesPowerScreen } from './lazy-panels';
 import type { StudioPlanDraft } from '../contracts/wave25-studio';
 
 /**
@@ -49,11 +49,12 @@ export interface StudioSectionScreenProps extends PanelProps {
 export type StudioSectionScreenRegistry = Readonly<Partial<Record<StudioSectionId, ComponentType<StudioSectionScreenProps>>>>;
 
 /** Register a section's unified screen here, keyed by its section id. */
-export const STUDIO_SECTION_SCREENS: StudioSectionScreenRegistry = {
+
   capacity: CapacityScreen,
   'sites-power': SitesPowerScreen,
   silicon: SiliconScreen,
-};
+  discoveries: DiscoveriesScreen,
+
 
 /** The registered screen for the section the shell shows, if any. Studio
  * mode only; Classic keeps its stacked panels. */

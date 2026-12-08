@@ -51,11 +51,11 @@ export const STUDIO_SECTIONS = [
   { id: 'work-queue', workspace: 'projects', label: 'Work queue', description: 'Running, blocked, finished and scheduled work, including delegated development plans.', members: ['board'], redirects: ['development-plans'] },
   { id: 'data', workspace: 'projects', label: 'Data', description: 'Prepare, buy and improve datasets for training.', members: ['data'], redirects: [] },
   { id: 'develop', workspace: 'projects', label: 'Develop', description: 'Design and train a model, by hand or delegated.', members: ['lab-projects'], redirects: [] },
-  { id: 'models', workspace: 'projects', label: 'Models', description: 'Saved models, evaluations, comparisons, deployed jobs, trials and certification challenges.', members: ['models', 'model-corpus-compare', 'fleet', 'sandboxes-trials', 'model-challenges'], redirects: [] },
+  { id: 'models', workspace: 'projects', label: 'Models', description: 'Saved models, evaluations, comparisons, deployment variants, deployed jobs and certification challenges.', members: ['models', 'model-corpus-compare', 'fleet', 'deployment-variants', 'model-challenges'], redirects: [] },
   { id: 'offers', workspace: 'products', label: 'Offers', description: 'Basic Chat, the Developer API and model releases.', members: ['product', 'developer-api', 'release-desk'], redirects: [] },
-  { id: 'customers', workspace: 'products', label: 'Customers & contracts', description: 'Client briefs, business contracts and appliances, agent orders and public tenders.', members: ['customer-briefs', 'business-commitments', 'agents', 'contracts-tenders'], redirects: [] },
+  { id: 'customers', workspace: 'products', label: 'Customers & contracts', description: 'Client briefs, business contracts and appliances, agent orders, public tenders and accreditation.', members: ['customer-briefs', 'business-commitments', 'agents', 'contracts-tenders', 'accreditation'], redirects: [] },
   { id: 'market', workspace: 'products', label: 'Market', description: 'Demand, rivals and intelligence reports.', members: ['market'], redirects: ['rival-intelligence'] },
-  { id: 'discoveries', workspace: 'research', label: 'Discoveries', description: 'Every discovery, research programs and the applications they unlock.', members: ['board', 'research-programs', 'applied-research'], redirects: ['research'] },
+  { id: 'discoveries', workspace: 'research', label: 'Discoveries', description: 'Every discovery: fund it, prove it with a trial, and repeat the architecture program.', members: ['board'], redirects: ['research', 'research-programs', 'applied-research', 'sandboxes-trials'] },
   { id: 'data-generation', workspace: 'research', label: 'Data generation', description: 'Generate and audit synthetic training data.', members: ['synthetic-data'], redirects: [] },
   { id: 'partnerships', workspace: 'research', label: 'Partnerships', description: 'Patents, licensing and research consortiums.', members: ['patents-licensing', 'consortiums'], redirects: [] },
   { id: 'team', workspace: 'operations', label: 'Team', description: 'Hire specialists and see what your team produces.', members: ['people'], redirects: [] },
@@ -199,10 +199,11 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
     return view !== 'freight' && parts.length === 4 && region && commodity
       ? { screen: 'operations', panel: 'supply-chain', intent: { kind: 'industry-supply', view, region: region.id, commodity: commodity.id } } : null;
   }
+  // The factory sandbox is the fab automation slot's qualification test.
   const sandbox = /^(?:sandboxes-trials\/sandboxes(?:\/([^/]+))?|sandbox\/([^/]+))$/.exec(id);
   if (sandbox) {
     const runId = sandbox[1] ?? sandbox[2];
-    return { screen: 'projects', panel: 'sandboxes-trials', intent: { kind: 'industry-sandbox', ...(runId ? { runId } : {}) } };
+    return { screen: 'projects', panel: 'fleet', intent: { kind: 'industry-sandbox', ...(runId ? { runId } : {}) } };
   }
   if (id === 'chips/fabs' || id === 'chips/licensing') return { screen: 'operations', panel: 'chips', intent: { kind: 'industry-chip-view', view: id === 'chips/fabs' ? 'fabs' : 'licensing' } };
 
@@ -211,9 +212,9 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   const technology = /^technology\/([^/]+)$/.exec(id);
   if (technology) return { screen: 'research', panel: null, intent: { kind: 'research-method', researchId: technology[1] } };
   const trial = /^trial\/([^/]+)$/.exec(id);
-  if (trial) return { screen: 'projects', panel: 'sandboxes-trials', intent: { kind: 'technology-trial', trialId: trial[1] } };
+  if (trial) return { screen: 'research', panel: 'sandboxes-trials', intent: { kind: 'technology-trial', trialId: trial[1] } };
   const trialTechnology = /^sandboxes-trials\/technology\/([^/]+)$/.exec(id);
-  if (trialTechnology) return { screen: 'projects', panel: 'sandboxes-trials', intent: { kind: 'technology-trial', researchId: trialTechnology[1] } };
+  if (trialTechnology) return { screen: 'research', panel: 'sandboxes-trials', intent: { kind: 'technology-trial', researchId: trialTechnology[1] } };
   const patent = /^patent\/([^/]+)$/.exec(id);
   if (patent) return { screen: 'research', panel: 'patents-licensing', intent: { kind: 'patent', patentId: patent[1] } };
   if (id === 'models/frontier-evaluation') return { screen: 'projects', panel: 'models', intent: { kind: 'frontier-evaluation' } };
@@ -221,7 +222,7 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
   if (size) return { screen: 'projects', panel: 'lab-projects', intent: { kind: 'era-sized-training', era: Number(size[1]) as 2 | 3 | 4 | 5 | 6 | 7 } };
   if (id === 'architecture-research') return { screen: 'research', panel: 'research-programs', intent: { kind: 'task', task: 'architecture-research' } };
   if (id.startsWith('research-experiment/') && id.length > 'research-experiment/'.length) {
-    return { screen: 'research', panel: 'research-programs', intent: { kind: 'research-experiment', experimentId: id.slice('research-experiment/'.length) } };
+    return { screen: 'products', panel: 'accreditation', intent: { kind: 'research-experiment', experimentId: id.slice('research-experiment/'.length) } };
   }
   if (id.startsWith('fleet/model/') && id.length > 'fleet/model/'.length) {
     return { screen: 'projects', panel: 'fleet', intent: { kind: 'fleet-model', modelId: id.slice('fleet/model/'.length) } };
@@ -240,7 +241,7 @@ export function resolveStudioHash(hash: string): StudioNavigationTarget | null {
     return slotRoute[1] === 'model-corpus-compare' ? { screen: 'projects', panel: 'model-corpus-compare', intent: { kind: 'slot-comparison', slotId } }
       : { screen: 'projects', panel: 'lab-projects', intent: { kind: 'slot-training', slotId } };
   }
-  if (id === 'applied-research/research-assistant') return { screen: 'research', panel: 'applied-research', intent: { kind: 'slot-application', slotId: 'research-assistant' } };
+  if (id === 'applied-research/research-assistant') return { screen: 'operations', panel: 'people', intent: { kind: 'slot-application', slotId: 'research-assistant' } };
   if (id === 'lab-projects/calibration') return { screen: 'projects', panel: 'lab-projects', intent: { kind: 'calibration-training' } };
   if (id.startsWith('models/report/') && id.length > 'models/report/'.length) {
     return { screen: 'projects', panel: 'models', intent: { kind: 'report', reportId: id.slice('models/report/'.length) } };

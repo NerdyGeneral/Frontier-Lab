@@ -44,16 +44,17 @@ export function ResearchEvidence({ technology }: { technology: TechnologyDefinit
     <h4>Evidence</h4>
     {evidence?.report && <p>{reportRule(evidence.report)}{evidence.report.eraSized && ' on a model sized for era ' + evidence.report.eraSized}.</p>}
     {evidence?.hardwareTier && <p>Reach {hardwareTierText(evidence.hardwareTier)}. It must remain available through completion.</p>}
-    {trial && <p>Accepted {designSkillName(trial.metric)} trial at {researchPercent(trial.thresholdBps)}. {technology.implemented && <a href={'#sandboxes-trials/technology/' + encodeURIComponent(technology.id)}>Run a trial</a>}</p>}
+    {trial && <p>Accepted {designSkillName(trial.metric)} trial at {researchPercent(trial.thresholdBps)}. Run it under Prove it below.</p>}
   </section>;
 }
 
-export function ResearchEraGate({ game, era, openEra, onTechnology }: { game: GameState; era: EraId; openEra: EraId; onTechnology: (id: string) => void }) {
-  if (era === 1) return null;
+/** `milestoneEra` names the milestone directly (its own era); otherwise a locked
+ * era shows the milestone that opens it and an open era the one that opens the next. */
+export function ResearchEraGate({ game, era, openEra, onTechnology, milestoneEra }: { game: GameState; era: EraId; openEra: EraId; onTechnology: (id: string) => void; milestoneEra?: EraId }) {
+  if (era === 1 && !milestoneEra) return null;
   const owner = game.playerCompanyId;
   // Each era from 2 ends in its milestone: frontier2 opens era 3, ..., frontier7 completes the tree.
-  // A locked era shows the milestone that opens it; an open era shows the one that opens the next.
-  const gateEra = (era > openEra ? era - 1 : era) as EraId;
+  const gateEra = milestoneEra ?? (era > openEra ? era - 1 : era) as EraId;
   const gate = technologyOf('frontier' + gateEra, CONTENT);
   const rule = gate?.evidence?.report;
   if (!gate || !rule) return null;

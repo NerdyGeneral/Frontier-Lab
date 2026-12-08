@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./studio.css";
 import "./system-workspace.css";
-import "./research-tree.css";
 import "./synthetic-data.css";
 import "./release-desk.css";
 import "./campus.css";
@@ -11,7 +10,6 @@ import "./studio-journey.css";
 import "./studio-results.css";
 import "./studio-staffing.css";
 import "./studio-navigation.css";
-import "./studio-research-method.css";
 import "./studio-dark.css";
 import "./studio-desktop-chrome.css";
 import "./studio-desktop.css";
@@ -71,6 +69,7 @@ import "./expansion-governance.css";
 import "./capacity-screen.css";
 import "./develop-page.css";
 import "./operations-sections.css";
+import "./discoveries.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",

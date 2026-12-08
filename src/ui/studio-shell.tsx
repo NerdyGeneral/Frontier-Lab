@@ -20,11 +20,9 @@ import type { StudioJourneyAction, StudioJourneyFocus } from '../core/studio-jou
 import { getGameSectionVisibility } from './guide-links';
 import { getGameView } from '../core/selectors';
 import { commandLabel, isQueued } from './components';
-import { DevelopmentPlanList, ResearchProgramsWorkspace, StudioReleaseDesk, StudioResearchTree, StudioWorldHomeScene, usePanelPrefetch } from './lazy-panels';
+import { AccreditationPanel, DevelopmentPlanList, StudioReleaseDesk, StudioWorldHomeScene, usePanelPrefetch } from './lazy-panels';
 import { developmentPlanCounts } from './development-plan-counts';
-import type { ResearchTreeSelection } from './studio-research-tree';
 import { eraSizingForModel } from '../modules/era-sizing';
-import type { ResearchProgramsSelection } from './research-programs-workspace';
 import { useStudioDesktopLayout } from './studio-desktop-layout';
 import { focusStudioTarget, isStudioFocusTarget } from './studio-focus';
 import { useStudioScrollMemory } from './studio-scroll-memory';
@@ -171,9 +169,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [modelDraftEpoch, setModelDraftEpoch] = useState(0);
   const [launchSelection, setLaunchSelection] = useState<StudioLaunchSelection | null>(null);
   const [staffingSelection, setStaffingSelection] = useState<StudioStaffingSelection | null>(null);
-  const [researchSelection, setResearchSelection] = useState<ResearchTreeSelection | null>(null);
   const [researchApplicationSelection, setResearchApplicationSelection] = useState<StudioResearchApplicationSelection | null>(null);
-  const [programSelection, setProgramSelection] = useState<ResearchProgramsSelection>();
+  const [accreditationSelection, setAccreditationSelection] = useState<{ intentId: number; experimentId: string }>();
   const resultsReturnFocusRef = useRef<HTMLElement | null>(null);
   const [journeyFocus, setJourneyFocus] = useState<StudioJourneyFocus>({});
   const journey = useMemo(() => getStudioJourney(game, journeyFocus, studio.projects), [game, journeyFocus, studio.projects]);
@@ -318,7 +315,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     setModelSelection(null); setDataSelection(null); setTrainingSelection(null); setDevelopmentSelection(null); setLaunchSelection(null);
     setFleetSelection(null); setIncidentSelection(null); setTechnologyTrialSelection(null); setPatentSelection(null); setIndustrySelection(null); setWorldSelection(null);
     setStaffingSelection(null); setResultsOpen(false); setMenusOpen(false); setMenuQuery(''); setMenuWorkspace('all');
-    setResearchSelection(null); setResearchApplicationSelection(null); setProgramSelection(undefined);
+    setResearchApplicationSelection(null); setAccreditationSelection(undefined);
     setResultActionError(''); setCommandError(''); setCompletion(''); previousAnnouncement.current = null;
     setJourneyFocus({}); setInspectedProjectId(null); setNavigationMessage('');
   }, [plannerEpoch]);
@@ -367,6 +364,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (forceSaveOpen) return;
     onPause();
   }, [prefsReady, forceSaveOpen, onPause]);
+
+  /** The Discoveries screen receives the discovery to open as its intent. */
+  function selectResearch(researchId: string) {
+    pendingSectionIntent.current = { kind: 'research-method', researchId };
+  }
 
   function openResearchTree(focusId?: 'research-tree-details') {
     if (forceSaveOpen || submitting) return;
@@ -575,6 +577,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       openPanel(resolved.panel); revealClassicPanel(resolved.panel);
     } else if (isIndustryIntent(intent)) {
       setIndustrySelection({ ...intent, intentId: nextIntentId.current++ });
+      // The factory sandbox is the qualification test on the fab automation slot.
+      if (intent.kind === 'industry-sandbox') setFleetSelection({ kind: 'slot', slotId: 'fabs.automation', intentId: nextIntentId.current++ });
       openPanel(resolved.panel); revealClassicPanel(resolved.panel);
     } else if (intent.kind === 'panel') {
       if (intent.panel === 'research') openResearchTree();
@@ -584,7 +588,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       setDataSelection({ intentId: nextIntentId.current++, packetId: intent.packetId });
       openPanel('data'); revealClassicPanel('data');
     } else if (intent.kind === 'research-era') {
-      setResearchSelection({ intentId: nextIntentId.current++, era: intent.era });
       if (mode === 'classic') setMode('studio');
       openResearchTree();
     } else if (intent.kind === 'research-method') {
@@ -592,7 +595,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       openResearchMethod(intent.researchId);
     } else if (intent.kind === 'technology-trial') {
       setTechnologyTrialSelection({ ...intent, intentId: nextIntentId.current++ });
-      openPanel('sandboxes-trials'); revealClassicPanel('sandboxes-trials');
+      if (mode === 'classic') setMode('studio');
+      openPanel('sandboxes-trials');
     } else if (intent.kind === 'patent') {
       setPatentSelection({ ...intent, intentId: nextIntentId.current++ });
       openPanel('patents-licensing'); revealClassicPanel('patents-licensing');
@@ -634,13 +638,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openNavigationIntent(intent);
   }, [prefsReady, forceSaveOpen, busy]);
 
+  /** A discovery's "use it" link: deep links keep their exact target, and a
+   * design discovery preselects itself in the model designer. */
   function openResearchPanel(panelId: string, researchId?: string) {
     const target = resolveStudioHash(panelId);
-    if (target?.intent && (isIndustryIntent(target.intent) || isWorldIntent(target.intent))) { openNavigationIntent(target.intent); return; }
+    if (target?.intent) { openNavigationIntent(target.intent); return; }
     if (researchId === 'R1B' || researchId === 'R8B') { openResearchApplication(researchId); return; }
-    if (researchId === 'R15' && panelId === 'applied-research') {
-      openNavigationIntent({ kind: 'slot-application', slotId: 'research-assistant' }); return;
-    }
     const selection = createResearchTrainingSelection(panelId, researchId, nextIntentId.current);
     if (selection) { nextIntentId.current++; setTrainingSelection(selection); }
     openPanel(panelId, 'research');
@@ -695,7 +698,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (target.kind === 'research') {
       const project = game.slices.research.projects[target.projectId];
       if (project?.companyId !== game.playerCompanyId || project.researchId !== target.researchId || !CONTENT.research.some(item => item.id === target.researchId)) { resultUnavailable(); return; }
-      setResearchSelection({ intentId: nextIntentId.current++, researchId: target.researchId });
+      selectResearch(target.researchId);
       closeResults();
       // Research's exact detail lives in the Studio tree, which is also the
       // named destination for a Classic inbox follow-up.
@@ -752,7 +755,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (forceSaveOpen || busy || inFlight.current) return;
     const target = getResearchMethodNavigation(game, sections, researchId);
     if (target.kind === 'unavailable') { setNavigationMessage(target.reason); return; }
-    setResearchSelection({ intentId: nextIntentId.current++, researchId });
+    selectResearch(researchId);
     if (mode === 'classic') setMode('studio');
     onPause();
     openResearchTree(target.focusId);
@@ -816,13 +819,13 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     if (!resolved.ok) { showUnavailableTarget(resolved.reason, intent); return; }
     if (taskId === 'sandbox-run' && !intent) {
       setIndustrySelection({ kind: 'industry-sandbox', intentId: nextIntentId.current++ });
+      setFleetSelection({ kind: 'slot', slotId: 'fabs.automation', intentId: nextIntentId.current++ });
     }
-    if (taskId === 'architecture-research' || taskId === 'research-program') {
-      setProgramSelection({ intentId: nextIntentId.current++, programType: taskId === 'architecture-research' ? 'architecture' : 'systems',
-        ...(resolved.target?.kind === 'research-experiment' ? { experimentId: resolved.target.experimentId } : {}) });
+    if (taskId === 'research-program' && resolved.target?.kind === 'research-experiment') {
+      setAccreditationSelection({ intentId: nextIntentId.current++, experimentId: resolved.target.experimentId });
     }
     if (resolved.target?.kind === 'research-method') {
-      setResearchSelection({ intentId: nextIntentId.current++, researchId: resolved.target.researchId });
+      selectResearch(resolved.target.researchId);
     } else if (resolved.target?.kind === 'slot' || resolved.target?.kind === 'fleet-model') {
       setFleetSelection({ ...resolved.target, intentId: nextIntentId.current++ });
     } else if (resolved.target?.kind === 'incident') {
@@ -858,15 +861,15 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       setIndustrySelection({ ...intent, intentId, unavailableReason: reason });
       openPanel(owner); revealClassicPanel(owner);
     } else if (intent?.kind === 'research-method') {
-      setResearchSelection({ intentId, researchId: intent.researchId });
+      selectResearch(intent.researchId);
       openTask('research-method');
     } else if (intent?.kind === 'technology-trial') {
-      setTechnologyTrialSelection({ ...intent, intentId, unavailableReason: reason }); openPanel('sandboxes-trials'); revealClassicPanel('sandboxes-trials');
+      setTechnologyTrialSelection({ ...intent, intentId, unavailableReason: reason }); if (mode === 'classic') setMode('studio'); openPanel('sandboxes-trials');
     } else if (intent?.kind === 'patent') {
       setPatentSelection({ ...intent, intentId, unavailableReason: reason }); openPanel('patents-licensing'); revealClassicPanel('patents-licensing');
     } else if (intent?.kind === 'research-experiment') {
-      setProgramSelection({ intentId, programType: 'systems', experimentId: intent.experimentId });
-      openPanel('research-programs');
+      setAccreditationSelection({ intentId, experimentId: intent.experimentId });
+      openPanel('accreditation');
     } else if (intent?.kind === 'slot' || intent?.kind === 'fleet-model') {
       setFleetSelection({ ...intent, intentId, unavailableReason: reason }); openPanel('fleet'); revealClassicPanel('fleet');
     } else if (intent?.kind === 'incident') {
@@ -1041,8 +1044,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openDataLibrary: () => developmentHandlers.current.openDataLibrary(),
   }), []);
 
-  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, openModelDesigner, delegateTraining, editTraining, resetModelDesign });
-  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, openModelDesigner, delegateTraining, editTraining, resetModelDesign };
+  const actionHandlers = useRef<StudioTaskActions>({ prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign });
+  actionHandlers.current = { prepareData: prepareSelectedData, evaluateModel: modelId => openTask('evaluate-model', { kind: 'model', modelId }), launchBasicChat, openProductForModel, reviewReport: reportId => openEntity({ kind: 'report', reportId }), reviewResources: openPlanner, hireStaff, assignStaff, openTask: openNamedTask, openResearch: openResearchMethod, openResearchApplication, applyResearch: openResearchPanel, openModelDesigner, delegateTraining, editTraining, resetModelDesign };
   const taskActions = useMemo<StudioTaskActions>(() => ({
     prepareData: packetId => actionHandlers.current.prepareData(packetId),
     evaluateModel: modelId => actionHandlers.current.evaluateModel(modelId),
@@ -1055,6 +1058,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openTask: taskId => actionHandlers.current.openTask?.(taskId),
     openResearch: researchId => actionHandlers.current.openResearch?.(researchId),
     openResearchApplication: (researchId, modelId, productId) => actionHandlers.current.openResearchApplication?.(researchId, modelId, productId),
+    applyResearch: (panelId, researchId) => actionHandlers.current.applyResearch?.(panelId, researchId),
     openModelDesigner: () => actionHandlers.current.openModelDesigner?.(),
     delegateTraining: (training, project) => actionHandlers.current.delegateTraining?.(training, project),
     editTraining: (blueprint, project) => actionHandlers.current.editTraining?.(blueprint, project),
@@ -1275,9 +1279,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         </section>}
       </div>
 
-      <div className="studio-research-host studio-only" id="studio-research-tree" tabIndex={-1} data-studio-scroll-region="research" hidden={!!sectionScreenId || screen !== 'research' || panel !== null}>
-        <StudioWorkbenchPanel panelId="research-tree" studioOnly><StudioResearchTree key={plannerEpoch} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openResearchPanel} selection={researchSelection} onOpenDesigner={openModelDesigner} catalogLock={getStudioPanelLock('research', sections)} /></StudioWorkbenchPanel>
-      </div>
       <aside id="studio-inspector" className={'studio-inspector ' + (panel || inspectedProject || sectionScreenId ? 'has-selection' : '')} ref={inspectorRef} tabIndex={-1} aria-label={mode === 'studio' ? panel ? PANEL_TITLES[panel] + ' inspector' : 'Company workbench' : undefined}>
         <div className="studio-only" hidden={surfaceModal}>
           {screen === 'studio' && !panel && !inspectedProject && developmentPlan && <section className="studio-brief-reminder" aria-label="Current development plan"><div className="studio-brief-heading"><FlaskConical size={16} /><strong>{developmentPlan.status === 'review' ? 'Ready for your decision' : 'Delegated development'}</strong><span>Due week {developmentPlan.deadlineWeek}</span></div><h2>{developmentPlan.name}</h2><p>{developmentPlan.message}</p><button type="button" onClick={() => openPanel('development-plans', 'projects')}>Open development plan</button></section>}
@@ -1312,7 +1313,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             <div className="studio-workbench-content" hidden={resultsOpen}>
               <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <StudioSectionScreenHost screen={SectionScreen} game={game} view={gameView}
                 canAct={canAct} onQueue={onQueue} paused={paused} section={location.section} requestedPanel={panel}
-                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
+                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="accreditation"><AccreditationPanel game={game} canAct={canAct} onQueue={onQueue} selection={accreditationSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>
           </StudioSurface>

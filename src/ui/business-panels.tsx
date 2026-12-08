@@ -14,7 +14,7 @@ import { getProductView } from '../modules/products';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import type { PanelProps } from './panels';
 import { ProductModelChoices, ReplaceModel } from './product-panels';
-import { ProductEfficiencyControls } from './applied-research-panel';
+import { ProductEfficiencyControls } from './product-efficiency-controls';
 import { ProductStrategyControls } from './product-strategy-controls';
 import { ReleaseOperationsControls } from './release-operations-controls';
 import { EvidencePanel } from './evidence-panel';

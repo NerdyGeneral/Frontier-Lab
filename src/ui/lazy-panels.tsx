@@ -5,8 +5,8 @@ import type { ComponentProps, ReactNode } from 'react';
 import type * as DevelopmentPlansModule from './development-plans-panel';
 import type { PanelProps } from './panels';
 import type { GameState } from '../contracts/types';
-import type { StudioResearchTreeProps } from './studio-research-tree';
-import type { ResearchProgramsWorkspaceProps } from './research-programs-workspace';
+
+import type { AccreditationPanelProps } from './accreditation-panel';
 import type { StudioReleaseDeskProps } from './release-desk-parts';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 import { STUDIO_TASKS } from '../core/studio-tasks';
@@ -105,7 +105,6 @@ export const WorldCrisisPanel = lazyPanel<PanelProps>('world-crisis', () => impo
 export const WorldTendersPanel = lazyPanel<PanelProps>('contracts-tenders', () => import('./world-tenders-panel').then(m => m.WorldTendersPanel));
 export const WorldConsortiumsPanel = lazyPanel<PanelProps>('consortiums', () => import('./world-consortiums-panel').then(m => m.WorldConsortiumsPanel));
 export const FleetPanel = lazyPanel<PanelProps>('fleet', () => import('./fleet-panel').then(m => m.FleetPanel));
-export const SandboxesTrialsPanel = lazyPanel<PanelProps>('sandboxes-trials', () => import('./sandboxes-trials-panel').then(m => m.SandboxesTrialsPanel));
 export const PatentsPanel = lazyPanel<PanelProps>('patents-licensing', () => import('./patents-panel').then(m => m.PatentsPanel));
 export const PublicTrustPanel = lazyPanel<PanelProps>('public-trust', () => import('./public-trust-panel').then(m => m.PublicTrustPanel));
 export const PeoplePanel = lazyPanel<PanelProps>('people', () => import('./panels').then(m => m.PeoplePanel));
@@ -122,7 +121,7 @@ export const ModelChallengesPanel = lazyPanel<Pick<PanelProps, 'game' | 'canAct'
 export const CustomerBriefsPanel = lazyPanel<PanelProps>('customer-briefs', () => import('./customer-briefs-panel').then(m => m.CustomerBriefsPanel));
 export const BusinessCommitmentsPanel = lazyPanel<PanelProps>('business-commitments', () => import('./business-panels').then(m => m.BusinessCommitmentsPanel));
 export const CampaignPanel = lazyPanel<PanelProps>('campaign', () => import('./campaign-panel').then(m => m.CampaignPanel));
-export const AppliedResearchPanel = lazyPanel<PanelProps>('applied-research', () => import('./applied-research-panel').then(m => m.AppliedResearchPanel));
+export const DeploymentVariantsPanel = lazyPanel<PanelProps>('deployment-variants', () => import('./deployment-variants-panel').then(m => m.DeploymentVariantsPanel));
 export const SyntheticDataPanel = lazyPanel<Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>>('synthetic-data', () => import('./synthetic-data-panel').then(m => m.SyntheticDataPanel));
 export const ModelCorpusComparison = lazyPanel<{ game: GameState }>('model-corpus-compare', () => import('./synthetic-data-panel').then(m => m.ModelCorpusComparison));
 
@@ -130,8 +129,8 @@ export const ModelCorpusComparison = lazyPanel<{ game: GameState }>('model-corpu
 /** Operations → Capacity: the one screen that rents and allocates compute (also Classic's compute column). */
 export const CapacityScreen = lazyPanel<StudioSectionScreenProps>('capacity-screen', () => import('./capacity-screen').then(m => m.CapacityScreen));
 export const DevelopmentPlanList = lazyPanel<ComponentProps<typeof DevelopmentPlansModule.DevelopmentPlanList>>('development-plan-list', () => import('./development-plans-panel').then(m => m.DevelopmentPlanList));
-export const StudioResearchTree = lazyPanel<StudioResearchTreeProps>('research-tree', () => import('./studio-research-tree').then(m => m.StudioResearchTree));
-export const ResearchProgramsWorkspace = lazyPanel<ResearchProgramsWorkspaceProps>('research-programs', () => import('./research-programs-workspace').then(m => m.ResearchProgramsWorkspace));
+export const DiscoveriesScreen = lazyPanel<StudioSectionScreenProps>('research-tree', () => import('./discoveries-screen').then(m => m.DiscoveriesScreen));
+export const AccreditationPanel = lazyPanel<AccreditationPanelProps>('accreditation', () => import('./accreditation-panel').then(m => m.AccreditationPanel));
 const LazyReleaseDesk = lazyPanel<StudioReleaseDeskProps>('release-desk', () => import('./studio-release-desk').then(m => m.StudioReleaseDesk));
 
 /** Before its first activation the release desk renders only its
@@ -162,17 +161,17 @@ const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree'
   energy: [SitesPowerScreen.preload], reliability: [SitesPowerScreen.preload], sites: [SitesPowerScreen.preload],
   'supply-chain': [SiliconScreen.preload],
   fabs: [SiliconScreen.preload], 'cloud-sales': [CapacityScreen.preload],
-  'sandboxes-trials': [SandboxesTrialsPanel.preload], 'patents-licensing': [PatentsPanel.preload],
+  'sandboxes-trials': [DiscoveriesScreen.preload], 'patents-licensing': [PatentsPanel.preload],
   business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [CapacityScreen.preload], fleet: [FleetPanel.preload], 'public-trust': [PublicTrustPanel.preload],
   data: [DataPanel.preload], 'development-plans': [DevelopmentPlansPanel.preload, DevelopmentPlanList.preload], 'lab-projects': [LabPanel.preload], models: [ModelsPanel.preload], research: [ResearchPanel.preload],
   infrastructure: [SitesPowerScreen.preload], product: [ProductPanel.preload], 'developer-api': [DeveloperApiPanel.preload],
   market: [MarketPanel.preload], agents: [AgentsPanel.preload], 'model-challenges': [ModelChallengesPanel.preload],
   'customer-briefs': [CustomerBriefsPanel.preload], 'business-commitments': [BusinessCommitmentsPanel.preload],
-  campaign: [CampaignPanel.preload], 'applied-research': [AppliedResearchPanel.preload], chips: [SiliconScreen.preload],
+  campaign: [CampaignPanel.preload], 'applied-research': [DiscoveriesScreen.preload], 'deployment-variants': [DeploymentVariantsPanel.preload], chips: [SiliconScreen.preload],
   'capacity-forecast': [CapacityScreen.preload], 'compute-costs': [CapacityScreen.preload],
   'synthetic-data': [SyntheticDataPanel.preload], 'model-corpus-compare': [ModelCorpusComparison.preload],
-  capacity: [CapacityScreen.preload], planner: [CapacityScreen.preload], 'research-tree': [StudioResearchTree.preload],
-  'research-programs': [ResearchProgramsWorkspace.preload], 'release-desk': [StudioReleaseDesk.preload], campus: [SitesPowerScreen.preload],
+  capacity: [CapacityScreen.preload], planner: [CapacityScreen.preload], 'research-tree': [DiscoveriesScreen.preload],
+  'research-programs': [DiscoveriesScreen.preload], accreditation: [AccreditationPanel.preload], 'release-desk': [StudioReleaseDesk.preload], campus: [SitesPowerScreen.preload],
 };
 
 function preloadPanel(id: string | null | undefined) {

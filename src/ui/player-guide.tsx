@@ -9,7 +9,7 @@ export function CompanyNavigation({ sections }: { sections: GameSectionVisibilit
     { href: '#data', label: 'Data' }, { href: '#lab-projects', label: 'Lab' }, { href: '#models', label: 'Models' },
     { href: '#fleet', label: 'Fleet' }, { href: '#public-trust', label: 'Public trust' },
     ...(sections.research ? [{ href: '#research', label: 'Research' }] : []),
-    ...(sections.appliedResearch ? [{ href: '#applied-research', label: 'Applications' }] : []),
+    ...(sections.appliedResearch ? [{ href: '#deployment-variants', label: 'Deployment variants' }] : []),
     { href: '#compute', label: 'Compute' },
     ...(sections.capacityForecast ? [{ href: '#compute-costs', label: 'Costs' }, { href: '#capacity-forecast', label: 'Forecast' }] : []),
     { href: '#product', label: 'Chat' }, { href: '#customer-briefs', label: 'Customer briefs' },
@@ -64,7 +64,7 @@ export function PlayerGuide({ sections }: { sections: GameSectionVisibility }) {
         {sections.appliedResearch && <p className="small-note">Adapters based on the same model can share its memory in one serving pool. Each request still uses compute. Budgeted planner training reduces repeated lookups. Independent outcome holdouts check whether an agent’s claims match its results and whether its checker makes mistakes. You still need the normal capability tests before release.</p>}
         {sections.agents && <p className="small-note">Install action receipts to resume paused workflows or jobs that ran out of budget. Pay to continue the same job with its original tools, information, and completed work. Its total limits remain 24 steps and 32 CUw. Completed invoices stay closed.</p>}
         {sections.research && <p className="guide-actions"><a href="#research">Review research and applications</a></p>}
-        {sections.appliedResearch && <p className="guide-actions"><a href="#applied-research">Apply discovered methods</a></p>}
+        {sections.appliedResearch && <p className="guide-actions"><a href="#deployment-variants">Create a deployment variant</a></p>}
       </section>
       <section aria-label="Campaign direction guide"><h3>Build toward a company ambition</h3>
         <ul className="guide-routes">{ENDING_IDS.map(id => <li key={id}><strong>{ENDING_RULES[id].name}</strong><span>{ENDING_RULES[id].description}</span></li>)}</ul>

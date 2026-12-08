@@ -162,6 +162,8 @@ export interface StudioTaskActions {
   openTask?: (taskId: StudioTaskId) => void;
   openResearch?: (researchId: string) => void;
   openResearchApplication?: (researchId: 'R1B' | 'R8B', modelId?: string, productId?: string) => void;
+  /** Follow a discovery's application link (a panel id or deep link), keeping the discovery chosen. */
+  applyResearch?: (panelId: string, researchId?: string) => void;
   openModelDesigner?: () => void;
   delegateTraining?: (training: DevelopmentTrainingOrder, project?: DevelopmentProjectDraft) => void;
   editTraining?: (blueprint: ModelBlueprint, project?: DevelopmentProjectDraft) => void;
