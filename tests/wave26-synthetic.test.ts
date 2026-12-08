@@ -105,7 +105,9 @@ test('W26-S04: an ordinary paid company generates, reviews, quarantines, trains 
   const generated = f.generated.slices.data.syntheticJobs![f.jobId], job = accepted.slices.data.syntheticJobs![f.jobId];
   assert.equal(before.slices.data.syntheticJobs?.[f.jobId], undefined);
   assert.equal(generated.phase, 'awaiting-review'); assert.equal(f.generated.slices.data.packets[f.packetId], undefined);
-  assert.equal(Object.keys(f.generated.slices.models.reports).length, Object.keys(before.slices.models.reports).length);
+  // Rivals keep evaluating their own models for Fleet slots meanwhile; generation adds no report for the player.
+  const ownReports = (state: typeof before) => Object.values(state.slices.models.reports).filter(report => report.companyId === owner).length;
+  assert.equal(ownReports(f.generated), ownReports(before));
   assert.equal(getStudioView(f.generated, CONTENT).projects.find(item => item.id === f.jobId)?.status, 'waiting');
   assert.equal(job.phase, 'complete'); assert.equal(job.availableWeek, job.completedWeek! + 1);
   assert.ok(job.reviewStartedWeek! > job.generatedWeek!); assert.ok(job.auditCompute.latestGrant!.week > job.review.latestGrant!.week);
