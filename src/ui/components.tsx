@@ -419,7 +419,6 @@ export function ActionControl({ game, payload, label, canAct, onQueue, emptyReas
       onClick={press} disabled={!canAct || !quote?.accepted || queued || extraDisabled || pending}>{pending && !confirmation ? 'Scheduling…' : buttonLabel}{!pending && cost && <span className="action-label-cost"> · {cost}</span>}</button>
     {confirmation && flow && <div ref={confirmRef} className="studio-inline-confirm" role="group" aria-label={'Confirm: ' + actionLabel} tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Escape' && !pending) { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
-      <p className="studio-inline-confirm-reason">{reviewReason}</p>
       {flow.renderReview({ game, payload: confirmation.payload, stale: staleConfirmation, busy: pending,
         onRefresh: () => setConfirming({ ...confirmation, state: game }) })}
       <div className="studio-inline-actions">

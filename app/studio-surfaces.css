@@ -317,10 +317,11 @@
 /* Acting in place: a confirmation that earns its place opens directly beneath
  * the panel's primary button, and the outcome stays beside it. */
 .studio-mode .action-control > :is(.studio-inline-confirm, .studio-inline-status, .studio-inline-error) { grid-column: 1 / -1; }
-.studio-mode .studio-inline-confirm { display: grid; gap: 10px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--fl-warning-line); border-radius: 8px; background: var(--fl-warning-tint); color: var(--fl-text); }
+.studio-mode .studio-inline-confirm { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--fl-warning-line); border-radius: 8px; background: var(--fl-warning-tint); color: var(--fl-text); }
 .studio-mode .studio-inline-confirm:focus-visible { outline: 3px solid var(--fl-accent); outline-offset: 2px; }
-.studio-mode .studio-inline-confirm-reason { margin: 0; font-size: 14px; line-height: 1.5; }
-.studio-mode .studio-inline-confirm .studio-task-review { margin: 0; }
+.studio-mode .studio-inline-confirm .studio-task-review { margin: 0; min-width: 0; }
+.studio-mode .studio-inline-confirm .metric { flex-wrap: wrap; min-width: 0; }
+.studio-mode .studio-inline-confirm .metric dd { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .studio-mode .studio-inline-status:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--fl-success-line); border-radius: 8px; background: var(--fl-success-tint); color: var(--fl-text); }
 .studio-mode .studio-inline-status:focus-visible { outline: 3px solid var(--fl-accent); outline-offset: 2px; }
 .studio-mode .studio-inline-status > p { flex: 1 1 220px; margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }

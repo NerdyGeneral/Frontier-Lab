@@ -139,7 +139,7 @@ test('an action that needs confirmation expands inline, focuses the block, and C
   const block = byClass(body, 'studio-inline-confirm');
   assert.ok(block); assert.equal(block.props.role, 'group'); assert.equal(block.props.tabIndex, -1);
   assert.equal(button(body, 'Prepare training data').props['aria-expanded'], true);
-  assert.match(text(block.props.children), /This fixes the choices for the run\./);
+  assert.equal(block.props['aria-label'], 'Confirm: Prepare training data');
   assert.ok(elements(block).some(element => element.props['data-test-review'] === 'prepare_data'));
   assert.equal(ui.focused.at(-1), 'confirm');
   (button(body, 'Cancel').props.onClick as () => void)();
