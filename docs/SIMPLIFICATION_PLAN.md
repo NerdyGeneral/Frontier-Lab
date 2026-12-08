@@ -170,3 +170,33 @@ ignores queued changes (`src/modules/compute.ts:129`, `src/ui/studio-planner.tsx
 
 Every step keeps saves from alpha.15.6 and earlier loading, follows the save rules in
 `docs/ADDING_A_SYSTEM.md`, and ships with tests for behaviour rather than markup snapshots.
+
+## 9. Status at alpha.16
+
+All four steps are built. The interface has seven workspaces and nineteen section tabs; every
+section except two opens as one screen.
+
+| Section | State |
+|---|---|
+| Projects: Work queue, Data, Develop, Models | One screen each. Models is one table with a scorecard, comparison, standard evaluation and housekeeping. |
+| Research: Discoveries, Data generation | One screen each. Trials, the architecture program and applications are actions on a discovery's row. |
+| Research: Partnerships | Still a short row of member pages (patents, consortiums). |
+| Products: Offers, Market | One screen each. Changing an offer's model is one flow on the offer (swap now or safe rollout). |
+| Products: Customers & contracts | Still a row of member pages (briefs, business customers, agent workflows, tenders, accreditation). |
+| Operations: Team, Capacity, Sites & power, Silicon | One screen each. |
+| Company: Finances, Goals, Reputation | One page each. |
+| World: Jurisdictions, Safety | One page each. |
+
+Decisions taken while building, for whoever continues:
+
+- **Automatic evaluation and archiving** are on for a lab started from the interface and off for a
+  save from before alpha.16, which sees one "Turn on" line on the Models screen. The content
+  defaults stay off (`src/content/model-housekeeping.ts`) so engine tests and old saves do not change.
+- **A section with its own screen states its locked parts in place.** The header names a lock only
+  when the whole section is locked.
+- **Old panel ids remain valid routes.** `#release-desk`, `#fleet`, `#energy` and the rest open the
+  owning screen at the right part, and "All menus" search still finds the old names.
+
+Not done, and worth doing next: make Customers & contracts and Partnerships one screen each; play
+eras 5 to 7 end to end for balance; connect era research to cloud rental cost, material prices and
+AI staff output.
