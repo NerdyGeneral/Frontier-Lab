@@ -270,7 +270,15 @@ export class ModelWorkspaceController {
     if (!isTrainingBlueprintOrder(training) || (suiteId && !oneOf(suiteId,suites))) return 'Complete the model and data choices before saving a blueprint.';
     const existing = this.state.blueprints.find(b => b.name.toLowerCase() === name.trim().toLowerCase());
     if (!existing && this.state.blueprints.length >= BLUEPRINT_LIMIT) return 'You have 12 blueprints. Reuse an existing name to replace one.';
-    const blueprint: ModelBlueprint = { id: existing?.id ?? 'blueprint-' + this.state.blueprints.length + '-' + this.state.epoch, name: name.trim(), training: structuredClone(training), ...(suiteId ? { suiteId } : {}), ...(this.state.developmentGoal ? { objective: structuredClone(this.state.developmentGoal) } : {}) };
+    // After a deletion the count can repeat, so step past any id still in use.
+    let next = this.state.blueprints.length;
+    while (this.state.blueprints.some(b => b.id === 'blueprint-' + next + '-' + this.state.epoch)) next++;
+    const blueprint: ModelBlueprint = { id: existing?.id ?? 'blueprint-' + next + '-' + this.state.epoch, name: name.trim(), training: structuredClone(training), ...(suiteId ? { suiteId } : {}), ...(this.state.developmentGoal ? { objective: structuredClone(this.state.developmentGoal) } : {}) };
     this.publish({ blueprints: existing ? this.state.blueprints.map(b => b.id === existing.id ? blueprint : b) : [...this.state.blueprints, blueprint] }); this.persist(); return null;
+  };
+  deleteBlueprint = (id: string): string | null => {
+    if (!this.state.ready || !['owner','memory'].includes(this.mode)) return 'Wait for this lab to finish opening.';
+    if (!this.state.blueprints.some(b => b.id === id)) return 'That plan is no longer saved.';
+    this.publish({ blueprints: this.state.blueprints.filter(b => b.id !== id) }); this.persist(); return null;
   };
 }

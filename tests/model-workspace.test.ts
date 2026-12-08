@@ -52,6 +52,26 @@ test('unfinished manual and delegated forms survive reload without becoming comm
   assert.deepEqual(restarted.getSnapshot().blueprints[0].training,order,'Later caller changes cannot mutate the saved blueprint.');
 });
 
+test('deleting a saved plan removes only that plan, survives reload, and never reuses a remaining id', async () => {
+  const store = storage(), controller = new ModelWorkspaceController(store.io);
+  controller.open({ playerId: 'player', mode: 'owner', savedBytes: store.primary }); await flush();
+  for (const name of ['First', 'Second', 'Third']) assert.equal(controller.saveBlueprint(name, order), null);
+  const [first, second, third] = controller.getSnapshot().blueprints;
+  assert.equal(controller.deleteBlueprint(first.id), null);
+  assert.deepEqual(controller.getSnapshot().blueprints.map(blueprint => blueprint.name), ['Second', 'Third']);
+  assert.equal(controller.deleteBlueprint(first.id), 'That plan is no longer saved.');
+  assert.equal(controller.saveBlueprint('Fourth', order), null);
+  const ids = controller.getSnapshot().blueprints.map(blueprint => blueprint.id);
+  assert.equal(new Set(ids).size, 3, 'a new plan never takes an id that is still in use');
+  assert.ok(ids.includes(second.id) && ids.includes(third.id));
+  const restarted = new ModelWorkspaceController(store.io);
+  restarted.open({ playerId: 'player', mode: 'owner', savedBytes: store.primary }); await flush();
+  assert.deepEqual(restarted.getSnapshot().blueprints.map(blueprint => blueprint.name), ['Second', 'Third', 'Fourth']);
+  assert.equal(store.primary, 'original campaign', 'Deleting a plan cannot create a game transaction.');
+  const unopened = new ModelWorkspaceController(storage().io);
+  assert.equal(unopened.deleteBlueprint(second.id), 'Wait for this lab to finish opening.');
+});
+
 test('an older saved draft and blueprint gain the neutral training schedule and teacher fields', async () => {
   const store = storage(), controller = new ModelWorkspaceController(store.io);
   controller.open({ playerId: 'player', mode: 'owner', savedBytes: store.primary }); await flush();
