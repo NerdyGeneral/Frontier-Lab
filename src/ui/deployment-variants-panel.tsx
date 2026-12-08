@@ -25,7 +25,10 @@ function VariantForm({ game, canAct, onQueue, applied, draft, onDraft }: PanelPr
   const model = models.find(item => item.id === draft.modelId), rule = VARIANT_RULES[draft.kind];
   return <div className="applied-form-layout"><div>
     <label className="line-control wide-select" htmlFor="variant-source">Source model<select id="variant-source" value={draft.modelId} onChange={event => onDraft({ modelId: event.target.value })} disabled={!canAct || !models.length}><option value="">Choose an evaluated source model</option>{draft.modelId && !model && <option value={draft.modelId}>Selected source is no longer available</option>}{models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.family}</option>)}</select></label>
-    <label className="line-control wide-select" htmlFor="variant-method">Deployment format<select id="variant-method" value={draft.kind} onChange={event => onDraft({ kind: event.target.value as ModelVariantKind })} disabled={!canAct}><option value="compression">Compressed deployment{!applied.available.compression ? ' · research required' : ''}</option><option value="memory-format">Compact memory format{!applied.available.memoryFormat ? ' · research required' : ''}</option></select></label>
+    <fieldset className="variant-format-choice"><legend>Deployment format</legend>
+      {(['compression', 'memory-format'] as const).map(kind => <label key={kind}><input type="radio" name="variant-method" value={kind} checked={draft.kind === kind} disabled={!canAct}
+        onChange={() => onDraft({ kind: kind as ModelVariantKind })} /> {MODEL_LABELS[kind]}{!(kind === 'compression' ? applied.available.compression : applied.available.memoryFormat) ? ' · research required' : ''}</label>)}
+    </fieldset>
     <p>This creates a separate version for deployment. Test it before release. Use the original model for later training.</p>
     {draft.modelId && !model && <p className="bottleneck" role="status">The selected model is unavailable. Choose another source; this draft has not been replaced.</p>}
   </div><aside className="applied-action-rail">
@@ -71,7 +74,7 @@ export function DeploymentVariantsPanel(props: PanelProps) {
       {variantTabs.map(view => <div key={view.id} id={'applied-variant-views-panel-' + view.id} role="tabpanel" aria-labelledby={'applied-variant-views-tab-' + view.id} hidden={variantView !== view.id}>{variantView === view.id && (view.id === 'create'
         ? <VariantForm {...props} applied={applied} draft={variantDraft} onDraft={patch => setVariantDraft(previous => ({ ...previous, ...patch }))} />
         : <VariantRecords {...props} applied={applied} mode={view.id} selection={view.id === 'jobs' ? jobs : saved} onSelection={view.id === 'jobs' ? setJobs : setSaved} />)}</div>)}
-    </> : <p className="small-note">Research Compression (R7) or Compact memory format (R7A) in <a href="#technology/R7">Discoveries</a> to create cheaper-to-serve versions of a tested model.</p>}
+    </> : <p className="small-note">Research <a href="#technology/R7">Compression</a> or <a href="#technology/R7A">Memory format</a> to create cheaper-to-serve versions of a tested model.</p>}
     {bankOpen && <section aria-label="Adapter bank"><h3>Adapter bank</h3><AdapterBankPanel {...props} selection={bankSelection} onSelection={setBankSelection} /></section>}
   </div></Section>;
 }

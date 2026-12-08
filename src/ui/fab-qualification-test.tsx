@@ -37,7 +37,9 @@ export function getQualificationCandidates(game: GameState, reviewLevel: Sandbox
   return getSandboxView(game).models.map(model => {
     const preview = model.reportId ? previewSandboxRun(game, { kind: 'start_sandbox_run', modelId: model.id, environmentId: ROBOT_RULES.sandboxEnvironment, reviewLevel }) : null;
     return { ...model, scoreBps: preview?.scoreBps ?? null, controlBps: preview?.controlBps ?? null };
-  });
+  }).map((row, index) => ({ row, index }))
+    // Testable models by projected score first, so the default choice is in view.
+    .sort((a, b) => (b.row.scoreBps ?? -1) - (a.row.scoreBps ?? -1) || a.index - b.index).map(entry => entry.row);
 }
 
 /** The fab qualification test, shown inside the fab automation slot: run an
@@ -72,7 +74,7 @@ export function FabQualificationTest({ game, canAct, onQueue }: { game: GameStat
   }, [focus]);
   const candidates = getQualificationCandidates(game, reviewLevel);
   const eligible = candidates.filter(row => row.reportId);
-  const chosen = eligible.find(row => row.id === modelId) ?? [...eligible].sort((a, b) => (b.scoreBps ?? 0) - (a.scoreBps ?? 0))[0];
+  const chosen = eligible.find(row => row.id === modelId) ?? eligible[0];
   const payload = chosen ? { kind: 'start_sandbox_run' as const, modelId: chosen.id, environmentId: environment.id, reviewLevel } : null;
   const preview = payload ? previewSandboxRun(game, payload) : null;
   const shownModels = allModels ? candidates : candidates.slice(0, QUALIFICATION_MODEL_ROWS);

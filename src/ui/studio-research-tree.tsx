@@ -20,7 +20,7 @@ import { getCompatibleComputePools, getPoolMultiplierBps } from '../modules/comp
 import { hasCapabilityEvaluation } from '../modules/model-runtime';
 import { createResearchModule, getResearchView } from '../modules/research';
 import { findTechnologyTrialProof } from '../modules/technology-trials';
-import { eraGateTechnology, openResearchEra } from '../modules/research-gates';
+import { openResearchEra } from '../modules/research-gates';
 import { getAvailableRoleCapacity, STAFF_ROLES } from '../modules/workforce';
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { ActionControl, isQueued } from './components';
@@ -458,7 +458,8 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
   const groups = getDiscoveryGroups(game, nodes, { era, query, status: statusFilter, goalIds });
   const counts = getDiscoveryStatusCounts(game, nodes, query.trim() ? 'all' : era);
   const rowCount = groups.reduce((total, group) => total + group.rows.length, 0);
-  const milestone = era >= 2 ? eraGateTechnology((era > openEra ? era : Math.min(7, era + 1)) as EraId, CONTENT) : undefined;
+  // The card shows the milestone that opens a locked era, or the one an open era ends in.
+  const milestoneId = era >= 2 ? 'frontier' + (era > openEra ? era - 1 : era) : null;
 
   const focusNode = (id: string) => {
     const entry = byId.get(id);
@@ -511,7 +512,7 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
 
   return <section className="discovery-screen" id="studio-research-tree" tabIndex={-1} aria-label="Discoveries" data-era={era}>
     <ResearchEraSelector era={era} openEra={openEra} rows={nodes} firstRequirement={openEra < 3 ? byId.get('frontier2')?.gate ?? null : null} onChange={selectEra} />
-    {milestone && selectedId !== milestone.id && <ResearchEraGate game={game} era={era} openEra={openEra} onTechnology={focusNode} />}
+    {milestoneId && selectedId !== milestoneId && <ResearchEraGate game={game} era={era} openEra={openEra} onTechnology={focusNode} />}
     <div className="discovery-toolbar">
       <label className="discovery-search" htmlFor={uniqueId + '-search'}><Search size={15} aria-hidden="true" /><span className="discovery-sr-only">Search every era</span>
         <input id={uniqueId + '-search'} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search every era…" /></label>

@@ -60,7 +60,7 @@ export function ArchitectureProgramDetail({ game, canAct, onQueue, rowId }: {
   const owner = game.playerCompanyId;
   const [focus, setFocus] = useState<ModelResearchFocus>('balanced');
   const level = getModelResearchLevel(game, owner), quote = getModelResearchQuote(game, owner);
-  const active = getActiveModelResearch(game, owner), gate = modelResearchGate(game, owner);
+  const active = getActiveModelResearch(game, owner);
   const knowledge = getModelResearchFocus(game, owner);
   const gains = getArchitectureFocusGains(game, owner);
   const earnedLevel = /^architecture:level:(\d+)$/.exec(rowId)?.[1];
@@ -93,17 +93,16 @@ export function ArchitectureProgramDetail({ game, canAct, onQueue, rowId }: {
   </section>;
   return <section className="discovery-architecture" aria-label={`Architecture level ${quote.level}`}>
     <h3>Next: architecture level {quote.level}</h3>
-    <p>{quote.unlock}. Choose where this level's gain goes.</p>
+    <p>{quote.unlock}. Choose where this level&apos;s gain goes.</p>
     <fieldset className="discovery-focus-choice"><legend>Focus for level {quote.level}</legend>
-      <table className="discovery-focus-table"><thead><tr><th scope="col">Focus</th><th scope="col">Skill potential</th><th scope="col">Efficiency</th><th scope="col">Reliability</th></tr></thead>
+      <div className="discovery-table-scroll"><table className="discovery-focus-table"><thead><tr><th scope="col">Focus</th><th scope="col">Skill potential</th><th scope="col">Efficiency</th><th scope="col">Reliability</th></tr></thead>
         <tbody>{gains.map(row => <tr key={row.focus} data-selected={row.focus === focus || undefined}>
           <th scope="row"><label><input type="radio" name="architecture-focus" value={row.focus} checked={row.focus === focus} disabled={!canAct} onChange={() => setFocus(row.focus)} /> {row.name}</label></th>
           <td>+{row.potential.toFixed(2)}</td><td>+{row.efficiency.toFixed(2)}%</td><td>+{row.reliability.toFixed(2)}</td>
-        </tr>)}</tbody></table>
+        </tr>)}</tbody></table></div>
       <p className="small-note">{MODEL_RESEARCH_FOCUSES[focus].description} The reliability target caps at 98.5%.</p>
     </fieldset>
     <Metrics><Metric label="One-time fee">{formatMoney(quote.feeCents)}</Metric><Metric label="Research compute">{formatUnits(quote.requiredWork)} CUw</Metric><Metric label="Research work">{formatWorkPoints(quote.requiredStaff)} points</Metric></Metrics>
-    {gate && <p className="discovery-blocker" role="status">{gate}</p>}
     <ActionControl game={game} payload={{ kind: 'start_model_research', focus }} label={`Fund architecture level ${quote.level}`} canAct={canAct} onQueue={onQueue} taskAction="architecture-research" />
     {summary}
   </section>;

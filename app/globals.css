@@ -226,7 +226,7 @@ h3 { font-size: 12px; font-weight: 600; }
 .system-application { border-top: 1px solid var(--fl-line); padding-top: 11px; margin-top: 13px; }
 .system-application .small-heading { margin-bottom: 4px; }
 .rollout-status { margin-top: 10px; }
-#applied-research .metric dd, .campaign-route .metric dd { white-space: normal; }
+#deployment-variants .metric dd, .campaign-route .metric dd { white-space: normal; }
 .wide-input > input { width: 65%; text-align: left; }
 .chip-design .metric dd, #chips .metric dd { white-space: normal; }
 .forecast-assumptions { margin-top: 10px; padding-left: 16px; color: var(--fl-muted); font-size: 11px; }

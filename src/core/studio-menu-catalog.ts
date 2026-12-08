@@ -179,6 +179,11 @@ const ACTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'panel:compute-costs': ['compute billing'],
   'panel:capacity-forecast': ['forecast capacity'],
   'task:evaluate-model': ['evaluate model', 'model evaluation', 'run evaluation'],
+  // Old names of places that moved keep finding their new owners.
+  'task:sandbox-run': ['sandboxes', 'sandbox', 'factory sandbox', 'run a sandbox'],
+  'task:technology-trial': ['sandboxes & trials', 'run a trial', 'technology trial'],
+  'task:architecture-research': ['research programs', 'architecture research'],
+  'task:hire-staff': ['ai staff', 'run supervisor', 'research assistant', 'data curator'],
 };
 
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
@@ -336,7 +341,7 @@ export function getStudioActiveMenuResult(screen: StudioScreen, panel: StudioPan
   const home = getStudioScreenTarget(screen);
   if (home.screen === 'projects' && (!panel || panel === 'development-plans') && queueView === 'queued')
     return getStudioMenuResult('utility:queued-changes');
-  if (home.screen === 'research' && activeTask === 'architecture-research') return getStudioMenuResult('panel:research-programs');
+  if (home.screen === 'research' && activeTask === 'architecture-research') return getStudioMenuResult('task:architecture-research');
   const activePanel = panel ?? home.panel;
   if (activePanel) return getStudioMenuResult('panel:' + activePanel) ?? getStudioMenuResult(PANEL_FEATURES[activePanel] ?? '');
   return getStudioMenuResult('screen:' + home.screen);

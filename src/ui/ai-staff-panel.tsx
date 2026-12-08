@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SlotId } from '../content/slots';
 import { SLOT_DEFINITIONS } from '../content/slots';
+import { CONTENT } from '../content/catalog';
 import { SYSTEM_RULES } from '../content/wave4-research';
 import type { SystemRolloutKind } from '../contracts/wave4-research';
 import type { GameState, StaffRole } from '../contracts/types';
@@ -35,6 +36,9 @@ const pct = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFracti
 export function aiStaffInstall(slotId: SlotId): SystemRolloutKind | null {
   return SLOT_DEFINITIONS[slotId].requires.installStep;
 }
+
+const researched = (game: GameState, id: string) => (game.slices.research.completedByCompany[game.playerCompanyId] ?? []).includes(id);
+const researchName = (id: string) => CONTENT.research.find(item => item.id === id)?.name ?? 'required';
 
 function rolloutOf(game: GameState, method: SystemRolloutKind) {
   return Object.values(game.slices.research.systemRollouts ?? {}).find(rollout => rollout.companyId === game.playerCompanyId && rollout.method === method);
@@ -78,7 +82,7 @@ export function AiStaffPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game' 
     element?.focus({ preventScroll: true });
   }, [focusSlot]);
   const supervisor = rolloutOf(game, 'run-supervisor');
-  const supervisorResearched = (game.slices.research.completedByCompany[game.playerCompanyId] ?? []).includes(SYSTEM_RULES['run-supervisor'].research);
+  const supervisorResearched = researched(game, SYSTEM_RULES['run-supervisor'].research);
   return <Section title="AI staff" id="ai-staff" className="ai-staff">
     <p className="small-note">A model can do part of some roles. It is paid for in compute and oversight instead of salary, and can only add to the work your people are already doing.</p>
     <div className="ai-staff-table-scroll"><table className="ai-staff-table">
@@ -100,7 +104,9 @@ export function AiStaffPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game' 
         <h3>{ai.name}</h3>
         {install && rollout?.status !== 'active' && <div className="ai-staff-setup">
           <p>Step 1: install the {SYSTEM_RULES[install].name.toLowerCase()} system. Step 2: assign an evaluated model.</p>
-          {rollout ? <RolloutStatus rollout={rollout} /> : <ActionControl game={game} payload={{ kind: 'start_system_rollout', method: install }} label={'Install ' + SYSTEM_RULES[install].name.toLowerCase()} canAct={canAct} onQueue={onQueue} />}
+          {rollout ? <RolloutStatus rollout={rollout} />
+            : researched(game, SYSTEM_RULES[install].research) ? <ActionControl game={game} payload={{ kind: 'start_system_rollout', method: install }} label={'Install ' + SYSTEM_RULES[install].name.toLowerCase()} canAct={canAct} onQueue={onQueue} />
+              : <p className="small-note">Research the <a href={'#technology/' + encodeURIComponent(SYSTEM_RULES[install].research)}>{researchName(SYSTEM_RULES[install].research)}</a> discovery first.</p>}
         </div>}
         <ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId={ai.slotId} />
       </section>;

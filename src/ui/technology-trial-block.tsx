@@ -44,7 +44,9 @@ export function getTechnologyTrialChoices(game: GameState, researchId: string) {
       const quote = previewTechnologyTrial(game, { kind: 'start_technology_trial', researchId, modelId: candidate.modelId, method: method.id });
       return { method: method.id, used: used ?? null, chanceBps: quote.probabilityBps, feeCents: quote.feeCents };
     }),
-  }));
+  })).map((choice, index) => ({ choice, index, best: Math.max(-1, ...choice.methods.filter(row => !row.used && TECHNOLOGY_TRIAL_METHODS[row.method].acceptable).map(row => row.chanceBps ?? -1)) }))
+    // Best remaining chance of proof first, newest model first on ties.
+    .sort((a, b) => b.best - a.best || a.index - b.index).map(row => row.choice);
 }
 
 /** "Prove it": choose an exact model and method, fund the trial, and read every

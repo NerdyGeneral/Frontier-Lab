@@ -52,7 +52,6 @@ export const STUDIO_TASKS = {
   'fab-decision': { owner: 'fabs', title: 'Manage fabrication', pauseOnEntry: true },
   'supply-chain': { owner: 'supply-chain', title: 'Manage materials and freight', pauseOnEntry: true },
   'cloud-sale': { owner: 'cloud-sales', title: 'Sell cloud capacity', pauseOnEntry: true },
-  'sandbox-run': { owner: 'fleet', title: 'Run a fab qualification test', pauseOnEntry: true },
   'technology-trial': { owner: 'sandboxes-trials', title: 'Run a trial', pauseOnEntry: true },
   'file-patent': { owner: 'patents-licensing', title: 'File a patent', pauseOnEntry: true },
   'license-patent': { owner: 'patents-licensing', title: 'License a patent', pauseOnEntry: true },
@@ -88,6 +87,8 @@ export const STUDIO_TASKS = {
   'allocate-compute': { owner: 'compute', title: 'Allocate compute', pauseOnEntry: true },
   'rent-compute': { owner: 'compute', title: 'Rent or release compute', pauseOnEntry: true },
   'fill-slot': { owner: 'fleet', title: 'Put a model to work', pauseOnEntry: true },
+  // Fleet's own task stays the default; the fab test is a second task in the fab slot.
+  'sandbox-run': { owner: 'fleet', title: 'Run a fab qualification test', pauseOnEntry: true },
   'respond-incident': { owner: 'public-trust', title: 'Respond to an incident', pauseOnEntry: true },
   'raise-capital': { owner: 'business', title: 'Borrow or raise capital', pauseOnEntry: true },
 } as const;

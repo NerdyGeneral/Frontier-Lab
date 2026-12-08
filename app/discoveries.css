@@ -36,7 +36,7 @@
 .studio-mode .discovery-status.status-blocked { color: var(--fl-warning); }
 .studio-mode .discovery-empty { display: grid; justify-items: center; gap: 6px; padding: 24px 12px; color: var(--fl-muted); text-align: center; }
 
-.studio-mode .discovery-detail { display: grid; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+.studio-mode .discovery-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
 .studio-mode .discovery-detail h2 { margin: 2px 0 4px; font-size: 20px; line-height: 1.2; }
 .studio-mode .discovery-detail h3 { margin: 0 0 6px; font-size: 14px; }
 .studio-mode .discovery-detail h4 { margin: 6px 0 4px; font-size: 13px; }
@@ -53,12 +53,16 @@
 .studio-mode .discovery-blocker { display: flex; align-items: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--fl-warning-line); border-radius: 6px; background: var(--fl-warning-tint); color: var(--fl-text); font-size: 12px !important; }
 .studio-mode .discovery-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .studio-mode .discovery-jumps { display: grid; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; }
-.studio-mode .discovery-jumps button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; text-align: left; font-size: 13px; }
+.studio-mode .discovery-jumps button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; text-align: left; font-size: 13px; white-space: normal; flex-wrap: wrap; }
 .studio-mode .discovery-jumps button > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .studio-mode .discovery-link-button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; margin-top: 6px; padding: 5px 10px; font-size: 13px; }
 
+/* AI staff is part of the Team screen, under the people form. */
+.studio-mode[data-studio-panel="people"] .studio-content #ai-staff { display: block; }
+
 /* Prove it: one trial table, quote and history. */
 .studio-mode .discovery-table-scroll { max-width: 100%; overflow-x: auto; }
+.studio-mode :is(.discovery-detail, .ai-staff, .variant-format-choice) fieldset { min-width: 0; }
 .studio-mode .discovery-trial-table, .studio-mode .discovery-focus-table, .studio-mode .ai-staff-table, .studio-mode .fab-qualification table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
 .studio-mode :is(.discovery-trial-table, .discovery-focus-table, .ai-staff-table, .fab-qualification table) :is(th, td) { padding: 4px 6px; border-bottom: 1px solid var(--fl-line); vertical-align: middle; text-align: left; }
 .studio-mode :is(.discovery-trial-table, .ai-staff-table) caption { padding-bottom: 4px; color: var(--fl-muted); font-size: 11px; text-align: left; }
@@ -90,7 +94,8 @@
 .studio-mode .fab-qualification h4, .studio-mode .fab-qualification h5 { margin: 0; font-size: 14px; }
 .studio-mode .fab-qualification fieldset { min-width: 0; margin: 0; padding: 6px 8px; border: 1px solid var(--fl-control-border); border-radius: 6px; }
 .studio-mode .fab-qualification-review { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.studio-mode .fab-qualification label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.studio-mode .fab-qualification label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; white-space: nowrap; }
+.studio-mode :is(.fab-qualification, .discovery-screen, .ai-staff, .variant-format-choice) input[type="radio"] { width: auto; min-width: 0; min-height: 0; height: auto; margin: 0; flex: none; }
 .studio-mode .fab-qualification-history ol { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 .studio-mode .fab-qualification-history li { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--fl-line); border-radius: 6px; font-size: 12px; }
 .studio-mode .fab-qualification-history li[data-highlight] { border-color: var(--fl-accent); box-shadow: 0 0 0 1px var(--fl-accent); }
