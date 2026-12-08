@@ -31,6 +31,15 @@ export function withoutAlpha16Fields(state: GameState): GameState {
   const world = copy.slices.world as GameState['slices']['world'] | undefined;
   for (const row of Object.values(world?.containment?.restoring ?? {})) delete (row as Partial<typeof row>).startedWeek;
   for (const tender of Object.values(world?.governance?.tenders ?? {})) if (tender.award) delete (tender.award as Partial<typeof tender.award>).requiredPoints;
+  // Companies gained an equity buyback history, and sites a record of the kits their order may buy.
+  for (const company of Object.values(copy.slices.company.companies)) {
+    const finance = company.finance as Partial<typeof company.finance>;
+    if (finance.buybacks && !finance.buybacks.length) delete finance.buybacks;
+  }
+  for (const site of Object.values(copy.slices.compute.facilities ?? {})) {
+    const materials = site.materials as Partial<NonNullable<typeof site.materials>> | undefined;
+    if (materials && materials.purchase === null) delete materials.purchase;
+  }
   // Chip successors gained `lineage`; an older successor's lineage is its one improvement.
   const designs = (copy.slices.compute as Partial<GameState['slices']['compute']>).chipDesigns ?? {};
   for (const design of Object.values(designs)) {
@@ -58,5 +67,16 @@ export function alpha16Compute(compute: GameState['slices']['compute']): GameSta
     ...compute,
     chipDesigns: Object.fromEntries(Object.entries(compute.chipDesigns ?? {}).map(([id, design]) => [id, design.successor
       ? { ...design, successor: { ...design.successor, lineage: design.successor.lineage ?? [design.successor.improvement] } } : design])),
+    facilities: Object.fromEntries(Object.entries(compute.facilities ?? {}).map(([id, site]) => [id, site.materials
+      ? { ...site, materials: { ...site.materials, purchase: site.materials.purchase ?? null } } : site])),
+  };
+}
+
+/** The company slice of an older save as the alpha.16 step fills it. */
+export function alpha16Company(company: GameState['slices']['company']): GameState['slices']['company'] {
+  return {
+    ...company,
+    companies: Object.fromEntries(Object.entries(company.companies).map(([id, row]) => [id,
+      { ...row, finance: { ...row.finance, buybacks: row.finance.buybacks ?? [] } }])),
   };
 }

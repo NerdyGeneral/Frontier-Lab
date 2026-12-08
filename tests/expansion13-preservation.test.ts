@@ -9,7 +9,7 @@ import { advanceWeek, validateState } from '../src/core/engine';
 import { emptyIndustrySlice } from '../src/modules/industry-state';
 import { createInitialWorld } from '../src/modules/world-state';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
-import { alpha16Compute, alpha16Models } from './fixtures/alpha16-fields';
+import { alpha16Company, alpha16Compute, alpha16Models } from './fixtures/alpha16-fields';
 
 const orders = [
   ['trial', 'command-4189', 'start_technology_trial'],
@@ -33,6 +33,7 @@ for (const [feature, commandId, kind] of orders) test(`alpha.13 carries the queu
     slices: {
       ...original.slices,
       models: alpha16Models({ ...original.slices.models, sandboxRuns: {} }),
+      company: alpha16Company(original.slices.company),
       compute: alpha16Compute(original.slices.compute),
       industry: emptyIndustrySlice(original.seed, original.week),
       world: createInitialWorld(original.playerCompanyId, Object.keys(original.slices.company.companies)),
