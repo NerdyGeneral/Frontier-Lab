@@ -11,6 +11,7 @@ import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
 import { WORLD_LOCK } from './world-map';
 import { WorkspacePager } from './workspace-views';
+import { StudioLockNote } from './studio-lock-note';
 
 const PAGE_SIZE = 4;
 
@@ -18,7 +19,7 @@ export function WorldCrisisPanel({ game }: PanelProps) {
   const [page, setPage] = useState(0);
   const alerts = useMemo(() => getModelCompromiseSalesAlerts(game), [game]);
   const { containment, governance, unlockedWeek } = game.slices.world;
-  if (unlockedWeek === null) return <Section id="world-crisis" title="Crisis response" className="world-workspace"><p role="status">{WORLD_LOCK}</p></Section>;
+  if (unlockedWeek === null) return <Section id="world-crisis" title="Crisis response" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
   const currentPage = Math.min(page, Math.max(0, Math.ceil(alerts.length / PAGE_SIZE) - 1));
   const threat = containment.threat;
   const lawChanges = Object.values(governance.jurisdictions).filter(row => row.proposal)

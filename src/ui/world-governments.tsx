@@ -17,6 +17,7 @@ import { useStudioWorldSelection } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 import { WORLD_LOCK, WorldRegionMap, WorldViewSwitch } from './world-map';
 import { WorkspacePager } from './workspace-views';
+import { StudioLockNote } from './studio-lock-note';
 
 function JurisdictionSiteRates({ game, jurisdictionId }: Pick<PanelProps, 'game'> & { jurisdictionId: JurisdictionId }) {
   const energy = getIndustryEnergyView(game), owner = game.playerCompanyId;
@@ -51,7 +52,7 @@ export function GovernmentsPanel({ game, canAct, onQueue }: PanelProps) {
     setSeen(intent.intentId); setSelectedId(intent.jurisdictionId); setTab('overview'); setPage(0); setProductPage(0);
   }
   const world = game.slices.world;
-  if (world.unlockedWeek === null) return <Section id="world-governments" title="Governments & law" className="world-workspace"><p role="status">{WORLD_LOCK}</p></Section>;
+  if (world.unlockedWeek === null) return <Section id="world-governments" title="Governments & law" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
   const rows = JURISDICTION_IDS.map(jurisdictionId => getGovernmentView(game, jurisdictionId));
   const exact = rows.find(row => row.definition.id === selectedId);
   const proposal = rows.flatMap(row => row.jurisdiction.proposal ? [{ name: row.definition.name, ...row.jurisdiction.proposal }] : []).sort((a, b) => a.effectiveWeek - b.effectiveWeek)[0];

@@ -9,6 +9,7 @@ import { getStudioActiveMenuResult, getStudioWorkspaceMenuGroups } from '../core
 import type { StudioMenuEntry, StudioMenuTarget } from '../core/studio-menu-catalog';
 import type { GameSectionVisibility } from './guide-links';
 import { StudioContextMenu } from './studio-surfaces';
+import { StudioLockNote } from './studio-lock-note';
 
 const ICONS = { studio: LayoutGrid, projects: ListTodo, research: BookOpen, products: Rocket, operations: Building2, company: Wallet, world: Globe2 };
 
@@ -152,7 +153,7 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
       {canonical === 'projects' && panel !== 'lab-projects' && panel !== 'development-plans' && onDevelop &&
         <button type="button" className="studio-workspace-designer" data-prefetch-panel="lab-projects" disabled={disabled} onClick={onDevelop}>Open model designer</button>}
     </div>
-    {selectedLock && <p className="studio-navigation-lock-note"><LockKeyhole size={14} aria-hidden="true" />{selectedLock}</p>}
+    {selectedLock && <StudioLockNote>{selectedLock}</StudioLockNote>}
   </section>;
 }
 

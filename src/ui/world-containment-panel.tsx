@@ -16,6 +16,7 @@ import { SystemWorkspace, type SystemWorkspaceDetail, type SystemWorkspaceListIt
 import { WORLD_LOCK, WorldRegionMap, WorldViewSwitch } from './world-map';
 import { ModelExposureAssignments } from './world-model-exposures';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
+import { StudioLockNote } from './studio-lock-note';
 
 const AREAS = [{ id: 'threat', label: 'Threat' }, { id: 'models', label: 'Exposed models' }, { id: 'defender', label: 'Defender' },
   { id: 'factions', label: 'Factions' }, { id: 'defence', label: 'Collective defence' }] as const;
@@ -67,7 +68,7 @@ export function WorldContainmentPanel({ game, canAct, onQueue }: PanelProps) {
     }
     setSeen(intent.intentId); setArea(next); setSelectedId(selected); setTab(intent.view === 'model' ? intent.detail ?? 'overview' : 'overview'); setPage(Math.floor(modelPosition / PAGE_SIZE));
   }
-  if (!view) return <Section id="world-containment" title="Safety & containment" className="world-workspace"><p role="status">{WORLD_LOCK}</p></Section>;
+  if (!view) return <Section id="world-containment" title="Safety & containment" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
   const threat = view.threat, last = view.last;
   const limitValue = limitDraft ?? String(view.defenderLimitCU), limit = parseWhole(limitValue);
   const defence = Object.values(world.defense.programmes);

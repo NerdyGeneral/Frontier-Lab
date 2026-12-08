@@ -14,6 +14,7 @@ import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
 import { useStudioWorldSelection } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
+import { StudioLockNote } from './studio-lock-note';
 
 export const WORLD_LOCK = 'Act IV opens when Act III is complete.';
 
@@ -93,7 +94,7 @@ export function WorldMapPanel({ game }: PanelProps) {
     setSeen(intent.intentId); setSelectedId(intent.regionId);
   }
   const region = WORLD_REGIONS.find(row => row.id === selectedId), world = game.slices.world;
-  if (world.unlockedWeek === null) return <Section id="world-map" title="Map" className="world-workspace"><p role="status">{WORLD_LOCK}</p></Section>;
+  if (world.unlockedWeek === null) return <Section id="world-map" title="Map" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
   const jurisdictionId = region ? WORLD_REGION_JURISDICTIONS[region.id] : null;
   const jurisdiction = jurisdictionId ? world.governance.jurisdictions[jurisdictionId] : null;
   const sites = region ? Object.values(game.slices.compute.facilities).filter(site => regionalEnergyTerms(site.region).worldRegion === region.id) : [];

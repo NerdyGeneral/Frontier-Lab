@@ -16,6 +16,7 @@ import { useStudioWorldSelection } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 import { WORLD_LOCK } from './world-map';
 import { WorkspacePager } from './workspace-views';
+import { StudioLockNote } from './studio-lock-note';
 
 const TOPICS = Object.keys(INTEL_TOPICS) as IntelTopic[];
 const PAGE_SIZE = 5;
@@ -42,7 +43,7 @@ export function RivalIntelligenceWorkspace({ game, canAct, onQueue }: PanelProps
   if (intent?.kind === 'world-intelligence' && intent.intentId !== seen) {
     setSeen(intent.intentId); setSelectedId(intent.reportId ?? 'new'); setTab('overview'); setPage(Math.max(0, Math.floor(reports.findIndex(report => report.id === intent.reportId) / PAGE_SIZE)));
   }
-  if (world.unlockedWeek === null) return <p className="studio-navigation-lock-note" role="status">{WORLD_LOCK}</p>;
+  if (world.unlockedWeek === null) return <StudioLockNote status>{WORLD_LOCK}</StudioLockNote>;
   const rivals = Object.values(game.slices.company.companies).filter(company => company.id !== owner);
   const tenders = Object.values(world.governance.tenders).filter(tender => tender.status === 'open');
   const chosenRival = rivals.find(company => company.id === (rivalId ?? rivals[0]?.id));

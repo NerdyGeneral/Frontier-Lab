@@ -12,6 +12,7 @@ import { useStudioWorldSelection } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 import { WORLD_LOCK } from './world-map';
 import { WorkspacePager } from './workspace-views';
+import { StudioLockNote } from './studio-lock-note';
 
 export function WorldConsortiumsPanel({ game, canAct, onQueue }: PanelProps) {
   const id = useId(), intent = useStudioWorldSelection(), world = game.slices.world;
@@ -21,7 +22,7 @@ export function WorldConsortiumsPanel({ game, canAct, onQueue }: PanelProps) {
   if (intent?.kind === 'world-consortium' && intent.intentId !== seen) {
     setSeen(intent.intentId); setSelectedId(intent.consortiumId); setTab('overview'); setPage(0);
   }
-  if (world.unlockedWeek === null) return <Section id="consortiums" title="Consortiums" className="world-workspace"><p role="status">{WORLD_LOCK}</p></Section>;
+  if (world.unlockedWeek === null) return <Section id="consortiums" title="Consortiums" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
   const definitions = Object.values(CONSORTIUMS), definition = definitions.find(row => row.id === selectedId);
   const selection = definition ? getConsortiumView(game, definition.id) : null;
   const active = world.consortiums[game.playerCompanyId];
