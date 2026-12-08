@@ -69,7 +69,7 @@ test('W30D-NU03: workspace sections group related management owners under one ca
   }
   assert.deepEqual(getStudioWorkspaceSections('save'), []);
   assert.deepEqual(getStudioWorkspaceSections('projects').map(section => section.label), [
-    'Work queue', 'Datasets', 'Develop a model', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Deployment variants', 'Challenges',
+    'Work queue', 'Datasets', 'Develop a model', 'Models', 'Compare models & data', 'Where models work', 'Deployment variants', 'Certification exams',
   ]);
   assert.ok(getStudioWorkspaceSections('operations').some(section => section.id === 'capacity'));
   assert.equal(getStudioWorkspaceSections('company').some(section => section.id === 'compute-costs' || section.id === 'capacity-forecast'), false);

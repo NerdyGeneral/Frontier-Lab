@@ -97,7 +97,7 @@ test('workspace filtering keeps programs and locked report shortcuts discoverabl
 test('the section tabs use the same canonical entries as the directory in the approved order', () => {
   const expected = {
     projects: [['Work queue', 'Work queue'], ['Data', 'Datasets'], ['Develop', 'Develop a model'],
-      ['Models', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Deployment variants', 'Challenges']],
+      ['Models', 'Models', 'Compare models & data', 'Where models work', 'Deployment variants', 'Certification exams']],
     research: [['Discoveries', 'Discoveries'], ['Data generation', 'Synthetic data'], ['Partnerships', 'Patents & licensing', 'Consortiums']],
     products: [['Offers', 'Offers'], ['Customers & contracts', 'Customer briefs', 'Business customers', 'Agent workflows', 'Public tenders', 'Accreditation'], ['Market', 'Market & rivals']],
     operations: [['Team', 'Team'], ['Capacity', 'Capacity', 'Cloud capacity sales'], ['Sites & power', 'Racks & facilities', 'Sites & regions', 'Region map', 'Energy', 'Hardware reliability', 'Campus'],

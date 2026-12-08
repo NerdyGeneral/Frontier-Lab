@@ -181,9 +181,11 @@ test('a registered section screen replaces the sub-row and receives the requeste
   const ModelsScreen = (props: StudioSectionScreenProps) => { received.push(props); return <p>Unified models for {props.requestedPanel}</p>; };
   const registry = { models: ModelsScreen };
   for (const id of Object.keys(STUDIO_SECTION_SCREENS)) assert.equal(getStudioSection(id as Parameters<typeof getStudioSection>[0])?.id, id, 'Shared screens are registered under section ids');
-  const withRow = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="fleet" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
+  // Without a registered screen the section shows its sub-row (the shipped registry has Models' own screen).
+  const withRow = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="fleet" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} sectionScreens={{}} />);
   assert.match(withRow, /class="studio-section-subrow"/);
-  assert.deepEqual(breadcrumb(withRow), ['Projects', 'Models', 'Fleet']);
+  assert.deepEqual(breadcrumb(withRow), ['Projects', 'Models', 'Where models work']);
+  assert.doesNotMatch(renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="fleet" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />), /studio-section-subrow/);
   const unified = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="fleet" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} sectionScreens={registry} />);
   assert.doesNotMatch(unified, /studio-section-subrow/);
   assert.deepEqual(breadcrumb(unified), ['Projects', 'Models']);

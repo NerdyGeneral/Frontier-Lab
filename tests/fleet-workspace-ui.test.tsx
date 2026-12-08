@@ -23,7 +23,7 @@ const visibleText = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+
 
 test('Fleet and Trust preserve the six destinations and route known slot and exact saved model identities', () => {
   const game = createInitialState(), view = getGameView(game), sections = getGameSectionVisibility(game, view);
-  assert.equal(getStudioWorkspaceSections('projects').find(item => item.id === 'fleet')?.label, 'Fleet');
+  assert.equal(getStudioWorkspaceSections('projects').find(item => item.id === 'fleet')?.label, 'Where models work');
   assert.equal(getStudioWorkspaceSections('company').find(item => item.id === 'public-trust')?.label, 'Public trust');
   assert.equal(getStudioPanelLock('fleet', sections), null);
   assert.match(getStudioPanelLock('public-trust', sections) ?? '', /four weeks/);
