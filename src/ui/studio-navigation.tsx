@@ -115,7 +115,7 @@ export function moveStudioSectionTabFocus(event: { key: string; target: EventTar
   tabs[next].focus();
 }
 
-/** Keeps the current tab visible in a row that scrolls sideways on a phone,
+/** Keeps the current tab or sub-row link visible in a row that scrolls sideways on a phone,
  * without scrolling the page. */
 function revealCurrentTab(tab: HTMLButtonElement | null) {
   const row = tab?.parentElement;
@@ -176,7 +176,7 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
       {current.members.map(item => {
         const itemPanel = getStudioSectionMemberPanel(item);
         const lock = itemPanel ? getStudioPanelLock(itemPanel, sections) : null;
-        return <button key={item} type="button" aria-current={item === member ? 'page' : undefined} disabled={disabled}
+        return <button key={item} type="button" aria-current={item === member ? 'page' : undefined} disabled={disabled} ref={item === member ? revealCurrentTab : undefined}
           data-section-member={item} data-locked={lock ? 'true' : undefined} data-prefetch-panel={prefetchPanel(item, current)}
           title={lock ?? undefined} aria-description={lock ?? undefined} onClick={() => onNavigate(getStudioSectionMemberTarget(current, item))}>
           {getStudioSectionMemberLabel(current, item)}{lock && <><LockKeyhole size={12} aria-hidden="true" /><span className="visually-hidden"> — locked</span></>}

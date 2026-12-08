@@ -42,6 +42,8 @@
 .studio-mode[data-studio-section-screen] .studio-world { display: none; }
 .studio-mode[data-studio-section-screen] .studio-inspector.has-selection { display: block; }
 @media (max-width: 599px) {
+  /* The sub-row right below already marks the member page. */
+  .studio-mode .studio-workspace-heading:has(.studio-section-subrow) .studio-workspace-location li:nth-child(3) { display: none; }
   .studio-mode .studio-section-tabs { margin-inline: -2px; }
   .studio-mode .studio-section-tabs > [role="tab"] { padding-inline: 11px; font-size: 13.5px; }
   .studio-mode .studio-section-subrow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
