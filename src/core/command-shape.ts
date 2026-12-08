@@ -3,6 +3,7 @@ import { assertCompanyProgressionCommand } from './company-progression-validatio
 import { assertStrategicVarietyCommand } from './strategic-variety-validation';
 import { assertDevelopmentPlanCommand } from './development-plan-validation';
 import { modelDesignShapeRejection } from '../modules/model-design';
+import { savedDesignShape } from './saved-model-design';
 import { TRAINING_WORKSPACES } from '../content/model-designs';
 import { OPTIONAL_BRIEF_IDS } from '../contracts/customer-briefs';
 import { assertReplayTrainingChoice } from './wave15-replay-validation';
@@ -81,7 +82,10 @@ const EVALUATION_SUITE_IDS: readonly string[] = [
   'expanded-capabilities-1', 'behavior-cases-1', 'independent-holdouts-1', 'policy-boundaries-1',
   'character-audit-1', 'interpretability-probe-1', 'frontier-capability-1',
 ];
-export function assertCommandShape(payload: CommandPayload): void {
+/** Checks a command payload. With `saved`, the payload is a queued command or plan step already in
+ * a save: content option lists (model design choices) are then admission rules checked again when
+ * the command runs, so only the saved structure is checked here and a rebalance cannot block loading. */
+export function assertCommandShape(payload: CommandPayload, saved = false): void {
   if (!payload || typeof payload !== 'object' || !COMMAND_KINDS.includes(payload.kind)) throw new Error('Unknown command.');
   const number = (v: unknown) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Command quantity must be a nonnegative safe integer.'); };
   const id = (v: unknown) => { if (typeof v !== 'string' || !v.trim() || v.length > 160 || ['__proto__', 'constructor', 'prototype'].includes(v)) throw new Error('Command identifier is invalid.'); };
@@ -179,7 +183,7 @@ export function assertCommandShape(payload: CommandPayload): void {
       id(payload.modelId); id(payload.quirkId);
       if (Object.keys(payload).sort().join() !== 'kind,modelId,quirkId') throw new Error('Choose an exact model and a discovered quirk.');
       break;
-    case 'start_development_plan': case 'set_development_plan_paused': case 'revise_development_plan': case 'cancel_development_plan': assertDevelopmentPlanCommand(payload); break;
+    case 'start_development_plan': case 'set_development_plan_paused': case 'revise_development_plan': case 'cancel_development_plan': assertDevelopmentPlanCommand(payload, saved); break;
     case 'set_product_strategy': case 'select_chapter': assertStrategicVarietyCommand(payload); break;
     case 'start_research_experiment': case 'cancel_research_experiment': assertCompanyProgressionCommand(payload); break;
     case 'configure_product_offer': case 'retire_product': { const error = productPortfolioShapeRejection(payload); if (error) throw new Error(error.message); break; }
@@ -227,7 +231,7 @@ export function assertCommandShape(payload: CommandPayload): void {
       const assignments = new Set<string>(), hires = new Map<StaffRole, number>();
       payload.commands.forEach(command => {
         if (Object.keys(command).sort().join() !== keys[command.kind]) throw new Error('A Studio plan change contains an unknown or missing field.');
-        assertCommandShape(command);
+        assertCommandShape(command, saved);
         if (command.kind === 'hire_staff') hires.set(command.role, (hires.get(command.role) ?? 0) + 1);
         else {
           const key = command.kind === 'set_staff_allocation' ? command.kind + ':' + command.staffId : command.kind;
@@ -289,7 +293,10 @@ export function assertCommandShape(payload: CommandPayload): void {
       for (const modelId of payload.modelIds) id(modelId);
       break;
     case 'start_training': id(payload.baseModelId); id(payload.packetId); if (payload.recipeId !== undefined) id(payload.recipeId); if (payload.packetIds !== undefined) { if (!Array.isArray(payload.packetIds) || payload.packetIds.length > 100) throw new Error('Invalid training corpus.'); payload.packetIds.forEach(id); } if (payload.profile !== undefined && !['stable','balanced','ambitious'].includes(payload.profile)) throw new Error('Invalid training profile.'); if (payload.asAdapter !== undefined && typeof payload.asAdapter !== 'boolean') throw new Error('Invalid adapter choice.'); if (payload.automatedCheckpoints !== undefined && typeof payload.automatedCheckpoints !== 'boolean') throw new Error('Invalid checkpoint choice.'); if (payload.teacherModelId !== undefined) id(payload.teacherModelId); if (payload.teacherDomain !== undefined && !['conversation','documents','coding','tools'].includes(payload.teacherDomain)) throw new Error('Invalid teacher domain.'); if (payload.architecture !== undefined && !['dense','sparse'].includes(payload.architecture)) throw new Error('Invalid training architecture.');
-      if (payload.modelDesign !== undefined) { const rejection = modelDesignShapeRejection(payload.modelDesign); if (rejection) throw new Error(rejection.message); }
+      if (payload.modelDesign !== undefined) {
+        if (saved) { if (!savedDesignShape(payload.modelDesign)) throw new Error('Queued training has an invalid model design.'); }
+        else { const rejection = modelDesignShapeRejection(payload.modelDesign); if (rejection) throw new Error(rejection.message); }
+      }
       if (payload.continueFromParent !== undefined && payload.continueFromParent !== true) throw new Error('Invalid parent training choice.');
       if (payload.workspace !== undefined && !Object.hasOwn(TRAINING_WORKSPACES, payload.workspace)) throw new Error('Unknown training workspace.');
       if (payload.replay !== undefined) assertReplayTrainingChoice(payload.replay);

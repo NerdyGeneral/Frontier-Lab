@@ -1,17 +1,16 @@
 import { assertResearchJobCancellation } from './research-job-cancellation-validation';
 import { CONTENT } from '../content/catalog';
 import { technologyOf } from '../content/research-eras';
-import { TECHNOLOGY_TRIAL_RULES } from '../content/technology-trials';
 import type { DesignDomain } from '../contracts/model-design';
 import type { TechnologyTrial } from '../contracts/technology-trials';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameContent, GameState } from '../contracts/types';
-import { getAISystemMetrics } from '../modules/ai-systems';
-import { isStudioTrialMethod, resolveStudioTrialResult, studioTrialFingerprint, studioTrialMetricBps } from '../modules/experiments';
+import { isStudioTrialMethod, studioTrialFingerprint, studioTrialMetricBps } from '../modules/experiments';
 import { modelExecutionHints } from '../modules/model-runtime';
 import { systemApplied } from '../modules/applied-research';
-import { technologyTrialBaseline, technologyTrialDrawKey } from '../modules/technology-trials';
+import { technologyTrialDrawKey } from '../modules/technology-trials';
 import { canonicalEqual } from './canonical';
+import { storedTrialResultMatches } from './trial-result-validation';
 import { STAFF_ROLES } from './command-shape';
 import { mulDiv } from './math';
 import { drawOnce } from './random';
@@ -34,6 +33,10 @@ function count(value: unknown, max = Number.MAX_SAFE_INTEGER, min = 0): value is
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
 }
 
+// A trial keeps the baseline, memory and terms it was admitted with. The baseline choice and the
+// archive size are admission and pruning rules, so a saved trial is checked against generous bounds.
+const MAX_TRIALS_PER_COMPANY = 10_000;
+
 function assertTrialAdmission(state: GameState, key: string, trial: TechnologyTrial, content: GameContent): void {
   const { models, research, company } = state.slices;
   check(record(trial) && Object.keys(trial).length === TRIAL_FIELDS.length + Number(Object.hasOwn(trial, 'cancellation')) && TRIAL_FIELDS.every(field => Object.hasOwn(trial, field)),
@@ -45,13 +48,13 @@ function assertTrialAdmission(state: GameState, key: string, trial: TechnologyTr
   'Technology trial has no matching admission or discovery.');
   const model = models.versions[trial.modelId], report = models.reports[trial.baselineReportId];
   check(model && model.companyId === trial.companyId && !model.scenarioStart && (model.createdWeek ?? 0) < trial.startedWeek
-    && TRIAL_METRICS.includes(trial.metric) && report?.id === technologyTrialBaseline(state, model, trial.metric, trial.startedWeek - 1)?.id
-    && report && trial.expectedBps === studioTrialMetricBps(report, trial.metric), 'Technology trial lost its exact paid baseline.');
+    && TRIAL_METRICS.includes(trial.metric) && report?.companyId === trial.companyId && report.modelId === model.id && report.week < trial.startedWeek
+    && trial.expectedBps === studioTrialMetricBps(report, trial.metric), 'Technology trial lost its exact paid baseline.');
   check(isStudioTrialMethod(trial.method) && trial.modelFingerprint === studioTrialFingerprint(model)
     && trial.drawKey === technologyTrialDrawKey(trial.companyId, trial.researchId, trial.modelFingerprint, trial.method),
   'Technology trial changed its tested model, method or deterministic draw.');
   const { modelArchitecture, modelFamily, requiresFastFabric } = modelExecutionHints(model);
-  check(trial.memoryMU === getAISystemMetrics(model).residentMU
+  check(Number.isSafeInteger(trial.memoryMU) && trial.memoryMU >= 0
     && canonicalEqual(trial.executionHints, { modelArchitecture, modelFamily, ...(requiresFastFabric ? { requiresFastFabric } : {}) }),
   'Technology trial changed the tested model’s hardware or memory requirement.');
   const feeId = key + ':fee', fee = company.ledger.find(row => row.id === feeId);
@@ -66,8 +69,8 @@ function assertTrialProgress(state: GameState, trial: TechnologyTrial): void {
     && count(trial.requiredStaff, Number.MAX_SAFE_INTEGER, 1) && STAFF_ROLES.includes(trial.role)
     && count(trial.completedWork, trial.requiredWork) && count(trial.completedStaff, trial.requiredStaff)
     && count(trial.physicalWork) && (trial.completedWork === 0) === (trial.physicalWork === 0)
-    && count(trial.expectedBps, 10000) && count(trial.thresholdBps, 9500, 3000)
-    && count(trial.uncertaintyBps, 10000, 50)
+    && count(trial.expectedBps, 10000) && count(trial.thresholdBps, 10000)
+    && count(trial.uncertaintyBps, 10000)
     && count(trial.lastProgress, Math.max(trial.completedWork, trial.completedStaff))
     && typeof trial.lastBottleneck === 'string' && trial.lastBottleneck.length <= 2000,
   'Technology trial progress or frozen terms exceed their bounds.');
@@ -83,8 +86,8 @@ function assertTrialProgress(state: GameState, trial: TechnologyTrial): void {
     return;
   }
   check(fullyWorked && count(trial.completedWeek, state.week, trial.startedWeek) && trial.availableWeek === trial.completedWeek + 1
-    && trial.result && canonicalEqual(trial.result, resolveStudioTrialResult(trial.expectedBps, trial.thresholdBps, trial.uncertaintyBps,
-      trial.method, drawOnce(state.seed, 'research:' + trial.drawKey))),
+    && storedTrialResultMatches(trial.result, trial.expectedBps, trial.thresholdBps, trial.uncertaintyBps,
+      trial.method, drawOnce(state.seed, 'research:' + trial.drawKey)),
   'Technology trial result does not match its paid work and deterministic draw.');
 }
 
@@ -97,7 +100,7 @@ export function assertTechnologyTrials(state: GameState, content: GameContent = 
     assertTrialAdmission(state, key, trial, content);
     assertTrialProgress(state, trial);
     const count = (counts.get(trial.companyId) ?? 0) + 1;
-    check(count <= TECHNOLOGY_TRIAL_RULES.archiveLimit, 'Technology trial archive exceeds its company limit.');
+    check(count <= MAX_TRIALS_PER_COMPANY, 'Technology trial archive exceeds its company limit.');
     counts.set(trial.companyId, count);
     const scope = JSON.stringify([trial.companyId, trial.researchId]);
     const previous = earlier.get(scope);

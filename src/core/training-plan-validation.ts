@@ -1,6 +1,5 @@
 import { CHARACTER_STATS } from '../content/training-studio-character';
 import { charterServingWorkBps } from '../modules/studio-charter-training';
-import { charterShapeProblem } from '../modules/studio-character';
 import { studioModelResidentMU, studioServingWorkBps } from '../modules/studio-curriculum';
 import type { GameState, ModelVersion, TrainingRun } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -125,6 +124,18 @@ function assertStudioExperimentalBounds(studio: StudioReceipt): void {
   }
 }
 
+/** Largest saved charter: principle count and per-weight percentage any version may have admitted. */
+const MAX_SAVED_CHARTER_PRINCIPLES = 64, MAX_SAVED_CHARTER_WEIGHT = 100;
+/** The saved structure of charter weights. Which principles exist and the step, minimum and total
+ * are admission rules (charterShapeProblem); a rebalanced charter table cannot reject a trained model. */
+function savedCharterWeights(weights: unknown): boolean {
+  if (!weights || typeof weights !== 'object' || Array.isArray(weights)) return false;
+  const entries = Object.entries(weights);
+  return entries.length >= 1 && entries.length <= MAX_SAVED_CHARTER_PRINCIPLES
+    && entries.every(([id, weight]) => id.length > 0 && id.length <= 160 && Number.isSafeInteger(weight) && weight >= 0 && weight <= MAX_SAVED_CHARTER_WEIGHT)
+    && entries.some(([, weight]) => weight > 0);
+}
+
 /** Bound frozen character fields without recalculating past scores or research benefits. */
 export function assertStudioCharacterBounds(studio: StudioReceipt): void {
   const profile = studio.characterForecast;
@@ -139,7 +150,7 @@ export function assertStudioCharacterBounds(studio: StudioReceipt): void {
   for (const charter of [studio.charter, terms?.before ?? null]) {
     if (charter === null) continue;
     record(charter, 'Training charter');
-    check(!charterShapeProblem(charter.weights), 'Training charter has invalid principles or weights.');
+    check(savedCharterWeights(charter.weights), 'Training charter has invalid principles or weights.');
     bps(charter.strengthBps, 'Training charter strength');
     record(charter.evidence, 'Training charter evidence');
     count(charter.evidence.behaviorUnits, 'Training charter reviewed cases');

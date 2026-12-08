@@ -50,7 +50,7 @@ export function assertDevelopmentPlanCommand(payload: CommandPayload, saved = fa
     if (developmentObjectiveChallenge(payload.objective) && !isCapabilitySuite(payload.suiteId)) fail('a systems challenge needs a basic or expanded capability baseline.');
     if (payload.training?.kind !== 'start_training') fail('the plan must contain one training design.');
     keys(payload.training, ['kind', 'baseModelId', 'packetId'], ['modelDesign', 'recipeId', 'packetIds', 'profile', 'workspace', 'continueFromParent', 'automatedCheckpoints', 'teacherModelId', 'teacherDomain', 'architecture', 'asAdapter', 'replay', 'curriculum']);
-    assertCommandShape(payload.training);
+    assertCommandShape(payload.training, saved);
     if (saved ? typeof payload.suiteId !== 'string' || !isKnownOrRetired('suites', payload.suiteId, suiteIds) : !PLAN_SUITES.includes(payload.suiteId)) fail('choose a capability or behavior test.');
   } else if (payload.kind === 'revise_development_plan') {
     keys(payload, ['kind', 'planId', 'feeBudgetCents', 'cashReserveCents', 'deadlineWeek'], ['leadStaffId', 'capacityShareBps', 'resume']); id(payload.planId); limits(payload); responsibility(payload);
@@ -94,7 +94,7 @@ export function assertDevelopmentPlansState(state: GameState, _content: GameCont
       keys(step, ['key', 'commandId', 'issuedWeek', 'feeCents', 'payload']); id(step.commandId); integer(step.issuedWeek, 'Stage week'); integer(step.feeCents, 'Stage fee');
       if (!step.commandId.startsWith('development-stage-') || commandIds.has(step.commandId) || step.issuedWeek <= previousIssuedWeek || step.issuedWeek > state.week + 1) fail('invalid stage identity or chronology.');
       previousIssuedWeek = step.issuedWeek;
-      commandIds.add(step.commandId); assertCommandShape(step.payload);
+      commandIds.add(step.commandId); assertCommandShape(step.payload, true);
       if (step.key === 'train') { if (!canonicalEqual(step.payload, plan.training)) fail('training differs from the chosen design.'); }
       else if (step.key === 'evaluate' || step.key === 'challenge') {
         const evaluatedModelId = step.payload.kind === 'evaluate_model' ? step.payload.modelId : '';

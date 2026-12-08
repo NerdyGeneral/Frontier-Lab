@@ -4,10 +4,11 @@ import { STUDIO_EXPERIMENT_LINES } from '../content/training-studio-experiments'
 import type { StudioExperiment, StudioTrial } from '../contracts/studio-experiments';
 import type { GameState, ModelVersion } from '../contracts/types';
 import { isStudioExperimentId, studioExperimentKey } from '../modules/experimental-models';
-import { experimentAbandonmentFactId, experimentLogPacket, experimentLogPacketId, isStudioTrialMethod, isStudioTrialReport, resolveStudioTrialResult, studioExperimentDrawKey,
+import { experimentAbandonmentFactId, experimentLogPacket, experimentLogPacketId, isStudioTrialMethod, isStudioTrialReport, studioExperimentDrawKey,
   studioExperimentOutcome, studioTrialDrawKey, studioTrialFingerprint, studioTrialMetricBps, TRIAL_LOGS_CATALOG_ID, usesTestedExperiment } from '../modules/experiments';
 import { modelExecutionHints } from '../modules/model-runtime';
 import { canonicalEqual } from './canonical';
+import { storedTrialResultMatches } from './trial-result-validation';
 import { mulDiv } from './math';
 import { drawOnce } from './random';
 
@@ -53,8 +54,8 @@ function checkTrialProgress(state: GameState, trial: StudioTrial): void {
     && (trial.completedWork === 0) === (trial.physicalWork === 0) && count(trial.assistanceStaff,
       trial.role === 'research' ? Math.floor((trial.completedStaff - trial.assistanceStaff) / 5) : 0)
     && count(trial.lastProgress, Math.max(trial.completedStaff, trial.completedWork)) && typeof trial.lastBottleneck === 'string'
-    && trial.lastBottleneck.length <= 2000 && count(trial.expectedBps, 10000) && count(trial.thresholdBps, 9500, 3000)
-    && count(trial.uncertaintyBps, 10000, 50), 'Trial progress or frozen terms exceed their bounds.');
+    && trial.lastBottleneck.length <= 2000 && count(trial.expectedBps, 10000) && count(trial.thresholdBps, 10000)
+    && count(trial.uncertaintyBps, 10000), 'Trial progress or frozen terms exceed their bounds.');
   assertResearchJobCancellation(state, trial);
   const fullyWorked = trial.completedWork === trial.requiredWork && trial.completedStaff === trial.requiredStaff;
   if (trial.status !== 'complete') {
@@ -63,8 +64,8 @@ function checkTrialProgress(state: GameState, trial: StudioTrial): void {
     return;
   }
   check(fullyWorked && count(trial.completedWeek, state.week, trial.startedWeek) && trial.availableWeek === trial.completedWeek! + 1
-    && trial.result && canonicalEqual(trial.result, resolveStudioTrialResult(trial.expectedBps, trial.thresholdBps, trial.uncertaintyBps,
-      trial.method, drawOnce(state.seed, 'research:' + trial.drawKey))), 'Trial result does not match its saved work and deterministic draw.');
+    && storedTrialResultMatches(trial.result, trial.expectedBps, trial.thresholdBps, trial.uncertaintyBps,
+      trial.method, drawOnce(state.seed, 'research:' + trial.drawKey)), 'Trial result does not match its saved work and deterministic draw.');
 }
 
 function checkFailure(state: GameState, experiment: StudioExperiment, negative: StudioTrial | undefined, discounted: Set<string>): void {

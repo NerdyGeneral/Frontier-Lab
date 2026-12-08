@@ -233,7 +233,7 @@ export function validateState(state: GameState, content: GameContent): Rejection
     for (const cmd of state.queuedCommands) {
       id(cmd.id, 'Command ID'); if (!Object.hasOwn(cs.companies, cmd.companyId) || queuedIds.has(cmd.id) || Object.hasOwn(state.commandReceipts, cmd.id)) fail('Duplicate or invalid queued command.'); queuedIds.add(cmd.id);
       integer(cmd.issuedForWeek, 'Command week'); if (cmd.issuedForWeek <= state.week) fail('A queued command is already overdue.');
-      assertCommandShape(cmd.payload);
+      assertCommandShape(cmd.payload, true);
       if (cmd.reservedCents !== undefined) integer(cmd.reservedCents, 'Reserved command cost');
     }
     for (const plan of state.queuedCommands.filter(command => command.payload.kind === 'apply_studio_plan')) {

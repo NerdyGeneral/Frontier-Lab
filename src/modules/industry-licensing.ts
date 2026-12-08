@@ -158,15 +158,19 @@ export function chipLicenseCoversBatch(state: Readonly<GameState>, batch: ChipBa
     && (license.status !== 'defaulted' || batch.orderedWeek <= license.startWeek + license.weeksPaid);
 }
 
+/** Structural bounds for saved licences; generous so a lower content cap never rejects an older save. */
+export const MAX_SAVED_CHIP_LICENSES_PER_COMPANY = 1000;
+export const MAX_SAVED_CHIP_LICENSE_TERM_WEEKS = 520;
+
 export function assertChipLicenseState(state: GameState): void {
-  const pairs = new Set<string>(), retained = new Map<string, number>(), active = new Map<string, number>();
+  const pairs = new Set<string>(), retained = new Map<string, number>();
   for (const [id, license] of Object.entries(state.slices.industry.chipLicenses)) {
     const design = state.slices.compute.chipDesigns[license.designId];
     if (!/^chip-license-[a-f0-9]{8}$/.test(id) || id !== license.id || license.licensorId !== state.playerCompanyId
       || !state.slices.markets.rivals[license.licenseeId] || !design || design.companyId !== license.licensorId || design.status !== 'validated'
       || license.fingerprint !== chipEngineeringFingerprint(design)) throw new Error('Chip licence lost its qualified engineering identity or parties.');
     if (![license.startWeek, license.termWeeks, license.weeksPaid, license.royaltyCentsPerWeek, license.earnedCents].every(Number.isSafeInteger)
-      || license.startWeek < 1 || license.startWeek > state.week || license.termWeeks < 1 || license.termWeeks > 52
+      || license.startWeek < 1 || license.startWeek > state.week || license.termWeeks < 1 || license.termWeeks > MAX_SAVED_CHIP_LICENSE_TERM_WEEKS
       || license.royaltyCentsPerWeek <= 0 || license.weeksPaid < 0 || license.weeksPaid > license.termWeeks
       || license.weeksPaid > state.week - license.startWeek + 1 || license.earnedCents !== license.royaltyCentsPerWeek * license.weeksPaid
       || !['active', 'complete', 'defaulted'].includes(license.status) || ((license.status === 'complete') !== (license.weeksPaid === license.termWeeks)))
@@ -177,8 +181,6 @@ export function assertChipLicenseState(state: GameState): void {
       pairs.add(pair);
     }
     retained.set(license.licensorId, (retained.get(license.licensorId) ?? 0) + 1);
-    if (license.status === 'active') active.set(license.licensorId, (active.get(license.licensorId) ?? 0) + 1);
   }
-  if ([...retained.values()].some(count => count > CHIP_LICENSE_RULES.maxLicenseHistoryPerCompany)
-    || [...active.values()].some(count => count > CHIP_LICENSE_RULES.maxActiveLicensesPerCompany)) throw new Error('Chip licence collection exceeds safe bounds.');
+  if ([...retained.values()].some(count => count > MAX_SAVED_CHIP_LICENSES_PER_COMPANY)) throw new Error('Chip licence collection exceeds safe bounds.');
 }
