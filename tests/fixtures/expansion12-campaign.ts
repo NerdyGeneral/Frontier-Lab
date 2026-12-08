@@ -5,11 +5,13 @@ import { previewCommand } from '../../src/core/engine';
 import { isPaidChallengeReport } from '../../src/modules/model-challenges';
 import { DEFAULT_MODEL_DESIGN, getModelDesignForecast } from '../../src/modules/model-design';
 import { getPaidFrontierReports } from '../../src/modules/frontier-evaluation';
-import { openResearchEra, researchHardwareTier } from '../../src/modules/research-gates';
+import { getModelResearchLevel } from '../../src/modules/model-research';
+import { openResearchEra, qualifyResearchGate, researchHardwareTier } from '../../src/modules/research-gates';
 import { findTechnologyTrialProof, getTechnologyTrialCandidates, previewTechnologyTrial } from '../../src/modules/technology-trials';
 import { startExpansionCampaign, type ExpansionCampaign } from './expansion11-campaign';
 
-export type EraCampaignStage = 'Operating company' | 'H2 installed' | 'Exact long-context evidence' | 'Model planned' | 'Frontier measured' | 'Era 3 opened' | 'Trial ready' | 'Proof used';
+export type EraCampaignStage = 'Operating company' | 'H2 installed' | 'Exact long-context evidence' | 'Model planned' | 'Frontier measured' | 'Era 3 opened' | 'Trial ready' | 'Proof used'
+  | 'Era 3 research' | 'H3 installed' | 'Frontier architecture' | 'Era 3 model planned' | 'Era 3 frontier measured' | 'Era 4 opened';
 type Observe = (stage: EraCampaignStage, lab: ExpansionCampaign, detail?: unknown) => void;
 
 /** Continue the same garage playbook with ordinary paid research, hardware and model work. */
@@ -114,4 +116,69 @@ export function playResearchEraCampaign(observe: Observe = () => {}) {
   observe('Proof used', lab, { trialId, modelId, licenceId });
   lab.budgets(0, 0, 0);
   return { lab, eraOpenedWeek, modelId, reportId: report.id, trialId, licenceId };
+}
+
+/** Continue the garage run into era 4: the general-intelligence research, hardware tier H3 at the
+ * same colocation site, a Frontier-family era-3-sized model on owned memory-rich racks, its paid
+ * Frontier report and the General intelligence milestone. */
+export function playEraFourCampaign(observe: Observe = () => {}) {
+  const played = playResearchEraCampaign(observe);
+  const { lab } = played, owner = lab.state.playerCompanyId;
+  const discover = (id: string) => {
+    if (lab.research.includes(id)) return;
+    const definition = CONTENT.research.find(item => item.id === id);
+    assert.ok(definition?.implemented, 'Missing playable discovery ' + id);
+    for (const prerequisite of definition.requires) discover(prerequisite);
+    lab.discover(id);
+  };
+  const gate = CONTENT.research.find(item => item.id === 'frontier3')!;
+  lab.hire('research', 4);
+  lab.budgets(12, 16, 16);
+  for (const id of gate.requires) discover(id);
+  observe('Era 3 research', lab);
+
+  // Hardware tier H3: 192 CU behind fast fabric at the colocation site, mostly memory-rich so one pool holds the model.
+  const racks = () => Object.values(lab.state.slices.compute.racks).filter(rack => rack.companyId === owner && rack.location === 'colocation');
+  const orderedCU = () => racks().reduce((sum, rack) => sum + rack.usableCU, 0);
+  lab.hire('infrastructure', 12);
+  while (orderedCU() < 192 * U) {
+    lab.funded(1_000_000);
+    lab.queue({ kind: 'order_rack', hardwareId: 'memory-rich', location: 'colocation' });
+    lab.step();
+  }
+  lab.until(() => racks().every(rack => rack.status !== 'ordered'), 24, 'H3 racks delivered');
+  for (const rack of racks().filter(rack => rack.status === 'inventory')) lab.queue({ kind: 'install_rack', rackId: rack.id });
+  lab.until(state => !!researchHardwareTier(state, owner, CONTENT, 'H3'), 40, 'hardware tier H3');
+  observe('H3 installed', lab, researchHardwareTier(lab.state, owner, CONTENT, 'H3'));
+
+  // The Frontier family needs Architecture research level 3.
+  while (getModelResearchLevel(lab.state, owner) < 3) {
+    const level = getModelResearchLevel(lab.state, owner) + 1;
+    lab.queue({ kind: 'start_model_research', focus: 'balanced' });
+    lab.until(state => getModelResearchLevel(state, owner) >= level, 80, 'Architecture level ' + level);
+  }
+  observe('Frontier architecture', lab);
+
+  const packetIds = [lab.prepare('frontier-world-experience-1', 9500), lab.prepare('advanced-broad-1', 9500),
+    lab.prepare('broad-corpus-2', 9500), lab.prepare('frontier-industrial-multimodal-1', 9500)];
+  const baseModelId = CONTENT.seedModel.id;
+  const design = { ...structuredClone(DEFAULT_MODEL_DESIGN), name: 'General intelligence model', mode: 'foundation' as const,
+    family: 'frontier' as const, parameterMillions: 256_000, computeBudgetCUw: 6_000 * U,
+    dataMix: { conversation: 15, documents: 15, coding: 15, tools: 15, reasoning: 15, longContext: 15, multimodal: 10 } };
+  const forecast = getModelDesignForecast(lab.state, owner, baseModelId, packetIds, design);
+  observe('Era 3 model planned', lab, forecast);
+  lab.useOwnedCapacity = true;
+  lab.budgets(170, 8, 0);
+  const modelId = lab.train({ baseModelId, packetId: packetIds[0], packetIds, recipeId: 'custom-model-foundation', modelDesign: design });
+  lab.budgets(12, 8, 0);
+  lab.evaluate(modelId, 'expanded-capabilities-1');
+  lab.evaluate(modelId, 'frontier-capability-1');
+  const report = getPaidFrontierReports(lab.state, owner).find(row => row.modelId === modelId);
+  observe('Era 3 frontier measured', lab, report?.frontier);
+  assert.equal(qualifyResearchGate(lab.state, owner, gate.id).reason, null, 'The paid era-3-sized report and H3 meet the milestone.');
+  discover(gate.id);
+  assert.equal(openResearchEra(lab.state, owner), 4);
+  observe('Era 4 opened', lab);
+  lab.budgets(0, 0, 0);
+  return { ...played, era4Week: lab.week, era3ModelId: modelId, era3ReportId: report!.id };
 }

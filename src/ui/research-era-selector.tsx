@@ -52,7 +52,9 @@ export function ResearchEraGate({ game, era, openEra, onTechnology }: { game: Ga
   if (era === 1) return null;
   const owner = game.playerCompanyId;
   // Each era from 2 ends in its milestone: frontier2 opens era 3, ..., frontier7 completes the tree.
-  const gate = technologyOf('frontier' + era, CONTENT);
+  // A locked era shows the milestone that opens it; an open era shows the one that opens the next.
+  const gateEra = (era > openEra ? era - 1 : era) as EraId;
+  const gate = technologyOf('frontier' + gateEra, CONTENT);
   const rule = gate?.evidence?.report;
   if (!gate || !rule) return null;
   const result = qualifyResearchGate(game, owner, gate.id, CONTENT);
@@ -70,7 +72,7 @@ export function ResearchEraGate({ game, era, openEra, onTechnology }: { game: Ga
     || (b.modelDesign?.spec.parameterMillions ?? 0) - (a.modelDesign?.spec.parameterMillions ?? 0))[0];
   const tierId = gate.evidence?.hardwareTier ?? 'H2';
   const tier = researchHardwareTierProgress(game, owner, CONTENT, tierId);
-  const opens = era < 7 ? (era + 1) as EraId : null;
+  const opens = gateEra < 7 ? (gateEra + 1) as EraId : null;
   const complete = opens ? openEra >= opens : game.slices.research.completedByCompany[owner]?.includes(gate.id) === true;
   const location = tier.location === 'colocation' ? 'Colocation' : tier.location ? game.slices.compute.facilities[tier.location]?.name ?? tier.location : 'No site';
   const status = complete ? (opens ? 'Frontier milestone completed.' : 'Research tree completed.') : missing ? 'Finish ' + (CONTENT.research.find(technology => technology.id === missing)?.name ?? missing) + '.' : result.reason ?? 'Report and hardware evidence are ready.';
@@ -84,6 +86,6 @@ export function ResearchEraGate({ game, era, openEra, onTechnology }: { game: Ga
       {tier.minimumTotalCU > tier.minimumCU && <div><dt>All fabric sites</dt><dd>{formatUnits(tier.fabricCU)} / {formatUnits(tier.minimumTotalCU)} CU</dd></div>}
       {tier.minimumOwnChipCU > 0 && <div><dt>Own chip designs installed</dt><dd>{formatUnits(tier.ownChipCU)} / {formatUnits(tier.minimumOwnChipCU)} CU</dd></div>}
     </dl>
-    <div className="research-era-actions"><a className="studio-link-button" href="#models/frontier-evaluation">Open frontier evaluation</a><a className="studio-link-button" href={'#lab-projects/era-sized/' + era}>Develop an era-sized model</a><a className="studio-link-button" href="#infrastructure">Open infrastructure</a></div>
+    <div className="research-era-actions"><a className="studio-link-button" href="#models/frontier-evaluation">Open frontier evaluation</a><a className="studio-link-button" href={'#lab-projects/era-sized/' + (rule.eraSized ?? gateEra)}>Develop an era-sized model</a><a className="studio-link-button" href="#infrastructure">Open infrastructure</a></div>
   </section>;
 }
