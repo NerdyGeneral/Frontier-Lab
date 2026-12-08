@@ -1,4 +1,4 @@
-.synthetic-workspace > [hidden], .synthetic-workspace [hidden], .synthetic-compare [hidden] { display: none !important; }
+.synthetic-workspace > [hidden], .synthetic-workspace [hidden] { display: none !important; }
 .synthetic-workspace .synthetic-stage { margin: 0; padding: 8px 0 0; border: 0; }
 .synthetic-workspace .synthetic-stage-heading { margin-bottom: 8px; }
 .synthetic-workspace .synthetic-step-number { display: none; }

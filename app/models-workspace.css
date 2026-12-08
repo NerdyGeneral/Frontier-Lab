@@ -1,41 +1,15 @@
 /* One retained task at a time. Hidden views must stay hidden even when a
    shared card or flex rule gives their contents a display value. */
-.models-workspace [hidden], .mdc-history [hidden] { display: none !important; }
-.models-workspace, .models-workspace-view, .models-profile-column,
+.mdc-history [hidden] { display: none !important; }
 .model-evaluation-report-workspace, .models-report-view, .mdc-history-view { min-width: 0; }
-.models-workspace-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }
-.models-workspace-header > .line-control { flex: 1 1 360px; }
-.models-workspace-header > .small-note { flex: 0 1 auto; margin: 0; }
-.models-workspace .line-control { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 10px; margin: 0; }
-.models-workspace .line-control select { width: 100%; min-width: 0; max-width: 100%; min-height: 44px; }
-.models-workspace > .focused-view-tabs { margin-bottom: 16px; }
-.models-workspace .models-suite-choice { max-width: 760px; margin-bottom: 12px; }
-.models-workspace .models-suite-description { margin: 0 0 14px; max-width: 90ch; }
-.models-evaluation-run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.models-evaluation-requirements, .models-evaluation-intro { min-width: 0; padding: 16px; border: 1px solid var(--fl-line); border-radius: 10px; background: var(--fl-panel); }
-.models-evaluation-requirements > h3, .models-evaluation-intro > h3 { margin: 0 0 10px; }
-.models-evaluation-requirements > button { margin-top: 10px; }
-.models-evaluation-run > .action-control { margin-top: 0; }
 .model-evaluation-report-workspace > .focused-view-tabs { margin: 0 0 14px; }
 .models-report-view .evaluation-report { margin-top: 0; }
 .models-report-view .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px 24px; }
 .models-report-view .metric { margin: 0; }
 .models-report-view .case-list { margin: 8px 0 0; }
 .model-report-case-content > h3 { margin: 12px 0 8px; }
-.models-evaluation-next > :is(.studio-journey-next, .studio-journey-callout, .studio-journey-warning) { margin: 14px 0 0; padding: 12px 14px; }
-.models-evaluation-next .studio-journey-eyebrow { margin: 0 0 5px; }
-.models-evaluation-next .studio-journey-actions { margin-top: 10px; }
-.models-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
-.models-profile-column:empty { display: none; }
-.models-profile-grid :is(.model-profile, .advanced-skills-panel, .training-preview) { margin-top: 0; }
 .models-profile-record { padding: 16px; border: 1px solid var(--fl-line); border-radius: 10px; background: var(--fl-panel); }
 .models-profile-record > h3 { margin: 0 0 10px; }
-.models-workspace > .model-work-status { margin-block-end: 12px; padding: 8px 12px; }
-.model-work-status .metrics { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
-.model-work-status .metric { margin: 0; }
-.model-work-status > .small-note { margin: 4px 0 0; }
-.models-workspace .model-continue-training { border-top: 1px solid var(--fl-line); padding-top: 14px; }
-.models-workspace .mdc-history { margin: 0; }
 .mdc-history > .focused-view-tabs { margin: 12px 0; }
 .mdc-history .mdc-details { border: 0; padding: 0; margin-top: 12px; }
 .mdc-history-view > h4 { margin: 0 0 8px; font-size: 16px; }
@@ -46,63 +20,18 @@
 
 /* These selectors also beat the compact Studio defaults. Task labels, values
    and instructions retain readable sizes in both the page and task dialog. */
-.models-workspace :is(.small-note, .metric, .line-control, .action-explanation, .quote-remaining, .action-quote, .case-list, th, td),
-.studio-mode .studio-content .models-workspace :is(.small-note, .metric, .line-control, .action-explanation, .quote-remaining, .action-quote, .case-list, th, td) { font-size: 14px; line-height: 1.45; }
-.models-workspace :is(button, input, select),
-.studio-mode .studio-content .models-workspace :is(button, input, select) { font-size: 16px; min-height: 44px; }
-.models-workspace :is(h3, h4, .small-heading),
-.studio-mode .studio-content .models-workspace :is(h3, h4, .small-heading) { font-size: 16px; line-height: 1.35; }
-.models-workspace .metric dd,
-.studio-mode .studio-content .models-workspace .metric dd { font-size: 16px; }
-.models-workspace .model-name,
-.studio-mode .studio-content .models-workspace .model-name { margin: 0 0 14px; font-size: 20px; }
-.models-workspace .mdc-history :is(.mdc-caption, .mdc-units, .mdc-history-reading > span, .mdc-details thead th, .mdc-details th small),
-.studio-mode .studio-content .models-workspace .mdc-history :is(.mdc-caption, .mdc-units, .mdc-history-reading > span, .mdc-details thead th, .mdc-details th small) { font-size: 14px; }
-.models-workspace .focused-view-tabs, .mdc-history .focused-view-tabs { flex-wrap: wrap; }
-.models-workspace .focused-view-tabs button, .mdc-history .focused-view-tabs button { min-height: 44px; white-space: normal; }
-.models-workspace .table-scroll { max-width: 100%; }
-.model-library, .model-evaluation-batch { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.model-library-browser, .model-library-detail, .model-batch-suites, .model-batch-review { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
-.models-workspace :is(.model-library, .model-evaluation-batch) :is(h3, p, .action-control) { margin: 0; }
-.model-library-detail :is(h3, code), .model-batch-header h3 { overflow-wrap: anywhere; }
-.model-library-collections, .model-library-selection, .model-library-inspect, .model-batch-header { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
-.model-batch-header { justify-content: space-between; }
-.model-library-collections button, .model-library-list button { padding: 6px 10px; border: 1px solid var(--fl-line); border-radius: 6px; color: var(--fl-text); background: var(--fl-panel); }
-.models-workspace :is(.model-library-collections, .model-library-list) button[aria-pressed="true"] { border-color: var(--fl-accent); color: var(--fl-text); background: var(--fl-selected); }
-.model-library-filters { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
-.model-library-filters label { display: grid; gap: 2px; min-width: 0; }
+.mdc-history .focused-view-tabs { flex-wrap: wrap; }
+.mdc-history .focused-view-tabs button { min-height: 44px; white-space: normal; }
+.model-library { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .model-library :is(input[type="text"], input[type="search"], select) { min-width: 0; width: 100%; }
-.models-workspace :is(.model-library, .model-evaluation-batch) :is(input, button):focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; }
-.model-library-list, .model-batch-suites ul, .model-batch-review ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
-.model-library-list li { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
-.model-library-list button { display: grid; justify-items: start; text-align: start; white-space: normal; overflow-wrap: anywhere; }
-.model-library-list small { color: var(--fl-muted); font-size: 13px; }
-.model-library-list p { grid-column: 2; }
-.model-library-checkbox { display: grid; min-height: 44px; place-items: center; }
-.studio-mode .studio-content .models-workspace :is(.model-library-checkbox, .model-batch-suites) input[type="checkbox"],
-.models-workspace :is(.model-library-checkbox, .model-batch-suites) input[type="checkbox"] { width: 18px; min-height: 18px; height: 18px; accent-color: var(--fl-accent); }
-.model-batch-suites ul, .model-batch-review ul { max-height: min(50vh, 460px); overflow-y: auto; padding: 3px; }
-.model-batch-suites li, .model-batch-review li { padding: 5px; border-bottom: 1px solid var(--fl-line); overflow-wrap: anywhere; }
-.model-batch-suites li label { display: flex; align-items: center; gap: 7px; min-height: 32px; }
-.model-batch-suites li > span { margin-inline-start: 25px; }
-.model-batch-suites > button { justify-self: start; }
-.model-batch-review li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.model-batch-review li > div { min-width: 0; }
-.models-workspace .model-batch-review li > button { flex: 0 0 auto; white-space: nowrap; }
-.model-batch-review li span { display: block; }
 .studio-mode .studio-model-library-review .studio-task-summary .metric dd { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
-  .models-evaluation-run { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .models-workspace .line-control { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .models-workspace-header > .line-control { flex-basis: 100%; }
-  .models-profile-grid { grid-template-columns: minmax(0, 1fr); }
-  .model-library, .model-evaluation-batch { grid-template-columns: minmax(0, 1fr); }
+  .model-library { grid-template-columns: minmax(0, 1fr); }
   .mdc-history .mdc-details { overflow-x: auto; }
 }
 
 /* Deep model details are separate retained pages, rather than another card stack. */
-.models-profile-pages > .models-profile-view[hidden], .model-designer [hidden], .model-design-forecast [hidden] { display: none !important; }
-.models-profile-pages { margin-top: 12px; }
+.model-designer [hidden], .model-design-forecast [hidden] { display: none !important; }
 .models-serving-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .models-serving-layout > * { min-width: 0; }
 .model-integrity-controls { display: grid; gap: 8px; margin-block: 12px; padding-block: 10px; border-top: 1px solid var(--fl-line); }
@@ -111,21 +40,9 @@
 .model-integrity-controls .metric dd { margin: 0; text-align: end; }
 .model-serving-cost-lines { list-style: none; padding: 0; margin: 8px 0; }
 .model-serving-cost-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--fl-line); overflow-wrap: anywhere; }
-.models-profile-pages :is(.model-profile, .advanced-skills-panel, .ai-system-metrics) { margin: 0; }
-.models-profile-pages .model-profile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; }
-.models-profile-pages .ai-system-metrics dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.models-profile-pages .advanced-skill-readings, .models-report-view .advanced-skill-readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.models-profile-pages .advanced-skill-reading, .models-report-view .advanced-skill-reading { margin: 0; padding: 10px; }
-.models-profile-pages .advanced-skill-reading .asset-summary, .models-report-view .advanced-skill-reading .asset-summary { flex-wrap: wrap; gap: 6px; }
-.models-workspace .model-continue-training { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 12px; padding-top: 10px; }
-.models-workspace .model-continue-training p { flex: 1 1 360px; margin: 0; font-size: 14px; line-height: 1.4; }
-.models-evaluation-next .studio-journey-next, .models-evaluation-next .studio-journey-callout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 16px; align-items: center; }
-.models-evaluation-next .studio-journey-eyebrow { display: none; }
-.models-evaluation-next :is(.small-heading, .small-note) { margin: 0; grid-column: 1; }
-.models-evaluation-next .studio-journey-actions { grid-column: 2; grid-row: 1 / 3; margin: 0; }
-.models-profile-pages .model-profile-grid dt, .models-profile-pages .model-profile-note, .models-profile-pages .model-profile-mix,
-.models-profile-pages .ai-system-metrics dt, .models-profile-pages .ai-system-metrics .model-design-help { font-size: 14px; line-height: 1.4; }
-.models-profile-pages :is(.model-profile-grid dd, .ai-system-metrics dd) { font-size: 16px; line-height: 1.35; }
+.models-report-view .advanced-skill-readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.models-report-view .advanced-skill-reading { margin: 0; padding: 10px; }
+.models-report-view .advanced-skill-reading .asset-summary { flex-wrap: wrap; gap: 6px; }
 .model-design-detail-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
 .model-design-detail-choice select { min-height: 44px; min-width: 0; width: 100%; font-size: 16px; }
 .model-designer .model-design-section { padding-block: 8px; }
@@ -135,11 +52,9 @@
 .model-designer .model-design-mix-label { flex-wrap: wrap; gap: 5px; }
 .model-designer .model-design-data-status { min-height: 0; }
 .model-designer .model-design-selection { margin-top: 10px; }
-.model-designer .model-design-comparison { margin: 10px 0 0; padding: 12px; }
 .model-design-forecast .model-design-costs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 8px; padding: 10px 0; }
 .model-design-forecast .model-design-costs > div { display: block; }
 .model-design-forecast .model-design-costs dd { margin-top: 3px; text-align: left; }
-.model-design-forecast .model-design-scores { margin-block: 8px; gap: 8px; }
 .model-design-forecast .model-design-plan { margin-top: 6px; padding-top: 0; border-top: 0; }
 
 /* The shared action owns price and admission. The forecast shows one compact
@@ -172,17 +87,13 @@
 @media (max-width: 620px) {
   .model-designer .ai-system-designer-compact .ai-system-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.studio-mode .studio-content .model-design-forecast .model-design-forecast-header h3 { margin: 0; font-size: 16px; line-height: 1.3; }
 .studio-mode .studio-content .model-design-forecast .model-design-skill-table :is(caption, th, .model-design-skill-change) { font-size: 14px; line-height: 1.3; }
 .studio-mode .studio-content .model-design-forecast .model-design-skill-table td { font-size: 16px; line-height: 1.3; }
 .studio-mode .studio-content .model-design-forecast .model-design-skill-table .model-design-skill-change { font-size: 14px; }
 .studio-mode .studio-content .model-design-forecast .model-design-skill-table + .model-design-help,
 .studio-mode .studio-content .model-design-forecast .model-design-skill-table-scroll + .model-design-help { margin-top: 7px; font-size: 14px; line-height: 1.35; }
 @media (max-width: 760px) {
-  .models-profile-pages .model-profile-grid, .models-profile-pages .ai-system-metrics dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .models-profile-pages .advanced-skill-readings, .models-report-view .advanced-skill-readings { grid-template-columns: minmax(0, 1fr); }
-  .models-evaluation-next .studio-journey-next, .models-evaluation-next .studio-journey-callout { grid-template-columns: minmax(0, 1fr); }
-  .models-evaluation-next .studio-journey-actions { grid-column: 1; grid-row: auto; }
+  .models-report-view .advanced-skill-readings { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 500px) {
   .model-designer .model-design-mix-controls { grid-template-columns: minmax(0, 1fr); }

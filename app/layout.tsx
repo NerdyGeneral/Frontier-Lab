@@ -49,7 +49,6 @@ import "./data-workspace.css";
 import "./training-desktop-workspace.css";
 import "./synthetic-workspace.css";
 import "./applied-research-workspace.css";
-import "./challenge-workspace.css";
 import "./chips-bounded-workspace.css";
 import "./appliance-workspace.css";
 import "./campus-desktop.css";
