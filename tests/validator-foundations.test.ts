@@ -121,6 +121,27 @@ test('saves the table cannot upgrade are still refused', () => {
   assert.equal(future.ok, false); if (!future.ok) assert.match(future.error, /different version/);
 });
 
+test('a failing upgrade step is named in the result and in the message the player sees', () => {
+  const base = createInitialState();
+  const table: StateMigration[] = [
+    { from: '9.0.0-a', to: '9.0.0-b', summary: 'works', migrate: state => structuredClone(state) },
+    { from: '9.0.0-b', to: '9.0.0-c', summary: 'breaks', migrate: () => { throw new Error('a record was missing'); } },
+  ];
+  assert.deepEqual(migrateState({ ...structuredClone(base), contentVersion: '9.0.0-a' }, '9.0.0-c', 'new-build', table),
+    { ok: false, failedStep: { from: '9.0.0-b', to: '9.0.0-c', message: 'a record was missing' } });
+  // A real save whose last step cannot run: an alpha.15.6 save with a damaged variant application.
+  const previous = MIGRATIONS[MIGRATIONS.length - 1];
+  assert.equal(previous.to, CONTENT.version);
+  const broken = { ...structuredClone(base), contentVersion: previous.from };
+  (broken.slices.models.applicationRuns as Record<string, unknown>).damaged = null;
+  const loaded = deserializeState(envelope(broken));
+  assert.equal(loaded.ok, false);
+  if (!loaded.ok) {
+    assert.ok(loaded.error.includes(`from version ${previous.from} to ${previous.to}`), loaded.error);
+    assert.match(loaded.error, /Your current company has not changed\./);
+  }
+});
+
 test('validation requires a stored model identity but does not recompute it', () => {
   const state = createInitialState(), seed = () => state.slices.models.versions[CONTENT.seedModel.id];
   for (const [label, value] of [['missing', undefined], ['empty', ''], ['too long', 'abcdef012'], ['not hex', 'xyz01234'], ['upper case', 'ABCDEF01']] as const) {

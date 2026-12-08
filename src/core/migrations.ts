@@ -241,7 +241,9 @@ export function migrationPath(from: string, to: string, table: readonly StateMig
   return path;
 }
 
-export type MigrationResult = { ok: true; state: GameState; migratedFrom?: string } | { ok: false };
+/** A failed upgrade names the step that failed, when one did, and its error. */
+export type MigrationResult = { ok: true; state: GameState; migratedFrom?: string }
+  | { ok: false; failedStep?: { from: string; to: string; message: string } };
 /** Upgrade a saved state to content version `to`, then stamp the version fields. The
  * caller still validates the result. A state already at `to` is returned unchanged. */
 export function migrateState(state: GameState, to: string, buildVersion: string, table: readonly StateMigration[] = MIGRATIONS): MigrationResult {
@@ -250,7 +252,10 @@ export function migrateState(state: GameState, to: string, buildVersion: string,
   const path = typeof from === 'string' ? migrationPath(from, to, table) : null;
   if (!path) return { ok: false };
   let next = state;
-  for (const step of path) next = step.migrate(next);
+  for (const step of path) {
+    try { next = step.migrate(next); }
+    catch (error) { return { ok: false, failedStep: { from: step.from, to: step.to, message: error instanceof Error ? error.message : String(error) } }; }
+  }
   if (next === state) next = structuredClone(state);
   next.contentVersion = to; next.buildVersion = buildVersion;
   return { ok: true, state: next, migratedFrom: from };

@@ -96,6 +96,11 @@ function isOlderVersion(saved: unknown, current: string): boolean {
   for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
   return false;
 }
+/** What the player sees when one upgrade step fails: which step, and why, so a report can name it. */
+export function migrationFailureMessage(step: { from: string; to: string; message: string }): string {
+  const reason = step.message.length > 200 ? step.message.slice(0, 200) + '…' : step.message;
+  return `This save could not be upgraded: the step from version ${step.from} to ${step.to} failed (${reason || 'no reason given'}). Your current company has not changed.`;
+}
 function parseSnapshot(text: string, content: GameContent): SnapshotResult {
   try {
     if (typeof text !== 'string' || text.length > MAX_SNAPSHOT_BYTES || new TextEncoder().encode(text).byteLength > MAX_SNAPSHOT_BYTES) return { ok: false, error: 'Choose a Frontier Lab snapshot smaller than 2 MB.' };
@@ -113,7 +118,7 @@ function parseSnapshot(text: string, content: GameContent): SnapshotResult {
     if (data.schemaVersion !== SCHEMA_VERSION || !upgradable) return { ok: false, error: isOlderVersion(data.contentVersion, content.version) ? OLD_SAVE_MESSAGE : 'This save was made by a different version of the game and cannot be opened by this build.' };
     // The envelope and the state must name the same version before a save is upgraded.
     const migrated = data.contentVersion === content.version ? { ok: true as const, state: data.state as GameState, migratedFrom: undefined } : migrateState(data.state as GameState, content.version, content.buildVersion);
-    if (!migrated.ok) return { ok: false, error: 'This save was made by a different version of the game and cannot be opened by this build.' };
+    if (!migrated.ok) return { ok: false, error: migrated.failedStep ? migrationFailureMessage(migrated.failedStep) : 'This save was made by a different version of the game and cannot be opened by this build.' };
     const errors = validateState(migrated.state, content); if (errors.length) return { ok: false, error: errors[0].message };
     return { ok: true, state: rememberValid(migrated.state, content), ...(migrated.migratedFrom ? { migratedFrom: migrated.migratedFrom } : {}) };
   } catch { return { ok: false, error: 'This file is not a valid Frontier Lab snapshot.' }; }
