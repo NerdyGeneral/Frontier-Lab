@@ -23,6 +23,7 @@ import { ActionControl, Metric, Metrics, parseFixed, parseWhole } from './compon
 import { getSlotCandidates } from './fleet-view';
 import { humanizeDesignRequirement } from './model-design-insights';
 import { ScoreBars } from './model-development-charts';
+import { FabQualificationTest } from './fab-qualification-test';
 
 export const slotScore = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
 export const annualRisk = (riskMicro: number) => (riskMicro * 52 / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -89,7 +90,7 @@ export function getSlotRequirementChecklist(game: GameState, slotId: SlotId, mod
     const install = requires.installStep;
     const met = Object.values(research.systemRollouts ?? {}).some(rollout => rollout.companyId === owner && rollout.method === install && rollout.status === 'active');
     items.push({ key: 'install:' + install, label: `Activate the ${SYSTEM_RULES[install]?.name ?? install} application`,
-      href: slotId === 'research-assistant' ? '#applied-research/research-assistant' : '#applied-research', met });
+      href: slotId === 'research-assistant' ? '#applied-research/research-assistant' : '#people', met });
   }
   items.push({ key: 'held-out', label: 'Run a held-out capability test on the exact version', href: '#models',
     met: reports.some(report => report.heldOut === true && isCapabilitySuite(report.suiteId)) });
@@ -98,7 +99,7 @@ export function getSlotRequirementChecklist(game: GameState, slotId: SlotId, mod
       items.push({ key: 'suite:' + gate.suiteId, label: `Run the ${EVALUATION_SUITES.find(suite => suite.id === gate.suiteId)?.name ?? gate.suiteId} evaluation on the exact version`, href: '#models',
         met: reports.some(report => report.suiteId === gate.suiteId) });
     } else if (gate.kind === 'sandbox') {
-      items.push({ key: 'sandbox:' + gate.environmentId, label: 'Qualify the exact model in a factory sandbox run', href: '#sandboxes-trials/sandboxes',
+      items.push({ key: 'sandbox:' + gate.environmentId, label: 'Pass a fab qualification test with the exact model', href: '#fleet/fabs.automation',
         met: Object.values(game.slices.models.sandboxRuns ?? {}).some(run => run.companyId === owner && models.has(run.modelId) && run.environmentId === gate.environmentId
           && run.status === 'complete' && run.completedWeek !== null && run.completedWeek <= game.week && !!run.result?.qualified) });
     }
@@ -235,6 +236,7 @@ function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidate
     <ActionControl game={game} payload={payload} label={action} canAct={canAct} onQueue={onQueue} taskAction={primary ? 'fill-slot' : undefined}
       emptyReason={selected?.reason ?? lock ?? 'Choose a model with held-out evidence.'} />
     <div className="fleet-slot-links"><a className="studio-link-button" href={'#model-corpus-compare/slot/' + slotId}>Compare candidates</a><a className="studio-link-button" href={'#lab-projects/slot/' + slotId}>Train a specialist</a></div>
+    {slotId === 'fabs.automation' && <FabQualificationTest game={game} canAct={canAct} onQueue={onQueue} />}
     {assignment && <div className="fleet-slot-secondary"><ActionControl game={game} payload={{ kind: 'set_slot_paused', slotId, ...scope, paused: assignment.status !== 'paused' }}
       label={assignment.status === 'paused' ? 'Resume slot' : 'Pause slot'} canAct={canAct} onQueue={onQueue} compact />
       {assignment.previous && assignment.previous.untilWeek >= game.week && <ActionControl game={game} payload={{ kind: 'assign_model_slot', slotId, ...scope, modelId: assignment.previous.modelId,

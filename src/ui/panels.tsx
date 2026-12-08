@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { AiStaffPanel } from './ai-staff-panel';
 import type { CommandPayload, GameState, GameView } from '../contracts/types';
 import { Section } from './components';
 import { useStudioStaffingSelection } from './studio-interaction-context';
@@ -20,7 +21,8 @@ export function PeoplePanel({ game, view, canAct, onQueue }: PanelProps) {
     setConsumedSelection(selection.intentId);
     setStaffing(current => applyStudioStaffingSelection(current, selection));
   }
-  return <Section title="People" id="people"><StudioStaffingForm game={game} view={view} canAct={canAct} onQueue={onQueue} draft={staffing} onChange={setStaffing} /></Section>;
+  return <><Section title="People" id="people"><StudioStaffingForm game={game} view={view} canAct={canAct} onQueue={onQueue} draft={staffing} onChange={setStaffing} /></Section>
+    <AiStaffPanel game={game} canAct={canAct} onQueue={onQueue} /></>;
 }
 
 export { DataPanel, LabPanel, ModelsPanel, ResearchPanel } from './lab-panels';

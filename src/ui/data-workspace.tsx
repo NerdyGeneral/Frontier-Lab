@@ -23,7 +23,7 @@ import type { PanelProps } from './panels';
 import { useStudioDataSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioTaskActions } from './studio-interaction-context';
 import { WorkspaceTabs } from './workspace-views';
-import { ModelSlotCard, slotScore } from './model-slot-card';
+import { slotScore } from './model-slot-card';
 import { OPERATIONAL_LOG_SOURCES, type LogSource } from '../contracts/operational-logs';
 import { OPERATIONAL_LOG_LABELS } from '../modules/operational-logs';
 
@@ -352,7 +352,7 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
   const tabs = [{ id: 'library' as const, label: 'My datasets · ' + packets.length }, { id: 'catalog' as const, label: 'Data catalog · ' + DATA_CATALOG.length + ' sources' }];
   const dataCapacity = getAvailableRoleCapacity(game, game.playerCompanyId, 'data');
   return <Section title="Data" id="data" className="data-workspace"><div className="data-workspace-frame" ref={frame} data-page-size={pageSize}>
-    <WorkspaceTabs id="data-workspace" label="Data workspace" items={[...tabs, { id: 'slot' as const, label: 'Model slot' }]} value={activeArea}
+    <WorkspaceTabs id="data-workspace" label="Data workspace" items={[...tabs, { id: 'slot' as const, label: 'Operational logs' }]} value={activeArea}
       onChange={next => { setArea(next); if (next === 'slot') setSlotVisited(true); }} />
     {tabs.map(tab => <div key={tab.id} id={'data-workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'data-workspace-tab-' + tab.id} tabIndex={0} hidden={activeArea !== tab.id}>{activeArea === tab.id && <div className="data-workspace-layout">
       <aside className="data-browser" aria-label={activeArea === 'catalog' ? 'Training data catalog' : 'Dataset library'}>
@@ -373,7 +373,7 @@ export function DataPanel({ game, canAct, onQueue }: PanelProps) {
         : packet ? <SelectedPacket game={game} packet={packet} selection={selectedViews} onViews={onViews} dataCapacity={dataCapacity} actions={actions} canAct={canAct} onQueue={onQueue} successor={candidates?.get(packet.id) ?? undefined} /> : <div className="data-selection-unavailable" role="status">{(incoming ? intent.unavailableReason : selectionProblem) ?? (explicitSelection || incomingPacket ? 'This dataset is unavailable. Choose another to continue.' : activeCollection === 'archived' ? 'No archived datasets.' : 'No active datasets.')}</div>}
     </div>}</div>)}
     <div id="data-workspace-panel-slot" role="tabpanel" aria-labelledby="data-workspace-tab-slot" tabIndex={0} hidden={activeArea !== 'slot'}>
-      {slotVisited && <div className="fleet-product-slots"><ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="data-curator" />
+      {slotVisited && <div className="fleet-product-slots"><p className="small-note">The data curator is AI staff now. <a href="#people">Compare it with a data engineer and assign a model under Team</a>.</p>
         <OperationalLogs game={game} canAct={canAct} onQueue={onQueue} /></div>}
     </div>
   </div></Section>;
