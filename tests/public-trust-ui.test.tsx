@@ -96,7 +96,7 @@ test('resolved incident responses show their settlement and an unavailable deep 
   </StudioEntryTaskProvider>);
   const html = render(resolved.id);
   const row = html.slice(html.indexOf('<details id="incident-' + resolved.id + '"'));
-  assert.match(row, /^<details id="incident-resolved-incident" open="" data-focused="true">/, 'the linked history row opens');
+  assert.match(row, /^<details id="incident-resolved-incident" tabindex="-1" open="" data-focused="true">/, 'the linked history row opens');
   assert.match(row, /Compensated in Week 12/);
   assert.match(row, /Compensation paid<\/dt><dd>\$160/);
   assert.ok(row.replaceAll('&#x27;', "'").includes(`Answered promptly: trust −${points(resolved.trustCharge!.bps)} instead of −${points(resolved.trustLossBps)}, and that week's trust gain was kept.`));
@@ -134,7 +134,7 @@ test('open incidents lead the page and a link to an old incident shows it beyond
   assert.doesNotMatch(plain, /incident-oldest-incident/);
   assert.match(plain, /Show 4 older incidents/);
   const linked = render(oldest.id);
-  assert.match(linked, /<details id="incident-oldest-incident" open="" data-focused="true">/);
+  assert.match(linked, /<details id="incident-oldest-incident" tabindex="-1" open="" data-focused="true">/);
   assert.match(linked, /14 of 14 incidents/);
   assert.doesNotMatch(plain, /<select/, 'two incident types are filtered with buttons, not a dropdown');
 });

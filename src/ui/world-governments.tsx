@@ -15,6 +15,7 @@ import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
 import { useStudioWorldSelection } from './studio-interaction-context';
 import { WorldLockedNote } from './world-unlock';
+import { afterNavigation } from './scroll-after-navigation';
 
 type GovernmentView = ReturnType<typeof getGovernmentView>;
 const ACCESS_ROWS = 5;
@@ -142,13 +143,15 @@ export function GovernmentsPanel({ game, canAct, onQueue }: PanelProps) {
     setSeen(intent.intentId); setSelectedId(intent.jurisdictionId); setScrollKey(key => key + 1);
   }
   useEffect(() => {
-    if (!scrollKey || typeof window === 'undefined') return;
-    const frame = window.requestAnimationFrame(() => {
+    if (!scrollKey) return;
+    return afterNavigation(() => {
       // Beside the list on a wide screen, below it on a phone: bring the detail into view either way.
-      detailRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
-      detailRef.current?.focus({ preventScroll: true });
+      const detail = detailRef.current;
+      if (!detail) return;
+      const wide = window.matchMedia?.('(min-width: 761px)').matches;
+      if (!wide) detail.scrollIntoView({ block: 'start', behavior: 'auto' });
+      detail.focus({ preventScroll: true });
     });
-    return () => window.cancelAnimationFrame(frame);
   }, [scrollKey]);
   if (game.slices.world.unlockedWeek === null) return <Section id="world-governments" title="Jurisdictions" className="world-workspace"><WorldLockedNote game={game} /></Section>;
   const rows = JURISDICTION_IDS.map(jurisdictionId => getGovernmentView(game, jurisdictionId));
@@ -158,7 +161,7 @@ export function GovernmentsPanel({ game, canAct, onQueue }: PanelProps) {
   const select = (id: string) => { setSelectedId(id); setScrollKey(key => key + 1); };
   return <Section id="world-governments" title="Jurisdictions" className="world-workspace jurisdictions">
     <p className="jurisdictions-summary" role="status">
-      {certificates.filter(item => item.status === 'valid').length} of {certificates.length} certificates valid · {proposal ? `Next law change: ${proposal.name}, Week ${proposal.effectiveWeek}` : 'No law change announced'}
+      {certificates.length ? `${certificates.filter(item => item.status === 'valid').length} of ${certificates.length} certificates valid` : 'No certificates yet'} · {proposal ? `Next law change: ${proposal.name}, Week ${proposal.effectiveWeek}` : 'No law change announced'}
     </p>
     <div className="jurisdictions-layout">
       <ol className="jurisdictions-list" aria-label="Jurisdictions">{rows.map(row => {

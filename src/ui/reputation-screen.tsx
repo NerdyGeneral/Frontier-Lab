@@ -5,6 +5,7 @@ import { JournalTimeline } from './journal-panel';
 import { TrustAndIncidents } from './public-trust-panel';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 import { useStudioEntryTask } from './studio-interaction-context';
+import { afterNavigation } from './scroll-after-navigation';
 
 const REPUTATION_PARTS = [['trust', 'Trust'], ['incidents', 'Open incidents'], ['history', 'Incident history'], ['journal', 'Journal']] as const;
 
@@ -26,13 +27,13 @@ export function ReputationScreen({ game, canAct, onQueue, onWithdraw, requestedP
 
   useEffect(() => {
     // An incident link scrolls to its incident instead (see TrustAndIncidents).
-    if (incidentLink || typeof window === 'undefined') return;
-    const frame = window.requestAnimationFrame(() => {
+    // Plain navigation keeps the shell's scroll to the top; a journal or incidents link opens its part.
+    if (incidentLink || part === 'trust') return;
+    return afterNavigation(() => {
       const target = rootRef.current?.querySelector<HTMLElement>('#reputation-' + part);
-      (part === 'trust' ? rootRef.current : target)?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      target?.scrollIntoView({ block: 'start', behavior: 'auto' });
       target?.focus({ preventScroll: true });
     });
-    return () => window.cancelAnimationFrame(frame);
   }, [part, requestId, incidentLink]);
 
   const jump = (id: string) => {

@@ -13,6 +13,7 @@ import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
 import { useStudioIncidentSelection } from './studio-interaction-context';
 import type { SystemWorkspaceBadge } from './system-workspace';
+import { afterNavigation } from './scroll-after-navigation';
 
 const INCIDENT_STATUS = {
   open: { label: 'Open', tone: 'warning' },
@@ -203,7 +204,7 @@ export function IncidentHistory({ game, canAct, onQueue, focusId }: Pick<PanelPr
       <p role="status" className="small-note">{filtered.length} of {all.length} incidents</p>
     </div>
     {visible.length ? <ol className="trust-history-list">{visible.map(incident => <li key={incident.id}>
-      <details id={'incident-' + incident.id} open={focusId === incident.id || undefined} data-focused={focusId === incident.id || undefined}>
+      <details id={'incident-' + incident.id} tabIndex={-1} open={focusId === incident.id || undefined} data-focused={focusId === incident.id || undefined}>
         <summary><strong>{INCIDENT_TYPES[incident.type].name}</strong><span>{sourceName(game, incident.source)} · Week {incident.week}</span><StatusBadge status={incident.status} /></summary>
         <div className="trust-history-body">
           <IncidentFacts game={game} incident={incident} />
@@ -225,13 +226,12 @@ export function TrustAndIncidents({ game, canAct, onQueue, idPrefix }: Pick<Pane
   const focusId = requested?.id ?? null;
   const intentId = selection?.intentId;
   useEffect(() => {
-    if (intentId === undefined || typeof window === 'undefined') return;
-    const frame = window.requestAnimationFrame(() => {
+    if (intentId === undefined) return;
+    return afterNavigation(() => {
       const target = document.getElementById(focusId ? 'incident-' + focusId : idPrefix + '-incidents');
       target?.scrollIntoView({ block: 'start', behavior: 'auto' });
       target?.focus({ preventScroll: true });
     });
-    return () => window.cancelAnimationFrame(frame);
   }, [intentId, focusId, idPrefix]);
   const openCount = incidents.filter(needsAnswer).length;
   const part = (key: string, title: string, children: ReactNode) =>

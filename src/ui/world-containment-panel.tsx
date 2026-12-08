@@ -109,7 +109,7 @@ export function ThreatPart({ game, view }: { game: GameState; view: ContainmentV
 function ModelRow({ game, canAct, onQueue, model, open, detail }: Actions & { model: ContainmentModel; open: boolean; detail?: 'assignments' }) {
   const [shown, setShown] = useState(open);
   const audit = governanceAudit(game, model.modelId);
-  return <li><details id={'safety-model-' + model.modelId} open={open || undefined} data-focused={open || undefined} onToggle={event => setShown((event.target as HTMLDetailsElement).open)}>
+  return <li><details id={'safety-model-' + model.modelId} tabIndex={-1} open={open || undefined} data-focused={open || undefined} onToggle={event => setShown((event.target as HTMLDetailsElement).open)}>
     <summary><strong>{model.name}</strong><span>{exposureText(model)}</span>
       <span className={'system-workspace-badge tone-' + (model.protected ? 'good' : model.corruptionBps ? 'warning' : 'neutral')}>{model.protected ? 'Protected' : percent(model.corruptionBps) + ' corruption'}</span></summary>
     {shown && <div className="safety-model-body">
@@ -185,7 +185,7 @@ export function FactionsPart({ game, canAct, onQueue, focusId }: Actions & { foc
       const faction = world.factions.rows[factionId];
       const channel = world.factions.channels[owner + ':' + factionId], accord = world.factions.accords[owner + ':' + factionId];
       const standing = faction.standing[owner] ?? AI_FACTIONS[factionId].standing;
-      return <li key={factionId}><details id={'safety-faction-' + factionId} open={focusId === factionId || undefined} data-focused={focusId === factionId || undefined}>
+      return <li key={factionId}><details id={'safety-faction-' + factionId} tabIndex={-1} open={focusId === factionId || undefined} data-focused={focusId === factionId || undefined}>
         <summary><strong>{AI_FACTIONS[factionId].name}</strong><span>{accord ? 'Accord until Week ' + accord.untilWeek : channel ? 'Channel open' : 'No channel'}</span>
           <span className="system-workspace-badge tone-neutral">{standing} standing</span></summary>
         <p>{AI_FACTIONS[factionId].objective}</p>
@@ -214,7 +214,7 @@ export function DefencePart({ game, canAct, onQueue, focusId }: Actions & { focu
     const name = game.slices.company.companies[programme.companyId]?.name ?? 'Defence programme';
     const title = DEFENSE_PROGRAMMES.find(item => item.companyKey === (programme.companyId === owner ? 'player' : programme.companyId))?.name;
     const open = focusId === programme.companyId;
-    return <li key={programme.companyId}><details id={'safety-defence-' + programme.companyId} open={open || undefined} data-focused={open || undefined}>
+    return <li key={programme.companyId}><details id={'safety-defence-' + programme.companyId} tabIndex={-1} open={open || undefined} data-focused={open || undefined}>
       <summary><strong>{name}</strong><span>{title ?? 'Defence programme'}</span><span className="system-workspace-badge tone-neutral">{percent(programme.readinessBps)} ready</span></summary>
       <Metrics><Metric label="Lifetime aid">{programme.totalAid} points</Metric><Metric label="Last aid">{programme.last?.aid ?? 0} points</Metric>
         <Metric label="Last defence compute">{programme.last?.defenceCU ?? 0} CU</Metric><Metric label="Last operating cost">{formatMoney(programme.last?.costCents ?? 0)}</Metric>
@@ -226,10 +226,11 @@ export function DefencePart({ game, canAct, onQueue, focusId }: Actions & { focu
 }
 
 /** All containment parts in page order. `crisis` is the crisis part, which the Safety screen places itself. */
-export function SafetyParts({ game, canAct, onQueue, prefix, focus, focusKey, crisis }: Actions & { prefix: string; focus: ReturnType<typeof safetyFocusFor>; focusKey: number | null; crisis?: ReactNode }) {
+export function SafetyParts({ game, canAct, onQueue, prefix, focus, focusKey, crisis, showLockRule = true }: Actions & { prefix: string;
+  focus: ReturnType<typeof safetyFocusFor>; focusKey: number | null; crisis?: ReactNode; showLockRule?: boolean }) {
   const owner = game.playerCompanyId, unlocked = game.slices.world.unlockedWeek !== null;
   const view = useMemo(() => unlocked ? getContainmentView(game, owner, true) : null, [game, owner, unlocked]);
-  if (!view) return <WorldLockedNote game={game} />;
+  if (!view) return <WorldLockedNote game={game} showRule={showLockRule} />;
   return <>
     {crisis}
     <Part prefix={prefix} id="threat" title="Threat" focused={focus.part === 'threat'}><ThreatPart game={game} view={view} /></Part>

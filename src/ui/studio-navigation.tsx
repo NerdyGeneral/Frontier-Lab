@@ -193,11 +193,13 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
   </section>;
 }
 
-export function StudioLockedWorkbench({ title, reason, onResearch, onStudio }: {
+export function StudioLockedWorkbench({ title, reason, onResearch, onStudio, progress }: {
   title: string; reason: string; onResearch: () => void; onStudio: () => void;
+  /** Where the lab stands on the way to the unlock, when the menu can say. */
+  progress?: ReactNode;
 }) {
   return <section className="studio-locked-workbench" aria-label={`${title} availability`}>
-    <LockKeyhole size={28} /><h3>Unlock this menu as your lab grows.</h3><p>{reason}</p>
+    <LockKeyhole size={28} /><h3>Unlock this menu as your lab grows.</h3><p>{reason}</p>{progress}
     <div><button type="button" onClick={onResearch}>Explore research<ChevronRight size={14} /></button>
       <button type="button" onClick={onStudio}>Return to your current goal<ChevronRight size={14} /></button></div>
   </section>;

@@ -8,7 +8,8 @@
 .studio-mode :is(.reputation-part, .safety-part) > h3 { margin: 0; padding-bottom: .4rem; border-bottom: 1px solid var(--fl-line); font-size: 1.15rem; }
 .studio-mode :is(.reputation-part, .safety-part) h4 { margin: .4rem 0 0; font-size: 1rem; }
 .studio-mode :is(.reputation-part, .safety-part) .metrics { display: flex; flex-wrap: wrap; gap: .5rem 1.8rem; margin: 0; }
-.studio-mode :is(.reputation-part, .safety-part) .metric { display: grid; gap: .15rem; }
+.studio-mode :is(.reputation-part, .safety-part, .jurisdiction-detail) .metric { display: grid; gap: .15rem; }
+.studio-mode .studio-content :is(.reputation-part, .safety-part, .jurisdiction-detail) .metric dd { margin: 0; text-align: left; }
 .studio-mode .trust-summary { display: grid; gap: .6rem; }
 .studio-mode .trust-summary > p { margin: 0; }
 .studio-mode .trust-risk { padding: .65rem .8rem; border: 1px solid var(--fl-warning-line); border-radius: 8px; background: var(--fl-warning-tint); line-height: 1.5; }
@@ -70,3 +71,18 @@
 }
 /* The Reputation screen shows the journal itself; the stand-alone journal section stays hidden behind it. */
 .studio-mode[data-studio-section-screen] .studio-content #company-log { display: none; }
+/* Rows on these pages use readable summaries (the Studio default for summary text is 11px) and pill badges. */
+.studio-mode .studio-content :is(.reputation-screen, .safety-screen, .jurisdictions, .public-trust-workspace) summary { font-size: .9375rem; line-height: 1.45; }
+.studio-mode .studio-content :is(.trust-history-list, .safety-model-list, .safety-record-list) summary { list-style: none; }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) summary::-webkit-details-marker { display: none; }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) summary::before { content: "\25B8"; color: var(--fl-muted); transition: transform .15s; }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) details[open] > summary::before { transform: rotate(90deg); }
+.studio-mode :is(.reputation-screen, .safety-screen, .jurisdictions, .public-trust-workspace) .system-workspace-badge { padding: .1rem .55rem; border: 1px solid var(--fl-line); border-radius: 999px; font-size: .75rem; }
+.studio-mode :is(.reputation-screen, .safety-screen, .jurisdictions, .public-trust-workspace) .system-workspace-badge.tone-warning { border-color: var(--fl-warning-line); color: var(--fl-warning); }
+.studio-mode :is(.reputation-screen, .safety-screen, .jurisdictions, .public-trust-workspace) .system-workspace-badge.tone-good { border-color: var(--fl-success-line); color: var(--fl-success); }
+.studio-mode .studio-content :is(.trust-history-filters, .safety-model-filters) label { font-size: .875rem; }
+.studio-mode .studio-content .jurisdictions-list button { display: grid; justify-items: start; justify-content: stretch; text-align: left; min-height: 0; font-size: .9375rem; }
+.studio-mode .studio-content .jurisdiction-detail .action-control > button { width: auto; max-width: 100%; }
+.studio-mode .jurisdiction-detail-header > .system-workspace-badge { justify-self: start; }
+.studio-mode .studio-content .world-unlock-progress { margin: .5rem 0 0; }
+.studio-mode .studio-content .world-unlock-progress a { color: var(--fl-accent); text-decoration: underline; }

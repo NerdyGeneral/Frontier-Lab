@@ -31,11 +31,17 @@ export function getWorldUnlockStatus(game: Readonly<GameState>): WorldUnlockStat
     link: { href: '#campus', label: 'Assign industry model slots' } };
 }
 
-/** The locked World page: what opens World, where the lab stands, and where to do the next step. */
-export function WorldLockedNote({ game }: { game: Readonly<GameState> }) {
+/** Where the lab stands on the way to World, and a link to the next step. */
+export function WorldUnlockProgress({ game }: { game: Readonly<GameState> }) {
   const status = getWorldUnlockStatus(game);
+  return <p className="world-unlock-progress">{status.progress} <a href={status.link.href}>{status.link.label}</a></p>;
+}
+
+/** The locked World page: what opens World, where the lab stands, and where to do the next step. Studio's
+ * workspace header already states the rule, so a Studio screen passes `showRule={false}`. */
+export function WorldLockedNote({ game, showRule = true }: { game: Readonly<GameState>; showRule?: boolean }) {
   return <div className="world-locked">
-    <StudioLockNote status>{WORLD_UNLOCK_RULE}</StudioLockNote>
-    <p>{status.progress} <a href={status.link.href}>{status.link.label}</a></p>
+    {showRule && <StudioLockNote status>{WORLD_UNLOCK_RULE}</StudioLockNote>}
+    <WorldUnlockProgress game={game} />
   </div>;
 }

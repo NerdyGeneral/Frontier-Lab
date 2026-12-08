@@ -17,7 +17,7 @@ import type { StudioScreen } from './studio-navigation';
  * fields, or reads/writes browser persistence. */
 
 export const STUDIO_PANEL_TITLES = {
-  'world-map': 'Map', 'world-governments': 'Governments & law', 'world-containment': 'Safety & containment', 'world-crisis': 'Crisis response', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
+  'world-map': 'Map', 'world-governments': 'Jurisdictions', 'world-containment': 'Safety & containment', 'world-crisis': 'Crisis response', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
   energy: 'Energy', reliability: 'Hardware reliability', sites: 'Sites & regions', fabs: 'Fabs', 'cloud-sales': 'Cloud & API sales',
   'supply-chain': 'Supply chain',
   'sandboxes-trials': 'Technology trials', 'patents-licensing': 'Patents & licensing', consortiums: 'Consortiums',
@@ -29,7 +29,7 @@ export const STUDIO_PANEL_TITLES = {
   'applied-research': 'Research applications', market: 'Market & rivals', 'developer-api': 'Developer API',
   'business-commitments': 'Business customers', 'customer-briefs': 'Customer briefs', agents: 'Agent workflows', business: 'Company finances',
   infrastructure: 'Infrastructure', chips: 'Chips & fabs', 'compute-costs': 'Compute costs',
-  'capacity-forecast': 'Capacity forecast', campaign: 'Chapters & ambitions', 'company-log': 'Company journal',
+  'capacity-forecast': 'Capacity forecast', campaign: 'Goals', 'company-log': 'Company journal',
   save: 'Save & load', 'synthetic-data': 'Synthetic data', 'model-corpus-compare': 'Model & data comparison', campus: 'Campus',
 } as const;
 export type StudioPanelId = keyof typeof STUDIO_PANEL_TITLES;

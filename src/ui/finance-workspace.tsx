@@ -9,6 +9,7 @@ import { selectOwnershipSummary, selectValuation, selectWeeklyCostLines } from '
 import type { PanelProps } from './panels';
 import { CashRecoveryPanel } from './cash-crisis';
 import { useStudioEntryTask } from './studio-interaction-context';
+import { afterNavigation } from './scroll-after-navigation';
 
 /** Company → Finances: one scrolling page. Position first, then the ledger, loans,
  * equity (with buyback) and dividends. Every action is configured and confirmed in place. */
@@ -126,9 +127,8 @@ export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelPr
   const jump = (part: FinancePart) => scrollToPart(rootRef.current, part);
   // `#business/loans`, the cash-crisis banner and "Raise capital" open the page at Loans.
   useEffect(() => {
-    if (!capitalTask || typeof window === 'undefined') return;
-    const frame = window.requestAnimationFrame(() => scrollToPart(rootRef.current, 'loans'));
-    return () => window.cancelAnimationFrame(frame);
+    if (!capitalTask) return;
+    return afterNavigation(() => scrollToPart(rootRef.current, 'loans'));
   }, [capitalTask]);
   return <Section title="Company finances" id="business" className="finance-page">
     <div className="finance-workspace" ref={rootRef}>

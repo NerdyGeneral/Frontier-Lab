@@ -23,7 +23,10 @@ import { GovernmentsPanel } from '../src/ui/world-governments';
 import { initialSitesScreenState, regionSummaries, sitesRequestState } from '../src/ui/sites-power-model';
 import { SitesRegionMap } from '../src/ui/sites-power-screen';
 import { WorldTendersPanel } from '../src/ui/world-tenders-panel';
-import { getWorldUnlockStatus, WORLD_UNLOCK_RULE } from '../src/ui/world-unlock';
+import { getWorldUnlockStatus, WORLD_UNLOCK_RULE, WorldUnlockProgress } from '../src/ui/world-unlock';
+import { StudioLockedWorkbench, StudioWorkspaceHeader } from '../src/ui/studio-navigation';
+import { STUDIO_SECTION_SCREENS } from '../src/ui/studio-section-screens';
+import { getGameSectionVisibility } from '../src/ui/guide-links';
 import { SafetyScreen } from '../src/ui/safety-screen';
 import { safetyFocusFor } from '../src/ui/world-containment-panel';
 import { getStudioSection } from '../src/core/studio-navigation';
@@ -137,7 +140,7 @@ test('exposed models show named live assignments and keep an exact manually offl
   </StudioWorldSelectionProvider>);
   const active = render(game);
   assert.match(active, /id="world-containment-models"[^>]*data-requested="true"/);
-  assert.match(active, new RegExp('<details id="safety-model-' + model.modelId + '" open=""'));
+  assert.match(active, new RegExp('<details id="safety-model-' + model.modelId + '" tabindex="-1" open=""'));
   assert.match(active, /aria-pressed="true">Exposed</);
   assert.match(active, /Live exposure/);
   assert.match(active, /aria-label="Model exposure assignments"/);
@@ -274,8 +277,18 @@ test('old Safety links land on their part or record', () => {
 });
 
 test('a locked Safety page explains what unlocks World and where to go next', () => {
-  const html = safety(createInitialState()).replaceAll('&#x27;', "'");
-  assert.ok(html.includes(WORLD_UNLOCK_RULE));
+  const game = createInitialState();
+  // The Studio header states the rule once; the screen adds where the lab stands and the next step.
+  const header = renderToStaticMarkup(<StudioWorkspaceHeader screen="world" panel="world-containment" projectTab="work" sections={getGameSectionVisibility(game, getGameView(game))}
+    disabled={false} onNavigate={() => undefined} sectionScreens={STUDIO_SECTION_SCREENS} />).replaceAll('&#x27;', "'");
+  assert.ok(header.includes(WORLD_UNLOCK_RULE));
+  const html = safety(game).replaceAll('&#x27;', "'");
+  assert.ok(!html.includes(WORLD_UNLOCK_RULE), 'the rule is not repeated below the header');
+  assert.match(html, /You do not run an active campus yet/);
   assert.match(html, /href="#sites">Plan a campus/);
   assert.doesNotMatch(html, /safety-part/);
+  // The shell's locked Jurisdictions workbench carries the same progress line.
+  const locked = renderToStaticMarkup(<StudioLockedWorkbench title="Jurisdictions" reason={WORLD_UNLOCK_RULE} onResearch={() => undefined} onStudio={() => undefined}
+    progress={<WorldUnlockProgress game={game} />} />).replaceAll('&#x27;', "'");
+  assert.match(locked, /You do not run an active campus yet.*Plan a campus/);
 });

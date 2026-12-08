@@ -57,6 +57,7 @@ import { getUiCommandPreview } from './command-preview';
 import { activeDevelopmentPlan } from '../modules/development-plans';
 import { CashCrisisBanner } from './cash-crisis';
 import { WorldCrisisNotice } from './world-crisis-notice';
+import { WORLD_UNLOCK_RULE, WorldUnlockProgress } from './world-unlock';
 import { getCustomerBriefSpotlight } from '../modules/customer-briefs';
 import { StudioOpeningJourney } from './studio-opening-journey';
 import { CompanyGuide } from './company-guide';
@@ -1296,7 +1297,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             {forceSaveOpen && <p className="studio-review-note">Finish or cancel loading this save to return to your lab.</p>}
             <div className="studio-inspector-title"><h2>{PANEL_TITLES[panel]}</h2>{station && <Status status={station.status} />}</div>
             {station && <p className={'studio-inspector-subtitle ' + (station.bottleneck ? 'has-blocker' : '')}>{station.bottleneck || station.detail}</p>}
-            {panelLock && <StudioLockedWorkbench title={PANEL_TITLES[panel]} reason={panelLock} onResearch={() => openResearchTree()} onStudio={() => selectScreen('studio')} />}
+            {panelLock && <StudioLockedWorkbench title={PANEL_TITLES[panel]} reason={panelLock} onResearch={() => openResearchTree()} onStudio={() => selectScreen('studio')}
+              progress={panelLock === WORLD_UNLOCK_RULE ? <WorldUnlockProgress game={game} /> : undefined} />}
 
           </> : inspectedProject ? <StudioInspector title={inspectedProject.title} status={<Status status={inspectedProject.status} />} description={inspectedProject.bottleneck || inspectedProject.detail} onClose={closePanel} actions={<><button type="button" className="studio-surface-button" onClick={() => inspectedProject.targetIntent ? openNavigationIntent(inspectedProject.targetIntent) : inspectedProject.targetTask ? openNamedTask(inspectedProject.targetTask) : openPanel(inspectedProject.targetPanel)}>Open project menu<ArrowUpRight size={15} /></button><button type="button" className="studio-surface-button" onClick={openPlanner}>Review people and compute</button>{inspectedProject.status !== 'complete' && <><button type="button" className="studio-surface-button" onClick={() => hireStaff(undefined, inspectedProject.bottleneck || inspectedProject.detail)}>Review hiring</button><button type="button" className="studio-surface-button" onClick={() => assignStaff(undefined, inspectedProject.bottleneck || inspectedProject.detail)}>View team output</button></>}</>}>
             <progress value={inspectedProject.progressBps} max={10000} aria-label={inspectedProject.title + ' progress'} />

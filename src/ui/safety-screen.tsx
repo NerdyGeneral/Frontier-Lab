@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { afterNavigation } from './scroll-after-navigation';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 import { useStudioWorldSelection } from './studio-interaction-context';
 import { SAFETY_PARTS, SafetyParts, safetyFocusFor } from './world-containment-panel';
@@ -16,19 +17,18 @@ export function SafetyScreen({ game, canAct, onQueue, requestedPanel, requestId 
   const active = crisisActive(game);
   const recordId = focus.recordId;
 
+  // Plain navigation keeps the shell's scroll to the top (the crisis while one is active); a link opens its part or record.
+  const explicit = intent?.kind === 'world-safety' || requestedPanel === 'world-crisis';
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const frame = window.requestAnimationFrame(() => {
+    if (!explicit) return;
+    return afterNavigation(() => {
       const root = rootRef.current;
       const record = recordId ? root?.querySelector<HTMLElement>(`[id="safety-${focus.part === 'models' ? 'model' : focus.part === 'factions' ? 'faction' : 'defence'}-${recordId}"]`) : null;
-      const part = root?.querySelector<HTMLElement>('#safety-' + focus.part);
-      // Plain navigation opens the page at its top (the crisis while one is active).
-      const target = record ?? (focus.part === 'threat' && !requestedPanel && !intent ? null : part);
-      (target ?? root)?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      const target = record ?? root?.querySelector<HTMLElement>('#safety-' + focus.part);
+      target?.scrollIntoView({ block: 'start', behavior: 'auto' });
       target?.focus({ preventScroll: true });
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [focus.part, recordId, requestId, requestedPanel, intent]);
+  }, [explicit, focus.part, recordId, requestId, intent]);
 
   const jump = (id: string) => {
     const target = rootRef.current?.querySelector<HTMLElement>('#safety-' + id);
@@ -47,7 +47,7 @@ export function SafetyScreen({ game, canAct, onQueue, requestedPanel, requestId 
         {parts.map(([id, title]) => <button type="button" key={id} onClick={() => jump(id)}>{title}</button>)}
       </nav>}
     </header>
-    <SafetyParts game={game} canAct={canAct} onQueue={onQueue} prefix="safety" focus={focus} focusKey={intent?.intentId ?? null} crisis={active ? crisis : null} />
+    <SafetyParts game={game} canAct={canAct} onQueue={onQueue} prefix="safety" focus={focus} focusKey={intent?.intentId ?? null} crisis={active ? crisis : null} showLockRule={false} />
     {unlocked && !active && crisis}
   </div>;
 }
