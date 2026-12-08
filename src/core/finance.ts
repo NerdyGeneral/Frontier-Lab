@@ -1,5 +1,5 @@
 import { CONTENT } from '../content/catalog';
-import { DIVIDEND_RULES, EQUITY_ROUNDS, EQUITY_RULES, INVESTOR_CONFIDENCE_RULES, TERM_LOAN_COVENANTS, TERM_LOAN_OPTIONS, TERM_LOAN_PRICING, TERM_LOAN_RULES } from '../content/finance';
+import { DIVIDEND_RULES, EQUITY_BUYBACK_RULES, EQUITY_ROUNDS, EQUITY_RULES, FOUNDER_STANDING_RULES, INVESTOR_CONFIDENCE_RULES, INVESTOR_PRESSURE_RULES, TERM_LOAN_COVENANTS, TERM_LOAN_OPTIONS, TERM_LOAN_PRICING, TERM_LOAN_RULES } from '../content/finance';
 import type { EquityRoundId, FinanceCommand, LoanAprAdjustment, RevenueWindowRow, TermLoan, TermLoanWeeks } from '../contracts/finance';
 import type { CommandQuote, CompanyRecord, DomainResult, GameCommand, GameContent, GameState, LedgerFact, Rejection } from '../contracts/types';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
@@ -7,7 +7,7 @@ import { BANKRUPT_MESSAGE, inCashCrisis, isBankrupt, loanChangeQueued } from './
 import { checkedAdd, formatMoney, mulDiv } from './math';
 import { getKnownWeeklyBaseCost, getRecentRecurringRevenueCents, getWeeklyBaseCost, reservedCash } from './selectors';
 
-export const FINANCE_COMMANDS = ['take_term_loan', 'repay_term_loan', 'repay_emergency_loan', 'raise_equity_round', 'pay_dividend'] as const;
+export const FINANCE_COMMANDS = ['take_term_loan', 'repay_term_loan', 'repay_emergency_loan', 'raise_equity_round', 'pay_dividend', 'buy_back_equity'] as const;
 const RATE_DENOMINATOR = TERM_LOAN_RULES.periodsPerYear * 10000;
 const clamp = (value: number, minimum: number, maximum: number) => Math.min(maximum, Math.max(minimum, value));
 const rejection = (message: string, code: Rejection['code'] = 'NOT_READY'): Rejection => ({ code, message });
@@ -84,11 +84,63 @@ export function investorConfidenceValuationBonusBps(dividendsCents: number, roun
   return Math.min(rules.maxValuationBonusBps, mulDiv(dividendsCents, rules.valuationShareBps, capital));
 }
 
+/** Average weekly operating margin over the finance revenue window (the term loan's margin). */
+function weeklyOperatingMargin(state: Readonly<GameState>, companyId: string, content: GameContent) {
+  const history = state.slices.company.companies[companyId]?.finance?.revenueWindow ?? [];
+  const avgRecurringCents = average(history, 'recurringCents'), avgIncidentCents = average(history, 'incidentCostCents');
+  return { avgRecurringCents, avgIncidentCents, marginCents: avgRecurringCents - getWeeklyBaseCost(state, content, companyId) - avgIncidentCents };
+}
+
+/** How much the ownership weighting multiplies achievement points by, for a founder stake. */
+export function founderStandingWeightBps(ownershipBps: number): number {
+  const floor = FOUNDER_STANDING_RULES.floorBps;
+  return floor + mulDiv(10000 - floor, clamp(ownershipBps, 0, 10000), 10000);
+}
+
+export interface InvestorPressure {
+  /** Whether investors currently expect a payout (founder below the threshold, profitable, no crisis). */
+  active: boolean;
+  founderOwnershipBps: number;
+  trailingProfitCents: number;
+  expectedDividendsCents: number;
+  paidDividendsCents: number;
+  /** Shortfall as a share of the expected dividends, 0..10000. */
+  shortfallBps: number;
+  valuationPenaltyBps: number;
+  aprPenaltyBps: number;
+}
+
+/** Dividends paid in the trailing window, regardless of financing. */
+function windowDividendsCents(state: Readonly<GameState>, companyId: string, week: number): number {
+  return (state.slices.company.companies[companyId]?.finance?.dividends ?? []).filter(row => row.week <= week
+    && row.week > week - INVESTOR_CONFIDENCE_RULES.windowWeeks).reduce((total, row) => checkedAdd(total, row.amountCents), 0);
+}
+
+/**
+ * Investor pressure for a founder who sold control: a shortfall against expected dividends lowers
+ * the next valuation and raises the next loan rate, up to the investor-confidence caps.
+ * Pass `founderOwnershipBps` to evaluate a different stake (the buyback preview).
+ */
+export function investorPressure(state: Readonly<GameState>, companyId = state.playerCompanyId, content: GameContent = CONTENT,
+  founderOwnershipBps?: number): InvestorPressure {
+  const company = state.slices.company.companies[companyId], week = settledWeek(state);
+  const founder = founderOwnershipBps ?? company.founderOwnershipBps, rules = INVESTOR_PRESSURE_RULES;
+  const marginCents = weeklyOperatingMargin(state, companyId, content).marginCents;
+  const trailingProfitCents = Math.max(0, marginCents) * rules.profitWeeks;
+  const paidDividendsCents = windowDividendsCents(state, companyId, week);
+  const expectedDividendsCents = mulDiv(trailingProfitCents, rules.expectedPayoutShareBps, 10000);
+  const active = founder < rules.founderBelowBps && marginCents > 0 && expectedDividendsCents > 0
+    && !isBankrupt(company) && !inCashCrisis(state, companyId);
+  const shortfallBps = active ? mulDiv(Math.max(0, expectedDividendsCents - paidDividendsCents), 10000, expectedDividendsCents) : 0;
+  return { active, founderOwnershipBps: founder, trailingProfitCents, expectedDividendsCents, paidDividendsCents, shortfallBps,
+    valuationPenaltyBps: mulDiv(INVESTOR_CONFIDENCE_RULES.maxValuationBonusBps, shortfallBps, 10000),
+    aprPenaltyBps: mulDiv(INVESTOR_CONFIDENCE_RULES.maxAprDiscountBps, shortfallBps, 10000) };
+}
+
 export function termLoanQuote(state: Readonly<GameState>, termWeeks: TermLoanWeeks, amountCents: number = TERM_LOAN_RULES.minimumCents,
   companyId = state.playerCompanyId, content: GameContent = CONTENT) {
-  const company = state.slices.company.companies[companyId], history = company.finance?.revenueWindow ?? [];
-  const avgRecurringCents = average(history, 'recurringCents'), avgIncidentCents = average(history, 'incidentCostCents');
-  const marginCents = Math.max(0, avgRecurringCents - getWeeklyBaseCost(state, content, companyId) - avgIncidentCents);
+  const company = state.slices.company.companies[companyId], operating = weeklyOperatingMargin(state, companyId, content);
+  const { avgRecurringCents, avgIncidentCents } = operating, marginCents = Math.max(0, operating.marginCents);
   const { absoluteLimitCents, marginWeeks, marginShareBps, revenueWeeks, stepCents, minimumCents, maxPaymentShareOfMarginBps } = TERM_LOAN_RULES;
   const limitCents = Math.floor(Math.min(absoluteLimitCents, Math.min(avgRecurringCents, absoluteLimitCents) * revenueWeeks,
     mulDiv(Math.min(marginCents, absoluteLimitCents), marginWeeks * marginShareBps, 10000)) / stepCents) * stepCents;
@@ -102,7 +154,11 @@ export function termLoanQuote(state: Readonly<GameState>, termWeeks: TermLoanWee
     adjustments.push({ reason: 'recent-unsafe-answer', deltaBps: pricing.recentUnsafeIncidentAddBps });
   const confidenceBps = Number.isSafeInteger(amountCents) && amountCents > 0
     ? investorConfidenceAprDiscountBps(trailingDividendsCents(state, companyId, week), amountCents, termWeeks, avgRecurringCents) : 0;
-  if (confidenceBps) adjustments.push({ reason: 'investor-confidence', deltaBps: -confidenceBps });
+  // Confidence and pressure net into one adjustment, never beyond the confidence cap either way.
+  const netConfidenceBps = clamp(confidenceBps - investorPressure(state, companyId, content).aprPenaltyBps,
+    -INVESTOR_CONFIDENCE_RULES.maxAprDiscountBps, INVESTOR_CONFIDENCE_RULES.maxAprDiscountBps);
+  if (netConfidenceBps > 0) adjustments.push({ reason: 'investor-confidence', deltaBps: -netConfidenceBps });
+  if (netConfidenceBps < 0) adjustments.push({ reason: 'investor-pressure', deltaBps: -netConfidenceBps });
   const aprBps = clamp(baseAprBps + adjustments.reduce((sum, item) => sum + item.deltaBps, 0), pricing.minAprBps, pricing.maxAprBps);
   const amountValid = Number.isSafeInteger(amountCents) && amountCents >= minimumCents && amountCents <= absoluteLimitCents;
   const weeklyPaymentCents = option && amountValid ? termLoanPaymentCents(amountCents, aprBps, termWeeks) : 0;
@@ -136,6 +192,17 @@ function publishedEvidence(state: Readonly<GameState>, companyId: string, week: 
   });
 }
 
+/** The equity valuation multiplier from published evidence, trust and distress, before dividend confidence or pressure. */
+export function equityValuationBase(state: Readonly<GameState>, companyId = state.playerCompanyId,
+  evidence = publishedEvidence(state, companyId, settledWeek(state))) {
+  const bestScoreBps = Math.max(0, ...evidence.map(item => item.scoreBps)), trustBps = trustFor(state, companyId), distressed = inCashCrisis(state, companyId);
+  const signedAdjustment = (difference: number, slope: number) => Math.sign(difference) * mulDiv(Math.abs(difference), slope, 10);
+  const baseMultiplierBps = clamp(10000 + signedAdjustment(bestScoreBps - EQUITY_RULES.neutralScoreBps, EQUITY_RULES.scoreSlopeTenths)
+    + signedAdjustment(trustBps - EQUITY_RULES.neutralTrustBps, EQUITY_RULES.trustSlopeTenths) - (distressed ? EQUITY_RULES.distressedPenaltyBps : 0),
+  EQUITY_RULES.minMultiplierBps, EQUITY_RULES.maxMultiplierBps);
+  return { bestScoreBps, trustBps, distressed, baseMultiplierBps };
+}
+
 export type EquityGate = { kind: 'order' | 'accounts' | 'revenue' | 'research' | 'evidence' | 'trust'; met: boolean; detail: string };
 
 export function equityRoundQuote(state: Readonly<GameState>, roundId: EquityRoundId, companyId = state.playerCompanyId, content: GameContent = CONTENT) {
@@ -144,13 +211,12 @@ export function equityRoundQuote(state: Readonly<GameState>, roundId: EquityRoun
   const completed = company.finance?.rounds ?? [], next = EQUITY_ROUNDS[completed.length], week = settledWeek(state);
   const paidAccounts = state.slices.markets.cohorts.filter(cohort => cohort.companyId === companyId && cohort.activeWeek <= week).reduce((sum, cohort) => sum + cohort.count, 0);
   const recurringCents = getRecentRecurringRevenueCents(state, companyId, week), evidence = publishedEvidence(state, companyId, week);
-  const bestScoreBps = Math.max(0, ...evidence.map(item => item.scoreBps)), trustBps = trustFor(state, companyId), distressed = inCashCrisis(state, companyId);
-  const signedAdjustment = (difference: number, slope: number) => Math.sign(difference) * mulDiv(Math.abs(difference), slope, 10);
-  const baseMultiplierBps = clamp(10000 + signedAdjustment(bestScoreBps - EQUITY_RULES.neutralScoreBps, EQUITY_RULES.scoreSlopeTenths)
-    + signedAdjustment(trustBps - EQUITY_RULES.neutralTrustBps, EQUITY_RULES.trustSlopeTenths) - (distressed ? EQUITY_RULES.distressedPenaltyBps : 0),
-  EQUITY_RULES.minMultiplierBps, EQUITY_RULES.maxMultiplierBps);
-  const investorConfidenceBps = Math.min(EQUITY_RULES.maxMultiplierBps - baseMultiplierBps,
-    investorConfidenceValuationBonusBps(trailingDividendsCents(state, companyId, week), round.amountCents, recurringCents));
+  const { bestScoreBps, trustBps, distressed, baseMultiplierBps } = equityValuationBase(state, companyId, evidence);
+  const pressure = investorPressure(state, companyId, content);
+  // Dividend confidence and investor pressure net into one signed adjustment within the confidence cap.
+  const netConfidenceBps = clamp(investorConfidenceValuationBonusBps(trailingDividendsCents(state, companyId, week), round.amountCents, recurringCents)
+    - pressure.valuationPenaltyBps, -INVESTOR_CONFIDENCE_RULES.maxValuationBonusBps, INVESTOR_CONFIDENCE_RULES.maxValuationBonusBps);
+  const investorConfidenceBps = clamp(netConfidenceBps, EQUITY_RULES.minMultiplierBps - baseMultiplierBps, EQUITY_RULES.maxMultiplierBps - baseMultiplierBps);
   const valuationMultiplierBps = baseMultiplierBps + investorConfidenceBps;
   const stakeBps = mulDiv(round.baseStakeBps, 10000, valuationMultiplierBps, 'ceil');
   const founderAfterBps = mulDiv(company.founderOwnershipBps, 10000 - stakeBps, 10000);
@@ -166,13 +232,58 @@ export function equityRoundQuote(state: Readonly<GameState>, roundId: EquityRoun
     { kind: 'trust', met: trustBps >= round.minTrustBps, detail: `Public trust of at least ${round.minTrustBps / 100}%` },
   ];
   return { roundId, amountCents: round.amountCents, baseStakeBps: round.baseStakeBps, stakeBps, founderAfterBps, valuationMultiplierBps, investorConfidenceBps, bestScoreBps,
-    trustBps, distressed, gates, reason: isBankrupt(company) ? 'This company has stopped trading.' : gates.find(gate => !gate.met)?.detail ?? null };
+    trustBps, distressed, gates, pressure, reason: isBankrupt(company) ? 'This company has stopped trading.' : gates.find(gate => !gate.met)?.detail ?? null };
 }
 
 export function nextEquityRoundQuote(state: Readonly<GameState>, companyId = state.playerCompanyId, content: GameContent = CONTENT) {
   const rounds = state.slices.company.companies[companyId]?.finance?.rounds ?? [];
   const next = EQUITY_ROUNDS[rounds.length];
   return next ? equityRoundQuote(state, next.id, companyId, content) : null;
+}
+
+/** The company's valuation for a buyback: the latest round's base post-money value at today's base multiplier. */
+export function equityBuybackValuationCents(state: Readonly<GameState>, companyId = state.playerCompanyId): { valuationCents: number; multiplierBps: number } | null {
+  const last = state.slices.company.companies[companyId]?.finance?.rounds.at(-1);
+  const definition = last && EQUITY_ROUNDS.find(round => round.id === last.roundId);
+  if (!last || !definition) return null;
+  const multiplierBps = equityValuationBase(state, companyId).baseMultiplierBps;
+  return { valuationCents: mulDiv(mulDiv(last.amountCents, 10000, definition.baseStakeBps), multiplierBps, 10000), multiplierBps };
+}
+
+/** Founder ownership after `tranches` buyback steps from `founderBps`, capped at 100%. */
+export function founderAfterBuyback(founderBps: number, tranches: number): number {
+  return Math.min(10000, founderBps + Math.max(0, tranches) * EQUITY_BUYBACK_RULES.stepBps);
+}
+
+/** Price of raising founder ownership from `beforeBps` to `afterBps` by cancelling outside shares. */
+export function equityBuybackPriceCents(valuationCents: number, beforeBps: number, afterBps: number) {
+  if (afterBps <= beforeBps) return { baseCents: 0, premiumCents: 0, priceCents: 0 };
+  const baseCents = mulDiv(valuationCents, afterBps - beforeBps, afterBps, 'ceil');
+  const priceCents = mulDiv(baseCents, 10000 + EQUITY_BUYBACK_RULES.premiumBps, 10000, 'ceil');
+  return { baseCents, premiumCents: priceCents - baseCents, priceCents };
+}
+
+export function equityBuybackQuote(state: Readonly<GameState>, tranches: number, companyId = state.playerCompanyId, content: GameContent = CONTENT) {
+  const company = state.slices.company.companies[companyId], rules = EQUITY_BUYBACK_RULES;
+  const founderBeforeBps = company.founderOwnershipBps, validTranches = Number.isSafeInteger(tranches) && tranches >= 1 && tranches <= rules.maxTranchesPerCommand;
+  const founderAfterBps = validTranches ? founderAfterBuyback(founderBeforeBps, tranches) : founderBeforeBps;
+  const valuation = equityBuybackValuationCents(state, companyId);
+  const price = equityBuybackPriceCents(valuation?.valuationCents ?? 0, founderBeforeBps, founderAfterBps);
+  const capacityCents = dividendCapacity(state, companyId, content);
+  const pressureBefore = investorPressure(state, companyId, content), pressureAfter = investorPressure(state, companyId, content, founderAfterBps);
+  const blockedByLoan = TERM_LOAN_COVENANTS.blockDividends && (!!company.loan || !!company.finance.termLoan);
+  const shortfall = price.priceCents > capacityCents;
+  const reason = isBankrupt(company) ? BANKRUPT_MESSAGE
+    : inCashCrisis(state, companyId) ? 'Equity cannot be bought back while bills are unpaid.'
+      : founderBeforeBps >= 10000 || !valuation ? 'The founder already owns the whole company.'
+        : !validTranches ? `Choose 1 to ${rules.maxTranchesPerCommand} steps of ${rules.stepBps / 100} percentage points.`
+          : blockedByLoan ? 'Repay your outstanding loan before buying back equity; the loan covenant forbids it.'
+            : (company.finance.buybacks?.length ?? 0) >= rules.maxHistory ? 'The company has reached its buyback history limit.'
+              : shortfall ? `The buyback costs ${formatMoney(price.priceCents)}, but only ${formatMoney(capacityCents)} can be spent while keeping ${DIVIDEND_RULES.reserveWeeks} weeks of costs in reserve.`
+                : null;
+  return { tranches, founderBeforeBps, founderAfterBps, valuationCents: valuation?.valuationCents ?? 0, multiplierBps: valuation?.multiplierBps ?? 0,
+    ...price, capacityCents, standingWeightBeforeBps: founderStandingWeightBps(founderBeforeBps), standingWeightAfterBps: founderStandingWeightBps(founderAfterBps),
+    pressureBefore, pressureAfter, shortfall: !blockedByLoan && shortfall, reason };
 }
 
 export function dividendCapacity(state: Readonly<GameState>, companyId = state.playerCompanyId, content: GameContent = CONTENT): number {
@@ -205,9 +316,15 @@ export function validateFinanceCommand(state: Readonly<GameState>, command: Fina
   }
   if (payload.kind === 'raise_equity_round') {
     if (!EQUITY_ROUNDS.some(round => round.id === payload.roundId)) return rejection('Choose an available equity round.');
-    if (queued(['raise_equity_round'])) return rejection('An equity round is already queued.', 'ALREADY_ACTIVE');
+    if (queued(['raise_equity_round', 'buy_back_equity'])) return rejection('An equity round or buyback is already queued.', 'ALREADY_ACTIVE');
     const quote = equityRoundQuote(state, payload.roundId, companyId, content);
     return quote.reason ? rejection(quote.reason) : undefined;
+  }
+  if (payload.kind === 'buy_back_equity') {
+    if (queued(['raise_equity_round', 'buy_back_equity', 'take_term_loan', 'take_emergency_loan', 'pay_dividend']))
+      return rejection('Another financing change is already queued.', 'ALREADY_ACTIVE');
+    const quote = equityBuybackQuote(state, payload.tranches, companyId, content);
+    return quote.reason ? rejection(quote.reason, quote.shortfall ? 'INSUFFICIENT_FUNDS' : 'NOT_READY') : undefined;
   }
   if (company.loan || company.finance.termLoan || queued(['take_term_loan', 'take_emergency_loan'])) return rejection('Pay down both types of borrowing before distributing dividends.');
   if (!Number.isSafeInteger(payload.amountCents) || payload.amountCents < DIVIDEND_RULES.minimumCents || payload.amountCents > dividendCapacity(state, companyId, content))
@@ -215,7 +332,7 @@ export function validateFinanceCommand(state: Readonly<GameState>, command: Fina
 }
 
 const APR_REASON: Record<LoanAprAdjustment['reason'], string> = { 'low-trust': 'low public trust', 'high-trust': 'strong public trust', 'recent-unsafe-answer': 'recent unsafe answer',
-  'investor-confidence': 'investor confidence from recent dividends' };
+  'investor-confidence': 'investor confidence from recent dividends', 'investor-pressure': 'investor pressure for dividends' };
 
 export function quoteFinanceCommand(state: Readonly<GameState>, command: FinanceGameCommand, content: GameContent): CommandQuote {
   const { payload, companyId } = command, company = state.slices.company.companies[companyId];
@@ -235,6 +352,12 @@ export function quoteFinanceCommand(state: Readonly<GameState>, command: Finance
       const q = equityRoundQuote(state, payload.roundId, companyId, content);
       return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
         summary: `Raise ${formatMoney(q.amountCents)} for a ${q.stakeBps / 100}% stake. The ${q.valuationMultiplierBps / 100}% valuation reflects a published capability score of ${q.bestScoreBps / 100} and trust of ${q.trustBps / 100}%${q.investorConfidenceBps ? `, plus ${q.investorConfidenceBps / 100} points of investor confidence from recent dividends` : ''}.${q.distressed ? ' The round has distressed terms.' : ''} Founder ownership falls to ${q.founderAfterBps / 100}%.` };
+    }
+    case 'buy_back_equity': {
+      const q = equityBuybackQuote(state, payload.tranches, companyId, content);
+      const pressure = (p: InvestorPressure) => p.active ? `investors expect ${formatMoney(p.expectedDividendsCents)} of dividends a year and price in up to a ${p.valuationPenaltyBps / 100}% valuation penalty` : 'no investor pressure';
+      return { upfrontCostCents: q.priceCents, weeklyCostDeltaCents: 0,
+        summary: `Buy back outside equity for ${formatMoney(q.priceCents)}: ${formatMoney(q.baseCents)} at a ${formatMoney(q.valuationCents)} valuation plus a ${EQUITY_BUYBACK_RULES.premiumBps / 100}% premium. Founder ownership rises from ${q.founderBeforeBps / 100}% to ${q.founderAfterBps / 100}%, so endings and ambitions count at ${q.standingWeightAfterBps / 100}% instead of ${q.standingWeightBeforeBps / 100}%; ${pressure(q.pressureBefore)} now, ${pressure(q.pressureAfter)} after.` };
     }
     case 'pay_dividend':
       return { upfrontCostCents: payload.amountCents, weeklyCostDeltaCents: 0,
@@ -274,6 +397,14 @@ export function applyFinanceCommand(state: Readonly<GameState>, command: Finance
       stakeBps: q.stakeBps, valuationMultiplierBps: q.valuationMultiplierBps, founderAfterBps: q.founderAfterBps });
     record.founderOwnershipBps = q.founderAfterBps;
     return finish('equity:' + command.id, 'receipt', q.amountCents, name, `${name} closed at ${formatMoney(q.amountCents)}. The founder retains ${q.founderAfterBps / 100}% ownership.`);
+  }
+  if (payload.kind === 'buy_back_equity') {
+    const q = equityBuybackQuote(state, payload.tranches, companyId, content);
+    finance.buybacks.push({ week, commandId: command.id, priceCents: q.priceCents, valuationCents: q.valuationCents,
+      founderBeforeBps: q.founderBeforeBps, founderAfterBps: q.founderAfterBps });
+    record.founderOwnershipBps = q.founderAfterBps;
+    return finish('equity-buyback:' + command.id, 'expense', q.priceCents, 'Equity buyback',
+      `Bought back outside equity for ${formatMoney(q.priceCents)}. The founder now owns ${q.founderAfterBps / 100}%.`);
   }
   const founderCents = mulDiv(payload.amountCents, record.founderOwnershipBps, 10000);
   finance.dividends.push({ week, commandId: command.id, amountCents: payload.amountCents, founderCents });

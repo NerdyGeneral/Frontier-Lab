@@ -63,7 +63,7 @@ export function crisisAllows(payload: CommandPayload, state: Readonly<GameState>
     case 'set_product_efficiency_enabled': case 'set_runtime_guardrail_enabled': return payload.enabled === false;
     case 'set_slot_automation': return payload.enabled === false;
     case 'respond_to_incident': return payload.response === 'investigate';
-    case 'pay_dividend': case 'assign_model_slot': case 'package_operational_logs': return false;
+    case 'pay_dividend': case 'buy_back_equity': case 'assign_model_slot': case 'package_operational_logs': return false;
     case 'apply_studio_plan': return payload.commands.every(member => crisisAllows(member as CommandPayload, state, companyId));
     // Ending an assurance contract early can carry a penalty, so it waits for the crisis to end.
     case 'cancel_assurance_contract': return false;

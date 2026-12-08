@@ -16,6 +16,10 @@ export const RIVAL_FINANCE_RULES = {
   termLoanMinWeeksOfBaseCost: 8,
   termLoanWeeksOfBaseCost: 16,
   termLoanTermWeeks: 52 as const,
+  /** A rival buys back one equity step only while outside investors hold a majority... */
+  buybackBelowFounderBps: 5_000,
+  /** ...and its spare budget covers the price this many times. */
+  buybackBudgetMultiple: 4,
 } as const;
 
 export const RIVAL_SLOT_ORDER = {

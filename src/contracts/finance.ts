@@ -6,10 +6,12 @@ export type FinanceCommand =
   | { kind: 'repay_term_loan' }
   | { kind: 'repay_emergency_loan' }
   | { kind: 'raise_equity_round'; roundId: EquityRoundId }
-  | { kind: 'pay_dividend'; amountCents: number };
+  | { kind: 'pay_dividend'; amountCents: number }
+  /** Repurchase outside equity in EQUITY_BUYBACK_RULES.stepBps steps of founder ownership. */
+  | { kind: 'buy_back_equity'; tranches: number };
 
 export interface LoanAprAdjustment {
-  reason: 'low-trust' | 'high-trust' | 'recent-unsafe-answer' | 'investor-confidence';
+  reason: 'low-trust' | 'high-trust' | 'recent-unsafe-answer' | 'investor-confidence' | 'investor-pressure';
   deltaBps: number;
 }
 
@@ -49,6 +51,17 @@ export interface EquityRoundRecord {
   founderAfterBps: number;
 }
 
+/** A repurchase of outside equity: what was paid and the founder ownership it bought. */
+export interface EquityBuybackRecord {
+  week: number;
+  commandId: string;
+  priceCents: number;
+  /** Company valuation the price was based on, before the premium. */
+  valuationCents: number;
+  founderBeforeBps: number;
+  founderAfterBps: number;
+}
+
 export interface DividendRecord { week: number; commandId: string; amountCents: number; founderCents: number }
 export interface RevenueWindowRow { week: number; recurringCents: number; incidentCostCents: number }
 
@@ -56,6 +69,7 @@ export interface CompanyFinance {
   termLoan: TermLoan | null;
   closedLoans: ClosedLoan[];
   rounds: EquityRoundRecord[];
+  buybacks: EquityBuybackRecord[];
   dividends: DividendRecord[];
   founderProceedsCents: number;
   investorProceedsCents: number;
@@ -63,5 +77,5 @@ export interface CompanyFinance {
 }
 
 export function emptyCompanyFinance(): CompanyFinance {
-  return { termLoan: null, closedLoans: [], rounds: [], dividends: [], founderProceedsCents: 0, investorProceedsCents: 0, revenueWindow: [] };
+  return { termLoan: null, closedLoans: [], rounds: [], buybacks: [], dividends: [], founderProceedsCents: 0, investorProceedsCents: 0, revenueWindow: [] };
 }

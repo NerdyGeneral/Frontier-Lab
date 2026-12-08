@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, type CSSProperties } from 'react';
-import { DIVIDEND_RULES, EQUITY_ROUNDS, TERM_LOAN_COVENANTS, TERM_LOAN_OPTIONS, TERM_LOAN_RULES } from '../content/finance';
-import { dividendCapacity, nextEquityRoundQuote, termLoanQuote } from '../core/finance';
+import { DIVIDEND_RULES, EQUITY_BUYBACK_RULES, EQUITY_ROUNDS, INVESTOR_PRESSURE_RULES, TERM_LOAN_COVENANTS, TERM_LOAN_OPTIONS, TERM_LOAN_RULES } from '../content/finance';
+import { dividendCapacity, equityBuybackQuote, investorPressure, nextEquityRoundQuote, termLoanQuote } from '../core/finance';
+import { getFounderStanding } from '../modules/founder-standing';
 import { emergencyLoanBlocker, inCashCrisis } from '../core/cash-crisis';
 import { formatMoney, mulDiv } from '../core/math';
 import { ActionControl, Metric, Metrics, parseFixed } from './components';
@@ -14,7 +15,7 @@ type Adjustment = ReturnType<typeof termLoanQuote>['adjustments'][number];
 
 const APR_REASON: Record<Adjustment['reason'], string> = {
   'low-trust': 'Low public trust', 'high-trust': 'Strong public trust', 'recent-unsafe-answer': 'Recent harmful answer',
-  'investor-confidence': 'Investor confidence (dividends)',
+  'investor-confidence': 'Investor confidence (dividends)', 'investor-pressure': 'Investor pressure (dividends expected)',
 };
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 const signedPoints = (bps: number) => (bps > 0 ? '+' : '') + (bps / 100).toLocaleString('en-US') + ' pp';
@@ -132,6 +133,7 @@ const FINANCE_GATE_LINKS = {
 
 export function CompanyEquity({ game, canAct, onQueue, active = true }: CapitalProps & { active?: boolean }) {
   const [dividend, setDividend] = useState('');
+  const [tranches, setTranches] = useState(1);
   if (!active) return null;
   const company = game.slices.company.companies[game.playerCompanyId];
   const { rounds, dividends, founderProceedsCents, investorProceedsCents, termLoan } = company.finance;
@@ -151,6 +153,8 @@ export function CompanyEquity({ game, canAct, onQueue, active = true }: CapitalP
   const payload = amountCents === null ? null : { kind: 'pay_dividend' as const, amountCents };
   const founder = company.founderOwnershipBps;
   const ownershipStyle = { '--founder-share': `${founder / 100}%` } as CSSProperties;
+  const standing = getFounderStanding(game), pressure = investorPressure(game);
+  const buyback = founder < 10_000 && rounds.length ? equityBuybackQuote(game, tranches) : null;
 
   return <div className="capital-workspace">
     <div className="capital-columns">
@@ -199,6 +203,21 @@ export function CompanyEquity({ game, canAct, onQueue, active = true }: CapitalP
               <Metric label="Investor proceeds">{formatMoney(investorProceedsCents)}</Metric>
             </Metrics>
           </div>
+          <p className="small-note">Ownership weights endings and ambitions at {percent(standing.weightBps)} (standing {standing.standingPoints} of {standing.fullOwnershipPoints} points){pressure.active
+            ? `; investors expect ${formatMoney(pressure.expectedDividendsCents)} of dividends a year, ${formatMoney(pressure.paidDividendsCents)} paid, which lowers the next valuation by ${percent(pressure.valuationPenaltyBps)} and raises the next loan by ${percent(pressure.aprPenaltyBps)}`
+            : `; below ${percent(INVESTOR_PRESSURE_RULES.founderBelowBps)} ownership, a profitable company that pays too little in dividends gets costlier capital`}.</p>
+          {buyback && <div className="capital-form-row">
+            <label htmlFor="equity-buyback-steps">Buy back steps of {percent(EQUITY_BUYBACK_RULES.stepBps)}</label>
+            <input id="equity-buyback-steps" type="number" min={1} max={EQUITY_BUYBACK_RULES.maxTranchesPerCommand} step={1} value={tranches}
+              onChange={event => setTranches(Math.max(1, Math.floor(Number(event.target.value) || 1)))} />
+          </div>}
+          {buyback && <Metrics>
+            <Metric label="Buyback price">{formatMoney(buyback.priceCents)}</Metric>
+            <Metric label="Ownership after">{percent(buyback.founderBeforeBps)} → {percent(buyback.founderAfterBps)}</Metric>
+            <Metric label="Standing weight after">{percent(buyback.standingWeightAfterBps)}</Metric>
+            <Metric label="Investor pressure after">{buyback.pressureAfter.active ? '−' + percent(buyback.pressureAfter.valuationPenaltyBps) + ' valuation' : 'None'}</Metric>
+          </Metrics>}
+          {buyback && <ActionControl game={game} payload={{ kind: 'buy_back_equity', tranches }} label="Buy back equity" canAct={canAct} onQueue={onQueue} />}
         </section>
         <section className="finance-card" aria-label="Dividend">
           <h3>Dividend</h3>

@@ -5,7 +5,7 @@ import { AUTOMATIONS, SLOT_DEFINITIONS } from '../content/slots';
 import type { SlotDefinition } from '../content/slots';
 import type { CommandPayload, GameContent, GameState } from '../contracts/types';
 import type { RivalState } from '../contracts/wave2-market';
-import { nextEquityRoundQuote, termLoanQuote } from '../core/finance';
+import { equityBuybackQuote, nextEquityRoundQuote, termLoanQuote } from '../core/finance';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
 import { getResearchView } from './research';
@@ -24,8 +24,14 @@ export function proposeRivalFinanceAndResponse(state: Readonly<GameState>, owner
       && propose({ kind: 'respond_to_incident', incidentId: incident.id, response: 'compensate' }, 'Offered compensation after a public incident.')) return true;
     if (propose({ kind: 'respond_to_incident', incidentId: incident.id, response: 'investigate' }, 'Started investigating a public incident.')) return true;
   }
-  if (!protectingCash) return false;
   const company = state.slices.company.companies[owner];
+  if (!protectingCash) {
+    // A rival that sold control buys back one step when its spare budget covers the price several times over.
+    if (company.founderOwnershipBps >= RIVAL_FINANCE_RULES.buybackBelowFounderBps) return false;
+    const buyback = equityBuybackQuote(state, 1, owner, content);
+    return !buyback.reason && financial.budget >= buyback.priceCents * RIVAL_FINANCE_RULES.buybackBudgetMultiple
+      && propose({ kind: 'buy_back_equity', tranches: 1 }, 'Bought back outside equity from surplus cash.');
+  }
   const { termLoanTermWeeks: termWeeks, termLoanMinWeeksOfBaseCost: minimumWeeks, termLoanWeeksOfBaseCost: targetWeeks } = RIVAL_FINANCE_RULES;
   if (!company.finance.termLoan && !company.loan) {
     const quote = termLoanQuote(state, termWeeks, undefined, owner, content);

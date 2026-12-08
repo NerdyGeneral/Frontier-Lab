@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { CONTENT } from '../content/catalog';
 import { getCampaignView } from '../modules/campaign';
+import { getFounderStanding } from '../modules/founder-standing';
 import { Section } from './components';
 import type { PanelProps } from './panels';
 import { campaignActionLinks } from './guide-links';
@@ -27,7 +28,7 @@ export function CampaignPanel(props: PanelProps) {
 }
 
 export function CampaignAmbitions({ game }: Pick<PanelProps, 'game'>) {
-  const campaign = getCampaignView(game, CONTENT);
+  const campaign = getCampaignView(game, CONTENT), standing = getFounderStanding(game);
   const [selection, setSelection] = useState<string>(() => campaign.routes.find(route => route.achievedWeek === null)?.id ?? campaign.routes[0]?.id ?? '');
   const selected = campaign.routes.find(route => route.id === selection);
   const achieved = selected?.achievedWeek !== null && selected?.achievedWeek !== undefined;
@@ -35,7 +36,7 @@ export function CampaignAmbitions({ game }: Pick<PanelProps, 'game'>) {
     <div className="company-goal-toolbar"><label className="line-control wide-select" htmlFor="company-ending">Long-term ambition<select id="company-ending" value={selection} onChange={event => setSelection(event.target.value)}>
       {!selected && <option value={selection}>Selected ambition unavailable</option>}
       {campaign.routes.map(route => <option key={route.id} value={route.id}>{route.name}{route.achievedWeek !== null ? ' · Earned' : ''}</option>)}
-    </select></label><p className="small-note">{campaign.completedCount} / {campaign.routes.length} endings earned</p></div>
+    </select></label><p className="small-note">{campaign.completedCount} / {campaign.routes.length} endings earned · Founder standing {standing.standingPoints} points ({standing.achievementPoints} × {(standing.weightBps / 100).toFixed(2)}% ownership weighting)</p></div>
     {selected ? <CompanyGoalDetail goalId={selected.id} name={selected.name} description={selected.description}
       status={achieved ? 'Earned · Week ' + selected.achievedWeek : selected.streak + ' / ' + selected.requiredWeeks + ' weeks'}
       streak={achieved ? selected.requiredWeeks : selected.streak} weeks={selected.requiredWeeks}

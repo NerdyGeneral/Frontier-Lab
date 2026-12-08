@@ -160,6 +160,7 @@ export function commandLabel(payload: CommandPayload): string {
     case 'repay_emergency_loan': return 'Repay the emergency loan';
     case 'raise_equity_round': return 'Raise an equity round';
     case 'pay_dividend': return 'Pay a dividend';
+    case 'buy_back_equity': return 'Buy back equity';
     case 'start_chip_design': return 'Start chip design “' + payload.name + '”';
     case 'start_chip_prototype': return 'Build and validate chip prototype';
     case 'set_chip_project_paused': return payload.paused ? 'Pause chip project' : 'Resume chip project';

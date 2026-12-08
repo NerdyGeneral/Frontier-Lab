@@ -60,7 +60,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   promote_prepared_release: true, start_release_rollback: true,
   assign_model_slot: true, clear_model_slot: true, set_slot_paused: true, configure_model_slot: true,
   set_slot_automation: true, respond_to_incident: true, package_operational_logs: true,
-  take_term_loan: true, repay_term_loan: true, repay_emergency_loan: true, raise_equity_round: true, pay_dividend: true,
+  take_term_loan: true, repay_term_loan: true, repay_emergency_loan: true, raise_equity_round: true, pay_dividend: true, buy_back_equity: true,
   build_fab: true, set_fab_paused: true, order_fab_batch: true, cancel_fab_batch: true,
   buy_materials: true, dispatch_freight: true,
   sign_energy_contract: true, start_overhaul: true, start_overhaul_batch: true, set_overhaul_threshold: true,
@@ -135,6 +135,10 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
     case 'raise_equity_round':
       id(payload.roundId);
       if (Object.keys(payload).sort().join() !== 'kind,roundId') throw new Error('Choose an equity round.');
+      break;
+    case 'buy_back_equity':
+      number(payload.tranches);
+      if (Object.keys(payload).sort().join() !== 'kind,tranches') throw new Error('Choose how much equity to buy back.');
       break;
     case 'pay_dividend':
       number(payload.amountCents);

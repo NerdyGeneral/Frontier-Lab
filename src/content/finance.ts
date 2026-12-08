@@ -139,3 +139,47 @@ export const INVESTOR_CONFIDENCE_RULES = {
   /** At most 1 percentage point of APR. */
   maxAprDiscountBps: 100,
 } as const;
+
+/**
+ * Investor pressure (new, alpha.16). Once outside investors own more than half the company they
+ * expect a share of its profit back. If dividends over the trailing window fall short of
+ * `expectedPayoutShareBps` of the trailing operating profit, investor confidence turns negative
+ * in proportion to the shortfall, within the same caps as INVESTOR_CONFIDENCE_RULES: the next
+ * equity round is valued lower and the next term loan costs more. It never applies while the
+ * company is unprofitable or in a cash crisis, and asks for no weekly action.
+ */
+export const INVESTOR_PRESSURE_RULES = {
+  /** Pressure applies while founder ownership is strictly below this. */
+  founderBelowBps: 5_000,
+  /** Expected dividends = trailing operating profit x this share. */
+  expectedPayoutShareBps: 2_000,
+  /** Trailing operating profit = average weekly margin over the finance revenue window x this many weeks. */
+  profitWeeks: 52,
+} as const;
+
+/**
+ * Equity buyback (new, alpha.16). The company repurchases and cancels outside shares at its
+ * current valuation plus a premium. Valuation = the latest round's post-money value at the base
+ * valuation multiplier (amount x 10000 / baseStakeBps) re-rated by today's multiplier, without
+ * dividend confidence or pressure. Raising founder ownership from f to f' cancels (f' - f) / f'
+ * of the shares, the exact inverse of a round's dilution, so the price is
+ * valuation x (f' - f) / f' x (10000 + premiumBps) / 10000.
+ */
+export const EQUITY_BUYBACK_RULES = {
+  /** Each tranche raises founder ownership by this much (the last one stops at 100%). */
+  stepBps: 500,
+  premiumBps: 2_000,
+  maxTranchesPerCommand: 20,
+  maxHistory: 32,
+} as const;
+
+/**
+ * Founder standing (new, alpha.16). Endings and company ambitions earn points; the founder's
+ * standing is those points weighted by founder ownership:
+ * weight = floorBps + (10000 - floorBps) x ownership / 10000.
+ */
+export const FOUNDER_STANDING_RULES = {
+  endingPoints: 100,
+  ambitionPoints: 40,
+  floorBps: 5_000,
+} as const;
