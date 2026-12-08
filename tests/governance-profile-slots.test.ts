@@ -81,7 +81,17 @@ test('an earned Act III campaign must fund and audit the exact Defender model be
   assert.equal(funded.receipt.requestedCUw, 2 * U);
   assert.ok(funded.receipt.outputUnits > 0);
   assert.equal(funded.receipt.outputUnits, mulDiv(funded.receipt.executedCUw, funded.receipt.outputBps, U * 10_000));
+  // The slot's compute terms are an admission rule: a smaller limit is refused when it is chosen.
+  assert.ok(U / 2 < SLOT_DEFINITIONS['world.defender'].scale.minCU);
+  const smaller = previewCommand(lab.state, { kind: 'configure_model_slot', slotId: 'world.defender', scaleCU: U / 2, oversightBps: 10_000 });
+  assert.equal(smaller.accepted, false);
+  assert.match(smaller.reason?.message ?? '', /supported compute limit/);
+  // A saved assignment keeps the terms it was admitted with (validator rule: no comparison with
+  // today's slot table), but compute that no slot could ever hold is still a structural error.
+  const older = structuredClone(lab.state);
+  older.slices.fleet.assignments[funded.assignment.id].scaleCU = U / 2;
+  assert.deepEqual(validateState(older), [], 'A limit admitted under older slot terms still loads.');
   const forged = structuredClone(lab.state);
-  forged.slices.fleet.assignments[funded.assignment.id].scaleCU = U / 2;
-  assert.match(validateState(forged)[0]?.message ?? '', /outside its slot terms/);
+  forged.slices.fleet.assignments[funded.assignment.id].scaleCU = 3 * U / 8;
+  assert.match(validateState(forged)[0]?.message ?? '', /compute, oversight or log carry is invalid/);
 });
