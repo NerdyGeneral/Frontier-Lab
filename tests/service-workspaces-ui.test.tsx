@@ -8,7 +8,7 @@ import { deserializeState } from '../src/core/snapshot';
 import { AgentsPanel } from '../src/ui/agent-panels';
 import { CustomerBriefsPanel, deliveryLink } from '../src/ui/customer-briefs-panel';
 import { SystemsBriefsPanel, resolveSystemsOfferSelection } from '../src/ui/systems-briefs-panel';
-import { ChapterPanel } from '../src/ui/chapter-panel';
+import { CampaignPanel } from '../src/ui/campaign-panel';
 import { getBriefModelProgress } from '../src/modules/customer-briefs';
 import { initializeCompanyProgression } from '../src/modules/progression-state';
 import { getSystemsBriefOffers } from '../src/modules/systems-briefs';
@@ -99,13 +99,12 @@ test('Pilot next action requires qualifying evidence for the newly trained model
   assert.equal(deliveryLink(brief, props).href, '#models');
 });
 
-test('Company chapters expose one selected chapter with accessible requirement status', () => {
+test('Company chapters list every chapter as a row with accessible requirement status', () => {
   const game = fixture();
   initializeCompanyProgression(game);
-  const html = renderToStaticMarkup(<ChapterPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />);
-  assert.equal((html.match(/<article /g) ?? []).length, 1);
-  assert.doesNotMatch(html, /<details/);
-  assert.match(html, /Inspect chapter/);
-  assert.match(html, /class="visually-hidden">(?:Met: |Still needed: )/);
-  assert.doesNotMatch(html.match(/<select[^>]*id="company-chapter"[^>]*>/)?.[0] ?? '', /disabled=/);
+  const html = renderToStaticMarkup(<CampaignPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />);
+  const chapters = html.slice(html.indexOf('id="goals-chapters"'), html.indexOf('id="goals-paths"'));
+  assert.equal((chapters.match(/<details /g) ?? []).length, 4);
+  assert.doesNotMatch(html, /<select/);
+  assert.match(chapters, /class="visually-hidden">(?:Met: |Still needed: )/);
 });

@@ -21,13 +21,13 @@ function visiblyMounted(html: string, id: string) {
 
 test('STR-UI01: chapter choices are available from the opening and explain automatic progress', () => {
   const game = createInitialState(), before = canonicalStateHash(game), html = renderToStaticMarkup(<CampaignPanel {...props(game)} />);
-  const chapterPosition = html.indexOf('id="chapters"'); assert.ok(chapterPosition >= 0);
+  const chapterPosition = html.indexOf('id="goals-chapters"'); assert.ok(chapterPosition >= 0);
   const sectionAncestors: Array<string | undefined> = [];
   for (const match of html.slice(0, chapterPosition).matchAll(/<(\/?)section\b([^>]*)>/g)) {
     if (match[1]) sectionAncestors.pop(); else sectionAncestors.push(match[2].match(/\bid="([^"]+)"/)?.[1]);
   }
   assert.ok(sectionAncestors.includes('campaign'), 'The chapter board must be a descendant of the selected campaign workspace, not a hidden sibling.');
-  visiblyMounted(html, 'company-chapter');
+  visiblyMounted(html, 'goals-chapters');
   assert.match(html, /Your first paying product/); assert.match(html, /Pin this goal/);
   assert.match(html, /Every chapter tracks your results in the background/);
   assert.match(html, /Qualifying model replacements/);

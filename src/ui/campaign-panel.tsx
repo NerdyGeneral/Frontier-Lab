@@ -1,49 +1,79 @@
 'use client';
 
-import { useId, useState } from 'react';
-import { CONTENT } from '../content/catalog';
-import { getCampaignView } from '../modules/campaign';
+import type { ReactNode } from 'react';
 import { getFounderStanding } from '../modules/founder-standing';
-import { Section } from './components';
+import { ActionControl, Section } from './components';
 import type { PanelProps } from './panels';
-import { campaignActionLinks } from './guide-links';
-import { ChapterPanel } from './chapter-panel';
-import { CompanySpecialistAmbitions, CompanyWorldPanel } from './company-progression-panel';
-import { CompanyGoalDetail } from './company-goal-detail';
-import { WorkspaceTabs } from './workspace-views';
+import { CompanyWorldPanel } from './company-progression-panel';
+import { selectAmbitionGoals, selectChapterGoals, selectGoalsNextStep, selectPathGoals, type GoalView } from './goals-model';
 
-type CampaignSection = 'chapters' | 'specialist' | 'ambitions' | 'conditions';
-const CAMPAIGN_VIEWS: readonly { id: CampaignSection; label: string }[] = [{ id: 'chapters', label: 'Chapters' }, { id: 'specialist', label: 'Specialist paths' }, { id: 'ambitions', label: 'Long-term ambitions' }, { id: 'conditions', label: 'Conditions' }];
-
-export function CampaignPanel(props: PanelProps) {
-  const { game } = props, id = useId();
-  const [view, setView] = useState<CampaignSection>('chapters');
-  return <Section title="Chapters and company ambitions" id="campaign" className="company-progression-workspace">
-    <WorkspaceTabs id={id} label="Company progression views" items={CAMPAIGN_VIEWS} value={view} onChange={setView} />
-    <div id={id + '-panel-chapters'} role="tabpanel" aria-labelledby={id + '-tab-chapters'} tabIndex={0} hidden={view !== 'chapters'}><ChapterPanel {...props} /></div>
-    <div id={id + '-panel-specialist'} role="tabpanel" aria-labelledby={id + '-tab-specialist'} tabIndex={0} hidden={view !== 'specialist'}><CompanySpecialistAmbitions game={game} /></div>
-    <div id={id + '-panel-ambitions'} role="tabpanel" aria-labelledby={id + '-tab-ambitions'} tabIndex={0} hidden={view !== 'ambitions'}><CampaignAmbitions game={game} /></div>
-    <div id={id + '-panel-conditions'} role="tabpanel" aria-labelledby={id + '-tab-conditions'} tabIndex={0} hidden={view !== 'conditions'}><CompanyWorldPanel game={game} /></div>
-  </Section>;
+/** One goal as an expandable row: its status and next requirement in the summary,
+ * every requirement, the reward and the pin action inside. */
+function GoalRow({ goal, open, action }: { goal: GoalView; open: boolean; action?: ReactNode }) {
+  const met = goal.criteria.filter(criterion => criterion.met).length;
+  const status = goal.earnedWeek !== null ? 'Earned · Week ' + goal.earnedWeek : goal.streak + ' / ' + goal.weeks + ' weeks' + (goal.focus ? ' · ' + goal.focus : '');
+  return <details className="goal-row" open={open} data-goal-id={goal.id} data-earned={goal.earnedWeek !== null || undefined}>
+    <summary>
+      <span className="goal-row-name"><strong>{goal.name}</strong><small>{goal.earnedWeek !== null ? 'Earned' : met + ' of ' + goal.criteria.length + ' requirements met'}</small></span>
+      <span className="goal-row-status">{status}</span>
+      <progress value={goal.streak} max={goal.weeks} aria-label={goal.name + ' consecutive qualifying weeks'} />
+    </summary>
+    <div className="goal-row-body">
+      <p className="small-note">{goal.description}</p>
+      {goal.next && <p className="company-goal-next"><strong>Next requirement</strong><span>{goal.next}</span></p>}
+      <ul className="campaign-criteria company-goal-criteria">{goal.criteria.map(criterion => <li key={criterion.id} data-criterion-id={criterion.id}>
+        <div className="criterion-heading"><span><span aria-hidden="true">{criterion.met ? '✓' : '·'}</span><span className="visually-hidden">{criterion.met ? 'Met: ' : 'Still needed: '}</span> {criterion.label}</span>{criterion.current !== undefined && <span>{criterion.current} / {criterion.target}</span>}</div>
+        {criterion.detail && <p className="small-note">{criterion.detail}</p>}
+        {!criterion.met && criterion.links.length > 0 && <p className="guide-actions">{criterion.links.map(link => <a key={link.href} href={link.href}>{link.label}</a>)}</p>}
+      </li>)}</ul>
+      {goal.reward && <p className="small-note"><strong>{goal.earnedWeek !== null ? 'Earned benefit' : 'Benefit'}.</strong> {goal.reward}</p>}
+      {action && <div className="company-goal-action">{action}</div>}
+    </div>
+  </details>;
 }
 
-export function CampaignAmbitions({ game }: Pick<PanelProps, 'game'>) {
-  const campaign = getCampaignView(game, CONTENT), standing = getFounderStanding(game);
-  const [selection, setSelection] = useState<string>(() => campaign.routes.find(route => route.achievedWeek === null)?.id ?? campaign.routes[0]?.id ?? '');
-  const selected = campaign.routes.find(route => route.id === selection);
-  const achieved = selected?.achievedWeek !== null && selected?.achievedWeek !== undefined;
-  return <div className="company-ambitions-workspace">
-    <div className="company-goal-toolbar"><label className="line-control wide-select" htmlFor="company-ending">Long-term ambition<select id="company-ending" value={selection} onChange={event => setSelection(event.target.value)}>
-      {!selected && <option value={selection}>Selected ambition unavailable</option>}
-      {campaign.routes.map(route => <option key={route.id} value={route.id}>{route.name}{route.achievedWeek !== null ? ' · Earned' : ''}</option>)}
-    </select></label><p className="small-note">{campaign.completedCount} / {campaign.routes.length} endings earned · Founder standing {standing.standingPoints} points ({standing.achievementPoints} × {(standing.weightBps / 100).toFixed(2)}% ownership weighting)</p></div>
-    {selected ? <CompanyGoalDetail goalId={selected.id} name={selected.name} description={selected.description}
-      status={achieved ? 'Earned · Week ' + selected.achievedWeek : selected.streak + ' / ' + selected.requiredWeeks + ' weeks'}
-      streak={achieved ? selected.requiredWeeks : selected.streak} weeks={selected.requiredWeeks}
-      criteria={selected.criteria.map(criterion => ({ ...criterion, links: campaignActionLinks(criterion.id) }))}
-      nextRequirement={achieved ? undefined : selected.criteria.find(criterion => !criterion.met)?.label ?? 'All requirements met. Hold these results to finish the streak.'}
-      reward={achieved ? <p className="small-note">This ending is unlocked. Keep running your company and work toward the other ambitions.</p> : undefined}
-      rules={<><p className="small-note">The original three ambitions track your results automatically at the end of each week.</p><p className="small-note">Meet every goal for {selected.requiredWeeks} weeks in a row. Missing a goal resets an unfinished streak. Endings you have already earned stay unlocked.</p><p className="small-note">Requirements show your current company. A previously earned ending retains its original achievement week even if current results change.</p></>} />
-      : <p className="small-note" role="status">This exact ambition is unavailable. Select a recorded ambition to inspect its requirements.</p>}
-  </div>;
+/** Company → Goals: the next step on top, then chapters, specialist paths and
+ * long-term ambitions as lists of expandable rows, and the campaign conditions. */
+export function CampaignPanel({ game, canAct, onQueue }: PanelProps) {
+  const chapters = selectChapterGoals(game), paths = selectPathGoals(game), ambitions = selectAmbitionGoals(game);
+  const next = selectGoalsNextStep(game, chapters, ambitions);
+  const standing = getFounderStanding(game), connected = !!game.slices.campaign.progression;
+  const earned = (goals: readonly GoalView[]) => goals.filter(goal => goal.earnedWeek !== null).length;
+  return <Section title="Goals" id="campaign" className="company-goals-page">
+    <div className="company-goals">
+      {next ? <section className="goals-next-step" aria-labelledby="goals-next-title">
+        <span className="studio-eyebrow">YOUR NEXT STEP</span>
+        <h3 id="goals-next-title">{next.goal.name}</h3>
+        <p>{next.requirement}</p>
+        <p className="goals-next-meta">{next.goal.streak} of {next.goal.weeks} qualifying weeks{next.link && <> · <a href={next.link.href}>{next.link.label}</a></>}</p>
+      </section> : <section className="goals-next-step" aria-label="Your next step"><p>Every chapter and ambition is earned. Your company keeps running.</p></section>}
+
+      <section className="goals-part" id="goals-chapters" aria-labelledby="goals-chapters-title">
+        <header><h3 id="goals-chapters-title">Chapters</h3><span>{earned(chapters)} of {chapters.length} earned</span></header>
+        <p className="small-note">{connected ? 'Every chapter tracks your results in the background; pin one to guide your next decision. Each week needs a qualified, evaluated model delivering paid work. Qualifying model replacements and changes of focus keep your progress; a missed week resets an unfinished streak, and earned chapters stay.'
+          : 'Focus on one chapter; only the current focus earns progress. Missing a requirement resets the unfinished streak; earned chapters stay.'}</p>
+        {chapters.map(goal => <GoalRow key={goal.id} goal={goal} open={goal.id === next?.goal.id}
+          action={goal.pinnable ? <ActionControl game={game} payload={{ kind: 'select_chapter', chapterId: goal.id as never }} label={connected ? 'Pin this goal' : 'Focus on this chapter'} canAct={canAct} onQueue={onQueue} compact /> : undefined} />)}
+      </section>
+
+      <section className="goals-part" id="goals-paths" aria-labelledby="goals-paths-title">
+        <header><h3 id="goals-paths-title">Specialist paths</h3><span>{paths.length ? earned(paths) + ' of ' + paths.length + ' earned' : 'Not started'}</span></header>
+        {paths.length ? <>
+          <p className="small-note">Efficient services, private delivery, verified work and hardware. Meet every requirement in the same week for the weeks shown; all are tracked automatically.</p>
+          {paths.map(goal => <GoalRow key={goal.id} goal={goal} open={false} />)}
+        </> : <p className="small-note">Specialist paths become available when this campaign starts company progression.</p>}
+      </section>
+
+      <section className="goals-part" id="goals-ambitions" aria-labelledby="goals-ambitions-title">
+        <header><h3 id="goals-ambitions-title">Long-term ambitions</h3><span>{earned(ambitions)} of {ambitions.length} endings earned</span></header>
+        <p className="small-note">Founder standing: {standing.standingPoints} points ({standing.achievementPoints} earned × {(standing.weightBps / 100).toFixed(2)}% for your ownership). Meet every goal for the weeks shown in a row; endings you earn stay unlocked.</p>
+        {ambitions.map(goal => <GoalRow key={goal.id} goal={goal} open={false} />)}
+      </section>
+
+      <section className="goals-part" id="goals-conditions" aria-labelledby="goals-conditions-title">
+        <header><h3 id="goals-conditions-title">Campaign conditions</h3></header>
+        <CompanyWorldPanel game={game} />
+      </section>
+    </div>
+  </Section>;
 }
