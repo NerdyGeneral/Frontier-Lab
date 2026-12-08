@@ -9,7 +9,7 @@ import { advanceWeek, validateState } from '../src/core/engine';
 import { emptyIndustrySlice } from '../src/modules/industry-state';
 import { createInitialWorld } from '../src/modules/world-state';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
-import { alpha16Models } from './fixtures/alpha16-fields';
+import { alpha16Compute, alpha16Models } from './fixtures/alpha16-fields';
 
 const orders = [
   ['trial', 'command-4189', 'start_technology_trial'],
@@ -33,6 +33,7 @@ for (const [feature, commandId, kind] of orders) test(`alpha.13 carries the queu
     slices: {
       ...original.slices,
       models: alpha16Models({ ...original.slices.models, sandboxRuns: {} }),
+      compute: alpha16Compute(original.slices.compute),
       industry: emptyIndustrySlice(original.seed, original.week),
       world: createInitialWorld(original.playerCompanyId, Object.keys(original.slices.company.companies)),
     },
@@ -42,7 +43,12 @@ for (const [feature, commandId, kind] of orders) test(`alpha.13 carries the queu
   const tick = advanceWeek(loaded.state, CONTENT, undefined, { recover: false });
   assert.ok(tick.accepted, tick.reason?.message);
   const receipt = tick.state.commandReceipts[commandId];
-  assert.equal(receipt.status, 'accepted', receipt.reason?.message);
+  // Since alpha.16 a rival only takes a licence for a technology it is researching. This queued
+  // alpha.12 licence is for one the rival already knows, so it settles as a refusal and costs nothing.
+  if (feature === 'patent-licence') {
+    assert.equal(receipt.status, 'rejected');
+    assert.match(receipt.reason?.message ?? '', /already knows this technology/);
+  } else assert.equal(receipt.status, 'accepted', receipt.reason?.message);
   assert.equal(receipt.week, original.week + 1);
   assert.deepEqual(validateState(tick.state), []);
   const saved = deserializePortableSave(serializePortableSave(tick.state, loaded.workspace, CONTENT));
