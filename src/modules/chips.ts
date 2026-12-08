@@ -4,9 +4,9 @@ import { CONTENT } from '../content/catalog';
 import { committedRackSlotsCU } from './rack-relocation';
 import { committedCompanyRackCount } from './industry-fab-capacity';
 import { CHIP_FOUNDRIES, chipProductionTerms, isChipFoundry } from '../content/silicon-market';
-import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
+import { CHIP_GENERATION_RULES, CHIP_SUCCESSOR_IMPROVEMENTS, chipGenerationStep, type ChipGenerationStep } from '../content/wave28-silicon';
 import { availableFoundrySlots, hardwareRevenueFactId } from './hardware-sales';
-import { CHIP_RULES, chipDesignValues, chipPrototypeValues, chipSpecializationResearch, chipSpecificationKey, chipSpecificationValues, isChipSpecification } from '../content/wave4-hardware';
+import { CHIP_RULES, chipDesignValues, chipPrototypeValues, chipSpecializationResearch, chipSpecificationKey, chipSpecificationValues, chipSuccessorLineage, isChipSpecification } from '../content/wave4-hardware';
 import { CHIP_EXPERT_OPTIONS, CHIP_PRECISION_OPTIONS } from '../content/industry/chip-fit';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { CommandQuote, ComputeSlice, DomainResult, GameCommand, GameContent, GameState, LedgerFact, ModuleContext, Rejection, StaffRole, WorkRequest } from '../contracts/types';
@@ -23,7 +23,7 @@ import { researchKnownAt } from './era-technology-effects';
 import { activeChipLicense, licensedChipProductionTerms } from './industry-licensing';
 import { getIndustrySlot } from './industry-slots';
 
-export const CHIP_COMMANDS = ['start_chip_design', 'start_chip_successor', 'start_chip_prototype', 'set_chip_project_paused', 'order_chip_batch', 'install_fast_fabric', 'set_fabric_paused'] as const;
+export const CHIP_COMMANDS = ['start_chip_design', 'start_chip_successor', 'start_chip_prototype', 'set_chip_project_paused', 'retire_chip_design', 'order_chip_batch', 'install_fast_fabric', 'set_fabric_paused'] as const;
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
 const completed = (state: Readonly<GameState>, companyId: string, id: string) => (state.slices.research.completedByCompany[companyId]
   ?? (companyId === state.playerCompanyId ? state.slices.research.completed : [])).includes(id);
@@ -48,8 +48,45 @@ export function chipDesignId(companyId: string, spec: ChipSpecification): string
   return 'chip-' + canonicalStateHash({ companyId, spec });
 }
 
-export function chipSuccessorId(companyId: string, parentDesignId: string, improvement: ChipSuccessorImprovement): string {
-  return 'chip-gen2-' + canonicalStateHash({ companyId, parentDesignId, improvement });
+/** Generation 2 keeps its original identity; later generations carry their number in the prefix. */
+export function chipSuccessorId(companyId: string, parentDesignId: string, improvement: ChipSuccessorImprovement, generation = 2): string {
+  return `chip-gen${generation}-` + canonicalStateHash({ companyId, parentDesignId, improvement });
+}
+
+/** 1 for an original design. */
+export function chipGeneration(design: Pick<ChipDesign, 'successor'>): number {
+  return design.successor?.generation ?? 1;
+}
+
+/** The highest generation this company may fund: each step's research must be complete.
+ * Content decides the research per generation (S6 for all by default). */
+export function maximumChipGenerationUnlocked(state: Readonly<GameState>, companyId: string): number {
+  let unlocked = 1;
+  for (let generation = 2; generation <= CHIP_GENERATION_RULES.maximumGeneration; generation++) {
+    if (!completed(state, companyId, chipGenerationStep(generation).requiredResearch)) break;
+    unlocked = generation;
+  }
+  return unlocked;
+}
+
+/** "+1 MU per useful CU", "+10% speed on supported jobs", "10% lower running cost and power". */
+export function chipImprovementText(step: ChipGenerationStep, improvement: ChipSuccessorImprovement): string {
+  return improvement === 'memory' ? `+${formatUnits(step.memoryBonusMUPerCU)} MU per useful CU`
+    : improvement === 'throughput' ? `+${(step.throughputBps - 10_000) / 100}% speed on supported jobs`
+      : `${(10_000 - step.efficiencyBps) / 100}% lower running cost and power`;
+}
+
+const liveSuccessor = (design: ChipDesign) => !!design.successor && design.status !== 'retired';
+
+/** A design is in use while anything other than its own record names it: production,
+ * racks, sales, licences, fab orders, appliances, a successor or a queued command. */
+export function chipDesignInUse(state: Readonly<GameState>, designId: string, exceptCommandId?: string): boolean {
+  if (records(state.slices.compute.chipDesigns).some(design => design.successor?.parentDesignId === designId)) return true;
+  // Weekly cost reports are history, not use.
+  const { chipDesigns: _designs, costReports: _reports, ...compute } = state.slices.compute; void _designs; void _reports;
+  const quoted = JSON.stringify(designId);
+  return [compute, state.slices.industry, state.slices.products, state.queuedCommands.filter(command => command.id !== exceptCommandId)]
+    .some(value => JSON.stringify(value).includes(quoted));
 }
 
 /** Display name and current UI status do not alter the frozen engineering lineage. */
@@ -66,7 +103,8 @@ export function hasShippedChipBuyerOrder(state: Readonly<GameState>, companyId =
 }
 
 const successorMetadata = (parent: ChipDesign, improvement: ChipSuccessorImprovement): ChipSuccessor => ({
-  generation: 2, parentDesignId: parent.id, parentFingerprint: chipParentFingerprint(parent), improvement,
+  generation: chipGeneration(parent) + 1, parentDesignId: parent.id, parentFingerprint: chipParentFingerprint(parent), improvement,
+  lineage: [...(parent.successor ? chipSuccessorLineage(parent.successor) : []), improvement],
 });
 const emptyChipGrantProof = (): ChipStageGrantProof => ({ firstWeek: null, grantWeeks: 0, physicalWorkCUw: 0, workReceipts: {},
   hardwareGrantWeeks: 0, mlGrantWeeks: 0, latest: null });
@@ -106,17 +144,39 @@ function locationReason(state: Readonly<GameState>, companyId: string, location:
 export function validateChipCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const p = command.payload;
   if (p.kind === 'start_chip_successor') {
-    if (Object.keys(p).sort().join() !== 'improvement,kind,name,parentDesignId' || !['memory', 'throughput'].includes(p.improvement)
-      || typeof p.parentDesignId !== 'string' || !p.parentDesignId || p.parentDesignId.length > 160) return reject('INVALID_COMMAND', 'Choose an original chip design, then upgrade its memory or speed.');
+    if (Object.keys(p).sort().join() !== 'improvement,kind,name,parentDesignId' || !(CHIP_SUCCESSOR_IMPROVEMENTS as readonly string[]).includes(p.improvement)
+      || typeof p.parentDesignId !== 'string' || !p.parentDesignId || p.parentDesignId.length > 160) return reject('INVALID_COMMAND', 'Choose a tested chip design, then upgrade its memory, speed or efficiency.');
     if (typeof p.name !== 'string' || !p.name.trim() || p.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(p.name)) return reject('INVALID_NAME', 'Use a chip name between 1 and 48 characters.');
-    if (!completed(state, command.companyId, GEN2_SILICON_RULES.requiredResearch)) return reject('NOT_READY', 'Complete S6 Second-generation silicon before funding a successor.');
-    if (!hasShippedChipBuyerOrder(state, command.companyId)) return reject('NOT_READY', 'Deliver a chip order to a customer and receive payment before starting a Gen 2 design.');
+    const unlocked = maximumChipGenerationUnlocked(state, command.companyId);
+    if (unlocked < 2) return reject('NOT_READY', 'Complete S6 Second-generation silicon before funding a successor.');
+    if (!hasShippedChipBuyerOrder(state, command.companyId)) return reject('NOT_READY', 'Deliver a chip order to a customer and receive payment before starting an upgraded design.');
     const parent = ownDesign(state, command.companyId, p.parentDesignId);
-    if (!parent || parent.status !== 'validated' || parent.successor || parent.qualifiedYieldBps === null) return reject('NOT_READY', 'Choose one of your tested first-generation chips. Gen 2 chips cannot have another successor.');
-    const successors = records(state.slices.compute.chipDesigns).filter(item => item.companyId === command.companyId && item.successor);
+    if (!parent || parent.status !== 'validated' || parent.qualifiedYieldBps === null) return reject('NOT_READY', 'Choose one of your tested chip designs. A design must pass its prototype before it can have a successor.');
+    const generation = chipGeneration(parent) + 1;
+    if (generation > CHIP_GENERATION_RULES.maximumGeneration) return reject('NOT_READY', `${parent.name} is generation ${chipGeneration(parent)}, the highest there is. Choose an earlier design to upgrade.`);
+    if (generation > unlocked) {
+      const research = chipGenerationStep(generation).requiredResearch;
+      return reject('NOT_READY', `Complete ${content.research.find(item => item.id === research)?.name ?? research} (${research}) before funding a generation ${generation} design.`);
+    }
+    const designs = records(state.slices.compute.chipDesigns).filter(item => item.companyId === command.companyId && item.successor);
     const queued = state.queuedCommands.filter(item => item.id !== command.id && item.companyId === command.companyId && item.payload.kind === 'start_chip_successor');
-    if (successors.some(item => item.successor!.parentDesignId === parent.id) || queued.some(item => item.payload.kind === 'start_chip_successor' && item.payload.parentDesignId === parent.id)) return reject('ALREADY_ACTIVE', 'This chip already has a successor project. Continue that project; each original design can have only one successor.');
-    if (successors.length + queued.length >= GEN2_SILICON_RULES.maxSuccessorsPerCompany) return reject('CAPACITY_EXCEEDED', 'You have reached the limit of eight Gen 2 designs. First-generation designs have their own limit.');
+    const sameParent = (item: GameCommand) => item.payload.kind === 'start_chip_successor' && item.payload.parentDesignId === parent.id;
+    if (Object.hasOwn(state.slices.compute.chipDesigns, chipSuccessorId(command.companyId, parent.id, p.improvement, generation))
+      || queued.some(item => sameParent(item) && item.payload.kind === 'start_chip_successor' && item.payload.improvement === p.improvement)) return reject('ALREADY_ACTIVE', `${parent.name} already has a ${p.improvement} successor, funded, queued or retired. Choose another improvement.`);
+    if (designs.filter(item => liveSuccessor(item) && item.successor!.parentDesignId === parent.id).length + queued.filter(sameParent).length >= CHIP_GENERATION_RULES.maxSuccessorsPerParent)
+      return reject('CAPACITY_EXCEEDED', `A design can have at most ${CHIP_GENERATION_RULES.maxSuccessorsPerParent} direct successors in service. Retire an unused one or upgrade another design.`);
+    if (designs.filter(liveSuccessor).length + queued.length >= CHIP_GENERATION_RULES.maxSuccessorsPerCompany) return reject('CAPACITY_EXCEEDED', `You have ${CHIP_GENERATION_RULES.maxSuccessorsPerCompany} upgraded designs in service or queued, the most a company can run. Retire an unused one to free a place.`);
+    if (designs.length + queued.length >= CHIP_GENERATION_RULES.maxStoredSuccessorsPerCompany) return reject('CAPACITY_EXCEEDED', 'This company has kept the most upgraded designs it can, including retired ones.');
+    return;
+  }
+  if (p.kind === 'retire_chip_design') {
+    const design = ownDesign(state, command.companyId, p.designId);
+    if (!design) return reject('NOT_READY', 'Choose one of your own chip designs.');
+    if (!design.successor) return reject('NOT_READY', 'Original designs keep their place, one per specification. Only upgraded designs can be retired.');
+    if (design.status === 'retired') return reject('ALREADY_ACTIVE', 'This design is already retired.');
+    if (design.status !== 'design-ready' && design.status !== 'validated') return reject('NOT_READY', `${design.name} is still in its ${design.status === 'designing' ? 'design' : 'prototype'} stage. Retire it once that stage finishes.`);
+    if (matchesQueued(state, command, item => item.payload.kind === 'retire_chip_design' && item.payload.designId === design.id)) return reject('ALREADY_ACTIVE', 'Retirement is already queued for this design.');
+    if (chipDesignInUse(state, design.id, command.id)) return reject('NOT_READY', 'This design is in use: it has production, racks, an order, a licence, a successor or a queued change. Only an unused design can be retired.');
     return;
   }
   if (p.kind === 'start_chip_design') {
@@ -194,10 +254,15 @@ export function validateChipCommand(state: Readonly<GameState>, command: GameCom
 export function quoteChipCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): CommandQuote {
   const p = command.payload;
   if (p.kind === 'start_chip_successor') {
-    const parent = state.slices.compute.chipDesigns[p.parentDesignId], values = chipDesignValues({ spec: parent.spec, successor: successorMetadata(parent, p.improvement) });
-    const effort = chipStageEffort(state, command, values.designWorkCUw, values.designHardwareStaff);
+    const parent = state.slices.compute.chipDesigns[p.parentDesignId], successor = successorMetadata(parent, p.improvement), values = chipDesignValues({ spec: parent.spec, successor });
+    const effort = chipStageEffort(state, command, values.designWorkCUw, values.designHardwareStaff), step = chipGenerationStep(successor.generation);
     return { upfrontCostCents: values.designFeeCents, weeklyCostDeltaCents: 0,
-      summary: `Fund ${p.name.trim()} for ${formatMoney(values.designFeeCents)}: ${formatWorkPoints(effort.hardwareStaff)} Hardware points and ${formatUnits(effort.workCUw)} research CUw. Build on ${parent.name} with ${p.improvement === 'memory' ? '+1 MU per useful CU' : '+10% speed on supported jobs'}. Starting locks in this upgrade. Pay for a new prototype before production. Production costs 10% more; rack space, yield, and delivery time stay the same.` };
+      summary: `Fund ${p.name.trim()}, a generation ${successor.generation} design, for ${formatMoney(values.designFeeCents)}: ${formatWorkPoints(effort.hardwareStaff)} Hardware points and ${formatUnits(effort.workCUw)} research CUw. Build on ${parent.name} with ${chipImprovementText(step, p.improvement)}. Starting locks in this upgrade. Pay for a new prototype before production. Production costs ${(step.productionPriceBps - 10_000) / 100}% more than ${parent.name}; rack space, yield, and delivery time stay the same.` };
+  }
+  if (p.kind === 'retire_chip_design') {
+    const design = state.slices.compute.chipDesigns[p.designId];
+    return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+      summary: `Retire ${design.name} next week. Any unfinished work stops, fees already paid are not refunded, and one upgraded-design place is freed. This cannot be undone.` };
   }
   if (p.kind === 'start_chip_design') {
     const v = chipSpecificationValues(p.spec);
@@ -210,7 +275,7 @@ export function quoteChipCommand(state: Readonly<GameState>, command: GameComman
     const effort = chipStageEffort(state, command, values.workCUw, values.hardwareStaff);
     const work = `${formatWorkPoints(effort.hardwareStaff)} Hardware points, ${formatWorkPoints(values.mlStaff)} Design points, and ${formatUnits(effort.workCUw)} development CUw`;
     return { upfrontCostCents: values.feeCents, weeklyCostDeltaCents: 0,
-      summary: design.successor ? `Test this Gen 2 ${design.successor.improvement} upgrade with a new prototype: ${formatMoney(values.feeCents)}, ${work}. The original prototype’s work does not count toward it. The new design keeps the original yield. Order and install racks separately.`
+      summary: design.successor ? `Test this generation ${design.successor.generation} ${design.successor.improvement} upgrade with a new prototype: ${formatMoney(values.feeCents)}, ${work}. The parent prototype’s work does not count toward it. The new design keeps the original yield. Order and install racks separately.`
         : `Test your chosen model and compiler setup for ${formatMoney(values.feeCents)}: ${work}. Completing the test qualifies the design for production and reveals its yield. Order and install racks separately.` };
   }
   if (p.kind === 'order_chip_batch') {
@@ -251,13 +316,17 @@ export function applyChipCommand(state: Readonly<GameState>, command: GameComman
     message = `${p.name.trim()} design funded. The specification is frozen; staff work, simulation, and prototype qualification are still required.`;
   } else if (p.kind === 'start_chip_successor') {
     const parent = compute.chipDesigns[p.parentDesignId], successor = successorMetadata(parent, p.improvement);
-    const id = chipSuccessorId(command.companyId, parent.id, p.improvement), values = chipDesignValues({ spec: parent.spec, successor }), payment = `chip-design-fee:${id}`;
+    const id = chipSuccessorId(command.companyId, parent.id, p.improvement, successor.generation), values = chipDesignValues({ spec: parent.spec, successor }), payment = `chip-design-fee:${id}`;
     const effort = chipStageEffort(state, command, values.designWorkCUw, values.designHardwareStaff);
     compute.chipDesigns[id] = { id, companyId: command.companyId, name: p.name.trim(), spec: structuredClone(parent.spec), successor,
       status: 'designing', paused: false, designFeeCents: values.designFeeCents, designPaymentId: payment,
       design: { ...meter(state.week, effort.workCUw, effort.hardwareStaff), grantProof: emptyChipGrantProof() }, prototypeRun: null, qualifiedYieldBps: null };
-    facts.push(fact(state, command, payment, id, values.designFeeCents, `${p.name.trim()}: second-generation chip redesign`, 'operating'));
-    message = `${p.name.trim()} Gen2 redesign funded. The original parent, specification and ${p.improvement} target are frozen. Complete its own work and new paid prototype before fabrication.`;
+    facts.push(fact(state, command, payment, id, values.designFeeCents, `${p.name.trim()}: generation ${successor.generation} chip redesign`, 'operating'));
+    message = `${p.name.trim()} generation ${successor.generation} redesign funded. The parent, specification and ${p.improvement} target are frozen. Complete its own work and new paid prototype before fabrication.`;
+  } else if (p.kind === 'retire_chip_design') {
+    const design = compute.chipDesigns[p.designId];
+    design.status = 'retired'; design.paused = false;
+    message = `${design.name} retired. One upgraded-design place is free.`;
   } else if (p.kind === 'start_chip_prototype') {
     const design = compute.chipDesigns[p.designId], model = state.slices.models.versions[p.modelId];
     const report = prototypeReport(state, design, model.id, command.companyId)!, values = chipPrototypeValues(design);
@@ -517,7 +586,7 @@ export function chipPaybackForecast(state: Readonly<GameState>, design: ChipDesi
 }
 
 export function getChipView(state: Readonly<GameState>, companyId = state.playerCompanyId, content: GameContent = CONTENT) {
-  const designs = records(state.slices.compute.chipDesigns).filter(design => design.companyId === companyId).map(design => {
+  const designs = records(state.slices.compute.chipDesigns).filter(design => design.companyId === companyId && design.status !== 'retired').map(design => {
     const active = design.status === 'designing' || design.status === 'design-ready' ? design.design : design.prototypeRun!;
     return { ...design, values: chipDesignValues(design), prototypeValues: chipPrototypeValues(design), currentMeters: active,
       progressBps: Math.min(10_000, Math.floor((active.completedWorkCUw / active.requiredWorkCUw
@@ -531,19 +600,30 @@ export function getChipView(state: Readonly<GameState>, companyId = state.player
   });
   const queuedSuccessors = state.queuedCommands.filter(command => command.companyId === companyId && command.payload.kind === 'start_chip_successor');
   const successors = designs.filter(design => design.successor);
-  const remaining = Math.max(0, GEN2_SILICON_RULES.maxSuccessorsPerCompany - successors.length - queuedSuccessors.length);
-  const reason = !completed(state, companyId, GEN2_SILICON_RULES.requiredResearch) ? 'Complete S6 Second-generation silicon.'
+  const remaining = Math.max(0, CHIP_GENERATION_RULES.maxSuccessorsPerCompany - successors.length - queuedSuccessors.length);
+  const unlocked = maximumChipGenerationUnlocked(state, companyId);
+  const reason = unlocked < 2 ? 'Complete S6 Second-generation silicon.'
       : !hasShippedChipBuyerOrder(state, companyId) ? 'Deliver a chip order to a customer and receive payment.' : null;
-  const successor = { unlocked: reason === null, reason, remaining, parents: designs.filter(design => !design.successor).map(parent => {
-    const existingSuccessorId = successors.find(design => design.successor!.parentDesignId === parent.id)?.id ?? null;
-    const reasons = [...(reason ? [reason] : []), ...(parent.status !== 'validated' ? ['Finish testing this original design’s prototype.'] : []),
-      ...(existingSuccessorId ? ['This original design already has its one successor.'] : []),
-      ...(queuedSuccessors.some(command => command.payload.kind === 'start_chip_successor' && command.payload.parentDesignId === parent.id) ? ['A successor is already queued for this parent.'] : []),
-      ...(!remaining ? ['All eight Gen 2 design slots are already used or queued.'] : [])];
-    return { id: parent.id, name: parent.name, eligible: reasons.length === 0, reasons, existingSuccessorId, values: parent.values,
-      choices: { memory: chipDesignValues({ spec: parent.spec, successor: successorMetadata(parent, 'memory') }),
-        throughput: chipDesignValues({ spec: parent.spec, successor: successorMetadata(parent, 'throughput') }) } };
-  }) };
+  const successor = { unlocked: reason === null, reason, remaining, maximumGeneration: CHIP_GENERATION_RULES.maximumGeneration, unlockedGeneration: unlocked,
+    parents: designs.map(parent => {
+      const generation = chipGeneration(parent) + 1;
+      const children = successors.filter(design => design.successor!.parentDesignId === parent.id);
+      const queuedChildren = queuedSuccessors.filter(command => command.payload.kind === 'start_chip_successor' && command.payload.parentDesignId === parent.id);
+      const taken = new Set<ChipSuccessorImprovement>([...children.map(design => design.successor!.improvement),
+        ...queuedChildren.map(command => command.payload.kind === 'start_chip_successor' ? command.payload.improvement : 'memory'),
+        ...CHIP_SUCCESSOR_IMPROVEMENTS.filter(improvement => generation <= CHIP_GENERATION_RULES.maximumGeneration
+          && Object.hasOwn(state.slices.compute.chipDesigns, chipSuccessorId(companyId, parent.id, improvement, generation)))]);
+      const reasons = [...(reason ? [reason] : []), ...(parent.status !== 'validated' ? ['Finish testing this design’s prototype.'] : []),
+        ...(generation > CHIP_GENERATION_RULES.maximumGeneration ? [`Generation ${chipGeneration(parent)} is the highest there is.`]
+          : generation > unlocked && !reason ? [`Generation ${generation} needs more research.`] : []),
+        ...(children.length + queuedChildren.length >= CHIP_GENERATION_RULES.maxSuccessorsPerParent ? [`This design already has ${CHIP_GENERATION_RULES.maxSuccessorsPerParent} successors.`] : []),
+        ...(!remaining ? ['Every upgraded-design place is used or queued. Retire an unused one to free a place.'] : [])];
+      const choices = Object.fromEntries(CHIP_SUCCESSOR_IMPROVEMENTS.map(improvement => [improvement,
+        generation <= CHIP_GENERATION_RULES.maximumGeneration ? chipDesignValues({ spec: parent.spec, successor: successorMetadata(parent, improvement) }) : parent.values])) as Record<ChipSuccessorImprovement, typeof parent.values>;
+      return { id: parent.id, name: parent.name, generation: chipGeneration(parent), successorGeneration: generation, eligible: reasons.length === 0, reasons,
+        existingSuccessorId: children[0]?.id ?? null, existingSuccessorIds: children.map(design => design.id), takenImprovements: [...taken], values: parent.values, choices,
+        retirable: !!parent.successor && !chipDesignInUse(state, parent.id) };
+    }) };
   return { designs, successor, batches: records(state.slices.compute.chipBatches).filter(batch => batch.companyId === companyId),
     fabricProjects: records(state.slices.compute.fabricProjects).filter(project => project.companyId === companyId),
     servingHistoryWeeks: getServingHistoryWeeks(state, companyId), requiredServingWeeks: CHIP_RULES.servingHistoryWeeks,

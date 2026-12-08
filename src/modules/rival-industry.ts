@@ -11,6 +11,7 @@ import { facilityWorkClass, getComputePools, getInfrastructureOperatingStaff, ge
 import { cloudTemplate, cloudTenderProblem } from './industry-cloud';
 import { validateEnergyCommand } from './industry-energy';
 import { activeChipLicense, licensedChipProductionTerms } from './industry-licensing';
+import { proposeRivalChipGeneration } from './rival-chips';
 import { isIndustryActive } from './industry-state';
 import { isPaidChallengeReport } from './model-challenges';
 import { hasResearch, researchEvidenceGate } from './research';
@@ -197,6 +198,7 @@ export function proposeRivalIndustryStep(state: Readonly<GameState>, companyId: 
     const licensedBudget = Math.min(budget, buyerBudget(state, companyId, ctx.content, ctx.facts));
     if (procureLicensedRacks(state, companyId, ctx, licensedBudget, propose)) return true;
   }
+  if (proposeRivalChipGeneration(state, companyId, ctx, budget, propose)) return true;
   if (!installed.length) return false;
   if (proposeIndustrySlot(state, companyId, ctx, propose)) return true;
   return allowResearch && proposeIndustryResearch(state, companyId, ctx, installed.length, budget, propose);

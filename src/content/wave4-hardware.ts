@@ -1,6 +1,6 @@
-import type { ChipDesign, ChipSpecification } from '../contracts/wave4-hardware';
+import type { ChipDesign, ChipSpecification, ChipSuccessor, ChipSuccessorImprovement } from '../contracts/wave4-hardware';
 import { CHIP_EXPERT_OPTIONS, CHIP_FIT_RULES, CHIP_PRECISION_OPTIONS, type ChipExperts, type ChipPrecision } from './industry/chip-fit';
-import { GEN2_SILICON_RULES } from './wave28-silicon';
+import { chipGenerationStep } from './wave28-silicon';
 import { mulDiv } from '../core/math';
 
 const U = 1_000_000_000;
@@ -84,20 +84,36 @@ export function chipSpecificationValues(spec: ChipSpecification) {
   };
 }
 
-/** The single design-aware hardware profile. An original design returns its original values unchanged. */
+/** The improvement chosen at each successor step, oldest first. */
+export function chipSuccessorLineage(successor: Pick<ChipSuccessor, 'improvement' | 'lineage'>): readonly ChipSuccessorImprovement[] {
+  return successor.lineage ?? [successor.improvement];
+}
+
+/** The single design-aware hardware profile. An original design returns its original values
+ * unchanged; a successor applies each step of its lineage in turn, and its own design costs
+ * come from its generation's row. A generation-2 design keeps exactly its earlier values. */
 export function chipDesignValues(design: Pick<ChipDesign, 'spec' | 'successor'>) {
   const base = chipSpecificationValues(design.spec);
   if (!design.successor) return base;
-  return { ...base, designFeeCents: GEN2_SILICON_RULES.designFeeCents, designHardwareStaff: GEN2_SILICON_RULES.designHardwareStaff,
-    designWorkCUw: GEN2_SILICON_RULES.designWorkCUw,
-    purchaseCentsPerCU: mulDiv(base.purchaseCentsPerCU, GEN2_SILICON_RULES.productionPriceBps, 10_000, 'ceil'),
-    memoryMUPerCU: base.memoryMUPerCU + (design.successor.improvement === 'memory' ? GEN2_SILICON_RULES.memoryBonusMUPerCU : 0),
-    trainingBps: design.successor.improvement === 'throughput' ? mulDiv(base.trainingBps, GEN2_SILICON_RULES.throughputBps, 10_000) : base.trainingBps,
-    servingBps: design.successor.improvement === 'throughput' ? mulDiv(base.servingBps, GEN2_SILICON_RULES.throughputBps, 10_000) : base.servingBps };
+  const values = { ...base }, own = chipGenerationStep(design.successor.generation);
+  chipSuccessorLineage(design.successor).forEach((improvement, index) => {
+    const step = chipGenerationStep(index + 2);
+    values.purchaseCentsPerCU = mulDiv(values.purchaseCentsPerCU, step.productionPriceBps, 10_000, 'ceil');
+    if (improvement === 'memory') values.memoryMUPerCU += step.memoryBonusMUPerCU;
+    if (improvement === 'throughput') {
+      values.trainingBps = mulDiv(values.trainingBps, step.throughputBps, 10_000);
+      values.servingBps = mulDiv(values.servingBps, step.throughputBps, 10_000);
+    }
+    if (improvement === 'efficiency') {
+      values.variableCentsPerCUw = mulDiv(values.variableCentsPerCUw, step.efficiencyBps, 10_000, 'ceil');
+      values.powerPerCU = Math.round(values.powerPerCU * step.efficiencyBps) / 10_000;
+    }
+  });
+  return { ...values, designFeeCents: own.designFeeCents, designHardwareStaff: own.designHardwareStaff, designWorkCUw: own.designWorkCUw };
 }
 
 export function chipPrototypeValues(design: Pick<ChipDesign, 'successor'>) {
-  const rules = design.successor ? GEN2_SILICON_RULES : CHIP_RULES;
+  const rules = design.successor ? chipGenerationStep(design.successor.generation) : CHIP_RULES;
   return { feeCents: rules.prototypeFeeCents, hardwareStaff: rules.prototypeHardwareStaff,
     mlStaff: rules.prototypeMlStaff, workCUw: rules.prototypeWorkCUw };
 }

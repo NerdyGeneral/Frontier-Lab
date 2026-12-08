@@ -54,13 +54,13 @@ function publishedChipLab() {
 
 test('licensed engineering identity ignores ownership, name and parent prototype history and distinguishes the upgrade', () => {
   const spec = { architecture: 'dense', target: 'inference', memory: 'balanced' } as const;
-  const memory: ChipDesign['successor'] = { generation: 2, parentDesignId: 'player-chip', parentFingerprint: 'aaaa1111', improvement: 'memory' };
-  const original = { spec, successor: memory, id: 'design-a', companyId: 'company-a', name: 'Design A' };
+  const memory: ChipDesign['successor'] = { generation: 2, parentDesignId: 'player-chip', parentFingerprint: 'aaaa1111', improvement: 'memory', lineage: ['memory'] };
+  const original = { spec, successor: memory!, id: 'design-a', companyId: 'company-a', name: 'Design A' };
   const sameEngineering = { ...original, id: 'design-b', companyId: 'company-b', name: 'Design B',
-    successor: { ...memory, parentDesignId: 'rival-chip', parentFingerprint: 'bbbb2222' } };
+    successor: { ...memory!, parentDesignId: 'rival-chip', parentFingerprint: 'bbbb2222' } };
   const engineering = chipEngineeringFingerprint(original);
   assert.equal(engineering, chipEngineeringFingerprint(sameEngineering));
-  assert.notEqual(engineering, chipEngineeringFingerprint({ spec, successor: { ...memory, improvement: 'throughput' } }));
+  assert.notEqual(engineering, chipEngineeringFingerprint({ spec, successor: { ...memory!, improvement: 'throughput', lineage: ['throughput'] } }));
   assert.notEqual(engineering, chipEngineeringFingerprint({ spec }));
   assert.deepEqual([chipLicenseRoyaltyCents(2_000_000, 500_000), chipLicenseRoyaltyCents(2_000_000, 3_000_000),
     chipLicenseRoyaltyCents(2_000_000, 100_000_000)], [5000, 6000, 90_000]);

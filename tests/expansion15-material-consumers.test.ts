@@ -34,7 +34,7 @@ test('construction kit thresholds and substrate tiers use the authored prices an
   assert.equal(fabSubstrateUnits({ spec: { ...spec, precision: 'fp8' } }, 2), 200);
   assert.equal(fabSubstrateUnits({ spec: { ...spec, precision: 'int4' } }, 2), 400);
   assert.equal(fabSubstrateUnits({ spec: { ...spec, experts: 16 } }, 2), 400);
-  const successor = { generation: 2, parentDesignId: 'gen1', parentFingerprint: 'fingerprint', improvement: 'memory' } as const;
+  const successor = { generation: 2, parentDesignId: 'gen1', parentFingerprint: 'fingerprint', improvement: 'memory' as const, lineage: ['memory' as const] };
   assert.equal(fabSubstrateUnits({ spec, successor }, 2), 400);
   assert.equal(fabSubstrateUnits({ spec: { ...spec, precision: 'int4', experts: 16 }, successor }, 2), 400);
 });

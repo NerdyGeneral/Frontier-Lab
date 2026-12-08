@@ -7,7 +7,7 @@ import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
 import { isKnownOrRetired } from '../content/retired-ids';
 import { hardwareCostFactId, hardwareRevenueFactId } from '../modules/hardware-sales';
 import { CHIP_RULES, chipSpecializationResearch, chipSpecificationKey, isChipSpecification } from '../content/wave4-hardware';
-import { GEN2_SILICON_RULES } from '../content/wave28-silicon';
+import { CHIP_GENERATION_RULES, GEN2_SILICON_RULES } from '../content/wave28-silicon';
 import { chipDesignId, chipGrantReceiptKey, chipParentFingerprint, chipSuccessorId, hasShippedChipBuyerOrder } from '../modules/chips';
 import { applyChipFitToMultiplier, chipFitBps, chipFitProfile, GENERAL_CLOUD_POOL, getHistoricalPoolTrainingMultiplier } from '../modules/compute-pools';
 import { getFacilitySpecializationAtWeek } from '../modules/facility-specialization';
@@ -27,7 +27,7 @@ function id(value: unknown, label: string): void {
     && !['__proto__', 'prototype', 'constructor'].includes(value), `${label} is invalid.`);
 }
 /** Hard limits no content version goes below, so lowering a table value never breaks a save. */
-const LIMITS = { receiptBuckets: 4096, servingHistoryWeeks: 8, designsPerCompany: 36, successorsPerCompany: 8, batchesPerCompany: 64, sitesPerCompany: 4, batchRacks: 16 };
+const LIMITS = { receiptBuckets: 4096, servingHistoryWeeks: 8, designsPerCompany: 36, successorsPerCompany: 64, successorGeneration: 32, batchesPerCompany: 64, sitesPerCompany: 4, batchRacks: 16 };
 function name(value: unknown): void { check(typeof value === 'string' && value.trim().length > 0 && value.length <= 48 && !/[\u0000-\u001f\u007f]/.test(value), 'Chip name is invalid.'); }
 function spec(value: ChipSpecification): void {
   check(isChipSpecification(value), 'Chip compatibility choices or specification fields are invalid.');
@@ -39,7 +39,10 @@ export function assertWave4HardwareCommand(payload: CommandPayload): void {
     case 'start_chip_successor':
       check(Object.keys(payload).sort().join() === 'improvement,kind,name,parentDesignId', 'A successor command has unknown or missing fields.');
       name(payload.name); id(payload.parentDesignId, 'Parent chip design');
-      check(['memory', 'throughput'].includes(payload.improvement), 'Choose a memory or throughput successor target.'); break;
+      check(['memory', 'throughput', 'efficiency'].includes(payload.improvement), 'Choose a memory, throughput or efficiency successor target.'); break;
+    case 'retire_chip_design':
+      check(Object.keys(payload).sort().join() === 'designId,kind', 'A retire command has unknown or missing fields.');
+      id(payload.designId, 'Chip design'); break;
     case 'start_chip_prototype': id(payload.designId, 'Chip design'); id(payload.modelId, 'Prototype model'); break;
     case 'set_chip_project_paused': id(payload.designId, 'Chip design'); check(typeof payload.paused === 'boolean', 'Chip pause choice is invalid.'); break;
     case 'order_chip_batch': id(payload.designId, 'Chip design'); id(payload.location, 'Production location'); check([1, 2, 4].includes(payload.racks), 'Production batch must have one, two, or four racks.'); break;
@@ -180,7 +183,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
         && value.readyWeek <= state.week + 1, 'Chip stage completion and availability do not match its work.');
     }
   };
-  const uniqueSpecs = new Set<string>(), successorParents = new Set<string>();
+  const uniqueSpecs = new Set<string>();
   const researchBefore = (companyId: string, researchId: string, week: number) => Object.values(state.slices.research.projects)
     .some(project => project.companyId === companyId && project.researchId === researchId && project.status === 'complete'
       && project.availableWeek !== undefined && project.availableWeek < week);
@@ -193,16 +196,22 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
     check(design.id === key && companyIds.has(design.companyId), 'Chip identity or ownership is invalid.');
     if (Object.hasOwn(design, 'successor')) {
       const successor = design.successor!; record(successor, 'Successor lineage');
-      check(Object.keys(successor).sort().join() === 'generation,improvement,parentDesignId,parentFingerprint'
-        && successor.generation === 2 && ['memory', 'throughput'].includes(successor.improvement), 'Successor metadata is invalid or unavailable in this build.');
+      const improvements = ['memory', 'throughput', 'efficiency'];
+      check(Object.keys(successor).sort().join() === 'generation,improvement,lineage,parentDesignId,parentFingerprint'
+        && Number.isSafeInteger(successor.generation) && successor.generation >= 2 && successor.generation <= LIMITS.successorGeneration
+        && improvements.includes(successor.improvement) && Array.isArray(successor.lineage) && successor.lineage.length === successor.generation - 1
+        && successor.lineage.every(step => improvements.includes(step)) && successor.lineage[successor.lineage.length - 1] === successor.improvement,
+      'Successor metadata is invalid or unavailable in this build.');
       id(successor.parentDesignId, 'Parent design');
       check(typeof successor.parentFingerprint === 'string' && /^[a-f0-9]{8}$/.test(successor.parentFingerprint), 'Parent design fingerprint is invalid.');
       const parent = compute.chipDesigns[successor.parentDesignId];
-      check(parent && parent.companyId === design.companyId && !Object.hasOwn(parent, 'successor') && parent.status === 'validated'
+      const parentGeneration = parent?.successor ? parent.successor.generation : 1;
+      check(parent && parent.companyId === design.companyId && parent.status === 'validated' && parentGeneration === successor.generation - 1
+        && (parent.successor?.lineage ?? []).every((step, index) => successor.lineage[index] === step)
         && parent.qualifiedYieldBps !== null && parent.prototypeRun?.readyWeek !== null && parent.prototypeRun!.readyWeek! < design.design.startedWeek
         && canonicalEqual(design.spec, parent.spec) && successor.parentFingerprint === chipParentFingerprint(parent), 'Successor lost its original qualified parent, frozen specification or prototype lineage.');
-      check(!successorParents.has(parent.id), 'An original design has more than one successor target.'); successorParents.add(parent.id);
-      check(key === chipSuccessorId(design.companyId, parent.id, successor.improvement), 'Successor identity is not tied to its frozen parent and target.');
+      check(key === chipSuccessorId(design.companyId, parent.id, successor.improvement, successor.generation), 'Successor identity is not tied to its frozen parent and target.');
+      // S6 is the floor every generation has required; later per-generation research is an admission rule, not re-run on history.
       check(known(design.companyId, GEN2_SILICON_RULES.requiredResearch) && researchBefore(design.companyId, GEN2_SILICON_RULES.requiredResearch, design.design.startedWeek)
         && hasShippedChipBuyerOrder(state, design.companyId, design.design.startedWeek - 1), 'Successor funding preceded paid S6 research or its accelerator shipment.');
     } else {
@@ -215,18 +224,21 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
         && !Object.hasOwn(design.prototypeRun, 'modelFingerprint'))), 'Original chip work cannot carry successor evidence.');
     }
     // R16 (and R14 for sparse designs) is an admission rule checked when the design is funded, not re-run on history.
-    check(['designing', 'design-ready', 'prototyping', 'validated'].includes(design.status) && typeof design.paused === 'boolean', 'Chip project status is invalid.');
+    check(['designing', 'design-ready', 'prototyping', 'validated', 'retired'].includes(design.status) && typeof design.paused === 'boolean', 'Chip project status is invalid.');
+    check(design.status !== 'retired' || (!!design.successor && !design.paused), 'Only an upgraded design that is not paused can be retired.');
+    // A retired design keeps the evidence of the last stage it finished.
+    const status = design.status === 'retired' ? (design.prototypeRun ? 'validated' : 'design-ready') : design.status;
     checkedInteger(design.designFeeCents, 'Chip design fee');
     check(design.designFeeCents > 0 && design.designPaymentId === `chip-design-fee:${key}`, 'Chip design fee differs from its specification.');
     meters(design.design);
     if (design.successor) assertSuccessorGrants(state, content, design, design.design, true);
     payment(design.designPaymentId, design.companyId, key, design.designFeeCents, design.design.startedWeek, 'operating');
-    if (design.status === 'designing') {
+    if (status === 'designing') {
       check(design.prototypeRun === null && design.qualifiedYieldBps === null, 'Unfinished chip design has prototype or production evidence.');
       check(design.design.readyWeek === null || design.design.readyWeek === state.week + 1, 'Chip specification availability is overdue.');
     } else {
       check(design.design.readyWeek !== null && design.design.readyWeek <= state.week, 'Chip specification was used before it became available.');
-      if (design.status === 'design-ready') check(design.prototypeRun === null && design.qualifiedYieldBps === null && !design.paused, 'A ready specification has unexpected prototype evidence.');
+      if (status === 'design-ready') check(design.prototypeRun === null && design.qualifiedYieldBps === null && !design.paused, 'A ready specification has unexpected prototype evidence.');
       else {
         const prototype = design.prototypeRun; check(prototype, 'Prototype stage is missing its validation work.');
         meters(prototype!);
@@ -242,7 +254,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
         checkedInteger(prototype!.feeCents, 'Prototype fee');
         check(prototype!.feeCents > 0 && prototype!.paymentId === `chip-prototype-fee:${key}`, 'Prototype payment differs from its stored cost.');
         payment(prototype!.paymentId, design.companyId, key, prototype!.feeCents, prototype!.startedWeek, 'operating');
-        if (design.status === 'prototyping') check(design.qualifiedYieldBps === null && (prototype!.readyWeek === null || prototype!.readyWeek === state.week + 1), 'Unfinished prototype has production qualification or overdue activation.');
+        if (status === 'prototyping') check(design.qualifiedYieldBps === null && (prototype!.readyWeek === null || prototype!.readyWeek === state.week + 1), 'Unfinished prototype has production qualification or overdue activation.');
         else check(prototype!.readyWeek !== null && prototype!.readyWeek <= state.week && !design.paused
           && Number.isSafeInteger(design.qualifiedYieldBps) && design.qualifiedYieldBps! > 0 && design.qualifiedYieldBps! <= 10000,
         'Qualified yield does not match the completed prototype or its stable specification.');
@@ -357,7 +369,7 @@ export function assertWave4HardwareState(state: GameState, content: GameContent)
   }
   for (const companyId of companyIds) {
     check(Object.values(compute.chipDesigns).filter(item => item.companyId === companyId && !item.successor).length <= Math.max(CHIP_RULES.maxDesignsPerCompany, LIMITS.designsPerCompany), 'Chip design collection exceeds the supported specifications.');
-    check(Object.values(compute.chipDesigns).filter(item => item.companyId === companyId && item.successor).length <= Math.max(GEN2_SILICON_RULES.maxSuccessorsPerCompany, LIMITS.successorsPerCompany), 'Successor collection exceeds its separate company limit.');
+    check(Object.values(compute.chipDesigns).filter(item => item.companyId === companyId && item.successor).length <= Math.max(CHIP_GENERATION_RULES.maxStoredSuccessorsPerCompany, LIMITS.successorsPerCompany), 'Successor collection exceeds its separate company limit.');
     check(Object.values(compute.chipBatches).filter(item => item.companyId === companyId && item.fabBatchId === undefined).length
       <= Math.max(CHIP_RULES.maxBatchesPerCompany, LIMITS.batchesPerCompany), 'Production history exceeds the supported rack limit.');
     check(Object.values(compute.fabricProjects).filter(item => item.companyId === companyId).length <= Math.max(content.infrastructure.maxFacilitiesPerCompany, LIMITS.sitesPerCompany) + 1, 'Fabric installations exceed owned locations.');

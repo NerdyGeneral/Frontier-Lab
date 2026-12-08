@@ -52,7 +52,7 @@ const COMMAND_KIND_TABLE: Readonly<Record<CommandPayload['kind'], true>> = {
   set_facility_paused: true, set_product_features: true, upgrade_product: true, start_agent_job: true, set_agent_job_paused: true,
   review_agent_job: true, recover_agent_job: true, cancel_agent_job: true, install_retrieval: true, sign_business_contract: true,
   set_business_renewal: true, create_model_variant: true, install_product_efficiency: true, set_product_efficiency_enabled: true,
-  start_system_rollout: true, configure_research_assistant: true, start_chip_design: true, start_chip_prototype: true, set_chip_project_paused: true,
+  start_system_rollout: true, configure_research_assistant: true, start_chip_design: true, start_chip_prototype: true, set_chip_project_paused: true, retire_chip_design: true,
   order_chip_batch: true, accept_hardware_order: true, install_fast_fabric: true, set_fabric_paused: true, start_facility_retrofit: true,
   set_facility_retrofit_paused: true, start_rack_relocation: true, set_rack_relocation_paused: true, start_release_rehearsal: true,
   set_release_rehearsal_paused: true, start_prepared_release: true, set_prepared_release_paused: true, discard_prepared_release: true,
@@ -194,9 +194,9 @@ export function assertCommandShape(payload: CommandPayload): void {
     case 'start_chip_successor':
       id(payload.parentDesignId);
       if (Object.keys(payload).sort().join() !== 'improvement,kind,name,parentDesignId'
-        || !['memory', 'throughput'].includes(payload.improvement)
+        || !['memory', 'throughput', 'efficiency'].includes(payload.improvement)
         || typeof payload.name !== 'string' || !payload.name.trim() || payload.name.trim().length > 48
-        || /[\u0000-\u001f\u007f]/.test(payload.name)) throw new Error('Choose a qualified first-generation parent, a name and one frozen memory or throughput target.');
+        || /[\u0000-\u001f\u007f]/.test(payload.name)) throw new Error('Choose a qualified parent design, a name and one frozen memory, throughput or efficiency target.');
       break;
     case 'start_release_canary':
       id(payload.releaseId); number(payload.sampleFloor); number(payload.budgetCUw);
@@ -385,6 +385,7 @@ export function assertCommandShape(payload: CommandPayload): void {
       break;
     case 'start_chip_prototype': id(payload.designId); id(payload.modelId); break;
     case 'set_chip_project_paused': id(payload.designId); if (typeof payload.paused !== 'boolean') throw new Error('Chip pause flag is invalid.'); break;
+    case 'retire_chip_design': id(payload.designId); if (Object.keys(payload).sort().join() !== 'designId,kind') throw new Error('Choose one chip design to retire.'); break;
     case 'order_chip_batch':
       id(payload.designId); id(payload.location);
       if (![1,2,4].includes(payload.racks)) throw new Error('Choose one, two or four production racks.');

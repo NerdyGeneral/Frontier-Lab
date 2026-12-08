@@ -17,8 +17,11 @@ export function chipEngineeringFingerprint(design: Pick<ChipDesign, 'spec' | 'su
   // The successor keeps its parent's specification. The old engineering-history
   // fingerprint also includes player and prototype IDs, so licences use the neutral parent key.
   const parentFingerprint = canonicalStateHash({ spec: design.spec, successor: null });
-  return design.successor ? canonicalStateHash({ spec: design.spec, successor: { improvement: design.successor.improvement, parentFingerprint } })
-    : parentFingerprint;
+  if (!design.successor) return parentFingerprint;
+  // Generation 2 keeps its original key; later generations add their full upgrade path.
+  return canonicalStateHash({ spec: design.spec, successor: design.successor.generation > 2
+    ? { improvement: design.successor.improvement, lineage: design.successor.lineage, parentFingerprint }
+    : { improvement: design.successor.improvement, parentFingerprint } });
 }
 
 export function chipLicenseRoyaltyCents(designFeeCents: number, budgetCents: number): number {

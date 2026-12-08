@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CONTENT } from '../src/content/catalog';
 import { CHIP_RULES, chipDesignValues, chipPrototypeValues, chipSpecificationValues } from '../src/content/wave4-hardware';
-import { GEN2_SILICON_RULES as RULES } from '../src/content/wave28-silicon';
+import { chipGenerationStep, GEN2_SILICON_RULES as RULES } from '../src/content/wave28-silicon';
 import { chipProductionTerms } from '../src/content/silicon-market';
 import type { CommandPayload, GameContent, GameState } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
@@ -71,19 +71,21 @@ test('W28-S02: the other paid target raises only compatible throughput, preservi
   assert.deepEqual(validateState(f.installed), []);
 });
 
-test('W28-S03: quote, queue, reload and commit agree on one frozen target and reject renamed, alternate and recursive successors', () => {
+test('W28-S03: quote, queue, reload and commit agree on one frozen target; a renamed copy is rejected, a sibling improvement and a generation 3 successor are allowed', () => {
   const f = getGen2SiliconReadyFixture(), payload = { kind: 'start_chip_successor', parentDesignId: f.parentDesignId, name: 'Frozen target', improvement: 'memory' } as const;
   const hash = canonicalStateHash(f.state), quoted = previewCommand(f.state, payload), submitted = submitCommand(f.state, payload);
   assert.equal(quoted.accepted, true, quoted.reason?.message); assert.equal(quoted.upfrontCostCents, RULES.designFeeCents);
   assert.equal(submitted.accepted, true, submitted.reason?.message); assert.equal(canonicalStateHash(f.state), hash);
   assert.deepEqual(submitted.state.queuedCommands.at(-1)!.payload, payload); assert.equal(submitted.state.queuedCommands.at(-1)!.reservedCents, RULES.designFeeCents);
-  for (const replacement of [{ ...payload, name: 'Renamed' }, { ...payload, improvement: 'throughput' as const }]) {
-    const rejected = submitCommand(submitted.state, replacement); assert.equal(rejected.accepted, false); assert.equal(rejected.reason?.code, 'ALREADY_ACTIVE'); assert.equal(rejected.state, submitted.state);
-  }
+  const rejected = submitCommand(submitted.state, { ...payload, name: 'Renamed' }); assert.equal(rejected.accepted, false); assert.equal(rejected.reason?.code, 'ALREADY_ACTIVE'); assert.equal(rejected.state, submitted.state);
+  // Chip generations: a parent may have a second successor with a different improvement.
+  const sibling = previewCommand(submitted.state, { ...payload, improvement: 'throughput' as const }); assert.equal(sibling.accepted, true, sibling.reason?.message);
   const restored = deserializeState(serializeState(submitted.state)); assert.ok(restored.ok, restored.ok ? '' : restored.error);
   assert.deepEqual(step(restored.state), step(submitted.state));
   const complete = getGen2SiliconFixture();
-  assert.equal(previewCommand(complete.qualified, { ...payload, parentDesignId: complete.designId }).accepted, false);
+  // Chip generations: a tested generation 2 design is now a parent for generation 3.
+  const recursive = previewCommand(complete.qualified, { ...payload, parentDesignId: complete.designId });
+  assert.equal(recursive.accepted, true, recursive.reason?.message); assert.equal(recursive.upfrontCostCents, chipGenerationStep(3).designFeeCents);
   assert.equal(previewCommand(complete.qualified, payload).reason?.code, 'ALREADY_ACTIVE');
 });
 

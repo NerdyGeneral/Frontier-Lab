@@ -12,9 +12,13 @@ export interface ChipSpecification {
   /** Dense and sparse route 0 and 8 experts respectively. Only sparse can specify 16. */
   experts?: 16;
 }
-export type ChipSuccessorImprovement = 'memory' | 'throughput';
+export type ChipSuccessorImprovement = 'memory' | 'throughput' | 'efficiency';
 export interface ChipSuccessor {
-  generation: 2; parentDesignId: string; parentFingerprint: string; improvement: ChipSuccessorImprovement;
+  /** From 2 to the content maximum; the original design is generation 1. */
+  generation: number; parentDesignId: string; parentFingerprint: string; improvement: ChipSuccessorImprovement;
+  /** The improvement chosen at each step from generation 2 up to this design, oldest first
+   * (length generation - 1, ending with `improvement`). Values are rebuilt from it. */
+  lineage: ChipSuccessorImprovement[];
 }
 export interface ChipStageGrantProof {
   firstWeek: number | null; grantWeeks: number;
@@ -32,6 +36,7 @@ export type Wave4HardwareCommand =
   | { kind: 'start_chip_successor'; parentDesignId: string; name: string; improvement: ChipSuccessorImprovement }
   | { kind: 'start_chip_prototype'; designId: string; modelId: string }
   | { kind: 'set_chip_project_paused'; designId: string; paused: boolean }
+  | { kind: 'retire_chip_design'; designId: string }
   | { kind: 'order_chip_batch'; designId: string; racks: 1 | 2 | 4; location: string; foundry?: ChipFoundry }
   | { kind: 'accept_hardware_order'; buyerId: HardwareBuyerId; designId: string; foundry: ChipFoundry }
   | { kind: 'install_fast_fabric'; location: string }
@@ -59,10 +64,12 @@ export interface ChipPrototype extends ChipWorkMeters {
 }
 
 export interface ChipDesign {
-  /** Absent on original designs; one separately funded successor is allowed per Gen1 parent. */
+  /** Absent on original designs. A qualified design below the maximum generation may have
+   * successors, each with a different improvement, within the content caps. */
   successor?: ChipSuccessor;
   id: string; companyId: string; name: string; spec: ChipSpecification;
-  status: 'designing' | 'design-ready' | 'prototyping' | 'validated';
+  /** `retired`: an unused successor the player removed from service to free a design place. */
+  status: 'designing' | 'design-ready' | 'prototyping' | 'validated' | 'retired';
   paused: boolean;
   designFeeCents: number; designPaymentId: string;
   design: ChipWorkMeters;
