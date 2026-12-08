@@ -13,7 +13,7 @@ import { canonicalStateHash, freezeDeep } from '../src/core/canonical';
 import { advanceWeek } from '../src/core/engine';
 import { deserializeState } from '../src/core/snapshot';
 import { researchExperimentBaseline } from '../src/modules/research-programs';
-import { getStudioResearchPage, getStudioResearchPageCapacity, getStudioResearchTreeNodes, StudioResearchTree } from '../src/ui/studio-research-tree';
+import { getStudioResearchPage, getStudioResearchPageCapacity, getStudioResearchTreeNodes, RESEARCH_MAX_PAGE_SIZE, StudioResearchTree } from '../src/ui/studio-research-tree';
 import { StudioResearchMethod } from '../src/ui/studio-research-method';
 import { ResearchProgramsWorkspace } from '../src/ui/research-programs-workspace';
 import { createPlayerOnlyState } from './fixtures/player-only';
@@ -89,6 +89,10 @@ test('viewport capacity pages every discovery without dropping methods at compac
   }
   assert.equal(getStudioResearchPageCapacity(300), 3);
   assert.equal(getStudioResearchPageCapacity(Number.NaN), 5);
+  // A height-bounded desktop explorer now fills its height with measured rows, up to fourteen.
+  assert.equal(getStudioResearchPageCapacity(477, 71, RESEARCH_MAX_PAGE_SIZE), 6);
+  assert.equal(getStudioResearchPageCapacity(2000, 71, RESEARCH_MAX_PAGE_SIZE), RESEARCH_MAX_PAGE_SIZE);
+  assert.equal(getStudioResearchPageCapacity(477, Number.NaN, RESEARCH_MAX_PAGE_SIZE), 5);
 });
 
 test('discovery and method workspaces keep a single selected view and action outside it', () => {

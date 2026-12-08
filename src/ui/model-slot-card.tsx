@@ -103,6 +103,11 @@ export function getSlotRequirementChecklist(game: GameState, slotId: SlotId, mod
           && run.status === 'complete' && run.completedWeek !== null && run.completedWeek <= game.week && !!run.result?.qualified) });
     }
   }
+  return dedupeSlotRequirements(items);
+}
+
+/** Keeps the first entry of each label so one requirement is never listed twice. */
+export function dedupeSlotRequirements(items: readonly SlotRequirementItem[]): SlotRequirementItem[] {
   const seen = new Set<string>();
   return items.filter(item => !seen.has(item.label) && !!seen.add(item.label));
 }
