@@ -179,7 +179,9 @@ test('W30D-NU04: unavailable workspaces remain labelled and explain the authorit
   assert.deepEqual(breadcrumb(html), ['Products', 'Offers']);
   assert.match(offers.attributes, /aria-selected="true"/);
   assert.doesNotMatch(offers.attributes, /disabled/);
-  assert.match(textOnly(html), /Make your first sale to unlock the Developer API/);
+  // Offers is one screen and shows its locked parts in place, so the header does not repeat the requirement.
+  assert.doesNotMatch(textOnly(html), /unlock the Developer API/);
+  assert.match(getStudioPanelLock('developer-api', sections)!, /Make your first sale to unlock the Developer API/);
   const locked = renderToStaticMarkup(<StudioLockedWorkbench title="Developer API" reason={getStudioPanelLock('developer-api', sections)!} onResearch={noAction} onStudio={noAction} />);
   assert.match(textOnly(locked), /first sale/);
   assert.deepEqual(buttons(locked).map(item => item.text), ['Explore research', 'Return to your current goal']);
