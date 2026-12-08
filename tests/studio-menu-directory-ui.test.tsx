@@ -34,13 +34,13 @@ test('All menus keeps every feature and shortcut inside compact native workspace
   const api = entries.find(item => item.text.startsWith('Developer API'))!;
   assert.match(api.text, /Locked/);
   assert.match(api.text, /Make your first sale/);
-  assert.ok(entries.some(item => item.text.startsWith('Research programs')));
+  for (const label of ['Accreditation', 'Deployment variants', 'Discoveries']) assert.ok(entries.some(item => item.text.startsWith(label)), label);
+  assert.equal(entries.some(item => /^(Research programs|Research applications|Sandboxes)/.test(item.text)), false, 'Moved places are not separate rows');
   assert.equal(entries.filter(item => item.text.startsWith('Develop a model')).length, 1);
   assert.equal(entries.filter(item => item.text.startsWith('Capacity')).length, 1);
   assert.doesNotMatch(html, /Menus and tasks|value="task"|data-menu-kind/);
   const shortcuts = buttons(html).filter(item => item.attributes.includes('class="studio-menu-shortcut"'));
-  assert.ok(shortcuts.some(item => item.text.startsWith('Architecture research')));
-  assert.ok(shortcuts.some(item => item.text.startsWith('Systems experiment')));
+  for (const label of ['Architecture program', 'Prove a technology', 'Systems experiment', 'Fab qualification test', 'Create a variant']) assert.ok(shortcuts.some(item => item.text.startsWith(label)), label);
   for (const label of ['Forecast', 'Costs']) {
     const shortcut = shortcuts.find(item => item.text.startsWith(label))!;
     assert.match(shortcut.text, /Locked/);
@@ -75,21 +75,22 @@ test('pending operations disable directory navigation while leaving search and r
   assert.doesNotMatch(html.match(/<input[^>]+>/)?.[0] ?? '', /disabled/);
 });
 
-test('Research navigation groups architecture under Programs and keeps locked applications inspectable', () => {
-  const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="research" panel="research" projectTab="work" activeTask="architecture-research"
+test('Discoveries owns the architecture program and trials, and locked deployment variants stay inspectable in Models', () => {
+  const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="research" panel="research-programs" projectTab="work" activeTask="architecture-research"
     sections={locked} disabled={false} onNavigate={noAction} />);
   const entries = buttons(html);
   assert.equal(getStudioWorkspaceSections('projects').filter(item => item.id === 'model-corpus-compare').length, 1);
   assert.equal(getStudioDestinationForPanel('model-corpus-compare'), 'projects');
   assert.deepEqual(entries.filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Discoveries']);
-  assert.match(html, /aria-current="page">.*?<span>Research programs<\/span>/);
-  assert.deepEqual(entries.filter(item => item.attributes.includes('data-section-member') && item.attributes.includes('aria-current="page"')).map(item => item.text), ['Research programs']);
-  const applications = entries.find(item => item.attributes.includes('data-section-member="applied-research"'))!;
-  assert.doesNotMatch(applications.attributes, /disabled/);
-  assert.match(applications.attributes, /data-locked="true"/);
-  const selected = renderToStaticMarkup(<StudioWorkspaceHeader screen="research" panel="applied-research" projectTab="work"
+  assert.doesNotMatch(html, /studio-section-subrow/, 'Discoveries is one screen with no sub-row');
+  for (const panel of ['research-programs', 'applied-research', 'sandboxes-trials'] as const) assert.equal(getStudioDestinationForPanel(panel), 'research', panel);
+  const models = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="models" projectTab="work" sections={locked} disabled={false} onNavigate={noAction} />);
+  const variants = buttons(models).find(item => item.attributes.includes('data-section-member="deployment-variants"'))!;
+  assert.doesNotMatch(variants.attributes, /disabled/);
+  assert.match(variants.attributes, /data-locked="true"/);
+  const selected = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="deployment-variants" projectTab="work"
     sections={locked} disabled={false} onNavigate={noAction} />);
-  assert.match(text(selected), /Finish a discovery with an upgrade you can build/);
+  assert.match(text(selected), /Research a smaller deployment format/);
 });
 
 type Element = ReactElement<Record<string, unknown>>;

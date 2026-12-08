@@ -16,10 +16,10 @@ test('Projects lists research applications and routes installation work to the w
   const game = savedGame(4);
   const projects = getStudioView(game).projects;
   const rollout = projects.find(project => project.id === 'system-rollout:published-assistant')!;
-  assert.deepEqual([rollout.kind, rollout.status, rollout.progressBps, rollout.targetPanel], ['system rollout', 'working', 5000, 'applied-research']);
+  assert.deepEqual([rollout.kind, rollout.status, rollout.progressBps, rollout.targetPanel], ['system rollout', 'working', 5000, 'people']);
   const run = Object.values(game.slices.models.applicationRuns)[0];
   const application = projects.find(project => project.id === run.id)!;
-  assert.deepEqual([application.kind, application.status, application.progressBps, application.targetPanel], ['model application', 'complete', 10000, 'applied-research']);
+  assert.deepEqual([application.kind, application.status, application.progressBps, application.targetPanel], ['model application', 'complete', 10000, 'deployment-variants']);
   run.status = 'running'; run.completedStaff = 0; run.lastBottleneck = 'More Design points needed';
   const blocked = getStudioView(game).projects.find(project => project.id === run.id)!;
   assert.deepEqual([blocked.status, blocked.bottleneck, blocked.progressBps], ['blocked', run.lastBottleneck, 0]);

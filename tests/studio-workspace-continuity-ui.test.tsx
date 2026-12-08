@@ -76,11 +76,10 @@ function navigationHarness() {
     plannerReturn: null as StudioReturnTarget | null, plannerGeneration: 0,
     forceSaveOpen: false, busy: false, pauses: 0,
     hash: '', scrollX: 0, scrollY: 0,
-    researchSelection: null as { intentId: number; researchId: string } | null,
   };
   const workspaceVisits = { current: { epoch: state.plannerEpoch, targets: {} as Partial<Record<StudioScreen, StudioReturnTarget>> } };
   const refs: Record<string, { current: unknown }> = Object.fromEntries([
-    'inFlight', 'menuReturnFocusRef', 'returnFocusRef', 'inspectorRef', 'shellRef', 'resultsReturnFocusRef',
+    'inFlight', 'menuReturnFocusRef', 'returnFocusRef', 'inspectorRef', 'shellRef', 'resultsReturnFocusRef', 'pendingSectionIntent',
   ].map(name => [name, { current: null }]));
   refs.menuReturnScrollRef = { current: { left: 0, top: 0 } };
   const focusRequested = { current: false }, nextIntentId = { current: 1 };
@@ -103,7 +102,7 @@ function navigationHarness() {
   };
   const methods = ['rememberWorkspaceSection', 'selectWorkspace', 'selectScreen', 'openPanel', 'openMenus', 'closeMenus',
     'navigateMenuTarget', 'openResults', 'viewQueuedDecision', 'openPlannerWithContext', 'openTask', 'openNamedTask', 'openResultTask', 'revealClassicPanel',
-    'taskForPanel', 'applyReturnTarget', 'openResearchTree', 'openResearchMethod', 'followLink', 'followHash'];
+    'taskForPanel', 'applyReturnTarget', 'openResearchTree', 'openResearchMethod', 'selectResearch', 'followLink', 'followHash'];
   const functions = Object.fromEntries(methods.map(name => [name, (...args: unknown[]) => invoke(name, ...args)]));
   const ignore = () => {};
   const setters = Object.fromEntries(['ResultActionError', 'CommandError', 'InspectedProjectId', 'NavigationMessage', 'ProjectFilter',
@@ -133,7 +132,6 @@ function navigationHarness() {
       recordVisit: (value: string) => { state.recentIds.push(value); },
       isStudioFocusTarget: (element: FocusTarget | null | undefined) => !!element?.isConnected,
       focusStudioTarget: (element: { focus(): void } | null | undefined) => { element?.focus(); return !!element; },
-      setResearchSelection: (value: typeof state.researchSelection) => { state.researchSelection = value; },
       onPause: () => { state.pauses++; }, onQueue: noGameAction, onStep: noGameAction, onApplyPlan: noGameAction, requestSection: ignore,
       showUnavailableTarget: (reason: string) => assert.fail(reason), ...extra,
     };
@@ -299,7 +297,7 @@ test('an inline Training requirement opens its exact Research detail, and Traini
   ui.invoke('openPanel', 'lab-projects'); ui.remember();
   ui.invoke('openResearchMethod', 'M13');
   assert.deepEqual(ui.route(), { screen: 'research', panel: null, projectTab: 'work' });
-  assert.equal(ui.state.researchSelection?.researchId, 'M13');
+  assert.deepEqual(ui.refs.pendingSectionIntent.current, { kind: 'research-method', researchId: 'M13' }, 'Discoveries receives the discovery as its intent');
   assert.equal(ui.focused.at(-1), '#research-tree-details');
   assert.equal(ui.state.entryTask, null);
   ui.sidebar('projects');

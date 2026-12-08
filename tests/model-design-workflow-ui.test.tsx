@@ -18,7 +18,7 @@ import { ModelDesigner, ModelDesignResearchRequirement } from '../src/ui/model-d
 import { retainedTrainingUi, find, invoke } from './helpers/retained-training-ui';
 import { forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign } from '../src/ui/model-design-insights';
 import { MODEL_DESIGN_PURPOSES, applyModelDesignPurpose } from '../src/ui/model-design-draft';
-import { StudioResearchDesignerShortcut, StudioResearchTree } from '../src/ui/studio-research-tree';
+import { StudioResearchTree } from '../src/ui/studio-research-tree';
 import { StudioDevelopmentSelectionProvider, StudioTaskActionsProvider, StudioTrainingSelectionProvider, type StudioTaskActions } from '../src/ui/studio-interaction-context';
 import { ModelWorkspaceProvider, type ModelWorkspace } from '../src/ui/model-workspace-context';
 import type { ManualTrainingDraft, ModelBlueprint } from '../src/persistence/model-workspace';
@@ -56,11 +56,7 @@ const savedManual = (packetId: string): ManualTrainingDraft => ({
 const storedWorkspace = (manual: ManualTrainingDraft, ready = true): ModelWorkspace => ({ manual, delegated: null, blueprints: [], ready,
   epoch: 17, notice: '', persistent: true, setDraft: noAction, saveBlueprint: noAction, setDevelopmentGoal: noAction });
 
-test('the research shortcut uses the custom intent, and a fresh lab opens the actual custom form', () => {
-  let opened = 0;
-  const button = StudioResearchDesignerShortcut({ onOpenDesigner: () => { opened++; }, onOpenPanel: noAction });
-  button.props.onClick();
-  assert.equal(opened, 1, 'The shortcut must not fall back to the guided panel destination.');
+test('a fresh lab opens the actual custom form from the custom intent', () => {
   const game = createInitialState();
   const html = renderToStaticMarkup(<StudioTrainingSelectionProvider value={{ intentId: 91, designer: 'custom' }}>
     <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
@@ -257,18 +253,16 @@ test('research requirements route the exact invention and explain named prerequi
   assert.equal(humanizeDesignRequirement('Research M1, M10 and M12 first.'), 'Research Grouped-query attention, Grounded curriculum and Careful responses first.');
 });
 
-test('research offers one programs destination while keeping all discovery methods inspectable', () => {
+test('Discoveries keeps the architecture program as one row while every discovery method stays inspectable', () => {
   const game = createInitialState();
-  const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenDesigner={noAction} />);
-  assert.match(html, /title="Programs develop architecture potential or test systems against harder workloads/);
-  assert.match(html, /aria-label="Open research programs"/);
-  assert.doesNotMatch(html, /research-tree-architecture-program|Fund architecture level/);
+  const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} />);
+  assert.match(html, /data-discovery="architecture:next"/);
+  assert.doesNotMatch(html, /Fund architecture level/);
   for (const id of ['M1', 'M6', 'M13']) {
-    const selected = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} selection={{ intentId: 1, researchId: id }} />);
+    const selected = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} selection={{ requestId: 1, researchId: id }} />);
     assert.ok(selected.includes(`data-research-method="${id}"`));
   }
-  assert.doesNotMatch(html, /class="research-tree-open-method"/);
-  const decision = html.split('class="research-decision-action"')[1];
+  const decision = html.split('aria-label="Fund it"')[1].split('</section>')[0];
   assert.equal((decision.match(/data-studio-review="start_research"/g) ?? []).length, 1, 'Discovery inspection and its exact quoted action share one owner.');
   assert.match(decision, /data-studio-action-flow="direct"/);
   assert.doesNotMatch(textOnly(html), /Research M\d/);

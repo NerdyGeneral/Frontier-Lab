@@ -49,12 +49,12 @@ export interface StudioSectionScreenProps extends PanelProps {
 export type StudioSectionScreenRegistry = Readonly<Partial<Record<StudioSectionId, ComponentType<StudioSectionScreenProps>>>>;
 
 /** Register a section's unified screen here, keyed by its section id. */
-
+export const STUDIO_SECTION_SCREENS: StudioSectionScreenRegistry = {
   capacity: CapacityScreen,
   'sites-power': SitesPowerScreen,
   silicon: SiliconScreen,
   discoveries: DiscoveriesScreen,
-
+};
 
 /** The registered screen for the section the shell shows, if any. Studio
  * mode only; Classic keeps its stacked panels. */

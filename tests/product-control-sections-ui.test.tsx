@@ -13,7 +13,7 @@ import { deserializeState } from '../src/core/snapshot';
 import { getQualifiedReleaseRehearsal } from '../src/modules/release-rehearsals';
 import { ProductControlHistory, ProductControlSectionsProvider } from '../src/ui/product-control-section';
 import { ReleaseOperationsControls } from '../src/ui/release-operations-controls';
-import { ProductEfficiencyControls } from '../src/ui/applied-research-panel';
+import { ProductEfficiencyControls } from '../src/ui/product-efficiency-controls';
 import { RuntimeGuardrailsPanel } from '../src/ui/runtime-guardrails-panel';
 import { AssuredApiPanel } from '../src/ui/assured-api-panel';
 import { BatchInferencePanel } from '../src/ui/batch-inference-panel';

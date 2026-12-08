@@ -12,8 +12,8 @@ import { getStudioDestinationForPanel, resolveStudioHash } from '../src/core/stu
 import { isIndustryIntent, isWorldIntent, resolveStudioIntent, STUDIO_TASKS } from '../src/core/studio-tasks';
 import type { StudioIntent } from '../src/core/studio-tasks';
 import { companyChapterEarnedWeek } from '../src/modules/progression-state';
-import { ResearchProgramsWorkspace } from '../src/ui/research-programs-workspace';
-import type { ResearchProgramsSelection } from '../src/ui/research-programs-workspace';
+import { AccreditationPanel } from '../src/ui/accreditation-panel';
+import { getDiscoverySelection } from '../src/ui/discoveries-screen';
 import { openNaturalBusiness } from './fixtures/wave5-business';
 
 let cached: { game: GameState; first: string; latest: string } | undefined;
@@ -53,25 +53,27 @@ function bindCallback(name: string, closure: Record<string, unknown>): (...args:
   return new Function(...Object.keys(closure), js + '\nreturn callback;')(...Object.values(closure));
 }
 
-test('project and result navigation selects the exact systems program and older paid evidence', () => {
+test('project and result navigation opens the exact accreditation and older paid evidence', () => {
   const { game, first, latest } = paidHistory(), before = canonicalStateHash(game);
   const project = getStudioView(game).projects.find(item => item.id === first)!;
   const result = selectStudioResults(game).find(item => item.sourceId === first)!;
   assert.deepEqual(project.targetIntent, { kind: 'research-experiment', experimentId: first });
   assert.deepEqual(result.action?.target, { kind: 'intent', intent: project.targetIntent });
-  let selection: ResearchProgramsSelection | undefined;
+  let selection: { intentId: number; experimentId: string } | undefined;
+  const opened: string[] = [];
   const noAction = () => {};
   const openTask = bindCallback('openTask', {
     game, forceSaveOpen: false, busy: false, inFlight: { current: null }, sections: {}, STUDIO_TASKS,
     getStudioPanelLock: () => null, resolveStudioIntent, getStudioDestinationForPanel,
-    setMenusOpen: noAction, setCommandError: noAction, setProgramSelection: (value: ResearchProgramsSelection) => { selection = value; },
-    nextIntentId: { current: 1 }, openPanel: noAction, setEntryTask: noAction,
+    setMenusOpen: noAction, setCommandError: noAction, setAccreditationSelection: (value: typeof selection) => { selection = value; },
+    setIndustrySelection: noAction, setFleetSelection: noAction, selectResearch: noAction,
+    nextIntentId: { current: 1 }, openPanel: (id: string) => { opened.push(id); }, setEntryTask: noAction,
     setNavigationMessage: noAction, setInspectedProjectId: noAction, onPause: noAction,
   });
   openTask('research-program', project.targetIntent);
   assert.equal(selection?.experimentId, first);
-  assert.equal(selection?.programType, 'systems');
-  const html = renderToStaticMarkup(<ResearchProgramsWorkspace game={game} canAct onQueue={() => assert.fail('Navigation must not fund work')} selection={selection} />);
+  assert.equal(opened.at(-1), 'accreditation');
+  const html = renderToStaticMarkup(<AccreditationPanel game={game} canAct onQueue={() => assert.fail('Navigation must not fund work')} selection={selection} />);
   assert.match(html, /<h3>Verified systems<\/h3>/);
   const selectedEvidence = html.match(/<article[^>]*aria-label="Selected experiment evidence"[^>]*>/)?.[0];
   assert.ok(selectedEvidence?.includes(`data-experiment-id="${first}"`));
@@ -79,10 +81,8 @@ test('project and result navigation selects the exact systems program and older 
   assert.equal(canonicalStateHash(game), before);
 
   openTask('architecture-research', { kind: 'task', task: 'architecture-research' });
-  assert.equal(selection?.programType, 'architecture');
-  assert.equal(selection?.experimentId, undefined);
-  const architecture = renderToStaticMarkup(<ResearchProgramsWorkspace game={game} canAct onQueue={noAction} selection={selection} />);
-  assert.match(architecture, /aria-pressed="true" aria-controls="[^"]+-architecture"/);
+  assert.equal(opened.at(-1), 'research-programs');
+  assert.equal(getDiscoverySelection(game, 'research-programs', { kind: 'task', task: 'architecture-research' }, 3)?.focus, 'architecture');
 });
 
 test('decision-stop links preserve explicit research targets in Studio and Classic', () => {
@@ -119,7 +119,7 @@ test('missing, foreign and invalid-program research links show unavailable witho
     else if (variant === 'foreign') changed.slices.campaign.progression!.experiments[first].companyId = 'another-company';
     else Object.assign(changed.slices.campaign.progression!.experiments[first], { programId: 'missing-program' });
     assert.equal(resolveStudioIntent(changed, { kind: 'research-experiment', experimentId: first }).ok, false);
-    const html = renderToStaticMarkup(<ResearchProgramsWorkspace game={changed} canAct onQueue={() => assert.fail('Unavailable navigation must not schedule work')} selection={{ intentId: 9, programType: 'systems', experimentId: first }} />);
+    const html = renderToStaticMarkup(<AccreditationPanel game={changed} canAct onQueue={() => assert.fail('Unavailable navigation must not schedule work')} selection={{ intentId: 9, experimentId: first }} />);
     assert.match(html, /This research experiment is unavailable/);
     assert.doesNotMatch(html, /(?:Selected|Latest) paid evidence|Fund experiment/);
   }

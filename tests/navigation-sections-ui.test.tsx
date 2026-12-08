@@ -64,7 +64,11 @@ test('every panel id except Save belongs to exactly one section, in the workspac
 test('old hashes land on the expected workspace, section and panel; section hashes open the section home', () => {
   const cases: [string, string, StudioSectionId, StudioPanelId | null][] = [
     ['#models', 'projects', 'models', 'models'], ['#fleet', 'projects', 'models', 'fleet'], ['#fleet/model/m-1', 'projects', 'models', 'fleet'],
-    ['#sandboxes-trials', 'projects', 'models', 'sandboxes-trials'], ['#sandbox/run-1', 'projects', 'models', 'sandboxes-trials'],
+    ['#sandboxes-trials', 'research', 'discoveries', 'sandboxes-trials'], ['#sandbox/run-1', 'projects', 'models', 'fleet'],
+    ['#sandboxes-trials/sandboxes', 'projects', 'models', 'fleet'], ['#trial/t-1', 'research', 'discoveries', 'sandboxes-trials'],
+    ['#research-programs', 'research', 'discoveries', 'research-programs'], ['#applied-research', 'research', 'discoveries', 'applied-research'],
+    ['#research-experiment/e-1', 'products', 'customers', 'accreditation'], ['#applied-research/research-assistant', 'operations', 'team', 'people'],
+    ['#deployment-variants', 'projects', 'models', 'deployment-variants'],
     ['#model-challenges', 'projects', 'models', 'model-challenges'], ['#model-corpus-compare', 'projects', 'models', 'model-corpus-compare'],
     ['#development-plans', 'projects', 'work-queue', null], ['#lab-projects', 'projects', 'develop', 'lab-projects'], ['#data', 'projects', 'data', 'data'],
     ['#release-desk', 'products', 'offers', 'release-desk'], ['#product/replace/p-1', 'products', 'offers', 'product'],
@@ -107,7 +111,8 @@ test('pins, favourites and All menus keep every old destination id and find rena
   }
   const finds: [string, string, string][] = [
     ['Release desk', 'panel:release-desk', 'Products › Offers'], ['Fleet', 'panel:fleet', 'Projects › Models'],
-    ['Sandboxes', 'panel:sandboxes-trials', 'Projects › Models'], ['Challenges', 'panel:model-challenges', 'Projects › Models'],
+    ['Sandboxes', 'task:sandbox-run', 'Projects › Models'], ['Research programs', 'task:architecture-research', 'Research › Discoveries'],
+    ['Technology trials', 'task:technology-trial', 'Research › Discoveries'], ['AI staff', 'task:hire-staff', 'Operations › Team'], ['Challenges', 'panel:model-challenges', 'Projects › Models'],
     ['World map', 'panel:world-map', 'Operations › Sites & power'], ['Compare', 'panel:model-corpus-compare', 'Projects › Models'],
     ['Cloud capacity sales', 'panel:cloud-sales', 'Operations › Capacity'], ['Sites & power', 'panel:infrastructure', 'Operations › Sites & power'],
   ];

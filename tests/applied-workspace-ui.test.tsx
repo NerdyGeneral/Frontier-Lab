@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import * as React from 'react';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ts from 'typescript';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
@@ -16,66 +14,44 @@ import { getAppliedResearchView } from '../src/modules/applied-research';
 import { getAdapterBankView } from '../src/modules/adapter-bank';
 import { getUiCommandPreview } from '../src/ui/command-preview';
 import { AdapterRecords, initialAdapterBankSelection } from '../src/ui/adapter-bank-panel';
-import { AppliedResearchPanel, OtherApplications, VariantRecords } from '../src/ui/applied-research-panel';
+import { AiStaffPanel } from '../src/ui/ai-staff-panel';
+import { DeploymentVariantsPanel, VariantRecords } from '../src/ui/deployment-variants-panel';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
 type Element = ReactElement<Record<string, unknown>>;
 type Component = (props: Record<string, unknown>) => unknown;
-const noAction = () => assert.fail('Application inspection must not queue work.');
+const noAction = () => assert.fail('Inspection must not queue work.');
 const props = (game: GameState) => ({ game, view: getGameView(game), canAct: true, onQueue: noAction });
 let baseline: GameState | undefined;
-function fixture() { if (!baseline) { const loaded = deserializeState(readFileSync(new URL('./fixtures/wave27-canary-published.json', import.meta.url), 'utf8')); assert.ok(loaded.ok, loaded.ok ? '' : loaded.error); baseline = loaded.state; } return structuredClone(baseline); }
+function fixture() {
+  if (!baseline) {
+    const loaded = deserializeState(readFileSync(new URL('./fixtures/wave27-canary-published.json', import.meta.url), 'utf8'));
+    assert.ok(loaded.ok, loaded.ok ? '' : loaded.error); baseline = loaded.state;
+  }
+  return structuredClone(baseline);
+}
 function elements(node: unknown): Element[] { if (Array.isArray(node)) return node.flatMap(elements); if (!React.isValidElement(node)) return []; const element = node as Element; return [element, ...elements(element.props.children)]; }
 function name(element: Element) { return typeof element.type === 'function' ? element.type.name : element.type; }
-function find(node: unknown, predicate: (element: Element) => boolean) { const found = elements(node).find(predicate); assert.ok(found, 'Expected a production application control'); return found; }
+function find(node: unknown, predicate: (element: Element) => boolean) { const found = elements(node).find(predicate); assert.ok(found, 'Expected a production control'); return found; }
 function invoke(callback: unknown, ...args: unknown[]) { assert.equal(typeof callback, 'function'); return Reflect.apply(callback as (...args: unknown[]) => unknown, undefined, args); }
 function child(node: unknown, component: string) { const element = find(node, item => name(item) === component); return (element.type as Component)(element.props); }
-function tab(node: unknown, label: string, value: string) { invoke(find(node, item => name(item) === 'WorkspaceTabs' && item.props.label === label).props.onChange, value); }
-function change(node: unknown, id: string, value: string) { invoke(find(node, item => item.props.id === id).props.onChange, { target: { value } }); }
 const html = (node: unknown) => renderToStaticMarkup(node as React.ReactNode);
-function verifyTabTargets(markup: string) { for (const [, id] of markup.matchAll(/role="tab"[^>]*aria-controls="([^"]+)"/g)) assert.ok(markup.includes('id="' + id + '" role="tabpanel"'), id); }
 
-// Retain the production parent hooks; descendants and engine selectors/quotes
-// remain the actual modules. Hidden work areas do not own a second draft.
-function retainedApplied(initial: GameState) {
-  let game = initial, index = 0; const slots: unknown[] = [];
-  const hooks = { ...React, useEffect: () => undefined, useState: (initial: unknown) => { const slot = index++; if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? initial() : initial; return [slots[slot], (update: unknown) => { slots[slot] = typeof update === 'function' ? update(slots[slot]) : update; }]; } };
-  const file = new URL('../src/ui/applied-research-panel.tsx', import.meta.url), require = createRequire(file);
-  const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
-  const module = { exports: {} as { AppliedResearchPanel?: Component } };
-  new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context' ? { ...require(id), useStudioFleetSelection: () => null } : require(id), module, module.exports);
-  return { render: () => { index = 0; return module.exports.AppliedResearchPanel!(props(game)); }, game: (next: GameState) => { game = next; } };
-}
-
-test('every applied work area is flat, selects one body, and exposes valid keyboard tab targets', () => {
-  const game = fixture(), before = canonicalStateHash(game), ui = retainedApplied(game);
-  for (const area of ['variants', 'supervision', 'assistance', 'adapters', 'applications']) {
-    let body = ui.render(); tab(body, 'Applied research work area', area); body = ui.render(); const markup = html(body);
-    assert.doesNotMatch(markup, /<details\b|<summary\b/); verifyTabTargets(markup);
-    assert.equal(elements(body).filter(item => item.props.role === 'tabpanel' && String(item.props.id).startsWith('applied-research-areas-panel-') && item.props.hidden === false).length, 1);
-  }
+test('Deployment variants is its own Models panel: create, jobs, saved variants and the adapter bank, no format dropdown', () => {
+  const game = fixture(), before = canonicalStateHash(game);
+  const markup = renderToStaticMarkup(<DeploymentVariantsPanel {...props(game)} />);
+  assert.match(markup, /id="deployment-variants"/);
+  assert.match(markup, /aria-label="Deployment variant view"/);
+  assert.match(markup, /name="variant-method"/);
+  assert.doesNotMatch(markup, /<select[^>]*id="variant-method"/);
+  assert.match(markup, /data-studio-review="create_model_variant"/);
+  assert.doesNotMatch(markup, /Run supervisor|Research assistant/, 'Team owns the run supervisor and research assistant.');
+  const observer = renderToStaticMarkup(<DeploymentVariantsPanel {...props(game)} canAct={false} />);
+  for (const [button] of observer.matchAll(/<button\b[^>]*data-studio-review="[^"]+"[^>]*>/g)) assert.match(button, /disabled=""/);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('variant source and unresearched format remain exact across work areas, records and fresh state', () => {
-  const game = fixture(), ui = retainedApplied(game), sourceId = getAppliedResearchView(game, game.playerCompanyId).teachers[0].id;
-  let body = ui.render(), form = child(body, 'VariantForm'); change(form, 'variant-source', sourceId);
-  body = ui.render(); form = child(body, 'VariantForm'); change(form, 'variant-method', 'memory-format');
-  body = ui.render(); form = child(body, 'VariantForm'); const payload = find(form, item => name(item) === 'ActionControl').props.payload as CommandPayload;
-  assert.deepEqual(payload, { kind: 'create_model_variant', modelId: sourceId, variant: 'memory-format' });
-  const quote = getUiCommandPreview(game, payload, CONTENT); assert.equal(quote.accepted, false); assert.ok(html(body).includes(quote.reason!.message));
-  tab(body, 'Deployment variant view', 'saved'); body = ui.render(); tab(body, 'Applied research work area', 'supervision'); body = ui.render();
-  tab(body, 'Applied research work area', 'variants'); body = ui.render(); assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Deployment variant view').props.value, 'saved');
-  tab(body, 'Deployment variant view', 'create'); ui.game(structuredClone(game)); body = ui.render(); form = child(body, 'VariantForm');
-  assert.equal(find(form, item => item.props.id === 'variant-source').props.value, sourceId);
-  assert.equal(find(form, item => item.props.id === 'variant-method').props.value, 'memory-format');
-  const unavailable = structuredClone(game); delete unavailable.slices.models.versions[sourceId]; ui.game(unavailable); body = ui.render(); form = child(body, 'VariantForm');
-  assert.equal(find(form, item => item.props.id === 'variant-source').props.value, sourceId);
-  assert.equal(find(form, item => name(item) === 'ActionControl').props.payload, null);
-  assert.match(html(body), /selected model is unavailable/i);
-});
-
-test('installed research assistance uses the retained Fleet card and preserves its recorded work', () => {
+test('an installed research assistant is assigned and read from Team, with its recorded work', () => {
   const game = fixture(), companyId = game.playerCompanyId, a = getAppliedResearchView(game, companyId), rule = SYSTEM_RULES['research-assistant'];
   // Presentation fixture: the saved Fleet receipt supplies the displayed numbers.
   game.slices.research.systemRollouts['ui-assistant'] = { id: 'ui-assistant', companyId, method: 'research-assistant', startedWeek: 1, requiredWork: rule.work, completedWork: rule.work, requiredStaff: rule.staff, completedStaff: rule.staff, status: 'active', readyWeek: 2, lastBottleneck: '' };
@@ -88,16 +64,13 @@ test('installed research assistance uses the retained Fleet card and preserves i
   game.slices.fleet.receipts[assignmentId] = { assignmentId, week: game.week, modelId, fitBps: 5000, outputBps: 9000, safetyBps: 6000,
     planningBps: 4000, demandUnits: U, requestedCUw: U, executedCUw: U / 2, physicalCUw: U / 2, memoryMU: U, oversightStaff: U / 10,
     outputUnits: U / 2, riskMicro: 1000, fault: false, logUnits: 0, logQualityBps: 0, effects: [], bottleneck: 'Recorded serving limit.' };
-  const before = canonicalStateHash(game), ui = retainedApplied(game);
-  let body = ui.render(); tab(body, 'Applied research work area', 'assistance'); body = ui.render();
-  const system = child(body, 'SystemApplication');
-  assert.equal(find(system, item => name(item) === 'ModelSlotCard').props.slotId, 'research-assistant');
-  const markup = html(body);
-  assert.match(markup, /Recorded serving limit/);
-  assert.match(markup, /data-studio-review="set_slot_paused"/);
-  assert.doesNotMatch(markup, /configure_research_assistant|assistant-fte/);
-  tab(body, 'Applied research work area', 'adapters'); body = ui.render();
-  assert.ok(elements(body).some(item => name(item) === 'SystemApplication' && item.props.method === 'research-assistant'));
+  const before = canonicalStateHash(game);
+  const markup = renderToStaticMarkup(<AiStaffPanel game={game} canAct onQueue={noAction} />);
+  const section = markup.match(/<section[^>]*data-ai-staff="research-assistant"[\s\S]*?<\/section><\/section>/)?.[0] ?? markup;
+  assert.match(section, /Recorded serving limit/);
+  assert.match(section, /data-studio-review="set_slot_paused"/);
+  assert.doesNotMatch(section, /Install research assistant/, 'An active install is not offered again.');
+  assert.match(markup, /data-staff-option="ai" data-assigned="true"/);
   assert.equal(canonicalStateHash(game), before);
 });
 
@@ -138,20 +111,4 @@ test('a genuine running variant retains one canonical pause action and its recor
   assert.equal(getUiCommandPreview(lab.state, payload, CONTENT).accepted, true);
   assert.equal([...html(body).matchAll(/data-studio-review="set_job_paused"/g)].length, 1);
   assert.ok(html(body).includes(job.lastBottleneck)); assert.equal(canonicalStateHash(lab.state), before);
-});
-
-test('application links and adapter subviews remain reachable with retained bank selection and observer controls', () => {
-  const game = fixture(), before = canonicalStateHash(game), applied = getAppliedResearchView(game, game.playerCompanyId), ui = retainedApplied(game);
-  let body = ui.render(); tab(body, 'Applied research work area', 'adapters'); body = ui.render();
-  const bank = find(body, item => name(item) === 'AdapterBankPanel'), group = getAdapterBankView(game).groups[0];
-  invoke(bank.props.onSelection, { ...initialAdapterBankSelection(), view: 'models', baseId: group.baseModelId, adapterIds: { [group.baseModelId]: group.adapters[1].id } });
-  body = ui.render(); assert.match(html(body), new RegExp('data-selected-adapter="' + group.adapters[1].id + '"'));
-  tab(body, 'Applied research work area', 'variants'); body = ui.render(); tab(body, 'Applied research work area', 'adapters'); body = ui.render();
-  assert.equal((find(body, item => name(item) === 'AdapterBankPanel').props.selection as { view: string }).view, 'models');
-  verifyTabTargets(html(body));
-  const links = [0, 1, 2].map(page => html(<OtherApplications applied={applied} page={page} onPage={noAction} />)).join('');
-  for (const target of ['data', 'business-commitments', 'capacity-forecast', 'agents', 'models', 'lab-projects']) assert.ok(links.includes('href="#' + target + '"'), target);
-  const observer = renderToStaticMarkup(<AppliedResearchPanel {...props(game)} canAct={false} />);
-  for (const [button] of observer.matchAll(/<button\b[^>]*data-studio-review="[^"]+"[^>]*>/g)) assert.match(button, /disabled=""/);
-  assert.equal(canonicalStateHash(game), before);
 });

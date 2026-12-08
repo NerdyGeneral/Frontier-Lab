@@ -222,8 +222,11 @@ test('completed discoveries expose exact application links and open retained pro
   const f = fixture(), game = f.state, opened: [string, string | undefined][] = [];
   for (const researchId of ['R1B', 'R8B'] as const) {
     let body: unknown;
-    function Capture() { body = StudioResearchTree({ game, canAct: false, onQueue: noAction, onOpenPanel: (panel, id) => opened.push([panel, id]), selection: { intentId: 1, researchId } }); return body as React.ReactNode; }
-    const html = renderToStaticMarkup(<Capture />), footer = html.split('class="research-decision-action"')[1];
+    function Capture() { body = StudioResearchTree({ game, canAct: false, onQueue: noAction, onOpenPanel: (panel, id) => opened.push([panel, id]), selection: { requestId: 1, researchId } }); const tree = body as React.ReactNode;
+      // The selected discovery's detail is a plain component; render its body so its handlers are reachable.
+      const detail = find(tree, element => name(element) === 'DiscoveryDetail');
+      body = (detail.type as (props: unknown) => unknown)(detail.props); return tree; }
+    const html = renderToStaticMarkup(<Capture />), footer = html.split('aria-label="How to use it"')[1];
     assert.match(footer, new RegExp('data-research-application="' + researchId + '"'));
     invoke(find(body, element => element.props['data-research-application'] === researchId).props.onClick);
     assert.deepEqual(opened.at(-1), [researchId === 'R1B' ? 'models' : 'product', researchId]);

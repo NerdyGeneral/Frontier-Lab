@@ -27,13 +27,13 @@ test('Week 0 M8 requirement opens its exact tree details without opening the gat
   assert.equal(target.focusId, 'research-tree-details');
   assert.equal(target.catalogLock, getStudioPanelLock('research', sections));
   const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction}
-    onOpenMethod={noAction} catalogLock={target.catalogLock} selection={{ intentId: 1, researchId: target.researchId }} />);
-  const selected = html.match(/<aside[^>]*data-research-method="M8"[\s\S]*?<\/aside>/)?.[0];
+    catalogLock={target.catalogLock} selection={{ requestId: 1, researchId: target.researchId }} />);
+  const selected = html.match(/<article[^>]*data-research-method="M8"[\s\S]*?<\/article>/)?.[0];
   assert.ok(selected, 'The mounted visible detail must represent M8, not the first available discovery.');
   assert.match(textOnly(selected), /Reasoning curriculum/);
   for (const id of CONTENT.research.find(item => item.id === 'M8')!.requires) assert.ok(textOnly(selected).includes(CONTENT.research.find(item => item.id === id)!.name));
-  assert.match(textOnly(selected), /Before funding research Prepare your starter data/);
-  assert.doesNotMatch(selected, /research-tree-open-method|data-studio-review="start_research"/);
+  assert.match(textOnly(selected), /Before funding research: Prepare your starter data/);
+  assert.doesNotMatch(selected, /data-studio-review="start_research"/);
   assert.equal(previewCommand(game, { kind: 'start_research', researchId: 'M8' }).accepted, false);
   assert.equal(serializeState(game), before);
 });
@@ -49,11 +49,11 @@ test('prepared starter data keeps the exact tree route and removes only the cata
   const sections = getGameSectionVisibility(game, getGameView(game));
   assert.deepEqual(getResearchMethodNavigation(game, sections, 'M8'), { kind: 'tree', researchId: 'M8', catalogLock: null, focusId: 'research-tree-details' });
   const html = renderToStaticMarkup(<StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction}
-    catalogLock={null} selection={{ intentId: 2, researchId: 'M8' }} />);
-  const selected = html.match(/<aside[^>]*data-research-method="M8"[\s\S]*?<\/aside>/)?.[0];
+    catalogLock={null} selection={{ requestId: 2, researchId: 'M8' }} />);
+  const selected = html.match(/<article[^>]*data-research-method="M8"[\s\S]*?<\/article>/)?.[0];
   assert.ok(selected);
-  assert.doesNotMatch(selected, /Before funding research|research-tree-open-method/);
-  const action = selected.split('class="research-decision-action"')[1];
+  assert.doesNotMatch(selected, /Before funding research/);
+  const action = selected.split('aria-label="Fund it"')[1].split('</section>')[0];
   assert.equal((action.match(/data-studio-review="start_research"/g) ?? []).length, 1);
   assert.match(action, /disabled=""/, 'Opening the catalog cannot waive the exact method’s research prerequisites.');
   assert.equal(previewCommand(game, { kind: 'start_research', researchId: 'M8' }).accepted, false);

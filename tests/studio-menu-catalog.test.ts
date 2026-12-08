@@ -62,10 +62,15 @@ test('ordinary action phrases find the canonical feature rather than duplicate m
   for (const query of ['allocate compute', 'rent or release compute', 'plan people and compute', 'compute costs', 'capacity forecast', 'compute rack']) {
     assert.deepEqual(findStudioMenuEntries({ query }).map(entry => entry.id), ['panel:capacity'], query);
   }
-  for (const query of ['research programs', 'manage research programs', 'systems experiment', 'experiments', 'efficient systems', 'persistent systems', 'verified systems', 'architecture research']) {
-    assert.ok(findStudioMenuEntries({ query }).some(entry => entry.id === 'panel:research-programs'), query);
+  for (const query of ['systems experiment', 'experiments', 'efficient systems', 'persistent systems', 'verified systems', 'accreditation']) {
+    assert.ok(findStudioMenuEntries({ query }).some(entry => entry.id === 'panel:accreditation'), query);
   }
-  assert.deepEqual(findStudioMenuEntries({ query: 'experiments' }).map(entry => entry.id), ['panel:research-programs']);
+  for (const query of ['research programs', 'architecture research', 'architecture program', 'technology trial', 'research applications']) {
+    assert.ok(findStudioMenuEntries({ query }).some(entry => entry.id === 'screen:research'), query);
+  }
+  for (const query of ['sandbox', 'fab qualification']) assert.ok(findStudioMenuEntries({ query }).some(entry => entry.id === 'panel:fleet'), query);
+  assert.ok(findStudioMenuEntries({ query: 'ai staff' }).some(entry => entry.id === 'panel:people'));
+  assert.deepEqual(findStudioMenuEntries({ query: 'experiments' }).map(entry => entry.id), ['panel:accreditation']);
   assert.deepEqual(findStudioMenuEntries({ query: '  MODEL   custom ' }), findStudioMenuEntries({ query: 'custom model' }));
   assert.deepEqual(findStudioMenuEntries({ query: 'no-such-feature-39751' }), []);
 });
@@ -75,12 +80,13 @@ test('workspace filtering keeps programs and locked report shortcuts discoverabl
   assert.deepEqual(findStudioMenuEntries(), STUDIO_MENU_ENTRIES);
   const research = findStudioMenuEntries({ workspace: 'research' });
   assert.ok(findStudioMenuEntries({ workspace: 'projects' }).some(entry => entry.id === 'panel:model-challenges'), 'Challenges moved to Projects › Models');
-  for (const id of ['screen:research', 'panel:research-programs', 'panel:applied-research', 'panel:synthetic-data']) {
-    assert.ok(research.some(entry => entry.id === id), id);
-  }
-  const programs = research.find(entry => entry.id === 'panel:research-programs')!;
-  assert.ok(programs.actions.some(action => action.target.kind === 'task' && action.target.task === 'research-program'));
-  assert.ok(programs.actions.some(action => action.target.kind === 'task' && action.target.task === 'architecture-research'));
+  for (const id of ['screen:research', 'panel:synthetic-data']) assert.ok(research.some(entry => entry.id === id), id);
+  for (const id of ['panel:research-programs', 'panel:applied-research', 'panel:sandboxes-trials']) assert.equal(research.some(entry => entry.id === id), false, id + ' is part of Discoveries');
+  const discoveries = research.find(entry => entry.id === 'screen:research')!;
+  assert.ok(discoveries.actions.some(action => action.target.kind === 'task' && action.target.task === 'architecture-research'));
+  assert.ok(discoveries.actions.some(action => action.target.kind === 'task' && action.target.task === 'technology-trial'));
+  const accreditation = findStudioMenuEntries({ workspace: 'products' }).find(entry => entry.id === 'panel:accreditation')!;
+  assert.ok(accreditation.actions.some(action => action.target.kind === 'task' && action.target.task === 'research-program'));
   const capacity = findStudioMenuEntries({ workspace: 'operations', query: 'compute costs' });
   assert.deepEqual(capacity.map(entry => entry.id), ['panel:capacity']);
   assert.deepEqual(capacity[0].actions.map(action => action.panel), ['compute', 'capacity-forecast', 'compute-costs']);
@@ -91,9 +97,9 @@ test('workspace filtering keeps programs and locked report shortcuts discoverabl
 test('the section tabs use the same canonical entries as the directory in the approved order', () => {
   const expected = {
     projects: [['Work queue', 'Work queue'], ['Data', 'Datasets'], ['Develop', 'Develop a model'],
-      ['Models', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Sandboxes & trials', 'Challenges']],
-    research: [['Discoveries', 'Discoveries', 'Research programs', 'Research applications'], ['Data generation', 'Synthetic data'], ['Partnerships', 'Patents & licensing', 'Consortiums']],
-    products: [['Offers', 'Basic Chat', 'Developer API', 'Release desk'], ['Customers & contracts', 'Customer briefs', 'Business customers', 'Agent workflows', 'Public tenders'], ['Market', 'Market & rivals']],
+      ['Models', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Deployment variants', 'Challenges']],
+    research: [['Discoveries', 'Discoveries'], ['Data generation', 'Synthetic data'], ['Partnerships', 'Patents & licensing', 'Consortiums']],
+    products: [['Offers', 'Basic Chat', 'Developer API', 'Release desk'], ['Customers & contracts', 'Customer briefs', 'Business customers', 'Agent workflows', 'Public tenders', 'Accreditation'], ['Market', 'Market & rivals']],
     operations: [['Team', 'Team'], ['Capacity', 'Capacity', 'Cloud capacity sales'], ['Sites & power', 'Racks & facilities', 'Sites & regions', 'Region map', 'Energy', 'Hardware reliability', 'Campus'],
       ['Silicon', 'Chips & networking', 'Owned fabs', 'Supply chain']],
     company: [['Finances', 'Finances & company'], ['Goals', 'Chapters & ambitions'], ['Reputation', 'Public trust', 'Journal']],
@@ -147,7 +153,7 @@ test('current path keeps exact supported capacity rows and separates queued chan
   assert.equal(getStudioActiveMenuResult('projects', 'development-plans')?.id, 'screen:projects');
   assert.equal(getStudioActiveMenuResult('projects', null, { queueView: 'queued' })?.id, 'utility:queued-changes');
   assert.equal(getStudioActiveMenuResult('projects', 'models', { queueView: 'queued' })?.id, 'panel:models');
-  assert.equal(getStudioActiveMenuResult('research', null, { activeTask: 'architecture-research' })?.id, 'panel:research-programs');
+  assert.equal(getStudioActiveMenuResult('research', null, { activeTask: 'architecture-research' })?.id, 'task:architecture-research');
   assert.equal(getStudioActiveMenuResult('research', null)?.id, 'screen:research');
   assert.equal(getStudioActiveMenuResult('finance', null)?.id, 'panel:business');
   assert.equal(isRetainableStudioMenuResult(getStudioMenuResult('utility:queued-changes')!), true);

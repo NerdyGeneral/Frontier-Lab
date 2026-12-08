@@ -34,7 +34,7 @@ test('paid systems work stays visible while blocked, progressing and awaiting ev
   assert.equal(card().status, 'blocked');
   assert.match(card().bottleneck, /research compute/);
   assert.equal(card().progressBps, 0);
-  assert.deepEqual([card().targetPanel, card().targetTask], ['research-programs', 'research-program']);
+  assert.deepEqual([card().targetPanel, card().targetTask], ['accreditation', 'research-program']);
   assert.deepEqual(card().targetIntent, programTarget(id).intent);
   assert.match(card().title, /Verified systems · Pilot/);
   assert.ok(card().detail.includes(lab.state.slices.models.versions[modelId].name));
@@ -72,7 +72,7 @@ test('paid systems work stays visible while blocked, progressing and awaiting ev
   assert.ok(results[0].summary.includes(lab.state.slices.models.versions[modelId].name));
   assert.deepEqual(results[0].action?.target, programTarget(id));
   assert.deepEqual(resolveStudioIntent(lab.state, { kind: 'research-experiment', experimentId: id }), {
-    ok: true, panel: 'research-programs', task: 'research-program', target: { kind: 'research-experiment', experimentId: id, programId: 'verified-systems' },
+    ok: true, panel: 'accreditation', task: 'research-program', target: { kind: 'research-experiment', experimentId: id, programId: 'verified-systems' },
   });
   assert.equal(canonicalStateHash(lab.state), hash, 'Project and result selectors only read the paid record.');
 

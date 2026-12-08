@@ -61,13 +61,15 @@ test('W30D-NU03: workspace sections group related management owners under one ca
   }
   const ids = all.map(item => item.section.id);
   assert.equal(new Set(ids).size, ids.length, 'A workbench has one canonical section');
-  const groupedOwners: Record<string, string> = { planner: 'capacity', 'development-plans': 'work', compute: 'capacity', 'compute-costs': 'capacity', 'capacity-forecast': 'capacity' };
+  const groupedOwners: Record<string, string> = { planner: 'capacity', 'development-plans': 'work', compute: 'capacity', 'compute-costs': 'capacity', 'capacity-forecast': 'capacity',
+    // Trials and the architecture program live inside Discoveries.
+    'sandboxes-trials': 'research', 'research-programs': 'research' };
   for (const task of Object.values(STUDIO_TASKS)) {
     assert.ok(new Set<string>(ids).has(groupedOwners[task.owner] ?? task.owner), task.owner);
   }
   assert.deepEqual(getStudioWorkspaceSections('save'), []);
   assert.deepEqual(getStudioWorkspaceSections('projects').map(section => section.label), [
-    'Work queue', 'Datasets', 'Develop a model', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Sandboxes & trials', 'Challenges',
+    'Work queue', 'Datasets', 'Develop a model', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Deployment variants', 'Challenges',
   ]);
   assert.ok(getStudioWorkspaceSections('operations').some(section => section.id === 'capacity'));
   assert.equal(getStudioWorkspaceSections('company').some(section => section.id === 'compute-costs' || section.id === 'capacity-forecast'), false);
@@ -87,21 +89,20 @@ test('Capacity is one Operations screen: every old capacity panel id opens it wi
   }
 });
 
-test('Programs stays visible before unlocks and owns both programs and architecture research navigation', () => {
+test('Discoveries is one tab with no sub-row and owns the architecture program and trials before unlocks', () => {
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   const cases = [
-    { panel: null, activeTask: undefined, selected: 'All discoveries' },
-    { panel: 'research-programs', activeTask: undefined, selected: 'Research programs' },
-    { panel: 'research-programs', activeTask: 'research-program', selected: 'Research programs' },
-    { panel: 'research', activeTask: 'architecture-research', selected: 'Research programs' },
+    { panel: null, activeTask: undefined }, { panel: 'research-programs', activeTask: undefined },
+    { panel: 'sandboxes-trials', activeTask: 'technology-trial' }, { panel: 'research', activeTask: 'architecture-research' },
   ] as const;
-  for (const { panel, activeTask, selected } of cases) {
+  for (const { panel, activeTask } of cases) {
     const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="research" panel={panel} projectTab="work" activeTask={activeTask} sections={sections} disabled={false} onNavigate={noAction} />);
     const tabs = buttons(html).filter(item => item.attributes.includes('role="tab"'));
     assert.deepEqual(tabs.map(item => item.text), ['Discoveries', 'Data generation', 'Partnerships']);
     assert.deepEqual(tabs.filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Discoveries']);
     assert.ok(tabs.every(item => !item.attributes.includes('aria-haspopup') && !item.attributes.includes('disabled=""')));
-    assert.deepEqual(breadcrumb(html), ['Research', 'Discoveries', selected]);
+    assert.doesNotMatch(html, /studio-section-subrow/);
+    assert.deepEqual(breadcrumb(html).slice(0, 2), ['Research', 'Discoveries']);
   }
 });
 
@@ -111,14 +112,10 @@ test('the Discoveries tree remains available before the research catalog opens',
   const destinations: unknown[] = [];
   const tree = elementTree(StudioWorkspaceHeader({ screen: 'research', panel: 'research-programs', projectTab: 'work', sections, disabled: false,
     onNavigate: destination => destinations.push(destination) }));
-  const discoveries = tree.find(element => element.props['data-section-member'] === 'board')!;
-  assert.equal(discoveries.props['data-locked'], undefined);
-  assert.equal(discoveries.props['data-prefetch-panel'], 'research-tree');
-  (discoveries.props.onClick as () => void)();
   const tab = tree.find(element => element.props['data-section'] === 'discoveries')!;
   assert.equal(tab.props['data-locked'], undefined);
   (tab.props.onClick as () => void)();
-  assert.deepEqual(destinations, [{ kind: 'screen', screen: 'research' }, { kind: 'screen', screen: 'research' }]);
+  assert.deepEqual(destinations, [{ kind: 'screen', screen: 'research' }]);
 });
 
 test('the Develop tab opens the same development workbench as other menus, with no separate designer shortcut', () => {
@@ -163,7 +160,7 @@ test('strategy workbenches expose the chapter and market briefing from the openi
 
 test('W30D-NU04: unavailable workspaces remain labelled and explain the authoritative visibility gate', () => {
   const gates: [StudioPanelId, keyof GameSectionVisibility][] = [
-    ['research', 'research'], ['applied-research', 'appliedResearch'], ['developer-api', 'developerApi'],
+    ['research', 'research'], ['deployment-variants', 'appliedResearch'], ['developer-api', 'developerApi'],
     ['business-commitments', 'businessCommitments'], ['agents', 'agents'], ['market', 'market'],
     ['infrastructure', 'infrastructure'], ['chips', 'chips'], ['compute-costs', 'capacityForecast'],
     ['capacity-forecast', 'capacityForecast'], ['campaign', 'campaign'],

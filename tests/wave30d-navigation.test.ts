@@ -129,7 +129,7 @@ test('30D-N06 missing methods and project identities cannot silently target anot
 });
 
 test('30D-N10 remaining command owners have named tasks; read-only workspaces and system replacement do not', () => {
-  const owners: StudioPanelId[] = ['research', 'research-programs', 'applied-research', 'synthetic-data', 'release-desk', 'compute',
+  const owners: StudioPanelId[] = ['research', 'research-programs', 'accreditation', 'deployment-variants', 'synthetic-data', 'release-desk', 'compute',
     'infrastructure', 'chips', 'campus', 'developer-api', 'business-commitments', 'agents', 'business', 'compute-costs', 'capacity-forecast',
     'market', 'world-governments', 'world-containment', 'contracts-tenders', 'consortiums'];
   for (const owner of owners) {

@@ -72,10 +72,10 @@ test('system research opens the intended new foundation and further training pre
 
 test('the AI systems collection shows all twelve discoveries and external prerequisites', () => {
   const game = createInitialState(), before = canonicalStateHash(game);
-  const html = renderToStaticMarkup(<ModelWorkspaceProvider value={workspace()}><StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} selection={{ intentId: 2, researchId: 'A12' }} /></ModelWorkspaceProvider>);
-  assert.match(html, /data-scope="systems"/); assert.match(plain(html), /12 discoveries across three operating designs/);
-  for (const method of AI_SYSTEM_RESEARCH) assert.ok(html.includes('aria-label="' + method.id + ': ' + method.name), method.id);
-  assert.match(html, /R12A/); assert.match(plain(html), /Case retention/);
+  const html = renderToStaticMarkup(<ModelWorkspaceProvider value={workspace()}><StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} selection={{ requestId: 2, researchId: 'A12' }} /></ModelWorkspaceProvider>);
+  assert.match(html, /data-research-method="A12"/);
+  for (const method of AI_SYSTEM_RESEARCH) assert.ok(html.includes('data-discovery="' + method.id + '"'), method.id);
+  assert.match(html, /data-research-target="R12A"/); assert.match(plain(html), /Capacity forecast/); assert.doesNotMatch(plain(html), /\b(A11|R12A)\b/, 'Prerequisites are named, not shown as ids.');
   assert.equal(canonicalStateHash(game), before);
   assert.ok(developmentGoalResearch({ kind: 'system-challenge', id: 'systems-memory-1' }).includes('M6'), 'Memory advice includes compact conventional routes.');
 });
