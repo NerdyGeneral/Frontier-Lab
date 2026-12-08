@@ -10,7 +10,7 @@ import { CompanyEquity, CompanyLoans } from './finance-capital';
 import type { PanelProps } from './panels';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { CashRecoveryPanel } from './cash-crisis';
-import { useStudioTaskMode } from './studio-interaction-context';
+import { useStudioEntryTask } from './studio-interaction-context';
 
 const FINANCE_VIEWS = [
   { id: 'overview', label: 'Overview' },
@@ -24,7 +24,7 @@ const TRANSACTIONS_PER_PAGE = 8;
 
 export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelProps) {
   const company = game.slices.company.companies[game.playerCompanyId];
-  const capitalTask = useStudioTaskMode() === 'raise-capital';
+  const capitalTask = useStudioEntryTask() === 'raise-capital';
   const [name, setName] = useState(company.name);
   const [selectedView, setSelectedView] = useState<FinanceView>(capitalTask ? 'loans' : 'overview');
   const [lastCapitalTask, setLastCapitalTask] = useState(capitalTask);

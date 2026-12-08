@@ -10,7 +10,7 @@ import { ActionControl, Section } from './components';
 import type { PanelProps } from './panels';
 import { researchPercent } from './research-era-view';
 import { RivalResearchLicenseControl } from './rival-deal-controls';
-import { useStudioPatentSelection, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioPatentSelection, useStudioEntryTask } from './studio-interaction-context';
 import { SystemWorkspace, type SystemWorkspaceDetail, type SystemWorkspaceListItem } from './system-workspace';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 
@@ -46,7 +46,7 @@ function LicenceHistory({ licences, game }: { licences: readonly PatentLicence[]
 const benefit = '+' + researchPercent(PATENT_PROGRESS_BONUS_BPS) + ' research staff and compute progress on one eligible project during each paid week. Direct research takes priority over a project that lists it as a prerequisite.';
 
 export function PatentsPanel({ game, canAct, onQueue }: PanelProps) {
-  const id = useId(), intent = useStudioPatentSelection(), task = useStudioTaskMode();
+  const id = useId(), intent = useStudioPatentSelection(), task = useStudioEntryTask();
   const [consumed, setConsumed] = useState<number | null>(null);
   const [view, setView] = useState<View>('own');
   const [selected, setSelected] = useState<Partial<Record<View, string>>>({});

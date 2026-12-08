@@ -15,7 +15,7 @@ import { WORK_POINT_LABELS, formatWorkPoints } from '../modules/workforce-points
 import { ActionControl, Section } from './components';
 import type { PanelProps } from './panels';
 import { designSkillName, researchPercent } from './research-era-view';
-import { useStudioIndustrySelection, useStudioTaskMode, useStudioTechnologyTrialSelection } from './studio-interaction-context';
+import { useStudioIndustrySelection, useStudioEntryTask, useStudioTechnologyTrialSelection } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 import { SandboxesPanel } from './sandboxes-panel';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
@@ -85,7 +85,7 @@ const VIEWS = [{ id: 'trials', label: 'Trials' }, { id: 'sandboxes', label: 'San
 
 export function SandboxesTrialsPanel(props: PanelProps) {
   const id = useId(), industry = useStudioIndustrySelection(), trial = useStudioTechnologyTrialSelection();
-  const task = useStudioTaskMode();
+  const task = useStudioEntryTask();
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>(task === 'sandbox-run' ? 'sandboxes' : 'trials');
   const [seen, setSeen] = useState<number | null>(null);
   const [visited, setVisited] = useState(task === 'sandbox-run');
@@ -111,7 +111,7 @@ export function SandboxesTrialsPanel(props: PanelProps) {
 }
 
 function TechnologyTrialsWorkspace({ game, canAct, onQueue }: PanelProps) {
-  const id = useId(), intent = useStudioTechnologyTrialSelection(), task = useStudioTaskMode();
+  const id = useId(), intent = useStudioTechnologyTrialSelection(), task = useStudioEntryTask();
   const [consumed, setConsumed] = useState<number | null>(null);
   const [researchId, setResearchId] = useState<string | null>(null);
   const [trialId, setTrialId] = useState<string>();

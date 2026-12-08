@@ -1,11 +1,10 @@
 import type { EraId } from '../contracts/research-eras';
-import type { CommandPayload, EvaluationSuiteId, GameState, StaffRole } from '../contracts/types';
+import type { EvaluationSuiteId, GameState, StaffRole } from '../contracts/types';
 import { SLOT_IDS, type SlotId } from '../contracts/fleet';
 import type { ResearchProgramId } from '../contracts/company-progression';
 import type { CommodityId } from '../contracts/supply';
 import type { WorldRegionId } from '../content/industry/world-regions';
 import { RESEARCH_PROGRAM_IDS } from '../content/company-progression';
-import { canonicalStringify } from './canonical';
 import { technologyOf } from '../content/research-eras';
 import { CONTENT } from '../content/catalog';
 import { trainingBaseUnavailableReason } from '../modules/lab-planner';
@@ -13,8 +12,9 @@ export { trainingBaseUnavailableReason };
 export type { StudioScreen } from './studio-navigation';
 import type { StudioScreen } from './studio-navigation';
 
-/** Presentation-only task contracts. Nothing here submits commands, advances the
- * simulation, stores form fields, or reads/writes browser persistence. */
+/** Presentation-only navigation contracts. A named task is a way into its owner
+ * panel; nothing here submits commands, advances the simulation, stores form
+ * fields, or reads/writes browser persistence. */
 
 export const STUDIO_PANEL_TITLES = {
   'world-map': 'Map', 'world-governments': 'Governments & law', 'world-containment': 'Safety & containment', 'world-crisis': 'Crisis response', 'contracts-tenders': 'Contracts & tenders', 'rival-intelligence': 'Intelligence',
@@ -37,8 +37,8 @@ export function isStudioPanelId(value: string): value is StudioPanelId {
   return Object.hasOwn(STUDIO_PANEL_TITLES, value);
 }
 
-/** Each task has one existing retained form owner. Guided setup and inline
- * inspection use those same forms and drafts. */
+/** Each named task opens its existing owner panel, where the player both reads
+ * and acts. The panel keeps its own form values. */
 export const STUDIO_TASKS = {
   'world-certification': { owner: 'world-governments', title: 'Review government certification', pauseOnEntry: true },
   'world-safety': { owner: 'world-containment', title: 'Manage safety & containment', pauseOnEntry: true },
@@ -375,266 +375,9 @@ export interface StudioReturnTarget {
   screen: StudioScreen;
   panel: StudioPanelId | null;
   projectTab?: 'work' | 'plan';
-  /** A named DOM fallback, not a stored DOM node. The surface owns actual focus. */
-  focusId?: string;
 }
 
 export type StudioCommandAcknowledgement =
   | { status: 'accepted'; commandId: string; effectiveWeek: number }
   | { status: 'rejected'; reason: string }
   | { status: 'cancelled'; reason: string };
-
-export interface StudioSubmissionContext {
-  companyEpoch: number;
-  owner: StudioTaskOwner;
-  taskInstanceId: number;
-  requestId: number;
-  reviewedRevision: number;
-}
-
-export interface StudioTaskReview {
-  sourceRevision: number;
-  payloadSignature: string;
-  /** Independent review snapshot, not a second owner for editable form fields. */
-  payload: CommandPayload;
-}
-
-export interface StudioTaskRecord {
-  task: StudioTaskId;
-  owner: StudioTaskOwner;
-  /** Changes for a new explicit intent/reset, not for an ordinary close/reopen. */
-  instanceId: number;
-  intent: StudioIntent;
-  phase: 'editing' | 'review' | 'submitting' | 'queued';
-  /** Only this generation and companyEpoch belong in the retained owner's key. */
-  draftGeneration: number;
-  returnTo: StudioReturnTarget;
-  review: StudioTaskReview | null;
-  requestId: number | null;
-  acknowledgement: StudioCommandAcknowledgement | null;
-}
-
-export interface StudioTaskDetour {
-  owner: StudioTaskOwner;
-  taskInstanceId: number;
-  destination: StudioReturnTarget;
-}
-
-export interface StudioTaskSession {
-  companyEpoch: number;
-  activeOwner: StudioTaskOwner | null;
-  /** Bounded by the registered retained owners, never by click count. */
-  tasks: Partial<Record<StudioTaskOwner, StudioTaskRecord>>;
-  detour: StudioTaskDetour | null;
-  nextInstanceId: number;
-  nextRequestId: number;
-}
-
-export interface StudioEditorSubmission {
-  type: 'submitFromEditor';
-  /** UI-only identity: any intervening navigation/edit retires this event. */
-  sourceSession: StudioTaskSession;
-  task: StudioTaskId;
-  returnTo: StudioReturnTarget;
-  sourceRevision: number;
-  payload: CommandPayload;
-  context: StudioSubmissionContext;
-}
-
-export type StudioTaskEvent =
-  | { type: 'open'; task: StudioTaskId; intent?: StudioIntent; returnTo: StudioReturnTarget }
-  | { type: 'close' }
-  | { type: 'back' }
-  | { type: 'edit' }
-  | { type: 'review'; sourceRevision: number; payload: CommandPayload }
-  | { type: 'submit'; context: StudioSubmissionContext; payload: CommandPayload }
-  | StudioEditorSubmission
-  | { type: 'acknowledge'; context: StudioSubmissionContext; acknowledgement: StudioCommandAcknowledgement }
-  | { type: 'resetDraft'; owner?: StudioTaskOwner }
-  | { type: 'resetCompany'; companyEpoch: number }
-  | { type: 'detour'; destination: StudioReturnTarget }
-  | { type: 'return' }
-  | { type: 'clearDetour' };
-
-export function createStudioTaskSession(companyEpoch = 0): StudioTaskSession {
-  return { companyEpoch, activeOwner: null, tasks: {}, detour: null, nextInstanceId: 1, nextRequestId: 1 };
-}
-
-export function getActiveStudioTask(session: StudioTaskSession): StudioTaskRecord | null {
-  return session.activeOwner ? session.tasks[session.activeOwner] ?? null : null;
-}
-
-/** Exact canonical payload text avoids treating a short checksum as identity. */
-export function studioPayloadSignature(payload: CommandPayload): string {
-  return canonicalStringify(payload);
-}
-
-export function isStudioTaskReviewCurrent(task: StudioTaskRecord | null | undefined, sourceRevision: number, payload?: CommandPayload): boolean {
-  return !!task?.review && task.review.sourceRevision === sourceRevision
-    && task.review.payloadSignature === studioPayloadSignature(payload ?? task.review.payload);
-}
-
-/** Returns a request identity before dispatching submit. Two rapid requests get
- * the same next ID; the reducer admits it once and then advances the sequence. */
-export function getStudioSubmissionContext(session: StudioTaskSession): StudioSubmissionContext | null {
-  const task = getActiveStudioTask(session);
-  if (!task || task.phase !== 'review' || !task.review) return null;
-  return { companyEpoch: session.companyEpoch, owner: task.owner, taskInstanceId: task.instanceId,
-    requestId: session.nextRequestId, reviewedRevision: task.review.sourceRevision };
-}
-
-/** A visible editor already contains the current quote. Capture that exact
- * choice and use the same submission identity without another presentation
- * step. The reducer repeats this preparation atomically before admitting it. */
-export function createStudioEditorSubmission(session: StudioTaskSession, input: {
-  task: StudioTaskId;
-  returnTo: StudioReturnTarget;
-  sourceRevision: number;
-  payload: CommandPayload;
-}): StudioEditorSubmission | null {
-  if (getActiveStudioTask(session)?.phase === 'submitting') return null;
-  const reviewed = reviewEditorSubmission(session, input);
-  const context = getStudioSubmissionContext(reviewed);
-  const payload = getActiveStudioTask(reviewed)?.review?.payload;
-  return context && payload ? { type: 'submitFromEditor', ...input, sourceSession: session, returnTo: { ...input.returnTo }, payload, context } : null;
-}
-
-function reviewEditorSubmission(session: StudioTaskSession, input: {
-  task: StudioTaskId;
-  returnTo: StudioReturnTarget;
-  sourceRevision: number;
-  payload: CommandPayload;
-}): StudioTaskSession {
-  const opened = getActiveStudioTask(session)?.task === input.task ? session
-    : studioTaskReducer(session, { type: 'open', task: input.task, returnTo: input.returnTo });
-  return studioTaskReducer(opened, { type: 'review', sourceRevision: input.sourceRevision, payload: input.payload });
-}
-
-function intentOwner(intent: StudioIntent): StudioPanelId | 'planner' {
-  if (isIndustryIntent(intent)) return industryIntentPanel(intent);
-  if (isWorldIntent(intent)) return worldIntentPanel(intent);
-  switch (intent.kind) {
-    case 'staffing': return 'people';
-    case 'panel': return intent.panel;
-    case 'task': return STUDIO_TASKS[intent.task].owner;
-    case 'data': return 'data';
-    case 'training-data': case 'training-base': return 'lab-projects';
-    case 'model': case 'report': case 'training-result': return 'models';
-    case 'first-launch': return 'product';
-    case 'research-method': case 'research-era': return 'research';
-    case 'technology-trial': return 'sandboxes-trials';
-    case 'patent': return 'patents-licensing';
-    case 'frontier-evaluation': return 'models';
-    case 'era-sized-training': return 'lab-projects';
-    case 'research-experiment': return 'research-programs';
-    case 'slot': case 'fleet-model': return 'fleet';
-    case 'slot-application': return 'applied-research';
-    case 'slot-comparison': return 'model-corpus-compare';
-    case 'slot-training': case 'calibration-training': return 'lab-projects';
-    case 'product-replacement': return intent.productKind === 'basic-chat' ? 'product' : 'developer-api';
-    case 'incident': return 'public-trust';
-    case 'product-candidate': return 'release-desk';
-  }
-}
-
-function replaceTask(session: StudioTaskSession, task: StudioTaskRecord): StudioTaskSession {
-  return { ...session, tasks: { ...session.tasks, [task.owner]: task } };
-}
-
-function editable(task: StudioTaskRecord): StudioTaskRecord {
-  return { ...task, phase: 'editing', review: null, requestId: null, acknowledgement: null };
-}
-
-function contextMatches(session: StudioTaskSession, task: StudioTaskRecord, context: StudioSubmissionContext): boolean {
-  return context.companyEpoch === session.companyEpoch && context.owner === task.owner
-    && context.taskInstanceId === task.instanceId && context.reviewedRevision === task.review?.sourceRevision;
-}
-
-/** The shell performs pause/navigation/focus effects separately. Existing fields
- * remain inside their retained owner; only an explicit draft reset changes its
- * generation. A detour is one bounded parent link, not a nested modal stack. */
-export function studioTaskReducer(session: StudioTaskSession, event: StudioTaskEvent): StudioTaskSession {
-  const active = getActiveStudioTask(session);
-  if (event.type === 'resetCompany') {
-    // Keep serials monotonic even if a caller accidentally reuses an epoch.
-    return { ...createStudioTaskSession(event.companyEpoch), nextInstanceId: session.nextInstanceId, nextRequestId: session.nextRequestId };
-  }
-  if (event.type === 'acknowledge') {
-    const task = session.tasks[event.context.owner];
-    if (!task || task.phase !== 'submitting' || !contextMatches(session, task, event.context)
-      || task.requestId !== event.context.requestId) return session;
-    return replaceTask(session, event.acknowledgement.status === 'accepted'
-      ? { ...task, phase: 'queued', requestId: null, acknowledgement: { ...event.acknowledgement } }
-      : { ...editable(task), acknowledgement: { ...event.acknowledgement } });
-  }
-  // Closing, retargeting, resetting or taking a detour must not strand a request.
-  // Controller cancellation acknowledges it first; a company reset is above.
-  if (active?.phase === 'submitting') return session;
-
-  switch (event.type) {
-    case 'open': {
-      const owner = STUDIO_TASKS[event.task].owner;
-      if (event.intent && intentOwner(event.intent) !== owner) return session;
-      const retained = session.tasks[owner];
-      const explicitIntent = event.intent !== undefined;
-      const changedTask = !!retained && retained.task !== event.task;
-      const newIdentity = explicitIntent || changedTask;
-      const task: StudioTaskRecord = retained
-        ? { ...(newIdentity ? editable(retained) : retained), task: event.task, returnTo: { ...event.returnTo },
-          ...(newIdentity ? { intent: { ...(event.intent ?? { kind: 'task', task: event.task }) }, instanceId: session.nextInstanceId } : {}) }
-        : { task: event.task, owner, instanceId: session.nextInstanceId, intent: { ...(event.intent ?? { kind: 'task', task: event.task }) },
-          phase: 'editing', draftGeneration: 0, returnTo: { ...event.returnTo }, review: null, requestId: null, acknowledgement: null };
-      return { ...replaceTask(session, task), activeOwner: owner,
-        nextInstanceId: !retained || newIdentity ? session.nextInstanceId + 1 : session.nextInstanceId };
-    }
-    case 'close':
-      // Closing can expose the same retained fields inline. They may be edited
-      // without changing GameState, so the old review must never stay submit-ready.
-      return active ? { ...replaceTask(session, active.phase === 'review' ? editable(active) : active), activeOwner: null } : session;
-    case 'back': case 'edit':
-      if (!active || (active.phase === 'editing' && !active.review && !active.acknowledgement)) return session;
-      return replaceTask(session, editable(active));
-    case 'review': {
-      if (!active) return session;
-      const payload = structuredClone(event.payload);
-      return replaceTask(session, { ...active, phase: 'review', review: { sourceRevision: event.sourceRevision,
-        payloadSignature: studioPayloadSignature(payload), payload }, requestId: null, acknowledgement: null });
-    }
-    case 'submit':
-      if (!active || active.phase !== 'review' || !contextMatches(session, active, event.context)
-        || event.context.requestId !== session.nextRequestId
-        || !isStudioTaskReviewCurrent(active, event.context.reviewedRevision, event.payload)) return session;
-      return { ...replaceTask(session, { ...active, phase: 'submitting', requestId: event.context.requestId, acknowledgement: null }),
-        nextRequestId: session.nextRequestId + 1 };
-    case 'submitFromEditor': {
-      if (event.sourceSession !== session) return session;
-      const reviewed = reviewEditorSubmission(session, event);
-      const next = studioTaskReducer(reviewed, { type: 'submit', context: event.context, payload: event.payload });
-      // A stale company, task identity or request serial must not even replace
-      // the editor with a captured review, much less start another request.
-      return getActiveStudioTask(next)?.phase === 'submitting' ? next : session;
-    }
-    case 'resetDraft': {
-      const owner = event.owner ?? session.activeOwner, task = owner ? session.tasks[owner] : null;
-      if (!task || task.phase === 'submitting') return session;
-      const reset = { ...editable(task), instanceId: session.nextInstanceId, draftGeneration: task.draftGeneration + 1 };
-      return { ...replaceTask(session, reset), nextInstanceId: session.nextInstanceId + 1,
-        detour: session.detour?.owner === owner ? { ...session.detour, taskInstanceId: reset.instanceId } : session.detour };
-    }
-    case 'detour':
-      if (!active || session.detour) return session;
-      return { ...replaceTask(session, active.phase === 'review' ? editable(active) : active), activeOwner: null,
-        detour: { owner: active.owner, taskInstanceId: active.instanceId, destination: { ...event.destination } } };
-    case 'return': {
-      const parent = session.detour && session.tasks[session.detour.owner];
-      if (!session.detour) return session;
-      // The helper's retained fields can be edited inline after returning. Its
-      // captured review must be retired just as it is on an ordinary close.
-      const restored = active?.phase === 'review' ? replaceTask(session, editable(active)) : session;
-      return parent?.instanceId === session.detour.taskInstanceId
-        ? { ...restored, activeOwner: parent.owner, detour: null }
-        : { ...restored, detour: null };
-    }
-    case 'clearDetour': return session.detour ? { ...session, detour: null } : session;
-  }
-}

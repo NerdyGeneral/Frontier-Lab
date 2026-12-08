@@ -1,24 +1,44 @@
 'use client';
 
 import { createContext, useContext } from 'react';
+import type { ReactNode } from 'react';
 import type { CommandPayload, GameState, StaffRole } from '../contracts/types';
-import type { IndustryIntent, StudioIntent, StudioTaskId, WorldIntent } from '../core/studio-tasks';
+import type { IndustryIntent, StudioCommandAcknowledgement, StudioIntent, StudioTaskId, WorldIntent } from '../core/studio-tasks';
 import type { DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
 import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
 import type { ProductKind } from '../contracts/wave2-market';
 
-/** The active task selects a presentation within an existing retained owner.
- * It never owns editable values or replaces the form's draft. */
-const TaskModeContext = createContext<StudioTaskId | null>(null);
-export const StudioTaskModeProvider = TaskModeContext.Provider;
-export function useStudioTaskMode() { return useContext(TaskModeContext); }
+/** The named task a panel was opened for, such as "Rent or release compute".
+ * Its owner panel uses it only to start on the matching view; it never owns
+ * editable values and never changes how the panel is presented. */
+const EntryTaskContext = createContext<StudioTaskId | null>(null);
+export const StudioEntryTaskProvider = EntryTaskContext.Provider;
+export function useStudioEntryTask() { return useContext(EntryTaskContext); }
 
-/** A stable dispatcher keeps context updates from waking hidden retained forms.
- * Returning false preserves the ordinary inline/Classic command path. */
-export type StudioCommandReview = (payload: CommandPayload, label: string, quotedState?: GameState) => boolean;
-const CommandReviewContext = createContext<StudioCommandReview | null>(null);
-export const StudioCommandReviewProvider = CommandReviewContext.Provider;
-export function useStudioCommandReview() { return useContext(CommandReviewContext); }
+/** Props for the concise review rows shown inside an inline confirmation. */
+export interface StudioInlineReviewProps {
+  game: GameState;
+  payload: CommandPayload;
+  stale: boolean;
+  onRefresh: () => void;
+  busy: boolean;
+}
+
+/** Studio's in-place command path. A panel's own primary button schedules
+ * through it and shows the outcome beside itself; nothing opens another page.
+ * Absent (Classic), controls call their ordinary onQueue. */
+export interface StudioCommandFlow {
+  /** Pauses, checks the quote against the state the player saw, then queues. */
+  submit: (payload: CommandPayload, quotedState: GameState) => Promise<StudioCommandAcknowledgement>;
+  /** Pauses the clock while the player reads an inline confirmation. */
+  pause: () => void;
+  viewQueue: () => void;
+  withdraw?: (commandId: string) => void;
+  renderReview: (props: StudioInlineReviewProps) => ReactNode;
+}
+const CommandFlowContext = createContext<StudioCommandFlow | null>(null);
+export const StudioCommandFlowProvider = CommandFlowContext.Provider;
+export function useStudioCommandFlow() { return useContext(CommandFlowContext); }
 
 /** Explicit navigation is consumed once by the model workbench. An unavailable
  * target is intentional and must never silently select the newest candidate. */
@@ -145,6 +165,8 @@ export interface StudioTaskActions {
   openModelDesigner?: () => void;
   delegateTraining?: (training: DevelopmentTrainingOrder, project?: DevelopmentProjectDraft) => void;
   editTraining?: (blueprint: ModelBlueprint, project?: DevelopmentProjectDraft) => void;
+  /** Clears the model designer's remembered choices (Studio only). */
+  resetModelDesign?: () => void;
 }
 const TaskActionsContext = createContext<StudioTaskActions | null>(null);
 export const StudioTaskActionsProvider = TaskActionsContext.Provider;

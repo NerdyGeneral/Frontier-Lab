@@ -17,7 +17,7 @@ import { getFleetModelViews } from './fleet-view';
 import { annualRisk, ModelSlotCard, slotScore } from './model-slot-card';
 import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
-import { useStudioFleetSelection, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioFleetSelection, useStudioEntryTask } from './studio-interaction-context';
 import { ModelTechnologyEvidence } from './research-era-view';
 import { ModelServingCostDetails } from './model-serving-controls';
 import { SystemWorkspace, systemWorkspaceIds } from './system-workspace';
@@ -70,7 +70,7 @@ function FleetProductActions({ game, canAct, onQueue, offer }: Pick<PanelProps, 
 export function FleetPanel(props: PanelProps) {
   const { game } = props, id = useId(), owner = game.playerCompanyId;
   const governance = game.slices.world?.unlockedWeek != null;
-  const navigation = useStudioFleetSelection(), focused = useStudioTaskMode() === 'fill-slot';
+  const navigation = useStudioFleetSelection(), focused = useStudioEntryTask() === 'fill-slot';
   const models = useMemo(() => Object.values(game.slices.models.versions).filter(model => model.companyId === owner)
     .sort((a, b) => (b.createdWeek ?? 0) - (a.createdWeek ?? 0) || a.name.localeCompare(b.name)), [game, owner]);
   const modeled = useMemo(() => getFleetModelViews(game, models), [game, models]);

@@ -52,7 +52,7 @@ import { eligibleModel } from '../modules/product-models';
 import { commercialReleaseRejection } from '../modules/commercial-models';
 import { unprovenModelExperiments } from '../modules/experimental-models';
 import { studioModelExperimentForOutput } from '../modules/studio-model-experiments';
-import { useOpenTrainingDataLibrary, useStudioModelSelection, useStudioResearchApplicationSelection, useStudioTaskActions, useStudioTaskMode, useStudioTrainingSelection } from './studio-interaction-context';
+import { useOpenTrainingDataLibrary, useStudioModelSelection, useStudioResearchApplicationSelection, useStudioTaskActions, useStudioEntryTask, useStudioTrainingSelection } from './studio-interaction-context';
 import { StudioDecisionLayout } from './studio-decision-layout';
 import { latestTrainingBase, suggestedTrainingPacket, trainingGoal, TRAINING_GOALS, TrainingWorkspaceTabs, type TrainingWorkspacePage } from './training-setup';
 import { getTrainingDevelopment } from '../modules/model-development';
@@ -132,8 +132,12 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const trainingSelection = useStudioTrainingSelection();
   const selection = trainingSelection && 'packetId' in trainingSelection ? trainingSelection : null;
   const taskActions = useStudioTaskActions();
-  const focusedTraining = useStudioTaskMode() === 'train-model';
-  if (focusedTraining && workspacePage === 'history') setWorkspacePage('training');
+  const trainingEntry = useStudioEntryTask() === 'train-model';
+  const [lastTrainingEntry, setLastTrainingEntry] = useState(trainingEntry);
+  if (trainingEntry !== lastTrainingEntry) {
+    setLastTrainingEntry(trainingEntry);
+    if (trainingEntry && workspacePage === 'history') setWorkspacePage('training');
+  }
   const [trainingView, setTrainingView] = useState<'guided' | 'advanced'>('guided');
   const [designOpen, setDesignOpen] = useState(false);
   const [appliedIntent, setAppliedIntent] = useState<number | null>(null);
@@ -337,7 +341,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     ...(recipe.kind === 'distillation' ? { teacherDomain, ...(selectedTeacherId ? { teacherModelId: selectedTeacherId } : {}) } : {}) } : null;
   const payload: CommandPayload | null = choices ? { kind: 'start_training', ...choices } : null;
   const forecast = choices ? getTrainingPreview(game, game.playerCompanyId, choices) : null;
-  const placementKey = forecast?.placement && (focusedTraining || workspacePage !== 'history') ? JSON.stringify(forecast.placement) : null;
+  const placementKey = forecast?.placement && workspacePage !== 'history' ? JSON.stringify(forecast.placement) : null;
   const { placement, readiness } = useMemo(() => {
     const placement = placementKey ? JSON.parse(placementKey) as TrainingPlacement : null;
     return { placement, readiness: placement ? getTrainingReadiness(game, game.playerCompanyId, placement) : null };
@@ -440,9 +444,10 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     <p className="model-development-explanation">{foundationMode
       ? 'Train a new model on prepared data. Its architecture starts a separate lineage. Evaluation measures the finished model.'
       : 'Train a separate improved version from examples. Your starting model stays available.'}</p>
-    <TrainingWorkspaceTabs id={workspaceId} value={workspacePage} history={!focusedTraining} onChange={setWorkspacePage} />
-    <div className="training-active-builder" hidden={!focusedTraining && workspacePage === 'history'}>
-    <StudioDecisionLayout focused={focusedTraining} className={'studio-training-task training-builder training-workspace-layout' + (customMode ? ' custom-forecast' : '')} summaryLabel="Training forecast and requirements" summary={<>
+    <TrainingWorkspaceTabs id={workspaceId} value={workspacePage} history onChange={setWorkspacePage} />
+    {taskActions?.resetModelDesign && <button type="button" className="training-reset-choices" onClick={taskActions.resetModelDesign} disabled={!canAct}>Reset choices</button>}
+    <div className="training-active-builder" hidden={workspacePage === 'history'}>
+    <StudioDecisionLayout className={'studio-training-task training-builder training-workspace-layout' + (customMode ? ' custom-forecast' : '')} summaryLabel="Training forecast and requirements" summary={<>
       {readiness && placement && <TrainingReadinessSummary readiness={readiness} draftOptions={memoryOptions}
         cloudUpgrade={<TrainingCloudMemoryAction game={game} placement={placement} readiness={readiness} canAct={canAct} onQueue={onQueue} />}
         customFoundation={customMode && foundationMode} onReviewResources={taskActions?.reviewResources}
@@ -555,7 +560,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     </div>
     </StudioDecisionLayout>
     </div>
-    <div className="studio-training-records" id={`${workspaceId}-panel-history`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-history`} hidden={focusedTraining || workspacePage !== 'history'}>
+    <div className="studio-training-records" id={`${workspaceId}-panel-history`} role="tabpanel" aria-labelledby={`${workspaceId}-tab-history`} hidden={workspacePage !== 'history'}>
       <TrainingWorkQueue game={game} view={view} canAct={canAct} onQueue={onQueue} />
     </div>
   </Section>;
@@ -580,12 +585,12 @@ export function ModelsPanel(props: PanelProps) {
   const selection = useStudioModelSelection();
   const applicationSelection = useStudioResearchApplicationSelection();
   const taskActions = useStudioTaskActions();
-  const modelsTask = useStudioTaskMode();
-  const focusedEvaluation = modelsTask === 'evaluate-model', managingModels = modelsTask === 'manage-model-library';
+  const modelsTask = useStudioEntryTask();
+  const managingModels = modelsTask === 'manage-model-library';
   const workspaceId = useId();
   const [workspaceView, setWorkspaceView] = useState<ModelsView>(managingModels ? 'library' : 'evaluation');
   const [libraryVisited, setLibraryVisited] = useState(managingModels), [batchVisited, setBatchVisited] = useState(false);
-  const [wasManagingModels, setWasManagingModels] = useState(false);
+  const [lastModelsTask, setLastModelsTask] = useState<typeof modelsTask>(null);
   const [experimentalOpen, setExperimentalOpen] = useState(false);
   const experimentalHeading = useRef<HTMLHeadingElement>(null);
   const profileId = useId();
@@ -606,12 +611,13 @@ export function ModelsPanel(props: PanelProps) {
   const validRequestedReport = requestedReport?.companyId === game.playerCompanyId && requestedReport.modelId === selected?.id ? requestedReport : undefined;
   const effectiveSuiteId = applicationWins ? WORKLOAD_EVALUATION_SUITE.id : incoming ? validRequestedReport?.suiteId ?? selection.suiteId ?? suiteId : suiteId;
   const suite = EVALUATION_SUITES.find(item => item.id === effectiveSuiteId) ?? EVALUATION_SUITES[0];
-  if (managingModels !== wasManagingModels) {
-    setWasManagingModels(managingModels);
+  if (modelsTask !== lastModelsTask) {
+    setLastModelsTask(modelsTask);
     if (managingModels && workspaceView !== 'library' && workspaceView !== 'batch') {
       setWorkspaceView('library'); setLibraryVisited(true);
     }
     if (managingModels && selected && !chosenId) setChosenId(selected.id);
+    if (modelsTask === 'evaluate-model') setWorkspaceView('evaluation');
   }
   if (incoming) {
     setChosenId(selection.modelId ?? ''); setExplicitSelection(true);
@@ -642,7 +648,7 @@ export function ModelsPanel(props: PanelProps) {
     chooseView(view);
     requestAnimationFrame(() => document.getElementById(workspaceId + '-tab-' + view)?.focus());
   };
-  const activeView = incoming || applicationWins || (focusedEvaluation && (workspaceView === 'library' || workspaceView === 'batch')) ? 'evaluation' : workspaceView;
+  const activeView = incoming || applicationWins ? 'evaluation' : workspaceView;
   const quickVersions = activeVersions.slice(0, 12);
   if (selected && !quickVersions.some(model => model.id === selected.id)) quickVersions.unshift(selected);
   const picker = <label className="line-control model-select" htmlFor="inspect-model">{selected ? 'Model version' : 'Choose a model'}<select id="inspect-model" value={selected?.id ?? ''} onChange={event => chooseModel(event.target.value)}>
@@ -651,12 +657,12 @@ export function ModelsPanel(props: PanelProps) {
   </select></label>;
   const workspaceViews = <>
     <WorkspaceTabs id={workspaceId} label="Models workspace views" value={activeView} onChange={chooseView}
-      items={focusedEvaluation ? MODEL_VIEWS.slice(0, 3) : MODEL_VIEWS} />
-      <div id={workspaceId + '-panel-library'} role={focusedEvaluation ? undefined : 'tabpanel'} aria-labelledby={focusedEvaluation ? undefined : workspaceId + '-tab-library'} hidden={activeView !== 'library'}>
+      items={MODEL_VIEWS} />
+      <div id={workspaceId + '-panel-library'} role="tabpanel" aria-labelledby={workspaceId + '-tab-library'} hidden={activeView !== 'library'}>
         {libraryVisited && <RetainedWorkbench epoch={0} active={activeView === 'library'}><ModelLibrary {...props} models={versions} selected={selected} changes={archiveChanges} onSelect={chooseModel}
           onInspect={() => openView('profile')} onEvaluate={() => openView('batch')} /></RetainedWorkbench>}
       </div>
-      <div id={workspaceId + '-panel-batch'} role={focusedEvaluation ? undefined : 'tabpanel'} aria-labelledby={focusedEvaluation ? undefined : workspaceId + '-tab-batch'} hidden={activeView !== 'batch'}>
+      <div id={workspaceId + '-panel-batch'} role="tabpanel" aria-labelledby={workspaceId + '-tab-batch'} hidden={activeView !== 'batch'}>
         {batchVisited && <RetainedWorkbench epoch={0} active={activeView === 'batch'}><ModelEvaluationBatch {...props} selected={selected} onOpenLibrary={() => openView('library')} /></RetainedWorkbench>}
       </div>
   </>;
@@ -710,7 +716,7 @@ export function ModelsPanel(props: PanelProps) {
     requestAnimationFrame(() => experimentalHeading.current?.focus());
   };
   return <Section title="Models" id="models">
-    <div className="models-workspace" data-focused={focusedEvaluation}>
+    <div className="models-workspace">
       <div className="models-workspace-header">
         {picker}
         <p className="small-note">{selected.family} · {selected.architecture}{selected.createdWeek !== undefined ? ' · Saved Week ' + selected.createdWeek : ''}</p>
@@ -720,11 +726,11 @@ export function ModelsPanel(props: PanelProps) {
           {prototype && <><span className="studio-tag">Prototype</span> Prove its experimental methods before using it for customers. </>}
           {operation && <span className="studio-tag">{operation.terms.kind === 'merge' ? 'Merged version' : 'Edited version'}</span>}
         </p>}
-        {!focusedEvaluation && <a className="studio-surface-button" href="#sandboxes-trials">Sandboxes &amp; trials</a>}
-        {!focusedEvaluation && <button type="button" className="studio-surface-button"
+        <a className="studio-surface-button" href="#sandboxes-trials">Sandboxes &amp; trials</a>
+        <button type="button" className="studio-surface-button"
           aria-expanded={showingExperimental} aria-controls={workspaceId + '-experimental'} onClick={toggleExperimental}>
           {showingExperimental ? 'Close experimental work' : 'Open experimental work'}
-        </button>}
+        </button>
       </div>
       {activeView !== 'library' && activeView !== 'batch' && <ModelWorkStatus game={game} model={selected}
         suiteId={suite.id} suiteName={suite.name} report={report} viewingEvaluation={activeView === 'evaluation'} />}

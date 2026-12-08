@@ -2,7 +2,7 @@
 
 import { humanizeDesignRequirement } from './model-design-insights';
 
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
 import { CONTENT } from '../content/catalog';
@@ -10,7 +10,8 @@ import { EFFICIENCY_RULES, SYSTEM_RULES } from '../content/wave4-research';
 import { formatMoney } from '../core/index';
 import type { CommandPayload, GameState, PreviewResult, StaffRole } from '../contracts/types';
 import { getUiCommandPreview } from './command-preview';
-import { useStudioCommandReview } from './studio-interaction-context';
+import { useStudioCommandFlow } from './studio-interaction-context';
+import { canonicalStringify } from '../core/canonical';
 import { getStudioCommandReviewReason } from './studio-command-flow';
 
 export const ROLE_LABELS: Record<StaffRole, string> = {
@@ -345,27 +346,98 @@ export function actionCostLabel(preview: Pick<PreviewResult, 'upfrontCostCents' 
     .filter(Boolean).join(' · ');
 }
 
+type ActionOutcome =
+  | { status: 'accepted'; commandId: string; effectiveWeek: number; label: string }
+  | { status: 'rejected'; reason: string };
+
+/** A panel's primary action. In Studio it acts in place: a command that earns
+ * a confirmation expands one directly beneath the button, and the outcome
+ * stays beside the button while the form remains usable for the next action. */
 export function ActionControl({ game, payload, label, canAct, onQueue, emptyReason, extraDisabled = false, compact = false, taskAction }: {
   game: GameState; payload: CommandPayload | null; label: string; canAct: boolean;
   onQueue: (payload: CommandPayload) => void; emptyReason?: string; extraDisabled?: boolean; compact?: boolean;
-  /** Presentation identity stays available when an incomplete draft has no payload. */
+  /** Names the job this control performs (for example "hire-staff"). */
   taskAction?: string;
 }) {
   const quoteId = useId();
-  const reviewCommand = useStudioCommandReview();
+  const flow = useStudioCommandFlow();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const [confirming, setConfirming] = useState<{ payload: CommandPayload; signature: string; state: GameState } | null>(null);
+  const [outcome, setOutcome] = useState<ActionOutcome | null>(null);
+  const [pending, setPending] = useState(false);
   const rawQuote = payload ? getUiCommandPreview(game, payload, CONTENT) : null;
   const customDesign = payload?.kind === 'start_training' ? payload.modelDesign : payload?.kind === 'start_development_plan' ? payload.training.modelDesign : null;
   const quote = customDesign && rawQuote?.reason ? { ...rawQuote, reason: { ...rawQuote.reason, message: humanizeDesignRequirement(rawQuote.reason.message) } } : rawQuote;
   const queued = payload ? isQueued(game, payload) : false;
-  const requiresReview = !!reviewCommand && !!payload && !!getStudioCommandReviewReason(payload);
+  const reviewReason = flow && payload ? getStudioCommandReviewReason(payload) : undefined;
   const actionLabel = payload && /^(review|confirm)\b/i.test(label) ? commandLabel(payload) : label;
-  const buttonLabel = queued ? 'Scheduled for Week ' + (game.week + 1) : (requiresReview ? 'Review: ' : '') + actionLabel;
+  const buttonLabel = queued ? 'Scheduled for Week ' + (game.week + 1) : actionLabel;
   const cost = queued ? '' : actionCostLabel(quote);
+  // Editing the form retires an open confirmation; it never confirms other choices.
+  const confirmation = confirming && payload && confirming.signature === canonicalStringify(payload) ? confirming : null;
+  const confirmationOpen = !!confirmation;
+  const staleConfirmation = !!confirmation && confirmation.state !== game;
+  const scheduled = outcome?.status === 'accepted' && game.queuedCommands.some(command => command.id === outcome.commandId) ? outcome : null;
+  const rejection = outcome?.status === 'rejected' ? outcome : null;
+
+  useEffect(() => { if (confirmationOpen) confirmRef.current?.focus({ preventScroll: true }); }, [confirmationOpen]);
+
+  async function schedule(next: CommandPayload, quotedState: GameState) {
+    if (!flow) { onQueue(next); return; }
+    setPending(true); setOutcome(null);
+    try {
+      const acknowledgement = await flow.submit(next, quotedState);
+      if (acknowledgement.status === 'accepted') {
+        setConfirming(null);
+        setOutcome({ status: 'accepted', commandId: acknowledgement.commandId, effectiveWeek: acknowledgement.effectiveWeek, label: commandLabel(next) });
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => statusRef.current?.focus({ preventScroll: true }));
+      } else if (acknowledgement.status === 'rejected') setOutcome({ status: 'rejected', reason: acknowledgement.reason || 'This action was not scheduled.' });
+    } finally { setPending(false); }
+  }
+
+  function press() {
+    if (!payload) return;
+    if (!flow) { onQueue(payload); return; }
+    setOutcome(null);
+    if (reviewReason) {
+      flow.pause();
+      setConfirming({ payload: structuredClone(payload), signature: canonicalStringify(payload), state: game });
+    } else void schedule(payload, game);
+  }
+
+  function cancel() {
+    setConfirming(null); setOutcome(null);
+    buttonRef.current?.focus({ preventScroll: true });
+  }
+
   return <div className={'action-control ' + (compact ? 'compact-action' : '')}>
-    <button type="button" aria-describedby={quoteId} data-studio-review={payload?.kind ?? 'incomplete'} data-studio-action-flow={requiresReview ? 'review' : 'direct'} data-studio-action-id={'action-' + quoteId} data-studio-primary-for={taskAction}
+    <button ref={buttonRef} type="button" aria-describedby={quoteId} data-studio-review={payload?.kind ?? 'incomplete'} data-studio-action-flow={reviewReason ? 'confirm' : 'direct'} data-studio-primary-for={taskAction}
+      aria-expanded={reviewReason ? confirmationOpen : undefined}
       data-studio-blocked-reason={queued ? 'Already scheduled for Week ' + (game.week + 1) + '.' : !canAct ? 'Wait until this lab is ready to make choices.' : !payload ? emptyReason ?? 'Complete the options above.' : extraDisabled ? 'Complete the requirements above.' : !quote?.accepted ? quote?.reason?.message ?? 'Check the requirements above.' : undefined}
-      onClick={() => { if (payload && !reviewCommand?.(payload, actionLabel, game)) onQueue(payload); }} disabled={!canAct || !quote?.accepted || queued || extraDisabled}>{buttonLabel}{cost && <span className="action-label-cost"> · {cost}</span>}</button>
-    <Quote id={quoteId} preview={quote} queuedWeek={queued ? game.week + 1 : undefined} emptyReason={emptyReason} />
+      onClick={press} disabled={!canAct || !quote?.accepted || queued || extraDisabled || pending}>{pending && !confirmation ? 'Scheduling…' : buttonLabel}{!pending && cost && <span className="action-label-cost"> · {cost}</span>}</button>
+    {confirmation && flow && <div ref={confirmRef} className="studio-inline-confirm" role="group" aria-label={'Confirm: ' + actionLabel} tabIndex={-1}
+      onKeyDown={event => { if (event.key === 'Escape' && !pending) { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
+      <p className="studio-inline-confirm-reason">{reviewReason}</p>
+      {flow.renderReview({ game, payload: confirmation.payload, stale: staleConfirmation, busy: pending,
+        onRefresh: () => setConfirming({ ...confirmation, state: game }) })}
+      <div className="studio-inline-actions">
+        <button type="button" className="studio-inline-primary" onClick={() => void schedule(confirmation.payload, confirmation.state)}
+          disabled={!canAct || pending || staleConfirmation || !quote?.accepted}>{pending ? 'Scheduling…' : 'Confirm'}{!pending && cost && <span className="action-label-cost"> · {cost}</span>}</button>
+        <button type="button" onClick={cancel} disabled={pending}>Cancel</button>
+      </div>
+      {rejection && <p className="error-message studio-inline-error" role="alert">{rejection.reason}</p>}
+    </div>}
+    {!confirmation && <Quote id={quoteId} preview={quote} queuedWeek={queued && !scheduled ? game.week + 1 : undefined} emptyReason={emptyReason} />}
+    {flow && <div ref={statusRef} className="studio-inline-status" role="status" aria-live="polite" tabIndex={scheduled ? -1 : undefined} hidden={!scheduled}>
+      {scheduled && <><p><strong>Scheduled for Week {scheduled.effectiveWeek}</strong> · {scheduled.label}</p>
+        <div className="studio-inline-actions">
+          <button type="button" onClick={flow.viewQueue}>View work queue</button>
+          {flow.withdraw && <button type="button" onClick={() => { flow.withdraw?.(scheduled.commandId); setOutcome(null); }} disabled={!canAct}>Withdraw</button>}
+        </div></>}
+    </div>}
+    {rejection && !confirmation && <p className="error-message studio-inline-error" role="alert">{rejection.reason}</p>}
   </div>;
 }
 

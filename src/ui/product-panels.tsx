@@ -34,7 +34,7 @@ import { feedbackResearchReady } from '../modules/feedback';
 import { RuntimeGuardrailsPanel } from './runtime-guardrails-panel';
 import { AssuredApiPanel } from './assured-api-panel';
 import { BatchInferencePanel } from './batch-inference-panel';
-import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions } from './studio-interaction-context';
 import { StudioDecisionLayout } from './studio-decision-layout';
 import type { ProductWorkloadId } from '../contracts/product-workloads';
 import { ProductPortfolioPicker, ProductWorkloadControls, ProductWorkloadPicker, RetireProductControl } from './product-workload-controls';
@@ -54,7 +54,6 @@ function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps & { kind
   const launchSelection = useStudioLaunchSelection();
   const taskActions = useStudioTaskActions();
   const firstOffer = !Object.values(game.slices.products.offers).some(item => item.companyId === game.playerCompanyId);
-  const focusedLaunch = useStudioTaskMode() === 'launch-basic-chat' && !isApi && !current && firstOffer;
   const selection = !current && (launchSelection?.productKind ?? 'basic-chat') === kind ? launchSelection : null;
   const candidates = ownEvaluatedModels(game);
   const [price, setPrice] = useState(String((current?.contract.weeklyPriceCents ?? (isApi ? SEGMENT_BY_ID.developers.referencePriceCents : CONTENT.firstSale.defaultPriceCents)) / 100));
@@ -97,7 +96,7 @@ function TermsForm({ game, canAct, onQueue, kind, current }: PanelProps & { kind
     : model && !problem ? { kind: 'deploy_product', productKind: kind, modelId: model.id, priceCents: cents, allowance: limit, features: { ...DEFAULT_FEATURES },
       ...({ workload, ...(offerName.trim() ? { name: offerName.trim() } : {}) }) } : null;
   return <div className="product-terms">
-    <StudioDecisionLayout focused={focusedLaunch} className="studio-launch-task" summaryLabel="Launch cost and requirements" summary={<>
+    <StudioDecisionLayout className="studio-launch-task" summaryLabel="Launch cost and requirements" summary={<>
     {!current && !isApi && model && <div className="studio-journey-callout">
       <p className="small-heading">{model.name}</p>
       {report ? <p className="small-note">{EVALUATION_SUITES.find(suite => suite.id === (report.suiteId ?? 'basic-conversation-1'))?.name ?? 'Capability evaluation'} · Week {report.week} · {report.basicChatEligible ? 'Basic Chat capability requirements met' : 'Basic Chat capability requirements not met'}.</p>
@@ -293,7 +292,6 @@ function ProductUsageMeter({ current, isApi }: { current: ProductDetails; isApi:
 function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
   const { game, view, canAct, onQueue, kind } = props;
   const launchSelection = useStudioLaunchSelection();
-  const taskMode = useStudioTaskMode();
   const applicationSelection = useStudioResearchApplicationSelection();
   const [selectedOfferId, setSelectedOfferId] = useState('');
   const [consumedLaunchIntent, setConsumedLaunchIntent] = useState<number | null>(null);
@@ -351,7 +349,6 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
     .find(store => store.productId === product?.id && store.modelId === current?.model.id && store.week === game.week);
   const usage = current?.usage;
   const isApi = kind === 'developer-api';
-  const focusedFirstLaunch = taskMode === 'launch-basic-chat' && !isApi && !current && portfolio.length === 0;
   const invoices = game.slices.products.invoices.filter(invoice => invoice.productId === product?.id && invoice.companyId === game.playerCompanyId);
   const feedbackAvailable = !!product && (feedbackResearchReady(game, game.playerCompanyId)
     || Object.values(game.slices.data.feedbackStudies ?? {}).some(study => study.productId === product.id));
@@ -461,8 +458,8 @@ function ProductSection(props: PanelProps & { kind: PlayerProductKind }) {
         </div></>}
       </div>
     </div></ProductControlSectionsProvider> : <>
-      {!isApi && portfolio.length === 0 && <div className="studio-first-launch-overview" hidden={focusedFirstLaunch}><Metrics><Metric label="Waiting for first access">{game.slices.markets.waitlistRemaining}</Metric><Metric label="Subscribed accounts">0</Metric></Metrics></div>}
-      <p className="small-note" hidden={focusedFirstLaunch}>{portfolio.length > 0 ? `Create ${products.length ? 'another' : 'a'} ${productName(kind)} offer. Choose its model, price and customer workload. Existing offers keep their own customers and terms.` : isApi ? 'Serve developers through a metered API. The model needs a held-out capability report, coding 50, and reliability 80.' : 'Launch a tested conversation model, attract trial users, and turn them into paying customers.'}</p>
+      {!isApi && portfolio.length === 0 && <div className="studio-first-launch-overview"><Metrics><Metric label="Waiting for first access">{game.slices.markets.waitlistRemaining}</Metric><Metric label="Subscribed accounts">0</Metric></Metrics></div>}
+      <p className="small-note">{portfolio.length > 0 ? `Create ${products.length ? 'another' : 'a'} ${productName(kind)} offer. Choose its model, price and customer workload. Existing offers keep their own customers and terms.` : isApi ? 'Serve developers through a metered API. The model needs a held-out capability report, coding 50, and reliability 80.' : 'Launch a tested conversation model, attract trial users, and turn them into paying customers.'}</p>
       {view.progress.trained || ownEvaluatedModels(game).length > 0 || (!isApi && launchSelection) ? <TermsForm {...props} /> : <p className="planned-note">Test your first model, then launch it.</p>}
       {isApi && <BatchInferencePanel {...props} />}
       <ProductBillingRules isApi={isApi} />

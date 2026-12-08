@@ -10,7 +10,7 @@ import { getPublicTrustOverview } from '../modules/incidents';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
-import { useStudioIncidentSelection, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioIncidentSelection, useStudioEntryTask } from './studio-interaction-context';
 import { SystemWorkspace, type SystemWorkspaceBadge, type SystemWorkspaceStatusItem } from './system-workspace';
 import { WorkspacePager } from './workspace-views';
 
@@ -87,7 +87,7 @@ function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 
 export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
   const overview = getPublicTrustOverview(game);
   const selection = useStudioIncidentSelection();
-  const taskMode = useStudioTaskMode();
+  const taskMode = useStudioEntryTask();
   const isResponseTask = taskMode === 'respond-incident';
   const nextResponseIndex = isResponseTask ? overview.incidents.findIndex(incident => incident.status === 'open' && incident.respondByWeek > game.week) : -1;
   const nextResponse = overview.incidents[nextResponseIndex];

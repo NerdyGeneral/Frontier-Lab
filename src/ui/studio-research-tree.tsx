@@ -41,7 +41,6 @@ export interface StudioResearchTreeProps {
   onOpenPanel: (panelId: string, researchId?: string) => void;
   /** Accepted for older callers; discovery actions now stay in this workspace. */
   onOpenMethod?: (researchId: string) => void;
-  submissionError?: string;
   /** Opens the custom editor, preserving any retained design draft. */
   onOpenDesigner?: () => void;
   /** Inspection stays available while the ordinary catalog remains gated. */
@@ -348,7 +347,7 @@ const firstOfEra = (nodes: readonly TreeNode[], era: EraId) => {
     ?? group.find(node => node.status === 'available')?.id ?? group[0]?.id ?? '';
 };
 
-export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenDesigner, catalogLock, selection, submissionError }: StudioResearchTreeProps) {
+export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenDesigner, catalogLock, selection }: StudioResearchTreeProps) {
   const uniqueId = useId().replaceAll(':', '');
   const developmentGoal = useModelWorkspace()?.developmentGoal;
   const nodeRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -581,7 +580,7 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
       id: 'research-tree-details', attributes: { 'data-research-method': selected.id }, eyebrow: <>{selected.id} · {displayLane(selected).name}{selected.era > 1 && ' · Era ' + selected.era}</>, title: selected.name,
       badge: { label: STATUS_LABELS[selected.status], icon: <StatusIcon status={selected.status} />, className: 'research-tree-status status-' + selected.status },
       tabsLabel: 'Selected discovery details', tabs, activeTab: detailTab, onTabChange: id => setDetailTab(id as DetailTab),
-      action: <>{submissionError && <p className="research-tree-submission-error" role="alert">{submissionError}</p>}{selected.status === 'complete' ? <p><strong>Discovery available.</strong> Using it is a separate project with its own costs and requirements.</p> : <p><strong>{formatMoney(selected.feeCents)}</strong> {selected.project ? 'entry fee paid' : selected.status === 'queued' ? 'reserved entry fee' : 'entry fee'} · <strong>{selected.status === 'pending' ? 'Ready next week' : estimate.label}</strong>{selected.status !== 'pending' && estimate.weeks !== null && estimate.weeks > 0 ? ' if working alone' : ''}</p>}
+      action: <>{selected.status === 'complete' ? <p><strong>Discovery available.</strong> Using it is a separate project with its own costs and requirements.</p> : <p><strong>{formatMoney(selected.feeCents)}</strong> {selected.project ? 'entry fee paid' : selected.status === 'queued' ? 'reserved entry fee' : 'entry fee'} · <strong>{selected.status === 'pending' ? 'Ready next week' : estimate.label}</strong>{selected.status !== 'pending' && estimate.weeks !== null && estimate.weeks > 0 ? ' if working alone' : ''}</p>}
         {catalogLock ? <p className="research-tree-gate" role="status"><LockKeyhole size={14} aria-hidden="true" /><span><strong>Before funding research</strong>{catalogLock}</span></p> : selected.status === 'complete' && applicationLink ? <div className="research-decision-next-actions"><button type="button" className="research-tree-apply-method" data-research-application={selected.id} onClick={() => onOpenPanel(applicationLink.href.slice(1), selected.id)}>{applicationLink.label}<ArrowRight size={15} aria-hidden="true" /></button></div> : (selected.status === 'running' || selected.status === 'paused') && selected.project ? <ActionControl game={game} payload={{ kind: 'set_research_paused', projectId: selected.project.id, paused: selected.status !== 'paused' }} label={(selected.status === 'paused' ? 'Resume ' : 'Pause ') + selected.name.toLowerCase()} taskAction="research-method" canAct={canAct} onQueue={onQueue} /> : !['complete', 'pending'].includes(selected.status) && <ActionControl game={game} payload={{ kind: 'start_research', researchId: selected.id }} label={'Fund ' + selected.name.toLowerCase()} taskAction="research-method" canAct={canAct} onQueue={onQueue} />}
         {selected.status === 'complete' && !catalogLock && <RivalResearchLicenseControl key={selected.id} game={game} canAct={canAct} onQueue={onQueue} researchId={selected.id} />}</>,
     },

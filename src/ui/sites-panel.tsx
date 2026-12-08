@@ -17,11 +17,11 @@ import { WorldRegionsMap } from './regional-expansion-map';
 import { researchPercent as percent } from './research-era-view';
 import { SiteMemory } from './site-memory';
 import { SupplyMaterialReading } from './supply-material-reading';
-import { useStudioIndustrySelection, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioIndustrySelection, useStudioEntryTask } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 
 export function SitesPanel({ game, canAct, onQueue }: PanelProps) {
-  const id = useId(), selection = useStudioIndustrySelection(), task = useStudioTaskMode();
+  const id = useId(), selection = useStudioIndustrySelection(), task = useStudioEntryTask();
   const infrastructure = getInfrastructureView(game);
   const sites = infrastructure.facilities;
   const [siteId, setSiteId] = useState(sites[0]?.id ?? 'new'), [tab, setTab] = useState('overview');

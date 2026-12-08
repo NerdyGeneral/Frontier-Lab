@@ -2,42 +2,35 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { ReactElement, ReactNode, RefObject } from 'react';
-import { ArrowLeft, ArrowUpRight, Check, LockKeyhole, X } from 'lucide-react';
+import { ArrowUpRight, Check, LockKeyhole, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { StudioTaskPrimaryActions } from './studio-task-primary';
 import { focusStudioTarget, isStudioFocusTarget as visibleFocusTarget } from './studio-focus';
 
-export type StudioTaskSurfaceMode = 'hidden' | 'inline' | 'dialog';
-export type StudioTaskCloseReason = 'close' | 'escape';
+export type StudioSurfaceMode = 'hidden' | 'inline' | 'dialog';
+export type StudioSurfaceCloseReason = 'close' | 'escape';
 
-export interface StudioTaskSurfaceProps {
-  mode: StudioTaskSurfaceMode;
+export interface StudioSurfaceProps {
+  mode: StudioSurfaceMode;
   title: string;
   /** A short introduction only; do not pass the whole task body as its description. */
   description?: ReactNode;
   eyebrow?: string;
   /** Read-only clock, controller, save and operation status supplied by the shell. */
   status?: ReactNode;
-  /** Secondary task controls share the title row instead of consuming a footer. */
-  utilities?: ReactNode;
   footer?: ReactNode;
-  editingAction?: { key: string; actionKey?: string };
   children: ReactNode;
-  onClose: (reason: StudioTaskCloseReason) => void;
-  onBack?: () => void;
-  onRestoreSetupFocus?: () => boolean;
+  onClose: (reason: StudioSurfaceCloseReason) => void;
   closeDisabled?: boolean;
   busy?: boolean;
   closeLabel?: string;
-  backLabel?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
   returnFocusRef?: RefObject<HTMLElement | null>;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
   headingId?: string;
   id?: string;
   className?: string;
-  /** Render a workspace page. The header and navigation remain interactive;
-   * only the workspace covered by the page is removed from keyboard navigation. */
+  /** Render a workspace page (Results). The header and navigation remain
+   * interactive; only the covered workspace leaves keyboard navigation. */
   docked?: boolean;
 }
 
@@ -52,9 +45,9 @@ function tabbableElements(container: HTMLElement): HTMLElement[] {
     .filter(element => element.tabIndex >= 0 && visibleFocusTarget(element));
 }
 
-/** Conceal covered workspace branches without moving the retained form. A docked
+/** Conceal covered workspace branches without moving the retained forms. A docked
  * page keeps its header/sidebar and portalled navigation menus usable. */
-function isolateTask(host: HTMLElement, docked = false): () => void {
+function isolateSurface(host: HTMLElement, docked = false): () => void {
   const previous = new Map<HTMLElement, boolean>();
   const parents = new Set<HTMLElement>();
   const shell = docked ? host.closest<HTMLElement>('.studio-mode') : null;
@@ -113,31 +106,29 @@ function lockPageScroll(): () => void {
 }
 
 /**
- * One host for an existing workbench. Header/status/body/footer keep the same
- * positions in every mode, so moving inline <-> dialog never remounts its fields.
- * StudioWorkbenchPanel continues to own lazy rendering and draft retention.
- * This component never changes the simulation clock or submits a command.
+ * The host for the workspace's panels. Inline, it is simply the workbench; as a
+ * dialog it presents a separate destination (Results) over the workspace.
+ * Header/body keep the same positions in both modes, so the retained panel
+ * forms never remount. This component never changes the clock or submits.
  */
-export function StudioTaskSurface({
-  mode, title, description, eyebrow, status, utilities, footer, editingAction, children, onClose, onBack, onRestoreSetupFocus,
-  closeDisabled = false, busy = false, closeLabel = 'Close and keep draft', backLabel = 'Back',
+export function StudioSurface({
+  mode, title, description, eyebrow, status, footer, children, onClose,
+  closeDisabled = false, busy = false, closeLabel = 'Close',
   initialFocusRef, returnFocusRef, fallbackFocusRef, headingId, id, className = '', docked = false,
-}: StudioTaskSurfaceProps) {
+}: StudioSurfaceProps) {
   const generatedId = useId();
-  const titleId = headingId ?? `${id ?? `studio-task-${generatedId}`}-title`;
-  const descriptionId = `${id ?? `studio-task-${generatedId}`}-description`;
+  const titleId = headingId ?? `${id ?? `studio-surface-${generatedId}`}-title`;
+  const descriptionId = `${id ?? `studio-surface-${generatedId}`}-description`;
   const hostRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const previousHeading = useRef({ modal: false, title, titleId });
   const shown = mode === 'dialog';
   const modal = shown && !docked;
-  const requestClose = useEffectEvent((reason: StudioTaskCloseReason) => {
+  const requestClose = useEffectEvent((reason: StudioSurfaceCloseReason) => {
     if (!closeDisabled) onClose(reason);
   });
-  const restoreSetupFocus = useEffectEvent(() => onRestoreSetupFocus?.() ?? false);
 
   // The visual viewport also shrinks when a software keyboard opens. Both
   // presentations must keep their focused controls above it.
@@ -188,7 +179,7 @@ export function StudioTaskSurface({
     };
     focusInside();
     host.scrollTop = 0;
-    const restoreBackground = isolateTask(host, docked);
+    const restoreBackground = isolateSurface(host, docked);
     const restoreScroll = lockPageScroll();
 
     const containFocus = (event: FocusEvent) => {
@@ -229,7 +220,7 @@ export function StudioTaskSurface({
       restoreBackground();
       restoreScroll();
       requestAnimationFrame(() => {
-        // A newly opened task or a deliberate workspace focus owns the next move.
+        // A reopened surface or a deliberate workspace focus owns the next move.
         if (host.isConnected && host.dataset.mode === 'dialog') return;
         const active = document.activeElement;
         if (active instanceof HTMLElement && active !== document.body
@@ -244,19 +235,8 @@ export function StudioTaskSurface({
     };
   }, [shown, docked, initialFocusRef, returnFocusRef, fallbackFocusRef]);
 
-  // A different task may reuse the same modal owner. Move to its heading without
-  // tearing down the modal or allowing a previously selected hidden field to own focus.
-  useEffect(() => {
-    const previous = previousHeading.current;
-    if (shown && previous.modal && (previous.title !== title || previous.titleId !== titleId)) {
-      if (!restoreSetupFocus()) focusStudioTarget(headingRef.current);
-      if (hostRef.current) hostRef.current.scrollTop = 0;
-    }
-    previousHeading.current = { modal: shown, title, titleId };
-  }, [shown, title, titleId]);
-
   return <div id={id} ref={hostRef} className={`studio-task-surface ${className}`.trim()}
-    data-mode={mode} data-presentation={docked ? 'docked' : undefined} data-studio-surface="task" hidden={mode === 'hidden'} inert={mode === 'hidden' || undefined}>
+    data-mode={mode} data-presentation={docked ? 'docked' : undefined} data-studio-surface="workbench" hidden={mode === 'hidden'} inert={mode === 'hidden' || undefined}>
     <div className="studio-surface-frame" ref={frameRef} tabIndex={-1}
       role={modal ? 'dialog' : 'region'} aria-modal={modal || undefined}
       aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}>
@@ -266,7 +246,6 @@ export function StudioTaskSurface({
             {!docked && eyebrow && <span className="studio-surface-eyebrow">{eyebrow}</span>}
             <h2 id={titleId} className="studio-surface-heading" ref={headingRef} tabIndex={-1}>{title}</h2>
           </div>
-          {utilities && <div className="studio-surface-utilities">{utilities}</div>}
           <button type="button" className="studio-surface-button studio-surface-close"
             disabled={closeDisabled} onClick={() => onClose('close')}>
             <span>{closeLabel}</span><X size={17} aria-hidden="true" />
@@ -278,12 +257,8 @@ export function StudioTaskSurface({
         </div>
       </header>
       <div className="studio-surface-body" ref={bodyRef} data-studio-scroll-region="content" aria-busy={busy || undefined}>{children}</div>
-      <footer className="studio-surface-footer" ref={footerRef} hidden={!shown || (!footer && !onBack && !editingAction)}>
-        {onBack && <div className="studio-surface-back">
-          <button type="button" className="studio-surface-button" disabled={busy || closeDisabled}
-            onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />{backLabel}</button>
-        </div>}
-        <div className="studio-surface-footer-content">{footer}{shown && editingAction && <StudioTaskPrimaryActions key={editingAction.key} bodyRef={bodyRef} actionKey={editingAction.actionKey} />}</div>
+      <footer className="studio-surface-footer" ref={footerRef} hidden={!shown || !footer}>
+        <div className="studio-surface-footer-content">{footer}</div>
       </footer>
     </div>
   </div>;
@@ -311,7 +286,7 @@ export interface StudioContextMenuProps {
   portalContainer?: HTMLElement | null;
 }
 
-/** A short action chooser. The old menu closes before the selected task opens. */
+/** A short action chooser. The menu closes before the selected action runs. */
 export function StudioContextMenu({ label, trigger, items, open, onOpenChange, portalContainer }: StudioContextMenuProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);

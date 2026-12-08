@@ -7,7 +7,7 @@ import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/index';
 import { getComputePools } from '../modules/compute-pools';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
-import { useStudioStaffingSelection, useStudioTaskActions, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioStaffingSelection, useStudioTaskActions, useStudioEntryTask } from './studio-interaction-context';
 import { applyStudioStaffingSelection, createStaffingDraft, StudioStaffingForm } from './studio-staffing';
 import { StudioDecisionLayout } from './studio-decision-layout';
 import { clampComputeAllocation, computeAllocationBounds, COMPUTE_ALLOCATION_STEP, snapComputeAllocationSlider } from '../core/compute-allocation-draft';
@@ -44,7 +44,7 @@ export { InfrastructurePanel } from './infrastructure-panel';
 
 export function ComputePanel({ game, view, canAct, onQueue }: PanelProps) {
   const actions = useStudioTaskActions();
-  const taskMode = useStudioTaskMode();
+  const taskMode = useStudioEntryTask();
   const focused = !!actions || taskMode === 'allocate-compute' || taskMode === 'rent-compute';
   const fleet = game.slices.compute.fleets[game.playerCompanyId];
   const pools = getComputePools(game, game.playerCompanyId, CONTENT);

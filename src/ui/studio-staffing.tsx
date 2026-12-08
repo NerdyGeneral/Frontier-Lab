@@ -9,7 +9,7 @@ import { CONTENT } from '../content/catalog';
 import { formatMoney } from '../core/math';
 import { formatWorkPoints, getEmployeeWorkOutput, getStaffPointProfile, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, ROLE_LABELS } from './components';
-import { useStudioCommandReview, useStudioTaskActions, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioTaskActions } from './studio-interaction-context';
 import type { StudioStaffingSelection } from './studio-interaction-context';
 import { StudioDecisionLayout } from './studio-decision-layout';
 
@@ -162,10 +162,7 @@ function TeamSpecializations({ game, members, canAct, onQueue }: Pick<StudioStaf
 }
 
 export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChange }: StudioStaffingFormProps) {
-  const review = useStudioCommandReview();
   const actions = useStudioTaskActions();
-  const taskMode = useStudioTaskMode();
-  const focused = taskMode === 'hire-staff' || taskMode === 'assign-staff';
   const company = game.slices.company.companies[game.playerCompanyId];
   const founderOutput = getFounderWeeklyOutput(game, game.playerCompanyId);
   const members = Object.values(game.slices.company.staff).filter(member => member.companyId === game.playerCompanyId).sort((a, b) => a.role.localeCompare(b.role) || a.id.localeCompare(b.id));
@@ -185,8 +182,7 @@ export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChang
   const member = !founder ? members.find(item => item.id === draft.target) : undefined;
   const targetAvailable = founder || !!member;
   const changeMode = (mode: StaffingDraft['mode']) => {
-    if (actions?.openTask) actions.openTask(mode === 'hire' ? 'hire-staff' : 'assign-staff');
-    else onChange(current => ({ ...current, mode }));
+    onChange(current => ({ ...current, mode }));
   };
   const choosePerson = (target: string) => {
     setRosterPosition({ page: Math.floor(Math.max(0, members.findIndex(member => member.id === target)) / STAFF_PAGE_SIZE), target });
@@ -200,7 +196,7 @@ export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChang
       <p>{hireDefinition.onboardingWeeks} onboarding weeks. Salary begins during onboarding.</p>
     </div>
     {!hireEligible(hireDefinition) && <p className="studio-journey-warning" role="status">Start Chip feasibility research before recruiting this specialist. Your role selection will stay here.</p>}
-    <ActionControl game={game} payload={{ kind: 'hire_staff', role: draft.hireRole }} label={review ? "Review hire" : "Hire employee"} taskAction="hire-staff" canAct={canAct} onQueue={onQueue} />
+    <ActionControl game={game} payload={{ kind: 'hire_staff', role: draft.hireRole }} label="Hire employee" taskAction="hire-staff" canAct={canAct} onQueue={onQueue} />
     <p className="small-note">New hires generate their full weekly output automatically after onboarding. Their points are shared across active projects in each category.</p>
   </>;
   const granted = view.workforce.granted;
@@ -221,7 +217,7 @@ export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChang
     <Metrics><Metric label="Ready employees">{view.workforce.ready}</Metric><Metric label="Onboarding">{view.workforce.onboarding}</Metric><Metric label="Current employee payroll">{formatMoney(view.payrollCents)} / week</Metric></Metrics>
 
     {draft.mode === 'hire' ? <section className="studio-staffing-decision" aria-label="Hire staff">
-      <StudioDecisionLayout focused={focused} summary={hireSummary} summaryLabel="Hiring cost and start date">
+      <StudioDecisionLayout summary={hireSummary} summaryLabel="Hiring cost and start date">
         <h3>Choose a specialist</h3>
         <label className="line-control" htmlFor="hire-role">Role<select id="hire-role" value={draft.hireRole} disabled={!canAct} onChange={event => onChange(current => ({ ...current, hireRole: event.target.value as StaffRole, unavailableReason: '' }))}>{CONTENT.staff.map(role => <option value={role.id} key={role.id} disabled={!hireEligible(role)}>{role.name}{!hireEligible(role) ? ' · Start Chip feasibility research' : ''}</option>)}</select></label>
         <div className="staff-point-card staff-point-hire" data-hire-output={draft.hireRole}>
@@ -232,7 +228,7 @@ export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChang
         <p className="small-note">{ROLE_WORK[draft.hireRole]}</p>
       </StudioDecisionLayout>
     </section> : <section className="studio-staffing-decision" aria-label="Team output">
-      <StudioDecisionLayout focused={focused} summary={weeklySummary} summaryLabel="Weekly output and effect">
+      <StudioDecisionLayout summary={weeklySummary} summaryLabel="Weekly output and effect">
         <h3>Individual output</h3>
         <label className="line-control" htmlFor="staffing-person">Person<select id="staffing-person" value={targetAvailable ? draft.target : ''} onChange={event => choosePerson(event.target.value)}>
           {!targetAvailable && <option value="">Choose an available person</option>}
@@ -259,7 +255,7 @@ export function StudioStaffingForm({ game, view, canAct, onQueue, draft, onChang
                 {canChooseStaffSpecialty(member) && <ActionControl game={game} payload={{ kind: 'specialize_staff', staffId: member.id, specialty }} label={'Choose ' + path.name} canAct={canAct} onQueue={onQueue} />}</div>;
             })}
           </section>}
-          <details className="inline-details"><summary>Dismiss this employee</summary><p className="small-note">Output and salary stop next week. Dismissal costs two weeks of severance.</p><ActionControl game={game} payload={{ kind: 'dismiss_staff', staffId: member.id }} label={review ? "Review dismissal" : "Dismiss employee"} canAct={canAct} onQueue={onQueue} /></details>
+          <details className="inline-details"><summary>Dismiss this employee</summary><p className="small-note">Output and salary stop next week. Dismissal costs two weeks of severance.</p><ActionControl game={game} payload={{ kind: 'dismiss_staff', staffId: member.id }} label="Dismiss employee" canAct={canAct} onQueue={onQueue} /></details>
         </>}
       </StudioDecisionLayout>
     </section>}

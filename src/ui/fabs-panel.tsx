@@ -14,7 +14,7 @@ import { ActionControl, Metric, Metrics, Section } from './components';
 import { ModelSlotCard } from './model-slot-card';
 import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
-import { useStudioIndustrySelection, useStudioTaskMode } from './studio-interaction-context';
+import { useStudioIndustrySelection, useStudioEntryTask } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
 import { SupplyMaterialReading } from './supply-material-reading';
 import { WorkspacePager } from './workspace-views';
@@ -52,7 +52,7 @@ function RobotProgramControls({ game, canAct, onQueue, fab }: Pick<PanelProps, '
 }
 
 export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { previewActive?: boolean }) {
-  const id = useId(), selection = useStudioIndustrySelection(), task = useStudioTaskMode(), view = getFabView(game), owner = game.playerCompanyId;
+  const id = useId(), selection = useStudioIndustrySelection(), task = useStudioEntryTask(), view = getFabView(game), owner = game.playerCompanyId;
   const [seen, setSeen] = useState<number | null>(null), [problem, setProblem] = useState<string>();
   const [picked, setPicked] = useState<string>(), [page, setPage] = useState(0), [tab, setTab] = useState('overview');
   const [buildType, setBuildType] = useState<FabTypeId>('pilot'), [name, setName] = useState('Pilot line'), [siteChoice, setSiteChoice] = useState<string>();
