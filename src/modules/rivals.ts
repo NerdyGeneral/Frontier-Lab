@@ -360,6 +360,13 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       if (target < fleet.cloudCU) propose({ kind: 'set_cloud_capacity', cu: target }, 'Released idle cloud capacity to reduce ongoing costs.');
     }
     if (!action) proposeRivalFinanceAndResponse(state, company.id, ctx.content, financial, campaign.status === 'protecting-cash', propose);
+    // An announced efficiency tactic funds its compressed candidate before optional Fleet slot work.
+    // A rival acts once a week, so qualifying and filling slots first could outlast the tactic.
+    if (!action && !unfinished && live && campaign.status === 'pursuing' && campaign.tactics?.focus === 'efficiency') {
+      const serving = productDemand(state, live, ctx.content, ctx.week).model;
+      if (!serving.runtimeVariant) propose({ kind: 'create_model_variant', modelId: serving.id, variant: 'compression' },
+        'Funding a compressed deployment candidate; its task tradeoff will need a separate paid evaluation.', true);
+    }
     if (!action && !unfinished && live && campaign.status === 'pursuing' && financial.budget >= financial.base * 2)
       proposeRivalSlotStep(state, rival, ctx.content, financial.budget, propose);
     if (!action && live && campaign.kind === 'enterprise-service' && campaign.status !== 'protecting-cash')
