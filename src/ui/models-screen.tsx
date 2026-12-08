@@ -63,9 +63,13 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
     setSeen(current => ({ ...current, model: modelSelection.intentId }));
     if (modelSelection.modelId && game.slices.models.versions[modelSelection.modelId]?.companyId === owner) choose(modelSelection.modelId);
     else { setChosenId(null); setProblem(modelSelection.unavailableReason ?? 'This model is unavailable. Choose another in the table.'); }
-    const report = modelSelection.reportId ? game.slices.models.reports[modelSelection.reportId] : undefined;
-    go(modelSelection.reportId ? 'reports' : modelSelection.suiteId ? 'evaluation' : 'model',
-      { reportId: modelSelection.reportId ?? null, suiteId: report?.suiteId ?? modelSelection.suiteId ?? null });
+    const linked = modelSelection.reportId ? game.slices.models.reports[modelSelection.reportId] : undefined;
+    const report = linked && linked.modelId === modelSelection.modelId && linked.companyId === owner ? linked : undefined;
+    if (modelSelection.reportId && !report && modelSelection.modelId && game.slices.models.versions[modelSelection.modelId]?.companyId === owner)
+      setProblem('This model’s report is unavailable. Its saved reports are listed under Tests.');
+    // A plain model link keeps the part its panel or task asked for (variants, keep or archive, ...).
+    go(modelSelection.reportId ? 'reports' : modelSelection.suiteId ? 'evaluation' : modelsRequestTarget(requestedPanel, intent, entryTask) ?? 'model',
+      { reportId: report?.id ?? null, suiteId: report?.suiteId ?? modelSelection.suiteId ?? null });
   }
   if (fleetSelection && fleetSelection.intentId !== seen.fleet) {
     setSeen(current => ({ ...current, fleet: fleetSelection.intentId }));

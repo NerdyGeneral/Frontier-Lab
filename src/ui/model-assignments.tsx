@@ -113,7 +113,10 @@ export function AllAssignments({ game, canAct, onQueue, openSlot, onOpenSlot, se
   const pendingLogs = Object.values(game.slices.data.operationalLogs?.[owner] ?? {}).reduce((total, bucket) => total + bucket.units, 0);
   const offers = Object.values(game.slices.products.offers).filter(offer => offer.companyId === owner && offer.retiredWeek === undefined)
     .sort((a, b) => a.createdWeek - b.createdWeek || a.id.localeCompare(b.id));
-  const rows = slotRows(game);
+  const stored = slotRows(game);
+  // A link to a retired slot opens its history card even when nothing is assigned there any more.
+  const rows = openSlot && isRetiredSlot(openSlot) && !stored.some(row => row.slotId === openSlot)
+    ? [...stored, { key: openSlot, slotId: openSlot, scopeId: undefined, assignment: undefined, lock: null }] : stored;
   const [showLocked, setShowLocked] = useState(false);
   const locked = rows.filter(row => row.lock && row.slotId !== openSlot);
   const blocked = Object.values(game.slices.fleet.receipts).find(receipt => rows.some(row => row.assignment?.id === receipt.assignmentId) && receipt.week === game.week && receipt.bottleneck);

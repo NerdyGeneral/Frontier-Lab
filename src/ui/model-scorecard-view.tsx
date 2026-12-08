@@ -1,6 +1,7 @@
 'use client';
 
 import { ADVANCED_SKILL_LABELS } from '../content/advanced-skills';
+import { CONTENT } from '../content/catalog';
 import { FRONTIER_DIMENSIONS } from '../content/frontier-evaluation';
 import { MODEL_CHALLENGES } from '../content/model-challenges';
 import { EVALUATION_SUITES } from '../content/wave2-lab';
@@ -182,7 +183,9 @@ function ReportNextStep({ game, model, report, canAct }: { game: GameState; mode
 export function ModelReports({ game, canAct, model, focusReportId }: Pick<PanelProps, 'game' | 'canAct'> & { model: ModelVersion; focusReportId: string | null }) {
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === model.companyId && report.modelId === model.id)
     .sort((a, b) => b.week - a.week || b.id.localeCompare(a.id));
-  if (!reports.length) return <p className="small-note">No saved test reports for this version yet.</p>;
+  if (!reports.length) return <p className="small-note">{model.id === CONTENT.seedModel.id
+    ? 'Seed 0 is your starting model. It can handle some conversation, but is weaker at documents, coding and tools. Prepare data, train a better model, then test it on unfamiliar cases before launching Basic Chat.'
+    : 'No saved test reports for this version yet.'}</p>;
   const focused = reports.find(report => report.id === focusReportId) ?? reports.find(report => isCapabilitySuite(report.suiteId)) ?? reports[0];
   return <ul className="models-reports">{reports.map(report => {
     const character = getCharacterTestReport(game, report.id);

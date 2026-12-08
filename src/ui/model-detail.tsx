@@ -194,7 +194,7 @@ export function ModelDetail(props: PanelProps & { model: ModelVersion; models: M
       <StandardEvaluationBlock game={game} canAct={canAct} onQueue={onQueue} model={model} />
       <MoreTests key={model.id + ':' + focus.request} game={game} canAct={canAct} onQueue={onQueue} model={model} focusSuite={focus.suiteId} />
       {workloadOpen && <Part id="models-workload" title="Workload slices" hint="Measure the model on your own offer's workload" request={focus.suiteId === WORKLOAD_EVALUATION_SUITE.id ? focus.request : null}>
-        {() => <WorkloadEvaluationWorkspace {...props} model={model} models={models} reportId={workloadReports[model.id]} onChooseReport={id => setWorkloadReports(previous => ({ ...previous, [model.id]: id }))} />}</Part>}
+        {() => <WorkloadEvaluationWorkspace {...props} model={model} models={models} reportId={workloadReports[model.id] ?? (focus.suiteId === WORKLOAD_EVALUATION_SUITE.id && focus.reportId ? focus.reportId : undefined)} onChooseReport={id => setWorkloadReports(previous => ({ ...previous, [model.id]: id }))} />}</Part>}
       <h5 id={MODELS_TARGET_ANCHOR.reports}>Test reports</h5>
       <ModelReports key={model.id + ':' + (focus.reportId ?? '')} game={game} canAct={canAct} model={model} focusReportId={focus.reportId} />
     </section>
