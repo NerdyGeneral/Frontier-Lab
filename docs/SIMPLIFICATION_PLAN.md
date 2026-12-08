@@ -1,0 +1,172 @@
+# Simplification plan (alpha.16 onward)
+
+Approved by the owner on 2026-12-08 after playing alpha.15.6. The complaint in one line: *too many
+places to do one thing, and too much information spread over tabs and dropdowns.* This plan replaces
+the navigation table in `docs/EXPANSION_DESIGN.md` §B4 where they differ.
+
+Standing owner decisions that shape everything here:
+
+- **No chores.** Routine hardware maintenance was removed and stays removed. Anything that is upkeep
+  without a decision in it should be automatic.
+- **One screen per job.** No second page that repeats the screen you were on (the "draft" task page
+  was removed in alpha.16). If two screens can do the same thing, one of them goes.
+- **Information stays, clicks go.** Merge views into one scrolling page with headed sections and
+  expandable rows; do not hide views behind `<select>` controls or dropdowns with fewer than four items.
+
+File references below are to the alpha.15.6 tree and are starting points, not guarantees.
+
+## 1. Navigation
+
+Panel ids and hash routes that existing saves, pins and favourites use must keep resolving: a retired
+panel id redirects to the section that absorbed it (`src/core/studio-navigation.ts`,
+`src/core/studio-menu-catalog.ts`).
+
+| Workspace | Before | After |
+|---|---|---|
+| Projects | 7 panels in 3 dropdowns (Build / Evaluate / Track) | **Work queue** · **Data** · **Develop** · **Models** |
+| Products | 9 panels in 3 groups, plus 3 nested release flows | **Offers** · **Customers & contracts** · **Market** |
+| Research | 7 panels in 3 groups (Discover / Apply / Collaborate) | **Discoveries** · **Data generation** · **Partnerships** |
+| Operations | 10 panels in 3 groups | **Team** · **Capacity** · **Sites & power** · **Silicon** |
+| Company | 4 panels | **Finances** · **Goals** · **Reputation** |
+| World | 4 panels | **Jurisdictions** · **Safety** |
+
+Sections are shown as a visible tab row under the workspace title, never as dropdown groups. Locked
+sections stay visible with their requirement.
+
+What moves where:
+
+- *Projects → Models* absorbs Models & evaluations, Compare, Fleet, Sandboxes & trials and the
+  certification exams (formerly Research → Challenges).
+- *Products → Offers* absorbs the Release desk (as the "Change model" flow, §4) and the per-offer
+  Billing tab. *Customers & contracts* holds briefs, business contracts, private appliances, agent
+  orders and tenders. *Market* holds segments, rivals, trust-facing demand and intelligence. Cloud
+  sales moves to *Operations → Capacity*.
+- *Research → Discoveries* absorbs technology trials, the architecture program and the applications
+  that are really research outcomes. *Data generation* is synthetic data. *Partnerships* is patents,
+  licensing and consortiums.
+- *Operations → Capacity* is the only place compute is rented and allocated (§5). *Sites & power* is
+  the one region map with racks, energy and site management. *Silicon* is chips, fabs and materials.
+- *Company → Goals* is chapters, ambitions and achievements. *Reputation* is public trust, incidents
+  and the journal.
+- *World → Jurisdictions* is laws, certification, grants and tenders with no second map (the map is in
+  Sites & power with a Law overlay). *Safety* merges containment and crisis response.
+
+## 2. Models: one table, one scorecard, automatic housekeeping
+
+Today (week-537 save): 41 model versions, 25 of them automatic checkpoints never tested; 31 reports
+holding 2,780 pass/fail case rows shown ten per page with no cause; the per-skill split is hidden;
+answering "how good is it and what changed" takes 15–20 clicks; Compare handles two models and has no
+serving cost (`src/ui/synthetic-data-panel.tsx:368`, `src/ui/model-evaluation-report.tsx:17,40`,
+`src/modules/model-library.ts:124`).
+
+- **Model table.** Rows are models; columns are the skills, reliability, behaviour summary, cost per
+  1,000 requests, CUw, memory, latency, where it is live, parent. Sortable and filterable. Tick two to
+  four rows for a side-by-side comparison with differences highlighted.
+- **Scorecard per model.** Skills, reliability, behaviour (useful / confident error / false refusal /
+  unsafe), cost and memory, each with the change against its parent and against the model live in
+  each offer, plus pass/fail for each release gate. Failures are grouped by cause (domain × outcome)
+  with three example cases each. The raw case list sits behind "Show all cases".
+- **Standard evaluation.** One action runs capability, behaviour and policy suites as eligible. It is
+  offered automatically when training finishes (a setting, on by default, with a spending cap). Suites
+  never run collapse into "More tests". Locked suites are not listed among choices.
+- **Automatic archive.** Superseded checkpoints, and untested versions older than a set number of
+  weeks, archive themselves unless they are live, the parent of a live model, assigned to a slot, or
+  pinned. Pickers hide checkpoints and archived versions by default, with a toggle.
+- **Certification exams.** The seven challenge tiers live here. The four systems exams also appear in
+  the customer brief that needs them. The three title-only tiers (Applied, Frontier, Horizon) gain a
+  real reward (`src/content/model-challenges.ts:26`).
+
+## 3. Develop a model: one form, one summary
+
+Today the designer shows nine navigation controls at once and about 28 distinct views
+(`src/ui/model-designer.tsx:77-86,289-292,568-570,650,677`).
+
+- **Left:** one scrolling form with five headed sections (Learning, Architecture, AI system, Data mix,
+  Budget), templates as a strip at the top, Simple/Advanced as a single toggle that reveals extra rows
+  in place. No view selects.
+- **Right:** one always-visible summary: a skills table (expected value, change against the starting
+  model, what limits it), one line each for cost and time and for behaviour, rival models as markers on
+  the bars. "What each dataset adds", "What each design choice changes" and "Progress by checkpoint"
+  are expandable rows of that table, not separate views.
+- Improve / Build new, Training / Data / Plans and Custom / Guided collapse to: a starting-point picker
+  at the top of the form, and saved plans as a small menu.
+
+## 4. Offers: change a model in one flow, and explain growth
+
+Today there are three places to change an offer's model, the replacement picker shows no scores, and
+neither growth limits nor demand factors are visible (`src/ui/product-panels.tsx:181,194-198,220,253`,
+`src/ui/studio-release-desk.tsx:342`, `src/modules/markets.ts:89-101,248-292`,
+`src/modules/compute-pools.ts:125-150`).
+
+- **Change model.** Pick a replacement → see current versus candidate (skills, behaviour, cost per
+  1,000, memory, gate status, forecast demand per segment) → choose *Swap now* or *Safe rollout*. Safe
+  rollout runs rehearsal → live test → switch on its own, with rollback. The Release desk and the
+  per-offer Release tab are removed as destinations.
+- **Growth limited by.** Every offer shows the binding limit with numbers and the cheapest fix, for
+  example "Reach 27 of 27 trials a week: one more commercial hire adds 22" or "Operations staff cover
+  60 of 144 CU".
+- **Demand breakdown.** Overview shows fit, price, fulfilment, trust and rival pressure as the factors
+  behind this week's demand.
+- **Offer overlap.** Before creating another offer, show how many customer segments it shares with
+  existing offers and the net new trials a week. All offers appear in one table.
+- The offer page becomes Overview / Settings / Model / Feedback, with Settings as one page. The
+  company-wide "Model slot" tab moves out of the offer.
+
+## 5. Capacity: one screen that does the arithmetic
+
+Today five places change compute, and releasing rented capacity takes two weeks because the check
+ignores queued changes (`src/modules/compute.ts:129`, `src/ui/studio-planner.tsx:312`,
+`src/core/studio-planning.ts:68-70`, `src/ui/batch-planning-panel.tsx:161`).
+
+- One Capacity screen for renting and allocating compute and for staff allocation. The planner, the
+  batch panel and the home compute rack link to it instead of duplicating it.
+- When total capacity drops, allocations shrink proportionally in the engine (serving protected last),
+  and the preview shows the result before the player commits. A capacity change and an allocation
+  change can be queued for the same week.
+- The planner no longer refuses to open while changes are queued; it shows them.
+
+## 6. Research: act where you are
+
+- **Trials in place.** A discovery that needs a trial shows "Prove it" in its own detail panel: choose
+  the model and method, then fund. The separate trials section goes away
+  (`src/modules/research-gates.ts:105`).
+- **Architecture program** becomes repeatable nodes in the Discoveries tree
+  (`src/modules/model-research.ts:51-78`). **Systems experiments** (interest bonus for matching
+  offers) move to Products → Customers & contracts as accreditation.
+- **Sandboxes** are removed as a section. The one environment that exists becomes a single
+  "Qualification test" button on the fab automation screen. Saved sandbox runs remain valid.
+- **Applications.** The list of links is deleted. Deployment variants live under Models; the run
+  supervisor and the research assistant under Team.
+- **Model slots** remain only where a model does what staff cannot: support, monitoring, chip design,
+  fab yield, grid dispatch, capacity planning, fab automation, governance roles. The research
+  assistant and data curator become **AI staff** under Team: shown beside human hires with the same
+  units (output per week, cost per week), so the choice is a straight comparison.
+
+## 7. Map, materials, chips, equity
+
+- **One map.** Sites & power shows the eight regions once, with overlays for Energy, Law and
+  Materials. The World map and the campus expansion map are removed.
+- **Materials.** Never required. A build order has "Include materials" on by default: it buys what the
+  order needs at that region's price and applies the discount. Buying ahead in a cheap region and
+  shipping remains as an optimisation in Silicon → Materials.
+- **Chip generations.** Successors up to generation 5, each step costing more and giving a smaller
+  gain. Existing generation-2 designs stay valid (`src/modules/chips.ts:68-119`,
+  `src/content/wave28-silicon.ts:4-11`).
+- **Equity.** Founder ownership starts to matter (weighting of endings and score; investor pressure for
+  dividends when ownership is below half). Then buyback at current valuation plus a premium
+  (`src/core/finance.ts:120-121,239-246`).
+
+## 8. Build order
+
+1. Engine changes that do not depend on the interface: proportional allocation, chip generations,
+   standard evaluation and auto-run, automatic archive, exam rewards, equity ownership and buyback,
+   AI staff pricing, and the read-only selectors the new screens need (scorecard, comparison, growth
+   limit, demand breakdown, offer overlap).
+2. Navigation shell: six workspaces with visible section tabs, redirects for retired panel ids.
+3. Screens, one workspace at a time: Projects (Models, Develop), Products (Offers), Operations
+   (Capacity, Sites & power, Silicon), Research, Company and World.
+4. Remove what was replaced, update the guides and the "All menus" catalog, and re-walk every screen
+   at desktop and phone width.
+
+Every step keeps saves from alpha.15.6 and earlier loading, follows the save rules in
+`docs/ADDING_A_SYSTEM.md`, and ships with tests for behaviour rather than markup snapshots.
