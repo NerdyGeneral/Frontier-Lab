@@ -225,10 +225,12 @@ test('W1-RESOURCE-12: cloud capacity changes at the boundary with matching memor
   assert.equal(fleet(state).cloudCU, 6 * U);
   assert.equal(fleet(state).memoryMU, 12 * U);
   assert.equal(company(state).lastWeek.operatingExpenseCents, 140_000);
-  const rejected = submitCommand(state, { kind: 'set_cloud_capacity', cu: U });
-  assert.equal(rejected.accepted, false);
-  assert.equal(rejected.reason?.code, 'CAPACITY_EXCEEDED');
-  assert.equal(canonicalStateHash(rejected.state), canonicalStateHash(state));
+  // A cut below the current allocations is accepted: allocations are fitted to the new capacity.
+  const cut = submitCommand(state, { kind: 'set_cloud_capacity', cu: U });
+  assert.equal(cut.accepted, true);
+  const fitted = fleet(step(cut.state));
+  assert.equal(fitted.cloudCU, U);
+  assert.ok(fitted.allocation.serving + fitted.allocation.development + fitted.allocation.research <= U);
   const fraction = submitCommand(state, { kind: 'set_cloud_capacity', cu: 5_500_000_000 });
   assert.equal(fraction.accepted, false);
   state = step(queue(state, { kind: 'set_cloud_capacity', cu: 2 * U }));

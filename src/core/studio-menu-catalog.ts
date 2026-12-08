@@ -48,7 +48,7 @@ const PANEL_COPY = {
   models: { label: 'Models & evaluations', description: 'Compare saved versions, test their skills, and inspect reports and training history.', keywords: 'test station benchmark advanced reasoning long context multimodal held out report checkpoints behavior policy holdout' },
   fleet: { description: 'See where each model works, what it earns or saves, and the work and oversight it needs.', keywords: 'slots assignments deployed models running cost risk oversight automation logs replace rollback retire specialist' },
   energy: { description: 'Compare spot electricity and fixed energy contracts, and review your bills.', keywords: 'electricity power spot contract tariff grid' },
-  reliability: { label: 'Hardware reliability', description: 'Review hardware upkeep, usable capacity and previously funded outages.', keywords: 'condition wear overhaul maintenance derate uptime rack upkeep paid outage repair' },
+  reliability: { label: 'Hardware reliability', description: 'Review hardware upkeep, usable capacity and previously funded outages.', keywords: 'condition wear overhaul maintenance maintain your hardware derate uptime rack upkeep paid outage repair' },
   sites: { label: 'Sites & regions', description: 'Compare regions and manage owned sites and campus construction.', keywords: 'region campus location map data center' },
   fabs: { label: 'Owned fabs', description: 'Build fabrication lines, quote rack batches, and supervise robot programs.', keywords: 'fabrication foundry yield robot automation batch' },
   'supply-chain': { description: 'Buy regional materials, track your stock, and ship it between regions.', keywords: 'materials construction kits fabrication substrate markets logistics freight shipments regional inventory' },
@@ -184,6 +184,7 @@ const ACTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'task:technology-trial': ['sandboxes & trials', 'run a trial', 'technology trial'],
   'task:architecture-research': ['research programs', 'architecture research'],
   'task:hire-staff': ['ai staff', 'run supervisor', 'research assistant', 'data curator'],
+  'panel:reliability': ['maintain your hardware', 'hardware maintenance'],
 };
 
 /** Shortcuts are the distinct decisions within a feature. Generic "manage"
