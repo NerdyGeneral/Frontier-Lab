@@ -20,6 +20,7 @@ import type { StudioSectionScreenProps } from './studio-section-screens';
 import { useStudioEntryTask, useStudioFleetSelection, useStudioModelSelection, useStudioResearchApplicationSelection } from './studio-interaction-context';
 import { latestTrainingBase } from './training-setup';
 import { TrainingDataComparison } from './synthetic-data-panel';
+import { afterNavigation } from './scroll-after-navigation';
 
 const DEFAULT_FILTERS: ModelTableFilters = { checkpoints: false, archived: false, workingOnly: false, query: '' };
 
@@ -97,13 +98,12 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
   useEffect(() => {
     if (!focus.target || typeof document === 'undefined') return;
     const target = focus.target;
-    // After the shell has moved focus into the screen, so its own scroll does not cancel this one.
-    const frame = window.requestAnimationFrame(() => {
+    // After the shell's own navigation frame: on a phone that frame scrolls the window to the top.
+    return afterNavigation(() => {
       const exact = target === 'reports' && focus.reportId ? document.getElementById('models-report-' + focus.reportId) : null;
       const slot = target === 'work' && openSlot ? document.querySelector('[data-slot="' + openSlot + '"]') : null;
       (exact ?? slot ?? document.getElementById(MODELS_TARGET_ANCHOR[target]))?.scrollIntoView?.({ block: 'start', behavior: 'auto' });
     });
-    return () => window.cancelAnimationFrame(frame);
   }, [focus, openSlot]);
 
   const allRows = useMemo(() => getModelTable(game, CONTENT, { includeCheckpoints: true, includeArchived: true }), [game]);

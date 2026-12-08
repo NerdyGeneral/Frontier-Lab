@@ -358,7 +358,7 @@ type ActionOutcome =
   | { status: 'rejected'; reason: string };
 
 /** Engine reasons cite discoveries by id; players see their names only. */
-function nameResearchIds(message: string): string {
+export function nameResearchIds(message: string): string {
   const named = message.replace(/ \(([A-Z]\d+[A-Z]?)\)/g, (match, id: string) => CONTENT.research.some(item => item.id === id) ? '' : match)
     .replace(/\b[a-z]+\d\b/g, id => ERA_TECHNOLOGIES.find(item => item.id === id)?.name ?? id);
   return humanizeDesignRequirement(named);

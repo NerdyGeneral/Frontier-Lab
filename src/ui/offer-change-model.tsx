@@ -11,7 +11,7 @@ import { activeSafeRollout, getSafeRolloutStatus, liveTestSkipReason, type SafeR
 import { getModelReleaseGates, getModelTable, type ScorecardUnit } from '../modules/model-scorecard';
 import { previewModelReplacement, type ReplacementPath } from '../modules/offer-insights';
 import { getPreparedReleaseView } from '../modules/prepared-releases';
-import { ActionControl } from './components';
+import { ActionControl, nameResearchIds } from './components';
 import type { PanelProps } from './panels';
 
 /** A scorecard number in plain units. */
@@ -132,7 +132,7 @@ function ReplacementComparison({ game, canAct, onQueue, offer, preview }: Pick<P
   const current = game.slices.models.versions[preview.currentModelId], candidate = game.slices.models.versions[preview.candidateModelId];
   const rows = preview.rows.filter(row => row.group !== 'latency' || row.values.some(item => item.value !== null));
   const swap = preview.paths.find(path => path.kind === 'swap')!, rollout = preview.paths.find(path => path.kind === 'rollout')!;
-  const skip = liveTestSkipReason(game, offer.companyId, offer.id, preview.candidateModelId);
+  const rawSkip = liveTestSkipReason(game, offer.companyId, offer.id, preview.candidateModelId), skip = rawSkip ? nameResearchIds(rawSkip) : rawSkip;
   return <div className="offer-comparison" data-offer-comparison={preview.candidateModelId}>
     <div className="table-scroll"><table className="compact-table offer-compare-table">
       <caption>{current?.name} now versus {candidate?.name}</caption>

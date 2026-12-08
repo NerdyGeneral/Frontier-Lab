@@ -221,11 +221,11 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
       }
     }
     if (queued && queued.serving === 0) return { needsPlan: false,
-      detail: `Your queued plan sets Serving to 0 CU in Week ${queued.week}. Once it takes effect, set Serving above 0 CU in the compute planner so customers can try Basic Chat.` };
+      detail: `Your queued plan sets Serving to 0 CU in Week ${queued.week}. Once it takes effect, set Serving above 0 CU on the Capacity screen so customers can try Basic Chat.` };
     if (current > 0) return null;
     if (queued) return { needsPlan: false,
       detail: `Serving is currently 0 CU. Your plan for ${formatUnits(queued.serving)} serving CU is queued for Week ${queued.week}. Advance the week to apply it.` };
-    return { needsPlan: true, detail: 'Serving is set to 0 CU, so customers cannot try Basic Chat. Set Serving above 0 CU in the compute planner. If your GPUs are fully allocated, move some capacity from Development or Research.' };
+    return { needsPlan: true, detail: 'Serving is set to 0 CU, so customers cannot try Basic Chat. Set Serving above 0 CU on the Capacity screen. If your GPUs are fully allocated, move some capacity from Development or Research.' };
   }
 
   function deploymentJourney(deploymentId: string): StudioJourney {
