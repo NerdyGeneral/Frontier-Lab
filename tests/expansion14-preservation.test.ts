@@ -11,6 +11,7 @@ import { deserializeState, serializeState } from '../src/core/snapshot';
 import { WORLD_DECISION_RULES } from '../src/core/world-decision-rules';
 import { selectWorldResults } from '../src/core/world-results';
 import { emptyIndustryCompany } from '../src/modules/industry-state';
+import { withoutAlpha16Fields } from './fixtures/alpha16-fields';
 
 function load(file: string) {
   const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
@@ -21,7 +22,7 @@ function load(file: string) {
 
 // Compare fields that existed in the published alpha.13.3 game.
 function previousGameHash(state: GameState) {
-  const { contentVersion: _content, buildVersion: _build, slices, ...game } = state;
+  const { contentVersion: _content, buildVersion: _build, slices, ...game } = withoutAlpha16Fields(state);
   const { world: _world, compute, ...previousSlices } = slices;
   const { modelServingCosts: _costs, ...previousCompute } = compute;
   return canonicalStateHash({ ...game, slices: { ...previousSlices, compute: previousCompute } });

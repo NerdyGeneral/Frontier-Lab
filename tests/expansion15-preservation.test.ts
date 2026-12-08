@@ -7,6 +7,7 @@ import type { GameState } from '../src/contracts/types';
 import { canonicalStateHash } from '../src/core/canonical';
 import { advanceWeek, previewCommand } from '../src/core/engine';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
+import { withoutAlpha16Fields } from './fixtures/alpha16-fields';
 
 const fixtureDirectory = typeof __dirname === 'string'
   ? join(__dirname, 'fixtures')
@@ -26,7 +27,8 @@ function loadPredecessor(name: string) {
 
 // Compare imported records, and the first weekly result for the early save,
 // with the immediately preceding release that produced them.
-function predecessorDigest(state: GameState) {
+function predecessorDigest(current: GameState) {
+  const state = withoutAlpha16Fields(current);
   const game = Object.fromEntries(Object.entries(state).filter(([key]) => key !== 'contentVersion' && key !== 'buildVersion'));
   const industry = { ...state.slices.industry };
   delete industry.supply;
