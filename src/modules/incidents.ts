@@ -1,4 +1,4 @@
-import { EXCHANGE_INCIDENT_TYPE_IDS, INCIDENT_RULES, INCIDENT_TYPES, PRODUCT_SENSITIVITY_BPS, SERVICE_FAILURE_RULES, TRUST_RULES } from '../content/incidents';
+import { EXCHANGE_INCIDENT_TYPE_IDS, INCIDENT_RESPONSES, INCIDENT_RULES, INCIDENT_TYPES, PRODUCT_SENSITIVITY_BPS, SERVICE_FAILURE_RULES, TRUST_RULES } from '../content/incidents';
 import type { IncidentTypeId } from '../content/incidents';
 import { REVIEW_RULES, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
 import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy';
@@ -110,22 +110,46 @@ export function drawPublicIncidents(state: Readonly<GameState>, ctx: ModuleConte
         records.push({ id: `${key}:${index}`, companyId, week: ctx.week, type, source: exposure.source,
           responseCostCents: terms.responseCostCents, trustLossBps: terms.trustLossBps, status: 'open',
           respondByWeek: ctx.week + INCIDENT_RULES.respondWeeks, investigation: null, compensation: null, resolvedWeek: null,
-          trustRecoveredBps: 0, caseUnits: 0 });
+          trustRecoveredBps: 0, caseUnits: 0, ...pendingTrustCharge(ctx.week) });
       }
     }
   }
   return records;
 }
 
+/** A new incident's trust waits for a prompt response until the window ends (owner decision 2026-12-08). */
+export function pendingTrustCharge(week: number): Pick<IncidentRecord, 'promptUntilWeek' | 'trustCharge'> {
+  return { promptUntilWeek: week + INCIDENT_RULES.promptResponseWeeks, trustCharge: null };
+}
+
+/** True when a response taking effect in `week` is prompt: the incident's trust is still waiting and the window is open. */
+export function promptResponseOpen(incident: Pick<IncidentRecord, 'trustCharge' | 'promptUntilWeek'>, week: number): boolean {
+  return incident.trustCharge === null && week <= incident.promptUntilWeek;
+}
+
+export type IncidentResponseKind = 'investigate' | 'compensate';
+
+/** Trust a prompt response charges instead of the full loss. */
+export function promptTrustCostBps(incident: Pick<IncidentRecord, 'trustLossBps'>, response: IncidentResponseKind): number {
+  return mulDiv(incident.trustLossBps, INCIDENT_RESPONSES[response].promptTrustShareBps, BPS);
+}
+
+/** Trust a late response restores once it resolves (the full loss was already charged). */
+export function lateTrustRecoveryBps(incident: Pick<IncidentRecord, 'trustLossBps'>, response: IncidentResponseKind): number {
+  return mulDiv(incident.trustLossBps, INCIDENT_RESPONSES[response].recoveryShareBps, BPS);
+}
+
+/** Incidents charged this week, the trust they cost, how many were unanswered (these stop the week's trust gain), and recovery. */
 export function weeklyIncidentTrust(incidents: readonly IncidentRecord[], week: number) {
-  const raised = incidents.filter(incident => incident.week === week);
-  const lossBps = Math.min(INCIDENT_RULES.maxTrustLossPerWeekBps, raised.reduce((sum, incident) => sum + incident.trustLossBps, 0));
+  const charged = incidents.filter(incident => incident.trustCharge?.week === week);
+  const lossBps = Math.min(INCIDENT_RULES.maxTrustLossPerWeekBps, charged.reduce((sum, incident) => sum + incident.trustCharge!.bps, 0));
+  const unanswered = charged.filter(incident => !incident.trustCharge!.prompt).length;
   const recoveryBps = incidents.reduce((sum, incident) => sum + (incident.resolvedWeek === week ? incident.trustRecoveredBps : 0), 0);
-  return { count: raised.length, lossBps, recoveryBps };
+  return { count: charged.length, unanswered, lossBps, recoveryBps };
 }
 
 export function nextPublicTrustBps(trustBps: number, pacingBps: number, change: ReturnType<typeof weeklyIncidentTrust>): number {
-  const pacing = change.count && TRUST_RULES.noGainInIncidentWeek ? Math.min(0, pacingBps) : pacingBps;
+  const pacing = change.unanswered && TRUST_RULES.noGainInIncidentWeek ? Math.min(0, pacingBps) : pacingBps;
   return Math.max(0, Math.min(BPS, trustBps + pacing + change.recoveryBps - change.lossBps));
 }
 

@@ -8,6 +8,7 @@ import { inCashCrisis, isBankrupt } from '../core/cash-crisis';
 import { mulDiv } from '../core/math';
 import { drawOnce } from '../core/random';
 import { getKnownWeeklyBaseCost, reservedCash } from '../core/selectors';
+import { promptResponseOpen } from './incidents';
 import { automaticCanaryDecision } from './release-canary';
 import { getResearchView } from './research';
 import { industryAutomationCandidate } from './industry-automation';
@@ -69,7 +70,7 @@ function candidate(state: GameState, content: GameContent, assignment: SlotAssig
       const incident = Object.values(state.slices.fleet.incidents).filter(item => item.companyId === companyId
         && item.status === 'open' && item.respondByWeek >= state.week + 1
         && !queued.some(payload => payload.kind === 'respond_to_incident' && payload.incidentId === item.id))
-        .sort((a, b) => a.week - b.week || byId(a, b))[0];
+        .sort((a, b) => Number(!promptResponseOpen(a, state.week + 1)) - Number(!promptResponseOpen(b, state.week + 1)) || a.week - b.week || byId(a, b))[0];
       if (incident) return { kind: 'respond_to_incident', incidentId: incident.id, response: 'investigate' };
       break;
     }

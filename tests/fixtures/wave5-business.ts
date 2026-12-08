@@ -14,8 +14,8 @@ export class NaturalBusinessCampaign {
   readonly milestones: { label: string; week: number; cashCents: number; revenueCents: number; expenseCents: number; consumers: number; developers: number; businesses: number; trustBps: number }[] = [];
   readonly contractWeeks: { week: number; contractId: string; termIndex: number; termStartedWeek: number | null; termEndsWeek: number | null; termWeeksServed: number; serviceBps: number; billedCents: number }[] = [];
   autoCapacity = false;
-  /** Pay to compensate customers for each public incident while its response window is open. */
-  compensateIncidents = false;
+  /** Answer each public incident at the first decision point after it appears (null: ignore incidents). */
+  incidentResponse: 'compensate' | 'investigate' | null = null;
   useOwnedCapacity = false;
   developmentCU = 0;
   researchCU = 0;
@@ -80,11 +80,12 @@ export class NaturalBusinessCampaign {
 
   /** Expansion 1.1 incidents cost public trust; an ordinary operator answers each one through the public response command. */
   respondToIncidents() {
-    if (!this.compensateIncidents) return;
+    const response = this.incidentResponse;
+    if (!response) return;
     const queued = new Set(this.state.queuedCommands.flatMap(command => command.payload.kind === 'respond_to_incident' ? [command.payload.incidentId] : []));
     for (const incident of Object.values(this.state.slices.fleet.incidents).sort((a, b) => a.id.localeCompare(b.id))) {
       if (incident.companyId !== this.state.playerCompanyId || incident.status !== 'open' || queued.has(incident.id)) continue;
-      this.queue({ kind: 'respond_to_incident', incidentId: incident.id, response: 'compensate' });
+      this.queue({ kind: 'respond_to_incident', incidentId: incident.id, response });
     }
   }
 
@@ -199,7 +200,7 @@ export interface NaturalBusinessPlaythrough {
  */
 export function playNaturalBusiness(report?: (milestone: NaturalBusinessCampaign['milestones'][number]) => void, target?: 'platform' | 'specialist'): NaturalBusinessPlaythrough {
   const lab = openNaturalBusiness();
-  lab.compensateIncidents = true;
+  lab.incidentResponse = 'compensate';
   lab.funded(10_000_000);
   const mark = (label: string) => { lab.mark(label); report?.(lab.milestones.at(-1)!); };
   mark('Consumer revenue funds expansion');

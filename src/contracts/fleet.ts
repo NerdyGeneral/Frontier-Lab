@@ -119,6 +119,11 @@ export interface IncidentRecord {
   resolvedWeek: number | null;
   trustRecoveredBps: number;
   caseUnits: number;
+  /** Last week a response can take effect and still count as prompt: a smaller trust cost and no lost trust gain. */
+  promptUntilWeek: number;
+  /** The public trust actually charged for the incident, and when. Null while a prompt response is still possible.
+   * `prompt` is true when a prompt response set the charge; an unanswered incident is charged in full. */
+  trustCharge: { week: number; bps: number; prompt: boolean } | null;
 }
 
 export interface AutomationLogEntry {

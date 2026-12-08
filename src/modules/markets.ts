@@ -233,7 +233,7 @@ export function createMarketsModule(content: GameContent): DomainModule {
           if (p.companyId === state.playerCompanyId) { market.lastGained += gainedTotal; market.lastLost += lostTotal; }
           if (gainedTotal || lostTotal || expiredTotal) messages.push({ category: 'market', companyId: p.companyId, message: `${p.name}: ${gainedTotal} subscriptions start next week; ${lostTotal} accounts left; ${expiredTotal} unfinished trials expired.` });
         }
-        const affected = new Set([...Object.keys(trustObservations), ...incidents.filter(incident => incident.week === ctx.week || incident.resolvedWeek === ctx.week)
+        const affected = new Set([...Object.keys(trustObservations), ...incidents.filter(incident => incident.trustCharge?.week === ctx.week || incident.resolvedWeek === ctx.week)
           .map(incident => incident.companyId)]);
         for (const companyId of affected) {
           const observation = trustObservations[companyId];

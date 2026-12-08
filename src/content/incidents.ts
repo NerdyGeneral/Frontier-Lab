@@ -85,6 +85,13 @@ export const INCIDENT_RULES = {
   maxTrustLossPerWeekBps: 1_500,
   /** Weeks to choose a response before an open incident closes unaddressed. (new) */
   respondWeeks: 4,
+  /**
+   * A response that takes effect within this many weeks after the incident week is prompt (owner decision
+   * 2026-12-08). Responses take effect at the next weekly boundary, so 1 would already count a response chosen
+   * at the stop where the incident appears; 2 leaves one spare decision point. The incident's trust is charged
+   * when the response takes effect, or in full once this window passes unanswered.
+   */
+  promptResponseWeeks: 2,
   /** Incidents start for a company once it has earned revenue, after this grace. (new) */
   graceWeeksAfterFirstRevenue: 4,
   /** Retained records (Results and Fleet read these). */
@@ -92,7 +99,11 @@ export const INCIDENT_RULES = {
   retentionWeeks: 52,
 } as const;
 
-/** Player responses. (new) */
+/**
+ * Player responses. (new) A prompt response (inside `INCIDENT_RULES.promptResponseWeeks`) charges only
+ * `promptTrustShareBps` of the incident's trust loss and keeps that week's trust gain. A late response
+ * (after the full loss was charged) restores `recoveryShareBps` of it instead.
+ */
 export const INCIDENT_RESPONSES = {
   investigate: {
     role: 'ml' as const,
@@ -100,19 +111,24 @@ export const INCIDENT_RESPONSES = {
     staffWeeks: U,
     maxStaffPerWeek: U / 2,
     requestPriority: 25,
-    /** Share of the incident's trust loss restored when the investigation completes. */
+    /** Late response: share of the incident's trust loss restored when the investigation completes. */
     recoveryShareBps: 3_000,
+    /** Prompt response: share of the incident's trust loss charged when the investigation starts. */
+    promptTrustShareBps: 3_500,
   },
   compensate: {
     /** Upfront cost = responseCostCents x multiplier / 10000. */
     costMultiplierBps: 20_000,
+    /** Late response: share of the incident's trust loss restored when the payment settles. */
     recoveryShareBps: 5_000,
+    /** Prompt response: share of the incident's trust loss charged when the payment settles. */
+    promptTrustShareBps: 3_000,
   },
 } as const;
 
 /** Trust effects beyond the existing +10/+25/-25 weekly pacing (src/content/wave5-balance.ts:2). */
 export const TRUST_RULES = {
-  /** A week with any incident earns no positive trust change. */
+  /** The week an unanswered incident's full trust loss is charged earns no positive trust change. A prompt response keeps it. */
   noGainInIncidentWeek: true,
   /**
    * Extra ordinary churn below the threshold: extraChurnBps = (threshold - trust) x perHundredBps / 100.

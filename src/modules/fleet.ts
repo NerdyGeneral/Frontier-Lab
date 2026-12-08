@@ -13,7 +13,7 @@ import { slotDemand, slotEligibility, slotExecutedOutput, slotForecast, slotFore
   researchAssistantTrialTargets, slotMonitorCoverage, slotStaffEffectUnits, slotSupportReliefBps, slotUnlockReason } from './slot-math';
 import type { SlotForecast } from './slot-math';
 import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
-import { drawPublicIncidents } from './incidents';
+import { drawPublicIncidents, lateTrustRecoveryBps } from './incidents';
 import { integrityIncidentsThisWeek } from './world-integrity-cases';
 import { applyIncidentResponse, quoteIncidentResponse, validateIncidentResponse } from './incident-response';
 import { applySlotAutomationCommand, quoteSlotAutomationCommand, validateSlotAutomationCommand } from './slot-automation-command';
@@ -353,9 +353,12 @@ function commit(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
   const overdue = Object.values(state.slices.fleet.incidents).filter(incident => incident.status === 'open' && incident.respondByWeek < ctx.week);
   const expired = Object.values(state.slices.fleet.incidents).filter(incident => incident.resolvedWeek !== null
     && incident.week + INCIDENT_RULES.retentionWeeks < ctx.week);
-  if (!paused.length && !overdue.length && !expired.length) return {};
+  // Runs before this week's commands apply: a response arriving now is already late and finds the full charge.
+  const unanswered = Object.values(state.slices.fleet.incidents).filter(incident => incident.trustCharge === null && incident.promptUntilWeek < ctx.week);
+  if (!paused.length && !overdue.length && !expired.length && !unanswered.length) return {};
   const fleet = structuredClone(state.slices.fleet);
   for (const assignment of paused) fleet.assignments[assignment.id].status = 'paused';
+  for (const incident of unanswered) fleet.incidents[incident.id].trustCharge = { week: ctx.week, bps: incident.trustLossBps, prompt: false };
   for (const incident of overdue) {
     fleet.incidents[incident.id].status = 'closed';
     fleet.incidents[incident.id].resolvedWeek = ctx.week;
@@ -374,7 +377,8 @@ function resolve(state: Readonly<GameState>, ctx: ModuleContext): DomainResult {
     const result = fleet.incidents[incident.id];
     result.status = 'investigated';
     result.resolvedWeek = ctx.week;
-    result.trustRecoveredBps = mulDiv(incident.trustLossBps, INCIDENT_RESPONSES.investigate.recoveryShareBps, 10000);
+    // A prompt investigation already paid its smaller charge; only a late one restores part of the full loss.
+    result.trustRecoveredBps = incident.trustCharge?.prompt ? 0 : lateTrustRecoveryBps(incident, 'investigate');
     result.caseUnits = INCIDENT_TYPES[incident.type].caseUnits;
   }
   const messages: NonNullable<DomainResult['messages']> = [];

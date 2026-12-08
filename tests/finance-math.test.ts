@@ -36,7 +36,8 @@ test('quoted margin includes the revenue window and costs, and APR counts recent
   assert.deepEqual([quote.aprBps, quote.weeklyPaymentCents, quote.totalInterestCents, quote.reason], [900, 40_252, 93_106, null]);
   const id = 'test-unsafe';
   game.slices.fleet.incidents[id] = { id, companyId: owner, week: 2, type: 'unsafe-answer', source: { kind: 'product', productId: 'product-test', modelId: CONTENT.seedModel.id }, responseCostCents: 20_000,
-    trustLossBps: 0, status: 'closed', respondByWeek: 6, investigation: null, compensation: null, resolvedWeek: 6, trustRecoveredBps: 0, caseUnits: 0 };
+    trustLossBps: 0, status: 'closed', respondByWeek: 6, investigation: null, compensation: null, resolvedWeek: 6, trustRecoveredBps: 0, caseUnits: 0,
+    promptUntilWeek: 4, trustCharge: { week: 5, bps: 0, prompt: false } };
   game.slices.markets.companyTrustBps[owner] = 7500;
   const higherTrust = termLoanQuote(game, 52, 2_000_000, owner, content);
   assert.deepEqual(higherTrust.adjustments, [{ reason: 'high-trust', deltaBps: -100 }, { reason: 'recent-unsafe-answer', deltaBps: 200 }]);

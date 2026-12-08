@@ -8,6 +8,7 @@ import type { RivalState } from '../contracts/wave2-market';
 import { equityBuybackQuote, nextEquityRoundQuote, termLoanQuote } from '../core/finance';
 import { mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
+import { promptResponseOpen } from './incidents';
 import { getResearchView } from './research';
 import { slotCorruptionBps, slotDimensions, slotEligibility, slotFitBps, slotUnlockReason } from './slot-math';
 
@@ -17,7 +18,9 @@ export function proposeRivalFinanceAndResponse(state: Readonly<GameState>, owner
   financial: { budget: number; base: number }, protectingCash: boolean, propose: Propose): boolean {
   const incident = Object.values(state.slices.fleet.incidents).filter(item => item.companyId === owner
     && item.status === 'open' && item.respondByWeek > state.week)
-    .sort((a, b) => a.week - b.week || a.id.localeCompare(b.id))[0];
+    // A response still inside the prompt window saves the most trust, as it would for the player.
+    .sort((a, b) => Number(!promptResponseOpen(a, state.week + 1)) - Number(!promptResponseOpen(b, state.week + 1))
+      || a.week - b.week || a.id.localeCompare(b.id))[0];
   if (incident) {
     const cost = mulDiv(incident.responseCostCents, INCIDENT_RESPONSES.compensate.costMultiplierBps, 10_000);
     if (financial.budget >= mulDiv(cost, RIVAL_INCIDENT_RULES.compensationCostBps, 10_000)

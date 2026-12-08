@@ -42,6 +42,7 @@ export function integrityIncidentsThisWeek(state: Readonly<GameState>, week: num
     const modelId = sourceByKey.get(change.modelKey) ?? change.modelKey;
     return { id: integrityIncidentId(change.companyId, modelId, week), type: 'integrity', companyId: change.companyId, week,
       source: { kind: 'model', modelId }, responseCostCents: 0, trustLossBps: 0, status: 'open', respondByWeek: week + INCIDENT_RULES.respondWeeks,
-      investigation: null, compensation: null, resolvedWeek: null, trustRecoveredBps: 0, caseUnits: 0 };
+      investigation: null, compensation: null, resolvedWeek: null, trustRecoveredBps: 0, caseUnits: 0,
+      promptUntilWeek: week + INCIDENT_RULES.promptResponseWeeks, trustCharge: null };
   }).filter(row => !Object.hasOwn(state.slices.fleet.incidents, row.id));
 }

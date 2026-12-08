@@ -43,7 +43,9 @@ test('week-keyed fractional draws, caps, and payments to trust terms are stable'
   assert.equal(lowTrustChurnBps(0), 240);
   assert.equal(lowTrustChurnBps(4000), 0);
   assert.equal(slotSupportReliefBps(1000, 1000), 2000);
-  assert.equal(nextPublicTrustBps(5600, 25, { count: 2, lossBps: 170, recoveryBps: 0 }), 5430);
-  assert.equal(nextPublicTrustBps(5430, 25, { count: 0, lossBps: 0, recoveryBps: 36 }), 5491);
-  assert.equal(nextPublicTrustBps(50, -25, { count: 1, lossBps: 120, recoveryBps: 20 }), 0);
+  assert.equal(nextPublicTrustBps(5600, 25, { count: 2, unanswered: 2, lossBps: 170, recoveryBps: 0 }), 5430);
+  // A prompt response's smaller charge keeps the week's gain (owner decision 2026-12-08).
+  assert.equal(nextPublicTrustBps(5600, 25, { count: 2, unanswered: 0, lossBps: 70, recoveryBps: 0 }), 5555);
+  assert.equal(nextPublicTrustBps(5430, 25, { count: 0, unanswered: 0, lossBps: 0, recoveryBps: 36 }), 5491);
+  assert.equal(nextPublicTrustBps(50, -25, { count: 1, unanswered: 1, lossBps: 120, recoveryBps: 20 }), 0);
 });

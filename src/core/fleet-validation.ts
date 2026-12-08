@@ -114,6 +114,20 @@ function checkIncident(state: GameState, key: string, row: IncidentRecord): void
   if (status !== 'investigated') check(row.caseUnits === 0, 'Only a completed investigation can produce behavior cases.');
   if (status !== 'investigated' && status !== 'compensated') check(row.trustRecoveredBps === 0, 'An unresolved or unattended incident restored trust.');
 
+  // Trust charge: what was actually charged, and whether a prompt response set it (owner decision 2026-12-08).
+  const charge = row.trustCharge;
+  check(count(row.promptUntilWeek, row.respondByWeek) && row.promptUntilWeek >= row.week, 'Incident prompt-response window is invalid.');
+  if (charge === null) check(status === 'open' && state.week <= row.promptUntilWeek, 'An incident past its prompt window has no trust charge.');
+  else {
+    check(record(charge) && Object.keys(charge).length === 3 && count(charge.week, state.week) && charge.week >= row.week
+      && count(charge.bps, row.trustLossBps) && typeof charge.prompt === 'boolean', 'Incident trust charge is invalid.');
+    if (charge.prompt) check(charge.week > row.week && charge.week <= row.promptUntilWeek
+      && (compensation !== null && resolvedWeek === charge.week || investigation !== null && investigation.startedWeek === charge.week),
+    'A prompt incident charge has no response that week.');
+    else check(charge.bps === row.trustLossBps, 'An unanswered incident was not charged its recorded trust loss.');
+  }
+  check(row.trustRecoveredBps <= (charge?.bps ?? 0), 'An incident restored more trust than it cost.');
+
   if (status === 'investigating' || status === 'investigated') {
     check(investigation && record(investigation) && compensation === null && count(investigation.startedWeek, Math.min(state.week, row.respondByWeek))
       && investigation.startedWeek > row.week && count(investigation.requiredStaff) && investigation.requiredStaff > 0

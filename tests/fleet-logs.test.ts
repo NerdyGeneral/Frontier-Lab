@@ -74,6 +74,7 @@ test('investigated cases are pooled once per resolving week and capped at the bu
     responseCostCents: 35_000, trustLossBps: 100, status: 'investigated', respondByWeek: 5,
     investigation: { commandId: 'open-investigation', startedWeek: 2, requiredStaff: U, completedStaff: U },
     compensation: null, resolvedWeek: 3, trustRecoveredBps: 30, caseUnits: 40,
+    promptUntilWeek: 1, trustCharge: { week: 1, bps: 100, prompt: false },
   };
   const messages = resolveFleetData(data, state, 3);
   assert.equal(messages.length, 1);

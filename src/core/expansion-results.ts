@@ -2,7 +2,7 @@ import { EQUITY_ROUNDS } from '../content/finance';
 import { INCIDENT_TYPES } from '../content/incidents';
 import { SLOT_DEFINITIONS } from '../content/slots';
 import { SLOT_IDS } from '../contracts/fleet';
-import type { SlotId } from '../contracts/fleet';
+import type { IncidentRecord, SlotId } from '../contracts/fleet';
 import type { GameState } from '../contracts/types';
 import { formatMoney, formatUnits } from './math';
 import type { StudioResult, StudioResultAction, StudioResultKind } from './studio-results';
@@ -10,6 +10,14 @@ import type { StudioResult, StudioResultAction, StudioResultKind } from './studi
 type ResultKey = (kind: StudioResultKind, sourceId: string, week: number, identity: string) => string;
 const slotAction = (slotId: SlotId): StudioResultAction => ({ label: 'Open the slot', target: { kind: 'intent', intent: { kind: 'slot', slotId } } });
 const financeAction: StudioResultAction = { label: 'Open Company finances', target: { kind: 'intent', intent: { kind: 'task', task: 'raise-capital' } } };
+
+/** The incident's trust line: what was charged, what a prompt response saved, or what is still at stake. */
+function incidentTrustFact(incident: IncidentRecord): { label: string; value: string } {
+  const points = (bps: number) => (bps / 100).toString() + ' points';
+  const charge = incident.trustCharge;
+  if (!charge) return { label: 'Public trust at stake', value: `${points(incident.trustLossBps)}; answer by Week ${incident.promptUntilWeek - 1} to lose less and keep the week's trust gain` };
+  return { label: 'Public trust lost', value: charge.prompt ? `${points(charge.bps)} (a prompt response saved ${points(incident.trustLossBps - charge.bps)})` : points(charge.bps) };
+}
 
 export function selectExpansionResults(game: GameState, resultKey: ResultKey): StudioResult[] {
   const owner = game.playerCompanyId, fleet = game.slices.fleet, finance = game.slices.company.companies[owner].finance;
@@ -56,13 +64,12 @@ export function selectExpansionResults(game: GameState, resultKey: ResultKey): S
     const exposure = incident.source.kind === 'product' ? game.slices.products.offers[incident.source.productId]?.name ?? 'Public product'
       : incident.source.kind === 'slot' ? SLOT_DEFINITIONS[incident.source.slotId].name : 'Model containment';
     add('incident', incident.id, incident.week, 'reported', type, `${exposure} · ${name(incident.source.modelId)}`, action,
-      [{ label: 'Response cost', value: formatMoney(incident.responseCostCents) },
-        { label: 'Public trust lost', value: (incident.trustLossBps / 100).toString() + ' points' }]);
+      [{ label: 'Response cost', value: formatMoney(incident.responseCostCents) }, incidentTrustFact(incident)]);
     if (incident.resolvedWeek !== null && ['investigated', 'compensated', 'closed'].includes(incident.status))
       add('incident', incident.id, incident.resolvedWeek, incident.status,
         incident.status === 'investigated' ? 'Incident investigation finished'
           : incident.status === 'compensated' ? 'Customers compensated' : 'Incident closed without a response', type, action,
-        [{ label: 'Public trust recovered', value: (incident.trustRecoveredBps / 100).toString() + ' points' },
+        [incident.trustCharge?.prompt ? incidentTrustFact(incident) : { label: 'Public trust recovered', value: (incident.trustRecoveredBps / 100).toString() + ' points' },
           ...(incident.caseUnits ? [{ label: 'Reviewed incident cases', value: String(incident.caseUnits) }] : [])]);
   }
 
