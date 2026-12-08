@@ -14,6 +14,7 @@ import { deserializeState } from '../src/core/snapshot';
 import { getChipView } from '../src/modules/chips';
 import { getUiCommandPreview } from '../src/ui/command-preview';
 import { getGen2SiliconReadyFixture } from './fixtures/wave28-silicon';
+import { ChipUpgradeLadder, type UpgradeDraft } from '../src/ui/silicon-screen';
 
 type Element = ReactElement<Record<string, unknown>>;
 type Component = (props: Record<string, unknown>) => unknown;
@@ -35,7 +36,7 @@ function verifyTargets(markup: string) { for (const [, id] of markup.matchAll(/r
 function retainedChips() {
   const frames = new Map<string, unknown[]>(); let slots: unknown[] = [], index = 0;
   const hooks = { ...React, useMemo: (fn: () => unknown) => fn(), useState: (initial: unknown) => { const frame = slots, position = index++; if (!(position in frame)) frame[position] = typeof initial === 'function' ? initial() : initial; return [frame[position], (update: unknown) => { frame[position] = typeof update === 'function' ? update(frame[position]) : update; }]; } };
-  const file = new URL('../src/ui/chips-panel.tsx', import.meta.url), require = createRequire(file), module = { exports: {} as Record<string, Component> };
+  const file = new URL('../src/ui/chip-design-parts.tsx', import.meta.url), require = createRequire(file), module = { exports: {} as Record<string, Component> };
   const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : require(id), module, module.exports);
   return { render: (component: string, key: string, game: GameState, extra: Record<string, unknown> = {}) => { slots = frames.get(key) ?? []; frames.set(key, slots); index = 0; return module.exports[component]({ game, canAct: true, onQueue: noAction, ...extra }); } };
@@ -91,23 +92,22 @@ test('chip progress and resource evidence are disjoint views with the actual gra
   assert.match(html(evidence), /GPU work completed/); assert.match(html(evidence), /Latest connected pool/);
 });
 
-test('Gen 2 views retain an exact parent draft and the engine rejects a second successor after real funding', () => {
-  const f = getGen2SiliconReadyFixture(), ui = retainedChips(); let game = f.state;
-  const render = () => ui.render('SuccessorWorkbenchContent', 'successor', game, { chips: getChipView(game), idPrefix: 'bounded' });
-  let body = render(); change(body, 'bounded-successor-name', 'Exact retained successor'); body = render();
-  const radios = elements(body).filter(item => item.type === 'input' && item.props.type === 'radio'); invoke(radios[1].props.onChange); body = render();
-  for (const view of ['costs', 'project', 'new']) { tab(body, 'Upgrade work area', view); body = render(); }
-  tab(body, 'Successor design details', 'comparison'); body = render();
-  assert.equal(find(body, item => item.props.id === 'bounded-successor-name').props.value, 'Exact retained successor');
-  assert.equal(find(body, item => item.props.id === 'bounded-successor-parent').props.value, f.parentDesignId);
+test('the upgrade ladder funds the exact Gen 2 draft and the engine rejects the same improvement again', () => {
+  const f = getGen2SiliconReadyFixture(); let game = f.state;
+  let draft: UpgradeDraft = { name: 'Gen 2 draft', improvement: 'memory' };
+  const render = () => { const chips = getChipView(game); return ChipUpgradeLadder({ game, canAct: true, onQueue: noAction, generation: 1, unlockedGeneration: chips.successor.unlockedGeneration,
+    parent: chips.successor.parents.find(parent => parent.id === f.parentDesignId), draft, onDraft: (next: UpgradeDraft) => { draft = next; } }); };
+  let body = render();
+  invoke(find(body, item => item.type === 'input' && item.props.value === 'Gen 2 draft').props.onChange, { target: { value: 'Exact retained successor' } });
+  body = render();
+  invoke(find(body, item => item.type === 'input' && item.props.type === 'radio' && item.props.value === 'throughput').props.onChange); body = render();
   const payload = action(body, 'start_chip_successor').props.payload as CommandPayload;
   assert.deepEqual(payload, { kind: 'start_chip_successor', parentDesignId: f.parentDesignId, name: 'Exact retained successor', improvement: 'throughput' });
   assert.equal(getUiCommandPreview(game, payload, CONTENT).accepted, true);
-  assert.doesNotMatch(html(body), /<details\b|<summary\b/); verifyTargets(html(body));
   const queued = submitCommand(game, payload, CONTENT, 'bounded-gen2-real-funding'); assert.ok(queued.accepted); const advanced = advanceWeek(queued.state); assert.ok(advanced.accepted); game = advanced.state;
-  body = render(); assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Upgrade work area').props.value, 'new');
-  assert.equal(find(body, item => item.props.id === 'bounded-successor-name').props.value, 'Exact retained successor');
-  assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Successor design details').props.value, 'comparison');
-  const duplicate = action(body, 'start_chip_successor').props.payload as CommandPayload, rejected = getUiCommandPreview(game, duplicate, CONTENT);
+  body = render();
+  assert.equal(find(body, item => item.type === 'input' && item.props.type === 'radio' && item.props.value === 'throughput').props.disabled, true);
+  assert.match(html(body), /already used from this design/);
+  const rejected = getUiCommandPreview(game, payload, CONTENT);
   assert.equal(rejected.accepted, false); assert.match(rejected.reason!.message, /successor|already/i);
 });

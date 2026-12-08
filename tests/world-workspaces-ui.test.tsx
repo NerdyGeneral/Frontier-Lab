@@ -20,7 +20,8 @@ import { WorldContainmentPanel } from '../src/ui/world-containment-panel';
 import { WorldCrisisPanel } from '../src/ui/world-crisis';
 import { WorldCrisisNotice } from '../src/ui/world-crisis-notice';
 import { GovernmentsPanel } from '../src/ui/world-governments';
-import { WorldMapPanel } from '../src/ui/world-map';
+import { initialSitesScreenState, regionSummaries, sitesRequestState } from '../src/ui/sites-power-model';
+import { SitesRegionMap } from '../src/ui/sites-power-screen';
 import { WorldTendersPanel } from '../src/ui/world-tenders-panel';
 
 const props = (game: GameState) => ({ game, view: getGameView(game), canAct: false, onQueue: () => assert.fail('Inspection cannot queue work') });
@@ -32,7 +33,7 @@ function earnedWorld() {
 
 test('World navigation keeps fresh games at the established altitude and with four Market views', () => {
   const game = createInitialState();
-  for (const Panel of [WorldMapPanel, GovernmentsPanel, WorldContainmentPanel, WorldCrisisPanel, WorldConsortiumsPanel, WorldTendersPanel]) {
+  for (const Panel of [GovernmentsPanel, WorldContainmentPanel, WorldCrisisPanel, WorldConsortiumsPanel, WorldTendersPanel]) {
     const html = renderToStaticMarkup(<Panel {...props(game)} />);
     assert.match(html, /Act IV opens when Act III is complete/);
     assert.doesNotMatch(html, /data-system-workspace/);
@@ -77,8 +78,13 @@ test('crisis response connects a compromised model to its actual billing decline
 test('Act IV shows eight regions and keeps law, audit and containment routes exact', () => {
   const game = earnedWorld(), before = canonicalStateHash(game);
   assert.equal(homeSceneAltitude(game), 'region-map');
-  const map = renderToStaticMarkup(<WorldMapPanel {...props(game)} />);
-  assert.deepEqual([...map.matchAll(/data-world-region="([^"]+)"/g)].map(match => match[1]), WORLD_REGIONS.map(region => region.id));
+  // The region map lives in Operations → Sites & power; a World map link opens its Law overlay.
+  const link = resolveStudioHash('#world-map/europe')!, landed = sitesRequestState(game, initialSitesScreenState(game), link.panel, link.intent ?? null);
+  assert.equal(landed.overlay, 'law'); assert.equal(landed.region, 'europe');
+  const map = renderToStaticMarkup(<SitesRegionMap summaries={regionSummaries(game)} overlay={landed.overlay} region={landed.region} lawOpen onOverlay={() => undefined} onRegion={() => undefined} />);
+  assert.deepEqual([...map.matchAll(/data-region="([^"]+)"/g)].map(match => match[1]), WORLD_REGIONS.map(region => region.id));
+  assert.equal((map.match(/data-law-tier="/g) ?? []).length, WORLD_REGIONS.length);
+  assert.match(map, /aria-label="Europe · Tier \d/);
   const gov = renderToStaticMarkup(<StudioWorldSelectionProvider value={{ intentId: 1, kind: 'world-jurisdiction', jurisdictionId: 'pacific' }}>
     <GovernmentsPanel {...props(game)} />
   </StudioWorldSelectionProvider>);

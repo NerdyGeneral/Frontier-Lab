@@ -11,7 +11,9 @@ import { getHardwarePurchasePreview } from '../src/modules/hardware-purchase-pre
 import { getInfrastructureView } from '../src/modules/infrastructure';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { StaffRosterPage, StudioStaffingForm, createStaffingDraft } from '../src/ui/studio-staffing';
-import { InfrastructurePanel, RackInventoryPage } from '../src/ui/infrastructure-panel';
+import { SitesPowerScreen } from '../src/ui/sites-power-screen';
+import { getStudioSection } from '../src/core/studio-navigation';
+import type { StudioIntent } from '../src/core/studio-tasks';
 import { HardwarePurchasePreview } from '../src/ui/hardware-purchase-preview';
 import { NextWeekReports, nextWeekWarnings } from '../src/ui/next-week-forecast';
 
@@ -76,40 +78,27 @@ test('employee pagination bounds every page to six and never substitutes another
   }
 });
 
-test('rack inventory paginates six rows while one selected rack exposes its action and current engine quote', () => {
-  const game = grownCompany(), before = serializeState(game);
-  const html = renderToStaticMarkup(<InfrastructurePanel {...props(game)} />);
-  const selected = element(html, 'id="selected-rack-controls"');
-  assert.equal((html.match(/id="selected-rack-controls"/g) ?? []).length, 1);
-  assert.equal((html.match(/data-rack-id=/g) ?? []).length, 6);
-  assert.doesNotMatch(element(html, 'id="infrastructure-racks"').match(/^<section[^>]*>/)![0], /hidden/);
-  assert.match(element(html, 'id="infrastructure-purchase"').match(/^<section[^>]*>/)![0], /hidden=""/);
-  assert.doesNotMatch(html, /aria-label="Purchase preview"/);
-  assert.ok(selected.indexOf('data-studio-review="set_rack_parked"') < selected.indexOf('<details'), 'Parking is outside the optional relocation disclosure');
-  assert.doesNotMatch(commandButton(selected, 'set_rack_parked')!, /disabled/);
-  assert.match(text(html), /1–6 of 8 racks/);
-  const racks = getInfrastructureView(game).racks;
-  const finalPage = renderToStaticMarkup(<RackInventoryPage racks={racks} selectedId={racks[0].id} page={99} relocatingIds={new Set()} onSelect={noAction} onPageChange={noAction} />);
-  assert.equal((finalPage.match(/data-rack-id=/g) ?? []).length, 2);
-  assert.match(text(finalPage), /7–8 of 8 racks/);
-  assert.doesNotMatch(finalPage, /aria-pressed="true"/, 'Paging does not silently choose a different rack');
+const sitesScreen = (game: GameState, intent: StudioIntent | null, canAct = true) => <SitesPowerScreen {...props(game, canAct)} section={getStudioSection('sites-power')}
+  requestedPanel={intent ? 'reliability' : null} intent={intent} requestId={1} paused onOpenPanel={noAction} />;
+
+test('a rack deep link opens its row with the rack\'s own controls and current engine quote', () => {
+  const game = grownCompany(), before = serializeState(game), rack = getInfrastructureView(game).racks.find(row => row.status === 'installed')!;
+  const html = renderToStaticMarkup(sitesScreen(game, { kind: 'industry-asset', assetKey: 'rack:' + rack.id }));
+  const row = element(html, 'id="sites-row-' + rack.location + '"');
+  assert.match(row, /data-highlight="true"/);
+  assert.equal((row.match(/class="sites-rack-controls"/g) ?? []).length, 1, 'Only the linked rack is open');
+  assert.doesNotMatch(commandButton(row, 'set_rack_parked')!, /disabled/);
+  assert.ok((row.match(/<li\b/g) ?? []).length <= 8, 'Racks are paged eight at a time');
   assert.equal(serializeState(game), before);
 });
 
-test('fresh infrastructure opens purchase directly and queued or observer rack changes stay disabled', () => {
-  const fresh = createPlayerOnlyState(), empty = renderToStaticMarkup(<InfrastructurePanel {...props(fresh)} />);
-  assert.doesNotMatch(element(empty, 'id="infrastructure-purchase"').match(/^<section[^>]*>/)![0], /hidden/);
-  assert.match(element(empty, 'id="infrastructure-purchase"'), /aria-label="Purchase preview"/);
-  assert.doesNotMatch(empty, /<details\b|<summary\b/);
-  const game = grownCompany(), rack = getInfrastructureView(game).racks[0];
+test('queued or observer rack changes stay disabled on Sites & power', () => {
+  const game = grownCompany(), rack = getInfrastructureView(game).racks.find(row => row.status === 'installed')!;
+  const intent = { kind: 'industry-asset', assetKey: 'rack:' + rack.id } as const;
   const queued = submitCommand(game, { kind: 'set_rack_parked', rackId: rack.id, parked: true });
   assert.ok(queued.accepted, queued.reason?.message);
-  const pending = renderToStaticMarkup(<InfrastructurePanel {...props(queued.state)} />);
-  assert.match(commandButton(pending, 'set_rack_parked')!, /disabled=""/);
-  assert.match(text(pending), new RegExp('Scheduled for Week ' + (game.week + 1)));
-  const observer = renderToStaticMarkup(<InfrastructurePanel {...props(game, false)} />);
-  assert.match(commandButton(observer, 'set_rack_parked')!, /disabled=""/);
-  assert.match(observer, /aria-label="GPU rack inventory"/);
+  assert.match(commandButton(renderToStaticMarkup(sitesScreen(queued.state, intent)), 'set_rack_parked')!, /disabled=""/);
+  assert.match(commandButton(renderToStaticMarkup(sitesScreen(game, intent, false)), 'set_rack_parked')!, /disabled=""/);
 });
 
 test('purchase forecast shows connected capacity and a paid workload that fills its exact shortfall', () => {
