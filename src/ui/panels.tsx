@@ -27,4 +27,4 @@ export function PeoplePanel({ game, view, canAct, onQueue }: PanelProps) {
 
 export { DataPanel, LabPanel, ModelsPanel, ResearchPanel } from './lab-panels';
 
-export { ProductPanel, DeveloperApiPanel, MarketPanel } from './product-panels';
+export { MarketPanel } from './product-panels';

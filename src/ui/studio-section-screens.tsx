@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import type { StudioSection, StudioSectionId } from '../core/studio-navigation';
 import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
 import type { PanelProps } from './panels';
-import { CapacityScreen, DiscoveriesScreen, ReputationScreen, SafetyScreen, SiliconScreen, SitesPowerScreen } from './lazy-panels';
+import { CapacityScreen, DiscoveriesScreen, OffersScreen, ReputationScreen, SafetyScreen, SiliconScreen, SitesPowerScreen } from './lazy-panels';
 import type { StudioPlanDraft } from '../contracts/wave25-studio';
 
 /**
@@ -56,6 +56,7 @@ export const STUDIO_SECTION_SCREENS: StudioSectionScreenRegistry = {
   discoveries: DiscoveriesScreen,
   reputation: ReputationScreen,
   safety: SafetyScreen,
+  offers: OffersScreen,
 };
 
 /** The registered screen for the section the shell shows, if any. Studio

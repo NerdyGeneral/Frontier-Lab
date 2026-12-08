@@ -60,15 +60,15 @@ const PANEL_COPY = {
   people: { label: 'Team', description: 'Recruit specialists and see the work points your team produces each week.', keywords: 'staff hire hiring employees wages salary roles points assignment allocation onboarding' },
   compute: { label: 'Compute & cloud rental', description: 'Allocate GPUs to projects and services, or rent and release cloud capacity.', keywords: 'compute rack allocation rent rental capacity gpu memory cu cuw mu serving development research' },
   capacity: { label: 'Capacity', description: 'See the compute you have and what limits it, change rental and allocation in one step, and review costs, forecasts and cloud sales.', keywords: 'resource plan resources planner plan week next week staffing allocation rent rental cloud gpu forecast utilization costs' },
-  product: { label: 'Basic Chat', description: 'Launch Basic Chat and manage its model, price, allowance, and service settings.', keywords: 'consumer chat launch deploy price allowance pause resume routing feedback efficiency' },
-  'release-desk': { description: 'Prepare releases, monitor canaries, roll back a model, and manage private appliances.', keywords: 'launch promotion rollback deployment telemetry canary appliance private rehearsal' },
+  product: { label: 'Offers', description: 'Every Basic Chat and Developer API offer in one table: what limits growth, price and billing, and changing an offer’s model safely.', keywords: 'offers basic chat consumer chat developer api launch deploy new offer price allowance billing invoices usage pause resume retire growth demand feedback efficiency private appliance' },
+  'release-desk': { label: 'Change a model', description: 'Replace an offer’s model: swap it now, or roll it out safely with a rehearsal, a live test and automatic rollback.', keywords: 'release desk launch promotion rollback deployment telemetry canary rehearsal safe rollout swap replace model' },
   research: { description: 'Browse discovery requirements, start research, and review completed methods.', keywords: 'catalog methods discovery prerequisites technology unlock r1 evaluation r3 automation' },
   'research-programs': { label: 'Architecture program', description: 'Repeat architecture research from Discoveries to unlock Edge and Frontier families and raise design potential.', keywords: 'architecture program repeatable edge frontier families potential level' },
   accreditation: { label: 'Accreditation', description: 'Fund independent systems experiments that earn accreditation and more interest from matching customers.', keywords: 'accreditation systems experiments efficient persistent verified pilot production fleet constraints programs interest customers' },
   'deployment-variants': { label: 'Deployment variants', description: 'Create compressed or compact-memory versions of a tested model, and install the adapter bank.', keywords: 'compression memory format variant deployment adapter bank quantization serving' },
   'applied-research': { label: 'Research applications', description: 'Each discovery shows how to use it in its own row in Discoveries.', keywords: 'applications apply discovery' },
   market: { label: 'Market & rivals', description: 'See forecastable demand opportunities, rival plans, and the wider market for your products.', keywords: 'rivals competitors competition market share trust opportunity forecast demand calendar plans' },
-  'developer-api': { description: 'Manage your API, token pricing, batch work, feedback, and service safeguards.', keywords: 'developer tokens batch inference scheduler assured api guardrails feedback review' },
+  'developer-api': { description: 'Your API offers: token pricing, billing, batch work, feedback and service safeguards.', keywords: 'developer api tokens billing batch inference scheduler assured api guardrails feedback review' },
   'business-commitments': { label: 'Business customers', description: 'Serve document customers, install retrieval, and manage business contracts and licenses.', keywords: 'enterprise documents retrieval rag license contracts renew invoices private deployment' },
   'customer-briefs': { description: 'Choose a client brief, review its requirements, and deliver a qualifying model.', keywords: 'clients delivery contract deadline tasks rewards renewable systems expert continuity memory verified' },
   agents: { label: 'Agent workflows', description: 'Configure agent jobs, tool permissions, verification, and workflow recovery.', keywords: 'support tools checker bounded agent recovery job workflow verification outcomes' },
@@ -154,6 +154,8 @@ const PANEL_FEATURES: Partial<Record<StudioPanelId, string>> = {
   compute: 'panel:capacity',
   'compute-costs': 'panel:capacity',
   'capacity-forecast': 'panel:capacity',
+  'developer-api': 'panel:product',
+  'release-desk': 'panel:product',
 };
 const TASK_FEATURES: Partial<Record<StudioTaskId, string>> = {
   'development-plan': 'panel:lab-projects',
@@ -177,6 +179,8 @@ function taskAction(task: StudioTaskId, label?: string): StudioMenuAction {
 const ACTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'panel:compute': ['allocate compute', 'rent or release compute', 'rent compute', 'compute allocation', 'cloud rental'],
   'panel:compute-costs': ['compute billing'],
+  'panel:product': ['billing', 'offer billing', 'invoices', 'offers'],
+  'panel:release-desk': ['release desk', 'safe rollout', 'replace model'],
   'panel:capacity-forecast': ['forecast capacity'],
   'task:evaluate-model': ['evaluate model', 'model evaluation', 'run evaluation'],
   // Old names of places that moved keep finding their new owners.
@@ -207,6 +211,7 @@ const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
   'panel:data': [taskAction('prepare-data')],
   'panel:models': [taskAction('evaluate-model'), taskAction('manage-model-library')],
   'panel:people': [taskAction('hire-staff'), taskAction('assign-staff')],
+  'panel:product': [panelAction('developer-api', 'Developer API'), panelAction('release-desk', 'Change a model')],
   'panel:capacity': [panelAction('compute', 'Change capacity'), panelAction('capacity-forecast', 'Forecast'), panelAction('compute-costs', 'Costs')],
 };
 

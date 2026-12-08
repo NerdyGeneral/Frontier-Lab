@@ -176,7 +176,7 @@ export function StudioCommandReview({ game, payload, label, stale, onRefresh, ca
     if (payload.offline && Object.values(game.slices.products.canaryReleases ?? {}).some(canary =>
       canary.companyId === game.playerCompanyId && (canary.status === 'collecting' || canary.status === 'scheduled')
       && (canary.candidateModelId === payload.modelId || canary.sourceModelId === payload.modelId))) {
-      managementNotes.push('A canary testing this version will end when an arm goes offline. Its existing observations stay in the Release desk.');
+      managementNotes.push('A canary testing this version will end when an arm goes offline. Its existing observations stay on the offer’s Model tab.');
     }
   } else if (payload.kind === 'set_models_archived') {
     summary.push({ label: payload.archived ? 'Versions to archive' : 'Versions to restore', value: String(payload.modelIds.length) });

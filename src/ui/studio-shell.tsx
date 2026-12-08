@@ -20,7 +20,7 @@ import type { StudioJourneyAction, StudioJourneyFocus } from '../core/studio-jou
 import { getGameSectionVisibility } from './guide-links';
 import { getGameView } from '../core/selectors';
 import { commandLabel, isQueued } from './components';
-import { AccreditationPanel, DevelopmentPlanList, StudioReleaseDesk, StudioWorldHomeScene, usePanelPrefetch } from './lazy-panels';
+import { AccreditationPanel, DevelopmentPlanList, StudioWorldHomeScene, usePanelPrefetch } from './lazy-panels';
 import { developmentPlanCounts } from './development-plan-counts';
 import { eraSizingForModel } from '../modules/era-sizing';
 import { useStudioDesktopLayout } from './studio-desktop-layout';
@@ -1315,7 +1315,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             <div className="studio-workbench-content" hidden={resultsOpen}>
               <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <StudioSectionScreenHost screen={SectionScreen} game={game} view={gameView}
                 canAct={canAct} onQueue={onQueue} paused={paused} section={location.section} requestedPanel={panel}
-                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="accreditation"><AccreditationPanel game={game} canAct={canAct} onQueue={onQueue} selection={accreditationSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
+                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="accreditation"><AccreditationPanel game={game} canAct={canAct} onQueue={onQueue} selection={accreditationSelection} /></StudioWorkbenchPanel></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>
           </StudioSurface>

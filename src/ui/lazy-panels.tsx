@@ -7,7 +7,6 @@ import type { PanelProps } from './panels';
 import type { GameState } from '../contracts/types';
 
 import type { AccreditationPanelProps } from './accreditation-panel';
-import type { StudioReleaseDeskProps } from './release-desk-parts';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 import { STUDIO_TASKS } from '../core/studio-tasks';
 import type { StudioPanelId, StudioTaskId } from '../core/studio-tasks';
@@ -29,7 +28,7 @@ type LoadResult<P> = { component: PanelComponent<P> } | { error: unknown };
 /** Panels hosted outside the retained workbench columns, whose hosts the shell
  * shows and hides itself. Every other panel's placeholder takes the panel's
  * section id, so Studio's existing CSS shows it only while that panel is open. */
-const HOSTED_PANELS: ReadonlySet<string> = new Set(['capacity-screen', 'research-tree', 'development-plan-list', 'sites-power', 'silicon']);
+const HOSTED_PANELS: ReadonlySet<string> = new Set(['capacity-screen', 'research-tree', 'development-plan-list', 'sites-power', 'silicon', 'offers']);
 
 function lazyPanel<P extends object>(name: string, load: () => Promise<PanelComponent<P>>) {
   const section = HOSTED_PANELS.has(name) ? undefined : name;
@@ -95,6 +94,8 @@ export function LazyPanelLoadError({ section, onRetry }: { section?: string; onR
 // Unified section screens: the shell mounts them in Studio, FrontierLab in Classic.
 export const SitesPowerScreen = lazyPanel<StudioSectionScreenProps>('sites-power', () => import('./sites-power-screen').then(m => m.SitesPowerScreen));
 export const SiliconScreen = lazyPanel<StudioSectionScreenProps>('silicon', () => import('./silicon-screen').then(m => m.SiliconScreen));
+/** Products → Offers: every offer, its settings and model changes, new offers and private appliances. */
+export const OffersScreen = lazyPanel<StudioSectionScreenProps>('offers', () => import('./offers-screen').then(m => m.OffersScreen));
 
 // Classic and Studio panels rendered by FrontierLab.
 export const BusinessPanel = lazyPanel<PanelProps>('business', () => import('./finance-workspace').then(m => m.CompanyFinanceWorkspace));
@@ -112,8 +113,6 @@ export const DataPanel = lazyPanel<PanelProps>('data', () => import('./data-work
 export const LabPanel = lazyPanel<PanelProps>('lab-projects', () => import('./lab-panels').then(m => m.LabPanel));
 export const ModelsPanel = lazyPanel<PanelProps>('models', () => import('./lab-panels').then(m => m.ModelsPanel));
 export const ResearchPanel = lazyPanel<PanelProps>('research', () => import('./lab-panels').then(m => m.ResearchPanel));
-export const ProductPanel = lazyPanel<PanelProps>('product', () => import('./product-panels').then(m => m.ProductPanel));
-export const DeveloperApiPanel = lazyPanel<PanelProps>('developer-api', () => import('./product-panels').then(m => m.DeveloperApiPanel));
 export const MarketPanel = lazyPanel<PanelProps>('market', () => import('./product-panels').then(m => m.MarketPanel));
 export const AgentsPanel = lazyPanel<PanelProps>('agents', () => import('./agent-panels').then(m => m.AgentsPanel));
 export const DevelopmentPlansPanel = lazyPanel<ComponentProps<typeof DevelopmentPlansModule.DevelopmentPlansPanel>>('development-plans', () => import('./development-plans-panel').then(m => m.DevelopmentPlansPanel));
@@ -135,21 +134,6 @@ export const SafetyScreen = lazyPanel<StudioSectionScreenProps>('safety-screen',
 export const DevelopmentPlanList = lazyPanel<ComponentProps<typeof DevelopmentPlansModule.DevelopmentPlanList>>('development-plan-list', () => import('./development-plans-panel').then(m => m.DevelopmentPlanList));
 export const DiscoveriesScreen = lazyPanel<StudioSectionScreenProps>('research-tree', () => import('./discoveries-screen').then(m => m.DiscoveriesScreen));
 export const AccreditationPanel = lazyPanel<AccreditationPanelProps>('accreditation', () => import('./accreditation-panel').then(m => m.AccreditationPanel));
-const LazyReleaseDesk = lazyPanel<StudioReleaseDeskProps>('release-desk', () => import('./studio-release-desk').then(m => m.StudioReleaseDesk));
-
-/** Before its first activation the release desk renders only its
- * empty anchor section (as the eager components did), without loading code.
- * Once shown, the real component's own memo retains it while inactive. */
-function useShownOnce(active: boolean | undefined) {
-  const [shown, setShown] = useState(active !== false);
-  if (active !== false && !shown) setShown(true);
-  return shown;
-}
-
-export function StudioReleaseDesk(props: StudioReleaseDeskProps) {
-  return useShownOnce(props.active) ? <LazyReleaseDesk {...props} /> : <section id="release-desk" className="release-desk" aria-label="Release desk" />;
-}
-StudioReleaseDesk.preload = LazyReleaseDesk.preload;
 
 
 /** Loads every split panel. Tests that render the shell or FrontierLab to
@@ -168,14 +152,14 @@ const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree'
   'sandboxes-trials': [DiscoveriesScreen.preload], 'patents-licensing': [PatentsPanel.preload],
   business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [CapacityScreen.preload], fleet: [FleetPanel.preload], 'public-trust': [ReputationScreen.preload], 'company-log': [ReputationScreen.preload],
   data: [DataPanel.preload], 'development-plans': [DevelopmentPlansPanel.preload, DevelopmentPlanList.preload], 'lab-projects': [LabPanel.preload], models: [ModelsPanel.preload], research: [ResearchPanel.preload],
-  infrastructure: [SitesPowerScreen.preload], product: [ProductPanel.preload], 'developer-api': [DeveloperApiPanel.preload],
+  infrastructure: [SitesPowerScreen.preload], product: [OffersScreen.preload], 'developer-api': [OffersScreen.preload],
   market: [MarketPanel.preload], agents: [AgentsPanel.preload], 'model-challenges': [ModelChallengesPanel.preload],
   'customer-briefs': [CustomerBriefsPanel.preload], 'business-commitments': [BusinessCommitmentsPanel.preload],
   campaign: [CampaignPanel.preload], 'applied-research': [DiscoveriesScreen.preload], 'deployment-variants': [DeploymentVariantsPanel.preload], chips: [SiliconScreen.preload],
   'capacity-forecast': [CapacityScreen.preload], 'compute-costs': [CapacityScreen.preload],
   'synthetic-data': [SyntheticDataPanel.preload], 'model-corpus-compare': [ModelCorpusComparison.preload],
   capacity: [CapacityScreen.preload], planner: [CapacityScreen.preload], 'research-tree': [DiscoveriesScreen.preload],
-  'research-programs': [DiscoveriesScreen.preload], accreditation: [AccreditationPanel.preload], 'release-desk': [StudioReleaseDesk.preload], campus: [SitesPowerScreen.preload],
+  'research-programs': [DiscoveriesScreen.preload], accreditation: [AccreditationPanel.preload], 'release-desk': [OffersScreen.preload], campus: [SitesPowerScreen.preload],
 };
 
 function preloadPanel(id: string | null | undefined) {

@@ -406,14 +406,14 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
     { id: 'models', title: 'Test station', subtitle: 'Evaluate & inspect', status: evaluated ? 'complete' : 'idle', detail: `${evaluated} Chat-qualified model${evaluated === 1 ? '' : 's'}`, bottleneck: '', targetPanel: 'models', projectId: null, progressBps: null },
     { id: 'people', title: 'Team desk', subtitle: 'People & weekly points', status: grantedFte > 0 ? 'working' : view.workforce.onboarding ? 'waiting' : 'idle', detail: `${readyStaff} ready · ${view.workforce.onboarding} onboarding · ${formatWorkPoints(grantedFte)} points allocated last week`, bottleneck: '', targetPanel: 'people', projectId: null, progressBps: null },
     { id: 'compute', title: 'Compute rack', subtitle: 'Capacity & memory', status: fleet.lastBottleneck ? 'blocked' : executedCUw > 0 ? 'working' : 'idle', detail: `${units(totalCU)} usable CU · ${units(executedCUw)} CUw last week`, bottleneck: fleet.lastBottleneck, targetPanel: 'compute', projectId: null, progressBps: null },
-    { id: 'product', title: 'Release desk', subtitle: view.progress.firstSale ? 'Live tests & appliances' : 'Launch Basic Chat', status: !chat ? 'idle' : chat.status === 'paused' ? 'waiting'
+    { id: 'product', title: 'Offers', subtitle: view.progress.firstSale ? 'Growth, prices & models' : 'Launch Basic Chat', status: !chat ? 'idle' : chat.status === 'paused' ? 'waiting'
       : currentUsage && currentUsage.requestedWork > 0 && currentUsage.executedWork === 0 ? 'blocked'
         : currentUsage && currentUsage.executedWork > 0 ? 'working' : 'waiting',
       detail: !chat ? 'No Chat service launched' : chat.status === 'paused' ? 'Basic Chat is paused'
         : chat.status === 'deploying' ? 'Preparing deployment' : `${customers} subscriber${customers === 1 ? '' : 's'} · ${trials} trial account${trials === 1 ? '' : 's'}`,
       bottleneck: currentUsage && chat?.status === 'active' && currentUsage.requestedWork > 0 && currentUsage.executedWork === 0
         ? fleet.lastGrants.find(grant => grant.requestId === `serve:${chat.id}`)?.reason || 'No serving work was granted. Review serving capacity, memory and commitments.' : '',
-      targetPanel: view.progress.firstSale ? 'release-desk' : 'product', projectId: null, progressBps: null },
+      targetPanel: 'product', projectId: null, progressBps: null },
   ];
   for (const station of stations) {
     // Research and infrastructure have their own workbench screens; opening a station
