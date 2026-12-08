@@ -30,6 +30,18 @@ function savedEraReceipt(era: EraDesignReceipt | undefined): boolean {
     && new Set(era.researchIds).size === era.researchIds.length
     && Object.entries(era).every(([key, value]) => key === 'version' || key === 'researchIds' || int(value, -1_000_000, 1_000_000));
 }
+/** Internal consistency, not a content comparison: every technology a receipt credits must be
+ * research the save itself says this company completed, and a project it ran for that research
+ * must have finished by the week the design was admitted. */
+function eraResearchHeldAt(state: GameState, companyId: string, era: EraDesignReceipt | undefined, week: number): boolean {
+  if (!era) return true;
+  const completed = new Set(state.slices.research.completedByCompany[companyId] ?? []);
+  const projects = Object.values(state.slices.research.projects).filter(project => project.companyId === companyId && project.status !== 'cancelled');
+  return era.researchIds.every(id => {
+    const own = projects.filter(project => project.researchId === id);
+    return completed.has(id) && (!own.length || own.some(project => project.availableWeek !== undefined && project.availableWeek <= week));
+  });
+}
 const same = (a: unknown, b: unknown): boolean => canonicalEqual(a, b);
 function rootModel(state: GameState, model: ModelVersion): ModelVersion {
   let current = model; const seen = new Set<string>();
@@ -83,7 +95,8 @@ export function assertCustomTrainingRun(state: GameState, run: TrainingRun, cont
   // computed again: their inputs include today's studio defaults and era effects, which a
   // rebalance may change. The identity stays unique below, so a design still cannot be rerolled.
   const receipt = plan!.modelDesign!;
-  check(savedEraReceipt(receipt.era), 'Custom design changed its admitted era technologies or exceeded the earned family limit.');
+  check(savedEraReceipt(receipt.era) && eraResearchHeldAt(state, run.companyId, receipt.era, run.startedWeek),
+    'Custom design changed its admitted era technologies or exceeded the earned family limit.');
   check(plan!.advanced && typeof plan!.identity === 'string' && plan!.identity.startsWith('custom-design-') && plan!.identity.length <= 160,
     'Custom model targets, architecture, evidence or research changed after admission.');
   checkedInteger(receipt.researchLevel); checkedInteger(receipt.frontierRating); checkedInteger(receipt.servingWorkBps); checkedInteger(receipt.requiredEvidence);

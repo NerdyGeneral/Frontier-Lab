@@ -128,7 +128,14 @@ test('era data respects its paid research gate and retains the purchased edition
   const admitted = run.state.slices.models.trainingRuns[model.trainingRunId!];
   assert.deepEqual(model.modelDesign?.era?.researchIds, ['vision2']);
   assert.equal(model.modelDesign!.era!.capacityBonusBps, 200);
+  // Saved receipts are not re-derived from today's era tables (validator rule), so a changed
+  // number is caught by the run's own stored copies disagreeing, not by a catalogue lookup.
   const forged = structuredClone(run.state);
   forged.slices.models.trainingRuns[admitted.id].plan!.modelDesign!.era!.capacityBonusBps = 201;
-  assert.match(validateState(forged)[0]?.message ?? '', /admitted era technologies/);
+  assert.match(validateState(forged)[0]?.message ?? '', /changed its engineering design/);
+  // Crediting research the company never completed contradicts the save's own research record.
+  const unearned = structuredClone(run.state);
+  assert.equal(unearned.slices.research.completedByCompany[unearned.playerCompanyId].includes('vision3'), false);
+  unearned.slices.models.trainingRuns[admitted.id].plan!.modelDesign!.era!.researchIds = ['vision2', 'vision3'];
+  assert.ok(validateState(unearned).some(error => /admitted era technologies/.test(error.message)));
 });
