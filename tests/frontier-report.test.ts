@@ -104,7 +104,9 @@ test('Frontier evaluation needs a paid discovery and prior exact-model baseline,
   assert.equal(previewCommand(state, frontier).reason?.code, 'NO_IMPROVEMENT');
 
   const corrupt = structuredClone(state);
-  corrupt.slices.models.reports[report.id].frontier!.dimensions[0]++;
+  // A stored result must agree with its own average and cases.
+  const dimensions = corrupt.slices.models.reports[report.id].frontier!.dimensions;
+  dimensions[0] += dimensions[0] >= 5000 ? -2500 : 2500;
   assert.match(validateState(corrupt)[0]?.message ?? '', /changed its frozen dimensions/);
   const restored = deserializeState(serializeState(state));
   assert.ok(restored.ok, restored.ok ? undefined : restored.error);

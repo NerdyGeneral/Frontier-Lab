@@ -103,8 +103,11 @@ test('new custom foundations ignore reference rights, retain their own data rest
   assert.deepEqual(inheritedModelRights(campaign.state, restrictedBaseId, CONTENT), originalRights);
   assert.deepEqual(validateState(campaign.state), []); assert.deepEqual(reload(campaign.state), campaign.state);
 
-  // Removing the version marker alone must not reinterpret an admitted foundation as historical.
-  const changed = structuredClone(campaign.state), saved: TrainingRun = changed.slices.models.trainingRuns[foundationRun.id];
-  delete saved.plan!.foundationRights;
-  assert.ok(validateState(changed).length);
+  // The marker is part of the saved plan and is not worked out again on load. A plan that is not a
+  // new foundation still cannot claim it.
+  const changed = structuredClone(campaign.state);
+  const adaptation: TrainingRun | undefined = Object.values(changed.slices.models.trainingRuns).find(run => run.plan && run.plan.kind !== 'foundation');
+  assert.ok(adaptation, 'The campaign trained an adaptation.');
+  adaptation.plan!.foundationRights = 'independent';
+  assert.match(validateState(changed)[0]?.message ?? '', /Only a new foundation can start an independent rights lineage/);
 });
