@@ -37,9 +37,8 @@ function check(condition: unknown, message: string): asserts condition {
 }
 
 export function assertSandboxRuns(state: GameState): void {
-  const { company, data, models } = state.slices, runs = models.sandboxRuns ?? {};
-  check(models.sandboxRuns === undefined || (typeof models.sandboxRuns === 'object' && models.sandboxRuns !== null && !Array.isArray(models.sandboxRuns)),
-    'Sandbox archive must be a record.');
+  const { company, data, models } = state.slices, runs = models.sandboxRuns;
+  check(typeof runs === 'object' && runs !== null && !Array.isArray(runs), 'Sandbox archive must be a record.');
   const cases = Object.values(data.packets).filter(packet => packet.sandboxExport !== undefined || packet.catalogId === SANDBOX_DATA_CATALOG_ID);
   if (!Object.keys(runs).length && !cases.length) return;
   const total = new Map<string, number>(), attempts = new Set<string>();

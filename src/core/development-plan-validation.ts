@@ -62,7 +62,7 @@ export function assertDevelopmentPlanCommand(payload: CommandPayload, saved = fa
 }
 
 export function assertDevelopmentPlansState(state: GameState, _content: GameContent = CONTENT) {
-  const plans = state.slices.models.developmentPlans === undefined ? {} : state.slices.models.developmentPlans;
+  const plans = state.slices.models.developmentPlans;
   if (!plans || typeof plans !== 'object' || Array.isArray(plans) || Object.keys(plans).length > DEVELOPMENT_PLAN_LIMIT) fail('invalid plan collection.');
   const commandIds = new Set<string>(), leads = new Set<string>(); let active = 0, capacity = 0;
   for (const [key, plan] of Object.entries(plans)) {
@@ -172,12 +172,11 @@ function assertDevelopmentArchive(state: GameState, stageIds: Set<string>) {
   const archive = state.slices.models.developmentPlanArchive;
   const proofPrefix = `development-archive:${state.playerCompanyId}:`;
   const posted = Object.keys(state.slices.company.postedFacts).filter(key => key.startsWith(proofPrefix));
-  if (archive === undefined) { if (posted.length) fail('archived history is missing.'); return; }
   if (!archive || typeof archive !== 'object' || Array.isArray(archive)) fail('invalid compact project archive.');
   const expected = new Set<string>();
   for (const [key, item] of Object.entries(archive)) {
     keys(item, ['id', 'companyId', 'name', 'createdWeek', 'endedWeek', 'archivedWeek', 'status', 'feeSpentCents', 'stageCommandIds'], ['objective', 'leadStaffId', 'capacityShareBps', 'modelId', 'reportId', 'challengeReportId']);
-    id(item.id); if (item.id !== key || !item.id.startsWith('development-') || item.companyId !== state.playerCompanyId || state.slices.models.developmentPlans?.[key]) fail('invalid archived project identity.');
+    id(item.id); if (item.id !== key || !item.id.startsWith('development-') || item.companyId !== state.playerCompanyId || state.slices.models.developmentPlans[key]) fail('invalid archived project identity.');
     if (typeof item.name !== 'string' || !item.name.trim() || item.name.length > 60 || !['review', 'cancelled'].includes(item.status)) fail('only ended projects can be archived.');
     integer(item.createdWeek, 'Creation week'); integer(item.endedWeek, 'End week'); integer(item.archivedWeek, 'Archive week'); integer(item.feeSpentCents, 'Paid project fees'); responsibility(item);
     if (item.createdWeek > item.endedWeek || item.endedWeek > item.archivedWeek || item.archivedWeek > state.week) fail('invalid archived dates.');
