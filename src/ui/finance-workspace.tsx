@@ -1,119 +1,147 @@
 'use client';
 
-import { useState } from 'react';
-import { CONTENT } from '../content/catalog';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatMoney } from '../core/index';
-import { getDebtServiceCents } from '../core/finance';
-import { getInfrastructureBaseCost } from '../modules/compute-pools';
+import type { GameState } from '../contracts/types';
 import { ActionControl, Metric, Metrics, Section } from './components';
-import { CompanyEquity, CompanyLoans } from './finance-capital';
+import { CompanyDividends, CompanyEquity, CompanyLoans } from './finance-capital';
+import { selectOwnershipSummary, selectValuation, selectWeeklyCostLines } from './finance-position';
 import type { PanelProps } from './panels';
-import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { CashRecoveryPanel } from './cash-crisis';
 import { useStudioEntryTask } from './studio-interaction-context';
 
-const FINANCE_VIEWS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'transactions', label: 'Transactions' },
-  { id: 'loans', label: 'Loans' },
-  { id: 'equity', label: 'Equity & dividends' },
-  { id: 'company', label: 'Company name' },
+/** Company → Finances: one scrolling page. Position first, then the ledger, loans,
+ * equity (with buyback) and dividends. Every action is configured and confirmed in place. */
+export const FINANCE_PARTS = [
+  { id: 'position', title: 'Position at a glance' }, { id: 'ledger', title: 'Ledger' }, { id: 'loans', title: 'Loans' },
+  { id: 'equity', title: 'Equity' }, { id: 'dividends', title: 'Dividends' }, { id: 'company', title: 'Company name' },
 ] as const;
-type FinanceView = (typeof FINANCE_VIEWS)[number]['id'];
-const TRANSACTIONS_PER_PAGE = 8;
+export type FinancePart = (typeof FINANCE_PARTS)[number]['id'];
+export const financePartId = (part: FinancePart) => 'finances-' + part;
+
+const LEDGER_PAGE = 25;
+type LedgerKind = 'all' | 'receipt' | 'expense';
+
+function scrollToPart(root: HTMLElement | null, part: FinancePart) {
+  const target = root?.querySelector<HTMLElement>('#' + financePartId(part));
+  target?.scrollIntoView({ block: 'start', behavior: 'auto' });
+  target?.focus({ preventScroll: true });
+}
+
+/** The company's ledger for the weeks the save keeps, newest first, with week, direction and text filters. */
+export function FinanceLedger({ game }: Pick<PanelProps, 'game'>) {
+  const owner = game.playerCompanyId;
+  const all = useMemo(() => game.slices.company.ledger.filter(entry => entry.companyId === owner).slice().reverse(), [game, owner]);
+  const weeks = [...new Set(all.map(entry => entry.week))];
+  const [week, setWeek] = useState<'all' | number>('all');
+  const [kind, setKind] = useState<LedgerKind>('all');
+  const [query, setQuery] = useState('');
+  const [shown, setShown] = useState(LEDGER_PAGE);
+  const text = query.trim().toLocaleLowerCase('en-US');
+  const rows = all.filter(entry => (week === 'all' || entry.week === week) && (kind === 'all' || entry.kind === kind)
+    && (!text || entry.label.toLocaleLowerCase('en-US').includes(text)));
+  const total = (items: typeof rows, which: 'receipt' | 'expense') => items.filter(entry => entry.kind === which).reduce((sum, entry) => sum + entry.amountCents, 0);
+  const latest = all.filter(entry => entry.week === weeks[0]);
+  const reset = () => setShown(LEDGER_PAGE);
+  return <details className="inline-details finance-ledger" data-finance-ledger="">
+    <summary>{weeks.length ? `Week ${weeks[0]}: ${formatMoney(total(latest, 'receipt'))} in, ${formatMoney(total(latest, 'expense'))} out · ${all.length} records over ${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}`
+      : 'No transactions yet'}</summary>
+    {all.length === 0 ? <p className="small-note">{game.week === 0 ? 'Your first week has not started yet. Purchases and weekly bills appear here when it does.' : 'No company transactions are recorded.'}</p> : <>
+      <div className="finance-ledger-filters">
+        <label className="line-control" htmlFor="finance-ledger-week">Week<select id="finance-ledger-week" value={String(week)} onChange={event => { setWeek(event.target.value === 'all' ? 'all' : Number(event.target.value)); reset(); }}>
+          <option value="all">All {weeks.length} recorded weeks</option>{weeks.map(value => <option key={value} value={value}>Week {value}</option>)}
+        </select></label>
+        <div className="capital-term-choices" role="group" aria-label="Money in or out">
+          {([['all', 'All'], ['receipt', 'Money in'], ['expense', 'Money out']] as const).map(([id, label]) =>
+            <button type="button" key={id} aria-pressed={kind === id} onClick={() => { setKind(id); reset(); }}>{label}</button>)}
+        </div>
+        <label className="line-control" htmlFor="finance-ledger-search">Search<input id="finance-ledger-search" type="search" value={query} onChange={event => { setQuery(event.target.value); reset(); }} /></label>
+      </div>
+      <p className="small-note" role="status">{rows.length} records · {formatMoney(total(rows, 'receipt'))} in · {formatMoney(total(rows, 'expense'))} out</p>
+      {rows.length ? <div className="table-scroll"><table className="compact-table finance-transactions">
+        <thead><tr><th scope="col">Transaction</th><th scope="col">Week</th><th scope="col">Amount</th><th scope="col">Unpaid</th></tr></thead>
+        <tbody>{rows.slice(0, shown).map(entry => <tr key={entry.id}>
+          <th scope="row">{entry.label}<span className="table-subline">{entry.kind === 'receipt' ? 'Money in' : 'Money out'}</span></th>
+          <td>{entry.week}</td><td>{entry.kind === 'receipt' ? '+' : '−'}{formatMoney(entry.amountCents)}</td><td>{entry.unpaidCents ? formatMoney(entry.unpaidCents) : '—'}</td>
+        </tr>)}</tbody>
+      </table></div> : <p className="small-note">No transactions match these filters.</p>}
+      {rows.length > shown && <button type="button" className="finance-ledger-more" onClick={() => setShown(value => value + LEDGER_PAGE)}>Show {Math.min(LEDGER_PAGE, rows.length - shown)} more</button>}
+    </>}
+  </details>;
+}
+
+function FinancePosition({ game, view, onJump }: Pick<PanelProps, 'game' | 'view'> & { onJump: (part: FinancePart) => void }) {
+  const company = game.slices.company.companies[game.playerCompanyId];
+  const costs = selectWeeklyCostLines(game), valuation = selectValuation(game), ownership = selectOwnershipSummary(game);
+  return <div className="finance-position">
+    <Metrics>
+      <Metric label="Cash" className="funds">{formatMoney(company.cashCents)}</Metric>
+      {view.reservedCashCents > 0 && <Metric label="Reserved for queued actions">{formatMoney(view.reservedCashCents)}</Metric>}
+      <Metric label="Known costs per week">{formatMoney(costs.totalCents)}</Metric>
+      <Metric label="Runway">{view.runwayWeeks === null ? 'Income covers costs' : view.runwayWeeks + ' weeks'}</Metric>
+      <Metric label="Valuation">{valuation.currentCents !== null ? formatMoney(valuation.currentCents)
+        : valuation.nextRoundCents !== null ? `${formatMoney(valuation.nextRoundCents)} at the ${valuation.nextRoundName}` : 'Not valued'}</Metric>
+      <Metric label="You own">{(ownership.founderBps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%</Metric>
+    </Metrics>
+    <div className="finance-overview-grid">
+      <section className="finance-card" aria-label="Known weekly costs">
+        <h3>Known weekly costs <span>{formatMoney(costs.totalCents)} next week</span></h3>
+        <dl className="capital-terms-list finance-cost-lines">{costs.lines.map(line => <div key={line.id} data-cost-line={line.id}><dt>{line.label}</dt><dd>{formatMoney(line.cents)}</dd></div>)}</dl>
+        <p className="small-note">Bills you will pay whatever you do. Owned GPU work, its electricity and incident costs come on top and depend on the week’s work.</p>
+      </section>
+      <section className="finance-card" aria-label="Last week’s results">
+        <h3>Last week</h3>
+        <Metrics>
+          <Metric label="Revenue">{formatMoney(company.lastWeek.revenueCents)}</Metric>
+          <Metric label="Operating costs">{formatMoney(company.lastWeek.operatingExpenseCents)}</Metric>
+          <Metric label="Operating surplus">{formatMoney(view.operatingSurplusCents)}</Metric>
+          <Metric label="Cash change">{formatMoney(company.lastWeek.cashChangeCents)}</Metric>
+        </Metrics>
+        <p className="small-note">Runway uses last week’s recurring revenue; one-time payments add cash but not ongoing income.</p>
+      </section>
+    </div>
+    <p className="finance-ownership-sentence">{ownership.sentence} <button type="button" className="link-button" onClick={() => onJump('equity')}>Equity and buyback</button></p>
+  </div>;
+}
+
+function Part({ id, title, children }: { id: FinancePart; title: string; children: ReactNode }) {
+  return <section className="finance-part" id={financePartId(id)} aria-labelledby={financePartId(id) + '-title'} tabIndex={-1} data-finance-part={id}>
+    <h3 className="finance-part-title" id={financePartId(id) + '-title'}>{title}</h3>{children}
+  </section>;
+}
+
+function RenameCompany({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { game: GameState }) {
+  const company = game.slices.company.companies[game.playerCompanyId];
+  const [name, setName] = useState(company.name);
+  return <div className="simple-form finance-name-form">
+    <label htmlFor="company-name">Name</label>
+    <input id="company-name" value={name} maxLength={48} onChange={event => setName(event.target.value)} disabled={!canAct} autoComplete="off" />
+    <ActionControl game={game} payload={{ kind: 'rename_company', name }} label="Rename company" canAct={canAct} onQueue={onQueue} extraDisabled={name.trim() === company.name} />
+  </div>;
+}
 
 export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelProps) {
-  const company = game.slices.company.companies[game.playerCompanyId];
   const capitalTask = useStudioEntryTask() === 'raise-capital';
-  const [name, setName] = useState(company.name);
-  const [selectedView, setSelectedView] = useState<FinanceView>(capitalTask ? 'loans' : 'overview');
-  const [lastCapitalTask, setLastCapitalTask] = useState(capitalTask);
-  if (capitalTask !== lastCapitalTask) {
-    setLastCapitalTask(capitalTask);
-    if (capitalTask) setSelectedView('loans');
-  }
-  const [transactionPage, setTransactionPage] = useState({ week: game.week, page: 0 });
-  const entries = game.slices.company.ledger.filter(entry => entry.companyId === company.id && entry.week === game.week);
-  const page = transactionPage.week === game.week
-    ? Math.min(transactionPage.page, Math.max(0, Math.ceil(entries.length / TRANSACTIONS_PER_PAGE) - 1)) : 0;
-  const ownedBaseCost = getInfrastructureBaseCost(game, game.playerCompanyId, CONTENT);
-  const debtService = getDebtServiceCents(game);
-  function openLoans() {
-    setSelectedView('loans');
-    requestAnimationFrame(() => {
-      const tab = document.getElementById('company-finances-tab-loans');
-      tab?.scrollIntoView({ block: 'center' });
-      tab?.focus({ preventScroll: true });
-    });
-  }
-  return <Section title="Company finances" id="business">
-    <CashRecoveryPanel game={game} canAct={canAct} onQueue={onQueue} onOpenLoans={openLoans} />
-    <div className="finance-workspace">
-      <header className="finance-summary">
-        <p className="company-name">{company.name}</p>
-        <Metrics>
-          <Metric label="Cash balance" className="funds">{formatMoney(company.cashCents)}</Metric>
-          {view.reservedCashCents > 0 && <>
-            <Metric label="Reserved for queued actions">{formatMoney(view.reservedCashCents)}</Metric>
-            <Metric label="Cash left to spend">{formatMoney(view.availableCashCents)}</Metric>
-          </>}
-        </Metrics>
-      </header>
-      <WorkspaceTabs id="company-finances" label="Company finance views" items={FINANCE_VIEWS} value={selectedView} onChange={setSelectedView} />
-
-      <div id="company-finances-panel-overview" role="tabpanel" aria-labelledby="company-finances-tab-overview" hidden={selectedView !== 'overview'}>
-        <div className="finance-overview-grid">
-          <section className="finance-card" aria-label="Last week’s results">
-            <h3>Last week’s results</h3>
-            <Metrics>
-              <Metric label="Revenue">{formatMoney(company.lastWeek.revenueCents)}</Metric>
-              <Metric label="Operating costs">{formatMoney(company.lastWeek.operatingExpenseCents)}</Metric>
-              <Metric label="Operating surplus">{formatMoney(view.operatingSurplusCents)}</Metric>
-              <Metric label="Cash change">{formatMoney(company.lastWeek.cashChangeCents)}</Metric>
-            </Metrics>
-          </section>
-          <section className="finance-card" aria-label="Weekly base costs">
-            <h3>Base costs <span>{formatMoney(view.weeklyBaseCostCents)} / week</span></h3>
-            <Metrics>
-              <Metric label="Reserved cloud">{formatMoney(view.cloudRentCents)}</Metric>
-              <Metric label="Employee payroll">{formatMoney(view.payrollCents)}</Metric>
-              {ownedBaseCost > 0 && <Metric label="Owned hardware and facilities">{formatMoney(ownedBaseCost)}</Metric>}
-              <Metric label="Founder and overhead">{formatMoney(CONTENT.opening.overheadCentsPerWeek)}</Metric>
-              {debtService > 0 && <Metric label="Debt service">{formatMoney(debtService)}</Metric>}
-            </Metrics>
-          </section>
-        </div>
-        <p className="finance-runway"><strong>Runway: {view.runwayWeeks === null ? 'Recurring income covers current costs' : view.runwayWeeks.toFixed(1) + ' weeks'}</strong><br />Uses last week’s recurring service revenue. One-time payments increase cash but do not count as ongoing income. New projects and hires change this forecast.</p>
-        <p className="small-note">Cloud rent includes energy and is paid even when idle. Payroll includes onboarding and idle weeks. Owned GPU work adds variable operating costs to these fixed bills.</p>
-      </div>
-
-      <div id="company-finances-panel-transactions" role="tabpanel" aria-labelledby="company-finances-tab-transactions" hidden={selectedView !== 'transactions'}>
-        <div className="finance-transactions-heading"><h3>Transactions · Week {game.week}</h3><span>{entries.length} records</span></div>
-        <WorkspacePager label="Company transactions" page={page} count={entries.length} size={TRANSACTIONS_PER_PAGE} onChange={next => setTransactionPage({ week: game.week, page: next })} />
-        {entries.length > 0 ? <div className="table-scroll"><table className="compact-table finance-transactions">
-          <thead><tr><th scope="col">Transaction</th><th scope="col">Amount</th><th scope="col">Unpaid</th></tr></thead>
-          <tbody>{entries.slice(page * TRANSACTIONS_PER_PAGE, (page + 1) * TRANSACTIONS_PER_PAGE).map(entry => <tr key={entry.id}>
-            <th scope="row">{entry.label}<span className="table-subline">{entry.kind === 'receipt' ? 'Receipt' : 'Expense'}</span></th>
-            <td>{formatMoney(entry.amountCents)}</td><td>{formatMoney(entry.unpaidCents)}</td>
-          </tr>)}</tbody>
-        </table></div> : <p className="small-note">{game.week === 0 ? 'Your first week has not started yet. Purchase costs and weekly bills will appear here when it does.' : `No company transactions were recorded in Week ${game.week}.`}</p>}
-      </div>
-
-      <div id="company-finances-panel-loans" role="tabpanel" aria-labelledby="company-finances-tab-loans" hidden={selectedView !== 'loans'}>
-        <CompanyLoans game={game} canAct={canAct} onQueue={onQueue} active={selectedView === 'loans'} />
-      </div>
-      <div id="company-finances-panel-equity" role="tabpanel" aria-labelledby="company-finances-tab-equity" hidden={selectedView !== 'equity'}>
-        <CompanyEquity game={game} canAct={canAct} onQueue={onQueue} active={selectedView === 'equity'} />
-      </div>
-
-      <div id="company-finances-panel-company" role="tabpanel" aria-labelledby="company-finances-tab-company" hidden={selectedView !== 'company'}>
-        <h3>Company name</h3>
-        <div className="simple-form finance-name-form">
-          <label htmlFor="company-name">Name</label>
-          <input id="company-name" value={name} maxLength={48} onChange={event => setName(event.target.value)} disabled={!canAct} autoComplete="off" />
-          <ActionControl game={game} payload={{ kind: 'rename_company', name }} label="Rename company" canAct={canAct} onQueue={onQueue} extraDisabled={name.trim() === company.name} />
-        </div>
-      </div>
+  const rootRef = useRef<HTMLDivElement>(null);
+  const jump = (part: FinancePart) => scrollToPart(rootRef.current, part);
+  // `#business/loans`, the cash-crisis banner and "Raise capital" open the page at Loans.
+  useEffect(() => {
+    if (!capitalTask || typeof window === 'undefined') return;
+    const frame = window.requestAnimationFrame(() => scrollToPart(rootRef.current, 'loans'));
+    return () => window.cancelAnimationFrame(frame);
+  }, [capitalTask]);
+  return <Section title="Company finances" id="business" className="finance-page">
+    <div className="finance-workspace" ref={rootRef}>
+      <CashRecoveryPanel game={game} canAct={canAct} onQueue={onQueue} onOpenLoans={() => jump('loans')} />
+      <nav className="finance-jump" aria-label="Finances on this page">
+        {FINANCE_PARTS.map(part => <button type="button" key={part.id} onClick={() => jump(part.id)}>{part.title}</button>)}
+      </nav>
+      <Part id="position" title="Position at a glance"><FinancePosition game={game} view={view} onJump={jump} /></Part>
+      <Part id="ledger" title="Ledger"><FinanceLedger game={game} /></Part>
+      <Part id="loans" title="Loans"><CompanyLoans game={game} canAct={canAct} onQueue={onQueue} /></Part>
+      <Part id="equity" title="Equity"><CompanyEquity game={game} canAct={canAct} onQueue={onQueue} /></Part>
+      <Part id="dividends" title="Dividends"><CompanyDividends game={game} canAct={canAct} onQueue={onQueue} /></Part>
+      <Part id="company" title="Company name"><RenameCompany game={game} canAct={canAct} onQueue={onQueue} /></Part>
     </div>
   </Section>;
 }

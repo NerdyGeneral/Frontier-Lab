@@ -42,7 +42,7 @@ test('during a crisis the banner counts down and the recovery panel offers the l
   assert.match(panel, new RegExp(`Cash crisis: \\${unpaid} unpaid`));
   for (const lever of ['Reduce payroll', 'Release cloud compute', 'Pause or cancel work', 'Emergency loan']) assert.ok(panel.includes(lever), lever);
   for (const link of ['#people', '#capacity', '#studio-project-board']) assert.ok(html.includes(`href="${link}"`), link);
-  assert.match(html, /<button[^>]+aria-controls="company-finances-panel-loans">Open Loans/);
+  assert.match(html, /<button[^>]+aria-controls="finances-loans">Open Loans/);
   const terms = emergencyLoanTerms(game, CONTENT);
   assert.ok(panel.includes(`Borrow ${formatMoney(terms.principalCents)}`));
   assert.ok(panel.includes(`Repay ${formatMoney(terms.weeklyPaymentCents)} a week for ${terms.termWeeks} weeks`));
@@ -73,8 +73,8 @@ test('once the bills are cleared the emergency loan appears in Loans', () => {
   assert.equal(renderToStaticMarkup(<CashCrisisBanner game={game} onOpen={noAction} />), '');
   assert.equal(renderToStaticMarkup(<CashRecoveryPanel game={game} canAct onQueue={noAction} onOpenLoans={noAction} />), '');
   const panel = text(renderToStaticMarkup(<CompanyLoans game={game} canAct onQueue={noAction} />));
-  assert.match(panel, /Emergency loan Left to repay/);
-  assert.ok(panel.includes('Left to repay ' + formatMoney(player(game).loan!.remainingCents)));
+  assert.match(panel, /Emergency loan/);
+  assert.ok(panel.includes(formatMoney(player(game).loan!.remainingCents) + ' left to repay at'));
   assert.match(panel, /Repay emergency loan early/);
   assert.match(panel, /after this week’s bills and all arrears/);
   assert.doesNotMatch(panel, /Take the emergency loan/);
