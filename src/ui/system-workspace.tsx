@@ -223,8 +223,7 @@ export function SystemWorkspace(props: SystemWorkspaceProps) {
         ref={bindItem ? element => bindItem(item.id, element) : undefined}
         aria-pressed={selected} aria-controls={ids.detail} aria-describedby={item.lockedReason ? ids.lockedReason(item.id) : undefined}
         onClick={() => select(item.id)} onKeyDown={handleItemKey}>
-        {item.code !== undefined && <span className={css.itemCode}>{item.code}</span>}
-        <span><strong>{item.title}</strong>{item.meta !== undefined && <small>{item.meta}</small>}{item.lockedReason && <small id={ids.lockedReason(item.id)} className={css.lockedReason}>{item.lockedReason}</small>}</span>
+        <span>{item.code !== undefined && <span className={css.itemCode}>{item.code}</span>}<strong>{item.title}</strong>{item.meta !== undefined && <small>{item.meta}</small>}{item.lockedReason && <small id={ids.lockedReason(item.id)} className={css.lockedReason}>{item.lockedReason}</small>}</span>
         {item.badge && renderBadge(item.badge, css.badge)}<ChevronRight size={15} aria-hidden="true" />
       </button>
     </article>;

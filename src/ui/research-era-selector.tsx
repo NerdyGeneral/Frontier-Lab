@@ -81,6 +81,6 @@ export function ResearchEraGate({ game, era, openEra, onTechnology }: { game: Ga
       <div><dt>Model sized for era {rule.eraSized}</dt><dd>{nearest ? nearest.name + ' · ' + (nearest.modelDesign!.spec.parameterMillions / 1000) + 'B · ' + (eraSizingForModel(nearest) >= (rule.eraSized ?? 0) ? 'meets size rule' : 'below size rule') : 'No designed model yet'}</dd></div>
       <div><dt>H2 fabric site</dt><dd>{location} · {formatUnits(tier.capacityCU)} / {formatUnits(tier.minimumCU)} CU · {tier.fastFabric ? 'fast fabric' : 'needs fast fabric'}{!tier.researched && ' · Hardware discovery needed'}</dd></div>
     </dl>
-    <div className="research-era-actions"><a href="#models/frontier-evaluation">Open frontier evaluation</a><a href="#lab-projects/era-sized/2">Develop an era-sized model</a><a href="#infrastructure">Open infrastructure</a></div>
+    <div className="research-era-actions"><a className="studio-link-button" href="#models/frontier-evaluation">Open frontier evaluation</a><a className="studio-link-button" href="#lab-projects/era-sized/2">Develop an era-sized model</a><a className="studio-link-button" href="#infrastructure">Open infrastructure</a></div>
   </section>;
 }

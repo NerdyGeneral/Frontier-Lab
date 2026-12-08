@@ -65,10 +65,16 @@ type TreeStatus = ResearchViewItem['status'] | 'queued' | 'blocked';
 type StatusFilter = 'all' | 'available' | 'active' | 'complete' | 'locked';
 type DetailTab = 'benefits' | 'timing' | 'application' | 'path';
 export const RESEARCH_PAGE_SIZE = 5;
+/** A height-bounded desktop list fills its available height up to this many rows. */
+export const RESEARCH_MAX_PAGE_SIZE = 14;
 
-/** The measured explorer leaves room for its pager; smaller viewports show fewer complete choices. */
-export function getStudioResearchPageCapacity(height: number) {
-  return Number.isFinite(height) && height > 0 ? Math.max(2, Math.min(RESEARCH_PAGE_SIZE, Math.floor((height - 48) / 76))) : RESEARCH_PAGE_SIZE;
+/** The measured explorer leaves room for its pager; smaller viewports show fewer complete choices.
+ * Only a height-bounded explorer (desktop) may pass its measured row height and a larger limit:
+ * elsewhere the explorer grows with its rows, so measuring them would feed back into the size. */
+export function getStudioResearchPageCapacity(height: number, rowHeight = 76, limit = RESEARCH_PAGE_SIZE) {
+  const row = Number.isFinite(rowHeight) && rowHeight >= 40 ? rowHeight : 76;
+  const max = Number.isFinite(limit) ? Math.max(2, Math.min(RESEARCH_MAX_PAGE_SIZE, Math.floor(limit))) : RESEARCH_PAGE_SIZE;
+  return Number.isFinite(height) && height > 0 ? Math.max(2, Math.min(max, Math.floor((height - 48) / row))) : RESEARCH_PAGE_SIZE;
 }
 
 /** Pagination is presentation only; every discovery remains reachable through search, pages and the map. */
@@ -370,7 +376,11 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, onOpenD
   useEffect(() => {
     const explorer = explorerRef.current;
     if (!explorer || typeof ResizeObserver === 'undefined') return;
-    const update = () => setPageSize(getStudioResearchPageCapacity(explorer.clientHeight));
+    const update = () => {
+      const bounded = window.matchMedia?.('(min-width: 1180px) and (min-height: 700px)').matches ?? false;
+      const row = explorer.querySelector('[data-workspace-part="item"]')?.getBoundingClientRect().height;
+      setPageSize(bounded && row ? getStudioResearchPageCapacity(explorer.clientHeight, Math.ceil(row), RESEARCH_MAX_PAGE_SIZE) : getStudioResearchPageCapacity(explorer.clientHeight));
+    };
     const observer = new ResizeObserver(update); observer.observe(explorer); update();
     return () => observer.disconnect();
   }, []);

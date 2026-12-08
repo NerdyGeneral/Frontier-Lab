@@ -51,7 +51,10 @@
   gap: 6px 16px;
 }
 .research-era-gate dd { font-size: 12px; color: var(--fl-text); overflow-wrap: anywhere; }
-.research-era-actions { font-size: 12px; }
+.research-era-actions { gap: 8px; margin-top: 4px; }
+.studio-mode .research-era-actions .studio-link-button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.studio-mode .research-era-gate dd a { color: var(--fl-accent); text-underline-offset: .18em; }
+@media (max-width: 759px) { .studio-mode .research-era-actions .studio-link-button { min-height: 44px; } }
 .research-era-evidence { border-top: 1px solid var(--fl-control-border); }
 .research-era-evidence h4 { margin: 7px 0 4px; }
 .research-era-chip { margin-right: 4px; font-weight: 650; color: var(--fl-accent); }
