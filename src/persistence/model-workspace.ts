@@ -119,6 +119,25 @@ export function isModelWorkspaceData(value: unknown): value is ModelWorkspaceDat
   }
   try { return new TextEncoder().encode(JSON.stringify(value)).length <= MODEL_WORKSPACE_LIMIT; } catch { return false; }
 }
+/** The drafts and blueprints of a saved workspace that today's design options still accept. A draft
+ * made with an option a later balance change removed is dropped rather than refusing the save; the
+ * game itself is unaffected, and drafts are only ever checked again on submission. Returns null when
+ * the value is not a workspace at all. */
+export function usableModelWorkspaceData(value: unknown): ModelWorkspaceData | null {
+  if (!object(value) || !exact(value, ['manual', 'delegated', 'blueprints', ...(Object.hasOwn(value, 'developmentGoal') ? ['developmentGoal'] : [])])
+    || !Array.isArray(value.blueprints)) return null;
+  const usable: ModelWorkspaceData = {
+    manual: value.manual !== null && isManualTrainingDraft(value.manual) ? value.manual : null,
+    delegated: value.delegated !== null && isDelegatedTrainingDraft(value.delegated) ? value.delegated : null,
+    blueprints: [],
+    ...(Object.hasOwn(value, 'developmentGoal') ? { developmentGoal: value.developmentGoal === null || isDevelopmentGoal(value.developmentGoal) ? value.developmentGoal as DevelopmentGoal | null : null } : {}),
+  };
+  for (const blueprint of value.blueprints.slice(0, BLUEPRINT_LIMIT)) {
+    const candidate = { ...usable, blueprints: [...usable.blueprints, blueprint as ModelBlueprint] };
+    if (isModelWorkspaceData(candidate)) usable.blueprints.push(blueprint as ModelBlueprint);
+  }
+  return isModelWorkspaceData(usable) ? usable : null;
+}
 export function modelWorkspaceDataForExport(value: ModelWorkspaceData): ModelWorkspaceData {
   const { manual, delegated, blueprints, developmentGoal } = value;
   return structuredClone({ manual, delegated, blueprints, ...(developmentGoal !== undefined ? { developmentGoal } : {}) });
