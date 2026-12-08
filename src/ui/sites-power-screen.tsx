@@ -262,7 +262,7 @@ function RegionDetail(props: ActionProps & {
       {pools.map(pool => <p key={pool.id} className="bottleneck">{pool.name}: {pool.bottleneck}</p>)}
     </Block>
     {order.slice(1).filter(item => item !== 'sites').map(item => blocks[item])}
-    {locked ? <StudioLockNote>{locked}</StudioLockNote> : <div className="sites-actions" aria-label={'Actions in ' + summary.name}>
+    {locked ? <p className="small-note">Building a site or buying racks here opens after your first sale.</p> : <div className="sites-actions" aria-label={'Actions in ' + summary.name}>
       <SiteOrderForm {...props} region={summary.id} draft={draft} onDraft={onDraft} firstSite={firstSite} />
       <RackOrderForm key={summary.id} {...props} destinations={destinations} />
     </div>}
