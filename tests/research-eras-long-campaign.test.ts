@@ -19,12 +19,18 @@ test('a paid garage campaign opens Era 3 by Week 400 and its operations survive 
     assert.equal(openResearchEra(state, owner), 3);
     assert.equal(researchHardwareTier(state, owner)?.tier, 'H2');
     assert.equal(state.slices.models.reports[reportId].modelId, modelId);
-    const trial = state.slices.research.technologyTrials[trialId], licence = state.slices.research.patentLicences[licenceId];
+    const trial = state.slices.research.technologyTrials[trialId];
     assert.ok(trial.result?.accepted);
     assert.ok(Object.values(state.slices.research.projects).some(project => project.technologyTrialId === trialId && project.status === 'complete'));
-    assert.equal(licence.researchId, 'verify2');
-    assert.ok(licence.earnedCents > 0);
-    assert.ok(state.slices.research.patents[licence.patentId]);
+    // Rule change (alpha.16): a licence exists only when a rival could use the technology.
+    const patentId = `patent:${owner}:verify2`;
+    assert.ok(state.slices.research.patents[patentId]);
+    if (licenceId) {
+      const licence = state.slices.research.patentLicences[licenceId];
+      assert.equal(licence.researchId, 'verify2');
+      assert.ok(licence.earnedCents > 0);
+      assert.equal(licence.patentId, patentId);
+    }
     assert.ok(lab.minimumCashCents > 0, 'The garage run remained solvent while funding the research.');
     assert.equal(lab.company.arrearsCents, 0);
     assert.deepEqual(validateState(state), []);

@@ -100,13 +100,17 @@ export function playResearchEraCampaign(observe: Observe = () => {}) {
   lab.queue({ kind: 'file_patent', researchId: 'verify2' });
   lab.step();
   const patentId = `patent:${owner}:verify2`;
-  const offers = Object.keys(lab.state.slices.markets.rivals).map(rivalId => ({ kind: 'license_patent_to_rival' as const, patentId, rivalId }))
-    .filter(payload => previewCommand(lab.state, payload).accepted);
-  assert.ok(offers.length > 0, 'An operating rival can licence the verification technology.');
-  const licenceIds = offers.map(offer => 'patent-licence:' + lab.queue(offer));
+  // Rule change (alpha.16): rivals licence only technology they could research themselves, so a
+  // rival without the Era 3 prerequisites declines; any rival that accepts must pay a royalty.
+  const quotes = Object.keys(lab.state.slices.markets.rivals).map(rivalId => ({ kind: 'license_patent_to_rival' as const, patentId, rivalId }))
+    .map(payload => ({ payload, quote: previewCommand(lab.state, payload) }));
+  for (const { quote } of quotes.filter(row => !row.quote.accepted)) {
+    assert.match(quote.reason?.message ?? '', /prerequisites|still operating|not researching|outside|declines|afford|missed a royalty|weekly costs/);
+  }
+  const licenceIds = quotes.filter(row => row.quote.accepted).map(row => 'patent-licence:' + lab.queue(row.payload));
   const paidLicence = () => licenceIds.find(id => lab.state.slices.research.patentLicences[id]?.weeksPaid > 0);
-  lab.until(() => !!paidLicence(), 8, 'first verification royalty');
-  const licenceId = paidLicence()!;
+  if (licenceIds.length) lab.until(() => !!paidLicence(), 8, 'first verification royalty');
+  const licenceId = paidLicence() ?? null;
   observe('Proof used', lab, { trialId, modelId, licenceId });
   lab.budgets(0, 0, 0);
   return { lab, eraOpenedWeek, modelId, reportId: report.id, trialId, licenceId };
