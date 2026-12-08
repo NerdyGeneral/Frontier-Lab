@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONTENT } from '../src/content/catalog';
+import { SLOT_DEFINITIONS } from '../src/content/slots';
 import type { SlotAssignment, SlotReceipt } from '../src/contracts/fleet';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
+import { mulDiv } from '../src/core/math';
 import { drawOnce } from '../src/core/random';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { slotAssignmentId } from '../src/modules/fleet';
@@ -104,9 +106,12 @@ test('data curator uses the exact capability report, serving budget, and data gr
   assert.equal(lab.fleet.lastOperationsWork, receipt().physicalCUw);
   assert.equal(receipt().week, lab.week);
   assert.equal(receipt().fault, false);
-  assert.deepEqual(receipt().effects, [{ kind: 'data-staff', jobId: Object.keys(lab.state.slices.data.preparationJobs)[0],
-    staffWeeks: 5 * U / 16 }]);
-  assert.equal(Object.values(lab.state.slices.data.preparationJobs)[0].completedStaff, 25 * U / 16);
+  // alpha.16: AI staff may exceed a quarter of the human grant (up to the slot's cap), so all model output is used.
+  const effect = receipt().effects[0], human = 20 * U / 16;
+  assert.deepEqual(receipt().effects, [{ kind: 'data-staff', jobId: Object.keys(lab.state.slices.data.preparationJobs)[0], staffWeeks: receipt().outputUnits }]);
+  assert.ok(effect.kind === 'data-staff' && effect.staffWeeks > 5 * U / 16
+    && effect.staffWeeks <= mulDiv(human, SLOT_DEFINITIONS['data-curator'].demandCapBps, 10000));
+  assert.equal(Object.values(lab.state.slices.data.preparationJobs)[0].completedStaff, human + receipt().outputUnits);
   const logs = lab.state.slices.data.operationalLogs[companyId].documents!;
   assert.deepEqual(logs, { units: receipt().logUnits, qualityUnits: receipt().logUnits * receipt().logQualityBps, lastWeek: lab.week });
   assert.ok(receipt().riskMicro > 0);

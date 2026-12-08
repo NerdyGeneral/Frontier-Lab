@@ -6,6 +6,7 @@ import { validateContent } from '../src/content/validate';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import type { EvaluationSuiteId, GameState, ModelVersion, ProductOffer } from '../src/contracts/types';
 import { createInitialState } from '../src/core/engine';
+import { mulDiv } from '../src/core/math';
 import {
   slotDemand, slotDimensions, slotEligibility, slotExecutedOutput, slotForecast, slotForecastForDemand,
   slotLogs, slotMonitorCoverage, slotOutputBps, slotOversightRiskBps, slotReviewFactorBps, slotStaffEffectUnits, slotSupportReliefBps, slotUnlockReason,
@@ -43,13 +44,14 @@ test('research assistant worked example, with and without exact advanced evidenc
   const withEvidence = slotForecastForDemand(state, 'research-assistant', model, 600_000_000, U, 5000);
   assert.deepEqual([without.fitBps, without.outputBps], [4625, 11041]);
   assert.deepEqual([withEvidence.fitBps, withEvidence.outputBps, withEvidence.safetyBps], [6275, 13791, 5800]);
-  assert.equal(withEvidence.unitsPerCUw, 1_103_280_000);
+  // alpha.16 AI-staff pricing: parity follows the slot table, so the work needed follows from it.
+  assert.equal(withEvidence.unitsPerCUw, mulDiv(SLOT_DEFINITIONS['research-assistant'].parityUnitsPerCUw, withEvidence.outputBps, 10000));
   assert.equal(withEvidence.outputUnits, 600_000_000);
-  assert.equal(withEvidence.needCUw, 543_832_935);
-  assert.equal(withEvidence.oversightStaff, 108_766_587);
+  assert.equal(withEvidence.needCUw, mulDiv(600_000_000, U, withEvidence.unitsPerCUw, 'ceil'));
+  assert.equal(withEvidence.oversightStaff, mulDiv(withEvidence.needCUw, U / 5, U, 'ceil'));
   assert.equal(withEvidence.workPerStaffWeek, 5 * U);
-  assert.equal(withEvidence.riskMicro, 82_227);
-  assert.equal(withEvidence.logUnits, 21);
+  assert.equal(withEvidence.riskMicro, 146_182);
+  assert.equal(withEvidence.logUnits, 38);
   assert.equal(withEvidence.logQualityBps, 7137);
   assert.equal(slotEligibility(state, companyId, 'research-assistant', model.id, 'capability'), null);
   assert.match(slotEligibility(state, companyId, 'research-assistant', model.id, 'advanced')!, /held-out capability report/);

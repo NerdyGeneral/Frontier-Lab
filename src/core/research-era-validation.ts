@@ -48,17 +48,18 @@ export function assertEraResearchProject(state: GameState, project: ResearchProj
     check(project.assistantUpgrade === undefined, 'Unassisted research carries an assistant upgrade.');
     return;
   }
-  const upgrade = project.assistantUpgrade;
+  // Structural bound only: AI research staff never exceed ten times the human effort on the project.
+  const upgrade = project.assistantUpgrade, maxCapBps = 100_000;
   if (upgrade) {
     const report = getPaidFrontierReports(state, project.companyId, upgrade.week - 1).find(candidate => candidate.id === upgrade.reportId);
     check(project.assistanceStaff > 0 && Number.isSafeInteger(upgrade.week) && upgrade.week >= project.startedWeek
-      && upgrade.week <= (project.completedWeek ?? state.week) && Number.isSafeInteger(upgrade.capBps) && upgrade.capBps > 0 && upgrade.capBps <= 10_000
+      && upgrade.week <= (project.completedWeek ?? state.week) && Number.isSafeInteger(upgrade.capBps) && upgrade.capBps > 0 && upgrade.capBps <= maxCapBps
       && report && researchKnownAt(state, project.companyId, 'auto3', upgrade.week)
       && Number.isSafeInteger(upgrade.minScienceBps) && upgrade.minScienceBps >= 0 && report.frontier.dimensions[5] >= upgrade.minScienceBps
       && Number.isSafeInteger(upgrade.minControlBps) && upgrade.minControlBps >= 0 && report.frontier.dimensions[6] >= upgrade.minControlBps,
     'Research assistant upgrade has no qualifying paid report or mature research.');
   }
   check(Number.isSafeInteger(project.assistanceStaff) && project.assistanceStaff >= 0 && project.assistanceStaff <= project.completedStaff
-    && project.assistanceStaff <= mulDiv(project.completedStaff - project.assistanceStaff, upgrade?.capBps ?? 10_000, 10_000)
+    && project.assistanceStaff <= mulDiv(project.completedStaff - project.assistanceStaff, maxCapBps, 10_000)
     && project.role === 'research' && project.researchId !== 'R15', 'Research assistance exceeds actual researcher effort or assisted itself.');
 }

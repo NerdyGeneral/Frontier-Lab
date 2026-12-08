@@ -76,7 +76,8 @@ function assertTrialProgress(state: GameState, trial: TechnologyTrial): void {
   'Technology trial progress or frozen terms exceed their bounds.');
   check(count(trial.assistanceStaff, trial.completedStaff)
     && (trial.assistanceStaff === 0 || trial.role === 'research' && systemApplied(state, trial.companyId, 'research-assistant')
-      && trial.assistanceStaff <= mulDiv(trial.completedStaff - trial.assistanceStaff, 4000, 10000)),
+      // Structural bound: AI research staff never exceed ten times the human effort on the trial.
+      && trial.assistanceStaff <= mulDiv(trial.completedStaff - trial.assistanceStaff, 100_000, 10000)),
   'Technology trial assistant work exceeds its funded staff contribution.');
   assertResearchJobCancellation(state, trial);
   const fullyWorked = trial.completedWork === trial.requiredWork && trial.completedStaff === trial.requiredStaff;

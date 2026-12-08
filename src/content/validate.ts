@@ -471,7 +471,10 @@ export function validateContent(content: GameContent): string[] {
       if (gate.kind === 'certification') integer(gate.minimumLevel, `${gatePath}.minimumLevel`, 1);
     }
     score(slot.safetySensitivityBps, `${path}.safetySensitivityBps`);
-    score(slot.demandCapBps, `${path}.demandCapBps`);
+    // Staff slots may let AI work exceed the human effort it extends (AI_STAFF_RULES); other slots cap at their whole demand.
+    if (integer(slot.demandCapBps, `${path}.demandCapBps`, 1) && slot.demandCapBps > (slot.unit === 'research-staff' || slot.unit === 'data-staff' ? 100_000 : 10_000)) {
+      fail(`${path}.demandCapBps`, 'is above the allowed share of demand');
+    }
     if (integer(slot.parityUnitsPerCUw, `${path}.parityUnitsPerCUw`, 1) && !isGovernanceSlot(slot.id)
       && slot.parityUnitsPerCUw * OUTPUT_CURVE[0][1] < 10000) {
       fail(`${path}.parityUnitsPerCUw`, 'the lowest fit must produce at least one unit per CU-week');

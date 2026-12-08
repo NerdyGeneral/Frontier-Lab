@@ -1,4 +1,5 @@
 import { CONTENT } from '../content/catalog';
+import { SLOT_DEFINITIONS } from '../content/slots';
 import { FOUNDATION_EVIDENCE_GATES, HARDWARE_TIER_RULES, hardwareTierRule } from '../content/research-era-rules';
 import { ERA_GATE_IDS, technologyOf } from '../content/research-eras';
 import { STUDIO_RESEARCH_EVIDENCE } from '../content/training-studio-research';
@@ -108,7 +109,7 @@ export function researchAssistantUpgrade(state: Readonly<GameState>, companyId: 
   if (upgrade?.kind !== 'assistant-upgrade') return null;
   const report = getPaidFrontierReports(state, companyId, atWeek - 1).find(candidate => candidate.modelId === modelId);
   return report && report.frontier.dimensions[5] >= upgrade.minScienceBps && report.frontier.dimensions[6] >= upgrade.minControlBps
-    ? { reportId: report.id, week: atWeek, capBps: upgrade.maxBonusBps, minScienceBps: upgrade.minScienceBps, minControlBps: upgrade.minControlBps } : null;
+    ? { reportId: report.id, week: atWeek, capBps: SLOT_DEFINITIONS['research-assistant'].demandCapBps + upgrade.maxBonusBps, minScienceBps: upgrade.minScienceBps, minControlBps: upgrade.minControlBps } : null;
 }
 
 function foundationEvidenceGate(state: Readonly<GameState>, companyId: string, researchId: string, content: GameContent): string | null {

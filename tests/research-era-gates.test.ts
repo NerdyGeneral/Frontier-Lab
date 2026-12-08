@@ -113,9 +113,10 @@ test('research throughput stacks and a qualifying exact model raises the Fleet a
   assert.deepEqual(researchThroughput(state, companyId), { researchStaffBps: 6943, trialWorkBps: 10_000, trialNoiseBps: 10_000 });
   assert.equal(researchAssistantUpgrade(state, companyId, 'other-model', state.week), null);
   const upgrade = researchAssistantUpgrade(state, companyId, model.id, state.week);
-  assert.equal(upgrade?.capBps, 4000);
-  assert.equal(slotStaffEffectUnits(assistant, U, U, 2 * U), 200_000_000);
-  assert.equal(slotStaffEffectUnits(assistant, U, U, 2 * U, upgrade.capBps), 400_000_000);
+  // alpha.16: the upgrade adds its bonus to the AI-staff cap instead of replacing it.
+  assert.equal(upgrade?.capBps, assistant.demandCapBps + 4000);
+  assert.equal(slotStaffEffectUnits(assistant, 10 * U, U, 10 * U), Math.floor(assistant.demandCapBps * U / 10_000));
+  assert.equal(slotStaffEffectUnits(assistant, 10 * U, U, 10 * U, upgrade.capBps), Math.floor(upgrade.capBps * U / 10_000));
   report.frontier.dimensions[6] = 5499;
   assert.equal(researchAssistantUpgrade(state, companyId, model.id, state.week), null);
   report.frontier.eraSized = 0;

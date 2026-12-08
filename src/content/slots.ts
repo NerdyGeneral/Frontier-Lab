@@ -231,10 +231,10 @@ export const SLOT_DEFINITIONS: Readonly<Record<SlotId, SlotDefinition>> = {
     safetySensitivityBps: 3_000,
     requires: { research: ['R15'], installStep: 'research-assistant', evidence: [] },
     baselineRole: 'research', unit: 'research-staff',
-    // Original ASSISTANCE: 1 CUw serves 4 assisted staff-weeks; bonus 20% => 0.8 staff-weeks per CUw.
-    parityUnitsPerCUw: (8 * U) / 10,
-    demandCapBps: 2_000, // ASSISTANCE.bonusBps
-    scale: { minCU: U / 4, maxCU: 4 * U, stepCU: U / 4, defaultCU: U },
+    // AI staff (alpha.16): priced against a researcher hire, see AI_STAFF_RULES.
+    parityUnitsPerCUw: (45 * U) / 100,
+    demandCapBps: 30_000,
+    scale: { minCU: U / 4, maxCU: 16 * U, stepCU: U / 4, defaultCU: U },
     oversightRole: 'ml', priority: 45, // ASSISTANCE request priority (src/modules/applied-research.ts:189)
     riskOutcome: 'fault', faultsPerCUwAtFullRiskMicro: 2_000_000,
     logs: { domain: 'coding', unitsPerCUw: 40 },
@@ -249,9 +249,10 @@ export const SLOT_DEFINITIONS: Readonly<Record<SlotId, SlotDefinition>> = {
     safetySensitivityBps: 4_000,
     requires: { research: ['R2A'], installStep: 'deduplication', evidence: [] },
     baselineRole: 'data', unit: 'data-staff',
-    parityUnitsPerCUw: U, // new: one CUw at parity = one data-engineer week (20 points)
-    demandCapBps: 2_500,
-    scale: { minCU: U / 4, maxCU: 4 * U, stepCU: U / 4, defaultCU: U / 2 },
+    // AI staff (alpha.16): priced against a data-engineer hire, see AI_STAFF_RULES.
+    parityUnitsPerCUw: (8 * U) / 10,
+    demandCapBps: 30_000,
+    scale: { minCU: U / 4, maxCU: 16 * U, stepCU: U / 4, defaultCU: U / 2 },
     oversightRole: 'ml', priority: 40,
     riskOutcome: 'fault', faultsPerCUwAtFullRiskMicro: 2_000_000,
     logs: { domain: 'documents', unitsPerCUw: 40 },
@@ -294,6 +295,25 @@ export const SLOT_DEFINITIONS: Readonly<Record<SlotId, SlotDefinition>> = {
     automates: ['auto-promote-canary', 'auto-investigate-incidents'],
   },
 };
+
+/**
+ * AI staff (alpha.16). The research assistant and data curator are model workers that stand
+ * beside human hires. Each slot's parity (staff-weeks per CU-week at fit 40) is set so that,
+ * at cloud rent and the comparison oversight share with a well-evaluated model (safety at or
+ * above REVIEW_RULES.safeThresholdBps), a fit-40 model costs a little more per staff-week than
+ * the role's weekly pay, fit 60 about 80% of it and fit 80 under two thirds of it:
+ *   research: (rent 20,000 + 0.05 ML-weeks x 30,000) / 0.45 = 47,778 per researcher-week (pay 45,000);
+ *   data:     (rent 20,000 + 0.05 ML-weeks x 30,000) / 0.80 = 26,875 per data-engineer week (pay 25,000).
+ * An unevaluated model's lower safety multiplies the review cost, so it is worse still.
+ * demandCapBps caps AI work on a project at 3x the human effort granted to it the same week: a
+ * person must lead the work (no staff-free research or data jobs), but AI staff scale past what
+ * hiring and onboarding allow. A research-assistant upgrade adds its bonus to this cap.
+ */
+export const AI_STAFF_RULES = {
+  /** The oversight share used in hire-versus-model comparisons. */
+  comparisonOversightBps: 5_000,
+  slots: { research: 'research-assistant', data: 'data-curator' } as const,
+} as const;
 
 /** Effect constants of the four 1.1 slots. (new unless stated) */
 export const SLOT_EFFECT_RULES = {
