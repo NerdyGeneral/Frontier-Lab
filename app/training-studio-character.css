@@ -24,9 +24,3 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-
-@media (max-width: 600px) {
-  .studio-mode .model-design-forecast .studio-character-forecast-choice {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}

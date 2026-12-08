@@ -1,15 +1,5 @@
 /* Training studio controls and readouts in the model designer (src/ui/studio-design-controls.tsx,
  * src/ui/studio-stage-strip.tsx). One hue for size, status colours only beside a sign or a word. */
-
-.studio-view-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; }
-.studio-view-row > .model-design-detail-choice { flex: 1 1 16rem; min-width: 0; }
-.studio-view-switch { display: inline-flex; flex: none; margin-bottom: .2rem; border: 1px solid var(--fl-control-border); border-radius: .4rem; overflow: hidden; }
-.model-designer .studio-view-switch button { min-height: 2.75rem; padding: .35rem .75rem; border: 0; border-radius: 0; background: var(--fl-panel); color: var(--fl-muted); font-size: .875rem; }
-.model-designer .studio-view-switch button + button { border-left: 1px solid var(--fl-control-border); }
-.model-designer .studio-view-switch button[aria-pressed="true"] { color: var(--fl-accent); background: color-mix(in srgb, var(--fl-accent) 10%, var(--fl-panel)); font-weight: 650; }
-
-.studio-template-heading { margin: .9rem 0 .2rem; font-size: .875rem; font-weight: 650; color: var(--fl-text); }
-.studio-template-heading:first-child { margin-top: .2rem; }
 .model-design-purpose-presets.studio-templates { margin-bottom: .6rem; }
 .model-design-purpose-presets.studio-templates button { min-height: 4.6rem; }
 
