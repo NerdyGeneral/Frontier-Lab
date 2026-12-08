@@ -42,7 +42,6 @@ import "./workload-evidence.css";
 import "./finance-workspace.css";
 import "./market-workspace.css";
 import "./models-workspace.css";
-import "./release-workspace.css";
 import "./workspace-density.css";
 import "./desktop-fit.css";
 import "./research-desktop.css";
@@ -71,6 +70,7 @@ import "./develop-page.css";
 import "./operations-sections.css";
 import "./discoveries.css";
 import "./company-world-pages.css";
+import "./offers-screen.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",

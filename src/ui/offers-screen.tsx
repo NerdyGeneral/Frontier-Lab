@@ -1,0 +1,451 @@
+'use client';
+
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import type { GameState, ProductOffer } from '../contracts/types';
+import { CONTENT } from '../content/catalog';
+import { formatMoney, formatUnits } from '../core/math';
+import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
+import { activeSafeRollout } from '../core/safe-rollout';
+import { isCapabilitySuite } from '../modules/evaluation-classification';
+import { feedbackResearchReady } from '../modules/feedback';
+import { getOfferDemandBreakdown, getOfferGrowthLimit, type GrowthLimit, type OfferGrowthLimit } from '../modules/offer-insights';
+import { activePreparedRelease } from '../modules/prepared-releases';
+import { getProductView } from '../modules/products';
+import { formatWorkPoints } from '../modules/workforce-points';
+import { ActionControl, Metric, Metrics } from './components';
+import { AssuredApiPanel } from './assured-api-panel';
+import { BatchInferencePanel } from './batch-inference-panel';
+import { FeedbackPanel } from './feedback-panel';
+import { FeedbackReviewPanel } from './feedback-review-panel';
+import { ChangeModel, latestSafeRollout, ReleaseWork, SafeRolloutProgress } from './offer-change-model';
+import { ConsumerSessions, FeatureForm, ownEvaluatedModels, ProductBillingRules, ProductInvoiceHistory, ProductUsageMeter, productName, TermsForm,
+  type PlayerProductKind, type ProductDetails } from './offer-forms';
+import type { PanelProps } from './panels';
+import { ProductControlSectionsProvider } from './product-control-section';
+import { ProductEfficiencyControls } from './product-efficiency-controls';
+import { getGameSectionVisibility } from './guide-links';
+import { getProductGrowthInsights } from './product-growth-insights';
+import { ProductStrategyControls } from './product-strategy-controls';
+import { ProductWorkloadControls, RetireProductControl } from './product-workload-controls';
+import { RuntimeGuardrailsPanel } from './runtime-guardrails-panel';
+import { StudioPrivateAppliance } from './studio-appliance-desk';
+import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions } from './studio-interaction-context';
+import type { StudioSectionScreenProps } from './studio-section-screens';
+
+export type OfferTab = 'overview' | 'settings' | 'model' | 'feedback';
+export type OffersPart = 'offers' | 'selected' | 'new' | 'appliances';
+export const OFFERS_PART_ANCHOR: Record<OffersPart, string> = { offers: 'offers-all', selected: 'offers-selected', new: 'offers-new', appliances: 'offers-appliances' };
+const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' }, { id: 'model', label: 'Model' }, { id: 'feedback', label: 'Feedback' }];
+const PLAYER_KINDS: PlayerProductKind[] = ['basic-chat', 'developer-api'];
+
+const count = (amount: number) => amount.toLocaleString('en-US');
+const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
+
+/** Where a request lands: an offer and its tab, the new-offer form, or the appliance part. */
+export interface OffersRequest { part: OffersPart; offerId: string | null; tab: OfferTab; newKind: PlayerProductKind; candidateId: string | null }
+
+export function playerOffers(game: GameState): ProductOffer[] {
+  return Object.values(game.slices.products.offers).filter(offer => offer.companyId === game.playerCompanyId && (PLAYER_KINDS as string[]).includes(offer.kind))
+    .sort((a, b) => Number(a.retiredWeek !== undefined) - Number(b.retiredWeek !== undefined) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+}
+
+const liveOfKind = (game: GameState, kind?: PlayerProductKind) => playerOffers(game).filter(offer => offer.retiredWeek === undefined && (!kind || offer.kind === kind));
+
+/** The offer whose model work is under way, for release and rollout links. */
+function releaseOffer(game: GameState): ProductOffer | undefined {
+  const live = liveOfKind(game);
+  return live.find(offer => activeSafeRollout(game, offer.id) || activePreparedRelease(game, offer.id)) ?? live[0];
+}
+
+/** Map an old panel id or deep link onto the part of the Offers screen it used to open. */
+export function offersRequestFor(game: GameState, requestedPanel: StudioPanelId | null, intent: StudioIntent | null): OffersRequest | null {
+  const offerRequest = (offerId: string, tab: OfferTab, candidateId: string | null = null): OffersRequest => ({ part: 'selected', offerId, tab, newKind: 'basic-chat', candidateId });
+  const newOffer = (kind: PlayerProductKind): OffersRequest => ({ part: 'new', offerId: null, tab: 'overview', newKind: kind, candidateId: null });
+  if (intent?.kind === 'product-candidate' || intent?.kind === 'product-replacement') {
+    const offer = game.slices.products.offers[intent.productId];
+    if (offer?.companyId === game.playerCompanyId && offer.retiredWeek === undefined) return offerRequest(offer.id, 'model', intent.kind === 'product-candidate' ? intent.candidateId : null);
+  }
+  if (intent?.kind === 'first-launch') {
+    const chat = liveOfKind(game, 'basic-chat')[0];
+    return chat ? offerRequest(chat.id, 'model', intent.candidateId) : newOffer('basic-chat');
+  }
+  if (intent?.kind === 'task' && intent.task === 'manage-basic-chat') {
+    const chat = liveOfKind(game, 'basic-chat')[0];
+    if (chat) return offerRequest(chat.id, 'settings');
+  }
+  if (intent?.kind === 'task' && intent.task === 'launch-basic-chat' && !liveOfKind(game, 'basic-chat').length) return newOffer('basic-chat');
+  if (requestedPanel === 'release-desk' || (intent?.kind === 'task' && intent.task === 'release-decision')) {
+    const offer = releaseOffer(game);
+    return offer ? offerRequest(offer.id, 'model') : { part: 'appliances', offerId: null, tab: 'overview', newKind: 'basic-chat', candidateId: null };
+  }
+  if (requestedPanel === 'developer-api' || requestedPanel === 'product') {
+    const kind: PlayerProductKind = requestedPanel === 'developer-api' ? 'developer-api' : 'basic-chat';
+    const offer = liveOfKind(game, kind)[0];
+    return offer ? offerRequest(offer.id, 'overview') : newOffer(kind);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rows
+
+interface OfferRow { offer: ProductOffer; details: ProductDetails; growth: OfferGrowthLimit | null; modelName: string; revenueCents: number | null; servingCents: number | null }
+
+function offerRows(game: GameState): OfferRow[] {
+  const costs = game.slices.compute.modelServingCosts;
+  const weekCosts = costs && costs.week === game.week && costs.companyId === game.playerCompanyId ? costs.lines : null;
+  return playerOffers(game).map(offer => {
+    const details = getProductView(game, offer.id, CONTENT);
+    const usage = details.usage?.week === game.week ? details.usage : null;
+    return { offer, details, growth: offer.retiredWeek === undefined ? getOfferGrowthLimit(game, offer.id, CONTENT) : null,
+      modelName: game.slices.models.versions[game.slices.products.deployments[offer.deploymentId]?.modelId]?.name ?? 'No model',
+      revenueCents: usage ? usage.billedCents : null,
+      servingCents: weekCosts && usage ? weekCosts.filter(line => line.sourceId === offer.id).reduce((sum, line) => sum + line.totalCents, 0) : null };
+  });
+}
+
+/** The limit that binds next week, with the numbers it is measured in. */
+export function bindingLimit(growth: OfferGrowthLimit | null): GrowthLimit | null {
+  if (!growth) return null;
+  const id = growth.nextWeek.binding ?? growth.lastWeek.binding;
+  return growth.limits.find(limit => limit.id === id) ?? null;
+}
+
+/** "Reach: 27 of 27 trials a week" — what this week achieved against the binding limit. */
+export function growthLimitSentence(growth: OfferGrowthLimit, limit: GrowthLimit): string {
+  if (limit.id === 'model-gate') return 'Model gate: the model qualifies for no customer segment.';
+  if (limit.id === 'market-size') return `Market size: ${count(limit.trialsPerWeek ?? 0)} people left to reach.`;
+  return `${limit.label}: ${count(growth.lastWeek.trials)} of ${count(limit.trialsPerWeek ?? 0)} trials a week`;
+}
+
+/** "Hire one commercial staff member adds 22 trials a week ($… upfront, $… a week)". */
+export function growthFixSentence(limit: GrowthLimit): string | null {
+  const fix = limit.fix;
+  if (!fix) return null;
+  const costs = [fix.upfrontCents ? formatMoney(fix.upfrontCents) + ' to hire' : null, fix.weeklyCents ? formatMoney(fix.weeklyCents) + ' a week' : null].filter(Boolean);
+  return fix.action + (fix.liftsTrialsPerWeek ? ` adds ${count(fix.liftsTrialsPerWeek)} trials a week` : '')
+    + (fix.restoresCU ? ` (restores ${formatUnits(fix.restoresCU)} CU)` : '') + (costs.length ? ` · ${costs.join(', ')}` : '') + '.';
+}
+
+function statusLabel(offer: ProductOffer) {
+  return offer.retiredWeek !== undefined ? 'Retired week ' + offer.retiredWeek : offer.status === 'deploying' ? 'Deploying' : offer.status === 'paused' ? 'Paused' : 'Live';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Selected offer parts
+
+type OfferPartProps = PanelProps & { row: OfferRow; onTab: (tab: OfferTab) => void; onOpenPanel: (panel: StudioPanelId) => void };
+
+function GrowthFix({ limit, onTab, onOpenPanel }: { limit: GrowthLimit; onTab: (tab: OfferTab) => void; onOpenPanel: (panel: StudioPanelId) => void }) {
+  const actions = useStudioTaskActions();
+  const sentence = growthFixSentence(limit);
+  if (!sentence) return null;
+  const hire = (role: 'commercial' | 'infrastructure') => actions?.hireStaff ? actions.hireStaff(role, sentence) : onOpenPanel('people');
+  const button = limit.id === 'reach' ? { label: 'Hire commercial staff', run: () => hire('commercial') }
+    : limit.id === 'capacity' ? (limit.fix?.restoresCU ? { label: 'Hire infrastructure staff', run: () => hire('infrastructure') } : { label: 'Open capacity', run: () => onOpenPanel('compute') })
+      : limit.id === 'price-value' ? { label: 'Open settings', run: () => onTab('settings') }
+        : limit.id === 'model-gate' ? { label: 'Change model', run: () => onTab('model') } : null;
+  return <p className="offer-growth-fix">Cheapest fix: {sentence} {button && <button type="button" className="offer-link-button" onClick={button.run}>{button.label}</button>}</p>;
+}
+
+function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
+  const { offer, details, growth } = row;
+  const insights = getProductGrowthInsights(game, details);
+  const demand = useMemo(() => getOfferDemandBreakdown(game, offer.id, CONTENT), [game, offer.id]);
+  const limit = bindingLimit(growth);
+  const usage = details.usage;
+  const isApi = offer.kind === 'developer-api';
+  return <div className="offer-part" data-offer-part="overview">
+    <Metrics>
+      <Metric label={isApi ? 'Developer accounts next week' : 'Subscribed accounts next week'}>{count(details.accounts)}</Metric>
+      <Metric label="Trials next week">{count(details.trialAccounts)}</Metric>
+      <Metric label={'Billed revenue' + (usage ? ' · week ' + usage.week : '')}>{usage ? formatMoney(usage.billedCents) : 'None yet'}</Metric>
+      <Metric label="Requests completed">{usage ? percent(usage.fulfillmentBps) : 'None yet'}</Metric>
+    </Metrics>
+    {growth && limit && <section className="offer-growth" aria-label="Growth limited by" data-growth-limit={limit.id}>
+      <h4>Growth limited by</h4>
+      <p className="offer-growth-sentence"><strong>{growthLimitSentence(growth, limit)}</strong>. {limit.detail}</p>
+      <GrowthFix limit={limit} onTab={onTab} onOpenPanel={onOpenPanel} />
+      <details className="offer-growth-all"><summary>All limits</summary>
+        <ul>{growth.limits.map(item => <li key={item.id} data-binding={item.id === limit.id || undefined}><strong>{item.label}</strong>{item.trialsPerWeek !== null ? ` · ${count(item.trialsPerWeek)} trials a week` : ''}. {item.detail}</li>)}</ul>
+      </details>
+    </section>}
+    {insights.constraint && <p className="bottleneck" role="status" data-product-growth="constraint">{insights.constraint}</p>}
+    {insights.priceNotice && <p className="small-note" data-product-growth="price">{insights.priceNotice}</p>}
+    {demand && <section className="offer-demand" aria-label="Demand by customer segment">
+      <h4>Demand by customer segment</h4>
+      <div className="table-scroll"><table className="compact-table offer-demand-table">
+        <caption className="visually-hidden">Shoppers, share and conversion for each segment</caption>
+        <thead><tr><th scope="col">Segment</th><th scope="col">Shoppers</th><th scope="col">Your share</th><th scope="col">Trials asked</th><th scope="col">Trial to paid</th><th scope="col">Last week</th></tr></thead>
+        <tbody>{demand.segments.map(segment => <tr key={segment.segmentId} data-eligible={segment.eligible}>
+          <th scope="row">{segment.name}</th>
+          {segment.eligible ? <><td data-label="Shoppers">{count(segment.shoppers)}</td><td data-label="Your share">{percent(segment.shareBps)}</td>
+            <td data-label="Trials asked">{count(segment.expectedTrials)}</td><td data-label="Trial to paid">{percent(segment.conversionBps)}</td>
+            <td data-label="Last week">{count(segment.lastWeek.trials)} trials · {count(segment.lastWeek.converted)} paid</td></>
+            : <td colSpan={5} className="small-note">{segment.ineligibleReason}</td>}
+        </tr>)}</tbody>
+      </table></div>
+      {demand.segments.filter(segment => segment.eligible).map(segment => <details key={segment.segmentId} className="offer-factors">
+        <summary>Why {percent(segment.conversionBps)} of {segment.name} trials pay</summary>
+        <ul>{segment.factors.map(factor => <li key={factor.id} data-weak={factor.bps < 10000 || undefined}><span>{factor.label}</span><strong>{factor.id === 'base' ? percent(factor.bps) : '×' + (factor.bps / 10000).toFixed(2)}</strong></li>)}</ul>
+        <p className="small-note">Rivals hold {percent(segment.rivalPressureBps)} of this segment’s shopper weight. Your offers here split one share; this offer keeps {percent(segment.ownSplitBps)} of it.</p>
+      </details>)}
+    </section>}
+    <p className="small-note">Serving next week: {formatUnits(details.forecastWork)} CUw requested, {formatUnits(details.memory)} MU memory; largest compatible pool {formatUnits(insights.largestPoolMemoryMU)} MU.</p>
+  </div>;
+}
+
+function SettingsPart(props: OfferPartProps) {
+  const { game, canAct, onQueue, row, onTab } = props;
+  const { offer, details } = row;
+  const isApi = offer.kind === 'developer-api';
+  const researched = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
+  const guardrails = researched.includes('R1A') && researched.includes('R5') || Object.values(game.slices.products.runtimeGuardrails ?? {}).some(item => item.productId === offer.id);
+  const invoices = game.slices.products.invoices.filter(invoice => invoice.productId === offer.id && invoice.companyId === game.playerCompanyId);
+  const deploying = offer.status === 'deploying';
+  return <div className="offer-part offer-settings" data-offer-part="settings">
+    <section aria-labelledby={offer.id + '-terms'}><h4 id={offer.id + '-terms'}>Price and terms</h4><TermsForm key={offer.id + '-terms'} {...props} kind={offer.kind as PlayerProductKind} current={details} /></section>
+    <section aria-labelledby={offer.id + '-status'} className="offer-status-actions"><h4 id={offer.id + '-status'}>Pause or retire</h4>
+      {deploying ? <p className="small-note">Pausing opens when deployment finishes.</p>
+        : <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: offer.id, paused: offer.status !== 'paused' }} label={offer.status === 'paused' ? 'Resume ' + offer.name : 'Pause ' + offer.name} canAct={canAct} onQueue={onQueue} compact />}
+      {offer.status === 'paused' ? <><p className="small-note">Service and new trials are paused. Cloud, payroll and installed hardware bills continue.</p><RetireProductControl {...props} product={offer} /></>
+        : !deploying && <p className="small-note">Pause an offer first to retire it once its customers have left.</p>}
+    </section>
+    <ProductWorkloadControls key={offer.id + '-workload'} {...props} product={offer} />
+    <section aria-labelledby={offer.id + '-audience-heading'}><h4 id={offer.id + '-audience-heading'}>Audience</h4>
+      {deploying ? <p className="small-note">Audience choices open when deployment finishes.</p>
+        : <ProductStrategyControls {...props} key={offer.id + '-strategy'} productId={offer.id} onOpenServingEfficiency={() => onTab('model')} />}</section>
+    <section aria-labelledby={offer.id + '-billing'}><h4 id={offer.id + '-billing'}>Billing</h4>
+      <ProductUsageMeter current={details} isApi={isApi} /><ProductBillingRules isApi={isApi} />
+      <ProductInvoiceHistory key={offer.id + '-invoices'} invoices={invoices} />
+    </section>
+    <details className="offer-more"><summary>Responses{isApi ? '' : ' and conversation history'}</summary>
+      <FeatureForm key={offer.id + '-features'} {...props} current={details} />
+      {!isApi && (deploying ? <p className="small-note">History choices open when deployment finishes.</p> : <ConsumerSessions key={offer.id + ':' + (offer.sessionProfile ?? 'off')} {...props} current={details} />)}
+    </details>
+    <details className="offer-more"><summary>Runtime guardrails</summary>
+      {guardrails ? <RuntimeGuardrailsPanel {...props} productId={offer.id} /> : <p className="small-note">Research Behavior cases (R1A) and Preference tuning (R5) to add runtime guardrails. <a href="#research">Review research</a>.</p>}</details>
+    {isApi && <details className="offer-more"><summary>Assured contracts</summary><AssuredApiPanel {...props} productId={offer.id} /></details>}
+    {isApi && <details className="offer-more"><summary>Batch inference</summary><BatchInferencePanel {...props} productId={offer.id} /></details>}
+  </div>;
+}
+
+/** One offer's Settings page on its own, for links and checks that need only Settings. */
+export function OfferSettingsPart(props: PanelProps & { offerId: string; onOpenPanel: (panel: StudioPanelId) => void }) {
+  const row = offerRows(props.game).find(item => item.offer.id === props.offerId);
+  return row ? <SettingsPart {...props} row={row} onTab={() => undefined} /> : null;
+}
+
+function ModelPart(props: OfferPartProps & { candidateId: string | null; onCandidate: (id: string | null) => void }) {
+  const { game, canAct, onQueue, row, candidateId, onCandidate } = props;
+  const { offer, details } = row;
+  const researched = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
+  const efficiency = researched.includes('R8') || researched.includes('R8A') || Object.values(game.slices.products.efficiencyInstalls ?? {}).some(item => item.productId === offer.id);
+  const rollout = latestSafeRollout(game, offer.id);
+  const recent = rollout && (rollout.stage !== 'switched' && rollout.stage !== 'stopped' || (game.slices.products.releaseRehearsals?.[rollout.rehearsalId]?.availableWeek ?? 0) >= game.week - 4);
+  const deployment = game.slices.products.deployments[offer.deploymentId];
+  return <div className="offer-part" data-offer-part="model">
+    <p className="offer-current-model">Serving now: <strong>{details.model.name}</strong> · conversation {details.model.capabilityBps.conversation / 100} · coding {details.model.capabilityBps.coding / 100} · reliability {details.model.reliabilityBps / 100} · {formatUnits(details.model.residentMU)} MU</p>
+    {offer.status === 'deploying' && deployment && <p className="small-note" role="status">Deploying: {formatWorkPoints(deployment.completedStaff)} of {formatWorkPoints(deployment.requiredStaff)} Design points{deployment.readyWeek !== null ? ', live in week ' + deployment.readyWeek : ''}. {deployment.lastBottleneck}</p>}
+    {rollout && recent && <SafeRolloutProgress game={game} canAct={canAct} onQueue={onQueue} status={rollout} />}
+    <ReleaseWork game={game} canAct={canAct} onQueue={onQueue} offer={offer} />
+    {offer.status !== 'deploying' && <ChangeModel game={game} canAct={canAct} onQueue={onQueue} offer={offer} candidateId={candidateId} onCandidate={onCandidate} />}
+    <section id={offer.id + '-efficiency'} aria-labelledby={offer.id + '-efficiency-heading'}><h4 id={offer.id + '-efficiency-heading'}>Serving efficiency</h4>
+      {efficiency ? <ProductEfficiencyControls {...props} productId={offer.id} /> : <p className="small-note">Research Request routing (R8) or Prefix cache (R8A) to serve this offer more cheaply. <a href="#research">Review research</a>.</p>}
+    </section>
+    <p className="small-note">Support and monitoring model slots are set in <a href="#fleet">Projects → Models</a>.</p>
+  </div>;
+}
+
+function FeedbackPart(props: OfferPartProps) {
+  const { game, row } = props;
+  const available = feedbackResearchReady(game, game.playerCompanyId) || Object.values(game.slices.data.feedbackStudies ?? {}).some(study => study.productId === row.offer.id);
+  return <div className="offer-part offer-feedback" data-offer-part="feedback">
+    {available ? <><FeedbackPanel {...props} productId={row.offer.id} /><FeedbackReviewPanel {...props} productId={row.offer.id} /></>
+      : <p className="small-note">Research Preference tuning (R5) to run paid feedback studies with this offer’s customers. <a href="#research">Review research</a>.</p>}
+  </div>;
+}
+
+function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab: (tab: OfferTab) => void; candidateId: string | null; onCandidate: (id: string | null) => void; onOpenPanel: (panel: StudioPanelId) => void }) {
+  const { row, tab, onTab } = props;
+  const { offer, details } = row;
+  const tabId = (id: OfferTab) => offer.id + '-tab-' + id;
+  if (offer.retiredWeek !== undefined) return <div className="offer-selected" id={OFFERS_PART_ANCHOR.selected} data-selected-offer={offer.id}>
+    <p className="small-note">{details.model.name}. This retired offer has no customers. Its terms and {props.game.slices.products.invoices.filter(invoice => invoice.productId === offer.id).length} invoices stay for review.</p>
+    <ProductInvoiceHistory invoices={props.game.slices.products.invoices.filter(invoice => invoice.productId === offer.id && invoice.companyId === props.game.playerCompanyId)} />
+  </div>;
+  return <ProductControlSectionsProvider value={true}><div className="offer-selected" id={OFFERS_PART_ANCHOR.selected} data-selected-offer={offer.id}>
+    <div className="offer-tabs" role="tablist" aria-label={offer.name}>{OFFER_TABS.map(item => <button key={item.id} type="button" role="tab" id={tabId(item.id)} aria-selected={tab === item.id} aria-controls={offer.id + '-panel'} tabIndex={tab === item.id ? 0 : -1}
+      onClick={() => onTab(item.id)} onKeyDown={event => {
+        const index = OFFER_TABS.findIndex(entry => entry.id === tab), step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        event.preventDefault(); const next = OFFER_TABS[(index + step + OFFER_TABS.length) % OFFER_TABS.length]; onTab(next.id);
+        if (typeof document !== 'undefined') document.getElementById(tabId(next.id))?.focus();
+      }}>{item.label}</button>)}</div>
+    <div role="tabpanel" id={offer.id + '-panel'} aria-labelledby={tabId(tab)} tabIndex={0} className="offer-tabpanel">
+      {tab === 'overview' && <OverviewPart {...props} />}
+      {tab === 'settings' && <SettingsPart {...props} />}
+      {tab === 'model' && <ModelPart {...props} />}
+      {tab === 'feedback' && <FeedbackPart {...props} />}
+    </div>
+  </div></ProductControlSectionsProvider>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Screen
+
+function OffersTable({ rows, selectedId, onSelect, renderDetail }: { rows: OfferRow[]; selectedId: string | null; onSelect: (id: string) => void; renderDetail: (row: OfferRow) => ReactNode }) {
+  return <div className="table-scroll offers-table-wrap"><table className="compact-table offers-table">
+    <caption className="visually-hidden">All offers</caption>
+    <thead><tr><th scope="col">Offer</th><th scope="col">Model</th><th scope="col">Price</th><th scope="col">Accounts</th><th scope="col">Revenue</th><th scope="col">Margin</th><th scope="col">Trials this week</th><th scope="col">Growth limited by</th></tr></thead>
+    {rows.map(row => {
+      const { offer, details, growth } = row, open = offer.id === selectedId, limit = bindingLimit(growth);
+      const margin = row.revenueCents !== null && row.servingCents !== null ? row.revenueCents - row.servingCents : null;
+      return <tbody key={offer.id} data-offer-row={offer.id} data-open={open || undefined}>
+        <tr className="offers-row">
+          <th scope="row"><button type="button" className="offer-row-button" aria-expanded={open} aria-controls={open ? OFFERS_PART_ANCHOR.selected : undefined} onClick={() => onSelect(offer.id)}>
+            {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}<span>{offer.name}</span></button>
+            <small className="offer-kind">{productName(offer.kind as PlayerProductKind)} · <span data-status={offer.retiredWeek !== undefined ? 'retired' : offer.status}>{statusLabel(offer)}</span></small></th>
+          <td data-label="Model">{row.modelName}</td>
+          <td data-label="Price">{formatMoney(details.contract.weeklyPriceCents)}{offer.kind === 'developer-api' ? ' / 600 requests' : ' / week'}</td>
+          <td data-label="Accounts">{count(details.accounts)}{details.usage ? <small> · {count(details.usage.paidAccounts)} billed</small> : null}</td>
+          <td data-label="Revenue">{row.revenueCents === null ? '—' : formatMoney(row.revenueCents)}</td>
+          <td data-label="Margin">{margin === null ? '—' : formatMoney(margin)}</td>
+          <td data-label="Trials this week">{growth ? count(growth.lastWeek.trials) : '—'}</td>
+          <td data-label="Growth limited by" data-growth-limit={limit?.id}>{growth && limit ? growthLimitSentence(growth, limit) : '—'}</td>
+        </tr>
+        {open && <tr className="offers-detail-row"><td colSpan={8}>{renderDetail(row)}</td></tr>}
+      </tbody>;
+    })}
+  </table></div>;
+}
+
+function NewOffer(props: PanelProps & { kind: PlayerProductKind; onKind: (kind: PlayerProductKind) => void; firstOffer: boolean }) {
+  const { game, view, kind, onKind, firstOffer } = props;
+  const launch = useStudioLaunchSelection();
+  const apiOpen = !!getGameSectionVisibility(game, view).developerApi || liveOfKind(game, 'developer-api').length > 0;
+  const shown = kind === 'developer-api' && !apiOpen ? 'basic-chat' : kind;
+  const ready = view.progress.trained || ownEvaluatedModels(game).length > 0 || (shown === 'basic-chat' && !!launch);
+  return <div className="offer-new">
+    <div className="offer-choice-row" role="group" aria-label="Kind of offer">{PLAYER_KINDS.map(item => <button key={item} type="button" aria-pressed={shown === item}
+      disabled={item === 'developer-api' && !apiOpen} onClick={() => onKind(item)}>{productName(item)}</button>)}</div>
+    {!apiOpen && <p className="small-note">Make your first sale to unlock the Developer API.</p>}
+    <p className="small-note">{shown === 'developer-api' ? 'Serve developers through a metered API. The model needs a separate capability report, coding 50 and reliability 80.'
+      : firstOffer ? 'Launch a tested conversation model, attract trial users and turn them into paying customers.' : 'Each offer keeps its own customers, price and model.'}</p>
+    {firstOffer && shown === 'basic-chat' && <Metrics><Metric label="Waiting for first access">{count(game.slices.markets.waitlistRemaining)}</Metric></Metrics>}
+    {ready ? <TermsForm key={shown} {...props} kind={shown} /> : <p className="planned-note">Test your first model, then launch it.</p>}
+  </div>;
+}
+
+const FOLLOWED_HANDOFFS = new WeakSet<object>();
+
+/** Products → Offers: every offer in one table, the chosen offer in place, a new-offer form and private appliances. */
+export function OffersScreen(props: StudioSectionScreenProps) {
+  const { game, canAct, onQueue, requestedPanel, intent, requestId, onOpenPanel } = props;
+  const launch = useStudioLaunchSelection();
+  const application = useStudioResearchApplicationSelection();
+  const initial = offersRequestFor(game, requestedPanel, intent);
+  const [selectedId, setSelectedId] = useState<string | null>(() => initial?.offerId ?? liveOfKind(game)[0]?.id ?? null);
+  const [tab, setTab] = useState<OfferTab>(initial?.tab ?? 'overview');
+  const [newKind, setNewKind] = useState<PlayerProductKind>(initial?.newKind ?? 'basic-chat');
+  const [candidates, setCandidates] = useState<Record<string, string | null>>(() => initial?.offerId && initial.candidateId ? { [initial.offerId]: initial.candidateId } : {});
+  const [target, setTarget] = useState<{ part: OffersPart; anchor?: string } | null>(() => initial && initial.part !== 'offers' ? { part: initial.part } : null);
+  const [jump, setJump] = useState(0);
+  const [seenRequest, setSeenRequest] = useState(requestId);
+  // The screen remounts on every visit; a handoff it has already followed is not followed again.
+  const [seenLaunch, setSeenLaunch] = useState<number | null>(() => launch && FOLLOWED_HANDOFFS.has(launch) ? launch.intentId : null);
+  const [seenApplication, setSeenApplication] = useState<number | null>(() => application && FOLLOWED_HANDOFFS.has(application) ? application.intentId : null);
+  useEffect(() => {
+    if (launch && seenLaunch === launch.intentId) FOLLOWED_HANDOFFS.add(launch);
+    if (application && seenApplication === application.intentId) FOLLOWED_HANDOFFS.add(application);
+  }, [launch, seenLaunch, application, seenApplication]);
+  const [handoffProblem, setHandoffProblem] = useState<string | null>(null);
+  const [appliancesOpen, setAppliancesOpen] = useState(initial?.part === 'appliances');
+
+  const apply = (request: OffersRequest) => {
+    if (request.offerId) { setSelectedId(request.offerId); setTab(request.tab); }
+    if (request.part === 'new') setNewKind(request.newKind);
+    if (request.part === 'appliances') setAppliancesOpen(true);
+    if (request.offerId && request.candidateId) setCandidates(current => ({ ...current, [request.offerId!]: request.candidateId }));
+    setTarget({ part: request.part }); setJump(value => value + 1);
+  };
+  if (requestId !== seenRequest) {
+    setSeenRequest(requestId);
+    const request = offersRequestFor(game, requestedPanel, intent);
+    if (request) apply(request); else { setTarget({ part: 'offers' }); setJump(value => value + 1); }
+  }
+  // A launch or replacement handoff: open the named offer's Model tab with the model chosen,
+  // or the new-offer form when no offer of that kind exists yet.
+  if (launch && launch.intentId !== seenLaunch) {
+    setSeenLaunch(launch.intentId);
+    const kind = (launch.productKind === 'developer-api' ? 'developer-api' : 'basic-chat') as PlayerProductKind;
+    // A Basic Chat handoff does not take over a request for the Developer API, or the reverse.
+    const otherKind = requestedPanel === (kind === 'basic-chat' ? 'developer-api' : 'product') || (launch.productKind !== undefined && !(PLAYER_KINDS as string[]).includes(launch.productKind));
+    const named = launch.productId ? game.slices.products.offers[launch.productId] : undefined;
+    const offer = named?.companyId === game.playerCompanyId && named.retiredWeek === undefined ? named : launch.productId ? undefined : liveOfKind(game, kind)[0];
+    if (otherKind) { /* followed by its own destination */ }
+    else if (offer) {
+      const report = launch.reportId ? game.slices.models.reports[launch.reportId] : undefined;
+      const mismatch = !!launch.reportId && (!report || report.modelId !== launch.modelId || report.companyId !== game.playerCompanyId || !isCapabilitySuite(report.suiteId));
+      setHandoffProblem(launch.unavailableReason ?? (mismatch ? 'The chosen report does not belong to this tested model. Choose a replacement below.' : null));
+      apply({ part: 'selected', offerId: offer.id, tab: 'model', newKind: kind, candidateId: mismatch ? null : launch.modelId });
+    }
+    else if (!launch.productId) apply({ part: 'new', offerId: null, tab: 'overview', newKind: kind, candidateId: null });
+  }
+  if (application?.researchId === 'R8B' && application.intentId !== seenApplication) {
+    setSeenApplication(application.intentId);
+    const named = application.productId ? game.slices.products.offers[application.productId] : undefined;
+    const usable = named?.retiredWeek === undefined && named?.companyId === game.playerCompanyId;
+    const offer = usable ? named : application.productId ? undefined : liveOfKind(game, application.productKind as PlayerProductKind)[0];
+    if (application.productId && !usable) setHandoffProblem('The requested product is unavailable. Choose an available offer explicitly to continue.');
+    if (offer) { setSelectedId(offer.id); setTab('model'); setTarget({ part: 'selected', anchor: offer.id + '-efficiency' }); setJump(value => value + 1); }
+  }
+  useEffect(() => {
+    if (!target || typeof document === 'undefined') return;
+    (target.anchor && document.getElementById(target.anchor) || document.getElementById(OFFERS_PART_ANCHOR[target.part]))?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [target, jump]);
+
+  const rows = useMemo(() => offerRows(game), [game]);
+  const live = rows.filter(row => row.offer.retiredWeek === undefined), retired = rows.filter(row => row.offer.retiredWeek !== undefined);
+  // A newly created offer opens in place, so a launch lands on the offer it made.
+  const liveIds = live.map(row => row.offer.id).join(' ');
+  const [knownIds, setKnownIds] = useState(liveIds);
+  if (liveIds !== knownIds) {
+    const known = new Set(knownIds.split(' ')), created = live.find(row => !known.has(row.offer.id));
+    setKnownIds(liveIds);
+    if (created) { setSelectedId(created.offer.id); setTab('overview'); }
+  }
+  const unknownLaunchTarget = launch?.productId && launch.intentId === seenLaunch && !rows.some(row => row.offer.id === launch.productId && row.offer.retiredWeek === undefined)
+    && (launch.productKind === 'basic-chat' || launch.productKind === 'developer-api');
+  const select = (id: string) => { setSelectedId(current => current === id ? null : id); setTab('overview'); };
+  const detail = (row: OfferRow) => <SelectedOffer {...props} row={row} tab={tab} onTab={setTab} onOpenPanel={onOpenPanel}
+    candidateId={candidates[row.offer.id] ?? null} onCandidate={id => { setHandoffProblem(null); setCandidates(current => ({ ...current, [row.offer.id]: id })); }} />;
+  const jumpTo = (part: OffersPart) => { if (part === 'appliances') setAppliancesOpen(true); setTarget({ part }); setJump(value => value + 1); };
+  return <section className="offers-screen" aria-labelledby="offers-title">
+    <header className="sites-screen-heading offers-heading">
+      <div><h2 id="offers-title">Offers</h2><p>Every product you sell, what limits its growth, and the model it serves. Change an offer’s model from its Model tab.</p></div>
+      <nav className="offers-jump" aria-label="Offers parts">{([['offers', 'All offers'], ['new', 'New offer'], ['appliances', 'Private appliances']] as const).map(([part, label]) =>
+        <a key={part} href={'#' + OFFERS_PART_ANCHOR[part]} aria-current={target?.part === part ? 'location' : undefined} onClick={event => { event.preventDefault(); jumpTo(part); }}>{label}</a>)}</nav>
+    </header>
+    {unknownLaunchTarget && <p className="workload-warning" role="status">The requested offer is no longer available. Choose an offer below.</p>}
+    {handoffProblem && <p className="workload-warning" role="status">{handoffProblem}</p>}
+    <section className="sites-section offers-part" id={OFFERS_PART_ANCHOR.offers} aria-labelledby="offers-all-heading">
+      <h3 id="offers-all-heading">All offers</h3>
+      {live.length ? <OffersTable rows={live} selectedId={selectedId} onSelect={select} renderDetail={detail} />
+        : <p className="small-note">No offers yet. Create your first offer below.</p>}
+      {retired.length > 0 && <details className="offer-more offers-retired"><summary>Retired offers ({retired.length})</summary>
+        <OffersTable rows={retired} selectedId={selectedId} onSelect={select} renderDetail={detail} /></details>}
+    </section>
+    <section className="sites-section offers-part" id={OFFERS_PART_ANCHOR.new} aria-labelledby="offers-new-heading">
+      <h3 id="offers-new-heading">New offer</h3>
+      <NewOffer {...props} kind={newKind} onKind={setNewKind} firstOffer={!rows.length} />
+    </section>
+    <details className="sites-section offers-part offers-appliances" id={OFFERS_PART_ANCHOR.appliances} open={appliancesOpen} onToggle={event => setAppliancesOpen(event.currentTarget.open)}>
+      <summary><h3>Private appliances</h3><span className="small-note">Sell a model with its own hardware to one buyer.</span></summary>
+      {appliancesOpen && <StudioPrivateAppliance game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={panel => onOpenPanel(panel as StudioPanelId)} />}
+    </details>
+  </section>;
+}
+
+export default OffersScreen;
