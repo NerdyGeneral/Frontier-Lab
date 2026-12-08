@@ -1,6 +1,5 @@
 /* Desktop workspaces own the available screen. Lists and task pages choose what
    is visible; neither clipped controls nor tiny type are a substitute for that. */
-.studio-surface-utilities { display: flex; gap: .5rem; margin-left: auto; flex-wrap: wrap; }
 .studio-surface-footer:not(:has(button, a)) { display: none; }
 .decision-clock-options { display: inline-flex; align-items: center; gap: .45rem; }
 .decision-clock-popover { position: relative; inset: auto; z-index: 160; width: min(31rem, calc(100vw - 24px)); max-height: var(--radix-popover-content-available-height); color: var(--fl-text); font: 14px/1.5 var(--fl-font); }
@@ -27,10 +26,7 @@
   .studio-mode .decision-clock-controls { grid-column: 2; grid-row: 2; min-height: 44px; padding: 3px 0; gap: 8px; flex-wrap: nowrap; }
   .studio-mode .decision-clock-controls button { min-height: 36px; font-size: 13px; padding: 6px 9px; }
   .studio-mode .decision-clock-summary { font-size: 12px; }
-  .studio-mode .studio-chrome > :is(.migration-note, .studio-operation-error, .studio-task-navigation-note, .studio-result-announcement, .studio-task-return, .studio-task-drafts) { grid-column: 1 / -1; }
-  .studio-mode .studio-task-drafts { justify-content: flex-end; background: transparent; border: 0; padding: 0; margin: 2px 0; }
-  .studio-mode .studio-task-drafts > span { margin-right: auto; }
-  .studio-mode .studio-task-drafts button { min-height: 30px; padding: 3px 8px; }
+  .studio-mode .studio-chrome > :is(.migration-note, .studio-operation-error, .studio-task-navigation-note, .studio-result-announcement, .studio-task-return) { grid-column: 1 / -1; }
   .studio-mode .studio-footer { padding: 1px 0; font-size: 12px; }
   .studio-mode .studio-footer button { min-height: 22px; }
 
@@ -89,8 +85,6 @@
   .studio-mode .studio-task-surface[data-mode="dialog"] .studio-surface-heading { font-size: 23px; line-height: 1.3; margin: 0; }
   .studio-mode .studio-task-surface[data-mode="dialog"] .studio-surface-topline { gap: 8px; align-items: center; }
   .studio-mode .studio-task-surface[data-mode="dialog"] .studio-surface-title-group { flex: 1; }
-  .studio-mode .studio-task-surface[data-mode="dialog"] .studio-surface-utilities { flex: 0 0 auto; }
-  .studio-mode .studio-task-surface[data-mode="dialog"] .studio-surface-utilities button,
   .studio-mode .studio-task-surface[data-mode="dialog"] .studio-surface-close { min-height: 38px; padding: 6px 10px; font-size: 14px; }
   .studio-mode .studio-task-surface[data-mode="dialog"][data-presentation="docked"] .studio-surface-body { flex: 1 1 auto; min-height: 0; padding: 12px 16px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: auto; }
   .studio-mode .studio-task-surface[data-mode="dialog"][data-presentation="docked"] .studio-surface-footer { position: static; flex: 0 0 auto; min-height: 0; padding: 8px 16px; border-radius: 0; }
@@ -101,8 +95,4 @@
   .studio-mode .focused-view-tabs { padding: 3px; margin-block: 7px; gap: 3px; }
   .studio-mode .focused-view-tabs button { padding: 7px 10px; }
   .studio-mode .focused-view-pager { margin-block: 6px; }
-}
-
-@media (max-width: 1179px), (max-height: 699px) {
-  .studio-surface-utilities { justify-content: flex-end; }
 }

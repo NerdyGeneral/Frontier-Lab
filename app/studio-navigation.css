@@ -44,7 +44,7 @@
 .studio-locked-workbench p { max-width: 68ch; line-height: 1.6; font-size: 14px; }
 .studio-locked-workbench > div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .studio-mode .studio-locked-workbench button { min-height: 44px; padding: 10px 14px; background: var(--fl-panel); border: 1px solid var(--fl-control-border); border-radius: 7px; white-space: normal; }
-.studio-mode .studio-task-setup > .studio-content[hidden] { display: none !important; }
+.studio-mode .studio-workbench-content > .studio-content[hidden] { display: none !important; }
 .studio-navigation-lock-note { padding: 12px 14px; margin: 12px 0 0; color: var(--fl-muted); background: var(--fl-raised); border-left: 3px solid var(--fl-warning); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 
 /* Every destination has a named, searchable route from the persistent chrome. */

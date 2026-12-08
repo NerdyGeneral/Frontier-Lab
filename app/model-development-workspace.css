@@ -11,8 +11,7 @@
 #lab-projects .training-workspace-tabs button { min-height: 2.75rem; padding: .6rem 1rem; font-size: .9375rem; color: var(--fl-muted); border: 1px solid transparent; background: transparent; border-radius: .45rem; }
 #lab-projects .training-workspace-tabs button[aria-selected="true"] { color: var(--fl-accent); border-color: var(--fl-accent); background: var(--fl-selected); }
 #lab-projects :is(.training-workspace-tabs button, .model-development-intent button, .training-next-section):focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 3px; }
-#lab-projects .training-workspace-layout,
-.studio-mode[data-task-modal="true"] .studio-task-surface[data-mode="dialog"] #lab-projects .training-workspace-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(18rem, .85fr); gap: 1.25rem; align-items: start; }
+#lab-projects .training-workspace-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(18rem, .85fr); gap: 1.25rem; align-items: start; }
 #lab-projects .training-workspace-layout > .studio-decision-summary { margin-top: 0; padding: 1rem; border: 1px solid var(--fl-line); border-radius: .6rem; background: var(--fl-panel); }
 #lab-projects .training-workspace-layout > .studio-decision-summary > .action-control { margin: .5rem 0; }
 #lab-projects .training-form-start { gap: .75rem; }
@@ -55,8 +54,7 @@
 .studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-inspector-top { margin-bottom: .3rem; }
 .studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-inspector-subtitle { margin: .3rem 0 .8rem; padding-bottom: .6rem; }
 @media (max-width: 900px) {
-  #lab-projects .training-workspace-layout,
-  .studio-mode[data-task-modal="true"] .studio-task-surface[data-mode="dialog"] #lab-projects .training-workspace-layout { grid-template-columns: minmax(0, 1fr); }
+  #lab-projects .training-workspace-layout { grid-template-columns: minmax(0, 1fr); }
   #lab-projects .training-workspace-layout > .studio-decision-summary { margin-top: .25rem; }
   .studio-mode #compute .studio-compute-choice > .studio-decision-layout { grid-template-columns: minmax(0, 1fr); }
 }

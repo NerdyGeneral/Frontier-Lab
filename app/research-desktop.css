@@ -130,7 +130,7 @@
 .studio-research-method.studio-method-workspace [hidden] { display: none !important; }
 .studio-research-method.studio-method-workspace { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px; min-height: 0; }
 .studio-method-workspace .studio-method-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.studio-method-workspace .studio-method-heading h3, .studio-mode[data-task-modal="true"] .studio-task-surface[data-mode="dialog"] .studio-method-workspace .studio-method-heading h3 { margin: 3px 0 0; font-size: 22px; line-height: 1.2; }
+.studio-method-workspace .studio-method-heading h3 { margin: 3px 0 0; font-size: 22px; line-height: 1.2; }
 .studio-method-workspace .studio-method-state { font-size: 12px; padding: 5px 8px; }
 .studio-method-workspace .focused-view-tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 0; margin: 0; }
 .studio-method-workspace .focused-view-tabs button { flex: 1; min-height: 34px; padding: 6px 8px; font-size: 13px; }
@@ -244,10 +244,8 @@
 
 /* The selected discovery owns its quoted decision; no second method screen. */
 .research-viewport-workspace .research-decision-action:has(.action-control) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-.research-viewport-workspace .research-decision-action:has(.action-control) > p:not(.research-tree-submission-error) { display: none; }
 .research-viewport-workspace .research-decision-action .action-control { margin: 0; }
 .research-viewport-workspace .research-decision-action .action-control > button { width: 100%; min-height: 44px; font-size: 16px; }
 .research-viewport-workspace .research-decision-action .quote-costs { display: none; }
 .research-viewport-workspace .research-decision-action .action-quote .action-explanation:not(.blocked-explanation) { display: none; }
 .research-viewport-workspace .research-decision-action :is(.quote-remaining, .action-explanation, .blocked-explanation) { margin: 5px 0 0; font-size: 14px; line-height: 1.35; }
-.research-viewport-workspace .research-tree-submission-error { color: var(--fl-warning); grid-column: 1 / -1; }

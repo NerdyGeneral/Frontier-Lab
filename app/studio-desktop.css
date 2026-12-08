@@ -50,8 +50,6 @@
   .studio-mode .studio-status-line { min-height: 34px; padding: 6px 0; font-size: 13px; line-height: 1.5; }
   .studio-mode .studio-status-line > span { min-width: 0; }
   .studio-mode .studio-status-line > button { flex-shrink: 0; min-height: 28px; }
-  .studio-mode .studio-task-drafts { margin-block: 4px; padding-block: 2px; gap: 8px; }
-  .studio-mode .studio-task-drafts button { min-height: 32px; padding: 5px 9px; font-size: 13px; }
   .studio-mode .studio-task-return { margin-block: 6px; padding: 8px 12px; }
   .studio-mode .studio-result-announcement { margin-block: 6px; padding: 8px 12px; }
   .studio-mode .studio-operation-error, .studio-mode .studio-task-navigation-note { margin-block: 6px; }

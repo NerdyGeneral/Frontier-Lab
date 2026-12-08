@@ -13,10 +13,8 @@
 .studio-opening-milestone > span:nth-child(2) { flex: 1; }
 .is-done .studio-opening-milestone { color: var(--fl-success); }
 .studio-opening-guide :is(button, select):focus-visible { outline: 3px solid var(--fl-accent); outline-offset: 3px; }
-.studio-task-footer-return { margin-right: auto; }
 @media (max-width: 600px) {
   .studio-opening-guide .studio-opening-kicker { align-items: flex-start; }
-  .studio-task-footer-return { margin-right: 0; }
 }
 
 /* A mature company's home inspector keeps current decisions, not completed onboarding. */

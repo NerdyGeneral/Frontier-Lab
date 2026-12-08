@@ -284,7 +284,6 @@
   .research-tree .research-tree-details { scroll-margin-top: calc(var(--studio-measured-header-height, 72px) + 12px); }
 }
 
-
 /* Compact decisions are the default; the full graph is an optional bounded view.
  * The available strip is useful for the map; Choices already ranks those discoveries first. */
 .research-tree[data-view="list"] .research-available-now { display: none; }

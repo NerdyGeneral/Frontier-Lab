@@ -1,7 +1,6 @@
 .studio-research-method { min-width: 0; color: var(--fl-text); font: 400 14px/1.55 var(--fl-font); }
 .studio-research-method :is(button, select) { font-family: inherit; }
 .studio-research-method :is(button, select, summary):focus-visible, .research-tree-open-method:focus-visible { outline: 3px solid var(--fl-accent); outline-offset: 3px; }
-.studio-mode[data-task-modal="true"] .studio-task-surface[data-mode="dialog"] .studio-method-heading h3 { margin: 5px 0 10px; font: 650 30px/1.15 var(--fl-font); color: var(--fl-text); overflow-wrap: anywhere; }
 .studio-method-heading p { color: var(--fl-muted); margin: 0 0 16px; }
 .studio-method-kicker { color: var(--fl-muted); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
 .studio-method-state { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border-radius: 6px; background: var(--fl-raised); color: var(--fl-text); font-size: 12px; font-weight: 600; }
@@ -49,6 +48,5 @@
 .studio-method-empty h3 { color: var(--fl-text); font: 650 26px/1.2 var(--fl-font); }
 @media (max-width: 600px) {
   .studio-method-facts, .studio-method-capacity { grid-template-columns: minmax(0, 1fr); }
-  .studio-mode[data-task-modal="true"] .studio-task-surface[data-mode="dialog"] .studio-method-heading h3 { font-size: 27px; }
   .studio-research-method .studio-method-secondary { width: 100%; }
 }
