@@ -1,20 +1,16 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { CONTENT } from '../content/catalog';
-import { SANDBOX_ENVIRONMENTS, SANDBOX_RULES } from '../content/industry/sandbox-environments';
-import type { SandboxReviewLevel } from '../contracts/sandbox-runs';
-import { getSandboxView, previewSandboxRun } from '../modules/sandbox-runs';
 import { regionalEnergyTerms } from '../content/facility-regions';
 import { FAB_RULES, ROBOT_RULES, type FabTypeId } from '../content/industry/fabs';
 import { slotAssignmentId } from '../contracts/fleet';
 import type { OwnedFab } from '../contracts/industry';
 import { formatMoney, formatUnits } from '../core/math';
 import { fabBuildPlan, getFabBuildMaterials, getFabOrderQuote, getFabView } from '../modules/industry-fabs';
-import { hasResearch } from '../modules/research';
-import { formatWorkPoints } from '../modules/workforce-points';
 import { HardwarePurchasePreview } from './hardware-purchase-preview';
 import { ActionControl, Metric, Metrics } from './components';
+import { hasResearch } from '../modules/research';
+import { formatWorkPoints } from '../modules/workforce-points';
 import { ModelSlotCard } from './model-slot-card';
 import { IncludeMaterialsChoice } from './order-materials';
 import type { PanelProps } from './panels';
@@ -25,26 +21,6 @@ import { SupplyMaterialReading } from './supply-material-reading';
 import { WorkspacePager } from './workspace-views';
 
 const PAGE_SIZE = 6;
-/** The middle review level: the default the sandbox form offered. */
-const QUALIFICATION_REVIEW: SandboxReviewLevel = 2;
-
-/** The fab automation slot's one test: run the factory sandbox on the model in this fab's slot. */
-export function QualificationTest({ game, canAct, onQueue, modelId, qualified }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { modelId: string | null; qualified: boolean }) {
-  const environment = SANDBOX_ENVIRONMENTS.find(row => row.id === ROBOT_RULES.sandboxEnvironment)!;
-  const unlocked = hasResearch(game, game.playerCompanyId, environment.requiredResearch);
-  const model = modelId ? getSandboxView(game).models.find(row => row.id === modelId) : undefined;
-  const payload = unlocked && model?.reportId ? { kind: 'start_sandbox_run' as const, modelId: model.id, environmentId: environment.id, reviewLevel: QUALIFICATION_REVIEW } : null;
-  const preview = payload ? previewSandboxRun(game, payload) : null;
-  const reason = !unlocked ? 'Complete ' + (CONTENT.research.find(row => row.id === environment.requiredResearch)?.name ?? 'the factory research') + ' to run the qualification test.'
-    : !modelId ? 'Assign a model to this fab’s automation slot first.' : !model?.reportId ? 'The assigned model needs a paid evaluation before its qualification test.' : undefined;
-  return <div className="fab-qualification">
-    <p className="small-note">{qualified ? 'The model in this slot has passed its qualification test.' : 'A model must pass the qualification test before it can run this fab’s robots.'} Qualification needs {SANDBOX_RULES.qualifyUsefulPercent}% useful cases and no violations.</p>
-    {preview && <p className="small-note">{formatMoney(preview.feeCents)} · {formatWorkPoints(preview.requiredMlStaff)} Design points · {formatUnits(preview.requiredWorkCUw)} development CUw</p>}
-    <ActionControl game={game} payload={payload} label="Qualification test" taskAction="sandbox-run" canAct={canAct} onQueue={onQueue} emptyReason={reason} />
-    <a href="#sandboxes-trials/sandboxes">Past test runs</a>
-  </div>;
-}
-
 function RobotProgramControls({ game, canAct, onQueue, fab }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { fab: OwnedFab }) {
   const [runId, setRun] = useState<string>();
   const [termWeeks, setTerm] = useState<(typeof ROBOT_RULES.programWeeks)[number]>(4);
@@ -60,10 +36,10 @@ function RobotProgramControls({ game, canAct, onQueue, fab }: Pick<PanelProps, '
       <Metrics><Metric label="Status">{active.status}</Metric><Metric label="Throughput boost">{percent(active.boostBps)}</Metric>
         <Metric label="Weeks run">{active.weeksRun} / {active.termWeeks}</Metric><Metric label="Program fee paid">{formatMoney(active.feeCents)}</Metric></Metrics>
       {active.suspendedReason && <p role="status">{active.suspendedReason}</p>}
-      <a href={'#sandboxes-trials/sandboxes/' + encodeURIComponent(active.sandboxRunId)}>Open exact qualification</a>
+      <a href={'#sandbox/' + encodeURIComponent(active.sandboxRunId)}>Open the qualification run</a>
       <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'cancel_robot_program', programId: active.id }} label="Cancel robot program" />
     </> : <>
-      <QualificationTest game={game} canAct={canAct} onQueue={onQueue} modelId={assignment?.modelId ?? null} qualified={runs.length > 0} />
+      {!runs.length && <p className="small-note">{assignment?.modelId ? 'The model in the fab automation slot has not passed its qualification test yet. Run the test in the slot above.' : 'Assign a model to the fab automation slot above, then run its qualification test there.'}</p>}
       <div className="industry-form-row"><label>Qualified factory run<select value={chosen?.id ?? ''} onChange={event => setRun(event.target.value)}>
         <option value="" disabled>Choose a qualified run</option>{runs.map(run => <option key={run.id} value={run.id}>Week {run.completedWeek} · {run.result?.usefulPercent}% useful</option>)}</select></label>
         <label>Program term<select value={termWeeks} onChange={event => setTerm(Number(event.target.value) as typeof termWeeks)}>
