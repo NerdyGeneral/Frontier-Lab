@@ -35,12 +35,12 @@ function checkOpenLoan(state: GameState, company: CompanyRecord, loan: TermLoan)
     && count(loan.interestPaidCents) && count(loan.covenantStrikes, loan.elapsedWeeks) && typeof loan.steppedUp === 'boolean',
   'Term loan balance, pricing, covenant or elapsed period is out of bounds.');
   const pricing = loan.pricing, reasons = new Set<string>();
-  check(keys(pricing, ['optionAprBps', 'adjustments']) && count(pricing.optionAprBps, 3000, 1) && Array.isArray(pricing.adjustments) && pricing.adjustments.length <= 2,
+  check(keys(pricing, ['optionAprBps', 'adjustments']) && count(pricing.optionAprBps, 3000, 1) && Array.isArray(pricing.adjustments) && pricing.adjustments.length <= 3,
     'Term loan lacks its frozen opening price.');
   for (const adjustment of pricing.adjustments) {
     check(keys(adjustment, ['reason', 'deltaBps']) && !reasons.has(adjustment.reason)
-      && ['low-trust', 'high-trust', 'recent-unsafe-answer'].includes(adjustment.reason)
-      && (adjustment.reason === 'high-trust' ? count(-adjustment.deltaBps, 3000, 1) : count(adjustment.deltaBps, 3000, 1)),
+      && ['low-trust', 'high-trust', 'recent-unsafe-answer', 'investor-confidence'].includes(adjustment.reason)
+      && (adjustment.reason === 'high-trust' || adjustment.reason === 'investor-confidence' ? count(-adjustment.deltaBps, 3000, 1) : count(adjustment.deltaBps, 3000, 1)),
     'Term loan has a malformed opening rate adjustment.');
     reasons.add(adjustment.reason);
   }

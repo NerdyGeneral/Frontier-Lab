@@ -120,3 +120,22 @@ export const DIVIDEND_RULES = {
   emergencyLoanCooldownWeeks: 8,
   maxHistory: 26,
 } as const;
+
+/**
+ * Investor confidence (new, alpha.16). Dividends paid over the trailing window make the next
+ * equity round and term loan slightly cheaper. Each effect is sized against the capital it
+ * prices (the round amount, or the loan's principal-years), and never against less than a year
+ * of the company's recurring revenue, so it is worth at most about `shareBps` of the dividends
+ * paid: a trade of cash now for cheaper capital later, never free money.
+ */
+export const INVESTOR_CONFIDENCE_RULES = {
+  windowWeeks: 52,
+  /** Valuation bonus (multiplier bps) = dividends x valuationShareBps / max(round amount, yearly recurring revenue). */
+  valuationShareBps: 5_000,
+  /** At most +10% valuation (1,000 bps of the multiplier). */
+  maxValuationBonusBps: 1_000,
+  /** APR discount (bps) = dividends x aprShareBps / max(amount x term / 52, yearly recurring revenue). */
+  aprShareBps: 5_000,
+  /** At most 1 percentage point of APR. */
+  maxAprDiscountBps: 100,
+} as const;

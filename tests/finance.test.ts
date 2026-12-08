@@ -8,7 +8,10 @@ import type { EquityRoundId } from '../src/contracts/finance';
 import { canonicalStateHash } from '../src/core/canonical';
 import { crisisAllows, emergencyLoanBlocker, emergencyLoanTerms, LOAN_RULES } from '../src/core/cash-crisis';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
-import { dividendCapacity, equityRoundQuote, getDebtServiceCents, termLoanInstallment, termLoanPaymentCents, termLoanQuote } from '../src/core/finance';
+import { dividendCapacity, equityRoundQuote, getDebtServiceCents, investorConfidenceAprDiscountBps, investorConfidenceValuationBonusBps, termLoanInstallment,
+  termLoanPaymentCents, termLoanQuote, trailingDividendsCents } from '../src/core/finance';
+import { EQUITY_RULES, INVESTOR_CONFIDENCE_RULES } from '../src/content/finance';
+import { mulDiv } from '../src/core/math';
 import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from '../src/core/selectors';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { calculateComputeCostReport } from '../src/modules/compute-costs';
@@ -290,4 +293,53 @@ test('an open emergency loan still refuses a new term loan, for the player and r
   assert.match(termLoanQuote(lab.state, 52, 1_000_000, owner).reason ?? '', /outstanding loan/);
   // Rivals use the same blocker: with no loan of either kind the rescue depends only on arrears.
   assert.equal(emergencyLoanBlocker(lab.state, 'rival-atlas'), 'An emergency loan is offered only while bills are unpaid.');
+});
+
+test('investor confidence from dividends is capped and always worth less than the cash paid out', () => {
+  const rules = INVESTOR_CONFIDENCE_RULES;
+  // The pure formulas: capped, and the interest or stake value saved never reaches the dividend.
+  for (const dividendCents of [10_000, 250_000, 1_000_000, 5_000_000, 50_000_000, 2_000_000_000]) {
+    for (const [amountCents, termWeeks] of [[1_000_000, 52], [5_000_000, 104], [25_000_000, 52]] as const) {
+      const bps = investorConfidenceAprDiscountBps(dividendCents, amountCents, termWeeks, 50_000);
+      assert.ok(bps >= 0 && bps <= rules.maxAprDiscountBps);
+      // Interest accrues on at most amount x term / 52 principal-years.
+      assert.ok(mulDiv(amountCents * termWeeks, bps, 10000 * 52, 'ceil') < dividendCents);
+    }
+    for (const roundCents of [12_500_000, 75_000_000, 500_000_000]) {
+      const bonus = investorConfidenceValuationBonusBps(dividendCents, roundCents, 50_000);
+      assert.ok(bonus >= 0 && bonus <= rules.maxValuationBonusBps);
+      // The stake given up shrinks most at the lowest multiplier; the stake saved is still worth less.
+      assert.ok(mulDiv(roundCents, bonus, EQUITY_RULES.minMultiplierBps, 'ceil') < dividendCents);
+    }
+  }
+  assert.equal(investorConfidenceAprDiscountBps(2_000_000_000, 1_000_000, 52, 0), rules.maxAprDiscountBps);
+  assert.equal(investorConfidenceValuationBonusBps(2_000_000_000, 12_500_000, 0), rules.maxValuationBonusBps);
+
+  // In play: a dividend improves the next term loan and equity round, by less than it cost.
+  const lab = profitableLab('investor-confidence'), owner = lab.state.playerCompanyId;
+  const dividendCents = Math.min(1_000_000, Math.floor(dividendCapacity(lab.state) / 10_000) * 10_000);
+  assert.ok(dividendCents > 0);
+  lab.queue({ kind: 'pay_dividend', amountCents: dividendCents });
+  lab.step();
+  assert.equal(trailingDividendsCents(lab.state, owner), dividendCents);
+  const before = structuredClone(lab.state);
+  before.slices.company.companies[owner].finance.dividends = [];
+  const plain = termLoanQuote(before, 52, 1_000_000, owner), boosted = termLoanQuote(lab.state, 52, 1_000_000, owner);
+  const discount = boosted.adjustments.find(item => item.reason === 'investor-confidence');
+  assert.ok(discount && discount.deltaBps < 0 && -discount.deltaBps <= rules.maxAprDiscountBps);
+  assert.ok(boosted.aprBps < plain.aprBps);
+  assert.ok(plain.totalInterestCents - boosted.totalInterestCents < dividendCents);
+  const seedPlain = equityRoundQuote(before, 'seed', owner), seedBoosted = equityRoundQuote(lab.state, 'seed', owner);
+  assert.ok(seedBoosted.investorConfidenceBps > 0 && seedBoosted.investorConfidenceBps <= rules.maxValuationBonusBps);
+  assert.ok(seedBoosted.stakeBps < seedPlain.stakeBps);
+  // Stake value saved, at the investors' price: amount x (plain stake - boosted stake) / boosted stake.
+  assert.ok(mulDiv(seedBoosted.amountCents, seedPlain.stakeBps - seedBoosted.stakeBps, seedBoosted.stakeBps, 'ceil') < dividendCents);
+
+  // Each dividend backs one financing: after the seed round the same dividend no longer counts.
+  lab.queue({ kind: 'raise_equity_round', roundId: 'seed' });
+  lab.step();
+  assert.equal(lab.company.finance.rounds.at(-1)!.stakeBps, seedBoosted.stakeBps);
+  assert.equal(trailingDividendsCents(lab.state, owner), 0);
+  assert.equal(termLoanQuote(lab.state, 52, 1_000_000, owner).adjustments.some(item => item.reason === 'investor-confidence'), false);
+  assert.deepEqual(roundTrip(lab.state), lab.state);
 });

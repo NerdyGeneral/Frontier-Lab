@@ -14,6 +14,7 @@ type Adjustment = ReturnType<typeof termLoanQuote>['adjustments'][number];
 
 const APR_REASON: Record<Adjustment['reason'], string> = {
   'low-trust': 'Low public trust', 'high-trust': 'Strong public trust', 'recent-unsafe-answer': 'Recent harmful answer',
+  'investor-confidence': 'Investor confidence (dividends)',
 };
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 const signedPoints = (bps: number) => (bps > 0 ? '+' : '') + (bps / 100).toLocaleString('en-US') + ' pp';
@@ -178,6 +179,7 @@ export function CompanyEquity({ game, canAct, onQueue, active = true }: CapitalP
             <Metric label="Model evidence score">{next.bestScoreBps ? percent(next.bestScoreBps) : 'Awaiting evidence'}</Metric>
             <Metric label="Public trust">{percent(next.trustBps)}</Metric>
             <Metric label="Valuation multiplier">{(next.valuationMultiplierBps / 10_000).toLocaleString('en-US', { maximumFractionDigits: 4 })}×</Metric>
+            <Metric label="Investor confidence (dividends)">{next.investorConfidenceBps ? '+' + percent(next.investorConfidenceBps) : 'None'}</Metric>
             <Metric label="Founder ownership after round">{percent(next.founderAfterBps)}</Metric>
           </Metrics>
           {next.distressed && <p className="capital-warning">Distressed terms sell a larger stake while the company is in cash recovery.</p>}

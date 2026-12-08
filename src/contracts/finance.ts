@@ -9,7 +9,7 @@ export type FinanceCommand =
   | { kind: 'pay_dividend'; amountCents: number };
 
 export interface LoanAprAdjustment {
-  reason: 'low-trust' | 'high-trust' | 'recent-unsafe-answer';
+  reason: 'low-trust' | 'high-trust' | 'recent-unsafe-answer' | 'investor-confidence';
   deltaBps: number;
 }
 
