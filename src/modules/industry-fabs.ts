@@ -15,13 +15,14 @@ import { operationsSuspended } from '../core/cash-crisis';
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { getResourceCoverage, getSiteEnvelope } from './compute-pools';
 import { eraOperationsModifiers } from './era-technology-effects';
-import { constructionKitCount, constructionMaterialLabel, fabSubstrateUnits, materialDiscountCents } from './construction-materials';
+import { constructionKitCount, fabSubstrateUnits, materialDiscountCents } from './construction-materials';
 import { observeComputeReservation } from './compute-reservation-view';
 import { researchKnownAt } from './era-technology-effects';
 import { committedCompanyRackCount } from './industry-fab-capacity';
 import { assetPerformanceBps } from './industry-reliability';
 import { getIndustrySlot } from './industry-slots';
-import { companyMaterialStock, consumeSupplyStock, supplyActiveSinceWeek } from './industry-supply';
+import { companyMaterialStock, consumeSupplyStock, orderMaterialsSummary, planOrderMaterials, recordMaterialPurchase, supplyActiveSinceWeek } from './industry-supply';
+import type { OrderMaterialsPlan } from './industry-supply';
 import { committedRackSlotsCU } from './rack-relocation';
 import { formatWorkPoints } from './workforce-points';
 
@@ -98,25 +99,12 @@ function stocked<T extends ReturnType<typeof materialClaim>>(claim: T): T | unde
   return claim && claim.stock >= claim.quantity ? claim : undefined;
 }
 
-/** Fab construction price: discounted when kits in regional stock are used. */
-export function fabBuildPriceCents(type: FabTypeDefinition, materials: ReturnType<typeof materialClaim>): number {
-  const used = stocked(materials);
-  return type.buildCents - (used ? materialDiscountCents('kits', used.quantity, type.buildCents) : 0);
-}
-
 /** Batch terms with the substrate discount applied to each rack when substrate in stock is used. */
 function withSubstrate(terms: ReturnType<typeof fabOrderTerms>, racks: number, materials: ReturnType<typeof materialClaim>): ReturnType<typeof fabOrderTerms> {
   const used = stocked(materials);
   if (!used) return terms;
   const unitCents = terms.unitCents - materialDiscountCents('substrate', used.quantity / racks, terms.unitCents);
   return { ...terms, unitCents, paidCents: racks * unitCents + terms.setupCents };
-}
-
-function materialNote(claim: ReturnType<typeof materialClaim>, withCents: number, withoutCents: number, what: string): string {
-  if (!claim) return '';
-  const label = constructionMaterialLabel(claim.region, claim.kind, claim.quantity, claim.stock);
-  return stocked(claim) ? ` Uses ${label}, saving ${formatMoney(withoutCents - withCents)}; without that stock ${what} would cost ${formatMoney(withoutCents)}.`
-    : ` Optional: with ${label}, ${what} would cost ${formatMoney(withCents)} instead of ${formatMoney(withoutCents)}.`;
 }
 
 export function getFabBuildMaterials(state: Readonly<GameState>, siteId: string, type: FabTypeDefinition, companyId = state.playerCompanyId, week = state.week + 1) {
@@ -155,8 +143,23 @@ function orderRejection(state: Readonly<GameState>, p: FabOrder, companyId: stri
   return undefined;
 }
 
+/** Build price and materials: stock first, then, when the order includes materials, the market shortfall if it saves money. */
+export function fabBuildPlan(state: Readonly<GameState>, p: { siteId: string; includeMaterials?: boolean }, type: FabTypeDefinition,
+  companyId: string, week: number): { priceCents: number; materials: OrderMaterialsPlan | undefined } {
+  const claim = getFabBuildMaterials(state, p.siteId, type, companyId, week);
+  const materials = claim && planOrderMaterials(state, { companyId, region: claim.region, kind: 'kits', quantity: claim.quantity, week,
+    include: p.includeMaterials === true, withoutCents: type.buildCents, discountCents: materialDiscountCents('kits', claim.quantity, type.buildCents) });
+  return { priceCents: materials?.used ? type.buildCents - materials.discountCents : type.buildCents, materials };
+}
+
 function orderTerms(state: Readonly<GameState>, p: FabOrder, fab: OwnedFab, type: FabTypeDefinition, design: ChipDesign, content: GameContent, week: number) {
-  return withSubstrate(baseOrderTerms(state, p, fab, type, design, content), p.racks, fabBatchMaterials(state, fab.companyId, fab, design, p.racks, week));
+  const full = baseOrderTerms(state, p, fab, type, design, content);
+  const claim = fabBatchMaterials(state, fab.companyId, fab, design, p.racks, week);
+  if (!claim) return { terms: full, materials: undefined };
+  const covered = withSubstrate(full, p.racks, { ...claim, stock: claim.quantity });
+  const materials = planOrderMaterials(state, { companyId: fab.companyId, region: claim.region, kind: claim.kind, quantity: claim.quantity, week,
+    include: p.includeMaterials === true, withoutCents: full.paidCents, discountCents: full.paidCents - covered.paidCents });
+  return { terms: materials?.used ? covered : full, materials };
 }
 
 function baseOrderTerms(state: Readonly<GameState>, p: FabOrder, fab: OwnedFab, type: FabTypeDefinition, design: ChipDesign, content: GameContent) {
@@ -214,6 +217,8 @@ export function getFabOrderQuote(state: Readonly<GameState>, payload: Omit<FabOr
     /** The batch price with and without the substrate discount, whichever applies now. */
     withStockCents?: number;
     withoutStockCents?: number;
+    /** Where the substrate comes from and what buying it with the order costs. */
+    materialsPlan?: OrderMaterialsPlan;
   } {
   const p = { ...payload, kind: 'order_fab_batch' as const };
   const reason = orderRejection(state, p, companyId, content, commandId);
@@ -222,11 +227,11 @@ export function getFabOrderQuote(state: Readonly<GameState>, payload: Omit<FabOr
     return { accepted: false, reason, terms: null, estimatedArrivalWeek: null, workAhead: 0 };
   }
   const materials = fabBatchMaterials(state, companyId, fab, design, p.racks, orderWeek);
-  const full = baseOrderTerms(state, p, fab, type, design, content), terms = withSubstrate(full, p.racks, materials);
+  const full = baseOrderTerms(state, p, fab, type, design, content), { terms, materials: materialsPlan } = orderTerms(state, p, fab, type, design, content, orderWeek);
   const prices = materials ? { withStockCents: withSubstrate(full, p.racks, { ...materials, stock: materials.quantity }).paidCents, withoutStockCents: full.paidCents } : {};
   const timing = reason ? { workAhead: 0, estimatedArrivalWeek: null }
     : estimateFabArrival(state, fab, pendingBatch(p, companyId, commandId, Math.max(state.week, orderWeek), terms), commandId, content);
-  return { accepted: !reason, reason, terms, ...timing, ...(materials ? { materials, ...prices } : {}) };
+  return { accepted: !reason, reason, terms, ...timing, ...(materials ? { materials, ...prices } : {}), ...(materialsPlan ? { materialsPlan } : {}) };
 }
 
 export function getFabView(state: Readonly<GameState>, companyId = state.playerCompanyId) {
@@ -303,18 +308,15 @@ export function quoteFabCommand(state: Readonly<GameState>, command: GameCommand
   const p = command.payload;
   if (p.kind === 'build_fab') {
     const type = fabType(p.type)!;
-    const materials = getFabBuildMaterials(state, p.siteId, type, command.companyId, command.issuedForWeek);
-    const priceCents = fabBuildPriceCents(type, materials);
-    const withStock = materials ? fabBuildPriceCents(type, { ...materials, stock: materials.quantity }) : priceCents;
-    return { upfrontCostCents: priceCents, weeklyCostDeltaCents: type.upkeepCentsPerWeek,
-      summary: `${type.name} occupies ${formatUnits(FAB_RULES.siteSlotsCU[type.id])} CU of rack space. Allow at least ${type.buildWeeks} weeks and ${formatWorkPoints(type.buildStaffWeeks)} Operations points. Commissioning starts weekly upkeep, half priced by the energy index.${materialNote(materials, withStock, type.buildCents, 'construction')}` };
+    const { priceCents, materials } = fabBuildPlan(state, p, type, command.companyId, command.issuedForWeek);
+    return { upfrontCostCents: priceCents + (materials?.materialsCents ?? 0), weeklyCostDeltaCents: type.upkeepCentsPerWeek,
+      summary: `${type.name} occupies ${formatUnits(FAB_RULES.siteSlotsCU[type.id])} CU of rack space. Allow at least ${type.buildWeeks} weeks and ${formatWorkPoints(type.buildStaffWeeks)} Operations points. Commissioning starts weekly upkeep, half priced by the energy index.${orderMaterialsSummary(materials)}` };
   }
   if (p.kind === 'order_fab_batch') {
     const id = command.id === 'preview' ? 'command-' + state.nextId : command.id;
     const quote = getFabOrderQuote(state, p, command.companyId, content, id, command.issuedForWeek), terms = quote.terms!;
-    const materials = quote.materials;
-    return { upfrontCostCents: terms.paidCents, weeklyCostDeltaCents: 0,
-      summary: `${p.racks} racks at ${formatMoney(terms.unitCents)} each, ${formatMoney(terms.setupCents)} setup, ${(terms.yieldBps / 100).toFixed(2)}% fixed yield. ${quote.estimatedArrivalWeek === null ? 'Inventory delivery depends on productive fabrication time.' : `Estimated inventory delivery in Week ${quote.estimatedArrivalWeek}.`}${materialNote(materials, quote.withStockCents ?? terms.paidCents, quote.withoutStockCents ?? terms.paidCents, 'the batch')}` };
+    return { upfrontCostCents: terms.paidCents + (quote.materialsPlan?.materialsCents ?? 0), weeklyCostDeltaCents: 0,
+      summary: `${p.racks} racks at ${formatMoney(terms.unitCents)} each, ${formatMoney(terms.setupCents)} setup, ${(terms.yieldBps / 100).toFixed(2)}% fixed yield. ${quote.estimatedArrivalWeek === null ? 'Inventory delivery depends on productive fabrication time.' : `Estimated inventory delivery in Week ${quote.estimatedArrivalWeek}.`}${orderMaterialsSummary(quote.materialsPlan)}` };
   }
   if (p.kind === 'start_robot_program') {
     return { upfrontCostCents: p.termWeeks * ROBOT_RULES.feeCentsPerWeek, weeklyCostDeltaCents: 0,
@@ -330,32 +332,44 @@ function expense(state: Readonly<GameState>, command: GameCommand, id: string, s
   return { id, sourceId, companyId: command.companyId, week: state.week, kind: 'expense', category, amountCents, label };
 }
 
+/** Buy the planned shortfall with the order, then consume everything the order uses. Returns the purchase charge, if any. */
+function takeOrderMaterials(industry: IndustrySlice, plan: OrderMaterialsPlan, companyId: string, week: number, commandId: string, consumerId: string): LedgerFact[] {
+  const facts = plan.bought ? [recordMaterialPurchase(industry, { companyId, region: plan.region, kind: plan.kind, quantity: plan.bought,
+    unitCents: plan.unitCents, week, commandId }, 'Materials bought with the order')] : [];
+  consumeSupplyStock(industry, { companyId, region: plan.region, kind: plan.kind, quantity: plan.quantity, week, consumerId });
+  return facts;
+}
+
+/** The materials discount is part of the order's own charge; its label records the amount. */
+const discountLabel = (plan: OrderMaterialsPlan | undefined) => plan ? ` (materials discount ${formatMoney(plan.discountCents)})` : '';
+
 export function applyFabCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): DomainResult {
   const { payload: p, companyId } = command, industry = structuredClone(state.slices.industry);
   const facts: LedgerFact[] = [];
   if (p.kind === 'build_fab') {
     const type = fabType(p.type)!, id = fabId(command.id), buildFactId = fabBuildFeeId(id);
-    const materials = stocked(getFabBuildMaterials(state, p.siteId, type, companyId, state.week)), priceCents = fabBuildPriceCents(type, materials);
-    if (materials) consumeSupplyStock(industry, { companyId, region: materials.region, kind: materials.kind, quantity: materials.quantity, week: state.week, consumerId: id });
+    const { priceCents, materials: plan } = fabBuildPlan(state, p, type, companyId, state.week);
+    const materials = plan?.used ? plan : undefined;
+    if (materials) facts.push(...takeOrderMaterials(industry, materials, companyId, state.week, command.id, id));
     industry.fabs[id] = { id, companyId, name: p.name.trim(), type: p.type, siteId: p.siteId, status: 'building', paused: false,
       ...(materials ? { materials: { kits: materials.quantity, consumedWeek: state.week } } : {}),
       startedWeek: state.week, readyWeek: null, buildPaidCents: priceCents, buildFactId, buildElapsedWeeks: 0,
       buildWeeksRequired: type.buildWeeks, buildStaffCompleted: 0, buildStaffRequired: type.buildStaffWeeks,
       siteSlotsCU: FAB_RULES.siteSlotsCU[type.id], completedRacksByDesign: {}, lastOrder: null, workCarry: 0, lastWeek: null };
-    facts.push(expense(state, command, buildFactId, id, priceCents, p.name.trim() + ': fab construction', 'capital'));
+    facts.push(expense(state, command, buildFactId, id, priceCents, p.name.trim() + ': fab construction' + discountLabel(materials), 'capital'));
   } else if (p.kind === 'set_fab_paused') industry.fabs[p.fabId].paused = p.paused;
   else if (p.kind === 'order_fab_batch') {
     const fab = industry.fabs[p.fabId], design = state.slices.compute.chipDesigns[p.designId];
-    const terms = orderTerms(state, p, fab, fabType(fab.type)!, design, content, state.week);
+    const { terms, materials: plan } = orderTerms(state, p, fab, fabType(fab.type)!, design, content, state.week);
     const batch = pendingBatch(p, companyId, command.id, state.week, terms);
-    const materials = stocked(fabBatchMaterials(state, companyId, fab, design, p.racks, state.week));
+    const materials = plan?.used ? plan : undefined;
     if (materials) {
-      consumeSupplyStock(industry, { companyId, region: materials.region, kind: materials.kind, quantity: materials.quantity, week: state.week, consumerId: batch.id });
+      facts.push(...takeOrderMaterials(industry, materials, companyId, state.week, command.id, batch.id));
       batch.substrate = { region: materials.region, units: materials.quantity };
     }
     industry.fabBatches[batch.id] = batch;
     fab.lastOrder = { designId: p.designId, location: p.location };
-    facts.push(expense(state, command, batch.paymentFactId, batch.id, terms.paidCents, fab.name + ': rack fabrication', 'capital'));
+    facts.push(expense(state, command, batch.paymentFactId, batch.id, terms.paidCents, fab.name + ': rack fabrication' + discountLabel(materials), 'capital'));
   } else if (p.kind === 'cancel_fab_batch') industry.fabBatches[p.batchId].status = 'cancelled';
   else if (p.kind === 'start_robot_program') {
     const run = state.slices.models.sandboxRuns![p.sandboxRunId], id = programId(command.id), paymentFactId = robotProgramFeeId(id);
@@ -499,7 +513,7 @@ export function fabAutomationCandidate(state: GameState, assignment: SlotAssignm
       .reduce((sum, batch) => sum + batch.workRequired - batch.workDone, 0);
     if (remaining > (fab.lastWeek?.workAvailable ?? 0) || state.queuedCommands.some(command => command.payload.kind === 'order_fab_batch'
       && command.payload.fabId === fab.id)) return;
-    return { kind: 'order_fab_batch', fabId: fab.id, ...fab.lastOrder, racks: fabType(fab.type)!.rateRacksPerWeek * 2 };
+    return { kind: 'order_fab_batch', fabId: fab.id, ...fab.lastOrder, racks: fabType(fab.type)!.rateRacksPerWeek * 2, includeMaterials: true };
   }
   if (automationId === 'robot-program-renewal' && !activeProgram(state, fab.id)) {
     const previous = Object.values(state.slices.industry.robotPrograms).filter(program => program.fabId === fab.id)

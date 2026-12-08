@@ -114,7 +114,7 @@ test('the queue keeps future reservations separate and links material blockers t
   game.slices.compute.facilities[site.id] = { id: site.id, companyId: game.playerCompanyId, name: site.title, region: 'europe',
     status: 'building', paused: false, stageIndex: 0, stages: [{ costCents: 100, paidCents: 100, requiredWeeks: 1, requiredStaff: 1,
       startedWeek: 0, paymentId: 'test-payment', elapsedWeeks: 0, completedStaff: 0, completedWeek: null }],
-    slotsCU: 1, startedWeek: 0, readyWeek: null, lastBottleneck: site.bottleneck, materials: { region: 'europe', kits: 3, grantedWeek: null } };
+    slotsCU: 1, startedWeek: 0, readyWeek: null, lastBottleneck: site.bottleneck, materials: { region: 'europe', kits: 3, grantedWeek: null, purchase: null } };
   const [blocked] = getStudioQueueGroups(game, [site]).blocked;
   assert.deepEqual(resolveStudioHash(blocked.action!.href!)?.intent, { kind: 'industry-supply', view: 'markets', region: 'europe', commodity: 'kits' });
 });

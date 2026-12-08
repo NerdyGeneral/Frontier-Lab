@@ -57,8 +57,13 @@ export function assertWave2InfrastructureState(state: GameState, content: GameCo
     if (claim !== undefined) {
       record(claim, 'Facility materials');
       checkedInteger(claim.kits, 'Facility kit quantity');
-      check(Object.keys(claim).sort().join() === 'grantedWeek,kits,region' && claim.kits > 0
+      check(Object.keys(claim).sort().join() === 'grantedWeek,kits,purchase,region' && claim.kits > 0
         && claim.region === regionalEnergyTerms(site.region).worldRegion, 'Facility kit claim has invalid quantity or region.');
+      const purchase = claim.purchase;
+      if (purchase !== null) record(purchase, 'Facility kit purchase');
+      check(purchase === null || Object.keys(purchase).sort().join() === 'unitCents,units'
+        && Number.isSafeInteger(purchase.units) && purchase.units > 0 && purchase.units <= claim.kits
+        && Number.isSafeInteger(purchase.unitCents) && purchase.unitCents > 0, 'Facility kit purchase allowance is invalid.');
       const first = site.stages[0];
       if (claim.grantedWeek === null) check(site.status === 'building' && site.stageIndex === 0 && first.elapsedWeeks === 0 && first.completedStaff === 0,
         'Facility construction cannot advance while its kits are missing.');

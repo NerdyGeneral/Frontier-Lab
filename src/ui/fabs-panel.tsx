@@ -6,12 +6,13 @@ import { FAB_RULES, ROBOT_RULES, type FabTypeId } from '../content/industry/fabs
 import { slotAssignmentId } from '../contracts/fleet';
 import type { OwnedFab } from '../contracts/industry';
 import { formatMoney, formatUnits } from '../core/math';
-import { getFabBuildMaterials, getFabOrderQuote, getFabView } from '../modules/industry-fabs';
+import { fabBuildPlan, getFabBuildMaterials, getFabOrderQuote, getFabView } from '../modules/industry-fabs';
 import { hasResearch } from '../modules/research';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { HardwarePurchasePreview } from './hardware-purchase-preview';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import { ModelSlotCard } from './model-slot-card';
+import { IncludeMaterialsChoice } from './order-materials';
 import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
 import { useStudioIndustrySelection, useStudioEntryTask } from './studio-interaction-context';
@@ -56,6 +57,7 @@ export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: P
   const [seen, setSeen] = useState<number | null>(null), [problem, setProblem] = useState<string>();
   const [picked, setPicked] = useState<string>(), [page, setPage] = useState(0), [tab, setTab] = useState('overview');
   const [buildType, setBuildType] = useState<FabTypeId>('pilot'), [name, setName] = useState('Pilot line'), [siteChoice, setSiteChoice] = useState<string>();
+  const [includeMaterials, setIncludeMaterials] = useState(true);
   const [batchDrafts, setBatchDrafts] = useState<Record<string, { designId: string; location: string; racks: number }>>({});
   const activeSites = Object.values(game.slices.compute.facilities).filter(site => site.companyId === owner && site.status === 'active');
   const sites = Object.values(game.slices.compute.facilities).filter(site => site.companyId === owner);
@@ -80,9 +82,10 @@ export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: P
   const projectedRacks = view.fabs.reduce((total, row) => total + (row.paused || row.status !== 'active' ? 0 : row.lastWeek?.workAvailable ?? 0), 0);
   const yieldTotal = view.batches.reduce((total, row) => total + row.yieldBps, 0);
   const draft = fab ? batchDrafts[fab.id] ?? { designId: designs[0]?.id ?? '', location: 'colocation', racks: 1 } : null;
-  const purchase = fab?.status === 'active' && !batch && draft?.designId ? { kind: 'order_fab_batch' as const, fabId: fab.id, ...draft } : null;
-  const quote = fab && draft?.designId && !batch ? getFabOrderQuote(game, { fabId: fab.id, ...draft }) : null;
+  const purchase = fab?.status === 'active' && !batch && draft?.designId ? { kind: 'order_fab_batch' as const, fabId: fab.id, ...draft, includeMaterials } : null;
+  const quote = fab && draft?.designId && !batch ? getFabOrderQuote(game, { fabId: fab.id, ...draft, includeMaterials }) : null;
   const buildMaterials = building && siteId ? getFabBuildMaterials(game, siteId, type) : undefined;
+  const buildPlan = building && siteId ? fabBuildPlan(game, { siteId, includeMaterials }, type, owner, game.week + 1).materials : undefined;
   const update = (patch: Partial<NonNullable<typeof draft>>) => {
     if (!fab || !draft) return;
     setBatchDrafts(previous => ({ ...previous, [fab.id]: { ...draft, ...patch } }));
@@ -113,6 +116,7 @@ export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: P
           <Metrics><Metric label="Construction fee">{formatMoney(type.buildCents)}</Metric><Metric label="Construction time">{type.buildWeeks} weeks minimum</Metric><Metric label="Construction work">{formatWorkPoints(type.buildStaffWeeks)} Operations points</Metric>
             <Metric label="Site space occupied">{formatUnits(FAB_RULES.siteSlotsCU[type.id])} CU</Metric><Metric label="Precisions">{type.allowedPrecisions.map(precision => precision.toUpperCase()).join(' · ')}</Metric><Metric label="Expert counts">{type.allowedExperts.join(' · ')}</Metric></Metrics>
           {buildMaterials && <SupplyMaterialReading game={game} region={buildMaterials.region} kind="kits" quantity={buildMaterials.quantity} />}
+          <IncludeMaterialsChoice checked={includeMaterials} onChange={setIncludeMaterials} plan={buildPlan} />
         </> : batch ? <>
           <Metrics><Metric label="Batch status">{batch.status}</Metric><Metric label="Racks ordered">{batch.racks}</Metric><Metric label="Frozen yield">{percent(batch.yieldBps)}</Metric>
             <Metric label="Work complete">{Math.floor(batch.workDone * 100 / batch.workRequired)}%</Metric><Metric label="Destination">{sites.find(row => row.id === batch.location)?.name ?? 'Colocation'}</Metric>
@@ -132,6 +136,7 @@ export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: P
           </div>}
           {quote?.terms && <p className="small-note">Projected fab yield {percent(quote.terms.yieldBps)}</p>}
           {quote?.materials && <SupplyMaterialReading game={game} region={quote.materials.region} kind="substrate" quantity={quote.materials.quantity} />}
+          {fab.status === 'active' && <IncludeMaterialsChoice checked={includeMaterials} onChange={setIncludeMaterials} plan={quote?.materialsPlan} />}
           {fab.status === 'active' && <HardwarePurchasePreview game={game} payload={purchase} active={previewActive && tab === 'overview'} emptyReason="Choose a qualified chip design to preview its placement." />}
         </> : null },
         { id: 'slot', label: 'Model slot', hidden: !fab || !!batch, content: fab && <>
@@ -151,7 +156,7 @@ export function FabsWorkspace({ game, canAct, onQueue, previewActive = true }: P
           {view.batches.filter(row => row.fabId === fab.id && (!batch || row.id === batch.id)).slice(0, 8).map(row => <li key={row.id}><strong>Week {row.completedWeek ?? row.orderedWeek}</strong><a href={'#fabs/' + encodeURIComponent(fab.id) + '/batch/' + encodeURIComponent(row.id)}>{row.racks} racks · {row.status}</a></li>)}
         </ul> },
       ],
-      action: tab !== 'overview' ? null : building ? <ActionControl game={game} payload={siteId ? { kind: 'build_fab', type: buildType, name, siteId } : null} label="Build a fab" taskAction="fab-decision" canAct={canAct} onQueue={onQueue} emptyReason="Choose an active owned site." />
+      action: tab !== 'overview' ? null : building ? <ActionControl game={game} payload={siteId ? { kind: 'build_fab', type: buildType, name, siteId, includeMaterials } : null} label="Build a fab" taskAction="fab-decision" canAct={canAct} onQueue={onQueue} emptyReason="Choose an active owned site." />
         : batch && (batch.status === 'queued' || batch.status === 'fabricating') ? <ActionControl game={game} payload={{ kind: 'cancel_fab_batch', batchId: batch.id }} label="Cancel fab batch" canAct={canAct} onQueue={onQueue} />
         : fab && !batch ? <>
           {fab.status === 'active' && <ActionControl game={game} payload={purchase} label="Order fab batch" taskAction="fab-decision" canAct={canAct} onQueue={onQueue} emptyReason="Qualify a chip prototype before ordering from a fab." />}

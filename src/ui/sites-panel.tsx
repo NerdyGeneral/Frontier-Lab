@@ -12,6 +12,7 @@ import { committedRackSlotsCU } from '../modules/rack-relocation';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import { ModelSlotCard } from './model-slot-card';
+import { IncludeMaterialsChoice } from './order-materials';
 import type { PanelProps } from './panels';
 import { WorldRegionsMap } from './regional-expansion-map';
 import { researchPercent as percent } from './research-era-view';
@@ -28,7 +29,7 @@ export function SitesPanel({ game, canAct, onQueue }: PanelProps) {
   const [seen, setSeen] = useState<number | null>(null), [problem, setProblem] = useState<string>();
   const [lastTask, setLastTask] = useState<typeof task>(null);
   const [region, setRegion] = useState<FacilityRegionId>('north-america'), [siteClass, setSiteClass] = useState<SiteClassId>('standard');
-  const [hardwareId, setHardware] = useState('general'), [racks, setRacks] = useState(1);
+  const [hardwareId, setHardware] = useState('general'), [racks, setRacks] = useState(1), [includeMaterials, setIncludeMaterials] = useState(true);
   if (task !== lastTask) {
     setLastTask(task);
     if (task === 'site-decision') { setSiteId('new'); setTab('overview'); setProblem(undefined); }
@@ -40,7 +41,7 @@ export function SitesPanel({ game, canAct, onQueue }: PanelProps) {
   const terms = siteClassDefinition(siteClass), campusReady = hasResearch(game, owner, 'IND9');
   const maxRacks = CONTENT.infrastructure.siteSlotsCU * terms.slotsMultiplier / CONTENT.infrastructure.rackCU;
   const plannedRacks = Math.min(racks, maxRacks);
-  const forecast = building ? getRegionalFacilityForecast(game, region, hardwareId, plannedRacks, CONTENT, siteClass) : null;
+  const forecast = building ? getRegionalFacilityForecast(game, region, hardwareId, plannedRacks, CONTENT, siteClass, includeMaterials) : null;
   const activeSites = sites.filter(row => row.status === 'active');
   const totalRackSlots = sites.reduce((sum, row) => sum + row.slotsCU, 0);
   const usedSlots = sites.reduce((sum, row) => sum + committedRackSlotsCU(game, owner, row.id, CONTENT), 0);
@@ -79,6 +80,7 @@ export function SitesPanel({ game, canAct, onQueue }: PanelProps) {
               <Metrics><Metric label="Space for racks">{formatUnits(CONTENT.infrastructure.siteSlotsCU * terms.slotsMultiplier)} CU</Metric><Metric label="Projected usable compute">{formatUnits(forecast.usableCU)} CU</Metric><Metric label="Connected memory">{formatUnits(forecast.memoryMU)} MU</Metric>
                 <Metric label="Power / cooling limit">{formatUnits(forecast.powerUnits)} / {formatUnits(forecast.coolingUnits)}</Metric><Metric label="Operations points / week">{formatWorkPoints(forecast.requiredStaff)}</Metric><Metric label="Construction">{formatMoney(forecast.constructionCents)} · {forecast.constructionWeeks} weeks minimum</Metric></Metrics>
               {forecast.materials && <SupplyMaterialReading game={game} region={forecast.materials.region} kind="kits" quantity={forecast.materials.kits} />}
+              <IncludeMaterialsChoice checked={includeMaterials} onChange={setIncludeMaterials} plan={forecast.materialsPlan} />
             </>}
             {site && <><Metrics><Metric label="Status">{site.stageName}</Metric><Metric label="Installed / usable compute">{formatUnits(site.installedCU)} / {formatUnits(site.activeCU)} CU</Metric><Metric label="Power demand / limit">{formatUnits(site.powerDemand)} / {formatUnits(site.powerLimit)}</Metric><Metric label="Cooling demand / limit">{formatUnits(site.coolingDemand)} / {formatUnits(site.coolingLimit)}</Metric></Metrics>
               {lock && site.status !== 'active' && (site.materials?.grantedWeek !== null || site.paused) && <p className="bottleneck">{lock}</p>}
@@ -91,7 +93,7 @@ export function SitesPanel({ game, canAct, onQueue }: PanelProps) {
             {site && <><Metric label="Construction paid">{formatMoney(site.paidCents)}</Metric><Metric label="Construction remaining">{formatMoney(site.remainingCostCents)}</Metric></>}</Metrics> },
           { id: 'history', label: 'History', content: site ? <ul className="industry-history"><li><strong>Week {site.startedWeek}</strong><span>Site reserved</span></li>{site.readyWeek !== null && <li><strong>Week {site.readyWeek}</strong><span>{site.status === 'active' ? 'Site commissioned' : 'Commissioning scheduled'}</span></li>}{Object.values(game.slices.industry.fabs).filter(fab => fab.siteId === site.id).map(fab => <li key={fab.id}><strong>Week {fab.startedWeek}</strong><a href={'#fabs/' + encodeURIComponent(fab.id)}>{fab.name}</a></li>)}</ul> : <p>Construction and commissioning dates appear after a site is reserved.</p> },
         ],
-        action: tab === 'overview' ? building ? <ActionControl game={game} payload={{ kind: 'start_facility', region, ...(siteClass === 'campus' ? { siteClass } : {}) }} label={siteClass === 'campus' ? 'Reserve campus' : 'Reserve site'} taskAction="site-decision" canAct={canAct} onQueue={onQueue} />
+        action: tab === 'overview' ? building ? <ActionControl game={game} payload={{ kind: 'start_facility', region, ...(siteClass === 'campus' ? { siteClass } : {}), includeMaterials }} label={siteClass === 'campus' ? 'Reserve campus' : 'Reserve site'} taskAction="site-decision" canAct={canAct} onQueue={onQueue} />
           : site?.canFund ? <ActionControl game={game} payload={{ kind: 'fund_facility_stage', facilityId: site.id }} label={'Fund ' + site.stageName.toLowerCase()} canAct={canAct} onQueue={onQueue} /> : null : null,
       } : null} />
   </Section>;

@@ -64,20 +64,21 @@ test('materials in stock discount construction and fabrication, and nothing wait
   const construction = { kind: 'start_facility', region: 'europe', siteClass: 'campus' } as const;
   const proposal = previewCommand(lab.state, construction);
   assert.ok(proposal.accepted, proposal.reason?.message);
-  assert.match(proposal.summary, /Optional: with 3 construction kits in Europe \(0 in stock\), the final stage would cost .* less/);
+  // Rule change (alpha.16 materials with orders): the preview states the price without materials, the materials cost and the net price.
+  assert.match(proposal.summary, /Without materials .*; materials \$0; net .*\. Materials not included; 0 of 3 construction kits in stock in Europe/);
   lab.queue(buy('africa', 'kits', 3));
   lab.step();
   const shipmentId = 'shipment-' + lab.queue({ kind: 'dispatch_freight', from: 'africa', to: 'europe', commodity: 'kits', quantity: 3 });
   lab.until(() => supply().shipments[shipmentId]?.arrivedWeek != null, 8, 'construction cargo delivered');
   assert.equal(stock('africa', 'kits'), 0);
   assert.equal(stock('europe', 'kits'), 3);
-  assert.match(previewCommand(lab.state, construction).summary, /Uses 3 construction kits in Europe \(3 in stock\), taking .* off the final stage/);
+  assert.match(previewCommand(lab.state, construction).summary, /3 construction kits from company stock in Europe\. The kits take .* off the final stage/);
   const siteId = 'facility-' + lab.queue(construction);
   lab.step();
   const site = () => lab.state.slices.compute.facilities[siteId];
   // The kits are granted in the week the site starts, before any progress, and discount its final stage.
   const discounted = site().stages.at(-1)!.costCents, fullFinalCents = fullFinalStageCents(construction);
-  assert.deepEqual(site().materials, { region: 'europe', kits: 3, grantedWeek: lab.week });
+  assert.deepEqual(site().materials, { region: 'europe', kits: 3, grantedWeek: lab.week, purchase: null });
   assert.equal(stock('europe', 'kits'), 0);
   assert.equal(site().stages[0].elapsedWeeks, 1);
   assert.equal(discounted, fullFinalCents - materialDiscountCents('kits', 3, fullFinalCents));
@@ -110,12 +111,12 @@ test('materials in stock discount construction and fabrication, and nothing wait
   const bare = previewCommand(lab.state, build);
   assert.ok(bare.accepted, bare.reason?.message);
   assert.equal(bare.upfrontCostCents, pilot.buildCents);
-  assert.match(bare.summary, /Optional: with \d construction kits? .*0 in stock/);
+  assert.match(bare.summary, /Materials not included; 0 of \d construction kits in stock/);
   lab.queue(buy(buildMaterials.region, 'kits', buildMaterials.quantity));
   lab.step();
   const stocked = previewCommand(lab.state, build);
   assert.equal(stocked.upfrontCostCents, pilot.buildCents - kitDiscount);
-  assert.match(stocked.summary, /Uses .* saving/);
+  assert.match(stocked.summary, /construction kits from company stock/);
   const buildId = 'fab-' + lab.queue(build);
   lab.step();
   assert.deepEqual(lab.state.slices.industry.fabs[buildId].materials, { kits: buildMaterials.quantity, consumedWeek: lab.week });

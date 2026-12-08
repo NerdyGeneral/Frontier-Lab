@@ -8,7 +8,7 @@ export type InfrastructureCommandPayload =
   | { kind: 'order_rack'; hardwareId: string; location: string }
   | { kind: 'install_rack'; rackId: string }
   | { kind: 'set_rack_parked'; rackId: string; parked: boolean }
-  | { kind: 'start_facility'; region?: FacilityRegionId; siteClass?: 'campus' }
+  | { kind: 'start_facility'; region?: FacilityRegionId; siteClass?: 'campus'; includeMaterials?: boolean }
   | { kind: 'fund_facility_stage'; facilityId: string }
   | { kind: 'set_facility_paused'; facilityId: string; paused: boolean };
 
@@ -59,7 +59,8 @@ export interface FacilityProject {
   name: string;
   region?: FacilityRegionId;
   siteClass?: 'campus';
-  materials?: { region: WorldRegionId; kits: number; grantedWeek: number | null };
+  /** `purchase` is the market shortfall the order allowed to be bought with it, at no more than `unitCents` a kit. */
+  materials?: { region: WorldRegionId; kits: number; grantedWeek: number | null; purchase: { units: number; unitCents: number } | null };
   status: 'building' | 'commissioning' | 'active';
   paused: boolean;
   stageIndex: number;

@@ -1,7 +1,8 @@
 import { WORLD_REGIONS, type WorldRegionId } from '../content/industry/world-regions';
 import { commodityDefinition, SUPPLY_RULES, SUPPLY_TYPES } from '../content/supply/commodities';
 import type { CommodityId, MaterialRequest, SupplyCommand, SupplySlice } from '../contracts/supply';
-import type { CommandQuote, DomainResult, GameCommand, GameState, Rejection } from '../contracts/types';
+import type { IndustrySlice } from '../contracts/industry';
+import type { CommandQuote, DomainResult, GameCommand, GameState, LedgerFact, Rejection } from '../contracts/types';
 import { operationsSuspended } from '../core/cash-crisis';
 import { checkedAdd, checkedInteger, formatMoney, mulDiv } from '../core/math';
 import { advanceFreight, applyFreightCommand, freightResearchReady, getShipmentArrivalWeek, pruneFreight, quoteFreightCommand, validateFreightCommand } from './industry-freight';
@@ -104,22 +105,126 @@ export function quoteSupplyCommand(state: Readonly<GameState>, command: GameComm
 export function applySupplyCommand(state: Readonly<GameState>, command: GameCommand): DomainResult {
   if (command.payload.kind === 'dispatch_freight') return applyFreightCommand(state, command as FreightCommand);
   const order = command as PurchaseCommand;
-  const { feeCents, unitCents } = inspectMaterialPurchase(state, order).quote;
-  const { companyId, id } = order;
+  const { unitCents } = inspectMaterialPurchase(state, order).quote;
   const { region, commodity, quantity } = order.payload;
   const industry = structuredClone(state.slices.industry);
+  addMissingMarkets(industry.supply!.markets, supplyAvailabilityBps(state, state.week));
+  const fact = recordMaterialPurchase(industry, { companyId: order.companyId, region, kind: commodity, quantity, unitCents,
+    week: state.week, commandId: order.id }, 'Regional materials purchase');
+  return { updates: { industry }, facts: [fact] };
+}
+
+/** Move bought units from a regional market into the company's warehouse, with the purchase event and its ledger charge. */
+export function recordMaterialPurchase(industry: IndustrySlice, purchase: {
+  companyId: string; region: WorldRegionId; kind: CommodityId; quantity: number; unitCents: number; week: number; commandId: string;
+}, label: string): LedgerFact {
+  const { companyId, region, kind, quantity, unitCents, week, commandId } = purchase;
   const supply = industry.supply!;
-  const key = marketKey(region, commodity);
-  addMissingMarkets(supply.markets, supplyAvailabilityBps(state, state.week));
+  const key = marketKey(region, kind);
+  // A region or commodity added by a later release has no market until supply next opens one; open it here at the price paid.
+  if (!Object.hasOwn(supply.markets, key)) {
+    const capacity = commodityDefinition(kind).marketCapacityUnits;
+    supply.markets[key] = { region, kind, stock: capacity, initialStock: capacity, received: 0, soldToCompanies: {}, lastRestock: 0, lastPriceCents: unitCents };
+  }
   const market = supply.markets[key];
+  if (!market || market.stock < quantity || quantity <= 0 || !Number.isSafeInteger(quantity)) throw new Error('The regional market cannot supply this purchase.');
   market.stock -= quantity;
   market.soldToCompanies[companyId] = checkedAdd(market.soldToCompanies[companyId] ?? 0, quantity);
-  const stock = mutableStock(supply, companyId, region, commodity);
+  const stock = mutableStock(supply, companyId, region, kind);
   stock.units = checkedAdd(stock.units, quantity);
   stock.purchased = checkedAdd(stock.purchased, quantity);
-  recordSupplyEvent(supply, { week: state.week, kind: 'purchase', actor: companyId, region, commodity, quantity, unitCents, ref: id });
-  return { updates: { industry }, facts: [{ id: `materials:${id}`, companyId, week: state.week, sourceId: key,
-    category: 'operating', amountCents: feeCents, label: 'Regional materials purchase', kind: 'expense' }] };
+  recordSupplyEvent(supply, { week, kind: 'purchase', actor: companyId, region, commodity: kind, quantity, unitCents, ref: commandId });
+  return { id: `materials:${commandId}`, companyId, week, sourceId: key, category: 'operating',
+    amountCents: checkedInteger(quantity * unitCents, 'Material purchase cost'), label, kind: 'expense' };
+}
+
+/** How an order that can use materials gets them: regional stock first, then the market shortfall when the order allows it. */
+export interface OrderMaterialsPlan {
+  region: WorldRegionId;
+  kind: CommodityId;
+  /** Units the order consumes for its discount. */
+  quantity: number;
+  stock: number;
+  /** Units taken from the company's regional stock and bought from the market. Both are zero when no materials are used. */
+  fromStock: number;
+  bought: number;
+  unitCents: number;
+  marketUnits: number;
+  /** The order's price without materials, its discount, the materials bought, and what the order costs in all. */
+  withoutCents: number;
+  discountCents: number;
+  materialsCents: number;
+  netCents: number;
+  used: boolean;
+  /** Where the materials come from, or why none are used. */
+  note: string;
+}
+
+export function planOrderMaterials(state: Readonly<GameState>, order: {
+  companyId: string; region: WorldRegionId; kind: CommodityId; quantity: number; week: number; include: boolean;
+  withoutCents: number; discountCents: number;
+}): OrderMaterialsPlan | undefined {
+  const { companyId, region, kind, quantity, week, include, withoutCents, discountCents } = order;
+  if (supplyActiveSinceWeek(state, companyId, week) === null || quantity <= 0) return undefined;
+  const stock = companyMaterialStock(state, companyId, region, kind);
+  const market = state.slices.industry.supply?.markets[marketKey(region, kind)];
+  const marketStock = market?.stock ?? commodityDefinition(kind).marketCapacityUnits;
+  const marketUnits = Math.max(0, marketStock - reservedMarketUnits(state, region, kind));
+  const unitCents = materialSpotPrice(region, kind, marketStock, supplyAvailabilityBps(state, week));
+  const name = commodityDefinition(kind).name.toLowerCase(), place = regionById.get(region)!.name;
+  const base = { region, kind, quantity, stock, unitCents, marketUnits, withoutCents, discountCents };
+  const none = (note: string): OrderMaterialsPlan => ({ ...base, fromStock: 0, bought: 0, materialsCents: 0, netCents: withoutCents, used: false, note });
+  if (stock >= quantity) return { ...base, fromStock: quantity, bought: 0, materialsCents: 0, netCents: withoutCents - discountCents, used: true,
+    note: `${quantity.toLocaleString('en-US')} ${name} from company stock in ${place}.` };
+  if (!include) return none(`Materials not included; ${stock.toLocaleString('en-US')} of ${quantity.toLocaleString('en-US')} ${name} in stock in ${place}.`);
+  const bought = quantity - stock;
+  if (bought > marketUnits) return none(`Nothing bought: the ${place} market has ${marketUnits.toLocaleString('en-US')} of the ${bought.toLocaleString('en-US')} ${name} needed.`);
+  const materialsCents = checkedInteger(bought * unitCents, 'Material purchase cost');
+  if (materialsCents >= discountCents) return none(`Nothing bought: ${bought.toLocaleString('en-US')} ${name} at ${formatMoney(unitCents)} would cost ${formatMoney(materialsCents)} to save ${formatMoney(discountCents)}.`);
+  return { ...base, fromStock: stock, bought, materialsCents, netCents: withoutCents - discountCents + materialsCents, used: true,
+    note: `${stock ? `${stock.toLocaleString('en-US')} ${name} from company stock and ` : ''}${bought.toLocaleString('en-US')} bought in ${place} at ${formatMoney(unitCents)} each.` };
+}
+
+/**
+ * A site order that included materials saved the kit shortfall it may buy. Industry buys it at reservation, in the week the
+ * order was accepted, before kits are granted, so the site's kit claim draws on the purchase. Nothing is bought when the
+ * stock or price moved against the order, the company cannot pay, or stock now covers the claim; the claim then lapses as usual.
+ */
+export function buyFacilityOrderMaterials(state: Readonly<GameState>, week: number, facts: readonly LedgerFact[]): DomainResult {
+  const sites = Object.values(state.slices.compute.facilities).filter(site => site.status === 'building' && !site.paused
+    && site.startedWeek === week && site.stages[site.stageIndex]?.paidCents > 0 && site.materials?.grantedWeek === null
+    && site.materials.purchase).sort((a, b) => a.id.localeCompare(b.id));
+  if (!sites.length || !state.slices.industry.supply) return {};
+  const industry = structuredClone(state.slices.industry);
+  const posted: LedgerFact[] = [], messages: NonNullable<DomainResult['messages']> = [];
+  const availability = supplyAvailabilityBps(state, week);
+  addMissingMarkets(industry.supply!.markets, availability);
+  for (const site of sites) {
+    const { region, kits, purchase } = site.materials!;
+    const stock = industry.supply!.stocks[stockKey(site.companyId, region, 'kits')]?.units ?? 0;
+    const needed = kits - stock;
+    if (needed <= 0) continue;
+    const market = industry.supply!.markets[marketKey(region, 'kits')];
+    const unitCents = materialSpotPrice(region, 'kits', market.stock, availability);
+    const spent = [...facts, ...posted].reduce((sum, fact) => fact.companyId === site.companyId && fact.kind === 'expense'
+      && !Object.hasOwn(state.slices.company.postedFacts, fact.id) ? checkedAdd(sum, fact.amountCents) : sum, 0);
+    const costCents = checkedInteger(needed * unitCents, 'Material purchase cost');
+    if (needed > purchase!.units || needed > market.stock || unitCents > purchase!.unitCents || operationsSuspended(state, site.companyId)
+      || costCents > state.slices.company.companies[site.companyId].cashCents - spent) {
+      messages.push({ category: 'project', companyId: site.companyId,
+        message: `${site.name}: no construction kits were bought because the market price, market stock or cash changed. The final stage keeps its full price.` });
+      continue;
+    }
+    posted.push(recordMaterialPurchase(industry, { companyId: site.companyId, region, kind: 'kits', quantity: needed, unitCents, week,
+      commandId: site.id.slice('facility-'.length) }, 'Materials bought with the order'));
+  }
+  return { ...(posted.length ? { updates: { industry }, facts: posted } : {}), ...(messages.length ? { messages } : {}) };
+}
+
+/** The three preview numbers and the source, as one sentence. */
+export function orderMaterialsSummary(plan: OrderMaterialsPlan | undefined): string {
+  if (!plan) return '';
+  return ` Without materials ${formatMoney(plan.withoutCents)}; materials ${formatMoney(plan.materialsCents)}; net ${formatMoney(plan.netCents)}. ${plan.note}`;
 }
 
 /** Open a market for every region and commodity that has none yet: all of them when supply

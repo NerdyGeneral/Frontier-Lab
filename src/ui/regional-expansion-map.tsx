@@ -73,7 +73,7 @@ export function RegionalExpansionMap({ game, canAct, onQueue }: {
     <p className="small-note">The estimate keeps existing hardware and staff in place and adds {formatWorkPoints(forecasts[0].requiredStaff)} Operations points per week in staffing demand. It compares physical compute only. Jobs still need compatible hardware, networking, and memory.</p>
     <div className="regional-expansion-decision operations-card">
       <div><h4>{selected.name}</h4><p className="small-note">{selected.description}</p><p className="small-note">Reserve land first, then fund construction in stages. Purchase and install GPUs separately.</p></div>
-      <ActionControl game={game} payload={{ kind: 'start_facility', region }} label={'Reserve ' + selected.name} canAct={canAct} onQueue={onQueue} />
+      <ActionControl game={game} payload={{ kind: 'start_facility', region, includeMaterials: true }} label={'Reserve ' + selected.name} canAct={canAct} onQueue={onQueue} />
       {!eligible && <p className="small-note">Commission your first owned data center to reserve a regional site.</p>}
     </div>
   </section>;

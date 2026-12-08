@@ -348,6 +348,7 @@ export function assertCommandShape(payload: CommandPayload, saved = false): void
     case 'start_facility':
       if (payload.region !== undefined && !isFacilityRegion(payload.region)) throw new Error('Unknown facility region.');
       if (payload.siteClass !== undefined && payload.siteClass !== 'campus') throw new Error('Choose a standard site or campus.');
+      if (payload.includeMaterials !== undefined && typeof payload.includeMaterials !== 'boolean') throw new Error('Choose whether to include materials.');
       break;
     case 'start_facility_retrofit': id(payload.facilityId); if (!['power-feed', 'cooling-loop'].includes(payload.retrofitKind)) throw new Error('Unknown facility extension.'); break;
     case 'set_facility_retrofit_paused': id(payload.retrofitId); if (typeof payload.paused !== 'boolean') throw new Error('Facility extension pause flag is invalid.'); break;

@@ -22,7 +22,7 @@ import { committedCompanyRackCount } from './industry-fab-capacity';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { hasResearch } from './research';
 import { constructionKitCount, constructionMaterialLabel, materialDiscountCents } from './construction-materials';
-import { companyMaterialStock, supplyActiveSinceWeek } from './industry-supply';
+import { companyMaterialStock, orderMaterialsSummary, planOrderMaterials, supplyActiveSinceWeek } from './industry-supply';
 
 export { getComputePools, getInfrastructureBaseCost } from './compute-pools';
 export const INFRASTRUCTURE_COMMANDS = ['order_rack', 'install_rack', 'set_rack_parked', 'start_facility', 'fund_facility_stage', 'set_facility_paused'] as const;
@@ -32,7 +32,7 @@ export function canBuildRegionalFacility(state: Readonly<GameState>, companyId =
 
 /** Estimate the on-site portion using the same coverage rules as installed hardware. */
 export function getRegionalFacilityForecast(state: Readonly<GameState>, region: FacilityRegionId, hardwareId: string, rackCount: number,
-  content: GameContent = CONTENT, siteClass?: SiteClassId) {
+  content: GameContent = CONTENT, siteClass?: SiteClassId, includeMaterials = true) {
   const c = content.infrastructure, terms = getRegionalSiteTerms(c, region, siteClass);
   const hardware = content.hardware.find(item => item.id === hardwareId) ?? content.hardware[0];
   const nominalCU = Math.min(c.siteSlotsCU * siteClassDefinition(siteClass).slotsMultiplier, rackCount * c.rackCU);
@@ -46,10 +46,11 @@ export function getRegionalFacilityForecast(state: Readonly<GameState>, region: 
   const stages = getRegionalConstructionStages(c, region, siteClass);
   const constructionCents = stages.reduce((total, stage) => total + stage.costCents, 0);
   const materials = facilityMaterialClaim(state, state.playerCompanyId, region, constructionCents, state.week + 1);
+  const materialsPlan = facilityMaterialsPlan(state, state.playerCompanyId, region, stages, includeMaterials, state.week + 1);
   // Shown as the optional discount; construction never waits for kits.
   return { ...terms, usableCU, requiredStaff, utilityDemand,
     memoryMU: mulDiv(usableCU, hardware.memoryMUPerCU, RESOURCE_SCALE),
-    constructionCents, ...(materials ? { materials } : {}),
+    constructionCents, ...(materials ? { materials } : {}), ...(materialsPlan ? { materialsPlan } : {}),
     constructionWeeks: stages.reduce((total, stage) => total + stage.elapsedWeeks, 0) };
 }
 const reject = (code: Rejection['code'], message: string): Rejection => ({ code, message });
@@ -60,13 +61,24 @@ const facilityMaterialsId = (id: string) => 'facility-materials:' + id;
 
 function facilityMaterialClaim(state: Readonly<GameState>, companyId: string, region: FacilityRegionId | undefined, feeCents: number, week: number): FacilityProject['materials'] {
   if (supplyActiveSinceWeek(state, companyId, week) === null) return undefined;
-  return { region: regionalEnergyTerms(region).worldRegion, kits: constructionKitCount(feeCents), grantedWeek: null };
+  return { region: regionalEnergyTerms(region).worldRegion, kits: constructionKitCount(feeCents), grantedWeek: null, purchase: null };
 }
 
-/** Kits are optional: a site claims them only when regional stock covers the whole claim. */
-function stockedFacilityClaim(state: Readonly<GameState>, companyId: string, region: FacilityRegionId | undefined, feeCents: number, week: number) {
-  const claim = facilityMaterialClaim(state, companyId, region, feeCents, week);
-  return claim && companyMaterialStock(state, companyId, claim.region, 'kits') >= claim.kits ? claim : undefined;
+/** Kits are optional: stock first, then, when the order includes materials, the market shortfall if it saves money. */
+function facilityMaterialsPlan(state: Readonly<GameState>, companyId: string, region: FacilityRegionId | undefined,
+  stages: readonly { costCents: number }[], include: boolean, week: number) {
+  const total = stages.reduce((sum, stage) => sum + stage.costCents, 0);
+  const claim = facilityMaterialClaim(state, companyId, region, total, week);
+  return claim && planOrderMaterials(state, { companyId, region: claim.region, kind: 'kits', quantity: claim.kits, week, include,
+    withoutCents: total, discountCents: facilityKitDiscountCents(stages, claim.kits) });
+}
+
+/** The claim a new site saves: only when its kits are covered, with the shortfall the order may buy. */
+function orderedFacilityClaim(state: Readonly<GameState>, companyId: string, region: FacilityRegionId | undefined,
+  stages: readonly { costCents: number }[], include: boolean, week: number): FacilityProject['materials'] {
+  const plan = facilityMaterialsPlan(state, companyId, region, stages, include, week);
+  if (!plan?.used) return undefined;
+  return { region: plan.region, kits: plan.quantity, grantedWeek: null, purchase: plan.bought ? { units: plan.bought, unitCents: plan.unitCents } : null };
 }
 
 /** Kits delivered to a site lower the price of its last stage, which is always unfunded when they arrive. */
@@ -74,13 +86,6 @@ function facilityKitDiscountCents(stages: readonly { costCents: number }[], kits
   return materialDiscountCents('kits', kits, stages[stages.length - 1].costCents);
 }
 
-function facilityMaterialNote(state: Readonly<GameState>, companyId: string, stages: readonly { costCents: number }[], claim: FacilityProject['materials']): string {
-  if (!claim) return '';
-  const stock = companyMaterialStock(state, companyId, claim.region, 'kits'), saving = facilityKitDiscountCents(stages, claim.kits);
-  const label = constructionMaterialLabel(claim.region, 'kits', claim.kits, stock);
-  return stock >= claim.kits ? ` Uses ${label}, taking ${formatMoney(saving)} off the final stage; without that stock construction proceeds at full price.`
-    : ` Optional: with ${label}, the final stage would cost ${formatMoney(saving)} less. Construction does not wait for kits.`;
-}
 
 function awaitingFacilityMaterials(site: FacilityProject) {
   return site.status === 'building' && !site.paused && site.stages[site.stageIndex]?.paidCents > 0 && site.materials?.grantedWeek === null;
@@ -206,9 +211,10 @@ export function quoteInfrastructureCommand(state: Readonly<GameState>, command: 
     const site = siteClassDefinition(p.siteClass);
     const slots = formatUnits(c.siteSlotsCU * site.slotsMultiplier);
     const name = p.region ? `${FACILITY_REGIONS[p.region].name} ${site.name.toLowerCase()} (${slots} CU in rack slots)` : `a ${site.name.toLowerCase()} with ${slots} CU in rack slots`;
-    const materials = facilityMaterialClaim(state, command.companyId, p.region, total, command.issuedForWeek);
+    const materials = facilityMaterialsPlan(state, command.companyId, p.region, stages, p.includeMaterials === true, command.issuedForWeek);
+    const kits = materials?.bought ? ` The kits are bought this week and take ${formatMoney(materials.discountCents)} off the final stage.` : materials?.used ? ` The kits take ${formatMoney(materials.discountCents)} off the final stage.` : '';
     return { upfrontCostCents: stages[0].costCents, weeklyCostDeltaCents: 0,
-      summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week; hardware is separate.${facilityMaterialNote(state, command.companyId, stages, materials)}` };
+      summary: `Reserve ${name} for ${formatMoney(stages[0].costCents)} now. Six separately funded stages total ${formatMoney(total)}, ${weeks} elapsed weeks and ${formatWorkPoints(staff)} Operations points. Commissioned site overhead is ${formatMoney(terms.fixedCentsPerWeek)}/week; hardware is separate.${orderMaterialsSummary(materials)}${kits}` };
   }
   if (p.kind === 'fund_facility_stage') {
     const site = state.slices.compute.facilities[p.facilityId], stage = site.stages[site.stageIndex];
@@ -257,7 +263,7 @@ export function applyInfrastructureCommand(state: Readonly<GameState>, command: 
     const id = `facility-${command.id}`;
     const count = Object.values(next.facilities).filter(site => site.companyId === command.companyId).length;
     const stages = getRegionalConstructionStages(c, p.region, p.siteClass);
-    const materials = stockedFacilityClaim(state, command.companyId, p.region, stages.reduce((total, stage) => total + stage.costCents, 0), state.week);
+    const materials = orderedFacilityClaim(state, command.companyId, p.region, stages, p.includeMaterials === true, state.week);
     const siteLabel = p.siteClass === 'campus' ? 'Campus' : 'Site';
     const name = p.region ? `${FACILITY_REGIONS[p.region].name} · ${siteLabel} ${count + 1}` : `${siteLabel} ${count + 1}`;
     // The whole build plan is fixed at reservation: each stage's price, weeks and staff work, and the rack space.

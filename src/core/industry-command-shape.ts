@@ -25,6 +25,12 @@ export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCom
       throw new Error('Industry order has missing or unknown choices.');
     }
   };
+  /** Older orders were saved without the materials choice; it is optional and boolean when present. */
+  const withMaterials = (...keys: string[]) => {
+    const p = payload as { includeMaterials?: unknown };
+    if (p.includeMaterials !== undefined && typeof p.includeMaterials !== 'boolean') throw new Error('Choose whether to include materials.');
+    exact(...keys, ...(p.includeMaterials === undefined ? [] : ['includeMaterials']));
+  };
   const paused = (value: unknown) => {
     if (typeof value !== 'boolean') throw new Error('Choose whether to pause the project.');
   };
@@ -61,7 +67,7 @@ export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCom
       exact('runId'); id(payload.runId);
       break;
     case 'build_fab':
-      exact('type', 'siteId', 'name'); id(payload.siteId);
+      withMaterials('type', 'siteId', 'name'); id(payload.siteId);
       if (!['pilot', 'advanced'].includes(payload.type) || typeof payload.name !== 'string'
         || !payload.name.trim() || payload.name.length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) throw new Error('Choose a fab type and enter a fabrication line name of 1–48 characters.');
       break;
@@ -69,7 +75,7 @@ export function assertIndustryCommandShape(payload: IndustryCommand | SandboxCom
       exact('fabId', 'paused'); id(payload.fabId); paused(payload.paused);
       break;
     case 'order_fab_batch':
-      exact('fabId', 'designId', 'racks', 'location'); id(payload.fabId); id(payload.designId); id(payload.location);
+      withMaterials('fabId', 'designId', 'racks', 'location'); id(payload.fabId); id(payload.designId); id(payload.location);
       integer(payload.racks, 1, 16);
       break;
     case 'cancel_fab_batch':

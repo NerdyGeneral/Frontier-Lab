@@ -166,9 +166,9 @@ export interface IndustryWeekRecord {
 
 export type IndustryCommand =
   | SupplyCommand
-  | { kind: 'build_fab'; type: FabTypeId; siteId: string; name: string }
+  | { kind: 'build_fab'; type: FabTypeId; siteId: string; name: string; includeMaterials?: boolean }
   | { kind: 'set_fab_paused'; fabId: string; paused: boolean }
-  | { kind: 'order_fab_batch'; fabId: string; designId: string; racks: number; location: string }
+  | { kind: 'order_fab_batch'; fabId: string; designId: string; racks: number; location: string; includeMaterials?: boolean }
   | { kind: 'cancel_fab_batch'; batchId: string }
   | { kind: 'sign_energy_contract'; termWeeks: EnergyTermWeeks }
   | { kind: 'start_overhaul'; assetKey: string }

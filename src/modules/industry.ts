@@ -13,7 +13,7 @@ import { getIndustrySlot } from './industry-slots';
 import { rivalIdleOwnedPool } from './rival-industry';
 import { WORLD_REGIONS } from '../content/industry/world-regions';
 import { commodityDefinition } from '../content/supply/commodities';
-import { applySupplyCommand, commitSupply, executeSupply, grantMaterials, quoteSupplyCommand, updateSupplyPrices, validateSupplyCommand } from './industry-supply';
+import { applySupplyCommand, buyFacilityOrderMaterials, commitSupply, executeSupply, grantMaterials, quoteSupplyCommand, updateSupplyPrices, validateSupplyCommand } from './industry-supply';
 
 interface CommandHandlers {
   validate: (state: Readonly<GameState>, command: GameCommand, content: GameContent) => Rejection | undefined;
@@ -123,7 +123,7 @@ export function createIndustryModule(): DomainModule {
         const supply = commitSupply(state, ctx.week);
         return supply ? { updates: { industry: { ...state.slices.industry, supply } } } : {};
       },
-      reserve: (state, ctx) => ({ workRequests: [...fabRequests(state), ...cloudWorkRequests(state, ctx)] }),
+      reserve: (state, ctx) => ({ ...buyFacilityOrderMaterials(state, ctx.week, ctx.facts), workRequests: [...fabRequests(state), ...cloudWorkRequests(state, ctx)] }),
       execute,
       resolve,
       market(state, ctx) {

@@ -177,7 +177,7 @@ function proposeIndustryResearch(state: Readonly<GameState>, owner: string, ctx:
   }
   if (sites.length) return false;
   if (!canStaffNewWork(state, owner, ctx)) return propose({ kind: 'hire_staff', role: 'infrastructure' }, 'Funded operations staffing before starting its owned engineering site.', true);
-  return propose({ kind: 'start_facility' }, 'Funded one standard engineering site to qualify for industrial operations.', true);
+  return propose({ kind: 'start_facility', includeMaterials: true }, 'Funded one standard engineering site to qualify for industrial operations.', true);
 }
 
 export function proposeRivalIndustryStep(state: Readonly<GameState>, companyId: string, ctx: ModuleContext, budget: number,
