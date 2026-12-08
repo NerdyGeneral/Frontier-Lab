@@ -6,9 +6,8 @@ import { CONTENT } from '../src/content/catalog';
 import { INCIDENT_RESPONSES, INCIDENT_RULES, INCIDENT_TYPES } from '../src/content/incidents';
 import type { GameState } from '../src/contracts/types';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
-import { mulDiv } from '../src/core/math';
 import { deserializeState, serializeState } from '../src/core/snapshot';
-import { getPublicTrustOverview, incidentExposureActive, weeklyIncidentTrust } from '../src/modules/incidents';
+import { getPublicTrustOverview, incidentExposureActive, promptTrustCostBps, weeklyIncidentTrust } from '../src/modules/incidents';
 
 function weekLater(state: GameState): GameState {
   const result = advanceWeek(state, CONTENT, undefined, { recover: false });
@@ -36,8 +35,9 @@ test('a paid lab gets a seeded incident after grace and can investigate, compens
   assert.ok(incident && overview.leadingRisk && overview.expectedIncidentsMicro > 0);
   assert.equal(incident.status, 'open');
   assert.equal(incident.respondByWeek, state.week + INCIDENT_RULES.respondWeeks);
+  // Since the prompt-response rule (owner decision 2026-12-08) a new incident's trust waits for a response.
+  assert.equal(incident.trustCharge, null);
   assert.equal(overview.latestLossBps, weeklyIncidentTrust(overview.incidents, state.week).lossBps);
-  assert.match(state.slices.markets.lastExplanation, /trust points/);
   const charge = state.slices.company.ledger.find(row => row.id === `${companyId}:incident-response:${incident.week}`);
   assert.equal(charge?.amountCents, overview.incidents.filter(row => row.week === incident.week).reduce((sum, row) => sum + row.responseCostCents, 0));
   assert.equal(state.slices.company.companies[companyId].finance.revenueWindow.at(-1)?.incidentCostCents, charge?.amountCents);
@@ -54,7 +54,10 @@ test('a paid lab gets a seeded incident after grace and can investigate, compens
   const result = investigated.slices.fleet.incidents[incident.id];
   assert.equal(result.status, 'investigated');
   assert.ok(result.resolvedWeek! > result.investigation!.startedWeek);
-  assert.equal(result.trustRecoveredBps, mulDiv(incident.trustLossBps, 3000, 10000));
+  // Answered at once: the smaller prompt charge replaces the late recovery.
+  assert.equal(result.trustCharge?.prompt, true);
+  assert.equal(result.trustCharge?.bps, promptTrustCostBps(incident, 'investigate'));
+  assert.equal(result.trustRecoveredBps, 0);
   assert.equal(result.caseUnits, INCIDENT_TYPES[incident.type].caseUnits);
   assert.deepEqual(investigated.slices.data.operationalLogs[companyId]['incident-cases'], {
     units: result.caseUnits, qualityUnits: result.caseUnits * 8500, lastWeek: result.resolvedWeek,
@@ -68,16 +71,23 @@ test('a paid lab gets a seeded incident after grace and can investigate, compens
   assert.ok(queuedCompensation.accepted, queuedCompensation.reason?.message);
   const compensated = weekLater(queuedCompensation.state), paid = compensated.slices.fleet.incidents[incident.id];
   assert.equal(paid.status, 'compensated');
-  assert.equal(paid.trustRecoveredBps, mulDiv(incident.trustLossBps, 5000, 10000));
+  assert.equal(paid.trustCharge?.bps, promptTrustCostBps(incident, 'compensate'));
+  assert.equal(paid.trustRecoveredBps, 0);
   assert.equal(paid.caseUnits, 0);
   assert.equal(compensated.slices.company.ledger.find(row => row.id === 'compensation:tested-compensation')?.amountCents, 2 * incident.responseCostCents);
   assert.deepEqual(validateState(compensated), []);
 
   let ignored = state;
-  while (ignored.week <= incident.respondByWeek) ignored = weekLater(ignored);
+  let chargedExplanation = '';
+  while (ignored.week <= incident.respondByWeek) {
+    ignored = weekLater(ignored);
+    if (ignored.week === incident.promptUntilWeek + 1) chargedExplanation = ignored.slices.markets.lastExplanation;
+  }
   const closed = ignored.slices.fleet.incidents[incident.id];
   assert.equal(closed.status, 'closed');
   assert.equal(closed.resolvedWeek, incident.respondByWeek + 1);
   assert.equal(closed.trustRecoveredBps, 0);
+  assert.deepEqual(closed.trustCharge, { week: incident.promptUntilWeek + 1, bps: incident.trustLossBps, prompt: false });
+  assert.match(chargedExplanation, /trust points/);
   assert.equal(previewCommand(ignored, investigate).reason?.code, 'NOT_READY');
 });

@@ -38,7 +38,9 @@ test('an ordinary 260-week garage campaign funds all four slots, drives conseque
     assert.ok(fleetBytes <= FLEET_LIMIT_BYTES, `Fleet ${fleetBytes} bytes exceeds ${FLEET_LIMIT_BYTES}.`);
     assert.ok(Object.keys(state.slices.company.postedFacts).length <= POSTED_FACT_LIMIT);
     assert.ok(state.journal.length <= JOURNAL_LIMIT);
-    assert.ok(trust >= 5_000 && trust <= 9_000, `Player trust ended at ${trust}.`);
+    // Incidents keep trust off the ceiling; since the 2026-12-08 prompt-response rule a lab that answers
+    // incidents promptly loses less trust to them, so the band's top moved from 9000 to 9500.
+    assert.ok(trust >= 5_000 && trust <= 9_500, `Player trust ended at ${trust}.`);
     assert.ok(played.incidents.size >= 10 && played.incidents.size <= 120, `${played.incidents.size} total incidents.`);
     // The garage campaign never opens the Industry (Expansion 1.3) or Governance (1.4) roles; it funds the four 1.1 model slots.
     const modelSlots = SLOT_IDS.filter(id => !(INDUSTRY_SLOT_IDS as readonly string[]).includes(id) && !(GOVERNANCE_SLOT_IDS as readonly string[]).includes(id));

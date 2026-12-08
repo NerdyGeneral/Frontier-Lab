@@ -40,6 +40,12 @@ export function withoutAlpha16Fields(state: GameState): GameState {
     const materials = site.materials as Partial<NonNullable<typeof site.materials>> | undefined;
     if (materials && materials.purchase === null) delete materials.purchase;
   }
+  // Incidents gained `promptUntilWeek` and `trustCharge`; an older incident was charged in full in its own week.
+  for (const row of Object.values((copy.slices.fleet as Partial<GameState['slices']['fleet']> | undefined)?.incidents ?? {})) {
+    const incident = row as Partial<typeof row>;
+    if (incident.promptUntilWeek === row.week && incident.trustCharge?.week === row.week && !incident.trustCharge.prompt
+      && incident.trustCharge.bps === row.trustLossBps) { delete incident.promptUntilWeek; delete incident.trustCharge; }
+  }
   // Chip successors gained `lineage`; an older successor's lineage is its one improvement.
   const designs = (copy.slices.compute as Partial<GameState['slices']['compute']>).chipDesigns ?? {};
   for (const design of Object.values(designs)) {
@@ -78,5 +84,14 @@ export function alpha16Company(company: GameState['slices']['company']): GameSta
     ...company,
     companies: Object.fromEntries(Object.entries(company.companies).map(([id, row]) => [id,
       { ...row, finance: { ...row.finance, buybacks: row.finance.buybacks ?? [] } }])),
+  };
+}
+
+/** The fleet slice of an older save as the alpha.16 step fills it: each incident keeps the old rule. */
+export function alpha16Fleet(fleet: GameState['slices']['fleet']): GameState['slices']['fleet'] {
+  return {
+    ...fleet,
+    incidents: Object.fromEntries(Object.entries(fleet.incidents).map(([id, row]) => [id, { ...row,
+      promptUntilWeek: row.week, trustCharge: { week: row.week, bps: row.trustLossBps, prompt: false } }])),
   };
 }

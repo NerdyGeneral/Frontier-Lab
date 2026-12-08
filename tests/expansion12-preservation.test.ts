@@ -9,7 +9,7 @@ import { advanceWeek, validateState } from '../src/core/engine';
 import { emptyIndustrySlice } from '../src/modules/industry-state';
 import { createInitialWorld } from '../src/modules/world-state';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
-import { alpha16Company, alpha16Compute, alpha16Models } from './fixtures/alpha16-fields';
+import { alpha16Company, alpha16Compute, alpha16Fleet, alpha16Models } from './fixtures/alpha16-fields';
 
 const cases = [
   { feature: 'fleet', commandId: 'command-3098', kind: 'set_slot_paused' },
@@ -38,6 +38,7 @@ for (const scenario of cases) test(`the alpha.11 ${scenario.feature} save keeps 
       models: alpha16Models({ ...original.slices.models, sandboxRuns: {} }),
       company: alpha16Company(original.slices.company),
       compute: alpha16Compute(original.slices.compute),
+      fleet: alpha16Fleet(original.slices.fleet),
       industry: emptyIndustrySlice(original.seed, original.week),
       world: createInitialWorld(original.playerCompanyId, Object.keys(original.slices.company.companies)),
       research: { ...original.slices.research, technologyTrials: {}, patents: {}, patentLicences: {} },
