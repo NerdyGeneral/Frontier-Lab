@@ -7,7 +7,8 @@ import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
 import { canonicalStateHash, deserializeState, getGameView, previewCommand } from '../src/core/index';
 import { getProductView } from '../src/modules/products';
-import { ProductPanel, DeveloperApiPanel } from '../src/ui/product-panels';
+import { getStudioSection } from '../src/core/studio-navigation';
+import { OfferSettingsPart, OffersScreen } from '../src/ui/offers-screen';
 import { getProductGrowthInsights } from '../src/ui/product-growth-insights';
 import { NaturalBusinessCampaign, openNaturalBusiness } from './fixtures/wave5-business';
 
@@ -33,8 +34,11 @@ function paidScenario(cu: number, priceCents: number, weeks: number) {
   const result = { state: run.state, productId }; scenarios.set(key, structuredClone(result)); return result;
 }
 function render(game: GameState, api = false) {
-  const Panel = api ? DeveloperApiPanel : ProductPanel;
-  return renderToStaticMarkup(<Panel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />);
+  return renderToStaticMarkup(<OffersScreen game={game} view={getGameView(game)} canAct={false} onQueue={noAction} paused section={getStudioSection('offers')}
+    requestedPanel={api ? 'developer-api' : 'product'} intent={null} requestId={0} onOpenPanel={noAction} />);
+}
+function renderSettings(game: GameState, offerId: string) {
+  return renderToStaticMarkup(<OfferSettingsPart game={game} view={getGameView(game)} canAct={false} onQueue={noAction} offerId={offerId} onOpenPanel={noAction} />);
 }
 
 test('validated paid service exceeds 50 subscribers, 500 total exchanges and $100 total weekly revenue', () => {
@@ -45,8 +49,8 @@ test('validated paid service exceeds 50 subscribers, 500 total exchanges and $10
   assert.equal(insight.nextWeekSubscribers, current.accounts);
   assert.equal(insight.lastPaidAccounts, current.usage!.paidAccounts);
   const html = render(game);
-  assert.match(html, /data-product-growth="movement"/);
-  assert.match(html, /Memory needed \/ largest compatible pool/);
+  assert.match(html, /Subscribed accounts next week/);
+  assert.match(html, new RegExp('Serving next week: [^<]* MU memory; largest compatible pool'));
   assert.doesNotMatch(html, /Subscriber totals can grow beyond 50/);
   assert.equal(canonicalStateHash(game), before, 'Read-only diagnostics and rendering do not change paid records.');
 });
@@ -54,10 +58,10 @@ test('validated paid service exceeds 50 subscribers, 500 total exchanges and $10
 test('Chat and API labels and quotes explain their own billing units while unchanged term limits remain enforced', () => {
   const game = published();
   for (const api of [false, true]) {
-    const kind = api ? 'developer-api' : 'basic-chat', product = Object.values(game.slices.products.offers).find(item => item.companyId === game.playerCompanyId && item.kind === kind)!;
-    const html = render(game, api), maxPrice = api ? 1000 : 100, maxAllowance = api ? 5000 : 500;
-    const price = html.match(new RegExp('<input[^>]*id="' + kind + '-price"[^>]*>'))?.[0]; assert.ok(price);
-    const allowance = html.match(new RegExp('<input[^>]*id="' + kind + '-allowance"[^>]*>'))?.[0]; assert.ok(allowance);
+    const product = Object.values(game.slices.products.offers).find(item => item.companyId === game.playerCompanyId && item.kind === (api ? 'developer-api' : 'basic-chat'))!;
+    const html = renderSettings(game, product.id), maxPrice = api ? 1000 : 100, maxAllowance = api ? 5000 : 500;
+    const price = html.match(new RegExp('<input[^>]*id="' + product.id + '-price"[^>]*>'))?.[0]; assert.ok(price);
+    const allowance = html.match(new RegExp('<input[^>]*id="' + product.id + '-allowance"[^>]*>'))?.[0]; assert.ok(allowance);
     assert.match(price, new RegExp('max="' + maxPrice + '"')); assert.match(price, /disabled=""/);
     assert.match(allowance, new RegExp('max="' + maxAllowance + '"')); assert.match(allowance, /disabled=""/);
     assert.match(html, api ? /Request limit \/ account \/ week/ : /Exchanges \/ account \/ week/);

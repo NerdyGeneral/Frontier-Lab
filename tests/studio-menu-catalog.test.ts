@@ -55,7 +55,7 @@ test('ordinary action phrases find the canonical feature rather than duplicate m
   const cases = [
     ['buy data', 'panel:data'], ['custom model', 'panel:lab-projects'], ['training bench', 'panel:lab-projects'],
     ['test station', 'panel:models'], ['long-context', 'panel:models'], ['multimodal', 'panel:models'],
-    ['hire specialist', 'panel:people'], ['rollback', 'panel:release-desk'], ['save backup', 'panel:save'],
+    ['hire specialist', 'panel:people'], ['rollback', 'panel:product'], ['release desk', 'panel:product'], ['billing', 'panel:product'], ['developer api', 'panel:product'], ['save backup', 'panel:save'],
     ['development plans', 'screen:projects'], ['research pathways', 'screen:research'], ['research catalog', 'screen:research'],
   ];
   for (const [query, id] of cases) assert.ok(findStudioMenuEntries({ query }).some(entry => entry.id === id), query);
@@ -99,7 +99,7 @@ test('the section tabs use the same canonical entries as the directory in the ap
     projects: [['Work queue', 'Work queue'], ['Data', 'Datasets'], ['Develop', 'Develop a model'],
       ['Models', 'Models & evaluations', 'Compare models & data', 'Fleet', 'Deployment variants', 'Challenges']],
     research: [['Discoveries', 'Discoveries'], ['Data generation', 'Synthetic data'], ['Partnerships', 'Patents & licensing', 'Consortiums']],
-    products: [['Offers', 'Basic Chat', 'Developer API', 'Release desk'], ['Customers & contracts', 'Customer briefs', 'Business customers', 'Agent workflows', 'Public tenders', 'Accreditation'], ['Market', 'Market & rivals']],
+    products: [['Offers', 'Offers'], ['Customers & contracts', 'Customer briefs', 'Business customers', 'Agent workflows', 'Public tenders', 'Accreditation'], ['Market', 'Market & rivals']],
     operations: [['Team', 'Team'], ['Capacity', 'Capacity', 'Cloud capacity sales'], ['Sites & power', 'Racks & facilities', 'Sites & regions', 'Region map', 'Energy', 'Hardware reliability', 'Campus'],
       ['Silicon', 'Chips & networking', 'Owned fabs', 'Supply chain']],
     company: [['Finances', 'Finances & company'], ['Goals', 'Chapters & ambitions'], ['Reputation', 'Public trust', 'Journal']],

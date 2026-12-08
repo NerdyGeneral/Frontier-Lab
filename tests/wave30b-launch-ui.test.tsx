@@ -5,7 +5,8 @@ import type { GameState } from '../src/contracts/types';
 import { CONTENT } from '../src/content/catalog';
 import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
 import { createProductsModule } from '../src/modules/products';
-import { DeveloperApiPanel, ProductPanel } from '../src/ui/product-panels';
+import { getStudioSection } from '../src/core/studio-navigation';
+import { OffersScreen } from '../src/ui/offers-screen';
 import { StudioLaunchSelectionProvider, StudioTaskActionsProvider } from '../src/ui/studio-interaction-context';
 import type { StudioModelSelection } from '../src/ui/studio-interaction-context';
 
@@ -35,19 +36,20 @@ function candidates(): GameState {
 }
 
 function render(game: GameState, selection: StudioModelSelection | null, isApi = false) {
-  const Panel = isApi ? DeveloperApiPanel : ProductPanel;
   return renderToStaticMarkup(<StudioLaunchSelectionProvider value={selection}>
     <StudioTaskActionsProvider value={{ prepareData: noAction, evaluateModel: noAction, launchBasicChat: noAction, reviewResources: noAction, hireStaff: noAction, assignStaff: noAction }}>
-      <Panel game={game} view={getGameView(game)} canAct onQueue={noAction} />
+      <OffersScreen game={game} view={getGameView(game)} canAct onQueue={noAction} paused section={getStudioSection('offers')}
+        requestedPanel={isApi ? 'developer-api' : 'product'} intent={null} requestId={0} onOpenPanel={noAction} />
     </StudioTaskActionsProvider>
   </StudioLaunchSelectionProvider>);
 }
 
-function selectedValue(html: string, id = 'basic-chat-deploy-model') {
-  const select = [...html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)]
-    .find(match => match[1].includes('id="' + id + '"'));
-  assert.ok(select, 'Expected model selection: ' + id);
-  return [...select[2].matchAll(/<option\b([^>]*)>/g)].find(match => match[1].includes('selected=""'))?.[1].match(/value="([^"]*)"/)?.[1];
+/** The launch model is chosen with buttons when there are fewer than four tested models. */
+function selectedValue(html: string, game: GameState) {
+  const group = html.match(/<div class="offer-choice-field" role="group"[\s\S]*?<\/div><\/div>/)?.[0];
+  assert.ok(group, 'Expected the launch model choice');
+  const pressed = group.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)</)?.[1];
+  return pressed ? Object.values(game.slices.models.versions).find(model => model.name === pressed)!.id : '';
 }
 
 function launchButton(html: string, label = 'Deploy Basic Chat') {
@@ -60,7 +62,7 @@ function launchButton(html: string, label = 'Deploy Basic Chat') {
 test('W30B-L01: first launch carries the older candidate and its exact report while leaving game state intact', () => {
   const game = candidates(), before = canonicalStateHash(game);
   const html = render(game, { intentId: 1, modelId: 'candidate-older', reportId: 'report-candidate-older' });
-  assert.equal(selectedValue(html), 'candidate-older');
+  assert.equal(selectedValue(html, game), 'candidate-older');
   assert.doesNotMatch(launchButton(html), /disabled/);
   assert.match(html, /Basic Chat capability requirements met/);
   assert.match(html, /Price \/ account \/ week/);
@@ -78,7 +80,7 @@ test('W30B-L02: missing and foreign explicit candidates require selection instea
     const game = candidates();
     game.slices.models.versions['rival-candidate'] = { ...game.slices.models.versions['candidate-newer'], id: 'rival-candidate', companyId: 'another-company' };
     const html = render(game, { intentId: 2, modelId });
-    assert.equal(selectedValue(html), '');
+    assert.equal(selectedValue(html, game), '');
     assert.match(launchButton(html), /disabled/);
     assert.match(html, /Choose another model for launch/);
   }
@@ -88,7 +90,7 @@ test('W30B-L03: unavailable and mismatched reports cannot be replaced by another
   for (const reportId of ['missing-report', 'report-candidate-newer']) {
     const game = candidates();
     const html = render(game, { intentId: 3, modelId: 'candidate-older', reportId });
-    assert.equal(selectedValue(html), '');
+    assert.equal(selectedValue(html, game), '');
     assert.match(launchButton(html), /disabled/);
     assert.match(html, /This capability report is missing or belongs to another model/);
   }
@@ -98,7 +100,7 @@ test('W30B-L04: a non-capability report never enables a launch even when that mo
   const game = candidates();
   game.slices.models.reports.diagnostic = { ...game.slices.models.reports['report-candidate-older'], id: 'diagnostic', suiteId: 'independent-holdouts-1', basicChatEligible: true };
   const html = render(game, { intentId: 4, modelId: 'candidate-older', reportId: 'diagnostic' });
-  assert.equal(selectedValue(html), '');
+  assert.equal(selectedValue(html, game), '');
   assert.match(launchButton(html), /disabled/);
   assert.doesNotMatch(html, /Basic Chat capability requirements met/);
 });
@@ -107,7 +109,7 @@ test('W30B-L05: an explicit nonqualifying capability report stays nonqualifying'
   const game = candidates();
   game.slices.models.reports.nonqualifying = { ...game.slices.models.reports['report-candidate-older'], id: 'nonqualifying', basicChatEligible: false };
   const html = render(game, { intentId: 5, modelId: 'candidate-older', reportId: 'nonqualifying' });
-  assert.equal(selectedValue(html), '');
+  assert.equal(selectedValue(html, game), '');
   assert.match(launchButton(html), /disabled/);
   assert.match(html, /This report does not meet the Basic Chat launch requirements/);
 });
@@ -117,27 +119,28 @@ test('W30B-L06: an unavailable launch intent is visible even before the company 
   const html = render(game, { intentId: 6, modelId: null, unavailableReason: 'This exact result is no longer available.' });
   assert.match(html, /This exact result is no longer available/);
   assert.match(launchButton(html), /disabled/);
-  assert.equal(selectedValue(html), '');
+  assert.doesNotMatch(html, /aria-pressed="true"[^>]*>[^<]*candidate/i);
 });
 
 test('W30B-L07: Basic Chat launch intentions do not override the separate Developer API form', () => {
   const game = candidates();
   const html = render(game, { intentId: 7, modelId: 'candidate-older', reportId: 'missing-report' }, true);
-  assert.equal(selectedValue(html, 'developer-api-deploy-model'), 'candidate-newer');
+  assert.equal(selectedValue(html, game), 'candidate-newer');
   assert.doesNotMatch(launchButton(html, 'Deploy Developer API'), /disabled/);
   assert.doesNotMatch(html, /Choose a model to launch|This capability report is missing/);
 });
 
-test('W30B-L08: an existing Basic Chat stays in its product workspace without a second first-launch form', () => {
+test('W30B-L08: an existing Basic Chat opens on its Model tab with the handed-over model, not a second first-launch form', () => {
   const game = candidates();
   const result = createProductsModule(CONTENT).applyCommand!(game, { id: 'existing-chat', companyId: game.playerCompanyId, issuedForWeek: game.week + 1,
     payload: { kind: 'deploy_product', productKind: 'basic-chat', modelId: 'candidate-newer', priceCents: 1200, allowance: 100 } }, CONTENT);
   Object.assign(game.slices, result.updates);
   const before = canonicalStateHash(game);
   const html = render(game, { intentId: 8, modelId: 'candidate-older', reportId: 'report-candidate-older' });
-  assert.doesNotMatch(html, /id="basic-chat-deploy-model"/);
-  assert.doesNotMatch(html, />Deploy Basic Chat<|Launch model/);
-  assert.match(html, /Update price and allowance/);
+  const chat = Object.values(game.slices.products.offers).find(offer => offer.companyId === game.playerCompanyId)!;
+  assert.match(html, new RegExp('data-selected-offer="' + chat.id + '"'));
+  assert.match(html, /data-offer-part="model"/);
+  assert.doesNotMatch(html, /You earn your first sale/);
   assert.match(html, /Newer candidate/);
   assert.equal(canonicalStateHash(game), before);
 });

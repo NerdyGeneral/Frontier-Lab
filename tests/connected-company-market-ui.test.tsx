@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { canonicalStateHash, deserializeState, getGameView } from '../src/core/index';
 import type { GameState, ProductKind } from '../src/contracts/types';
 import { isCapabilitySuite } from '../src/modules/evaluation-classification';
-import { ProductPanel, DeveloperApiPanel } from '../src/ui/product-panels';
+import { getStudioSection } from '../src/core/studio-navigation';
+import { OfferSettingsPart, OffersScreen } from '../src/ui/offers-screen';
 import { BusinessCommitmentsPanel } from '../src/ui/business-panels';
 import { SystemsBriefsPanel } from '../src/ui/systems-briefs-panel';
 import { StudioLaunchSelectionProvider } from '../src/ui/studio-interaction-context';
@@ -17,6 +18,7 @@ function published() {
 }
 const noAction = () => assert.fail('Rendering must not queue work or choose an offer.');
 const props = (game: GameState) => ({ game, view: getGameView(game), canAct: true, onQueue: noAction });
+const screenProps = (game: GameState, requestedPanel: 'developer-api' | null) => ({ ...props(game), paused: true, section: getStudioSection('offers'), requestedPanel, intent: null, requestId: 0, onOpenPanel: noAction });
 const plain = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 function visible(html: string, id: string) {
   const position = html.indexOf(`id="${id}"`); assert.ok(position >= 0, id);
@@ -27,14 +29,16 @@ function visible(html: string, id: string) {
   assert.ok(ancestors.every(Boolean), `${id} must be visible without opening technical menus.`);
 }
 
-test('offer selectors and all customer workload choices are visible in the three product destinations', () => {
+test('offer choices and all customer workload choices are visible for every product kind', () => {
   const game = published(), before = canonicalStateHash(game);
-  for (const [kind, Panel] of [['basic-chat', ProductPanel], ['developer-api', DeveloperApiPanel], ['business-docs', BusinessCommitmentsPanel]] as const) {
+  for (const kind of ['basic-chat', 'developer-api', 'business-docs'] as const) {
     const product = Object.values(game.slices.products.offers).find(product => product.companyId === game.playerCompanyId && product.kind === kind)!;
-    const html = renderToStaticMarkup(<Panel {...props(game)} />);
-    visible(html, kind + '-portfolio'); visible(html, product.id + '-workload'); visible(html, product.id + '-name');
+    const html = kind === 'business-docs' ? renderToStaticMarkup(<BusinessCommitmentsPanel {...props(game)} />)
+      : renderToStaticMarkup(<OfferSettingsPart {...props(game)} offerId={product.id} onOpenPanel={noAction} />);
+    if (kind === 'business-docs') { visible(html, kind + '-portfolio'); assert.match(plain(html), /share customers, commercial staff and compute/); }
+    else assert.match(renderToStaticMarkup(<OffersScreen {...screenProps(game, null)} />), new RegExp('data-offer-row="' + product.id + '"'), 'every offer is a row of the Offers table');
+    visible(html, product.id + '-workload'); visible(html, product.id + '-name');
     for (const workload of Object.values(PRODUCT_WORKLOADS)) assert.ok(plain(html).includes(workload.name), workload.name);
-    assert.match(plain(html), /share customers, commercial staff and compute/);
   }
   assert.equal(canonicalStateHash(game), before);
 });
@@ -44,15 +48,24 @@ test('developer and business handoffs keep existing offers visible, preselect th
   const model = Object.values(game.slices.models.versions).find(model => model.name === 'Case continuity model')!;
   const report = Object.values(game.slices.models.reports).find(report => report.companyId === game.playerCompanyId && report.modelId === model.id && isCapabilitySuite(report.suiteId))!;
   const unrelated = Object.values(game.slices.models.reports).find(report => report.modelId !== model.id && isCapabilitySuite(report.suiteId))!;
-  for (const [kind, Panel] of [['developer-api', DeveloperApiPanel], ['business-docs', BusinessCommitmentsPanel]] as const) {
-    const product = Object.values(game.slices.products.offers).find(product => product.companyId === game.playerCompanyId && product.kind === kind)!;
-    const selectId = product.id + '-replacement';
-    const render = (reportId: string) => renderToStaticMarkup(<StudioLaunchSelectionProvider value={{ intentId: 71, productKind: kind as ProductKind, modelId: model.id, reportId }}><Panel {...props(game)} /></StudioLaunchSelectionProvider>);
-    const html = render(report.id); visible(html, selectId);
-    assert.ok(html.includes(`value="${product.id}" selected=""`), 'An existing offer remains selected; creating another offer is an explicit player choice.');
-    assert.ok(html.includes(`value="${model.id}" selected=""`), 'The development result must select its own model, even when a newer model exists.');
-    assert.match(plain(render(unrelated.id)), /report.*(another model|exact model|this tested model)|report does not prove/i);
-  }
+  // Developer API: the existing offer opens on its Model tab with this model chosen for comparison.
+  const api = Object.values(game.slices.products.offers).find(product => product.companyId === game.playerCompanyId && product.kind === 'developer-api')!;
+  const offers = (reportId: string) => renderToStaticMarkup(<StudioLaunchSelectionProvider value={{ intentId: 71, productKind: 'developer-api', modelId: model.id, reportId }}><OffersScreen {...screenProps(game, 'developer-api')} /></StudioLaunchSelectionProvider>);
+  const html = offers(report.id);
+  assert.match(html, new RegExp('data-selected-offer="' + api.id + '"'), 'An existing offer remains selected; creating another offer is an explicit player choice.');
+  assert.match(html, /data-offer-part="model"/);
+  assert.match(html, new RegExp('aria-pressed="true">' + model.name + '<'), 'The development result must select its own model, even when a newer model exists.');
+  assert.match(html, new RegExp('data-offer-comparison="' + model.id + '"'));
+  const rejected = offers(unrelated.id);
+  assert.match(plain(rejected), /report does not belong to this tested model/);
+  assert.doesNotMatch(rejected, /data-offer-comparison=/);
+  // Business Documents keep their own replacement form on Customers & contracts.
+  const business = Object.values(game.slices.products.offers).find(product => product.companyId === game.playerCompanyId && product.kind === 'business-docs')!;
+  const render = (reportId: string) => renderToStaticMarkup(<StudioLaunchSelectionProvider value={{ intentId: 71, productKind: 'business-docs', modelId: model.id, reportId }}><BusinessCommitmentsPanel {...props(game)} /></StudioLaunchSelectionProvider>);
+  const businessHtml = render(report.id); visible(businessHtml, business.id + '-replacement');
+  assert.ok(businessHtml.includes(`value="${business.id}" selected=""`));
+  assert.ok(businessHtml.includes(`value="${model.id}" selected=""`));
+  assert.match(plain(render(unrelated.id)), /report.*(another model|exact model|this tested model)|report does not prove/i);
 });
 
 test('client progress shows earned demand access and the full repeat commitment before acceptance', () => {

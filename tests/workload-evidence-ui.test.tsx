@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { canonicalStateHash, getGameView } from '../src/core/index';
+import { getStudioSection } from '../src/core/studio-navigation';
 import { deserializeState } from '../src/core/snapshot';
 import { resolveProductRouting } from '../src/modules/calibrated-routing';
 import { efficiencyInstall } from '../src/modules/product-efficiency';
@@ -23,6 +24,18 @@ import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 import { queueingCommandFlow } from './helpers/command-flow';
 
 type Element = ReactElement<Record<string, unknown>>;
+type RetainedUi = { render: (moduleName: string, componentName: string, key: string, extra?: Record<string, unknown>) => unknown };
+/** Products → Offers as the shell mounts it, rendered through the retained hook frame. */
+function offersScreen(ui: RetainedUi, key: string) {
+  return ui.render('offers-screen', 'OffersScreen', key, { paused: true, section: getStudioSection('offers'), requestedPanel: null, intent: null, requestId: 0, onOpenPanel: noAction });
+}
+/** Which offer is open and on which tab, read from the table's own detail row. */
+function openedOffer(body: unknown) {
+  const table = find(body, element => name(element) === 'OffersTable');
+  const offerId = table.props.selectedId as string | null;
+  const detail = (table.props.renderDetail as (row: unknown) => Element)({ offer: { id: offerId } });
+  return Object.defineProperty({ offerId, tab: detail.props.tab as string }, 'onTab', { value: detail.props.onTab, enumerable: false }) as { offerId: string | null; tab: string; onTab?: unknown };
+}
 type Component = (props: Record<string, unknown>) => unknown;
 type Frame = { slots: unknown[]; effects: Array<() => void>; index: number; changed: boolean };
 const noAction = () => assert.fail('Inspection must not submit work.');
@@ -72,7 +85,7 @@ function retainedUi(lab: NaturalBusinessCampaign) {
     useStudioCommandFlow: () => queueingCommandFlow(() => lab.state, queue),
   };
   const modules = new Map<string, Record<string, unknown>>();
-  const adapted = ['lab-panels', 'product-panels', 'business-panels', 'workload-evaluation-panel', 'calibrated-routing-controls', 'product-strategy-controls', 'components'];
+  const adapted = ['lab-panels', 'offers-screen', 'offer-change-model', 'offer-forms', 'business-panels', 'workload-evaluation-panel', 'calibrated-routing-controls', 'product-strategy-controls', 'components'];
   function load(moduleName: string): Record<string, unknown> {
     const cached = modules.get(moduleName); if (cached) return cached;
     const file = new URL('../src/ui/' + moduleName + '.tsx', import.meta.url), require = createRequire(file);
@@ -234,17 +247,11 @@ test('completed discoveries expose exact application links and open retained pro
     assert.equal(destination.panelId, researchId === 'R1B' ? 'models' : 'product'); assert.equal(destination.selection.researchId, researchId);
   }
   const lab = new NaturalBusinessCampaign(game, 'ui-product-intent'), ui = retainedUi(lab);
-  const render = () => {
-    const shell = ui.render('product-panels', 'ProductPanel', 'product-shell');
-    return ui.renderElement('product-owner', find(shell, element => name(element) === 'ProductSection'));
-  };
-  ui.application({ intentId: 1, researchId: 'R8B', productKind: 'basic-chat' }); let body = render();
-  assert.equal(find(body, element => name(element) === 'ProductSectionTabs').props.value, 'model');
-  assert.equal(find(body, element => name(element) === 'ProductModelChoices').props.value, 'efficiency');
-  invoke(find(body, element => name(element) === 'ProductSectionTabs').props.onChange, 'billing');
-  invoke(find(body, element => name(element) === 'ProductModelChoices').props.onChange, 'release'); body = render();
-  assert.equal(find(body, element => name(element) === 'ProductSectionTabs').props.value, 'billing');
-  assert.equal(find(body, element => name(element) === 'ProductModelChoices').props.value, 'release');
+  const chat = Object.values(game.slices.products.offers).find(item => item.companyId === game.playerCompanyId && item.kind === 'basic-chat')!;
+  ui.application({ intentId: 1, researchId: 'R8B', productKind: 'basic-chat' }); let body = offersScreen(ui, 'product-shell');
+  assert.deepEqual(openedOffer(body), { offerId: chat.id, tab: 'model' });
+  invoke(openedOffer(body).onTab, 'settings'); body = offersScreen(ui, 'product-shell');
+  assert.deepEqual(openedOffer(body), { offerId: chat.id, tab: 'settings' }, 'the discovery opens efficiency once and keeps later navigation');
   assert.equal(ui.submitted.length, 0);
 });
 
@@ -269,17 +276,22 @@ test('evaluating API or Business routing evidence returns to the exact originati
     const back = getResearchApplicationNavigation(game, 'R8B', 2, undefined, product.id);
     assert.equal(back.panelId, kind === 'developer-api' ? 'developer-api' : 'business-commitments');
     ui.application(back.selection);
-    const shell = ui.render(kind === 'developer-api' ? 'product-panels' : 'business-panels', kind === 'developer-api' ? 'DeveloperApiPanel' : 'BusinessCommitmentsPanel', 'origin-shell');
-    const body = ui.renderElement('origin-owner', find(shell, element => name(element) === (kind === 'developer-api' ? 'ProductSection' : 'BusinessDocuments')));
-    assert.equal(find(body, element => name(element) === 'ProductPortfolioPicker').props.value, product.id);
-    assert.equal(find(body, element => name(element) === 'ProductModelChoices').props.value, 'efficiency');
+    if (kind === 'developer-api') assert.deepEqual(openedOffer(offersScreen(ui, 'origin-shell')), { offerId: product.id, tab: 'model' });
+    else {
+      const shell = ui.render('business-panels', 'BusinessCommitmentsPanel', 'origin-shell');
+      const body = ui.renderElement('origin-owner', find(shell, element => name(element) === 'BusinessDocuments'));
+      assert.equal(find(body, element => name(element) === 'ProductPortfolioPicker').props.value, product.id);
+      assert.equal(find(body, element => name(element) === 'ProductModelChoices').props.value, 'efficiency');
+    }
     assert.equal(ui.submitted.length, 0);
   }
   const game = loaded.state, ui = retainedUi(new NaturalBusinessCampaign(game, 'missing-origin'));
   ui.application(getResearchApplicationNavigation(game, 'R8B', 7, undefined, 'missing-origin-product').selection);
-  const render = () => ui.renderElement('missing-owner', find(ui.render('product-panels', 'ProductPanel', 'missing-shell'), element => name(element) === 'ProductSection'));
+  const before = openedOffer(offersScreen(ui, 'missing-shell'));
   for (let pass = 0; pass < 2; pass++) {
-    const body = render(); assert.ok(elements(body).some(element => element.props.role === 'status' && element.props.children === 'The requested product is unavailable. Choose an available offer explicitly to continue.'));
-    assert.ok(!elements(body).some(element => name(element) === 'ProductSectionTabs'));
+    const body = offersScreen(ui, 'missing-shell');
+    assert.ok(elements(body).some(element => element.props.role === 'status' && element.props.children === 'The requested product is unavailable. Choose an available offer explicitly to continue.'));
+    assert.notEqual(openedOffer(body).tab, 'model', 'a missing target never falls back to another offer');
+    assert.deepEqual(openedOffer(body), before);
   }
 });

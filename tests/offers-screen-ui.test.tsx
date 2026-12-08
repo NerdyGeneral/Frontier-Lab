@@ -1,0 +1,321 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import * as React from 'react';
+import type { ComponentType, ReactElement, ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import { CONTENT } from '../src/content/catalog';
+import { SEGMENT_BY_ID } from '../src/content/wave2-market';
+import type { CommandPayload, GameState } from '../src/contracts/types';
+import { advanceWeek, canonicalStateHash, createInitialState, deserializeState, getGameView, submitCommand } from '../src/core/index';
+import { rankStudioMenuResults } from '../src/core/studio-menu-catalog';
+import { getStudioSection, getStudioSectionForPanel, resolveStudioHash } from '../src/core/studio-navigation';
+import type { StudioIntent, StudioPanelId } from '../src/core/studio-tasks';
+import { getModelTable } from '../src/modules/model-scorecard';
+import { getProductView } from '../src/modules/products';
+import { getOfferDemandBreakdown, getOfferGrowthLimit, previewOfferOverlap } from '../src/modules/offer-insights';
+import { OffersScreen as LazyOffersScreen } from '../src/ui/lazy-panels';
+import type { StudioSectionScreenProps } from '../src/ui/studio-section-screens';
+import { STUDIO_SECTION_SCREENS } from '../src/ui/studio-section-screens';
+import { getCanaryCandidateFixture } from './fixtures/wave27-canary';
+
+// The screen modules are compiled here so ActionControl can be replaced by a recorder: every
+// table, selector and form is production code, and each recorded action is the exact command a
+// player would confirm.
+type Recorded = { label: string; payload: CommandPayload | null; extraDisabled?: boolean; canAct: boolean; emptyReason?: string };
+const SCREEN_MODULES = ['./offers-screen', './offer-change-model', './offer-forms'];
+const screenFile = new URL('../src/ui/offers-screen.tsx', import.meta.url), requireUi = createRequire(screenFile);
+const realComponents = requireUi('./components');
+const context = requireUi('./studio-interaction-context');
+const actions: Recorded[] = [];
+function ActionRecorder(props: Recorded) {
+  actions.push({ label: props.label, payload: props.payload, extraDisabled: props.extraDisabled, canAct: props.canAct, emptyReason: props.emptyReason });
+  return <span data-recorded-action={props.label} data-disabled={!props.canAct || !props.payload || props.extraDisabled ? 'true' : undefined}>{props.label}</span>;
+}
+const compiled = new Map<string, Record<string, unknown>>();
+function load(name: string): Record<string, unknown> {
+  if (compiled.has(name)) return compiled.get(name)!;
+  const file = new URL('../src/ui/' + name.slice(2) + '.tsx', import.meta.url);
+  const source = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+  const module = { exports: {} as Record<string, unknown> };
+  compiled.set(name, module.exports);
+  new Function('require', 'module', 'exports', source)((id: string) => id === './components' ? { ...realComponents, ActionControl: ActionRecorder }
+    : SCREEN_MODULES.includes(id) ? load(id) : requireUi(id), module, module.exports);
+  return module.exports;
+}
+const screen = load('./offers-screen') as {
+  OffersScreen: ComponentType<StudioSectionScreenProps>;
+  offersRequestFor: (game: GameState, panel: StudioPanelId | null, intent: StudioIntent | null) => { part: string; offerId: string | null; tab: string; newKind: string; candidateId: string | null } | null;
+};
+
+const noAction = () => assert.fail('Rendering must not queue a command');
+const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;|’/g, '\'').replace(/\s+/g, ' ').trim();
+function render(game: GameState, options: { panel?: StudioPanelId | null; intent?: StudioIntent | null; canAct?: boolean; launch?: unknown; wrap?: (node: ReactNode) => ReactNode } = {}) {
+  actions.length = 0;
+  const node = <screen.OffersScreen game={game} view={getGameView(game)} canAct={options.canAct ?? true} onQueue={noAction} paused section={getStudioSection('offers')}
+    requestedPanel={options.panel ?? null} intent={options.intent ?? null} requestId={0} onOpenPanel={noAction} />;
+  const tasks = { prepareData: noAction, evaluateModel: noAction, launchBasicChat: noAction, reviewResources: noAction, hireStaff: noAction, assignStaff: noAction };
+  return renderToStaticMarkup(<context.StudioTaskActionsProvider value={tasks}>
+    <context.StudioLaunchSelectionProvider value={options.launch ?? null}>{options.wrap ? options.wrap(node) : node}</context.StudioLaunchSelectionProvider>
+  </context.StudioTaskActionsProvider>);
+}
+const action = (label: string | RegExp) => {
+  const found = actions.find(item => typeof label === 'string' ? item.label === label : label.test(item.label));
+  assert.ok(found, 'Expected the action ' + label + '; saw ' + actions.map(item => item.label).join(' | '));
+  return found;
+};
+
+function fixture(name: string): GameState {
+  const loaded = deserializeState(readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8'));
+  assert.ok(loaded.ok, loaded.ok ? '' : loaded.error);
+  return loaded.state;
+}
+let lateSave: GameState | undefined;
+const late = () => structuredClone(lateSave ??= fixture('wave12-snapshot.json'));
+const ownOffer = (game: GameState, kind: string) => Object.values(game.slices.products.offers).find(offer => offer.companyId === game.playerCompanyId && offer.kind === kind && offer.retiredWeek === undefined)!;
+let candidateFixture: ReturnType<typeof getCanaryCandidateFixture> | undefined;
+const replacement = () => (candidateFixture ??= getCanaryCandidateFixture('qualifying'));
+let ids = 0;
+function submit(game: GameState, payload: CommandPayload) {
+  const result = submitCommand(game, payload, CONTENT, 'offers-ui-' + ids++);
+  assert.ok(result.accepted, payload.kind + ': ' + result.reason?.message);
+  return result.state;
+}
+function step(game: GameState) { const tick = advanceWeek(game, CONTENT); assert.ok(tick.accepted, tick.reason?.message); return tick.state; }
+/** The screen without the folded rows that mount panels shared with Customers & contracts
+ * (audience, guardrails, API services); those keep their own controls. */
+function ownParts(html: string) {
+  let out = '', depth = 0, skipping = 0;
+  for (const piece of html.split(/(<details\b[^>]*>|<\/details>)/)) {
+    if (piece.startsWith('<details')) { depth++; if (!skipping && piece.includes('class="offer-more"')) skipping = depth; }
+    if (!skipping) out += piece;
+    if (piece === '</details>') { if (skipping === depth) skipping = 0; depth--; }
+  }
+  return out;
+}
+/** Every <select> on the page offers at least four choices; fewer are shown as buttons. */
+function assertNoShortSelects(html: string) {
+  for (const match of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+    // The audience picker is the shared product-strategy control (also on Customers & contracts).
+    if (/id="[^"]*-audience"/.test(match[1])) continue;
+    const options = [...match[2].matchAll(/<option\b/g)].length;
+    assert.ok(options >= 4, 'A choice of ' + options + ' must use buttons, not a dropdown');
+  }
+}
+
+test('Offers is the registered screen for every old Offers panel and its deep links', () => {
+  assert.equal(STUDIO_SECTION_SCREENS.offers, LazyOffersScreen);
+  // All menus: the old names find the Offers screen.
+  for (const [query, id] of [['Release desk', 'panel:release-desk'], ['Billing', 'panel:product'], ['Developer API', 'panel:developer-api'], ['Basic Chat', 'panel:product'], ['Offers', 'panel:product']] as const) {
+    const top = rankStudioMenuResults({ query })[0];
+    assert.equal(top?.id, id, query); assert.equal(getStudioSectionForPanel(top.entry.panel!)?.id, 'offers', query);
+  }
+  for (const panel of ['product', 'developer-api', 'release-desk'] as const) {
+    assert.equal(getStudioSectionForPanel(panel)?.id, 'offers');
+    assert.equal(resolveStudioHash('#' + panel)?.panel, panel);
+  }
+  const game = late(), chat = ownOffer(game, 'basic-chat'), api = ownOffer(game, 'developer-api');
+  const replace = resolveStudioHash('#developer-api/replace/' + api.id)!;
+  assert.deepEqual(screen.offersRequestFor(game, replace.panel, replace.intent ?? null), { part: 'selected', offerId: api.id, tab: 'model', newKind: 'basic-chat', candidateId: null });
+  assert.deepEqual(screen.offersRequestFor(game, 'product', null), { part: 'selected', offerId: chat.id, tab: 'overview', newKind: 'basic-chat', candidateId: null });
+  assert.equal(screen.offersRequestFor(game, 'developer-api', null)?.offerId, api.id);
+  assert.equal(screen.offersRequestFor(game, 'release-desk', null)?.tab, 'model');
+  assert.equal(screen.offersRequestFor(game, null, { kind: 'task', task: 'release-decision' })?.tab, 'model');
+  assert.deepEqual(screen.offersRequestFor(game, 'release-desk', { kind: 'product-candidate', productId: chat.id, candidateId: 'some-model' }),
+    { part: 'selected', offerId: chat.id, tab: 'model', newKind: 'basic-chat', candidateId: 'some-model' });
+  assert.equal(screen.offersRequestFor(game, 'product', { kind: 'task', task: 'manage-basic-chat' })?.tab, 'settings');
+  assert.equal(screen.offersRequestFor(game, null, null), null);
+  const fresh = createInitialState();
+  assert.deepEqual(screen.offersRequestFor(fresh, 'product', null), { part: 'new', offerId: null, tab: 'overview', newKind: 'basic-chat', candidateId: null });
+  assert.equal(screen.offersRequestFor(fresh, 'developer-api', null)?.newKind, 'developer-api');
+  assert.equal(screen.offersRequestFor(fresh, 'product', { kind: 'first-launch', candidateId: 'x' })?.part, 'new');
+  assert.equal(screen.offersRequestFor(fresh, 'release-desk', null)?.part, 'appliances');
+
+  // Each request opens its part in the rendered screen.
+  assert.match(render(game, { panel: 'developer-api' }), new RegExp('data-selected-offer="' + api.id + '"'));
+  const releaseDesk = render(game, { panel: 'release-desk' });
+  assert.match(releaseDesk, /data-offer-part="model"/); assert.match(releaseDesk, /aria-selected="true"[^>]*>Model</);
+  assert.match(render(fresh, { panel: 'release-desk' }), /<details[^>]*id="offers-appliances"[^>]*open=""/);
+});
+
+test('the all-offers table lists every Chat and API offer with model, price, accounts, revenue and growth limit', () => {
+  const game = late(), before = canonicalStateHash(game), html = render(game, { panel: 'product' });
+  const offers = Object.values(game.slices.products.offers).filter(offer => offer.companyId === game.playerCompanyId && offer.retiredWeek === undefined);
+  for (const offer of offers) {
+    if (offer.kind === 'business-docs') { assert.doesNotMatch(html, new RegExp('data-offer-row="' + offer.id + '"'), 'Business Documents belong to Customers & contracts'); continue; }
+    const row = html.slice(html.indexOf('data-offer-row="' + offer.id + '"'));
+    assert.match(row, /data-label="Model"/); assert.match(row, /data-label="Margin"/);
+    const growth = getOfferGrowthLimit(game, offer.id, CONTENT)!, id = growth.nextWeek.binding ?? growth.lastWeek.binding, limit = growth.limits.find(item => item.id === id)!;
+    assert.match(text(row.slice(0, row.indexOf('</tr>'))), new RegExp(limit.label + ': ' + growth.lastWeek.trials + ' of ' + limit.trialsPerWeek + ' trials a week'));
+  }
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 4, 'one row of four tabs and no nested tab sets');
+  assert.doesNotMatch(html, /Model slot|Release desk/);
+  assertNoShortSelects(ownParts(html));
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('Overview names the growth limit with its numbers, the cheapest fix and the demand factors', () => {
+  const { run, productId } = replacement(), game = run.state, html = render(game, { panel: 'product', intent: null });
+  const growth = getOfferGrowthLimit(game, productId, CONTENT)!;
+  assert.equal(growth.nextWeek.binding, 'reach');
+  const reach = growth.limits.find(limit => limit.id === 'reach')!;
+  const overview = text(html.slice(html.indexOf('data-offer-part="overview"')));
+  assert.match(overview, new RegExp(`Growth limited by Reach: ${growth.lastWeek.trials} of ${reach.trialsPerWeek} trials a week`));
+  assert.match(overview, new RegExp(`Cheapest fix: Hire one commercial staff member adds ${reach.fix!.liftsTrialsPerWeek} trials a week`));
+  assert.match(html, /<button[^>]*class="offer-link-button"[^>]*>Hire commercial staff<\/button>/);
+  const demand = getOfferDemandBreakdown(game, productId, CONTENT)!;
+  for (const segment of demand.segments) {
+    assert.match(overview, new RegExp(segment.name));
+    if (segment.eligible) {
+      assert.match(overview, new RegExp(`Why ${(segment.conversionBps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% of ${segment.name} trials pay`));
+      for (const factor of segment.factors) assert.match(overview, new RegExp(factor.label));
+    } else assert.match(overview, new RegExp(segment.ineligibleReason!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+});
+
+test('Change model compares the current and candidate models and offers Swap now and Safe rollout', () => {
+  const { run, productId, candidateModelId } = replacement(), game = run.state, before = canonicalStateHash(game);
+  const html = render(game, { panel: 'release-desk', intent: { kind: 'product-candidate', productId, candidateId: candidateModelId } });
+  const current = game.slices.models.versions[game.slices.products.deployments[game.slices.products.offers[productId].deploymentId].modelId];
+  const candidate = game.slices.models.versions[candidateModelId], body = text(html);
+  // The picker shows the model table's scores, without checkpoints or archived models.
+  const listed = getModelTable(game, CONTENT).filter(row => row.modelId !== current.id);
+  const hidden = getModelTable(game, CONTENT, { includeCheckpoints: true, includeArchived: true }).filter(row => !listed.some(item => item.modelId === row.modelId) && row.modelId !== current.id);
+  const picker = html.slice(html.indexOf('offer-model-picker'), html.indexOf('</table>', html.indexOf('offer-model-picker')));
+  assert.equal((picker.match(/<tr data-selected|<tr>/g) ?? []).length - 1, listed.length);
+  for (const row of hidden) assert.doesNotMatch(picker, new RegExp('>' + row.name + '<'));
+  assert.match(picker, /Serving work \/ 1,000/); assert.match(picker, /Can serve/);
+  assert.match(html, new RegExp(`aria-pressed="true"[^>]*>${candidate.name}<`));
+  // Side by side: skills, behaviour, cost, memory, gates and demand per segment.
+  assert.match(body, new RegExp(`${current.name} now versus ${candidate.name}`));
+  for (const measure of ['Conversation', 'Reliability', 'Confident errors', 'False refusals', 'Serving work per 1,000 requests', 'Resident memory', 'Trials a week · Casual', 'Trials a week · Regular'])
+    assert.match(body, new RegExp(measure));
+  assert.match(html, /aria-label="Release gates"/);
+  const swap = action('Swap to ' + candidate.name), rollout = action('Roll out ' + candidate.name + ' safely');
+  assert.deepEqual(swap.payload, { kind: 'upgrade_product', productId, modelId: candidateModelId });
+  assert.deepEqual(rollout.payload, { kind: 'start_release_rehearsal', productId, candidateModelId, autoAdvance: true });
+  assert.match(body, /rehearsal on the same reserved cases, then a live test on 10% of paid requests/);
+  assert.equal(canonicalStateHash(game), before);
+
+  // Swap now is accepted as an ordinary model replacement.
+  submit(game, swap.payload!);
+  // Safe rollout starts and the Model tab follows it.
+  let state = submit(game, rollout.payload!);
+  state = step(state);
+  const started = render(state, { panel: 'release-desk' });
+  assert.match(started, /data-rollout-stage="(rehearsal|preparing|live-test)"/);
+  assert.match(text(started), new RegExp(`Safe rollout in progress: ${current.name} to ${candidate.name}`));
+  assert.match(text(started), /Rehearsal Live test Switch/);
+  assert.doesNotMatch(text(started), /Roll out .* safely/, 'a second rollout is not offered while one runs');
+});
+
+test('a new offer shows its overlap with existing offers before it is created', () => {
+  const game = late(), html = render(game);
+  const part = html.slice(html.indexOf('id="offers-new"'));
+  assert.match(part, /aria-label="Kind of offer"/);
+  const deploy = action('Deploy Basic Chat');
+  assert.ok(deploy.payload && deploy.payload.kind === 'deploy_product');
+  const draft = deploy.payload as Extract<CommandPayload, { kind: 'deploy_product' }>;
+  const overlap = previewOfferOverlap(game, game.playerCompanyId, { productKind: 'basic-chat', modelId: draft.modelId, priceCents: draft.priceCents, allowance: draft.allowance, workload: 'general' }, CONTENT)!;
+  assert.ok(overlap.draftSegments.length > 0, 'the default model is one that can serve Basic Chat');
+  const body = text(part);
+  assert.match(body, new RegExp(`Overlap with your offers ${overlap.trialsPerWeek.netNew >= 0 ? '\\+' : '-'}${Math.abs(overlap.trialsPerWeek.netNew)} trials a week for the company: ${overlap.trialsPerWeek.before} now, ${overlap.trialsPerWeek.after} with this offer`));
+  for (const item of overlap.overlaps.filter(entry => entry.sharedSegments.length)) assert.match(body, new RegExp(`${item.offerName} shares ${item.sharedSegments.length} of ${overlap.draftSegments.length} segments`));
+  assert.match(body, new RegExp(overlap.draftSegments.map(id => SEGMENT_BY_ID[id as keyof typeof SEGMENT_BY_ID].name.replace(' consumers', '')).join(', ')));
+});
+
+test('Settings is one page: price and terms, pause and retire, and billing', () => {
+  let game = late();
+  const chat = ownOffer(game, 'basic-chat'), terms = getProductView(game, chat.id, CONTENT).contract;
+  let html = render(game, { intent: { kind: 'task', task: 'manage-basic-chat' } }), body = text(html);
+  for (const heading of ['Price and terms', 'Pause or retire', 'Billing', 'Invoice history', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
+  assert.equal((ownParts(html).match(/role="tablist"/g) ?? []).length, 1, 'Settings has no second row of tabs');
+  const update = action('Update price and allowance');
+  assert.deepEqual(update.payload, { kind: 'set_product_terms', productId: chat.id, priceCents: terms.weeklyPriceCents, allowance: terms.allowance });
+  assert.equal(update.extraDisabled, true, 'unchanged terms cannot be resubmitted');
+  const pause = action('Pause ' + chat.name);
+  assert.deepEqual(pause.payload, { kind: 'set_product_paused', productId: chat.id, paused: true });
+  assert.doesNotMatch(html, /Retire empty offer/, 'retirement needs a paused offer');
+  assertNoShortSelects(ownParts(html));
+
+  game = step(submit(game, pause.payload!));
+  html = render(game, { intent: { kind: 'task', task: 'manage-basic-chat' } }); body = text(html);
+  assert.deepEqual(action('Resume ' + chat.name).payload, { kind: 'set_product_paused', productId: chat.id, paused: false });
+  assert.match(html, />Retire empty offer<\/button>/, 'a paused offer can be retired from the same page');
+  assert.match(body, /Service and new trials are paused/);
+
+  // Observers can read every part, but every action stays disabled.
+  render(late(), { intent: { kind: 'task', task: 'manage-basic-chat' }, canAct: false });
+  assert.ok(actions.every(item => !item.canAct));
+});
+
+test('a new lab starts its first offer from the screen without a dropdown for a short choice', () => {
+  const fresh = createInitialState(), html = render(fresh, { panel: 'product' }), body = text(html);
+  assert.match(body, /No offers yet\. Create your first offer below\./);
+  assert.match(html, /aria-pressed="true"[^>]*>Basic Chat</);
+  assert.match(body, /Test your first model, then launch it\./);
+  assertNoShortSelects(html);
+});
+
+// OffersScreen's own hook frame, kept between renders like a mounted screen, so the test can
+// follow the engine week by week. Child components are elements and are inspected, not run.
+function retainedScreen(getGame: () => GameState) {
+  const frame = { slots: [] as unknown[], effects: [] as Array<() => void>, index: 0, changed: false };
+  function useState(initial: unknown) {
+    const index = frame.index++;
+    if (!(index in frame.slots)) frame.slots[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+    return [frame.slots[index], (update: unknown) => {
+      const next = typeof update === 'function' ? (update as (value: unknown) => unknown)(frame.slots[index]) : update;
+      if (!Object.is(next, frame.slots[index])) { frame.slots[index] = next; frame.changed = true; }
+    }];
+  }
+  const hooks = { ...React, useState, useMemo: (read: () => unknown) => read(),
+    useEffect: (effect: () => void, dependencies?: unknown[]) => {
+      const index = frame.index++, previous = frame.slots[index] as unknown[] | undefined;
+      if (!dependencies || !previous || dependencies.some((value, i) => !Object.is(value, previous[i]))) frame.effects.push(effect);
+      frame.slots[index] = dependencies;
+    } };
+  const studio = { ...context, useStudioLaunchSelection: () => null, useStudioResearchApplicationSelection: () => null, useStudioTaskActions: () => null };
+  const source = ts.transpileModule(readFileSync(screenFile, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+  const module = { exports: {} as { OffersScreen: (props: StudioSectionScreenProps) => unknown } };
+  new Function('require', 'module', 'exports', source)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context' ? studio : requireUi(id), module, module.exports);
+  return () => {
+    for (let pass = 0; pass < 15; pass++) {
+      frame.index = 0; frame.effects = []; frame.changed = false;
+      const game = getGame();
+      const output = module.exports.OffersScreen({ game, view: getGameView(game), canAct: true, onQueue: noAction, paused: true, section: getStudioSection('offers'), requestedPanel: null, intent: null, requestId: 0, onOpenPanel: noAction });
+      for (const effect of frame.effects) effect();
+      if (!frame.changed) return output;
+    }
+    return assert.fail('The screen must settle without a render loop.');
+  };
+}
+type Node = ReactElement<Record<string, unknown>>;
+function tree(node: unknown): Node[] {
+  if (Array.isArray(node)) return node.flatMap(tree);
+  if (!React.isValidElement(node)) return [];
+  return [node as Node, ...tree((node as Node).props.children)];
+}
+function opened(output: unknown) {
+  const table = tree(output).find(element => typeof element.type === 'function' && element.type.name === 'OffersTable' && (element.props.rows as unknown[]).length);
+  assert.ok(table, 'Expected the offers table');
+  const offerId = table.props.selectedId as string | null;
+  return { offerId, tab: offerId ? ((table.props.renderDetail as (row: unknown) => Node)({ offer: { id: offerId } })).props.tab : null, select: table.props.onSelect as (id: string) => void };
+}
+
+test('a newly created offer opens in place, and a later explicit choice is kept', () => {
+  let game = late();
+  const original = ownOffer(game, 'basic-chat'), render = retainedScreen(() => game);
+  assert.equal(opened(render()).offerId, original.id);
+  const model = game.slices.products.deployments[original.deploymentId].modelId;
+  const id = 'offers-ui-' + ids;
+  game = step(submit(game, { kind: 'deploy_product', productKind: 'basic-chat', modelId: model, priceCents: 1400, allowance: 100, features: { deepReasoning: false, extendedContext: false, memory: false }, name: 'Second chat offer', workload: 'general' }));
+  const created = 'product:' + id;
+  assert.ok(game.slices.products.offers[created], 'the launch created its offer');
+  assert.deepEqual({ offerId: opened(render()).offerId, tab: opened(render()).tab }, { offerId: created, tab: 'overview' });
+  opened(render()).select(original.id);
+  game = step(game);
+  assert.equal(opened(render()).offerId, original.id, 'a choice made after the launch stays put');
+});

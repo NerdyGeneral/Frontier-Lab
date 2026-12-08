@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createInitialState, deserializeState, getGameView, canonicalStateHash } from '../src/core/index';
 import type { GameState } from '../src/contracts/types';
 import { CampaignPanel } from '../src/ui/campaign-panel';
-import { ProductPanel, DeveloperApiPanel } from '../src/ui/product-panels';
+import { OfferSettingsPart } from '../src/ui/offers-screen';
 import { BusinessCommitmentsPanel } from '../src/ui/business-panels';
 import { openNaturalBusiness } from './fixtures/wave5-business';
 
@@ -38,7 +38,7 @@ test('STR-UI02: a first live product exposes audience positioning before efficie
   const run = openNaturalBusiness(), game = run.state;
   const product = run.offers().find(item => item.kind === 'basic-chat')!;
   assert.equal(run.research.includes('R8'), false);
-  const html = renderToStaticMarkup(<ProductPanel {...props(game)} />);
+  const html = renderToStaticMarkup(<OfferSettingsPart {...props(game)} offerId={product.id} onOpenPanel={() => assert.fail('Render must not navigate')} />);
   visiblyMounted(html, product.id + '-audience'); visiblyMounted(html, product.id + '-serving-policy');
   assert.match(html, /Value seekers/); assert.match(html, /Professional use/);
   assert.match(html, /Current serving policy/); assert.match(html, /Primary model only/);
@@ -52,6 +52,6 @@ test('STR-UI03: API and Business Documents strategies are visible without openin
   assert.ok(loaded.ok, loaded.ok ? '' : loaded.error); const game = loaded.state;
   const api = Object.values(game.slices.products.offers).find(item => item.companyId === game.playerCompanyId && item.kind === 'developer-api')!;
   const business = Object.values(game.slices.products.offers).find(item => item.companyId === game.playerCompanyId && item.kind === 'business-docs')!;
-  visiblyMounted(renderToStaticMarkup(<DeveloperApiPanel {...props(game)} />), api.id + '-audience');
+  visiblyMounted(renderToStaticMarkup(<OfferSettingsPart {...props(game)} offerId={api.id} onOpenPanel={() => assert.fail('Render must not navigate')} />), api.id + '-audience');
   visiblyMounted(renderToStaticMarkup(<BusinessCommitmentsPanel {...props(game)} />), business.id + '-audience');
 });

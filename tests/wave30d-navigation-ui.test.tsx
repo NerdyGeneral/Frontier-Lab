@@ -61,7 +61,7 @@ test('W30D-NU03: workspace sections group related management owners under one ca
   }
   const ids = all.map(item => item.section.id);
   assert.equal(new Set(ids).size, ids.length, 'A workbench has one canonical section');
-  const groupedOwners: Record<string, string> = { planner: 'capacity', 'development-plans': 'work', compute: 'capacity', 'compute-costs': 'capacity', 'capacity-forecast': 'capacity',
+  const groupedOwners: Record<string, string> = { 'release-desk': 'product', 'developer-api': 'product', planner: 'capacity', 'development-plans': 'work', compute: 'capacity', 'compute-costs': 'capacity', 'capacity-forecast': 'capacity',
     // Trials and the architecture program live inside Discoveries.
     'sandboxes-trials': 'research', 'research-programs': 'research' };
   for (const task of Object.values(STUDIO_TASKS)) {
@@ -128,18 +128,20 @@ test('the Develop tab opens the same development workbench as other menus, with 
   assert.equal(tree.some(element => element.props.className === 'studio-workspace-designer'), false);
 });
 
-test('the Release desk is a member of Offers with its own breadcrumb', () => {
+test('Offers is one Products screen: Basic Chat, Developer API and the old Release desk open it without a sub-row', () => {
+  // Rule change: the Offers sub-row (Basic Chat, Developer API, Release desk) was replaced by one registered
+  // section screen, so the header shows the section only.
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
-  const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="products" panel="release-desk" projectTab="work"
-    sections={sections} disabled={false} onNavigate={noAction} favoriteControl={<button type="button">Pin current page</button>} />);
-  assert.deepEqual(breadcrumb(html), ['Products', 'Offers', 'Release desk']);
-  const items = buttons(html);
-  assert.deepEqual(items.filter(item => item.attributes.includes('role="tab"')).map(item => item.text), ['Offers', 'Customers & contracts', 'Market']);
-  assert.equal(items[0].text, 'Pin current page');
-  const release = items.find(item => item.attributes.includes('data-section-member="release-desk"'))!;
-  assert.match(release.attributes, /aria-current="page"/);
-  assert.match(release.attributes, /data-prefetch-panel="release-desk"/);
-  assert.doesNotMatch(html, /aria-haspopup/);
+  for (const panel of ['product', 'developer-api', 'release-desk'] as const) {
+    const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="products" panel={panel} projectTab="work"
+      sections={sections} disabled={false} onNavigate={noAction} favoriteControl={<button type="button">Pin current page</button>} />);
+    assert.deepEqual(breadcrumb(html), ['Products', 'Offers'], panel);
+    const items = buttons(html);
+    assert.deepEqual(items.filter(item => item.attributes.includes('role="tab"')).map(item => item.text), ['Offers', 'Customers & contracts', 'Market']);
+    assert.deepEqual(items.filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Offers']);
+    assert.equal(items[0].text, 'Pin current page');
+    assert.doesNotMatch(html, /studio-section-subrow|data-section-member|aria-haspopup/);
+  }
 });
 
 test('Queued changes keeps the Work queue section current', () => {
@@ -174,7 +176,7 @@ test('W30D-NU04: unavailable workspaces remain labelled and explain the authorit
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
   const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="products" panel="developer-api" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
   const offers = buttons(html).find(item => item.text === 'Offers')!;
-  assert.deepEqual(breadcrumb(html), ['Products', 'Offers', 'Developer API']);
+  assert.deepEqual(breadcrumb(html), ['Products', 'Offers']);
   assert.match(offers.attributes, /aria-selected="true"/);
   assert.doesNotMatch(offers.attributes, /disabled/);
   assert.match(textOnly(html), /Make your first sale to unlock the Developer API/);

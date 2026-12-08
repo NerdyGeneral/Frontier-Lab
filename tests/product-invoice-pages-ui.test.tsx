@@ -22,7 +22,7 @@ function ownInvoices(game: GameState) { const product = Object.values(game.slice
 function retainedInvoices() {
   const slots: unknown[] = []; let index = 0;
   const hooks = { ...React, useState(initial: unknown) { const slot = index++; if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? initial() : initial; return [slots[slot], (update: unknown) => { slots[slot] = typeof update === 'function' ? update(slots[slot]) : update; }]; } };
-  const file = new URL('../src/ui/product-panels.tsx', import.meta.url), require = createRequire(file);
+  const file = new URL('../src/ui/offer-forms.tsx', import.meta.url), require = createRequire(file);
   const source = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   const module = { exports: {} as { ProductInvoiceHistory: (props: { invoices: Invoice[] }) => unknown } };
   new Function('require', 'module', 'exports', source)((id: string) => id === 'react' ? hooks : require(id), module, module.exports);
@@ -36,7 +36,7 @@ test('every saved paid invoice remains reachable in four-row pages with exact ID
   const seen: string[] = []; let body = render(invoices);
   for (let page = 0; page < Math.ceil(invoices.length / 4); page++) {
     const rows = elements(body).filter(element => Boolean(element.props['data-invoice-id'])); assert.ok(rows.length > 0 && rows.length <= 4);
-    for (const row of rows) { const record = invoices.find(invoice => invoice.id === row.props['data-invoice-id'])!; assert.ok(text(row).includes(record.id)); assert.ok(text(row).includes(String(record.week))); }
+    for (const row of rows) { const record = invoices.find(invoice => invoice.id === row.props['data-invoice-id'])!; assert.ok(record, "each row names a saved invoice"); assert.ok(text(row).includes(String(record.week))); assert.ok(!text(row).includes(record.id), "rows use plain labels, not internal ids"); }
     seen.push(...rowIds(body)); const older = find(body, element => element.type === 'button' && text(element) === 'Older');
     if (!older.props.disabled) { invoke(older.props.onClick); body = render(invoices); }
   }
@@ -55,13 +55,11 @@ test('new paid weeks keep an older invoice page anchored; unavailable receipts n
   body = render(updated); assert.deepEqual(rowIds(body), updated.slice(-4).reverse().map(invoice => invoice.id));
 });
 
-test('hosted Model keeps direct deployment separate from paid release work while the legacy Business contract keeps two choices', () => {
+test('the Business Documents model area keeps its two keyboard-operable choices', () => {
   const selected: string[] = [], focused: number[] = [];
-  const choices = ProductModelChoices({ id: 'model', value: 'replacement', separateReplacement: true, onChange: value => selected.push(value) });
-  const buttons = elements(choices).filter(element => element.type === 'button'); assert.equal(buttons.length, 3);
-  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) invoke(buttons[0].props.onKeyDown, { key, preventDefault() {}, currentTarget: { parentElement: { querySelectorAll: () => [0, 1, 2].map(index => ({ focus: () => focused.push(index) })) } } });
-  assert.deepEqual(selected, ['efficiency', 'release', 'replacement', 'efficiency']);
-  assert.deepEqual(focused, [2, 1, 0, 2]);
-  const legacy = ProductModelChoices({ id: 'business', value: 'release', onChange: value => selected.push(value) });
-  assert.equal(elements(legacy).filter(element => element.type === 'button').length, 2); assert.match(text(legacy), /Model & release/);
+  const choices = ProductModelChoices({ id: 'business', value: 'release', onChange: value => selected.push(value) });
+  const buttons = elements(choices).filter(element => element.type === 'button'); assert.equal(buttons.length, 2); assert.match(text(choices), /Model & release/);
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) invoke(buttons[0].props.onKeyDown, { key, preventDefault() {}, currentTarget: { parentElement: { querySelectorAll: () => [0, 1].map(index => ({ focus: () => focused.push(index) })) } } });
+  assert.deepEqual(selected, ['efficiency', 'efficiency', 'release', 'efficiency']);
+  assert.deepEqual(focused, [1, 1, 0, 1]);
 });
