@@ -209,7 +209,7 @@ Option tables below are from the engine dump (`designOptions` with no and with a
 | SR45 dataset count | designer Data mix | = | |
 | SO1 name | FO4 | = | |
 | SO2 starting point | FO1, FO2 | = | |
-| SO3 family | FO6, FO8 (attention), FO13 experts, FO11 multimodal | C | state space / neuro-symbolic are 1.2 attention values (1.2 SPEC §4.3); eras 4–7 families unassigned (X-04) |
+| SO3 family | FO6, FO8 (attention), FO13 experts, FO11 multimodal | C | state space / neuro-symbolic are 1.2 attention values (1.2 SPEC §4.3); eras 4–7 raise the Frontier family limit since alpha.16 (X-04 closed) |
 | SO4 size | FO6 | = / C | larger cap is 1.2 (Frontier max 1,024,000M with `arch3`) |
 | SO5 precision | FO10 | = | 1.2 maps `hardware2/3` precision to M6/M7 |
 | SO6–SO7 layers, heads | — | B | OPTIONS.md #5 (network shape) |

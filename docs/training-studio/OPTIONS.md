@@ -295,7 +295,7 @@ preparation (30) and other runs (40). One rushed run per company at a time.
 ## Not proposed
 
 - Standalone families beyond 1.2 (Photonic, Self-organizing, Distributed, Stellar), larger size,
-  context, passes and slot caps: scheduled in 1.2 or unassigned eras 4–7 (X-04).
+  context, passes and slot caps: scheduled in 1.2; eras 4–7 are live since alpha.16 (X-04 closed).
 - Alignment recipe, constitution templates and weights: 1.4 charter (1.4 SPEC §3.2).
 - Reinforced and Efficient recipes: 1.2 (`reinforced` objective; `learn` design modifier).
 - Simulated loss and overfit risk: no mechanic in Frontier Lab; readouts only.

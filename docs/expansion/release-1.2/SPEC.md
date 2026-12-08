@@ -1,9 +1,29 @@
 # Release 1.2: research eras, trials and intellectual property
 
-**Alpha.12 implementation.** Foundations contains 87 discoveries. Industrial AI adds 16 and General
-intelligence adds 14, including 15 experimental discoveries across the two eras. Training Studio's
-existing state-space discovery (`T2`) covers the proposed `arch2` and its role in the Era 3 milestone.
-Fast fabric uses the alpha.11 link efficiency of 95%. The design below records the original proposal
+**Status as of alpha.16: all seven research eras are live.** Foundations contains 87 discoveries. The
+era tree holds 208 researchable technologies: Industrial AI 34, General intelligence 35, Post-silicon
+computing 34, Autonomous industry 34, Planetary computing 36 and Beyond the frontier 35, 117 of them
+experimental. There are no planned or inert rows. Gates `frontier2` to `frontier6` open eras 3 to 7;
+each needs a paid Frontier capability report on an era-sized model averaging at least 40, 55, 62, 68
+and 72 (the last one qualified) and hardware tier H2 to H6. `frontier7` (a qualified report averaging
+75 and tier H7) completes the tree. Tiers H3 to H7 need 128 to 224 CU behind fast fabric at one
+location, 192 to 960 CU behind fast fabric in total, and from H5 on 128, 256 and 512 CU of the
+company's own chip designs. Scale research (`hardware3`-`hardware7`, `arch4`-`arch7`) lowers the cost
+of parameters above 500 billion so era-sized models (1,024B to 65,536B) fit the existing compute and
+memory limits. Training Studio's state-space discovery (`T2`) covers the proposed `arch2`. Fast fabric
+uses the alpha.11 link efficiency of 95%.
+
+**Stand-ins.** Systems this release does not build (space, megaprojects, the planetary network, machine
+war, singularity) are not invented. Rows whose original effect needs one act on an existing system,
+through the `operations` effect (energy, site power and cooling, fab yield and work, fast fabric,
+incidents, freight) or an existing kind: `industrial-systems2`-`7`, `autonomy-agent`, `-world`, `-lab`,
+`-improve`, `-control` and `-robot` (eras 2-7), `pc-campus`, `pc-network`, `pc-grid`, `pc-robot`,
+`pc-lab`, `pc-orbit`, `pc-management` and `pc-resilience` (eras 2-7), `pc-mega-grid6`, `pc-mega-lab6`,
+`pc-mega-orbit7`, `pc-mega-solar7`, `trial-learn4` (energy), `trial-hardware5` (resident memory),
+`reason5` and `memory7`. Hardware wear and overhauls stay removed; maintenance effects are plain
+benefits. Rivals follow the same gates; they do not design chips, so tiers H5 and later stop them.
+
+The text below is the original alpha.12 proposal and keeps its release labels for eras 4-7. The design below records the original proposal
 against the 1.0 foundation branch of Frontier Lab (FL) and Frontier Labs Standalone 1.14.0-alpha.1.
 
 Files in this folder:

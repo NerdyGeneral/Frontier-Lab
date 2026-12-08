@@ -343,7 +343,7 @@ Frontier Lab's expert network (A1-A4) already models them and can sit on a trans
 neuro-symbolic backbone; the Hybrid experts archetype (section 15) is that combination. Multimodal
 as a family is not ported: Frontier Lab treats multimodal as a skill with an objective (M11); a
 family that caps it for everyone else would lower existing models. Photonic, Self-organizing,
-Distributed and Stellar (Standalone `arch4`-`arch7`) wait for eras 4-7 (releases 1.5 and 1.7, X-04)
+Distributed and Stellar (Standalone `arch4`-`arch7`) are live with eras 4-7 since alpha.16 (X-04 closed)
 because each needs a hardware tier that does not exist (photonic arrays, reversible fabrics,
 planetary and stellar compute).
 

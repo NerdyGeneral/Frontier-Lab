@@ -504,7 +504,7 @@ game cannot answer in one place today.
 Each entry: the release, what the player decides, its model socket (reads, slots, gate,
 write-back), where it lives in the interface, and what already exists.
 
-### 7.1 Research eras, trials and intellectual property (1.2; eras 4–7 open, X-04)
+### 7.1 Research eras, trials and intellectual property (1.2; all seven eras live since alpha.16, X-04 closed)
 - **Decides:** which technologies to fund; which experimental technology to prove with which method
   (Pilot, Controlled, Replication) on which exact model; what to patent and license.
 - **Reads:** the frontier report (eight dimensions computed from the exact version); the tested skill
@@ -824,9 +824,9 @@ test with size and speed budgets.
 | 1.2 | Research eras 2–3 (31 technologies), the frontier capability suite, era gates and tier H2, trials, patents and licences; the content table for all seven eras | Upgrades the research assistant | Maps all 250 technologies but implements 31: 179 are deferred to 1.3 (23), 1.5 (121) and 1.7 (35). |
 | 1.3 | Chip and model fit, owned fabs, energy market, reliability, eight world regions and campus sites, cloud sales, sandbox runs and robots, chip licensing; Acts II and III | Design co-pilot, yield controller, fab automation, grid dispatcher, maintenance planner, capacity planner | Owns the sandbox mechanism (X-03). |
 | 1.4 | World workspace, governance profile (charter and audit), governments and law, certification, tenders, consortiums, containment and corruption, factions and accords, collective defence, rival intelligence | Policy analyst, defender, envoy, intelligence analyst | Adds the hosting gate deferred by 1.3. |
-| 1.5 | Commodities and regional markets, extraction and refining, freight, suppliers and equity holdings, planetary network, megaprojects, regional events and continuity, four sandbox environments | Site operator, freight router, project director | Research eras 4–6 may move to a separate release (X-04). |
+| 1.5 | Commodities and regional markets, extraction and refining, freight, suppliers and equity holdings, planetary network, megaprojects, regional events and continuity, four sandbox environments | Site operator, freight router, project director | Research eras 4–7 shipped in 1.2 (alpha.16, X-04 closed). |
 | 1.6 | Crisis fronts and stability; the Machine War branch (theatres, postures, production, civic orders, diplomacy, peace) | Commander, logistics (envoy negotiates) | |
-| 1.7 | Act VI, space (three destinations, colonies, missions), singularity paths, five endings and the fleet verdict, campaign length | Mission autonomy, three command models | Era 7 has no owner yet (X-04). |
+| 1.7 | Act VI, space (three destinations, colonies, missions), singularity paths, five endings and the fleet verdict, campaign length | Mission autonomy, three command models | Era 7 shipped in 1.2 (alpha.16, X-04 closed). |
 
 1.1 comes first because it is the spine. Everything after it is content on a known pattern.
 
@@ -841,7 +841,7 @@ The full list, with options, recommendations and costs, is
 2. One slot schema (X-02) — proposed in section 3.2.
 3. How saves cross releases: migrations table or fresh start (X-09).
 4. Common model statistics and where corruption lives (X-05) — proposed in section 3.4.
-5. Who builds research eras 4 to 7 (X-04).
+5. Who builds research eras 4 to 7 (X-04) — closed: all seven eras shipped in 1.2 (alpha.16).
 6. Which release owns sandboxes (X-03) — proposed: 1.3.
 7. What opens Act III (X-07).
 8. Incidents as a seeded weekly draw (R1-Q2).
@@ -910,4 +910,4 @@ pending the author's confirmation.
 | The three existing endings are called company goals; Classic length keeps the short game | 4 | R7-D2 |
 | Off-world, enhanced monitoring is weaker | 7.13 | R7-D3 |
 | Act end conditions, Machine War triggers and industrial activation taken from the specs | 4 | — |
-| Build order lists slots per release, the 179 deferred technologies and the open eras 4–7 | 10 | X-04 |
+| Build order lists slots per release; the deferred technologies and eras 4–7 shipped in alpha.16 | 10 | X-04 (closed) |

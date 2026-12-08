@@ -34,7 +34,7 @@ pending confirmation, 52 open). The ten to settle first:
 2. **X-02** One slot schema for every release — adopted.
 3. **X-09** How saves cross releases: a migrations table, or the 1.0 fresh start — open.
 4. **X-05** 1.4's governance statistics as the common model statistics; corruption stored in `world` — adopted.
-5. **X-04** Who builds research eras 4 to 7 — open.
+5. **X-04** Who builds research eras 4 to 7 — closed: all seven eras are live in 1.2 as of alpha.16.
 6. **X-03** Release 1.3 owns sandbox runs — adopted.
 7. **X-07** What opens Act III: 13 profitable weeks (1.3) or any company goal (1.7) — open.
 8. **R1-Q2** Incidents as a seeded weekly draw — open.
