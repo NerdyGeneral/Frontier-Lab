@@ -17,9 +17,11 @@ How to read an entry:
   shipped.
 - **Status.** *Adopted (pending author confirmation)*: the design document now follows this answer,
   and it stays in force unless the author overrules it. *Open*: the design document leaves the
-  question open; the recommendation is the default if the author says nothing.
+  question open; the recommendation is the default if the author says nothing. *Decided by the
+  owner (date)*: the author has settled it.
 
-Count: 106 decisions, of which 54 are adopted (pending author confirmation) and 52 are open.
+Count: 107 decisions, of which 54 are adopted (pending author confirmation), 52 are open and 1 was
+decided by the owner.
 Entries that several specs raise appear once, with every source listed.
 
 ---
@@ -287,6 +289,7 @@ R1-D10 is part of X-09; R1-D11 is part of X-11.
 | R2-D6 | "At least two slots per release." | "At least one slot added or upgraded"; 1.2's socket is the upgraded research assistant (1.2 §20 D6). | All | — | Adopted (pending author confirmation) |
 | R2-D7 | Rivals own sites (design doc 8). | Unverified for rivals today; recorded as a 1.2 parity limit (1.2 §20 D7; see R2-Q3, X-15). | 1.2 | — | Adopted (pending author confirmation) |
 | R2-D8 | Planetary technologies sit in eras 2–3. | Shown as Planned until 1.5 (1.2 §20 D8). | 1.2, 1.5 | Low | Adopted (pending author confirmation) |
+| R2-D9 | The 98 stand-in technologies (written for space, megaprojects, the planetary network, robots and agents, and given a smaller effect on an existing system) kept names that promised those systems, such as "Orbital compute arrays" for cheaper freight. | Name each for what it does today. Orbital compute and the other space ideas are wanted as a real system later; their names are reserved for it in `release-1.7/RESERVED_NAMES.md`, the checklist for giving them real mechanics. Ids, effects and saves are unchanged (owner, 2026-12-08). | 1.2, 1.3, 1.5, 1.7 | Low | Decided by the owner (2026-12-08) |
 
 R2-Q8 and R2-D4 are part of X-03.
 

@@ -13,15 +13,13 @@ of parameters above 500 billion so era-sized models (1,024B to 65,536B) fit the 
 memory limits. Training Studio's state-space discovery (`T2`) covers the proposed `arch2`. Fast fabric
 uses the alpha.11 link efficiency of 95%.
 
-**Stand-ins.** Systems this release does not build (space, megaprojects, the planetary network, machine
-war, singularity) are not invented. Rows whose original effect needs one act on an existing system,
-through the `operations` effect (energy, site power and cooling, fab yield and work, fast fabric,
-incidents, freight) or an existing kind: `industrial-systems2`-`7`, `autonomy-agent`, `-world`, `-lab`,
-`-improve`, `-control` and `-robot` (eras 2-7), `pc-campus`, `pc-network`, `pc-grid`, `pc-robot`,
-`pc-lab`, `pc-orbit`, `pc-management` and `pc-resilience` (eras 2-7), `pc-mega-grid6`, `pc-mega-lab6`,
-`pc-mega-orbit7`, `pc-mega-solar7`, `trial-learn4` (energy), `trial-hardware5` (resident memory),
-`reason5` and `memory7`. Hardware wear and overhauls stay removed; maintenance effects are plain
-benefits. Rivals follow the same gates; they do not design chips, so tiers H5 and later stop them.
+**Reserved for future systems.** Systems this release does not build (space, megaprojects, the planetary
+network, a robot workforce, agents that run things, self-running laboratories) are not invented. The 98
+technologies written for them act on an existing system (the `operations` effect or an existing kind)
+and, by owner decision of 2026-12-08, are named for what they do. Their original names and ideas are kept
+for the real systems in `../release-1.7/RESERVED_NAMES.md`, the checklist for building them. Hardware
+wear and overhauls stay removed; maintenance effects are plain benefits. Rivals follow the same gates;
+they do not design chips, so tiers H5 and later stop them.
 
 The text below is the original alpha.12 proposal and keeps its release labels for eras 4-7. The design below records the original proposal
 against the 1.0 foundation branch of Frontier Lab (FL) and Frontier Labs Standalone 1.14.0-alpha.1.
