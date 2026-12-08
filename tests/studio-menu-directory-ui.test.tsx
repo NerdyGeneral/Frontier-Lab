@@ -31,9 +31,13 @@ test('All menus keeps every feature and shortcut inside compact native workspace
   assert.equal(entries.length, STUDIO_MENU_ENTRIES.length);
   assert.deepEqual([...html.matchAll(/data-menu-feature="([^"]+)"/g)].map(match => match[1]).sort(), STUDIO_MENU_ENTRIES.map(entry => entry.id).sort());
   assert.equal(entries.some(item => item.attributes.includes('disabled')), false, 'Locked features remain inspectable');
-  const api = entries.find(item => item.text.startsWith('Developer API'))!;
-  assert.match(api.text, /Locked/);
-  assert.match(api.text, /Make your first sale/);
+  assert.equal(entries.some(item => /^(Developer API|Release desk)/.test(item.text)), false, 'Developer API and the release desk are parts of Offers');
+  const offers = entries.filter(item => item.text.startsWith('Offers'));
+  assert.equal(offers.length, 1);
+  assert.doesNotMatch(offers[0].text, /Locked/, 'Basic Chat is always available from Offers');
+  const racks = entries.find(item => item.text.startsWith('Racks & facilities'))!;
+  assert.match(racks.text, /Locked/);
+  assert.match(racks.text, /Make your first sale/);
   for (const label of ['Accreditation', 'Deployment variants', 'Discoveries']) assert.ok(entries.some(item => item.text.startsWith(label)), label);
   assert.equal(entries.some(item => /^(Research programs|Research applications|Sandboxes)/.test(item.text)), false, 'Moved places are not separate rows');
   assert.equal(entries.filter(item => item.text.startsWith('Develop a model')).length, 1);

@@ -124,6 +124,8 @@ test('W30B-L06: an unavailable launch intent is visible even before the company 
 
 test('W30B-L07: Basic Chat launch intentions do not override the separate Developer API form', () => {
   const game = candidates();
+  // The Developer API form opens once the API is unlocked (here by research R12).
+  game.slices.research.completedByCompany[game.playerCompanyId] = [...(game.slices.research.completedByCompany[game.playerCompanyId] ?? []), 'R12'];
   const html = render(game, { intentId: 7, modelId: 'candidate-older', reportId: 'missing-report' }, true);
   assert.equal(selectedValue(html, game), 'candidate-newer');
   assert.doesNotMatch(launchButton(html, 'Deploy Developer API'), /disabled/);
