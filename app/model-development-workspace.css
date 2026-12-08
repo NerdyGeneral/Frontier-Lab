@@ -40,10 +40,7 @@
 #lab-projects .training-workspace-layout :is(input, select) { max-width: 100%; min-width: 0; font-size: 1rem; }
 #lab-projects .studio-training-records { margin-top: 1rem; }
 #compute [hidden] { display: none !important; }
-.studio-mode #compute .studio-compute-choice > .studio-decision-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(18rem, .85fr); align-items: start; gap: 1.25rem; }
-.studio-mode #compute .studio-compute-choice .studio-decision-summary { margin-top: 0; padding: 1rem; border: 1px solid var(--fl-line); border-radius: .6rem; background: var(--fl-panel); }
 .studio-mode #compute .studio-compute-modes { margin: 0 0 1rem; }
-.studio-mode #compute .studio-compute-choice h3 { margin-top: .2rem; font-size: 1.1rem; }
 /* These working screens already identify the task. Keep surrounding navigation
    available without another tall title-and-action stack above the controls. */
 .studio-mode:is([data-studio-panel="lab-projects"], [data-studio-panel="compute"]) .studio-workspace-heading { margin: 0 0 .7rem; }
@@ -56,7 +53,6 @@
 @media (max-width: 900px) {
   #lab-projects .training-workspace-layout { grid-template-columns: minmax(0, 1fr); }
   #lab-projects .training-workspace-layout > .studio-decision-summary { margin-top: .25rem; }
-  .studio-mode #compute .studio-compute-choice > .studio-decision-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
   .model-development-intent { grid-template-columns: minmax(0, 1fr); }

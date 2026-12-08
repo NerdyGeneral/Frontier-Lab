@@ -2,6 +2,8 @@ import type { ComponentType } from 'react';
 import type { StudioSection, StudioSectionId } from '../core/studio-navigation';
 import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
 import type { PanelProps } from './panels';
+import { CapacityScreen } from './lazy-panels';
+import type { StudioPlanDraft } from '../contracts/wave25-studio';
 
 /**
  * Section screens: one unified screen per workspace section.
@@ -38,12 +40,18 @@ export interface StudioSectionScreenProps extends PanelProps {
   paused: boolean;
   /** Open another destination (any panel id), the same as a pin or menu link. */
   onOpenPanel: (panel: StudioPanelId) => void;
+  /** Queue one Studio plan in place of the queued staff and compute changes it replaces. */
+  onApplyPlan?: (draft: StudioPlanDraft, sourceHash: string) => { accepted: boolean; message?: string };
+  /** Take one queued change back before it applies. */
+  onWithdraw?: (commandId: string) => void;
 }
 
 export type StudioSectionScreenRegistry = Readonly<Partial<Record<StudioSectionId, ComponentType<StudioSectionScreenProps>>>>;
 
 /** Register a section's unified screen here, keyed by its section id. */
-export const STUDIO_SECTION_SCREENS: StudioSectionScreenRegistry = {};
+export const STUDIO_SECTION_SCREENS: StudioSectionScreenRegistry = {
+  capacity: CapacityScreen,
+};
 
 /** The registered screen for the section the shell shows, if any. Studio
  * mode only; Classic keeps its stacked panels. */

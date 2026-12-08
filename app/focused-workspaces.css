@@ -14,15 +14,6 @@
 .studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"]) .product-portfolio-picker select { min-height: 2.75rem; width: 100%; font-size: 1rem; }
 .studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"]) .product-portfolio-picker .small-note { margin: .45rem 0 .7rem; font-size: .875rem; line-height: 1.45; }
 .studio-mode .product-management-kpis .metric dt { font-size: .875rem; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-task-return { justify-content: flex-end; gap: .5rem; margin: .25rem 0; padding: .35rem 0; border: 0; background: transparent; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-task-return > span,
-.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-workbench-shortcuts { display: none; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner-host > .studio-task-return button { min-height: 2.25rem; padding: .4rem .6rem; font-size: .875rem; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner-host:not(:has(.studio-planner-context)) > .studio-task-return { display: none; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner { padding-top: .75rem; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner-heading { margin-bottom: .8rem; gap: 1rem; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner-heading h2 { margin-bottom: .35rem; font-size: 1.35rem; }
-.studio-mode[data-studio-panel="capacity"] .studio-planner-heading p { font-size: .875rem; line-height: 1.45; }
 
 @media (max-width: 600px) {
   .studio-mode:is([data-studio-panel="product"], [data-studio-panel="developer-api"], [data-studio-panel="capacity-forecast"], [data-studio-panel="compute-costs"], [data-studio-panel="business-commitments"], [data-studio-panel="agents"], [data-studio-panel="customer-briefs"], [data-studio-panel="infrastructure"], [data-studio-panel="chips"]) .studio-inspector { padding: .8rem; }

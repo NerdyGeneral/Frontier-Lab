@@ -75,21 +75,15 @@ test('W30D-NU03: workspace sections group related management owners under one ca
   assert.ok(getStudioWorkspaceSections('company').some(section => section.id === 'public-trust' && section.label === 'Public trust'));
 });
 
-test('Capacity keeps allocation, forecast, costs and cloud sales within Operations with visible locked report links', () => {
+test('Capacity is one Operations screen: every old capacity panel id opens it without a sub-row', () => {
+  // Rule change: the Capacity sub-row (Plan resources, Allocation & rental, Forecast, Costs, Cloud capacity sales)
+  // was replaced by one registered section screen, so the header shows the section only.
   const game = createInitialState(), sections = getGameSectionVisibility(game, getGameView(game, CONTENT));
-  const labels = { capacity: 'Plan resources', compute: 'Allocation & rental', 'capacity-forecast': 'Forecast', 'compute-costs': 'Costs' } as const;
-  for (const panel of ['capacity', 'compute', 'capacity-forecast', 'compute-costs'] as const) {
+  for (const panel of ['capacity', 'compute', 'capacity-forecast', 'compute-costs', 'cloud-sales'] as const) {
     const header = renderToStaticMarkup(<StudioWorkspaceHeader screen="operations" panel={panel} projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
     assert.deepEqual(buttons(header).filter(item => item.attributes.includes('aria-selected="true"')).map(item => item.text), ['Capacity']);
-    assert.deepEqual(breadcrumb(header), ['Operations', 'Capacity', labels[panel]]);
-    const views = buttons(header).filter(item => item.attributes.includes('data-section-member'));
-    assert.deepEqual(views.map(item => item.text.replace(/ — locked$/, '')), ['Plan resources', 'Allocation & rental', 'Forecast', 'Costs', 'Cloud capacity sales']);
-    assert.deepEqual(views.filter(item => item.attributes.includes('aria-current="page"')).map(item => item.text.replace(/ — locked$/, '')), [labels[panel]]);
-    for (const label of ['Forecast', 'Costs']) {
-      const report = views.find(item => item.text.startsWith(label))!;
-      assert.match(report.attributes, /aria-description="Research Enterprise operations/);
-      assert.doesNotMatch(report.attributes, /disabled/);
-    }
+    assert.deepEqual(breadcrumb(header), ['Operations', 'Capacity']);
+    assert.doesNotMatch(header, /studio-section-subrow|data-section-member/);
   }
 });
 

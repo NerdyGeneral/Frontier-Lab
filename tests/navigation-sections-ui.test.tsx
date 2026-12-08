@@ -170,7 +170,7 @@ test('a registered section screen replaces the sub-row and receives the requeste
   const received: StudioSectionScreenProps[] = [];
   const ModelsScreen = (props: StudioSectionScreenProps) => { received.push(props); return <p>Unified models for {props.requestedPanel}</p>; };
   const registry = { models: ModelsScreen };
-  assert.deepEqual(STUDIO_SECTION_SCREENS, {}, 'The shared registry starts empty');
+  for (const id of Object.keys(STUDIO_SECTION_SCREENS)) assert.equal(getStudioSection(id as Parameters<typeof getStudioSection>[0])?.id, id, 'Shared screens are registered under section ids');
   const withRow = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="fleet" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
   assert.match(withRow, /class="studio-section-subrow"/);
   assert.deepEqual(breadcrumb(withRow), ['Projects', 'Models', 'Fleet']);

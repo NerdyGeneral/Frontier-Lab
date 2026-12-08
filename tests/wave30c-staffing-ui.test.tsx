@@ -7,7 +7,6 @@ import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, getGameView, previewCommand, serializeState, submitCommand } from '../src/core/index';
 import { getWorkforce, getPayrollCents } from '../src/modules/workforce';
 import { PeoplePanel } from '../src/ui/panels';
-import { StudioPlanner } from '../src/ui/studio-planner';
 import { createStaffingDraft, StudioStaffingForm, type StaffingDraft } from '../src/ui/studio-staffing';
 import { StudioCommandFlowProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, type StudioStaffingSelection } from '../src/ui/studio-interaction-context';
 import { renderOnlyCommandFlow } from './helpers/command-flow';
@@ -151,18 +150,6 @@ test('W30C-S10: observer staffing controls remain disabled while records remain 
   const review = html.match(/<button\b[^>]*data-studio-review="hire_staff"[^>]*>[\s\S]*?<\/button>/)?.[0];
   assert.ok(review?.includes('disabled=""'));
   assert.match(textOnly(html), /Weekly pay \$450 \/ week/);
-});
-
-test('W30C-S11: the contextual planner explains the selected blocker without altering its draft or company', () => {
-  const game = createPlayerOnlyState(), before = serializeState(game);
-  const html = renderToStaticMarkup(<StudioPlanner game={game} canAct paused onApplyPlan={noAction} context={{ title: 'Training Conversation 1', reason: 'Waiting for assigned ML supervision.' }} />);
-  assert.match(html, /aria-label="Selected resource constraint"/);
-  assert.match(textOnly(html), /Training Conversation 1.*Waiting for assigned ML supervision/);
-  assert.match(textOnly(html), /Your earlier choices are kept while you plan. Review the costs before confirming hires or compute changes/);
-  assert.doesNotMatch(html, /id="studio-plan-founder-|id="studio-plan-staff-/);
-  assert.match(textOnly(html), /Current rented capacity 4 CU/);
-  assert.match(textOnly(html), /Training, testing, and installing upgrades/);
-  assert.equal(serializeState(game), before);
 });
 
 test('W30C-S12: queued recruitment remains a next-week decision, not an already employed person', () => {

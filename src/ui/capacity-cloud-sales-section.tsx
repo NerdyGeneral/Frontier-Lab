@@ -7,7 +7,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import { formatMoney, formatUnits, mulDiv } from '../core/math';
 import { cloudSpotPotential, cloudTemplate, cloudTenderProblem } from '../modules/industry-cloud';
 import { getComputePools } from '../modules/compute-pools';
-import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
+import { ActionControl, Metric, Metrics, parseFixed } from './components';
 import { ModelSlotCard } from './model-slot-card';
 import type { PanelProps } from './panels';
 import { useStudioIndustrySelection } from './studio-interaction-context';
@@ -16,7 +16,8 @@ import { WorkspacePager } from './workspace-views';
 
 const PAGE_SIZE = 6;
 
-export function CloudSalesPanel({ game, canAct, onQueue }: PanelProps) {
+/** Selling spare owned compute as one part of the Capacity screen. */
+export function CloudSalesSection({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>) {
   const id = useId(), selection = useStudioIndustrySelection(), owner = game.playerCompanyId, industry = game.slices.industry;
   const company = industry.companies[owner], spot = company?.spotOffer;
   const [recordId, setRecord] = useState<string>(), [tab, setTab] = useState('overview'), [page, setPage] = useState(0);
@@ -52,7 +53,7 @@ export function CloudSalesPanel({ game, canAct, onQueue }: PanelProps) {
   const spotValid = spotPrice !== null && spotCU !== null && spotCU % (U / 4) === 0 && (spotCU === 0 || selectedPool);
   const poolLabel = (id: string) => pools.find(pool => pool.id === id)?.name ?? id;
   const selectedName = template?.name ?? (spotSelected ? 'Spot compute offer' : 'Cloud contract');
-  return <Section id="cloud-sales" title="Cloud & API sales" className="industry-workspace">
+  return <div className="industry-workspace capacity-cloud-sales">
     <SystemWorkspace id={id} label="Owned cloud capacity market" listLabel="Cloud tenders and agreements" selectedId={problem ? null : selectedId}
       onSelect={value => { setRecord(value); setTab('overview'); setProblem(undefined); }}
       groups={[
@@ -103,5 +104,5 @@ export function CloudSalesPanel({ game, canAct, onQueue }: PanelProps) {
           {spotSelected && spot?.setBy === 'player' && <ActionControl game={game} payload={{ kind: 'set_cloud_spot_offer', poolId: spot.poolId, priceCents: spot.priceCents, maxCU: spot.maxCU, usePlanner: true }} label="Let the planner price" canAct={canAct} onQueue={onQueue} compact />}
         </> : null,
       } : null} />
-  </Section>;
+  </div>;
 }

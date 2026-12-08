@@ -103,7 +103,7 @@ function navigationHarness() {
   };
   const methods = ['rememberWorkspaceSection', 'selectWorkspace', 'selectScreen', 'openPanel', 'openMenus', 'closeMenus',
     'navigateMenuTarget', 'openResults', 'viewQueuedDecision', 'openPlannerWithContext', 'openTask', 'openNamedTask', 'openResultTask', 'revealClassicPanel',
-    'taskForPanel', 'applyReturnTarget', 'closePlanner', 'openResearchTree', 'openResearchMethod', 'followLink', 'followHash'];
+    'taskForPanel', 'applyReturnTarget', 'openResearchTree', 'openResearchMethod', 'followLink', 'followHash'];
   const functions = Object.fromEntries(methods.map(name => [name, (...args: unknown[]) => invoke(name, ...args)]));
   const ignore = () => {};
   const setters = Object.fromEntries(['ResultActionError', 'CommandError', 'InspectedProjectId', 'NavigationMessage', 'ProjectFilter',
@@ -260,20 +260,20 @@ test('search opens Results and Queued changes exactly, preserving the Work queue
   ui.unchanged();
 });
 
-test('capacity returns as its retained resource page with pause, a way back and planner focus', () => {
+test('capacity opens as an ordinary Operations screen with pause and inspector focus', () => {
+  // Rule change: Capacity replaced the separate planner host, so it no longer keeps its own
+  // return target or close action; the sidebar and breadcrumbs are the way back.
   const ui = navigationHarness();
   ui.invoke('openPanel', 'data'); ui.remember();
   ui.invoke('openPlannerWithContext'); ui.remember();
-  assert.deepEqual(ui.state.plannerReturn, { screen: 'projects', panel: 'data', projectTab: 'work' });
+  assert.deepEqual(ui.route(), { screen: 'operations', panel: 'capacity', projectTab: 'work' });
   ui.sidebar('company'); ui.remember();
   ui.sidebar('operations');
   assert.deepEqual(ui.route(), { screen: 'operations', panel: 'capacity', projectTab: 'work' });
-  assert.deepEqual(ui.state.plannerReturn, { screen: 'operations', panel: 'people' });
   assert.equal(ui.state.pauses, 2);
-  assert.equal(ui.focused.at(-1), '#studio-plan-workbench');
-  ui.invoke('closePlanner');
-  assert.deepEqual(ui.route(), { screen: 'operations', panel: 'people', projectTab: 'work' });
-  assert.equal(ui.state.plannerReturn, null);
+  assert.notEqual(ui.focused.at(-1), '#studio-plan-workbench');
+  ui.sidebar('projects');
+  assert.deepEqual(ui.route(), { screen: 'projects', panel: null, projectTab: 'work' });
   ui.unchanged();
 });
 

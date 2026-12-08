@@ -1,17 +1,15 @@
 'use client';
 
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
-import { useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useMemo, useState } from 'react';
 import { CAPACITY_FORECAST_RULES as RULES } from '../content/wave6-forecast';
 import { CONTENT } from '../content/catalog';
 import type { CapacityForecastRow, CapacityForecastScenario } from '../contracts/wave6-forecast';
 import { formatMoney, formatUnits } from '../core/math';
 import { capacityForecastAvailability, getCapacityForecast } from '../modules/capacity-forecast';
-import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
+import { ActionControl, Metric, Metrics, parseFixed } from './components';
 import type { PanelProps } from './panels';
 import { BatchQueueSummary } from './batch-inference-panel';
-import { useStudioWorkbenchPresentation } from './studio-workbench-context';
-import { ProductControlSectionsProvider } from './product-control-section';
 
 const pct = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 
@@ -63,60 +61,41 @@ export function CapacityForecastScenarioView({ scenario, selectedWeek, onSelect 
   </div>;
 }
 
-export type CapacityForecastPage = 'base' | 'stress' | 'assumptions';
-const FORECAST_PAGES: { id: CapacityForecastPage; label: string }[] = [
-  { id: 'base', label: 'Expected growth' }, { id: 'stress', label: 'Higher growth' }, { id: 'assumptions', label: 'Assumptions' },
-];
-export function CapacityForecastTabs({ id, value, onChange }: { id: string; value: CapacityForecastPage; onChange: (page: CapacityForecastPage) => void }) {
-  const navigate = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next = event.key === 'ArrowRight' ? (index + 1) % FORECAST_PAGES.length : event.key === 'ArrowLeft' ? (index + FORECAST_PAGES.length - 1) % FORECAST_PAGES.length : event.key === 'Home' ? 0 : event.key === 'End' ? FORECAST_PAGES.length - 1 : null;
-    if (next === null) return;
-    event.preventDefault(); onChange(FORECAST_PAGES[next].id);
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-  };
-  return <div className="capacity-forecast-tabs" role="tablist" aria-label="Capacity forecast views">{FORECAST_PAGES.map((page, index) => <button type="button" key={page.id} id={id + '-tab-' + page.id} role="tab" aria-selected={value === page.id} aria-controls={id + '-panel-' + page.id} tabIndex={value === page.id ? 0 : -1} onClick={() => onChange(page.id)} onKeyDown={event => navigate(event, index)}>{page.label}</button>)}</div>;
-}
-
-export function CapacityForecastPanel({ game, canAct, onQueue }: PanelProps) {
-  const workspaceId = useId();
-  const [page, setPage] = useState<CapacityForecastPage>('base');
+/** The twelve-week forecast as one part of the Capacity screen: the expected case with its
+ * week details in place, the higher-growth case and the assumptions as expandable rows. */
+export function CapacityForecastSection({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>) {
   const status = capacityForecastAvailability(game);
-  const focused = useStudioWorkbenchPresentation() === 'studio';
-  const [open, setOpen] = useState(false);
   const [baseGrowth, setBaseGrowth] = useState(String(RULES.defaultBaseGrowthBps / 100));
   const [stressGrowth, setStressGrowth] = useState(String(RULES.defaultStressGrowthBps / 100));
   const [baseWeek, setBaseWeek] = useState(game.week + 1), [stressWeek, setStressWeek] = useState(game.week + RULES.horizonWeeks);
   const baseGrowthBps = parseFixed(baseGrowth, 2), stressGrowthBps = parseFixed(stressGrowth, 2);
   const valid = baseGrowthBps !== null && stressGrowthBps !== null && baseGrowthBps <= RULES.maximumGrowthBps && stressGrowthBps <= RULES.maximumGrowthBps && stressGrowthBps >= baseGrowthBps;
-  const showTool = focused || open;
-  const forecast = useMemo(() => showTool && status.available && valid
-    ? getCapacityForecast(game, { baseGrowthBps: baseGrowthBps!, stressGrowthBps: stressGrowthBps! }, CONTENT) : null,
-  [showTool, status.available, valid, game, baseGrowthBps, stressGrowthBps]);
   const rollout = status.rollout;
-  const tool = showTool && <>
-    <div className="capacity-forecast-growth"><label className="line-control" htmlFor="forecast-base-growth">Expected customer growth<span className="unit-input"><input id="forecast-base-growth" type="number" min="0" max="10" step="0.25" value={baseGrowth} onChange={event => setBaseGrowth(event.target.value)} />% / week</span></label>
-    <label className="line-control" htmlFor="forecast-stress-growth">Higher-growth scenario<span className="unit-input"><input id="forecast-stress-growth" type="number" min="0" max="10" step="0.25" value={stressGrowth} onChange={event => setStressGrowth(event.target.value)} />% / week</span></label>
-    </div>
-    {!valid && <p className="invalid-preview" role="status">Enter 0–10% growth per week. The higher-growth scenario must be at least as high as the expected rate.</p>}
-    {forecast && <>
-      <Metrics><Metric label="Current cloud rental">{formatUnits(forecast.currentCloudCU)} CU · {formatMoney(forecast.currentCloudRentCents)} / week</Metric><Metric label="Development / research kept aside">{formatUnits(forecast.developmentAllocationCU)} / {formatUnits(forecast.researchAllocationCU)} CU</Metric></Metrics>
-      <p className="small-note">This forecast uses today’s hardware and ready staff, with resources set aside for signed contracts. It excludes future deliveries, hires, construction, and queued changes.</p>
-      <CapacityForecastTabs id={workspaceId} value={page} onChange={setPage} />
-      <div id={workspaceId + '-panel-base'} role="tabpanel" tabIndex={0} aria-labelledby={workspaceId + '-tab-base'} hidden={page !== 'base'}><CapacityForecastScenarioView scenario={forecast.scenarios[0]} selectedWeek={baseWeek} onSelect={setBaseWeek} /></div>
-      <div id={workspaceId + '-panel-stress'} role="tabpanel" tabIndex={0} aria-labelledby={workspaceId + '-tab-stress'} hidden={page !== 'stress'}><CapacityForecastScenarioView scenario={forecast.scenarios[1]} selectedWeek={stressWeek} onSelect={setStressWeek} /></div>
-      <section id={workspaceId + '-panel-assumptions'} role="tabpanel" tabIndex={0} aria-labelledby={workspaceId + '-tab-assumptions'} hidden={page !== 'assumptions'}><h3>Forecast assumptions and limits</h3><ul>{forecast.assumptions.map(assumption => <li key={assumption} className="small-note">{assumption}</li>)}</ul></section>
-    </>}
-  </>;
-  return <Section title="Capacity forecast" id="capacity-forecast">
-    <p className="small-note">Check whether your staff, GPUs, and memory can handle the next twelve weeks of customers and contracts.</p>
-    <ProductControlSectionsProvider value={focused}><BatchQueueSummary game={game} /></ProductControlSectionsProvider>
+  const active = status.available && rollout?.status === 'active';
+  const forecast = useMemo(() => active && valid
+    ? getCapacityForecast(game, { baseGrowthBps: baseGrowthBps!, stressGrowthBps: stressGrowthBps! }, CONTENT) : null,
+  [active, valid, game, baseGrowthBps, stressGrowthBps]);
+  return <div className="capacity-forecast-tool" aria-label="Twelve-week capacity forecast">
+    <BatchQueueSummary game={game} />
     {!status.researched ? <p className="planned-note">Research Capacity forecast (R12A) under Enterprise operations, then install it here. <a href="#research">Review research</a>.</p>
       : !rollout ? <ActionControl game={game} payload={{ kind: 'start_system_rollout', method: 'capacity-forecast' }} label="Install capacity forecast" canAct={canAct} onQueue={onQueue} />
         : rollout.status !== 'active' ? <div className="project-row"><div className="project-heading"><strong>Forecast rollout</strong><span>{rollout.status === 'ready' ? 'Ready next week' : 'Installing'}</span></div>
           <progress value={Math.min(rollout.completedStaff / rollout.requiredStaff, rollout.completedWork / rollout.requiredWork) * 10000} max={10000} aria-label="Capacity forecast rollout progress" />
           <p className="small-note">{formatWorkPoints(rollout.completedStaff)} / {formatWorkPoints(rollout.requiredStaff)} Design points; {formatUnits(rollout.completedWork)} / {formatUnits(rollout.requiredWork)} development CUw.</p>
           {rollout.lastBottleneck && <p className="bottleneck">{rollout.lastBottleneck}</p>}
-        </div> : focused ? <div className="capacity-forecast-tool" aria-label="Twelve-week capacity planning">{tool}</div>
-          : <details className="inline-details" open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>Plan the next twelve weeks</summary>{tool}</details>}
-  </Section>;
+        </div> : <>
+          <div className="capacity-forecast-growth"><label className="line-control" htmlFor="forecast-base-growth">Expected customer growth<span className="unit-input"><input id="forecast-base-growth" type="number" min="0" max="10" step="0.25" value={baseGrowth} onChange={event => setBaseGrowth(event.target.value)} />% / week</span></label>
+            <label className="line-control" htmlFor="forecast-stress-growth">Higher-growth scenario<span className="unit-input"><input id="forecast-stress-growth" type="number" min="0" max="10" step="0.25" value={stressGrowth} onChange={event => setStressGrowth(event.target.value)} />% / week</span></label>
+          </div>
+          {!valid && <p className="invalid-preview" role="status">Enter 0–10% growth per week. The higher-growth scenario must be at least as high as the expected rate.</p>}
+          {forecast && <>
+            <p className="small-note">Uses today’s hardware and ready staff, with resources set aside for signed contracts. It leaves out future deliveries, hires, construction and queued changes.</p>
+            <CapacityForecastScenarioView scenario={forecast.scenarios[0]} selectedWeek={baseWeek} onSelect={setBaseWeek} />
+            <details className="inline-details capacity-detail"><summary>{forecast.scenarios[1].name} · {pct(forecast.scenarios[1].growthBps)} growth / week · {forecast.scenarios[1].firstPressureWeek === null ? 'covered for twelve weeks' : 'first shortage Week ' + forecast.scenarios[1].firstPressureWeek}</summary>
+              <CapacityForecastScenarioView scenario={forecast.scenarios[1]} selectedWeek={stressWeek} onSelect={setStressWeek} />
+            </details>
+            <details className="inline-details capacity-detail"><summary>Forecast assumptions and limits</summary><ul>{forecast.assumptions.map(assumption => <li key={assumption} className="small-note">{assumption}</li>)}</ul></details>
+          </>}
+        </>}
+  </div>;
 }

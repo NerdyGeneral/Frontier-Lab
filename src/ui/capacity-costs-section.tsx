@@ -1,28 +1,18 @@
 'use client';
 
 import { formatWorkPoints } from '../modules/workforce-points';
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
 import type { ComputeCostReport } from '../contracts/wave8-costs';
 import { COMPUTE_COST_RULES as RULES } from '../content/wave8-costs';
 import { formatMoney, formatUnits } from '../core/math';
 import { getComputeCostView } from '../modules/compute-costs';
 import { getPoolWorkCostRate } from '../modules/compute-pools';
-import { ActionControl, Metric, Metrics, Section } from './components';
+import { ActionControl, Metric, Metrics } from './components';
 import type { PanelProps } from './panels';
-import { useStudioWorkbenchPresentation } from './studio-workbench-context';
 
 const pct = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 
 function SettledReport({ report }: { report: ComputeCostReport }) {
-  const id = useId();
-  const pages = ['Workloads', 'Compute pools', 'Company totals', 'Accounting rules'] as const;
-  const [page, setPage] = useState<number>(0);
-  const navigate = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next = event.key === 'ArrowRight' ? (index + 1) % pages.length : event.key === 'ArrowLeft' ? (index + pages.length - 1) % pages.length : event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 : null;
-    if (next === null) return;
-    event.preventDefault(); setPage(next);
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-  };
   const totals = report.totals;
   const targets = new Map(report.targets.map(target => [target.id, target]));
   const activities = report.activities.filter(activity => activity.revenueCents || activity.attributedComputeCents || activity.physicalWorkCUw);
@@ -33,8 +23,7 @@ function SettledReport({ report }: { report: ComputeCostReport }) {
       <Metric label="Unused and shared compute">{formatMoney(totals.sharedComputeCents)}</Metric>
     </Metrics>
     <p className="small-note">Actual costs for Week {report.week}: cloud rent, owned GPU use, and fixed upkeep.</p>
-    <div className="compute-cost-tabs" role="tablist" aria-label="Compute cost views">{pages.map((label, index) => <button type="button" key={label} id={id + '-tab-' + index} role="tab" aria-selected={page === index} aria-controls={id + '-panel-' + index} tabIndex={page === index ? 0 : -1} onClick={() => setPage(index)} onKeyDown={event => navigate(event, index)}>{label}</button>)}</div>
-    <section className="compute-cost-panel" role="tabpanel" tabIndex={0} id={id + '-panel-0'} aria-labelledby={id + '-tab-0'} hidden={page !== 0}><h3>Products and internal work</h3>
+    <section className="compute-cost-panel" aria-label="Cost by use"><h4>Cost by use</h4>
       {activities.length ? <div className="table-scroll"><table className="compact-table"><caption>Week {report.week} · revenue and assigned compute</caption>
         <thead><tr><th>Activity</th><th>Earned</th><th>Compute</th><th>Contribution</th></tr></thead>
         <tbody>{activities.map(activity => {
@@ -46,7 +35,7 @@ function SettledReport({ report }: { report: ComputeCostReport }) {
       </table></div> : <p className="small-note">No GPU work or customer revenue this week. Cloud rent and hardware upkeep still cost money.</p>}
       <p className="small-note">Contribution is revenue minus this work’s compute cost. Salaries, shared infrastructure, unused cloud, support, and other expenses still come out of that amount. Batch and agent jobs may pay later, so one week does not show their full profit.</p>
     </section>
-    <section className="compute-cost-panel" role="tabpanel" tabIndex={0} id={id + '-panel-1'} aria-labelledby={id + '-tab-1'} hidden={page !== 1}><h3>Unused capacity and pool costs</h3>
+    <details className="inline-details capacity-detail compute-cost-panel"><summary>Cost by source: each hardware pool, used and unused</summary>
       {report.pools.map(pool => {
         const usage = report.poolUsage.find(item => item.poolId === pool.id)!;
         if (!pool.nominalCU && !usage.physicalWorkCUw) return null;
@@ -68,8 +57,8 @@ function SettledReport({ report }: { report: ComputeCostReport }) {
         </div>;
       })}
       <p className="small-note">GPU work uses energy. Serving also keeps spare capacity ready without using it for work. Parked racks, unfinished sites, and shortages of staff, power, or cooling can make capacity unavailable. These figures describe the selected week.</p>
-    </section>
-    <section className="compute-cost-panel" role="tabpanel" tabIndex={0} id={id + '-panel-2'} aria-labelledby={id + '-tab-2'} hidden={page !== 2}><h3>Company cost breakdown</h3>
+    </details>
+    <details className="inline-details capacity-detail compute-cost-panel"><summary>Company totals: rent, GPU use, upkeep and operating surplus</summary>
       <Metrics>
         <Metric label="Cloud rent charged">{formatMoney(totals.cloudRentCents)}</Metric>
         <Metric label="Billed owned GPU use">{formatMoney(totals.ownedVariableCents)}</Metric>
@@ -92,29 +81,21 @@ function SettledReport({ report }: { report: ComputeCostReport }) {
         <Metric label="Separate capital purchases">{formatMoney(totals.capitalOutlayCents)}</Metric>
       </Metrics>
       <p className="small-note">Other running costs include salaries, overhead, support, research fees, and service penalties. Equipment purchases reduce cash but are listed separately from operating profit. Charges include any amount still unpaid.</p>
-    </section>
-    <section className="compute-cost-panel" role="tabpanel" tabIndex={0} id={id + '-panel-3'} aria-labelledby={id + '-tab-3'} hidden={page !== 3}><h3>How costs are split</h3>
+    </details>
+    <details className="inline-details capacity-detail compute-cost-panel"><summary>How costs are split between uses</summary>
       {RULES.policy.map(item => <p className="small-note" key={item}>{item}</p>)}
       <p className="small-note">Tiny GPU costs brought forward: {(report.variableCostCarryIn / 1_000_000_000).toFixed(6)}¢; carried forward: {(report.variableCostCarryOut / 1_000_000_000).toFixed(6)}¢. Memory held without GPU work stays in shared rental costs.</p>
-    </section>
+    </details>
   </>;
 }
 
-export function ComputeCostsPanel({ game, canAct, onQueue }: PanelProps) {
+/** Settled compute costs as one part of the Capacity screen. */
+export function CapacityCostsSection({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>) {
   const view = getComputeCostView(game);
-  const focused = useStudioWorkbenchPresentation() === 'studio';
-  const [open, setOpen] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const report = view.reports.find(item => item.week === selectedWeek) ?? view.latest;
   const rollout = view.rollout;
-  const reportContent = report && (focused || open) && <>
-    <label className="line-control" htmlFor="compute-cost-week">Week<select id="compute-cost-week" value={report.week} onChange={event => setSelectedWeek(Number(event.target.value))}>
-      {view.reports.map(item => <option key={item.week} value={item.week}>Week {item.week}</option>)}
-    </select></label>
-    <SettledReport report={report} />
-  </>;
-  return <Section title="Compute costs" id="compute-costs">
-    <p className="small-note">See GPU bills, unused rentals, and each product’s contribution for the last eight completed weeks.</p>
+  return <div className="capacity-costs">
     {!view.researched ? <p className="planned-note">Research Capacity forecast (R12A), then install cost accounting here. <a href="#research">Review research</a>.</p>
       : !rollout ? <ActionControl game={game} payload={{ kind: 'start_system_rollout', method: 'cost-accounting' }} label="Install cost accounting" canAct={canAct} onQueue={onQueue} />
         : rollout.status !== 'active' ? <div className="project-row"><div className="project-heading"><strong>Cost accounting rollout</strong><span>{rollout.status === 'ready' ? 'Ready next week' : 'Installing'}</span></div>
@@ -122,8 +103,13 @@ export function ComputeCostsPanel({ game, canAct, onQueue }: PanelProps) {
           <p className="small-note">{formatWorkPoints(rollout.completedStaff)} / {formatWorkPoints(rollout.requiredStaff)} Design points; {formatUnits(rollout.completedWork)} / {formatUnits(rollout.requiredWork)} development CUw.</p>
           {rollout.lastBottleneck && <p className="bottleneck">{rollout.lastBottleneck}</p>}
         </div>
-          : report ? focused ? <div className="compute-cost-report" aria-label={'Compute costs for Week ' + report.week}>{reportContent}</div>
-            : <details className="inline-details" open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>View compute costs · Week {report.week}</summary>{reportContent}</details>
+          : report ? <div className="compute-cost-report" aria-label={'Compute costs for Week ' + report.week}>
+            {view.reports.length > 1 && view.reports.length < 4 && <div className="capacity-week-pick" role="group" aria-label="Report week">{view.reports.map(item => <button type="button" key={item.week} aria-pressed={item.week === report.week} onClick={() => setSelectedWeek(item.week)}>Week {item.week}</button>)}</div>}
+            {view.reports.length >= 4 && <label className="line-control" htmlFor="compute-cost-week">Week<select id="compute-cost-week" value={report.week} onChange={event => setSelectedWeek(Number(event.target.value))}>
+              {view.reports.map(item => <option key={item.week} value={item.week}>Week {item.week}</option>)}
+            </select></label>}
+            <SettledReport report={report} />
+          </div>
             : <p className="small-note">Your first report arrives after the next week ends. Reports start when cost accounting is installed.</p>}
-  </Section>;
+  </div>;
 }

@@ -21,7 +21,7 @@ import type { StudioJourneyAction, StudioJourneyFocus } from '../core/studio-jou
 import { getGameSectionVisibility } from './guide-links';
 import { getGameView } from '../core/selectors';
 import { commandLabel, isQueued } from './components';
-import { DevelopmentPlanList, ResearchProgramsWorkspace, StudioCampus, StudioPlanner, StudioReleaseDesk, StudioResearchTree, StudioWorldHomeScene, usePanelPrefetch } from './lazy-panels';
+import { DevelopmentPlanList, ResearchProgramsWorkspace, StudioCampus, StudioReleaseDesk, StudioResearchTree, StudioWorldHomeScene, usePanelPrefetch } from './lazy-panels';
 import { developmentPlanCounts } from './development-plan-counts';
 import type { ResearchTreeSelection } from './studio-research-tree';
 import { eraSizingForModel } from '../modules/era-sizing';
@@ -150,8 +150,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [entryTask, setEntryTask] = useState<{ panel: StudioPanelId; task: StudioTaskId } | null>(null);
   const activeEntryTask = entryTask && entryTask.panel === panel ? entryTask.task : null;
   const [submitting, setSubmitting] = useState(false);
-  const [plannerReturn, setPlannerReturn] = useState<StudioReturnTarget | null>(null);
-  const [plannerGeneration, setPlannerGeneration] = useState(0);
   const [resultsOpen, setResultsOpen] = useState(false);
   const [menusOpen, setMenusOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
@@ -175,7 +173,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const [modelDraftEpoch, setModelDraftEpoch] = useState(0);
   const [launchSelection, setLaunchSelection] = useState<StudioLaunchSelection | null>(null);
   const [staffingSelection, setStaffingSelection] = useState<StudioStaffingSelection | null>(null);
-  const [plannerContext, setPlannerContext] = useState<{ title: string; reason: string }>();
   const [researchSelection, setResearchSelection] = useState<ResearchTreeSelection | null>(null);
   const [researchApplicationSelection, setResearchApplicationSelection] = useState<StudioResearchApplicationSelection | null>(null);
   const [programSelection, setProgramSelection] = useState<ResearchProgramsSelection>();
@@ -197,8 +194,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const inFlight = useRef<object | null>(null);
   // Only an explicit reset remounts a retained form with empty choices.
   const draftGenerations = useMemo<Record<string, number>>(() => ({
-    'lab-projects': modelDraftEpoch, 'development-plans': modelDraftEpoch, planner: plannerGeneration,
-  }), [modelDraftEpoch, plannerGeneration]);
+    'lab-projects': modelDraftEpoch, 'development-plans': modelDraftEpoch,
+  }), [modelDraftEpoch]);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [sound, setSound] = useState(false);
   const [sceneVisible, setSceneVisible] = useState(true);
@@ -319,10 +316,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   }, []);
 
   useEffect(() => {
-    setEntryTask(null); setPlannerReturn(null); setSubmitting(false); inFlight.current = null;
+    setEntryTask(null); setSubmitting(false); inFlight.current = null;
     setModelSelection(null); setDataSelection(null); setTrainingSelection(null); setDevelopmentSelection(null); setLaunchSelection(null);
     setFleetSelection(null); setIncidentSelection(null); setTechnologyTrialSelection(null); setPatentSelection(null); setIndustrySelection(null); setWorldSelection(null);
-    setStaffingSelection(null); setPlannerContext(undefined); setResultsOpen(false); setMenusOpen(false); setMenuQuery(''); setMenuWorkspace('all');
+    setStaffingSelection(null); setResultsOpen(false); setMenusOpen(false); setMenuQuery(''); setMenuWorkspace('all');
     setResearchSelection(null); setResearchApplicationSelection(null); setProgramSelection(undefined);
     setResultActionError(''); setCommandError(''); setCompletion(''); previousAnnouncement.current = null;
     setJourneyFocus({}); setInspectedProjectId(null); setNavigationMessage('');
@@ -357,20 +354,19 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     try { localStorage.setItem(PREFERENCE_KEY, JSON.stringify({ mode, reducedMotion, sound, sceneVisible, pinned })); } catch { /* Playing still works without preference storage. */ }
   }, [mode, reducedMotion, sound, sceneVisible, pinned, prefsReady]);
 
-  const openPlannerWithContext = useCallback((context?: { title: string; reason: string }) => {
+  /** Capacity is the one place compute is rented and allocated (the old weekly planner). */
+  const openPlannerWithContext = useCallback(() => {
     if (forceSaveOpen || busy || inFlight.current) return;
-    setPlannerContext(context); setMenusOpen(false); setResultsOpen(false); setResultActionError('');
+    setMenusOpen(false); setResultsOpen(false); setResultActionError('');
     setInspectedProjectId(null); setNavigationMessage(''); setCommandError(''); setEntryTask(null);
-    if (panel !== 'capacity') setPlannerReturn({ screen, panel, projectTab });
     onPause(); setScreen('operations'); setPanel('capacity'); requestSection();
-    requestAnimationFrame(() => { document.getElementById('studio-plan-workbench')?.focus({ preventScroll: true }); shellRef.current?.querySelector<HTMLElement>('.studio-play-area')?.scrollTo({ top: 0, behavior: 'auto' }); window.scrollTo({ top: 0, behavior: 'auto' }); });
-  }, [forceSaveOpen, busy, screen, panel, projectTab, onPause, requestSection]);
+    requestAnimationFrame(() => { inspectorRef.current?.focus({ preventScroll: true }); shellRef.current?.querySelector<HTMLElement>('.studio-play-area')?.scrollTo({ top: 0, behavior: 'auto' }); window.scrollTo({ top: 0, behavior: 'auto' }); });
+  }, [forceSaveOpen, busy, onPause, requestSection]);
 
   useEffect(() => {
     if (!prefsReady || !initialCapacityRoute.current) return;
     initialCapacityRoute.current = false;
     if (forceSaveOpen) return;
-    setPlannerReturn({ screen: 'operations', panel: 'people' });
     onPause();
   }, [prefsReady, forceSaveOpen, onPause]);
 
@@ -438,13 +434,10 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       const exact = focusIntentId > lastFocusedIntent.current;
       lastFocusedIntent.current = focusIntentId;
       const id = requestAnimationFrame(() => {
-        if (panel === 'capacity') focusStudioTarget(document.getElementById('studio-plan-workbench'), 'start');
-        else {
-          const inspector = inspectorRef.current;
-          const details = exact && inspector?.querySelectorAll<HTMLElement>('[data-workspace-part="detail"], #inspect-model');
-          const target = details ? Array.from(details).find(isStudioFocusTarget) : undefined;
-          focusStudioTarget(target ?? inspector, 'start');
-        }
+        const inspector = inspectorRef.current;
+        const details = exact && inspector?.querySelectorAll<HTMLElement>('[data-workspace-part="detail"], #inspect-model');
+        const target = details ? Array.from(details).find(isStudioFocusTarget) : undefined;
+        focusStudioTarget(target ?? inspector, 'start');
       });
       return () => cancelAnimationFrame(id);
     }
@@ -728,7 +721,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     }
     closeResults();
     if (target.kind === 'resources') {
-      openPlannerWithContext(project ? { title: project.title, reason: project.bottleneck || project.detail } : undefined);
+      openPlannerWithContext();
       if (mode === 'classic') setMode('studio');
     } else if (project) {
       inspectProject(project); setScreen('projects'); setProjectTab('work');
@@ -747,14 +740,11 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     const target = remembered ?? getStudioScreenTarget(next);
     if (mode === 'studio' && target.screen === 'studio') recordVisit('screen:studio');
     setEntryTask(null);
-    if (target.panel === 'capacity') {
-      setPlannerReturn({ screen: 'operations', panel: 'people' });
-      onPause();
-    }
+    if (target.panel === 'capacity') onPause();
     setMenusOpen(false); setResultsOpen(false); setResultActionError(''); setCommandError(''); setInspectedProjectId(null); setNavigationMessage(''); setScreen(target.screen); setPanel(target.panel); requestSection();
     if (target.screen === 'projects') setProjectTab(remembered?.projectTab ?? 'work');
     requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(target.panel === 'capacity' ? '#studio-plan-workbench' : target.panel ? '#studio-inspector' : target.screen === 'research' ? '#studio-research-tree' : target.screen === 'projects' ? '#studio-project-board' : '.studio-brand')?.focus({ preventScroll: true });
+      document.querySelector<HTMLElement>(target.panel ? '#studio-inspector' : target.screen === 'research' ? '#studio-research-tree' : target.screen === 'projects' ? '#studio-project-board' : '.studio-brand')?.focus({ preventScroll: true });
       shellRef.current?.querySelector<HTMLElement>('.studio-play-area')?.scrollTo({ top: 0, behavior: 'auto' });
       window.scrollTo({ top: 0, behavior: 'auto' });
     });
@@ -797,21 +787,12 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     setModelDraftEpoch(value => value + 1);
   }
 
-  function openPlanner() {
-    const currentProject = studio.projects.find(project => project.id === inspectedProjectId);
-    openPlannerWithContext(currentProject ? { title: currentProject.title, reason: currentProject.bottleneck || currentProject.detail } : undefined);
-  }
+  function openPlanner() { openPlannerWithContext(); }
 
 
   function applyReturnTarget(target: StudioReturnTarget) {
     setScreen(target.panel ? getStudioDestinationForPanel(target.panel) : getStudioScreenTarget(target.screen).screen); setPanel(target.panel);
     if (target.projectTab) setProjectTab(target.projectTab);
-  }
-
-  function closePlanner() {
-    if (forceSaveOpen || busy || inFlight.current) return;
-    const target = plannerReturn ?? { screen: 'operations', panel: 'people' };
-    setPlannerReturn(null); applyReturnTarget(target);
   }
 
   function taskForPanel(id: string): StudioTaskId | null {
@@ -1130,7 +1111,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     onClick={() => { if (!favoritesFull) toggleFavorite(currentMenuEntry.id); }}>
     <Pin size={15} aria-hidden="true" />{currentFavorite ? 'Pinned' : favoritesFull ? 'Favorites full' : 'Pin'}
   </button>;
-  const skipTarget = menusOpen ? 'studio-menu-directory' : surfaceModal ? 'studio-decision-title' : panel === 'capacity' ? 'studio-plan-workbench' : !panel && screen === 'studio' ? 'studio-workstations' : !panel && screen === 'projects' ? projectTab === 'plan' ? 'studio-plan-workbench' : 'studio-project-board' : !panel && screen === 'research' ? 'studio-research-tree' : 'studio-inspector';
+  const skipTarget = menusOpen ? 'studio-menu-directory' : surfaceModal ? 'studio-decision-title' : !panel && screen === 'studio' ? 'studio-workstations' : !panel && screen === 'projects' ? projectTab === 'plan' ? 'studio-inspector' : 'studio-project-board' : !panel && screen === 'research' ? 'studio-research-tree' : 'studio-inspector';
   const boundedWorkbench = mode === 'studio' && screen !== 'studio' && !surfaceModal && !menusOpen
     ? sectionScreenId ? 'inspector' : panel === 'capacity' || (!panel && screen === 'projects' && projectTab === 'plan') ? 'planner'
       : panel ? 'inspector' : screen === 'research' ? 'research' : screen === 'projects' && !inspectedProjectId ? 'queue' : undefined
@@ -1185,7 +1166,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       {row.action && (row.action.href && row.action.href !== '#planner'
         ? <a className="studio-queue-job-action" href={row.action.href}>{row.action.label}</a>
         : <button type="button" className="studio-queue-job-action" onClick={() => row.action?.href === '#planner'
-          ? openPlannerWithContext({ title: project.title, reason: row.reason }) : openProjectMenu(project)}>{row.action.label}</button>)}
+          ? openPlannerWithContext() : openProjectMenu(project)}>{row.action.label}</button>)}
       {row.cancellation && <StudioQueueCancel game={game} payload={row.cancellation} title={project.title}
         paidCents={row.fee?.paid ? row.fee.cents : undefined} canAct={canAct && !forceSaveOpen && !taskBusy} onPause={onPause} onQueue={onQueue} />}
     </footer>}
@@ -1236,7 +1217,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       <div className="studio-world studio-only" data-studio-scroll-region={screen === 'studio' ? 'studio-home' : undefined}>
         {screen === 'studio' && <>
           <div className="studio-scene-heading"><div><span className="studio-eyebrow">{regionStudio ? 'CHAPTER 04 / GOVERNANCE' : campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{regionStudio ? 'Your regions' : campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />{regionStudio ? 'Map' : 'Room'}</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>
-          <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? 'Your first sale unlocked the Studio' : 'Make your first sale to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Plan next week<ArrowUpRight size={13} /></button></div>
+          <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? 'Your first sale unlocked the Studio' : 'Make your first sale to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Review capacity<ArrowUpRight size={13} /></button></div>
           {regionStudio && <div className="world-home-viewport" id="studio-workstations" tabIndex={-1} aria-label="Workstations">
             <StudioWorldHomeScene game={game} showMap={sceneVisible} onOpenRegion={regionId => openNavigationIntent({ kind: 'world-region', regionId })} />
           </div>}
@@ -1266,7 +1247,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
           <div className="studio-project-heading"><div><h1>{projectTab === 'plan' ? 'Plan week' : 'Work queue'}</h1><p>{projectTab === 'plan' ? 'Put your people and machines behind the work that matters.' : 'See what’s running and what needs your help.'}</p></div><span className="studio-planning-week">W{game.week + 1}<small>next week</small></span></div>
           <div className="studio-project-tabs" role="group" aria-label="Project workbench">
             <button type="button" aria-pressed={projectTab === 'work'} onClick={() => setProjectTab('work')}><ListTodo size={15} />Work queue</button>
-            <button type="button" aria-pressed={projectTab === 'plan'} onClick={openPlanner}><SlidersHorizontal size={15} />Plan week</button>
+            <button type="button" onClick={openPlanner}><SlidersHorizontal size={15} />Capacity</button>
           </div>
           <div hidden={projectTab !== 'work'}>
             <WorkspaceTabs id="studio-work-queue-views" label="Work queue views" value={queueView} onChange={setQueueView} items={[{ id: 'jobs', label: 'Individual jobs' }, { id: 'plans', label: 'Development plans · ' + (planCounts.active + planCounts.complete) }, { id: 'queued', label: 'Queued changes · ' + queuedChanges.length }]} />
@@ -1296,11 +1277,6 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
         </section>}
       </div>
 
-      <div className="studio-planner-host studio-only" id="studio-plan-workbench" tabIndex={-1} data-studio-scroll-region="planner" hidden={!!sectionScreenId || panel !== 'capacity' && (screen !== 'projects' || projectTab !== 'plan' || panel !== null)}>
-        {plannerReturn && <div className="studio-task-return"><span>Planning keeps the lab paused.</span><button type="button" onClick={closePlanner} disabled={busy}>Back and keep plan<ChevronRight size={15} /></button><button type="button" onClick={() => setPlannerGeneration(value => value + 1)} disabled={busy}>Reset plan</button></div>}
-        <div className="studio-workbench-shortcuts" aria-label="Focused staffing decisions"><button type="button" disabled={forceSaveOpen || busy} onClick={() => hireStaff(undefined, plannerContext?.reason)}>Hire staff<ChevronRight size={14} /></button><button type="button" disabled={forceSaveOpen || busy} onClick={() => assignStaff(undefined, plannerContext?.reason)}>Team output<ChevronRight size={14} /></button></div>
-        <StudioWorkbenchPanel panelId="planner" studioOnly><StudioPlanner key={plannerEpoch} game={game} paused={paused} canAct={canAct} onApplyPlan={onApplyPlan} context={plannerContext} /></StudioWorkbenchPanel>
-      </div>
       <div className="studio-research-host studio-only" id="studio-research-tree" tabIndex={-1} data-studio-scroll-region="research" hidden={!!sectionScreenId || screen !== 'research' || panel !== null}>
         <StudioWorkbenchPanel panelId="research-tree" studioOnly><StudioResearchTree key={plannerEpoch} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={openResearchPanel} selection={researchSelection} onOpenDesigner={openModelDesigner} catalogLock={getStudioPanelLock('research', sections)} /></StudioWorkbenchPanel>
       </div>
@@ -1338,13 +1314,13 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
             <div className="studio-workbench-content" hidden={resultsOpen}>
               <div className="studio-content">{sectionScreenId && SectionScreen && location.section && <StudioSectionScreenHost screen={SectionScreen} game={game} view={gameView}
                 canAct={canAct} onQueue={onQueue} paused={paused} section={location.section} requestedPanel={panel}
-                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} />}{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
+                intent={sectionRequest.intent} requestId={sectionRequest.id} onOpenPanel={openPanel} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />}{children}<StudioWorkbenchPanel panelId="research-programs"><ResearchProgramsWorkspace game={game} canAct={canAct} onQueue={onQueue} selection={programSelection} /></StudioWorkbenchPanel><StudioReleaseDesk key={'release-' + plannerEpoch + ':' + (draftGenerations['release-desk'] ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'release-desk'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /><StudioCampus key={'campus-' + plannerEpoch + ':' + (draftGenerations.campus ?? 0)} game={game} active={mode === 'classic' || workbenchVisibility.panel === 'campus'} canAct={canAct} onQueue={onQueue} onOpenPanel={openPanel} /></div>
             </div>
             <div hidden={!resultsOpen}>{resultsOpen && <>{resultActionError && <p className="error-message" role="alert">{resultActionError}</p>}<StudioResultsPanel results={resultEntries} flags={results?.flags ?? {}} attention={resultAttention} ready={results?.ready ?? false} persistenceNotice={results?.notice} disabled={busy || forceSaveOpen} onReview={keys => results?.markReviewed(keys)} onDismiss={key => results?.dismiss(key)} onRestore={key => results?.restore(key)} onAction={followResult} /></>}</div>
           </StudioSurface>
         </StudioTaskActionsProvider></StudioStaffingSelectionProvider></StudioLaunchSelectionProvider></StudioDevelopmentSelectionProvider></StudioTrainingSelectionProvider></StudioDataSelectionProvider></DevelopmentNavigationProvider>
         </StudioWorldSelectionProvider></StudioIndustrySelectionProvider></StudioPatentSelectionProvider></StudioTechnologyTrialSelectionProvider></StudioIncidentSelectionProvider></StudioFleetSelectionProvider></StudioModelSelectionProvider></StudioResearchApplicationProvider></StudioEntryTaskProvider>
-        {mode === 'studio' && panel && screen === 'studio' && <nav className="studio-inspector-related" aria-label="Related workspaces"><span>Related workspaces</span>{['data', 'models', 'lab-projects'].includes(panel) && <><button type="button" onClick={() => openPanel('synthetic-data', 'research')}><Sparkles size={14} />Synthetic data<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel('model-corpus-compare', 'research')}><ClipboardCheck size={14} />Compare models & data<ChevronRight size={13} /></button></>}<button type="button" onClick={openPlanner}><SlidersHorizontal size={14} />Plan people & compute<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel(panel === 'people' ? 'compute' : 'people')}>{panel === 'people' ? <Server size={14} /> : <Users size={14} />}{panel === 'people' ? 'Compute allocation' : 'Staff & team output'}<ChevronRight size={13} /></button>{sections.infrastructure && <button type="button" onClick={() => openPanel('infrastructure')}><Server size={14} />Racks & facilities<ChevronRight size={13} /></button>}{sections.chips && <button type="button" onClick={() => openPanel('chips')}><FlaskConical size={14} />Chips &amp; fabs<ChevronRight size={13} /></button>}{sections.capacityForecast && <button type="button" onClick={() => openPanel('capacity-forecast')}><Activity size={14} />Capacity forecast<ChevronRight size={13} /></button>}</nav>}
+        {mode === 'studio' && panel && screen === 'studio' && <nav className="studio-inspector-related" aria-label="Related workspaces"><span>Related workspaces</span>{['data', 'models', 'lab-projects'].includes(panel) && <><button type="button" onClick={() => openPanel('synthetic-data', 'research')}><Sparkles size={14} />Synthetic data<ChevronRight size={13} /></button><button type="button" onClick={() => openPanel('model-corpus-compare', 'research')}><ClipboardCheck size={14} />Compare models & data<ChevronRight size={13} /></button></>}{panel !== 'capacity' && <button type="button" onClick={openPlanner}><SlidersHorizontal size={14} />Capacity<ChevronRight size={13} /></button>}{panel !== 'people' && <button type="button" onClick={() => openPanel('people')}><Users size={14} />Staff & team output<ChevronRight size={13} /></button>}{sections.infrastructure && <button type="button" onClick={() => openPanel('infrastructure')}><Server size={14} />Racks & facilities<ChevronRight size={13} /></button>}{sections.chips && <button type="button" onClick={() => openPanel('chips')}><FlaskConical size={14} />Chips &amp; fabs<ChevronRight size={13} /></button>}{sections.capacityForecast && <button type="button" onClick={() => openPanel('capacity-forecast')}><Activity size={14} />Capacity forecast<ChevronRight size={13} /></button>}</nav>}
       </aside>
     </div>
     <footer className="studio-footer studio-only"><button type="button" data-save-kind={saveKind} aria-label={'Open save controls. ' + saveMessage} onClick={() => openPanel('save', 'save')}>{saveKind === 'waiting' || saveKind === 'dirty' || saveKind === 'saving' ? <Activity size={12} aria-hidden="true" /> : saveKind === 'failed' ? <LockKeyhole size={12} aria-hidden="true" /> : <Save size={12} aria-hidden="true" />}<span role="status" aria-live="polite" aria-atomic="true">{saveMessage}</span></button><span>The computers are expensive. The ambition is yours.</span><span>Studio {CONTENT.buildVersion} · {CONTENT.clock.secondsPerWeek}s / week</span></footer>

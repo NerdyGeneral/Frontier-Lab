@@ -8,7 +8,7 @@ import type { GameState } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { createInitialState, deserializeState, getGameView, serializeState } from '../src/core/index';
 import type { StudioTaskId } from '../src/core/studio-tasks';
-import { ComputePanel, PeoplePanel } from '../src/ui/panels';
+import { PeoplePanel } from '../src/ui/panels';
 import { createStaffingDraft, StudioStaffingForm } from '../src/ui/studio-staffing';
 import type { StaffingDraft } from '../src/ui/studio-staffing';
 import {
@@ -60,18 +60,6 @@ function studioFixture(): GameState {
   const loaded = deserializeState(readFileSync(new URL('./fixtures/wave24-browser.json', import.meta.url), 'utf8'));
   if (!loaded.ok) throw new Error(loaded.error);
   return loaded.state;
-}
-
-function computeSection(html: string, label: 'Compute allocation' | 'Cloud capacity') {
-  const section = html.match(new RegExp('<section\\b([^>]*\\baria-label="' + label + '"[^>]*)>([\\s\\S]*?)<\\/section>'));
-  assert.ok(section, 'Missing named compute section: ' + label);
-  return { attributes: section[1], body: section[2] };
-}
-
-function inputTag(html: string, id: string) {
-  const tag = [...html.matchAll(/<input\b([^>]*)>/g)].find(match => attribute(match[1], 'id') === id)?.[1];
-  assert.ok(tag, 'Missing input: ' + id);
-  return tag;
 }
 
 test('W31B-M01: the named hire entry exposes the chosen role and its own disabled review when recruitment is locked', () => {
@@ -139,95 +127,5 @@ test('W31B-M05: named hire and assignment remain readable but disabled for an ob
       assert.match(textOnly(html), /founder automatically helps/);
     }
   }
-  assert.equal(serializeState(game), before);
-});
-
-test('W31B-M06: the compute workbench offers two named entries backed by the original allocation and rental fields', () => {
-  const game = createInitialState(), before = serializeState(game);
-  const html = renderTask(null, <ComputePanel {...props(game)} />);
-  assert.match(html, /role="tablist" aria-label="Compute workspace"/);
-  assert.doesNotMatch(html, /aria-label="Compute decision"/);
-  assert.match(html, />Allocate compute<\/button>/);
-  assert.match(html, />Rent or release<\/button>/);
-  const allocate = computeSection(html, 'Compute allocation'), rent = computeSection(html, 'Cloud capacity');
-  assert.doesNotMatch(allocate.attributes, /hidden=/);
-  assert.match(rent.attributes, /hidden=""/);
-  const allocationControl = namedControls(allocate.body, 'allocate-compute');
-  const rentalControl = namedControls(rent.body, 'rent-compute');
-  assert.equal(allocationControl.length, 1);
-  assert.equal(rentalControl.length, 1);
-  assert.equal(attribute(allocationControl[0], 'data-studio-review'), 'allocate_compute');
-  assert.equal(attribute(rentalControl[0], 'data-studio-review'), 'set_cloud_capacity');
-  for (const id of ['allocate-serving', 'allocate-development', 'allocate-research', 'cloud-total']) {
-    assert.equal(html.split('id="' + id + '"').length - 1, 1, 'One retained field per compute input');
-  }
-  assert.equal(attribute(inputTag(rent.body, 'cloud-total'), 'max'), String(CONTENT.firstSale.maxCloudCU / U));
-  assert.equal(serializeState(game), before);
-});
-
-test('W31B-M07: a named compute task scopes visibility while retaining both original sections and all draft fields', () => {
-  for (const game of [createInitialState(), studioFixture()]) {
-    const before = serializeState(game), fleet = game.slices.compute.fleets[game.playerCompanyId];
-    for (const task of ['allocate-compute', 'rent-compute'] as const) {
-      const html = renderTask(task, <ComputePanel {...props(game)} />);
-      const allocate = computeSection(html, 'Compute allocation'), rent = computeSection(html, 'Cloud capacity');
-      assert.equal(/hidden=""/.test(allocate.attributes), task === 'rent-compute');
-      assert.equal(/hidden=""/.test(rent.attributes), task === 'allocate-compute');
-      assert.equal(namedControls(allocate.body, 'allocate-compute').length, 1);
-      assert.equal(namedControls(rent.body, 'rent-compute').length, 1);
-      for (const category of ['serving', 'development', 'research'] as const) {
-        const id = 'allocate-' + category;
-        assert.equal(attribute(inputTag(allocate.body, id), 'value'), String(fleet.allocation[category] / U));
-        assert.equal(html.split('id="' + id + '"').length - 1, 1);
-      }
-      assert.equal(attribute(inputTag(rent.body, 'cloud-total'), 'value'), String(fleet.cloudCU / U));
-      assert.equal(html.split('id="cloud-total"').length - 1, 1);
-      assert.equal(html.split('id="compute"').length - 1, 1);
-    }
-    assert.equal(serializeState(game), before, 'Task mode changes no fleet allocation, rental, clock or queued commands');
-  }
-});
-
-test('W31B-M08: an unchanged rental remains the disabled named rental command while allocation stays in its hidden section', () => {
-  const game = createInitialState();
-  const html = renderTask('rent-compute', <ComputePanel {...props(game)} />);
-  const rent = computeSection(html, 'Cloud capacity'), allocate = computeSection(html, 'Compute allocation');
-  const rentalControls = namedControls(rent.body, 'rent-compute');
-  assert.equal(rentalControls.length, 1);
-  assert.match(rentalControls[0], /disabled=""/);
-  assert.equal(attribute(rentalControls[0], 'data-studio-review'), 'set_cloud_capacity');
-  assert.equal(namedControls(rent.body, 'allocate-compute').length, 0);
-  assert.match(allocate.attributes, /hidden=""/);
-  assert.match(textOnly(rent.body), /Weekly commitment/);
-});
-
-test('W31B-M09: observer compute tasks disable every retained editable field and both authoritative controls', () => {
-  const game = studioFixture(), before = serializeState(game);
-  for (const task of ['allocate-compute', 'rent-compute'] as const) {
-    const html = renderTask(task, <ComputePanel {...props(game, false)} />);
-    for (const id of ['allocate-serving', 'allocate-development', 'allocate-research', 'cloud-total']) {
-      assert.match(inputTag(html, id), /disabled=""/);
-    }
-    for (const key of ['allocate-compute', 'rent-compute']) {
-      const controls = namedControls(html, key);
-      assert.equal(controls.length, 1);
-      assert.match(controls[0], /disabled=""/);
-    }
-    assert.match(textOnly(html), /Weekly cloud bill/);
-  }
-  assert.equal(serializeState(game), before);
-});
-
-test('W31B-M10: Classic compute keeps both original command forms without adding named Studio navigation', () => {
-  const game = createInitialState(), before = serializeState(game);
-  const html = renderToStaticMarkup(<ComputePanel {...props(game)} />);
-  const allocate = computeSection(html, 'Compute allocation'), rent = computeSection(html, 'Cloud capacity');
-  assert.doesNotMatch(allocate.attributes, /hidden=/);
-  assert.doesNotMatch(rent.attributes, /hidden=/);
-  assert.doesNotMatch(html, /aria-label="Compute decision"/);
-  assert.equal(namedControls(allocate.body, 'allocate-compute').length, 1);
-  assert.equal(namedControls(rent.body, 'rent-compute').length, 1);
-  assert.equal(html.split('id="allocate-development"').length - 1, 1);
-  assert.equal(html.split('id="cloud-total"').length - 1, 1);
   assert.equal(serializeState(game), before);
 });

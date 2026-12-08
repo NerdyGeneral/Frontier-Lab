@@ -1,35 +1,11 @@
-/* Resource planning uses one report surface; every decision and warning stays
-   outside the selected report so switching tabs never hides a consequence. */
-.studio-planner .studio-planner-preview { padding: 0; overflow: visible; }
-.resource-plan-decision { padding: 1rem 1.15rem; border-bottom: 1px solid var(--fl-line); border-radius: .75rem .75rem 0 0; background: var(--fl-panel, #111820); }
-.studio-planner .resource-plan-decision .studio-planner-preview-heading { padding-bottom: .55rem; border: 0; }
-.studio-planner .resource-plan-decision .studio-planner-preview-heading h3 { font-size: 1.15rem; margin: 0; }
-.studio-planner .resource-plan-decision .studio-planner-review-state { font-size: .8125rem; padding: .35rem .65rem; }
-.studio-planner .resource-plan-decision .studio-planner-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: .55rem 0; border: 0; border-radius: 0; background: transparent; }
-.studio-planner .resource-plan-decision .studio-planner-summary > div { padding: .4rem .7rem; gap: .4rem; border-left: 1px solid var(--fl-line); }
-.studio-planner .resource-plan-decision .studio-planner-summary > div:first-child { padding-left: 0; border-left: 0; }
-.studio-planner .resource-plan-decision .studio-planner-summary svg { display: none; }
-.studio-planner .resource-plan-decision .studio-planner-summary span { color: var(--fl-muted); font-size: .8125rem; }
-.studio-planner .resource-plan-decision .studio-planner-summary strong { color: var(--fl-text); font-size: 1.05rem; margin-top: .3rem; line-height: 1.35; }
-.studio-planner .resource-plan-decision .studio-planner-summary small { display: block; font-size: .75rem; line-height: 1.4; margin-top: .2rem; }
-.studio-planner .resource-plan-decision .studio-planner-note { margin: .4rem 0; }
-.studio-planner .resource-plan-decision .studio-planner-apply { padding: .65rem 0 0; gap: 1rem; }
-.studio-planner .resource-plan-decision .studio-planner-apply p { margin: 0; font-size: .8125rem; max-width: none; }
-.resource-plan-changes { display: flex; align-items: flex-start; gap: .65rem; padding: .5rem 0; font-size: .8125rem; line-height: 1.5; }
-.resource-plan-changes > strong { flex: 0 0 auto; color: var(--fl-text); font-weight: 600; }
-.resource-plan-changes ul { display: flex; gap: .35rem 1rem; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; color: var(--fl-muted); }
-.resource-plan-changes li { padding-left: .65rem; border-left: 2px solid var(--fl-line); }
-.studio-planner .resource-plan-decision .studio-planner-warnings { margin: .65rem 0; padding: .65rem .85rem; }
-.studio-planner .resource-plan-decision .studio-planner-warnings h4 { font-size: .875rem; }
-.studio-planner .resource-plan-decision .studio-planner-warnings ul { margin: .35rem 0 0; font-size: .8125rem; line-height: 1.5; }
 .resource-plan-reports { min-width: 0; padding: 0 1.15rem 1rem; }
-.resource-plan-report-tabs, .resource-plan-people-modes { display: flex; gap: .25rem; flex-wrap: wrap; border-bottom: 1px solid var(--fl-line); margin: 0 0 .75rem; padding: .5rem 0 0; }
-.resource-plan-report-tabs > button, .resource-plan-people-modes > button { min-height: 2.6rem; padding: .5rem .8rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--fl-muted); font: inherit; font-size: .875rem; }
-.resource-plan-report-tabs > button[aria-selected="true"], .resource-plan-people-modes > button[aria-pressed="true"] { color: var(--fl-text); border-bottom-color: var(--fl-accent, #56d8bc); background: var(--fl-raised); }
-.resource-plan-report-tabs > button:focus-visible, .resource-plan-people-modes > button:focus-visible, .resource-plan-report:focus-visible { outline: 2px solid var(--fl-accent, #56d8bc); outline-offset: 2px; }
+.resource-plan-report-tabs { display: flex; gap: .25rem; flex-wrap: wrap; border-bottom: 1px solid var(--fl-line); margin: 0 0 .75rem; padding: .5rem 0 0; }
+.resource-plan-report-tabs > button { min-height: 2.6rem; padding: .5rem .8rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--fl-muted); font: inherit; font-size: .875rem; }
+.resource-plan-report-tabs > button[aria-selected="true"] { color: var(--fl-text); border-bottom-color: var(--fl-accent, #56d8bc); background: var(--fl-raised); }
+.resource-plan-report-tabs > button:focus-visible, .resource-plan-report:focus-visible { outline: 2px solid var(--fl-accent, #56d8bc); outline-offset: 2px; }
 .resource-plan-report { min-width: 0; outline: none; }
 .resource-plan-report h4 { font-size: 1rem; margin: .8rem 0 .35rem; }
-.resource-plan-report .studio-planner-note, .resource-plan-roster .studio-planner-note, .resource-plan-hiring .studio-planner-note { font-size: .875rem; line-height: 1.55; }
+.resource-plan-report .studio-planner-note { font-size: .875rem; line-height: 1.55; }
 .resource-plan-table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .resource-plan-table caption { text-align: left; font-size: .8125rem; color: var(--fl-muted); padding: .2rem 0 .55rem; }
 .resource-plan-table th, .resource-plan-table td { padding: .55rem .6rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--fl-line); }
@@ -48,53 +24,7 @@
 .resource-plan-pagination > div { display: flex; gap: .4rem; }
 .resource-plan-pagination button { min-height: 2.25rem; padding: .4rem .65rem; border: 1px solid var(--fl-line); border-radius: .4rem; font-size: .875rem; }
 .resource-plan-pagination button:disabled { opacity: .5; }
-.resource-plan-people-modes { padding: 0; }
-.resource-plan-roster .studio-planner-input-row, .resource-plan-hiring .studio-planner-input-row { padding: .65rem 0; font-size: .875rem; }
-.resource-plan-roster .studio-planner-input-row small, .resource-plan-hiring .studio-planner-input-row small { font-size: .8125rem; line-height: 1.5; }
-.resource-plan-hiring .studio-planner-unit input { font-size: .875rem; width: 4.5rem; }
-.resource-plan-workspace { display: grid; grid-template-columns: minmax(21rem, .9fr) minmax(0, 1.1fr); align-items: start; gap: 1rem; }
-.resource-plan-inputs, .resource-plan-forecast { min-width: 0; }
-.resource-plan-input-modes { display: flex; gap: .3rem; padding: 0 0 .65rem; }
-.resource-plan-input-modes > button { min-height: 2.5rem; padding: .45rem 1rem; border: 1px solid var(--fl-line); border-radius: .45rem; color: var(--fl-muted); background: transparent; font-size: .875rem; }
-.resource-plan-input-modes > button[aria-pressed="true"] { background: var(--fl-raised); color: var(--fl-text); border-color: var(--fl-accent, #56d8bc); }
-.resource-plan-input-modes > button:focus-visible { outline: 2px solid var(--fl-accent, #56d8bc); outline-offset: 2px; }
-.resource-plan-inputs .studio-planner-editors { display: block; }
-.resource-plan-inputs .studio-planner-card[hidden] { display: none; }
-.resource-plan-inputs .studio-planner-card { padding: .9rem 1rem; }
-.resource-plan-inputs .studio-planner-card-title { gap: .6rem; padding-bottom: .55rem; margin-bottom: .65rem; }
-.resource-plan-inputs .studio-planner-card-title h3 { font-size: 1.1rem; margin-bottom: .2rem; }
-.resource-plan-inputs .studio-planner-card-title p { font-size: .8125rem; }
-.resource-plan-inputs .studio-planner-fieldset { margin-bottom: .7rem; }
-.resource-plan-inputs .studio-planner-fieldset legend { font-size: .875rem; padding-bottom: .35rem; }
-.resource-plan-inputs .studio-planner-note { margin: .45rem 0; font-size: .8125rem; line-height: 1.5; }
-.resource-plan-inputs .studio-planner-current-capacity { gap: .6rem; margin: .5rem 0; }
-.resource-plan-inputs .compute-allocation-controls { gap: .65rem; margin: .55rem 0; }
-.resource-plan-inputs .compute-allocation-heading > label { font-size: .9375rem; }
-.resource-plan-inputs .compute-allocation-row { gap: .15rem; }
-.resource-plan-inputs .studio-planner-units { padding: .65rem; margin-top: .6rem; }
-.resource-plan-inputs .studio-planner-units h4 { margin-bottom: .25rem; font-size: .8125rem; }
-.resource-plan-inputs .studio-planner-units p { font-size: .8125rem; line-height: 1.5; }
-.studio-planner .resource-plan-forecast .studio-planner-preview { margin-top: 0; }
-.resource-plan-forecast > .studio-planner-note { margin: 0 0 .6rem; font-size: .8125rem; }
-.studio-planner .resource-plan-forecast .resource-plan-decision .studio-planner-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem 0; }
-.studio-planner .resource-plan-forecast .resource-plan-decision .studio-planner-summary > div { padding: .3rem .45rem; }
-.studio-planner .resource-plan-forecast .resource-plan-decision .studio-planner-summary > div:nth-child(3n + 1) { padding-left: 0; border-left: 0; }
-.studio-planner .resource-plan-forecast .studio-planner-apply { flex-wrap: wrap; }
-.studio-planner .resource-plan-forecast .studio-planner-apply p { flex: 1 1 12rem; }
-.studio-planner .resource-plan-forecast .studio-planner-apply button { flex: 1 0 auto; }
-.resource-plan-forecast .resource-plan-changes { flex-wrap: wrap; gap: .2rem .65rem; }
-.resource-plan-forecast .resource-plan-report-tabs { gap: 0; }
-.resource-plan-forecast .resource-plan-report-tabs > button { flex: 1 1 auto; padding: .5rem .45rem; font-size: .8125rem; }
-@media (max-width: 979px) {
-  .resource-plan-workspace { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 760px) {
-  .resource-plan-decision { position: static; padding: .85rem; }
-  .studio-planner .resource-plan-decision .studio-planner-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
-  .studio-planner .resource-plan-forecast .resource-plan-decision .studio-planner-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .studio-planner .resource-plan-decision .studio-planner-summary > div, .studio-planner .resource-plan-decision .studio-planner-summary > div:first-child { padding: .35rem; border-left: 0; }
-  .studio-planner .resource-plan-decision .studio-planner-apply { flex-direction: column; align-items: stretch; }
-  .resource-plan-changes { flex-direction: column; gap: .25rem; }
   .resource-plan-reports { padding: 0 .85rem .85rem; }
   .resource-plan-report-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .resource-plan-report-tabs > button { padding: .55rem .3rem; font-size: .8125rem; }

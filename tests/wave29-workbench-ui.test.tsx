@@ -96,7 +96,7 @@ test('W29-U05: the actual initial Studio Shell defers legacy, planner and resear
     html = renderToStaticMarkup(<StudioShell {...shellProps(game)}><StudioWorkbenchPanel panelId="data"><HeavyPanel /></StudioWorkbenchPanel></StudioShell>);
   } finally { globalThis.structuredClone = originalClone; }
   assert.equal(stateClones, 0);
-  assert.match(html, /id="studio-plan-workbench"[^>]*hidden=""/);
+  assert.doesNotMatch(html, /id="studio-plan-workbench"|capacity-screen/, 'The planner host is gone and the Capacity screen stays unloaded until visited');
   assert.match(html, /id="studio-research-tree"[^>]*hidden=""/);
   assert.doesNotMatch(html, /studio-planner-heading|research-tree-search|id="data"/);
   assert.equal(canonicalStateHash(game), before);

@@ -29,7 +29,6 @@ import "./strategy-development.css";
 import "./ai-systems.css";
 import "./connected-company.css";
 import "./workflow-refinement.css";
-import "./compute-allocation.css";
 import "./model-development-workspace.css";
 import "./capacity-forecast-workspace.css";
 import "./training-studio-curriculum.css";
@@ -58,7 +57,6 @@ import "./chips-bounded-workspace.css";
 import "./appliance-workspace.css";
 import "./campus-desktop.css";
 import "./company-journal-workspace.css";
-import "./compute-workspace.css";
 import "./product-desktop-workspace.css";
 import "./guardrail-workspace.css";
 import "./product-release-workspace.css";
@@ -70,6 +68,7 @@ import "./expansion-fleet.css";
 import "./expansion-research-eras.css";
 import "./expansion-industry.css";
 import "./expansion-governance.css";
+import "./capacity-screen.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",

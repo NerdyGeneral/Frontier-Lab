@@ -13,7 +13,7 @@ import { createPlayerOnlyState } from './fixtures/player-only';
 import { StaffRosterPage, StudioStaffingForm, createStaffingDraft } from '../src/ui/studio-staffing';
 import { InfrastructurePanel, RackInventoryPage } from '../src/ui/infrastructure-panel';
 import { HardwarePurchasePreview } from '../src/ui/hardware-purchase-preview';
-import { StudioPlannerReview, StudioPlannerReports } from '../src/ui/studio-planner';
+import { NextWeekReports, nextWeekWarnings } from '../src/ui/next-week-forecast';
 
 const noAction = () => assert.fail('Reading and browsing must not change company state');
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -157,11 +157,11 @@ test('a real forecast names acquisition and retrieval work and keeps identifiers
   assert.equal(acquisition?.label, 'Customer acquisition');
   assert.equal(retrieval?.label, 'Maintain retrieval index · Business Documents');
   assert.equal(acquisition?.taskId, game.playerCompanyId, 'Only presentation labels change; identity stays intact');
-  const review = renderToStaticMarkup(<StudioPlannerReview preview={preview} canAct paused onApply={noAction} />);
-  assert.doesNotMatch(text(review), /company-player|retrieval:/);
-  assert.equal((text(review).match(/Customer acquisition is short of Business points/g) ?? []).length, 1);
-  assert.doesNotMatch(text(review), /Business: 45 of 50 points allocated/);
-  const jobs = renderToStaticMarkup(<StudioPlannerReports baseline={preview.baseline!} proposed={{ ...preview.proposed, requests: [acquisition!, retrieval!] }} tab="jobs" onTabChange={noAction} />);
+  const review = nextWeekWarnings(preview).join(' ');
+  assert.doesNotMatch(review, /company-player|retrieval:/);
+  assert.equal((review.match(/Customer acquisition is short of Business points/g) ?? []).length, 1);
+  assert.doesNotMatch(review, /Business: 45 of 50 points allocated/);
+  const jobs = renderToStaticMarkup(<NextWeekReports baseline={preview.baseline!} proposed={{ ...preview.proposed, requests: [acquisition!, retrieval!] }} tab="jobs" onTabChange={noAction} />);
   assert.doesNotMatch(text(jobs), /company-player|retrieval:/);
   assert.match(text(jobs), /No compute required/);
   assert.equal(serializeState(game), before);

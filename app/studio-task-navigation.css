@@ -1,7 +1,5 @@
 /* Named choices keep the retained forms and one explicit review action. */
 .studio-mode .studio-compute-modes { width: fit-content; max-width: 100%; margin: 0 0 18px; }
-.studio-mode .studio-compute-choice { min-width: 0; margin: 20px 0; }
-.studio-mode .studio-compute-choice[hidden] { display: none; }
 .studio-mode .studio-compute-workloads { display: grid; gap: 13px; margin: 20px 0 0; font-size: 13px; }
 .studio-mode .studio-compute-workloads dt { color: var(--fl-text); font-weight: 700; }
 .studio-mode .studio-compute-workloads dd { margin: 3px 0 0; color: var(--fl-muted); }
