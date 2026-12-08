@@ -7,7 +7,7 @@ import { CAPACITY_FIT_RULES } from '../src/content/compute-capacity';
 import { RESOURCE_SCALE as U, type Allocation, type CommandPayload, type GameState } from '../src/contracts/types';
 import { advanceWeek, createInitialState, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { inCashCrisis } from '../src/core/cash-crisis';
-import { selectCapacityPlan } from '../src/core/capacity-plan';
+import { selectCapacityPlan, selectCapacityStatus, selectCapacityWithdrawal, selectOperationsCoverage } from '../src/core/capacity-plan';
 import { deserializeState } from '../src/core/snapshot';
 import { createStudioPlanDraft, describeQueuedPlanChanges, previewStudioPlan, submitStudioPlan } from '../src/core/studio-planning';
 import { canonicalStateHash } from '../src/core/canonical';
@@ -221,4 +221,84 @@ test('the capacity selector returns the fitted allocation, cuts, costs and contr
   // Serving that falls below signed contracts is reported, not hidden.
   const starved = selectCapacityPlan(state, { cloudCU: 0, allocation: { serving: 0, development: 0, research: 0 } });
   assert.equal(starved.contractShortfallCU, starved.contractedServingCU);
+});
+
+test('lowering rent with everything allocated gives one valid plan that replaces the queue', () => {
+  const save = fixture('act-iii-complete.json'), saved = fleetOf(save), all = saved.cloudCU + saved.ownedCU;
+  const state = step(queue(save, { kind: 'allocate_compute', serving: all - 20 * U, development: 10 * U, research: 10 * U })), fleet = fleetOf(state);
+  assert.equal(allocationTotal(fleet.allocation), fleet.cloudCU + fleet.ownedCU, 'everything is allocated');
+  const view = selectCapacityPlan(state, { cloudCU: fleet.cloudCU - 10 * U });
+  assert.equal(view.valid, true, view.reason ?? '');
+  assert.equal(view.changed, true);
+  assert.ok(view.plan, 'a lower rental alone is a plan the player can confirm');
+  assert.equal(view.plan!.cloudCU, fleet.cloudCU - 10 * U);
+  assert.equal(allocationTotal(view.proposed.allocation) <= view.proposed.totalCU, true, 'the preview is already fitted');
+  const applied = submitStudioPlan(state, view.plan!, canonicalStateHash(state));
+  assert.equal(applied.accepted, true, applied.reason?.message);
+  const next = step(applied.state);
+  assert.equal(fleetOf(next).cloudCU, fleet.cloudCU - 10 * U);
+  assert.deepEqual(fleetOf(next).allocation, view.proposed.allocation, 'the outcome is the fitted preview');
+  // Nothing changed: nothing to confirm, and no error either.
+  const same = selectCapacityPlan(state, {});
+  assert.equal(same.changed, false);
+  assert.equal(same.plan, null);
+  assert.equal(same.valid, true);
+});
+
+test('queued compute changes start the edit, are listed, and can be withdrawn or replaced', () => {
+  let state = createInitialState();
+  assert.equal(selectCapacityWithdrawal(state), null, 'nothing queued, nothing to withdraw');
+  state = queue(state, { kind: 'set_cloud_capacity', cu: 6 * U });
+  const view = selectCapacityPlan(state, {});
+  assert.equal(view.queued.changed, true);
+  assert.equal(view.proposed.cloudCU, 6 * U, 'the edit starts from the queued rental');
+  assert.ok(view.queuedChanges.length > 0);
+  const withdrawal = selectCapacityWithdrawal(state);
+  assert.equal(withdrawal?.kind, 'withdraw');
+  // Replacing: confirming a new rental leaves exactly one plan in the queue.
+  const replaced = selectCapacityPlan(state, { cloudCU: 5 * U });
+  const applied = submitStudioPlan(state, replaced.plan!, canonicalStateHash(state));
+  assert.equal(applied.accepted, true, applied.reason?.message);
+  const own = applied.state.queuedCommands.filter(command => command.companyId === state.playerCompanyId);
+  assert.deepEqual(own.map(command => command.payload.kind), ['apply_studio_plan']);
+  assert.equal(fleetOf(step(applied.state)).cloudCU, 5 * U);
+  // Mixed with a queued hire, withdrawing compute re-plans and keeps the hire.
+  let mixed = createInitialState();
+  mixed = queue(mixed, { kind: 'hire_staff', role: 'ml' });
+  mixed = queue(mixed, { kind: 'set_cloud_capacity', cu: 6 * U });
+  const replan = selectCapacityWithdrawal(mixed);
+  assert.equal(replan?.kind, 'replan');
+  if (replan?.kind !== 'replan') return;
+  assert.equal(replan.plan.cloudCU, fleetOf(mixed).cloudCU);
+  assert.equal(replan.plan.hires.ml, 1);
+  const kept = submitStudioPlan(mixed, replan.plan, canonicalStateHash(mixed));
+  assert.equal(kept.accepted, true, kept.reason?.message);
+  const after = step(kept.state);
+  assert.equal(fleetOf(after).cloudCU, fleetOf(mixed).cloudCU, 'the rental change is gone');
+  assert.equal(Object.values(after.slices.company.staff).filter(member => member.companyId === after.playerCompanyId && member.role === 'ml').length,
+    Object.values(mixed.slices.company.staff).filter(member => member.companyId === mixed.playerCompanyId && member.role === 'ml').length + 1, 'the hire stays');
+});
+
+test('the capacity status names sources, idle compute, costs and the operations limit when it binds', () => {
+  const fresh = selectCapacityStatus(createInitialState());
+  assert.deepEqual(fresh.sources.map(source => source.id), ['cloud'], 'a new lab rents cloud only');
+  assert.equal(fresh.operations, null);
+  assert.equal(fresh.idleCU, Math.max(0, fresh.totalCU - allocationTotal(fresh.allocation)));
+  assert.ok(['none', 'unallocated', 'serving'].includes(fresh.limit.kind));
+
+  const late = fixture('act-iii-complete.json');
+  const status = selectCapacityStatus(late);
+  assert.ok(status.sources.some(source => source.id !== 'cloud'), 'the late save owns hardware');
+  assert.ok(status.weeklyOwnedUpkeepCents > 0);
+  const coverage = selectOperationsCoverage(late)!;
+  assert.ok(coverage && coverage.requiredPoints > 0);
+  // Remove the operations team: the founder alone cannot run the owned racks.
+  const short = structuredClone(late);
+  for (const [id, member] of Object.entries(short.slices.company.staff)) if (member.companyId === short.playerCompanyId && member.role === 'infrastructure') delete short.slices.company.staff[id];
+  const uncovered = selectOperationsCoverage(short)!;
+  assert.ok(uncovered.coveredCU < uncovered.ownedCU, 'without operations staff part of the owned hardware cannot run');
+  assert.ok(uncovered.perHireCU > 0 && uncovered.perHireCU <= uncovered.ownedCU - uncovered.coveredCU);
+  const limit = selectCapacityStatus(short).limit;
+  assert.equal(limit.kind, 'operations');
+  assert.match(limit.sentence, /^Operations staff cover [\d.,]+ of [\d.,]+ owned CU: one more operations hire covers [\d.,]+ CU more\./);
 });

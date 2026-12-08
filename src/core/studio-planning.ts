@@ -117,6 +117,26 @@ function unchangedFromQueue(state: GameState, draft: StudioPlanDraft): boolean {
   return canonicalStateHash(draft) === canonicalStateHash(createStudioPlanDraft(state));
 }
 
+/** The queued player changes a Studio plan would replace, by id, with whether every one of
+ * them only changes compute (rental or allocation). */
+export function queuedPlanCommands(state: GameState): { ids: string[]; computeOnly: boolean } {
+  const compute = new Set<string>(['set_cloud_capacity', 'allocate_compute', 'set_batch_capacity']);
+  const commands = replacedCommands(state);
+  return { ids: commands.map(command => command.id), computeOnly: queuedPlanPayloads(state).every(payload => compute.has(payload.kind)) };
+}
+
+/** A cheap admission check for a plan draft: the same commands `submitStudioPlan` would queue,
+ * checked against the company without the queued changes it replaces. No week is projected.
+ * Returns the refusal reason, or null when the plan would be queued. */
+export function checkStudioPlanDraft(state: GameState, draft: StudioPlanDraft, content: GameContent = CONTENT): string | null {
+  try {
+    const { commands } = planCommands(state, draft, content);
+    if (!commands.length || unchangedFromQueue(state, draft)) return 'Change a hiring count or compute setting before applying a plan.';
+    const queued = submitCommand(withoutReplaced(state), { kind: 'apply_studio_plan', commands }, content);
+    return queued.accepted ? null : queued.reason?.message ?? 'The plan could not be queued.';
+  } catch (error) { return error instanceof Error ? error.message : 'The plan could not be queued.'; }
+}
+
 export function studioWorkRequestLabel(state: Readonly<GameState>, taskId: string, content: GameContent): string {
   const s = state.slices;
   const assignment = s.fleet.assignments[taskId];
