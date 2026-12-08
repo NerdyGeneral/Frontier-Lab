@@ -18,6 +18,8 @@ export function alpha16Models(models: GameState['slices']['models']): GameState[
     sandboxRuns: old.sandboxRuns ?? {},
     developmentPlans: old.developmentPlans ?? {},
     developmentPlanArchive: old.developmentPlanArchive ?? {},
+    housekeeping: old.housekeeping ?? {},
+    autoEvaluations: old.autoEvaluations ?? {},
   };
 }
 
