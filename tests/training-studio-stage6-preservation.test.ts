@@ -16,7 +16,7 @@ import { getTrueCharacterProfile } from '../src/modules/studio-quirks';
 import { getStageForecast, getTrainingCurve, getTrainingRunProgress, type TrainingRunProgress } from '../src/modules/training-insights';
 import { getPaidWorkloadReport, workloadModelFingerprint } from '../src/modules/workload-evaluation';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
-import { researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws } from './fixtures/research-assistant-preservation';
+import { assertOnlyOwnedElectricityBillingDiffers, researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws, withoutExpansionIndustryActivation } from './fixtures/research-assistant-preservation';
 
 const fixtures = join(__dirname, 'fixtures');
 
@@ -141,8 +141,12 @@ test('an actual alpha.8 lab keeps charters, quirks, paid contracts and unfinishe
   // The same alpha.8 build recorded these rival choices while writing the cash oracle.
   // Replay them through normal command admission alongside the saved Studio work.
   const rivalPlans = JSON.parse(readFileSync(join(fixtures, 'training-studio-alpha8-rival-plans.json'), 'utf8')) as Partial<Record<number, PlannedCommand[]>>;
-  const historicalModules = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
+  const currentRules = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
     ? { ...module, handlers: { ...module.handlers, plan: (snapshot: Readonly<GameState>) => ({ commands: rivalPlans[snapshot.week] ?? [] }) } } : module);
+  // Expansion 1.3 bills owned electricity separately once the upgraded lab reaches Industry: a future weekly bill,
+  // checked against the same weeks without it. The alpha.8 oracle is compared without that activation.
+  const historicalModules = withoutExpansionIndustryActivation(currentRules);
+  assertOnlyOwnedElectricityBillingDiffers(state, historicalModules, currentRules, expected.payments.length - 1);
   for (const payment of expected.payments.slice(1)) {
     const tick = advanceWeek(state, CONTENT, historicalModules, { recover: false });
     assert.ok(tick.accepted, tick.reason?.message);

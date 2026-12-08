@@ -15,7 +15,7 @@ import { getTrueCharacterProfile } from '../src/modules/studio-quirks';
 import { getTrainingRunProgress } from '../src/modules/training-insights';
 import { workloadModelFingerprint } from '../src/modules/workload-evaluation';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
-import { researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws } from './fixtures/research-assistant-preservation';
+import { assertOnlyOwnedElectricityBillingDiffers, researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws, withoutExpansionIndustryActivation } from './fixtures/research-assistant-preservation';
 
 const fixtures = join(__dirname, 'fixtures');
 const cases = [
@@ -26,8 +26,11 @@ const cases = [
 type Scenario = typeof cases[number];
 
 // Preserve pending commands and the real economy. Only new rival choices depend on Stage 7 policy.
-const withoutNewRivalPlans = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
+const currentRules = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
   ? { ...module, handlers: { ...module.handlers, plan: () => ({}) } } : module);
+// Expansion 1.3 bills owned electricity separately once an upgraded lab reaches Industry: a future weekly bill,
+// checked against the same weeks without it. The alpha.9 oracles are compared without that activation.
+const withoutNewRivalPlans = withoutExpansionIndustryActivation(currentRules);
 
 function oldFields(current: unknown, original: unknown): unknown {
   if (Array.isArray(current) && Array.isArray(original)) return current.map((item, index) => oldFields(item, original[index]));
@@ -50,6 +53,13 @@ function modelNumbers(model: ModelVersion) {
   };
 }
 
+/** The alpha.9 preview fields; `placement` (84076ef, alpha.13) only describes where the queued run would fit. */
+function previewFromAlpha9(preview: ReturnType<typeof getTrainingPreview>) {
+  const { placement, ...alpha9 } = preview;
+  assert.ok(placement.trainingWorkCUw > 0);
+  return alpha9;
+}
+
 function weekNumbers(state: GameState, { modelId, runId }: Scenario) {
   const owner = state.playerCompanyId, { models, research, products, data, company } = state.slices;
   const player = <T extends { companyId?: string }>(rows: Record<string, T>) => Object.values(rows).filter(row => row.companyId === owner);
@@ -67,7 +77,7 @@ function weekNumbers(state: GameState, { modelId, runId }: Scenario) {
     nativeUpkeep: canonicalStateHash(player(products.studioNativeStores)),
     business: canonicalStateHash(player(products.commercialContracts)),
     assurance: canonicalStateHash(player(products.assuranceContracts ?? {})),
-    pending: pending?.kind === 'start_training' ? canonicalStateHash(getTrainingPreview(state, owner, pending, CONTENT)) : null,
+    pending: pending?.kind === 'start_training' ? canonicalStateHash(previewFromAlpha9(getTrainingPreview(state, owner, pending, CONTENT))) : null,
     work: run ? { status: run.status, completedWork: run.completedWork, requiredWork: run.requiredWork, completedWeek: run.completedWeek ?? null,
       plannedIdentity: run.plan?.identity ?? null,
       forecast: completed ? null : canonicalStateHash(getTrainingRunProgress(state, run.id, CONTENT)),
@@ -121,6 +131,7 @@ test('real alpha.9 saves keep paid experiments, contracts, retrieval upkeep and 
 
     const [saved, ...remaining] = expected[scenario.name];
     assert.equal(remaining.length, scenario.weeks);
+    assertOnlyOwnedElectricityBillingDiffers(state, withoutNewRivalPlans, currentRules, scenario.weeks);
     assert.deepEqual(weekNumbers(state, scenario), saved);
     for (const week of remaining) {
       const tick = advanceWeek(state, CONTENT, withoutNewRivalPlans, { recover: false });

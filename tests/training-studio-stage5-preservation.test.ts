@@ -15,7 +15,7 @@ import { getTrainingPreview, type TrainingPreview } from '../src/modules/lab-pla
 import { getStageForecast, getTrainingCurve, getTrainingRunProgress, type TrainingRunProgress } from '../src/modules/training-insights';
 import { getPaidWorkloadReport, workloadModelFingerprint } from '../src/modules/workload-evaluation';
 import { deserializePortableSave, serializePortableSave } from '../src/persistence/portable-save';
-import { researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws } from './fixtures/research-assistant-preservation';
+import { assertOnlyOwnedElectricityBillingDiffers, researchWithoutEmptyLegacyAssistants, withoutExpansionIncidentDraws, withoutExpansionIndustryActivation } from './fixtures/research-assistant-preservation';
 
 const fixtures = join(__dirname, 'fixtures');
 
@@ -136,8 +136,12 @@ test('an actual alpha.7 lab keeps paid evidence, training forecasts, authorizati
   for (const qualification of assurance.qualifications) assert.deepEqual(qualification.characterAudits, []);
   // Match the original alpha.7 replay with fresh rival choices paused. Previously
   // queued commands and the market still run in both versions.
-  const withoutNewRivalPlans = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
+  const currentRules = withoutExpansionIncidentDraws(createDefaultModules(CONTENT)).map(module => module.id === 'markets'
     ? { ...module, handlers: { ...module.handlers, plan: () => ({}) } } : module);
+  // Expansion 1.3 bills owned electricity separately once the upgraded lab reaches Industry: a future weekly bill,
+  // checked against the same weeks without it. The alpha.7 oracle is compared without that activation.
+  const withoutNewRivalPlans = withoutExpansionIndustryActivation(currentRules);
+  assertOnlyOwnedElectricityBillingDiffers(state, withoutNewRivalPlans, currentRules, expected.payments.length - 1);
   assert.deepEqual(paymentTerms(state, expected.businessId, expected.assureId), expected.payments[0]);
   for (const payment of expected.payments.slice(1)) {
     const tick = advanceWeek(state, CONTENT, withoutNewRivalPlans, { recover: false });
