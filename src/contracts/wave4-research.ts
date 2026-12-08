@@ -20,7 +20,10 @@ export interface ModelApplicationRun {
   requiredWork: number; completedWork: number; physicalWork: number;
   requiredStaff: number; completedStaff: number;
   status: JobStatus; lastProgress: number; lastBottleneck: string; completedWeek?: number;
+  /** The variant's effects fixed when the application was admitted. */
+  terms: ModelVariantTerms;
 }
+export interface ModelVariantTerms { servingWorkBps: number; memoryBps: number; scorePenaltyBps: number }
 export interface Wave4ModelFields { applicationRuns: Record<string, ModelApplicationRun> }
 
 export interface DistillationTeacher<Domain extends DesignDomain = CapabilityDomain> {

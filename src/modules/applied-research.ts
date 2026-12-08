@@ -57,7 +57,8 @@ export function applyModelApplication(state: Readonly<GameState>, command: GameC
   const models = structuredClone(state.slices.models), p = command.payload, rule = VARIANT_RULES[p.variant], id = 'application:' + command.id;
   const run: ModelApplicationRun = { id, companyId: command.companyId, sourceModelId: p.modelId, outputModelId: 'variant:' + command.id,
     variant: p.variant, startedWeek: state.week, requiredWork: rule.work, completedWork: 0, physicalWork: 0, requiredStaff: rule.staff, completedStaff: 0,
-    status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for ML staff and development work.' };
+    status: 'running', lastProgress: 0, lastBottleneck: 'Waiting for ML staff and development work.',
+    terms: { servingWorkBps: rule.servingWorkBps, memoryBps: rule.memoryBps, scorePenaltyBps: rule.scorePenaltyBps } };
   models.applicationRuns[id] = run;
   return { updates: { models }, messages: [{ category: 'project', companyId: command.companyId, message: `${rule.name} application started for ${models.versions[p.modelId].name}. The output will need its own evaluation.` }] };
 }
@@ -80,7 +81,7 @@ export function advanceModelApplications(models: GameState['slices']['models'], 
   }
 }
 export function variantModel(state: Readonly<GameState>, run: ModelApplicationRun, week: number): ModelVersion {
-  const source = state.slices.models.versions[run.sourceModelId], rule = VARIANT_RULES[run.variant];
+  const source = state.slices.models.versions[run.sourceModelId], rule = { ...VARIANT_RULES[run.variant], ...run.terms };
   return stampModelIdentity({ id: run.outputModelId, companyId: run.companyId, name: source.name + (run.variant === 'compression' ? ' · compressed' : ' · compact memory'),
     family: source.family, architecture: source.architecture, status: 'checkpoint', capabilityBps: Object.fromEntries(Object.entries(source.capabilityBps).map(([domain, score]) => [domain, Math.max(0, score - rule.scorePenaltyBps)])) as ModelVersion['capabilityBps'],
     reliabilityBps: source.reliabilityBps, residentMU: mulDiv(source.residentMU, rule.memoryBps, 10000),

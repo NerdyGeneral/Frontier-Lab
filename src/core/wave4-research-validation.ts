@@ -2,6 +2,7 @@ import { findResearchProject } from '../modules/research-jobs';
 import { FAMILY_SERVING_MULTIPLIER } from '../modules/model-design';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import type { GameContent, GameState, ModelVersion } from '../contracts/types';
+import type { ModelApplicationRun } from '../contracts/wave4-research';
 import { EFFICIENCY_RULES, SYSTEM_RULES, VARIANT_RULES } from '../content/wave4-research';
 import { canonicalEqual } from './canonical';
 import { checkedInteger } from './math';
@@ -23,6 +24,13 @@ function fixedModel(model: ModelVersion) {
     ...(model.planner ? { planner: model.planner } : {}),
     ...(model.policy ? { policy: model.policy } : {}),
     runtimeVariant: model.runtimeVariant };
+}
+/** A variant application's effects are the terms stored at admission, not today's VARIANT_RULES. */
+function savedVariantTerms(run: ModelApplicationRun): boolean {
+  const terms = run.terms as ModelApplicationRun['terms'] | undefined;
+  return !!terms && typeof terms === 'object' && Object.keys(terms).sort().join() === 'memoryBps,scorePenaltyBps,servingWorkBps'
+    && [terms.servingWorkBps, terms.memoryBps].every(value => Number.isSafeInteger(value) && value >= 1 && value <= 10000)
+    && Number.isSafeInteger(terms.scorePenaltyBps) && terms.scorePenaltyBps >= 0 && terms.scorePenaltyBps <= 10000;
 }
 /** Saved applications reconcile to authored costs, immutable sources, paid rollout work and finite effects. */
 export function assertWave4ResearchState(state: GameState, content: GameContent): void {
@@ -57,6 +65,7 @@ export function assertWave4ResearchState(state: GameState, content: GameContent)
     check(Object.values(models.reports).some(report => report.modelId === source.id && report.companyId === run.companyId && isCapabilitySuite(report.suiteId) && report.week <= run.startedWeek), 'Variant source was evaluated only after admission.');
     meter(run.completedWork, run.requiredWork); meter(run.completedStaff, run.requiredStaff); checkedInteger(run.physicalWork); checkedInteger(run.lastProgress);
     check(run.requiredWork > 0 && run.requiredStaff > 0 && run.lastProgress <= run.completedWork, 'Model application changed its metered costs.');
+    check(savedVariantTerms(run), 'Model application has no saved variant effects.');
     check((run.completedWork === 0) === (run.physicalWork === 0), 'Model application has useful work without physical work, or physical work without useful work.');
     check(['running', 'paused', 'complete'].includes(run.status), 'Model application status is invalid.');
     const pair = run.companyId + ':' + source.id + ':' + run.variant; check(!pairs.has(pair), 'The same deployment variant was applied repeatedly.'); pairs.add(pair);
