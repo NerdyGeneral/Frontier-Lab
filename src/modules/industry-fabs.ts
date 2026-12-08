@@ -126,7 +126,7 @@ function fabBatchMaterials(state: Readonly<GameState>, companyId: string, fab: O
   return materialClaim(state, companyId, fab.siteId, 'substrate', fabSubstrateUnits(design, racks), week);
 }
 
-function orderRejection(state: Readonly<GameState>, p: FabOrder, companyId: string, content: GameContent, excludeCommandId?: string, week = state.week + 1): Rejection | undefined {
+function orderRejection(state: Readonly<GameState>, p: FabOrder, companyId: string, content: GameContent, excludeCommandId?: string): Rejection | undefined {
   const fab = ownsFab(state, companyId, p.fabId);
   if (!fab || fab.status !== 'active') return reject('Choose one of your completed fabrication lines.');
   if (operationsSuspended(state, companyId)) return reject('Settle unpaid bills before funding a batch.', 'ARREARS');
@@ -214,7 +214,7 @@ export function getFabOrderQuote(state: Readonly<GameState>, payload: Omit<FabOr
     withoutStockCents?: number;
   } {
   const p = { ...payload, kind: 'order_fab_batch' as const };
-  const reason = orderRejection(state, p, companyId, content, commandId, orderWeek);
+  const reason = orderRejection(state, p, companyId, content, commandId);
   const fab = ownsFab(state, companyId, p.fabId), type = fabType(fab?.type), design = state.slices.compute.chipDesigns[p.designId];
   if (!fab || !type || !design || design.companyId !== companyId || !Number.isSafeInteger(p.racks) || p.racks < 1 || p.racks > FAB_RULES.maxRacksPerBatch) {
     return { accepted: false, reason, terms: null, estimatedArrivalWeek: null, workAhead: 0 };
@@ -237,7 +237,7 @@ export function getFabView(state: Readonly<GameState>, companyId = state.playerC
 
 export function validateFabCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): Rejection | undefined {
   const { payload: p, companyId } = command;
-  if (p.kind === 'order_fab_batch') return orderRejection(state, p, companyId, content, command.id, command.issuedForWeek);
+  if (p.kind === 'order_fab_batch') return orderRejection(state, p, companyId, content, command.id);
   const remaining = state.queuedCommands.filter(other => other.id !== command.id && other.companyId === companyId);
   if (p.kind === 'set_fab_paused') {
     const fab = ownsFab(state, companyId, p.fabId);
