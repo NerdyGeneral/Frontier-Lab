@@ -53,7 +53,7 @@ export function SystemsBriefsPanel({ game, canAct, onQueue, view = 'offers' }: {
       <p>{active.qualifyingWeeks} / {active.terms.qualifyingWeeks} consecutive service weeks</p>
       <p role="status" className="small-note">{active.feedback}</p>
       {request && <Metrics><Metric label="Client serving work">{formatUnits(request.normalizedWorkCUw)} CUw / week</Metric><Metric label="Model and sessions">{formatUnits(request.memoryMU)} MU</Metric><Metric label="Requests each week">{active.terms.requestsPerWeek.toLocaleString()}</Metric></Metrics>}
-      <div className="systems-offer-actions"><a href="#compute">Reserve serving capacity</a>{actions?.reviewReport && <button type="button" className="training-text-action" onClick={() => actions.reviewReport?.(active.reportId)}>Inspect accepted model evidence</button>}</div>
+      <div className="systems-offer-actions"><a href="#capacity">Reserve serving capacity</a>{actions?.reviewReport && <button type="button" className="training-text-action" onClick={() => actions.reviewReport?.(active.reportId)}>Inspect accepted model evidence</button>}</div>
       <p className="small-note">This capacity is needed alongside your existing products. Payment arrives after successful delivery; missed deadlines do not pay.</p>
     </article>}
     {view === 'offers' && <>

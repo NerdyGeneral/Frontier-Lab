@@ -15,8 +15,8 @@ import type { BriefWorkspaceView } from './systems-briefs-panel';
 import { activeSystemsBrief } from '../modules/systems-briefs';
 
 export function deliveryLink(brief: CustomerBrief, props: PanelProps) {
-  if (isSpecialistBrief(brief.id)) return { href: '#compute', label: 'Reserve the client’s serving capacity' };
-  if (brief.id === 'launch-window' || brief.id === 'lean-service') return { href: '#compute', label: 'Manage compute capacity' };
+  if (isSpecialistBrief(brief.id)) return { href: '#capacity', label: 'Reserve the client’s serving capacity' };
+  if (brief.id === 'launch-window' || brief.id === 'lean-service') return { href: '#capacity', label: 'Manage compute capacity' };
   if (brief.id === 'research-sprint') return { href: '#research', label: 'Choose a research project' };
   const { view, game } = props;
   if (brief.id === 'consultancy-pilot' && !view.progress.dataReady) return { href: '#data', label: 'Prepare pilot data' };
