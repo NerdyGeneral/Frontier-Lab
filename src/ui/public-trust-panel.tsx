@@ -1,21 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { INCIDENT_RULES, INCIDENT_RESPONSES, INCIDENT_TYPE_IDS, INCIDENT_TYPES } from '../content/incidents';
 import { SLOT_DEFINITIONS } from '../content/slots';
 import type { IncidentRecord, IncidentSource, IncidentTypeId } from '../contracts/fleet';
 import type { GameState } from '../contracts/types';
-import { formatMoney } from '../core/math';
+import { formatMoney, mulDiv } from '../core/math';
 import { getPublicTrustOverview, lateTrustRecoveryBps, promptResponseOpen, promptTrustCostBps } from '../modules/incidents';
 import type { IncidentResponseKind } from '../modules/incidents';
-import { formatWorkPoints } from '../modules/workforce-points';
+import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
-import { useStudioIncidentSelection, useStudioEntryTask } from './studio-interaction-context';
-import { SystemWorkspace, type SystemWorkspaceBadge, type SystemWorkspaceStatusItem } from './system-workspace';
-import { WorkspacePager } from './workspace-views';
+import { useStudioIncidentSelection } from './studio-interaction-context';
+import type { SystemWorkspaceBadge } from './system-workspace';
 
-const INCIDENTS_PER_PAGE = 8;
 const INCIDENT_STATUS = {
   open: { label: 'Open', tone: 'warning' },
   investigating: { label: 'Investigating', tone: 'info' },
@@ -37,6 +35,9 @@ const ABBREVIATED_RISK: Record<IncidentTypeId, string> = {
   'over-refusal': 'Needless refusals', 'service-failure': 'Service failures', integrity: 'Integrity failures',
 };
 
+/** The engine names the investigation's staff role by its work-point label. */
+const INVESTIGATE_POINTS = WORK_POINT_LABELS[INCIDENT_RESPONSES.investigate.role];
+const compensationCents = (incident: IncidentRecord) => mulDiv(incident.responseCostCents, INCIDENT_RESPONSES.compensate.costMultiplierBps, 10000);
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
 const points = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' pp';
 const incidentRate = (micro: number) => micro > 0 && micro < 10_000 ? '<0.01' : (micro / INCIDENT_RULES.microPerIncident).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -60,7 +61,7 @@ function trustChargeText(incident: IncidentRecord) {
   return charge.prompt ? `−${points(charge.bps)} (a prompt response saved ${points(incident.trustLossBps - charge.bps)})` : `−${points(charge.bps)}`;
 }
 
-function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { incident: IncidentRecord }) {
+export function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { incident: IncidentRecord }) {
   const weeksLeft = incident.respondByWeek - game.week;
   const investigation = incident.investigation;
   const prompt = promptResponseOpen(incident, game.week + 1);
@@ -75,14 +76,14 @@ function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 
       <div className="trust-response-options">
         <section className="finance-card" aria-label="Investigation option">
           <h4>Investigate</h4>
-          <p>Uses {formatWorkPoints(INCIDENT_RESPONSES.investigate.staffWeeks)} ML engineering points over at least two weeks and produces behavior cases.</p>
+          <p>Uses {formatWorkPoints(INCIDENT_RESPONSES.investigate.staffWeeks)} {INVESTIGATE_POINTS} points over at least {Math.ceil(INCIDENT_RESPONSES.investigate.staffWeeks / INCIDENT_RESPONSES.investigate.maxStaffPerWeek)} weeks, costs no cash, and records behavior cases you can train on.</p>
           <p>{responseTrustLine(incident, 'investigate', game.week)}</p>
           <ActionControl game={game} payload={{ kind: 'respond_to_incident', incidentId: incident.id, response: 'investigate' }}
             label="Investigate incident" canAct={canAct} onQueue={onQueue} />
         </section>
         <section className="finance-card" aria-label="Compensation option">
           <h4>Compensate</h4>
-          <p>Pays compensation to affected customers.</p>
+          <p>Pays affected customers {formatMoney(compensationCents(incident))} at the next weekly boundary.</p>
           <p>{responseTrustLine(incident, 'compensate', game.week)}</p>
           <ActionControl game={game} payload={{ kind: 'respond_to_incident', incidentId: incident.id, response: 'compensate' }}
             label="Compensate customers" canAct={canAct} onQueue={onQueue} />
@@ -90,9 +91,9 @@ function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 
       </div>
     </>}
     {incident.status === 'investigating' && investigation && <>
-      <p>The investigation has been running since Week {investigation.startedWeek}. Other ML engineering jobs share the same staff.</p>
+      <p>The investigation has been running since Week {investigation.startedWeek}. It shares {INVESTIGATE_POINTS} points with your other work.</p>
       <progress aria-label="Investigation progress" value={investigation.completedStaff} max={investigation.requiredStaff} />
-      <p className="small-note">{formatWorkPoints(investigation.completedStaff)} of {formatWorkPoints(investigation.requiredStaff)} ML engineering points completed.</p>
+      <p className="small-note">{formatWorkPoints(investigation.completedStaff)} of {formatWorkPoints(investigation.requiredStaff)} {INVESTIGATE_POINTS} points completed.</p>
     </>}
     {incident.status !== 'open' && incident.trustCharge && <p>{incident.trustCharge.prompt
       ? `Answered promptly: trust −${points(incident.trustCharge.bps)} instead of −${points(incident.trustLossBps)}, and that week's trust gain was kept.`
@@ -109,117 +110,147 @@ function IncidentResponse({ incident, game, canAct, onQueue }: Pick<PanelProps, 
   </div>;
 }
 
-export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
-  const overview = getPublicTrustOverview(game);
-  const selection = useStudioIncidentSelection();
-  const taskMode = useStudioEntryTask();
-  const isResponseTask = taskMode === 'respond-incident';
-  const nextResponseIndex = isResponseTask ? overview.incidents.findIndex(incident => incident.status === 'open' && incident.respondByWeek > game.week) : -1;
-  const nextResponse = overview.incidents[nextResponseIndex];
-  const responsePage = Math.max(0, Math.floor(nextResponseIndex / INCIDENTS_PER_PAGE));
-  const [chosen, setChosen] = useState<{ id: string; exact: boolean } | null>(null);
-  const [consumedIntent, setConsumedIntent] = useState<number | null>(null);
-  const [lastTaskMode, setLastTaskMode] = useState(taskMode);
-  const [filterStatus, setFilterStatus] = useState<IncidentRecord['status'] | 'all'>('all');
-  const [filterType, setFilterType] = useState<IncidentTypeId | 'all'>('all');
-  const [page, setPage] = useState(responsePage);
-  const [activeTab, setActiveTab] = useState(isResponseTask ? 'response' : 'overview');
-  if (taskMode !== lastTaskMode) {
-    setLastTaskMode(taskMode);
-    if (isResponseTask) {
-      setActiveTab('response');
-      setChosen(null);
-      setFilterStatus('all');
-      setFilterType('all');
-      setPage(responsePage);
-    }
-  }
-  if (selection && selection.intentId !== consumedIntent) {
-    const index = overview.incidents.findIndex(incident => incident.id === selection.incidentId);
-    setConsumedIntent(selection.intentId);
-    setChosen({ id: selection.incidentId, exact: true });
-    setFilterStatus('all');
-    setFilterType('all');
-    setPage(Math.max(0, Math.floor(index / INCIDENTS_PER_PAGE)));
-    setActiveTab(isResponseTask ? 'response' : 'overview');
-  }
+const HISTORY_PAGE = 10;
+const HISTORY_STATUSES = ['investigated', 'compensated', 'closed'] as const;
+type HistoryStatus = typeof HISTORY_STATUSES[number];
+const needsAnswer = (incident: IncidentRecord) => incident.status === 'open' || incident.status === 'investigating';
 
-  const filtered = overview.incidents.filter(incident => (filterStatus === 'all' || incident.status === filterStatus)
-    && (filterType === 'all' || incident.type === filterType));
-  const exactIndex = chosen?.exact ? filtered.findIndex(incident => incident.id === chosen.id) : -1;
-  const currentPage = exactIndex >= 0 ? Math.floor(exactIndex / INCIDENTS_PER_PAGE)
-    : Math.min(page, Math.max(0, Math.ceil(filtered.length / INCIDENTS_PER_PAGE) - 1));
-  const visible = filtered.slice(currentPage * INCIDENTS_PER_PAGE, (currentPage + 1) * INCIDENTS_PER_PAGE);
-  const missingExact = chosen?.exact && exactIndex < 0;
-  const selected = chosen?.exact ? filtered[exactIndex] : visible.find(incident => incident.id === (chosen?.id ?? nextResponse?.id)) ?? visible[0];
-  const selectedModel = selected && game.slices.models.versions[selected.source.modelId];
-  const status: SystemWorkspaceStatusItem[] = [
-    { id: 'trust', label: 'Public trust', value: percent(overview.trustBps) },
-    { id: 'change', label: `Incident impact · Week ${game.week}`, value: overview.latestLossBps || overview.latestRecoveryBps
-      ? [overview.latestLossBps ? '−' + points(overview.latestLossBps) + ' lost' : '', overview.latestRecoveryBps ? '+' + points(overview.latestRecoveryBps) + ' recovered' : ''].filter(Boolean).join(' · ')
-      : 'None', tone: overview.latestLossBps ? 'warning' : overview.latestRecoveryBps ? 'good' : 'neutral' },
-    { id: 'incidents', label: 'Incidents · last 12 weeks', value: overview.incidents.filter(incident => incident.week > game.week - 12).length },
-    { id: 'expected', label: 'Expected incidents / week', value: overview.exposureActive ? incidentRate(overview.expectedIncidentsMicro) : '—' },
-  ];
+function StatusBadge({ status }: { status: IncidentRecord['status'] }) {
+  const badge = INCIDENT_STATUS[status];
+  return <span className={'system-workspace-badge tone-' + badge.tone}>{badge.label}</span>;
+}
+
+/** Trust now, what moved it this week, and where most expected incidents come from. */
+export function TrustSummary({ game }: { game: GameState }) {
+  const overview = getPublicTrustOverview(game);
   const risk = overview.leadingRisk;
   const riskAction = risk && RISK_ACTION[risk.type];
-  const detail = selected ? {
-    title: INCIDENT_TYPES[selected.type].name,
-    eyebrow: `${sourceName(game, selected.source)} · Week ${selected.week}`,
-    badge: INCIDENT_STATUS[selected.status],
-    tabsLabel: 'Incident details', activeTab, onTabChange: setActiveTab,
-    tabs: [
-      { id: 'overview', label: 'Overview', content: <div className="trust-incident-detail">
-        <Metrics>
-          <Metric label="Source">{sourceName(game, selected.source)}</Metric>
-          <Metric label="Exact model version">{selectedModel?.name ?? selected.source.modelId}</Metric>
-          <Metric label={selected.trustCharge ? 'Trust lost' : 'Trust at stake'}>{trustChargeText(selected)}</Metric>
-          <Metric label="Initial incident cost">{formatMoney(selected.responseCostCents)}</Metric>
-          {selected.status === 'open' && <Metric label="Respond by">Week {selected.respondByWeek}</Metric>}
-        </Metrics>
-        <p>Risk factor: {INCIDENT_TYPES[selected.type].driver}.</p>
-      </div> },
-      { id: 'response', label: 'Response', content: <IncidentResponse incident={selected} game={game} canAct={canAct} onQueue={onQueue} /> },
-      { id: 'model', label: 'Model', content: <div className="trust-incident-detail">
-        <h4>{selectedModel?.name ?? 'Model version unavailable'}</h4>
-        <p>This is the version recorded when the incident occurred.</p>
-        {selectedModel && <a href={'#fleet/model/' + encodeURIComponent(selectedModel.id)}>View model in Fleet</a>}
-      </div> },
-      { id: 'history', label: 'History', content: <ol className="trust-incident-history">
-        <li>Week {selected.week} · Incident reported</li>
-        {selected.investigation && <li>Week {selected.investigation.startedWeek} · Investigation started</li>}
-        {selected.resolvedWeek !== null && <li>Week {selected.resolvedWeek} · {INCIDENT_STATUS[selected.status].label}</li>}
-      </ol> },
-    ],
-  } : null;
+  const change = [overview.latestLossBps ? '−' + points(overview.latestLossBps) + ' lost' : '', overview.latestRecoveryBps ? '+' + points(overview.latestRecoveryBps) + ' recovered' : ''].filter(Boolean).join(' · ');
+  return <div className="trust-summary">
+    <Metrics>
+      <Metric label="Public trust">{percent(overview.trustBps)}</Metric>
+      <Metric label={`Incident impact · Week ${game.week}`}>{change || 'None'}</Metric>
+      <Metric label="Incidents · last 12 weeks">{overview.incidents.filter(incident => incident.week > game.week - 12).length}</Metric>
+      <Metric label="Expected incidents / week">{overview.exposureActive ? incidentRate(overview.expectedIncidentsMicro) : '—'}</Metric>
+    </Metrics>
+    {!overview.exposureActive && <p className="small-note">{overview.graceUntilWeek !== null ? `Incident monitoring begins in Week ${overview.graceUntilWeek}.`
+      : `Incident monitoring begins ${INCIDENT_RULES.graceWeeksAfterFirstRevenue} weeks after your first recurring revenue.`} Low trust makes more customers leave each week.</p>}
+    {risk && riskAction && <p className="trust-risk" aria-label="Largest source of incident risk">
+      <strong>{ABBREVIATED_RISK[risk.type]} · {sourceName(game, risk.source)}</strong>
+      {' account for '}{percent(Math.round(10_000 * risk.expectedIncidentsMicro / overview.expectedIncidentsMicro))} of expected incidents. <a href={riskAction.href}>{riskAction.label}</a>
+    </p>}
+    {overview.lowTrustChurnBps > 0 && <p className="capital-warning">Low trust adds {points(overview.lowTrustChurnBps)} to weekly customer churn.</p>}
+  </div>;
+}
 
-  return <Section title="Public trust" id="public-trust" className="public-trust-workspace">
-    <SystemWorkspace id="trust-incidents" label="Public trust and incidents" listLabel="Incidents"
-      status={{ label: 'Trust summary', items: status }}
-      toolbar={<div className="trust-workspace-tools">
-        {risk && riskAction && <div className="trust-risk" aria-label="Largest source of incident risk"><p>
-          <strong>{ABBREVIATED_RISK[risk.type]} · {sourceName(game, risk.source)}</strong>
-          {' account for '}{percent(Math.round(10_000 * risk.expectedIncidentsMicro / overview.expectedIncidentsMicro))} of expected incidents.
-        </p><a href={riskAction.href}>{riskAction.label}</a></div>}
-        {overview.lowTrustChurnBps > 0 && <p className="capital-warning">Low trust adds {points(overview.lowTrustChurnBps)} to weekly customer churn.</p>}
-        <div className="trust-filters">
-          <label>Incident status<select value={filterStatus} onChange={event => { setFilterStatus(event.target.value as typeof filterStatus); setChosen(null); setPage(0); }}>
-            <option value="all">All statuses</option>{Object.entries(INCIDENT_STATUS).map(([key, badge]) => <option key={key} value={key}>{badge.label}</option>)}
-          </select></label>
-          <label>Incident type<select value={filterType} onChange={event => { setFilterType(event.target.value as typeof filterType); setChosen(null); setPage(0); }}>
-            <option value="all">All types</option>{INCIDENT_TYPE_IDS.map(id => <option key={id} value={id}>{INCIDENT_TYPES[id].name}</option>)}
-          </select></label>
-        </div>
+function IncidentFacts({ game, incident }: { game: GameState; incident: IncidentRecord }) {
+  const model = game.slices.models.versions[incident.source.modelId];
+  return <>
+    <Metrics>
+      <Metric label="Source">{sourceName(game, incident.source)}</Metric>
+      <Metric label="Exact model version">{model ? <a href={'#fleet/model/' + encodeURIComponent(model.id)}>{model.name}</a> : incident.source.modelId}</Metric>
+      <Metric label={incident.trustCharge ? 'Trust lost' : 'Trust at stake'}>{trustChargeText(incident)}</Metric>
+      <Metric label="Initial incident cost">{formatMoney(incident.responseCostCents)}</Metric>
+    </Metrics>
+    <p className="small-note">Risk factor: {INCIDENT_TYPES[incident.type].driver}.</p>
+  </>;
+}
+
+/** Incidents that still need an answer, each with its response window and both options. */
+export function OpenIncidents({ game, canAct, onQueue, focusId }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { focusId?: string | null }) {
+  const open = getPublicTrustOverview(game).incidents.filter(needsAnswer).sort((a, b) => a.respondByWeek - b.respondByWeek);
+  if (!open.length) return <p className="trust-empty">No incidents need a response.</p>;
+  return <ol className="trust-open-list">{open.map(incident => <li key={incident.id}>
+    <article className="trust-incident-card" id={'incident-' + incident.id} tabIndex={-1} data-focused={focusId === incident.id || undefined}
+      aria-labelledby={'incident-' + incident.id + '-title'}>
+      <header><h4 id={'incident-' + incident.id + '-title'}>{INCIDENT_TYPES[incident.type].name}</h4><StatusBadge status={incident.status} />
+        <span className="small-note">{sourceName(game, incident.source)} · Week {incident.week}</span></header>
+      <IncidentFacts game={game} incident={incident} />
+      <IncidentResponse incident={incident} game={game} canAct={canAct} onQueue={onQueue} />
+    </article>
+  </li>)}</ol>;
+}
+
+/** Answered and closed incidents, newest first, filterable by outcome and type. */
+export function IncidentHistory({ game, canAct, onQueue, focusId }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { focusId?: string | null }) {
+  const all = getPublicTrustOverview(game).incidents.filter(incident => !needsAnswer(incident)).sort((a, b) => b.week - a.week);
+  const [status, setStatus] = useState<HistoryStatus | 'all'>('all');
+  const [type, setType] = useState<IncidentTypeId | 'all'>('all');
+  const [shown, setShown] = useState(HISTORY_PAGE);
+  const [lastFocus, setLastFocus] = useState<string | null>(null);
+  if (focusId && focusId !== lastFocus) {
+    // A link to one incident clears the filters and shows it.
+    setLastFocus(focusId);
+    const index = all.findIndex(incident => incident.id === focusId);
+    if (index >= 0) { setStatus('all'); setType('all'); setShown(Math.max(HISTORY_PAGE, index + 1)); }
+  }
+  if (!all.length) return <p className="trust-empty">No incidents have been answered or closed yet.</p>;
+  const filtered = all.filter(incident => (status === 'all' || incident.status === status) && (type === 'all' || incident.type === type));
+  const visible = filtered.slice(0, shown);
+  const types = INCIDENT_TYPE_IDS.filter(id => all.some(incident => incident.type === id));
+  return <div className="trust-history">
+    <div className="trust-history-filters">
+      <div className="segmented-control" role="group" aria-label="Outcome">
+        {(['all', ...HISTORY_STATUSES] as const).map(id => <button key={id} type="button" aria-pressed={status === id}
+          onClick={() => { setStatus(id); setShown(HISTORY_PAGE); }}>{id === 'all' ? 'All' : INCIDENT_STATUS[id].label}</button>)}
+      </div>
+      {types.length >= 4 ? <label>Type<select value={type} onChange={event => { setType(event.target.value as typeof type); setShown(HISTORY_PAGE); }}>
+        <option value="all">All types</option>{types.map(id => <option key={id} value={id}>{INCIDENT_TYPES[id].name}</option>)}
+      </select></label> : types.length > 1 && <div className="segmented-control" role="group" aria-label="Type">
+        {(['all', ...types] as const).map(id => <button key={id} type="button" aria-pressed={type === id}
+          onClick={() => { setType(id); setShown(HISTORY_PAGE); }}>{id === 'all' ? 'All types' : INCIDENT_TYPES[id].name}</button>)}
       </div>}
-      groups={[{ id: 'recorded', items: visible.map(incident => ({ id: incident.id, title: INCIDENT_TYPES[incident.type].name,
-        meta: `${sourceName(game, incident.source)} · Week ${incident.week}`, badge: INCIDENT_STATUS[incident.status] })) }]}
-      selectedId={selected?.id ?? null} onSelect={id => { setChosen({ id, exact: false }); setPage(currentPage); setActiveTab(isResponseTask ? 'response' : 'overview'); }}
-      listFooter={<WorkspacePager label="Incidents" page={currentPage} count={filtered.length} size={INCIDENTS_PER_PAGE}
-        onChange={next => { setPage(next); setChosen(null); }} />}
-      empty={<p>{overview.incidents.length ? 'No incidents match these filters.' : 'No incidents recorded.'}</p>}
-      placeholder={<p>{missingExact ? 'This incident is unavailable in the current lab.' : overview.exposureActive ? 'Choose an incident to see its source and response history.'
-        : overview.graceUntilWeek !== null ? `Incident monitoring begins in Week ${overview.graceUntilWeek}.`
-          : `Incident monitoring begins ${INCIDENT_RULES.graceWeeksAfterFirstRevenue} weeks after your first recurring revenue.`}</p>}
-      detail={detail} />
+      <p role="status" className="small-note">{filtered.length} of {all.length} incidents</p>
+    </div>
+    {visible.length ? <ol className="trust-history-list">{visible.map(incident => <li key={incident.id}>
+      <details id={'incident-' + incident.id} open={focusId === incident.id || undefined} data-focused={focusId === incident.id || undefined}>
+        <summary><strong>{INCIDENT_TYPES[incident.type].name}</strong><span>{sourceName(game, incident.source)} · Week {incident.week}</span><StatusBadge status={incident.status} /></summary>
+        <div className="trust-history-body">
+          <IncidentFacts game={game} incident={incident} />
+          <IncidentResponse incident={incident} game={game} canAct={canAct} onQueue={onQueue} />
+        </div>
+      </details>
+    </li>)}</ol> : <p className="trust-empty">No incidents match these filters.</p>}
+    {filtered.length > shown && <button type="button" className="secondary-button trust-more" onClick={() => setShown(shown + HISTORY_PAGE)}>
+      Show {Math.min(HISTORY_PAGE, filtered.length - shown)} older incidents</button>}
+  </div>;
+}
+
+/** Trust, open incidents and incident history in one stack. Studio shows it inside the Reputation
+ * screen; Classic shows it as the Public trust panel. A deep link to one incident scrolls to it. */
+export function TrustAndIncidents({ game, canAct, onQueue, idPrefix }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { idPrefix: string }) {
+  const selection = useStudioIncidentSelection();
+  const incidents = getPublicTrustOverview(game).incidents;
+  const requested = selection ? incidents.find(incident => incident.id === selection.incidentId) : undefined;
+  const focusId = requested?.id ?? null;
+  const intentId = selection?.intentId;
+  useEffect(() => {
+    if (intentId === undefined || typeof window === 'undefined') return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(focusId ? 'incident-' + focusId : idPrefix + '-incidents');
+      target?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      target?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [intentId, focusId, idPrefix]);
+  const openCount = incidents.filter(needsAnswer).length;
+  const part = (key: string, title: string, children: ReactNode) =>
+    <section className="reputation-part" id={idPrefix + '-' + key} tabIndex={-1} aria-labelledby={idPrefix + '-' + key + '-title'}>
+      <h3 id={idPrefix + '-' + key + '-title'}>{title}</h3>{children}</section>;
+  return <>
+    {part('trust', 'Public trust', <TrustSummary game={game} />)}
+    {part('incidents', 'Open incidents' + (openCount ? ' · ' + openCount : ''), <>
+      {selection && !requested && <p className="capital-warning">{selection.unavailableReason ?? 'This incident is unavailable in the current lab.'}</p>}
+      <OpenIncidents game={game} canAct={canAct} onQueue={onQueue} focusId={focusId} />
+    </>)}
+    {part('history', 'Incident history', <IncidentHistory game={game} canAct={canAct} onQueue={onQueue} focusId={focusId} />)}
+  </>;
+}
+
+/** Classic layout's Public trust panel (Studio shows the same parts on the Reputation screen). */
+export function PublicTrustPanel({ game, canAct, onQueue }: PanelProps) {
+  return <Section title="Public trust" id="public-trust" className="public-trust-workspace reputation-screen">
+    <TrustAndIncidents game={game} canAct={canAct} onQueue={onQueue} idPrefix="public-trust" />
   </Section>;
 }
+

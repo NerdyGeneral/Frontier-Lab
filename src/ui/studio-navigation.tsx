@@ -9,6 +9,7 @@ import { getStudioActiveMenuResult, getStudioSectionMemberLabel, getStudioWorksp
 import type { StudioMenuTarget } from '../core/studio-menu-catalog';
 import type { GameSectionVisibility } from './guide-links';
 import { StudioLockNote } from './studio-lock-note';
+import { WORLD_UNLOCK_RULE } from './world-unlock';
 import { STUDIO_SECTION_SCREENS } from './studio-section-screens';
 import type { StudioSectionScreenRegistry } from './studio-section-screens';
 
@@ -39,7 +40,7 @@ export function getStudioPanelLock(panel: StudioPanelId, sections: GameSectionVi
   if (panel === 'fabs' && !sections.industryFabs) return 'Complete Owned fabrication (IND2) to build a fab.';
   if (panel === 'sites' && !sections.industrySites) return 'Finish an owned facility under Racks & facilities to open Sites & regions.';
   if (panel === 'cloud-sales' && !sections.cloudSales) return 'Complete Compute resale (IND6) to offer owned compute to customers.';
-  if (['world-map', 'world-governments', 'world-containment', 'world-crisis', 'contracts-tenders', 'rival-intelligence', 'consortiums'].includes(panel) && !sections.worldGovernance) return 'Act IV opens when Act III is complete.';
+  if (['world-map', 'world-governments', 'world-containment', 'world-crisis', 'contracts-tenders', 'rival-intelligence', 'consortiums'].includes(panel) && !sections.worldGovernance) return WORLD_UNLOCK_RULE;
   if (panel === 'public-trust' && !sections.publicTrust) return 'Public trust starts four weeks after your first recurring revenue.';
   if (panel === 'research' && !sections.research) return 'Prepare your starter data to open the research catalog. Discoveries need money, staff and compute.';
   if (panel === 'deployment-variants' && !sections.appliedResearch) return 'Research a smaller deployment format (quantization, distillation or adapter banks) to create deployment variants. Discoveries shows what each needs.';
@@ -71,8 +72,11 @@ export function getStudioSectionLock(section: StudioSection, sections: GameSecti
   return locks.every(Boolean) ? locks[0] : null;
 }
 
-/** A tab opens the section's home, or its first open member while the home is locked. */
-export function getStudioSectionLanding(section: StudioSection, sections: GameSectionVisibility): StudioSectionMember {
+/** A tab opens the section's home, or its first open member while the home is locked.
+ * A section with a unified screen always opens at its home: the screen shows a locked
+ * part in place, so the player starts at the top instead of further down the page. */
+export function getStudioSectionLanding(section: StudioSection, sections: GameSectionVisibility, screens: StudioSectionScreenRegistry = STUDIO_SECTION_SCREENS): StudioSectionMember {
+  if (screens[section.id]) return section.members[0];
   return section.members.find(member => member === 'board' || !getStudioPanelLock(member, sections)) ?? section.members[0];
 }
 
@@ -147,7 +151,9 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
   const memberLabel = current && member && showSubrow ? getStudioSectionMemberLabel(current, member) : undefined;
   const breadcrumb = [current?.label, memberLabel === current?.label ? undefined : memberLabel].filter((label): label is string => !!label);
   const currentPanel = member && member !== 'board' ? member : panel;
-  const selectedLock = currentPanel ? getStudioPanelLock(currentPanel, sections) : null;
+  // A unified screen shows its locked parts in place, so the header names a lock only when the whole section is locked.
+  const selectedLock = current && sectionScreens[current.id] ? getStudioSectionLock(current, sections)
+    : currentPanel ? getStudioPanelLock(currentPanel, sections) : null;
   return <section className="studio-workspace-heading studio-only is-compact" aria-label={`${workspace.label} workspace`} data-workspace={canonical}>
     <div className="studio-workspace-location">
       <nav aria-label="Workspace location"><ol>
@@ -162,7 +168,7 @@ export function StudioWorkspaceHeader({ screen, panel, projectTab, queueView, ac
       {sectionList.map((section, index) => {
         const selected = section.id === current?.id;
         const lock = getStudioSectionLock(section, sections);
-        const landing = getStudioSectionLanding(section, sections);
+        const landing = getStudioSectionLanding(section, sections, sectionScreens);
         return <button key={section.id} type="button" role="tab" id={'studio-section-tab-' + section.id} aria-selected={selected}
           aria-current={selected ? 'page' : undefined} tabIndex={selected || (!current && index === 0) ? 0 : -1} disabled={disabled}
           data-section={section.id} data-locked={lock ? 'true' : undefined} data-prefetch-panel={prefetchPanel(landing, section)}

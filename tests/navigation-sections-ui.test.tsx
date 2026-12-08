@@ -20,6 +20,7 @@ import { StudioWorkspaceHeader, getStudioSectionLock, getStudioWorkspaceLocation
 import { StudioMoreSheet } from '../src/ui/studio-more-nav';
 import { STUDIO_SECTION_SCREENS, StudioSectionScreenHost, getStudioSectionScreen } from '../src/ui/studio-section-screens';
 import type { StudioSectionScreenProps } from '../src/ui/studio-section-screens';
+import { WORLD_UNLOCK_RULE } from '../src/ui/world-unlock';
 
 const noAction = () => assert.fail('Rendering navigation must not invoke an action');
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
@@ -152,21 +153,24 @@ test('a locked section stays visible with its requirement and only locks when ev
   const html = renderToStaticMarkup(<StudioWorkspaceHeader screen="world" panel="world-governments" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
   for (const tab of buttons(html).filter(item => item.attributes.includes('role="tab"'))) {
     assert.match(tab.attributes, /data-locked="true"/);
-    assert.match(tab.attributes, /aria-description="Act IV opens when Act III is complete\."/);
+    assert.ok(tab.attributes.includes('aria-description="' + WORLD_UNLOCK_RULE + '"'), 'the lock says what opens World');
     assert.doesNotMatch(tab.attributes, /disabled/);
   }
-  assert.match(textOnly(html), /Act IV opens when Act III is complete/);
+  assert.ok(textOnly(html).includes(WORLD_UNLOCK_RULE));
   // Reputation holds a locked Public trust and an always-open Journal: the tab stays open.
   const reputation = getStudioSection('reputation');
   assert.ok(sections.publicTrust === false);
   assert.equal(getStudioSectionLock(reputation, sections), null);
   const company = renderToStaticMarkup(<StudioWorkspaceHeader screen="company" panel="business" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} />);
   assert.doesNotMatch(buttons(company).find(item => item.text === 'Reputation')!.attributes, /data-locked/);
-  // Its tab opens the first open member instead of the locked home.
+  // Reputation is one screen: its tab opens at the top (trust), not further down on the journal,
+  // and the header shows no lock while the journal part is open.
   const opened: unknown[] = [];
   const tree = elementTree(StudioWorkspaceHeader({ screen: 'company', panel: 'business', projectTab: 'work', sections, disabled: false, onNavigate: target => opened.push(target) }));
   (tree.find(element => element.props['data-section'] === 'reputation')!.props.onClick as () => void)();
-  assert.deepEqual(opened, [{ kind: 'panel', panel: 'company-log' }]);
+  assert.deepEqual(opened, [{ kind: 'panel', panel: 'public-trust' }]);
+  const onTrust = renderToStaticMarkup(<StudioWorkspaceHeader screen="company" panel="public-trust" projectTab="work" sections={sections} disabled={false} onNavigate={noAction} sectionScreens={STUDIO_SECTION_SCREENS} />);
+  assert.doesNotMatch(onTrust, /studio-navigation-lock-note/);
   assert.ok(getStudioSectionLock(getStudioSection('jurisdictions'), sections));
   assert.equal(getStudioSectionLock(getStudioSection('jurisdictions'), late()), null);
 });

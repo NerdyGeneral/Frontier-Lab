@@ -23,6 +23,10 @@ import { GovernmentsPanel } from '../src/ui/world-governments';
 import { initialSitesScreenState, regionSummaries, sitesRequestState } from '../src/ui/sites-power-model';
 import { SitesRegionMap } from '../src/ui/sites-power-screen';
 import { WorldTendersPanel } from '../src/ui/world-tenders-panel';
+import { getWorldUnlockStatus, WORLD_UNLOCK_RULE } from '../src/ui/world-unlock';
+import { SafetyScreen } from '../src/ui/safety-screen';
+import { safetyFocusFor } from '../src/ui/world-containment-panel';
+import { getStudioSection } from '../src/core/studio-navigation';
 
 const props = (game: GameState) => ({ game, view: getGameView(game), canAct: false, onQueue: () => assert.fail('Inspection cannot queue work') });
 function earnedWorld() {
@@ -33,11 +37,19 @@ function earnedWorld() {
 
 test('World navigation keeps fresh games at the established altitude and with four Market views', () => {
   const game = createInitialState();
-  for (const Panel of [GovernmentsPanel, WorldContainmentPanel, WorldCrisisPanel, WorldConsortiumsPanel, WorldTendersPanel]) {
+  for (const Panel of [WorldConsortiumsPanel, WorldTendersPanel]) {
     const html = renderToStaticMarkup(<Panel {...props(game)} />);
     assert.match(html, /Act IV opens when Act III is complete/);
     assert.doesNotMatch(html, /data-system-workspace/);
   }
+  // Jurisdictions and Safety say plainly what opens World, where the lab stands and where to go next.
+  for (const Panel of [GovernmentsPanel, WorldContainmentPanel, WorldCrisisPanel]) {
+    const html = renderToStaticMarkup(<Panel {...props(game)} />).replaceAll('&#x27;', "'");
+    assert.ok(html.includes(WORLD_UNLOCK_RULE));
+    assert.match(html, /You do not run an active campus yet/);
+    assert.match(html, /href="#sites">Plan a campus/);
+  }
+  assert.deepEqual(getWorldUnlockStatus(game).link, { href: '#sites', label: 'Plan a campus' });
   assert.equal(homeSceneAltitude(game), 'studio');
   const market = renderToStaticMarkup(<MarketPanel {...props(game)} />);
   assert.equal((market.match(/role="tabpanel"/g) ?? []).length, 4);
@@ -90,8 +102,13 @@ test('Act IV shows eight regions and keeps law, audit and containment routes exa
   </StudioWorldSelectionProvider>);
   assert.match(gov, /href="#world-governments\/pacific\/design"/);
   assert.match(gov, /70% effective alignment and 55% effective robustness/);
-  assert.match(gov, />Market access<\/button>/);
-  assert.match(gov, />Sites &amp; rates<\/button>/);
+  // One detail page: law, certification and grant, tenders (a link to Contracts), access, analyst, rates, history.
+  assert.doesNotMatch(gov, /role="tablist"|data-world-region/);
+  for (const heading of ['Law', 'Certification and grant', 'Tenders', 'Market access', 'Policy analyst']) assert.ok(gov.includes('>' + heading + '</h4>'), heading);
+  assert.match(gov, /<summary>Sites and electricity rates<\/summary>/);
+  assert.match(gov, /href="#contracts-tenders">Open contracts and tenders/);
+  assert.match(gov, /href="#world-map\/[^"]+"/);
+  assert.match(gov, /aria-current="true"[^>]*><strong>Pacific/i);
   const model = getContainmentView(game).models.at(-1)!;
   const scope = { kind: 'world-safety', view: 'model', recordId: model.modelId } as const;
   assert.deepEqual(resolveStudioHash('#world-containment/model/' + encodeURIComponent(model.modelId)), { screen: 'world', panel: 'world-containment', intent: scope });
@@ -106,7 +123,7 @@ test('Act IV shows eight regions and keeps law, audit and containment routes exa
   const checkpointPanel = renderToStaticMarkup(<StudioWorldSelectionProvider value={{ intentId: 3, ...scope, recordId: checkpoint.id }}>
     <WorldContainmentPanel {...props(game)} />
   </StudioWorldSelectionProvider>);
-  assert.match(checkpointPanel, /value="all" selected="">All saved models/);
+  assert.match(checkpointPanel, /aria-pressed="true">All saved models/);
   assert.ok(checkpointPanel.includes('href="#fleet/model/' + encodeURIComponent(checkpoint.id) + '"'));
   assert.equal(canonicalStateHash(game), before);
 });
@@ -119,20 +136,21 @@ test('exposed models show named live assignments and keep an exact manually offl
     <WorldContainmentPanel {...props(state)} />
   </StudioWorldSelectionProvider>);
   const active = render(game);
-  assert.match(active, /aria-selected="true"[^>]*>Exposed models<\/button>/);
-  assert.match(active, /value="exposed" selected="">Exposed/);
+  assert.match(active, /id="world-containment-models"[^>]*data-requested="true"/);
+  assert.match(active, new RegExp('<details id="safety-model-' + model.modelId + '" open=""'));
+  assert.match(active, /aria-pressed="true">Exposed</);
   assert.match(active, /Live exposure/);
   assert.match(active, /aria-label="Model exposure assignments"/);
   assert.match(active, /Take model offline/);
   assert.match(active, /Repair model integrity/);
-  assert.match(active, />Serving cost<\/button>/);
+  assert.match(active, /<summary>Serving cost<\/summary>/);
   const queued = submitCommand(game, { kind: 'set_model_offline', modelId: model.modelId, offline: true });
   assert.ok(queued.accepted, queued.reason?.message);
   const next = advanceWeek(queued.state, undefined, undefined, { recover: false });
   assert.ok(next.accepted, next.reason?.message);
   assert.equal(next.state.slices.models.versions[model.modelId].offline, true);
   const offline = render(next.state);
-  assert.match(offline, /value="offline" selected="">Offline/);
+  assert.match(offline, /aria-pressed="true">Offline</);
   assert.match(offline, /Offline by request/);
   assert.match(offline, /Suspended while offline/);
   assert.match(offline, /Bring model online/);
@@ -147,7 +165,7 @@ test('integrity repair quotes the existing fee and routes live and cash blockers
   const assignments = renderToStaticMarkup(<StudioWorldSelectionProvider value={{ ...scope, intentId: 1 }}>
     <WorldContainmentPanel {...props(game)} />
   </StudioWorldSelectionProvider>);
-  assert.match(assignments, /aria-selected="true"[^>]*>Assignments<\/button>/);
+  assert.match(assignments, /<details class="inline-details" open=""><summary>Assignments<\/summary>/);
   const render = (state: GameState) => renderToStaticMarkup(<ModelIntegrityControl game={state} modelId={modelId} canAct onQueue={props(state).onQueue} />);
   const live = render(game);
   assert.ok(live.includes('href="' + href + '"'));
@@ -205,4 +223,59 @@ test('Market opens a later exact Intelligence record without revealing foreign r
   assert.match(denied, /This exact intelligence report is unavailable/);
   assert.doesNotMatch(denied, /Private rival plan|Exact paid campaign/);
   assert.equal(canonicalStateHash(game), before);
+});
+
+function safety(game: GameState, requestedPanel: 'world-containment' | 'world-crisis' | null = null) {
+  return renderToStaticMarkup(<SafetyScreen {...props(game)} section={getStudioSection('safety')} requestedPanel={requestedPanel} intent={null} requestId={1}
+    paused={false} onOpenPanel={() => undefined} />);
+}
+const partOrder = (html: string) => [...html.matchAll(/<section class="safety-part[^"]*" id="safety-([a-z]+)"/g)].map(match => match[1]);
+
+test('Safety is one page and puts crisis controls first while a crisis is active', () => {
+  const game = earnedWorld(), before = canonicalStateHash(game);
+  assert.ok(game.slices.world.containment.threat, 'the fixture has an active threat');
+  const active = safety(game);
+  assert.deepEqual(partOrder(active), ['crisis', 'threat', 'models', 'defender', 'factions', 'defence']);
+  assert.match(active, /<h3 id="safety-crisis-title">Crisis response<\/h3>/);
+  assert.match(active, /What drives it/);
+  assert.match(active, /World pressure is/);
+  assert.match(active, /Defender limit \(CU\)/);
+  assert.match(active, /<h4>Envoy<\/h4>/);
+  assert.doesNotMatch(active, /role="tablist"/);
+  assert.match(active, /aria-pressed="true">Exposed</, 'exposure filters are buttons, not a three-item dropdown');
+  const calm = structuredClone(game);
+  calm.slices.world.containment.threat = null;
+  for (const id of Object.keys(calm.slices.world.containment.corruptionBps)) calm.slices.world.containment.corruptionBps[id] = 0;
+  const quiet = safety(calm);
+  if (!/Cash crisis/.test(quiet)) {
+    assert.deepEqual(partOrder(quiet), ['threat', 'models', 'defender', 'factions', 'defence', 'crisis']);
+    assert.match(quiet, /Crisis response · no active crisis/);
+  }
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('old Safety links land on their part or record', () => {
+  assert.deepEqual(safetyFocusFor(null, 'world-crisis'), { part: 'crisis' });
+  assert.deepEqual(safetyFocusFor(null, null), { part: 'threat' });
+  for (const [hash, focus] of [
+    ['#world-containment/threat', { part: 'threat', recordId: undefined }],
+    ['#world-containment/defender', { part: 'defender', recordId: undefined }],
+    ['#world-containment/exposed-models', { part: 'models', recordId: undefined }],
+    ['#world-containment/model/m-1', { part: 'models', recordId: 'm-1' }],
+    ['#world-containment/model/m-1/assignments', { part: 'models', recordId: 'm-1', detail: 'assignments' }],
+    ['#world-containment/faction/open-source', { part: 'factions', recordId: 'open-source' }],
+  ] as const) {
+    const target = resolveStudioHash(hash);
+    assert.ok(target && 'intent' in target && target.intent?.kind === 'world-safety', hash);
+    assert.deepEqual(safetyFocusFor({ intentId: 1, ...target.intent } as never, target.panel ?? null), focus, hash);
+  }
+  assert.deepEqual(resolveStudioHash('#world-crisis'), { screen: 'world', panel: 'world-crisis' });
+  assert.deepEqual(resolveStudioHash('#world-governments/pacific'), { screen: 'world', panel: 'world-governments', intent: { kind: 'world-jurisdiction', jurisdictionId: 'pacific' } });
+});
+
+test('a locked Safety page explains what unlocks World and where to go next', () => {
+  const html = safety(createInitialState()).replaceAll('&#x27;', "'");
+  assert.ok(html.includes(WORLD_UNLOCK_RULE));
+  assert.match(html, /href="#sites">Plan a campus/);
+  assert.doesNotMatch(html, /safety-part/);
 });

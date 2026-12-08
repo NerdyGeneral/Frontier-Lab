@@ -1,0 +1,72 @@
+/* Company → Reputation, World → Jurisdictions and World → Safety: one scrolling page each. */
+.studio-mode :is(.reputation-screen, .safety-screen) { display: grid; gap: 1.4rem; min-width: 0; }
+.studio-mode .reputation-heading { display: grid; gap: .6rem; }
+.studio-mode .reputation-heading h2 { margin: 0; font-size: 1.35rem; }
+.studio-mode :is(.reputation-part, .safety-part) { display: grid; gap: .7rem; min-width: 0; scroll-margin-top: 1rem; }
+.studio-mode :is(.reputation-part, .safety-part):focus { outline: none; }
+.studio-mode :is(.reputation-part, .safety-part):focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 4px; }
+.studio-mode :is(.reputation-part, .safety-part) > h3 { margin: 0; padding-bottom: .4rem; border-bottom: 1px solid var(--fl-line); font-size: 1.15rem; }
+.studio-mode :is(.reputation-part, .safety-part) h4 { margin: .4rem 0 0; font-size: 1rem; }
+.studio-mode :is(.reputation-part, .safety-part) .metrics { display: flex; flex-wrap: wrap; gap: .5rem 1.8rem; margin: 0; }
+.studio-mode :is(.reputation-part, .safety-part) .metric { display: grid; gap: .15rem; }
+.studio-mode .trust-summary { display: grid; gap: .6rem; }
+.studio-mode .trust-summary > p { margin: 0; }
+.studio-mode .trust-risk { padding: .65rem .8rem; border: 1px solid var(--fl-warning-line); border-radius: 8px; background: var(--fl-warning-tint); line-height: 1.5; }
+.studio-mode .trust-risk strong { color: var(--fl-warning); }
+.studio-mode .trust-empty { margin: 0; color: var(--fl-muted); }
+.studio-mode :is(.trust-open-list, .trust-history-list, .safety-model-list, .safety-record-list) { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
+.studio-mode .trust-incident-card { display: grid; gap: .65rem; padding: 1rem; border: 1px solid var(--fl-warning-line); border-radius: 8px; background: var(--fl-panel); scroll-margin-top: 1rem; }
+.studio-mode .trust-incident-card > header { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .7rem; }
+.studio-mode .trust-incident-card > header h4 { margin: 0; }
+.studio-mode .trust-incident-card > .small-note { margin: 0; }
+.studio-mode .trust-response { display: grid; gap: .65rem; }
+.studio-mode .trust-response p { margin: 0; line-height: 1.5; }
+.studio-mode .trust-response-deadline { color: var(--fl-warning); }
+.studio-mode .trust-response-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.studio-mode .trust-response-options .finance-card { display: flex; flex-direction: column; gap: .55rem; padding: .9rem; border: 1px solid var(--fl-line); border-radius: 8px; }
+.studio-mode .trust-response-options h4 { margin: 0; }
+.studio-mode .trust-response-options .action-control { margin-top: auto; }
+.studio-mode .trust-response-options .action-control button { max-width: 100%; white-space: normal; }
+.studio-mode .trust-response progress { width: min(100%, 20rem); accent-color: var(--fl-accent); }
+.studio-mode :is(.trust-history-filters, .safety-model-filters) { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.studio-mode :is(.trust-history-filters, .safety-model-filters) > p { margin: 0; }
+.studio-mode :is(.trust-history-filters, .safety-model-filters) label { display: flex; align-items: center; gap: .5rem; margin: 0; }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) details { border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); min-width: 0; scroll-margin-top: 1rem; }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) details[data-focused] { border-color: var(--fl-accent); }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) summary { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .9rem; padding: .65rem .9rem; cursor: pointer; }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) summary > span:not(.system-workspace-badge) { color: var(--fl-muted); font-size: .875rem; flex: 1 1 12rem; min-width: 0; }
+.studio-mode :is(.trust-history-list, .safety-model-list, .safety-record-list) details > :not(summary) { margin: 0 .9rem .9rem; }
+.studio-mode :is(.trust-history-body, .safety-model-body) { display: grid; gap: .65rem; }
+.studio-mode .safety-model-actions, .studio-mode .safety-actions, .studio-mode .jurisdiction-actions { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: flex-start; }
+.studio-mode .safety-drivers { margin: 0; padding-left: 1.2rem; line-height: 1.5; }
+.studio-mode .safety-drivers li + li { margin-top: .3rem; }
+.studio-mode .safety-defender-limit { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem 1rem; }
+.studio-mode .safety-crisis[data-active] > h3 { color: var(--fl-warning); }
+.studio-mode .world-locked { display: grid; gap: .5rem; }
+.studio-mode .world-locked > p { margin: 0; line-height: 1.5; }
+.studio-mode .jurisdictions-summary { margin: 0 0 .8rem; color: var(--fl-muted); }
+.studio-mode .jurisdictions-layout { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.studio-mode .jurisdictions-list { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.studio-mode .jurisdictions-list button { display: grid; gap: .1rem; width: 100%; padding: .6rem .8rem; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); color: var(--fl-text); text-align: left; }
+.studio-mode .jurisdictions-list button[aria-current="true"] { border-color: var(--fl-accent); background: color-mix(in srgb, var(--fl-accent) 8%, var(--fl-panel)); }
+.studio-mode .jurisdictions-list button span, .studio-mode .jurisdictions-list button small { color: var(--fl-muted); font-size: .8125rem; }
+.studio-mode .jurisdiction-detail { display: grid; gap: 1.1rem; min-width: 0; scroll-margin-top: 1rem; }
+.studio-mode .jurisdiction-detail:focus { outline: none; }
+.studio-mode .jurisdiction-detail > section { display: grid; gap: .55rem; }
+.studio-mode .jurisdiction-detail h3 { margin: 0; font-size: 1.25rem; }
+.studio-mode .jurisdiction-detail h4 { margin: 0; padding-bottom: .35rem; border-bottom: 1px solid var(--fl-line); font-size: 1rem; }
+.studio-mode .jurisdiction-detail p { margin: 0; line-height: 1.5; }
+.studio-mode .jurisdiction-detail .metrics { display: flex; flex-wrap: wrap; gap: .5rem 1.8rem; margin: 0; }
+.studio-mode .jurisdiction-detail-header { display: grid; gap: .35rem; }
+.studio-mode .world-model-choice { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; padding: 0; border: 0; }
+.studio-mode .world-model-choice legend { margin-bottom: .3rem; color: var(--fl-muted); font-size: .875rem; }
+.studio-mode .world-model-choice label { display: flex; align-items: center; gap: .45rem; padding: .45rem .7rem; border: 1px solid var(--fl-line); border-radius: 8px; }
+.studio-mode .world-model-choice label:has(input:checked) { border-color: var(--fl-accent); }
+.studio-mode .world-model-choice small { color: var(--fl-muted); }
+.studio-mode .studio-content :is(.reputation-screen, .safety-screen, .jurisdictions) :is(.small-note, .metric) { font-size: .875rem; line-height: 1.5; }
+@media (max-width: 760px) {
+  .studio-mode .trust-response-options, .studio-mode .jurisdictions-layout { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode :is(.trust-history-filters, .safety-model-filters) label, .studio-mode :is(.trust-history-filters, .safety-model-filters) input[type="search"] { width: 100%; }
+}
+/* The Reputation screen shows the journal itself; the stand-alone journal section stays hidden behind it. */
+.studio-mode[data-studio-section-screen] .studio-content #company-log { display: none; }

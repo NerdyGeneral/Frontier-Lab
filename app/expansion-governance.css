@@ -28,9 +28,6 @@
 .studio-mode :is(.world-record-list span, .world-record-links) { color: var(--fl-muted); }
 .studio-mode .world-record-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0; }
 .studio-mode .world-model-picker select { width: 100%; min-width: 0; }
-.studio-mode .world-model-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-block: 8px; }
-.studio-mode .world-model-filters .line-control { display: grid; flex: 1 1 12rem; justify-content: stretch; gap: 4px; margin: 0; max-width: 20rem; }
-.studio-mode .world-model-filters :is(input, select) { width: 100%; min-width: 0; }
 .studio-mode .world-workspace .world-rates-table :is(th, td) { white-space: normal; }
 .studio-mode .world-site-link { display: block; }
 .studio-mode .world-exposure-assignments li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }

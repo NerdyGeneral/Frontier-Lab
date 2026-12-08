@@ -5,7 +5,7 @@
   border-color: var(--fl-line);
   background: var(--fl-panel);
 }
-.capital-workspace .finance-card > p, .trust-incident-detail > p { margin: 0 0 .55rem; }
+.capital-workspace .finance-card > p { margin: 0 0 .55rem; }
 .capital-workspace .finance-card > .metrics { margin: 0 0 .55rem; }
 .capital-workspace .finance-card h4 { margin: 0 0 .55rem; font-size: .925rem; }
 .capital-form-row { display: grid; grid-template-columns: minmax(7rem, auto) minmax(0, 1fr); gap: .5rem .85rem; align-items: center; }
@@ -40,29 +40,6 @@
 }
 .capital-ownership-chart::after { content: ''; position: absolute; inset: .72rem; border-radius: 50%; background: var(--fl-panel); }
 
-.public-trust-workspace .system-workspace-body { grid-template-columns: minmax(16rem, .7fr) minmax(0, 1.3fr); }
-.public-trust-workspace .system-workspace-item-button > span:not(.system-workspace-badge) { min-width: 0; overflow-wrap: anywhere; }
-.public-trust-workspace .system-workspace-item-button .system-workspace-badge { max-width: 9rem; text-align: center; white-space: normal; }
-.public-trust-workspace .system-workspace-panel { min-width: 0; }
-.trust-workspace-tools { display: grid; gap: .6rem; margin: .65rem 0; }
-.trust-risk { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .45rem 1rem; padding: .65rem .8rem; border: 1px solid var(--fl-warning-line); border-radius: 8px; background: var(--fl-warning-tint); }
-.trust-risk p, .trust-workspace-tools > p { margin: 0; }
-.trust-risk strong { color: var(--fl-warning); }
-.trust-filters { display: flex; flex-wrap: wrap; gap: .55rem 1rem; }
-.trust-filters label { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; color: var(--fl-muted); }
-.trust-filters select { min-width: 10rem; }
-.trust-incident-detail, .trust-response { display: grid; gap: .65rem; }
-.trust-incident-detail .metrics, .trust-response .metrics { margin: 0; }
-.trust-incident-detail .metric dd { overflow-wrap: anywhere; }
-.trust-response-deadline { color: var(--fl-warning); }
-.trust-response-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-.trust-response-options .finance-card { display: flex; flex-direction: column; align-items: stretch; gap: .55rem; }
-.trust-response-options .action-control { margin-top: auto; }
-.trust-response-options .action-control button { max-width: 100%; white-space: normal; }
-.trust-response progress { width: min(100%, 20rem); accent-color: var(--fl-accent); }
-.trust-incident-history { margin: 0; padding-left: 1.2rem; }
-.trust-incident-history li + li { margin-top: .4rem; }
-
 @media (max-width: 790px) {
-  .capital-columns, .public-trust-workspace .system-workspace-body, .trust-response-options { grid-template-columns: minmax(0, 1fr); }
+  .capital-columns { grid-template-columns: minmax(0, 1fr); }
 }

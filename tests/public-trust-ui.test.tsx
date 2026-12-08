@@ -7,6 +7,8 @@ import { lateTrustRecoveryBps, promptTrustCostBps } from '../src/modules/inciden
 import { createInitialState, getGameView } from '../src/core/index';
 import { PublicTrustPanel } from '../src/ui/public-trust-panel';
 import { StudioIncidentSelectionProvider, StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
+import { getStudioSection } from '../src/core/studio-navigation';
+import { ReputationScreen, reputationPartFor } from '../src/ui/reputation-screen';
 
 const noAction = () => assert.fail('Rendering must not queue incident responses.');
 
@@ -93,13 +95,16 @@ test('resolved incident responses show their settlement and an unavailable deep 
     </StudioIncidentSelectionProvider>
   </StudioEntryTaskProvider>);
   const html = render(resolved.id);
-  assert.match(html, /Compensated in Week 12/);
-  assert.match(html, /Compensation paid<\/dt><dd>\$160/);
-  assert.ok(html.replaceAll('&#x27;', "'").includes(`Answered promptly: trust −${points(resolved.trustCharge!.bps)} instead of −${points(resolved.trustLossBps)}, and that week's trust gain was kept.`));
-  assert.doesNotMatch(html, /data-studio-review="respond_to_incident"/);
+  const row = html.slice(html.indexOf('<details id="incident-' + resolved.id + '"'));
+  assert.match(row, /^<details id="incident-resolved-incident" open="" data-focused="true">/, 'the linked history row opens');
+  assert.match(row, /Compensated in Week 12/);
+  assert.match(row, /Compensation paid<\/dt><dd>\$160/);
+  assert.ok(row.replaceAll('&#x27;', "'").includes(`Answered promptly: trust −${points(resolved.trustCharge!.bps)} instead of −${points(resolved.trustLossBps)}, and that week's trust gain was kept.`));
+  assert.doesNotMatch(row.slice(0, row.indexOf('</details>')), /data-studio-review="respond_to_incident"/, 'a settled incident has no response buttons');
   const unavailable = render(rival.id);
   assert.match(unavailable, /This incident is unavailable in the current lab/);
-  assert.doesNotMatch(unavailable, /data-studio-review="respond_to_incident"/);
+  assert.doesNotMatch(unavailable, /data-focused/, 'no other incident is picked in its place');
+  assert.doesNotMatch(unavailable, /private-rival-incident/);
 });
 
 test('the response task starts with an actionable incident ahead of a newer settled one', () => {
@@ -111,17 +116,50 @@ test('the response task starts with an actionable incident ahead of a newer sett
   assert.match(html, /data-studio-review="respond_to_incident"/);
 });
 
-test('an older exact incident is selected on its own list page', () => {
+test('open incidents lead the page and a link to an old incident shows it beyond the first ten', () => {
   const { game, open, resolved } = incidents();
-  for (let index = 0; index < 8; index++) {
+  for (let index = 0; index < 12; index++) {
     const id = `more-recent-${index}`;
-    game.slices.fleet.incidents[id] = { ...resolved, id };
+    game.slices.fleet.incidents[id] = { ...resolved, id, week: 11 };
   }
-  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="respond-incident">
-    <StudioIncidentSelectionProvider value={{ intentId: 1, incidentId: open.id }}>
-      <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
-    </StudioIncidentSelectionProvider>
-  </StudioEntryTaskProvider>);
-  assert.match(html, /9–10 of 10/);
-  assert.match(html, /Respond by Week 14/);
+  const oldest: IncidentRecord = { ...resolved, id: 'oldest-incident', week: 2, resolvedWeek: 3 };
+  game.slices.fleet.incidents[oldest.id] = oldest;
+  const render = (incidentId?: string) => renderToStaticMarkup(incidentId ? <StudioIncidentSelectionProvider value={{ intentId: 1, incidentId }}>
+    <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
+  </StudioIncidentSelectionProvider> : <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />);
+  const plain = render();
+  const order = ['id="public-trust-trust"', 'id="incident-' + open.id + '"', 'id="public-trust-history"'].map(marker => plain.indexOf(marker));
+  assert.ok(order.every(index => index >= 0)); assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.equal((plain.match(/<details id="incident-/g) ?? []).length, 10);
+  assert.doesNotMatch(plain, /incident-oldest-incident/);
+  assert.match(plain, /Show 4 older incidents/);
+  const linked = render(oldest.id);
+  assert.match(linked, /<details id="incident-oldest-incident" open="" data-focused="true">/);
+  assert.match(linked, /14 of 14 incidents/);
+  assert.doesNotMatch(plain, /<select/, 'two incident types are filtered with buttons, not a dropdown');
+});
+
+test('investigating says Design points, the same label the engine quote uses', () => {
+  const { game, open } = incidents();
+  const html = renderIncident(game, open.id);
+  assert.match(html, /Uses 20 Design points over at least 2 weeks/);
+  assert.match(html, /Investigate with 20 Design points/);
+  assert.doesNotMatch(html, /ML engineering/);
+});
+
+test('Reputation is one page: trust, open incidents, history, then the journal; a new lab opens on trust', () => {
+  const fresh = createInitialState();
+  const screen = (game: typeof fresh, requestedPanel: 'public-trust' | 'company-log' | null) => renderToStaticMarkup(<ReputationScreen game={game} view={getGameView(game)} canAct onQueue={noAction}
+    section={getStudioSection('reputation')} requestedPanel={requestedPanel} intent={null} requestId={1} paused={false} onOpenPanel={() => undefined} />);
+  const html = screen(fresh, null);
+  const order = ['<h2>Reputation</h2>', 'id="reputation-trust"', 'id="reputation-incidents"', 'id="reputation-history"', 'id="reputation-journal"'].map(marker => html.indexOf(marker));
+  assert.ok(order.every(index => index >= 0), 'every part is on the page'); assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(html, /Incident monitoring begins/);
+  assert.match(html, /No incidents need a response/);
+  assert.equal(reputationPartFor(null, null), 'trust');
+  assert.equal(reputationPartFor('public-trust', null), 'trust');
+  assert.equal(reputationPartFor('company-log', null), 'journal', 'old journal links land on the journal part');
+  assert.equal(reputationPartFor(null, 'respond-incident'), 'incidents', 'the respond-incident task lands on open incidents');
+  const { game } = incidents();
+  assert.match(screen(game, 'company-log'), /Open incidents · 1/);
 });

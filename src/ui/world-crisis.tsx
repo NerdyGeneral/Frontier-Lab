@@ -9,23 +9,35 @@ import { getModelCompromiseSalesAlerts } from '../modules/model-compromise-sales
 import { Metric, Metrics, Section } from './components';
 import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
-import { WORLD_LOCK } from './world-map';
+import { WorldLockedNote } from './world-unlock';
 import { WorkspacePager } from './workspace-views';
-import { StudioLockNote } from './studio-lock-note';
+import type { GameState } from '../contracts/types';
 
 const PAGE_SIZE = 4;
 
+/** Whether the crisis part leads the Safety page: a live threat, a compromised or repairing model, or unpaid bills. */
+export function crisisActive(game: GameState) {
+  return game.slices.world.unlockedWeek !== null && (game.slices.world.containment.threat !== null
+    || getModelCompromiseSalesAlerts(game).length > 0 || inCashCrisis(game, game.playerCompanyId));
+}
+
+/** Classic layout's Crisis response panel (Studio shows the same part on the Safety screen). */
 export function WorldCrisisPanel({ game }: PanelProps) {
+  return <Section id="world-crisis" title="Crisis response" className="world-workspace world-crisis">
+    {game.slices.world.unlockedWeek === null ? <WorldLockedNote game={game} /> : <CrisisResponse game={game} />}
+  </Section>;
+}
+
+/** Compromised models with the products and certificates they affect, the threat, cash and coming law changes. */
+export function CrisisResponse({ game }: { game: GameState }) {
   const [page, setPage] = useState(0);
   const alerts = useMemo(() => getModelCompromiseSalesAlerts(game), [game]);
-  const { containment, governance, unlockedWeek } = game.slices.world;
-  if (unlockedWeek === null) return <Section id="world-crisis" title="Crisis response" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
+  const { containment, governance } = game.slices.world;
   const currentPage = Math.min(page, Math.max(0, Math.ceil(alerts.length / PAGE_SIZE) - 1));
   const threat = containment.threat;
   const lawChanges = Object.values(governance.jurisdictions).filter(row => row.proposal)
     .sort((first, second) => first.proposal!.effectiveWeek - second.proposal!.effectiveWeek);
-  return <Section id="world-crisis" title="Crisis response" className="world-workspace world-crisis">
-    <div className="world-crisis-layout">
+  return <div className="world-crisis-layout">
       <section aria-labelledby="crisis-models">
         <div className="world-crisis-heading"><h3 id="crisis-models">Compromised models and repairs</h3><a href="#world-containment/exposed-models">All exposed models</a></div>
         {alerts.length ? <>
@@ -87,6 +99,5 @@ export function WorldCrisisPanel({ game }: PanelProps) {
           <a href="#world-governments">Review market access and certificates</a>
         </section>
       </div>
-    </div>
-  </Section>;
+    </div>;
 }

@@ -128,6 +128,10 @@ export const ModelCorpusComparison = lazyPanel<{ game: GameState }>('model-corpu
 // Studio-only workbenches rendered by StudioShell.
 /** Operations → Capacity: the one screen that rents and allocates compute (also Classic's compute column). */
 export const CapacityScreen = lazyPanel<StudioSectionScreenProps>('capacity-screen', () => import('./capacity-screen').then(m => m.CapacityScreen));
+/** Company → Reputation: trust, incidents and the journal on one page. */
+export const ReputationScreen = lazyPanel<StudioSectionScreenProps>('reputation-screen', () => import('./reputation-screen').then(m => m.ReputationScreen));
+/** World → Safety: containment and crisis response on one page. */
+export const SafetyScreen = lazyPanel<StudioSectionScreenProps>('safety-screen', () => import('./safety-screen').then(m => m.SafetyScreen));
 export const DevelopmentPlanList = lazyPanel<ComponentProps<typeof DevelopmentPlansModule.DevelopmentPlanList>>('development-plan-list', () => import('./development-plans-panel').then(m => m.DevelopmentPlanList));
 export const DiscoveriesScreen = lazyPanel<StudioSectionScreenProps>('research-tree', () => import('./discoveries-screen').then(m => m.DiscoveriesScreen));
 export const AccreditationPanel = lazyPanel<AccreditationPanelProps>('accreditation', () => import('./accreditation-panel').then(m => m.AccreditationPanel));
@@ -162,7 +166,7 @@ const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree'
   'supply-chain': [SiliconScreen.preload],
   fabs: [SiliconScreen.preload], 'cloud-sales': [CapacityScreen.preload],
   'sandboxes-trials': [DiscoveriesScreen.preload], 'patents-licensing': [PatentsPanel.preload],
-  business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [CapacityScreen.preload], fleet: [FleetPanel.preload], 'public-trust': [PublicTrustPanel.preload],
+  business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [CapacityScreen.preload], fleet: [FleetPanel.preload], 'public-trust': [ReputationScreen.preload], 'company-log': [ReputationScreen.preload],
   data: [DataPanel.preload], 'development-plans': [DevelopmentPlansPanel.preload, DevelopmentPlanList.preload], 'lab-projects': [LabPanel.preload], models: [ModelsPanel.preload], research: [ResearchPanel.preload],
   infrastructure: [SitesPowerScreen.preload], product: [ProductPanel.preload], 'developer-api': [DeveloperApiPanel.preload],
   market: [MarketPanel.preload], agents: [AgentsPanel.preload], 'model-challenges': [ModelChallengesPanel.preload],
