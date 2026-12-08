@@ -71,8 +71,13 @@ test('Frontier evaluation needs a paid discovery and prior exact-model baseline,
   assert.deepEqual(getPaidFrontierReports(state, companyId), []);
 
   const changedAdmission = structuredClone(state);
-  changedAdmission.slices.models.evaluationRuns[runId].frontier!.verifiedBps++;
+  // The frozen inputs are kept as measured, not measured again on load: a value outside its scale and
+  // a candidate that is not the admitted model are both refused.
+  changedAdmission.slices.models.evaluationRuns[runId].frontier!.verifiedBps = 10_001;
   assert.match(validateState(changedAdmission)[0]?.message ?? '', /changed its frozen candidate or measurement inputs/);
+  const changedCandidate = structuredClone(state);
+  changedCandidate.slices.models.evaluationRuns[runId].frontier!.modelFingerprint += 'x';
+  assert.match(validateState(changedCandidate)[0]?.message ?? '', /changed its frozen candidate or measurement inputs/);
   const changedBaseline = structuredClone(state);
   changedBaseline.slices.models.evaluationRuns[runId].frontier!.baselineReportId = otherBaseline.id;
   assert.match(validateState(changedBaseline)[0]?.message ?? '', /earlier paid capability report/);
