@@ -36,8 +36,6 @@ import { getGameSectionVisibility, milestoneLink } from './guide-links';
 import { CompanyNavigation, PlayerGuide } from './player-guide';
 import { StudioShell } from './studio-shell';
 import { submitStudioPlan } from '../core/studio-planning';
-import { getStudioSection } from '../core/studio-navigation';
-import type { StudioPanelId } from '../core/studio-tasks';
 
 const CAPACITY_SECTION = getStudioSection('capacity');
 /** Classic shows every panel at once: another panel is a scroll away. */
