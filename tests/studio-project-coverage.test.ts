@@ -33,7 +33,11 @@ test('Projects distinguishes live preparation, pending switch, discarded work an
   assert.deepEqual([handover.kind, handover.status, handover.progressBps, handover.targetPanel], ['handover', 'working', 5000, 'release-desk']);
   release.status = 'scheduled'; release.cutoverWeek = game.week + 1;
   assert.equal(card()!.status, 'waiting'); assert.match(card()!.detail, new RegExp('Week ' + release.cutoverWeek));
-  release.status = 'discarded'; assert.equal(card(), undefined);
+  // Discarded preparation stays in Projects as cancelled history so its paid work remains visible.
+  release.status = 'discarded';
+  const discarded = card()!;
+  assert.deepEqual([discarded.kind, discarded.status, discarded.queuePhase, discarded.detail, discarded.progressBps],
+    ['handover', 'complete', 'cancelled', 'Release preparation discarded', handover.progressBps]);
 
   const later = savedGame(14);
   const previous = Object.values(later.slices.products.preparedReleases!).find(item => item.rollback)!;
