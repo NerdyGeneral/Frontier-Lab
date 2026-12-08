@@ -72,13 +72,20 @@ function curriculum(v: unknown): v is TrainingCurriculumChoice {
     && (v.shareBps as number) >= 0 && (v.shareBps as number) <= 10000 && Array.isArray(v.tracks) && v.tracks.length === 2
     && v.tracks.every(t => object(t) && exact(t, ['domain', 'packetIds']) && oneOf(t.domain, domains) && ids(t.packetIds));
 }
+/* Structure of saved drafts: the record kinds, their exact fields and the identity of each
+ * blueprint. A record with the right structure whose option values today's choices no longer
+ * accept is stale and can be dropped; a record with the wrong structure (extra or missing
+ * fields, forged kinds, too many or duplicate blueprints) is malformed and refuses the save. */
+const MANUAL_DRAFT_KEYS = ['recipeId','designRoute','designDraft','baseId','packetId','explicitPacket','extraPackets','profile','workspace','automated','asAdapter','retentionMode','replayChoice','curriculumChoice','architecture','teacherId','teacherDomain','trainingView','designOpen'];
+const DELEGATED_DRAFT_KEYS = ['name','baseId','selected','method','profile','teacherId','teacherDomain','design','suiteId','budget','reserve','duration','importedTraining'];
+const TRAINING_ORDER_KEYS = ['kind','baseModelId','packetId','packetIds','recipeId','modelDesign','profile','workspace','continueFromParent','automatedCheckpoints','teacherModelId','teacherDomain','architecture','asAdapter','replay','curriculum'];
 export function isTrainingBlueprintOrder(value: unknown): value is DevelopmentTrainingOrder {
   if (!object(value) || value.kind !== 'start_training'
-    || Object.keys(value).some(k => !['kind','baseModelId','packetId','packetIds','recipeId','modelDesign','profile','workspace','continueFromParent','automatedCheckpoints','teacherModelId','teacherDomain','architecture','asAdapter','replay','curriculum'].includes(k))) return false;
+    || Object.keys(value).some(k => !TRAINING_ORDER_KEYS.includes(k))) return false;
   try { assertCommandShape(value as unknown as DevelopmentTrainingOrder); return true; } catch { return false; }
 }
 export function isManualTrainingDraft(v: unknown): v is ManualTrainingDraft {
-  return object(v) && exact(v, ['recipeId','designRoute','designDraft','baseId','packetId','explicitPacket','extraPackets','profile','workspace','automated','asAdapter','retentionMode','replayChoice','curriculumChoice','architecture','teacherId','teacherDomain','trainingView','designOpen', ...(Object.hasOwn(v, 'project') ? ['project'] : [])])
+  return object(v) && exact(v, [...MANUAL_DRAFT_KEYS, ...(Object.hasOwn(v, 'project') ? ['project'] : [])])
     && text(v.recipeId) && oneOf(v.designRoute, ['custom','methods',null]) && (v.designDraft === null || design(v.designDraft))
     && (v.baseId === null || text(v.baseId)) && (v.packetId === null || text(v.packetId)) && ids(v.extraPackets)
     && typeof v.explicitPacket === 'boolean' && typeof v.automated === 'boolean' && typeof v.asAdapter === 'boolean' && typeof v.designOpen === 'boolean'
@@ -95,7 +102,7 @@ export function isDevelopmentProjectDraft(v: unknown): v is DevelopmentProjectDr
     && (v.objective === undefined || v.objective === null || isDevelopmentGoal(v.objective));
 }
 export function isDelegatedTrainingDraft(v: unknown): v is DelegatedTrainingDraft {
-  return object(v) && exact(v, ['name','baseId','selected','method','profile','teacherId','teacherDomain','design','suiteId','budget','reserve','duration','importedTraining', ...['leadStaffId','capacityShareBps'].filter(key => Object.hasOwn(v,key))])
+  return object(v) && exact(v, [...DELEGATED_DRAFT_KEYS, ...['leadStaffId','capacityShareBps'].filter(key => Object.hasOwn(v,key))])
     && text(v.name,60) && text(v.baseId) && ids(v.selected) && text(v.method) && oneOf(v.profile, ['stable','balanced','ambitious'])
     && text(v.teacherId) && oneOf(v.teacherDomain, domains) && design(v.design) && oneOf(v.suiteId, suites)
     && text(v.budget,40) && text(v.reserve,40) && text(v.duration,40)
@@ -119,20 +126,36 @@ export function isModelWorkspaceData(value: unknown): value is ModelWorkspaceDat
   }
   try { return new TextEncoder().encode(JSON.stringify(value)).length <= MODEL_WORKSPACE_LIMIT; } catch { return false; }
 }
+const draftStructured = (v: unknown, keys: string[], optional: string[]) => v === null || object(v) && exact(v, [...keys, ...optional.filter(key => Object.hasOwn(v, key))]);
+const trainingStructured = (v: unknown) => v === null || object(v) && v.kind === 'start_training' && Object.keys(v).every(k => TRAINING_ORDER_KEYS.includes(k));
+function workspaceStructured(value: unknown): value is Record<string, unknown> & { blueprints: unknown[] } {
+  if (!object(value) || !exact(value, ['manual', 'delegated', 'blueprints', ...(Object.hasOwn(value, 'developmentGoal') ? ['developmentGoal'] : [])])
+    || !draftStructured(value.manual, MANUAL_DRAFT_KEYS, ['project'])
+    || !draftStructured(value.delegated, DELEGATED_DRAFT_KEYS, ['leadStaffId', 'capacityShareBps'])
+    || object(value.delegated) && !trainingStructured(value.delegated.importedTraining)
+    || !Array.isArray(value.blueprints) || value.blueprints.length > BLUEPRINT_LIMIT) return false;
+  const seen = new Set<string>();
+  for (const b of value.blueprints) {
+    if (!object(b) || !exact(b, ['id','name','training', ...['suiteId','objective'].filter(key => Object.hasOwn(b,key))])
+      || !text(b.id) || !b.id || seen.has(b.id) || !text(b.name,48) || !b.name.trim() || !object(b.training) || !trainingStructured(b.training)) return false;
+    seen.add(b.id);
+  }
+  try { return new TextEncoder().encode(JSON.stringify(value)).length <= MODEL_WORKSPACE_LIMIT; } catch { return false; }
+}
 /** The drafts and blueprints of a saved workspace that today's design options still accept. A draft
  * made with an option a later balance change removed is dropped rather than refusing the save; the
  * game itself is unaffected, and drafts are only ever checked again on submission. Returns null when
- * the value is not a workspace at all. */
+ * the value is not a well-formed workspace: wrong or extra fields, forged record kinds, too many or
+ * duplicate blueprints still refuse the whole save. */
 export function usableModelWorkspaceData(value: unknown): ModelWorkspaceData | null {
-  if (!object(value) || !exact(value, ['manual', 'delegated', 'blueprints', ...(Object.hasOwn(value, 'developmentGoal') ? ['developmentGoal'] : [])])
-    || !Array.isArray(value.blueprints)) return null;
+  if (!workspaceStructured(value)) return null;
   const usable: ModelWorkspaceData = {
     manual: value.manual !== null && isManualTrainingDraft(value.manual) ? value.manual : null,
     delegated: value.delegated !== null && isDelegatedTrainingDraft(value.delegated) ? value.delegated : null,
     blueprints: [],
     ...(Object.hasOwn(value, 'developmentGoal') ? { developmentGoal: value.developmentGoal === null || isDevelopmentGoal(value.developmentGoal) ? value.developmentGoal as DevelopmentGoal | null : null } : {}),
   };
-  for (const blueprint of value.blueprints.slice(0, BLUEPRINT_LIMIT)) {
+  for (const blueprint of value.blueprints) {
     const candidate = { ...usable, blueprints: [...usable.blueprints, blueprint as ModelBlueprint] };
     if (isModelWorkspaceData(candidate)) usable.blueprints.push(blueprint as ModelBlueprint);
   }
