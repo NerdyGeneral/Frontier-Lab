@@ -31,7 +31,7 @@ export function canBuildRegionalFacility(state: Readonly<GameState>, companyId =
 }
 
 /** Estimate the on-site portion using the same coverage rules as installed hardware. */
-export function getRegionalFacilityForecast(state: Readonly<GameState>, region: FacilityRegionId, hardwareId: string, rackCount: number,
+export function getRegionalFacilityForecast(state: Readonly<GameState>, region: FacilityRegionId | undefined, hardwareId: string, rackCount: number,
   content: GameContent = CONTENT, siteClass?: SiteClassId, includeMaterials = true) {
   const c = content.infrastructure, terms = getRegionalSiteTerms(c, region, siteClass);
   const hardware = content.hardware.find(item => item.id === hardwareId) ?? content.hardware[0];
