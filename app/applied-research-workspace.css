@@ -27,7 +27,7 @@
 .applied-workspace .action-control > button { width: 100%; padding: 9px 12px; font-size: 14px; line-height: 1.4; white-space: normal; }
 .applied-workspace .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 12px 0 0; }
 .applied-workspace .metric { display: block; margin: 0; }
-.applied-workspace .metric dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.applied-workspace .metric dd { margin: 3px 0 0; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .applied-workspace .metric dt { color: var(--fl-muted); }
 .applied-workspace .bottleneck, .applied-workspace .blocked-explanation { color: var(--fl-warning); }
 .applied-record-layout { display: grid; grid-template-columns: minmax(230px, .85fr) minmax(0, 1.4fr); gap: 18px; align-items: start; }

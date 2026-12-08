@@ -127,3 +127,23 @@ function getFleetModelView(game: GameState, model: ModelVersion, grouped: {
     servingWork: sum(receipt => receipt.physicalCUw) + usage.reduce((total, receipt) => total + (receipt.tokens?.physicalWork ?? receipt.executedWork), 0),
     oversight: sum(receipt => receipt.oversightStaff), riskMicro: productRisk + sum(receipt => receipt.riskMicro) };
 }
+
+export type FleetModelView = ReturnType<typeof getFleetModelViews>[number];
+
+/** A training checkpoint that nothing uses and nobody has tested. The Fleet
+ * hides these by default; any assignment, product, route, job, canary or
+ * saved test keeps a checkpoint listed. */
+export function isIdleUntestedCheckpoint({ model, details }: FleetModelView): boolean {
+  return model.status === 'checkpoint' && !details.working && details.reports.length === 0 && details.assignments.length === 0
+    && details.retiredAssignments.length === 0 && details.offers.length === 0 && details.routes.length === 0
+    && details.agents.length === 0 && details.canaries.length === 0;
+}
+
+/** The Fleet list: filtered, with working models first and the saved order kept within each group. */
+export function getFleetListRows(views: readonly FleetModelView[], filters: { workingOnly: boolean; showCheckpoints: boolean; query: string }): FleetModelView[] {
+  const query = filters.query.trim().toLocaleLowerCase('en-US');
+  return views.filter(view => (!filters.workingOnly || view.details.working) && (filters.showCheckpoints || !isIdleUntestedCheckpoint(view))
+    && (!query || [view.model.name, ...view.details.offers.map(offer => offer.name), ...view.details.routes.map(({ offer }) => offer.name),
+      ...view.details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name)].some(value => value.toLocaleLowerCase('en-US').includes(query))))
+    .sort((a, b) => Number(b.details.working) - Number(a.details.working));
+}

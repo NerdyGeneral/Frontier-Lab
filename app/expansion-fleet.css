@@ -40,6 +40,8 @@
 .fleet-slot-requirements li > .visually-hidden { grid-column: 1; grid-row: 1; }
 .fleet-slot-requirements a { min-width: 0; color: var(--fl-accent); text-underline-offset: .18em; overflow-wrap: anywhere; }
 .fleet-slot-requirements li[data-met="true"] a { color: var(--fl-muted); }
+.studio-mode :is(.fleet-evidence, .fleet-history, .fleet-panel .small-note) a { color: var(--fl-accent); text-underline-offset: .18em; overflow-wrap: anywhere; }
+.fleet-evidence { margin: 0 0 .5rem; }
 .fleet-history { display: grid; gap: .45rem; padding: 0; list-style: none; }
 .fleet-history li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .6rem; padding-block: .3rem; }
 .fleet-product-action { display: grid; gap: .35rem; margin-block: .6rem; }

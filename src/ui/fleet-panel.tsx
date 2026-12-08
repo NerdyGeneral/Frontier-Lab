@@ -13,7 +13,7 @@ import { manualModelOffline } from '../modules/world-model-availability';
 import { slotUnlockReason } from '../modules/slot-math';
 import { formatWorkPoints } from '../modules/workforce-points';
 import { ActionControl, Metric, Metrics, Section } from './components';
-import { getFleetModelViews } from './fleet-view';
+import { getFleetListRows, getFleetModelViews, isIdleUntestedCheckpoint } from './fleet-view';
 import { annualRisk, ModelSlotCard, slotScore } from './model-slot-card';
 import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
@@ -61,7 +61,7 @@ function FleetProductActions({ game, canAct, onQueue, offer }: Pick<PanelProps, 
     && release.status === 'released' && release.rollbackExpiresWeek !== null && release.rollbackExpiresWeek >= game.week + 1 && !release.rollback);
   const destination = offer.kind === 'basic-chat' ? '#product/replace/' : offer.kind === 'developer-api' ? '#developer-api/replace/' : '#business-commitments';
   return <div className="fleet-product-action"><strong>{offer.name}</strong><div className="fleet-slot-links">
-    <a href={offer.kind === 'business-docs' ? destination : destination + id}>{offer.kind === 'business-docs' ? 'Open product' : 'Choose replacement'}</a>
+    <a className="studio-link-button" href={offer.kind === 'business-docs' ? destination : destination + id}>{offer.kind === 'business-docs' ? 'Open product' : 'Choose replacement'}</a>
     {rollback && <ActionControl game={game} payload={{ kind: 'start_release_rollback', releaseId: rollback.id }} label="Prepare product rollback" canAct={canAct} onQueue={onQueue} compact />}
     <ActionControl game={game} payload={{ kind: 'retire_product', productId: offer.id }} label="Retire product" canAct={canAct} onQueue={onQueue} compact />
   </div></div>;
@@ -82,6 +82,7 @@ export function FleetPanel(props: PanelProps) {
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState('');
   const [workingOnly, setWorking] = useState(false);
+  const [showCheckpoints, setShowCheckpoints] = useState(false);
   const [handledIntent, setHandledIntent] = useState<number>();
   const [missing, setMissing] = useState<string>();
   const [previouslyFocused, setPreviouslyFocused] = useState(false);
@@ -93,8 +94,11 @@ export function FleetPanel(props: PanelProps) {
       if (!isRetiredSlot(pending.slotId)) setSlot(pending.slotId);
       setSelected(requestedModel ?? slotKey(pending.slotId)); setTab('slots'); setSlotVisited(true);
     } else { setSelected(pending.modelId); setTab('overview'); }
-    setQuery(''); setWorking(false);
-    setPage(Math.max(0, Math.floor(models.findIndex(model => model.id === requestedModel) / pageSize)));
+    const requested = modeled.find(view => view.model.id === requestedModel);
+    const revealCheckpoints = showCheckpoints || (!!requested && isIdleUntestedCheckpoint(requested));
+    setQuery(''); setWorking(false); setShowCheckpoints(revealCheckpoints);
+    const order = getFleetListRows(modeled, { workingOnly: false, showCheckpoints: revealCheckpoints, query: '' });
+    setPage(Math.max(0, Math.floor(order.findIndex(view => view.model.id === requestedModel) / pageSize)));
   }
   if (previouslyFocused !== focused) {
     setPreviouslyFocused(focused);
@@ -111,9 +115,8 @@ export function FleetPanel(props: PanelProps) {
   const pendingLogs = Object.values(game.slices.data.operationalLogs?.[owner] ?? {}).reduce((total, bucket) => total + bucket.units, 0);
   const working = modeled.filter(({ details }) => details.working);
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
-  const visible = modeled.filter(({ model, details }) => (!workingOnly || details.working) && (!normalizedQuery
-    || [model.name, ...details.offers.map(offer => offer.name), ...details.routes.map(({ offer }) => offer.name),
-      ...details.assignments.map(item => SLOT_DEFINITIONS[item.slotId].name)].some(value => value.toLocaleLowerCase('en-US').includes(normalizedQuery))));
+  const visible = getFleetListRows(modeled, { workingOnly, showCheckpoints, query });
+  const hiddenCheckpoints = showCheckpoints ? 0 : modeled.filter(isIdleUntestedCheckpoint).length;
   const currentPage = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
   const pageRows = visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const slotRows = workingOnly ? [] : slots.filter(slotId => (!slotUnlockReason(game, owner, slotId) || activeSlot === slotId)
@@ -147,7 +150,7 @@ export function FleetPanel(props: PanelProps) {
       {record.details.agents.map(job => <p key={job.id} className="small-note">{job.terms.name} · <a href="#agents">Agent workflows</a></p>)}
       {record.details.canaries.map(canary => <p key={canary.id} className="small-note">Canary on {game.slices.products.offers[canary.productId]?.name} · <a href="#release-desk">Release desk</a></p>)}
       {!record.details.offers.length && !record.details.routes.length && !record.details.assignments.length && !record.details.agents.length && !record.details.canaries.length && <p className="small-note">This version is idle.</p>}
-      <a href="#model-corpus-compare">Compare models</a>
+      <div className="fleet-slot-links"><a className="studio-link-button" href="#model-corpus-compare">Compare models</a></div>
     </> },
     { id: 'slots', label: 'Model slot', content: slotVisited && <>
       {!isRetiredSlot(activeSlot) && <label className="line-control fleet-slot-select" htmlFor={id + '-slot'}>Job<select id={id + '-slot'} value={activeSlot} onChange={event => {
@@ -176,7 +179,8 @@ export function FleetPanel(props: PanelProps) {
       ...(activeReceipt ? [{ id: 'blocked', label: 'Slot work limited', value: activeReceipt.bottleneck, bottleneck: true }] : []),
     ] }}
     toolbar={<div className="fleet-toolbar"><label htmlFor={id + '-search'}>Find a model<input id={id + '-search'} type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
-      <label className="checkbox-control"><input type="checkbox" checked={workingOnly} onChange={event => { setWorking(event.target.checked); setPage(0); }} /><span>Working models only</span></label></div>}
+      <label className="checkbox-control"><input type="checkbox" checked={workingOnly} onChange={event => { setWorking(event.target.checked); setPage(0); }} /><span>Working models only</span></label>
+      <label className="checkbox-control"><input type="checkbox" checked={showCheckpoints} onChange={event => { setShowCheckpoints(event.target.checked); setPage(0); }} /><span>Show checkpoints{hiddenCheckpoints > 0 && ` (${hiddenCheckpoints} hidden)`}</span></label></div>}
     alternateView={<div className="fleet-desktop-table"><table><caption className="visually-hidden">Saved model versions with current uses, economics and risk</caption>
       <thead><tr><th scope="col">Model and evidence</th><th scope="col">Assignments</th><th scope="col">Earns / saves</th><th scope="col">Serving cost</th><th scope="col">Risk</th>{governance && <th scope="col">Corruption</th>}</tr></thead>
       <tbody>{pageRows.map(({ model, details }) => {

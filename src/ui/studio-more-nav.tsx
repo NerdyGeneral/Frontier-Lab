@@ -70,11 +70,8 @@ export function StudioMoreNavigation(props: Omit<StudioMoreSheetProps, 'id' | 's
   const current = getStudioScreenTarget(props.screen).screen;
   const moreCurrent = (STUDIO_PHONE_MORE_DESTINATIONS as readonly string[]).includes(current);
 
-  const close = (returnFocus: boolean) => {
-    setOpen(false); setSettingsOpen(false);
-    if (returnFocus) toggleRef.current?.focus({ preventScroll: true });
-  };
-  const run = (action: () => void) => () => { close(false); action(); };
+  const close = () => { setOpen(false); setSettingsOpen(false); };
+  const run = (action: () => void) => () => { close(); action(); };
 
   useEffect(() => {
     if (!open) return;
@@ -84,17 +81,17 @@ export function StudioMoreNavigation(props: Omit<StudioMoreSheetProps, 'id' | 's
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
 
-  return <div className="studio-more-nav" ref={rootRef} onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); close(true); } }}>
+  return <div className="studio-more-nav" ref={rootRef} onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); close(); toggleRef.current?.focus({ preventScroll: true }); } }}>
     <button type="button" ref={toggleRef} className="studio-more-toggle" aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog"
       aria-label={'More' + (props.unreadCount > 0 ? ', ' + props.unreadCount + ' unreviewed results' : '')} data-current={moreCurrent || undefined}
-      onClick={() => (open ? close(false) : setOpen(true))}>
+      onClick={() => (open ? close() : setOpen(true))}>
       <MoreHorizontal size={18} strokeWidth={1.7} aria-hidden="true" /><span>More</span>
       {props.unreadCount > 0 && <small className="studio-more-badge" aria-hidden="true">{props.unreadCount}</small>}
     </button>
     {open && <StudioMoreSheet {...props} id={id} settingsOpen={settingsOpen}
-      onSelect={destination => { close(false); props.onSelect(destination); }}
+      onSelect={destination => { close(); props.onSelect(destination); }}
       onAllMenus={run(props.onAllMenus)} onResults={run(props.onResults)} onSave={run(props.onSave)}
       onToggleSettings={() => setSettingsOpen(value => !value)}
-      onSetting={setting => { close(false); setting.onSelect(); }} />}
+      onSetting={setting => { close(); setting.onSelect(); }} />}
   </div>;
 }
