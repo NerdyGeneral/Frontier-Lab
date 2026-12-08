@@ -93,6 +93,22 @@ function labChoseTests(state: Readonly<GameState>, record: AutoEvaluationRecord)
         || (command.payload.kind === 'queue_model_evaluations' && command.payload.evaluations.some(pair => pair.modelId === record.modelId))));
 }
 
+/** Automatic tests only use development time the lab has left idle: they wait while the lab trains
+ * or runs tests of its own, and for the grace period after such work finishes. */
+function labDevelopmentBusy(state: Readonly<GameState>, companyId: string): string | null {
+  const recent = (run: { status: string; completedWeek?: number }) => run.status === 'running' || run.status === 'paused'
+    || (run.status === 'complete' && (run.completedWeek ?? -1) >= state.week - AUTO_EVALUATION_RULES.graceWeeks);
+  const automatic = (runId: string) => runId.startsWith('evaluation-auto-evaluation-');
+  if (Object.values(state.slices.models.trainingRuns).some(run => run.companyId === companyId && recent(run))
+    || state.queuedCommands.some(command => command.companyId === companyId && command.payload.kind === 'start_training'))
+    return 'Waiting while the lab trains a model.';
+  if (Object.values(state.slices.models.evaluationRuns).some(run => run.companyId === companyId && !automatic(run.id) && recent(run))
+    || state.queuedCommands.some(command => command.companyId === companyId && !command.id.startsWith('auto-evaluation-')
+      && (command.payload.kind === 'evaluate_model' || command.payload.kind === 'queue_model_evaluations')))
+    return 'Waiting while the lab runs tests of its own.';
+  return null;
+}
+
 type Admit = (command: GameCommand) => { quote?: CommandQuote; rejection?: Rejection };
 
 function developmentPlanRun(state: Readonly<GameState>, runId: string): boolean {
@@ -134,6 +150,8 @@ export function advanceAutoEvaluations(state: GameState, content: GameContent, a
       continue;
     }
     if (inCashCrisis(state, record.companyId)) { skip('Not run during a cash crisis.'); continue; }
+    const busy = labDevelopmentBusy(state, record.companyId);
+    if (busy) { record.lastSkipReason = busy; continue; }
     const fleet = state.slices.compute.fleets[record.companyId];
     if (!fleet || fleet.cloudCU + fleet.ownedCU <= 0) { skip('No compute capacity is available for testing.'); continue; }
     if (fleet.memoryMU < model.residentMU) { skip(`Testing needs ${formatUnits(model.residentMU)} MU of memory; this lab has ${formatUnits(fleet.memoryMU)} MU.`); continue; }
