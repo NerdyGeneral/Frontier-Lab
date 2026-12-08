@@ -144,7 +144,7 @@ export function getModelArchiveStatus(state: Readonly<GameState>, modelId: strin
   if (!model) return null;
   const settings = housekeepingSettings(state, model.companyId), pinned = settings.pinnedModelIds.includes(modelId);
   const reason = autoArchiveReason(state, model, state.week);
-  const keptBecause = model.archived ? null : pinned ? 'pinned' : inUse.has(modelId) ? 'in-use' : !settings.autoArchive ? 'setting-off' : reason === null ? 'not-eligible' : null;
+  const keptBecause: 'pinned' | 'in-use' | 'setting-off' | 'not-eligible' | null = model.archived ? null : pinned ? 'pinned' : inUse.has(modelId) ? 'in-use' : !settings.autoArchive ? 'setting-off' : reason === null ? 'not-eligible' : null;
   const autoArchived = !!model.archived && settings.lastAutoArchive?.modelIds.includes(modelId) === true;
   return { archived: model.archived === true, autoArchived, pinned, inUse: inUse.has(modelId), wouldArchive: !model.archived && keptBecause === null, reason, keptBecause };
 }

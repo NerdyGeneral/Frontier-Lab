@@ -23,6 +23,7 @@ import { selectIndustryResults } from './industry-results';
 import { selectWorldResults } from './world-results';
 import type { StudioProject } from './studio';
 import { trainingBaseUnavailableReason, type StudioIntent } from './studio-tasks';
+import { autoEvaluationSummary } from './standard-evaluation';
 
 export const STUDIO_RESULT_LIMIT = 200;
 export type StudioResultKind = 'data' | 'training' | 'evaluation' | 'research' | 'deployment' | 'staff' | 'brief' | 'slot' | 'incident' | 'finance' | 'industry' | 'world';
@@ -132,11 +133,21 @@ export function selectStudioResults(game: GameState): readonly StudioResult[] {
         ...(change?.gain ? [{ label: run.plan?.kind === 'foundation' ? 'Advantage over reference' : 'Largest improvement', value: change.gain }] : []),
         ...(change?.loss ? [{ label: run.plan?.kind === 'foundation' ? 'Weakness against reference' : 'Largest tradeoff', value: change.loss }] : []),
         { label: 'Work performed', value: `${units(run.completedWork)} CUw` },
-        ...(model ? [{ label: 'Conversation', value: `${model.capabilityBps.conversation / 100}` }, { label: 'Reliability', value: `${model.reliabilityBps / 100}` }] : [])],
+        ...(model ? [{ label: 'Conversation', value: `${model.capabilityBps.conversation / 100}` }, { label: 'Reliability', value: `${model.reliabilityBps / 100}` }] : []),
+        ...(autoEvaluationSummary(game, run.outputModelId) ? [{ label: 'Automatic evaluation', value: autoEvaluationSummary(game, run.outputModelId)! }] : [])],
       action: model ? { label: 'Test this model', target: { kind: 'intent', intent: { kind: 'training-result', runId: run.id } } } : null,
       developmentAction: developmentAction(run.outputModelId),
       ...(!model ? { unavailableReason: 'This run is in your history, but its model is no longer available. Choose another model in the Test station.' } : {}),
     });
+  }
+  const archive = game.slices.models.housekeeping?.[owner]?.lastAutoArchive;
+  if (archive && realWeek(archive.week)) {
+    const names = archive.modelIds.map(id => game.slices.models.versions[id]?.name ?? id);
+    add({ key: resultKey('training', 'auto-archive', archive.week, String(archive.modelIds.length)), kind: 'training', week: archive.week, sourceId: 'auto-archive',
+      title: 'Unused versions archived', summary: `${names.length} ${names.length === 1 ? 'version' : 'versions'} archived automatically`,
+      details: [{ label: 'Archived', value: names.slice(0, 12).join(', ') + (names.length > 12 ? ` and ${names.length - 12} more` : '') },
+        { label: 'Why', value: 'Superseded checkpoints and versions never tested were not live, assigned, pinned or needed by other work. Restore any of them from the model list.' }],
+      action: null });
   }
   // A report is already the durable result. Do not also emit its evaluation run.
   for (const report of Object.values(game.slices.models.reports)) {

@@ -36,6 +36,9 @@ export const AUTO_EVALUATION_RULES = {
    * capability, behaviour and advanced suites of one model in a week. */
   defaultWeeklyCapCUw: 16 * U,
   maxWeeklyCapCUw: 10_000 * U,
+  /** Weeks after training finishes during which the lab can choose the tests itself. Automatic
+   * evaluation then stands down for that model; otherwise it queues the standard evaluation. */
+  graceWeeks: 1,
   /** An automatic evaluation that cannot queue anything for this many weeks stops trying. */
   giveUpAfterWeeks: 12,
 } as const;
