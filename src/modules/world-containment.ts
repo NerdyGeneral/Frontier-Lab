@@ -168,7 +168,7 @@ export function applyContainmentCommand(state: Readonly<GameState>, command: Gam
   else if (p.kind === 'restore_model_integrity') {
     const key = containmentSnapshotKey(state.slices.models.versions[p.modelId]);
     const feePaidCents = restorationFeeCents(modelCorruptionBps(state, p.modelId));
-    containment.restoring[key] = { commandId: command.id, feePaidCents, untilWeek: week + RESTORE_RULES.offlineWeeks };
+    containment.restoring[key] = { commandId: command.id, feePaidCents, startedWeek: week, untilWeek: week + RESTORE_RULES.offlineWeeks };
     facts.push({ id: 'world-restore:' + command.id, companyId, week, kind: 'expense', category: 'operating', amountCents: feePaidCents,
       sourceId: key, label: 'Model integrity restoration' });
   } else if (p.kind === 'open_faction_channel') {

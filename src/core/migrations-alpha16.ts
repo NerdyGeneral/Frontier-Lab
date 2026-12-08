@@ -1,6 +1,7 @@
 import type { GameState } from '../contracts/types';
 import { backfillEraScaleCost } from './migrations-alpha16-era-scale-cost';
 import { backfillChipSuccessorLineage } from './migrations-alpha16-chip-generations';
+import { backfillWorldTerms } from './migrations-alpha16-world';
 
 /** What the 1.0.0-alpha.15.6 to 1.0.0-alpha.16 step fills in. A playable 1.0.0-alpha.15.6
  * build has been given out, so its step is closed: every saved field added after it
@@ -14,4 +15,5 @@ import { backfillChipSuccessorLineage } from './migrations-alpha16-chip-generati
 export const ALPHA_16_BACKFILLS: readonly ((state: GameState) => void)[] = [
   backfillEraScaleCost,
   backfillChipSuccessorLineage,
+  backfillWorldTerms,
 ];

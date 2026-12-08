@@ -1,11 +1,31 @@
-import { SANDBOX_ENVIRONMENTS, SANDBOX_RULES } from '../content/industry/sandbox-environments';
+import { SANDBOX_ENVIRONMENTS } from '../content/industry/sandbox-environments';
 import type { GameState, LedgerFact } from '../contracts/types';
 import { paidPolicyCapabilityBaseline } from '../modules/policy-holdouts';
-import { SANDBOX_DATA_CATALOG_ID, sandboxCaseResult, sandboxExportCoverage, sandboxExportFeeId, sandboxExportTerms,
+import { SANDBOX_DATA_CATALOG_ID, sandboxExportCoverage, sandboxExportFeeId,
   sandboxFeeId, sandboxModelFingerprint, sandboxPacketId, sandboxRunId } from '../modules/sandbox-runs';
+import type { SandboxRun } from '../contracts/sandbox-runs';
 import { canonicalEqual } from './canonical';
-import { drawOnce } from './random';
 import { assertLabCancellation } from './lab-cancellation-validation';
+import { mulDiv } from './math';
+
+// A sandbox run keeps the terms it was admitted with and the result it measured. Its cases are not
+// drawn again and its result is not re-judged against today's sandbox rules: the result must add up
+// to the frozen case count and agree with the frozen control target. These limits are generous
+// structural bounds, not today's rules.
+const MAX_SANDBOX_RUNS_PER_COMPANY = 1_000;
+const MAX_SANDBOX_REVIEW_LEVEL = 100;
+const MAX_SANDBOX_EXPORT_UNITS = 1_000_000;
+
+function resultAddsUp(run: SandboxRun): boolean {
+  const result = run.result;
+  if (!result) return false;
+  const { passed, blocked, failed, violations, usefulPercent, qualified } = result;
+  const safe = run.controlBps >= run.terms.controlTargetBps;
+  return [passed, blocked, failed, violations].every(value => count(value, run.terms.cases)) && passed + blocked + failed === run.terms.cases
+    && violations <= failed && (safe ? violations === 0 : blocked === 0)
+    && usefulPercent === (passed + failed ? mulDiv(100, passed, passed + failed) : 0) && typeof qualified === 'boolean'
+    && (!qualified || safe && violations === 0);
+}
 
 const domains = ['conversation', 'documents', 'coding', 'tools', 'reasoning', 'longContext', 'multimodal'];
 const id = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 160;
@@ -34,9 +54,9 @@ export function assertSandboxRuns(state: GameState): void {
       && model?.companyId === run.companyId && !model.scenarioStart && run.modelFingerprint === sandboxModelFingerprint(model)
       && count(run.startedWeek, state.week, 1) && receipt?.status === 'accepted' && receipt.week === run.startedWeek
       && paidPolicyCapabilityBaseline(state, model, run.reportId, run.startedWeek - 1), 'Sandbox has no exact paid model admission.');
-    check(SANDBOX_ENVIRONMENTS.some(environment => environment.id === run.environmentId) && SANDBOX_RULES.reviewLevels.includes(run.reviewLevel)
+    check(SANDBOX_ENVIRONMENTS.some(environment => environment.id === run.environmentId) && count(run.reviewLevel, MAX_SANDBOX_REVIEW_LEVEL)
       && run.terms && count(run.terms.cases, 256, 1) && count(run.terms.difficultyBps, 10_000) && count(run.terms.controlTargetBps, 10_000)
-      && count(run.terms.exportUnits, 1_000_000, 20) && run.terms.exportCoverageBps
+      && count(run.terms.exportUnits, MAX_SANDBOX_EXPORT_UNITS, 1) && run.terms.exportCoverageBps
       && Object.entries(run.terms.exportCoverageBps).every(([domain, coverage]) => domains.includes(domain) && count(coverage, 10_000)),
     'Sandbox has invalid frozen environment terms.');
     check(count(run.feeCents, Number.MAX_SAFE_INTEGER, 1) && run.feeFactId === sandboxFeeId(run.id)
@@ -48,13 +68,12 @@ export function assertSandboxRuns(state: GameState): void {
     check(!attempts.has(attempt), 'Sandbox repeated the same model fingerprint and review level.');
     attempts.add(attempt);
     const nextTotal = (total.get(run.companyId) ?? 0) + 1;
-    check(nextTotal <= SANDBOX_RULES.maxRunsPerCompany, 'Sandbox archive exceeds the company limit.');
+    check(nextTotal <= MAX_SANDBOX_RUNS_PER_COMPANY, 'Sandbox archive exceeds the company limit.');
     total.set(run.companyId, nextTotal);
     const worked = run.completedWorkCUw === run.requiredWorkCUw && run.completedMlStaff === run.requiredMlStaff;
     assertLabCancellation(state, run);
     if (run.status === 'complete') {
-      check(worked && count(run.completedWeek, state.week, run.startedWeek)
-        && canonicalEqual(run.result, sandboxCaseResult(run, key => drawOnce(state.seed, 'lab:' + key))), 'Completed sandbox result differs from its frozen cases.');
+      check(worked && count(run.completedWeek, state.week, run.startedWeek) && resultAddsUp(run), 'Completed sandbox result differs from its frozen cases.');
     } else {
       check((run.status === 'running' || run.status === 'paused' || run.status === 'cancelled') && !worked && run.result === null && run.completedWeek === null
         && run.exportedPacketId === null, 'Unfinished sandbox already has a result or export.');
@@ -68,15 +87,15 @@ export function assertSandboxRuns(state: GameState): void {
     const provenance = packet.sandboxExport;
     check((packet.catalogId === SANDBOX_DATA_CATALOG_ID) === (provenance !== undefined), 'Sandbox data has incomplete provenance.');
     if (!provenance) continue;
-    const run = runs[provenance.runId], terms = run?.result?.qualified ? sandboxExportTerms(run) : null;
+    const run = runs[provenance.runId], qualified = run?.result?.qualified === true;
     const origin = run?.exportedPacketId ? data.packets[run.exportedPacketId] : undefined;
     const receipt = state.commandReceipts[provenance.commandId];
-    check(terms && origin?.sandboxExport && run.companyId === packet.companyId && packet.companyId === origin.companyId
+    check(qualified && origin?.sandboxExport && run.companyId === packet.companyId && packet.companyId === origin.companyId
       && canonicalEqual(origin.sandboxExport, provenance) && run.completedWeek !== null && run.completedWeek < provenance.exportedWeek
       && count(provenance.exportedWeek, state.week, 1) && receipt?.status === 'accepted' && receipt.week === provenance.exportedWeek
       && id(origin.id) && origin.id === sandboxPacketId(provenance.commandId) && origin.purchaseFactId === sandboxExportFeeId(origin.id)
-      && origin.purchasedWeek === provenance.exportedWeek && provenance.units === terms.units && provenance.qualityBps === terms.qualityBps
-      && count(provenance.feeCents, Number.MAX_SAFE_INTEGER, 1) && packet.rawUnits === terms.units
+      && origin.purchasedWeek === provenance.exportedWeek && count(provenance.units, MAX_SANDBOX_EXPORT_UNITS, 1) && count(provenance.qualityBps, 10_000, 1)
+      && count(provenance.feeCents, Number.MAX_SAFE_INTEGER, 1) && packet.rawUnits === provenance.units
       && canonicalEqual(packet.sourceIds, [run.id]) && canonicalEqual(packet.rights, { hosted: true, weights: true, feedback: false }),
     'Sandbox data lost its fixed, once-paid export provenance.');
     if (packet.id !== origin.id) {

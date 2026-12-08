@@ -1,4 +1,4 @@
-import { FAB_RULES, ROBOT_RULES } from '../content/industry/fabs';
+import { ROBOT_RULES } from '../content/industry/fabs';
 import { regionalEnergyTerms } from '../content/facility-regions';
 import type { WorldRegionId } from '../content/industry/world-regions';
 import type { CommodityId } from '../contracts/supply';
@@ -10,6 +10,14 @@ import { stockKey, supplyActiveSinceWeek } from '../modules/industry-supply-stoc
 import { checkedAdd, mulDiv } from './math';
 
 const MAX_ROBOT_HISTORY = 12;
+// Structural limits for saved fabrication records. Fabs, batches and robot programmes keep the
+// terms they were bought with; these are generous bounds that no rebalance of the fab tables would
+// cross, not today's caps.
+const MAX_RACKS_PER_BATCH = 10_000;
+const MAX_FABS_PER_COMPANY = 64;
+const MAX_OPEN_BATCHES_PER_FAB = 1_000;
+const MAX_BATCHES_KEPT_PER_COMPANY = 1_000;
+const MAX_ROBOT_PROGRAM_WEEKS = 520;
 const count = (value: unknown, max = Number.MAX_SAFE_INTEGER, min = 0): boolean =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
 const contains = (value: unknown, prefix: string): value is string => typeof value === 'string' && value.startsWith(prefix)
@@ -60,9 +68,9 @@ export function assertFabMirror(state: GameState, key: string, batch: ChipBatch,
   check(batch.status === 'delivered' && count(batch.orderedWeek, state.week, 1) && count(receipt.completedWeek, state.week, batch.orderedWeek)
     && arrival === receipt.completedWeek + 1 && arrival <= state.week && batch.deliveredWeek === arrival
     && (batch.location === 'colocation' || compute.facilities[batch.location]?.companyId === batch.companyId), 'Fab mirror has invalid delivery terms.');
-  check(count(batch.racks, FAB_RULES.maxRacksPerBatch, 1) && Array.isArray(batch.rackIds) && batch.rackIds.length === batch.racks
+  check(count(batch.racks, MAX_RACKS_PER_BATCH, 1) && Array.isArray(batch.rackIds) && batch.rackIds.length === batch.racks
     && count(batch.attemptedCU, Number.MAX_SAFE_INTEGER, 1) && batch.attemptedCU % batch.racks === 0
-    && count(batch.yieldBps, FAB_RULES.maxYieldBps, 1) && count(receipt.memoryMUPerCU, Number.MAX_SAFE_INTEGER, 1)
+    && count(batch.yieldBps, 10_000, 1) && count(receipt.memoryMUPerCU, Number.MAX_SAFE_INTEGER, 1)
     && count(receipt.unitCents, Number.MAX_SAFE_INTEGER, 1) && count(receipt.setupCents, Number.MAX_SAFE_INTEGER, 1)
     && count(receipt.referenceUnitCents, Number.MAX_SAFE_INTEGER, receipt.unitCents)
     && batch.purchaseCents === receipt.unitCents * batch.racks + receipt.setupCents && batch.paymentId === fabBatchFeeId(key),
@@ -119,7 +127,7 @@ export function assertIndustryFabs(state: GameState): void {
     check(!names.has(fabName), 'One company has duplicate fab names.');
     names.add(fabName);
     const owned = (fabsByCompany.get(fab.companyId) ?? 0) + 1;
-    check(owned <= FAB_RULES.maxFabsPerCompany, 'Company has filled its fabrication line limit.');
+    check(owned <= MAX_FABS_PER_COMPANY, 'Company has filled its fabrication line limit.');
     fabsByCompany.set(fab.companyId, owned);
     for (const [designId, racks] of Object.entries(fab.completedRacksByDesign)) {
       check(compute.chipDesigns[designId]?.companyId === fab.companyId && count(racks, Number.MAX_SAFE_INTEGER, 1), 'Fab learning has an invalid design or rack count.');
@@ -129,7 +137,7 @@ export function assertIndustryFabs(state: GameState): void {
     if (fab.lastWeek) {
       const last = fab.lastWeek;
       check(count(last.week, state.week, fab.readyWeek ?? state.week) && count(last.workAvailable, 1_000_000)
-        && count(last.workUsed, last.workAvailable) && count(last.robotBoostBps, ROBOT_RULES.capBps)
+        && count(last.workUsed, last.workAvailable) && count(last.robotBoostBps, 10_000)
         && count(last.conditionPerformanceBps, 10000) && typeof last.bottleneck === 'string', 'Fab weekly production meter is inconsistent.');
     }
   }
@@ -139,7 +147,7 @@ export function assertIndustryFabs(state: GameState): void {
       && design?.companyId === batch.companyId && design.status === 'validated' && command?.status === 'accepted' && command.week === batch.orderedWeek
       && count(batch.orderedWeek, state.week, fab.readyWeek ?? state.week) && (batch.location === 'colocation'
         || compute.facilities[batch.location]?.companyId === batch.companyId), 'Fab batch has invalid paid admission or destination.');
-    check(count(batch.racks, FAB_RULES.maxRacksPerBatch, 1) && count(batch.yieldBps, FAB_RULES.maxYieldBps, 1)
+    check(count(batch.racks, MAX_RACKS_PER_BATCH, 1) && count(batch.yieldBps, 10_000, 1)
       && count(batch.rackFootprintCU, Number.MAX_SAFE_INTEGER, 1) && count(batch.memoryMUPerCU, Number.MAX_SAFE_INTEGER, 1)
       && count(batch.unitCents, Number.MAX_SAFE_INTEGER, 1) && count(batch.setupCents, Number.MAX_SAFE_INTEGER, 1)
       && count(batch.referenceUnitCents, Number.MAX_SAFE_INTEGER, batch.unitCents) && batch.paidCents === batch.unitCents * batch.racks + batch.setupCents
@@ -158,11 +166,11 @@ export function assertIndustryFabs(state: GameState): void {
       || batch.status === 'fabricating' && batch.workDone > 0), 'Unfinished fab batch has conflicting work or delivery.');
     if (batch.status === 'queued' || batch.status === 'fabricating') {
       const active = (liveBatches.get(fab.id) ?? 0) + 1;
-      check(active <= FAB_RULES.maxQueuedBatchesPerFab, 'Fabrication line exceeds its open batch limit.');
+      check(active <= MAX_OPEN_BATCHES_PER_FAB, 'Fabrication line exceeds its open batch limit.');
       liveBatches.set(fab.id, active);
     } else if (batch.status === 'cancelled' || batch.completedWeek !== state.week) {
       const history = (historyByCompany.get(batch.companyId) ?? 0) + 1;
-      check(history <= FAB_RULES.maxCompletedBatchesKept, 'Fabrication batch history exceeds its archived limit.');
+      check(history <= MAX_BATCHES_KEPT_PER_COMPANY, 'Fabrication batch history exceeds its archived limit.');
       historyByCompany.set(batch.companyId, history);
     }
   }
@@ -176,7 +184,7 @@ export function assertIndustryFabs(state: GameState): void {
       && run.environmentId === ROBOT_RULES.sandboxEnvironment && run.completedWeek !== null && run.completedWeek < program.startWeek
       && command?.status === 'accepted' && command.week === program.startWeek && count(program.startWeek, state.week, fab.readyWeek ?? state.week),
     'Robot program lost the exact qualified sandbox or paid admission.');
-    check(count(program.boostBps, ROBOT_RULES.capBps) && ROBOT_RULES.programWeeks.includes(program.termWeeks)
+    check(count(program.boostBps, 10_000) && count(program.termWeeks, MAX_ROBOT_PROGRAM_WEEKS, 1)
       && count(program.weeksRun, program.termWeeks) && count(program.feeCents, Number.MAX_SAFE_INTEGER, 1)
       && program.paymentFactId === robotProgramFeeId(key) && typeof program.suspendedReason === 'string', 'Robot program has invalid frozen terms.');
     payment(state, ledger, key, program.paymentFactId, program.companyId, program.startWeek, program.feeCents, 'operating');

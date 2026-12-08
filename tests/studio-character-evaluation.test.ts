@@ -67,7 +67,7 @@ test('paid character audit and probe are separate from capability evidence and s
   exposed.slices.models.versions[variant.id] = variant;
   assert.equal(governanceCorruptionBps(exposed, variant.id), 2000);
   assert.equal(effectiveGovernance(exposed, variant.id), null, 'Shared runtime corruption does not transfer an exact-model audit.');
-  exposed.slices.world.containment.restoring[model.id] = { untilWeek: exposed.week + 1, feePaidCents: 0, commandId: 'test-restore' };
+  exposed.slices.world.containment.restoring[model.id] = { startedWeek: exposed.week - 1, untilWeek: exposed.week + 1, feePaidCents: 0, commandId: 'test-restore' };
   assert.equal(isGovernanceRestoring(exposed, variant.id), true);
   assert.match(slotEligibility(exposed, owner, 'world.policy-analyst', model.id, baseline.id) ?? '', /offline for integrity restoration/);
   const forged = structuredClone(saved.state);

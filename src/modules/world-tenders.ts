@@ -151,7 +151,7 @@ export function reserveGovernmentTenders(state: Readonly<GameState>, world: Worl
       jurisdiction.budgetCents -= terms.amountCents;
       tender.status = 'delivering';
       tender.award = { companyId: bid.companyId, modelId: bid.modelId, amountCents: terms.amountCents, scoreBps: terms.scoreBps, fitBps: terms.fitBps,
-        companyPoints: 0, partnerPoints: 0, paused: false, ineligibleWeeks: 0, last: null, deliveredWeek: null };
+        companyPoints: 0, partnerPoints: 0, requiredPoints: T.points, paused: false, ineligibleWeeks: 0, last: null, deliveredWeek: null };
       messages.push({ companyId: bid.companyId, category: 'project', message: `Won ${TENDER_KINDS[tender.kind].name}. ${formatMoney(terms.amountCents)} is held for completed delivery.` });
     }
     const award = tender.award;
@@ -184,7 +184,7 @@ export function resolveGovernmentTenders(state: Readonly<GameState>, world: Worl
       }
       continue;
     }
-    const remaining = T.points - award.companyPoints - award.partnerPoints;
+    const remaining = award.requiredPoints - award.companyPoints - award.partnerPoints;
     const work = ctx.resources.computeGrants.find(grant => grant.requestId === workId(tender.id))?.hardwareEffectiveCUw ?? 0;
     const fitBps = tenderFitBps(state, award.modelId, tender.kind, ctx.week - 1), outputBps = Math.min(BPS, slotOutputBps(fitBps));
     const companyPoints = Math.min(remaining, mulDiv(work, T.maxPlayerPointsPerWeek * outputBps, T.requestedWorkCUwPerWeek * BPS));

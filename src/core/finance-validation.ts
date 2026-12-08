@@ -1,8 +1,15 @@
-import { EQUITY_ROUNDS } from '../content/finance';
 import type { ClosedLoan, EquityRoundRecord, TermLoan } from '../contracts/finance';
 import type { CompanyRecord, GameState } from '../contracts/types';
-import { termLoanPaymentCents } from './finance';
 import { checkedAdd, mulDiv } from './math';
+
+// Structural limits for saved finance history. A loan or round keeps the terms it was signed with,
+// so these are generous bounds that no rebalance of the finance tables would cross, not today's
+// prices, limits or round list.
+/** Highest rate any term loan may carry. */
+const MAX_LOAN_APR_BPS = 10_000;
+/** Most closed loans and equity rounds the history may keep. */
+const MAX_CLOSED_LOANS = 64;
+const MAX_EQUITY_ROUNDS = 64;
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
 const count = (value: unknown, high = Number.MAX_SAFE_INTEGER, low = 0): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value >= low && value <= high;
@@ -18,7 +25,7 @@ function checkFact(state: GameState, companyId: string, id: string, commandId: s
 }
 
 function checkLoanStart(state: GameState, companyId: string, loan: Pick<TermLoan, 'id' | 'takenWeek' | 'principalCents'>): void {
-  check(typeof loan.id === 'string' && loan.id.startsWith('term-loan:') && count(loan.takenWeek, state.week, 1) && count(loan.principalCents, 10_000_000_000, 500_000),
+  check(typeof loan.id === 'string' && loan.id.startsWith('term-loan:') && count(loan.takenWeek, state.week, 1) && count(loan.principalCents, Number.MAX_SAFE_INTEGER, 1),
     'Term loan does not have a valid origination.');
   checkFact(state, companyId, loan.id, loan.id.slice('term-loan:'.length), loan.takenWeek, loan.principalCents, 'receipt');
 }
@@ -30,24 +37,25 @@ function checkOpenLoan(state: GameState, company: CompanyRecord, loan: TermLoan)
   checkLoanStart(state, company.id, loan);
   const finalWeek = company.bankruptWeek ?? state.week;
   check((loan.termWeeks === 52 || loan.termWeeks === 104) && count(loan.balanceCents, loan.principalCents, 1)
-    && count(loan.aprBps, 3000, 1) && count(loan.baseAprBps, loan.aprBps, 1) && count(loan.weeklyPaymentCents, Number.MAX_SAFE_INTEGER, 1)
+    && count(loan.aprBps, MAX_LOAN_APR_BPS, 1) && count(loan.baseAprBps, loan.aprBps, 1) && count(loan.weeklyPaymentCents, loan.principalCents, 1)
+    && loan.weeklyPaymentCents * loan.termWeeks >= loan.principalCents
     && count(loan.elapsedWeeks, loan.termWeeks - 1) && loan.elapsedWeeks === finalWeek - loan.takenWeek
     && count(loan.interestPaidCents) && count(loan.covenantStrikes, loan.elapsedWeeks) && typeof loan.steppedUp === 'boolean',
   'Term loan balance, pricing, covenant or elapsed period is out of bounds.');
   const pricing = loan.pricing, reasons = new Set<string>();
-  check(keys(pricing, ['optionAprBps', 'adjustments']) && count(pricing.optionAprBps, 3000, 1) && Array.isArray(pricing.adjustments) && pricing.adjustments.length <= 3,
+  check(keys(pricing, ['optionAprBps', 'adjustments']) && count(pricing.optionAprBps, MAX_LOAN_APR_BPS, 1) && Array.isArray(pricing.adjustments) && pricing.adjustments.length <= 3,
     'Term loan lacks its frozen opening price.');
   for (const adjustment of pricing.adjustments) {
     check(keys(adjustment, ['reason', 'deltaBps']) && !reasons.has(adjustment.reason)
       && ['low-trust', 'high-trust', 'recent-unsafe-answer', 'investor-confidence'].includes(adjustment.reason)
-      && (adjustment.reason === 'high-trust' || adjustment.reason === 'investor-confidence' ? count(-adjustment.deltaBps, 3000, 1) : count(adjustment.deltaBps, 3000, 1)),
+      && (adjustment.reason === 'high-trust' || adjustment.reason === 'investor-confidence' ? count(-adjustment.deltaBps, MAX_LOAN_APR_BPS, 1) : count(adjustment.deltaBps, MAX_LOAN_APR_BPS, 1)),
     'Term loan has a malformed opening rate adjustment.');
     reasons.add(adjustment.reason);
   }
-  const openingApr = Math.max(500, Math.min(3000, pricing.optionAprBps + pricing.adjustments.reduce((sum, row) => sum + row.deltaBps, 0)));
-  check(!(reasons.has('low-trust') && reasons.has('high-trust')) && loan.baseAprBps === openingApr, 'Term loan price does not match its frozen rate adjustments.');
-  if (!loan.steppedUp) check(loan.aprBps === loan.baseAprBps && loan.weeklyPaymentCents === termLoanPaymentCents(loan.principalCents, loan.aprBps, loan.termWeeks),
-    'Term loan changes require a recorded covenant step-up.');
+  // The opening rate is the option rate plus its adjustments, clamped to the rate band in force when
+  // the loan was signed. The band is not stored, so the stored rate is checked against the scale only.
+  check(!(reasons.has('low-trust') && reasons.has('high-trust')) && count(loan.baseAprBps, MAX_LOAN_APR_BPS, 1), 'Term loan price does not match its frozen rate adjustments.');
+  if (!loan.steppedUp) check(loan.aprBps === loan.baseAprBps, 'Term loan changes require a recorded covenant step-up.');
 }
 
 function checkClosedLoan(state: GameState, companyId: string, loan: ClosedLoan): void {
@@ -58,14 +66,15 @@ function checkClosedLoan(state: GameState, companyId: string, loan: ClosedLoan):
 
 function checkEquity(state: GameState, company: CompanyRecord): void {
   let founder = 10000, previousWeek = 0;
-  company.finance.rounds.forEach((round: EquityRoundRecord, index) => {
+  const seen = new Set<string>();
+  company.finance.rounds.forEach((round: EquityRoundRecord) => {
     check(keys(round, ['roundId', 'week', 'commandId', 'amountCents', 'stakeBps', 'valuationMultiplierBps', 'founderAfterBps'])
-      && EQUITY_ROUNDS[index]?.id === round.roundId && count(round.week, state.week, Math.max(1, previousWeek)) && count(round.amountCents, Number.MAX_SAFE_INTEGER, 1)
-      && count(round.stakeBps, 5000, 1) && count(round.valuationMultiplierBps, 13000, 7000)
-      && round.founderAfterBps === mulDiv(founder, 10000 - round.stakeBps, 10000) && count(round.founderAfterBps, founder - 1, 2500),
+      && typeof round.roundId === 'string' && round.roundId.length > 0 && !seen.has(round.roundId) && count(round.week, state.week, Math.max(1, previousWeek)) && count(round.amountCents, Number.MAX_SAFE_INTEGER, 1)
+      && count(round.stakeBps, 9999, 1) && count(round.valuationMultiplierBps, 100_000, 1)
+      && round.founderAfterBps === mulDiv(founder, 10000 - round.stakeBps, 10000) && count(round.founderAfterBps, founder - 1, 1),
     'Equity history has an out-of-order round or invalid dilution.');
     checkFact(state, company.id, 'equity:' + round.commandId, round.commandId, round.week, round.amountCents, 'receipt');
-    founder = round.founderAfterBps; previousWeek = round.week;
+    founder = round.founderAfterBps; previousWeek = round.week; seen.add(round.roundId);
   });
   check(company.founderOwnershipBps === founder, 'Founder ownership does not match the saved rounds.');
 }
@@ -74,7 +83,7 @@ export function assertFinanceState(state: GameState): void {
   for (const company of Object.values(state.slices.company.companies)) {
     const finance = company.finance;
     check(keys(finance, ['termLoan', 'closedLoans', 'rounds', 'dividends', 'founderProceedsCents', 'investorProceedsCents', 'revenueWindow'])
-      && Array.isArray(finance.closedLoans) && finance.closedLoans.length <= 8 && Array.isArray(finance.rounds) && finance.rounds.length <= 4
+      && Array.isArray(finance.closedLoans) && finance.closedLoans.length <= MAX_CLOSED_LOANS && Array.isArray(finance.rounds) && finance.rounds.length <= MAX_EQUITY_ROUNDS
       && Array.isArray(finance.dividends) && finance.dividends.length <= 26 && Array.isArray(finance.revenueWindow) && finance.revenueWindow.length <= 8,
     'Company finance is missing or exceeds its history bounds.');
     const loanIds = new Set<string>();

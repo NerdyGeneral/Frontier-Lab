@@ -110,6 +110,7 @@ export function applySupplyCommand(state: Readonly<GameState>, command: GameComm
   const industry = structuredClone(state.slices.industry);
   const supply = industry.supply!;
   const key = marketKey(region, commodity);
+  addMissingMarkets(supply.markets, supplyAvailabilityBps(state, state.week));
   const market = supply.markets[key];
   market.stock -= quantity;
   market.soldToCompanies[companyId] = checkedAdd(market.soldToCompanies[companyId] ?? 0, quantity);
@@ -121,15 +122,22 @@ export function applySupplyCommand(state: Readonly<GameState>, command: GameComm
     category: 'operating', amountCents: feeCents, label: 'Regional materials purchase', kind: 'expense' }] };
 }
 
-function openSupply(state: Readonly<GameState>, week: number): SupplySlice {
-  const markets: SupplySlice['markets'] = {};
-  const availability = supplyAvailabilityBps(state, week);
+/** Open a market for every region and commodity that has none yet: all of them when supply
+ * opens, and any that content adds later. */
+function addMissingMarkets(markets: SupplySlice['markets'], availability: number): void {
   for (const { id: region } of WORLD_REGIONS) {
     for (const { id: kind, marketCapacityUnits } of SUPPLY_TYPES) {
-      markets[marketKey(region, kind)] = { region, kind, stock: marketCapacityUnits, initialStock: marketCapacityUnits, received: 0,
+      const key = marketKey(region, kind);
+      if (Object.hasOwn(markets, key)) continue;
+      markets[key] = { region, kind, stock: marketCapacityUnits, initialStock: marketCapacityUnits, received: 0,
         soldToCompanies: {}, lastRestock: 0, lastPriceCents: materialSpotPrice(region, kind, marketCapacityUnits, availability) };
     }
   }
+}
+
+function openSupply(state: Readonly<GameState>, week: number): SupplySlice {
+  const markets: SupplySlice['markets'] = {};
+  addMissingMarkets(markets, supplyAvailabilityBps(state, week));
   return { openedWeek: week, markets, stocks: {}, shipments: {}, departures: [], events: [], companies: {} };
 }
 
@@ -152,6 +160,7 @@ export function executeSupply(state: Readonly<GameState>, current: SupplySlice |
   if (!current) return;
   const supply = structuredClone(current);
   const availability = supplyAvailabilityBps(state, week);
+  addMissingMarkets(supply.markets, availability);
   for (const market of Object.values(supply.markets)) {
     const { marketCapacityUnits, baseRestockPerWeek } = commodityDefinition(market.kind);
     const replenished = Math.min(Math.max(0, marketCapacityUnits - market.stock), mulDiv(baseRestockPerWeek, availability, BPS));

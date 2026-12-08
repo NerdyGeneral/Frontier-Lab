@@ -1,10 +1,20 @@
-import { COMPROMISE_SALES_PRODUCTS_KEPT, INTEGRITY_CASE_RULES, RESTORE_RULES } from '../content/governance/containment';
 import type { GameState, LedgerFact } from '../contracts/types';
 import type { CompromiseSalesBill, CompromiseSalesProduct, IntegrityCase } from '../contracts/world';
-import { restorationFeeCents } from '../modules/world-containment-math';
 import { integrityCaseId, integrityPacketId, INTEGRITY_CASE_CATALOG_ID } from '../modules/world-integrity-cases';
 import { containmentSnapshotKey } from '../modules/world-model-availability';
 import { canonicalEqual } from './canonical';
+
+// Structural limits for saved containment history. A record keeps what was paid and measured when
+// it happened, so these are generous bounds that no rebalance of the containment tables would cross,
+// not today's rules.
+/** Longest offline restoration any version may have scheduled. */
+export const MAX_RESTORE_OFFLINE_WEEKS = 26;
+/** Longest accord, partnership or membership term any version may have granted. */
+export const MAX_WORLD_TERM_WEEKS = 104;
+/** Largest behaviour sample one integrity case may hold. */
+const MAX_INTEGRITY_CASE_UNITS = 1_000_000;
+/** Most product exposures one compromise sales record may keep. */
+const MAX_COMPROMISE_SALES_PRODUCTS = 64;
 
 const count = (value: unknown, maximum = Number.MAX_SAFE_INTEGER, minimum = 0) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
@@ -36,7 +46,7 @@ function assertCompromiseSalesImpact(state: GameState, row: IntegrityCase): void
   const affectedKey = containmentSnapshotKey(models.versions[row.modelId]);
   const allowedRoles = new Set(['primary', 'routed-secondary', 'canary-incumbent', 'canary-candidate']);
   check(sales && row.companyId === state.playerCompanyId && Array.isArray(sales.products)
-    && count(sales.productCount, Object.keys(products.offers).length, 1) && sales.products.length === Math.min(sales.productCount, COMPROMISE_SALES_PRODUCTS_KEPT)
+    && count(sales.productCount, Object.keys(products.offers).length, 1) && count(sales.products.length, Math.min(sales.productCount, MAX_COMPROMISE_SALES_PRODUCTS), 1)
     && new Set(sales.products.map(product => product.productId)).size === sales.products.length,
     'Compromise sales evidence must retain bounded, unique products.');
   for (const product of sales.products) {
@@ -93,16 +103,16 @@ export function assertContainmentEvidence(state: GameState): void {
     check(models.versions[key] && key === containmentSnapshotKey(models.versions[key]), 'Corruption must use the canonical model snapshot.');
   }
   for (const [key, restored] of Object.entries(containment.restoring)) {
-    const owner = models.versions[key]?.companyId, start = restored.untilWeek - RESTORE_RULES.offlineWeeks;
-    check(owner && key === containmentSnapshotKey(models.versions[key]) && containment.corruptionBps[key] > 0 && start >= world.unlockedWeek
-      && accepted(restored.commandId, start) && restored.feePaidCents === restorationFeeCents(containment.corruptionBps[key])
+    const owner = models.versions[key]?.companyId, start = restored.startedWeek;
+    check(owner && key === containmentSnapshotKey(models.versions[key]) && containment.corruptionBps[key] > 0 && count(start, state.week, world.unlockedWeek)
+      && count(restored.untilWeek, start + MAX_RESTORE_OFFLINE_WEEKS, start + 1) && accepted(restored.commandId, start) && count(restored.feePaidCents)
       && charged('world-restore:' + restored.commandId, owner, key, start, restored.feePaidCents, 'expense'),
     'Restoration must retain the paid admission for its exact offline snapshot.');
   }
   const caseIds = new Set<string>();
   for (const row of containment.integrityCases) {
     check(!caseIds.has(row.id) && row.id === integrityCaseId(row.companyId, row.modelId, row.week)
-      && row.week >= world.unlockedWeek && row.behaviorUnits === INTEGRITY_CASE_RULES.behaviorUnitsPerRogueEvent && row.qualityBps === INTEGRITY_CASE_RULES.qualityBps
+      && row.week >= world.unlockedWeek && count(row.behaviorUnits, MAX_INTEGRITY_CASE_UNITS, 1) && count(row.qualityBps, 10_000, 1)
       && models.versions[row.modelId]?.companyId === row.companyId, 'Integrity case has an invalid event identity or data receipt.');
     assertCompromiseSalesImpact(state, row);
     caseIds.add(row.id);
@@ -119,8 +129,8 @@ export function assertContainmentEvidence(state: GameState): void {
   for (const packet of packets) {
     const proof = packet.integrityCase;
     check(proof && packet.catalogId === INTEGRITY_CASE_CATALOG_ID && packet.companyId && models.versions[proof.modelId]?.companyId === packet.companyId
-      && count(proof.week, state.week - 1, world.unlockedWeek) && proof.behaviorUnits === INTEGRITY_CASE_RULES.behaviorUnitsPerRogueEvent
-      && proof.qualityBps === INTEGRITY_CASE_RULES.qualityBps
+      && count(proof.week, state.week - 1, world.unlockedWeek) && count(proof.behaviorUnits, MAX_INTEGRITY_CASE_UNITS, 1)
+      && count(proof.qualityBps, 10_000, 1)
       && proof.caseId === integrityCaseId(packet.companyId, proof.modelId, proof.week), 'Integrity dataset lost its exact model and event lineage.');
     const id = integrityPacketId(proof.caseId), row = cases.get(proof.caseId);
     if (row) check(row.mintedPacketId === id && row.behaviorUnits === proof.behaviorUnits && row.qualityBps === proof.qualityBps,
@@ -136,11 +146,11 @@ export function assertContainmentEvidence(state: GameState): void {
   for (const row of Object.values(world.factions.channels)) check(accepted(row.commandId, row.openedWeek) && row.openedWeek >= world.unlockedWeek,
     'An envoy channel must retain its accepted admission.');
   for (const row of Object.values(world.factions.accords)) check(accepted(row.commandId, row.startedWeek) && row.startedWeek >= world.unlockedWeek
-    && row.untilWeek >= state.week && count(row.lastReviewWeek, state.week, row.startedWeek) && row.untilWeek - row.startedWeek <= 16,
+    && row.untilWeek >= state.week && count(row.lastReviewWeek, state.week, row.startedWeek) && row.untilWeek - row.startedWeek <= MAX_WORLD_TERM_WEEKS,
   'An envoy accord must retain its accepted admission and fixed term.');
   for (const [key, row] of Object.entries(world.defense.partnerships)) {
     check(accepted(row.commandId, row.startedWeek) && row.startedWeek >= world.unlockedWeek && row.untilWeek >= state.week
-      && row.untilWeek - row.startedWeek <= 16 && count(row.grantCents, Number.MAX_SAFE_INTEGER, 1)
+      && row.untilWeek - row.startedWeek <= MAX_WORLD_TERM_WEEKS && count(row.grantCents, Number.MAX_SAFE_INTEGER, 1)
       && charged('world-defence-paid:' + row.commandId, row.funderId, key, row.startedWeek, row.grantCents, 'expense')
       && charged('world-defence-received:' + row.commandId, row.partnerId, key, row.startedWeek, row.grantCents, 'receipt'),
     'Defence partnership must retain its balanced, paid programme grant.');

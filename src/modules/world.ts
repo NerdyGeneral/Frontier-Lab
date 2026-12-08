@@ -10,6 +10,7 @@ import { applyGovernmentCommand, GOVERNMENT_COMMANDS, governanceCommit, governan
 import { applyContainmentCommand, CONTAINMENT_COMMANDS, containmentCommit, containmentReserve,
   containmentResolve, quoteContainmentCommand, validateContainmentCommand } from './world-containment';
 import { modelContainmentExposures } from './world-exposure';
+import { addMissingWorldRecords, worldMissesContentRecords } from './world-state';
 import { applyIntelligenceCommand, INTELLIGENCE_COMMAND, intelligenceCommit, intelligenceResolve,
   quoteIntelligenceCommand, validateIntelligenceCommand } from './world-intelligence';
 
@@ -67,8 +68,16 @@ const STEPS: Record<WorldPhase, readonly WorldStep[]> = {
 function runWorldPhase(phase: WorldPhase, state: Readonly<GameState>, context: ModuleContext): DomainResult {
   const initial = state.slices.world;
   const opens = initial.unlockedWeek === null && phase === 'commit' && isActComplete(state, 'III');
-  if (initial.unlockedWeek === null && !opens) return {};
+  // Jurisdictions and factions that content added after the save was made get their records here.
+  const fill = phase === 'commit' && worldMissesContentRecords(initial);
+  if (initial.unlockedWeek === null && !opens) {
+    if (!fill) return {};
+    const world = structuredClone(initial);
+    addMissingWorldRecords(world, Object.keys(state.slices.company.companies));
+    return { updates: { world } };
+  }
   const world = structuredClone(initial);
+  if (fill) addMissingWorldRecords(world, Object.keys(state.slices.company.companies));
   const messages: NonNullable<DomainResult['messages']> = [];
   const facts: NonNullable<DomainResult['facts']> = [];
   const workRequests: NonNullable<DomainResult['workRequests']> = [];

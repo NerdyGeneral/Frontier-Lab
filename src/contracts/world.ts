@@ -65,6 +65,8 @@ export interface TenderAward {
   amountCents: number;             // ceiling × priceBps / 10000, escrowed from the jurisdiction budget
   scoreBps: number; fitBps: number;
   companyPoints: number; partnerPoints: number;
+  /** Delivery points the award needs, fixed when it was awarded. */
+  requiredPoints: number;
   paused: boolean; ineligibleWeeks: number;
   last: { week: number; companyPoints: number; partnerPoints: number; reason: string } | null;
   deliveredWeek: number | null;
@@ -82,7 +84,8 @@ export interface ConsortiumMembership {
 export interface ContainmentState {
   /** key: snapshot key (section 4.5). Only values > 0 are stored. 0..10000. */
   corruptionBps: Record<string, number>;
-  restoring: Record<string, { untilWeek: number; feePaidCents: number; commandId: string }>;
+  /** startedWeek is the week the paid restoration was accepted (the snapshot went offline). */
+  restoring: Record<string, { startedWeek: number; untilWeek: number; feePaidCents: number; commandId: string }>;
   threat: Threat | null;
   nextCrisisWeek: number;
   resolvedCount: number;

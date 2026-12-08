@@ -58,9 +58,9 @@ export function WorldTendersPanel({ game, canAct, onQueue }: PanelProps) {
         tabs: [
           { id: 'overview', label: 'Overview', content: <>
             <p>{selected.definition.description}</p><Metrics><Metric label="Certification required">Tier {record.level}</Metric><Metric label="Closes">Week {record.closesWeek}</Metric>
-              {award && <><Metric label="Awarded to">{game.slices.company.companies[award.companyId]?.name ?? 'Saved supplier'}</Metric><Metric label="Delivery progress">{points} / {TENDER_RULES.points} points{award.paused && ' · Paused'}</Metric></>}
+              {award && <><Metric label="Awarded to">{game.slices.company.companies[award.companyId]?.name ?? 'Saved supplier'}</Metric><Metric label="Delivery progress">{points} / {award.requiredPoints} points{award.paused && ' · Paused'}</Metric></>}
             </Metrics>
-            {award && <progress value={points} max={TENDER_RULES.points} aria-label="Tender delivery progress" />}
+            {award && <progress value={points} max={award.requiredPoints} aria-label="Tender delivery progress" />}
           </> },
           { id: 'models', label: 'Models', content: <div className="table-scroll"><table className="compact-table"><caption>Fit and certification by exact version</caption><thead><tr><th scope="col">Model</th><th scope="col">Fit</th><th scope="col">Eligibility</th></tr></thead><tbody>{selected.models.slice(0, 6).map(item => <tr key={item.modelId}><th scope="row"><a href={'#fleet/model/' + encodeURIComponent(item.modelId)}>{item.name}</a></th><td>{percent(item.fitBps)}</td><td>{item.reason ?? 'Eligible'}</td></tr>)}</tbody></table><p><a href={'#world-governments/' + record.jurisdictionId}>Review the required certificate</a></p></div> },
           { id: 'economics', label: 'Economics', content: <Metrics><Metric label="Award ceiling">{formatMoney(record.ceilingCents)}</Metric>

@@ -2,10 +2,9 @@ import { AUTOMATION_IDS, GOVERNANCE_AUTOMATION_IDS, SLOT_IDS, isGovernanceSlot, 
 import type { IncidentRecord, SlotAssignment } from '../contracts/fleet';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { GameState } from '../contracts/types';
-import { INCIDENT_RULES, INCIDENT_TYPE_IDS } from '../content/incidents';
+import { INCIDENT_TYPE_IDS } from '../content/incidents';
 import { integrityIncidentId } from '../modules/world-integrity-cases';
-import { AUTOMATIONS, SLOT_DEFINITIONS, SLOT_EFFECT_RULES } from '../content/slots';
-import { isTenderPriceBps } from '../content/governance/tenders-consortiums';
+import { AUTOMATIONS, SLOT_EFFECT_RULES } from '../content/slots';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { isMigratedResearchAssistantAssignment } from '../modules/legacy-research-assistant';
 import { assertSlotAutomationLog } from '../modules/slot-automation';
@@ -13,7 +12,17 @@ import { independentTrialAssistant } from '../modules/technology-trials';
 import { validSlotScope } from '../modules/industry-slots';
 import { governanceAudit } from '../modules/governance-profile';
 import { isPaidChallengeReport } from '../modules/model-challenges';
-import { slotUnlockReason } from '../modules/slot-math';
+
+// Structural limits for saved Fleet history. Assignments, incidents and receipts keep the terms they
+// were admitted or measured with; these are generous bounds that no rebalance of the slot or incident
+// tables would cross, not today's caps. Slot unlock rules and compute steps are admission checks: they
+// ran when the assignment was accepted and are not run again on a saved assignment.
+/** Most incidents of one type one company may draw in one week. */
+const MAX_INCIDENTS_PER_TYPE_PER_WEEK = 1_000;
+/** Most incidents the Fleet may keep for one company. */
+const MAX_INCIDENTS_PER_COMPANY = 1_000;
+/** Longest response window an incident may carry. */
+const MAX_INCIDENT_RESPONSE_WEEKS = 104;
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -48,12 +57,8 @@ function checkAssignment(state: GameState, key: string, slot: SlotAssignment): v
       && state.commandReceipts[slot.commandId]?.week === slot.assignedWeek)), 'Fleet slot must have an accepted assignment.');
   checkModelReport(state, slot.companyId, slot.modelId, slot.reportId, slot.assignedWeek);
   if (isGovernanceSlot(slot.slotId)) {
-    const { minCU, maxCU, stepCU } = SLOT_DEFINITIONS[slot.slotId].scale;
-    check(count(slot.scaleCU, maxCU) && slot.scaleCU >= minCU && (slot.scaleCU - minCU) % stepCU === 0,
-      'Governance assignment uses a compute limit outside its slot terms.');
-    check(!slotUnlockReason(state, slot.companyId, slot.slotId, slot.assignedWeek)
-      && isPaidChallengeReport(state, state.slices.models.reports[slot.reportId], slot.assignedWeek),
-    'Governance slots require earned research and a paid exact capability report at assignment.');
+    check(isPaidChallengeReport(state, state.slices.models.reports[slot.reportId], slot.assignedWeek),
+      'Governance slots require a paid exact capability report at assignment.');
     const evidence = slot.slotId === 'market.intelligence-analyst'
       ? Object.values(state.slices.models.reports).some(report => report.modelId === slot.modelId && report.companyId === slot.companyId
         && report.suiteId === 'expanded-capabilities-1' && isPaidChallengeReport(state, report, slot.assignedWeek))
@@ -73,7 +78,7 @@ function checkAssignment(state: GameState, key: string, slot: SlotAssignment): v
     check(AUTOMATION_IDS.some(known => known === id) && record(setting)
       && count(setting.sinceWeek, state.week) && (setting.maxFeeCents === undefined || count(setting.maxFeeCents, 10_000_000_000))
       && (setting.targetResearchId === undefined || typeof setting.targetResearchId === 'string')
-      && (id === 'tender-bidding' ? isTenderPriceBps(setting.priceBps) : !Object.hasOwn(setting, 'priceBps')),
+      && (id === 'tender-bidding' ? count(setting.priceBps, 10_000) && setting.priceBps > 0 : !Object.hasOwn(setting, 'priceBps')),
     'Fleet slot automation setting is invalid.');
     const governanceId = GOVERNANCE_AUTOMATION_IDS.find(known => known === id);
     check(!governanceId || AUTOMATIONS[governanceId].slotId === slot.slotId, 'Governance automation belongs to a different model slot.');
@@ -92,9 +97,9 @@ function checkIncident(state: GameState, key: string, row: IncidentRecord): void
   const index = key.startsWith(prefix) ? key.slice(prefix.length) : '';
   if (row.type === 'integrity') check(row.source?.kind === 'model' && key === integrityIncidentId(row.companyId, row.source.modelId, row.week)
     && row.responseCostCents === 0 && row.trustLossBps === 0, 'Integrity incident identity or charge is invalid.');
-  else check(/^\d+$/.test(index) && String(Number(index)) === index && count(Number(index), INCIDENT_RULES.maxPerTypePerWeek - 1), 'Incident draw index is invalid.');
-  check(count(row.respondByWeek, row.week + 12) && row.respondByWeek > row.week && count(row.responseCostCents, 10_000_000)
-    && count(row.trustLossBps, INCIDENT_RULES.maxTrustLossPerWeekBps) && count(row.trustRecoveredBps, row.trustLossBps)
+  else check(/^\d+$/.test(index) && String(Number(index)) === index && count(Number(index), MAX_INCIDENTS_PER_TYPE_PER_WEEK - 1), 'Incident draw index is invalid.');
+  check(count(row.respondByWeek, row.week + MAX_INCIDENT_RESPONSE_WEEKS) && row.respondByWeek > row.week && count(row.responseCostCents, 10_000_000)
+    && count(row.trustLossBps, 10_000) && count(row.trustRecoveredBps, row.trustLossBps)
     && count(row.caseUnits, 50_000), 'Incident response window or terms are invalid.');
   const source = row.source;
   check(record(source) && state.slices.models.versions[source.modelId]?.companyId === row.companyId, 'Incident source has no owned model.');
@@ -144,7 +149,7 @@ export function assertFleetState(state: GameState): void {
   for (const [key, incident] of Object.entries(fleet.incidents)) {
     checkIncident(state, key, incident);
     const next = (incidentCounts.get(incident.companyId) ?? 0) + 1;
-    check(next <= INCIDENT_RULES.maxIncidentsPerCompany, 'Fleet incident history exceeds its company limit.');
+    check(next <= MAX_INCIDENTS_PER_COMPANY, 'Fleet incident history exceeds its company limit.');
     incidentCounts.set(incident.companyId, next);
   }
   assertSlotAutomationLog(state);
@@ -187,10 +192,10 @@ export function assertFleetState(state: GameState): void {
         if (effect.kind === 'support-coverage') {
           check(slot.slotId === 'support-agent' && SLOT_EFFECT_RULES.support.productKinds.some(kind => kind === offer.kind)
             && count(effect.accounts) && count(effect.coveredAccounts, Math.min(effect.accounts, remaining)) && effect.coveredAccounts > 0
-            && count(effect.reliefBps, SLOT_EFFECT_RULES.support.maxChurnReliefBps), 'Fleet support coverage exceeds its target or funded output.');
+            && count(effect.reliefBps, 10_000), 'Fleet support coverage exceeds its target or funded output.');
           remaining -= effect.coveredAccounts;
         } else check(slot.slotId === 'service-monitor' && count(effect.coverageBps, 10000) && effect.coverageBps > 0
-          && count(effect.reductionBps, SLOT_EFFECT_RULES.monitor.maxReductionBps), 'Fleet monitoring coverage or reduction is invalid.');
+          && count(effect.reductionBps, 10_000), 'Fleet monitoring coverage or reduction is invalid.');
         continue;
       }
       const research = effect.kind === 'research-staff', trial = effect.kind === 'trial-staff', data = effect.kind === 'data-staff';
