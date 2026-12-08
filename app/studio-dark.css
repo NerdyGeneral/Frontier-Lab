@@ -43,6 +43,10 @@ button, input, select, textarea { font-family: var(--fl-font); }
 input, select, textarea { color-scheme: dark; accent-color: var(--fl-accent); }
 input::placeholder, textarea::placeholder { color: var(--fl-muted); opacity: 1; }
 select option, select optgroup { background: var(--fl-panel); color: var(--fl-text); }
+/* Plain text links in workspaces read as links. Specificity stays at one
+ * element so any component rule that styles its own anchors still wins. */
+:where(.studio-mode .studio-content) a:where([href]:not([class])) { color: var(--fl-accent); text-underline-offset: .18em; overflow-wrap: anywhere; }
+:where(.studio-mode .studio-content) a:where([href]:not([class])):hover { color: var(--fl-accent-hover); }
 progress { accent-color: var(--fl-accent); }
 
 /* Keep the room readable: its night artwork already supplies its own lighting. */

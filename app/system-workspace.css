@@ -72,7 +72,13 @@
 /* Phone: list and detail stack; the detail offers a way back to the list. */
 @media (max-width: 720px) {
   .system-workspace .system-workspace-body { grid-template-columns: minmax(0, 1fr); }
-  .system-workspace .system-workspace-back { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; margin: 6px 8px 0; padding: 6px 8px; border-color: transparent; background: transparent; color: var(--fl-accent); }
-  .system-workspace [data-workspace-part="tabs"].system-workspace-tabs { overflow-x: auto; scrollbar-width: thin; }
-  .system-workspace [data-workspace-part="tabs"].system-workspace-tabs > button { flex: 0 0 auto; white-space: nowrap; }
+  .system-workspace .system-workspace-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: 6px 8px 0; padding: 6px 8px; border-color: transparent; background: transparent; color: var(--fl-accent); }
+  /* Tabs wrap rather than scroll so every view stays visible. */
+  .system-workspace [data-workspace-part="tabs"].system-workspace-tabs { flex-wrap: wrap; overflow-x: visible; }
+  .system-workspace [data-workspace-part="tabs"].system-workspace-tabs > button { flex: 1 1 auto; white-space: nowrap; }
+}
+
+/* Phone: every workspace control keeps a 44px touch target. */
+@media (max-width: 759px) {
+  .studio-mode .studio-content :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]), [role="tab"], summary) { min-height: 44px; }
 }

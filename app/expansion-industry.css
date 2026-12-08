@@ -57,6 +57,11 @@
 .energy-forecast-bar { display: block; width: min(100%, 25px); background: var(--fl-accent, #146899); justify-self: center; border-radius: 3px 3px 0 0; }
 .energy-forecast-value { display: grid; margin-top: 4px; color: var(--fl-muted, #566175); font-size: 10px; }
 .energy-forecast-value small { font-size: 9px; }
+.industry-energy-forecast li > * { min-width: 0; }
+@media (max-width: 759px) {
+  /* Thirteen labelled weeks do not fit a phone; the chart scrolls inside its card. */
+  .industry-energy-forecast ol { grid-template-columns: repeat(13, minmax(34px, 1fr)); overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 4px; }
+}
 
 .world-regions-workspace { display: grid; gap: 6px; margin-bottom: 8px; }
 .world-regions-map { position: relative; height: min(310px, 29vh); min-height: 205px; overflow: hidden; border: 1px solid var(--fl-line, #d8dce4); border-radius: 8px;
@@ -68,6 +73,14 @@
 .world-region-marker svg { flex: 0 0 auto; }
 .world-region-legacy { display: flex; flex-wrap: wrap; gap: 5px; }
 .studio-mode :is(.world-region-marker, .world-region-legacy button)[aria-pressed="true"] { color: var(--fl-text); background: var(--fl-selected); border-color: var(--fl-accent); }
+.world-region-legacy button { white-space: normal; text-align: left; }
+@media (max-width: 759px) {
+  /* Positioned markers are 8% of the map wide; on a phone the regions become a grid of the same buttons. */
+  .world-regions-map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; height: auto; min-height: 0; padding: 6px; background: var(--fl-canvas, #f5f7fc); }
+  .world-regions-map .world-region-marker { position: static; transform: none; width: auto; min-width: 0; min-height: 44px; }
+  .world-region-marker :is(strong, small) { overflow-wrap: normal; }
+  .world-region-legacy button { min-height: 44px; }
+}
 
 .studio-mode[data-studio-panel="energy"] .studio-content #energy,
 .studio-mode[data-studio-panel="reliability"] .studio-content #reliability,
