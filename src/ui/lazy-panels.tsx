@@ -4,7 +4,6 @@ import { createElement, Suspense, use, useEffect, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import type * as DevelopmentPlansModule from './development-plans-panel';
 import type { PanelProps } from './panels';
-import type { GameState } from '../contracts/types';
 
 import type { AccreditationPanelProps } from './accreditation-panel';
 import type { StudioSectionScreenProps } from './studio-section-screens';
@@ -28,7 +27,7 @@ type LoadResult<P> = { component: PanelComponent<P> } | { error: unknown };
 /** Panels hosted outside the retained workbench columns, whose hosts the shell
  * shows and hides itself. Every other panel's placeholder takes the panel's
  * section id, so Studio's existing CSS shows it only while that panel is open. */
-const HOSTED_PANELS: ReadonlySet<string> = new Set(['capacity-screen', 'research-tree', 'development-plan-list', 'sites-power', 'silicon', 'offers']);
+const HOSTED_PANELS: ReadonlySet<string> = new Set(['capacity-screen', 'research-tree', 'development-plan-list', 'sites-power', 'silicon', 'offers', 'models-screen']);
 
 function lazyPanel<P extends object>(name: string, load: () => Promise<PanelComponent<P>>) {
   const section = HOSTED_PANELS.has(name) ? undefined : name;
@@ -96,6 +95,8 @@ export const SitesPowerScreen = lazyPanel<StudioSectionScreenProps>('sites-power
 export const SiliconScreen = lazyPanel<StudioSectionScreenProps>('silicon', () => import('./silicon-screen').then(m => m.SiliconScreen));
 /** Products → Offers: every offer, its settings and model changes, new offers and private appliances. */
 export const OffersScreen = lazyPanel<StudioSectionScreenProps>('offers', () => import('./offers-screen').then(m => m.OffersScreen));
+/** Projects → Models: the model table, scorecard, where models work, exams and housekeeping. */
+export const ModelsScreen = lazyPanel<StudioSectionScreenProps>('models-screen', () => import('./models-screen').then(m => m.ModelsScreen));
 
 // Classic and Studio panels rendered by FrontierLab.
 export const BusinessPanel = lazyPanel<PanelProps>('business', () => import('./finance-workspace').then(m => m.CompanyFinanceWorkspace));
@@ -105,24 +106,19 @@ export const WorldContainmentPanel = lazyPanel<PanelProps>('world-containment', 
 export const WorldCrisisPanel = lazyPanel<PanelProps>('world-crisis', () => import('./world-crisis').then(m => m.WorldCrisisPanel));
 export const WorldTendersPanel = lazyPanel<PanelProps>('contracts-tenders', () => import('./world-tenders-panel').then(m => m.WorldTendersPanel));
 export const WorldConsortiumsPanel = lazyPanel<PanelProps>('consortiums', () => import('./world-consortiums-panel').then(m => m.WorldConsortiumsPanel));
-export const FleetPanel = lazyPanel<PanelProps>('fleet', () => import('./fleet-panel').then(m => m.FleetPanel));
 export const PatentsPanel = lazyPanel<PanelProps>('patents-licensing', () => import('./patents-panel').then(m => m.PatentsPanel));
 export const PublicTrustPanel = lazyPanel<PanelProps>('public-trust', () => import('./public-trust-panel').then(m => m.PublicTrustPanel));
 export const PeoplePanel = lazyPanel<PanelProps>('people', () => import('./panels').then(m => m.PeoplePanel));
 export const DataPanel = lazyPanel<PanelProps>('data', () => import('./data-workspace').then(m => m.DataPanel));
 export const LabPanel = lazyPanel<PanelProps>('lab-projects', () => import('./lab-panels').then(m => m.LabPanel));
-export const ModelsPanel = lazyPanel<PanelProps>('models', () => import('./lab-panels').then(m => m.ModelsPanel));
 export const ResearchPanel = lazyPanel<PanelProps>('research', () => import('./lab-panels').then(m => m.ResearchPanel));
 export const MarketPanel = lazyPanel<PanelProps>('market', () => import('./product-panels').then(m => m.MarketPanel));
 export const AgentsPanel = lazyPanel<PanelProps>('agents', () => import('./agent-panels').then(m => m.AgentsPanel));
 export const DevelopmentPlansPanel = lazyPanel<ComponentProps<typeof DevelopmentPlansModule.DevelopmentPlansPanel>>('development-plans', () => import('./development-plans-panel').then(m => m.DevelopmentPlansPanel));
-export const ModelChallengesPanel = lazyPanel<Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>>('model-challenges', () => import('./model-challenges-panel').then(m => m.ModelChallengesPanel));
 export const CustomerBriefsPanel = lazyPanel<PanelProps>('customer-briefs', () => import('./customer-briefs-panel').then(m => m.CustomerBriefsPanel));
 export const BusinessCommitmentsPanel = lazyPanel<PanelProps>('business-commitments', () => import('./business-panels').then(m => m.BusinessCommitmentsPanel));
 export const CampaignPanel = lazyPanel<PanelProps>('campaign', () => import('./campaign-panel').then(m => m.CampaignPanel));
-export const DeploymentVariantsPanel = lazyPanel<PanelProps>('deployment-variants', () => import('./deployment-variants-panel').then(m => m.DeploymentVariantsPanel));
 export const SyntheticDataPanel = lazyPanel<Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>>('synthetic-data', () => import('./synthetic-data-panel').then(m => m.SyntheticDataPanel));
-export const ModelCorpusComparison = lazyPanel<{ game: GameState }>('model-corpus-compare', () => import('./synthetic-data-panel').then(m => m.ModelCorpusComparison));
 
 // Studio-only workbenches rendered by StudioShell.
 /** Operations → Capacity: the one screen that rents and allocates compute (also Classic's compute column). */
@@ -150,14 +146,14 @@ const PANEL_PRELOADS: Partial<Record<StudioPanelId | 'planner' | 'research-tree'
   'supply-chain': [SiliconScreen.preload],
   fabs: [SiliconScreen.preload], 'cloud-sales': [CapacityScreen.preload],
   'sandboxes-trials': [DiscoveriesScreen.preload], 'patents-licensing': [PatentsPanel.preload],
-  business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [CapacityScreen.preload], fleet: [FleetPanel.preload], 'public-trust': [ReputationScreen.preload], 'company-log': [ReputationScreen.preload],
-  data: [DataPanel.preload], 'development-plans': [DevelopmentPlansPanel.preload, DevelopmentPlanList.preload], 'lab-projects': [LabPanel.preload], models: [ModelsPanel.preload], research: [ResearchPanel.preload],
+  business: [BusinessPanel.preload], people: [PeoplePanel.preload], compute: [CapacityScreen.preload], fleet: [ModelsScreen.preload], 'public-trust': [ReputationScreen.preload], 'company-log': [ReputationScreen.preload],
+  data: [DataPanel.preload], 'development-plans': [DevelopmentPlansPanel.preload, DevelopmentPlanList.preload], 'lab-projects': [LabPanel.preload], models: [ModelsScreen.preload], research: [ResearchPanel.preload],
   infrastructure: [SitesPowerScreen.preload], product: [OffersScreen.preload], 'developer-api': [OffersScreen.preload],
-  market: [MarketPanel.preload], agents: [AgentsPanel.preload], 'model-challenges': [ModelChallengesPanel.preload],
+  market: [MarketPanel.preload], agents: [AgentsPanel.preload], 'model-challenges': [ModelsScreen.preload],
   'customer-briefs': [CustomerBriefsPanel.preload], 'business-commitments': [BusinessCommitmentsPanel.preload],
-  campaign: [CampaignPanel.preload], 'applied-research': [DiscoveriesScreen.preload], 'deployment-variants': [DeploymentVariantsPanel.preload], chips: [SiliconScreen.preload],
+  campaign: [CampaignPanel.preload], 'applied-research': [DiscoveriesScreen.preload], 'deployment-variants': [ModelsScreen.preload], chips: [SiliconScreen.preload],
   'capacity-forecast': [CapacityScreen.preload], 'compute-costs': [CapacityScreen.preload],
-  'synthetic-data': [SyntheticDataPanel.preload], 'model-corpus-compare': [ModelCorpusComparison.preload],
+  'synthetic-data': [SyntheticDataPanel.preload], 'model-corpus-compare': [ModelsScreen.preload],
   capacity: [CapacityScreen.preload], planner: [CapacityScreen.preload], 'research-tree': [DiscoveriesScreen.preload],
   'research-programs': [DiscoveriesScreen.preload], accreditation: [AccreditationPanel.preload], 'release-desk': [OffersScreen.preload], campus: [SitesPowerScreen.preload],
 };

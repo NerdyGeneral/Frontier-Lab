@@ -9,7 +9,7 @@ import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { AdvancedSkillsPanel } from './advanced-skills-panel';
 import { Metric, Metrics } from './components';
 import { IndependentHoldoutDetails } from './independent-holdout-details';
-import { ModelChallengeReportDetails } from './model-challenges-panel';
+import { ModelChallengeReportDetails } from './certification-exams';
 import { PolicyHoldoutDetails } from './policy-details';
 import { WorkspacePager, WorkspaceTabs } from './workspace-views';
 import { CharacterScores } from './studio-character-views';
