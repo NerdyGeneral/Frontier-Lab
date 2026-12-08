@@ -6,6 +6,7 @@ import { RESOURCE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { getInfrastructureBaseCost } from '../modules/compute-pools';
 import { getPayrollCents, getWorkforce } from '../modules/company';
+import { recurringCommitmentCents } from '../modules/recurring-commitments';
 import { careerSalary, getEmployeeTeamSpecialty, teamSalary } from '../modules/staff-careers';
 import { teacherStartOverhead, teacherStartWork } from '../modules/studio-teacher';
 import { checkedAdd, formatUnits, mulDiv } from './math';
@@ -19,7 +20,7 @@ export function reservedCash(state: Readonly<GameState>, companyId = state.playe
 export function getWeeklyBaseCost(state: Readonly<GameState>, content: GameContent = CONTENT, companyId = state.playerCompanyId, week = state.week + 1): number {
   const rent = mulDiv(state.slices.compute.fleets[companyId].cloudCU, content.opening.rentCentsPerCUWeek, RESOURCE_SCALE);
   return [rent, content.opening.overheadCentsPerWeek, getPayrollCents(state, companyId, content), getInfrastructureBaseCost(state, companyId, content),
-    getDebtServiceCents(state, companyId, week)].reduce(checkedAdd, 0);
+    getDebtServiceCents(state, companyId, week), recurringCommitmentCents(state, companyId, week)].reduce(checkedAdd, 0);
 }
 /** Count current bills and pending increases without executing work or forecasting
  * revenue. Pending savings can still fail admission, so they count only after
