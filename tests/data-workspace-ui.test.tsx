@@ -125,7 +125,9 @@ test('flat quality tasks retain authoritative curation, installation, cleanup an
   let body = ui.render(); tab(selected(body), 'Dataset details', 'quality'); body = ui.render();
   const curate = action(selected(body)); assert.deepEqual(curate.props.payload, { kind: 'curate_data', packetId });
   const quote = getUiCommandPreview(game, curate.props.payload as CommandPayload, CONTENT);
-  assert.equal(quote.accepted, false); assert.ok(markup(body).includes(quote.reason!.message));
+  assert.equal(quote.accepted, false);
+  // The reason is the engine's, with the discovery named and its id left out.
+  assert.ok(markup(body).includes(quote.reason!.message.replace(/ \([A-Z]\d+[A-Z]?\)/g, '')));
   improve(body, 'deduplication'); body = ui.render();
   assert.deepEqual(action(selected(body)).props.payload, { kind: 'start_system_rollout', method: 'deduplication' });
   assert.match(markup(body), /Future training-work saving/); assert.match(markup(body), /Open research pathways/);
