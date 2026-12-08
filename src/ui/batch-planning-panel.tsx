@@ -157,9 +157,9 @@ export function BatchPlanningPanel({ options, poolId, onPoolChange, visible = tr
         {!forecast.available && <BatchPoolSelect game={game} meter={job.meter} modelFit={game.slices.models.versions[job.model.modelId] && modelExecutionHints(game.slices.models.versions[job.model.modelId]).modelFit} id={id + '-fallback-pool'} value={poolId} onChange={onPoolChange} disabled={!canAct} />}
         <ActionControl game={game} payload={{ kind: 'set_batch_job_placement', jobId: job.id, poolId }} label="Change batch GPU pool" canAct={canAct} onQueue={onQueue} extraDisabled={poolId === batchPlacementAtWeek(job)} />
       </>}
-      {forecast.capacityPlanValid && !changedInputs && (cloudCU !== fleet.cloudCU || servingCU !== fleet.allocation.serving) && <ActionControl game={game}
-        payload={{ kind: 'set_batch_capacity', cloudCU, servingCU }} label="Apply compared capacity" canAct={canAct} onQueue={onQueue} />}
-      <p className="small-note">Apply capacity and GPU-pool changes separately. Capacity changes take effect next week and affect the whole company. Accept orders and resume paused jobs separately; other work can still use the same pool.</p>
+      <p className="small-note">{forecast.capacityPlanValid && !changedInputs && (cloudCU !== fleet.cloudCU || servingCU !== fleet.allocation.serving)
+        ? `To use this comparison, set ${formatUnits(cloudCU)} CU of rented cloud and ${formatUnits(servingCU)} CU of serving in Capacity. `
+        : ''}Comparing here changes nothing. Rented capacity and its split between uses are set in one place for the whole company: <a href="#capacity">Adjust in Capacity</a>.</p>
       <ProductControlSection className="inline-details" title={<>Forecast assumptions</>}><ul>{forecast.assumptions.map(assumption => <li key={assumption} className="small-note">{assumption}</li>)}</ul></ProductControlSection>
     </>}
   </ProductControlSection>;

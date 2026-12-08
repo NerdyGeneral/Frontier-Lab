@@ -65,7 +65,7 @@ export const STUDIO_TASKS = {
   'launch-basic-chat': { owner: 'product', title: 'Launch Basic Chat', pauseOnEntry: true },
   'manage-basic-chat': { owner: 'product', title: 'Manage Basic Chat', pauseOnEntry: true },
   staffing: { owner: 'people', title: 'Manage your team', pauseOnEntry: true },
-  'plan-week': { owner: 'planner', title: 'Plan people and compute', pauseOnEntry: true },
+  'plan-week': { owner: 'planner', title: 'Change capacity and allocation', pauseOnEntry: true },
   'research-method': { owner: 'research', title: 'Research a method', pauseOnEntry: true },
   'architecture-research': { owner: 'research-programs', title: 'Architecture research', pauseOnEntry: true },
   'apply-research': { owner: 'applied-research', title: 'Apply a discovery', pauseOnEntry: true },

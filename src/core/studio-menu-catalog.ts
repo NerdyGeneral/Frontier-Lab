@@ -59,7 +59,7 @@ const PANEL_COPY = {
   'public-trust': { description: 'Review public trust, incidents, and available responses.', keywords: 'trust reputation incidents safety complaints harmful confident errors refusals outage investigate compensate monitoring' },
   people: { label: 'Team', description: 'Recruit specialists and see the work points your team produces each week.', keywords: 'staff hire hiring employees wages salary roles points assignment allocation onboarding' },
   compute: { label: 'Compute & cloud rental', description: 'Allocate GPUs to projects and services, or rent and release cloud capacity.', keywords: 'compute rack allocation rent rental capacity gpu memory cu cuw mu serving development research' },
-  capacity: { label: 'Capacity', description: 'Plan people and compute, adjust allocation and rental, and review costs and future demand.', keywords: 'resource plan resources planner plan week next week staffing allocation rent rental cloud gpu forecast utilization costs' },
+  capacity: { label: 'Capacity', description: 'See the compute you have and what limits it, change rental and allocation in one step, and review costs, forecasts and cloud sales.', keywords: 'resource plan resources planner plan week next week staffing allocation rent rental cloud gpu forecast utilization costs' },
   product: { label: 'Basic Chat', description: 'Launch Basic Chat and manage its model, price, allowance, and service settings.', keywords: 'consumer chat launch deploy price allowance pause resume routing feedback efficiency' },
   'release-desk': { description: 'Prepare releases, monitor canaries, roll back a model, and manage private appliances.', keywords: 'launch promotion rollback deployment telemetry canary appliance private rehearsal' },
   research: { description: 'Browse discovery requirements, start research, and review completed methods.', keywords: 'catalog methods discovery prerequisites technology unlock r1 evaluation r3 automation' },
@@ -194,7 +194,7 @@ const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
   'panel:data': [taskAction('prepare-data')],
   'panel:models': [taskAction('evaluate-model'), taskAction('manage-model-library')],
   'panel:people': [taskAction('hire-staff'), taskAction('assign-staff')],
-  'panel:capacity': [panelAction('compute', 'Allocation & rental'), panelAction('capacity-forecast', 'Forecast'), panelAction('compute-costs', 'Costs')],
+  'panel:capacity': [panelAction('compute', 'Change capacity'), panelAction('capacity-forecast', 'Forecast'), panelAction('compute-costs', 'Costs')],
   'panel:research-programs': [taskAction('research-program', 'Systems experiment'), taskAction('architecture-research', 'Architecture research')],
 };
 
@@ -267,7 +267,7 @@ export function getStudioWorkspaceMenuSections(screen: StudioScreen): readonly S
   return workspaceMenuSections.get(getStudioScreenTarget(screen).screen) ?? [];
 }
 
-const MEMBER_LABELS: Partial<Record<StudioSectionMember, string>> = { capacity: 'Plan resources' };
+const MEMBER_LABELS: Partial<Record<StudioSectionMember, string>> = { capacity: 'Capacity' };
 
 /** The visible name of one member link in a section's sub-row. A member that
  * is a shortcut of another feature uses that shortcut's name. */
