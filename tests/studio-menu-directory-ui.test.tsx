@@ -89,7 +89,9 @@ test('Discoveries owns the architecture program and trials, and locked deploymen
   assert.doesNotMatch(html, /studio-section-subrow/, 'Discoveries is one screen with no sub-row');
   for (const panel of ['research-programs', 'applied-research', 'sandboxes-trials'] as const) assert.equal(getStudioDestinationForPanel(panel), 'research', panel);
   const models = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="models" projectTab="work" sections={locked} disabled={false} onNavigate={noAction} />);
-  const variants = buttons(models).find(item => item.attributes.includes('data-section-member="deployment-variants"'))!;
+  assert.doesNotMatch(models, /studio-section-subrow/, 'Models is one screen with no sub-row');
+  const memberRow = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="models" projectTab="work" sections={locked} sectionScreens={{}} disabled={false} onNavigate={noAction} />);
+  const variants = buttons(memberRow).find(item => item.attributes.includes('data-section-member="deployment-variants"'))!;
   assert.doesNotMatch(variants.attributes, /disabled/);
   assert.match(variants.attributes, /data-locked="true"/);
   const selected = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="deployment-variants" projectTab="work"

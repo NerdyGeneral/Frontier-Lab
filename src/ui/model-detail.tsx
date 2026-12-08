@@ -98,7 +98,8 @@ function KeepOrArchive({ game, canAct, onQueue, model }: Pick<PanelProps, 'game'
   </div>;
 }
 
-function Profile({ game, model }: { game: GameState; model: ModelVersion }) {
+/** Profile and design: advanced skills, saved design and system, behaviour, policy, character and governance. */
+export function ModelProfilePart({ game, model }: { game: GameState; model: ModelVersion }) {
   const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === game.playerCompanyId && report.modelId === model.id);
   const advancedReport = reports.find(item => item.suiteId === ADVANCED_EVALUATION_SUITE.id);
   const run = model.trainingRunId ? game.slices.models.trainingRuns[model.trainingRunId] : undefined;
@@ -126,6 +127,17 @@ function Profile({ game, model }: { game: GameState; model: ModelVersion }) {
       {character.quirk && <section className="models-profile-record" aria-label="Discovered model quirk"><h5>{character.quirk.name}</h5>
         <p className="small-note">Discovered in Week {character.quirk.revealedWeek}. {character.quirk.effect}{character.quirk.skill && ` The affected skill is ${DESIGN_SKILL_NAMES[character.quirk.skill].toLowerCase()}.`}</p></section>}</>}
     {game.slices.world.unlockedWeek !== null && <GovernanceStatus game={game} modelId={model.id} />}
+  </div>;
+}
+
+/** Serving controls for exactly this version: cost, power and integrity repair. */
+export function ModelServingPart({ game, canAct, onQueue, model }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { model: ModelVersion }) {
+  return <div className="models-serving-layout">
+    <ModelServingCostDetails game={game} modelId={model.id} />
+    <section className="models-profile-record" aria-label="Serving controls"><Metrics><Metric label="Manual setting">{manualModelOffline(game, model.id) ? 'Offline' : 'Online'}</Metric></Metrics>
+      <ModelPowerControl game={game} modelId={model.id} canAct={canAct} onQueue={onQueue} />
+      <ModelIntegrityControl game={game} modelId={model.id} canAct={canAct} onQueue={onQueue} />
+      {game.slices.world.unlockedWeek !== null && <a href={'#world-containment/model/' + encodeURIComponent(model.id)}>Inspect exposure and assignments</a>}</section>
   </div>;
 }
 
@@ -201,14 +213,8 @@ export function ModelDetail(props: PanelProps & { model: ModelVersion; models: M
     <Part id={MODELS_TARGET_ANCHOR.keep} title="Keep or archive" hint="Pin, archive, restore, rename" request={requested('keep')} defaultOpen>{() => <KeepOrArchive game={game} canAct={canAct} onQueue={onQueue} model={model} />}</Part>
     <Part id={MODELS_TARGET_ANCHOR['model-work']} title="Where it works" hint="Offers, slots, earnings and history" request={requested('model-work')}>{() => <ModelWorkDetail game={game} canAct={canAct} onQueue={onQueue} model={model} onOpenSlot={onOpenSlot} />}</Part>
     <Part id={MODELS_TARGET_ANCHOR.variants} title="Deployment variants" hint="Compression, memory format, adapter bank" request={requested('variants')}>{() => <DeploymentVariantsPart game={game} canAct={canAct} onQueue={onQueue} model={model} onSelect={onSelect} />}</Part>
-    <Part id="models-profile" title="Profile and design" hint="Advanced skills, saved design, behaviour, policy, character" request={null}>{() => <Profile game={game} model={model} />}</Part>
-    <Part id="models-serving" title="Serving controls" hint="Cost, power and integrity" request={null}>{() => <div className="models-serving-layout">
-      <ModelServingCostDetails game={game} modelId={model.id} />
-      <section className="models-profile-record" aria-label="Serving controls"><Metrics><Metric label="Manual setting">{offline ? 'Offline' : 'Online'}</Metric></Metrics>
-        <ModelPowerControl game={game} modelId={model.id} canAct={canAct} onQueue={onQueue} />
-        <ModelIntegrityControl game={game} modelId={model.id} canAct={canAct} onQueue={onQueue} />
-        {game.slices.world.unlockedWeek !== null && <a href={'#world-containment/model/' + encodeURIComponent(model.id)}>Inspect exposure and assignments</a>}</section>
-    </div>}</Part>
+    <Part id="models-profile" title="Profile and design" hint="Advanced skills, saved design, behaviour, policy, character" request={null}>{() => <ModelProfilePart game={game} model={model} />}</Part>
+    <Part id="models-serving" title="Serving controls" hint="Cost, power and integrity" request={null}>{() => <ModelServingPart game={game} canAct={canAct} onQueue={onQueue} model={model} />}</Part>
     <Part id="models-history" title="Version history" hint="Skills across the version branch and the training record" request={null}>{() => <History game={game} model={model} />}</Part>
     <Part id="models-experimental" title="Experimental work" hint="Studio experiments, merges and edits" request={null}>{() => <>
       {!model.archived && <StudioExperimentsPanel {...props} selectedModelId={model.id} />}

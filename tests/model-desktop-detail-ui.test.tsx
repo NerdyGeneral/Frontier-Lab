@@ -16,6 +16,8 @@ import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
 import type * as React from 'react';
 import { ModelProfile } from '../src/ui/model-profile';
 import { ModelServingCostDetails } from '../src/ui/model-serving-controls';
+import { ModelProfilePart, ModelServingPart } from '../src/ui/model-detail';
+import { renderModels, selectedModelId } from './helpers/models-screen';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { componentName as name, elements, find, invoke, retainedTrainingUi, tabs } from './helpers/retained-training-ui';
 
@@ -196,38 +198,34 @@ test('undo retains complete independent specs, and Compare plans keeps each capt
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('model profile detail choice survives main workspace navigation and saved-design/system views do not duplicate metrics', () => {
-  const game = paidFixture(), before = canonicalStateHash(game), ui = retainedTrainingUi(game);
-  const render = () => ui.render('lab-panels', 'ModelsPanel', 'models', { canAct: false });
-  let body = render(); invoke(tabs(body, 'Models workspace views').props.onChange, 'profile'); body = render();
-  invoke(tabs(body, 'Model profile views').props.onChange, 'version'); body = render();
-  invoke(tabs(body, 'Models workspace views').props.onChange, 'history'); body = render();
-  invoke(tabs(body, 'Models workspace views').props.onChange, 'profile'); body = render();
-  assert.equal(tabs(body, 'Model profile views').props.value, 'version');
-  const visible = elements(body).filter(element => element.props.className === 'models-profile-view' && !element.props.hidden); assert.equal(visible.length, 1);
-  assert.equal(canonicalStateHash(game), before);
+test('the selected model keeps its profile, serving and history as parts of the Models screen, and saved-design/system views do not duplicate metrics', () => {
+  const game = paidFixture(), before = canonicalStateHash(game);
   const custom = Object.values(game.slices.models.versions).find(model => model.modelDesign?.spec.system);
   assert.ok(custom, 'The paid snapshot supplies an actual saved AI-system design.');
+  const screen = renderModels(game, { model: { intentId: 1, modelId: custom.id }, canAct: false });
+  assert.equal(selectedModelId(screen), custom.id);
+  for (const part of ['models-profile', 'models-serving', 'models-history']) assert.equal(screen.split('id="' + part + '"').length, 2, part);
+  const profile = renderToStaticMarkup(<ModelProfilePart game={game} model={custom} />);
+  assert.equal(profile.split('Training priorities').length, 2, 'The saved design appears once.');
+  assert.equal(profile.split('class="ai-system-metrics"').length, 2, 'The saved system appears once.');
+  assert.equal(profile.match(/class="model-profile[" ]/g)?.length, 1, 'The saved design appears in one profile.');
+  assert.equal(canonicalStateHash(game), before);
   const design = renderToStaticMarkup(<ModelProfile model={custom} view="design" />), system = renderToStaticMarkup(<ModelProfile model={custom} view="system" />);
   assert.match(design, /Training priorities/); assert.doesNotMatch(design, /Saved operating profile/);
   assert.match(system, /Saved operating profile/); assert.doesNotMatch(system, /Training priorities/);
 });
 
-test('the Serving profile controls the exact selected version and leaves historical costs unpriced', () => {
-  const game = paidFixture(), ui = retainedTrainingUi(game);
-  const render = () => ui.render('lab-panels', 'ModelsPanel', 'models', { canAct: true });
-  let body = render();
-  invoke(tabs(body, 'Models workspace views').props.onChange, 'profile'); body = render();
-  invoke(tabs(body, 'Model profile views').props.onChange, 'serving'); body = render();
-  const power = child(body, 'ModelPowerControl'), costDetails = child(body, 'ModelServingCostDetails'), repair = child(body, 'ModelIntegrityControl');
-  const modelId = power.props.modelId as string;
-  assert.equal(costDetails.props.modelId, modelId);
-  assert.equal(repair.props.modelId, modelId);
-  assert.match(renderToStaticMarkup(<ModelServingCostDetails game={game} modelId={modelId} />), /Advance one week to record this model’s serving cost/);
-  const renderPower = () => ui.render('model-serving-controls', 'ModelPowerControl', 'profile-power', { modelId, canAct: true });
-  assert.deepEqual(child(renderPower(), 'ActionControl').props.payload, { kind: 'set_model_offline', modelId, offline: true });
-  game.slices.models.versions[modelId].offline = true;
-  assert.deepEqual(child(renderPower(), 'ActionControl').props.payload, { kind: 'set_model_offline', modelId, offline: false });
+test('the Serving part controls the exact selected version and leaves historical costs unpriced', () => {
+  const game = paidFixture();
+  const [model, other] = Object.values(game.slices.models.versions).filter(item => item.companyId === game.playerCompanyId);
+  assert.ok(model && other);
+  game.slices.models.versions[model.id].offline = true;
+  const serving = (id: string) => renderToStaticMarkup(<ModelServingPart game={game} canAct onQueue={noAction} model={game.slices.models.versions[id]} />);
+  const selected = serving(model.id), unchanged = serving(other.id);
+  assert.match(selected, /Bring model online/); assert.doesNotMatch(selected, /Take model offline/);
+  assert.match(unchanged, /Take model offline/); assert.doesNotMatch(unchanged, /Bring model online/);
+  assert.match(renderToStaticMarkup(<ModelServingCostDetails game={game} modelId={model.id} />), /Advance one week to record this model’s serving cost/);
+  assert.ok(selected.includes(renderToStaticMarkup(<ModelServingCostDetails game={game} modelId={model.id} />)), 'The cost details are for the same version.');
 });
 
 test('advanced report skills retain their own view and exact per-report case page without stacking under Result', () => {
