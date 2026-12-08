@@ -5,7 +5,13 @@ import type { CommandQuote, DomainResult, GameCommand, GameContent, GameState, L
 import type { ChipBatch, ChipDesign, ChipFoundry } from '../contracts/wave4-hardware';
 import { canonicalStateHash } from '../core/canonical';
 import { checkedAdd, formatMoney, mulDiv } from '../core/math';
+import { RIVAL_INDUSTRY_RULES } from '../content/industry/rival-industry';
+import { chipDesignValues } from '../content/wave4-hardware';
+import { RESOURCE_SCALE as U } from '../contracts/types';
+import { committedCompanyRackCount } from './industry-fab-capacity';
 import { buyerBudget, paymentPair } from './rival-deals';
+import { royaltyLimitRejection } from './royalty-limits';
+import { getStaffPointProfile } from './workforce-points';
 
 export function chipEngineeringFingerprint(design: Pick<ChipDesign, 'spec' | 'successor'>): string {
   // The successor keeps its parent's specification. The old engineering-history
@@ -48,6 +54,41 @@ export function validateChipLicenseCommand(state: Readonly<GameState>, command: 
     return licenseRejection('CAPACITY_EXCEEDED', 'This lab has reached its chip licence history limit.');
   if (buyerBudget(state, p.rivalId, content) < CHIP_LICENSE_RULES.minLicenseeBudgetCents)
     return licenseRejection('INSUFFICIENT_FUNDS', 'This rival cannot cover a new chip licence from its available budget.');
+  return chipLicenseBuyerRejection(state, design, p.rivalId, Math.max(state.week, command.issuedForWeek), content);
+}
+
+/** What designing an equivalent chip would cost the licensee itself: the design fee recorded on
+ * the licensed design, plus its engineering staff and research compute at standard rates. */
+export function chipDesignCostToBuyer(design: ChipDesign, content: GameContent): number {
+  const values = chipDesignValues(design);
+  const hardware = content.staff.find(role => role.id === 'hardware')?.weeklyCents ?? 0;
+  return [design.designFeeCents, mulDiv(values.designHardwareStaff, hardware, getStaffPointProfile('hardware').hardware, 'ceil'),
+    mulDiv(values.designWorkCUw, content.opening.rentCentsPerCUWeek, U, 'ceil')].reduce(checkedAdd, 0);
+}
+
+/**
+ * A rival signs a chip licence only as a rational buyer: it has no qualified chip of its own,
+ * it would actually order a licensed batch now (room for racks, under its licensed-rack cap and
+ * with the budget its own ordering rule needs on top of every royalty), and the royalties over
+ * the whole term are well under what designing the chip itself would cost.
+ */
+export function chipLicenseBuyerRejection(state: Readonly<GameState>, design: ChipDesign, rivalId: string, signWeek: number,
+  content: GameContent): Rejection | undefined {
+  const budget = buyerBudget(state, rivalId, content);
+  const royalty = chipLicenseRoyaltyCents(design.designFeeCents, budget), total = royalty * CHIP_LICENSE_RULES.termWeeks;
+  if (Object.values(state.slices.compute.chipDesigns).some(own => own.companyId === rivalId && own.status === 'validated'))
+    return licenseRejection('NOT_READY', 'This rival already has a qualified chip design of its own.');
+  const licensedRacks = Object.values(state.slices.compute.chipBatches).filter(batch => batch.companyId === rivalId && batch.licenseId)
+    .reduce((sum, batch) => sum + batch.racks, 0);
+  if (licensedRacks >= RIVAL_INDUSTRY_RULES.maxLicensedRacks || committedCompanyRackCount(state, rivalId) >= content.infrastructure.maxRacksPerCompany)
+    return licenseRejection('CAPACITY_EXCEEDED', 'This rival has no room for more licensed racks.');
+  const rackPrice = licensedChipProductionTerms(design, 1, content.infrastructure.rackCU, 'standard').costCents;
+  if (budget < checkedAdd(total, RIVAL_INDUSTRY_RULES.investmentReserveMultiple * rackPrice))
+    return licenseRejection('INSUFFICIENT_FUNDS', `This rival would not order a licensed rack: it needs ${formatMoney(checkedAdd(total, RIVAL_INDUSTRY_RULES.investmentReserveMultiple * rackPrice))} available for the royalties and a funded batch.`);
+  const ownCost = chipDesignCostToBuyer(design, content);
+  if (total > mulDiv(ownCost, CHIP_LICENSE_RULES.maxShareOfOwnDesignCostBps, 10_000))
+    return licenseRejection('NOT_READY', `The rival declines: ${formatMoney(total)} in royalties is more than ${CHIP_LICENSE_RULES.maxShareOfOwnDesignCostBps / 100}% of the ${formatMoney(ownCost)} it would spend designing a chip itself.`);
+  return royaltyLimitRejection(state, rivalId, royalty, signWeek, content);
 }
 
 export function quoteChipLicenseCommand(state: Readonly<GameState>, command: GameCommand, content: GameContent): CommandQuote {

@@ -12,7 +12,9 @@ import { mulDiv } from '../src/core/math';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { chipDesignId, quoteChipCommand, validateChipCommand } from '../src/modules/chips';
 import { getRackHardware } from '../src/modules/compute-pools';
-import { assertChipLicenseState, chipEngineeringFingerprint, chipLicenceFactIds, chipLicenseRoyaltyCents } from '../src/modules/industry-licensing';
+import { CHIP_LICENSE_RULES } from '../src/content/industry/chip-licensing';
+import { RIVAL_INDUSTRY_RULES } from '../src/content/industry/rival-industry';
+import { assertChipLicenseState, chipDesignCostToBuyer, chipEngineeringFingerprint, chipLicenceFactIds, chipLicenseRoyaltyCents, licensedChipProductionTerms } from '../src/modules/industry-licensing';
 import { getIndustrySlot } from '../src/modules/industry-slots';
 import { buyerBudget } from '../src/modules/rival-deals';
 
@@ -83,7 +85,7 @@ test('a delivered chip earns paired royalties and authorizes a paid rival foundr
   assert.equal(previewCommand(state, license).upfrontCostCents, 0);
   const crisis = structuredClone(state);
   crisis.slices.company.companies[owner].arrearsCents = 1;
-  assert.ok(previewCommand(crisis, license).accepted, 'An eligible zero-upfront licence remains available during a cash crisis.');
+  assert.ok(previewCommand(crisis, license).accepted, 'An eligible zero-upfront licence remains available during a cash crisis. ' + previewCommand(crisis, license).reason?.message);
   state = playerOrder(state, license, 'license-delivered-design');
   const [record] = Object.values(state.slices.industry.chipLicenses), licenseId = record.id;
   assert.equal(record.weeksPaid, 1);
@@ -95,7 +97,16 @@ test('a delivered chip earns paired royalties and authorizes a paid rival foundr
   assert.equal(ledger.find(fact => fact.id === payment)?.companyId, buyerId);
   assert.equal(ledger.find(fact => fact.id === receipt)?.companyId, owner);
   assert.equal(previewCommand(state, license).reason?.code, 'ALREADY_ACTIVE');
-  assert.ok(previewCommand(state, { ...license, rivalId: 'rival-swift' }).accepted);
+  // Rule change (alpha.16): a rival signs only as a rational buyer, when it would order a funded
+  // licensed rack now. Swift's budget cannot cover the royalties plus its ordering reserve.
+  const swiftOffer = previewCommand(state, { ...license, rivalId: 'rival-swift' });
+  assert.equal(swiftOffer.reason?.code, 'INSUFFICIENT_FUNDS');
+  assert.match(swiftOffer.reason?.message ?? '', /would not order a licensed rack/);
+  const rivalRack = licensedChipProductionTerms(design, 1, CONTENT.infrastructure.rackCU, 'standard').costCents;
+  assert.ok(buyerBudget(state, 'rival-swift', CONTENT) < chipLicenseRoyaltyCents(design.designFeeCents, buyerBudget(state, 'rival-swift', CONTENT))
+    * CHIP_LICENSE_RULES.termWeeks + RIVAL_INDUSTRY_RULES.investmentReserveMultiple * rivalRack);
+  assert.ok(record.royaltyCentsPerWeek * record.termWeeks * 10_000 <= chipDesignCostToBuyer(design, CONTENT) * CHIP_LICENSE_RULES.maxShareOfOwnDesignCostBps,
+    'The licensee pays clearly less than designing the chip itself would cost.');
 
   const standardCost = chipProductionTerms(design, order.racks, CONTENT.infrastructure.rackCU, order.foundry).costCents;
   const premiumCost = Math.ceil(standardCost * 11 / 10);
@@ -112,22 +123,25 @@ test('a delivered chip earns paired royalties and authorizes a paid rival foundr
   assert.equal(batch.licenseId, licenseId);
   assert.equal(batch.companyId, buyerId);
   assert.equal(state.slices.company.ledger.find(fact => fact.id === batch.paymentId)?.amountCents, premiumCost);
-
-  state = advanceUntil(state, current => current.slices.compute.racks[rackId].status === 'inventory', 12);
-  state = week(state, { kind: 'install_rack', rackId });
-  state = advanceUntil(state, current => current.slices.compute.racks[rackId].status === 'installed', 12);
-  assert.equal(getRackHardware(state, state.slices.compute.racks[rackId]).name, design.name);
   const alternate = structuredClone(state);
   alternate.slices.company.companies[buyerId].cashCents = 0;
   const defaulted = week(alternate);
   assert.equal(defaulted.slices.industry.chipLicenses[licenseId].status, 'defaulted');
   assert.equal(defaulted.slices.industry.chipLicenses[licenseId].earnedCents, state.slices.industry.chipLicenses[licenseId].earnedCents);
   assert.equal(getRackHardware(defaulted, defaulted.slices.compute.racks[rackId]).id, designId);
+  // A licensee that missed a royalty cannot be licensed again until the cool-down ends.
+  defaulted.slices.company.companies[buyerId].cashCents = 55_000_000;
+  assert.match(previewCommand(defaulted, license).reason?.message ?? '', /missed a royalty/);
 
-  state = advanceUntil(state, current => current.slices.industry.chipLicenses[licenseId].status === 'complete', 26);
+
+  state = advanceUntil(state, current => current.slices.compute.racks[rackId].status === 'inventory', 12);
+  state = week(state, { kind: 'install_rack', rackId });
+  state = advanceUntil(state, current => current.slices.compute.racks[rackId].status === 'installed', 12);
+  assert.equal(getRackHardware(state, state.slices.compute.racks[rackId]).name, design.name);
+  state = advanceUntil(state, current => current.slices.industry.chipLicenses[licenseId].status === 'complete', CHIP_LICENSE_RULES.termWeeks);
   const completed = state.slices.industry.chipLicenses[licenseId];
-  assert.equal(completed.weeksPaid, 26);
-  assert.equal(completed.earnedCents, 26 * fee);
+  assert.equal(completed.weeksPaid, CHIP_LICENSE_RULES.termWeeks);
+  assert.equal(completed.earnedCents, CHIP_LICENSE_RULES.termWeeks * fee);
   assert.equal(previewCommand(state, license).reason?.code, 'ALREADY_ACTIVE');
   assert.match(validateChipCommand(state, rivalOrder(), CONTENT)?.message ?? '', /active licence/);
   assert.equal(getRackHardware(state, state.slices.compute.racks[rackId]).id, designId);

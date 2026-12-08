@@ -19,6 +19,7 @@ import { proposeRivalIndustryStep } from './rival-industry';
 import { createIndustryModule } from './industry';
 import { createWorldModule } from './world';
 import { proposeRivalGovernance } from './rival-governance';
+import { licensedResearchToStart } from './patents';
 import { careerSalary, getEmployeeTeamSpecialty } from './staff-careers';
 import { createLabModule } from './lab';
 import { getTrainingPreview } from './lab-planner';
@@ -290,6 +291,8 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
       action = payload; activity = label; return true;
     };
     proposeRivalGovernance(state, rival, live, propose);
+    const licensed = licensedResearchToStart(state, company.id);
+    if (licensed) propose({ kind: 'start_research', researchId: licensed }, 'Started research on a technology it licensed.');
     const incomingRack = Object.values(state.slices.compute.racks).find(rack => rack.companyId === company.id && rack.status === 'inventory'
       && state.slices.compute.rivalRackSales?.[rack.id]?.settled);
     if (incomingRack) {
