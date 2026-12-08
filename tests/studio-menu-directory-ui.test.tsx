@@ -96,7 +96,8 @@ test('Discoveries owns the architecture program and trials, and locked deploymen
   assert.match(variants.attributes, /data-locked="true"/);
   const selected = renderToStaticMarkup(<StudioWorkspaceHeader screen="projects" panel="deployment-variants" projectTab="work"
     sections={locked} disabled={false} onNavigate={noAction} />);
-  assert.match(text(selected), /Research a smaller deployment format/);
+  assert.doesNotMatch(text(selected), /Research a smaller deployment format/, 'the Models screen states this lock in place, not the header');
+  assert.match(getStudioPanelLock('deployment-variants', locked) ?? '', /Research a smaller deployment format/);
 });
 
 type Element = ReactElement<Record<string, unknown>>;
