@@ -40,7 +40,7 @@ export function retainedTrainingUi(game: GameState) {
     useEffect: () => undefined, useLayoutEffect: () => undefined, useRef: (value: unknown) => useState(() => ({ current: value }))[0] };
   const context = {
     useStudioTrainingSelection: () => training, useStudioDevelopmentSelection: () => development,
-    useStudioTaskMode: () => null, useStudioTaskActions: () => null, useOpenTrainingDataLibrary: () => null,
+    useStudioEntryTask: () => null, useStudioTaskActions: () => null, useOpenTrainingDataLibrary: () => null,
     useStudioResearchApplicationSelection: () => null, useStudioModelSelection: () => null, useContinueTraining: () => null,
   };
   const adapted = ['lab-panels', 'development-plans-panel', 'training-task-views', 'training-dataset-choices', 'training-work-queue', 'training-experiments-panel', 'training-curriculum-controls', 'studio-appliance-desk', 'model-designer', 'model-design-comparison', 'model-evaluation-report'];

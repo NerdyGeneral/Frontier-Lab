@@ -6,7 +6,8 @@ import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { canonicalStateHash, getGameView } from '../src/core/index';
 import { PeoplePanel } from '../src/ui/panels';
 import { applyStudioStaffingSelection, createStaffingDraft, getStudioStaffingHelpTarget, STAFFING_FOUNDER_ROLES, StudioStaffingForm } from '../src/ui/studio-staffing';
-import { StudioCommandReviewProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import type { StudioStaffingSelection } from '../src/ui/studio-interaction-context';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
@@ -24,9 +25,9 @@ function selectedValue(html: string, id: string) {
 }
 
 function renderPeople(game: GameState, selection: StudioStaffingSelection) {
-  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandReviewProvider value={noAction}>
+  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
     <StudioStaffingSelectionProvider value={selection}><PeoplePanel game={game} view={getGameView(game)} canAct onQueue={noAction} /></StudioStaffingSelectionProvider>
-  </StudioCommandReviewProvider></StudioTaskActionsProvider>);
+  </StudioCommandFlowProvider></StudioTaskActionsProvider>);
 }
 
 test('W30E-SH01: a role shortcut chooses a ready owned specialist before an onboarding one', () => {

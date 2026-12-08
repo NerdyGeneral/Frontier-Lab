@@ -12,7 +12,7 @@ import { withLegacyStudioFields } from '../src/modules/studio-architecture';
 import { ModelDesigner } from '../src/ui/model-designer';
 import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, applyModelDesignPurpose, applyModelDesignResearch, inheritModelDesignDraft } from '../src/ui/model-design-draft';
 import { LabPanel, ModelsPanel } from '../src/ui/lab-panels';
-import { StudioModelSelectionProvider, StudioTaskModeProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
+import { StudioModelSelectionProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
 import { createResearchTrainingSelection } from '../src/ui/research-training-intent';
 
 const noAction = () => assert.fail('Rendering must not spend resources or queue commands.');
@@ -155,9 +155,9 @@ test('a selected model has its own profile tab alongside Evaluation and History'
   const game = createInitialState(), model = savedModel();
   game.slices.models.versions[model.id] = model;
   const before = canonicalStateHash(game);
-  const html = renderToStaticMarkup(<StudioTaskModeProvider value="evaluate-model"><StudioModelSelectionProvider value={{ intentId: 4, modelId: model.id }}>
+  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="evaluate-model"><StudioModelSelectionProvider value={{ intentId: 4, modelId: model.id }}>
     <ModelsPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
-  </StudioModelSelectionProvider></StudioTaskModeProvider>);
+  </StudioModelSelectionProvider></StudioEntryTaskProvider>);
   const profileIndex = html.indexOf('aria-label="Model profile for Saved specialized model"');
   assert.ok(profileIndex >= 0);
   const modelTabs = html.match(/<div\b[^>]*role="tablist"[^>]*aria-label="Models workspace views"[^>]*>(.*?)<\/div>/)?.[1];

@@ -12,9 +12,10 @@ import { ComputePanel, PeoplePanel } from '../src/ui/panels';
 import { createStaffingDraft, StudioStaffingForm } from '../src/ui/studio-staffing';
 import type { StaffingDraft } from '../src/ui/studio-staffing';
 import {
-  StudioCommandReviewProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioTaskModeProvider,
+  StudioCommandFlowProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioEntryTaskProvider,
 } from '../src/ui/studio-interaction-context';
 import type { StudioStaffingSelection } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 
 // Rendered forms prove named task scope, exact selections and observer controls.
 // Mounted edit/switch/return retention and keyboard navigation remain browser gates.
@@ -39,9 +40,9 @@ function selectedValue(html: string, id: string): string | undefined {
 
 function renderTask(task: StudioTaskId | null, children: ReactNode) {
   return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}>
-    <StudioTaskModeProvider value={task}><StudioCommandReviewProvider value={noAction}>
+    <StudioEntryTaskProvider value={task}><StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
       {children}
-    </StudioCommandReviewProvider></StudioTaskModeProvider>
+    </StudioCommandFlowProvider></StudioEntryTaskProvider>
   </StudioTaskActionsProvider>);
 }
 

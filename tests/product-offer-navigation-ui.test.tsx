@@ -14,6 +14,7 @@ import { deserializeState } from '../src/core/snapshot';
 import { getProductView } from '../src/modules/products';
 import type { StudioLaunchSelection } from '../src/ui/studio-interaction-context';
 import { NaturalBusinessCampaign, openNaturalBusiness } from './fixtures/wave5-business';
+import { queueingCommandFlow } from './helpers/command-flow';
 
 type Element = ReactElement<Record<string, unknown>>;
 type Component = (props: Record<string, unknown>) => unknown;
@@ -52,12 +53,9 @@ function retainedProductUi(lab: NaturalBusinessCampaign, kind: 'basic-chat' | 'd
   const context = {
     useStudioLaunchSelection: () => launch,
     useStudioResearchApplicationSelection: () => null,
-    useStudioTaskMode: () => null,
+    useStudioEntryTask: () => null,
     useStudioTaskActions: () => null,
-    useStudioCommandReview: () => intercepted ? (payload: CommandPayload, _label: string, quoted: GameState) => {
-      assert.equal(quoted, lab.state, 'The Studio interceptor receives the actual quoted state');
-      queue(payload); return true;
-    } : null,
+    useStudioCommandFlow: () => intercepted ? queueingCommandFlow(() => lab.state, queue) : null,
   };
   const modules = new Map<string, Record<string, unknown>>();
   function loadProduction(name: 'product-panels' | 'product-workload-controls' | 'components'): Record<string, unknown> {

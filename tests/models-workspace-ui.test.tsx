@@ -64,7 +64,7 @@ function retainedUi(game: GameState, task: StudioTaskId | null = 'evaluate-model
   };
   const context = {
     useStudioModelSelection: () => modelSelection, useStudioResearchApplicationSelection: () => application,
-    useStudioTaskMode: () => task, useContinueTraining: () => (modelId: string) => continued.push(modelId),
+    useStudioEntryTask: () => task, useContinueTraining: () => (modelId: string) => continued.push(modelId),
     useStudioTaskActions: () => ({ launchBasicChat: noAction, reviewResources: noAction, openResearchApplication: noAction }),
   };
   const adapted = ['lab-panels', 'model-evaluation-report', 'model-development-charts', 'workload-evaluation-panel', 'model-library', 'model-evaluation-batch'];

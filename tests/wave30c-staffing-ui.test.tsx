@@ -9,7 +9,8 @@ import { getWorkforce, getPayrollCents } from '../src/modules/workforce';
 import { PeoplePanel } from '../src/ui/panels';
 import { StudioPlanner } from '../src/ui/studio-planner';
 import { createStaffingDraft, StudioStaffingForm, type StaffingDraft } from '../src/ui/studio-staffing';
-import { StudioCommandReviewProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, type StudioStaffingSelection } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, type StudioStaffingSelection } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
 // SSR checks prove displayed contracts and exact selection. The mounted browser
@@ -20,15 +21,15 @@ const props = (game: GameState, canAct = true) => ({ game, view: getGameView(gam
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
 function renderPeople(game: GameState, selection?: StudioStaffingSelection, canAct = true) {
-  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandReviewProvider value={noAction}>
+  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
     <StudioStaffingSelectionProvider value={selection ?? null}><PeoplePanel {...props(game, canAct)} /></StudioStaffingSelectionProvider>
-  </StudioCommandReviewProvider></StudioTaskActionsProvider>);
+  </StudioCommandFlowProvider></StudioTaskActionsProvider>);
 }
 
 function renderDraft(game: GameState, draft: StaffingDraft, canAct = true) {
-  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandReviewProvider value={noAction}>
+  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
     <StudioStaffingForm {...props(game, canAct)} draft={draft} onChange={noAction} />
-  </StudioCommandReviewProvider></StudioTaskActionsProvider>);
+  </StudioCommandFlowProvider></StudioTaskActionsProvider>);
 }
 
 function selectedValue(html: string, id: string): string | undefined {
@@ -96,8 +97,8 @@ test('W30C-S04: assignment selects the exact older employee, not the newest hire
   assert.match(html, /data-selected-staff-output="staff:older-person"/);
   assert.doesNotMatch(html, /id="staff-staff:older-person"/);
   assert.match(html, /Dismiss this employee/);
-  assert.match(html, /data-studio-review="dismiss_staff" data-studio-action-flow="review"/);
-  assert.match(textOnly(html), /Review: Dismiss employee/);
+  assert.match(html, /data-studio-review="dismiss_staff" data-studio-action-flow="confirm"/);
+  assert.match(textOnly(html), /Dismiss employee/);
   assert.doesNotMatch(html, /data-selected-staff-output="staff:newer-person"/);
   assert.equal(serializeState(game), before);
 });

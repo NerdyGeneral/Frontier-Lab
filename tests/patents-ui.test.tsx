@@ -8,7 +8,7 @@ import { advanceWeek, canonicalStateHash, createInitialState, getGameView } from
 import { createDefaultModules } from '../src/core/foundation-modules';
 import { patentId } from '../src/modules/patents';
 import { PatentsPanel } from '../src/ui/patents-panel';
-import { StudioPatentSelectionProvider, StudioTaskModeProvider } from '../src/ui/studio-interaction-context';
+import { StudioPatentSelectionProvider, StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
 
@@ -16,9 +16,9 @@ const noAction = () => assert.fail('Inspecting a patent must not submit it.');
 
 function render(game: GameState, mode: 'file-patent' | null = null, exact?: string) {
   return renderToStaticMarkup(
-    <StudioTaskModeProvider value={mode}><StudioPatentSelectionProvider value={exact ? { intentId: 1, kind: 'patent', patentId: exact } : null}>
+    <StudioEntryTaskProvider value={mode}><StudioPatentSelectionProvider value={exact ? { intentId: 1, kind: 'patent', patentId: exact } : null}>
       <PatentsPanel game={game} view={getGameView(game)} canAct={true} onQueue={noAction} />
-    </StudioPatentSelectionProvider></StudioTaskModeProvider>,
+    </StudioPatentSelectionProvider></StudioEntryTaskProvider>,
   );
 }
 

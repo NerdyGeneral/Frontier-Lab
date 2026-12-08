@@ -7,13 +7,14 @@ import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, previewCommand, serializeState, submitCommand } from '../src/core/index';
 import { StudioResearchMethod } from '../src/ui/studio-research-method';
 import { getStudioResearchCapacity, getStudioResearchPrerequisiteChain, getStudioResearchReadiness, getStudioResearchTreeNodes, StudioResearchTree } from '../src/ui/studio-research-tree';
-import { StudioCommandReviewProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
 const noAction = () => assert.fail('Rendering research must not submit or navigate');
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const method = (game: GameState, researchId = 'R1') => renderToStaticMarkup(
-  <StudioCommandReviewProvider value={noAction}><StudioResearchMethod game={game} researchId={researchId} canAct onQueue={noAction} onOpenMethod={noAction} onOpenPanel={noAction} onReviewStaff={noAction} onReviewCompute={noAction} /></StudioCommandReviewProvider>,
+  <StudioCommandFlowProvider value={renderOnlyCommandFlow()}><StudioResearchMethod game={game} researchId={researchId} canAct onQueue={noAction} onOpenMethod={noAction} onOpenPanel={noAction} onReviewStaff={noAction} onReviewCompute={noAction} /></StudioCommandFlowProvider>,
 );
 const tree = (game: GameState, researchId = 'R1') => renderToStaticMarkup(
   <StudioResearchTree game={game} canAct onQueue={noAction} onOpenPanel={noAction} onOpenMethod={noAction} selection={{ intentId: 1, researchId }} />,

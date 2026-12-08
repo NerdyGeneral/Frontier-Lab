@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { IncidentRecord } from '../src/contracts/fleet';
 import { createInitialState, getGameView } from '../src/core/index';
 import { PublicTrustPanel } from '../src/ui/public-trust-panel';
-import { StudioIncidentSelectionProvider, StudioTaskModeProvider } from '../src/ui/studio-interaction-context';
+import { StudioIncidentSelectionProvider, StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
 
 const noAction = () => assert.fail('Rendering must not queue incident responses.');
 
@@ -27,11 +27,11 @@ function incidents() {
 
 test('an exact incident intent opens its two response paths and never shows rival incidents', () => {
   const { game, open } = incidents();
-  const html = renderToStaticMarkup(<StudioTaskModeProvider value="respond-incident">
+  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="respond-incident">
     <StudioIncidentSelectionProvider value={{ intentId: 1, incidentId: open.id }}>
       <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
     </StudioIncidentSelectionProvider>
-  </StudioTaskModeProvider>);
+  </StudioEntryTaskProvider>);
   assert.match(html, /Respond by Week 14/);
   assert.match(html, /2 weeks remaining/);
   assert.match(html, /data-studio-review="respond_to_incident"[^>]*>Investigate incident/);
@@ -42,11 +42,11 @@ test('an exact incident intent opens its two response paths and never shows riva
 
 test('resolved incident responses show their settlement and an unavailable deep link does not select another record', () => {
   const { game, resolved, rival } = incidents();
-  const render = (incidentId: string) => renderToStaticMarkup(<StudioTaskModeProvider value="respond-incident">
+  const render = (incidentId: string) => renderToStaticMarkup(<StudioEntryTaskProvider value="respond-incident">
     <StudioIncidentSelectionProvider value={{ intentId: 1, incidentId }}>
       <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
     </StudioIncidentSelectionProvider>
-  </StudioTaskModeProvider>);
+  </StudioEntryTaskProvider>);
   const html = render(resolved.id);
   assert.match(html, /Compensated in Week 12/);
   assert.match(html, /Compensation paid<\/dt><dd>\$160/);
@@ -58,9 +58,9 @@ test('resolved incident responses show their settlement and an unavailable deep 
 
 test('the response task starts with an actionable incident ahead of a newer settled one', () => {
   const { game } = incidents();
-  const html = renderToStaticMarkup(<StudioTaskModeProvider value="respond-incident">
+  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="respond-incident">
     <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
-  </StudioTaskModeProvider>);
+  </StudioEntryTaskProvider>);
   assert.match(html, /Respond by Week 14/);
   assert.match(html, /data-studio-review="respond_to_incident"/);
 });
@@ -71,11 +71,11 @@ test('an older exact incident is selected on its own list page', () => {
     const id = `more-recent-${index}`;
     game.slices.fleet.incidents[id] = { ...resolved, id };
   }
-  const html = renderToStaticMarkup(<StudioTaskModeProvider value="respond-incident">
+  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="respond-incident">
     <StudioIncidentSelectionProvider value={{ intentId: 1, incidentId: open.id }}>
       <PublicTrustPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
     </StudioIncidentSelectionProvider>
-  </StudioTaskModeProvider>);
+  </StudioEntryTaskProvider>);
   assert.match(html, /9–10 of 10/);
   assert.match(html, /Respond by Week 14/);
 });

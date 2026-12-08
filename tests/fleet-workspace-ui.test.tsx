@@ -10,7 +10,7 @@ import { resolveStudioHash } from '../src/core/studio-navigation';
 import { isDevelopmentGoal } from '../src/contracts/development-objectives';
 import { FleetPanel } from '../src/ui/fleet-panel';
 import { ModelSlotCard } from '../src/ui/model-slot-card';
-import { StudioFleetSelectionProvider, StudioTaskModeProvider } from '../src/ui/studio-interaction-context';
+import { StudioFleetSelectionProvider, StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
 import { developmentGoalName } from '../src/ui/development-goals';
 import { getGameSectionVisibility } from '../src/ui/guide-links';
 import { getStudioPanelLock, getStudioWorkspaceSections } from '../src/ui/studio-navigation';
@@ -49,7 +49,7 @@ test('a new lab sees its Seed model and an exact requested slot opens the ordina
   assert.match(initial, /Seed 0/);
   assert.match(visibleText(initial), /Models working 0.*Serving CU on slots 0 of 0/);
   const exact = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ intentId: 1, kind: 'slot', slotId: 'data-curator' }}>
-    <StudioTaskModeProvider value="fill-slot"><FleetPanel {...props} /></StudioTaskModeProvider>
+    <StudioEntryTaskProvider value="fill-slot"><FleetPanel {...props} /></StudioEntryTaskProvider>
   </StudioFleetSelectionProvider>);
   assert.match(exact, /<h3[^>]*>Data curator<\/h3>/);
   assert.match(exact, /data-studio-primary-for="fill-slot"/);

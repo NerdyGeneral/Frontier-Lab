@@ -8,8 +8,7 @@ import {
   STUDIO_DESTINATIONS, getStudioDestinationForPanel, getStudioScreenTarget, resolveStudioHash,
 } from '../src/core/studio-navigation';
 import {
-  STUDIO_PANEL_TITLES, STUDIO_TASKS, createStudioTaskSession, getActiveStudioTask,
-  getStudioSubmissionContext, getStudioTaskForPanel, resolveStudioIntent, studioTaskReducer,
+  STUDIO_PANEL_TITLES, STUDIO_TASKS, getStudioTaskForPanel, resolveStudioIntent,
 } from '../src/core/studio-tasks';
 import type { StudioPanelId, StudioReturnTarget } from '../src/core/studio-tasks';
 
@@ -124,78 +123,19 @@ test('30D-N06 missing methods and project identities cannot silently target anot
     assert.equal(target.ok, false);
     if (!target.ok) assert.match(target.reason, /unavailable. Choose a discovery from Research/);
   }
-  const session = studioTaskReducer(createStudioTaskSession(), { type: 'open', task: 'train-model', returnTo: home });
-  assert.equal(studioTaskReducer(session, { type: 'open', task: 'train-model', intent: { kind: 'research-method', researchId: 'R1' }, returnTo: home }), session,
-    'An exact research target cannot be consumed by a training form');
+  const exact = resolveStudioIntent(game, { kind: 'research-method', researchId: 'R1' });
+  assert.equal(exact.ok && exact.panel, 'research', 'An exact research target opens Research, never a training form');
 });
 
-test('30D-N07 selected research keeps the original training parent through a helper review', () => {
-  let session = studioTaskReducer(createStudioTaskSession(2), {
-    type: 'open', task: 'train-model', intent: { kind: 'training-data', packetId: 'retained-packet' }, returnTo: home,
-  });
-  const parent = getActiveStudioTask(session)!;
-  session = studioTaskReducer(session, { type: 'detour', destination: { screen: 'research', panel: null } });
-  session = studioTaskReducer(session, { type: 'open', task: 'research-method', intent: { kind: 'research-method', researchId: 'R4C' }, returnTo: { screen: 'research', panel: null } });
-  session = studioTaskReducer(session, { type: 'review', sourceRevision: 4, payload: { kind: 'start_research', researchId: 'R4C' } });
-  const research = getActiveStudioTask(session)!;
-  assert.equal(research.owner, 'research');
-  assert.equal(research.review!.payload.kind, 'start_research');
-  session = studioTaskReducer(session, { type: 'return' });
-  assert.equal(getActiveStudioTask(session)!.instanceId, parent.instanceId);
-  assert.deepEqual(getActiveStudioTask(session)!.intent, { kind: 'training-data', packetId: 'retained-packet' });
-  assert.equal(session.tasks.research!.review, null, 'Exposed helper fields need a fresh review before submission');
-  assert.equal(session.tasks.research!.draftGeneration, research.draftGeneration);
-  assert.equal(session.detour, null);
-});
-
-test('30D-N08 launch-to-management transition retains one product draft and retires the old receipt', () => {
-  let session = studioTaskReducer(createStudioTaskSession(3), { type: 'open', task: 'launch-basic-chat',
-    intent: { kind: 'first-launch', candidateId: 'older-candidate' }, returnTo: home });
-  session = studioTaskReducer(session, { type: 'review', sourceRevision: 6,
-    payload: { kind: 'deploy_product', productKind: 'basic-chat', modelId: 'older-candidate', priceCents: 1250, allowance: 125 } });
-  const context = getStudioSubmissionContext(session)!;
-  const launch = getActiveStudioTask(session)!;
-  session = studioTaskReducer(session, { type: 'submit', context, payload: launch.review!.payload });
-  session = studioTaskReducer(session, { type: 'acknowledge', context, acknowledgement: { status: 'accepted', commandId: 'launch-1', effectiveWeek: 7 } });
-  session = studioTaskReducer(session, { type: 'open', task: 'manage-basic-chat', returnTo: { screen: 'products', panel: 'product' } });
-  const manage = getActiveStudioTask(session)!;
-  assert.equal(manage.task, 'manage-basic-chat');
-  assert.equal(manage.owner, 'product');
-  assert.equal(manage.draftGeneration, launch.draftGeneration);
-  assert.ok(manage.instanceId > launch.instanceId);
-  assert.equal(manage.phase, 'editing');
-  assert.equal(manage.review, null);
-  assert.equal(manage.acknowledgement, null);
-  assert.deepEqual(manage.intent, { kind: 'task', task: 'manage-basic-chat' });
-  assert.equal(Object.keys(session.tasks).length, 1);
-  assert.equal(studioTaskReducer(session, { type: 'acknowledge', context, acknowledgement: { status: 'accepted', commandId: 'late-old-receipt', effectiveWeek: 7 } }), session);
-});
-
-test('30D-N09 management review survives ordinary close/reopen as an editable draft, without reverting to launch', () => {
-  let session = studioTaskReducer(createStudioTaskSession(), { type: 'open', task: 'manage-basic-chat', returnTo: { screen: 'products', panel: 'product' } });
-  const instance = getActiveStudioTask(session)!.instanceId;
-  session = studioTaskReducer(session, { type: 'review', sourceRevision: 2, payload: { kind: 'set_product_terms', productId: 'exact-product', priceCents: 1300, allowance: 140 } });
-  session = studioTaskReducer(session, { type: 'close' });
-  session = studioTaskReducer(session, { type: 'open', task: 'manage-basic-chat', returnTo: { screen: 'products', panel: 'product' } });
-  assert.equal(getActiveStudioTask(session)!.task, 'manage-basic-chat');
-  assert.equal(getActiveStudioTask(session)!.instanceId, instance);
-  assert.equal(getActiveStudioTask(session)!.review, null);
-  assert.equal(getStudioSubmissionContext(session), null);
-});
-
-test('30D-N10 remaining command owners have retained tasks; read-only workspaces and system replacement do not', () => {
+test('30D-N10 remaining command owners have named tasks; read-only workspaces and system replacement do not', () => {
   const owners: StudioPanelId[] = ['research', 'research-programs', 'applied-research', 'synthetic-data', 'release-desk', 'compute',
     'infrastructure', 'chips', 'campus', 'developer-api', 'business-commitments', 'agents', 'business', 'compute-costs', 'capacity-forecast',
     'market', 'world-governments', 'world-containment', 'contracts-tenders', 'consortiums'];
-  let session = createStudioTaskSession();
   for (const owner of owners) {
     const task = getStudioTaskForPanel(owner);
     assert.ok(task, owner + ' has an eligible command path');
-    session = studioTaskReducer(session, { type: 'open', task, returnTo: { screen: getStudioDestinationForPanel(owner), panel: owner } });
-    assert.equal(getActiveStudioTask(session)!.owner, owner);
-    session = studioTaskReducer(session, { type: 'close' });
+    assert.equal(STUDIO_TASKS[task].owner, owner, 'A named task opens its own owner panel');
   }
-  assert.equal(Object.keys(session.tasks).length, owners.length, 'Each form has a bounded retained owner');
   for (const panel of ['world-map', 'campaign', 'company-log', 'model-corpus-compare', 'save']) {
     assert.equal(getStudioTaskForPanel(panel), null, panel + ' remains a workspace or system utility');
   }

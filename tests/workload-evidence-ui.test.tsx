@@ -20,6 +20,7 @@ import { StudioModelSelectionProvider, StudioResearchApplicationProvider } from 
 import type { StudioModelSelection, StudioResearchApplicationSelection } from '../src/ui/studio-interaction-context';
 import { paidWorkloadScenario, type PaidWorkloadScenario } from './fixtures/workload-evaluation';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { queueingCommandFlow } from './helpers/command-flow';
 
 type Element = ReactElement<Record<string, unknown>>;
 type Component = (props: Record<string, unknown>) => unknown;
@@ -66,9 +67,9 @@ function retainedUi(lab: NaturalBusinessCampaign) {
   const queue = (payload: CommandPayload) => { submitted.push(structuredClone(payload)); lab.queue(payload); };
   const context = {
     useStudioResearchApplicationSelection: () => application, useStudioModelSelection: () => modelSelection,
-    useStudioLaunchSelection: () => null, useStudioTaskMode: () => 'evaluate-model', useContinueTraining: () => undefined,
+    useStudioLaunchSelection: () => null, useStudioEntryTask: () => 'evaluate-model', useContinueTraining: () => undefined,
     useStudioTaskActions: () => ({ openResearchApplication: (researchId: string, modelId?: string, productId?: string) => navigated.push([researchId, modelId, productId]) }),
-    useStudioCommandReview: () => (payload: CommandPayload, _label: string, quotedState: GameState) => { assert.equal(quotedState, lab.state); queue(payload); return true; },
+    useStudioCommandFlow: () => queueingCommandFlow(() => lab.state, queue),
   };
   const modules = new Map<string, Record<string, unknown>>();
   const adapted = ['lab-panels', 'product-panels', 'business-panels', 'workload-evaluation-panel', 'calibrated-routing-controls', 'product-strategy-controls', 'components'];

@@ -60,7 +60,7 @@ function retainedResearch() {
     const file = new URL('../src/ui/' + moduleName + '.tsx', import.meta.url), require = createRequire(file);
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
     const module = { exports: {} as Record<string, unknown> }; loaded.set(moduleName, module.exports);
-    new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : id === './model-workspace-context' ? { useModelWorkspace: () => null } : id === './studio-interaction-context' ? { useContinueTraining: () => null, useStudioTaskActions: () => null, useStudioCommandReview: () => null } : ['./research-programs-panel', './model-research-panel', './studio-research-tree', './components'].includes(id) ? load(id.slice(2)) : require(id), module, module.exports);
+    new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : id === './model-workspace-context' ? { useModelWorkspace: () => null } : id === './studio-interaction-context' ? { useContinueTraining: () => null, useStudioTaskActions: () => null, useStudioCommandFlow: () => null } : ['./research-programs-panel', './model-research-panel', './studio-research-tree', './components'].includes(id) ? load(id.slice(2)) : require(id), module, module.exports);
     return module.exports;
   }
   function render(module: string, component: string, props: Record<string, unknown>, key = component) {

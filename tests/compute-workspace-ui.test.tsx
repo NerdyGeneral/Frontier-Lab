@@ -13,7 +13,7 @@ import { advanceWeek, canonicalStateHash, createInitialState, deserializeState, 
 import { getComputePools } from '../src/modules/compute-pools';
 import { getUiCommandPreview } from '../src/ui/command-preview';
 import { ComputePanel } from '../src/ui/panels';
-import { StudioTaskModeProvider } from '../src/ui/studio-interaction-context';
+import { StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
 
 type Element = ReactElement<Record<string, unknown>>;
 const noAction = () => assert.fail('Compute inspection must not schedule a command.');
@@ -42,7 +42,7 @@ function retainedCompute(initial: GameState) {
   const file = new URL('../src/ui/panels.tsx', import.meta.url), require = createRequire(file), module = { exports: {} as { ComputePanel: (props: Record<string, unknown>) => React.ReactNode } };
   const source = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   new Function('require', 'module', 'exports', source)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context'
-    ? { ...require(id), useStudioTaskMode: () => task, useStudioTaskActions: () => ({ openTask: (next: StudioTaskId) => { task = next; } }) } : require(id), module, module.exports);
+    ? { ...require(id), useStudioEntryTask: () => task, useStudioTaskActions: () => ({ openTask: (next: StudioTaskId) => { task = next; } }) } : require(id), module, module.exports);
   return { game: (next: GameState) => { game = next; }, task: (next: StudioTaskId) => { task = next; }, render: () => {
     for (let pass = 0; pass < 10; pass++) { index = 0; dirty = false; const body = module.exports.ComputePanel({ game, view: getGameView(game), canAct: true, onQueue: noAction }); if (!dirty) return body; }
     assert.fail('Task navigation must settle without resetting the compute draft.');
@@ -51,7 +51,7 @@ function retainedCompute(initial: GameState) {
 
 test('Compute has flat accessible retained views and keeps the three original sliders and one allocation action', () => {
   const game = createInitialState(), before = canonicalStateHash(game);
-  const html = renderToStaticMarkup(<StudioTaskModeProvider value="allocate-compute"><ComputePanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} /></StudioTaskModeProvider>);
+  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="allocate-compute"><ComputePanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} /></StudioEntryTaskProvider>);
   assert.doesNotMatch(html, /<details\b|<summary\b/);
   assert.equal((html.match(/role="tabpanel"/g) ?? []).length, 5);
   assert.equal((html.match(/role="tabpanel"[^>]*hidden=""/g) ?? []).length, 4);

@@ -14,6 +14,7 @@ import { getBusinessView } from '../src/modules/business';
 import { BusinessCommitmentsPanel, BusinessWorkspaceTabs, type BusinessWorkspacePage } from '../src/ui/business-panels';
 import { StudioLaunchSelectionProvider, type StudioLaunchSelection } from '../src/ui/studio-interaction-context';
 import { NaturalBusinessCampaign } from './fixtures/wave5-business';
+import { queueingCommandFlow } from './helpers/command-flow';
 
 type Element = ReactElement<Record<string, unknown>>;
 type Component = (props: Record<string, unknown>) => unknown;
@@ -68,10 +69,8 @@ function retainedBusinessUi(lab: NaturalBusinessCampaign, intercepted = true) {
   const submitted: string[] = [];
   let fallbackCalls = 0;
   const queue = (payload: CommandPayload) => { submitted.push(lab.queue(payload)); };
-  const context = { useStudioLaunchSelection: () => launch, useStudioResearchApplicationSelection: () => null, useStudioTaskMode: () => null, useStudioTaskActions: () => null,
-    useStudioCommandReview: () => intercepted ? (payload: CommandPayload, _label: string, state: GameState) => {
-      assert.equal(state, lab.state); queue(payload); return true;
-    } : null,
+  const context = { useStudioLaunchSelection: () => launch, useStudioResearchApplicationSelection: () => null, useStudioEntryTask: () => null, useStudioTaskActions: () => null,
+    useStudioCommandFlow: () => intercepted ? queueingCommandFlow(() => lab.state, queue) : null,
   };
   const modules = new Map<string, Record<string, unknown>>();
   function load(moduleName: 'business-panels' | 'product-panels' | 'components'): Record<string, unknown> {

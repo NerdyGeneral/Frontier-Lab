@@ -5,7 +5,8 @@ import { CONTENT } from '../src/content/catalog';
 import { createInitialState } from '../src/core/engine';
 import { previewCommand, submitCommand } from '../src/core/index';
 import { ActionControl, actionCostLabel } from '../src/ui/components';
-import { StudioCommandReviewProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { getStudioCommandReviewReason } from '../src/ui/studio-command-flow';
 import { StudioCommandReview } from '../src/ui/studio-command-review';
 
@@ -15,9 +16,9 @@ test('routine editor action states its action and authoritative cost without a r
   const game = createInitialState();
   const payload = { kind: 'prepare_data', packetId: CONTENT.starterData.id } as const;
   const quote = previewCommand(game, payload, CONTENT);
-  const html = renderToStaticMarkup(<StudioCommandReviewProvider value={noAction}>
+  const html = renderToStaticMarkup(<StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
     <ActionControl game={game} payload={payload} label="Review preparation" canAct onQueue={noAction} />
-  </StudioCommandReviewProvider>);
+  </StudioCommandFlowProvider>);
   assert.match(html, /data-studio-action-flow="direct"/);
   assert.match(html, />Prepare training data/);
   assert.doesNotMatch(html, /Review preparation|Review: Prepare/);
@@ -38,11 +39,13 @@ test('queued action remains visible, disabled and identified by its actual effec
 test('permanent staff choice retains a concise explicit review', () => {
   const payload = { kind: 'specialize_staff', staffId: 'missing', specialty: 'depth' } as const;
   const game = createInitialState();
-  const html = renderToStaticMarkup(<StudioCommandReviewProvider value={noAction}>
+  const html = renderToStaticMarkup(<StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
     <ActionControl game={game} payload={payload} label="Choose career specialty" canAct onQueue={noAction} />
-  </StudioCommandReviewProvider>);
-  assert.match(html, /data-studio-action-flow="review"/);
-  assert.match(html, /Review: Choose career specialty/);
+  </StudioCommandFlowProvider>);
+  assert.match(html, /data-studio-action-flow="confirm"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, />Choose career specialty<\/button>/);
+  assert.doesNotMatch(html, /studio-inline-confirm/, 'The confirmation opens only after a press');
   const review = renderToStaticMarkup(<StudioCommandReview concise game={game} payload={payload} label="Choose career specialty"
     stale={false} onRefresh={noAction} canRefresh busy={false} />);
   assert.match(review, /This career specialty is permanent/);

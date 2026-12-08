@@ -20,7 +20,8 @@ import { StudioStageStrip, WhatChanged } from '../src/ui/studio-stage-strip';
 import { StudioCommandReview } from '../src/ui/studio-command-review';
 import { ActionControl } from '../src/ui/components';
 import { getStudioCommandReviewReason } from '../src/ui/studio-command-flow';
-import { StudioCommandReviewProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { DesignChoicesView } from '../src/ui/training-insight-views';
 
 const noAction = () => undefined;
@@ -204,25 +205,25 @@ test('forecasts show compression resource tradeoffs and the learning schedule in
   assert.deepEqual(describeDesignEdit({ ...spec, curriculum: { ...spec.curriculum, schedule: 'even' } }, spec), ['Learning schedule Even → Late gains']);
 });
 
-test('manual starts open a review for Stage 4 training choices and keep earlier choices direct', () => {
+test('manual starts ask for inline confirmation of Stage 4 training choices and keep earlier choices direct', () => {
   const game = prepared(), ordinary = foundation();
   const payload = { kind: 'start_training' as const, baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'custom-model-foundation' };
-  const render = (modelDesign: ModelDesignSpec) => renderToStaticMarkup(<StudioCommandReviewProvider value={() => true}>
+  const render = (modelDesign: ModelDesignSpec) => renderToStaticMarkup(<StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
     <ActionControl game={game} payload={{ ...payload, modelDesign }} label="Start training" canAct onQueue={noAction} />
-  </StudioCommandReviewProvider>);
+  </StudioCommandFlowProvider>);
   assert.match(render(ordinary), /data-studio-action-flow="direct"/);
   assert.equal(getStudioCommandReviewReason({ ...payload, modelDesign: staged() }), undefined);
 
   for (const schedule of Object.values(LEARNING_SCHEDULES).filter(item => item.id !== 'even')) {
     const modelDesign = { ...ordinary, curriculum: { ...ordinary.curriculum, schedule: schedule.id } };
     const html = render(modelDesign);
-    assert.match(html, /data-studio-action-flow="review"/);
-    assert.match(html, /Review: Start training/);
+    assert.match(html, /data-studio-action-flow="confirm"/);
+    assert.match(html, />Start training<\/button>/);
   }
   for (const recipe of Object.values(STAGE_FOUR_RECIPES)) {
     const stages = recipe.foundation.map(item => ({ ...item, focus: null, strengthBps: 0, teacherModelId: null }));
     const modelDesign = { ...ordinary, curriculum: { ...ordinary.curriculum, stages } };
-    assert.match(render(modelDesign), /data-studio-action-flow="review"/);
+    assert.match(render(modelDesign), /data-studio-action-flow="confirm"/);
     assert.match(getStudioCommandReviewReason({ ...payload, modelDesign }) ?? '', /the run keeps its stages, learning schedule and any teacher/);
   }
 });

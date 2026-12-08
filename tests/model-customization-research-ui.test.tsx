@@ -9,7 +9,8 @@ import { researchApplicationLink } from '../src/ui/guide-links';
 import { StudioResearchMethod } from '../src/ui/studio-research-method';
 import { researchEraOf } from '../src/content/research-eras';
 import { getStudioResearchApplication, StudioResearchTree } from '../src/ui/studio-research-tree';
-import { StudioCommandReviewProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { earnResearch } from './fixtures/customization-research';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
@@ -72,9 +73,9 @@ test('every customization method has a direct designer application and an explic
 
 test('paid customization unlocks expose the exact designer action while unfinished methods explain the gate', () => {
   const game = earnResearch(['R3', 'M1']);
-  const render = (researchId: string) => renderToStaticMarkup(<StudioCommandReviewProvider value={noAction}>
+  const render = (researchId: string) => renderToStaticMarkup(<StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
     <StudioResearchMethod game={game} researchId={researchId} canAct onQueue={noAction} onOpenMethod={noAction} onOpenPanel={noAction} />
-  </StudioCommandReviewProvider>);
+  </StudioCommandFlowProvider>);
   assert.match(textOnly(render('M1')), /Available to use/);
   assert.match(render('M1'), />Use in custom design<svg/);
   const locked = textOnly(render('M2'));

@@ -9,13 +9,14 @@ import { getResearchView } from '../src/modules/research';
 import { StudioResearchMethod } from '../src/ui/studio-research-method';
 import { StudioResearchTree } from '../src/ui/studio-research-tree';
 import { LabPanel } from '../src/ui/lab-panels';
-import { StudioCommandReviewProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
 const noAction = () => assert.fail('Rendering must not make a decision');
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 function render(game: GameState, researchId: string | null, canAct = true) {
-  return renderToStaticMarkup(<StudioCommandReviewProvider value={noAction}><StudioResearchMethod game={game} researchId={researchId} canAct={canAct} onQueue={noAction} onOpenMethod={noAction} onOpenPanel={noAction} onReviewResources={noAction} onBrowse={noAction} /></StudioCommandReviewProvider>);
+  return renderToStaticMarkup(<StudioCommandFlowProvider value={renderOnlyCommandFlow()}><StudioResearchMethod game={game} researchId={researchId} canAct={canAct} onQueue={noAction} onOpenMethod={noAction} onOpenPanel={noAction} onReviewResources={noAction} onBrowse={noAction} /></StudioCommandFlowProvider>);
 }
 function queue(game: GameState, payload: CommandPayload, id: string) {
   const result = submitCommand(game, payload, CONTENT, id);

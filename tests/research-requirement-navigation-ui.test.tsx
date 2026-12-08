@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { createInitialState, getGameView, previewCommand, serializeState, submitCommand, advanceWeek } from '../src/core/index';
-import { createStudioTaskSession, getActiveStudioTask, studioTaskReducer } from '../src/core/studio-tasks';
 import { STUDIO_MENU_GROUPS } from '../src/core/studio-menu-catalog';
 import { getGameSectionVisibility } from '../src/ui/guide-links';
 import { getStudioPanelLock } from '../src/ui/studio-navigation';
@@ -37,22 +36,6 @@ test('Week 0 M8 requirement opens its exact tree details without opening the gat
   assert.doesNotMatch(selected, /research-tree-open-method|data-studio-review="start_research"/);
   assert.equal(previewCommand(game, { kind: 'start_research', researchId: 'M8' }).accepted, false);
   assert.equal(serializeState(game), before);
-});
-
-test('an early requirement detour returns to the same retained training task and exact draft intent', () => {
-  const game = createInitialState(), target = getResearchMethodNavigation(game, getGameSectionVisibility(game, getGameView(game)), 'M8');
-  assert.equal(target.kind, 'tree');
-  let session = studioTaskReducer(createStudioTaskSession(), { type: 'open', task: 'train-model',
-    intent: { kind: 'training-data', packetId: CONTENT.starterData.id }, returnTo: { screen: 'projects', panel: 'lab-projects' } });
-  const parent = getActiveStudioTask(session)!;
-  session = studioTaskReducer(session, { type: 'detour', destination: { screen: 'research', panel: null, focusId: 'studio-research-tree' } });
-  assert.equal(getActiveStudioTask(session), null);
-  assert.equal(session.detour?.owner, 'lab-projects');
-  assert.equal(session.tasks['lab-projects']!.draftGeneration, parent.draftGeneration);
-  session = studioTaskReducer(session, { type: 'return' });
-  assert.equal(getActiveStudioTask(session)!.instanceId, parent.instanceId);
-  assert.deepEqual(getActiveStudioTask(session)!.intent, parent.intent);
-  assert.equal(session.detour, null);
 });
 
 test('prepared starter data keeps the exact tree route and removes only the catalog lock', () => {

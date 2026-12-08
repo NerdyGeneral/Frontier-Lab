@@ -39,7 +39,7 @@ function financeUI(game: GameState) {
   const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   const module = { exports: {} as Record<string, (props: unknown) => unknown> };
   new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks
-    : id === './studio-interaction-context' ? { useStudioTaskMode: () => studioTask } : require(id), module, module.exports);
+    : id === './studio-interaction-context' ? { useStudioEntryTask: () => studioTask } : require(id), module, module.exports);
   const render = (state = game) => { index = 0; return module.exports.CompanyFinanceWorkspace({ game: state, view: getGameView(state), canAct: false, onQueue: () => assert.fail('Finance inspection must not submit a command.') }); };
   return { render, task: (value: StudioTaskId | null) => { studioTask = value; }, view: (body: unknown, value: string) => invoke(find(body, e => componentName(e) === 'WorkspaceTabs').props.onChange, value),
     page: (body: unknown, value: number) => invoke(find(body, e => componentName(e) === 'WorkspacePager').props.onChange, value) };

@@ -65,10 +65,8 @@ test('project and result navigation selects the exact systems program and older 
     game, forceSaveOpen: false, busy: false, inFlight: { current: null }, sections: {}, STUDIO_TASKS,
     getStudioPanelLock: () => null, resolveStudioIntent, getStudioDestinationForPanel,
     setMenusOpen: noAction, setCommandError: noAction, setProgramSelection: (value: ResearchProgramsSelection) => { selection = value; },
-    nextIntentId: { current: 1 }, taskSession: { detour: null, tasks: {} }, task: null,
-    taskReturnFocusRef: { current: null }, document: { activeElement: null }, HTMLElement: class {},
-    dispatchTask: noAction, screen: 'projects', panel: null, projectTab: 'work',
-    setPanel: noAction, setScreen: noAction, setNavigationMessage: noAction, setInspectedProjectId: noAction, onPause: noAction,
+    nextIntentId: { current: 1 }, openPanel: noAction, setEntryTask: noAction,
+    setNavigationMessage: noAction, setInspectedProjectId: noAction, onPause: noAction,
   });
   openTask('research-program', project.targetIntent);
   assert.equal(selection?.experimentId, first);

@@ -13,7 +13,7 @@ import { isManualTrainingDraft } from '../src/persistence/model-workspace';
 import { LabPanel } from '../src/ui/lab-panels';
 import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
 import { ModelWorkspaceProvider, type ModelWorkspace } from '../src/ui/model-workspace-context';
-import { StudioTaskActionsProvider, StudioTaskModeProvider, StudioTrainingSelectionProvider, type StudioTaskActions, type StudioTrainingSelection } from '../src/ui/studio-interaction-context';
+import { StudioTaskActionsProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider, type StudioTaskActions, type StudioTrainingSelection } from '../src/ui/studio-interaction-context';
 import { TrainingGoalChoices, TrainingWorkspaceTabs, type TrainingWorkspacePage } from '../src/ui/training-setup';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
@@ -36,9 +36,9 @@ const workspace = (manual: ManualTrainingDraft | null): ModelWorkspace => ({
 });
 function renderLab(game: GameState, manual: ManualTrainingDraft | null = null, selection: StudioTrainingSelection | null = null) {
   return renderToStaticMarkup(<ModelWorkspaceProvider value={workspace(manual)}><StudioTaskActionsProvider value={actions}>
-    <StudioTaskModeProvider value="train-model"><StudioTrainingSelectionProvider value={selection}>
+    <StudioEntryTaskProvider value="train-model"><StudioTrainingSelectionProvider value={selection}>
       <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
-    </StudioTrainingSelectionProvider></StudioTaskModeProvider>
+    </StudioTrainingSelectionProvider></StudioEntryTaskProvider>
   </StudioTaskActionsProvider></ModelWorkspaceProvider>);
 }
 const guidedFoundation: StudioTrainingSelection = { intentId: 9, blueprint: {

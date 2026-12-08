@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ComputePanel } from '../src/ui/panels';
 import { ActionControl } from '../src/ui/components';
-import { StudioCommandReviewProvider, StudioTaskModeProvider } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider, StudioEntryTaskProvider } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { createInitialState, getGameView, submitCommand } from '../src/core/index';
 import { RESOURCE_SCALE as CU } from '../src/contracts/types';
 
@@ -11,7 +12,7 @@ const noAction = () => assert.fail('Rendering controls cannot queue an action');
 
 test('allocation renders three accessible bounded sliders with paired exact entry', () => {
   const game = createInitialState();
-  const html = renderToStaticMarkup(<StudioTaskModeProvider value="allocate-compute"><ComputePanel game={game} view={getGameView(game)} canAct onQueue={noAction} /></StudioTaskModeProvider>);
+  const html = renderToStaticMarkup(<StudioEntryTaskProvider value="allocate-compute"><ComputePanel game={game} view={getGameView(game)} canAct onQueue={noAction} /></StudioEntryTaskProvider>);
   const sliders = [...html.matchAll(/<input[^>]+type="range"[^>]*>/g)].map(match => match[0]);
   assert.equal(sliders.length, 3);
   for (const slider of sliders) {
@@ -28,7 +29,7 @@ test('allocation renders three accessible bounded sliders with paired exact entr
 test('compute application remains direct and duplicate scheduling is disabled', () => {
   const game = createInitialState();
   const payload = { kind: 'allocate_compute' as const, serving: CU, development: 2 * CU, research: CU };
-  const render = (state = game) => renderToStaticMarkup(<StudioCommandReviewProvider value={noAction}><ActionControl game={state} payload={payload} label="Apply allocation" canAct onQueue={noAction} /></StudioCommandReviewProvider>);
+  const render = (state = game) => renderToStaticMarkup(<StudioCommandFlowProvider value={renderOnlyCommandFlow()}><ActionControl game={state} payload={payload} label="Apply allocation" canAct onQueue={noAction} /></StudioCommandFlowProvider>);
   const html = render();
   assert.match(html, /data-studio-action-flow="direct"/);
   assert.doesNotMatch(html, /Review:|Preview/);

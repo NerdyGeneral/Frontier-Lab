@@ -8,7 +8,8 @@ import { advanceWeek, getGameView, serializeState, submitCommand } from '../src/
 import { getPayrollCents, withPassiveWorkforce } from '../src/modules/workforce';
 import { PeoplePanel } from '../src/ui/panels';
 import { createStaffingDraft, StudioStaffingForm, type StaffingDraft } from '../src/ui/studio-staffing';
-import { StudioCommandReviewProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioTaskModeProvider, type StudioStaffingSelection } from '../src/ui/studio-interaction-context';
+import { StudioCommandFlowProvider, StudioStaffingSelectionProvider, StudioTaskActionsProvider, StudioEntryTaskProvider, type StudioStaffingSelection } from '../src/ui/studio-interaction-context';
+import { renderOnlyCommandFlow } from './helpers/command-flow';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
 // These rendering checks assert the numerical contract at engine-produced
@@ -26,18 +27,18 @@ const PROFILES: Record<StaffRole, Partial<Record<StaffRole, number>>> = {
 };
 
 function renderPeople(game: GameState, selection: StudioStaffingSelection, canAct = true) {
-  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandReviewProvider value={noAction}>
-    <StudioTaskModeProvider value={selection.mode === 'hire' ? 'hire-staff' : 'assign-staff'}>
+  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
+    <StudioEntryTaskProvider value={selection.mode === 'hire' ? 'hire-staff' : 'assign-staff'}>
       <StudioStaffingSelectionProvider value={selection}><PeoplePanel {...props(game, canAct)} /></StudioStaffingSelectionProvider>
-    </StudioTaskModeProvider>
-  </StudioCommandReviewProvider></StudioTaskActionsProvider>);
+    </StudioEntryTaskProvider>
+  </StudioCommandFlowProvider></StudioTaskActionsProvider>);
 }
 function renderDraft(game: GameState, draft: StaffingDraft, canAct = true) {
-  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandReviewProvider value={noAction}>
-    <StudioTaskModeProvider value={draft.mode === 'hire' ? 'hire-staff' : 'assign-staff'}>
+  return renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><StudioCommandFlowProvider value={renderOnlyCommandFlow()}>
+    <StudioEntryTaskProvider value={draft.mode === 'hire' ? 'hire-staff' : 'assign-staff'}>
       <StudioStaffingForm {...props(game, canAct)} draft={draft} onChange={noAction} />
-    </StudioTaskModeProvider>
-  </StudioCommandReviewProvider></StudioTaskActionsProvider>);
+    </StudioEntryTaskProvider>
+  </StudioCommandFlowProvider></StudioTaskActionsProvider>);
 }
 function elementByData(html: string, attribute: string, value: string): string {
   const marker = attribute + '="' + value + '"';
