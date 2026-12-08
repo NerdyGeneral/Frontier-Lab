@@ -301,13 +301,13 @@ R2-Q8 and R2-D4 are part of X-03.
 | R3-Q3 | Rival fabs. | Defer; rivals only license player designs in 1.3 (1.3 §16 Q3; see X-15). | 1.3 | Low | Open |
 | R3-Q4 | Hardware buyer orders through owned fabs. | A later release; buyer lead times do not fit a fab queue (1.3 §16 Q4). | 1.3 | Low | Open |
 | R3-Q5 | Should energy prices float on site fixed cost? | No; only variable work and fab upkeep float (1.3 §16 Q5). | 1.3 | Low | Open |
-| R3-Q6 | Wear speed (3 points a week at full load). | Keep; revisit if overhaul spend exceeds 10% of rack capital a year (1.3 §16 Q6). | 1.3 | Low | Open |
+| R3-Q6 | Wear speed (3 points a week at full load). | Keep; revisit if overhaul spend exceeds 10% of rack capital a year (1.3 §16 Q6). | 1.3 | Low | Withdrawn: routine maintenance removed by the owner in alpha.15.5 (see the note at the top of the 1.3 spec) |
 | R3-Q7 | One record type for 1.2 trials and 1.3 sandbox runs? | One run type in `models`, owned by `lab` (1.3 §16 Q7); 1.2 stores trials in `research`. | 1.2, 1.3, 1.5 | Medium | Open |
 | R3-Q8 | Tenant work versus own serving. | Tenants after products (priority 30) (1.3 §16 Q8). | 1.3 | Low | Open |
 | R3-D1 | `industry` grants energy (design doc 9). (Also 1.5 §17 D3.) | Energy is priced, not rationed; site power envelopes already limit capacity. 1.5 adds a materials grant (1.3 §17 D1). | 1.3, 1.5, 1.6 | Medium | Adopted (pending author confirmation) |
 | R3-D2 | Hosting gated by regional certification in Act III. (Also 1.4 §18 D4.) | Certification arrives in 1.4; the gate belongs there (1.3 §17 D2). | 1.3, 1.4 | Low | Adopted (pending author confirmation) |
 | R3-D3 | Fabs have one slot. | Two: yield controller, and fab automation for robots (1.3 §17 D3). | 1.3 | Low | Adopted (pending author confirmation) |
-| R3-D5 | Reliability reads forecasting and tools only. | The maintenance planner also weights reliability 35 (1.3 §17 D5). | 1.3 | — | Adopted (pending author confirmation) |
+| R3-D5 | Reliability reads forecasting and tools only. | The maintenance planner also weights reliability 35 (1.3 §17 D5). | 1.3 | — | Withdrawn: routine maintenance removed by the owner in alpha.15.5 (see the note at the top of the 1.3 spec) |
 | R3-D6 | "Twelve slices." | Correct, but the list is hard-coded in two places (1.3 §17 D6; see X-12). | 1.1–1.4 | Low | Adopted (pending author confirmation) |
 
 R3-D4 is part of X-03.

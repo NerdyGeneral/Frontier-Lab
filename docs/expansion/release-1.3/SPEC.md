@@ -5,6 +5,14 @@ specifications and receipts from alpha.12 keep their original identities and con
 The energy account stores its fractional-cent remainder as a decimal string to preserve exact
 arithmetic. The design below was written against `docs/EXPANSION_DESIGN.md` and the Original.
 
+**Owner decision, alpha.15.5: routine maintenance is removed.** Hardware wear, derating, overhauls,
+the overhaul-scheduling automation and the maintenance-planner model slot (sections on reliability
+and maintenance below, and R3-Q6 / R3-D5 in `docs/expansion/DECISIONS.md`) were built and then
+taken out at the owner's request because they played as a chore. Routine maintenance is now part of
+weekly hardware upkeep. Overhaul commands always reject with that explanation, the slot and the
+automation remain only so that older saves validate, and nothing else in this release depends on
+them. Do not reintroduce them; the reliability and maintenance sections below are kept as history.
+
 Conventions used throughout:
 
 - Money is integer cents. Rates and shares are basis points (bps, 10000 = 100%).
