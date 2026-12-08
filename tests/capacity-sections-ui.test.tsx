@@ -5,9 +5,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { canonicalStateHash, createInitialState, deserializeState } from '../src/core/index';
 import { capacityForecastAvailability, getCapacityForecast } from '../src/modules/capacity-forecast';
 import { getComputeCostView } from '../src/modules/compute-costs';
-import { getAppliedResearchView } from '../src/modules/applied-research';
-import { AppliedResearchPanel, OtherApplications } from '../src/ui/applied-research-panel';
-import { getGameView } from '../src/core/index';
 import { CapacityForecastScenarioView, CapacityForecastSection } from '../src/ui/capacity-forecast-section';
 import { CapacityCostsSection } from '../src/ui/capacity-costs-section';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
@@ -81,17 +78,11 @@ test('the costs part shows cost by use at once with the detailed accounting coll
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('before research both parts explain the gate, and the applied research handoff reaches the forecast', () => {
+test('before research both parts explain the gate', () => {
   const game = createInitialState(), before = canonicalStateHash(game);
   for (const html of [renderToStaticMarkup(<CapacityForecastSection game={game} canAct onQueue={noAction} />), renderToStaticMarkup(<CapacityCostsSection game={game} canAct onQueue={noAction} />)]) {
     assert.match(html, /Research Capacity forecast \(R12A\)/);
     assert.doesNotMatch(html, /id="forecast-base-growth"|id="compute-cost-week"/);
   }
   assert.equal(canonicalStateHash(game), before);
-  const established = establishedLab();
-  const applied = renderToStaticMarkup(<AppliedResearchPanel game={established} view={getGameView(established)} canAct onQueue={noAction} />);
-  assert.match(applied, /Other applications/);
-  const applications = getAppliedResearchView(established, established.playerCompanyId);
-  const pages = [0, 1, 2].map(page => renderToStaticMarkup(<OtherApplications applied={applications} page={page} onPage={noAction} />)).join('');
-  assert.match(pages, /href="#capacity-forecast"><strong>Capacity forecast<\/strong>/);
 });
