@@ -11,9 +11,8 @@ import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
 import { useStudioWorldSelection } from './studio-interaction-context';
 import { SystemWorkspace } from './system-workspace';
-import { WORLD_LOCK } from './world-map';
+import { WorldLockedNote } from './world-unlock';
 import { WorkspacePager } from './workspace-views';
-import { StudioLockNote } from './studio-lock-note';
 
 const PAGE_SIZE = 6;
 const tenderStatus = { open: 'Open for bids', unawarded: 'Closed without an award', delivering: 'Delivering', delivered: 'Delivered', forfeited: 'Forfeited' } as const;
@@ -28,7 +27,7 @@ export function WorldTendersPanel({ game, canAct, onQueue }: PanelProps) {
   if (intent?.kind === 'world-tender' && intent.intentId !== seen) {
     setSeen(intent.intentId); setSelectedId(intent.tenderId); setTab('overview'); setPage(Math.max(0, Math.floor(rows.findIndex(row => row.id === intent.tenderId) / PAGE_SIZE)));
   }
-  if (world.unlockedWeek === null) return <Section id="contracts-tenders" title="Contracts & tenders" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
+  if (world.unlockedWeek === null) return <Section id="contracts-tenders" title="Contracts & tenders" className="world-workspace"><WorldLockedNote game={game} /></Section>;
   const selected = getTenderView(game, selectedId ?? rows[0]?.id ?? '');
   const record = selected?.tender;
   const draft = record ? drafts[record.id] ?? {} : {};

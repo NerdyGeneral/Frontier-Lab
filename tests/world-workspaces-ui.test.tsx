@@ -42,7 +42,7 @@ test('World navigation keeps fresh games at the established altitude and with fo
   const game = createInitialState();
   for (const Panel of [WorldConsortiumsPanel, WorldTendersPanel]) {
     const html = renderToStaticMarkup(<Panel {...props(game)} />);
-    assert.match(html, /Act IV opens when Act III is complete/);
+    assert.match(html, /World opens when you finish Act III/);
     assert.doesNotMatch(html, /data-system-workspace/);
   }
   // Jurisdictions and Safety say plainly what opens World, where the lab stands and where to go next.

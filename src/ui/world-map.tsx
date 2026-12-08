@@ -10,7 +10,6 @@ import type { GameState } from '../contracts/types';
 import { governmentJurisdictionAccessBps } from '../modules/world-certificates';
 import { researchPercent as percent } from './research-era-view';
 
-export const WORLD_LOCK = 'Act IV opens when Act III is complete.';
 
 export function WorldViewSwitch({ value, onChange }: { value: 'list' | 'map'; onChange: (value: 'list' | 'map') => void }) {
   return <div className="operations-workspace-tabs world-view-switch" role="group" aria-label="World presentation">

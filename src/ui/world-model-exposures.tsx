@@ -57,7 +57,7 @@ export function ModelExposureAssignments({ game, modelId }: { game: GameState; m
         const sibling = row.modelId === modelId ? null : game.slices.models.versions[row.modelId];
         const paired = row.pairedModelId && row.pairedModelId !== modelId ? game.slices.models.versions[row.pairedModelId] : null;
         return <li key={row.id}>
-          <div><a href={source.href}>{source.label}</a> <small>{row.source.id}</small></div>
+          <div><a href={source.href}>{source.label}</a></div>
           <div><span>{row.status}</span>{row.source.customerOperated && <> · Customer-operated copy</>}{sibling && <> · Related version <a href={'#world-containment/model/' + encodeURIComponent(sibling.id)}>{sibling.name}</a></>}
             {paired && <> · Paired with <a href={'#world-containment/model/' + encodeURIComponent(paired.id)}>{paired.name}</a></>}</div>
         </li>;
