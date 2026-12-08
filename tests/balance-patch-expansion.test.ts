@@ -29,9 +29,11 @@ import * as rivalIndustry from '../src/content/industry/rival-industry';
 import * as sandbox from '../src/content/industry/sandbox-environments';
 import * as worldRegions from '../src/content/industry/world-regions';
 import * as patents from '../src/content/patents';
-import * as eraPlanned from '../src/content/research-era-planned';
 import * as eraRules from '../src/content/research-era-rules';
+import * as eraIndustry from '../src/content/research-era-industry';
+import * as eraLate from '../src/content/research-era-late';
 import * as eraTechnologies from '../src/content/research-era-technologies';
+import * as eraOperations from '../src/content/era-operations';
 import * as researchEras from '../src/content/research-eras';
 import * as rivalParity from '../src/content/rival-parity';
 import * as rivalResearchEras from '../src/content/rival-research-eras';
@@ -80,7 +82,7 @@ const AREAS: Record<string, Record<string, object>> = {
   industry: { chipFit, chipLicensing, cloudMarket, energyMarket, fabs, industryResearch, reliability, rivalIndustry, sandbox, worldRegions, facilityRegions },
   supply: { commodities, freight },
   world: { actIv, containment, factions, governanceProfile, intelligence, jurisdictions, tenders },
-  research: { eraData, eraDesign, eraPlanned, eraRules, eraTechnologies, researchEras, rivalResearchEras, rivalParity, technologyTrials, patents, frontierEvaluation },
+  research: { eraData, eraDesign, eraRules, eraTechnologies, eraIndustry, eraLate, eraOperations, researchEras, rivalResearchEras, rivalParity, technologyTrials, patents, frontierEvaluation },
   studio: { studioArchitecture, studioConsequences, studioCharacter, studioCurriculum, studioExperimentalDesign, studioExperiments, studioQuirks, studioRecipes,
     studioResearch, studioSchedule, studioTemplates, studioModelExperiments, rivalStudio, wave4Research },
 };

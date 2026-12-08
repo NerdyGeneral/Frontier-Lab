@@ -106,7 +106,7 @@ export function validateResearchEraContent(definitions: ReadonlyMap<string, Fiel
       continue;
     }
     if (definition.implemented !== true) fail('every technology must be researchable');
-    if (bounded(feeCents, 50_000, 200_000_000)) eraFees.set(era, [...(eraFees.get(era) ?? []), feeCents]);
+    if (bounded(feeCents, 50_000, 2_000_000_000)) eraFees.set(era, [...(eraFees.get(era) ?? []), feeCents]);
     else fail('technology fee is outside authored bounds');
     if (!bounded(staffWeeks, 1, 400) || !bounded(workCUw, U, 2000 * U)) fail('technology staff or compute is outside authored bounds');
     if ((prerequisites.get(id) ?? []).some(parent => Number(eraOf(parent)) > era)) fail('a prerequisite is in a later era');
