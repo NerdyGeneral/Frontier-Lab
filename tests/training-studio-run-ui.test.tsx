@@ -73,15 +73,17 @@ test('the stage editor offers red-team to every run and replay only when improvi
   assert.match(red, /aria-label="Every 10% · Requires Checkpoint automation"/, 'the stage editor offers the same checkpoint choices');
 });
 
-test('the designer lists Enterprise documents and keeps the run layer in its own view of the Budget tab', () => {
+test('the designer lists Enterprise documents and keeps the run choices in the Budget section', () => {
   const game = createInitialState();
   const html = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={applyStudioTemplate(foundation(), STUDIO_TEMPLATES[0])} onChange={noAction} canAct showForecast={false} />);
   assert.match(html, /aria-label="Apply Enterprise documents build · \d research unlocks needed"/);
   assert.match(text(html), /Broad training 55% · Align 30% · Red-team 15%/, 'Assured guardian has its red-team stage');
   const enterprise = applyStudioTemplate(foundation(), STUDIO_TEMPLATES.find(item => item.id === 'enterprise')!);
   assert.deepEqual([enterprise.architecture.backbone, enterprise.family, enterprise.run], ['hybrid', 'medium', run({ checkpoints: 'stage-ends' })]);
-  // The run choices sit in the Budget tab beside the budget, in their own view (the Run view select is shown with that tab).
-  assert.match(html, /<legend class="visually-hidden">Run choices<\/legend>/);
+  // The run choices sit in the Budget section beside the budget, as headed rows of the one form.
+  const budget = html.match(/<section class="develop-form-section"[^>]*data-section="budget"[\s\S]*$/)?.[0] ?? '';
+  assert.match(budget, /<h4 class="develop-subheading">Run choices<\/h4>/);
+  assert.match(budget, /Compare training budgets/, 'the budget comparison is an expandable row beside it');
   assert.match(text(html), /Balanced profile · standard workspace/);
 });
 

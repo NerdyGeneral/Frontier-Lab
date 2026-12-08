@@ -9,10 +9,6 @@ export interface ModelDesignCandidate { spec: ModelDesignSpec; baseModelId: stri
 export const DESIGN_SKILL_NAMES = { conversation: 'Conversation', documents: 'Documents', coding: 'Coding', tools: 'Tool use',
   reasoning: 'Reasoning', longContext: 'Long context', multimodal: 'Multimodal' } as const;
 
-export function copyModelDesignCandidate(candidate: ModelDesignCandidate): ModelDesignCandidate {
-  return structuredClone(candidate);
-}
-
 export function humanizeDesignRequirement(message: string): string {
   return message.replace(/\b[A-Z]\d+[A-Z]?\b/g, id => CONTENT.research.find(item => item.id === id)?.name ?? id);
 }

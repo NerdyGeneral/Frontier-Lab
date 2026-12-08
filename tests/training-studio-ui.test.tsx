@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { AllDisclosuresOpen } from '../src/ui/develop-page';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { DEFAULT_STUDIO_RUN } from '../src/content/training-studio-curriculum';
@@ -54,7 +55,7 @@ test('a new lab offers the three complete builds in the simple view, and a build
   assert.match(button(html, 'Apply Balanced starter build"'), /aria-pressed="true"/, 'the starter is the neutral design and needs no research');
   assert.match(html, /aria-label="Apply Coding partner build · \d research unlocks needed"/);
   assert.match(html, /aria-label="Apply Assured guardian build · \d research unlocks needed"/);
-  assert.match(html, /<button[^>]*aria-pressed="true"[^>]*>Simple<\/button>/, 'the simple view is the default');
+  assert.match(html, /<input type="checkbox" role="switch"\/><span>Show advanced settings<\/span>/, 'the simple form is the default');
   assert.doesNotMatch(html, /Layers &amp; attention heads/, 'the network shape waits in the advanced view');
   assert.doesNotMatch(html, /aria-label="Stage settings"/);
   assert.equal(starter.name, 'Studio draft'); assert.deepEqual(starter.curriculum.stages, [{ kind: 'broad', shareBps: 10000, focus: null, strengthBps: 0, teacherModelId: null }]);
@@ -115,11 +116,14 @@ test('the forecast shows the stage strip with each stage as text, a table altern
   assert.match(html, /aria-label="Broad training: 70% of the budget, 16\.8 CUw, [^"]*saves a model at its end/);
   assert.match(html, /aria-label="Align: 30% of the budget, 7\.2 CUw/);
   assert.match(button(html, 'Align:'), /aria-pressed="true"/, 'the last stage is chosen first');
-  assert.match(html, /Show skills as/); assert.match(html, /<table/);
+  assert.doesNotMatch(html, /Show skills as/, 'one table, with no bars-or-table switch'); assert.match(html, /<table/);
   assert.match(text(html), /After align · 0–100/);
   assert.match(text(html), /Confident errors/);
   assert.doesNotMatch(html, /NaN|undefined/);
-  const page = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={packetIds} value={spec} />);
+  // The strip is an expandable row of the summary: closed by default, rendered when opened.
+  const closed = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={packetIds} value={spec} />);
+  assert.match(closed, /<summary><span>Skills after each training stage<\/span>/); assert.doesNotMatch(closed, /class="studio-stage-strip"/);
+  const page = renderToStaticMarkup(<AllDisclosuresOpen><ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={packetIds} value={spec} /></AllDisclosuresOpen>);
   assert.match(page, /class="studio-stage-strip"/); assert.match(page, /What changed/);
 });
 

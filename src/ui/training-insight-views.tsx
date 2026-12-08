@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import type { GameState, ModelVersion } from '../contracts/types';
 import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
 import { DEFAULT_MODEL_CUSTOMIZATION } from '../content/model-customization';
@@ -18,7 +18,7 @@ import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { CHARACTER_STATS } from '../content/training-studio-character';
 import { backboneDefinition } from '../modules/studio-architecture';
 import { charterName } from '../modules/studio-character';
-import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
+import { ProgressCurve, ScoreBars, SkillBars, type ScoreBarRow } from './model-development-charts';
 
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
 const signed = (bps: number) => bps === 0 ? '0' : (bps > 0 ? '+' : '−') + score(Math.abs(bps));
@@ -49,37 +49,93 @@ function limitNote(row: SkillLimitRow) {
 }
 
 /** What holds each skill back: the expected score, what complete data would give,
- * and the largest remaining limit, in words. */
+ * the design ceiling, and the largest remaining limit, in words. */
 export function SkillLimitsView({ rows, custom }: { rows: readonly SkillLimitRow[]; custom: boolean }) {
-  const [display, setDisplay] = useState<'bars' | 'table'>('bars');
   const trained = rows.filter(row => row.trained);
   const counts = new Map<SkillLimit, number>();
   for (const row of trained) counts.set(row.limit, (counts.get(row.limit) ?? 0) + 1);
   const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
   const headroom = trained.reduce((sum, row) => sum + row.completeDataBps - row.expectedBps, 0);
-  const bars: ScoreBarRow[] = rows.map(row => {
-    const more = row.completeDataBps > row.expectedBps;
-    return { id: row.domain, label: skillName(row.domain), note: limitNote(row), valueBps: row.expectedBps, reachBps: row.trained ? row.completeDataBps : undefined, markBps: row.trained ? row.ceilingBps : undefined,
-      title: `${skillName(row.domain)}: expected ${score(row.expectedBps)}${more ? `, ${score(row.completeDataBps)} with complete data` : ''}. Main limit: ${LIMIT_LABELS[row.limit].toLowerCase()}.`,
-      values: <><strong>{score(row.expectedBps)}</strong>{more && <><span className="mdc-score-arrow" aria-hidden="true">→</span><span className="visually-hidden">, with complete data </span>{score(row.completeDataBps)}</>}</>,
-      change: LIMIT_LABELS[row.limit], tone: row.limit === 'coverage' || row.limit === 'quality' ? 'mixed' : 'flat' };
-  });
   return <section className="tiv-view" aria-label="What limits each skill">
     <p className="tiv-lead">{main ? <><strong>{LIMIT_LABELS[main[0]]}</strong> limits {main[1]} of {trained.length} trained {trained.length === 1 ? 'skill' : 'skills'}</>
       : <strong>This plan trains no skill</strong>}{headroom > 0 && <span>Complete data would add {score(headroom)} points in total.</span>}</p>
-    <div className="model-design-skill-display"><span>Skills · 0–100</span><SkillViewSwitch value={display} onChange={setDisplay} /></div>
-    <div hidden={display !== 'bars'}><ScoreBars rows={bars} label="Expected skills and the scores complete data would give, on a 0–100 scale" legend={{ value: 'Expected', reach: 'With complete data', mark: 'Design ceiling' }} /></div>
-    <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table tiv-table">
-      <caption className="visually-hidden">Expected score, score with complete data, matching examples, data quality and main limit for each skill</caption>
-      <thead><tr><th scope="col">Skill</th><th scope="col">Expected</th><th scope="col">Complete data</th><th scope="col">Examples</th><th scope="col">Quality</th><th scope="col">Limit</th></tr></thead>
+    <div className="model-design-skill-table-scroll"><table className="model-design-skill-table tiv-table">
+      <caption className="visually-hidden">Expected score, score with complete data, design ceiling, matching examples, data quality and main limit for each skill, on a 0–100 scale</caption>
+      <thead><tr><th scope="col">Skill</th><th scope="col">Expected</th><th scope="col">Complete data</th><th scope="col">Ceiling</th><th scope="col">Examples</th><th scope="col">Quality</th><th scope="col">Limit</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.domain} data-limit-skill={row.domain} data-limit={row.limit}>
-        <th scope="row">{skillName(row.domain)}</th><td>{score(row.expectedBps)}</td><td>{row.trained ? score(row.completeDataBps) : '—'}</td>
-        <td>{score(row.coverageBps)}%</td><td>{row.relevantUnits ? score(row.qualityBps) + '%' : '—'}</td><td>{LIMIT_LABELS[row.limit]}</td>
+        <th scope="row">{skillName(row.domain)}</th><td>{score(row.expectedBps)}</td><td>{row.trained ? score(row.completeDataBps) : '—'}</td><td>{row.trained ? score(row.ceilingBps) : '—'}</td>
+        <td>{score(row.coverageBps)}%</td><td>{row.relevantUnits ? score(row.qualityBps) + '%' : '—'}</td><td>{LIMIT_LABELS[row.limit]}<small>{limitNote(row)}</small></td>
       </tr>)}</tbody>
     </table></div>
     <p className="model-design-help">Complete data means every required example for a skill at full quality. {custom
       ? 'The target comes from the training budget and the skill’s share of the mix; the ceiling comes from model size, research and design choices.'
       : 'This method sets a fixed target for each skill; the model family sets the ceiling.'} Examples count once per source.</p>
+  </section>;
+}
+
+/** One forecast row: where a skill starts and the expected range after training. */
+export interface ForecastSkillRow { id: string; label: string; currentBps: number; minBps: number; maxBps: number }
+const percentOf = (bps: number) => Math.max(0, Math.min(10000, bps)) / 100 + '%';
+function changeTone(row: ForecastSkillRow) {
+  if (row.minBps === row.currentBps && row.maxBps === row.currentBps) return 'flat';
+  if (row.minBps >= row.currentBps) return 'gain';
+  if (row.maxBps <= row.currentBps) return 'loss';
+  return 'mixed';
+}
+
+/** The forecast's skills table: per skill the expected score as a bar (start tick,
+ * best released rival as a marker), the change against the start, and what limits it.
+ * Every number is also written out, so nothing depends on reading a bar. */
+export function ForecastSkillTable({ rows, pending, baselineLabel, limits, rivals }: {
+  rows: readonly ForecastSkillRow[]; pending: boolean; baselineLabel: string;
+  limits?: readonly SkillLimitRow[] | null; rivals?: RivalBenchmarks | null;
+}) {
+  const rivalFor = (id: string) => rivals?.skills[id as keyof RivalBenchmarks['skills']] ?? null;
+  const anyRival = rows.some(row => rivalFor(row.id));
+  return <div className="develop-skill-table-wrap">
+    <table className="develop-skill-table" data-pending={pending || undefined}>
+      <caption className="visually-hidden">Skills after training on a 0–100 scale: {baselineLabel.toLowerCase()} score, expected score, change and the main limit.{anyRival ? ' The marker on each bar is the best released rival model.' : ''}</caption>
+      <thead><tr><th scope="col">Skill</th><th scope="col">Expected</th><th scope="col">Change</th><th scope="col">Limited by</th></tr></thead>
+      <tbody>{rows.map(row => {
+        const rival = rivalFor(row.id), limit = limits?.find(item => item.domain === row.id);
+        const low = row.minBps - row.currentBps, high = row.maxBps - row.currentBps;
+        const change = low === 0 && high === 0 ? 'No change' : low === high ? signed(low) : signed(low) + ' to ' + signed(high);
+        const expected = row.minBps === row.maxBps ? score(row.minBps) : score(row.minBps) + '–' + score(row.maxBps);
+        const style = { '--start': percentOf(row.currentBps), '--low': percentOf(pending ? row.currentBps : row.minBps), '--high': percentOf(pending ? row.currentBps : row.maxBps),
+          ...(rival ? { '--rival': percentOf(rival.scoreBps) } : {}) } as CSSProperties;
+        return <tr key={row.id} data-skill={row.id} data-change={pending ? undefined : changeTone(row)}
+          title={rival ? `Best released rival: ${rival.modelName} (${rival.companyName}) at ${score(rival.scoreBps)}` : undefined}>
+          <th scope="row">{row.label}</th>
+          <td className="develop-skill-expected">
+            <span className="develop-skill-values"><span className="visually-hidden">{baselineLabel} </span>{score(row.currentBps)}<span aria-hidden="true"> → </span><span className="visually-hidden">, expected </span><strong>{pending ? '—' : expected}</strong></span>
+            <span className="develop-skill-bar" style={style} aria-hidden="true"><i className="develop-skill-fill" /><i className="develop-skill-range" /><i className="develop-skill-start" />{rival && <i className="develop-skill-rival" />}</span>
+            {rival && <span className="visually-hidden">Best rival {score(rival.scoreBps)}, {rival.modelName}.</span>}
+          </td>
+          <td className="develop-skill-change">{pending ? '—' : change}</td>
+          <td className="develop-skill-limit">{pending || !limit ? '—' : <>{LIMIT_LABELS[limit.limit]}<small>{limitNote(limit)}</small></>}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+    <p className="develop-skill-key" aria-hidden="true"><span><i className="develop-key-start" />{baselineLabel}</span><span><i className="develop-key-expected" />Expected</span>
+      {rows.some(row => row.minBps !== row.maxBps) && <span><i className="develop-key-range" />Possible range</span>}{anyRival && <span><i className="develop-key-rival" />Best rival model</span>}</p>
+  </div>;
+}
+
+/** Every skill at each saved checkpoint and at the finish, in one table. */
+export function CheckpointProgressView({ curve }: { curve: TrainingCurve }) {
+  const text = (low: number, high: number) => low === high ? score(low) : score(low) + '–' + score(high);
+  const points = curve.points.filter(point => point.checkpoint || point.atBps === 10000 || point.atBps === 0);
+  const saved = points.filter(point => point.checkpoint && point.atBps < 10000).length;
+  return <section className="tiv-view" aria-label="Skills as training progresses">
+    <p className="tiv-lead"><strong>{saved} saved {saved === 1 ? 'checkpoint' : 'checkpoints'}</strong><span>before the finished model</span></p>
+    <div className="model-design-skill-table-scroll"><table className="model-design-skill-table tiv-table">
+      <caption className="visually-hidden">Scores a model saved at each share of the training work would carry, on a 0–100 scale</caption>
+      <thead><tr><th scope="col">Work done</th>{curve.domains.map(domain => <th key={domain} scope="col">{skillName(domain)}</th>)}<th scope="col">Reliability</th></tr></thead>
+      <tbody>{points.map(point => <tr key={point.atBps}><th scope="row">{point.atBps / 100}%<small>{point.atBps === 10000 ? 'Finished model' : point.checkpoint ? 'Checkpoint' : 'Start'}</small></th>
+        {curve.domains.map(domain => <td key={domain}>{text(point.minimum[domain] ?? 0, point.maximum[domain] ?? 0)}</td>)}
+        <td>{text(point.reliability.minimum, point.reliability.maximum)}</td></tr>)}</tbody>
+    </table></div>
+    <p className="model-design-help">Each row is the score a checkpoint saved at that share of the work would carry. Only checkpoints and the finished model are saved as model versions.</p>
   </section>;
 }
 

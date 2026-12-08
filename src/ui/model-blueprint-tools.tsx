@@ -6,6 +6,32 @@ import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
 import type { ModelBlueprint } from '../persistence/model-workspace';
 import { useModelWorkspace } from './model-workspace-context';
 
+/** Saved plans as one small menu: save the current plan, then load or delete any saved one.
+ * Loading only changes the draft; nothing is spent. */
+export function SavedPlansMenu({ training, suiteId, canAct, onLoad }: {
+  training: DevelopmentTrainingOrder | null; suiteId?: EvaluationSuiteId; canAct: boolean; onLoad: (blueprint: ModelBlueprint) => void;
+}) {
+  const workspace = useModelWorkspace();
+  const [name, setName] = useState('');
+  const [message, setMessage] = useState('');
+  if (!workspace) return null;
+  const ready = canAct && workspace.ready;
+  return <details className="develop-plans-menu">
+    <summary>Saved plans{workspace.blueprints.length ? ` (${workspace.blueprints.length})` : ''}</summary>
+    <div className="develop-plans-menu-body">
+      <p className="small-note">{!workspace.ready ? 'Opening model drafts…' : workspace.notice || (workspace.persistent ? 'Your draft is saved in this browser for this lab.' : 'Your draft is kept in this tab.')} Saving an existing name updates that plan.</p>
+      <div className="develop-plans-save"><label>Plan name<input value={name} maxLength={48} disabled={!ready} placeholder={training?.modelDesign?.name || 'Name this plan'} onChange={event => setName(event.target.value)} /></label>
+        <button type="button" disabled={!ready || !training} onClick={() => { if (!training) return; const title = name.trim() || training.modelDesign?.name || ''; const error = workspace.saveBlueprint(title, training, suiteId); setMessage(error || `Saved “${title}”.`); }}>Save current plan</button></div>
+      {workspace.blueprints.length > 0 ? <ul className="develop-plans-list" aria-label="Saved plans">{workspace.blueprints.map(blueprint => <li key={blueprint.id}>
+        <span>{blueprint.name}</span>
+        <button type="button" disabled={!ready} onClick={event => { workspace.setDevelopmentGoal(blueprint.objective ?? null); onLoad(structuredClone(blueprint)); setName(blueprint.name); setMessage(`Loaded “${blueprint.name}” with its saved objective. Review current requirements before starting.`); event.currentTarget.closest('details')?.removeAttribute('open'); }}>Load</button>
+        {workspace.deleteBlueprint && <button type="button" disabled={!ready} aria-label={`Delete ${blueprint.name}`} onClick={() => { const error = workspace.deleteBlueprint!(blueprint.id); setMessage(error || `Deleted “${blueprint.name}”.`); }}>Delete</button>}
+      </li>)}</ul> : <p className="small-note">No saved plans yet.</p>}
+      {message && <p className="small-note" role="status">{message}</p>}
+    </div>
+  </details>;
+}
+
 export function ModelBlueprintTools({ training, suiteId, canAct, onLoad, onDelegate, onEdit }: {
   training: DevelopmentTrainingOrder | null; suiteId?: EvaluationSuiteId; canAct: boolean;
   onLoad: (blueprint: ModelBlueprint) => void; onDelegate?: () => void; onEdit?: () => void;

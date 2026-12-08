@@ -11,6 +11,7 @@ import { getAISystemMetrics } from '../src/modules/ai-systems';
 import { getModelChallengeCaseViews } from '../src/modules/model-challenges';
 import { getSystemsBriefOffers } from '../src/modules/systems-briefs';
 import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
+import { AllDisclosuresOpen } from '../src/ui/develop-page';
 import { AISystemMetricsView } from '../src/ui/ai-system-designer';
 import { applyModelDesignResearch, inheritModelDesignDraft } from '../src/ui/model-design-draft';
 import { DevelopmentGoalSummary, DevelopmentWorkspaceHeader } from '../src/ui/development-workspace';
@@ -89,7 +90,7 @@ test('projected goal checks reuse the paid benchmark and never present the proje
   assert.match(plain(html), new RegExp(`${expected.filter(item => item.passed).length} / 6 challenge workloads forecast to pass`));
   for (const check of expected) assert.ok(plain(html).includes(check.requirementText));
   assert.match(plain(html), /Forecast only.*paid test/); assert.equal(canonicalStateHash(game), before);
-  const noData = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={spec} />);
+  const noData = renderToStaticMarkup(<AllDisclosuresOpen><ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={spec} /></AllDisclosuresOpen>);
   assert.match(plain(noData), /Operating potential · data needed/); assert.match(plain(noData), /Choose prepared data/);
   const metrics = getAISystemMetrics(model), displayed = renderToStaticMarkup(<AISystemMetricsView metrics={metrics} />);
   assert.match(plain(displayed), new RegExp(metrics.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 }).replace('.', '\\.') + ' CUw'));

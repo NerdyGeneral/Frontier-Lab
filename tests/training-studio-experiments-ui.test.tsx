@@ -12,6 +12,7 @@ import { DEFAULT_MODEL_DESIGN } from '../src/modules/model-design';
 import { withBackbone } from '../src/modules/studio-architecture';
 import { studioExperimentKey } from '../src/modules/experimental-models';
 import { ModelDesignForecast, ModelDesigner } from '../src/ui/model-designer';
+import { AllDisclosuresOpen } from '../src/ui/develop-page';
 import { ExperimentalArchitectureChoices, OverTrainingChoice } from '../src/ui/studio-experimental-design-controls';
 import { StudioExperimentsPanel } from '../src/ui/studio-experiments-panel';
 import { StudioModelOperations } from '../src/ui/studio-model-operations';
@@ -50,7 +51,8 @@ test('prototype forecast is identical across hidden company outcomes', () => {
     const value = foundation(), packetId = CONTENT.starterData.id;
     value.architecture.retrievalNative = true;
     game.slices.data.packets[packetId].prepared = true;
-    return readable(renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[packetId]} value={value} />));
+    // Every expandable row open, so the resource row's serving comparison is part of the reading.
+    return readable(renderToStaticMarkup(<AllDisclosuresOpen><ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[packetId]} value={value} /></AllDisclosuresOpen>));
   }
   const strong = forecast('strong');
   assert.equal(strong, forecast('weak'));

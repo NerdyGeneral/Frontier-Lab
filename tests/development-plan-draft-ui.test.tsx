@@ -13,6 +13,7 @@ import { getModelDesignForBase } from '../src/modules/model-design';
 import { getTrainingPreview } from '../src/modules/lab-planner';
 import { buildDevelopmentTrainingOrder } from '../src/ui/development-plan-draft';
 import { ModelDesignForecast } from '../src/ui/model-designer';
+import { AllDisclosuresOpen } from '../src/ui/develop-page';
 import { getSyntheticFixture } from './fixtures/wave26-synthetic';
 import { getCustomizationReadyFixture } from './fixtures/model-customization';
 import { withLegacyStudioFields } from '../src/modules/studio-architecture';
@@ -98,10 +99,10 @@ test('a UI-built customized foundation is admitted through a paid delegated plan
 
   const expected = getTrainingPreview(game, game.playerCompanyId, training);
   assert.ok(expected.behavior);
-  const html = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={base.id} packetIds={[fixture.packetId]} value={approved} />);
+  const html = renderToStaticMarkup(<AllDisclosuresOpen><ModelDesignForecast game={game} baseModelId={base.id} packetIds={[fixture.packetId]} value={approved} /></AllDisclosuresOpen>);
   const number = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
   for (const [label, value] of [['Confident errors', expected.behavior.confidentErrorBps], ['Unnecessary refusals', expected.behavior.falseRefusalBps]] as const) {
-    const row = html.match(new RegExp(`<dt>${label}[\\s\\S]*?<b>([^<]+)</b>`));
+    const row = html.slice(html.indexOf('class="model-design-behavior"')).match(new RegExp(`<th scope="row">${label}[\\s\\S]*?<strong>([^<]+)</strong>`));
     assert.ok(row, label + ' must be present in the custom forecast');
     assert.equal(row[1], number(value), 'The forecast shows the earned outcome from real data, not an unattained target.');
   }

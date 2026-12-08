@@ -15,7 +15,10 @@ export function elements(node: unknown): Element[] {
   if (!React.isValidElement(node)) return [];
   const element = node as Element;
   const items = Array.isArray(element.props.items) ? element.props.items as { content?: unknown }[] : [];
-  return [element, ...elements(element.props.children), ...elements(element.props.summary), ...items.flatMap(item => elements(item.content))];
+  // The Develop page passes its form, forecast and standard-recipe rows as element props.
+  const recipe = element.props.recipe && typeof element.props.recipe === 'object' && !React.isValidElement(element.props.recipe) ? Object.values(element.props.recipe) : [];
+  return [element, ...elements(element.props.children), ...elements(element.props.summary), ...elements(element.props.form), ...elements(element.props.bar),
+    ...elements(element.props.dataChoices), ...elements(element.props.extraTemplates), ...recipe.flatMap(elements), ...items.flatMap(item => elements(item.content))];
 }
 export function componentName(element: Element) { return typeof element.type === 'function' ? element.type.name : element.type; }
 export function find(node: unknown, predicate: (element: Element) => boolean): Element {
@@ -36,14 +39,14 @@ export function retainedTrainingUi(game: GameState) {
       if (!Object.is(next, owner.slots[index])) { owner.slots[index] = next; owner.changed = true; } }];
   }
   const hooks = { ...React, useState, useId: () => useState(() => 'training-test-' + frames.size + '-' + active!.index)[0],
-    useMemo: (create: () => unknown) => create(), useCallback: (callback: unknown) => callback,
+    useMemo: (create: () => unknown) => create(), useDeferredValue: (value: unknown) => value, useCallback: (callback: unknown) => callback,
     useEffect: () => undefined, useLayoutEffect: () => undefined, useRef: (value: unknown) => useState(() => ({ current: value }))[0] };
   const context = {
     useStudioTrainingSelection: () => training, useStudioDevelopmentSelection: () => development,
     useStudioEntryTask: () => null, useStudioTaskActions: () => null, useOpenTrainingDataLibrary: () => null,
     useStudioResearchApplicationSelection: () => null, useStudioModelSelection: () => null, useContinueTraining: () => null,
   };
-  const adapted = ['lab-panels', 'development-plans-panel', 'training-task-views', 'training-dataset-choices', 'training-work-queue', 'training-experiments-panel', 'training-curriculum-controls', 'studio-appliance-desk', 'model-designer', 'model-design-comparison', 'model-evaluation-report'];
+  const adapted = ['lab-panels', 'development-plans-panel', 'training-task-views', 'training-dataset-choices', 'training-work-queue', 'training-experiments-panel', 'training-curriculum-controls', 'studio-appliance-desk', 'model-designer', 'model-evaluation-report', 'develop-page', 'model-blueprint-tools'];
   function load(moduleName: string): Record<string, unknown> {
     const existing = modules.get(moduleName); if (existing) return existing;
     const file = new URL('../../src/ui/' + moduleName + '.tsx', import.meta.url), require = createRequire(file);

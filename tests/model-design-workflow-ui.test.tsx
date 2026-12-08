@@ -5,6 +5,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { SYNTHETIC_RULES } from '../src/content/wave26-synthetic';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
+import type { ModelDesignSpec } from '../src/contracts/model-design';
+import { formatUnits } from '../src/core/index';
+import type * as React from 'react';
 import { canonicalStateHash, createInitialState, getGameView } from '../src/core/index';
 import { getModelDesignForBase } from '../src/modules/model-design';
 import { getTrainingPreview } from '../src/modules/lab-planner';
@@ -12,8 +15,8 @@ import { advanceWeek, previewCommand, submitCommand } from '../src/core/engine';
 import { LabPanel } from '../src/ui/lab-panels';
 import { DevelopmentPlansPanel } from '../src/ui/development-plans-panel';
 import { ModelDesigner, ModelDesignResearchRequirement } from '../src/ui/model-designer';
-import { ModelDesignComparison } from '../src/ui/model-design-comparison';
-import { copyModelDesignCandidate, forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign } from '../src/ui/model-design-insights';
+import { retainedTrainingUi, find, invoke } from './helpers/retained-training-ui';
+import { forecastSkill, getComputeBenefitHint, getDesignCandidateForecast, humanizeDesignRequirement, rememberModelDesign } from '../src/ui/model-design-insights';
 import { MODEL_DESIGN_PURPOSES, applyModelDesignPurpose } from '../src/ui/model-design-draft';
 import { StudioResearchDesignerShortcut, StudioResearchTree } from '../src/ui/studio-research-tree';
 import { StudioDevelopmentSelectionProvider, StudioTaskActionsProvider, StudioTrainingSelectionProvider, type StudioTaskActions } from '../src/ui/studio-interaction-context';
@@ -23,8 +26,22 @@ import { getCustomizationReadyFixture } from './fixtures/model-customization';
 import { getSyntheticFixture } from './fixtures/wave26-synthetic';
 import { buildDevelopmentTrainingOrder } from '../src/ui/development-plan-draft';
 import { createPlayerOnlyState } from './fixtures/player-only';
+import { developRoute } from './helpers/develop-page';
 
 const noAction = () => assert.fail('Rendering and comparing must not queue a command.');
+/** Capture each candidate in Compare plans (the page’s one comparison) and render the table. */
+function comparePlans(game: ReturnType<typeof createInitialState>, candidates: { spec: ModelDesignSpec; baseModelId: string; packetIds: string[] }[]) {
+  const ui = retainedTrainingUi(game);
+  let output: unknown;
+  for (const candidate of candidates) {
+    const choices = { baseModelId: candidate.baseModelId, packetId: candidate.packetIds[0], packetIds: candidate.packetIds,
+      recipeId: candidate.spec.mode === 'foundation' ? 'custom-model-foundation' : 'custom-model-adaptation', modelDesign: candidate.spec };
+    output = ui.render('training-experiments-panel', 'TrainingExperimentsPanel', 'compare', { choices, onUse: noAction });
+    invoke(find(output, element => element.type === 'button' && element.props.children === 'Add current plan').props.onClick);
+    output = ui.render('training-experiments-panel', 'TrainingExperimentsPanel', 'compare', { choices, onUse: noAction });
+  }
+  return renderToStaticMarkup(output as React.ReactElement);
+}
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const actions: StudioTaskActions = { prepareData: noAction, evaluateModel: noAction, launchBasicChat: noAction,
   reviewResources: noAction, hireStaff: noAction, assignStaff: noAction, openResearch: noAction };
@@ -48,12 +65,10 @@ test('the research shortcut uses the custom intent, and a fresh lab opens the ac
   const html = renderToStaticMarkup(<StudioTrainingSelectionProvider value={{ intentId: 91, designer: 'custom' }}>
     <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
   </StudioTrainingSelectionProvider>);
-  assert.match(html, /class="model-designer"/);
-  const designPanel = [...html.matchAll(/<section\b[^>]*role="tabpanel"[^>]*>/g)]
-    .find(match => /id="[^"]+-panel-training"/.test(match[0]))?.[0];
-  assert.ok(designPanel);
-  assert.doesNotMatch(designPanel, /hidden=""/, 'Opening the designer must reveal its controls.');
-  assert.match(html, /class="training-guided-editor" disabled="" hidden=""/, 'The inactive guided draft stays mounted without replacing the custom route.');
+  assert.equal(developRoute(html), 'custom');
+  assert.doesNotMatch(html, /role="tabpanel"|hidden=""><section class="develop-form-section"/, 'Opening the designer must reveal its controls.');
+  assert.match(html, /<h3 id="[^"]+-section-learning-title"/);
+  assert.doesNotMatch(html, /id="training-recipe"/, 'The standard recipe rows give way to the custom rows.');
   assert.equal((html.match(/aria-label="Training forecast and requirements"/g) ?? []).length, 1,
     'The retained training form has one live forecast and command owner.');
   assert.equal((html.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
@@ -70,8 +85,8 @@ test('legacy automatic-custom drafts restore the exact saved design as the activ
   const html = renderToStaticMarkup(<ModelWorkspaceProvider value={storedWorkspace(manual)}>
     <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
   </ModelWorkspaceProvider>);
-  assert.match(html, /class="model-designer"/);
-  assert.match(html, /class="training-guided-editor" disabled="" hidden=""/);
+  assert.equal(developRoute(html), 'custom');
+  assert.doesNotMatch(html, /id="training-recipe"/);
   assert.match(html, /value="Saved analyst from browser"/);
   assert.match(html, /value="137"/);
   assert.match(html, /aria-valuetext="60 priority, 60% of training mix"/);
@@ -86,7 +101,7 @@ test('a research intent applies after durable restoration and preserves the save
     </StudioTrainingSelectionProvider>
   </ModelWorkspaceProvider>);
   const waiting = render(false);
-  assert.doesNotMatch(waiting, /class="model-designer"/, 'An intent waits while browser draft restoration is pending.');
+  assert.notEqual(developRoute(waiting), 'custom', 'An intent waits while browser draft restoration is pending.');
   const restored = render(true);
   assert.match(restored, /value="Saved analyst from browser"/);
   assert.match(restored, /aria-label="Grouped-query[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Grouped-query/);
@@ -262,7 +277,7 @@ test('research offers one programs destination while keeping all discovery metho
 test('undo and pinned comparisons hold independent complete specs, including pre-customization drafts', () => {
   const initial = getModelDesignForBase(CONTENT.seedModel), original = canonicalStateHash(initial);
   const candidate = { spec: initial, baseModelId: CONTENT.seedModel.id, packetIds: ['selected-data'] };
-  const saved = copyModelDesignCandidate(candidate);
+  const saved = structuredClone(candidate);
   let history = rememberModelDesign([], initial);
   const edited = applyModelDesignPurpose(initial, MODEL_DESIGN_PURPOSES.find(item => item.id === 'analyst')!, CONTENT.seedModel);
   history = rememberModelDesign(history, edited);
@@ -283,7 +298,7 @@ test('candidate comparisons use ordinary training outcomes and preserve each can
   const { state: game, packetId } = getCustomizationReadyFixture();
   const before = canonicalStateHash(game);
   const spec = { ...getModelDesignForBase(CONTENT.seedModel), mode: 'foundation' as const, parameterMillions: 5000, computeBudgetCUw: 80 * U };
-  const saved = copyModelDesignCandidate({ spec, baseModelId: CONTENT.seedModel.id, packetIds: [packetId] });
+  const saved = structuredClone({ spec, baseModelId: CONTENT.seedModel.id, packetIds: [packetId] });
   const current = { ...saved, spec: { ...spec, computeBudgetCUw: 400 * U } };
   const actual = getTrainingPreview(game, game.playerCompanyId, { baseModelId: saved.baseModelId, packetId, packetIds: [packetId], recipeId: 'custom-model-foundation', modelDesign: current.spec });
   const forecast = getDesignCandidateForecast(game, current);
@@ -292,17 +307,14 @@ test('candidate comparisons use ordinary training outcomes and preserve each can
   const previous = getDesignCandidateForecast(game, saved);
   assert.ok(previous.preview);
   assert.ok(forecastSkill(actual, 'conversation') > forecastSkill(previous.preview, 'conversation'), 'The two paid work budgets have a real quality difference.');
-  const html = renderToStaticMarkup(<ModelDesignComparison game={game} saved={saved} current={current} canAct onRestore={noAction} onClear={noAction} />);
-  assert.match(html, /outcomes change/);
-  assert.match(html, /80 CUw/);
-  assert.match(html, /400 CUw/);
-  assert.match(html, /data-change="gain"/);
+  const html = comparePlans(game, [saved, current]);
+  assert.match(html, /Compared plans/);
+  assert.match(html, new RegExp(formatUnits(previous.preview.workCUw) + ' CUw'));
+  assert.match(html, new RegExp(formatUnits(actual.workCUw) + ' CUw'));
+  assert.match(html, /Use plan 1/); assert.match(html, /Use plan 2/);
   const otherData = getDesignCandidateForecast(game, { ...current, packetIds: [] });
   assert.equal(otherData.preview, null);
   assert.ok(getDesignCandidateForecast(game, saved).preview, 'Changing the current data does not rewrite the saved candidate.');
-  const changedInputs = renderToStaticMarkup(<ModelDesignComparison game={game} saved={saved} current={{ ...current, packetIds: [] }} canAct onRestore={noAction} onClear={noAction} />);
-  assert.match(changedInputs, /disabled="">Restore saved settings/);
-  assert.match(changedInputs, /Skills need prepared data/);
   assert.equal(canonicalStateHash(game), before);
 });
 
@@ -311,8 +323,8 @@ test('cross-family serving multipliers are not misreported as resource savings, 
   const spec = { ...getModelDesignForBase(CONTENT.seedModel), mode: 'foundation' as const, computeBudgetCUw: 25000 * U };
   const saved = { spec, baseModelId: CONTENT.seedModel.id, packetIds: [packetId] };
   const current = { ...saved, spec: { ...spec, family: 'medium' as const, parameterMillions: 8000 } };
-  const html = renderToStaticMarkup(<ModelDesignComparison game={game} saved={saved} current={current} canAct onRestore={noAction} onClear={noAction} />);
-  assert.match(html, /Different family references/);
+  const html = comparePlans(game, [saved, current]);
+  assert.match(html, /Serving multiplier/);
   assert.match(html, /Relative to each family/);
   const warning = getComputeBenefitHint(game, saved);
   assert.ok(warning);

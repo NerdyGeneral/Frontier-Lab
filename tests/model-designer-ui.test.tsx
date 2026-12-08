@@ -11,6 +11,7 @@ import { ResearchProgramsWorkspace } from '../src/ui/research-programs-workspace
 import { canonicalStateHash, deserializeState, getGameView } from '../src/core/index';
 import { StudioModelSelectionProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
 import { TrainingBudgetExplorer } from '../src/ui/training-budget-explorer';
+import { developRoute } from './helpers/develop-page';
 
 const draft = () => structuredClone(DEFAULT_MODEL_DESIGN);
 
@@ -60,20 +61,20 @@ test('the integrated lab keeps first training guided and opens the custom design
   const onQueue = () => assert.fail('Rendering cannot commit a training command');
   const fresh = createInitialState();
   const opening = renderToStaticMarkup(<LabPanel game={fresh} view={getGameView(fresh)} canAct onQueue={onQueue} />);
-  assert.match(opening, /Custom design/);
-  assert.match(opening, /Guided methods/);
+  assert.match(opening, /aria-pressed="true"[^>]*aria-label="Use a standard training recipe"/);
+  assert.match(opening, /aria-label="Complete model builds"/);
   assert.match(opening, /id="training-recipe"/);
-  assert.doesNotMatch(opening, /class="model-designer"/);
+  assert.notEqual(developRoute(opening), 'custom');
 
   const game = establishedLab(), before = canonicalStateHash(game);
   const html = renderToStaticMarkup(<StudioTrainingSelectionProvider value={{ intentId: 1, designer: 'custom' }}>
     <LabPanel game={game} view={getGameView(game)} canAct onQueue={onQueue} />
   </StudioTrainingSelectionProvider>);
-  assert.match(html, /class="model-designer"/);
-  assert.match(html, /class="model-design-forecast"/);
+  assert.equal(developRoute(html), 'custom');
+  assert.match(html, /class="model-design-forecast develop-forecast"/);
   assert.equal((html.match(/aria-label="[^"]+ priority"/g) ?? []).length, 7);
   for (const id of ['training-base', 'training-data']) assert.equal((html.match(new RegExp(`id="${id}"`, 'g')) ?? []).length, 1);
-  assert.match(html, /class="training-guided-editor"[^>]*hidden/);
+  assert.doesNotMatch(html, /id="training-recipe"/);
   assert.equal(canonicalStateHash(game), before);
 });
 

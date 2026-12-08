@@ -68,29 +68,3 @@ export function TrainingGoalChoices({ game, recipe, canAct, onChange, foundation
     })}
   </div>;
 }
-
-export type TrainingWorkspacePage = 'training' | 'data' | 'plans' | 'history';
-
-/** Flat, keyboard-accessible navigation. Panels stay mounted so changing the
- * view cannot replace a saved draft or clear the model designer's undo stack. */
-export function TrainingWorkspaceTabs({ id, value, history, onChange }: {
-  id: string; value: TrainingWorkspacePage; history: boolean; onChange: (page: TrainingWorkspacePage) => void;
-}) {
-  const pages: { id: TrainingWorkspacePage; label: string }[] = [
-    { id: 'training', label: 'Training' }, { id: 'data', label: 'Data' },
-    { id: 'plans', label: 'Plans' },
-    ...(history ? [{ id: 'history' as const, label: 'Run history' }] : []),
-  ];
-  return <div className="training-workspace-tabs" role="tablist" aria-label="Model development sections">
-    {pages.map((page, index) => <button key={page.id} type="button" role="tab" id={`${id}-tab-${page.id}`}
-      aria-controls={`${id}-panel-${page.id}`} aria-selected={value === page.id} tabIndex={value === page.id ? 0 : -1}
-      onClick={() => onChange(page.id)} onKeyDown={event => {
-        const next = event.key === 'ArrowRight' ? (index + 1) % pages.length
-          : event.key === 'ArrowLeft' ? (index + pages.length - 1) % pages.length
-            : event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 : null;
-        if (next === null) return;
-        event.preventDefault(); onChange(pages[next].id);
-        (event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
-      }}>{page.label}</button>)}
-  </div>;
-}

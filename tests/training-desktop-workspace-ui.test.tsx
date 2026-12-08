@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { TRAINING_RECIPES } from '../src/content/wave2-lab';
-import { CUSTOM_MODEL_RECIPES } from '../src/contracts/model-design';
+import { CUSTOM_MODEL_RECIPES, type ModelDesignSpec } from '../src/contracts/model-design';
 import type { CommandPayload } from '../src/contracts/types';
 import { RESOURCE_SCALE as U } from '../src/contracts/types';
 import { advanceWeek, createInitialState, submitCommand, validateState } from '../src/core/engine';
@@ -23,6 +23,11 @@ import { componentName as name, elements, find, invoke, retainedTrainingUi, tabs
 
 const noAction = () => assert.fail('Inspection must not queue work.');
 const child = (node: unknown, component: string) => find(node, element => name(element) === component);
+const button = (node: unknown, label: string) => find(node, element => element.type === 'button' && element.props['aria-label'] === label);
+const chooseCustom = (body: unknown) => invoke(button(body, 'Use your custom design').props.onClick);
+const chooseRecipe = (body: unknown) => invoke(button(body, 'Use a standard training recipe').props.onClick);
+/** The radio for one starting point on the Develop page. */
+const startingPoint = (body: unknown, label: string) => find(find(body, element => element.type === 'label' && elements(element.props.children).some(part => part.type === 'strong' && part.props.children === label)).props.children, element => element.type === 'input');
 function change(element: ReturnType<typeof find>, value: string) { invoke(element.props.onChange, { target: { value } }); }
 function labelInput(node: unknown, label: string) {
   const wrapper = find(node, element => element.type === 'label' && Array.isArray(element.props.children) && element.props.children[0] === label);
@@ -52,12 +57,14 @@ function twoPaidPlans() {
   advance(); assert.deepEqual(validateState(game), []); return game;
 }
 
-test('Training and delegated planning expose flat retained views with one start action and observer navigation', () => {
+test('Training and delegated planning expose one page each with one start action and observer navigation', () => {
   for (const game of [createPlayerOnlyState(), paidFixture()]) {
     const before = canonicalStateHash(game);
     for (const [Component, props] of [[LabPanel, { view: getGameView(game) }], [DevelopmentPlansPanel, {}]] as const) {
       const html = renderToStaticMarkup(<Component game={game} {...props as { view: ReturnType<typeof getGameView> }} canAct={false} onQueue={noAction} />);
-      assert.doesNotMatch(html, /<(?:details|summary)\b/);
+      // The Develop page keeps its explanations as expandable rows; it has no tabs or view menus at all.
+      if (Component === LabPanel) assert.doesNotMatch(html, /role="tab/);
+      else assert.doesNotMatch(html, /<(?:details|summary)\b/);
       for (const [button] of html.matchAll(/<button\b[^>]*role="tab"[^>]*>/g)) assert.doesNotMatch(button, /disabled=/);
       const action = [...html.matchAll(/<button\b[^>]*data-studio-primary-for="(?:train-model|development-plan)"[^>]*>/g)];
       assert.equal(action.length, 1); assert.match(action[0][0], /disabled=""/);
@@ -76,10 +83,13 @@ test('Guided and Custom put the same readiness forecast beside the start action 
   const guidedReadiness = child(body, 'TrainingReadinessSummary').props.readiness as TrainingReadiness;
   assert.ok(guidedReadiness.requiredMemoryMU > 0);
   assert.equal(guided.props.readiness, guidedReadiness);
-  const summary = elements(child(body, 'StudioDecisionLayout').props.summary);
-  assert.ok(summary.findIndex(element => name(element) === 'TrainingReadinessSummary') < summary.indexOf(guided));
-  invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick);
-  body = render();
+  const summary = elements(child(body, 'DevelopLayout').props.summary);
+  const readinessAt = summary.findIndex(element => name(element) === 'TrainingReadinessSummary');
+  const startAt = summary.findIndex(element => name(element) === 'ActionControl'), forecastAt = summary.indexOf(guided);
+  assert.ok(startAt >= 0 && startAt < forecastAt, 'The start action leads the forecast.');
+  if (guidedReadiness.memoryShortfallMU > 0) assert.ok(readinessAt < startAt, 'A memory shortfall leads, because it decides whether the run can start.');
+  else assert.ok(readinessAt > forecastAt, 'Without a shortfall, the forecast leads and the memory reading follows it.');
+  chooseCustom(body); body = render();
   assert.equal(child(body, 'ModelDesignForecast').props.readiness, child(body, 'TrainingReadinessSummary').props.readiness);
   assert.equal(game.queuedCommands.length, 0);
   assert.equal(canonicalStateHash(game), before);
@@ -133,7 +143,7 @@ test('the recompute shortcut updates Guided and Custom drafts without scheduling
     const before = canonicalStateHash(game), ui = retainedTrainingUi(game);
     const render = () => ui.render('lab-panels', 'LabPanel', 'memory-upgrade');
     let body = render();
-    if (custom) { invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick); body = render(); }
+    if (custom) { chooseCustom(body); body = render(); }
     const original = child(body, 'TrainingReadinessSummary').props;
     const option = (original.draftOptions as TrainingMemoryDraftOption[]).find(action => action.label === 'Use recompute activations');
     assert.ok(option);
@@ -173,43 +183,40 @@ test('the rack preview shows the selected connected pool and preserves the pre-s
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('Run history hides both draft and forecast while preserving exact training choices and mounted owners', () => {
+test('training runs sit in an expandable row below the form, and opening them keeps the exact training choices', () => {
   const game = createPlayerOnlyState(), ui = retainedTrainingUi(game), before = canonicalStateHash(game);
   const render = () => ui.render('lab-panels', 'LabPanel', 'lab');
   let body = render(); change(find(body, element => element.props.id === 'training-profile'), 'ambitious'); body = render();
   const initial = child(body, 'TrainingExperimentsPanel').props.choices;
-  invoke(child(body, 'TrainingWorkspaceTabs').props.onChange, 'history'); body = render();
-  assert.equal(find(body, element => element.props.className === 'training-active-builder').props.hidden, true);
+  const runs = find(body, element => name(element) === 'Disclosure' && element.props.title === 'Training runs');
+  assert.ok(elements(invoke(runs.props.children)).some(element => name(element) === 'TrainingWorkQueue'), 'Run history is one expandable row away.');
+  body = render();
   assert.ok(child(body, 'GuidedTrainingForecast')); assert.ok(child(body, 'TrainingExperimentsPanel'));
-  assert.equal(child(body, 'TrainingWorkspaceTabs').props.value, 'history');
-  invoke(child(body, 'TrainingWorkspaceTabs').props.onChange, 'training'); body = render();
-  assert.equal(find(body, element => element.props.className === 'training-active-builder').props.hidden, false);
   assert.equal(find(body, element => element.props.id === 'training-profile').props.value, 'ambitious');
   assert.deepEqual(child(body, 'TrainingExperimentsPanel').props.choices, initial);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('one Training view exposes every valid method and its run settings without setup or advanced-mode detours', () => {
+test('one form exposes every valid method and its run settings without setup or advanced-mode detours', () => {
   const game = createPlayerOnlyState(), before = canonicalStateHash(game), ui = retainedTrainingUi(game);
   const render = () => ui.render('lab-panels', 'LabPanel', 'combined');
   const expected = (foundation: boolean) => TRAINING_RECIPES.filter(recipe => !(CUSTOM_MODEL_RECIPES as readonly string[]).includes(recipe.id)
     && (recipe.kind === 'foundation') === foundation).map(recipe => recipe.id).sort();
   let body = render();
-  const main = () => find(body, element => String(element.props.id).endsWith('-panel-training'));
+  const main = () => child(body, 'DevelopLayout').props.form;
   const methodIds = () => elements(find(main(), element => element.props.id === 'training-recipe')).filter(element => element.type === 'option').map(element => element.props.value).sort();
-  assert.equal(child(body, 'TrainingWorkspaceTabs').props.value, 'training');
-  assert.equal(main().props.hidden, false);
   assert.deepEqual(methodIds(), expected(false));
-  for (const id of ['training-base', 'training-recipe', 'training-profile', 'training-workspace']) assert.ok(find(main(), element => element.props.id === id));
-  assert.equal(elements(body).filter(element => name(element) === 'TrainingTaskViews' && ['Training setup views', 'Run settings views'].includes(String(element.props.label))).length, 0);
-  assert.equal(elements(find(main(), element => element.props['aria-label'] === 'Training approach')).filter(element => element.type === 'button').length, 2);
+  for (const id of ['training-base', 'training-recipe', 'training-profile', 'training-workspace', 'training-data']) assert.ok(find(main(), element => element.props.id === id), id);
+  assert.equal(elements(body).filter(element => ['TrainingTaskViews', 'TrainingWorkspaceTabs', 'WorkspaceTabs'].includes(String(name(element)))).length, 0, 'No tabs or view menus.');
+  assert.equal(button(body, 'Use a standard training recipe').props['aria-pressed'], true);
+  assert.equal(button(body, 'Use your custom design').props['aria-pressed'], false);
   change(find(body, element => element.props.id === 'training-recipe'), 'document-adaptation'); body = render();
   change(find(body, element => element.props.id === 'training-profile'), 'ambitious'); body = render();
-  for (const page of ['data', 'plans', 'training']) { invoke(child(body, 'TrainingWorkspaceTabs').props.onChange, page); body = render(); }
+  invoke(find(ui.renderElement('combined-designer', child(body, 'ModelDesigner')), element => name(element) === 'DetailLevelSwitch').props.onChange, true); body = render();
   assert.equal(find(body, element => element.props.id === 'training-recipe').props.value, 'document-adaptation');
   assert.equal(find(body, element => element.props.id === 'training-profile').props.value, 'ambitious');
-  invoke(find(body, element => element.type === 'button' && elements(element).some(part => part.type === 'strong' && part.props.children === 'Build a new foundation')).props.onClick); body = render();
-  invoke(find(body, element => element.type === 'button' && element.props.children === 'Guided methods').props.onClick); body = render();
+  invoke(startingPoint(body, 'Build a new foundation').props.onChange); body = render();
+  chooseRecipe(body); body = render();
   assert.deepEqual(methodIds(), expected(true), 'The foundation operation exposes its complete recipe set without admitting adaptation recipes.');
   assert.ok(!elements(main()).some(element => element.props.id === 'training-base'));
   const action = child(body, 'ActionControl').props.payload as Extract<CommandPayload, { kind: 'start_training' }>;
@@ -218,51 +225,52 @@ test('one Training view exposes every valid method and its run settings without 
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('switching approaches and secondary views retains the custom editor, comparison, undo and independent guided settings', () => {
+test('switching between the custom design and a standard recipe keeps the custom draft, its undo history and the recipe settings', () => {
   const game = createPlayerOnlyState(), before = canonicalStateHash(game), ui = retainedTrainingUi(game);
   const render = () => ui.render('lab-panels', 'LabPanel', 'retained-editors');
   const designer = (body: unknown) => ui.renderElement('retained-custom-editor', child(body, 'ModelDesigner'));
+  const nameInput = (editor: unknown) => find(editor, element => String(element.props.id).endsWith('-name'));
   let body = render();
-  invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick); body = render();
+  chooseCustom(body); body = render();
   let editor = designer(body);
-  const originalName = find(editor, element => String(element.props.id).endsWith('-name')).props.value;
-  change(find(editor, element => String(element.props.id).endsWith('-name')), 'Retained combined draft'); body = render(); editor = designer(body);
-  invoke(find(editor, element => element.type === 'button' && element.props.children === 'Keep comparison').props.onClick); editor = designer(body);
-  invoke(find(editor, element => name(element) === 'DesignTabs' && element.props.label === 'Model design sections').props.onChange, 'budget'); editor = designer(body);
-  invoke(find(body, element => element.type === 'button' && element.props.children === 'Guided methods').props.onClick); body = render();
-  assert.equal(find(body, element => element.props.className === 'training-custom-editor').props.hidden, true);
-  assert.equal(child(body, 'ModelDesigner').props.canAct, false, 'The retained hidden editor cannot edit the active guided order.');
-  editor = designer(body); assert.ok(find(editor, element => element.type === 'button' && element.props.children === 'Replace comparison'));
+  const originalName = nameInput(editor).props.value;
+  change(nameInput(editor), 'Retained combined draft'); body = render(); editor = designer(body);
+  chooseRecipe(body); body = render();
+  assert.notEqual(child(body, 'ModelDesigner').props.recipe, null, 'A standard recipe fills the five sections.');
+  editor = designer(body);
+  assert.ok(!elements(editor).some(element => String(element.props.id).endsWith('-name')), 'A standard recipe has no custom name row.');
   change(find(body, element => element.props.id === 'training-profile'), 'ambitious'); body = render();
-  for (const page of ['data', 'plans', 'history', 'training']) { invoke(child(body, 'TrainingWorkspaceTabs').props.onChange, page); body = render(); }
-  invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick); body = render(); editor = designer(body);
-  assert.equal(find(editor, element => String(element.props.id).endsWith('-name')).props.value, 'Retained combined draft');
-  assert.equal(find(editor, element => name(element) === 'DesignTabs' && element.props.label === 'Model design sections').props.value, 'budget');
-  assert.ok(find(editor, element => element.type === 'button' && element.props.children === 'Replace comparison'));
-  invoke(find(editor, element => element.props['aria-label'] === 'Undo last change').props.onClick); body = render(); editor = designer(body);
-  assert.equal(find(editor, element => String(element.props.id).endsWith('-name')).props.value, originalName, 'The original editor owner retains its undo history while Guided is active.');
+  chooseCustom(body); body = render(); editor = designer(body);
+  assert.equal(child(body, 'ModelDesigner').props.recipe, null);
+  assert.equal(nameInput(editor).props.value, 'Retained combined draft');
+  invoke(find(editor, element => element.type === 'button' && element.props.children === 'Undo last change').props.onClick); body = render(); editor = designer(body);
+  assert.equal(nameInput(editor).props.value, originalName, 'The editor keeps its undo history while a standard recipe is chosen.');
+  chooseRecipe(body); body = render();
   assert.equal(find(body, element => element.props.id === 'training-profile').props.value, 'ambitious');
   assert.equal(elements(body).filter(element => name(element) === 'ActionControl' && element.props.taskAction === 'train-model').length, 1);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('new design and parent intents open Training once without reclaiming a user-selected secondary view', () => {
+test('design, era and parent intents choose the starting point and bring the right section into view once', () => {
   const game = paidFixture(), before = canonicalStateHash(game), ui = retainedTrainingUi(game);
   const render = () => ui.render('lab-panels', 'LabPanel', 'exact-training-intent');
-  let body = render(); invoke(child(body, 'TrainingWorkspaceTabs').props.onChange, 'plans'); body = render();
+  let body = render();
   ui.training({ intentId: 810, designer: 'custom' }); body = render();
-  assert.equal(child(body, 'TrainingWorkspaceTabs').props.value, 'training');
-  assert.equal(find(body, element => element.props.className === 'training-custom-editor').props.hidden, false);
-  invoke(child(body, 'TrainingWorkspaceTabs').props.onChange, 'data'); body = render();
-  assert.equal(child(body, 'TrainingWorkspaceTabs').props.value, 'data', 'The consumed intent must not force Training on each render.');
-  ui.training({ intentId: 811, baseModelId: CONTENT.seedModel.id }); body = render();
-  assert.equal(child(body, 'TrainingWorkspaceTabs').props.value, 'training');
+  assert.equal(child(body, 'ModelDesigner').props.recipe, null);
+  assert.deepEqual(child(body, 'ModelDesigner').props.focus, { section: 'learning', requestId: 810 });
+  chooseRecipe(body); body = render();
+  assert.notEqual(child(body, 'ModelDesigner').props.recipe, null, 'The consumed intent must not force the custom design on each render.');
+  ui.training({ intentId: 811, eraSized: 2 }); body = render();
+  assert.equal(child(body, 'ModelDesigner').props.recipe, null);
+  assert.equal((child(body, 'ModelDesigner').props.value as ModelDesignSpec).mode, 'foundation');
+  assert.deepEqual(child(body, 'ModelDesigner').props.focus, { section: 'architecture', requestId: 811 });
+  ui.training({ intentId: 812, baseModelId: CONTENT.seedModel.id }); body = render();
   assert.equal(find(body, element => element.props.id === 'training-base').props.value, CONTENT.seedModel.id);
-  assert.equal(find(body, element => element.type === 'button' && element.props.children === 'Guided methods').props['aria-pressed'], true);
+  assert.equal(button(body, 'Use a standard training recipe').props['aria-pressed'], true);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('a Guided foundation leaves the hidden Custom adaptation bound to its exact parent', () => {
+test('a standard foundation recipe keeps the custom adaptation bound to its exact parent', () => {
   const game = paidFixture(), ui = retainedTrainingUi(game);
   const render = () => ui.render('lab-panels', 'LabPanel', 'retained-parent');
   ui.training({ intentId: 812, designer: 'custom' });
@@ -271,12 +279,13 @@ test('a Guided foundation leaves the hidden Custom adaptation bound to its exact
   ui.training({ intentId: 813, blueprint: { id: 'guided-foundation', name: 'Guided foundation', suiteId: 'basic-conversation-1', training: {
     kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'compact-foundation',
   } } });
-  const guided = render();
+  let guided = render();
   const comparison = child(guided, 'GuidedTrainingForecast').props.base;
   assert.ok(comparison && typeof comparison === 'object' && 'id' in comparison);
   assert.equal(comparison.id, CONTENT.seedModel.id);
+  assert.equal((child(guided, 'ModelDesigner').props.value as ModelDesignSpec).mode, 'foundation', 'Templates beside a foundation recipe build foundations.');
+  invoke(startingPoint(guided, 'Improve an existing model').props.onChange); guided = render();
   assert.equal(child(guided, 'ModelDesigner').props.baseModelId, parent);
-  assert.equal(child(guided, 'ModelDesigner').props.canAct, false);
 });
 
 test('dataset pages and searches preserve off-page selections and route preparation to the exact raw packet', () => {
@@ -315,7 +324,7 @@ test('Training hides archived choices while keeping exact selections in an exist
   assert.equal(find(body, element => element.props['data-training-packet'] === oldPrimary.id).props.role, 'status');
   const trainingChoices = () => child(body, 'TrainingExperimentsPanel').props.choices as TrainingOptions;
   assert.deepEqual(trainingChoices().packetIds, [oldPrimary.id, archivedExtra.id]);
-  invoke(find(body, element => element.type === 'button' && element.props.children === 'Custom design').props.onClick); body = render();
+  chooseCustom(body); body = render();
   assert.deepEqual(trainingChoices().packetIds, [oldPrimary.id, archivedExtra.id]);
   const secondary = ui.renderElement('archived-secondary', child(body, 'TrainingDatasetChoices'));
   assert.ok(!elements(secondary).some(element => element.props.type === 'checkbox' && element.props.value === archivedExtra.id));
@@ -380,14 +389,17 @@ test('a delegated incoming design selects Plan once and retains its exact order 
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('experiment views retain independent captured options and restore only the exact selected plan', () => {
+test('Compare plans keeps independent captured options and restores only the exact selected plan', () => {
   const game = createPlayerOnlyState(), ui = retainedTrainingUi(game), before = canonicalStateHash(game), restored: TrainingOptions[] = [];
   let choices: TrainingOptions = { baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: CONTENT.firstTraining.id, profile: 'balanced' };
   const render = () => ui.render('training-experiments-panel', 'TrainingExperimentsPanel', 'experiments', { choices, onUse: (options: TrainingOptions) => restored.push(options) });
   let body = render(); invoke(find(body, element => element.type === 'button' && element.props.children === 'Add current plan').props.onClick);
   choices = { ...choices, profile: 'ambitious' }; body = render(); invoke(find(body, element => element.type === 'button' && element.props.children === 'Add current plan').props.onClick);
-  body = render(); change(find(body, element => element.type === 'select'), '1'); body = render();
-  invoke(find(body, element => element.type === 'button' && Array.isArray(element.props.children) && element.props.children[0] === 'Use design ').props.onClick);
+  body = render();
+  assert.equal(elements(body).filter(element => element.type === 'details').length, 2, 'Each plan has its own expandable details.');
+  invoke(find(body, element => element.type === 'button' && [element.props.children].flat().join('') === 'Use plan 1').props.onClick);
   assert.equal(restored.length, 1); assert.equal(restored[0].profile, 'balanced'); assert.equal(choices.profile, 'ambitious');
-  assert.ok(child(body, 'TrainingTaskViews')); assert.equal(canonicalStateHash(game), before);
+  invoke(find(body, element => element.type === 'button' && [element.props.children].flat().join('') === 'Remove plan 1').props.onClick); body = render();
+  assert.equal(elements(body).filter(element => element.type === 'details').length, 1);
+  assert.equal(canonicalStateHash(game), before);
 });

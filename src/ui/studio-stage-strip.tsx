@@ -9,7 +9,6 @@ import { CHARACTER_STATS } from '../content/training-studio-character';
 import { stageKind } from '../modules/studio-curriculum';
 import { getDesignEditEffect, type DesignDifference, type StageForecast } from '../modules/training-insights';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
-import { SkillBars, SkillViewSwitch } from './model-development-charts';
 import { describeDesignEdit } from './model-design-draft';
 
 /* Training studio readouts (docs/MODEL_AND_AI_DESIGN.md sections 5.3, 8 and 14): the stage strip
@@ -26,7 +25,6 @@ const weeksText = (weeks: number | null) => weeks === null ? 'needs development 
 export function StudioStageStrip({ forecast, mode, prototype, estimated }: { forecast: StageForecast; mode: ModelDesignSpec['mode']; prototype?: boolean; estimated?: boolean }) {
   const id = useId();
   const [chosen, setChosen] = useState<number | null>(null);
-  const [display, setDisplay] = useState<'bars' | 'table'>('bars');
   // The finished model is shown until a stage is chosen.
   const selected = chosen === null ? forecast.stages.length - 1 : Math.min(chosen, forecast.stages.length - 1), stage = forecast.stages[selected];
   const before = selected === 0 ? forecast.start : forecast.stages[selected - 1].after;
@@ -55,7 +53,7 @@ export function StudioStageStrip({ forecast, mode, prototype, estimated }: { for
       </li>)}
     </ol>
     <div className="studio-stage-after">
-      <div className="model-design-skill-display"><span>After {stage.name.toLowerCase()} · 0–100</span><SkillViewSwitch value={display} onChange={setDisplay} /></div>
+      <h5 className="studio-stage-after-title">After {stage.name.toLowerCase()} · 0–100</h5>
       {estimated && <p className="model-design-help">Checkpoint estimates use the expected prototype effects. The forecast above shows how the finished scores can vary.</p>}
       <p className="model-design-help">{stage.kind === 'broad' ? `${mode === 'foundation' ? 'Broad' : 'Continued'} training builds every weighted skill.`
         : stage.kind === 'specialise' ? `Specialize pushes ${DESIGN_SKILL_NAMES[stage.focus ?? 'coding'].toLowerCase()} at ${stage.strengthBps / 100}% strength.`
@@ -64,8 +62,7 @@ export function StudioStageStrip({ forecast, mode, prototype, estimated }: { for
               : stage.kind === 'align' ? 'Align finishes reliability, the top skill and the response style; it builds few new skills.'
                 : stageKind(stage.kind)?.description} Setup fee share {formatMoney(stage.feeCents)}.</p>
       {stage.teacher && <p className="model-design-help">{stage.teacher.name} teaches {DESIGN_SKILL_NAMES[stage.teacher.domain].toLowerCase()} before this stage. It needs {formatUnits(stage.teacher.requiredWork)} serving CUw and {formatUnits(stage.teacher.residentMU)} MU.</p>}
-      <div hidden={display !== 'bars'}><SkillBars baselineLabel={selected === 0 ? 'Start' : 'Before'} resultLabel="After" label={`Scores before and after ${stage.name}, on a 0–100 scale`} rows={rows} /></div>
-      <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table">
+      <div className="model-design-skill-table-scroll"><table className="model-design-skill-table">
         <caption className="visually-hidden">Scores before and after {stage.name}, on a 0–100 scale.</caption>
         <thead><tr><th scope="col">Measure</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.id} data-change={row.minBps === row.currentBps ? 'flat' : (row.minBps > row.currentBps) !== !!row.lowerIsBetter ? 'gain' : 'loss'}>

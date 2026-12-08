@@ -52,7 +52,7 @@ test('the hybrid dial at both ends and the middle, and the 1M window on the righ
   assert.match(text(stateSpace), /This backbone pays half/); assert.match(text(stateSpace), /larger long-context bonus/);
 });
 
-test('the advanced view compares the design on every backbone with bars and a table, and the readouts name the backbone', () => {
+test('the comparison row shows the design on every backbone in one table, and the readouts name the backbone', () => {
   const game = prepared(), packetIds = [CONTENT.starterData.id], spec = withBackbone(foundation({ computeBudgetCUw: 24 * U }), 'recurrent');
   const comparison = getBackboneComparison(game, game.playerCompanyId, CONTENT.seedModel.id, packetIds, spec)!;
   assert.deepEqual(comparison.rows.map(row => row.backbone), ['transformer', 'state-space', 'recurrent', 'hybrid', 'neuro-symbolic']);
@@ -60,7 +60,9 @@ test('the advanced view compares the design on every backbone with bars and a ta
   assert.ok(recurrent.servingCUwPer1000 < transformer.servingCUwPer1000 && recurrent.residentMU < transformer.residentMU && recurrent.responseTimeBps < transformer.responseTimeBps);
   assert.equal(recurrent.weeklyCapCUw, 16 * U);
   const html = renderToStaticMarkup(<BackboneComparison game={game} value={spec} baseModelId={CONTENT.seedModel.id} packetIds={packetIds} />);
-  assert.match(html, /This design on each backbone/); assert.match(html, /aria-label="Conversation of this design on each backbone"/);
+  // One table, not bars plus a table: each trained skill is a column.
+  assert.match(html, /This design on each backbone/); assert.match(html, /<th scope="col">Conversation<\/th>/);
+  assert.equal((html.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0].match(/<tr\b/g) ?? []).length, 5, 'every backbone has a row');
   assert.match(text(html), /Recurrent · this design/); assert.match(text(html), /16 CUw a week/); assert.match(html, /<table/);
   const rows = getDesignChoiceContributions(game, game.playerCompanyId, CONTENT.seedModel.id, packetIds, spec);
   const backbone = rows.find(row => row.id === 'backbone')!;
@@ -71,10 +73,12 @@ test('the advanced view compares the design on every backbone with bars and a ta
   assert.equal(getTrainingTime(game, game.playerCompanyId, 48 * U, U).weeksNow, 48, "the weekly cap limits the weeks when it is below the fleet");
 });
 
-test('the designer opens the Architecture layer on the backbone and shows an inherited backbone in an adaptation', () => {
+test('the designer shows the backbone inside its Architecture section, and the build templates beside it', () => {
   const game = createInitialState();
   const html = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={withBackbone(foundation(), 'hybrid', 2500)} onChange={noAction} canAct showForecast={false} />);
-  assert.match(html, /<option value="backbone" selected="">Backbone<\/option>/);
+  const architecture = html.match(/<section class="develop-form-section"[^>]*data-section="architecture"[\s\S]*?(?=<section class="develop-form-section")/)?.[0] ?? '';
+  assert.match(architecture, />Architecture<\/h3>/); assert.match(text(architecture), /Hybrid \(25% attention\)/, 'the backbone sits in the Architecture section');
+  assert.doesNotMatch(html, /<option value="backbone"/, 'no view menu picks the layer');
   assert.match(text(html), /Hybrid \(25% attention\)/); assert.match(html, /aria-valuetext="25% of layers use attention"/);
   assert.match(html, /aria-label="Apply Support desk build/); assert.match(html, /aria-label="Apply Long-context analyst build/);
 });

@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import type { GameState } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
-import type { DesignDomain, ModelDesignSpec } from '../contracts/model-design';
+import type { ModelDesignSpec } from '../contracts/model-design';
 import { CONTENT } from '../content/catalog';
 import { BACKBONES, HYBRID_RULES } from '../content/training-studio-architecture';
 import { hasResearch, researchEvidenceGate } from '../modules/research';
@@ -13,7 +13,7 @@ import { studioExperimentStatus } from '../modules/experimental-models';
 import { getBackboneComparison, type BackboneComparisonRow } from '../modules/training-insights';
 import { formatMoney, formatUnits } from '../core/math';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
-import { ScoreBars, SkillViewSwitch } from './model-development-charts';
+import { Disclosure } from './develop-page';
 import { backboneName } from './training-insight-views';
 
 /* The Architecture layer's backbone choice (docs/MODEL_AND_AI_DESIGN.md sections 4.1 and 14.3): a
@@ -59,7 +59,7 @@ export function BackboneChoices({ game, value, inherited = false, advanced, comp
       })}
     </div>
     {current === 'hybrid' && <HybridDial value={value} inherited={inherited} onChange={onChange} />}
-    {advanced && compare && !inherited && value.mode === 'foundation' && <BackboneComparison game={game} value={value} baseModelId={baseModelId} packetIds={packetIds} />}
+    {advanced && compare && !inherited && value.mode === 'foundation' && <Disclosure title="Compare this design on each backbone" hint="Skills, serving cost, memory and fees">{() => <BackboneComparison game={game} value={value} baseModelId={baseModelId} packetIds={packetIds} />}</Disclosure>}
   </div>;
 }
 
@@ -80,58 +80,20 @@ export function HybridDial({ value, inherited = false, onChange }: { value: Mode
   </div>;
 }
 
-type Measure = 'skill' | 'serving' | 'memory' | 'training-memory' | 'time' | 'fee' | 'errors';
-const MEASURES: readonly { id: Measure; label: string }[] = [
-  { id: 'serving', label: 'Serving cost per 1,000 requests' }, { id: 'memory', label: 'Model memory' }, { id: 'training-memory', label: 'Training memory' },
-  { id: 'time', label: 'Response time' }, { id: 'fee', label: 'Setup fee' }, { id: 'errors', label: 'Confident errors' },
-];
-function measureText(row: BackboneComparisonRow, measure: Measure, domain: DesignDomain): string {
-  return measure === 'skill' ? points(row.skills[domain] ?? 0) : measure === 'serving' ? serving(row.servingCUwPer1000) + ' CUw'
-    : measure === 'memory' ? formatUnits(row.residentMU) + ' MU' : measure === 'training-memory' ? formatUnits(row.trainingMemoryMU) + ' MU'
-      : measure === 'time' ? times(row.responseTimeBps) : measure === 'fee' ? formatMoney(row.feeCents) : percent(row.confidentErrorBps);
-}
-function measureValue(row: BackboneComparisonRow, measure: Measure, domain: DesignDomain): number {
-  return measure === 'skill' ? row.skills[domain] ?? 0 : measure === 'serving' ? row.servingCUwPer1000 : measure === 'memory' ? row.residentMU
-    : measure === 'training-memory' ? row.trainingMemoryMU : measure === 'time' ? row.responseTimeBps : measure === 'fee' ? row.feeCents : row.confidentErrorBps;
-}
-
-/** This design on every backbone, with the planner's own outcome: one measure as bars, or every
- * measure as a table. Skills share the 0–100 scale; costs are drawn against the largest. */
+/** This design on every backbone, with the planner's own outcome: every measure in one
+ * table. Skills share the 0–100 scale. */
 export function BackboneComparison({ game, value, baseModelId, packetIds }: { game: GameState; value: ModelDesignSpec; baseModelId: string; packetIds: readonly string[] }) {
-  const id = useId();
   const comparison = useMemo(() => getBackboneComparison(game, game.playerCompanyId, baseModelId, packetIds, value), [game, baseModelId, packetIds, value]);
-  const trained = (comparison?.domains ?? []).filter(domain => value.dataMix[domain] > 0);
-  const [choice, setChoice] = useState<string>('skill:' + (trained[0] ?? 'conversation'));
-  const [display, setDisplay] = useState<'bars' | 'table'>('bars');
   if (!comparison) return null;
-  const [kind, domainId] = choice.split(':') as [Measure, DesignDomain | undefined];
-  const measure: Measure = kind, domain = (domainId && trained.includes(domainId) ? domainId : trained[0] ?? 'conversation');
-  const lowerIsBetter = measure !== 'skill';
-  const largest = Math.max(...comparison.rows.map(row => measureValue(row, measure, domain)), 1e-9);
-  const best = comparison.rows.reduce((a, b) => (lowerIsBetter ? measureValue(b, measure, domain) < measureValue(a, measure, domain) : measureValue(b, measure, domain) > measureValue(a, measure, domain)) ? b : a);
-  const label = measure === 'skill' ? DESIGN_SKILL_NAMES[domain] : MEASURES.find(item => item.id === measure)!.label;
+  const trained = comparison.domains.filter(domain => value.dataMix[domain] > 0);
   const rowName = (row: BackboneComparisonRow) => backboneName({ backbone: row.backbone, attentionShareBps: row.attentionShareBps });
-  return <section className="studio-backbone-compare" aria-labelledby={`${id}-title`}>
-    <div className="model-design-skill-display"><h5 id={`${id}-title`}>This design on each backbone</h5><SkillViewSwitch value={display} onChange={setDisplay} /></div>
+  return <section className="studio-backbone-compare" aria-label="This design on each backbone">
     <p className="model-design-help">{comparison.evidence ? 'Expected skills with the selected data, through the same planner that trains the model.' : 'Skill targets before data: choose prepared data to see what each backbone would earn.'} Locked backbones are shown so you can plan research.</p>
-    <div hidden={display !== 'bars'}>
-      <label className="model-design-detail-choice" htmlFor={`${id}-measure`}>Compare<select id={`${id}-measure`} value={measure === 'skill' ? 'skill:' + domain : measure} onChange={event => setChoice(event.target.value)}>
-        {trained.map(item => <option key={item} value={'skill:' + item}>{DESIGN_SKILL_NAMES[item]} (0–100)</option>)}
-        {MEASURES.map(item => <option key={item.id} value={item.id}>{item.label} (lower is better)</option>)}
-      </select></label>
-      <ScoreBars label={`${label} of this design on each backbone`} legend={{ value: measure === 'skill' ? 'Expected score, 0–100' : `Bar length against the largest; lower is better` }}
-        rows={comparison.rows.map(row => {
-          const amount = measureValue(row, measure, domain);
-          return { id: row.backbone, label: rowName(row), note: row.current ? 'This design' : !row.researchId || hasResearch(game, game.playerCompanyId, row.researchId) ? undefined : 'Research needed',
-            title: `${rowName(row)}: ${measureText(row, measure, domain)}`, valueBps: measure === 'skill' ? amount : Math.round(amount / largest * 10000),
-            values: <strong>{measureText(row, measure, domain)}</strong>, change: row === best ? (lowerIsBetter ? 'Lowest' : 'Highest') : undefined, tone: row === best ? 'gain' as const : undefined };
-        })} />
-    </div>
-    <div className="model-design-skill-table-scroll" hidden={display !== 'table'}><table className="model-design-skill-table studio-backbone-table">
+    <div className="model-design-skill-table-scroll"><table className="model-design-skill-table studio-backbone-table">
       <caption className="visually-hidden">This design on each backbone: expected skills on a 0–100 scale, serving work per 1,000 standard requests, model and training memory, response time, setup fee and confident errors.</caption>
       <thead><tr><th scope="col">Backbone</th>{trained.map(item => <th key={item} scope="col">{DESIGN_SKILL_NAMES[item]}</th>)}<th scope="col">Serving (CUw / 1,000)</th><th scope="col">Model memory</th><th scope="col">Training memory</th><th scope="col">Response time</th><th scope="col">Setup fee</th><th scope="col">Confident errors</th><th scope="col">Training limit</th></tr></thead>
       <tbody>{comparison.rows.map(row => <tr key={row.backbone} data-current={row.current || undefined}>
-        <th scope="row">{rowName(row)}{row.current && <small> · this design</small>}</th>
+        <th scope="row">{rowName(row)}{row.current && <small> · this design</small>}{!row.current && row.researchId && !hasResearch(game, game.playerCompanyId, row.researchId) && <small> · research needed</small>}</th>
         {trained.map(item => <td key={item}>{points(row.skills[item] ?? 0)}</td>)}
         <td>{serving(row.servingCUwPer1000)}</td><td>{formatUnits(row.residentMU)} MU</td><td>{formatUnits(row.trainingMemoryMU)} MU</td><td>{times(row.responseTimeBps)}</td>
         <td>{formatMoney(row.feeCents)}</td><td>{percent(row.confidentErrorBps)}</td><td>{row.weeklyCapCUw ? `${row.weeklyCapCUw / U} CUw a week` : 'None'}</td>

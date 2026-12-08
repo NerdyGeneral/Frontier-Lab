@@ -9,6 +9,7 @@ import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { eligibleModel } from '../modules/product-models';
 import { DataPanel, LabPanel, ModelsPanel } from './lab-panels';
 import { DevelopmentNavigationProvider, StudioDataSelectionProvider, StudioModelSelectionProvider, StudioTaskActionsProvider, StudioTrainingSelectionProvider } from './studio-interaction-context';
+import { developRoute, startingPointStates } from '../../tests/helpers/develop-page';
 
 // These are rendered-contract checks. Mounted acceptance covers one-shot hook
 // consumption, Guided/Advanced edits, focus, and navigation back to a live draft.
@@ -26,6 +27,12 @@ function selectedValue(html: string, id: string): string | undefined {
   const select = [...html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)].find(match => match[1].includes('id="' + id + '"'));
   assert.ok(select, 'Missing select: ' + id);
   return [...select[2].matchAll(/<option\b([^>]*)>/g)].find(match => match[1].includes('selected=""'))?.[1].match(/\bvalue="([^"]*)"/)?.[1];
+}
+
+/** Each skills-table row: name, starting score, expected score and change, as the player reads them. */
+function skillReadings(html: string): [string, number, string, string][] {
+  return [...html.matchAll(/<tr data-skill="[^"]+"[^>]*><th scope="row">([^<]+)<\/th><td class="develop-skill-expected"><span class="develop-skill-values"><span class="visually-hidden">[^<]*<\/span>([^<]+)<span aria-hidden="true">[^<]*<\/span><span class="visually-hidden">[^<]*<\/span><strong>([^<]+)<\/strong>[\s\S]*?<td class="develop-skill-change">([^<]+)<\/td>/g)]
+    .map(match => [match[1], Number(match[2]), match[3], match[4]]);
 }
 
 function twoDatasets() {
@@ -86,13 +93,14 @@ test('W30B-L03: guided training uses the exact dataset and keeps one copy of eve
   assert.match(html, /data-training-packet="selected-second-dataset"/);
   assert.match(html, /Second exact dataset needs preparation first/);
   assert.match(html, />Prepare this dataset<\/button>/);
-  assert.match(html, /aria-pressed="true"[^>]*>Guided methods<\/button>/);
-  assert.equal((html.match(/aria-label="Training approach"/g) ?? []).length, 1);
+  assert.match(html, /aria-pressed="true"[^>]*aria-label="Use a standard training recipe"/);
+  assert.equal(developRoute(html), 'recipe');
+  assert.equal((html.match(/aria-label="Use a standard training recipe"/g) ?? []).length, 1);
   assert.doesNotMatch(html, /aria-label="Training view"/);
   assert.match(html, /<optgroup label="Conversation">/);
   assert.match(html, /<optgroup label="Documents">/);
   assert.doesNotMatch(html, /id="training-purpose"/, 'One grouped method selector replaces focus plus a filtered method selector.');
-  assert.match(html, /Compare training experiments/);
+  assert.match(html, /<summary><span>Compare plans<\/span>/);
   assert.doesNotMatch(html, /studio-training-experiments" hidden=""/);
   for (const id of ['training-recipe', 'training-base', 'training-data', 'training-profile']) {
     assert.equal(html.split('id="' + id + '"').length - 1, 1, 'Retain one control: ' + id);
@@ -125,12 +133,7 @@ test('W30B-L05: Classic separates improvement and foundation recipes while prese
     id: 'classic-foundation', name: 'Classic foundation plan', suiteId: 'basic-conversation-1',
     training: { kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'medium-foundation' },
   } }}><LabPanel {...props(game)} /></StudioTrainingSelectionProvider>);
-  const operationStates = (html: string) => {
-    const group = html.match(/aria-label="Model development goal"[^>]*>([\s\S]*?)<\/div>/)?.[1];
-    assert.ok(group);
-    assert.match(group, /Improve an existing model/); assert.match(group, /Build a new foundation/);
-    return [...group.matchAll(/<button\b[^>]*aria-pressed="(true|false)"/g)].map(match => match[1]);
-  };
+  const operationStates = startingPointStates;
   assert.deepEqual(operationStates(improvement), ['true', 'false']);
   assert.deepEqual(operationStates(foundation), ['false', 'true']);
   const recipes = (html: string) => html.match(/<select\b[^>]*id="training-recipe"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? '';
@@ -147,7 +150,7 @@ test('W30B-L05: Classic separates improvement and foundation recipes while prese
   assert.doesNotMatch(foundation, /id="training-base"/);
   assert.match(foundation, new RegExp(`Scores compared with <strong>${CONTENT.seedModel.name}</strong>`));
   for (const html of [improvement, foundation]) {
-    assert.match(html, /aria-label="Training approach"/); assert.match(html, /Custom design/); assert.match(html, /Guided methods/);
+    assert.match(html, /aria-label="Use a standard training recipe"/); assert.match(html, /aria-label="Complete model builds"/); assert.match(html, /aria-label="Quick presets"/);
     assert.equal(selectedValue(html, 'training-data'), CONTENT.starterData.id);
     assert.equal((html.match(/id="training-data"/g) ?? []).length, 1);
     assert.equal((html.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
@@ -238,21 +241,18 @@ test('training setup separates the starting scores from a usable forecast and id
   const game = createInitialState(), before = canonicalStateHash(game), savedModel = structuredClone(game.slices.models.versions[CONTENT.seedModel.id]);
   const render = () => renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><LabPanel {...props(game)} /></StudioTaskActionsProvider>);
   const fresh = render();
-  // Configuration now has retained sections; the forecast is their one shared
-  // reading, so its position in a long sequence of headings is no longer the contract.
-  for (const section of ['training', 'data', 'plans']) {
-    const panel = [...fresh.matchAll(/<(?:div|section)\b[^>]*role="tabpanel"[^>]*>/g)]
-      .find(match => match[0].includes('-panel-' + section + '"'))?.[0];
-    assert.ok(panel, 'Every configuration section stays mounted.');
-    assert.equal(panel.includes('hidden=""'), section !== 'training');
-  }
+  // One form with five headed sections, all on the page; the forecast is their one shared reading.
+  assert.deepEqual([...fresh.matchAll(/<section class="develop-form-section"[^>]*data-section="([a-z]+)"/g)].map(match => match[1]),
+    ['learning', 'architecture', 'system', 'mix', 'budget'], 'Every configuration section stays mounted.');
+  assert.doesNotMatch(fresh, /role="tab/);
   assert.equal((fresh.match(/aria-label="Training forecast and requirements"/g) ?? []).length, 1);
   assert.equal((fresh.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
   assert.equal(selectedValue(fresh, 'training-base'), CONTENT.seedModel.id);
   assert.equal(selectedValue(fresh, 'training-data'), CONTENT.starterData.id);
-  assert.match(fresh, /Starting scores/);
-  assert.equal((fresh.match(/class="mdc-baseline-track"/g) ?? []).length, 5);
-  assert.doesNotMatch(fresh, /Expected skill changes/);
+  // Before data is prepared the skills table shows the starting scores and no expected result.
+  assert.deepEqual(skillReadings(fresh).map(row => [row[0], row[1], row[2]]), [
+    ['Conversation', savedModel.capabilityBps.conversation / 100, '—'], ['Documents', savedModel.capabilityBps.documents / 100, '—'],
+    ['Coding', savedModel.capabilityBps.coding / 100, '—'], ['Tool use', savedModel.capabilityBps.tools / 100, '—']]);
   assert.match(fresh, /Prepare this dataset/);
   assert.match(fresh.match(/<button\b[^>]*data-studio-primary-for="train-model"[^>]*>/)?.[0] ?? '', /disabled=""/);
   assert.equal(canonicalStateHash(game), before);
@@ -260,18 +260,16 @@ test('training setup separates the starting scores from a usable forecast and id
   data.prepared = true;
   data.readyUnits = data.rawUnits;
   const preparedHash = canonicalStateHash(game), prepared = render();
-  assert.match(prepared, /Expected skill changes/);
-  assert.match(prepared, /<th scope="col">Start<\/th><th scope="col">Expected<\/th><th scope="col">Change<\/th>/);
-  assert.doesNotMatch(prepared, /Starting scores|class="mdc-baseline-track"/);
-  const skillRows = [...prepared.matchAll(/<tr class="mdc-skill-row" data-change="[^"]+"><th scope="row">([^<]+)<\/th><td>([^<]+)<\/td><td><strong>([^<]+)<\/strong><\/td><td class="mdc-delta">([^<]+)<\/td><\/tr>/g)];
-  assert.deepEqual(skillRows.map(row => [row[1], Number(row[2])]), [
+  assert.match(prepared, /<th scope="col">Skill<\/th><th scope="col">Expected<\/th><th scope="col">Change<\/th><th scope="col">Limited by<\/th>/);
+  const skillRows = skillReadings(prepared);
+  assert.deepEqual(skillRows.map(row => [row[0], row[1]]), [
     ['Conversation', savedModel.capabilityBps.conversation / 100],
     ['Documents', savedModel.capabilityBps.documents / 100],
     ['Coding', savedModel.capabilityBps.coding / 100],
     ['Tool use', savedModel.capabilityBps.tools / 100],
-    ['Reliability', savedModel.reliabilityBps / 100],
   ], 'Every forecast row keeps its exact saved starting score beside its separate expected result and change.');
-  assert.ok(skillRows.some(row => row[3] !== row[2] && row[4] !== 'No change'),
+  assert.match(prepared, /class="develop-behaviour-item">Reliability <strong>\d/, 'Reliability stays in the behaviour reading.');
+  assert.ok(skillRows.some(row => row[2] !== '—' && row[3] !== 'No change'),
     'Prepared data supplies a real expected improvement without changing the stored model.');
   assert.equal(selectedValue(prepared, 'training-base'), CONTENT.seedModel.id);
   assert.equal(selectedValue(prepared, 'training-data'), CONTENT.starterData.id);

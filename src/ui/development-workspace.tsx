@@ -18,13 +18,6 @@ import { isRetiredSlot } from '../contracts/fleet';
 export function DevelopmentWorkspaceHeader({ game, mode, canAct, onManual, onDelegate }: {
   game: GameState; mode: 'manual' | 'delegated'; canAct: boolean; onManual?: () => void; onDelegate?: () => void;
 }) {
-  const id = useId(), workspace = useModelWorkspace();
-  const goal = workspace?.developmentGoal;
-  useEffect(() => {
-    if (workspace?.ready && goal?.kind === 'renewable-brief' && !goal.terms) {
-      const pinned = pinDevelopmentGoal(game, goal); if (pinned) workspace.setDevelopmentGoal(pinned);
-    }
-  }, [game, goal, workspace?.ready, workspace?.setDevelopmentGoal]);
   return <section className="development-workspace-header" aria-label="Develop a model">
     <div className="development-workspace-heading"><h3>Project setup</h3>
       <div className="development-workspace-mode" role="group" aria-label="Development workflow">
@@ -33,6 +26,21 @@ export function DevelopmentWorkspaceHeader({ game, mode, canAct, onManual, onDel
       </div>
     </div>
     <p className="small-note">{mode === 'manual' ? 'Choose each step, or delegate this project to your team.' : 'Your team prepares, trains and evaluates within your budget and deadline.'}</p>
+    <DevelopmentObjectiveChoice game={game} canAct={canAct} />
+  </section>;
+}
+
+/** The project objective: what the model is for. It guides research suggestions and success
+ * checks; it does not change model settings. */
+export function DevelopmentObjectiveChoice({ game, canAct, showSummary = true }: { game: GameState; canAct: boolean; showSummary?: boolean }) {
+  const id = useId(), workspace = useModelWorkspace();
+  const goal = workspace?.developmentGoal;
+  useEffect(() => {
+    if (workspace?.ready && goal?.kind === 'renewable-brief' && !goal.terms) {
+      const pinned = pinDevelopmentGoal(game, goal); if (pinned) workspace.setDevelopmentGoal(pinned);
+    }
+  }, [game, goal, workspace?.ready, workspace?.setDevelopmentGoal]);
+  return <div className="development-objective-choice">
     <label className="development-goal-selector" htmlFor={id + '-goal'}><span><Compass size={16} aria-hidden="true" />Project objective</span><select id={id + '-goal'} aria-label="Project objective" aria-describedby={id + '-goal-help'} value={goal ? goal.kind + ':' + goal.id : ''} disabled={!canAct || !workspace?.ready} onChange={event => {
       if (!event.target.value) { workspace?.setDevelopmentGoal(null); return; }
       const [kind, goalId] = event.target.value.split(':'); const next = { kind, id: goalId };
@@ -44,9 +52,9 @@ export function DevelopmentWorkspaceHeader({ game, mode, canAct, onManual, onDel
       {goal?.kind === 'slot-fit' && isRetiredSlot(goal.id) && <option value={'slot-fit:' + goal.id} disabled>Retired objective · {SLOT_DEFINITIONS[goal.id].name}</option>}
       <optgroup label="Model slots">{SLOT_IDS.filter(slotId => !isRetiredSlot(slotId)).map(slotId => <option key={slotId} value={'slot-fit:' + slotId}>Fit for {SLOT_DEFINITIONS[slotId].name.toLowerCase()}</option>)}</optgroup>
     </select></label>
-    <p id={id + '-goal-help'} className="small-note development-objective-help">Guides research suggestions and success checks. Apply a starting design separately to change model settings.</p>
-    {goal && <DevelopmentGoalSummary game={game} goal={goal} compact />}
-  </section>;
+    <p id={id + '-goal-help'} className="small-note development-objective-help">Guides research suggestions and success checks. Apply a template separately to change model settings.</p>
+    {showSummary && goal && <DevelopmentGoalSummary game={game} goal={goal} compact />}
+  </div>;
 }
 
 export function DevelopmentGoalSummary({ game, goal, model, projected = false, compact = false }: {

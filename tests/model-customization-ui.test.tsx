@@ -14,6 +14,7 @@ import { MODEL_CUSTOMIZATION_KEYS, MODEL_DESIGN_PURPOSES, applyModelDesignPurpos
 import { LabPanel, ModelsPanel } from '../src/ui/lab-panels';
 import { StudioModelSelectionProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider } from '../src/ui/studio-interaction-context';
 import { createResearchTrainingSelection } from '../src/ui/research-training-intent';
+import { developRoute } from './helpers/develop-page';
 
 const noAction = () => assert.fail('Rendering must not spend resources or queue commands.');
 const draft = (): ModelDesignSpec => ({ ...getModelDesignForBase(CONTENT.seedModel), name: 'Retained design draft' });
@@ -50,11 +51,10 @@ test('compact sections expose selected choices and keep every locked foundation 
       assert.ok(attributes.includes('Requires ' + CONTENT.research.find(item => item.id === option.requiredResearch)!.name));
     }
   }
-  // The designer is a set of tabs: every choice is in the markup, one tab is selected, and nothing opens a dialog.
-  assert.doesNotMatch(html, /role="dialog"/);
-  const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim());
-  for (const label of ['Learning', 'Architecture', 'Data mix', 'Budget']) assert.ok(tabs.includes(label), label);
-  assert.equal((html.match(/role="tab"[^>]*aria-selected="true"/g) ?? []).length, 1);
+  // The designer is one form with headed sections: every choice is in the markup, and nothing opens a dialog or a tab.
+  assert.doesNotMatch(html, /role="dialog"|role="tab/);
+  const headings = [...html.matchAll(/<h3 id="[^"]+-section-[a-z]+-title" tabindex="-1">([^<]+)<\/h3>/g)].map(match => match[1]);
+  assert.deepEqual(headings, ['Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
   for (const purpose of MODEL_DESIGN_PURPOSES) assert.ok(html.includes(purpose.name));
   assert.equal(canonicalStateHash(game), before);
 });
@@ -131,10 +131,10 @@ test('every research application opens the matching custom choice without droppi
     const html = renderToStaticMarkup(<StudioTrainingSelectionProvider value={selection}>
       <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
     </StudioTrainingSelectionProvider>);
-    assert.match(html, /class="model-designer"/);
+    assert.equal(developRoute(html), 'custom');
     assert.match(buttonFor(html, option.name)[1], /aria-pressed="true"/);
-    // The guided method editor stays in the markup but is hidden and disabled while a custom design is open.
-    assert.match(html, /<fieldset class="training-guided-editor" disabled="" hidden="">/);
+    // A standard recipe's rows give way to the custom rows; its settings are kept, not shown twice.
+    assert.doesNotMatch(html, /id="training-recipe"/);
   }
 });
 
@@ -148,7 +148,7 @@ test('research bridge retains existing design links and leaves unrelated navigat
     <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
   </StudioTrainingSelectionProvider>);
   assert.match(html, /id="training-recipe"/);
-  assert.doesNotMatch(html, /class="model-designer"/);
+  assert.notEqual(developRoute(html), 'custom');
 });
 
 test('a selected model has its own profile tab alongside Evaluation and History', () => {

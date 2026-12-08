@@ -11,12 +11,10 @@ import type { TrainingOptions } from '../src/modules/lab-planner';
 import { getDatasetContributions, getSkillLimits, getTrainingCurve, getTrainingRunChecks, type RivalBenchmarks } from '../src/modules/training-insights';
 import { ProgressCurve, ScoreBars } from '../src/ui/model-development-charts';
 import { ModelDesignForecast } from '../src/ui/model-designer';
-import { ModelDesignComparison } from '../src/ui/model-design-comparison';
 import { DatasetContributionsView, DesignChoicesView, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingCurveView, TrainingRecordSummary,
   TrainingRunProgressView, TrainingValueView } from '../src/ui/training-insight-views';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
-const noAction = () => undefined;
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 function queue(game: GameState, payload: CommandPayload, id: string): GameState {
   const result = submitCommand(game, payload, CONTENT, id); assert.ok(result.accepted, result.reason?.message); return result.state;
@@ -73,7 +71,8 @@ test('the explanation views write every number as text and name each limit in wo
   const game = prepared(), before = canonicalStateHash(game);
   const rows = getSkillLimits(game, game.playerCompanyId, options());
   const limits = renderToStaticMarkup(<SkillLimitsView rows={rows} custom />);
-  assert.equal((limits.match(/class="mdc-bar-row"/g) ?? []).length, 7);
+  // The bars live in the summary's skills table; this expandable row is the exact table behind them.
+  assert.match(limits, /<th scope="col">Limit<\/th>/);
   assert.equal((limits.match(/data-limit-skill=/g) ?? []).length, 7, 'the exact table lists every skill');
   assert.doesNotMatch(limits, /data-skill=/, 'the limits table never claims the forecast table rows');
   assert.match(text(limits), /limits \d of \d trained skills/);
@@ -135,16 +134,15 @@ test('a running run shows progress, pace and the finish, and the finished model 
   assert.match(finished, /100% Finished in Week \d+/); assert.match(finished, /Next saved checkpoint None left/);
 });
 
-test('the custom forecast offers every explanation view and leads with the net change', () => {
+test('the custom forecast keeps every explanation on one page as expandable rows and leads with the net change', () => {
   const game = prepared();
   const html = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={spec} />);
-  for (const label of ['Expected skills', 'What limits each skill', 'What each dataset adds', 'What each design choice changes', 'Progress by checkpoint', 'Against rival models',
-    'Resource requirements', 'Value &amp; time', 'Run checks', 'Stages &amp; assumptions']) assert.ok(html.includes('>' + label + '</option>'), label);
+  assert.doesNotMatch(html, /<select|role="tab/, 'The forecast has no view menus or tabs.');
+  for (const group of ['Skills', 'Cost and time', 'Behaviour']) assert.ok(html.includes('>' + group + '</h4>'), group);
+  for (const label of ['What limits each skill', 'What each dataset adds', 'What each design choice changes', 'Progress by checkpoint', 'Skills after each training stage', 'Against rival models',
+    'Resources', 'Value and time', 'Run checks', 'Stages and assumptions', 'Reliability and responses', 'Character forecast']) assert.ok(html.includes('<summary><span>' + label + '</span>'), label);
+  assert.match(html, /class="develop-skill-table"/, 'The skills table is always visible.');
+  assert.match(html, /<th scope="col">Limited by<\/th>/);
   assert.match(text(html), /\+\d+(\.\d+)? points across \d skills?/);
   assert.match(text(html), /\dB active of 4B/, 'serving cost, memory and active size sit beside the skills for every design');
-  assert.match(html, /aria-label="Reliability and response tendencies after training, on a 0–100 scale"/);
-  const comparison = renderToStaticMarkup(<ModelDesignComparison game={game} saved={{ spec: { ...spec, computeBudgetCUw: 12 * U }, baseModelId: CONTENT.seedModel.id, packetIds: [CONTENT.starterData.id] }}
-    current={{ spec, baseModelId: CONTENT.seedModel.id, packetIds: [CONTENT.starterData.id] }} canAct onRestore={noAction} onClear={noAction} />);
-  assert.match(text(comparison), /Saved Current/);
-  assert.match(comparison, /aria-label="Saved candidate and current design skills, on a 0–100 scale"/);
 });

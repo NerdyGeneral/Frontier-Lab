@@ -12,7 +12,8 @@ import { DEFAULT_MODEL_DESIGN, getAISystemForecastModel, getModelDesignForBase, 
 import { getTrainingPreview } from '../src/modules/lab-planner';
 import { getAISystemMetrics } from '../src/modules/ai-systems';
 import { AI_SYSTEM_DEFAULTS } from '../src/content/ai-systems';
-import { ModelDesigner } from '../src/ui/model-designer';
+import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
+import type * as React from 'react';
 import { ModelProfile } from '../src/ui/model-profile';
 import { ModelServingCostDetails } from '../src/ui/model-serving-controls';
 import { createPlayerOnlyState } from './fixtures/player-only';
@@ -26,27 +27,41 @@ function paidFixture() {
   assert.ok(result.ok, result.ok ? '' : result.error); return result.state;
 }
 
-test('custom section navigation preserves the full draft and remains enabled for observers', () => {
+test('the advanced-settings switch reveals extra rows in place, keeps every section and the full draft, and stays usable for observers', () => {
   const game = createPlayerOnlyState(), before = canonicalStateHash(game), ui = retainedTrainingUi(game);
   const spec: ModelDesignSpec = { ...getModelDesignForBase(CONTENT.seedModel), mode: 'foundation', name: 'Retained architecture', dataMix: { conversation: 40, documents: 20, coding: 10, tools: 5, reasoning: 15, longContext: 10, multimodal: 0 } };
   const original = canonicalStateHash(spec);
   const render = () => ui.render('model-designer', 'ModelDesigner', 'designer', { value: spec, baseModelId: CONTENT.seedModel.id, packetIds: [CONTENT.starterData.id], showForecast: false, canAct: false, onChange: noAction });
-  let body = render(); change(find(body, element => String(element.props.id).endsWith('-detail-view')), 'precision'); body = render();
-  assert.equal(find(body, element => String(element.props.id).endsWith('-detail-view')).props.value, 'precision');
-  invoke(find(body, element => name(element) === 'DesignTabs' && element.props.label === 'Model design sections').props.onChange, 'mix'); body = render();
-  change(find(body, element => String(element.props.id).endsWith('-detail-view')), 'advanced'); body = render();
-  const rows = elements(body).filter(element => String(element.props.className).includes('model-design-mix-row'));
-  assert.equal(rows.filter(row => !row.props.hidden).length, 3); assert.equal(rows.length, 7, 'Every slider retains its owner and exact priority.');
-  invoke(find(body, element => name(element) === 'DesignTabs' && element.props.label === 'Model design sections').props.onChange, 'architecture'); body = render();
-  assert.equal(find(body, element => String(element.props.id).endsWith('-detail-view')).props.value, 'precision');
-  assert.equal(find(body, element => String(element.props.id).endsWith('-detail-view')).props.disabled, undefined);
+  const sections = (body: unknown) => elements(body).filter(element => name(element) === 'DevelopFormSection').map(element => element.props.section);
+  const has = (body: unknown, component: string) => elements(body).some(element => name(element) === component);
+  let body = render();
+  assert.deepEqual(sections(body), ['learning', 'architecture', 'system', 'mix', 'budget']);
+  assert.equal(has(body, 'NetworkShapeChoices'), false, 'The simple view leaves out the network shape.');
+  const simpleRows = elements(body).filter(element => String(element.props.className).includes('model-design-mix-row'));
+  assert.equal(simpleRows.length, 7, 'Every priority slider is on the page.');
+  const detail = find(body, element => name(element) === 'DetailLevelSwitch');
+  assert.equal(detail.props.advanced, false);
+  invoke(detail.props.onChange, true); body = render();
+  assert.equal(find(body, element => name(element) === 'DetailLevelSwitch').props.advanced, true);
+  assert.equal(has(body, 'NetworkShapeChoices'), true, 'Advanced settings add rows inside the same section.');
+  assert.deepEqual(sections(body), ['learning', 'architecture', 'system', 'mix', 'budget'], 'No section is replaced or hidden.');
+  assert.equal(find(body, element => name(element) === 'StagePlanEditor').props.advanced, true);
+  assert.equal(find(body, element => name(element) === 'BackboneChoices').props.advanced, true);
+  invoke(find(body, element => name(element) === 'DetailLevelSwitch').props.onChange, false); body = render();
+  assert.equal(has(body, 'NetworkShapeChoices'), false);
   assert.equal(canonicalStateHash(spec), original); assert.equal(canonicalStateHash(game), before);
   const html = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={spec} onChange={noAction} canAct={false} showForecast={false} />);
-  assert.doesNotMatch(html, /<(?:details|summary)\b/);
-  assert.match(html, /model-design-settings" disabled=""/);
+  assert.match(html, /class="model-design-fieldset develop-sections" disabled=""/);
+  assert.doesNotMatch(html.match(/<label class="develop-detail-switch">[\s\S]*?<\/label>/)?.[0] ?? '', /disabled/, 'Observers can still show advanced settings.');
 });
 
-test('the compact custom forecast keeps all seven exact starting values and expected ranges without duplicate quote chrome', () => {
+/** Each skills-table row of a rendered forecast: skill id, starting score, expected score and change. */
+function forecastRows(html: string) {
+  return [...html.matchAll(/<tr data-skill="([^"]+)"[^>]*><th scope="row">[^<]+<\/th><td class="develop-skill-expected"><span class="develop-skill-values"><span class="visually-hidden">([^<]*)<\/span>([^<]+)<span aria-hidden="true">[^<]*<\/span><span class="visually-hidden">[^<]*<\/span><strong>([^<]+)<\/strong>[\s\S]*?<td class="develop-skill-change">([^<]+)<\/td>/g)]
+    .map(match => ({ skill: match[1], baseline: match[2].trim(), start: match[3], expected: match[4], change: match[5] }));
+}
+
+test('the custom forecast keeps all seven exact starting values and expected ranges in one table, and invents nothing without data', () => {
   let game = createPlayerOnlyState();
   const queued = submitCommand(game, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, CONTENT, 'compact-custom-forecast-data');
   assert.ok(queued.accepted, queued.reason?.message); game = queued.state;
@@ -54,56 +69,47 @@ test('the compact custom forecast keeps all seven exact starting values and expe
     const advanced = advanceWeek(game); assert.ok(advanced.accepted, advanced.reason?.message); game = advanced.state;
   }
   assert.equal(game.slices.data.packets[CONTENT.starterData.id].prepared, true);
-  const before = canonicalStateHash(game), base = game.slices.models.versions[CONTENT.seedModel.id], ui = retainedTrainingUi(game);
-  let value: ModelDesignSpec = { ...getModelDesignForBase(base), mode: 'adaptation', name: 'Exact custom forecast' };
-  let packetIds = [CONTENT.starterData.id];
-  const render = () => ui.render('model-designer', 'ModelDesignForecast', 'forecast', { value, baseModelId: base.id, packetIds });
-  let body = render();
-  const rows = () => elements(body).filter(element => element.type === 'tr' && typeof element.props['data-skill'] === 'string');
+  const before = canonicalStateHash(game), base = game.slices.models.versions[CONTENT.seedModel.id];
+  const value: ModelDesignSpec = { ...getModelDesignForBase(base), mode: 'adaptation', name: 'Exact custom forecast' };
+  const render = (spec: ModelDesignSpec, packetIds: string[]) => renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={spec} />);
   const displayed = (amount: number) => (amount / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
-  const preview = getTrainingPreview(game, game.playerCompanyId, { baseModelId: base.id, packetId: packetIds[0], packetIds, modelDesign: value, recipeId: 'custom-model-adaptation' });
-  assert.equal(rows().length, 7, 'Core and advanced skills remain visible together in one compact table.');
-  for (const row of rows()) {
-    const skill = row.props['data-skill'] as keyof ModelDesignSpec['dataMix'];
+  const signed = (amount: number) => amount === 0 ? '0' : (amount > 0 ? '+' : '−') + displayed(Math.abs(amount));
+  const preview = getTrainingPreview(game, game.playerCompanyId, { baseModelId: base.id, packetId: CONTENT.starterData.id, packetIds: [CONTENT.starterData.id], modelDesign: value, recipeId: 'custom-model-adaptation' });
+  const html = render(value, [CONTENT.starterData.id]);
+  const rows = forecastRows(html);
+  assert.equal(rows.length, 7, 'Core and advanced skills remain visible together in one compact table.');
+  for (const row of rows) {
+    const skill = row.skill as keyof ModelDesignSpec['dataMix'];
     const core = ['conversation', 'documents', 'coding', 'tools'].includes(skill);
     const starting = core ? base.capabilityBps[skill as keyof typeof base.capabilityBps] : base.advancedCapabilities?.[skill as keyof NonNullable<typeof base.advancedCapabilities>] ?? 0;
     const minimum = core ? preview.capabilityRange.minimum[skill as keyof typeof preview.capabilityRange.minimum] : preview.advancedCapabilityRange?.minimum[skill as keyof NonNullable<typeof preview.advancedCapabilityRange>['minimum']] ?? starting;
     const maximum = core ? preview.capabilityRange.maximum[skill as keyof typeof preview.capabilityRange.maximum] : preview.advancedCapabilityRange?.maximum[skill as keyof NonNullable<typeof preview.advancedCapabilityRange>['maximum']] ?? minimum;
-    const cells = elements(row).filter(element => element.type === 'td');
-    assert.equal(cells[0].props.children, displayed(starting), skill + ' keeps the saved starting score.');
-    assert.equal(find(cells[1], element => element.type === 'strong').props.children, minimum === maximum ? displayed(minimum) : displayed(minimum) + '–' + displayed(maximum), skill + ' uses the actual training preview range.');
-    const signed = (amount: number) => amount === 0 ? '0' : (amount > 0 ? '+' : '−') + displayed(Math.abs(amount));
+    assert.equal(row.start, displayed(starting), skill + ' keeps the saved starting score.');
+    assert.equal(row.expected, minimum === maximum ? displayed(minimum) : displayed(minimum) + '–' + displayed(maximum), skill + ' uses the actual training preview range.');
     const low = minimum - starting, high = maximum - starting;
-    assert.equal(cells[2].props.children, low === 0 && high === 0 ? 'No change' : low === high ? signed(low) : signed(low) + ' to ' + signed(high));
+    assert.equal(row.change, low === 0 && high === 0 ? 'No change' : low === high ? signed(low) : signed(low) + ' to ' + signed(high));
+    assert.equal(row.baseline, 'Start');
   }
-  assert.ok(!elements(body).some(element => ['model-design-forecast-reading', 'model-design-score-track'].includes(String(element.props.className))));
-  assert.ok(elements(body).some(element => element.type === 'section' && element.props['aria-label'] === 'Live forecast'));
-  assert.ok(!elements(body).some(element => element.props.className === 'model-design-forecast-header'), 'The labeled forecast does not repeat a heading above its existing section tabs.');
-  invoke(find(body, element => name(element) === 'DesignTabs').props.onChange, 'costs'); body = render();
-  change(find(body, element => String(element.props.id).endsWith('-cost-view')), 'plan');
-  body = render(); invoke(find(body, element => name(element) === 'DesignTabs').props.onChange, 'skills'); body = render();
-  packetIds = []; body = render();
-  for (const row of rows()) {
-    const cells = elements(row).filter(element => element.type === 'td');
-    assert.equal(find(cells[1], element => element.type === 'strong').props.children, '—');
-    assert.equal(cells[2].props.children, '—', 'Missing prepared data never invents a forecast or improvement.');
+  assert.match(html, /<section class="model-design-forecast develop-forecast" aria-label="Live forecast">/);
+  assert.doesNotMatch(html, /model-design-forecast-header|role="tab/, 'The labeled forecast has no repeated heading and no view tabs.');
+  for (const row of forecastRows(render(value, []))) {
+    assert.equal(row.expected, '—');
+    assert.equal(row.change, '—', 'Missing prepared data never invents a forecast or improvement.');
   }
-  packetIds = [CONTENT.starterData.id]; value = { ...value, mode: 'foundation' }; body = render();
-  assert.ok(elements(body).some(element => element.type === 'th' && element.props.scope === 'col' && element.props.children === 'Comparison'), 'A new foundation compares its reference; it does not claim to start from those scores.');
-  invoke(find(body, element => name(element) === 'DesignTabs').props.onChange, 'costs'); body = render();
-  assert.equal(find(body, element => String(element.props.id).endsWith('-cost-view')).props.value, 'plan');
-  assert.equal(canonicalStateHash(game), before, 'Forecast reading and navigation never start a run or alter the saved model.');
+  const foundation = forecastRows(render({ ...value, mode: 'foundation' }, [CONTENT.starterData.id]));
+  assert.ok(foundation.length === 7 && foundation.every(row => row.baseline === 'Comparison'), 'A new foundation compares its reference; it does not claim to start from those scores.');
+  assert.equal(canonicalStateHash(game), before, 'Reading the forecast never starts a run or alters the saved model.');
 });
 
 test('operating payoffs stay beside all seven learned skills and use earned evidence with an unchanged reference', () => {
-  const game = paidFixture(), before = canonicalStateHash(game), base = game.slices.models.versions[CONTENT.seedModel.id], ui = retainedTrainingUi(game);
+  const game = paidFixture(), before = canonicalStateHash(game), base = game.slices.models.versions[CONTENT.seedModel.id];
   const packet = Object.values(game.slices.data.packets).find(item => item.id === 'curated-customization-ready-M1-M3-M6-command-6');
   assert.ok(packet?.prepared, 'The published campaign supplies its real paid cross-domain training corpus.');
   let packetIds = [packet.id], showAdmissionReason = true;
   let value: ModelDesignSpec = { ...structuredClone(DEFAULT_MODEL_DESIGN), mode: 'foundation', name: 'Operating tradeoff audit',
     dataMix: { conversation: 1, documents: 1, coding: 1, tools: 1, reasoning: 1, longContext: 1, multimodal: 1 },
     system: { ...AI_SYSTEM_DEFAULTS.adaptive, maxPasses: 2 } };
-  const render = () => ui.render('model-designer', 'ModelDesignForecast', 'operating-forecast', { value, baseModelId: base.id, packetIds, showAdmissionReason });
+  const render = () => renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={value} showAdmissionReason={showAdmissionReason} />);
   const expected = () => {
     const design = getModelDesignForecast(game, game.playerCompanyId, base.id, packetIds, value);
     const preview = getTrainingPreview(game, game.playerCompanyId, { baseModelId: base.id, packetId: packetIds[0], packetIds, modelDesign: value, recipeId: 'custom-model-foundation' });
@@ -113,86 +119,81 @@ test('operating payoffs stay beside all seven learned skills and use earned evid
     })) };
   };
   const displayScore = (amount: number) => (amount / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
-  const reading = (body: unknown) => find(body, element => element.props.className === 'model-design-operating-reading');
-  const benefit = (body: unknown, metric: string) => find(reading(body), element => element.props['data-operating-benefit'] === metric);
-  const reference = (body: unknown) => elements(find(body, element => element.props['data-skill'] === 'reasoning')).find(element => element.type === 'td')!.props.children;
-  let body = render(); const first = expected();
-  assert.equal(elements(body).filter(element => element.type === 'tr' && element.props['data-skill']).length, 7);
-  assert.equal(benefit(body, 'verifiedCompletionBps').props.children, displayScore(first.metrics.verifiedCompletionBps) + '%');
-  const initialReference = reference(body);
+  const benefit = (html: string, metric: string) => {
+    const match = html.match(new RegExp(`<strong data-operating-benefit="${metric}"([^>]*)>([^<]+)</strong>`));
+    assert.ok(match, metric); return { title: match[1].match(/title="([^"]*)"/)?.[1] ?? '', text: match[2] };
+  };
+  const reference = (html: string) => forecastRows(html).find(row => row.skill === 'reasoning')!.start;
+  let html = render(); const first = expected();
+  assert.equal(forecastRows(html).length, 7);
+  assert.equal(benefit(html, 'verifiedCompletionBps').text, displayScore(first.metrics.verifiedCompletionBps) + '%');
+  const initialReference = reference(html);
   value = { ...value, system: { ...AI_SYSTEM_DEFAULTS.adaptive, maxPasses: 8 } };
-  body = render(); const morePasses = expected();
+  html = render(); const morePasses = expected();
   assert.ok(morePasses.preview.advancedCapabilityRange!.minimum.reasoning < first.preview.advancedCapabilityRange!.minimum.reasoning,
     'This fixed-budget scenario reproduces the lower learned score that needs explanation.');
   assert.ok(morePasses.metrics.verifiedCompletionBps > first.metrics.verifiedCompletionBps);
-  assert.equal(benefit(body, 'verifiedCompletionBps').props.children, displayScore(morePasses.metrics.verifiedCompletionBps) + '%');
-  assert.equal(reference(body), initialReference, 'Changing passes never turns the previous draft into the comparison reference.');
-  assert.ok(elements(body).some(element => element.type === 'th' && element.props.children === 'vs Comparison'));
-  const markup = renderToStaticMarkup(reading(body));
-  assert.match(markup, /Scores compared with/);
-  assert.ok(markup.includes(base.name));
-  assert.match(markup, /The foundation starts a separate lineage/);
-  assert.ok(markup.includes(morePasses.metrics.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })));
-  assert.match(markup, /500 input tokens and 100 output tokens/);
+  assert.equal(benefit(html, 'verifiedCompletionBps').text, displayScore(morePasses.metrics.verifiedCompletionBps) + '%');
+  assert.equal(reference(html), initialReference, 'Changing passes never turns the previous draft into the comparison reference.');
+  assert.ok(forecastRows(html).every(row => row.baseline === 'Comparison'));
+  assert.match(html, /Scores compared with/);
+  assert.ok(html.includes(base.name));
+  assert.match(html, /The foundation starts a separate lineage/);
+  assert.ok(html.includes(morePasses.metrics.servingCUwPer1000.toLocaleString('en-US', { maximumFractionDigits: 4 })));
+  assert.match(html, /500 input tokens and 100 output tokens/);
   const supportedMix = value.dataMix;
-  value = { ...value, dataMix: { ...value.dataMix, reasoning: 0 } }; body = render();
-  assert.equal(benefit(body, 'verifiedCompletionBps').props.children, 'Check Data mix', 'Prepared data alone cannot imply a trained reasoning system when its required training weight is zero.');
-  assert.match(String(benefit(body, 'verifiedCompletionBps').props.title), /positive reasoning weight/);
-  assert.ok(elements(body).some(element => element.props.className === 'model-design-warning'), 'A standalone forecast retains its admission reason.');
-  showAdmissionReason = false; body = render();
-  assert.ok(!elements(body).some(element => element.props.className === 'model-design-warning'), 'The embedded forecast leaves the duplicate admission message to its canonical ActionControl.');
-  assert.equal(benefit(body, 'verifiedCompletionBps').props.children, 'Check Data mix');
+  value = { ...value, dataMix: { ...value.dataMix, reasoning: 0 } }; html = render();
+  assert.equal(benefit(html, 'verifiedCompletionBps').text, 'Check Data mix', 'Prepared data alone cannot imply a trained reasoning system when its required training weight is zero.');
+  assert.match(benefit(html, 'verifiedCompletionBps').title, /positive reasoning weight/);
+  assert.match(html, /class="model-design-warning"/, 'A standalone forecast retains its admission reason.');
+  showAdmissionReason = false; html = render();
+  assert.doesNotMatch(html, /class="model-design-warning"/, 'The embedded forecast leaves the duplicate admission message to its canonical ActionControl.');
+  assert.equal(benefit(html, 'verifiedCompletionBps').text, 'Check Data mix');
   value = { ...value, dataMix: supportedMix };
   value = { ...value, system: { ...AI_SYSTEM_DEFAULTS.stateful, stateSlots: 16 } };
-  body = render(); const smallState = expected();
-  assert.equal(benefit(body, 'retentionBps').props.children, displayScore(smallState.metrics.retentionBps) + '%');
-  assert.match(renderToStaticMarkup(reading(body)), /Case retention · 128 facts/);
+  html = render(); const smallState = expected();
+  assert.equal(benefit(html, 'retentionBps').text, displayScore(smallState.metrics.retentionBps) + '%');
+  assert.match(html, /Case retention · 128 facts/);
   value = { ...value, system: { ...AI_SYSTEM_DEFAULTS.stateful, stateSlots: 256 } };
-  body = render(); const largerState = expected();
+  html = render(); const largerState = expected();
   assert.ok(largerState.metrics.retentionBps > smallState.metrics.retentionBps);
-  assert.equal(benefit(body, 'retentionBps').props.children, displayScore(largerState.metrics.retentionBps) + '%');
-  assert.ok(renderToStaticMarkup(reading(body)).includes((largerState.metrics.sessionMemoryMU / 1e9).toLocaleString('en-US', { maximumFractionDigits: 4 })));
-  packetIds = []; body = render();
-  assert.equal(benefit(body, 'retentionBps').props.children, 'Needs prepared data', 'An untrained potential is never shown as an earned operating outcome.');
-  assert.equal(reference(body), initialReference);
+  assert.equal(benefit(html, 'retentionBps').text, displayScore(largerState.metrics.retentionBps) + '%');
+  assert.ok(html.includes((largerState.metrics.sessionMemoryMU / 1e9).toLocaleString('en-US', { maximumFractionDigits: 4 })));
+  packetIds = []; html = render();
+  assert.equal(benefit(html, 'retentionBps').text, 'Needs prepared data', 'An untrained potential is never shown as an earned operating outcome.');
+  assert.equal(reference(html), initialReference);
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('pinning a comparison creates one direct Compare view and restore/undo retain complete independent specs', () => {
+test('undo retains complete independent specs, and Compare plans keeps each captured design and restores only the chosen one', () => {
   const game = createPlayerOnlyState(), ui = retainedTrainingUi(game), before = canonicalStateHash(game);
   let spec: ModelDesignSpec = { ...getModelDesignForBase(CONTENT.seedModel), mode: 'foundation', name: 'Pinned original' };
   const saved = structuredClone(spec);
   const render = () => ui.render('model-designer', 'ModelDesigner', 'designer', { value: spec, baseModelId: CONTENT.seedModel.id, packetIds: [CONTENT.starterData.id], showForecast: false, onChange: (value: ModelDesignSpec) => { spec = value; } });
-  let body = render(); invoke(find(body, element => element.type === 'button' && element.props.children === 'Keep for comparison').props.onClick); body = render();
+  let body = render();
   invoke(find(body, element => String(element.props.id).endsWith('-budget') && element.type === 'input').props.onChange, { target: { valueAsNumber: 137 } }); body = render();
   const edited = structuredClone(spec); assert.notEqual(edited.computeBudgetCUw, saved.computeBudgetCUw);
-  const navigation = find(body, element => name(element) === 'DesignTabs' && element.props.label === 'Model design sections');
-  assert.ok((navigation.props.tabs as { id: string }[]).some(tab => tab.id === 'compare'));
-  invoke(navigation.props.onChange, 'compare'); body = render();
-  assert.equal(find(body, element => element.props.role === 'tabpanel' && String(element.props.id).endsWith('-panel-compare')).props.hidden, false);
-  assert.ok(find(body, element => element.type === 'fieldset' && element.props.className === 'model-design-fieldset').props.hidden, 'The name/mode editor does not stack above comparison.');
-  const comparison = child(body, 'ModelDesignComparison'); assert.deepEqual((comparison.props.saved as { spec: ModelDesignSpec }).spec, saved);
-  invoke(comparison.props.onRestore); body = render(); assert.deepEqual(spec, saved);
-  invoke(find(body, element => element.type === 'button' && element.props.children === 'Undo last change').props.onClick); body = render(); assert.deepEqual(spec, edited);
-  invoke(child(body, 'ModelDesignComparison').props.onClear); body = render();
-  assert.equal(find(body, element => name(element) === 'DesignTabs').props.value, 'architecture');
-  assert.ok(!elements(body).some(element => name(element) === 'ModelDesignComparison'));
-  assert.deepEqual(spec, edited); assert.equal(canonicalStateHash(game), before);
-});
+  invoke(find(body, element => element.type === 'button' && element.props.children === 'Undo last change').props.onClick); body = render(); assert.deepEqual(spec, saved);
 
-test('comparison metric pages remain bounded and retain the original evidence when switching views', () => {
-  const game = createPlayerOnlyState(), ui = retainedTrainingUi(game);
-  const spec = getModelDesignForBase(CONTENT.seedModel), saved = { spec, baseModelId: CONTENT.seedModel.id, packetIds: [CONTENT.starterData.id] };
-  const current = { ...saved, spec: { ...spec, computeBudgetCUw: 137e9 } };
-  const render = () => ui.render('model-design-comparison', 'ModelDesignComparison', 'comparison', { saved, current, onRestore: noAction, onClear: noAction });
-  let body = render(); assert.equal(body && (body as { type: string }).type, 'section');
-  const visiblePage = () => find(body, element => element.props.className === 'model-design-comparison-page table-scroll' && !element.props.hidden);
-  assert.equal(elements(visiblePage()).filter(element => element.type === 'tbody').flatMap(element => elements(element).filter(row => row.type === 'tr')).length, 7);
-  change(find(body, element => element.type === 'select'), 'resources'); body = render();
-  assert.equal(elements(visiblePage()).filter(element => element.type === 'tbody').flatMap(element => elements(element).filter(row => row.type === 'tr')).length, 4);
-  change(find(body, element => element.type === 'select'), 'system'); body = render();
-  assert.equal(elements(visiblePage()).filter(element => element.type === 'tbody').flatMap(element => elements(element).filter(row => row.type === 'tr')).length, 6);
-  assert.equal(saved.spec.computeBudgetCUw, spec.computeBudgetCUw); assert.equal(current.spec.computeBudgetCUw, 137e9);
+  const choices = (design: ModelDesignSpec) => ({ baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, packetIds: [CONTENT.starterData.id], recipeId: 'custom-model-foundation', modelDesign: design });
+  const used: unknown[] = [];
+  let current = choices(saved);
+  const compare = () => ui.render('training-experiments-panel', 'TrainingExperimentsPanel', 'compare', { choices: current, canAct: true, onUse: (options: unknown) => used.push(options) });
+  const add = () => invoke(find(compare(), element => element.type === 'button' && element.props.children === 'Add current plan').props.onClick);
+  add(); current = choices(edited); add();
+  let table = compare();
+  const headers = elements(table).filter(element => element.type === 'th' && element.props.scope === 'col').length;
+  assert.equal(headers, 3, 'One measure column and one column per captured plan.');
+  const html = renderToStaticMarkup(table as React.ReactElement);
+  for (const label of ['Conversation', 'Reasoning', 'Reliability', 'Update work', 'Connected memory needed', 'Recipe fee', 'Deployed memory', 'Serving multiplier', 'Hosted use'])
+    assert.ok(html.includes('<th scope="row">' + label), label);
+  saved.name = 'Changed after capture';
+  invoke(find(table, element => element.type === 'button' && [element.props.children].flat().join('') === 'Use plan 1').props.onClick);
+  table = compare();
+  assert.equal(used.length, 1);
+  assert.equal((used[0] as { modelDesign: ModelDesignSpec }).modelDesign.name, 'Pinned original', 'A captured plan keeps its own copy of the design.');
+  assert.equal((used[0] as { modelDesign: ModelDesignSpec }).modelDesign.computeBudgetCUw, spec.computeBudgetCUw);
+  assert.equal(canonicalStateHash(game), before);
 });
 
 test('model profile detail choice survives main workspace navigation and saved-design/system views do not duplicate metrics', () => {

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Children, isValidElement, type KeyboardEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTENT } from '../src/content/catalog';
 import { TRAINING_RECIPES } from '../src/content/wave2-lab';
@@ -14,7 +13,10 @@ import { LabPanel } from '../src/ui/lab-panels';
 import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
 import { ModelWorkspaceProvider, type ModelWorkspace } from '../src/ui/model-workspace-context';
 import { StudioTaskActionsProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider, type StudioTaskActions, type StudioTrainingSelection } from '../src/ui/studio-interaction-context';
-import { TrainingGoalChoices, TrainingWorkspaceTabs, type TrainingWorkspacePage } from '../src/ui/training-setup';
+import { TrainingGoalChoices } from '../src/ui/training-setup';
+import { DevelopJumpList } from '../src/ui/develop-page';
+import { elements, invoke } from './helpers/retained-training-ui';
+import { developRoute, startingPointStates } from './helpers/develop-page';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
 const noAction = () => assert.fail('Reading a training draft must not change the campaign or submit work.');
@@ -46,11 +48,7 @@ const guidedFoundation: StudioTrainingSelection = { intentId: 9, blueprint: {
     kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId: CONTENT.starterData.id, recipeId: 'compact-foundation',
   },
 } };
-function operationStates(html: string) {
-  const group = html.match(/aria-label="Model development goal"[^>]*>([\s\S]*?)<\/div>/)?.[1];
-  assert.ok(group);
-  return [...group.matchAll(/<button\b[^>]*aria-pressed="(true|false)"/g)].map(match => match[1]);
-}
+const operationStates = startingPointStates;
 function queue(game: GameState, payload: CommandPayload, id: string) {
   const result = submitCommand(game, payload, CONTENT, id); assert.ok(result.accepted, result.reason?.message); return result.state;
 }
@@ -79,7 +77,7 @@ test('finishing an ordinary model keeps the next training visit guided instead o
   assert.equal(game.slices.models.versions['model-workspace-first'].modelDesign, undefined);
   const html = renderLab(game);
   assert.match(html, /id="training-recipe"/);
-  assert.doesNotMatch(html, /class="model-designer"/);
+  assert.equal(developRoute(html), 'recipe', 'A standard recipe fills the five sections.');
   assert.deepEqual(operationStates(html), ['true', 'false']);
   assert.equal(canonicalStateHash(game), before);
 });
@@ -143,32 +141,28 @@ test('an explicit continue-training intent overrides a saved foundation draft an
   assert.deepEqual(operationStates(html), ['true', 'false']);
   assert.match(html, new RegExp('value="' + parent.id + '" selected=""'));
   assert.match(html, /id="training-recipe"/);
-  assert.doesNotMatch(html, /class="model-designer"/);
+  assert.equal(developRoute(html), 'recipe', 'A standard recipe fills the five sections.');
   assert.doesNotMatch(html, /Start foundation training/);
 });
 
-test('the compact workspaces expose one visible panel per tab group with unique mounted controls and forecast data', () => {
+test('the Develop page shows one form beside one forecast, with every section mounted and no tabs or view menus', () => {
   const game = ordinaryLab(), manual = savedDraft('foundation'), spec = manual.designDraft!;
   const html = renderLab(game, manual);
-  const outer = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*aria-controls="([^"]+-panel-(?:training|data|plans))"[^>]*>/g)];
-  assert.equal(outer.length, 3);
-  for (const tab of outer) {
-    const panel = [...html.matchAll(/<(?:div|section)\b[^>]*role="tabpanel"[^>]*>/g)].find(match => match[0].includes('id="' + tab[1] + '"'))?.[0];
-    assert.ok(panel, 'Every training tab has a mounted panel.');
-    assert.equal(/hidden=""/.test(panel), !tab[1].endsWith('-training'));
-  }
+  assert.doesNotMatch(html, /role="tab(?:list|panel)?"/);
+  const sections = [...html.matchAll(/<section class="develop-form-section"[^>]*data-section="([a-z]+)"/g)].map(match => match[1]);
+  assert.deepEqual(sections, ['learning', 'architecture', 'system', 'mix', 'budget']);
+  assert.equal((html.match(/<nav class="develop-jump"/g) ?? []).length, 1);
+  assert.match(html, /<aside class="develop-summary"/);
   const designer = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={spec} onChange={noAction} canAct showForecast={false} />);
-  assert.equal((designer.match(/role="tabpanel"/g) ?? []).length, 5);
-  assert.equal((designer.match(/role="tabpanel"[^>]*hidden=""/g) ?? []).length, 4);
-  assert.doesNotMatch(designer, /<details/);
+  assert.doesNotMatch(designer, /role="tab/);
+  assert.doesNotMatch(designer, /-detail-view"|aria-label="(?:Learning|Skill forecast|Designer) view"/);
   const forecast = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={spec} />);
-  assert.equal((forecast.match(/role="tabpanel"/g) ?? []).length, 3);
-  assert.equal((forecast.match(/role="tabpanel"[^>]*hidden=""/g) ?? []).length, 2);
-  assert.match(forecast, /Training memory/);
+  assert.doesNotMatch(forecast, /role="tab|<select/);
+  assert.match(forecast, /training memory/);
   assert.match(forecast, /Reliability and responses/);
   const blocked = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={{ ...spec, sparsityBps: 5000 }} />);
-  assert.match(blocked.split('role="tablist"')[0], /Before this run can start/,
-    'A blocking research requirement stays visible before the selectable forecast panels.');
+  assert.match(blocked.split('class="develop-summary-group"')[0], /Before this run can start/,
+    'A blocking research requirement stays above the forecast groups.');
 });
 
 test('guided goals cannot change the selected operation into foundation training implicitly', () => {
@@ -182,43 +176,43 @@ test('guided goals cannot change the selected operation into foundation training
   assert.doesNotMatch(foundations, /Conversation|Learn from a teacher/);
 });
 
-test('read-only model designs keep section navigation enabled while every editable input remains disabled', () => {
+test('read-only model designs keep the jump list and detail switch usable while every editable input remains disabled', () => {
   const game = ordinaryLab(), spec = savedDraft('foundation').designDraft!;
   const html = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]}
     value={spec} onChange={noAction} canAct={false} showForecast={false} />);
   const fieldsets: boolean[] = [];
-  let tabs = 0, inputs = 0;
+  let inputs = 0, switches = 0;
   for (const [tag] of html.matchAll(/<\/?fieldset\b[^>]*>|<(?:button|input|select)\b[^>]*>/g)) {
     if (tag.startsWith('</fieldset')) { fieldsets.pop(); continue; }
     if (tag.startsWith('<fieldset')) { fieldsets.push(/\sdisabled(?:[=>\s])/.test(tag)); continue; }
     const disabled = fieldsets.some(Boolean) || /\sdisabled(?:[=>\s])/.test(tag);
-    if (/role="tab"/.test(tag)) {
-      tabs++; assert.equal(disabled, false, 'Read-only players can still inspect every design section.');
-    } else if (/^<select\b/.test(tag) && /-detail-view"/.test(tag)) {
-      assert.equal(disabled, false, 'Observers can inspect each architecture section without editing it.');
+    if (/role="switch"/.test(tag)) {
+      switches++; assert.equal(disabled, false, 'Showing advanced settings is a view preference, not an edit.');
     } else if (/^<(?:input|select)\b/.test(tag)) {
-      inputs++; assert.equal(disabled, true, 'Navigation must not unlock model editing.');
+      inputs++; assert.equal(disabled, true, 'Read-only players cannot edit the model.');
     }
   }
-  assert.equal(tabs, 5);
+  assert.equal(switches, 1);
+  assert.equal((html.match(/<a href="#[^"]+-section-(?:learning|architecture|system|mix|budget)"/g) ?? []).length, 5, 'Observers can jump to every section.');
   assert.ok(inputs >= 10, 'The disabled checks include name, architecture, priorities, and compute budget.');
 });
 
-test('training section keyboard navigation moves focus and selection without changing draft values', () => {
-  const manual = savedDraft(), before = JSON.stringify(manual), selected: TrainingWorkspacePage[] = [], focused: number[] = [];
-  const element = TrainingWorkspaceTabs({ id: 'workspace', value: 'training', history: false, onChange: value => selected.push(value) });
-  const buttons = Children.toArray(element.props.children);
-  assert.equal(buttons.length, 3);
-  const first = buttons[0];
-  assert.ok(isValidElement<{ onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void }>(first));
-  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
-    let prevented = false;
-    first.props.onKeyDown({ key, preventDefault: () => { prevented = true; }, currentTarget: { parentElement: {
-      querySelectorAll: () => [0, 1, 2].map(index => ({ focus: () => focused.push(index) })),
-    } } } as unknown as KeyboardEvent<HTMLButtonElement>);
-    assert.ok(prevented);
-  }
-  assert.deepEqual(selected, ['plans', 'data', 'training', 'plans']);
-  assert.deepEqual(focused, [2, 1, 0, 2]);
+test('the jump list scrolls to a section and focuses its heading without changing draft values', () => {
+  const manual = savedDraft(), before = JSON.stringify(manual), scrolled: string[] = [], focused: string[] = [];
+  const nav = DevelopJumpList({ formId: 'form' });
+  const links = elements(nav).filter(element => element.type === 'a');
+  assert.deepEqual(links.map(link => link.props.children), ['Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
+  const previous = globalThis.document;
+  Object.assign(globalThis, { document: { getElementById: (id: string) => ({
+    scrollIntoView: () => scrolled.push(id), querySelector: () => ({ focus: () => focused.push(id) }) }) } });
+  try {
+    for (const link of links) {
+      let prevented = false;
+      invoke(link.props.onClick, { preventDefault: () => { prevented = true; } });
+      assert.ok(prevented, 'The page route stays on the panel; the link only scrolls.');
+    }
+  } finally { Object.assign(globalThis, { document: previous }); }
+  assert.deepEqual(scrolled, ['form-section-learning', 'form-section-architecture', 'form-section-system', 'form-section-mix', 'form-section-budget']);
+  assert.deepEqual(focused, scrolled);
   assert.equal(JSON.stringify(manual), before);
 });

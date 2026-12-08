@@ -55,6 +55,6 @@ test('additional training data and experiment comparison are reachable in the gu
   const html = renderToStaticMarkup(<LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />);
   assert.match(html, /aria-label="Additional training datasets"/);
   assert.match(html, /Another prepared source/);
-  assert.match(html, /Compare training experiments/);
+  assert.match(html, /<summary><span>Compare plans<\/span>/);
   assert.doesNotMatch(html, /class="studio-training-experiments" hidden/);
 });
