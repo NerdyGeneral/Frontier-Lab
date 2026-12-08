@@ -61,7 +61,8 @@ const DOMAINS: readonly { id: DesignDomain; label: string; description: string; 
 const CORE_DOMAINS = ['conversation', 'documents', 'coding', 'tools'] as const;
 const isCore = (id: DesignDomain): id is typeof CORE_DOMAINS[number] => (CORE_DOMAINS as readonly string[]).includes(id);
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
-const signedScore = (bps: number) => bps === 0 ? '0' : (bps > 0 ? '+' : '−') + score(Math.abs(bps));
+/** A change too small to show at one decimal place reads as no change, not as "−0". */
+const signedScore = (bps: number) => Math.round(Math.abs(bps) / 10) === 0 ? '0' : (bps > 0 ? '+' : '−') + score(Math.abs(bps));
 const operatingWork = (work: number) => work.toLocaleString('en-US', { maximumFractionDigits: 4 });
 const workMultiple = (bps: number) => (bps / 10000).toFixed(2);
 const forecastSpan = (minimum: number, maximum: number, format: (value: number) => string) => {
