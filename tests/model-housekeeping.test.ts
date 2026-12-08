@@ -10,7 +10,7 @@ import { advanceWeek, createInitialState, submitCommand, validateState } from '.
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { getStandardEvaluation } from '../src/core/standard-evaluation';
 import { getCertificationExams } from '../src/modules/model-challenges';
-import { autoArchiveReason, getModelArchiveStatus, housekeepingSettings, modelsInUse } from '../src/modules/model-housekeeping';
+import { autoArchiveReason, defaultHousekeepingSettings, getModelArchiveStatus, housekeepingSettings, modelsInUse } from '../src/modules/model-housekeeping';
 import { compareModels, getFailureGroups, getModelScorecard, getModelTable } from '../src/modules/model-scorecard';
 import { getOfferDemandBreakdown, getOfferGrowthLimit, previewModelReplacement, previewOfferOverlap } from '../src/modules/offer-insights';
 
@@ -93,6 +93,7 @@ test('the standard evaluation lists the next tests as one batch with real costs'
 test('automatic evaluation waits for idle development time, respects the cap, and leaves room for the lab', () => {
   let state = createInitialState(CONTENT);
   assert.equal(housekeepingSettings(state, state.playerCompanyId).autoEvaluate, AUTO_EVALUATION_RULES.defaultEnabled);
+  state = queue(state, { kind: 'set_model_housekeeping', autoEvaluate: true, autoEvaluationWeeklyCapCUw: AUTO_EVALUATION_RULES.defaultWeeklyCapCUw, autoArchive: false }, 'on');
   state = queue(state, { kind: 'prepare_data', packetId: CONTENT.starterData.id }, 'prep');
   state = queue(state, { kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 }, 'alloc');
   state = step(state, 2);
@@ -111,12 +112,12 @@ test('automatic evaluation waits for idle development time, respects the cap, an
   assert.match(state.slices.models.autoEvaluations[modelId].lastSkipReason ?? '', /trains/i);
 
   // A tiny cap: the tests wait with a stated reason.
-  const capped = queue(structuredClone(state), { kind: 'set_model_housekeeping', autoEvaluate: true, autoEvaluationWeeklyCapCUw: 1, autoArchive: true }, 'cap');
+  const capped = queue(structuredClone(state), { kind: 'set_model_housekeeping', autoEvaluate: true, autoEvaluationWeeklyCapCUw: 1, autoArchive: false }, 'cap');
   const cappedLater = step(capped, 3);
   assert.equal(cappedLater.slices.models.autoEvaluations[modelId].queued.length, 0);
   assert.match(cappedLater.slices.models.autoEvaluations[modelId].lastSkipReason ?? '', /weekly limit/);
 
-  // Default settings: once development time has been idle, the standard tests are queued as one batch.
+  // Default cap: once development time has been idle, the standard tests are queued as one batch.
   let later = state;
   for (let week = 0; week < 6 && !later.slices.models.autoEvaluations[modelId].queued.length; week += 1) later = step(later);
   const queued = later.slices.models.autoEvaluations[modelId].queued;
@@ -138,11 +139,13 @@ test('pins and housekeeping settings are validated lab commands', () => {
   const rival = Object.values(state.slices.models.versions).find(model => model.companyId !== state.playerCompanyId)!;
   assert.equal(submit(state, { kind: 'set_model_pinned', modelId: rival.id, pinned: true }, 'rival-pin').accepted, false);
   assert.equal(submit(state, { kind: 'set_model_housekeeping', autoEvaluate: true, autoEvaluationWeeklyCapCUw: -1, autoArchive: true }, 'bad-cap').accepted, false);
+  state = step(queue(state, { kind: 'set_model_housekeeping', autoEvaluate: false, autoEvaluationWeeklyCapCUw: AUTO_EVALUATION_RULES.defaultWeeklyCapCUw, autoArchive: true }, 'archive-on'));
   const inUse = modelsInUse(state);
-  const candidate = Object.values(state.slices.models.versions).find(model => model.companyId === state.playerCompanyId && !inUse.has(model.id) && autoArchiveReason(state, model, state.week))!;
-  assert.ok(candidate, 'the fixture has an unused superseded or untested version');
-  assert.equal(getModelArchiveStatus(state, candidate.id)!.wouldArchive, true);
+  // Turning archiving on archived the eligible versions; restore one and look at it again.
+  const candidate = Object.values(state.slices.models.versions).find(model => model.companyId === state.playerCompanyId && model.archived && !inUse.has(model.id) && autoArchiveReason(state, { ...model, archived: undefined }, state.week))!;
+  state = queue(state, { kind: 'set_model_archived', modelId: candidate.id, archived: false }, 'first-restore');
   state = queue(state, { kind: 'set_model_pinned', modelId: candidate.id, pinned: true }, 'pin');
+  assert.ok(candidate, 'the fixture has an unused superseded or untested version');
   state = step(state);
   assert.ok(housekeepingSettings(state, state.playerCompanyId).pinnedModelIds.includes(candidate.id));
   assert.equal(state.slices.models.versions[candidate.id].archived ?? false, false, 'a pinned version is never archived');
@@ -152,7 +155,7 @@ test('pins and housekeeping settings are validated lab commands', () => {
   assert.equal(state.slices.models.versions[candidate.id].archived, true);
   assert.ok(state.slices.models.housekeeping[state.playerCompanyId].lastAutoArchive?.modelIds.includes(candidate.id));
   state = queue(state, { kind: 'set_model_archived', modelId: candidate.id, archived: false }, 'restore');
-  state = queue(state, { kind: 'set_model_housekeeping', autoEvaluate: true, autoEvaluationWeeklyCapCUw: AUTO_EVALUATION_RULES.defaultWeeklyCapCUw, autoArchive: false }, 'off');
+  state = queue(state, { kind: 'set_model_housekeeping', autoEvaluate: false, autoEvaluationWeeklyCapCUw: AUTO_EVALUATION_RULES.defaultWeeklyCapCUw, autoArchive: false }, 'off');
   state = step(state, 2);
   assert.equal(state.slices.models.versions[candidate.id].archived ?? false, false, 'with the setting off nothing is archived again');
   assert.equal(getModelArchiveStatus(state, candidate.id)!.keptBecause, 'setting-off');
@@ -169,8 +172,11 @@ function stripArchive(state: GameState): string {
 test('twenty-six weeks with automatic archiving on and off differ only in archive flags', () => {
   const start = fixture('wave16-snapshot.json');
   const on = structuredClone(start), off = structuredClone(start);
-  for (const settings of Object.values(off.slices.models.housekeeping)) settings.autoArchive = false;
-  for (const settings of Object.values(on.slices.models.housekeeping)) settings.autoArchive = true;
+  // Every company, rivals included, evaluates automatically in both runs; only archiving differs.
+  for (const companyId of Object.keys(start.slices.company.companies)) {
+    on.slices.models.housekeeping[companyId] = { ...defaultHousekeepingSettings(), autoEvaluate: true, autoArchive: true };
+    off.slices.models.housekeeping[companyId] = { ...defaultHousekeepingSettings(), autoEvaluate: true, autoArchive: false };
+  }
   // Earlier archive flags are part of the starting point for both runs.
   let a = on, b = off;
   for (let week = 0; week < AUTO_ARCHIVE_RULES.untestedAfterWeeks; week += 1) { a = step(a); b = step(b); }
@@ -186,13 +192,12 @@ test('twenty-six weeks with automatic archiving on and off differ only in archiv
 test('older saves gain housekeeping defaults and keep loading', () => {
   for (const name of ['wave9-snapshot.json', 'wave16-snapshot.json']) {
     const state = fixture(name);
+    assert.deepEqual(state.slices.models.housekeeping, createInitialState(CONTENT).slices.models.housekeeping, 'an old save gets what a new game has');
     for (const companyId of Object.keys(state.slices.company.companies)) {
-      const settings = state.slices.models.housekeeping[companyId];
-      if (!settings) continue;
+      const settings = housekeepingSettings(state, companyId);
       assert.equal(settings.autoEvaluate, AUTO_EVALUATION_RULES.defaultEnabled);
       assert.equal(settings.autoArchive, AUTO_ARCHIVE_RULES.defaultEnabled);
     }
-    assert.ok(state.slices.models.housekeeping[state.playerCompanyId]);
     assert.deepEqual(state.slices.models.autoEvaluations, {});
     assert.equal(load(serializeState(state)).week, state.week);
   }

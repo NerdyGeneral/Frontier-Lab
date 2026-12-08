@@ -33,7 +33,8 @@ function predecessorDigest(current: GameState) {
   const industry = { ...state.slices.industry };
   delete industry.supply;
   const { modelServingCosts: _costs, ...compute } = state.slices.compute;
-  return canonicalStateHash({ ...game, slices: { ...state.slices, industry, compute } });
+  const { housekeeping: _housekeeping, autoEvaluations: _autoEvaluations, ...models } = state.slices.models;
+  return canonicalStateHash({ ...game, slices: { ...state.slices, industry, compute, models } });
 }
 
 function advance(state: GameState) {

@@ -23,9 +23,10 @@ function load(file: string) {
 // Compare fields that existed in the published alpha.13.3 game.
 function previousGameHash(state: GameState) {
   const { contentVersion: _content, buildVersion: _build, slices, ...game } = withoutAlpha16Fields(state);
-  const { world: _world, compute, ...previousSlices } = slices;
+  const { world: _world, compute, models, ...previousSlices } = slices;
   const { modelServingCosts: _costs, ...previousCompute } = compute;
-  return canonicalStateHash({ ...game, slices: { ...previousSlices, compute: previousCompute } });
+  const { housekeeping: _housekeeping, autoEvaluations: _autoEvaluations, ...previousModels } = models;
+  return canonicalStateHash({ ...game, slices: { ...previousSlices, compute: previousCompute, models: previousModels } });
 }
 
 function step(state: GameState) {

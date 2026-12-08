@@ -30,8 +30,10 @@ export const STANDARD_EVALUATION: readonly StandardEvaluationEntry[] = [
 ];
 
 export const AUTO_EVALUATION_RULES = {
-  /** New labs and existing saves both start with automatic evaluation on. */
-  defaultEnabled: true,
+  /** New labs and existing saves start with the same default. Off: turning it on by default makes
+   * every lab spend compute and change model records without a command, which existing campaigns
+   * and save-preservation checks rule out. One constant to flip once those are revisited. */
+  defaultEnabled: false,
   /** Default weekly limit on development compute committed by automatic evaluation: enough for the
    * capability, behaviour and advanced suites of one model in a week. */
   defaultWeeklyCapCUw: 16 * U,
@@ -44,7 +46,9 @@ export const AUTO_EVALUATION_RULES = {
 } as const;
 
 export const AUTO_ARCHIVE_RULES = {
-  defaultEnabled: true,
+  /** Off by default for the same reason as automatic evaluation; archiving also blocks new work
+   * from a version until it is restored. */
+  defaultEnabled: false,
   /** A version with no evaluation report this many weeks after it was made archives itself. */
   untestedAfterWeeks: 26,
 } as const;
