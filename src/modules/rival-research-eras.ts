@@ -1,9 +1,9 @@
 import { datasetAvailableForNewWork } from './dataset-availability';
 import { isTechnologyDefinition, technologyOf } from '../content/research-eras';
-import { H2_RULE } from '../content/research-era-rules';
+import { ERA_MODEL_SIZING, hardwareTierRule, type HardwareTierRule } from '../content/research-era-rules';
 import { rivalResearchInterest } from '../content/rival-research-eras';
 import type { RivalCampaign } from '../contracts/market-dynamics';
-import type { TechnologyDefinition } from '../contracts/research-eras';
+import type { EraId, TechnologyDefinition } from '../contracts/research-eras';
 import type { CommandPayload, GameContent, GameState, ModelVersion, StaffRole } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { getRackCapacity, hasFastFabric } from './compute-pools';
@@ -14,6 +14,8 @@ import { getTrainingPreview } from './lab-planner';
 import { isCapabilitySuite } from './evaluation-classification';
 import { isPaidChallengeReport } from './model-challenges';
 import { getResearchView, hasResearch } from './research';
+import { getModelFamilyGate } from './model-research';
+import { openResearchEra } from './research-gates';
 import { patentFeeCents, patentId } from './patents';
 import { getTechnologyTrialCandidates, previewTechnologyTrial } from './technology-trials';
 import { getAvailableRoleCapacity } from './workforce';
@@ -21,7 +23,17 @@ import { getAvailableRoleCapacity } from './workforce';
 type Propose = (payload: CommandPayload, label: string, speculative?: boolean) => boolean;
 const LARGE_WORKBENCH = 'Industrial intelligence foundation';
 const BROAD_DATA = 'advanced-broad-1';
-const H2_LOCATION = 'colocation';
+const ERA_CORPORA = ['frontier-stellar-corpus-1', 'frontier-planetary-observation-1', 'frontier-embodied-1', 'frontier-world-experience-1'];
+/** Rivals build every hardware tier at one colocation location, so one site meets both the
+ * single-location and total requirements. They do not design their own chips, so tiers that
+ * need own-chip capacity (H5 and later) stop their era progress. */
+const TIER_LOCATION = 'colocation';
+/** Compute budgets for the era-sized foundations rivals fund at each gate. */
+const ERA_FOUNDATION_BUDGET_CUW: Readonly<Record<EraId, number>> = { 1: 0, 2: 0, 3: 10_000, 4: 20_000, 5: 20_000, 6: 20_000, 7: 20_000 };
+
+function workbenchName(eraSized: EraId) {
+  return eraSized === 2 ? LARGE_WORKBENCH : `Era ${eraSized} frontier foundation`;
+}
 
 function needsResearchStaff(state: Readonly<GameState>, owner: string, role: StaffRole): boolean {
   const staffedWeek = Object.values(state.slices.company.staff).reduce((week, member) =>
@@ -50,13 +62,14 @@ function firstPatentCandidate(state: Readonly<GameState>, owner: string, technol
   }).sort((a, b) => a.feeCents - b.feeCents || a.id.localeCompare(b.id))[0];
 }
 
-function prepareFabricSite(state: Readonly<GameState>, owner: string, content: GameContent, propose: Propose): boolean {
+function prepareFabricSite(state: Readonly<GameState>, owner: string, content: GameContent, propose: Propose, rule: HardwareTierRule): boolean {
   const compute = state.slices.compute;
-  const requiredCU = H2_RULE.minimumCU;
-  const racks = Object.values(compute.racks).filter(rack => rack.companyId === owner && rack.location === H2_LOCATION)
+  if (rule.minimumOwnChipCU > 0) return false;
+  const requiredCU = Math.max(rule.minimumCU, rule.minimumTotalCU);
+  const racks = Object.values(compute.racks).filter(rack => rack.companyId === owner && rack.location === TIER_LOCATION)
     .sort((a, b) => a.id.localeCompare(b.id));
   const installedCU = racks.filter(rack => rack.status === 'installed').reduce((total, rack) => total + getRackCapacity(rack, content), 0);
-  if (installedCU >= requiredCU && hasFastFabric(state, owner, H2_LOCATION)) return false;
+  if (installedCU >= requiredCU && hasFastFabric(state, owner, TIER_LOCATION)) return false;
   // Keep a spare operations team for installations after the live racks are staffed.
   const requiredStaff = Math.ceil(requiredCU / content.infrastructure.rackCU) * content.infrastructure.colocationStaffPerRack + U;
   const staffing = Object.values(state.slices.company.staff).filter(staff => staff.companyId === owner && staff.role === 'infrastructure')
@@ -70,18 +83,21 @@ function prepareFabricSite(state: Readonly<GameState>, owner: string, content: G
   }
   const incomingCU = racks.reduce((total, rack) => total + getRackCapacity(rack, content), 0);
   if (incomingCU < requiredCU) {
-    const hardware = [...content.hardware].sort((a, b) => a.purchaseCentsPerCU - b.purchaseCentsPerCU || a.id.localeCompare(b.id))[0];
-    if (hardware && propose({ kind: 'order_rack', hardwareId: hardware.id, location: H2_LOCATION }, 'Ordered a rack toward the Industrial intelligence hardware requirement.', true)) return true;
+    // Later tiers train era-sized models in the same pool, so they buy the most memory per CU.
+    const hardware = [...content.hardware].sort(rule.tier === 'H2' ? (a, b) => a.purchaseCentsPerCU - b.purchaseCentsPerCU || a.id.localeCompare(b.id)
+      : (a, b) => b.memoryMUPerCU - a.memoryMUPerCU || a.purchaseCentsPerCU - b.purchaseCentsPerCU || a.id.localeCompare(b.id))[0];
+    if (hardware && propose({ kind: 'order_rack', hardwareId: hardware.id, location: TIER_LOCATION }, `Ordered a rack toward the hardware tier ${rule.tier} requirement.`, true)) return true;
   }
-  return installedCU >= requiredCU && propose({ kind: 'install_fast_fabric', location: H2_LOCATION }, 'Funded fast fabric for its installed research racks.', true);
+  return installedCU >= requiredCU && !hasFastFabric(state, owner, TIER_LOCATION)
+    && propose({ kind: 'install_fast_fabric', location: TIER_LOCATION }, 'Funded fast fabric for its installed research racks.', true);
 }
 
-function proposeFrontierEvidence(state: Readonly<GameState>, owner: string, live: ModelVersion, content: GameContent, propose: Propose): boolean {
+function proposeFrontierEvidence(state: Readonly<GameState>, owner: string, live: ModelVersion, content: GameContent, propose: Propose, eraSized: EraId): boolean {
   const reports = Object.values(state.slices.models.reports);
   const paidBaseline = (model: ModelVersion) => reports.some(report => report.modelId === model.id && isCapabilitySuite(report.suiteId)
     && isPaidChallengeReport(state, report, state.week));
   const sized = Object.values(state.slices.models.versions).filter(model => {
-    if (model.companyId !== owner || model.scenarioStart || eraSizingForModel(model) < 2) return false;
+    if (model.companyId !== owner || model.scenarioStart || eraSizingForModel(model) < eraSized) return false;
     const training = model.trainingRunId ? state.slices.models.trainingRuns[model.trainingRunId] : undefined;
     return !training || model.runtimeVariant || model.status === 'released' || (training.status === 'complete' && training.outputModelId === model.id);
   }).sort((a, b) => a.id.localeCompare(b.id));
@@ -93,15 +109,29 @@ function proposeFrontierEvidence(state: Readonly<GameState>, owner: string, live
       if (propose({ kind: 'evaluate_model', modelId: model.id, suiteId: 'expanded-capabilities-1' }, 'Funded the independent capability baseline for its era-sized model.', true)) return true;
     } else if (propose({ kind: 'evaluate_model', modelId: model.id, suiteId: 'frontier-capability-1' }, 'Commissioned a Frontier capability report on its own era-sized model.', true)) return true;
   }
-  if (Object.values(state.slices.models.trainingRuns).some(run => run.companyId === owner && run.plan?.modelDesign?.spec.name === LARGE_WORKBENCH)) return false;
-  const editions = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && item.catalogId === BROAD_DATA);
-  const packet = editions.find(item => datasetAvailableForNewWork(state, owner, item.id));
-  if (!packet) return !editions.length && propose({ kind: 'buy_data', catalogId: BROAD_DATA }, 'Licensed a broad corpus for its next research era.', true);
-  if (!packet.prepared) return propose({ kind: 'prepare_data', packetId: packet.id }, 'Prepared its broad corpus before funding the era-sized model.', true);
+  const name = workbenchName(eraSized);
+  if (Object.values(state.slices.models.trainingRuns).some(run => run.companyId === owner && run.plan?.modelDesign?.spec.name === name
+    && run.status !== 'cancelled')) return false;
+  const parameterMillions = ERA_MODEL_SIZING.find(row => row.era === eraSized)!.minimumMillions;
+  const family = parameterMillions <= MODEL_DESIGN_FAMILIES.large.maxMillions ? 'large' as const : 'frontier' as const;
+  if (getModelFamilyGate(state, owner, family)) return propose({ kind: 'start_model_research' }, 'Funded architecture research toward its era-sized foundation.', true);
+  // Larger era-sized models need more evidence, so later milestones license the largest cross-domain corpus they can.
+  const corpora = eraSized === 2 ? [BROAD_DATA] : [...ERA_CORPORA, BROAD_DATA];
+  const owned = Object.values(state.slices.data.packets).filter(item => item.companyId === owner && corpora.includes(item.catalogId ?? ''))
+    .sort((a, b) => corpora.indexOf(a.catalogId ?? '') - corpora.indexOf(b.catalogId ?? '') || a.id.localeCompare(b.id));
+  const usable = owned.filter(item => datasetAvailableForNewWork(state, owner, item.id));
+  const unprepared = usable.find(item => !item.prepared);
+  if (unprepared) return propose({ kind: 'prepare_data', packetId: unprepared.id }, 'Prepared its broad corpus before funding the era-sized model.', true);
+  const best = corpora.find(catalogId => !owned.some(item => item.catalogId === catalogId)
+    && propose({ kind: 'buy_data', catalogId }, 'Licensed a broad corpus for its next research era.', true));
+  if (best) return true;
+  const packet = usable[0];
+  if (!packet) return false;
+  const packetIds = usable.map(item => item.id);
   const payload: Extract<CommandPayload, { kind: 'start_training' }> = {
-    kind: 'start_training', baseModelId: live.id, packetId: packet.id, recipeId: 'custom-model-foundation',
-    modelDesign: { ...structuredClone(DEFAULT_MODEL_DESIGN), name: LARGE_WORKBENCH, mode: 'foundation', family: 'large', parameterMillions: 64_000,
-      computeBudgetCUw: MODEL_DESIGN_FAMILIES.large.defaultComputeCUw,
+    kind: 'start_training', baseModelId: live.id, packetId: packet.id, ...(packetIds.length > 1 ? { packetIds } : {}), recipeId: 'custom-model-foundation',
+    modelDesign: { ...structuredClone(DEFAULT_MODEL_DESIGN), name, mode: 'foundation', family, parameterMillions,
+      computeBudgetCUw: family === 'large' ? MODEL_DESIGN_FAMILIES.large.defaultComputeCUw : ERA_FOUNDATION_BUDGET_CUW[eraSized] * U,
       dataMix: { conversation: 15, documents: 15, coding: 15, tools: 15, reasoning: 15, longContext: 15, multimodal: 10 } },
   };
   const preview = getTrainingPreview(state, owner, payload, content);
@@ -110,7 +140,8 @@ function proposeFrontierEvidence(state: Readonly<GameState>, owner: string, live
   if (preview.memoryMU > fleet.memoryMU && fleet.cloudCU < content.firstSale.maxCloudCU)
     return propose({ kind: 'set_cloud_capacity', cu: Math.min(content.firstSale.maxCloudCU, fleet.cloudCU + 8 * U) },
       'Reserved paid memory for an era-sized model foundation.', true);
-  return propose(payload, 'Funded a Large foundation for the Industrial intelligence milestone.', true);
+  return propose(payload, eraSized === 2 ? 'Funded a Large foundation for the Industrial intelligence milestone.'
+    : `Funded an era-${eraSized}-sized foundation for its next research milestone.`, true);
 }
 
 export function proposeRivalResearchEraStep(state: Readonly<GameState>, owner: string, live: ModelVersion, campaign: RivalCampaign,
@@ -124,14 +155,21 @@ export function proposeRivalResearchEraStep(state: Readonly<GameState>, owner: s
   const proposeStaffed = (payload: CommandPayload, role: StaffRole, label: string) => needsResearchStaff(state, owner, role)
     ? propose({ kind: 'hire_staff', role }, 'Hired a specialist for its next research era project.', true)
     : propose(payload, label, true);
-  const gate = technologyOf('frontier2', content);
+  // The next milestone: frontier2 opens era 3 and so on; frontier7 completes the tree.
+  const gate = technologyOf(`frontier${openResearchEra(state, owner)}`, content);
   if (gate && statusById.get(gate.id) === 'available'
-    && proposeStaffed({ kind: 'start_research', researchId: gate.id }, gate.role, 'Funded the Industrial intelligence milestone with its report and fabric site.')) return true;
-  if (campaign.kind === 'quality-leadership' && gate && !hasResearch(state, owner, gate.id) && gate.requires.every(id => hasResearch(state, owner, id))) {
-    if (getPaidFrontierReports(state, owner).some(report => report.frontier.eraSized >= 2
-      && report.frontier.averageBps >= (gate.evidence?.report?.minAverageBps ?? 4000))) {
-      if (prepareFabricSite(state, owner, content, propose)) return true;
-    } else if (proposeFrontierEvidence(state, owner, live, content, propose)) return true;
+    && proposeStaffed({ kind: 'start_research', researchId: gate.id }, gate.role, `Funded the ${gate.name} milestone with its report and fabric site.`)) return true;
+  const evidence = gate?.evidence?.report, tier = gate?.evidence?.hardwareTier;
+  if (campaign.kind === 'quality-leadership' && gate && evidence?.eraSized && tier && !hasResearch(state, owner, gate.id)
+    && gate.requires.every(id => hasResearch(state, owner, id))) {
+    const eraSized = evidence.eraSized;
+    const reported = getPaidFrontierReports(state, owner).some(report => report.frontier.eraSized >= eraSized
+      && report.frontier.averageBps >= evidence.minAverageBps && (!evidence.qualified || report.frontier.qualified));
+    // From era 3 on the era-sized foundation trains on the owned tier, so the hardware comes first.
+    if (reported || eraSized >= 3) {
+      if (prepareFabricSite(state, owner, content, propose, hardwareTierRule(tier))) return true;
+    }
+    if (!reported && proposeFrontierEvidence(state, owner, live, content, propose, eraSized)) return true;
   }
   const known = new Set(state.slices.research.completedByCompany[owner] ?? []);
   const relevant = technologies.filter(technology => technology.id !== gate?.id && !known.has(technology.id)
