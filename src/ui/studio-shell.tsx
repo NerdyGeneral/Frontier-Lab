@@ -10,7 +10,6 @@ import type { DevelopmentTrainingOrder } from '../contracts/development-plans';
 import type { DevelopmentProjectDraft, ModelBlueprint } from '../persistence/model-workspace';
 import { useModelWorkspace } from './model-workspace-context';
 import { recommendedDesignEvaluation } from '../core/model-evaluation-goal';
-import { RESOURCE_SCALE } from '../contracts/types';
 import { formatMoney } from '../core/index';
 import { getStudioView } from '../core/studio';
 import { isActComplete } from '../modules/industry-acts';
@@ -93,7 +92,6 @@ const CAMPUS_STATION_POSITIONS: Record<StudioStationId, { x: number; y: number }
   people: { x: 52, y: 80 }, compute: { x: 80, y: 39 }, product: { x: 79, y: 65 },
 };
 const STATUS_LABELS: Record<StudioStatus, string> = { idle: 'Ready', working: 'Working', waiting: 'Waiting', blocked: 'Blocked', complete: 'Complete' };
-const units = (n: number) => Number((n / RESOURCE_SCALE).toFixed(2)).toLocaleString();
 
 interface StudioShellProps {
   game: GameState; paused: boolean; speed: 1 | 2 | 5; canAct: boolean; isController: boolean;

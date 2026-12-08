@@ -136,7 +136,8 @@ test('each workspace renders its sections as real tabs with no dropdown menus', 
       assert.equal(breadcrumb(html)[1], section.label);
       assert.ok(breadcrumb(html).length <= 3);
       const subrow = /class="studio-section-subrow"/.test(html);
-      assert.equal(subrow, section.members.length > 1, section.id);
+      // A section with its own registered screen (Capacity) has no sub-row.
+      assert.equal(subrow, section.members.length > 1 && !(section.id in STUDIO_SECTION_SCREENS), section.id);
     }
   }
 });

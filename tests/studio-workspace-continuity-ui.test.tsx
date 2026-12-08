@@ -273,7 +273,7 @@ test('capacity opens as an ordinary Operations screen with pause and inspector f
   assert.equal(ui.state.pauses, 2);
   assert.notEqual(ui.focused.at(-1), '#studio-plan-workbench');
   ui.sidebar('projects');
-  assert.deepEqual(ui.route(), { screen: 'projects', panel: null, projectTab: 'work' });
+  assert.deepEqual(ui.route(), { screen: 'projects', panel: 'data', projectTab: 'work' }, 'the way back is ordinary section memory');
   ui.unchanged();
 });
 
