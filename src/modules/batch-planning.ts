@@ -11,6 +11,7 @@ import { batchInvoiceAmount, batchJobLive, batchMeter, batchModelBinding, batchM
 import { createComputeModule } from './compute';
 import { fitAllocationToCapacity } from './compute-allocation-fit';
 import { getComputePools, getPoolWorkCostRate, getPoolWorkCapacityCU, poolSupportsWorkload } from './compute-pools';
+import { ownedWorkNonEnergyShareBps, ownedWorkNumerator, ownedWorkTariffNumerator } from './industry-energy';
 
 const MAXIMUM_HORIZON = 6;
 const ASSUMPTIONS = [
@@ -20,7 +21,7 @@ const ASSUMPTIONS = [
   'Existing paid accounts and the trial load due next week stay fixed. Named-service load repeats across later term boundaries without promising renewal. Acquisition, churn, competition and changing model, routing, cache or guardrail settings are not predicted.',
   'All accepted batch jobs compete with their current caps, pauses and placements. Only their finite work progresses; completed jobs and expired deadlines release their later requests. A paused job stays paused. Other actions or new orders can change the result.',
   'The real staff allocator runs before the real GPU allocator. Batch handling keeps its existing priority before acquisition, and batch GPU work remains after ordinary work. Development and research allocations stay reserved; no allocation, staff, hardware or discount is supplied by the comparison.',
-  'Projected bills include earlier completed requests but earn tokens only from whole completed requests. Future owned usage and attributed cloud work use actual projected physical grants and current tariffs; they are estimates before shared cent rounding, not posted ledger entries.',
+  'Projected bills include earlier completed requests but earn tokens only from whole completed requests. Future owned usage and attributed cloud work use actual projected physical grants and current tariffs; they are estimates before shared cent rounding, not posted ledger entries. Once Industry is active, electricity for owned work is billed separately at the energy market rate and is not included here.',
   'Attributed cloud work is already part of reservation rent, not an additional usage bill. Extra reservation cost is the full positive increase in company cloud rent for the entire comparison horizon, even if a job finishes earlier. Existing rent, payroll, fixed upkeep, construction and prior work are separate; lowering a reservation is shown in its weekly price, not counted as job profit.',
   'Continued operation assumes that weekly bills remain funded. Cash balances and future arrears are not projected; the batch invoice arrives only when the job finishes, expires or is cancelled.',
   'Every comparison is read-only: it spends nothing, reserves nothing, draws no randomness and changes no saved progress. Admission and capacity commands still need their normal validation at the weekly boundary.',
@@ -182,7 +183,9 @@ function comparePool(base: GameState, ordinary: readonly WorkRequest[], targetId
       actualPoolId: actualPool?.id ?? null, actualPoolName: actualPool?.name ?? null,
       staffRequested: request ? target.commercialStaffPerWeek : 0, staffGranted,
       memoryMU: grant?.memoryMU ?? 0, bottleneck,
-      ownedVariableCents: actualPool?.ownership === 'owned' ? mulDiv(physicalWorkCUw, getPoolWorkCostRate(actualPool, { category: 'serving' }), U) : 0,
+      // Bill the same owned-work tariff as weekly settlement: once Industry is active its electricity share moves to the energy bill.
+      ownedVariableCents: actualPool?.ownership === 'owned' ? checkedInteger(Number(ownedWorkTariffNumerator(ownedWorkNumerator(physicalWorkCUw,
+        getPoolWorkCostRate(actualPool, { category: 'serving' })), ownedWorkNonEnergyShareBps(base, base.playerCompanyId, week)) / BigInt(U)), 'Owned work estimate') : 0,
       cloudWorkRentCents: actualPool?.ownership === 'cloud' ? mulDiv(physicalWorkCUw, content.opening.rentCentsPerCUWeek, U) : 0 });
   }
   const total = (pick: (row: BatchPlacementForecastRow) => number) => rows.reduce((sum, row) => checkedAdd(sum, pick(row)), 0);
