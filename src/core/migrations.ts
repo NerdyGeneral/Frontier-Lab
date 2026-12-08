@@ -4,6 +4,7 @@ import { ALPHA_4_BACKFILLS } from './migrations-alpha4';
 import { ALPHA_5_BACKFILLS } from './migrations-alpha5';
 import { ALPHA_6_BACKFILLS } from './migrations-alpha6';
 import { ALPHA_7_BACKFILLS } from './migrations-alpha7';
+import { ALPHA_16_BACKFILLS } from './migrations-alpha16';
 import { ALPHA_8_BACKFILLS } from './migrations-alpha8';
 import { ALPHA_9_BACKFILLS } from './migrations-alpha9';
 import { ALPHA_10_BACKFILLS } from './migrations-alpha10';
@@ -216,6 +217,15 @@ export const MIGRATIONS: readonly StateMigration[] = [
     from: '1.0.0-alpha.15.5', to: '1.0.0-alpha.15.6',
     summary: 'Open grouped desktop navigation using the same saved game data.',
     migrate: state => structuredClone(state),
+  },
+  {
+    from: '1.0.0-alpha.15.6', to: '1.0.0-alpha.16',
+    summary: 'Store on each record what later work added (see migrations-alpha16.ts).',
+    migrate: state => {
+      const next = structuredClone(state);
+      for (const backfill of ALPHA_16_BACKFILLS) backfill(next);
+      return next;
+    },
   },
 ];
 
