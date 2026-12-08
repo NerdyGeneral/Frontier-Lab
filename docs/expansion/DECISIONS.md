@@ -20,7 +20,7 @@ How to read an entry:
   question open; the recommendation is the default if the author says nothing. *Decided by the
   owner (date)*: the author has settled it.
 
-Count: 107 decisions, of which 54 are adopted (pending author confirmation), 52 are open and 1 was
+Count: 107 decisions, of which 54 are adopted (pending author confirmation), 51 are open and 2 were
 decided by the owner.
 Entries that several specs raise appear once, with every source listed.
 
@@ -256,7 +256,7 @@ The ten decisions that shape the most releases and are the most expensive to rev
 | R1-Q5 | One model in several slots (design doc Q1). | Allowed; each assignment pays its own memory; revisit shared residency with sites (1.1 §15 Q5). | 1.1, 1.3 | Low | Adopted (pending author confirmation) |
 | R1-Q6 | Business contracts as incident exposure? | Exclude in 1.1; include in 1.3 with cloud sales (1.1 §15 Q6). | 1.1, 1.3 | Low | Open |
 | R1-Q7 | Bankrupt rivals. | Permanent exit; no asset auction yet (1.1 §15 Q7; see X-15). | 1.1 | Low | Open |
-| R1-Q8 | "Trusted platform" needs 75% trust and incidents make it harder. | Keep the threshold; tune incident rates so a calibrated player with a monitor reaches it (1.1 §15 Q8). | 1.1 | Low | Open |
+| R1-Q8 | "Trusted platform" needs 75% trust and incidents make it harder: measured, they lengthened the scripted natural-business campaign by about 40% (platform ending week 180 → 251, both endings 219 → 255, even with every incident compensated; investigating left trust at 74% at week 284). | Keep the threshold. A well-handled incident costs less and does not block trust gain: a response taking effect within 2 weeks charges 30% (compensate) or 35% (investigate) of the trust loss and keeps that week's gain; an ignored incident is charged in full, with the lost gain, the week after that window. Measured (same seed): compensated promptly, platform 200 / both 221; investigated promptly, 204 / 219; ignored, 401 / 488. Old saves keep the old rule for their open incidents (1.1 §7.8a; owner, 2026-12-08). | 1.1 | Low | Decided by the owner (2026-12-08) |
 | R1-D1 | Slot work: a fourth compute category, or tagged inside serving? | Tagged `workClass: 'operations'` inside serving; a new category would change the `allocate_compute` payload, the Studio plan and every rival proposal (1.1 §16 D1). | 1.1+ | High | Adopted (pending author confirmation) |
 | R1-D2 | Empty slots "run at a staff baseline". | Baseline is parity: at fit 40 one CU-week does a set amount of a named role's work; an empty slot adds nothing unless the job already exists for staff (1.1 §16 D2). | 1.1+ | Medium | Adopted (pending author confirmation) |
 | R1-D3 | Slotted models gain corruption from 1.1. | Deferred to 1.4; 1.1 ships a hook returning 0 and a Fleet column (1.1 §16 D3). | 1.1, 1.4 | Low | Adopted (pending author confirmation) |

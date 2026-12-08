@@ -82,6 +82,8 @@ export const INCIDENT_RULES = {
   maxTrustLossPerWeekBps: 1_500,
   /** Weeks to choose a response before an open incident closes unaddressed. (new) */
   respondWeeks: 4,
+  /** A response taking effect within this many weeks of the incident is prompt (owner decision 2026-12-08, SPEC §7.8a). */
+  promptResponseWeeks: 2,
   /** Incidents start for a company once it has earned revenue, after this grace. (new) */
   graceWeeksAfterFirstRevenue: 4,
   /** Retained records (Results and Fleet read these). */
@@ -99,11 +101,15 @@ export const INCIDENT_RESPONSES = {
     requestPriority: 25,
     /** Share of the incident's trust loss restored when the investigation completes. */
     recoveryShareBps: 3_000,
+    /** Prompt response: share of the trust loss charged instead of the full loss (SPEC §7.8a). */
+    promptTrustShareBps: 3_500,
   },
   compensate: {
     /** Upfront cost = responseCostCents x multiplier / 10000. */
     costMultiplierBps: 20_000,
     recoveryShareBps: 5_000,
+    /** Prompt response: share of the trust loss charged instead of the full loss (SPEC §7.8a). */
+    promptTrustShareBps: 3_000,
   },
 } as const;
 

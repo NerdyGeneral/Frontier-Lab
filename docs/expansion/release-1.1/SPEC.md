@@ -230,6 +230,9 @@ export interface IncidentRecord {
   resolvedWeek: number | null;     // week investigated/compensated/closed
   trustRecoveredBps: number;       // applied by markets in resolvedWeek
   caseUnits: number;               // behaviour units written back when investigated (0 otherwise)
+  promptUntilWeek: number;         // week + INCIDENT_RULES.promptResponseWeeks (owner decision 2026-12-08, §7.8a)
+  /** Trust actually charged and when; null while a prompt response is still possible. */
+  trustCharge: { week: number; bps: number; prompt: boolean } | null;
 }
 export interface AutomationLogEntry {
   id: string;                      // `automation:${assignmentId}:${automationId}:${week}`
@@ -393,7 +396,7 @@ export type FleetCommand =
 | `set_slot_paused` | assignment exists; `paused` differs from current status | 0 | `status` | `paused: true` only (existing `_paused` rule, `src/core/cash-crisis.ts:266`) |
 | `configure_model_slot` | assignment exists; scale/oversight as above; at least one value changes | 0; summary shows new CU/oversight/risk | update `scaleCU`, `oversightBps` | only if `scaleCU <= current` (mirrors `set_cloud_capacity`, `:257`) |
 | `set_slot_automation` | assignment exists; `automationId` in slot's `automates`; enabling: receipt `planningBps >= minPlanningBps` from last week, or forecast if no receipt (`NOT_READY`, message names the threshold); `auto-queue-research` needs `targetResearchId` in `content.research`, not completed by the company; `maxFeeCents` 0..10,000,000,000 and required where listed in `params` | 0 | set or delete `automation[automationId]` (`sinceWeek = week`) | `enabled: false` only |
-| `respond_to_incident` | incident exists, belongs to the company, `status === 'open'`, `week <= respondByWeek` (`NOT_READY`) | investigate: upfront 0; summary "1 ML staff-week (20 points) over at least 2 weeks; restores 30% of the X trust lost; writes N behaviour cases". compensate: upfront = `mulDiv(responseCostCents, 20000, 10000)`; summary "restores 50% next week" | investigate: `status='investigating'`, `investigation={commandId, startedWeek, requiredStaff: U, completedStaff: 0}`. compensate: `status='compensated'`, `resolvedWeek=week`, `trustRecoveredBps = mulDiv(trustLossBps, 5000, 10000)`, expense fact `compensation:${command.id}` category `operating` | `investigate` only |
+| `respond_to_incident` | incident exists, belongs to the company, `status === 'open'`, `week <= respondByWeek` (`NOT_READY`) | investigate: upfront 0; summary "1 ML staff-week (20 points) over at least 2 weeks; writes N behaviour cases" plus the trust line. compensate: upfront = `mulDiv(responseCostCents, 20000, 10000)`. Trust line (§7.8a): prompt "costs X trust points instead of Y, and this week's trust gain is kept"; late "restores Z" | investigate: `status='investigating'`, `investigation={commandId, startedWeek, requiredStaff: U, completedStaff: 0}`. compensate: `status='compensated'`, `resolvedWeek=week`, `trustRecoveredBps = mulDiv(trustLossBps, 5000, 10000)` when late, 0 when prompt (prompt sets `trustCharge`, §7.8a), expense fact `compensation:${command.id}` category `operating` | `investigate` only |
 
 ### 5.2 Slot eligibility (one function, used by validation, UI and rivals)
 
@@ -468,8 +471,9 @@ Phase order is fixed: `commit, reserve, execute, resolve, settle, market, plan`
 
 ### 6.1 commit
 - Engine applies due commands (unchanged).
-- **fleet.commit**: (1) close overdue incidents: `status === 'open' && week > respondByWeek` →
-  `closed`, `resolvedWeek = week`, recovery 0; (2) prune incidents: drop `closed`/`investigated`/
+- **fleet.commit** (before the due commands apply): (0) charge unanswered incidents: `trustCharge === null &&
+  promptUntilWeek < week` → `trustCharge = { week, bps: trustLossBps, prompt: false }` (§7.8a); (1) close overdue
+  incidents: `status === 'open' && week > respondByWeek` → `closed`, `resolvedWeek = week`, recovery 0; (2) prune incidents: drop `closed`/`investigated`/
   `compensated` older than 52 weeks; then if a company still has > 64, drop its oldest non-open
   ones; (3) for bankrupt companies set every assignment `paused` (no requests next).
 - company, compute, products: unchanged.
@@ -590,10 +594,10 @@ Order inside the phase follows module order: fleet → lab → research → prod
    of the market phase, before step 2); churn becomes
    `max(0, min(2500, baseChurn - sessionRelief - workloadRelief - supportRelief + existing terms +
    lowTrust))`. (`lowTrust` for business renewals: subtract it from `renewalRate`.)
-2. Trust (`:217-218`): for each company, `incidentLoss = min(1500, Σ trustLossBps of incidents with
-   week === ctx.week)`, `recovery = Σ trustRecoveredBps of incidents with resolvedWeek === ctx.week`;
-   `gain = incidentLoss > 0 ? 0 : existing pacing gain`; `loss = existing poor-week loss +
-   incidentLoss`; `trust = clamp(trust + gain + recovery - loss)`. Companies with no offers still
+2. Trust (`:217-218`): for each company, `incidentLoss = min(1500, Σ trustCharge.bps of incidents with
+   trustCharge.week === ctx.week)`, `recovery = Σ trustRecoveredBps of incidents with resolvedWeek === ctx.week`;
+   `gain = (some incident charged this week has trustCharge.prompt === false) ? 0 : existing pacing gain`
+   (a prompt response keeps the gain, §7.8a); `loss = existing poor-week loss + incidentLoss`; `trust = clamp(trust + gain + recovery - loss)`. Companies with no offers still
    get incident and recovery terms (today only observed companies are updated).
 3. `lastExplanation` adds "N incidents cost X trust" when non-zero.
 
@@ -736,7 +740,46 @@ no guardrail, reliability 8800, fulfilment 9900.
   75,216 (about 4 a year). With a calibration-trained model (confidentErrorBps 500): confident
   ip10m `floor(200 × 6 / 700) = 1` → 10,000.
 
-**Trust per week (markets.market).** Example: trust 5600, a good calibrated week (+25 pacing) with one
+### 7.8a Prompt responses (owner decision 2026-12-08)
+
+Incidents are intended, but they must not stretch the campaign: a well-handled incident costs less and
+does not stop the week's trust gain; an ignored one keeps the full cost and the lost gain.
+
+- A new incident is not charged in its own week: `promptUntilWeek = week + INCIDENT_RULES.promptResponseWeeks`
+  (2) and `trustCharge = null`. Responses take effect at the next weekly boundary, so a response chosen at the
+  stop where the incident appears (taking effect in `week + 1`) is prompt, and one more decision point is spare.
+- A response that takes effect in a week `≤ promptUntilWeek` while `trustCharge === null` is **prompt**: it sets
+  `trustCharge = { week, bps: mulDiv(trustLossBps, promptTrustShareBps, 10000), prompt: true }`
+  (compensate 3000 = 30%, investigate 3500 = 35%, `INCIDENT_RESPONSES`), and its `trustRecoveredBps` stays 0
+  (the saving replaces the late recovery). Investigation still writes back its behaviour cases.
+- Otherwise fleet's commit charges the incident in full the week after the window, before that week's commands
+  apply: `trustCharge = { week, bps: trustLossBps, prompt: false }`; markets stops that week's gain. A **late**
+  response (until `respondByWeek`) restores `recoveryShareBps` as before (compensate 50% when paid, investigate
+  30% when finished). Ignored, the incident closes after `respondByWeek` with nothing restored.
+- The charge is deferred rather than refunded: nothing is charged and then taken back, and deferring cannot be
+  gamed, because the response is a committed command (compensation is paid, the investigation takes its ML
+  points) and an unanswered incident is charged the same full amount a week or two later.
+- Rivals answer through the same `respond_to_incident` command and prefer an incident whose prompt window is
+  still open; the monitor's auto-investigate automation does the same. Support and monitoring keep reducing
+  how often incidents happen.
+- Saves: incidents saved before this rule were charged in their own week; the alpha.16 backfill
+  (`migrations-alpha16-incidents.ts`) records `trustCharge = { week, bps: trustLossBps, prompt: false }` and
+  `promptUntilWeek = week`, so they keep the old rule and any response to them is late.
+
+Measured on the scripted natural-business campaign (same seed; `playNaturalBusiness`, week the ending is
+earned, "both" = platform and specialist endings):
+
+| Response to every incident | Platform ending | Both endings |
+|---|---|---|
+| Before incidents (release 1.0) | 180 | 219 |
+| Old rule, compensated at once | 251 | 255 |
+| Old rule, investigated at once | 328 | 405 |
+| Old rule, ignored | 431 | not within 658 |
+| Prompt rule, compensated promptly | 200 | 221 |
+| Prompt rule, investigated promptly | 204 | 219 |
+| Prompt rule, ignored | 401 | 488 |
+
+**Trust per week (markets.market).** Example (old rule, or an incident charged after its window): trust 5600, a good calibrated week (+25 pacing) with one
 confident-error (50) and one unsafe-answer (120) incident: loss 170, gain 0 → 5430. Next week the
 player's investigation of the unsafe incident completes: recovery `mulDiv(120, 3000, 10000) = 36`;
 with a good calibrated week: 5430 + 25 + 36 = 5491.
@@ -1400,6 +1443,8 @@ today's code). 5–8 are the critical path.
 8. **Existing ambitions.** "Trusted platform" needs 75% trust (`src/modules/campaign-progress.ts:115`);
    incidents make it harder. *Recommend:* keep the threshold and tune incident rates so a player with
    calibration training and a monitor reaches it in the long-campaign test.
+   *Decided by the owner (2026-12-08):* keep the threshold; a well-handled incident costs less and
+   does not block trust gain (§7.8a).
 
 ---
 
