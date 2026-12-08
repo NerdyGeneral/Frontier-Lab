@@ -61,6 +61,7 @@ import { WorldCrisisNotice } from './world-crisis-notice';
 import { getCustomerBriefSpotlight } from '../modules/customer-briefs';
 import { StudioOpeningJourney } from './studio-opening-journey';
 import { CompanyGuide } from './company-guide';
+import { StudioMoreNavigation } from './studio-more-nav';
 import { StudioDeskContribution, StudioWeeklyWork } from './studio-weekly-work';
 import { selectStudioAttention, selectStudioResults } from '../core/studio-results';
 import type { StudioAttention, StudioResultTarget } from '../core/studio-results';
@@ -1182,6 +1183,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       </header>
       <div className="studio-sidebar" ref={sidebarRef}>
         <StudioNavigation screen={screen} disabled={forceSaveOpen || submitting} projectCount={individualCounts.active + planCounts.active} onSelect={selectWorkspace} />
+        <StudioMoreNavigation screen={screen} navigationDisabled={forceSaveOpen || submitting} utilitiesDisabled={forceSaveOpen || busy} unreadCount={results?.unreadCount ?? 0} menusOpen={menusOpen}
+          settingsItems={preferenceItems.filter(item => item.id !== 'results' && item.id !== 'save')} onSelect={selectWorkspace} onAllMenus={menusOpen ? closeMenus : openMenus} onResults={openResults} onSave={() => openPanel('save')} />
         <div className="studio-utilities" aria-label="Lab utilities"><button type="button" className="studio-all-menus-toggle" aria-expanded={menusOpen} aria-controls="studio-menu-directory" aria-keyshortcuts="Control+K Meta+K" onClick={menusOpen ? closeMenus : openMenus} disabled={forceSaveOpen || busy}><LayoutGrid size={17} />All menus</button><button type="button" className="studio-results-toggle" onClick={openResults} disabled={forceSaveOpen || busy} aria-label={'Open Results, ' + (results?.unreadCount ?? 0) + ' unreviewed'}><Inbox size={17} />Results<strong>{results?.unreadCount ?? 0}</strong></button>
           <button type="button" onClick={() => openPanel('save')}><Save size={15} />Save</button>
           <StudioContextMenu label="Settings and utilities" trigger={<button type="button" aria-label="Settings and utilities"><Settings size={15} />Settings</button>} items={preferenceItems} />

@@ -327,3 +327,54 @@
 @media (forced-colors: active) {
   .studio-mode .studio-sidebar .studio-nav > button[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* Phone chrome: one bottom bar row (four workspaces and More) and a compact
+ * top. More holds the other workspaces and every sidebar utility. */
+.studio-mode .studio-more-nav { display: none; }
+@media (max-width: 759px) {
+  .studio-mode .studio-header { gap: 6px; padding: max(6px, env(safe-area-inset-top)) 8px 6px; }
+  .studio-mode .studio-header .studio-brand { display: none; }
+  .studio-mode .studio-header .studio-company-summary { display: flex; gap: 4px; }
+  .lab-shell.studio-mode { padding-top: calc(var(--studio-measured-header-height, 110px) + 4px); }
+  .studio-mode .studio-header .studio-summary-metric { flex: 1 1 auto; gap: 1px; min-height: 44px; padding: 3px 5px; }
+  .studio-mode .studio-header .studio-summary-label { display: block; overflow: hidden; font-size: 11px; line-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
+  .studio-mode .studio-header .studio-summary-compact-value { display: block; overflow: hidden; font-size: 13px; line-height: 19px; letter-spacing: -.2px; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
+  .studio-mode .studio-header .studio-summary-unit { font-size: 10.5px; }
+
+  .studio-mode .studio-chrome > .studio-status-line { gap: 8px; min-height: 0; padding: 0; border-bottom: 0; font-size: 12px; line-height: 1.35; }
+  .studio-mode .studio-chrome > .studio-status-line > span { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .studio-mode .studio-chrome > .studio-status-line > button { flex: 0 0 auto; min-height: 44px; }
+  .studio-mode .studio-chrome > .decision-clock-controls { flex-wrap: wrap; gap: 6px; padding: 0 0 2px; }
+  .studio-mode .studio-chrome > .decision-clock-controls > button { flex: 0 0 auto; min-height: 44px; padding: 6px 10px; }
+  .studio-mode .studio-chrome > .decision-clock-controls > .decision-clock-summary { display: -webkit-box; flex: 1 1 0; min-width: 0; overflow: hidden; font-size: 11.5px; line-height: 1.3; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+  .studio-mode .studio-sidebar { display: flex; align-items: stretch; gap: 4px; padding: 4px 8px max(4px, env(safe-area-inset-bottom)); }
+  .studio-mode .studio-sidebar .studio-nav,
+  .studio-mode[data-studio-short-viewport="true"] .studio-sidebar .studio-nav { display: grid; flex: 4 1 0; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .studio-mode .studio-sidebar .studio-nav > button:is([data-prefetch-destination="operations"], [data-prefetch-destination="company"], [data-prefetch-destination="world"]) { display: none; }
+  .studio-mode .studio-sidebar > :is(.studio-utilities, .studio-favorites) { display: none; }
+  .studio-mode .studio-sidebar .studio-nav > button,
+  .studio-mode .studio-more-toggle { position: relative; flex-direction: column; gap: 2px; min-height: 52px; padding: 4px 2px; font-size: 11.5px; line-height: 1.2; white-space: nowrap; overflow-wrap: normal; }
+  .studio-mode .studio-sidebar .studio-nav > button > small,
+  .studio-mode .studio-more-badge { position: absolute; top: 3px; left: calc(50% + 7px); min-width: 16px; padding: 0 4px; border-radius: 8px; color: var(--fl-on-accent); background: var(--fl-accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+  .studio-mode .studio-more-nav { display: flex; flex: 1 1 0; min-width: 0; }
+  .studio-mode .studio-more-toggle { display: flex; align-items: center; justify-content: center; width: 100%; color: var(--fl-muted); }
+  .studio-mode .studio-more-toggle:is([aria-expanded="true"], [data-current]) { color: var(--fl-accent); background: var(--fl-selected); box-shadow: inset 0 0 0 1px var(--fl-accent); }
+
+  .studio-mode .studio-more-sheet { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 31; display: grid; gap: 8px; max-height: calc(100dvh - var(--studio-visual-viewport-top, 0px) - var(--studio-visual-viewport-bottom, 0px) - var(--studio-measured-header-height, 110px) - var(--studio-measured-sidebar-height, 60px) - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border: 1px solid var(--fl-control-border); border-radius: 12px; background: var(--fl-panel); box-shadow: 0 -10px 32px var(--fl-shadow); }
+  .studio-mode .studio-more-list,
+  .studio-mode .studio-more-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .studio-mode .studio-more-list + .studio-more-list { padding-top: 8px; border-top: 1px solid var(--fl-line); }
+  .studio-mode .studio-more-settings { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .studio-more-sheet button { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 48px; padding: 8px 10px; border: 1px solid var(--fl-line); border-radius: 8px; color: var(--fl-text); background: var(--fl-canvas); font-size: 14px; line-height: 1.3; text-align: left; white-space: normal; }
+  .studio-mode .studio-more-sheet button > svg { flex: 0 0 auto; color: var(--fl-muted); }
+  .studio-mode .studio-more-sheet button > span { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+  .studio-mode .studio-more-sheet button:is([aria-current="page"], [aria-expanded="true"]) { border-color: var(--fl-accent); background: var(--fl-selected); }
+  .studio-mode .studio-more-sheet .studio-results-toggle strong { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px; color: var(--fl-on-accent); background: var(--fl-accent); font-size: 11px; line-height: 20px; text-align: center; }
+  .studio-mode .studio-more-sheet .studio-more-settings-toggle svg:last-child { margin-left: auto; }
+  .studio-mode .studio-more-settings button > span { display: grid; gap: 2px; }
+  .studio-mode .studio-more-settings small { color: var(--fl-muted); font-size: 12px; }
+}
+@media (max-width: 379px) {
+  .studio-mode .studio-header .studio-summary-compact-value .studio-summary-unit { display: none; }
+}
