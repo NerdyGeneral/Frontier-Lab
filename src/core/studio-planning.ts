@@ -5,25 +5,64 @@ import { SLOT_DEFINITIONS } from '../content/slots';
 import { STUDIO_EXPERIMENTS, STUDIO_TRIAL_METHODS } from '../content/training-studio-experiments';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { ASSURANCE_BY_ID } from '../content/wave13-assurance';
-import type { DomainModule, GameContent, GameState, ModuleContext, ResourceFrame, SubmitResult } from '../contracts/types';
+import type { DomainModule, GameCommand, GameContent, GameState, ModuleContext, ResourceFrame, SubmitResult } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { StudioBoundaryView, StudioPlanCommand, StudioPlanDraft, StudioPlanPreview, StudioRequestView } from '../contracts/wave25-studio';
-import { STUDIO_PLAN_CONFLICT_KINDS, STUDIO_PLAN_MAX_COMMANDS, STUDIO_PLAN_MAX_HIRES, STUDIO_PLAN_MAX_HIRES_PER_ROLE } from '../contracts/wave25-studio';
+import { STUDIO_PLAN_KINDS, STUDIO_PLAN_MAX_COMMANDS, STUDIO_PLAN_MAX_HIRES, STUDIO_PLAN_MAX_HIRES_PER_ROLE } from '../contracts/wave25-studio';
 import { commercialCapacityRequests } from '../modules/business';
 import { getComputePools, poolSupportsWorkload } from '../modules/compute-pools';
 import { emptyRoleAllocation, getPayrollCents, getWorkforce, isQuarterFte, STAFF_ROLES } from '../modules/workforce';
 import { canonicalStateHash, freezeDeep } from './canonical';
-import { advanceWeek, submitCommand } from './engine';
+import { advanceWeek, replaceQueuedCommands, submitCommand } from './engine';
+import { projectQueuedCompute } from '../modules/compute-allocation-fit';
 import { createDefaultModules } from './foundation-modules';
 import { checkedAdd, formatUnits, mulDiv } from './math';
 import { getWeeklyBaseCost } from './selectors';
 
-/** Uncommitted UI state. Resource quantities use the same fixed-point units as the engine. */
+/** Queued player changes a Studio plan takes over: the plan starts from them and, when
+ * applied, replaces them with one atomic command. Dismissals stay queued on their own. */
+const REPLACED_KINDS: readonly string[] = [...STUDIO_PLAN_KINDS, 'set_batch_capacity', 'apply_studio_plan'];
+function replacedCommands(state: GameState): GameCommand[] {
+  return state.queuedCommands.filter(command => command.companyId === state.playerCompanyId && REPLACED_KINDS.includes(command.payload.kind));
+}
+function withoutReplaced(state: GameState): GameState {
+  const replaced = new Set(replacedCommands(state).map(command => command.id));
+  return replaced.size ? { ...state, queuedCommands: state.queuedCommands.filter(command => !replaced.has(command.id)) } : state;
+}
+/** The plan-kind payloads queued by the player, with Studio plans opened into their members. */
+function queuedPlanPayloads(state: GameState) {
+  return replacedCommands(state).flatMap(command => command.payload.kind === 'apply_studio_plan' ? command.payload.commands : [command.payload]);
+}
+
+/** Uncommitted UI state. Resource quantities use the same fixed-point units as the engine.
+ * It starts from the company as it will be once its queued staff and compute changes apply. */
 export function createStudioPlanDraft(state: GameState): StudioPlanDraft {
-  const owner = state.playerCompanyId, fleet = state.slices.compute.fleets[owner];
-  return { founder: { ...state.slices.company.founderAssignments[owner] },
-    staff: Object.fromEntries(Object.values(state.slices.company.staff).filter(member => member.companyId === owner).map(member => [member.id, member.assignedFte])),
-    hires: emptyRoleAllocation(), cloudCU: fleet.cloudCU, allocation: { ...fleet.allocation } };
+  const owner = state.playerCompanyId, projected = projectQueuedCompute(state, owner);
+  const dismissed = new Set(state.queuedCommands.flatMap(command => command.companyId === owner && command.payload.kind === 'dismiss_staff' ? [command.payload.staffId] : []));
+  const draft: StudioPlanDraft = { founder: { ...state.slices.company.founderAssignments[owner] },
+    staff: Object.fromEntries(Object.values(state.slices.company.staff).filter(member => member.companyId === owner && !dismissed.has(member.id)).map(member => [member.id, member.assignedFte])),
+    hires: emptyRoleAllocation(), cloudCU: projected.cloudCU, allocation: { ...projected.allocation } };
+  for (const payload of queuedPlanPayloads(state)) {
+    if (payload.kind === 'assign_founder') draft.founder = { ...payload.allocations };
+    else if (payload.kind === 'set_staff_allocation' && Object.hasOwn(draft.staff, payload.staffId)) draft.staff[payload.staffId] = payload.fte;
+    else if (payload.kind === 'hire_staff') draft.hires[payload.role] += 1;
+  }
+  return draft;
+}
+
+/** The queued changes the planner has folded into its starting draft, for display. */
+export function describeQueuedPlanChanges(state: GameState, content: GameContent = CONTENT): string[] {
+  return queuedPlanPayloads(state).map(payload => {
+    switch (payload.kind) {
+      case 'assign_founder': return 'Change the founder’s shared role assignments.';
+      case 'set_staff_allocation': return `Set an employee to ${payload.fte / U * 100}% output.`;
+      case 'hire_staff': return `Hire one ${content.staff.find(role => role.id === payload.role)?.name ?? payload.role}.`;
+      case 'set_cloud_capacity': return `Rent ${formatUnits(payload.cu)} cloud CU.`;
+      case 'allocate_compute': return `Allocate ${formatUnits(payload.serving)} serving, ${formatUnits(payload.development)} development and ${formatUnits(payload.research)} research CU.`;
+      case 'set_batch_capacity': return `Rent ${formatUnits(payload.cloudCU)} cloud CU and allocate ${formatUnits(payload.servingCU)} CU to serving.`;
+      default: return payload.kind.replaceAll('_', ' ');
+    }
+  });
 }
 
 function planCommands(state: GameState, draft: StudioPlanDraft, content: GameContent): { commands: StudioPlanCommand[]; changes: string[] } {
@@ -38,6 +77,8 @@ function planCommands(state: GameState, draft: StudioPlanDraft, content: GameCon
   if (!allocation || Object.keys(allocation).sort().join() !== 'development,research,serving'
     || Object.values(allocation).some(value => !Number.isSafeInteger(value) || value < 0)) throw new Error('Enter zero or a positive number for each compute allocation.');
   if (!Number.isSafeInteger(draft.cloudCU) || draft.cloudCU < 0 || draft.cloudCU % U || draft.cloudCU > content.firstSale.maxCloudCU) throw new Error('Rent a whole number of CU within the rental limit.');
+  // Commands are relative to the company without the queued changes this plan replaces.
+  state = withoutReplaced(state);
   const owner = state.playerCompanyId, current = createStudioPlanDraft(state), commands: StudioPlanCommand[] = [], changes: string[] = [];
   const employeeNumbers = new Map(Object.values(state.slices.company.staff).filter(member => member.companyId === owner)
     .sort((a, b) => a.role.localeCompare(b.role) || a.id.localeCompare(b.id)).map((member, index) => [member.id, index + 1]));
@@ -60,8 +101,8 @@ function planCommands(state: GameState, draft: StudioPlanDraft, content: GameCon
   const resize = draft.cloudCU !== current.cloudCU ? { kind: 'set_cloud_capacity' as const, cu: draft.cloudCU } : null;
   const allocate = Object.keys(allocation).some(key => allocation[key as keyof typeof allocation] !== current.allocation[key as keyof typeof allocation])
     ? { kind: 'allocate_compute' as const, ...allocation } : null;
-  // The usual validators remain authoritative: grow capacity before allocating
-  // more, or reduce allocations before shrinking a reservation.
+  // The usual validators remain authoritative: grow capacity before allocating more.
+  // A smaller reservation applies last and shrinks any allocation that no longer fits.
   if (resize && draft.cloudCU > current.cloudCU) commands.push(resize);
   if (allocate) commands.push(allocate);
   if (resize && draft.cloudCU < current.cloudCU) commands.push(resize);
@@ -71,9 +112,9 @@ function planCommands(state: GameState, draft: StudioPlanDraft, content: GameCon
   return { commands, changes };
 }
 
-function conflictReason(state: GameState): string | null {
-  return state.queuedCommands.some(command => command.companyId === state.playerCompanyId && STUDIO_PLAN_CONFLICT_KINDS.includes(command.payload.kind))
-    ? 'Advance one week to apply your pending staff or compute changes, then refresh this plan.' : null;
+/** A draft identical to the queued changes would only queue them again. */
+function unchangedFromQueue(state: GameState, draft: StudioPlanDraft): boolean {
+  return canonicalStateHash(draft) === canonicalStateHash(createStudioPlanDraft(state));
 }
 
 export function studioWorkRequestLabel(state: Readonly<GameState>, taskId: string, content: GameContent): string {
@@ -166,14 +207,14 @@ function projectBoundary(source: GameState, content: GameContent, planId?: strin
 export function previewStudioPlan(state: GameState, draft: StudioPlanDraft, content: GameContent = CONTENT): StudioPlanPreview {
   const preview: StudioPlanPreview = { sourceHash: canonicalStateHash(state), sourceRevision: state.revision, sourceWeek: state.week,
     effectiveWeek: state.week + 1, valid: false, reason: null, upfrontCostCents: 0, weeklyCostDeltaCents: 0,
-    baseline: null, proposed: null, changes: [], warnings: [] };
+    baseline: null, proposed: null, changes: [], queued: [], warnings: [] };
   try {
-    const conflict = conflictReason(state); if (conflict) throw new Error(conflict);
+    preview.queued = describeQueuedPlanChanges(state, content);
     const plan = planCommands(state, draft, content); preview.changes = plan.changes;
     const baseline = projectBoundary(state, content); preview.baseline = baseline.view;
     if (baseline.reason) throw new Error(baseline.reason);
-    if (!plan.commands.length) { preview.proposed = baseline.view; throw new Error('Change a hiring count or compute setting before applying a plan.'); }
-    const queued = submitCommand(state, { kind: 'apply_studio_plan', commands: plan.commands }, content);
+    if (!plan.commands.length || unchangedFromQueue(state, draft)) { preview.proposed = baseline.view; throw new Error('Change a hiring count or compute setting before applying a plan.'); }
+    const queued = submitCommand(withoutReplaced(state), { kind: 'apply_studio_plan', commands: plan.commands }, content);
     if (!queued.accepted) throw new Error(queued.reason?.message ?? 'The plan could not be queued.');
     preview.upfrontCostCents = queued.state.queuedCommands.find(command => command.id === queued.commandId)?.reservedCents ?? 0;
     const proposed = projectBoundary(queued.state, content, queued.commandId); preview.proposed = proposed.view;
@@ -196,10 +237,9 @@ export function previewStudioPlan(state: GameState, draft: StudioPlanDraft, cont
 export function submitStudioPlan(state: GameState, draft: StudioPlanDraft, expectedSourceHash: string, content: GameContent = CONTENT): SubmitResult {
   if (canonicalStateHash(state) !== expectedSourceHash) return { state, accepted: false, reason: { code: 'NOT_READY', message: 'The company changed after this preview. Preview the next week again before applying the plan.' } };
   try {
-    const conflict = conflictReason(state); if (conflict) throw new Error(conflict);
     const { commands } = planCommands(state, draft, content);
-    if (!commands.length) throw new Error('Change a hiring count or compute setting before applying a plan.');
-    const queued = submitCommand(state, { kind: 'apply_studio_plan', commands }, content);
+    if (!commands.length || unchangedFromQueue(state, draft)) throw new Error('Change a hiring count or compute setting before applying a plan.');
+    const queued = replaceQueuedCommands(state, replacedCommands(state).map(command => command.id), { kind: 'apply_studio_plan', commands }, content);
     if (!queued.accepted) return queued;
     const boundary = projectBoundary(queued.state, content, queued.commandId);
     if (boundary.reason) return { state, accepted: false, reason: { code: 'NOT_READY', message: boundary.reason } };

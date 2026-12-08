@@ -30,11 +30,16 @@ export interface StudioPlanPreview {
   sourceHash: string; sourceRevision: number; sourceWeek: number; effectiveWeek: number;
   valid: boolean; reason: string | null; upfrontCostCents: number; weeklyCostDeltaCents: number;
   baseline: StudioBoundaryView | null; proposed: StudioBoundaryView | null;
-  changes: string[]; warnings: string[];
+  changes: string[];
+  /** Queued staff and compute changes the draft started from; applying the plan replaces them. */
+  queued: string[];
+  warnings: string[];
 }
 
 export const STUDIO_PLAN_MAX_COMMANDS = 64;
 export const STUDIO_PLAN_MAX_HIRES_PER_ROLE = 8;
 export const STUDIO_PLAN_MAX_HIRES = 16;
 export const STUDIO_PLAN_KINDS = ['assign_founder', 'set_staff_allocation', 'hire_staff', 'set_cloud_capacity', 'allocate_compute'] as const;
-export const STUDIO_PLAN_CONFLICT_KINDS: readonly string[] = [...STUDIO_PLAN_KINDS, 'dismiss_staff', 'set_batch_capacity', 'apply_studio_plan'];
+/** Kinds that cannot be queued beside a Studio plan. The planner folds these into its
+ * draft and replaces them; a queued dismissal stays separate and may sit beside a plan. */
+export const STUDIO_PLAN_CONFLICT_KINDS: readonly string[] = [...STUDIO_PLAN_KINDS, 'set_batch_capacity', 'apply_studio_plan'];

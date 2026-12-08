@@ -7,7 +7,8 @@ import type { Allocation, GameState, StaffRole } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { StudioBoundaryView, StudioPlanDraft, StudioPlanPreview, StudioRequestView } from '../contracts/wave25-studio';
 import { STUDIO_PLAN_MAX_HIRES, STUDIO_PLAN_MAX_HIRES_PER_ROLE } from '../contracts/wave25-studio';
-import { createStudioPlanDraft, previewStudioPlan } from '../core/studio-planning';
+import { createStudioPlanDraft, describeQueuedPlanChanges, previewStudioPlan } from '../core/studio-planning';
+import { allocationFitSentence, fitAllocationToCapacity } from '../modules/compute-allocation-fit';
 import { formatMoney, formatUnits } from '../core/math';
 import { getComputePools } from '../modules/compute-pools';
 import { careerOutput, careerSalary, getEmployeeTeamSpecialty, teamSalary } from '../modules/staff-careers';
@@ -230,6 +231,7 @@ export function StudioPlanner({ game, canAct, paused, onApplyPlan, context }: St
   const plannedCapacity = (plannedCloudCU ?? fleet.cloudCU) + fleet.ownedCU;
   const allocation: Allocation = { serving: parseFixed(form.allocation.serving, 9) ?? 0, development: parseFixed(form.allocation.development, 9) ?? 0, research: parseFixed(form.allocation.research, 9) ?? 0 };
   const allocationBounds = computeAllocationBounds(plannedCapacity, allocation);
+  const queuedChanges = useMemo(() => describeQueuedPlanChanges(game, CONTENT), [game]);
 
   function setForm(update: FormDraft | ((current: FormDraft) => FormDraft)) {
     setEditor(current => {
@@ -280,6 +282,7 @@ export function StudioPlanner({ game, canAct, paused, onApplyPlan, context }: St
   return <section className="studio-planner" aria-label="Workforce and compute plan" aria-busy={previewing}>
     <div className="studio-planner-heading"><div><h2>Plan resources</h2><p>Adjust hiring and compute. Next week’s cost and capacity update automatically; apply once when you’re ready.</p></div><button type="button" onClick={refresh} disabled={!canAct}><RefreshCw size={14} />Reset to current settings</button></div>
     {context && <aside className="studio-planner-context" aria-label="Selected resource constraint"><p className="studio-journey-eyebrow">REVIEW RESOURCES FOR</p><h3>{context.title}</h3><p>{context.reason}</p><p className="studio-planner-note">Your earlier choices are kept while you plan. Review the costs before confirming hires or compute changes.</p></aside>}
+    {queuedChanges.length > 0 && !applied && <aside className="studio-planner-context" aria-label="Queued changes in this draft"><p className="studio-planner-note">This draft starts from your queued changes. Applying the plan replaces them with one plan.</p><ul>{queuedChanges.map((change, index) => <li key={index} className="small-note">{change}</li>)}</ul></aside>}
     {!paused && <p className="studio-planner-alert" role="status"><Clock3 size={16} />Pause the game to calculate and apply this plan. Your choices will stay here.</p>}
     {draftSource !== game && (!review || review.game !== game) && !applied && <p className="studio-planner-note" role="status">Your company changed while you were planning. Your edits are kept and the forecast refreshes automatically while paused. Reset to use the current settings.</p>}
     {applied && <p className="studio-planner-success" role="status"><CheckCircle2 size={18} /><span>{message} Reset to current settings to make another plan.</span></p>}
@@ -309,7 +312,7 @@ export function StudioPlanner({ game, canAct, paused, onApplyPlan, context }: St
         <dl className="studio-planner-current-capacity"><div><dt>Current rented capacity</dt><dd>{formatUnits(fleet.cloudCU)} CU</dd></div><div><dt>Currently usable owned capacity</dt><dd>{formatUnits(usableOwnedCU)} CU</dd></div><div><dt>Memory occupied / total</dt><dd>{formatUnits(fleet.occupiedMemoryMU)} / {formatUnits(fleet.memoryMU)} MU</dd></div></dl>
         <fieldset className="studio-planner-fieldset"><legend>Cloud rental</legend><label className="studio-planner-input-row" htmlFor="studio-plan-cloud"><span>Total rented capacity<small>Available from the start of next week</small></span><span className="studio-planner-unit"><input id="studio-plan-cloud" type="number" min="0" max={CONTENT.firstSale.maxCloudCU / U} step="1" inputMode="numeric" value={form.cloud} disabled={inputsLocked} onChange={event => setForm(current => ({ ...current, cloud: event.target.value }))} /><span>CU</span></span></label><p className="studio-planner-note">You pay rent on all rented capacity, even when it sits idle.</p></fieldset>
         <fieldset className="studio-planner-fieldset"><legend>Maximum compute for each type of work</legend>
-          <p className="studio-planner-note" role="status">{formatUnits(allocationBounds.totalCU)} / {formatUnits(plannedCapacity)} CU allocated · {formatUnits(allocationBounds.freeCU)} CU free.{allocationBounds.excessCU > 0 ? ` Reduce allocations by ${formatUnits(allocationBounds.excessCU)} CU or increase the rental amount.` : allocationBounds.freeCU === 0 ? ' Lower one workload to free capacity for another.' : ''}</p>
+          <p className="studio-planner-note" role="status">{formatUnits(allocationBounds.totalCU)} / {formatUnits(plannedCapacity)} CU allocated · {formatUnits(allocationBounds.freeCU)} CU free.{allocationBounds.excessCU > 0 ? ' ' + (allocationFitSentence(allocation, fitAllocationToCapacity(allocation, plannedCapacity), plannedCapacity) || '') : allocationBounds.freeCU === 0 ? ' Lower one workload to free capacity for another.' : ''}</p>
           <div className="compute-allocation-controls">{ALLOCATIONS.map(category => {
             const maximumCU = allocationBounds.maximumCU[category], sliderValue = Math.min(allocation[category], maximumCU);
             const helperId = 'studio-plan-allocation-' + category + '-help';

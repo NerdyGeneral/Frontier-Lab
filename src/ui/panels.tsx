@@ -6,6 +6,7 @@ import { RESOURCE_SCALE, SCORE_SCALE } from '../contracts/types';
 import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/index';
 import { getComputePools } from '../modules/compute-pools';
+import { allocationFitSentence, fitAllocationToCapacity, projectQueuedCompute } from '../modules/compute-allocation-fit';
 import { ActionControl, Metric, Metrics, parseFixed, parseWhole, Section } from './components';
 import { useStudioStaffingSelection, useStudioTaskActions, useStudioEntryTask } from './studio-interaction-context';
 import { applyStudioStaffingSelection, createStaffingDraft, StudioStaffingForm } from './studio-staffing';
@@ -73,7 +74,9 @@ export function ComputePanel({ game, view, canAct, onQueue }: PanelProps) {
   const development = parseFixed(draft.development, 9);
   const research = parseFixed(draft.research, 9);
   const draftAllocation: Allocation = { serving: serving ?? 0, development: development ?? 0, research: research ?? 0 };
-  const totalCapacity = fleet.cloudCU + fleet.ownedCU;
+  // Includes a rental change already queued for next week; allocation changes apply first.
+  const queuedCompute = projectQueuedCompute(game, game.playerCompanyId);
+  const totalCapacity = Math.max(fleet.cloudCU, queuedCompute.cloudCU) + fleet.ownedCU;
   const allocationBounds = computeAllocationBounds(totalCapacity, draftAllocation);
   const validDraft = serving !== null && development !== null && research !== null;
   const unchangedAllocation = validDraft && CATEGORIES.every(category => draftAllocation[category] === fleet.allocation[category]);
@@ -97,7 +100,7 @@ export function ComputePanel({ game, view, canAct, onQueue }: PanelProps) {
         <p className="small-note">Schedules this split without advancing time or renting more GPUs.</p></>} summaryLabel="Live compute allocation summary">
       <div className="compute-allocation-total" data-over-capacity={allocationBounds.excessCU > 0 || undefined} role="status" aria-live="polite" aria-atomic="true">
         <p>{validDraft ? <><strong>{formatUnits(allocationBounds.totalCU)} / {formatUnits(totalCapacity)} CU</strong> allocated · <strong>{formatUnits(allocationBounds.freeCU)} CU</strong> free</> : 'Enter an amount for every workload.'}</p>
-        <p className="small-note">{allocationBounds.excessCU > 0 ? `Reduce by ${formatUnits(allocationBounds.excessCU)} CU to fit the fleet.` : allocationBounds.freeCU === 0 ? 'Lower one workload to make room for another.' : 'Unassigned capacity stays idle.'}</p>
+        <p className="small-note">{allocationBounds.excessCU > 0 ? allocationFitSentence(draftAllocation, fitAllocationToCapacity(draftAllocation, totalCapacity), totalCapacity) : allocationBounds.freeCU === 0 ? 'Lower one workload to make room for another.' : 'Unassigned capacity stays idle.'}</p>
       </div>
       <div className="compute-allocation-controls">{CATEGORIES.map(category => {
         const maximumCU = allocationBounds.maximumCU[category];
@@ -120,7 +123,7 @@ export function ComputePanel({ game, view, canAct, onQueue }: PanelProps) {
       </StudioDecisionLayout>
     </section>
     <section id="compute-workspace-panel-rent" role={focused ? 'tabpanel' : undefined} aria-labelledby={focused ? 'compute-workspace-tab-rent' : undefined} className="studio-compute-choice" aria-label="Cloud capacity" hidden={focused ? workspaceView !== 'rent' : workspaceView !== 'plan'}>
-      <StudioDecisionLayout focused={focusedRental} summary={<><h3>Cost and requirements</h3><div hidden={!focusedRental}>{capacity}</div><ActionControl game={game} payload={rentalPayload} label="Change cloud capacity" taskAction="rent-compute" canAct={canAct} onQueue={onQueue} extraDisabled={parsedCloud !== null && parsedCloud * RESOURCE_SCALE === fleet.cloudCU} /><p className="small-note">Allocate extra capacity after renting. Before releasing capacity, reduce allocations and free memory used by running models.</p></>} summaryLabel="Cloud rental cost and requirements">
+      <StudioDecisionLayout focused={focusedRental} summary={<><h3>Cost and requirements</h3><div hidden={!focusedRental}>{capacity}</div><ActionControl game={game} payload={rentalPayload} label="Change cloud capacity" taskAction="rent-compute" canAct={canAct} onQueue={onQueue} extraDisabled={parsedCloud !== null && parsedCloud * RESOURCE_SCALE === fleet.cloudCU} /><p className="small-note">Allocate extra capacity after renting. Releasing capacity lowers development and research first, then serving, automatically; the preview shows the exact amounts. Running models still need their memory.</p></>} summaryLabel="Cloud rental cost and requirements">
       <h3>Set total rented capacity</h3>
       <p className="small-note">Enter the total cloud capacity you want next week. A higher total rents more; a lower total releases capacity.</p>
       <label className="line-control" htmlFor="cloud-total">Total rented CU<input id="cloud-total" type="number" min="0" max={CONTENT.firstSale.maxCloudCU / RESOURCE_SCALE} step="1" value={cloud} disabled={!canAct} onChange={event => setCloud(event.target.value)} /></label>

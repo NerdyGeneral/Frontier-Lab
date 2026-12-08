@@ -40,7 +40,13 @@ test('rental reduction to one or zero CU stays recoverable using only sliders', 
     const game = createPlayerOnlyState(), plan = createStudioPlanDraft(game);
     plan.cloudCU = capacityCU;
     plan.allocation = { serving: 2 * CU, development: 2 * CU, research: 0 };
-    assert.equal(previewStudioPlan(game, plan).valid, false, 'The reduced rental cannot admit the old allocations');
+    // The engine now fits allocations to a smaller rental itself: development first, serving last.
+    const shrunk = previewStudioPlan(game, plan);
+    assert.equal(shrunk.valid, true, shrunk.reason ?? 'The reduced rental is admitted and the allocation shrinks to fit');
+    const fitted = shrunk.proposed!.compute.allocation, total = shrunk.proposed!.compute.cloudCU + shrunk.proposed!.compute.ownedCU;
+    assert.ok(fitted.serving + fitted.development + fitted.research <= total);
+    assert.equal(fitted.development, 0, 'Development is cut before serving');
+    assert.equal(fitted.serving, Math.min(2 * CU, total), 'Serving keeps what the smaller total can hold');
     assert.equal(snapComputeAllocationSlider(capacityCU, plan.allocation, 'serving', 3 * CU), 2 * CU, 'An over-capacity allocation cannot grow');
     for (const category of ['serving', 'development'] as const) {
       while (plan.allocation[category] > 0) {

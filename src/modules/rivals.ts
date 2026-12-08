@@ -209,7 +209,8 @@ function rivalCrisisStep(state: Readonly<GameState>, ctx: ModuleContext, company
         return fleet.allocation.development > 0 || fleet.allocation.research > 0 ? { kind, serving: fleet.allocation.serving, development: 0, research: 0 } : undefined;
       case 'set_cloud_capacity': {
         const step = RIVAL_FINANCE_RULES.crisisCloudStepCU;
-        const needed = Math.max(0, fleet.allocation.serving + fleet.allocation.development + fleet.allocation.research - fleet.ownedCU);
+        // Development and research shrink automatically when the reservation drops; keep serving.
+        const needed = Math.max(0, fleet.allocation.serving - fleet.ownedCU);
         const cu = Math.max(RIVAL_FINANCE_RULES.crisisMinCloudCU, Math.ceil(needed / step) * step);
         return cu < fleet.cloudCU ? { kind, cu } : undefined;
       }
@@ -355,9 +356,8 @@ function planRivalCampaigns(state: Readonly<GameState>, ctx: ModuleContext): Dom
     // A tight budget stops new projects; it does not erase or restart already-paid work.
     if (!action && campaign.status === 'protecting-cash' && !unfinished) {
       const target = Math.min(fleet.cloudCU, Math.max(4 * RESOURCE_SCALE, Math.ceil((desiredServing + 2 * RESOURCE_SCALE) / RESOURCE_SCALE) * RESOURCE_SCALE));
-      const allocated = fleet.allocation.serving + fleet.allocation.development + fleet.allocation.research;
-      if (target < fleet.cloudCU && allocated > target + fleet.ownedCU) propose({ kind: 'allocate_compute', serving: Math.min(fleet.allocation.serving, desiredServing), development: RESOURCE_SCALE, research: RESOURCE_SCALE }, 'Reduced idle allocations before releasing cloud capacity.');
-      else if (target < fleet.cloudCU) propose({ kind: 'set_cloud_capacity', cu: target }, 'Released idle cloud capacity to reduce ongoing costs.');
+      // The release shrinks development and research automatically, as it does for the player.
+      if (target < fleet.cloudCU) propose({ kind: 'set_cloud_capacity', cu: target }, 'Released idle cloud capacity to reduce ongoing costs.');
     }
     if (!action) proposeRivalFinanceAndResponse(state, company.id, ctx.content, financial, campaign.status === 'protecting-cash', propose);
     if (!action && !unfinished && live && campaign.status === 'pursuing' && financial.budget >= financial.base * 2)

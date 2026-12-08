@@ -2,7 +2,7 @@ import { isBankrupt, operationsSuspended } from '../core/cash-crisis';
 import { WORK_POINT_LABELS } from './workforce-points';
 import { usesPassiveWorkforce } from './workforce';
 import { RESOURCE_SCALE } from '../contracts/types';
-import type { Allocation, ComputePool, DomainModule, GameContent, GameState, LedgerFact, Rejection, ResourceGrant, WorkRequest } from '../contracts/types';
+import type { Allocation, ComputePool, DomainModule, DomainResult, GameContent, GameState, LedgerFact, Rejection, ResourceGrant, WorkRequest } from '../contracts/types';
 import { checkedAdd, checkedInteger, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { CHIP_FIT_RULES } from '../content/industry/chip-fit';
 import { GENERAL_CLOUD_POOL, chipFitBps, chipFitDetails, facilityWorkClass, getComputePools, getInfrastructureBaseCost, getPoolWorkCapacityCU, getPoolWorkCostRate,
@@ -19,6 +19,7 @@ import { RACK_RELOCATION_COMMANDS, validateRackRelocationCommand, quoteRackReloc
 import { applyHardwareSale, commitHardwareSales, quoteHardwareSale, validateHardwareSale } from './hardware-sales';
 import { applyRivalRackSale, quoteRivalRackSale, settleRivalRackSales, validateRivalRackSale } from './rival-deals';
 import { recordComputeCosts } from './compute-costs';
+import { allocationFitSentence, allocationTotal, contractedServingCU, describeAllocationReductions, fitAllocationToCapacity, projectQueuedCompute } from './compute-allocation-fit';
 import { recordModelServingCosts } from './model-serving-costs';
 import { mirrorFabDeliveries } from './industry-fab-deliveries';
 import { ownedWorkNonEnergyShareBps, ownedWorkNumerator, ownedWorkTariffNumerator } from './industry-energy';
@@ -87,6 +88,30 @@ function placementFor(request: WorkRequest, budget: PoolBudget, categoryCapacity
   return candidates[0] ?? null;
 }
 
+/** What a capacity change would do to the allocation after the company's other queued
+ * compute changes, for quotes and previews. */
+function capacityFitNote(state: Readonly<GameState>, companyId: string, commandId: string, cloudCU: number, servingCU?: number) {
+  const projected = projectQueuedCompute(state, companyId, commandId), before = { ...projected.allocation, ...(servingCU === undefined ? {} : { serving: servingCU }) };
+  const total = checkedAdd(cloudCU, projected.ownedCU), fit = fitAllocationToCapacity(before, total);
+  const contracted = contractedServingCU(state, companyId);
+  const shortfall = contracted > fit.allocation.serving ? ` Signed contracts reserve about ${formatUnits(contracted)} CU of serving; ${formatUnits(fit.allocation.serving)} CU would remain.` : '';
+  return { cloudBeforeCU: projected.cloudCU, allocation: fit.allocation, fit, text: allocationFitSentence(before, fit, total) + shortfall };
+}
+
+/** A fleet whose rented and installed total fell below its allocation (for example when a
+ * queued capacity increase could not apply) is fitted before any work is granted. */
+function fitOverAllocatedFleets(state: Readonly<GameState>): Pick<DomainResult, 'updates' | 'messages'> {
+  const over = Object.values(state.slices.compute.fleets).filter(fleet => allocationTotal(fleet.allocation) > checkedAdd(fleet.cloudCU, fleet.ownedCU));
+  if (!over.length) return {};
+  const compute = structuredClone(state.slices.compute), messages: NonNullable<DomainResult['messages']> = [];
+  for (const { companyId } of over) {
+    const fleet = compute.fleets[companyId], before = { ...fleet.allocation }, total = checkedAdd(fleet.cloudCU, fleet.ownedCU);
+    const fit = fitAllocationToCapacity(before, total); fleet.allocation = fit.allocation;
+    messages.push({ category: 'command', companyId, message: allocationFitSentence(before, fit, total) });
+  }
+  return { updates: { compute }, messages };
+}
+
 export function createComputeModule(content: GameContent): DomainModule {
   const grantedPoolsByCompany = new Map<string, ComputePool[]>();
   const memoryPerCU = content.hardware.find(hardware => hardware.id === 'general')!.memoryMUPerCU;
@@ -105,8 +130,8 @@ export function createComputeModule(content: GameContent): DomainModule {
         if (!scheduler || scheduler.status !== 'active' || scheduler.availableWeek === null || scheduler.availableWeek > state.week) return rejection('NOT_READY', 'Activate the paid batch scheduler before applying a combined batch capacity plan.');
         if (![payload.cloudCU, payload.servingCU].every(value => Number.isSafeInteger(value) && value >= 0) || payload.cloudCU > content.firstSale.maxCloudCU || payload.cloudCU % RESOURCE_SCALE !== 0) return rejection('INVALID_ALLOCATION', 'Use whole cloud CU within the rental limit and a nonnegative serving allocation.');
         if (state.queuedCommands.some(item => item.id !== command.id && item.companyId === command.companyId && ['allocate_compute', 'set_cloud_capacity', 'set_batch_capacity'].includes(item.payload.kind))) return rejection('ALREADY_ACTIVE', 'Finish the queued compute change before applying another capacity plan.');
-        const total = payload.servingCU + fleet.allocation.development + fleet.allocation.research;
-        if (!Number.isSafeInteger(total) || total > payload.cloudCU + fleet.ownedCU) return rejection('CAPACITY_EXCEEDED', 'The plan must cover serving plus the unchanged development and research allocations.');
+        // Development and research shrink automatically to make room; only serving itself must fit.
+        if (payload.servingCU > payload.cloudCU + fleet.ownedCU) return rejection('CAPACITY_EXCEEDED', `Serving can use at most the ${formatUnits(payload.cloudCU + fleet.ownedCU)} CU this plan rents and owns. Rent more or choose a smaller serving amount.`);
         if (payload.cloudCU === fleet.cloudCU && payload.servingCU === fleet.allocation.serving) return rejection('ALREADY_ACTIVE', 'These cloud and serving amounts already apply.');
         const planned = { ...state, slices: { ...state.slices, compute: { ...state.slices.compute, fleets: { ...state.slices.compute.fleets,
           [command.companyId]: { ...fleet, allocation: { ...fleet.allocation, serving: payload.servingCU } } } } } };
@@ -118,15 +143,17 @@ export function createComputeModule(content: GameContent): DomainModule {
       if (payload.kind === 'allocate_compute') {
         if (![payload.serving, payload.development, payload.research].every(value => Number.isSafeInteger(value) && value >= 0)) return rejection('INVALID_ALLOCATION', 'Use nonnegative compute amounts.');
         const total = payload.serving + payload.development + payload.research;
-        if (!Number.isSafeInteger(total) || total > fleet.cloudCU + fleet.ownedCU) return rejection('CAPACITY_EXCEEDED', 'The allocation exceeds rented and installed nominal compute. Install a rack, rent capacity, or reduce an amount.');
+        // Allocation changes apply before capacity changes queued for the same week, so the
+        // larger of today's capacity and the queued one is available to this allocation.
+        const capacity = Math.max(fleet.cloudCU, projectQueuedCompute(state, command.companyId, command.id).cloudCU) + fleet.ownedCU;
+        if (!Number.isSafeInteger(total) || total > capacity) return rejection('CAPACITY_EXCEEDED', `The allocation is larger than the ${formatUnits(capacity)} CU of rented and installed compute. Rent or install more, or choose smaller amounts.`);
         return;
       }
       if (payload.kind === 'set_cloud_capacity') {
         if (!Number.isSafeInteger(payload.cu) || payload.cu < 0 || payload.cu > content.firstSale.maxCloudCU || payload.cu % RESOURCE_SCALE !== 0) {
           return rejection('INVALID_ALLOCATION', `Rent a whole number of general CU between 0 and ${formatUnits(content.firstSale.maxCloudCU)}.`);
         }
-        const allocated = fleet.allocation.serving + fleet.allocation.development + fleet.allocation.research;
-        if (allocated > payload.cu + fleet.ownedCU) return rejection('CAPACITY_EXCEEDED', 'Reduce compute allocations before shrinking the cloud reservation.');
+        // Allocations above the new total shrink automatically when the change applies.
         const resident = activeProductMemory(state, command.companyId, content), pools = getComputePools(state, command.companyId, content);
         const largestOwnedMemory = Math.max(0, ...pools.filter(pool => pool.ownership === 'owned').map(pool => pool.memoryMU));
         if (Math.max(cloudMemory(payload.cu), largestOwnedMemory) < resident.primaryMemoryMU) return rejection('MISSING_MEMORY', `Active products need ${formatUnits(resident.primaryMemoryMU)} MU for model weights in a compatible pool. Keep enough usable memory or pause the product first.`);
@@ -147,16 +174,25 @@ export function createComputeModule(content: GameContent): DomainModule {
     quoteCommand(state, command) {
       const fleet = state.slices.compute.fleets[command.companyId], payload = command.payload;
       if ((FACILITY_SPECIALIZATION_COMMANDS as readonly string[]).includes(payload.kind)) return quoteFacilitySpecializationCommand(state, command);
-      if (payload.kind === 'set_batch_capacity') return { upfrontCostCents: 0, weeklyCostDeltaCents: checkedAdd(cloudCost(payload.cloudCU), -cloudCost(fleet.cloudCU)),
-        summary: `From next week, rent ${formatUnits(payload.cloudCU)} cloud CU for ${formatMoney(cloudCost(payload.cloudCU))}/week and allocate ${formatUnits(payload.servingCU)} physical CU to serving. Development (${formatUnits(fleet.allocation.development)}) and research (${formatUnits(fleet.allocation.research)}) remain allocated. Rent continues after a batch finishes until you change the reservation. Pool placement, memory and staff still limit actual work.` };
+      if (payload.kind === 'set_batch_capacity') {
+        const fit = capacityFitNote(state, command.companyId, command.id, payload.cloudCU, payload.servingCU);
+        return { upfrontCostCents: 0, weeklyCostDeltaCents: checkedAdd(cloudCost(payload.cloudCU), -cloudCost(fit.cloudBeforeCU)),
+          summary: `From next week, rent ${formatUnits(payload.cloudCU)} cloud CU for ${formatMoney(cloudCost(payload.cloudCU))}/week and allocate ${formatUnits(payload.servingCU)} physical CU to serving. ${fit.text || `Development (${formatUnits(fit.allocation.development)}) and research (${formatUnits(fit.allocation.research)}) remain allocated.`} Rent continues after a batch finishes until you change the reservation. Pool placement, memory and staff still limit actual work.` };
+      }
       if ((FACILITY_RETROFIT_COMMANDS as readonly string[]).includes(payload.kind)) return quoteFacilityRetrofitCommand(state, command, content);
       if ((RACK_RELOCATION_COMMANDS as readonly string[]).includes(payload.kind)) return quoteRackRelocationCommand(state, command, content);
       if (payload.kind === 'set_cloud_capacity') {
-        return { upfrontCostCents: 0, weeklyCostDeltaCents: checkedAdd(cloudCost(payload.cu), -cloudCost(fleet.cloudCU)),
-          summary: `${formatUnits(payload.cu)} general cloud CU provide ${formatUnits(cloudMemory(payload.cu))} MU and cost ${formatMoney(cloudCost(payload.cu))} per week, including energy. The change begins next week.` };
+        const fit = capacityFitNote(state, command.companyId, command.id, payload.cu);
+        return { upfrontCostCents: 0, weeklyCostDeltaCents: checkedAdd(cloudCost(payload.cu), -cloudCost(fit.cloudBeforeCU)),
+          summary: `${formatUnits(payload.cu)} general cloud CU provide ${formatUnits(cloudMemory(payload.cu))} MU and cost ${formatMoney(cloudCost(payload.cu))} per week, including energy. The change begins next week.${fit.text ? ' ' + fit.text : ''}` };
       }
-      if (payload.kind === 'allocate_compute') return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
-        summary: 'Physical allocation ceilings change next week. Serving headroom fits inside its ceiling; owned pools remain subject to memory, staff, power, and cooling.' };
+      if (payload.kind === 'allocate_compute') {
+        const projected = projectQueuedCompute(state, command.companyId, command.id, [command]), requested = { serving: payload.serving, development: payload.development, research: payload.research };
+        const reducedCU = allocationTotal(projected.reduced);
+        return { upfrontCostCents: 0, weeklyCostDeltaCents: 0,
+          summary: 'Physical allocation ceilings change next week. Serving headroom fits inside its ceiling; owned pools remain subject to memory, staff, power, and cooling.'
+            + (reducedCU ? ` Your queued rental change to ${formatUnits(projected.cloudCU)} CU applies after this and then sets ${describeAllocationReductions(requested, { allocation: projected.allocation, reduced: projected.reduced, reducedCU })}.` : '') };
+      }
       if (payload.kind === 'sell_rack_to_rival') return quoteRivalRackSale(state, command, content);
       if (payload.kind === 'accept_hardware_order') return quoteHardwareSale(state, command, content);
       return (CHIP_COMMANDS as readonly string[]).includes(payload.kind) ? quoteChipCommand(state, command, content) : quoteInfrastructureCommand(state, command, content);
@@ -177,11 +213,14 @@ export function createComputeModule(content: GameContent): DomainModule {
       fleet.cloudCU = payload.kind === 'set_batch_capacity' ? payload.cloudCU : payload.cu;
       if (payload.kind === 'set_batch_capacity') fleet.allocation.serving = payload.servingCU;
       syncInfrastructureFleets(state, next, content);
+      const before = { ...fleet.allocation }, total = checkedAdd(fleet.cloudCU, fleet.ownedCU), fit = fitAllocationToCapacity(before, total);
+      fleet.allocation = fit.allocation;
       fleet.occupiedMemoryMU = 0; fleet.lastReservedMemoryMU = 0; fleet.reservedCU = 0; fleet.lastGrants = []; fleet.lastBottleneck = '';
+      const reduction = allocationFitSentence(before, fit, total);
       return { updates: { compute: next }, messages: [{ category: 'command', companyId: command.companyId,
-        message: payload.kind === 'set_batch_capacity'
+        message: (payload.kind === 'set_batch_capacity'
           ? `Batch capacity plan applied: ${formatUnits(fleet.cloudCU)} cloud CU at ${formatMoney(cloudCost(fleet.cloudCU))}/week, with ${formatUnits(fleet.allocation.serving)} physical CU allocated to serving. Rent continues until changed.`
-          : `Cloud reservation changed to ${formatUnits(payload.cu)} CU / ${formatUnits(cloudMemory(payload.cu))} MU. Rent is ${formatMoney(cloudCost(payload.cu))} per week.` }] };
+          : `Cloud reservation changed to ${formatUnits(payload.cu)} CU / ${formatUnits(cloudMemory(payload.cu))} MU. Rent is ${formatMoney(cloudCost(payload.cu))} per week.`) + (reduction ? ' ' + reduction : '') }] };
     },
     grantResources(state, context) {
       grantedPoolsByCompany.clear();
@@ -283,7 +322,7 @@ export function createComputeModule(content: GameContent): DomainModule {
         return { ...result, updates: { compute }, facts: [...(result.facts ?? []), ...hardwareSales.facts],
           messages: [...(result.messages ?? []), ...fabDeliveries, ...messages, ...hardwareSales.messages] };
       },
-      reserve: state => ({ workRequests: [...infrastructureRequests(state, content), ...chipRequests(state), ...facilityRetrofitRequests(state, content), ...rackRelocationRequests(state), ...facilitySpecializationRequests(state)],
+      reserve: state => ({ ...fitOverAllocatedFleets(state), workRequests: [...infrastructureRequests(state, content), ...chipRequests(state), ...facilityRetrofitRequests(state, content), ...rackRelocationRequests(state), ...facilitySpecializationRequests(state)],
         materialRequests: facilityMaterialRequests(state) }),
       execute(state, context) {
         const next = advanceInfrastructure(state, context);

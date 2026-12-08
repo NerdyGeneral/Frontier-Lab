@@ -9,6 +9,7 @@ import { createDefaultModules } from '../core/foundation-modules';
 import { checkedAdd, checkedInteger, formatUnits, mulDiv } from '../core/math';
 import { batchInvoiceAmount, batchJobLive, batchMeter, batchModelBinding, batchModelEligible, batchPaidProductInvoice, batchRequests, batchScheduler, batchServingRequest, batchWorkId } from './batch-inference';
 import { createComputeModule } from './compute';
+import { fitAllocationToCapacity } from './compute-allocation-fit';
 import { getComputePools, getPoolWorkCostRate, getPoolWorkCapacityCU, poolSupportsWorkload } from './compute-pools';
 
 const MAXIMUM_HORIZON = 6;
@@ -46,8 +47,10 @@ function selectedCapacity(state: Readonly<GameState>, options: BatchPlacementFor
     cloudRentCentsPerWeek: safeQuantity(cloudCU) && cloudCU <= content.firstSale.maxCloudCU
       ? mulDiv(cloudCU, content.opening.rentCentsPerCUWeek, U) : current.cloudRentCentsPerWeek };
   if (!safeQuantity(cloudCU) || cloudCU % U || cloudCU > content.firstSale.maxCloudCU) return { selected, reason: 'Choose whole general-cloud CU between zero and ' + formatUnits(content.firstSale.maxCloudCU) + '.' };
-  if (!safeQuantity(servingCU) || !Number.isSafeInteger(servingCU + current.developmentCU + current.researchCU)
-    || servingCU + current.developmentCU + current.researchCU > cloudCU + current.ownedCU) return { selected, reason: 'Serving, development and research allocations must fit the proposed rented and installed nominal capacity.' };
+  if (!safeQuantity(servingCU) || servingCU > cloudCU + current.ownedCU) return { selected, reason: 'Serving must fit the proposed rented and installed capacity. Development and research shrink automatically to make room.' };
+  // Development and research shrink to fit, as the capacity command does when it applies.
+  const fitted = fitAllocationToCapacity({ serving: servingCU, development: current.developmentCU, research: current.researchCU }, cloudCU + current.ownedCU).allocation;
+  selected.developmentCU = fitted.development; selected.researchCU = fitted.research;
   const companyId = state.playerCompanyId, fleet = state.slices.compute.fleets[companyId];
   const proposed = { ...state, queuedCommands: [], slices: { ...state.slices, compute: { ...state.slices.compute,
     fleets: { ...state.slices.compute.fleets, [companyId]: { ...fleet, allocation: { ...fleet.allocation, serving: servingCU } } } } } };
@@ -63,7 +66,7 @@ function selectedCapacity(state: Readonly<GameState>, options: BatchPlacementFor
 function withCapacity(state: Readonly<GameState>, selected: BatchPlanningCapacity): GameState {
   const copy = structuredClone(state), fleet = copy.slices.compute.fleets[state.playerCompanyId];
   fleet.cloudCU = selected.cloudCU;
-  fleet.allocation.serving = selected.servingCU;
+  fleet.allocation = { serving: selected.servingCU, development: selected.developmentCU, research: selected.researchCU };
   // Historical reports are not allocation inputs. Avoid copying their bounded
   // evidence again for every hypothetical grant; the source stays untouched.
   delete copy.slices.compute.costReports;

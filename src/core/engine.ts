@@ -33,6 +33,7 @@ import { assertQueuedCommand, assertSerializableStateValue, validateState as val
 import { stampModelIdentity } from './model-identity';
 import { evaluationBatchMembers, queuedEvaluationInBatch } from './evaluation-batch';
 import { evaluationSuite } from '../modules/lab-evaluation';
+import { isCapacityChange, projectQueuedCompute } from '../modules/compute-allocation-fit';
 
 class EngineError extends Error { code: Rejection['code']; constructor(code: Rejection['code'], message: string) { super(message); this.code = code; } }
 const reason = (e: unknown): Rejection => ({ code: e instanceof EngineError ? e.code : 'INVARIANT_FAILED', message: e instanceof Error ? e.message : 'The weekly step could not be completed.' });
@@ -139,7 +140,11 @@ function assessCommand(state: GameState, command: GameCommand, content: GameCont
   if (!owner?.applyCommand) return rejected({ code: 'INVALID_COMMAND', message: 'This action has no registered implementation.' });
   // One immutable read view and one checked quote per assessment. This is never
   // retained across public calls; every submission still revalidates admission.
-  const snapshot = reusableSnapshot ?? readState(state);
+  // At the weekly boundary the due commands have left the queue. An allocation change
+  // still sees the capacity changes due after it this week, as it did when queued.
+  const pendingCapacity = command.payload.kind === 'allocate_compute' && !reusableSnapshot
+    ? (pendingDue ?? []).filter(other => other.companyId === command.companyId && isCapacityChange(other)) : [];
+  const snapshot = reusableSnapshot ?? readState(pendingCapacity.length ? { ...state, queuedCommands: [...state.queuedCommands, ...pendingCapacity] } : state);
   const reusable = reusableSnapshot !== undefined || canReuseReadSnapshot(snapshot);
   const rejection = owner.validateCommand?.(snapshot, structuredClone(command), content);
   if (rejection) return rejected(rejection);
@@ -251,6 +256,16 @@ function stageStudioPlan(state: GameState, command: GameCommand, content: GameCo
     return { state: candidate, facts, quote, rejection: undefined };
   } catch (error) { return rejected(reason(error)); }
 }
+/** The allocation a compute command leaves after the player's queued compute changes,
+ * and what the engine would cut automatically to fit. */
+function capacityPreview(state: GameState, command: GameCommand, rejection: Rejection | undefined): Partial<Pick<PreviewResult, 'allocation' | 'allocationReduced' | 'availableCU'>> {
+  const payload = command.payload;
+  if (payload?.kind === 'allocate_compute' && rejection) return { allocation: { serving: payload.serving, development: payload.development, research: payload.research } };
+  if (rejection || !payload || !['allocate_compute', 'set_cloud_capacity', 'set_batch_capacity'].includes(payload.kind)) return {};
+  const projected = projectQueuedCompute(state, command.companyId, undefined, [command]);
+  return { allocation: projected.allocation, availableCU: checkedAdd(projected.cloudCU, projected.ownedCU),
+    ...(projected.reduced.serving + projected.reduced.development + projected.reduced.research ? { allocationReduced: projected.reduced } : {}) };
+}
 export function previewCommand(state: GameState, payload: CommandPayload, content: GameContent = CONTENT): PreviewResult {
   const f = state.slices.compute.fleets[state.playerCompanyId];
   const weekly = getWeeklyBaseCost(state, content);
@@ -262,7 +277,7 @@ export function previewCommand(state: GameState, payload: CommandPayload, conten
   // Known bills only: current costs, queued increases and this action's own weekly cost. Revenue is not assumed.
   const leavesBillsUnpaid = !r && !quote.payoffAfterBills && !inCashCrisis(state) && cashAfterCommitmentsCents - getKnownWeeklyBaseCost(state, content) - Math.max(0, quote.weeklyCostDeltaCents) < 0;
   return { accepted: !r, ...(r ? { reason: r } : {}), ...(leavesBillsUnpaid ? { leavesBillsUnpaid } : {}),
-    ...(quote.payoffAfterBills ? { payoffAfterBills: true } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents, availableCU: f.cloudCU + f.ownedCU, ...(payload?.kind === 'allocate_compute' ? { allocation: { serving: payload.serving, development: payload.development, research: payload.research } } : {}) };
+    ...(quote.payoffAfterBills ? { payoffAfterBills: true } : {}), sourceRevision: state.revision, summary: r?.message ?? quote.summary, weeklyCostCents: weekly, upfrontCostCents: quote.upfrontCostCents, weeklyCostDeltaCents: quote.weeklyCostDeltaCents, cashAfterCommitmentsCents, ...{ availableCU: f.cloudCU + f.ownedCU, ...capacityPreview(state, command, r) } };
 }
 export function submitCommand(state: GameState, payload: CommandPayload, content: GameContent = CONTENT, explicitId?: string): SubmitResult {
   try {
@@ -356,7 +371,10 @@ function runWeek(state: GameState, content: GameContent, modules: readonly Domai
         }
       }
       if (phase === 'commit') {
-        const stopPriority = (command: GameCommand) => command.payload.kind === 'cancel_development_plan' || command.payload.kind === 'set_development_plan_paused' && command.payload.paused ? 0 : 1;
+        // Stops first; capacity changes last, so an allocation change queued for the same
+        // week applies before the rent changes and the capacity change fits what remains.
+        const stopPriority = (command: GameCommand) => command.payload.kind === 'cancel_development_plan' || command.payload.kind === 'set_development_plan_paused' && command.payload.paused ? 0
+          : isCapacityChange(command) ? 2 : 1;
         const due = next.queuedCommands.filter(c => c.issuedForWeek <= next.week).sort((a, b) => stopPriority(a) - stopPriority(b)); next.queuedCommands = next.queuedCommands.filter(c => c.issuedForWeek > next.week);
         for (const [index, command] of due.entries()) {
           if (Object.hasOwn(next.commandReceipts, command.id)) continue;
@@ -469,6 +487,26 @@ export function withdrawQueuedCommand(state: GameState, commandId: string, conte
     event(next, 'command', `Withdrawn before it applied: ${commandName(command)}.`);
     const errors = validateState(next, content); if (errors.length) throw new EngineError('INVARIANT_FAILED', errors[0].message);
     return { state: rememberValid(next, content), accepted: true, commandId };
+  } catch (e) { return { state, accepted: false, reason: reason(e) }; }
+}
+/** Withdraw some of the player's queued changes and queue one command in their place, all
+ * or nothing: if the replacement is refused, the original state comes back unchanged. */
+export function replaceQueuedCommands(state: GameState, commandIds: readonly string[], payload: CommandPayload, content: GameContent = CONTENT): SubmitResult {
+  if (!commandIds.length) return submitCommand(state, payload, content);
+  try {
+    const invalid = knownValid(state, content) ? [] : validateState(state, content); if (invalid.length) return { state, accepted: false, reason: invalid[0] };
+    const ids = new Set(commandIds);
+    for (const id of ids) {
+      const command = state.queuedCommands.find(queued => queued.id === id);
+      if (!command || command.companyId !== state.playerCompanyId || developmentPlanForCommand(state, id)) return { state, accepted: false, reason: { code: 'NOT_READY', message: 'A queued change this plan replaces is no longer available. Review the plan again.' } };
+    }
+    const next = structuredClone(state); next.revision = checkedAdd(next.revision, 1);
+    next.queuedCommands = next.queuedCommands.filter(queued => !ids.has(queued.id));
+    for (const id of ids) next.commandReceipts[id] = { id, week: next.week, status: 'rejected', reason: { code: 'WITHDRAWN', message: 'Replaced by a plan that includes this change. Nothing was charged for it.' } };
+    event(next, 'command', `Replaced ${ids.size} queued ${ids.size === 1 ? 'change' : 'changes'} with one plan that includes ${ids.size === 1 ? 'it' : 'them'}.`);
+    const errors = validateState(next, content); if (errors.length) throw new EngineError('INVARIANT_FAILED', errors[0].message);
+    const queued = submitCommand(rememberValid(next, content), payload, content);
+    return queued.accepted ? queued : { state, accepted: false, ...(queued.reason ? { reason: queued.reason } : {}) };
   } catch (e) { return { state, accepted: false, reason: reason(e) }; }
 }
 export function runDiagnostics(state: GameState, content: GameContent = CONTENT): DiagnosticResult {

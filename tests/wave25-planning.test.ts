@@ -89,7 +89,9 @@ test('W25-P03: repeated previews are pure and exact boundary cash, grants and re
 
 test('W25-P04: invalid combined plans never leave partial hires, assignments, cash or queue changes', () => {
   const source = createInitialState(CONTENT), encoded = serializeState(source), draft = createStudioPlanDraft(source);
-  draft.founder = founder('research'); draft.hires.ml = 1; draft.cloudCU = U;
+  // A smaller rental no longer invalidates a plan (allocations shrink to fit); an
+  // allocation larger than any capacity the plan provides still does.
+  draft.founder = founder('research'); draft.hires.ml = 1; draft.cloudCU = U; draft.allocation = { ...draft.allocation, serving: 40 * U };
   const preview = previewStudioPlan(source, draft);
   assert.equal(preview.valid, false); assert.match(preview.reason!, /No part|allocation|shrinking/);
   const result = submitStudioPlan(source, draft, canonicalStateHash(source));
