@@ -106,24 +106,47 @@ test('dismissal savings count after the reviewed dismissal is manually applied, 
   assert.ok(decisionCashGuard(settled.state, { ...policy, cashReserveCents: reserve + 1 }));
 });
 
+/** A small real save with one live service, paused for a week, so its model weights
+ * leave memory until a queued resume brings them back. */
+function pausedServiceCompany(): { game: GameState; productId: string } {
+  const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
+  const restored = deserializeState(readFileSync(join(directory, 'wave1-snapshot.json'), 'utf8'));
+  assert.ok(restored.ok, restored.ok ? undefined : restored.error);
+  const owner = restored.state.playerCompanyId;
+  const product = Object.values(restored.state.slices.products.offers).find(offer => offer.companyId === owner && offer.status === 'active')!;
+  assert.ok(product);
+  const paused = advanceWeek(queue(restored.state, { kind: 'set_product_paused', productId: product.id, paused: true }));
+  assert.ok(paused.accepted, paused.reason?.message);
+  assert.equal(paused.state.slices.products.offers[product.id].status, 'paused');
+  return { game: paused.state, productId: product.id };
+}
+
 test('a rejected cloud reduction cannot fund Next decision and manual advancement keeps its actual billed outcome', () => {
-  const game = createInitialState(), owner = game.playerCompanyId;
+  // Lowering rent no longer refuses over allocations (they shrink to fit), but it still
+  // refuses when it would evict the weights of a service resumed earlier in the same week.
+  // Capacity changes settle after other commands, so this cut is admitted while the
+  // service is paused and is rejected at settlement once the resume has applied.
+  const { game, productId } = pausedServiceCompany(), owner = game.playerCompanyId;
   let queued = queue(game, { kind: 'set_cloud_capacity', cu: 6 * U });
-  queued = queue(queued, { kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 });
-  queued = queue(queued, { kind: 'set_cloud_capacity', cu: 2 * U });
+  queued = queue(queued, { kind: 'set_product_paused', productId, paused: false });
+  const withoutReduction = queued;
+  queued = queue(queued, { kind: 'set_cloud_capacity', cu: 0 });
   const reserve = game.slices.company.companies[owner].cashCents - getWeeklyBaseCost(game);
   const before = canonicalStateHash(queued);
   assert.match(decisionCashGuard(queued, { ...policy, cashReserveCents: reserve })?.reason ?? '', /higher bills.*cash reserve/);
   assert.ok(decisionStartGuard(queued, { ...policy, cashReserveCents: reserve }));
   assert.equal(canonicalStateHash(queued), before);
   const settled = advanceWeek(queued); assert.ok(settled.accepted, settled.reason?.message);
-  const [increase, allocation, reduction] = queued.queuedCommands;
+  const [increase, resume, reduction] = queued.queuedCommands;
   assert.equal(settled.state.commandReceipts[increase.id].status, 'accepted');
-  assert.equal(settled.state.commandReceipts[allocation.id].status, 'accepted');
+  assert.equal(settled.state.commandReceipts[resume.id].status, 'accepted');
   assert.equal(settled.state.commandReceipts[reduction.id].status, 'rejected');
-  assert.equal(settled.state.commandReceipts[reduction.id].reason!.code, 'CAPACITY_EXCEEDED');
+  assert.equal(settled.state.commandReceipts[reduction.id].reason!.code, 'MISSING_MEMORY');
   assert.equal(settled.state.slices.compute.fleets[owner].cloudCU, 6 * U);
-  assert.equal(settled.state.slices.company.companies[owner].cashCents, 4_660_000);
+  assert.equal(settled.state.slices.company.companies[owner].cashCents, 2_981_200);
+  const control = advanceWeek(withoutReduction); assert.ok(control.accepted, control.reason?.message);
+  assert.equal(settled.state.slices.company.companies[owner].cashCents, control.state.slices.company.companies[owner].cashCents,
+    'The rejected cut changes nothing: the week bills the raised rent.');
   assert.ok(settled.state.slices.company.companies[owner].cashCents < reserve, 'Next week remains an explicit manual budget choice.');
 });
 

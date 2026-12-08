@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CONTENT } from '../src/content/catalog';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import type { DevelopmentPlanSpec } from '../src/contracts/development-plans';
@@ -283,19 +285,56 @@ test('queued cloud, payroll and atomic Studio increases count in a delegated sta
   }
 });
 
+/** A small real save with one live service paused for a week (its weights leave memory),
+ * a bought unprepared packet, and a delegated plan whose preparation stage is queued. */
+function pausedServiceReserveOpening(cashReserveCents: number) {
+  const directory = typeof __dirname === 'string' ? join(__dirname, 'fixtures') : join(process.cwd(), 'tests', 'fixtures');
+  const restored = deserializeState(readFileSync(join(directory, 'wave1-snapshot.json'), 'utf8'));
+  assert.ok(restored.ok, restored.ok ? undefined : restored.error);
+  const owner = restored.state.playerCompanyId;
+  const product = Object.values(restored.state.slices.products.offers).find(offer => offer.companyId === owner && offer.status === 'active')!;
+  assert.ok(product);
+  let game = queue(restored.state, { kind: 'set_product_paused', productId: product.id, paused: true });
+  const bought = advanceWeek(queue(game, { kind: 'buy_data', catalogId: 'specialist-coding-1' }));
+  assert.ok(bought.accepted, bought.reason?.message); game = bought.state;
+  assert.equal(game.slices.products.offers[product.id].status, 'paused');
+  const packetId = `data-${owner}-specialist-coding-1`; assert.equal(game.slices.data.packets[packetId]?.prepared, false);
+  game = queue(game, { kind: 'start_development_plan', name: 'Keep a cash reserve',
+    training: { kind: 'start_training', baseModelId: CONTENT.seedModel.id, packetId },
+    suiteId: 'basic-conversation-1', feeBudgetCents: CONTENT.preparation.feeCents, cashReserveCents, deadlineWeek: game.week + 30 }, 'reserve-plan');
+  const tick = advanceWeek(game); assert.ok(tick.accepted, tick.reason?.message);
+  const record = tick.state.slices.models.developmentPlans!['development-reserve-plan'];
+  assert.equal(record.steps.length, 1); assert.equal(record.steps[0].payload.kind, 'prepare_data');
+  return { game: tick.state, productId: product.id, stage: record.steps[0] };
+}
+
 test('a later rejected capacity reduction cannot hide a pending rent increase from delegated admission', () => {
-  const opening = reserveOpening(4_500_000); let game = opening.game;
-  game = queue(game, { kind: 'set_cloud_capacity', cu: 6 * U }, 'rent-increase');
-  game = queue(game, { kind: 'allocate_compute', serving: 0, development: 4 * U, research: 0 }, 'larger-allocation');
-  game = queue(game, { kind: 'set_cloud_capacity', cu: 2 * U }, 'rejected-reduction');
-  game = settleReserveOrders(game);
-  assert.equal(game.commandReceipts[opening.stage.commandId].status, 'rejected');
-  assert.equal(game.commandReceipts['rent-increase'].status, 'accepted');
-  assert.equal(game.commandReceipts['larger-allocation'].status, 'accepted');
-  assert.equal(game.commandReceipts['rejected-reduction'].status, 'rejected');
-  assert.equal(game.commandReceipts['rejected-reduction'].reason!.code, 'CAPACITY_EXCEEDED');
-  assert.equal(game.slices.compute.fleets[game.playerCompanyId].cloudCU, 6 * U);
-  assert.equal(game.slices.company.companies[game.playerCompanyId].cashCents, 4_560_000);
+  // Lowering rent no longer refuses over allocations (they shrink to fit). It still refuses
+  // when it would evict the weights of a service resumed earlier the same week: capacity
+  // changes settle last, so the cut is admitted while the service is paused and rejected
+  // at settlement. The reserve exactly meets today's bills, so the stage would pass if
+  // the doomed cut to zero rent were counted as savings.
+  const reserve = 2_270_800;
+  for (const raiseRent of [false, true]) {
+    const opening = pausedServiceReserveOpening(reserve); let game = opening.game;
+    assert.equal(game.slices.company.companies[game.playerCompanyId].cashCents - getWeeklyBaseCost(game), reserve);
+    if (raiseRent) game = queue(game, { kind: 'set_cloud_capacity', cu: 6 * U }, 'rent-increase');
+    game = queue(game, { kind: 'set_product_paused', productId: opening.productId, paused: false }, 'resume-service');
+    game = queue(game, { kind: 'set_cloud_capacity', cu: 0 }, 'rejected-reduction');
+    game = settleReserveOrders(game);
+    assert.equal(game.commandReceipts['resume-service'].status, 'accepted');
+    assert.equal(game.commandReceipts['rejected-reduction'].status, 'rejected');
+    assert.equal(game.commandReceipts['rejected-reduction'].reason!.code, 'MISSING_MEMORY');
+    if (!raiseRent) {
+      assert.equal(game.commandReceipts[opening.stage.commandId].status, 'accepted', 'Control: the reserve is exactly met at the current rent.');
+      continue;
+    }
+    assert.equal(game.commandReceipts[opening.stage.commandId].status, 'rejected');
+    assert.match(game.commandReceipts[opening.stage.commandId].reason!.message, /reserve/);
+    assert.equal(game.commandReceipts['rent-increase'].status, 'accepted');
+    assert.equal(game.slices.compute.fleets[game.playerCompanyId].cloudCU, 6 * U);
+    assert.equal(game.slices.company.companies[game.playerCompanyId].cashCents, 2_250_000);
+  }
 });
 
 test('zero-fee pending orders do not double-charge a stage that exactly meets its cash reserve', () => {
