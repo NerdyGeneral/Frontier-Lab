@@ -187,7 +187,9 @@
 .studio-weekly-work header { justify-content: space-between; }
 .studio-weekly-work h2 { margin: 0; font-size: 15px; line-height: 1.4; }
 .studio-weekly-work h2 svg { color: var(--fl-accent); }
-.company-guide header > span { color: var(--fl-muted); font-size: 13px; }
+.company-guide header { flex-wrap: nowrap; align-items: baseline; }
+.company-guide header > h2 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.company-guide header > .company-guide-progress { flex: 0 0 auto; color: var(--fl-muted); font-size: 13px; white-space: nowrap; }
 .company-guide ol {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
@@ -196,24 +198,29 @@
   padding: 0;
   list-style: none;
 }
-.studio-mode .company-guide button {
+.company-guide li { min-width: 0; }
+.studio-mode .company-guide .company-guide-step {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 9px;
   align-items: start;
   width: 100%;
+  min-width: 0;
   height: 100%;
+  min-height: 44px;
   padding: 8px 10px;
   border: 1px solid var(--fl-line);
   border-radius: 6px;
   background: var(--fl-canvas);
   color: var(--fl-accent);
   text-align: left;
+  white-space: normal;
 }
-.studio-mode .company-guide button:is(:hover, :focus-visible) { border-color: var(--fl-accent); }
-.company-guide button span { display: grid; gap: 3px; }
-.company-guide strong { color: var(--fl-text); font-size: 14px; }
-.company-guide small { color: var(--fl-muted); font-size: 12px; line-height: 1.4; }
+.studio-mode .company-guide .company-guide-step:is(:hover, :focus-visible) { border-color: var(--fl-accent); }
+.company-guide .company-guide-step > svg { margin-top: 2px; }
+.company-guide .company-guide-step > span { display: grid; gap: 3px; min-width: 0; }
+.company-guide .company-guide-step strong { color: var(--fl-text); font-size: 14px; overflow-wrap: anywhere; }
+.company-guide .company-guide-step small { color: var(--fl-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .studio-work-week, .studio-work-matched, .studio-work-note {
   font-size: 13px; line-height: 1.5; color: var(--fl-muted);
 }

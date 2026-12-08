@@ -26,7 +26,7 @@ export function CompanyGuide({ game, visible, fleetOpen, disabled, onOpen }: {
   if (steps.length === 0) return null;
   const complete = steps.filter(step => step.complete).length;
   return <section className="studio-weekly-work company-guide" aria-label={title}>
-    <header><h2>{title}</h2><span>{complete} of {steps.length} steps complete</span></header>
+    <header><h2>{title}</h2><span className="company-guide-progress">{complete} of {steps.length} steps complete</span></header>
     {(eraSteps.length > 0 || industrySteps.length > 0 || worldSteps.length > 0) && <div className="company-chapter-switch" role="group" aria-label="Guided chapters">
       <button type="button" aria-pressed={current === 'company'} onClick={() => setChapter('company')}>Company operations</button>
       {eraSteps.length > 0 && <button type="button" aria-pressed={current === 'eras'} onClick={() => setChapter('eras')}>Research eras</button>}
@@ -35,7 +35,7 @@ export function CompanyGuide({ game, visible, fleetOpen, disabled, onOpen }: {
     </div>}
     <ol>
       {steps.map(step => <li key={step.id}>
-        <button type="button" disabled={disabled} onClick={() => onOpen(step.target)}>
+        <button type="button" className="company-guide-step" disabled={disabled} onClick={() => onOpen(step.target)}>
           {step.complete ? <CheckCircle2 size={17} aria-label="Complete" /> : <Circle size={17} aria-hidden="true" />}
           <span><strong>{step.title}</strong><small>{step.detail}</small></span>
           <ArrowUpRight size={15} aria-hidden="true" />
