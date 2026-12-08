@@ -213,5 +213,5 @@ function TechnologyTrialsWorkspace({ game, canAct, onQueue }: PanelProps) {
 }
 
 function trackName(id: TechnologyDefinition['track']) {
-  return { arch: 'Architecture', learn: 'Learning', reason: 'Reasoning', memory: 'Memory', vision: 'Vision', verify: 'Verification', hardware: 'Hardware', energy: 'Energy', auto: 'Automation', frontier: 'Frontier', planet: 'Planetary' }[id];
+  return { arch: 'Architecture', learn: 'Learning', reason: 'Reasoning', memory: 'Memory', vision: 'Vision', verify: 'Verification', hardware: 'Hardware', energy: 'Energy', auto: 'Automation', frontier: 'Frontier', planet: 'Site operations' }[id];
 }

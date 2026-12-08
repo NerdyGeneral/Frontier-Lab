@@ -53,7 +53,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     ],
   },
   {
-    id: 'verify4', standaloneId: 'verify4', name: 'Independent verification', era: 4, track: 'verify', lane: 'evaluation',
+    id: 'verify4', standaloneId: 'verify4', name: 'Failure mode analysis', era: 4, track: 'verify', lane: 'evaluation',
     description: 'New designs fail 20% less often. New designs gain 5 points on the Reliability and control dimension of the Frontier capability suite.',
     requires: ['frontier3', 'verify3'], feeCents: 3_703_000, role: 'research', staffWeeks: 17, workCUw: 46 * U,
     implemented: true, consortiumEligible: true,
@@ -145,7 +145,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     effects: [{ kind: 'data', catalogIds: ['frontier-embodied-1'], preparationStaffBps: 8500 }],
   },
   {
-    id: 'verify5', standaloneId: 'verify5', name: 'Autonomous experiment auditing', era: 5, track: 'verify', lane: 'evaluation',
+    id: 'verify5', standaloneId: 'verify5', name: 'Automated evaluation audits', era: 5, track: 'verify', lane: 'evaluation',
     description: 'New designs gain 5 points on the Reliability and control dimension of the Frontier capability suite. Adaptive designs gain 3 points of verified completion.',
     requires: ['frontier4', 'verify4'], feeCents: 8_516_800, role: 'research', staffWeeks: 32, workCUw: 85 * U,
     implemented: true, consortiumEligible: true,
@@ -165,14 +165,14 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     ],
   },
   {
-    id: 'energy5', standaloneId: 'energy5', name: 'Autonomous energy management', era: 5, track: 'energy', lane: 'operations',
+    id: 'energy5', standaloneId: 'energy5', name: 'Automated energy management', era: 5, track: 'energy', lane: 'operations',
     description: 'Owned sites and fabs use 12% less electricity.',
     requires: ['frontier4', 'energy4'], feeCents: 8_516_800, role: 'infrastructure', staffWeeks: 32, workCUw: 85 * U,
     implemented: true, consortiumEligible: true,
     effects: [{ kind: 'operations', energyBps: 8800 }],
   },
   {
-    id: 'auto5', standaloneId: 'auto5', name: 'Automated laboratory systems', era: 5, track: 'auto', lane: 'agents',
+    id: 'auto5', standaloneId: 'auto5', name: 'Automated research pipelines', era: 5, track: 'auto', lane: 'agents',
     description: 'Discoveries and trials started later need 20% less Research work. Data preparation started later needs 10% less Data work.',
     requires: ['frontier4', 'auto4', 'verify5', 'reason5'], feeCents: 12_897_000, role: 'research', staffWeeks: 49, workCUw: 132 * U,
     implemented: true, consortiumEligible: true,
@@ -244,7 +244,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     ],
   },
   {
-    id: 'hardware6', standaloneId: 'hardware6', name: 'Planetary compute networks', era: 6, track: 'hardware', lane: 'operations',
+    id: 'hardware6', standaloneId: 'hardware6', name: 'Multi-site training fabrics', era: 6, track: 'hardware', lane: 'operations',
     description: 'Qualify installed owned compute for hardware tier H6: 224 CU behind fast fabric at one location, 768 CU behind fast fabric in total and 256 CU of your own chip designs installed. Each parameter above 500 billion costs 30% less memory, training compute, evidence, setup fee and serving work on new designs. New designs need 20% less serving work.',
     requires: ['frontier5', 'hardware5'], feeCents: 19_588_800, role: 'infrastructure', staffWeeks: 59, workCUw: 157 * U,
     implemented: true, consortiumEligible: true,
@@ -254,14 +254,14 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     ],
   },
   {
-    id: 'energy6', standaloneId: 'energy6', name: 'Orbital power delivery', era: 6, track: 'energy', lane: 'operations',
+    id: 'energy6', standaloneId: 'energy6', name: 'Superconducting power delivery', era: 6, track: 'energy', lane: 'operations',
     description: 'Owned sites and fabs use 10% less electricity.',
     requires: ['frontier5', 'energy5'], feeCents: 19_588_800, role: 'infrastructure', staffWeeks: 59, workCUw: 157 * U,
     implemented: true, consortiumEligible: true,
     effects: [{ kind: 'operations', energyBps: 9000 }],
   },
   {
-    id: 'auto6', standaloneId: 'auto6', name: 'Planetary research coordination', era: 6, track: 'auto', lane: 'agents',
+    id: 'auto6', standaloneId: 'auto6', name: 'Multi-site research coordination', era: 6, track: 'auto', lane: 'agents',
     description: 'Discoveries and trials started later need 20% less Research work.',
     requires: ['frontier5', 'auto5', 'verify6', 'reason6'], feeCents: 29_663_200, role: 'research', staffWeeks: 92, workCUw: 244 * U,
     implemented: true, consortiumEligible: true,
@@ -276,7 +276,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 7200, qualified: true, eraSized: 6 }, hardwareTier: 'H6' },
   },
   {
-    id: 'arch7', standaloneId: 'arch7', name: 'Stellar-scale representations', era: 7, track: 'arch', lane: 'models',
+    id: 'arch7', standaloneId: 'arch7', name: 'Hyperscale representations', era: 7, track: 'arch', lane: 'models',
     description: 'Raise the maximum size of a new Frontier design to 262,144 billion parameters. Each parameter above 500 billion costs 50% less memory, training compute, evidence, setup fee and serving work on new designs.',
     requires: ['frontier6', 'arch6'], feeCents: 45_054_400, role: 'research', staffWeeks: 108, workCUw: 289 * U,
     implemented: true, consortiumEligible: true,
@@ -303,7 +303,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     ],
   },
   {
-    id: 'memory7', standaloneId: 'memory7', name: 'Planetary knowledge synthesis', era: 7, track: 'memory', lane: 'agents',
+    id: 'memory7', standaloneId: 'memory7', name: 'Consolidated memory stores', era: 7, track: 'memory', lane: 'agents',
     description: 'Stateful designs gain 4 points of retention. Stateful designs need 20% less memory per account.',
     requires: ['frontier6', 'memory6'], feeCents: 45_054_400, role: 'ml', staffWeeks: 108, workCUw: 289 * U,
     implemented: true, consortiumEligible: true,
@@ -327,7 +327,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     ],
   },
   {
-    id: 'hardware7', standaloneId: 'hardware7', name: 'Stellar compute prototypes', era: 7, track: 'hardware', lane: 'operations',
+    id: 'hardware7', standaloneId: 'hardware7', name: 'Exascale accelerator prototypes', era: 7, track: 'hardware', lane: 'operations',
     description: 'Qualify installed owned compute for hardware tier H7: 224 CU behind fast fabric at one location, 960 CU behind fast fabric in total and 512 CU of your own chip designs installed. Each parameter above 500 billion costs 30% less memory, training compute, evidence, setup fee and serving work on new designs. New designs need 30% less resident memory.',
     requires: ['frontier6', 'hardware6'], feeCents: 45_054_400, role: 'infrastructure', staffWeeks: 108, workCUw: 289 * U,
     implemented: true, consortiumEligible: true,
@@ -337,14 +337,14 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     ],
   },
   {
-    id: 'energy7', standaloneId: 'energy7', name: 'Speculative stellar energy', era: 7, track: 'energy', lane: 'operations',
+    id: 'energy7', standaloneId: 'energy7', name: 'Near-lossless power conversion', era: 7, track: 'energy', lane: 'operations',
     description: 'Owned sites and fabs use 10% less electricity.',
     requires: ['frontier6', 'energy6'], feeCents: 45_054_400, role: 'infrastructure', staffWeeks: 108, workCUw: 289 * U,
     implemented: true, consortiumEligible: true,
     effects: [{ kind: 'operations', energyBps: 9000 }],
   },
   {
-    id: 'auto7', standaloneId: 'auto7', name: 'Self-directed scientific programs', era: 7, track: 'auto', lane: 'agents',
+    id: 'auto7', standaloneId: 'auto7', name: 'Machine-assisted research programs', era: 7, track: 'auto', lane: 'agents',
     description: 'Discoveries and trials started later need 20% less Research work.',
     requires: ['frontier6', 'auto6', 'verify7', 'reason7'], feeCents: 68_225_200, role: 'research', staffWeeks: 169, workCUw: 452 * U,
     implemented: true, consortiumEligible: true,
@@ -370,7 +370,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'multimodal', thresholdBps: 6000, baseFeeCents: 479_200, baseWork: 82 },
   },
   {
-    id: 'trial-learn4', standaloneId: 'trial-learn4', name: 'Low-energy training trials', era: 4, track: 'learn', lane: 'data',
+    id: 'trial-learn4', standaloneId: 'trial-learn4', name: 'Training power profiling', era: 4, track: 'learn', lane: 'data',
     description: 'Owned sites and fabs use 5% less electricity.',
     requires: ['learn4', 'verify4', 'trial-learn3'], feeCents: 1_852_200, role: 'ml', staffWeeks: 10, workCUw: 26 * U,
     implemented: true, consortiumEligible: false,
@@ -434,7 +434,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 6700, baseFeeCents: 886_400, baseWork: 131 },
   },
   {
-    id: 'trial-learn5', standaloneId: 'trial-learn5', name: 'Autonomous curriculum generation', era: 5, track: 'learn', lane: 'data',
+    id: 'trial-learn5', standaloneId: 'trial-learn5', name: 'Automatic curriculum generation', era: 5, track: 'learn', lane: 'data',
     description: 'New training projects get 12% more compute efficiency. New designs need 4% less training evidence.',
     requires: ['learn5', 'verify5', 'trial-learn4'], feeCents: 3_889_600, role: 'ml', staffWeeks: 17, workCUw: 45 * U,
     implemented: true, consortiumEligible: false,
@@ -450,7 +450,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6700, baseFeeCents: 886_400, baseWork: 131 },
   },
   {
-    id: 'trial-memory5', standaloneId: 'trial-memory5', name: 'Autonomous knowledge revision', era: 5, track: 'memory', lane: 'agents',
+    id: 'trial-memory5', standaloneId: 'trial-memory5', name: 'Selective memory revision', era: 5, track: 'memory', lane: 'agents',
     description: 'Stateful designs gain 2 points of retention.',
     requires: ['memory5', 'learn5', 'trial-memory4'], feeCents: 3_889_600, role: 'ml', staffWeeks: 17, workCUw: 45 * U,
     implemented: true, consortiumEligible: false,
@@ -458,7 +458,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 6700, baseFeeCents: 886_400, baseWork: 131 },
   },
   {
-    id: 'trial-vision5', standaloneId: 'trial-vision5', name: 'Robotic simulation coverage', era: 5, track: 'vision', lane: 'data',
+    id: 'trial-vision5', standaloneId: 'trial-vision5', name: 'Simulation coverage analysis', era: 5, track: 'vision', lane: 'data',
     description: 'Data preparation started later needs 15.2% less Data work.',
     requires: ['vision5', 'trial-vision4'], feeCents: 3_889_600, role: 'data', staffWeeks: 17, workCUw: 45 * U,
     implemented: true, consortiumEligible: false,
@@ -477,7 +477,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'tools', thresholdBps: 6700, baseFeeCents: 886_400, baseWork: 131 },
   },
   {
-    id: 'trial-hardware5', standaloneId: 'trial-hardware5', name: 'Reversible execution scheduling', era: 5, track: 'hardware', lane: 'operations',
+    id: 'trial-hardware5', standaloneId: 'trial-hardware5', name: 'Activation recomputation scheduling', era: 5, track: 'hardware', lane: 'operations',
     description: 'New designs need 5% less resident memory.',
     requires: ['hardware5', 'energy5', 'trial-hardware4'], feeCents: 3_889_600, role: 'infrastructure', staffWeeks: 17, workCUw: 45 * U,
     implemented: true, consortiumEligible: false,
@@ -544,7 +544,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 7200, baseFeeCents: 1_639_800, baseWork: 210 },
   },
   {
-    id: 'trial-hardware6', standaloneId: 'trial-hardware6', name: 'Planetary topology benchmarks', era: 6, track: 'hardware', lane: 'operations',
+    id: 'trial-hardware6', standaloneId: 'trial-hardware6', name: 'Multi-site topology benchmarks', era: 6, track: 'hardware', lane: 'operations',
     description: 'New designs need 10% less serving work.',
     requires: ['hardware6', 'energy6', 'trial-hardware5'], feeCents: 8_168_200, role: 'infrastructure', staffWeeks: 28, workCUw: 76 * U,
     implemented: true, consortiumEligible: false,
@@ -560,7 +560,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 7200, baseFeeCents: 1_639_800, baseWork: 210 },
   },
   {
-    id: 'trial-arch7', standaloneId: 'trial-arch7', name: 'Stellar workload partitioning', era: 7, track: 'arch', lane: 'models',
+    id: 'trial-arch7', standaloneId: 'trial-arch7', name: 'Fine-grained workload partitioning', era: 7, track: 'arch', lane: 'models',
     description: 'New designs need 10% less serving work.',
     requires: ['arch7', 'trial-arch6'], feeCents: 17_153_200, role: 'research', staffWeeks: 48, workCUw: 128 * U,
     implemented: true, consortiumEligible: false,
@@ -592,7 +592,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 7600, baseFeeCents: 3_033_800, baseWork: 336 },
   },
   {
-    id: 'trial-vision7', standaloneId: 'trial-vision7', name: 'Interplanetary signal reconstruction', era: 7, track: 'vision', lane: 'data',
+    id: 'trial-vision7', standaloneId: 'trial-vision7', name: 'Sparse signal reconstruction', era: 7, track: 'vision', lane: 'data',
     description: 'Data preparation started later needs 18% less Data work.',
     requires: ['vision7', 'trial-vision6'], feeCents: 17_153_200, role: 'data', staffWeeks: 48, workCUw: 128 * U,
     implemented: true, consortiumEligible: false,
@@ -627,7 +627,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 6000, baseFeeCents: 684_600, baseWork: 102 },
   },
   {
-    id: 'industrial-systems4', standaloneId: 'industrial-systems4', name: 'Optical facility integration', era: 4, track: 'energy', lane: 'operations',
+    id: 'industrial-systems4', standaloneId: 'industrial-systems4', name: 'Facility power metering', era: 4, track: 'energy', lane: 'operations',
     description: 'Owned sites and fabs use 4% less electricity.',
     requires: ['industrial-systems3', 'frontier3'], feeCents: 3_087_000, role: 'hardware', staffWeeks: 14, workCUw: 37 * U,
     implemented: true, consortiumEligible: false,
@@ -635,7 +635,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6000, baseFeeCents: 684_600, baseWork: 102 },
   },
   {
-    id: 'industrial-yield5', standaloneId: 'industrial-yield5', name: 'Reversible process control', era: 5, track: 'hardware', lane: 'operations',
+    id: 'industrial-yield5', standaloneId: 'industrial-yield5', name: 'Run-to-run process control', era: 5, track: 'hardware', lane: 'operations',
     description: 'Fabrication batches ordered later gain 1.5 points of yield.',
     requires: ['trial-hardware5', 'industrial-yield4'], feeCents: 6_482_800, role: 'hardware', staffWeeks: 23, workCUw: 62 * U,
     implemented: true, consortiumEligible: false,
@@ -643,7 +643,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 6700, baseFeeCents: 1_266_400, baseWork: 164 },
   },
   {
-    id: 'industrial-systems5', standaloneId: 'industrial-systems5', name: 'Autonomous facility maintenance', era: 5, track: 'energy', lane: 'operations',
+    id: 'industrial-systems5', standaloneId: 'industrial-systems5', name: 'Variable-speed drive retrofits', era: 5, track: 'energy', lane: 'operations',
     description: 'Owned sites and fabs use 5% less electricity.',
     requires: ['industrial-systems4', 'frontier4'], feeCents: 6_482_800, role: 'hardware', staffWeeks: 23, workCUw: 62 * U,
     implemented: true, consortiumEligible: false,
@@ -651,7 +651,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6700, baseFeeCents: 1_266_400, baseWork: 164 },
   },
   {
-    id: 'industrial-yield6', standaloneId: 'industrial-yield6', name: 'Orbital assembly inspection', era: 6, track: 'hardware', lane: 'operations',
+    id: 'industrial-yield6', standaloneId: 'industrial-yield6', name: 'Hybrid bonding inspection', era: 6, track: 'hardware', lane: 'operations',
     description: 'Fabrication batches ordered later gain 2 points of yield.',
     requires: ['trial-hardware6', 'industrial-yield5'], feeCents: 13_613_600, role: 'hardware', staffWeeks: 39, workCUw: 105 * U,
     implemented: true, consortiumEligible: false,
@@ -659,7 +659,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 7200, baseFeeCents: 2_342_800, baseWork: 262 },
   },
   {
-    id: 'industrial-systems6', standaloneId: 'industrial-systems6', name: 'Distributed fabrication scheduling', era: 6, track: 'energy', lane: 'operations',
+    id: 'industrial-systems6', standaloneId: 'industrial-systems6', name: 'Cross-fab lot dispatching', era: 6, track: 'energy', lane: 'operations',
     description: 'Owned fabrication lines complete 15% more work each week.',
     requires: ['industrial-systems5', 'frontier5'], feeCents: 13_613_600, role: 'hardware', staffWeeks: 39, workCUw: 105 * U,
     implemented: true, consortiumEligible: false,
@@ -667,7 +667,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7200, baseFeeCents: 2_342_800, baseWork: 262 },
   },
   {
-    id: 'industrial-yield7', standaloneId: 'industrial-yield7', name: 'Stellar defect analysis', era: 7, track: 'hardware', lane: 'operations',
+    id: 'industrial-yield7', standaloneId: 'industrial-yield7', name: 'Atomic-scale defect analysis', era: 7, track: 'hardware', lane: 'operations',
     description: 'Fabrication batches ordered later gain 2.5 points of yield.',
     requires: ['industrial-yield6', 'frontier6'], feeCents: 28_588_800, role: 'hardware', staffWeeks: 67, workCUw: 178 * U,
     implemented: true, consortiumEligible: false,
@@ -675,7 +675,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 7600, baseFeeCents: 4_334_000, baseWork: 419 },
   },
   {
-    id: 'industrial-systems7', standaloneId: 'industrial-systems7', name: 'Thermal-network co-design', era: 7, track: 'energy', lane: 'operations',
+    id: 'industrial-systems7', standaloneId: 'industrial-systems7', name: 'Waste-heat recovery loops', era: 7, track: 'energy', lane: 'operations',
     description: 'Owned sites and fabs use 5% less electricity.',
     requires: ['industrial-systems6', 'frontier6'], feeCents: 28_588_800, role: 'hardware', staffWeeks: 67, workCUw: 178 * U,
     implemented: true, consortiumEligible: false,
@@ -683,7 +683,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7600, baseFeeCents: 4_334_000, baseWork: 419 },
   },
   {
-    id: 'autonomy-agent4', standaloneId: 'autonomy-agent4', name: 'Verified action selection', era: 4, track: 'reason', lane: 'agents',
+    id: 'autonomy-agent4', standaloneId: 'autonomy-agent4', name: 'Process reward scoring', era: 4, track: 'reason', lane: 'agents',
     description: 'Adaptive designs gain 1 point of verified completion.',
     requires: ['trial-reason4', 'autonomy-agent3'], feeCents: 3_704_400, role: 'ml', staffWeeks: 15, workCUw: 41 * U,
     implemented: true, consortiumEligible: false,
@@ -691,7 +691,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6000, baseFeeCents: 821_400, baseWork: 115 },
   },
   {
-    id: 'autonomy-world4', standaloneId: 'autonomy-world4', name: 'Instrument world models', era: 4, track: 'vision', lane: 'data',
+    id: 'autonomy-world4', standaloneId: 'autonomy-world4', name: 'Sensor calibration records', era: 4, track: 'vision', lane: 'data',
     description: 'Multimodal datasets bought later gain 1 point of quality, up to 98.',
     requires: ['trial-vision4', 'autonomy-world3'], feeCents: 3_704_400, role: 'data', staffWeeks: 15, workCUw: 41 * U,
     implemented: true, consortiumEligible: false,
@@ -699,7 +699,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'multimodal', thresholdBps: 6000, baseFeeCents: 821_400, baseWork: 115 },
   },
   {
-    id: 'autonomy-lab4', standaloneId: 'autonomy-lab4', name: 'Replicated agent experiments', era: 4, track: 'auto', lane: 'agents',
+    id: 'autonomy-lab4', standaloneId: 'autonomy-lab4', name: 'Batched trial runs', era: 4, track: 'auto', lane: 'agents',
     description: 'Technology trials started later need 8% less compute and staff.',
     requires: ['trial-auto4', 'autonomy-lab3'], feeCents: 3_704_400, role: 'research', staffWeeks: 15, workCUw: 41 * U,
     implemented: true, consortiumEligible: false,
@@ -707,7 +707,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6000, baseFeeCents: 821_400, baseWork: 115 },
   },
   {
-    id: 'autonomy-improve4', standaloneId: 'autonomy-improve4', name: 'Verified curriculum proposals', era: 4, track: 'learn', lane: 'data',
+    id: 'autonomy-improve4', standaloneId: 'autonomy-improve4', name: 'Curriculum data ordering', era: 4, track: 'learn', lane: 'data',
     description: 'New training projects get 3% more compute efficiency.',
     requires: ['trial-learn4', 'autonomy-improve3'], feeCents: 3_704_400, role: 'ml', staffWeeks: 15, workCUw: 41 * U,
     implemented: true, consortiumEligible: false,
@@ -715,7 +715,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 6000, baseFeeCents: 821_400, baseWork: 115 },
   },
   {
-    id: 'autonomy-control4', standaloneId: 'autonomy-control4', name: 'Fault containment checks', era: 4, track: 'verify', lane: 'evaluation',
+    id: 'autonomy-control4', standaloneId: 'autonomy-control4', name: 'Incident triage playbooks', era: 4, track: 'verify', lane: 'evaluation',
     description: 'Your products cause 5% fewer public incidents.',
     requires: ['trial-verify4', 'autonomy-control3'], feeCents: 3_704_400, role: 'research', staffWeeks: 15, workCUw: 41 * U,
     implemented: true, consortiumEligible: false,
@@ -731,7 +731,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 6000, baseFeeCents: 821_400, baseWork: 115 },
   },
   {
-    id: 'autonomy-agent5', standaloneId: 'autonomy-agent5', name: 'Distributed planning teams', era: 5, track: 'reason', lane: 'agents',
+    id: 'autonomy-agent5', standaloneId: 'autonomy-agent5', name: 'Verifier-ranked sampling', era: 5, track: 'reason', lane: 'agents',
     description: 'Adaptive designs gain 1 point of verified completion.',
     requires: ['trial-reason5', 'autonomy-agent4'], feeCents: 7_779_200, role: 'ml', staffWeeks: 26, workCUw: 70 * U,
     implemented: true, consortiumEligible: false,
@@ -739,7 +739,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6700, baseFeeCents: 1_519_600, baseWork: 184 },
   },
   {
-    id: 'autonomy-world5', standaloneId: 'autonomy-world5', name: 'Embodied digital twins', era: 5, track: 'vision', lane: 'data',
+    id: 'autonomy-world5', standaloneId: 'autonomy-world5', name: 'Vendor capture standards', era: 5, track: 'vision', lane: 'data',
     description: 'Multimodal datasets bought later gain 1 point of quality, up to 98.',
     requires: ['trial-vision5', 'autonomy-world4'], feeCents: 7_779_200, role: 'data', staffWeeks: 26, workCUw: 70 * U,
     implemented: true, consortiumEligible: false,
@@ -747,7 +747,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'multimodal', thresholdBps: 6700, baseFeeCents: 1_519_600, baseWork: 184 },
   },
   {
-    id: 'autonomy-lab5', standaloneId: 'autonomy-lab5', name: 'Parallel laboratory coordination', era: 5, track: 'auto', lane: 'agents',
+    id: 'autonomy-lab5', standaloneId: 'autonomy-lab5', name: 'Trial checkpoint reuse', era: 5, track: 'auto', lane: 'agents',
     description: 'Technology trials started later need 9% less compute and staff.',
     requires: ['trial-auto5', 'autonomy-lab4'], feeCents: 7_779_200, role: 'research', staffWeeks: 26, workCUw: 70 * U,
     implemented: true, consortiumEligible: false,
@@ -755,7 +755,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6700, baseFeeCents: 1_519_600, baseWork: 184 },
   },
   {
-    id: 'autonomy-improve5', standaloneId: 'autonomy-improve5', name: 'Multi-domain model revision', era: 5, track: 'learn', lane: 'data',
+    id: 'autonomy-improve5', standaloneId: 'autonomy-improve5', name: 'Mixed-precision training recipes', era: 5, track: 'learn', lane: 'data',
     description: 'New training projects get 3% more compute efficiency.',
     requires: ['trial-learn5', 'autonomy-improve4'], feeCents: 7_779_200, role: 'ml', staffWeeks: 26, workCUw: 70 * U,
     implemented: true, consortiumEligible: false,
@@ -763,7 +763,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 6700, baseFeeCents: 1_519_600, baseWork: 184 },
   },
   {
-    id: 'autonomy-control5', standaloneId: 'autonomy-control5', name: 'Long-duration oversight', era: 5, track: 'verify', lane: 'evaluation',
+    id: 'autonomy-control5', standaloneId: 'autonomy-control5', name: 'Abuse pattern monitoring', era: 5, track: 'verify', lane: 'evaluation',
     description: 'Your products cause 5% fewer public incidents.',
     requires: ['trial-verify5', 'autonomy-control4'], feeCents: 7_779_200, role: 'research', staffWeeks: 26, workCUw: 70 * U,
     implemented: true, consortiumEligible: false,
@@ -771,7 +771,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6700, baseFeeCents: 1_519_600, baseWork: 184 },
   },
   {
-    id: 'autonomy-robot5', standaloneId: 'autonomy-robot5', name: 'Autonomous factory inspection', era: 5, track: 'hardware', lane: 'operations',
+    id: 'autonomy-robot5', standaloneId: 'autonomy-robot5', name: 'Automated material handling', era: 5, track: 'hardware', lane: 'operations',
     description: 'Owned fabrication lines complete 5% more work each week.',
     requires: ['trial-hardware5', 'autonomy-robot4'], feeCents: 7_779_200, role: 'hardware', staffWeeks: 26, workCUw: 70 * U,
     implemented: true, consortiumEligible: false,
@@ -779,7 +779,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 6700, baseFeeCents: 1_519_600, baseWork: 184 },
   },
   {
-    id: 'autonomy-agent6', standaloneId: 'autonomy-agent6', name: 'Planetary task scheduling', era: 6, track: 'reason', lane: 'agents',
+    id: 'autonomy-agent6', standaloneId: 'autonomy-agent6', name: 'Formal answer certificates', era: 6, track: 'reason', lane: 'agents',
     description: 'Adaptive designs gain 1 point of verified completion.',
     requires: ['trial-reason6', 'autonomy-agent5'], feeCents: 16_336_400, role: 'ml', staffWeeks: 44, workCUw: 119 * U,
     implemented: true, consortiumEligible: false,
@@ -787,7 +787,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7200, baseFeeCents: 2_811_200, baseWork: 295 },
   },
   {
-    id: 'autonomy-world6', standaloneId: 'autonomy-world6', name: 'Planetary environment models', era: 6, track: 'vision', lane: 'data',
+    id: 'autonomy-world6', standaloneId: 'autonomy-world6', name: 'Provenance-tracked capture', era: 6, track: 'vision', lane: 'data',
     description: 'Multimodal datasets bought later gain 1 point of quality, up to 98.',
     requires: ['trial-vision6', 'autonomy-world5'], feeCents: 16_336_400, role: 'data', staffWeeks: 44, workCUw: 119 * U,
     implemented: true, consortiumEligible: false,
@@ -795,7 +795,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'multimodal', thresholdBps: 7200, baseFeeCents: 2_811_200, baseWork: 295 },
   },
   {
-    id: 'autonomy-lab6', standaloneId: 'autonomy-lab6', name: 'Distributed experimental teams', era: 6, track: 'auto', lane: 'agents',
+    id: 'autonomy-lab6', standaloneId: 'autonomy-lab6', name: 'Adaptive trial stopping', era: 6, track: 'auto', lane: 'agents',
     description: 'Technology trials started later need 10% less compute and staff.',
     requires: ['trial-auto6', 'autonomy-lab5'], feeCents: 16_336_400, role: 'research', staffWeeks: 44, workCUw: 119 * U,
     implemented: true, consortiumEligible: false,
@@ -803,7 +803,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7200, baseFeeCents: 2_811_200, baseWork: 295 },
   },
   {
-    id: 'autonomy-improve6', standaloneId: 'autonomy-improve6', name: 'Distributed continual learning', era: 6, track: 'learn', lane: 'data',
+    id: 'autonomy-improve6', standaloneId: 'autonomy-improve6', name: 'Loss-spike recovery', era: 6, track: 'learn', lane: 'data',
     description: 'New training projects get 3% more compute efficiency.',
     requires: ['trial-learn6', 'autonomy-improve5'], feeCents: 16_336_400, role: 'ml', staffWeeks: 44, workCUw: 119 * U,
     implemented: true, consortiumEligible: false,
@@ -811,7 +811,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 7200, baseFeeCents: 2_811_200, baseWork: 295 },
   },
   {
-    id: 'autonomy-control6', standaloneId: 'autonomy-control6', name: 'Distributed authorization checks', era: 6, track: 'verify', lane: 'evaluation',
+    id: 'autonomy-control6', standaloneId: 'autonomy-control6', name: 'Red-team release reviews', era: 6, track: 'verify', lane: 'evaluation',
     description: 'Your products cause 6% fewer public incidents.',
     requires: ['trial-verify6', 'autonomy-control5'], feeCents: 16_336_400, role: 'research', staffWeeks: 44, workCUw: 119 * U,
     implemented: true, consortiumEligible: false,
@@ -819,7 +819,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7200, baseFeeCents: 2_811_200, baseWork: 295 },
   },
   {
-    id: 'autonomy-robot6', standaloneId: 'autonomy-robot6', name: 'Orbital robotic servicing', era: 6, track: 'hardware', lane: 'operations',
+    id: 'autonomy-robot6', standaloneId: 'autonomy-robot6', name: 'Robotic tool changeover', era: 6, track: 'hardware', lane: 'operations',
     description: 'Owned fabrication lines complete 5.5% more work each week.',
     requires: ['trial-hardware6', 'autonomy-robot5'], feeCents: 16_336_400, role: 'hardware', staffWeeks: 44, workCUw: 119 * U,
     implemented: true, consortiumEligible: false,
@@ -827,7 +827,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 7200, baseFeeCents: 2_811_200, baseWork: 295 },
   },
   {
-    id: 'autonomy-agent7', standaloneId: 'autonomy-agent7', name: 'Scientific council architectures', era: 7, track: 'reason', lane: 'agents',
+    id: 'autonomy-agent7', standaloneId: 'autonomy-agent7', name: 'Ensemble verifier panels', era: 7, track: 'reason', lane: 'agents',
     description: 'Adaptive designs gain 1 point of verified completion.',
     requires: ['trial-reason7', 'autonomy-agent6'], feeCents: 34_306_400, role: 'ml', staffWeeks: 75, workCUw: 202 * U,
     implemented: true, consortiumEligible: false,
@@ -835,7 +835,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7600, baseFeeCents: 5_200_800, baseWork: 472 },
   },
   {
-    id: 'autonomy-world7', standaloneId: 'autonomy-world7', name: 'Speculative stellar simulation', era: 7, track: 'vision', lane: 'data',
+    id: 'autonomy-world7', standaloneId: 'autonomy-world7', name: 'Consensus annotation review', era: 7, track: 'vision', lane: 'data',
     description: 'Multimodal datasets bought later gain 1 point of quality, up to 98.',
     requires: ['trial-vision7', 'autonomy-world6'], feeCents: 34_306_400, role: 'data', staffWeeks: 75, workCUw: 202 * U,
     implemented: true, consortiumEligible: false,
@@ -843,7 +843,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'multimodal', thresholdBps: 7600, baseFeeCents: 5_200_800, baseWork: 472 },
   },
   {
-    id: 'autonomy-lab7', standaloneId: 'autonomy-lab7', name: 'Frontier scientific collaboration', era: 7, track: 'auto', lane: 'agents',
+    id: 'autonomy-lab7', standaloneId: 'autonomy-lab7', name: 'Sequential trial designs', era: 7, track: 'auto', lane: 'agents',
     description: 'Technology trials started later need 11% less compute and staff.',
     requires: ['trial-auto7', 'autonomy-lab6'], feeCents: 34_306_400, role: 'research', staffWeeks: 75, workCUw: 202 * U,
     implemented: true, consortiumEligible: false,
@@ -851,7 +851,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7600, baseFeeCents: 5_200_800, baseWork: 472 },
   },
   {
-    id: 'autonomy-improve7', standaloneId: 'autonomy-improve7', name: 'Long-horizon refinement', era: 7, track: 'learn', lane: 'data',
+    id: 'autonomy-improve7', standaloneId: 'autonomy-improve7', name: 'Hyperparameter transfer rules', era: 7, track: 'learn', lane: 'data',
     description: 'New training projects get 3% more compute efficiency.',
     requires: ['trial-learn7', 'autonomy-improve6'], feeCents: 34_306_400, role: 'ml', staffWeeks: 75, workCUw: 202 * U,
     implemented: true, consortiumEligible: false,
@@ -859,7 +859,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 7600, baseFeeCents: 5_200_800, baseWork: 472 },
   },
   {
-    id: 'autonomy-control7', standaloneId: 'autonomy-control7', name: 'Frontier control verification', era: 7, track: 'verify', lane: 'evaluation',
+    id: 'autonomy-control7', standaloneId: 'autonomy-control7', name: 'Continuous safety evaluation', era: 7, track: 'verify', lane: 'evaluation',
     description: 'Your products cause 6% fewer public incidents.',
     requires: ['trial-verify7', 'autonomy-control6'], feeCents: 34_306_400, role: 'research', staffWeeks: 75, workCUw: 202 * U,
     implemented: true, consortiumEligible: false,
@@ -867,7 +867,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7600, baseFeeCents: 5_200_800, baseWork: 472 },
   },
   {
-    id: 'autonomy-robot7', standaloneId: 'autonomy-robot7', name: 'Stellar maintenance simulation', era: 7, track: 'hardware', lane: 'operations',
+    id: 'autonomy-robot7', standaloneId: 'autonomy-robot7', name: 'Fab line simulation', era: 7, track: 'hardware', lane: 'operations',
     description: 'Owned fabrication lines complete 6% more work each week.',
     requires: ['autonomy-robot6', 'frontier6'], feeCents: 34_306_400, role: 'hardware', staffWeeks: 75, workCUw: 202 * U,
     implemented: true, consortiumEligible: false,
@@ -875,7 +875,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'coding', thresholdBps: 7600, baseFeeCents: 5_200_800, baseWork: 472 },
   },
   {
-    id: 'pc-campus4', standaloneId: 'pc-campus4', name: 'Multi-campus execution', era: 4, track: 'planet', lane: 'operations',
+    id: 'pc-campus4', standaloneId: 'pc-campus4', name: 'Capacity commissioning tests', era: 4, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 5% more power and cooling capacity.',
     requires: ['pc-campus3', 'hardware4'], feeCents: 4_970_200, role: 'infrastructure', staffWeeks: 19, workCUw: 51 * U,
     implemented: true, consortiumEligible: false,
@@ -883,7 +883,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 5000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-campus5', standaloneId: 'pc-campus5', name: 'Autonomous commissioning', era: 5, track: 'planet', lane: 'operations',
+    id: 'pc-campus5', standaloneId: 'pc-campus5', name: 'Power and cooling co-planning', era: 5, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 6% more power and cooling capacity.',
     requires: ['pc-campus4', 'hardware5'], feeCents: 11_680_000, role: 'infrastructure', staffWeeks: 34, workCUw: 90 * U,
     implemented: true, consortiumEligible: false,
@@ -891,7 +891,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-campus6', standaloneId: 'pc-campus6', name: 'Planet-scale processing', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-campus6', standaloneId: 'pc-campus6', name: 'Direct-to-chip retrofits', era: 6, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 6% more power and cooling capacity.',
     requires: ['pc-campus5', 'hardware6'], feeCents: 27_448_200, role: 'infrastructure', staffWeeks: 59, workCUw: 157 * U,
     implemented: true, consortiumEligible: false,
@@ -899,7 +899,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6600, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-campus7', standaloneId: 'pc-campus7', name: 'Cross-orbit workload scheduling', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-campus7', standaloneId: 'pc-campus7', name: 'Immersion-ready data halls', era: 7, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 8% more power and cooling capacity.',
     requires: ['pc-campus6', 'hardware7'], feeCents: 64_503_200, role: 'infrastructure', staffWeeks: 103, workCUw: 274 * U,
     implemented: true, consortiumEligible: false,
@@ -907,7 +907,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 7200, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-network4', standaloneId: 'pc-network4', name: 'Optical mesh backbones', era: 4, track: 'planet', lane: 'operations',
+    id: 'pc-network4', standaloneId: 'pc-network4', name: 'All-reduce topology tuning', era: 4, track: 'planet', lane: 'operations',
     description: 'Training spread across racks behind fast fabric loses 1 point less throughput.',
     requires: ['pc-network3', 'hardware4'], feeCents: 5_147_000, role: 'infrastructure', staffWeeks: 21, workCUw: 56 * U,
     implemented: true, consortiumEligible: false,
@@ -915,7 +915,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 5000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-network5', standaloneId: 'pc-network5', name: 'Adaptive packet fabrics', era: 5, track: 'planet', lane: 'operations',
+    id: 'pc-network5', standaloneId: 'pc-network5', name: 'Adaptive packet spraying', era: 5, track: 'planet', lane: 'operations',
     description: 'Training spread across racks behind fast fabric loses 1 point less throughput.',
     requires: ['pc-network4', 'hardware5'], feeCents: 12_095_400, role: 'infrastructure', staffWeeks: 36, workCUw: 97 * U,
     implemented: true, consortiumEligible: false,
@@ -923,7 +923,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-network6', standaloneId: 'pc-network6', name: 'Intercontinental scheduling', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-network6', standaloneId: 'pc-network6', name: 'Lossless fabric flow control', era: 6, track: 'planet', lane: 'operations',
     description: 'Training spread across racks behind fast fabric loses 0.5 points less throughput.',
     requires: ['pc-network5', 'hardware6'], feeCents: 28_424_200, role: 'infrastructure', staffWeeks: 63, workCUw: 169 * U,
     implemented: true, consortiumEligible: false,
@@ -931,7 +931,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6600, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-network7', standaloneId: 'pc-network7', name: 'Delay-tolerant orbital networks', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-network7', standaloneId: 'pc-network7', name: 'In-network reduction', era: 7, track: 'planet', lane: 'operations',
     description: 'Training spread across racks behind fast fabric loses 0.5 points less throughput.',
     requires: ['pc-network6', 'hardware7'], feeCents: 66_796_800, role: 'infrastructure', staffWeeks: 111, workCUw: 296 * U,
     implemented: true, consortiumEligible: false,
@@ -939,7 +939,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 7200, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-grid4', standaloneId: 'pc-grid4', name: 'Utility maintenance planning', era: 4, track: 'planet', lane: 'operations',
+    id: 'pc-grid4', standaloneId: 'pc-grid4', name: 'Peak load shaving', era: 4, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 8% more power capacity.',
     requires: ['pc-grid3', 'energy4'], feeCents: 5_323_600, role: 'infrastructure', staffWeeks: 22, workCUw: 60 * U,
     implemented: true, consortiumEligible: false,
@@ -947,7 +947,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 5000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-grid5', standaloneId: 'pc-grid5', name: 'Contained fusion stations', era: 5, track: 'planet', lane: 'operations',
+    id: 'pc-grid5', standaloneId: 'pc-grid5', name: 'Battery-buffered power feeds', era: 5, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 12% more power capacity.',
     requires: ['pc-grid4', 'energy5'], feeCents: 12_510_600, role: 'infrastructure', staffWeeks: 39, workCUw: 104 * U,
     implemented: true, consortiumEligible: false,
@@ -955,7 +955,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-grid6', standaloneId: 'pc-grid6', name: 'Continental supergrids', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-grid6', standaloneId: 'pc-grid6', name: 'Dedicated transmission lines', era: 6, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 15% more power capacity.',
     requires: ['pc-grid5', 'energy6'], feeCents: 29_400_000, role: 'infrastructure', staffWeeks: 68, workCUw: 182 * U,
     implemented: true, consortiumEligible: false,
@@ -963,7 +963,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6600, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-grid7', standaloneId: 'pc-grid7', name: 'Orbital power coordination', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-grid7', standaloneId: 'pc-grid7', name: 'Captive generation plants', era: 7, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 18% more power capacity.',
     requires: ['pc-grid6', 'energy7'], feeCents: 69_090_200, role: 'infrastructure', staffWeeks: 119, workCUw: 318 * U,
     implemented: true, consortiumEligible: false,
@@ -980,7 +980,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'tools', thresholdBps: 5600, baseFeeCents: 360_000, baseWork: 80 },
   },
   {
-    id: 'pc-robot5', standaloneId: 'pc-robot5', name: 'Automated maintenance inspection', era: 5, track: 'planet', lane: 'operations',
+    id: 'pc-robot5', standaloneId: 'pc-robot5', name: 'Tool uptime monitoring', era: 5, track: 'planet', lane: 'operations',
     description: 'Owned fabrication lines complete 5% more work each week.',
     requires: ['pc-robot4', 'hardware5'], feeCents: 12_926_000, role: 'hardware', staffWeeks: 42, workCUw: 111 * U,
     implemented: true, consortiumEligible: false,
@@ -989,7 +989,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'tools', thresholdBps: 6400, baseFeeCents: 684_000, baseWork: 128 },
   },
   {
-    id: 'pc-robot6', standaloneId: 'pc-robot6', name: 'Large-structure assembly', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-robot6', standaloneId: 'pc-robot6', name: 'Multi-chamber process tools', era: 6, track: 'planet', lane: 'operations',
     description: 'Owned fabrication lines complete 6% more work each week.',
     requires: ['pc-robot5', 'hardware6'], feeCents: 30_376_000, role: 'hardware', staffWeeks: 73, workCUw: 194 * U,
     implemented: true, consortiumEligible: false,
@@ -998,7 +998,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'tools', thresholdBps: 7000, baseFeeCents: 1_299_600, baseWork: 205 },
   },
   {
-    id: 'pc-robot7', standaloneId: 'pc-robot7', name: 'Off-world assembly plans', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-robot7', standaloneId: 'pc-robot7', name: 'Cluster tool scheduling', era: 7, track: 'planet', lane: 'operations',
     description: 'Owned fabrication lines complete 6% more work each week.',
     requires: ['pc-robot6', 'hardware7'], feeCents: 71_383_600, role: 'hardware', staffWeeks: 127, workCUw: 340 * U,
     implemented: true, consortiumEligible: false,
@@ -1016,7 +1016,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 5600, baseFeeCents: 360_000, baseWork: 80 },
   },
   {
-    id: 'pc-lab5', standaloneId: 'pc-lab5', name: 'Distributed laboratory protocols', era: 5, track: 'planet', lane: 'agents',
+    id: 'pc-lab5', standaloneId: 'pc-lab5', name: 'Pre-registered trial protocols', era: 5, track: 'planet', lane: 'agents',
     description: 'Technology trial results are 8% less uncertain.',
     requires: ['pc-lab4', 'auto5'], feeCents: 13_341_200, role: 'research', staffWeeks: 44, workCUw: 118 * U,
     implemented: true, consortiumEligible: false,
@@ -1025,7 +1025,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6400, baseFeeCents: 684_000, baseWork: 128 },
   },
   {
-    id: 'pc-lab6', standaloneId: 'pc-lab6', name: 'Global instrument network', era: 6, track: 'planet', lane: 'agents',
+    id: 'pc-lab6', standaloneId: 'pc-lab6', name: 'Blinded result scoring', era: 6, track: 'planet', lane: 'agents',
     description: 'Technology trial results are 9% less uncertain.',
     requires: ['pc-lab5', 'auto6'], feeCents: 31_352_000, role: 'research', staffWeeks: 77, workCUw: 207 * U,
     implemented: true, consortiumEligible: false,
@@ -1034,7 +1034,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7000, baseFeeCents: 1_299_600, baseWork: 205 },
   },
   {
-    id: 'pc-lab7', standaloneId: 'pc-lab7', name: 'Long-horizon science programs', era: 7, track: 'planet', lane: 'agents',
+    id: 'pc-lab7', standaloneId: 'pc-lab7', name: 'Pooled meta-analysis', era: 7, track: 'planet', lane: 'agents',
     description: 'Technology trial results are 10% less uncertain.',
     requires: ['pc-lab6', 'auto7'], feeCents: 73_677_000, role: 'research', staffWeeks: 135, workCUw: 362 * U,
     implemented: true, consortiumEligible: false,
@@ -1043,7 +1043,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7400, baseFeeCents: 2_469_200, baseWork: 328 },
   },
   {
-    id: 'pc-orbit4', standaloneId: 'pc-orbit4', name: 'Orbital logistics ports', era: 4, track: 'planet', lane: 'operations',
+    id: 'pc-orbit4', standaloneId: 'pc-orbit4', name: 'Predictive customs clearance', era: 4, track: 'planet', lane: 'operations',
     description: 'Freight shipments dispatched later cost 10% less.',
     requires: ['pc-orbit3', 'hardware4'], feeCents: 5_853_800, role: 'infrastructure', staffWeeks: 27, workCUw: 72 * U,
     implemented: true, consortiumEligible: false,
@@ -1051,7 +1051,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 5000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-orbit5', standaloneId: 'pc-orbit5', name: 'Autonomous transfer scheduling', era: 5, track: 'planet', lane: 'operations',
+    id: 'pc-orbit5', standaloneId: 'pc-orbit5', name: 'Bonded transit routing', era: 5, track: 'planet', lane: 'operations',
     description: 'Freight shipments dispatched later cost 12% less.',
     requires: ['pc-orbit4', 'hardware5'], feeCents: 13_756_600, role: 'infrastructure', staffWeeks: 47, workCUw: 125 * U,
     implemented: true, consortiumEligible: false,
@@ -1059,7 +1059,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6000, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-orbit6', standaloneId: 'pc-orbit6', name: 'Orbital compute arrays', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-orbit6', standaloneId: 'pc-orbit6', name: 'Returnable cargo packaging', era: 6, track: 'planet', lane: 'operations',
     description: 'Freight shipments dispatched later cost 15% less.',
     requires: ['pc-orbit5', 'hardware6'], feeCents: 32_327_800, role: 'infrastructure', staffWeeks: 82, workCUw: 219 * U,
     implemented: true, consortiumEligible: false,
@@ -1067,7 +1067,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 6600, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-orbit7', standaloneId: 'pc-orbit7', name: 'Deep-orbit supply coordination', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-orbit7', standaloneId: 'pc-orbit7', name: 'Long-term carrier contracts', era: 7, track: 'planet', lane: 'operations',
     description: 'Freight shipments dispatched later cost 15% less.',
     requires: ['pc-orbit6', 'hardware7'], feeCents: 75_970_600, role: 'infrastructure', staffWeeks: 144, workCUw: 383 * U,
     implemented: true, consortiumEligible: false,
@@ -1075,7 +1075,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     evidence: { report: { suiteId: 'frontier-capability-1', minAverageBps: 7200, qualified: false, eraSized: null } },
   },
   {
-    id: 'pc-management4', standaloneId: 'pc-management4', name: 'Verified project scheduling', era: 4, track: 'planet', lane: 'operations',
+    id: 'pc-management4', standaloneId: 'pc-management4', name: 'Power capping policies', era: 4, track: 'planet', lane: 'operations',
     description: 'Owned sites and fabs use 3% less electricity.',
     requires: ['pc-management3', 'reason4'], feeCents: 6_030_600, role: 'infrastructure', staffWeeks: 28, workCUw: 76 * U,
     implemented: true, consortiumEligible: false,
@@ -1084,7 +1084,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 5600, baseFeeCents: 360_000, baseWork: 80 },
   },
   {
-    id: 'pc-management5', standaloneId: 'pc-management5', name: 'Distributed procurement offices', era: 5, track: 'planet', lane: 'operations',
+    id: 'pc-management5', standaloneId: 'pc-management5', name: 'Building energy controls', era: 5, track: 'planet', lane: 'operations',
     description: 'Owned sites and fabs use 3% less electricity.',
     requires: ['pc-management4', 'reason5'], feeCents: 14_171_800, role: 'infrastructure', staffWeeks: 50, workCUw: 133 * U,
     implemented: true, consortiumEligible: false,
@@ -1093,7 +1093,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 6400, baseFeeCents: 684_000, baseWork: 128 },
   },
   {
-    id: 'pc-management6', standaloneId: 'pc-management6', name: 'Continental resource planning', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-management6', standaloneId: 'pc-management6', name: 'Fleet power telemetry', era: 6, track: 'planet', lane: 'operations',
     description: 'Owned sites and fabs use 3% less electricity.',
     requires: ['pc-management5', 'reason6'], feeCents: 33_303_800, role: 'infrastructure', staffWeeks: 87, workCUw: 232 * U,
     implemented: true, consortiumEligible: false,
@@ -1102,7 +1102,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7000, baseFeeCents: 1_299_600, baseWork: 205 },
   },
   {
-    id: 'pc-management7', standaloneId: 'pc-management7', name: 'Civilization-scale budgeting', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-management7', standaloneId: 'pc-management7', name: 'Energy budget enforcement', era: 7, track: 'planet', lane: 'operations',
     description: 'Owned sites and fabs use 4% less electricity.',
     requires: ['pc-management6', 'reason7'], feeCents: 78_264_000, role: 'infrastructure', staffWeeks: 152, workCUw: 405 * U,
     implemented: true, consortiumEligible: false,
@@ -1111,7 +1111,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7400, baseFeeCents: 2_469_200, baseWork: 328 },
   },
   {
-    id: 'pc-resilience4', standaloneId: 'pc-resilience4', name: 'Independent utility audits', era: 4, track: 'planet', lane: 'operations',
+    id: 'pc-resilience4', standaloneId: 'pc-resilience4', name: 'Chiller plant tuning', era: 4, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 12% more cooling capacity.',
     requires: ['pc-resilience3', 'verify4'], feeCents: 6_207_200, role: 'infrastructure', staffWeeks: 30, workCUw: 80 * U,
     implemented: true, consortiumEligible: false,
@@ -1120,7 +1120,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 5600, baseFeeCents: 360_000, baseWork: 80 },
   },
   {
-    id: 'pc-resilience5', standaloneId: 'pc-resilience5', name: 'Automated thermal control', era: 5, track: 'planet', lane: 'operations',
+    id: 'pc-resilience5', standaloneId: 'pc-resilience5', name: 'Adaptive cooling control', era: 5, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 15% more cooling capacity.',
     requires: ['pc-resilience4', 'verify5'], feeCents: 14_587_200, role: 'infrastructure', staffWeeks: 52, workCUw: 140 * U,
     implemented: true, consortiumEligible: false,
@@ -1129,7 +1129,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 6400, baseFeeCents: 684_000, baseWork: 128 },
   },
   {
-    id: 'pc-resilience6', standaloneId: 'pc-resilience6', name: 'Planetary heat accounting', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-resilience6', standaloneId: 'pc-resilience6', name: 'Free-air economizers', era: 6, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 18% more cooling capacity.',
     requires: ['pc-resilience5', 'verify6'], feeCents: 34_279_800, role: 'infrastructure', staffWeeks: 91, workCUw: 244 * U,
     implemented: true, consortiumEligible: false,
@@ -1138,7 +1138,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 7000, baseFeeCents: 1_299_600, baseWork: 205 },
   },
   {
-    id: 'pc-resilience7', standaloneId: 'pc-resilience7', name: 'Orbital thermal systems', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-resilience7', standaloneId: 'pc-resilience7', name: 'Two-phase immersion cooling', era: 7, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 20% more cooling capacity.',
     requires: ['pc-resilience6', 'verify7'], feeCents: 80_557_400, role: 'infrastructure', staffWeeks: 160, workCUw: 427 * U,
     implemented: true, consortiumEligible: false,
@@ -1147,7 +1147,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'longContext', thresholdBps: 7400, baseFeeCents: 2_469_200, baseWork: 328 },
   },
   {
-    id: 'pc-mega-grid6', standaloneId: 'pc-mega-grid6', name: 'Continental power backbone', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-mega-grid6', standaloneId: 'pc-mega-grid6', name: 'Site capacity expansion', era: 6, track: 'planet', lane: 'operations',
     description: 'Owned sites gain 20% more power capacity. Owned sites gain 10% more cooling capacity.',
     requires: ['pc-grid6', 'pc-network6', 'pc-resilience6'], feeCents: 44_000_000, role: 'infrastructure', staffWeeks: 138, workCUw: 367 * U,
     implemented: true, consortiumEligible: false,
@@ -1156,7 +1156,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7200, baseFeeCents: 3_200_000, baseWork: 440 },
   },
   {
-    id: 'pc-mega-lab6', standaloneId: 'pc-mega-lab6', name: 'World science complex', era: 6, track: 'planet', lane: 'operations',
+    id: 'pc-mega-lab6', standaloneId: 'pc-mega-lab6', name: 'Shared trial infrastructure', era: 6, track: 'planet', lane: 'operations',
     description: 'Technology trials started later need 10% less compute and staff.',
     requires: ['pc-lab6', 'pc-robot6', 'pc-management6'], feeCents: 44_000_000, role: 'infrastructure', staffWeeks: 138, workCUw: 367 * U,
     implemented: true, consortiumEligible: false,
@@ -1165,7 +1165,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7200, baseFeeCents: 3_200_000, baseWork: 440 },
   },
   {
-    id: 'pc-mega-orbit7', standaloneId: 'pc-mega-orbit7', name: 'Orbital logistics ring', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-mega-orbit7', standaloneId: 'pc-mega-orbit7', name: 'Freight lane optimization', era: 7, track: 'planet', lane: 'operations',
     description: 'Freight shipments dispatched later cost 20% less.',
     requires: ['pc-orbit7', 'pc-network7', 'pc-robot7'], feeCents: 104_000_000, role: 'infrastructure', staffWeeks: 263, workCUw: 700 * U,
     implemented: true, consortiumEligible: false,
@@ -1174,7 +1174,7 @@ export const LATE_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     trial: { metric: 'reasoning', thresholdBps: 7600, baseFeeCents: 6_400_000, baseWork: 800 },
   },
   {
-    id: 'pc-mega-solar7', standaloneId: 'pc-mega-solar7', name: 'Orbital solar collection', era: 7, track: 'planet', lane: 'operations',
+    id: 'pc-mega-solar7', standaloneId: 'pc-mega-solar7', name: 'Whole-site efficiency retrofits', era: 7, track: 'planet', lane: 'operations',
     description: 'Owned sites and fabs use 15% less electricity.',
     requires: ['pc-grid7', 'pc-orbit7', 'pc-resilience7'], feeCents: 104_000_000, role: 'infrastructure', staffWeeks: 263, workCUw: 700 * U,
     implemented: true, consortiumEligible: false,

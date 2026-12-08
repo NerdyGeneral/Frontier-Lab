@@ -1,4 +1,4 @@
-/** The upper bound a researched Frontier family may use (Stellar-scale representations, arch7). Smaller family caps stay in Studio. */
+/** The upper bound a researched Frontier family may use (Hyperscale representations, arch7). Smaller family caps stay in Studio. */
 export const ERA_FRONTIER_MAX_MILLIONS = 262_144_000;
 export const BASE_FRONTIER_MAX_MILLIONS = 500_000;
 
