@@ -25,7 +25,8 @@ function checkLoanStart(state: GameState, companyId: string, loan: Pick<TermLoan
 
 function checkOpenLoan(state: GameState, company: CompanyRecord, loan: TermLoan): void {
   check(keys(loan, ['id', 'takenWeek', 'termWeeks', 'principalCents', 'balanceCents', 'baseAprBps', 'aprBps', 'pricing', 'weeklyPaymentCents',
-    'elapsedWeeks', 'interestPaidCents', 'covenantStrikes', 'steppedUp']) && !company.loan, 'A company may have only one properly recorded loan.');
+    'elapsedWeeks', 'interestPaidCents', 'covenantStrikes', 'steppedUp']) && (!company.loan || company.loan.takenWeek > loan.takenWeek),
+  'A term loan cannot be taken while an emergency loan is open.');
   checkLoanStart(state, company.id, loan);
   const finalWeek = company.bankruptWeek ?? state.week;
   check((loan.termWeeks === 52 || loan.termWeeks === 104) && count(loan.balanceCents, loan.principalCents, 1)

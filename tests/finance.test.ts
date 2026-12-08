@@ -6,7 +6,7 @@ import { CONTENT } from '../src/content/catalog';
 import { RESOURCE_SCALE as U, type CommandPayload, type GameState } from '../src/contracts/types';
 import type { EquityRoundId } from '../src/contracts/finance';
 import { canonicalStateHash } from '../src/core/canonical';
-import { crisisAllows, emergencyLoanBlocker } from '../src/core/cash-crisis';
+import { crisisAllows, emergencyLoanBlocker, emergencyLoanTerms, LOAN_RULES } from '../src/core/cash-crisis';
 import { advanceWeek, previewCommand, submitCommand, validateState } from '../src/core/engine';
 import { dividendCapacity, equityRoundQuote, getDebtServiceCents, termLoanInstallment, termLoanPaymentCents, termLoanQuote } from '../src/core/finance';
 import { getKnownWeeklyBaseCost, getWeeklyBaseCost, reservedCash } from '../src/core/selectors';
@@ -238,3 +238,56 @@ for (const loan of ['term', 'emergency'] as const) {
     assert.ok(!report?.ledgerFacts.some(entry => entry.id === `${companyId}:${scheduled}:${lab.week}`));
   });
 }
+
+test('a term loan in arrears can still draw the emergency loan, sized to cover its instalments, and the reverse stays blocked', () => {
+  const lab = profitableLab('term-then-emergency'), owner = lab.state.playerCompanyId;
+  lab.queue({ kind: 'take_term_loan', amountCents: 2_000_000, termWeeks: 52 });
+  lab.step();
+  const term = lab.company.finance.termLoan!;
+  assert.ok(term);
+  const company = lab.company;
+  company.cashCents = 0; company.arrearsCents = 500_000;
+  company.crisis = { sinceWeek: lab.week, deadlineWeek: lab.week + 4 };
+  assert.equal(emergencyLoanBlocker(lab.state, owner), null);
+  const due = termLoanInstallment(term), instalment = due.interestCents + due.principalCents;
+  assert.ok(getDebtServiceCents(lab.state, owner) >= instalment);
+  const weekly = getKnownWeeklyBaseCost(lab.state);
+  const terms = emergencyLoanTerms(lab.state, CONTENT);
+  assert.equal(terms.principalCents, company.arrearsCents + LOAN_RULES.runwayWeeks * weekly);
+  assert.ok(weekly >= instalment, 'The weekly cost the rescue covers includes the term-loan instalment.');
+  const preview = previewCommand(lab.state, { kind: 'take_emergency_loan' });
+  assert.ok(preview.accepted, preview.reason?.message);
+  lab.queue({ kind: 'take_emergency_loan' });
+  lab.step();
+  assert.equal(lab.company.arrearsCents, 0);
+  assert.equal(lab.company.loan?.principalCents, terms.principalCents);
+  assert.equal(lab.company.finance.termLoan?.id, term.id);
+  assert.deepEqual(validateState(lab.state), []);
+  const restored = roundTrip(lab.state);
+  assert.deepEqual(restored.slices.company.companies[owner].loan, lab.company.loan);
+  // Both loans now repay side by side.
+  lab.step();
+  assert.equal(lab.state.slices.company.postedFacts[`${owner}:loan-repayment:${lab.week}`], true);
+  assert.equal(lab.state.slices.company.postedFacts[`${owner}:term-loan-principal:${lab.week}`], true);
+  // A term loan can never be opened while an emergency loan is open.
+  const forged = structuredClone(lab.state), forgedCompany = forged.slices.company.companies[owner];
+  forgedCompany.loan!.takenWeek = forgedCompany.finance.termLoan!.takenWeek - 1;
+  assert.ok(validateState(forged).some(reason => /emergency loan is open/.test(reason.message)));
+});
+
+test('an open emergency loan still refuses a new term loan, for the player and rivals alike', () => {
+  const lab = profitableLab('emergency-then-term'), owner = lab.state.playerCompanyId;
+  lab.queue({ kind: 'raise_equity_round', roundId: 'seed' });
+  lab.step();
+  const company = lab.company;
+  company.cashCents = 0; company.arrearsCents = 100_000;
+  company.crisis = { sinceWeek: lab.week, deadlineWeek: lab.week + 4 };
+  lab.queue({ kind: 'take_emergency_loan' });
+  lab.step();
+  assert.ok(lab.company.loan);
+  const term = { kind: 'take_term_loan', amountCents: 1_000_000, termWeeks: 52 } as const;
+  assert.equal(previewCommand(lab.state, term).reason?.code, 'ALREADY_ACTIVE');
+  assert.match(termLoanQuote(lab.state, 52, 1_000_000, owner).reason ?? '', /outstanding loan/);
+  // Rivals use the same blocker: with no loan of either kind the rescue depends only on arrears.
+  assert.equal(emergencyLoanBlocker(lab.state, 'rival-atlas'), 'An emergency loan is offered only while bills are unpaid.');
+});

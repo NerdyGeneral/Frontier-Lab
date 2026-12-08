@@ -78,7 +78,7 @@ export function createCompanyModule(content: GameContent): DomainModule {
       switch (payload.kind) {
         case 'take_emergency_loan': {
           const blocker = emergencyLoanBlocker(state, command.companyId, command.issuedForWeek, command.id);
-          return blocker ? rejection(record.loan || record.finance?.termLoan || loanChangeQueued(state, command.companyId, command.id) ? 'ALREADY_ACTIVE' : 'NOT_READY', blocker) : undefined;
+          return blocker ? rejection(record.loan || loanChangeQueued(state, command.companyId, command.id) ? 'ALREADY_ACTIVE' : 'NOT_READY', blocker) : undefined;
         }
         case 'rename_company':
           if (typeof payload.name !== 'string' || !payload.name.trim() || payload.name.trim().length > 48 || /[\u0000-\u001f\u007f]/.test(payload.name)) {

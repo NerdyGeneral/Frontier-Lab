@@ -84,7 +84,8 @@ export function loanChangeQueued(state: Readonly<GameState>, companyId: string, 
     && LOAN_CHANGE_COMMANDS.some(kind => kind === command.payload.kind));
 }
 
-/** What the lender offers today. The amount is fixed when the loan is drawn. */
+/** What the lender offers today. The amount is fixed when the loan is drawn. The weekly cost it
+ * covers is the known base cost, which already includes any term-loan instalments. */
 export function emergencyLoanTerms(state: Readonly<GameState>, content: GameContent, companyId: string = state.playerCompanyId): EmergencyLoanTerms {
   const company = state.slices.company.companies[companyId];
   const principalCents = checkedAdd(company.arrearsCents, LOAN_RULES.runwayWeeks * getKnownWeeklyBaseCost(state, content, { companyId }));
@@ -98,7 +99,8 @@ export function emergencyLoanBlocker(state: Readonly<GameState>, companyId: stri
   if (!company) return 'The company does not exist.';
   if (isBankrupt(company)) return BANKRUPT_MESSAGE;
   if (company.loan && company.loan.remainingCents > 0) return 'The emergency loan is still being repaid. Only one can be open at a time.';
-  if (company.finance?.termLoan) return 'The term loan is still being repaid. Only one loan can be open at a time.';
+  // An open term loan does not block the rescue: its instalments are part of the weekly cost the
+  // emergency loan covers. Only the reverse is refused (no new term loan while this one is open).
   if (loanChangeQueued(state, companyId, exceptId)) return 'A loan change is already queued.';
   if (company.arrearsCents <= 0) return 'An emergency loan is offered only while bills are unpaid.';
   const dividend = company.finance?.dividends.at(-1);
