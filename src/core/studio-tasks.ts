@@ -46,7 +46,7 @@ export const STUDIO_TASKS = {
   'research-consortium': { owner: 'consortiums', title: 'Review a research consortium', pauseOnEntry: true },
   'commission-intelligence': { owner: 'market', title: 'Commission an intelligence report', pauseOnEntry: true },
   'energy-decision': { owner: 'energy', title: 'Plan electricity costs', pauseOnEntry: true },
-  'reliability-decision': { owner: 'reliability', title: 'Maintain your hardware', pauseOnEntry: true },
+  'reliability-decision': { owner: 'reliability', title: 'Check your hardware', pauseOnEntry: true },
   'site-decision': { owner: 'sites', title: 'Build a site', pauseOnEntry: true },
   'fab-decision': { owner: 'fabs', title: 'Manage fabrication', pauseOnEntry: true },
   'supply-chain': { owner: 'supply-chain', title: 'Manage materials and freight', pauseOnEntry: true },

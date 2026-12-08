@@ -1,33 +1,23 @@
 'use client';
 
 import { formatWorkPoints } from '../modules/workforce-points';
-import { memo, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowUpRight, Building2, Cpu, Factory, Gauge, Layers3, Leaf, MapPin, Server, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, Layers3, Leaf, Server, TriangleAlert } from 'lucide-react';
 import type { CommandPayload, GameState } from '../contracts/types';
-import type { FacilityProfile, FacilitySpecialization, FacilitySpecializationPoolView, FacilitySpecializationSiteView } from '../contracts/wave28-facilities';
+import type { FacilityProfile, FacilitySpecialization, FacilitySpecializationPoolView } from '../contracts/wave28-facilities';
 import { CONTENT } from '../content/catalog';
 import { formatMoney, formatUnits } from '../core/index';
 import { getFacilitySpecializationView } from '../modules/facility-specialization';
-import { getRackHardware } from '../modules/compute-pools';
-import { getWorkforce } from '../modules/workforce';
 import { ActionControl } from './components';
 import { WorkspaceTabs } from './workspace-views';
-import { RegionalExpansionMap } from './regional-expansion-map';
 import { operationsSuspended } from '../core/cash-crisis';
 
-export interface StudioCampusProps {
+export interface SiteProfileProps {
   game: GameState;
   canAct: boolean;
   onQueue: (payload: CommandPayload) => void;
   onOpenPanel?: (panel: string) => void;
-  active?: boolean;
-}
-
-export function retainedCampusPropsEqual(previous: StudioCampusProps, next: StudioCampusProps): boolean {
-  if (next.active === false) return true;
-  return previous.active !== false && previous.game === next.game && previous.canAct === next.canAct
-    && previous.onQueue === next.onQueue && previous.onOpenPanel === next.onOpenPanel;
 }
 
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
@@ -38,7 +28,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div className="campus-fact"><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-function CampusLink({ panel, children, onOpenPanel }: { panel: string; children: ReactNode; onOpenPanel?: StudioCampusProps['onOpenPanel'] }) {
+function CampusLink({ panel, children, onOpenPanel }: { panel: string; children: ReactNode; onOpenPanel?: SiteProfileProps['onOpenPanel'] }) {
   return <a className="campus-link" href={'#' + panel} onClick={event => { if (onOpenPanel) { event.preventDefault(); onOpenPanel(panel); } }}>{children}<ArrowUpRight size={14} aria-hidden="true" /></a>;
 }
 
@@ -71,7 +61,7 @@ function PoolComparison({ current, proposed, chosen }: { current: FacilitySpecia
   </article>;
 }
 
-function ProfileProject({ project, game, canAct, onQueue }: Pick<StudioCampusProps, 'game' | 'canAct' | 'onQueue'> & { project: FacilitySpecialization }) {
+function ProfileProject({ project, game, canAct, onQueue }: Pick<SiteProfileProps, 'game' | 'canAct' | 'onQueue'> & { project: FacilitySpecialization }) {
   const id = useId().replaceAll(':', '');
   const [view, setView] = useState<'progress' | 'resources'>('progress');
   const latest = project.grants.at(-1);
@@ -93,52 +83,13 @@ function ProfileProject({ project, game, canAct, onQueue }: Pick<StudioCampusPro
   </section>;
 }
 
-function CampusIndustryAssets({ game, siteId }: { game: GameState; siteId: string }) {
-  const fabs = Object.values(game.slices.industry.fabs).filter(fab => fab.companyId === game.playerCompanyId && fab.siteId === siteId);
-  const racks = Object.values(game.slices.compute.racks).filter(rack => rack.companyId === game.playerCompanyId
-    && rack.location === siteId && (rack.status === 'installed' || rack.status === 'parked'));
-  const nextWeek = game.week + 1;
-  const outages = new Set(Object.values(game.slices.industry.overhauls).filter(order =>
-    order.companyId === game.playerCompanyId && order.offlineWeek === nextWeek).map(order => order.assetKey));
-  if (!fabs.length && !racks.length) return null;
-  return <div className="campus-industry-assets">
-    {!!fabs.length && <div className="campus-industry-fabs" aria-label="On-site fabrication plants">{fabs.map(fab => <a href={'#fabs/' + encodeURIComponent(fab.id)} key={fab.id}>
-      <Factory size={25} aria-hidden="true" /><span><strong>{fab.name}</strong><small>{outages.has('fab:' + fab.id) ? 'Offline in Week ' + nextWeek
-        : fab.status === 'active' ? fab.paused ? 'Paused' : 'Operating' : fab.paused ? 'Construction paused' : 'Under construction'}</small></span><ArrowUpRight size={14} aria-hidden="true" />
-    </a>)}</div>}
-    {!!racks.length && <ul className="campus-industry-racks" aria-label="Rack availability">{racks.map(rack => <li key={rack.id}>
-      <a href={'#reliability/rack/' + encodeURIComponent(rack.id)}><Server size={18} aria-hidden="true" /><strong>{getRackHardware(game, rack, CONTENT).name} rack</strong>
-        <span>{outages.has('rack:' + rack.id) ? 'Offline in Week ' + nextWeek : rack.status === 'parked' ? 'Parked' : 'Installed'}</span></a>
-    </li>)}</ul>}
-  </div>;
-}
-
-function SiteOperatingFacts({ site, ...props }: StudioCampusProps & { site: FacilitySpecializationSiteView }) {
-  const workforce = getWorkforce(props.game, props.game.playerCompanyId);
-  const allocation = props.game.slices.compute.fleets[props.game.playerCompanyId].allocation;
-  return <section className="campus-card" aria-labelledby="campus-operations-heading"><header className="campus-card-heading"><div><span className="campus-kicker">Shared resources</span><h3 id="campus-operations-heading">Keep the site working.</h3><p>Check the racks, staff, and resources keeping this site running.</p></div><Gauge size={22} aria-hidden="true" /></header><div className="campus-card-body">
-    <dl className="campus-facts">
-      <Fact label="Installed / parked racks">{site.installedRacks} / {site.parkedRacks}</Fact>
-      <Fact label="Site & rack fixed upkeep">{formatMoney(site.fixedWeeklyCents)} / week</Fact>
-      <Fact label="Staff needed to run the site">{formatWorkPoints(site.requiredOperatingStaff)} Operations points / week</Fact>
-      <Fact label="Infrastructure staff available">{formatWorkPoints(workforce.capacity.infrastructure)} points / week</Fact>
-      <Fact label="Power demand / limit">{formatUnits(site.powerDemand)} / {formatUnits(site.powerLimit)}</Fact>
-      <Fact label="Cooling demand / limit">{formatUnits(site.coolingDemand)} / {formatUnits(site.coolingLimit)}</Fact>
-      <Fact label="Company development limit">{formatUnits(allocation.development)} CUw / week</Fact>
-      <Fact label="Company research limit">{formatUnits(allocation.research)} CUw / week</Fact>
-    </dl>
-    <CampusIndustryAssets game={props.game} siteId={site.id} />
-    <p className="campus-copy">Running the site and building upgrades draw from the same team. Work also competes with customer contracts and needs enough memory. Profile bonuses leave salaries, fixed site upkeep, and cloud rent unchanged.</p>
-    <div className="campus-links"><CampusLink panel="people" onOpenPanel={props.onOpenPanel}>View team output</CampusLink><CampusLink panel="compute" onOpenPanel={props.onOpenPanel}>Allocate compute</CampusLink><CampusLink panel="infrastructure" onOpenPanel={props.onOpenPanel}>Racks, power & cooling</CampusLink><CampusLink panel="compute-costs" onOpenPanel={props.onOpenPanel}>Actual compute costs</CampusLink></div>
-  </div></section>;
-}
-
-type FacilityView = 'profile' | 'pools' | 'progress' | 'operations' | 'history';
-function FacilityWorkspace(props: StudioCampusProps) {
+type FacilityView = 'profile' | 'pools' | 'progress' | 'history';
+/** One owned site's operating profile: choose, compare, follow the paid retrofit and its history. */
+export function SiteProfileWorkspace(props: SiteProfileProps & { siteId: string }) {
   const { game, canAct, onQueue, onOpenPanel } = props;
   const id = useId().replaceAll(':', '');
   const view = useMemo(() => getFacilitySpecializationView(game, CONTENT), [game]);
-  const [siteId, setSiteId] = useState(() => view.sites.find(site => site.commissioned)?.id ?? view.sites[0]?.id ?? '');
+  const { siteId } = props;
   const [drafts, setDrafts] = useState<Record<string, FacilityProfile>>({});
   const [selectedView, setSelectedView] = useState<FacilityView>('profile');
   const [poolSelections, setPoolSelections] = useState<Record<string, string>>({});
@@ -150,45 +101,24 @@ function FacilityWorkspace(props: StudioCampusProps) {
   const history = site?.history.filter(item => item.id !== site.pending?.id).sort((a, b) => b.startedWeek - a.startedWeek) ?? [];
   const historyId = historySelections[siteId], record = historyId ? history.find(item => item.id === historyId) : site?.active ?? history[0];
   const poolId = poolSelections[siteId], pool = poolId ? site?.pools.find(item => item.id === poolId) : site?.pools[0];
-  const views: { id: FacilityView; label: string }[] = [{ id: 'profile', label: 'Profile' }, { id: 'pools', label: 'Hardware comparison' }, { id: 'progress', label: 'Retrofit progress' }, { id: 'operations', label: 'Operations' }, { id: 'history', label: 'Paid history' }];
+  const views: { id: FacilityView; label: string }[] = [{ id: 'profile', label: 'Profile' }, { id: 'pools', label: 'Hardware comparison' }, { id: 'progress', label: 'Retrofit progress' }, { id: 'history', label: 'Paid history' }];
   const panel = (value: FacilityView) => ({ id: id + '-panel-' + value, role: 'tabpanel', 'aria-labelledby': id + '-tab-' + value, hidden: selectedView !== value, tabIndex: 0 });
-  return <div id="campus-facilities" className="campus-facility-workspace">
-    <div className="campus-toolbar"><label className="campus-field" htmlFor="campus-site">Owned site<select id="campus-site" value={siteId} onChange={event => setSiteId(event.target.value)} disabled={!view.sites.length}><option value="">{view.sites.length ? 'Choose a site to review' : 'Commission a site to begin'}</option>{siteId && !site && <option value={siteId}>Saved site is no longer present</option>}{view.sites.map(item => <option key={item.id} value={item.id}>{item.name} · {item.commissioned ? 'Commissioned' : 'Construction not complete'}</option>)}</select></label><span className={'campus-status' + (view.researched ? ' is-good' : '')}>{view.researched ? 'S5 researched' : 'S5 required'}</span>{site && <span className="campus-current-profile">Current: <strong>{profileName(site.active?.profile)}</strong>{site.active ? ' · since Week ' + site.active.activatedWeek : ''}</span>}</div>
+  return <div className="campus-facility-workspace">
+    <div className="campus-toolbar"><span className={'campus-status' + (view.researched ? ' is-good' : '')}>{view.researched ? 'Facility specialization researched' : 'Needs Facility specialization research'}</span>{site && <span className="campus-current-profile">Current: <strong>{profileName(site.active?.profile)}</strong>{site.active ? ' · since Week ' + site.active.activatedWeek : ''}</span>}</div>
     {!view.researched && <Notice title="Research Facility specialization (S5)">{view.researchReason ?? 'Research unlocks site profiles. Choose one, then pay for and complete its upgrade.'} <CampusLink panel="research" onOpenPanel={onOpenPanel}>Open research</CampusLink></Notice>}
     {site?.pending && <div className="campus-persistent-status" role="status"><strong>{profileName(site.pending.profile)} · {site.pending.status === 'ready' ? 'activates Week ' + site.pending.readyWeek : site.pending.paused ? 'paused' : 'in progress'}</strong><span>{site.pending.lastBottleneck || 'The current profile stays active until the paid retrofit finishes.'}</span><button type="button" onClick={() => setSelectedView('progress')}>Review retrofit</button></div>}
-    {!site ? <div className="campus-empty"><Building2 size={28} aria-hidden="true" /><h3>{siteId || view.sites.length ? 'Choose a site to continue.' : 'Open your first data center.'}</h3><p>{siteId ? 'That site is no longer available. Choose another site to continue.' : view.sites.length ? 'Select one of your owned sites to inspect or change its profile.' : 'Build and open your own data center, then choose a site profile. Cloud rentals and hardware sold to customers do not count.'}</p><CampusLink panel="infrastructure" onOpenPanel={onOpenPanel}>Open Infrastructure</CampusLink></div> : <>
+    {!site ? <p className="campus-empty-note" role="status">Site profiles become available once this site is open. Finish its construction first.</p> : <>
       <WorkspaceTabs id={id} label="Site profile views" items={views} value={selectedView} onChange={setSelectedView} />
       <div className="campus-facility-view-body">
-        <div {...panel('profile')}><section className="campus-profile-decision" aria-labelledby="campus-profile-heading"><div><h3 id="campus-profile-heading">Choose the work this site favors</h3><fieldset className="campus-choices"><legend>One operating profile at a time</legend>{view.profiles.map(profile => <label key={profile.profile} className={'campus-choice' + (chosen === profile.profile ? ' is-selected' : '')}><input type="radio" name="campus-operating-profile" value={profile.profile} checked={chosen === profile.profile} onChange={() => setDrafts(current => ({ ...current, [siteId]: profile.profile }))} disabled={!canAct} /><span><strong>{profile.name}</strong><span className="campus-choice-benefit">{profile.benefit}</span><span className="campus-choice-tradeoff"><b>Tradeoff</b> {profile.tradeoff}</span></span>{profile.profile === 'serving' ? <Leaf size={18} aria-hidden="true" /> : <Layers3 size={18} aria-hidden="true" />}</label>)}</fieldset></div>
-          <div><h3>Cost and requirements</h3>{definition && <dl className="campus-facts campus-investment"><Fact label="Profile retrofit fee">{formatMoney(definition.purchaseCents)}</Fact><Fact label="Minimum construction time">{definition.requiredWeeks} weeks</Fact><Fact label="Infrastructure effort">{formatWorkPoints(definition.requiredStaff)} points</Fact><Fact label="Compute for testing">{formatUnits(definition.requiredWork)} CUw</Fact><Fact label="Memory needed">{formatUnits(definition.requiredMemory)} MU</Fact><Fact label="Fixed upkeep change">None from the profile</Fact></dl>}<p className="campus-copy">Starting the upgrade locks in your choice. Changing profiles later costs another upgrade. The current profile keeps working until its replacement is ready.</p>{!site.commissioned && <Notice warning title="Commissioning required">Finish building and opening this site in Infrastructure before buying a profile upgrade.</Notice>}<button type="button" className="campus-view-link" onClick={() => setSelectedView('pools')}>Compare current and proposed hardware</button></div>
+        <div {...panel('profile')}><section className="campus-profile-decision" aria-labelledby={id + '-profile-heading'}><div><h3 id={id + '-profile-heading'}>Choose the work this site favors</h3><fieldset className="campus-choices"><legend>One operating profile at a time</legend>{view.profiles.map(profile => <label key={profile.profile} className={'campus-choice' + (chosen === profile.profile ? ' is-selected' : '')}><input type="radio" name={id + '-operating-profile'} value={profile.profile} checked={chosen === profile.profile} onChange={() => setDrafts(current => ({ ...current, [siteId]: profile.profile }))} disabled={!canAct} /><span><strong>{profile.name}</strong><span className="campus-choice-benefit">{profile.benefit}</span><span className="campus-choice-tradeoff"><b>Tradeoff</b> {profile.tradeoff}</span></span>{profile.profile === 'serving' ? <Leaf size={18} aria-hidden="true" /> : <Layers3 size={18} aria-hidden="true" />}</label>)}</fieldset></div>
+          <div><h3>Cost and requirements</h3>{definition && <dl className="campus-facts campus-investment"><Fact label="Profile retrofit fee">{formatMoney(definition.purchaseCents)}</Fact><Fact label="Minimum construction time">{definition.requiredWeeks} weeks</Fact><Fact label="Infrastructure effort">{formatWorkPoints(definition.requiredStaff)} points</Fact><Fact label="Compute for testing">{formatUnits(definition.requiredWork)} CUw</Fact><Fact label="Memory needed">{formatUnits(definition.requiredMemory)} MU</Fact><Fact label="Fixed upkeep change">None from the profile</Fact></dl>}<p className="campus-copy">Starting the upgrade locks in your choice. Changing profiles later costs another upgrade. The current profile keeps working until its replacement is ready.</p>{!site.commissioned && <Notice warning title="Commissioning required">Finish building and opening this site before buying a profile upgrade.</Notice>}<button type="button" className="campus-view-link" onClick={() => setSelectedView('pools')}>Compare current and proposed hardware</button></div>
           <footer className="campus-decision"><ActionControl game={game} payload={choice?.payload ?? null} label={site.active ? 'Fund replacement profile' : 'Fund site profile'} canAct={canAct} onQueue={onQueue} emptyReason="Choose a site and profile to see the cost and requirements." /></footer>
         </section></div>
         <div {...panel('pools')}><label className="campus-field campus-record-chooser" htmlFor={id + '-pool'}>Connected hardware pool<select id={id + '-pool'} value={pool?.id ?? poolId ?? ''} onChange={event => setPoolSelections(previous => ({ ...previous, [siteId]: event.target.value }))}>{!site.pools.length && <option value="">No compatible installed pools</option>}{poolId && !pool && <option value={poolId}>Selected pool unavailable</option>}{site.pools.map(item => <option key={item.id} value={item.id}>{item.name} · {item.rackCount} racks</option>)}</select></label>{pool ? <PoolComparison current={pool} proposed={choice?.proposedPools.find(item => item.id === pool.id)} chosen={chosen} /> : <Notice>{poolId ? 'This exact pool is no longer available. Choose another pool to compare.' : 'Install compatible racks at this site to use a profile’s bonuses. Profiles do not add GPUs or connect cloud memory.'}</Notice>}<p className="campus-copy">These limits show what each job type could use. Training and serving share the same GPUs. Jobs still need compatible hardware, networking, and enough memory.</p></div>
         <div {...panel('progress')}>{site.pending ? <ProfileProject key={site.pending.id} project={site.pending} {...props} /> : <p className="campus-empty-note">No site retrofit is in progress. Choose a profile to start a separately paid upgrade.</p>}</div>
-        <div {...panel('operations')}><SiteOperatingFacts site={site} {...props} /></div>
-        <div {...panel('history')}><label className="campus-field campus-record-chooser" htmlFor={id + '-history'}>Paid site profile<select id={id + '-history'} value={record?.id ?? historyId ?? ''} onChange={event => setHistorySelections(previous => ({ ...previous, [siteId]: event.target.value }))}>{!history.length && <option value="">No paid profile history</option>}{historyId && !record && <option value={historyId}>Selected profile unavailable</option>}{history.map(item => <option key={item.id} value={item.id}>{profileName(item.profile)} · funded Week {item.startedWeek} · {item.status}</option>)}</select></label>{record ? <section className="campus-card campus-profile-record" data-profile-id={record.id}><header className="campus-card-heading"><h3>{profileName(record.profile)}</h3><span className="campus-status">{record.status === 'active' ? 'Current profile' : record.status}</span></header><div className="campus-card-body"><dl className="campus-facts"><Fact label="Funded">Week {record.startedWeek}</Fact><Fact label="Active from">{record.activatedWeek === null ? 'Not activated' : 'Week ' + record.activatedWeek}</Fact><Fact label="Retired">{record.retiredWeek === null ? '—' : 'Week ' + record.retiredWeek}</Fact><Fact label="Retrofit payment">{formatMoney(record.purchaseCents)}</Fact><Fact label="Infrastructure work completed">{formatWorkPoints(record.completedStaff)} points</Fact><Fact label="Testing work completed">{formatUnits(record.completedWork)} CUw</Fact></dl><p className="campus-evidence-id">{record.id}</p></div></section> : <p className="campus-empty-note" role="status">{historyId ? 'This exact paid profile is unavailable. Choose another record.' : 'Completed site profiles and their paid history will appear here.'}</p>}</div>
+        <div {...panel('history')}><label className="campus-field campus-record-chooser" htmlFor={id + '-history'}>Paid site profile<select id={id + '-history'} value={record?.id ?? historyId ?? ''} onChange={event => setHistorySelections(previous => ({ ...previous, [siteId]: event.target.value }))}>{!history.length && <option value="">No paid profile history</option>}{historyId && !record && <option value={historyId}>Selected profile unavailable</option>}{history.map(item => <option key={item.id} value={item.id}>{profileName(item.profile)} · funded Week {item.startedWeek} · {item.status}</option>)}</select></label>{record ? <section className="campus-card campus-profile-record" data-profile-id={record.id}><header className="campus-card-heading"><h3>{profileName(record.profile)}</h3><span className="campus-status">{record.status === 'active' ? 'Current profile' : record.status}</span></header><div className="campus-card-body"><dl className="campus-facts"><Fact label="Funded">Week {record.startedWeek}</Fact><Fact label="Active from">{record.activatedWeek === null ? 'Not activated' : 'Week ' + record.activatedWeek}</Fact><Fact label="Retired">{record.retiredWeek === null ? '—' : 'Week ' + record.retiredWeek}</Fact><Fact label="Retrofit payment">{formatMoney(record.purchaseCents)}</Fact><Fact label="Infrastructure work completed">{formatWorkPoints(record.completedStaff)} points</Fact><Fact label="Testing work completed">{formatUnits(record.completedWork)} CUw</Fact></dl></div></section> : <p className="campus-empty-note" role="status">{historyId ? 'This exact paid profile is unavailable. Choose another record.' : 'Completed site profiles and their paid history will appear here.'}</p>}</div>
       </div>
     </>}
   </div>;
 }
-
-const RetainedFacilities = memo(function RetainedFacilities(props: StudioCampusProps) {
-  return props.active === false ? null : <FacilityWorkspace {...props} />;
-}, retainedCampusPropsEqual);
-
-function CampusContent(props: StudioCampusProps) {
-  const [tab, setTab] = useState<'facilities' | 'expansion'>('facilities');
-  const commissioned = Object.values(props.game.slices.compute.facilities).filter(site => site.companyId === props.game.playerCompanyId && site.status === 'active').length;
-  return <section id="campus" className="campus-workspace campus-desktop-workspace" data-campus-view={tab} aria-label="Campus workspace">
-    <header className="campus-compact-heading"><h2>Hardware campus</h2><span className={'campus-status' + (commissioned ? ' is-good' : '')}>{commissioned ? commissioned + ' commissioned owned site' + (commissioned === 1 ? '' : 's') : 'Commission your first owned data center to use site profiles'}</span></header>
-    <div className="campus-tabs" role="group" aria-label="Campus workspaces"><button type="button" aria-pressed={tab === 'facilities'} aria-controls="campus-facility-panel" onClick={() => setTab('facilities')}><Building2 size={16} aria-hidden="true" /> Site profiles</button><a className="campus-link" href="#chips" onClick={event => { if (props.onOpenPanel) { event.preventDefault(); props.onOpenPanel('chips'); } }}><Cpu size={16} aria-hidden="true" /> Chip upgrades<ArrowUpRight size={14} aria-hidden="true" /></a><button type="button" aria-pressed={tab === 'expansion'} aria-controls="campus-expansion-panel" onClick={() => setTab('expansion')}><MapPin size={16} aria-hidden="true" /> Expansion map</button></div>
-    <div id="campus-facility-panel" hidden={tab !== 'facilities'}><RetainedFacilities {...props} active={tab === 'facilities'} /></div>
-    <div id="campus-expansion-panel" hidden={tab !== 'expansion'}>{tab === 'expansion' && <RegionalExpansionMap {...props} />}</div>
-  </section>;
-}
-
-/** Unvisited surfaces do no selector/quote work; visited drafts stay mounted while hidden. */
-export const StudioCampus = memo(function StudioCampus(props: StudioCampusProps) {
-  return props.active === false ? <section id="campus" className="campus-workspace" aria-label="Campus workspace" /> : <CampusContent {...props} />;
-}, retainedCampusPropsEqual);
 

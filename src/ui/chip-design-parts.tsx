@@ -1,41 +1,32 @@
 'use client';
 
 import { formatWorkPoints } from '../modules/workforce-points';
-import { memo, useId, useMemo, useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import { useState } from 'react';
 import type { ChipFoundry, ChipSpecification, ChipSuccessorImprovement, FastFabricProject } from '../contracts/wave4-hardware';
 import { CONTENT } from '../content/catalog';
 import { CHIP_FOUNDRIES, chipProductionTerms } from '../content/silicon-market';
 import { availableFoundrySlots } from '../modules/hardware-sales';
-import { HardwareSalesPanel } from './hardware-sales-panel';
 import { CHIP_PRECISION_OPTIONS, CHIP_EXPERT_OPTIONS } from '../content/industry/chip-fit';
 import { CHIP_RULES, chipNativeExperts, chipNativePrecision, chipPrototypeValues, chipSpecificationValues } from '../content/wave4-hardware';
-import { CHIP_GENERATION_RULES, CHIP_SUCCESSOR_IMPROVEMENTS, chipGenerationStep } from '../content/wave28-silicon';
-import { getWorkforce } from '../modules/workforce';
 import { formatMoney, formatUnits } from '../core/index';
-import { chipImprovementText, chipPaybackForecast, getChipView } from '../modules/chips';
-import { ActionControl, Metric, Metrics, parseFixed, Section } from './components';
+import { chipPaybackForecast, getChipView } from '../modules/chips';
+import { ActionControl, Metric, Metrics, parseFixed } from './components';
 import type { PanelProps } from './panels';
 import { WorkspaceTabs } from './workspace-views';
-import { ChipFitMatrix } from './chip-fit-matrix';
 import { HardwarePurchasePreview } from './hardware-purchase-preview';
-import { ChipLicensingPanel } from './chip-licensing-panel';
-import { FabsWorkspace } from './fabs-panel';
-import { ModelSlotCard } from './model-slot-card';
-import { useStudioIndustrySelection } from './studio-interaction-context';
 
-type ChipView = ReturnType<typeof getChipView>;
+export type ChipView = ReturnType<typeof getChipView>;
 type ChipControlProps = Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { idPrefix?: string };
-type DesignView = ChipView['designs'][number];
+export type DesignView = ChipView['designs'][number];
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
-const specificationName = (spec: ChipSpecification) => (spec.architecture === 'sparse' ? 'Sparse' : 'Dense')
+export const specificationName = (spec: ChipSpecification) => (spec.architecture === 'sparse' ? 'Sparse' : 'Dense')
   + ' · ' + (spec.target === 'inference' ? 'Inference' : 'Training') + ' · ' + (spec.memory === 'wide' ? 'Wide memory' : 'Balanced memory')
   + ' · ' + chipNativePrecision(spec).toUpperCase() + (chipNativeExperts(spec) ? ' · ' + chipNativeExperts(spec) + ' experts' : '');
 
 const researchName = (id: string | null | undefined) => id && (CONTENT.research.find(item => item.id === id)?.name ?? id);
 const precisionLabel = (value: 'fp8' | 'int4', unlocked: boolean) => value.toUpperCase() + (unlocked ? '' : ' · requires ' + researchName(CHIP_PRECISION_OPTIONS[value].requiredResearch));
 
-function DesignForm({ game, canAct, onQueue, chips }: ChipControlProps & { chips: ChipView }) {
+export function DesignForm({ game, canAct, onQueue, chips }: ChipControlProps & { chips: ChipView }) {
   const [name, setName] = useState('FL-1');
   const [spec, setSpec] = useState<ChipSpecification>({ architecture: 'dense', target: 'inference', memory: 'balanced' });
   const values = chipSpecificationValues(spec);
@@ -116,7 +107,7 @@ export function ProductionPlan({ game, canAct, onQueue, design, chips, idPrefix 
       </div>)}<Metrics><Metric label="Batch yield">{terms ? percent(terms.yieldBps) : 'Awaiting prototype'}</Metric><Metric label="Manufacturing lead time">{terms?.leadWeeks ?? design.values.deliveryWeeks} weeks</Metric><Metric label="Installation per rack">{formatWorkPoints(CONTENT.infrastructure.installationStaffWeeks)} Operations points</Metric></Metrics></div><aside className="chip-action-rail"><h4>{CHIP_FOUNDRIES[foundry].name} · {racks} rack{racks === 1 ? '' : 's'}</h4>
         <ActionControl game={game} payload={purchase} label={'Order production · ' + design.name} canAct={canAct} onQueue={onQueue} emptyReason="Choose an available destination; the saved location has not been replaced." />
 
-        <p className="small-note">The full batch is paid. Yield changes useful compute, not rack space. Install delivered inventory in <a href="#infrastructure">Infrastructure</a>.</p>
+        <p className="small-note">The full batch is paid. Yield changes useful compute, not rack space. Install delivered racks from Operations → Sites &amp; power.</p>
       </aside></div>
       <HardwarePurchasePreview game={game} payload={purchase} active={previewActive} />
     </section>
@@ -154,7 +145,7 @@ export function ChipDesignWorkspace(props: ChipControlProps & { design: DesignVi
   </article>;
 }
 
-function FabricRow({ game, canAct, onQueue, fabric, chips }: ChipControlProps & { fabric: FastFabricProject; chips: ChipView }) {
+export function FabricRow({ game, canAct, onQueue, fabric, chips }: ChipControlProps & { fabric: FastFabricProject; chips: ChipView }) {
   const name = chips.locations.find(item => item.id === fabric.location)?.name ?? 'Original location';
   return <article className="project-row" aria-label={'Fast fabric at ' + name}>
     <div className="project-heading"><strong>{name} fast fabric</strong><span>{fabric.paused ? 'Paused' : fabric.status === 'active' ? 'Operational' : fabric.status === 'ready' ? 'Available Week ' + fabric.readyWeek : 'Installing'}</span></div>
@@ -162,7 +153,7 @@ function FabricRow({ game, canAct, onQueue, fabric, chips }: ChipControlProps & 
   </article>;
 }
 
-function FabricForm({ game, canAct, onQueue, chips }: ChipControlProps & { chips: ChipView }) {
+export function FabricForm({ game, canAct, onQueue, chips }: ChipControlProps & { chips: ChipView }) {
   const [location, setLocation] = useState(chips.locations.find(item => !chips.fabricProjects.some(project => project.location === item.id))?.id ?? 'colocation');
   const chosen = chips.locations.find(item => item.id === location) ?? chips.locations[0];
   return <div>
@@ -173,145 +164,4 @@ function FabricForm({ game, canAct, onQueue, chips }: ChipControlProps & { chips
 }
 
 
-interface SuccessorWorkbenchProps extends ChipControlProps {
-  chips?: ChipView;
-  onOpenPanel?: (panel: string) => void;
-  active?: boolean;
-}
-
-function SiliconLink({ panel, children, onOpenPanel }: { panel: string; children: string; onOpenPanel?: (panel: string) => void }) {
-  return <a className="campus-link" href={'#' + panel} onClick={event => { if (onOpenPanel) { event.preventDefault(); onOpenPanel(panel); } }}>{children}<ArrowUpRight size={14} aria-hidden="true" /></a>;
-}
-
-const UPGRADE_NAMES: Record<ChipSuccessorImprovement, string> = { memory: 'More connected memory', throughput: 'More speed', efficiency: 'Lower running cost' };
-
-export function SuccessorWorkbenchContent({ game, canAct, onQueue, chips: supplied, idPrefix = 'chips', onOpenPanel }: SuccessorWorkbenchProps) {
-  const chips = useMemo(() => supplied ?? getChipView(game, game.playerCompanyId, CONTENT), [supplied, game]), successor = chips.successor;
-  const [parentId, setParentId] = useState(() => successor.parents.find(parent => parent.eligible)?.id ?? successor.parents[0]?.id ?? '');
-  const [drafts, setDrafts] = useState<Record<string, { name: string; improvement: ChipSuccessorImprovement }>>({});
-  const [projectId, setProjectId] = useState<string | null>(null), [workView, setWorkView] = useState<'new' | 'project' | 'costs'>(() => chips.designs.some(design => !!design.successor) ? 'project' : 'new');
-  const [designView, setDesignView] = useState<'options' | 'comparison'>('options');
-  const parent = successor.parents.find(item => item.id === parentId), draft = drafts[parentId] ?? { name: parent ? (parent.name.replace(/ Gen \d+$/, '') + ' Gen ' + parent.successorGeneration).slice(0, 48) : 'FL-2', improvement: (CHIP_SUCCESSOR_IMPROVEMENTS.find(item => !parent?.takenImprovements.includes(item)) ?? 'memory') as ChipSuccessorImprovement };
-  const stepGeneration = parent && parent.successorGeneration <= CHIP_GENERATION_RULES.maximumGeneration ? parent.successorGeneration : 2, step = chipGenerationStep(stepGeneration);
-  const selectedParent = (id: string | undefined) => successor.parents.find(item => item.id === id);
-  const updateDraft = (patch: Partial<typeof draft>) => setDrafts(previous => ({ ...previous, [parentId]: { ...draft, ...patch } }));
-  const proposal = parent?.choices[draft.improvement], completed = game.slices.research.completedByCompany[game.playerCompanyId] ?? [], designs = chips.designs.filter(design => !!design.successor);
-  const selected = projectId === null ? designs.at(-1) : designs.find(design => design.id === projectId), workforce = getWorkforce(game, game.playerCompanyId), allocation = game.slices.compute.fleets[game.playerCompanyId].allocation;
-  const payload = parent ? { kind: 'start_chip_successor' as const, parentDesignId: parent.id, name: draft.name, improvement: draft.improvement } : null;
-  const views = [{ id: 'new' as const, label: 'New design' }, { id: 'project' as const, label: 'Saved project (' + designs.length + ')' }, { id: 'costs' as const, label: 'Costs & capacity' }], draftViews = [{ id: 'options' as const, label: 'Options' }, { id: 'comparison' as const, label: 'Compare target' }];
-  return <div className="chip-successor-workbench chip-successor-bounded" id={idPrefix + '-successor-workbench'}>
-    <div className="chip-successor-status"><span>{completed.includes('S6') ? 'S6 researched' : 'S6 required'}</span><span>Up to generation {successor.unlockedGeneration} of {successor.maximumGeneration}</span><span>{successor.remaining} of {CHIP_GENERATION_RULES.maxSuccessorsPerCompany} upgrade places remain</span></div>
-    {!successor.unlocked && <p className="bottleneck">New design requirements: {successor.reason} <SiliconLink panel="research" onOpenPanel={onOpenPanel}>Open research</SiliconLink></p>}
-    <WorkspaceTabs id={idPrefix + '-successor-views'} label="Upgrade work area" items={views} value={workView} onChange={setWorkView} />
-    <section id={idPrefix + '-successor-views-panel-new'} role="tabpanel" aria-labelledby={idPrefix + '-successor-views-tab-new'} hidden={workView !== 'new'}>
-      <WorkspaceTabs id={idPrefix + '-successor-draft'} label="Successor design details" items={draftViews} value={designView} onChange={setDesignView} />
-      <div className="chip-action-layout"><div>
-        <div id={idPrefix + '-successor-draft-panel-options'} role="tabpanel" aria-labelledby={idPrefix + '-successor-draft-tab-options'} hidden={designView !== 'options'}>
-          <label className="line-control wide-select" htmlFor={idPrefix + '-successor-parent'}>Qualified parent design<select id={idPrefix + '-successor-parent'} value={parentId} onChange={event => setParentId(event.target.value)} disabled={!canAct || !successor.parents.length}><option value="">{successor.parents.length ? 'Choose a parent design' : 'Qualify a chip prototype'}</option>{parentId && !parent && <option value={parentId}>Saved parent is no longer present</option>}{successor.parents.map(item => <option key={item.id} value={item.id}>{item.name} · Gen {item.generation}{item.eligible ? ' → Gen ' + item.successorGeneration : ' · check requirements'}</option>)}</select></label>
-          <label className="line-control wide-input" htmlFor={idPrefix + '-successor-name'}>Successor name<input id={idPrefix + '-successor-name'} value={draft.name} maxLength={48} disabled={!canAct} onChange={event => updateDraft({ name: event.target.value })} /></label>
-          <fieldset className="chip-successor-choices"><legend>One improvement</legend>
-            {CHIP_SUCCESSOR_IMPROVEMENTS.map(item => <label key={item}><input type="radio" name={idPrefix + '-successor-improvement'} checked={draft.improvement === item} onChange={() => updateDraft({ improvement: item })} disabled={!canAct} /><span><strong>{UPGRADE_NAMES[item]}</strong><small>{chipImprovementText(step, item)}{parent?.takenImprovements.includes(item) ? ' · already used for this design' : ''}</small></span></label>)}
-          </fieldset>
-        </div>
-        <div id={idPrefix + '-successor-draft-panel-comparison'} role="tabpanel" aria-labelledby={idPrefix + '-successor-draft-tab-comparison'} hidden={designView !== 'comparison'}>{parent && proposal ? <div className="table-scroll"><table className="compact-table"><caption>{parent.name}: parent and Gen {parent.successorGeneration} target</caption><thead><tr><th scope="col">Specification</th><th scope="col">Parent</th><th scope="col">Gen {parent.successorGeneration} target</th></tr></thead><tbody>
-          <tr><th scope="row">Memory / useful CU</th><td>{formatUnits(parent.values.memoryMUPerCU)} MU</td><td>{formatUnits(proposal.memoryMUPerCU)} MU</td></tr>
-          <tr><th scope="row">Inference efficiency</th><td>{parent.values.servingBps ? parent.values.servingBps / 10000 + '×' : 'Unsupported'}</td><td>{proposal.servingBps ? proposal.servingBps / 10000 + '×' : 'Unsupported'}</td></tr>
-          <tr><th scope="row">Training efficiency</th><td>{parent.values.trainingBps ? parent.values.trainingBps / 10000 + '×' : 'Unsupported'}</td><td>{proposal.trainingBps ? proposal.trainingBps / 10000 + '×' : 'Unsupported'}</td></tr>
-          <tr><th scope="row">Fabrication / attempted CU</th><td>{formatMoney(parent.values.purchaseCentsPerCU)}</td><td>{formatMoney(proposal.purchaseCentsPerCU)}</td></tr>
-          <tr><th scope="row">Power / useful CU</th><td>{parent.values.powerPerCU}</td><td>{proposal.powerPerCU}</td></tr>
-          <tr><th scope="row">GPU use cost / CUw</th><td>{formatMoney(parent.values.variableCentsPerCUw)}</td><td>{formatMoney(proposal.variableCentsPerCUw)}</td></tr>
-        </tbody></table></div> : <p className="small-note">Choose an available tested parent to compare its target.</p>}</div>
-      </div><aside className="chip-action-rail">
-        <ActionControl game={game} payload={payload} label={'Fund Gen ' + (parent?.successorGeneration ?? 2) + ' design'} canAct={canAct} onQueue={onQueue} emptyReason="Choose a tested chip and an upgrade to see the requirements." />
-        {parentId && !parent && <p className="bottleneck">The original chip design is no longer available. Choose another design to continue.</p>}
-        {parent && parent.reasons.length > 1 && <p className="small-note">Other parent requirements: {parent.reasons.slice(1).join(' ')}</p>}
-        <p className="small-note">Generation {stepGeneration} costs {(step.productionPriceBps - 10000) / 100}% more to fabricate than its parent; foundry fees are separate. Rack footprint stays the same.</p>
-        <p className="small-note">Funding locks this parent and improvement. Each design can have {CHIP_GENERATION_RULES.maxSuccessorsPerParent} successors with different improvements. A tested successor can be upgraded again, up to generation {CHIP_GENERATION_RULES.maximumGeneration}.</p>
-        <button type="button" className="chip-text-action" onClick={() => setWorkView('costs')}>Review prototype costs & capacity</button>
-      </aside></div>
-    </section>
-    <section id={idPrefix + '-successor-views-panel-project'} role="tabpanel" aria-labelledby={idPrefix + '-successor-views-tab-project'} hidden={workView !== 'project'}>
-      <label className="line-control wide-select" htmlFor={idPrefix + '-successor-project'}>Successor project<select id={idPrefix + '-successor-project'} value={selected?.id ?? projectId ?? ''} onChange={event => setProjectId(event.target.value)}><option value="">Choose a saved project</option>{projectId && !selected && <option value={projectId}>Saved project is no longer present</option>}{designs.map(design => <option key={design.id} value={design.id}>{design.name} · {design.status === 'validated' ? 'Qualified' : design.status === 'design-ready' ? 'Prototype needed' : design.paused ? 'Paused' : design.status === 'designing' ? 'Designing' : 'Prototype work'}</option>)}</select></label>
-      {designs.map(design => <div key={design.id} hidden={selected?.id !== design.id}><ChipDesignWorkspace game={game} canAct={canAct} onQueue={onQueue} design={design} chips={chips} idPrefix={idPrefix + '-successor-'} previewActive={workView === 'project' && selected?.id === design.id} /></div>)}
-      {selected && selectedParent(selected.id)?.retirable && workView === 'project' && <ActionControl game={game} payload={{ kind: 'retire_chip_design', designId: selected.id }} label="Retire unused design" canAct={canAct} onQueue={onQueue} />}
-      {!selected && <p className="small-note" role="status">{projectId ? 'This saved project is unavailable. Choose another.' : 'No successor funded yet. Start with a tested parent design.'}</p>}
-    </section>
-    <section id={idPrefix + '-successor-views-panel-costs'} role="tabpanel" aria-labelledby={idPrefix + '-successor-views-tab-costs'} hidden={workView !== 'costs'}>
-      <div className="chip-action-layout"><div><h4>Generation {stepGeneration} engineering budget</h4><Metrics><Metric label="Successor design fee">{formatMoney(step.designFeeCents)}</Metric><Metric label="Later prototype fee">{formatMoney(step.prototypeFeeCents)}</Metric><Metric label="Design effort">{formatWorkPoints(step.designHardwareStaff)} Hardware points</Metric><Metric label="Design simulation">{formatUnits(step.designWorkCUw)} research CUw</Metric><Metric label="Prototype review">{formatWorkPoints(step.prototypeHardwareStaff)} Hardware + {formatWorkPoints(step.prototypeMlStaff)} Design points</Metric><Metric label="Prototype validation">{formatUnits(step.prototypeWorkCUw)} development CUw</Metric></Metrics><p className="small-note">Staff, compute, production, installation and site operations each have their own costs. The prototype must fit one compatible pool’s memory.</p></div>
-        <aside className="chip-action-rail"><h4>Current team & compute</h4><Metrics><Metric label="Hardware output">{formatWorkPoints(workforce.capacity.hardware)} points / week</Metric><Metric label="Design output">{formatWorkPoints(workforce.capacity.ml)} points / week</Metric><Metric label="Research limit">{formatUnits(allocation.research)} CUw / week</Metric><Metric label="Development limit">{formatUnits(allocation.development)} CUw / week</Metric></Metrics><div className="chip-workspace-links"><SiliconLink panel="people" onOpenPanel={onOpenPanel}>View team output</SiliconLink><SiliconLink panel="compute" onOpenPanel={onOpenPanel}>Allocate research & development</SiliconLink></div></aside>
-      </div>
-      <div className="chip-workspace-links"><SiliconLink panel="chips" onOpenPanel={onOpenPanel}>Chips & buyer orders</SiliconLink><SiliconLink panel="infrastructure" onOpenPanel={onOpenPanel}>Install delivered racks</SiliconLink></div>
-      <p className="small-note">Sold hardware goes directly to the buyer. Sales earn cash; ambitions requiring a live frontier model still need that model.</p>
-    </section>
-  </div>;
-}
-
-export const ChipSuccessorWorkbench = memo(function ChipSuccessorWorkbench(props: SuccessorWorkbenchProps) {
-  return props.active === false ? null : <SuccessorWorkbenchContent {...props} />;
-}, (previous, next) => next.active === false || previous.active !== false && previous.game === next.game
-  && previous.canAct === next.canAct && previous.onQueue === next.onQueue && previous.onOpenPanel === next.onOpenPanel
-  && previous.idPrefix === next.idPrefix && previous.chips === next.chips);
-
-const CHIP_PAGE_SIZE = 3;
-type ChipWorkspaceView = 'designs' | 'new' | 'successor' | 'orders' | 'networking' | 'slot';
-const CHIP_SECTIONS = [{ id: 'design', label: 'Design' }, { id: 'fabs', label: 'Fabs' }, { id: 'licensing', label: 'Licensing' }] as const;
-
-export function ChipDesignList({ designs, selectedId, page, onSelect, onPageChange }: {
-  designs: DesignView[]; selectedId: string; page: number; onSelect: (id: string) => void; onPageChange: (page: number) => void;
-}) {
-  const last = Math.max(0, Math.ceil(designs.length / CHIP_PAGE_SIZE) - 1), current = Math.max(0, Math.min(page, last)), start = current * CHIP_PAGE_SIZE;
-  return <div className="chip-design-inventory"><h3>Your chip designs</h3><div className="chip-design-list" role="group" aria-label="Chip designs">{designs.slice(start, start + CHIP_PAGE_SIZE).map(design => <button type="button" key={design.id} aria-pressed={selectedId === design.id} aria-controls={'chip-design-' + design.id} onClick={() => onSelect(design.id)}><strong>{design.name}</strong><span>{design.paused ? 'Paused' : design.status === 'validated' ? 'Qualified for production' : design.status === 'design-ready' ? 'Prototype needed' : design.status === 'designing' ? 'Designing' : 'Prototype validation'}</span><small>{specificationName(design.spec)}{design.successor ? ' · Gen ' + design.successor.generation : ''}</small></button>)}</div>
-    {designs.length > CHIP_PAGE_SIZE && <nav className="operations-pagination" aria-label="Chip design pages"><span>{start + 1}–{Math.min(designs.length, start + CHIP_PAGE_SIZE)} of {designs.length} designs</span><div><button type="button" disabled={!current} onClick={() => onPageChange(current - 1)}>Previous designs</button><button type="button" disabled={current === last} onClick={() => onPageChange(current + 1)}>Next designs</button></div></nav>}
-  </div>;
-}
-
-export function ChipsPanel(props: PanelProps) {
-  const { game } = props;
-  const chips = getChipView(game, game.playerCompanyId, CONTENT);
-  const industryIntent = useStudioIndustrySelection(), prefix = useId();
-  const [section, setSection] = useState<(typeof CHIP_SECTIONS)[number]['id']>('design');
-  const [visitedSections, setVisitedSections] = useState<Set<string>>(() => new Set(['design']));
-  const [seenIndustryIntent, setSeenIndustryIntent] = useState<number | null>(null);
-  function chooseSection(next: (typeof CHIP_SECTIONS)[number]['id']) {
-    setSection(next); setVisitedSections(current => current.has(next) ? current : new Set(current).add(next));
-  }
-  if (industryIntent?.kind === 'industry-chip-view' && seenIndustryIntent !== industryIntent.intentId) {
-    setSeenIndustryIntent(industryIntent.intentId); chooseSection(industryIntent.view);
-  }
-  const [workspace, setWorkspace] = useState<ChipWorkspaceView>(() => chips.designs.length ? 'designs' : 'new');
-  const [selectedId, setSelectedId] = useState(() => chips.designs[0]?.id ?? '');
-  const [designPage, setDesignPage] = useState(0), [shipmentPage, setShipmentPage] = useState(0);
-  const [ordersView, setOrdersView] = useState<'shipments' | 'sales'>('shipments');
-  const selected = chips.designs.find(design => design.id === selectedId) ?? chips.designs[0];
-  const qualified = chips.designs.filter(design => design.status === 'validated');
-  const shipments = chips.batches.slice().reverse(), lastShipmentPage = Math.max(0, Math.ceil(shipments.length / CHIP_PAGE_SIZE) - 1), currentShipmentPage = Math.min(shipmentPage, lastShipmentPage);
-  const known = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
-  const entered = Object.values(game.slices.research.projects).some(project => project.companyId === game.playerCompanyId && project.researchId === 'R16');
-  if (!chips.canDesign && !chips.canInstallFabric && !chips.designs.length && !chips.fabricProjects.length && !entered && !(known.includes('R7') && known.includes('R12'))) return null;
-  return <Section title="Chips & fabs" id="chips" className="chips-workspace">
-    <WorkspaceTabs id={prefix} label="Chips and fabs views" value={section} onChange={chooseSection} items={CHIP_SECTIONS} />
-    <div id={prefix + '-panel-design'} role="tabpanel" aria-labelledby={prefix + '-tab-design'} hidden={section !== 'design'}>
-    <div className="operations-workspace-tabs" role="group" aria-label="Chip workspaces">{([{ id: 'designs', label: 'Designs' }, { id: 'new', label: 'New chip' }, { id: 'successor', label: 'Upgrade' }, { id: 'orders', label: 'Orders' }, { id: 'networking', label: 'Networking' }, { id: 'slot', label: 'Model slot' }] as const).map(item => <button key={item.id} type="button" aria-pressed={workspace === item.id} aria-controls={'chip-view-' + item.id} onClick={() => setWorkspace(item.id)}>{item.label}</button>)}</div>
-    <section id="chip-view-designs" hidden={workspace !== 'designs'} aria-label="Selected chip workspace">
-      {selected ? <div className="chip-selected-layout"><ChipDesignList designs={chips.designs} selectedId={selected.id} page={designPage} onSelect={setSelectedId} onPageChange={setDesignPage} /><div className="chip-design-stack">{chips.designs.map(design => <div id={'chip-design-' + design.id} key={design.id} hidden={selected.id !== design.id}><ChipDesignWorkspace {...props} design={design} chips={chips} previewActive={section === 'design' && workspace === 'designs' && selected.id === design.id} /></div>)}</div></div>
-        : <div className="operations-empty"><h3>No chip design yet</h3><p className="small-note">Specify a chip, finish its design work, then test its prototype before ordering production.</p><button type="button" onClick={() => setWorkspace('new')}>Design a chip</button></div>}
-      {workspace === 'designs' && <ChipFitMatrix game={game} designs={chips.designs} />}
-    </section>
-    <section id="chip-view-new" hidden={workspace !== 'new'} aria-label="New chip design"><h3>Specify a custom chip</h3><Metrics><Metric label="Recorded customer-serving weeks">{chips.servingHistoryWeeks} / {chips.requiredServingWeeks}</Metric><Metric label="Qualified chip designs">{qualified.length}</Metric></Metrics>{chips.canDesign ? <DesignForm {...props} chips={chips} /> : <p className="small-note">Complete Chip feasibility to fund a design. Starting that research opens hardware-specialist hiring under People.</p>}</section>
-    <section id="chip-view-successor" hidden={workspace !== 'successor'} aria-label="Chip upgrades"><ChipSuccessorWorkbench {...props} chips={chips} idPrefix="chips" active={section === 'design' && workspace === 'successor'} /></section>
-    <section id="chip-view-orders" hidden={workspace !== 'orders'} aria-label="Chip production and sales">
-      <div className="chip-report-tabs" role="group" aria-label="Chip order views"><button type="button" aria-pressed={ordersView === 'shipments'} onClick={() => setOrdersView('shipments')}>Production history</button><button type="button" aria-pressed={ordersView === 'sales'} onClick={() => setOrdersView('sales')}>Customer orders</button></div>
-      <section hidden={ordersView !== 'shipments'} aria-label="Production shipments"><h3>Production and deliveries</h3>{shipments.length ? <><div className="table-scroll"><table className="compact-table"><caption>Production batches</caption><thead><tr><th scope="col">Design</th><th scope="col">Delivery</th><th scope="col">Capacity</th><th scope="col">Payment</th></tr></thead><tbody>{shipments.slice(currentShipmentPage * CHIP_PAGE_SIZE, (currentShipmentPage + 1) * CHIP_PAGE_SIZE).map(batch => <tr key={batch.id}><th scope="row">{chips.designs.find(design => design.id === batch.designId)?.name ?? 'Custom chip'}<span className="table-subline">{CHIP_FOUNDRIES[batch.foundry ?? 'standard'].name}</span></th><td>{batch.status === 'fabricating' ? 'Arrival Week ' + batch.arrivalWeek : 'Delivered Week ' + batch.deliveredWeek}<span className="table-subline">{chips.locations.find(location => location.id === batch.location)?.name ?? 'Original location'}</span></td><td>{batch.racks} racks · {formatUnits(batch.usableCU)} CU<span className="table-subline">{percent(batch.yieldBps)} yield · {formatUnits(batch.attemptedCU)} attempted CU</span></td><td>{formatMoney(batch.purchaseCents)}</td></tr>)}</tbody></table></div>{shipments.length > CHIP_PAGE_SIZE && <nav className="operations-pagination" aria-label="Production history pages"><span>{currentShipmentPage * CHIP_PAGE_SIZE + 1}–{Math.min(shipments.length, (currentShipmentPage + 1) * CHIP_PAGE_SIZE)} of {shipments.length} batches</span><div><button type="button" disabled={!currentShipmentPage} onClick={() => setShipmentPage(currentShipmentPage - 1)}>Previous batches</button><button type="button" disabled={currentShipmentPage === lastShipmentPage} onClick={() => setShipmentPage(currentShipmentPage + 1)}>Next batches</button></div></nav>}</> : <p className="small-note">No production batches yet. Open a qualified design to order racks.</p>}<p className="small-note">Install delivered racks under <a href="#infrastructure">Infrastructure</a> before allocating their compute.</p></section>
-      <section hidden={ordersView !== 'sales'} aria-label="Accelerator customer orders">{qualified.length ? <HardwareSalesPanel {...props} designs={qualified} flat /> : <p className="small-note">Qualify a chip prototype to review customer production orders.</p>}</section>
-    </section>
-    <section id="chip-view-networking" hidden={workspace !== 'networking'} aria-label="Fast fabric networking"><h3>Fast fabric networking</h3>{chips.canInstallFabric ? <FabricForm {...props} chips={chips} /> : <p className="small-note">Sparse architecture research opens fast-fabric installation.</p>}{chips.fabricProjects.map(fabric => <FabricRow key={fabric.id} {...props} fabric={fabric} chips={chips} />)}</section>
-    <section id="chip-view-slot" hidden={workspace !== 'slot'} aria-label="Chip design model slot">{workspace === 'slot' && <ModelSlotCard {...props} slotId="chips.design-copilot" />}</section>
-    </div>
-    <div id={prefix + '-panel-fabs'} role="tabpanel" aria-labelledby={prefix + '-tab-fabs'} hidden={section !== 'fabs'}>
-      {visitedSections.has('fabs') && (known.includes('IND2') ? <FabsWorkspace {...props} previewActive={section === 'fabs'} /> : <p>Complete <a href="#technology/IND2">Owned fabrication</a> to build your first fab.</p>)}
-    </div>
-    <div id={prefix + '-panel-licensing'} role="tabpanel" aria-labelledby={prefix + '-tab-licensing'} hidden={section !== 'licensing'}>
-      {visitedSections.has('licensing') && <ChipLicensingPanel {...props} />}
-    </div>
-  </Section>;
-}
+export const UPGRADE_NAMES: Record<ChipSuccessorImprovement, string> = { memory: 'More connected memory', throughput: 'More speed', efficiency: 'Lower running cost' };

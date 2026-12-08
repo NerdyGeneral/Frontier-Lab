@@ -1,20 +1,14 @@
 'use client';
 
-import { useId, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { Building2, CircleAlert, MapPin } from 'lucide-react';
 import { regionalEnergyTerms } from '../content/facility-regions';
 import { AI_FACTIONS, FACTION_IDS } from '../content/governance/factions-defense';
-import { AI_LAWS, JURISDICTION_IDS, JURISDICTIONS } from '../content/governance/jurisdictions';
+import { JURISDICTION_IDS, JURISDICTIONS } from '../content/governance/jurisdictions';
 import { WORLD_REGIONS, WORLD_REGION_JURISDICTIONS, type WorldRegionId } from '../content/industry/world-regions';
 import type { GameState } from '../contracts/types';
 import { governmentJurisdictionAccessBps } from '../modules/world-certificates';
-import { Metric, Metrics, Section } from './components';
-import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
-import { useStudioWorldSelection } from './studio-interaction-context';
-import { SystemWorkspace } from './system-workspace';
-import { StudioLockNote } from './studio-lock-note';
 
 export const WORLD_LOCK = 'Act IV opens when Act III is complete.';
 
@@ -82,38 +76,6 @@ export function WorldHomeScene({ game, onOpenRegion, showMap }: { game: GameStat
   return <div className="world-workspace world-home-scene" aria-label="Region map scene">
     {showMap && <WorldRegionMap game={game} onSelect={onOpenRegion} compact />}
     <div className="world-home-stations" aria-label="World workstations">{HOME_STATIONS.map(station => <a key={station.name} href={station.href}><strong>{station.name}</strong><small>{station.detail}</small></a>)}</div>
-    <p className="small-note"><a href="#campus">Campus</a> · {sites.filter(site => site.status === 'active').length} operational sites{limit && ' · ' + limit}</p>
+    <p className="small-note"><a href="#sites">Sites &amp; power</a> · {sites.filter(site => site.status === 'active').length} operational sites{limit && ' · ' + limit}</p>
   </div>;
-}
-
-export function WorldMapPanel({ game }: PanelProps) {
-  const id = useId(), intent = useStudioWorldSelection();
-  const [view, setView] = useState<'list' | 'map'>('map'), [selectedId, setSelectedId] = useState<string>(WORLD_REGIONS[0].id);
-  const [seen, setSeen] = useState<number | null>(null);
-  if (intent?.kind === 'world-region' && intent.intentId !== seen) {
-    setSeen(intent.intentId); setSelectedId(intent.regionId);
-  }
-  const region = WORLD_REGIONS.find(row => row.id === selectedId), world = game.slices.world;
-  if (world.unlockedWeek === null) return <Section id="world-map" title="Map" className="world-workspace"><StudioLockNote status>{WORLD_LOCK}</StudioLockNote></Section>;
-  const jurisdictionId = region ? WORLD_REGION_JURISDICTIONS[region.id] : null;
-  const jurisdiction = jurisdictionId ? world.governance.jurisdictions[jurisdictionId] : null;
-  const sites = region ? Object.values(game.slices.compute.facilities).filter(site => regionalEnergyTerms(site.region).worldRegion === region.id) : [];
-  return <Section id="world-map" title="Map" className="world-workspace">
-    <SystemWorkspace id={id} view={view} label="Governance region map" listLabel="World regions" selectedId={region?.id ?? null} onSelect={setSelectedId}
-      toolbar={<><WorldViewSwitch value={view} onChange={setView} />{view === 'map' && <WorldRegionMap game={game} region={selectedId} onSelect={setSelectedId} />}</>}
-      groups={[{ id: 'regions', items: WORLD_REGIONS.map(row => ({ id: row.id, title: row.name, meta: JURISDICTIONS[WORLD_REGION_JURISDICTIONS[row.id]].name,
-        badge: { label: 'Tier ' + world.governance.jurisdictions[WORLD_REGION_JURISDICTIONS[row.id]].level } })) }]}
-      status={{ label: 'World status', items: [{ id: 'pressure', label: 'World pressure', value: percent(world.pressureBps) },
-        { id: 'jurisdictions', label: 'Jurisdictions', value: Object.keys(world.governance.jurisdictions).length },
-        { id: 'threat', label: 'Active threat', value: world.containment.threat ? <a href="#world-crisis">{world.containment.threat.strength} points · Crisis response</a> : 'None' },
-        { id: 'progress', label: 'Act IV progress', value: world.actIV.streak + ' of 4 weeks' }] }}
-      placeholder={<p role="status">This region is unavailable. Choose a region from the map or list.</p>}
-      detail={region && jurisdictionId && jurisdiction ? { title: region.name, eyebrow: JURISDICTIONS[jurisdictionId].name,
-        tabsLabel: 'Region details', activeTab: 'overview', onTabChange: () => undefined,
-        tabs: [{ id: 'overview', label: 'Overview', content: <>
-          <Metrics><Metric label="Law tier">{jurisdiction.level} · {AI_LAWS[jurisdiction.level].name}</Metric><Metric label="Owned facilities">{sites.filter(site => site.companyId === game.playerCompanyId).length}</Metric></Metrics>
-          {!!sites.length && <ul className="world-record-list">{sites.map(site => <li key={site.id}>{site.companyId === game.playerCompanyId ? <a href={'#sites/' + encodeURIComponent(site.id)}>{site.name}</a> : site.name}<span>{game.slices.company.companies[site.companyId]?.name}</span></li>)}</ul>}
-        </> }], action: <a href={'#world-governments/' + jurisdictionId}>Review laws and certificates</a>,
-      } : null} />
-  </Section>;
 }
