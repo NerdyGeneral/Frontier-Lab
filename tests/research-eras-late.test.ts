@@ -121,7 +121,8 @@ test('operations research changes each system for its company only', () => {
   const fabric = knowing(operationsRow('fabricDeltaBps').id);
   addColocation(fabric.state, fabric.owner, 2, 64);
   const pool = getComputePools(fabric.state, fabric.owner).find(row => row.ownership === 'owned')!;
-  const { fabricBonusBps: _bonus, ...without } = pool;
+  const without = { ...pool };
+  delete without.fabricBonusBps;
   assert.ok(pool.fastFabric && (pool.fabricBonusBps ?? 0) > 0);
   assert.ok(getPoolMultiplierBps(pool, 'development', true) > getPoolMultiplierBps(without, 'development', true));
 

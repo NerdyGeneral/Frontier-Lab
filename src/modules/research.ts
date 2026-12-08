@@ -5,7 +5,7 @@ import { formatWorkPoints, WORK_POINT_LABELS } from './workforce-points';
 import type { DomainModule, DomainResult, GameCommand, GameContent, GameState, ModuleContext, Rejection, WorkRequest } from '../contracts/types';
 import type { ResearchProject, ResearchSlice, ResearchViewItem } from '../contracts/wave2-lab';
 import { CONTENT } from '../content/catalog';
-import { isIndustryResearch, isSupplyResearch, isTechnologyDefinition, researchEraOf, researchLaneOf } from '../content/research-eras';
+import { isTechnologyDefinition, researchEraOf, researchLaneOf } from '../content/research-eras';
 import { checkedAdd, formatUnits, mulDiv, toUnits } from '../core/math';
 import { SYSTEM_APPLICATION_COMMANDS, advanceSystemRollouts, applySystemApplication, commitSystemRollouts, quoteSystemApplication, resolveSystemRollouts, systemApplicationRequests, validateSystemApplication } from './applied-research';
 import { researchThroughput } from './era-technology-effects';
