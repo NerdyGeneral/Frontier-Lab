@@ -70,6 +70,7 @@ import "./expansion-industry.css";
 import "./expansion-governance.css";
 import "./capacity-screen.css";
 import "./develop-page.css";
+import "./operations-sections.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",
