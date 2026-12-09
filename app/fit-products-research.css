@@ -576,3 +576,28 @@
   .studio-mode .studio-content #market .world-workspace .fleet-slot-card :is(select, input) { min-height: 32px; padding-block: 3px; font-size: 14px; }
   .studio-mode .studio-content #market .world-workspace .fleet-slot-card :is(.small-note, .action-explanation) { font-size: 13px; line-height: 1.4; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Research → Partnerships (Patents & licensing, Consortiums) */
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* A short list of patents or blocs takes a narrow column; the selected record gets the rest. */
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) .system-workspace-body { grid-template-columns: minmax(280px, 3fr) minmax(0, 7fr); }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) .system-workspace-detail-header { padding: 6px 12px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) .system-workspace-detail-header > div { display: inline-flex; margin-right: 12px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) .system-workspace-detail-header h3 { display: inline; margin: 0; font-size: 17px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) :is(.system-workspace-eyebrow, .system-workspace-badge) { font-size: 12px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) [data-workspace-part="tabs"] { padding: 5px 8px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) [data-workspace-part="tabs"] > button { flex: 0 1 auto; min-height: 30px; padding: 3px 14px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) .system-workspace-panel { padding: 8px 12px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) [data-workspace-part="action"] { padding: 8px 12px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) .system-workspace-item-button { min-height: 52px; padding-block: 6px; }
+  .studio-mode .studio-content #consortiums h4 { margin: 4px 0 2px; font-size: 14px; }
+  .studio-mode .studio-content #consortiums h4 + .world-record-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+  .studio-mode .studio-content #consortiums .world-record-list li { padding-block: 5px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) [data-workspace-part="action"] .line-control { font-size: 13px; }
+  .studio-mode .studio-content :is(#patents-licensing, #consortiums) .focused-view-pager { margin-top: 6px; }
+  .studio-mode .studio-content #patents-licensing .expansion-era-table { font-size: 13px; }
+  .studio-mode .studio-content #patents-licensing .expansion-era-table small { font-size: 12px; }
+  .studio-mode .studio-content #patents-licensing .expansion-era-table :is(th, td) { padding-block: 4px; }
+}
