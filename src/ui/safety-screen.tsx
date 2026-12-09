@@ -41,7 +41,7 @@ export function SafetyScreen({ game, canAct, onQueue, requestedPanel, requestId 
   const labels: Record<SafetyPart, string> = { ...Object.fromEntries(SAFETY_PARTS) as Record<Exclude<SafetyPart, 'crisis'>, string>, crisis: active ? 'Crisis response' : 'Crisis' };
 
   return <div className="safety-screen world-workspace" ref={rootRef}>
-    <header className="reputation-heading"><h2>Safety</h2></header>
+    <header className="reputation-heading visually-hidden"><h2>Safety</h2></header>
     {unlocked && <ScreenTabs label="Safety" value={tab} onChange={setTab} panelId={id => 'safety-' + id} tabs={order.map(id => ({ id, label: labels[id] }))} />}
     <SafetyParts game={game} canAct={canAct} onQueue={onQueue} prefix="safety" focus={focus} focusKey={intent?.intentId ?? null} crisis={active ? crisis : null} showLockRule={false} activePart={tab} />
     {unlocked && !active && crisis}

@@ -143,7 +143,9 @@ test('exposed models show named live assignments and keep an exact manually offl
   </StudioWorldSelectionProvider>);
   const active = render(game);
   assert.match(active, /id="world-containment-models"[^>]*data-requested="true"/);
-  assert.match(active, new RegExp('<details id="safety-model-' + model.modelId + '" tabindex="-1" open=""'));
+  // The linked model is the chosen row of the list, with its controls beside it.
+  assert.match(active, new RegExp('<li data-selected="true" data-record-id="' + model.modelId + '"><button type="button" class="side-detail-row" aria-expanded="true" aria-controls="safety-model-' + model.modelId + '"'));
+  assert.match(active, new RegExp('<div class="side-detail-body" id="safety-model-' + model.modelId + '" tabindex="-1" data-focused="true">'));
   assert.match(active, /aria-pressed="true">Exposed</);
   assert.match(active, /Live exposure/);
   assert.match(active, /aria-label="Model exposure assignments"/);

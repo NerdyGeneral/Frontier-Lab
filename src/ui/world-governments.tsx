@@ -79,7 +79,7 @@ function JurisdictionDetail({ game, canAct, onQueue, exact }: Pick<PanelProps, '
     </header>
     <ScreenTabs label={exact.definition.name} value={tab} onChange={setTab} panelId={jurisdictionTabId}
       tabs={[{ id: 'law', label: 'Law & certification' }, { id: 'access', label: 'Market access' }, { id: 'analyst', label: 'Policy analyst' }]} />
-    <div className="jurisdiction-tab" {...screenPanel(jurisdictionTabId('law'), tab === 'law')}>
+    <div className="jurisdiction-tab jurisdiction-law" {...screenPanel(jurisdictionTabId('law'), tab === 'law')}>
     <section aria-labelledby={id + '-law'}>
       <h4 id={id + '-law'}>Law</h4>
       <Metrics><Metric label="Market population share">{exact.definition.marketWeight}%</Metric>
@@ -88,7 +88,7 @@ function JurisdictionDetail({ game, canAct, onQueue, exact }: Pick<PanelProps, '
         <Metric label="Public budget">{formatMoney(exact.jurisdiction.budgetCents)}</Metric></Metrics>
       {exact.jurisdiction.proposal && <p className="bottleneck">Tier {exact.jurisdiction.proposal.level} ({AI_LAWS[exact.jurisdiction.proposal.level].name}) takes effect in Week {exact.jurisdiction.proposal.effectiveWeek}.</p>}
     </section>
-    <section aria-labelledby={id + '-certify'}>
+    <section className="jurisdiction-certify" aria-labelledby={id + '-certify'}>
       <h4 id={id + '-certify'}>Certification and grant</h4>
       <p>Tier {exact.requestedLevel} certification needs {percent(law.minAlignmentBps)} effective alignment and {percent(law.minRobustnessBps)} effective robustness, measured by a paid Character audit. A certificate covers one model version in this jurisdiction.</p>
       <ModelChoice exact={exact} value={model?.modelId ?? ''} onChange={setDraftModel} />
@@ -173,10 +173,11 @@ export function GovernmentsPanel({ game, canAct, onQueue }: PanelProps) {
   const proposal = rows.flatMap(row => row.jurisdiction.proposal ? [{ name: row.definition.name, ...row.jurisdiction.proposal }] : []).sort((a, b) => a.effectiveWeek - b.effectiveWeek)[0];
   const select = (id: string) => { setSelectedId(id); setScrollKey(key => key + 1); };
   return <Section id="world-governments" title="Jurisdictions" className="world-workspace jurisdictions">
-    <p className="jurisdictions-summary" role="status">
-      {certificates.length ? `${certificates.filter(item => item.status === 'valid').length} of ${certificates.length} certificates valid` : 'No certificates yet'} · {proposal ? `Next law change: ${proposal.name}, Week ${proposal.effectiveWeek}` : 'No law change announced'}
-    </p>
     <div className="jurisdictions-layout">
+      <div className="jurisdictions-side">
+      <p className="jurisdictions-summary" role="status">
+        {certificates.length ? `${certificates.filter(item => item.status === 'valid').length} of ${certificates.length} certificates valid` : 'No certificates yet'} · {proposal ? `Next law change: ${proposal.name}, Week ${proposal.effectiveWeek}` : 'No law change announced'}
+      </p>
       <ol className="jurisdictions-list" aria-label="Jurisdictions">{rows.map(row => {
         const certified = row.certificates.filter(item => item.status === 'valid').length;
         return <li key={row.definition.id}><button type="button" aria-current={row.definition.id === exact?.definition.id || undefined} aria-controls="jurisdiction-detail" onClick={() => select(row.definition.id)}>
@@ -185,6 +186,7 @@ export function GovernmentsPanel({ game, canAct, onQueue }: PanelProps) {
           <small>{row.jurisdiction.proposal ? `Tier ${row.jurisdiction.proposal.level} from Week ${row.jurisdiction.proposal.effectiveWeek}` : certified ? certified + ' certified ' + (certified === 1 ? 'model' : 'models') : row.grant ? 'Grant claimed' : 'No certificate'}</small>
         </button></li>;
       })}</ol>
+      </div>
       <article className="jurisdiction-detail" id="jurisdiction-detail" ref={detailRef} tabIndex={-1} aria-labelledby={exact ? 'jurisdiction-detail-title' : undefined}>
         {exact ? <JurisdictionDetail key={exact.definition.id} game={game} canAct={canAct} onQueue={onQueue} exact={exact} />
           : <p role="status">This jurisdiction is unavailable. Choose one from the list.</p>}

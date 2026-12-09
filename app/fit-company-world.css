@@ -255,6 +255,101 @@
   .studio-mode .reputation-screen .trust-open-list { --side-list-width: 26rem; }
 }
 
+/* ---- World → Jurisdictions and Safety ---- */
+:is(.studio-mode, .classic-mode) .safety-detail-heading { display: none; }
+.studio-mode .safety-factions, .studio-mode .safety-defender, .studio-mode .safety-envoy, .studio-mode .safety-defender-settings { display: grid; gap: .7rem; min-width: 0; }
+.studio-mode :is(.safety-record-body, .safety-model-body) { display: grid; gap: .6rem; min-width: 0; }
+.studio-mode :is(.safety-record-body, .safety-model-body) > p { margin: 0; line-height: 1.5; }
+.studio-mode .safety-record-list .side-detail-row, .studio-mode .safety-model-list .side-detail-row { flex-wrap: wrap; }
+/* The folded parts of these two screens were set in 11px type. */
+.studio-mode .studio-content :is(.jurisdictions, .safety-screen) :is(.inline-details, .inline-details .metric) { font-size: 13px; }
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* Jurisdictions: the count of certificates sits over the list; the law tab is two columns. */
+  .studio-mode .jurisdictions-layout { gap: 16px; }
+  .studio-mode .jurisdictions-side { display: grid; gap: 6px; align-content: start; min-width: 0; }
+  .studio-mode .jurisdictions .jurisdictions-summary { margin: 0; font-size: 13px; line-height: 1.45; }
+  .studio-mode .studio-content .jurisdictions-list button { padding: 7px 12px; }
+  .studio-mode .jurisdiction-detail, .studio-mode .jurisdiction-tab { gap: 8px; }
+  .studio-mode .jurisdiction-detail-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-right: 34px; }
+  .studio-mode .studio-content .jurisdiction-detail-header .world-record-links { margin: 0; }
+  .studio-mode .jurisdiction-detail > section, .studio-mode .jurisdiction-tab > section { gap: 6px; }
+  .studio-mode .studio-content .jurisdiction-detail .metric { margin-top: 0; }
+  .studio-mode .jurisdiction-law { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 28px; align-items: start; }
+  .studio-mode .jurisdiction-law > * { grid-column: 2; }
+  .studio-mode .jurisdiction-law > .jurisdiction-certify { grid-column: 1; grid-row: 1 / -1; }
+  .studio-mode .studio-content .jurisdiction-law > .inline-details { margin-top: 0; }
+  .studio-mode .studio-content .jurisdiction-detail .world-model-picker { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin: 0; font-size: 13px; }
+  .studio-mode .studio-content .jurisdiction-detail .world-model-picker select { width: auto; max-width: 30rem; min-height: 34px; }
+  .studio-mode .studio-content .jurisdiction-detail .world-record-links { margin: 0; }
+  .studio-mode .studio-content .jurisdiction-detail .action-control { margin-top: 4px; }
+
+  /* A model slot card on these pages flows into two columns instead of one tall one. */
+  .studio-mode :is(.jurisdictions, .safety-screen) .fleet-slot-card { display: block; column-count: 2; column-gap: 28px; padding: 12px 14px; }
+  .studio-mode :is(.jurisdictions, .safety-screen) .fleet-slot-card > * { break-inside: avoid; margin: 0 0 9px; }
+  .studio-mode :is(.jurisdictions, .safety-screen) .fleet-slot-card > .fleet-slot-title { column-span: all; }
+  .studio-mode .studio-content :is(.jurisdictions, .safety-screen) .fleet-slot-card :is(.line-control, .action-control, .metric) { margin-top: 0; }
+  .studio-mode .studio-content :is(.jurisdictions, .safety-screen) .fleet-slot-card .small-note { font-size: 13px; line-height: 1.45; }
+  .studio-mode .studio-content :is(.jurisdictions, .safety-screen) .fleet-slot-card :is(select, input) { min-height: 34px; }
+  .studio-mode .studio-content :is(.jurisdictions, .safety-screen) .fleet-slot-card .line-control { font-size: 13px; }
+  .studio-mode .studio-content :is(.jurisdictions, .safety-screen) .fleet-slot-card .fleet-slot-choices { gap: 6px; }
+  /* The score bars keep one line each (name, bar, score) in the half-width column. */
+  .studio-mode :is(.jurisdictions, .safety-screen) .fleet-slot-card .mdc-bars .mdc-bars-list { grid-template-columns: minmax(84px, max-content) minmax(48px, 1fr) max-content max-content; }
+  .studio-mode :is(.jurisdictions, .safety-screen) .fleet-slot-card .mdc-bars[data-pending] .mdc-bars-list { grid-template-columns: minmax(84px, max-content) minmax(48px, 1fr) max-content; }
+  .studio-mode :is(.jurisdictions, .safety-screen) .fleet-slot-card .mdc-bar-row { padding: 0; row-gap: 0; min-height: 36px; }
+  .studio-mode :is(.jurisdictions, .safety-screen) .fleet-slot-card .mdc-bar-track { grid-column: auto; grid-row: auto; }
+
+  /* Safety: lists with the chosen record beside them; the defender's limit beside its slot. */
+  .studio-mode .safety-screen { gap: 8px; }
+  .studio-mode .safety-screen > .screen-tabs { margin-bottom: 0; }
+  .studio-mode .safety-screen .safety-part { gap: 8px; }
+  .studio-mode .studio-content .safety-screen .safety-part .metric { margin-top: 0; }
+  .studio-mode .safety-screen .safety-record-list .side-detail-row { flex-wrap: nowrap; }
+  .studio-mode .safety-screen .side-detail-row > :is(strong, .side-detail-fact) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .studio-mode .safety-screen .safety-record-list .side-detail-row > strong { flex: 0 0 auto; max-width: 60%; }
+  /* A model's row is two lines: its name and corruption, then its exposure. */
+  .studio-mode .safety-screen .side-detail.safety-model-list > li > .side-detail-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; height: 55px; padding-block: 5px; }
+  .studio-mode .safety-screen .safety-model-list .side-detail-row > strong { grid-column: 1; grid-row: 1; }
+  .studio-mode .safety-screen .safety-model-list .side-detail-row > .system-workspace-badge { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .studio-mode .safety-screen .safety-model-list .side-detail-row > .side-detail-fact { grid-column: 1; grid-row: 2; }
+  .studio-mode .safety-screen .safety-detail-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+  .studio-mode .safety-screen .safety-detail-heading h4 { margin: 0; }
+  .studio-mode .studio-content .safety-screen .safety-detail-heading .small-note { margin: 0; }
+  .studio-mode .safety-screen .safety-model-list { --side-list-width: 27rem; }
+  .studio-mode .safety-screen .safety-record-list { --side-list-width: 22rem; }
+  .studio-mode .safety-screen .safety-model-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-items: start; }
+  .studio-mode .studio-content .safety-screen .safety-model-more > .inline-details { margin-top: 0; }
+  .studio-mode .safety-screen .safety-defender { grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr); gap: 16px; align-items: start; }
+  /* A model's two actions sit side by side; the repair button names itself, so its heading is for screen readers only. */
+  .studio-mode .studio-content .safety-screen .safety-model-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; align-items: start; }
+  .studio-mode .studio-content .safety-screen .safety-model-actions .action-control { margin-top: 0; }
+  .studio-mode .studio-content .safety-screen .safety-model-actions > .model-integrity-controls { position: relative; margin: 0; padding: 0; border: 0; gap: 4px; }
+  .studio-mode .studio-content .safety-screen .safety-model-actions > .model-integrity-controls > h4 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .studio-mode .studio-content .safety-screen .world-record-links { margin: 0; }
+  .studio-mode .safety-screen .safety-factions { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .studio-mode .safety-screen .safety-envoy { gap: 4px; }
+  /* The slot card below is itself titled "Envoy": the heading stays for screen readers only. */
+  .studio-mode .safety-screen .safety-envoy > h4 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .studio-mode .safety-screen .safety-envoy { position: relative; }
+}
+/* Between the two desktop widths the factions keep their list on the left, the chosen one open
+   in place, and the Envoy job beside them. */
+@media (min-width: 1180px) and (max-width: 1599.98px) and (min-height: 700px) {
+  .studio-mode .safety-screen .safety-factions { grid-template-columns: minmax(19rem, 25rem) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .studio-mode .safety-screen .safety-factions .side-detail { display: block; }
+  .studio-mode .safety-screen .safety-factions .side-detail > li { display: block; margin: 0 0 5px; }
+  .studio-mode .safety-screen .safety-factions .side-detail > li > .side-detail-body { margin-top: 5px; }
+  .studio-mode .safety-screen .safety-factions .side-detail > .side-detail-none, .studio-mode .safety-screen .safety-factions .safety-detail-heading { display: none; }
+}
+@media (min-width: 1600px) and (min-height: 700px) {
+  .studio-mode .safety-screen .safety-factions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
+  .studio-mode .safety-screen .safety-factions .safety-record-list { --side-list-width: 19rem; }
+}
+.studio-mode .studio-content .safety-screen .safety-defender-limit label { font-size: 13px; }
+/* The access and rates tables were set in 10–11px type. */
+.studio-mode .studio-content .jurisdictions .world-rates-table :is(caption, th, td) { font-size: 13px; }
+.studio-mode .studio-content .jurisdictions .world-rates-table thead th { font-size: 12px; }
+.studio-mode .studio-content :is(.jurisdictions, .safety-screen) .fleet-slot-card small { font-size: 12px; }
+
 /* ---- All five screens ---- */
 /* Notes under buttons, costs on buttons and the small capital labels were under 12px on these screens. */
 .studio-mode .studio-content :is(.finance-workspace, .company-goals, .reputation-screen, .jurisdictions, .safety-screen) :is(.action-explanation, .action-label-cost, .studio-eyebrow) { font-size: 12px; }

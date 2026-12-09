@@ -18,12 +18,17 @@ import { screenPanel } from './screen-tabs';
 import { useStudioWorldSelection } from './studio-interaction-context';
 import { ModelExposureAssignments } from './world-model-exposures';
 import { WorldLockedNote } from './world-unlock';
+import { useFitRows } from './fit-rows';
+import { SideDetailList } from './side-detail-list';
+import { WorkspacePager } from './workspace-views';
 
 type ContainmentView = NonNullable<ReturnType<typeof getContainmentView>>;
 type ContainmentModel = ContainmentView['models'][number];
 type ModelFilter = 'exposed' | 'offline' | 'all';
 type Actions = Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>;
+/** Models on a page where the window is not measured (a phone). */
 const MODEL_PAGE = 6;
+const MODEL_ROW_PX = 60;
 const MODEL_FILTERS: readonly { id: ModelFilter; label: string }[] = [{ id: 'exposed', label: 'Exposed' }, { id: 'offline', label: 'Offline' }, { id: 'all', label: 'All saved models' }];
 const EXPOSURE_SOURCE: Record<ContainmentExposureSource['kind'], string> = {
   product: 'a product', routing: 'product routing', canary: 'a canary release', 'commercial-contract': 'a customer contract',
@@ -110,35 +115,39 @@ export function ThreatPart({ game, view }: { game: GameState; view: ContainmentV
   </>;
 }
 
-function ModelRow({ game, canAct, onQueue, model, open, detail }: Actions & { model: ContainmentModel; open: boolean; detail?: 'assignments' }) {
-  const [shown, setShown] = useState(open);
+/** One model's corruption, power and repair controls, assignments and serving cost. */
+function ModelDetail({ game, canAct, onQueue, model, detail }: Actions & { model: ContainmentModel; detail?: 'assignments' }) {
   const audit = governanceAudit(game, model.modelId);
-  return <li><details id={'safety-model-' + model.modelId} tabIndex={-1} open={open || undefined} data-focused={open || undefined} onToggle={event => setShown((event.target as HTMLDetailsElement).open)}>
-    <summary><strong>{model.name}</strong><span>{exposureText(model)}</span>
-      <span className={'system-workspace-badge tone-' + (model.protected ? 'good' : model.corruptionBps ? 'warning' : 'neutral')}>{model.protected ? 'Protected' : percent(model.corruptionBps) + ' corruption'}</span></summary>
-    {shown && <div className="safety-model-body">
-      <Metrics><Metric label="Current corruption">{percent(model.corruptionBps)}</Metric><Metric label="Forecast increase">+{percent(model.forecastGainBps)} / week</Metric>
-        <Metric label="Protection">{model.protected ? 'Protected' : 'Can drift while exposed'}</Metric><Metric label="Status">{operatingStatus(model)}</Metric></Metrics>
-      {model.unavailableReason && <p className="small-note">{model.unavailableReason}</p>}
-      <div className="safety-model-actions">
-        <ModelPowerControl game={game} modelId={model.modelId} canAct={canAct} onQueue={onQueue} taskAction={model.manualOffline && model.restoreFeeCents !== null ? undefined : 'world-safety'} />
-        <ModelIntegrityControl game={game} modelId={model.modelId} canAct={canAct} onQueue={onQueue} showCorruption={false} taskAction={model.manualOffline ? 'world-safety' : undefined} />
-      </div>
+  return <div className="safety-model-body">
+    {/* Beside the list the controls need their model named; under its own row on a phone they do not. */}
+    <header className="safety-detail-heading"><h4>{model.name}</h4><span className="small-note">{exposureText(model)}</span></header>
+    <Metrics><Metric label="Current corruption">{percent(model.corruptionBps)}</Metric><Metric label="Forecast increase">+{percent(model.forecastGainBps)} / week</Metric>
+      <Metric label="Protection">{model.protected ? 'Protected' : 'Can drift while exposed'}</Metric><Metric label="Status">{operatingStatus(model)}</Metric></Metrics>
+    {model.unavailableReason && <p className="small-note">{model.unavailableReason}</p>}
+    <div className="safety-model-actions">
+      <ModelPowerControl game={game} modelId={model.modelId} canAct={canAct} onQueue={onQueue} taskAction={model.manualOffline && model.restoreFeeCents !== null ? undefined : 'world-safety'} />
+      <ModelIntegrityControl game={game} modelId={model.modelId} canAct={canAct} onQueue={onQueue} showCorruption={false} taskAction={model.manualOffline ? 'world-safety' : undefined} />
+    </div>
+    <div className="safety-model-more">
       <details className="inline-details" open={detail === 'assignments' || undefined}><summary>Assignments</summary><ModelExposureAssignments game={game} modelId={model.modelId} /></details>
       <details className="inline-details"><summary>Serving cost</summary><ModelServingCostDetails game={game} modelId={model.modelId} /></details>
-      <div className="world-record-links"><a href={'#fleet/model/' + encodeURIComponent(model.modelId)}>Inspect model in Fleet</a>
-        <a href={audit ? '#models/report/' + encodeURIComponent(audit.reportId) : '#models/audit/' + encodeURIComponent(model.modelId)}>{audit ? 'View Character audit' : 'Open Character evaluation'}</a></div>
-    </div>}
-  </details></li>;
+    </div>
+    <div className="world-record-links"><a href={'#fleet/model/' + encodeURIComponent(model.modelId)}>Inspect model in Fleet</a>
+      <a href={audit ? '#models/report/' + encodeURIComponent(audit.reportId) : '#models/audit/' + encodeURIComponent(model.modelId)}>{audit ? 'View Character audit' : 'Open Character evaluation'}</a></div>
+  </div>;
 }
 
-/** Your models by exposure, most corrupted first, each with its power and repair controls. */
+/** Your models by exposure, most corrupted first: a screenful of the list, with the chosen model's
+ * power and repair controls beside it. */
 export function ModelsPart({ game, canAct, onQueue, view, focusId, focusDetail, focusKey }: Actions & { view: ContainmentView; focusId?: string; focusDetail?: 'assignments'; focusKey: number | null }) {
   const models = useMemo(() => [...view.models].sort((a, b) => b.corruptionBps - a.corruptionBps || a.name.localeCompare(b.name) || a.modelId.localeCompare(b.modelId)), [view]);
   const [filter, setFilter] = useState<ModelFilter>('exposed');
   const [query, setQuery] = useState('');
-  const [shown, setShown] = useState(MODEL_PAGE);
+  const [page, setPage] = useState(0);
+  const [chosen, setChosen] = useState<string | null>();
   const [seen, setSeen] = useState<number | null>(null);
+  // Under the rows: the pager.
+  const [listRef, size] = useFitRows<HTMLOListElement>({ rowPx: MODEL_ROW_PX, reservePx: 46, fallback: MODEL_PAGE, min: 4 });
   if (focusKey !== null && focusKey !== seen) {
     // A link to one model shows it, whatever the filter was.
     setSeen(focusKey);
@@ -146,23 +155,31 @@ export function ModelsPart({ game, canAct, onQueue, view, focusId, focusDetail, 
     const scope = filterFor(target);
     setFilter(scope); setQuery('');
     const index = models.filter(model => matchesModel(model, scope, '')).findIndex(model => model.modelId === focusId);
-    setShown(Math.max(MODEL_PAGE, index + 1));
+    setPage(Math.max(0, Math.floor(index / size))); setChosen(target ? target.modelId : undefined);
   }
   const filtered = models.filter(model => matchesModel(model, filter, query.trim().toLocaleLowerCase('en-US')));
   const missing = focusId && !models.some(model => model.modelId === focusId);
+  const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / size) - 1));
+  const visible = filtered.slice(current * size, (current + 1) * size);
+  // The page opens on its first model; choosing the open one again closes it.
+  const selectedId = chosen === null ? null : visible.some(model => model.modelId === chosen) ? chosen! : visible[0]?.modelId ?? null;
+  const show = (next: ModelFilter) => { setFilter(next); setPage(0); setChosen(undefined); };
   return <>
     <div className="safety-model-filters">
       <div className="segmented-control" role="group" aria-label="Model exposure">
-        {MODEL_FILTERS.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => { setFilter(item.id); setShown(MODEL_PAGE); }}>{item.label}</button>)}
+        {MODEL_FILTERS.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => show(item.id)}>{item.label}</button>)}
       </div>
-      <label className="line-control">Search models<input type="search" value={query} onChange={event => { setQuery(event.target.value); setShown(MODEL_PAGE); }} /></label>
+      <label className="line-control">Search models<input type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(0); setChosen(undefined); }} /></label>
       <p role="status" className="small-note">{filtered.length} of {models.length} models</p>
     </div>
     {missing && <p className="capital-warning" role="status">This exact model is unavailable in the current lab.</p>}
-    {filtered.length ? <ol className="safety-model-list">{filtered.slice(0, shown).map(model => <ModelRow key={model.modelId + ':' + (focusId === model.modelId ? focusKey : '')}
-      game={game} canAct={canAct} onQueue={onQueue} model={model} open={focusId === model.modelId} detail={focusId === model.modelId ? focusDetail : undefined} />)}</ol>
+    {visible.length ? <SideDetailList label="Models" className="safety-model-list" listRef={listRef} items={visible} idOf={model => model.modelId} openedByDefault={selectedId !== chosen}
+      selectedId={selectedId} onSelect={setChosen} focusedId={focusId} detailId={model => 'safety-model-' + model.modelId}
+      foot={filtered.length > size ? <WorkspacePager label="Models" page={current} count={filtered.length} size={size} onChange={value => { setPage(value); setChosen(undefined); }} /> : undefined}
+      row={model => <><strong>{model.name}</strong><span className="side-detail-fact">{exposureText(model)}</span>
+        <span className={'system-workspace-badge tone-' + (model.protected ? 'good' : model.corruptionBps ? 'warning' : 'neutral')}>{model.protected ? 'Protected' : percent(model.corruptionBps) + ' corruption'}</span></>}
+      detail={model => <ModelDetail key={model.modelId + ':' + (focusId === model.modelId ? focusKey : '')} game={game} canAct={canAct} onQueue={onQueue} model={model} detail={focusId === model.modelId ? focusDetail : undefined} />} />
       : <p className="trust-empty">No models match these filters.</p>}
-    {filtered.length > shown && <button type="button" className="secondary-button" onClick={() => setShown(shown + MODEL_PAGE)}>Show {Math.min(MODEL_PAGE, filtered.length - shown)} more models</button>}
   </>;
 }
 
@@ -170,28 +187,44 @@ export function ModelsPart({ game, canAct, onQueue, view, focusId, focusDetail, 
 export function DefenderPart({ game, canAct, onQueue, view }: Actions & { view: ContainmentView }) {
   const [draft, setDraft] = useState<string>();
   const value = draft ?? String(view.defenderLimitCU), limit = parseWhole(value);
-  return <>
-    <Metrics><Metric label="Defender compute limit">{view.defenderLimitCU} CU</Metric><Metric label="Last defender mitigation">{view.last?.mitigation.defenders[game.playerCompanyId] ?? 0} points</Metric></Metrics>
-    <p>Assign an audited model and set how much serving compute its defence can request.</p>
-    <div className="safety-defender-limit">
-      <label className="line-control">Defender limit (CU)<input type="number" min={DEFENDER_RULES.minLimitCU} max={DEFENDER_RULES.maxLimitCU} step={1} value={value} onChange={event => setDraft(event.target.value)} /></label>
-      <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={limit === null ? null : { kind: 'set_defender_limit', limitCU: limit }} label="Set defender limit" taskAction="world-safety" emptyReason="Enter a whole compute limit." />
+  return <div className="safety-defender">
+    <div className="safety-defender-settings">
+      <Metrics><Metric label="Defender compute limit">{view.defenderLimitCU} CU</Metric><Metric label="Last defender mitigation">{view.last?.mitigation.defenders[game.playerCompanyId] ?? 0} points</Metric></Metrics>
+      <p>Assign an audited model and set how much serving compute its defence can request.</p>
+      <div className="safety-defender-limit">
+        <label className="line-control">Defender limit (CU)<input type="number" min={DEFENDER_RULES.minLimitCU} max={DEFENDER_RULES.maxLimitCU} step={1} value={value} onChange={event => setDraft(event.target.value)} /></label>
+        <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={limit === null ? null : { kind: 'set_defender_limit', limitCU: limit }} label="Set defender limit" taskAction="world-safety" emptyReason="Enter a whole compute limit." />
+      </div>
     </div>
     <ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="world.defender" />
-  </>;
+  </div>;
+}
+
+/** The record a list opens on: the one a link asked for, then the one chosen since, else the first. */
+function useChosenRecord(ids: readonly string[], focusId: string | undefined): [string | null, (id: string | null) => void, boolean] {
+  const [chosen, setChosen] = useState<string | null>();
+  const [lastFocus, setLastFocus] = useState<string>();
+  if (focusId !== lastFocus) { setLastFocus(focusId); if (focusId && ids.includes(focusId)) setChosen(focusId); }
+  const picked = chosen !== undefined && chosen !== null && ids.includes(chosen);
+  return [chosen === null ? null : picked ? chosen : ids[0] ?? null, setChosen, !picked];
 }
 
 /** The AI factions, your channel and accord with each, and the envoy slot that talks to them. */
 export function FactionsPart({ game, canAct, onQueue, focusId }: Actions & { focusId?: string }) {
   const owner = game.playerCompanyId, world = game.slices.world;
-  return <>
-    <ol className="safety-record-list">{FACTION_IDS.map(factionId => {
-      const faction = world.factions.rows[factionId];
-      const channel = world.factions.channels[owner + ':' + factionId], accord = world.factions.accords[owner + ':' + factionId];
-      const standing = faction.standing[owner] ?? AI_FACTIONS[factionId].standing;
-      return <li key={factionId}><details id={'safety-faction-' + factionId} tabIndex={-1} open={focusId === factionId || undefined} data-focused={focusId === factionId || undefined}>
-        <summary><strong>{AI_FACTIONS[factionId].name}</strong><span>{accord ? 'Accord until Week ' + accord.untilWeek : channel ? 'Channel open' : 'No channel'}</span>
-          <span className="system-workspace-badge tone-neutral">{standing} standing</span></summary>
+  const [selectedId, setChosen, byDefault] = useChosenRecord(FACTION_IDS, focusId);
+  const row = (factionId: typeof FACTION_IDS[number]) => {
+    const channel = world.factions.channels[owner + ':' + factionId], accord = world.factions.accords[owner + ':' + factionId];
+    return { faction: world.factions.rows[factionId], channel, accord, standing: world.factions.rows[factionId].standing[owner] ?? AI_FACTIONS[factionId].standing,
+      status: accord ? 'Accord until Week ' + accord.untilWeek : channel ? 'Channel open' : 'No channel' };
+  };
+  return <div className="safety-factions">
+    <SideDetailList label="Factions" className="safety-record-list" items={FACTION_IDS} idOf={factionId => factionId} selectedId={selectedId} onSelect={setChosen}
+      focusedId={focusId} openedByDefault={byDefault} detailId={factionId => 'safety-faction-' + factionId}
+      row={factionId => { const { status, standing } = row(factionId); return <><strong>{AI_FACTIONS[factionId].name}</strong><span className="side-detail-fact">{status}</span>
+        <span className="system-workspace-badge tone-neutral">{standing} standing</span></>; }}
+      detail={factionId => { const { faction, channel, accord, standing, status } = row(factionId); return <div className="safety-record-body">
+        <header className="safety-detail-heading"><h4>{AI_FACTIONS[factionId].name}</h4><span className="small-note">{status}</span></header>
         <p>{AI_FACTIONS[factionId].objective}</p>
         <Metrics><Metric label="Alignment">{faction.alignment} / 100</Metric><Metric label="Standing">{standing} / 100</Metric>
           <Metric label="Capability">{percent(faction.capabilityBps)}</Metric><Metric label="Faction compute">{faction.computeCU} CU</Metric>
@@ -201,32 +234,37 @@ export function FactionsPart({ game, canAct, onQueue, focusId }: Actions & { foc
             label={accord ? 'End accord' : channel ? 'Propose accord' : 'Open channel'} taskAction="world-safety" />
           {channel && <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'cancel_faction_channel', factionId }} label="Close channel" compact />}
         </div>
-      </details></li>;
-    })}</ol>
-    <h4>Envoy</h4>
-    <ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="world.envoy" />
-  </>;
+      </div>; }} />
+    <div className="safety-envoy">
+      <h4>Envoy</h4>
+      <ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="world.envoy" />
+    </div>
+  </div>;
 }
 
 /** Defence programmes run by each company, with partnerships you can fund. */
 export function DefencePart({ game, canAct, onQueue, focusId }: Actions & { focusId?: string }) {
   const owner = game.playerCompanyId, world = game.slices.world;
   const programmes = Object.values(world.defense.programmes);
+  const [selectedId, setChosen, byDefault] = useChosenRecord(programmes.map(programme => programme.companyId), focusId);
   if (!programmes.length) return <p className="trust-empty">No defence programmes are running yet.</p>;
-  return <ol className="safety-record-list">{programmes.map(programme => {
-    const partnership = world.defense.partnerships[owner + ':' + programme.companyId];
-    const name = game.slices.company.companies[programme.companyId]?.name ?? 'Defence programme';
-    const title = DEFENSE_PROGRAMMES.find(item => item.companyKey === (programme.companyId === owner ? 'player' : programme.companyId))?.name;
-    const open = focusId === programme.companyId;
-    return <li key={programme.companyId}><details id={'safety-defence-' + programme.companyId} tabIndex={-1} open={open || undefined} data-focused={open || undefined}>
-      <summary><strong>{name}</strong><span>{title ?? 'Defence programme'}</span><span className="system-workspace-badge tone-neutral">{percent(programme.readinessBps)} ready</span></summary>
-      <Metrics><Metric label="Lifetime aid">{programme.totalAid} points</Metric><Metric label="Last aid">{programme.last?.aid ?? 0} points</Metric>
-        <Metric label="Last defence compute">{programme.last?.defenceCU ?? 0} CU</Metric><Metric label="Last operating cost">{formatMoney(programme.last?.costCents ?? 0)}</Metric>
-        <Metric label="Partnership">{partnership ? 'Until Week ' + partnership.untilWeek + ' · ' + formatMoney(partnership.grantCents) + ' · +' + percent(partnership.shareBonusBps) + ' defence share' : 'None'}</Metric></Metrics>
-      {programme.companyId === owner ? <p className="small-note">This is your programme. Its aid comes from your defender.</p>
-        : <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'fund_defense_partnership', partnerCompanyId: programme.companyId }} label="Fund defence partnership" taskAction="world-safety" />}
-    </details></li>;
-  })}</ol>;
+  const nameOf = (companyId: string) => game.slices.company.companies[companyId]?.name ?? 'Defence programme';
+  const titleOf = (companyId: string) => DEFENSE_PROGRAMMES.find(item => item.companyKey === (companyId === owner ? 'player' : companyId))?.name ?? 'Defence programme';
+  return <SideDetailList label="Defence programmes" className="safety-record-list" items={programmes} idOf={programme => programme.companyId} selectedId={selectedId} onSelect={setChosen}
+    focusedId={focusId} openedByDefault={byDefault} detailId={programme => 'safety-defence-' + programme.companyId}
+    row={programme => <><strong>{nameOf(programme.companyId)}</strong><span className="side-detail-fact">{titleOf(programme.companyId)}</span>
+      <span className="system-workspace-badge tone-neutral">{percent(programme.readinessBps)} ready</span></>}
+    detail={programme => {
+      const partnership = world.defense.partnerships[owner + ':' + programme.companyId];
+      return <div className="safety-record-body">
+        <header className="safety-detail-heading"><h4>{nameOf(programme.companyId)}</h4><span className="small-note">{titleOf(programme.companyId)}</span></header>
+        <Metrics><Metric label="Lifetime aid">{programme.totalAid} points</Metric><Metric label="Last aid">{programme.last?.aid ?? 0} points</Metric>
+          <Metric label="Last defence compute">{programme.last?.defenceCU ?? 0} CU</Metric><Metric label="Last operating cost">{formatMoney(programme.last?.costCents ?? 0)}</Metric>
+          <Metric label="Partnership">{partnership ? 'Until Week ' + partnership.untilWeek + ' · ' + formatMoney(partnership.grantCents) + ' · +' + percent(partnership.shareBonusBps) + ' defence share' : 'None'}</Metric></Metrics>
+        {programme.companyId === owner ? <p className="small-note">This is your programme. Its aid comes from your defender.</p>
+          : <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: 'fund_defense_partnership', partnerCompanyId: programme.companyId }} label="Fund defence partnership" taskAction="world-safety" />}
+      </div>;
+    }} />;
 }
 
 /** All containment parts in page order. `crisis` is the crisis part, which the Safety screen places itself. */
