@@ -178,9 +178,9 @@ export function ProductBillingRules({ isApi }: { isApi: boolean }) {
 
 /** Every retained invoice is reachable. New weekly invoices cannot replace an
  * older page while it is being inspected. This is presentation state only. */
-export function ProductInvoiceHistory({ invoices }: { invoices: GameState['slices']['products']['invoices'] }) {
+export function ProductInvoiceHistory({ invoices, size = 4 }: { invoices: GameState['slices']['products']['invoices']; /** Invoices on one page. */ size?: number }) {
   const [anchor, setAnchor] = useState<string>();
-  const rows = invoices.slice().reverse(), size = 4;
+  const rows = invoices.slice().reverse();
   const start = anchor === undefined ? 0 : rows.findIndex(invoice => invoice.id === anchor);
   return <div className="product-invoice-history"><h5>Invoice history <span className="product-management-caption">{invoices.length} saved records</span></h5>
     {start < 0 ? <p className="small-note" role="status">The exact invoice that anchored this page is no longer retained in the save. <button type="button" onClick={() => setAnchor(undefined)}>Show latest invoices</button></p>

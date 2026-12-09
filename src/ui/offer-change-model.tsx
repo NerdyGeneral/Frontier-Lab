@@ -12,6 +12,8 @@ import { getModelReleaseGates, getModelTable, type ScorecardUnit } from '../modu
 import { previewModelReplacement, type ReplacementPath } from '../modules/offer-insights';
 import { getPreparedReleaseView } from '../modules/prepared-releases';
 import { ActionControl, nameResearchIds } from './components';
+import { useFitRows } from './fit-rows';
+import { WorkspacePager } from './workspace-views';
 import type { PanelProps } from './panels';
 
 /** A scorecard number in plain units. */
@@ -25,6 +27,8 @@ export function formatScore(unit: ScorecardUnit, key: string, value: number | nu
 
 const KIND_SKILL: Record<string, string> = { 'basic-chat': 'skill:conversation', 'developer-api': 'skill:coding', 'business-docs': 'skill:documents' };
 const segmentName = (id: string) => SEGMENT_BY_ID[id as keyof typeof SEGMENT_BY_ID]?.name.replace(' consumers', '') ?? id;
+/** One model's row in the replacement list on a desktop window. */
+const MODEL_ROW_PX = 34;
 const ROLLOUT_STEPS = [{ id: 'rehearsal', label: 'Rehearsal' }, { id: 'live-test', label: 'Live test' }, { id: 'switch', label: 'Switch' }] as const;
 
 /** Rehearsal → live test → switch, as the rollout stands. */
@@ -87,10 +91,15 @@ export function ReleaseWork({ game, canAct, onQueue, offer }: Pick<PanelProps, '
 
 /** The one place an offer's model is changed: pick a replacement from a scored list, compare it
  * with the current model, then swap now or roll out safely. */
-export function ChangeModel({ game, canAct, onQueue, offer, candidateId, onCandidate }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
+export function ChangeModel({ game, canAct, onQueue, offer, candidateId, onCandidate, belowPx = 0 }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & {
   offer: ProductOffer; candidateId: string | null; onCandidate: (id: string | null) => void;
+  /** The height of what the page shows under this list, so one page of models ends above it. */
+  belowPx?: number;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const [page, setPage] = useState(0);
+  // On a desktop window the list shows as many models as fit and pages the rest; elsewhere it lists them all.
+  const [listRef, size] = useFitRows<HTMLDivElement>({ rowPx: MODEL_ROW_PX, reservePx: MODEL_ROW_PX + 78 + belowPx, fallback: 1000, min: 3, max: 30 });
   const currentModelId = game.slices.products.deployments[offer.deploymentId]?.modelId;
   const skillKey = KIND_SKILL[offer.kind];
   const rows = useMemo(() => getModelTable(game, CONTENT, { includeCheckpoints: showAll, includeArchived: showAll }).filter(row => row.modelId !== currentModelId)
@@ -102,17 +111,24 @@ export function ChangeModel({ game, canAct, onQueue, offer, candidateId, onCandi
   const blocked = rollout ? 'A safe rollout is already under way for this offer.' : null;
   const skill = rows[0]?.row.headline[skillKey] ? skillKey : 'skill:conversation';
   const skillLabel = skill === 'skill:coding' ? 'Coding' : skill === 'skill:documents' ? 'Documents' : 'Conversation';
+  // A model chosen elsewhere (a link, a handoff) opens the page that lists it.
+  const chosenIndex = candidateId ? rows.findIndex(item => item.row.modelId === candidateId) : -1;
+  const follow = candidateId + ':' + size;
+  const [followed, setFollowed] = useState('');
+  if (follow !== followed) { setFollowed(follow); if (chosenIndex >= 0 && Math.floor(chosenIndex / size) !== page) setPage(Math.floor(chosenIndex / size)); }
+  const current = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1));
   return <section className="offer-change-model" aria-labelledby={offer.id + '-change-model'} data-offer-part="change-model">
-    <h4 id={offer.id + '-change-model'}>Change model</h4>
-    {blocked && <p className="small-note" role="status">{blocked}</p>}
+    <div className="offer-change-pick">
     <div className="offer-picker-head">
+      <h4 id={offer.id + '-change-model'}>Change model</h4>
       <p className="small-note">Choose a replacement. Models that can serve this offer are listed first.</p>
-      <label className="checkbox-control"><input type="checkbox" checked={showAll} onChange={event => setShowAll(event.target.checked)} /><span>Show checkpoints and archived models</span></label>
+      <label className="checkbox-control"><input type="checkbox" checked={showAll} onChange={event => { setShowAll(event.target.checked); setPage(0); }} /><span>Show checkpoints and archived models</span></label>
     </div>
-    {rows.length ? <div className="table-scroll"><table className="compact-table offer-model-picker">
+    {blocked && <p className="small-note" role="status">{blocked}</p>}
+    {rows.length ? <div className="table-scroll" ref={listRef}><table className="compact-table offer-model-picker">
       <caption className="visually-hidden">Replacement models with their scores</caption>
       <thead><tr><th scope="col">Model</th><th scope="col">{skillLabel}</th><th scope="col">Reliability</th><th scope="col">Serving work / 1,000</th><th scope="col">Memory</th><th scope="col">Can serve</th></tr></thead>
-      <tbody>{rows.map(({ row, gatesPassed }) => <tr key={row.modelId} data-selected={row.modelId === candidateId || undefined}>
+      <tbody>{rows.slice(current * size, (current + 1) * size).map(({ row, gatesPassed }) => <tr key={row.modelId} data-selected={row.modelId === candidateId || undefined}>
         <th scope="row"><button type="button" className="offer-row-button" aria-pressed={row.modelId === candidateId} onClick={() => onCandidate(row.modelId === candidateId ? null : row.modelId)}>{row.name}</button>
           {(row.checkpoint || row.archived) && <small>{row.checkpoint ? ' checkpoint' : ' archived'}</small>}</th>
         <td>{formatScore('bps', skill, row.headline[skill]?.value ?? null)}{row.headline[skill]?.source === 'forecast' && <small> forecast</small>}</td>
@@ -122,6 +138,8 @@ export function ChangeModel({ game, canAct, onQueue, offer, candidateId, onCandi
         <td>{gatesPassed ? 'Yes' : 'No'}</td>
       </tr>)}</tbody>
     </table></div> : <p className="small-note">No other model is saved. Develop or evaluate a model in Projects.</p>}
+    <WorkspacePager label="Replacement models" page={current} count={rows.length} size={size} onChange={setPage} />
+    </div>
     {preview && <ReplacementComparison game={game} canAct={canAct && !blocked} onQueue={onQueue} offer={offer} preview={preview} />}
   </section>;
 }

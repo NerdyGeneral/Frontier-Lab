@@ -1,1 +1,156 @@
 /* Desktop fit for these screens: use the width, page long lists, keep each tab to one screen. */
+
+/* ---------------------------------------------------------------------------------------------
+ * Products → Offers */
+
+/* The note at the right end of the tab row (the screen's title is read by screen readers only). */
+:is(.studio-mode, .classic-mode) .offers-screen .offers-tabs-note { margin: 0 0 6px; color: var(--fl-muted); font-size: 13px; }
+:is(.studio-mode, .classic-mode) .offer-settings-column { display: grid; gap: 14px; align-content: start; min-width: 0; }
+:is(.studio-mode, .classic-mode) .offer-settings-column > section, :is(.studio-mode, .classic-mode) .offer-overview-limits, :is(.studio-mode, .classic-mode) .offer-overview-columns,
+:is(.studio-mode, .classic-mode) .offer-model-columns, :is(.studio-mode, .classic-mode) .offer-efficiency > section,
+:is(.studio-mode, .classic-mode) .offer-change-pick, :is(.studio-mode, .classic-mode) .offer-billing .product-invoice-history { display: grid; gap: 8px; align-content: start; min-width: 0; }
+:is(.studio-mode, .classic-mode) .offer-overview-columns, :is(.studio-mode, .classic-mode) .offer-model-columns { gap: 14px; }
+:is(.studio-mode, .classic-mode) .offer-overview-limits > p, :is(.studio-mode, .classic-mode) p.offer-model-side { margin: 0; }
+/* The chosen replacement keeps a readable name: the row is highlighted, not the button. */
+:is(.studio-mode, .classic-mode) .offer-model-picker .offer-row-button[aria-pressed="true"] { color: var(--fl-accent); background: transparent; }
+:is(.studio-mode, .classic-mode) .offer-picker-head h4 { flex: 0 0 auto; }
+:is(.studio-mode, .classic-mode) .offer-picker-head > .small-note { flex: 1 1 240px; margin: 0; }
+
+@media (max-width: 1179px) {
+  :is(.studio-mode, .classic-mode) .offers-screen .offers-tabs-note { flex: 1 1 100%; }
+}
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-content .offers-screen { gap: 8px; }
+  .studio-mode .studio-content .offers-screen > .screen-tabs { align-items: center; }
+  .studio-mode .studio-content .offers-screen .offers-tabs-note { margin: 0; }
+  .studio-mode .studio-content .offers-screen :is(.small-note, .action-explanation, .quote-remaining, .quote-costs, .line-control, .bottleneck) { font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content .offers-screen .compact-table { font-size: 13px; }
+  .studio-mode .studio-content .offers-screen .compact-table th { font-size: 12px; }
+
+  /* All offers: one line per offer. */
+  .studio-mode .studio-content .offers-table :is(th, td) { padding: 4px 10px; vertical-align: middle; white-space: nowrap; }
+  .studio-mode .studio-content .offers-table thead th { padding-block: 5px; }
+  .studio-mode .studio-content .offers-table .offers-row > :is(th, td) { height: 38px; box-sizing: border-box; }
+  .studio-mode .studio-content .offers-table .offers-row > th { width: 1%; }
+  .studio-mode .studio-content .offers-table .offer-kind { display: inline; margin-left: 8px; padding-left: 0; font-size: 12px; }
+  .studio-mode .studio-content .offers-detail-row > td { padding: 0 0 6px; white-space: normal; }
+  .studio-mode .studio-content .offers-retired > summary { min-height: 28px; }
+
+  /* The open offer. */
+  .studio-mode .studio-content .offer-selected { gap: 8px; padding: 8px 12px 10px; }
+  .studio-mode .studio-content .offer-tabs button { min-height: 30px; padding: 4px 14px; font-size: 13px; }
+  .studio-mode .studio-content .offer-part { gap: 10px; }
+  .studio-mode .studio-content .offer-part .metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 10px; }
+  .studio-mode .studio-content .offer-part .metric { display: grid; gap: 1px; margin: 0; padding: 5px 10px; border: 1px solid var(--fl-line); border-radius: 7px; font-size: 13px; align-content: start; }
+  .studio-mode .studio-content .offer-part .metric dt { color: var(--fl-muted); font-size: 12px; }
+  .studio-mode .studio-content .offer-part .metric dd { margin: 0; text-align: start; font-weight: 650; }
+  .studio-mode .studio-content .offer-part .action-control { margin-top: 0; }
+  .studio-mode .studio-content .offer-part .line-control { margin-top: 0; }
+
+  /* Overview: the limit on the left, demand by segment on the right. */
+  .studio-mode .studio-content .offer-overview-columns { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 10px 18px; align-items: start; }
+  .studio-mode .studio-content .offer-growth { padding: 8px 12px; }
+  .studio-mode .studio-content .offer-growth > p { margin: 4px 0 0; }
+  .studio-mode .studio-content .offer-demand-table :is(th, td) { padding-block: 4px; }
+  .studio-mode :is(.offer-growth-all, .offer-factors) > summary { min-height: 26px; font-size: 13px; }
+
+  /* Settings: price and status, the offer's promise, and its audience, side by side. */
+  .studio-mode .studio-content .offer-settings { grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 6fr); gap: 10px 20px; align-items: start; }
+  .studio-mode .studio-content .offer-settings-column { gap: 10px; }
+  .studio-mode .studio-content .offer-settings :is(.studio-decision-fields, .product-workload-choice) { display: grid; gap: 6px; }
+  .studio-mode .studio-content .offer-settings .product-terms { margin-top: 0; }
+  .studio-mode .studio-content .offer-settings .studio-decision-layout > .studio-decision-summary { margin-top: 6px; }
+  .studio-mode .studio-content .offer-settings :is(.small-note, .action-explanation) { margin-top: 0; }
+  .studio-mode .studio-content .offer-settings .line-control > select { max-width: 62%; }
+  .studio-mode .studio-content .offer-settings .offer-more { padding: 2px 10px; }
+  .studio-mode .studio-content .offer-settings-audience { display: grid; gap: 6px; min-width: 0; }
+  .studio-mode .studio-content .offer-settings-audience > h4 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .studio-content .offer-settings-audience .product-strategy-panel { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; background: transparent; }
+  .studio-mode .studio-content .offer-settings-audience .product-strategy-panel > h3 { font-size: 14px; }
+  .studio-mode .studio-content .offer-settings-audience .product-strategy-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; align-items: start; }
+  .studio-mode .studio-content .offer-settings-audience :is(.product-strategy-positioning, .product-strategy-operation, .strategy-serving-summary) { display: grid; gap: 6px; align-content: start; }
+  .studio-mode .studio-content .offer-settings-audience .compact-table caption { font-size: 13px; padding-bottom: 2px; }
+  .studio-mode .studio-content .offer-settings-audience .compact-table :is(th, td) { padding-block: 3px; }
+  .studio-mode .studio-content .offer-settings-audience .metrics { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .studio-mode .studio-content .offer-settings-audience .metric { display: flex; justify-content: space-between; gap: 12px; padding: 3px 10px; }
+  .studio-mode .studio-content .offer-settings-audience .metric dd { text-align: end; }
+  /* The shared strategy rule that sets these notes to 14px carries an id in its selector list, so this one names the page's id to win. */
+  #lab.studio-mode .studio-content .offer-settings-audience .product-strategy-panel .small-note { font-size: 13px; line-height: 1.45; }
+
+  /* Billing: the usage meter across the top, every invoice page below. */
+  .studio-mode .studio-content .offer-billing .product-usage-view { display: grid; gap: 6px; }
+  .studio-mode .studio-content .offer-billing .product-billing-rules { margin: 0; }
+  .studio-mode .studio-content .offer-billing .compact-table :is(th, td) { padding-block: 4px; }
+
+  /* Model: the list of replacements; a chosen one is compared beside it. */
+  .studio-mode .studio-content .offer-model-columns { gap: 6px 20px; align-items: start; }
+  .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) { grid-template-columns: minmax(620px, 4fr) minmax(0, 7fr); grid-template-rows: auto auto 1fr; }
+  .studio-mode .studio-content .offer-model-columns > .offer-change-model { display: contents; }
+  .studio-mode .studio-content .offer-model-columns > :is(.offer-current-model, .offer-model-side), .studio-mode .studio-content .offer-model-columns .offer-change-pick { grid-column: 1; }
+  .studio-mode .studio-content .offer-model-columns .offer-comparison { grid-column: 2; grid-row: 1 / span 3; grid-template-columns: minmax(450px, 5fr) minmax(0, 6fr); grid-template-rows: auto 1fr; gap: 6px 16px; }
+  .studio-mode .studio-content .offer-comparison > .table-scroll { grid-row: 1 / span 2; }
+  .studio-mode .studio-content .offer-comparison > .offer-gates { display: grid; gap: 2px; }
+  .studio-mode .studio-content .offer-comparison > .offer-paths { grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
+  .studio-mode .studio-content .offer-compare-table th:nth-child(n+2) { white-space: normal; }
+  .studio-mode .studio-content .offer-model-picker :is(th, td) { height: 34px; box-sizing: border-box; padding: 0 0 0 10px; vertical-align: middle; white-space: nowrap; }
+  .studio-mode .studio-content .offer-model-picker :is(th, td):first-child { padding-left: 0; }
+  .studio-mode .studio-content .offer-model-picker .offer-row-button { min-height: 28px; }
+  .studio-mode .studio-content .offer-change-pick .focused-view-pager { margin: 0; }
+  .studio-mode .studio-content .offer-comparison { gap: 6px; padding: 8px 10px; }
+  .studio-mode .studio-content .offer-compare-table :is(th, td) { padding-block: 2px; line-height: 1.35; font-size: 13px; }
+  .studio-mode .studio-content .offer-compare-table caption { padding-bottom: 2px; }
+  .studio-mode .studio-content .offer-path { gap: 3px; padding: 5px 10px; }
+  .studio-mode .studio-content .offer-path .action-control > button { min-height: 32px; padding-block: 4px; }
+  .studio-mode .studio-content .offer-path :is(.small-note, .action-explanation) { margin: 0; }
+  .studio-mode .studio-content .offer-current-model { font-size: 13px; }
+  .studio-mode .studio-content .offer-settings-audience .small-note { font-size: 13px; line-height: 1.4; }
+
+  /* New offer: the form on the left, what it costs and overlaps on the right. */
+  .studio-mode .studio-content .offer-new { grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: center; }
+  .studio-mode .studio-content .offer-new > * { grid-column: 1 / -1; margin: 0; }
+  .studio-mode .studio-content .offer-new > .offer-choice-row { grid-column: 1; }
+  .studio-mode .studio-content .offer-new > .offer-choice-row + .small-note { grid-column: 2; }
+  .studio-mode .studio-content .offer-new .studio-decision-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 24px; align-items: start; }
+  .studio-mode .studio-content .offer-new .studio-decision-layout > .studio-decision-summary { margin-top: 0; display: grid; gap: 8px; }
+  .studio-mode .studio-content .offer-new .studio-decision-fields { display: grid; gap: 8px; }
+  .studio-mode .studio-content .offer-new :is(.line-control, .small-note, .action-control, .product-terms, .metrics, .studio-journey-callout) { margin-top: 0; }
+  .studio-mode .studio-content .offer-new .product-workload-choice { display: grid; gap: 6px; }
+  .studio-mode .studio-content .offer-new .studio-journey-callout { display: grid; gap: 4px; padding: 8px 12px; }
+  .studio-mode .studio-content .offer-new .studio-journey-callout .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .studio-mode .studio-content .offer-new .studio-journey-callout .metric { display: grid; gap: 1px; margin: 0; font-size: 13px; }
+  .studio-mode .studio-content .offer-new .studio-journey-callout .metric dd { text-align: start; font-weight: 650; }
+  .studio-mode .studio-content .offer-new .offer-overlap { gap: 4px; padding: 8px 12px; }
+
+  /* Efficiency: what is running on the left, the model pair and its policy on the right. */
+  .studio-mode .studio-content .offer-efficiency .product-control-section { margin: 0; padding: 0; border: 0; }
+  .studio-mode .studio-content .offer-efficiency .serving-efficiency-workspace { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: center; }
+  .studio-mode .studio-content .offer-efficiency .serving-efficiency-workspace > * { grid-column: 1 / -1; margin: 0; }
+  .studio-mode .studio-content .offer-efficiency .serving-efficiency-workspace > .efficiency-method-choices { grid-column: 1; grid-row: 1; }
+  .studio-mode .studio-content .offer-efficiency .serving-efficiency-workspace > .small-note:first-child { grid-column: 2; grid-row: 1; }
+  .studio-mode .studio-content .offer-efficiency .efficiency-method-choices button, .studio-mode .studio-content .offer-efficiency .routing-mode-choices button { min-height: 36px; padding-block: 4px; font-size: 14px; }
+  .studio-mode .studio-content .offer-efficiency .product-routing-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: row dense; gap: 8px 24px; align-items: start; }
+  .studio-mode .studio-content .offer-efficiency .product-routing-controls > * { grid-column: 2; margin: 0; }
+  .studio-mode .studio-content .offer-efficiency .product-routing-controls > :is(.calibration-status, .workload-warning, .workload-progress, .action-control) { grid-column: 1; }
+  .studio-mode .studio-content .offer-efficiency .product-routing-controls > div:last-child { grid-column: 1 / -1; }
+  .studio-mode .studio-content .offer-efficiency .routing-preset-editor:not([hidden]) { display: grid; gap: 6px; }
+  .studio-mode .studio-content .offer-efficiency .routing-preset-editor > * { margin: 0; }
+  .studio-mode .studio-content .offer-efficiency .workload-field select { min-height: 36px; }
+}
+
+/* A narrower desktop window: the comparison table stays beside the list; the release gates sit under the list and the two ways to switch run across below. */
+@media (min-width: 1180px) and (max-width: 1699px) and (min-height: 700px) {
+  .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: auto auto auto 1fr auto; }
+  .studio-mode .studio-content .offer-model-columns .offer-comparison { display: contents; }
+  .studio-mode .studio-content .offer-comparison > .table-scroll { grid-column: 2; grid-row: 1 / span 4; }
+  .studio-mode .studio-content .offer-comparison > .offer-gates { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 18px; }
+  .studio-mode .studio-content .offer-comparison > .offer-paths { grid-column: 1 / -1; grid-row: 5; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .studio-mode .studio-content .offer-model-columns:has(.offer-comparison) > .offer-model-side { grid-row: 4; }
+  .studio-mode .studio-content .offer-model-picker :is(th, td) { padding-left: 6px; }
+  .studio-mode .studio-content .offer-model-picker thead th { white-space: normal; line-height: 1.2; }
+  /* The offers table fits the window: the kind sits under the name and the growth limit may run to a second line. */
+  .studio-mode .studio-content .offers-table :is(th, td) { padding-inline: 8px; }
+  .studio-mode .studio-content .offers-table .offer-kind { display: block; margin-left: 0; padding-left: 22px; line-height: 1.2; }
+  .studio-mode .studio-content .offers-table .offers-row .offer-row-button { min-height: 24px; }
+  .studio-mode .studio-content .offers-table .offers-row > td:last-child { white-space: normal; line-height: 1.25; }
+}

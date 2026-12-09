@@ -258,7 +258,7 @@ test('completed discoveries expose exact application links and open retained pro
   const lab = new NaturalBusinessCampaign(game, 'ui-product-intent'), ui = retainedUi(lab);
   const chat = Object.values(game.slices.products.offers).find(item => item.companyId === game.playerCompanyId && item.kind === 'basic-chat')!;
   ui.application({ intentId: 1, researchId: 'R8B', productKind: 'basic-chat' }); let body = offersScreen(ui, 'product-shell');
-  assert.deepEqual(openedOffer(body), { offerId: chat.id, tab: 'model' });
+  assert.deepEqual(openedOffer(body), { offerId: chat.id, tab: 'efficiency' });
   invoke(openedOffer(body).onTab, 'settings'); body = offersScreen(ui, 'product-shell');
   assert.deepEqual(openedOffer(body), { offerId: chat.id, tab: 'settings' }, 'the discovery opens efficiency once and keeps later navigation');
   assert.equal(ui.submitted.length, 0);
@@ -285,7 +285,7 @@ test('evaluating API or Business routing evidence returns to the exact originati
     const back = getResearchApplicationNavigation(game, 'R8B', 2, undefined, product.id);
     assert.equal(back.panelId, kind === 'developer-api' ? 'developer-api' : 'business-commitments');
     ui.application(back.selection);
-    if (kind === 'developer-api') assert.deepEqual(openedOffer(offersScreen(ui, 'origin-shell')), { offerId: product.id, tab: 'model' });
+    if (kind === 'developer-api') assert.deepEqual(openedOffer(offersScreen(ui, 'origin-shell')), { offerId: product.id, tab: 'efficiency' });
     else {
       const shell = ui.render('business-panels', 'BusinessCommitmentsPanel', 'origin-shell');
       const body = ui.renderElement('origin-owner', find(shell, element => name(element) === 'BusinessDocuments'));
@@ -300,7 +300,7 @@ test('evaluating API or Business routing evidence returns to the exact originati
   for (let pass = 0; pass < 2; pass++) {
     const body = offersScreen(ui, 'missing-shell');
     assert.ok(elements(body).some(element => element.props.role === 'status' && element.props.children === 'The requested product is unavailable. Choose an available offer explicitly to continue.'));
-    assert.notEqual(openedOffer(body).tab, 'model', 'a missing target never falls back to another offer');
+    assert.notEqual(openedOffer(body).tab, 'efficiency', 'a missing target never falls back to another offer');
     assert.deepEqual(openedOffer(body), before);
   }
 });

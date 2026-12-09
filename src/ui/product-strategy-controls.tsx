@@ -39,7 +39,7 @@ export function ProductStrategyControls({ game, canAct, onQueue, productId, onOp
   const pending = game.queuedCommands.some(command => command.companyId === game.playerCompanyId && command.payload.kind === 'set_product_strategy' && command.payload.productId === productId);
   return <section className="product-strategy-panel" aria-labelledby={productId + '-strategy-heading'}>
     <h3 id={productId + '-strategy-heading'}>Product strategy</h3>
-    <p className="small-note">Choose who this offer is for. Its serving policy is managed separately in Model · Serving efficiency.</p>
+    <p className="small-note">Choose who this offer is for. Its serving policy is managed separately under Serving efficiency.</p>
     <div className="product-strategy-layout"><div className="product-strategy-positioning">
     <label className="line-control wide-select" htmlFor={productId + '-audience'}>Audience<select id={productId + '-audience'} value={audience} disabled={!canAct || pending} onChange={event => setAudience(event.target.value as ProductAudience)}>
       {(Object.keys(PRODUCT_AUDIENCES) as ProductAudience[]).map(id => <option key={id} value={id}>{PRODUCT_AUDIENCES[id].name}</option>)}

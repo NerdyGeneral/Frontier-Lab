@@ -47,6 +47,7 @@ function load(name: string): Record<string, unknown> {
 }
 const screen = load('./offers-screen') as {
   OffersScreen: ComponentType<StudioSectionScreenProps>;
+  OfferBillingPart: ComponentType<{ game: GameState; view: ReturnType<typeof getGameView>; canAct: boolean; onQueue: () => void; offerId: string; onOpenPanel: () => void }>;
   offersRequestFor: (game: GameState, panel: StudioPanelId | null, intent: StudioIntent | null) => { part: string; offerId: string | null; tab: string; newKind: string; candidateId: string | null } | null;
   offersTabFor: (part: string) => string;
 };
@@ -186,8 +187,8 @@ test('the all-offers table lists every Chat and API offer with model, price, acc
   }
   assert.equal(openOffersTab(html), 'offers-all');
   assert.equal(screenTabLabels(html).length, 3);
-  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 4, 'the open offer has one row of four views');
-  assert.equal((html.match(/role="tab"/g) ?? []).length, 7, 'the screen tabs and the open offer’s four views, and no other tab sets');
+  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 6, 'the open offer has one row of six views');
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 9, 'the screen tabs and the open offer’s six views, and no other tab sets');
   assert.doesNotMatch(html, /Model slot|Release desk/);
   assertNoShortSelects(ownParts(html));
   assert.equal(canonicalStateHash(game), before);
@@ -263,11 +264,15 @@ test('a new offer shows its overlap with existing offers before it is created', 
   assert.match(body, new RegExp(overlap.draftSegments.map(id => SEGMENT_BY_ID[id as keyof typeof SEGMENT_BY_ID].name.replace(' consumers', '')).join(', ')));
 });
 
-test('Settings is one page: price and terms, pause and retire, and billing', () => {
+test('Settings is one page for price and terms, pause and retire and audience; Billing is the view beside it', () => {
   let game = late();
   const chat = ownOffer(game, 'basic-chat'), terms = getProductView(game, chat.id, CONTENT).contract;
   let html = render(game, { intent: { kind: 'task', task: 'manage-basic-chat' } }), body = text(html);
-  for (const heading of ['Price and terms', 'Pause or retire', 'Billing', 'Invoice history', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
+  for (const heading of ['Price and terms', 'Pause or retire', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
+  assert.match(html, /<button type="button" role="tab"[^>]*>Billing<\/button>/, 'Billing is one of the open offer’s views');
+  const billing = renderToStaticMarkup(<screen.OfferBillingPart game={game} view={getGameView(game)} canAct onQueue={noAction} offerId={chat.id} onOpenPanel={noAction} />);
+  assert.match(billing, /data-offer-part="billing"/); assert.match(text(billing), /Invoice history/);
+  assert.doesNotMatch(billing, /role="tablist"/, 'Billing has no row of tabs of its own');
   assert.equal((ownParts(html).split('id="offers-selected"')[1].match(/role="tablist"/g) ?? []).length, 1, 'Settings has no second row of tabs');
   assert.equal((ownParts(html).match(/role="tablist"/g) ?? []).length, 2, 'Only the screen tabs and the offer’s own views');
   const update = action('Update price and allowance');

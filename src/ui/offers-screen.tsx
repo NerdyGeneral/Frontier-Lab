@@ -22,6 +22,7 @@ import { ChangeModel, latestSafeRollout, ReleaseWork, SafeRolloutProgress } from
 import { ConsumerSessions, FeatureForm, ownEvaluatedModels, ProductBillingRules, ProductInvoiceHistory, ProductUsageMeter, productName, TermsForm,
   type PlayerProductKind, type ProductDetails } from './offer-forms';
 import type { PanelProps } from './panels';
+import { useFitRows } from './fit-rows';
 import { ProductControlSectionsProvider } from './product-control-section';
 import { ProductEfficiencyControls } from './product-efficiency-controls';
 import { getGameSectionVisibility } from './guide-links';
@@ -34,15 +35,17 @@ import { StudioPrivateAppliance } from './studio-appliance-desk';
 import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 
-export type OfferTab = 'overview' | 'settings' | 'model' | 'feedback';
+export type OfferTab = 'overview' | 'settings' | 'billing' | 'model' | 'efficiency' | 'feedback';
 export type OffersPart = 'offers' | 'selected' | 'new' | 'appliances';
 export const OFFERS_PART_ANCHOR: Record<OffersPart, string> = { offers: 'offers-all', selected: 'offers-selected', new: 'offers-new', appliances: 'offers-appliances' };
 /** The tabs of the Offers screen. The selected offer opens inside the table, so it has no tab of its own. */
 export type OffersTab = Exclude<OffersPart, 'selected'>;
 export const OFFERS_TABS: readonly { id: OffersTab; label: string }[] = [{ id: 'offers', label: 'All offers' }, { id: 'new', label: 'New offer' }, { id: 'appliances', label: 'Private appliances' }];
 export const offersTabFor = (part: OffersPart): OffersTab => part === 'selected' ? 'offers' : part;
-const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' }, { id: 'model', label: 'Model' }, { id: 'feedback', label: 'Feedback' }];
+const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' }, { id: 'billing', label: 'Billing' }, { id: 'model', label: 'Model' }, { id: 'efficiency', label: 'Efficiency' }, { id: 'feedback', label: 'Feedback' }];
 const PLAYER_KINDS: PlayerProductKind[] = ['basic-chat', 'developer-api'];
+/** The height of one offer's row in the table on a desktop window. */
+const OFFER_ROW_PX = 38;
 
 const count = (amount: number) => amount.toLocaleString('en-US');
 const percent = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
@@ -140,7 +143,8 @@ function statusLabel(offer: ProductOffer) {
 // ---------------------------------------------------------------------------------------------
 // Selected offer parts
 
-type OfferPartProps = PanelProps & { row: OfferRow; onTab: (tab: OfferTab) => void; onOpenPanel: (panel: StudioPanelId) => void };
+/** `belowPx` is the height of whatever the page shows under the open offer, so a paged list inside it can stop above that. */
+type OfferPartProps = PanelProps & { row: OfferRow; onTab: (tab: OfferTab) => void; onOpenPanel: (panel: StudioPanelId) => void; belowPx?: number };
 
 function GrowthFix({ limit, onTab, onOpenPanel }: { limit: GrowthLimit; onTab: (tab: OfferTab) => void; onOpenPanel: (panel: StudioPanelId) => void }) {
   const actions = useStudioTaskActions();
@@ -168,6 +172,7 @@ function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
       <Metric label={'Billed revenue' + (usage ? ' · week ' + usage.week : '')}>{usage ? formatMoney(usage.billedCents) : 'None yet'}</Metric>
       <Metric label="Requests completed">{usage ? percent(usage.fulfillmentBps) : 'None yet'}</Metric>
     </Metrics>
+    <div className="offer-overview-columns"><div className="offer-overview-limits">
     {growth && limit && <section className="offer-growth" aria-label="Growth limited by" data-growth-limit={limit.id}>
       <h4>Growth limited by</h4>
       <p className="offer-growth-sentence"><strong>{growthLimitSentence(growth, limit)}</strong>. {limit.detail}</p>
@@ -178,6 +183,8 @@ function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
     </section>}
     {insights.constraint && <p className="bottleneck" role="status" data-product-growth="constraint">{insights.constraint}</p>}
     {insights.priceNotice && <p className="small-note" data-product-growth="price">{insights.priceNotice}</p>}
+    <p className="small-note">Serving next week: {formatUnits(details.forecastWork)} CUw requested, {formatUnits(details.memory)} MU memory; largest compatible pool {formatUnits(insights.largestPoolMemoryMU)} MU.</p>
+    </div>
     {demand && <section className="offer-demand" aria-label="Demand by customer segment">
       <h4>Demand by customer segment</h4>
       <div className="table-scroll"><table className="compact-table offer-demand-table">
@@ -197,7 +204,7 @@ function OverviewPart({ game, row, onTab, onOpenPanel }: OfferPartProps) {
         <p className="small-note">Rivals hold {percent(segment.rivalPressureBps)} of this segment’s shopper weight. Your offers here split one share; this offer keeps {percent(segment.ownSplitBps)} of it.</p>
       </details>)}
     </section>}
-    <p className="small-note">Serving next week: {formatUnits(details.forecastWork)} CUw requested, {formatUnits(details.memory)} MU memory; largest compatible pool {formatUnits(insights.largestPoolMemoryMU)} MU.</p>
+    </div>
   </div>;
 }
 
@@ -207,33 +214,53 @@ function SettingsPart(props: OfferPartProps) {
   const isApi = offer.kind === 'developer-api';
   const researched = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
   const guardrails = researched.includes('R1A') && researched.includes('R5') || Object.values(game.slices.products.runtimeGuardrails ?? {}).some(item => item.productId === offer.id);
-  const invoices = game.slices.products.invoices.filter(invoice => invoice.productId === offer.id && invoice.companyId === game.playerCompanyId);
   const deploying = offer.status === 'deploying';
   return <div className="offer-part offer-settings" data-offer-part="settings">
-    <section aria-labelledby={offer.id + '-terms'}><h4 id={offer.id + '-terms'}>Price and terms</h4><TermsForm key={offer.id + '-terms'} {...props} kind={offer.kind as PlayerProductKind} current={details} /></section>
-    <section aria-labelledby={offer.id + '-status'} className="offer-status-actions"><h4 id={offer.id + '-status'}>Pause or retire</h4>
-      {deploying ? <p className="small-note">Pausing opens when deployment finishes.</p>
-        : <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: offer.id, paused: offer.status !== 'paused' }} label={offer.status === 'paused' ? 'Resume ' + offer.name : 'Pause ' + offer.name} canAct={canAct} onQueue={onQueue} compact />}
-      {offer.status === 'paused' ? <><p className="small-note">Service and new trials are paused. Cloud, payroll and installed hardware bills continue.</p><RetireProductControl {...props} product={offer} /></>
-        : !deploying && <p className="small-note">Pause an offer first to retire it once its customers have left.</p>}
-    </section>
-    <ProductWorkloadControls key={offer.id + '-workload'} {...props} product={offer} />
-    <section aria-labelledby={offer.id + '-audience-heading'}><h4 id={offer.id + '-audience-heading'}>Audience</h4>
+    <div className="offer-settings-column">
+      <section aria-labelledby={offer.id + '-terms'}><h4 id={offer.id + '-terms'}>Price and terms</h4><TermsForm key={offer.id + '-terms'} {...props} kind={offer.kind as PlayerProductKind} current={details} /></section>
+      <section aria-labelledby={offer.id + '-status'} className="offer-status-actions"><h4 id={offer.id + '-status'}>Pause or retire</h4>
+        {deploying ? <p className="small-note">Pausing opens when deployment finishes.</p>
+          : <ActionControl game={game} payload={{ kind: 'set_product_paused', productId: offer.id, paused: offer.status !== 'paused' }} label={offer.status === 'paused' ? 'Resume ' + offer.name : 'Pause ' + offer.name} canAct={canAct} onQueue={onQueue} compact />}
+        {offer.status === 'paused' ? <><p className="small-note">Service and new trials are paused. Cloud, payroll and installed hardware bills continue.</p><RetireProductControl {...props} product={offer} /></>
+          : !deploying && <p className="small-note">Pause an offer first to retire it once its customers have left.</p>}
+      </section>
+    </div>
+    <div className="offer-settings-column">
+      <ProductWorkloadControls key={offer.id + '-workload'} {...props} product={offer} />
+      <details className="offer-more"><summary>Responses{isApi ? '' : ' and conversation history'}</summary>
+        <FeatureForm key={offer.id + '-features'} {...props} current={details} />
+        {!isApi && (deploying ? <p className="small-note">History choices open when deployment finishes.</p> : <ConsumerSessions key={offer.id + ':' + (offer.sessionProfile ?? 'off')} {...props} current={details} />)}
+      </details>
+      <details className="offer-more"><summary>Runtime guardrails</summary>
+        {guardrails ? <RuntimeGuardrailsPanel {...props} productId={offer.id} /> : <p className="small-note">Research Behavior cases (R1A) and Preference tuning (R5) to add runtime guardrails. <a href="#research">Review research</a>.</p>}</details>
+      {isApi && <details className="offer-more"><summary>Assured contracts</summary><AssuredApiPanel {...props} productId={offer.id} /></details>}
+      {isApi && <details className="offer-more"><summary>Batch inference</summary><BatchInferencePanel {...props} productId={offer.id} /></details>}
+    </div>
+    <section className="offer-settings-audience" aria-labelledby={offer.id + '-audience-heading'}><h4 id={offer.id + '-audience-heading'}>Audience</h4>
       {deploying ? <p className="small-note">Audience choices open when deployment finishes.</p>
-        : <ProductStrategyControls {...props} key={offer.id + '-strategy'} productId={offer.id} onOpenServingEfficiency={() => onTab('model')} />}</section>
-    <section aria-labelledby={offer.id + '-billing'}><h4 id={offer.id + '-billing'}>Billing</h4>
-      <ProductUsageMeter current={details} isApi={isApi} /><ProductBillingRules isApi={isApi} />
-      <ProductInvoiceHistory key={offer.id + '-invoices'} invoices={invoices} />
-    </section>
-    <details className="offer-more"><summary>Responses{isApi ? '' : ' and conversation history'}</summary>
-      <FeatureForm key={offer.id + '-features'} {...props} current={details} />
-      {!isApi && (deploying ? <p className="small-note">History choices open when deployment finishes.</p> : <ConsumerSessions key={offer.id + ':' + (offer.sessionProfile ?? 'off')} {...props} current={details} />)}
-    </details>
-    <details className="offer-more"><summary>Runtime guardrails</summary>
-      {guardrails ? <RuntimeGuardrailsPanel {...props} productId={offer.id} /> : <p className="small-note">Research Behavior cases (R1A) and Preference tuning (R5) to add runtime guardrails. <a href="#research">Review research</a>.</p>}</details>
-    {isApi && <details className="offer-more"><summary>Assured contracts</summary><AssuredApiPanel {...props} productId={offer.id} /></details>}
-    {isApi && <details className="offer-more"><summary>Batch inference</summary><BatchInferencePanel {...props} productId={offer.id} /></details>}
+        : <ProductStrategyControls {...props} key={offer.id + '-strategy'} productId={offer.id} onOpenServingEfficiency={() => onTab('efficiency')} />}</section>
   </div>;
+}
+
+/** Usage, billing rules and every saved invoice of one offer. */
+function BillingPart({ game, row, belowPx = 0 }: OfferPartProps) {
+  const { offer, details } = row;
+  // A desktop window shows as many invoices as fit under the usage meter; elsewhere a page is four.
+  const [historyRef, pageSize] = useFitRows<HTMLDivElement>({ rowPx: 29, reservePx: 130 + belowPx, fallback: 4, min: 4, max: 24 });
+  const isApi = offer.kind === 'developer-api';
+  const invoices = game.slices.products.invoices.filter(invoice => invoice.productId === offer.id && invoice.companyId === game.playerCompanyId);
+  return <div className="offer-part offer-billing" data-offer-part="billing">
+    <section aria-labelledby={offer.id + '-billing'}><h4 id={offer.id + '-billing'} className="visually-hidden">Billing</h4>
+      <ProductUsageMeter current={details} isApi={isApi} /><ProductBillingRules isApi={isApi} />
+    </section>
+    <div ref={historyRef}><ProductInvoiceHistory key={offer.id + '-invoices'} invoices={invoices} size={pageSize} /></div>
+  </div>;
+}
+
+/** One offer's Billing page on its own, for checks that need only Billing. */
+export function OfferBillingPart(props: PanelProps & { offerId: string; onOpenPanel: (panel: StudioPanelId) => void }) {
+  const row = offerRows(props.game).find(item => item.offer.id === props.offerId);
+  return row ? <BillingPart {...props} row={row} onTab={() => undefined} /> : null;
 }
 
 /** One offer's Settings page on its own, for links and checks that need only Settings. */
@@ -245,21 +272,30 @@ export function OfferSettingsPart(props: PanelProps & { offerId: string; onOpenP
 function ModelPart(props: OfferPartProps & { candidateId: string | null; onCandidate: (id: string | null) => void }) {
   const { game, canAct, onQueue, row, candidateId, onCandidate } = props;
   const { offer, details } = row;
-  const researched = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
-  const efficiency = researched.includes('R8') || researched.includes('R8A') || Object.values(game.slices.products.efficiencyInstalls ?? {}).some(item => item.productId === offer.id);
   const rollout = latestSafeRollout(game, offer.id);
   const recent = rollout && (rollout.stage !== 'switched' && rollout.stage !== 'stopped' || (game.slices.products.releaseRehearsals?.[rollout.rehearsalId]?.availableWeek ?? 0) >= game.week - 4);
   const deployment = game.slices.products.deployments[offer.deploymentId];
   return <div className="offer-part" data-offer-part="model">
-    <p className="offer-current-model">Serving now: <strong>{details.model.name}</strong> · conversation {details.model.capabilityBps.conversation / 100} · coding {details.model.capabilityBps.coding / 100} · reliability {details.model.reliabilityBps / 100} · {formatUnits(details.model.residentMU)} MU</p>
     {offer.status === 'deploying' && deployment && <p className="small-note" role="status">Deploying: {formatWorkPoints(deployment.completedStaff)} of {formatWorkPoints(deployment.requiredStaff)} Design points{deployment.readyWeek !== null ? ', live in week ' + deployment.readyWeek : ''}. {deployment.lastBottleneck}</p>}
     {rollout && recent && <SafeRolloutProgress game={game} canAct={canAct} onQueue={onQueue} status={rollout} />}
     <ReleaseWork game={game} canAct={canAct} onQueue={onQueue} offer={offer} />
-    {offer.status !== 'deploying' && <ChangeModel game={game} canAct={canAct} onQueue={onQueue} offer={offer} candidateId={candidateId} onCandidate={onCandidate} />}
-    <section id={offer.id + '-efficiency'} aria-labelledby={offer.id + '-efficiency-heading'}><h4 id={offer.id + '-efficiency-heading'}>Serving efficiency</h4>
+    <div className="offer-model-columns">
+      <p className="offer-current-model">Serving now: <strong>{details.model.name}</strong> · conversation {details.model.capabilityBps.conversation / 100} · coding {details.model.capabilityBps.coding / 100} · reliability {details.model.reliabilityBps / 100} · {formatUnits(details.model.residentMU)} MU</p>
+      {offer.status !== 'deploying' && <ChangeModel game={game} canAct={canAct} onQueue={onQueue} offer={offer} candidateId={candidateId} onCandidate={onCandidate} belowPx={(props.belowPx ?? 0) + 58} />}
+      <p className="small-note offer-model-side">Serving cost is tuned in this offer’s <button type="button" className="offer-link-button" onClick={() => props.onTab('efficiency')}>Efficiency</button> tab. Support and monitoring model slots are set in <a href="#fleet">Projects → Models</a>.</p>
+    </div>
+  </div>;
+}
+
+/** Request routing and the prefix cache for one offer. */
+function EfficiencyPart(props: OfferPartProps) {
+  const { game, row: { offer } } = props;
+  const researched = game.slices.research.completedByCompany[game.playerCompanyId] ?? [];
+  const efficiency = researched.includes('R8') || researched.includes('R8A') || Object.values(game.slices.products.efficiencyInstalls ?? {}).some(item => item.productId === offer.id);
+  return <div className="offer-part offer-efficiency" data-offer-part="efficiency">
+    <section id={offer.id + '-efficiency'} aria-labelledby={offer.id + '-efficiency-heading'}><h4 id={offer.id + '-efficiency-heading'} className="visually-hidden">Serving efficiency</h4>
       {efficiency ? <ProductEfficiencyControls {...props} productId={offer.id} /> : <p className="small-note">Research Request routing (R8) or Prefix cache (R8A) to serve this offer more cheaply. <a href="#research">Review research</a>.</p>}
     </section>
-    <p className="small-note">Support and monitoring model slots are set in <a href="#fleet">Projects → Models</a>.</p>
   </div>;
 }
 
@@ -272,7 +308,7 @@ function FeedbackPart(props: OfferPartProps) {
   </div>;
 }
 
-function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab: (tab: OfferTab) => void; candidateId: string | null; onCandidate: (id: string | null) => void; onOpenPanel: (panel: StudioPanelId) => void }) {
+function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab: (tab: OfferTab) => void; candidateId: string | null; onCandidate: (id: string | null) => void; onOpenPanel: (panel: StudioPanelId) => void; belowPx?: number }) {
   const { row, tab, onTab } = props;
   const { offer, details } = row;
   const tabId = (id: OfferTab) => offer.id + '-tab-' + id;
@@ -291,7 +327,9 @@ function SelectedOffer(props: PanelProps & { row: OfferRow; tab: OfferTab; onTab
     <div role="tabpanel" id={offer.id + '-panel'} aria-labelledby={tabId(tab)} tabIndex={0} className="offer-tabpanel">
       {tab === 'overview' && <OverviewPart {...props} />}
       {tab === 'settings' && <SettingsPart {...props} />}
+      {tab === 'billing' && <BillingPart {...props} />}
       {tab === 'model' && <ModelPart {...props} />}
+      {tab === 'efficiency' && <EfficiencyPart {...props} />}
       {tab === 'feedback' && <FeedbackPart {...props} />}
     </div>
   </div></ProductControlSectionsProvider>;
@@ -411,7 +449,7 @@ export function OffersScreen(props: StudioSectionScreenProps) {
     const usable = named?.retiredWeek === undefined && named?.companyId === game.playerCompanyId;
     const offer = usable ? named : application.productId ? undefined : liveOfKind(game, application.productKind as PlayerProductKind)[0];
     if (application.productId && !usable) setHandoffProblem('The requested product is unavailable. Choose an available offer explicitly to continue.');
-    if (offer) { setSelectedId(offer.id); setTab('model'); setTarget({ part: 'selected', anchor: offer.id + '-efficiency' }); setJump(value => value + 1); }
+    if (offer) { setSelectedId(offer.id); setTab('efficiency'); setTarget({ part: 'selected', anchor: offer.id + '-efficiency' }); setJump(value => value + 1); }
   }
   useEffect(() => {
     if (!target || typeof document === 'undefined') return;
@@ -431,13 +469,15 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   const unknownLaunchTarget = launch?.productId && launch.intentId === seenLaunch && !rows.some(row => row.offer.id === launch.productId && row.offer.retiredWeek === undefined)
     && (launch.productKind === 'basic-chat' || launch.productKind === 'developer-api');
   const select = (id: string) => { setSelectedId(current => current === id ? null : id); setTab('overview'); };
-  const detail = (row: OfferRow) => <SelectedOffer {...props} row={row} tab={tab} onTab={setTab} onOpenPanel={onOpenPanel}
+  // Under an open live offer the page still shows the offers listed after it and the retired-offers row.
+  const belowPx = (row: OfferRow) => row.offer.retiredWeek !== undefined ? 0 : (live.length - 1 - live.indexOf(row)) * OFFER_ROW_PX + (retired.length ? 52 : 0);
+  const detail = (row: OfferRow) => <SelectedOffer {...props} row={row} tab={tab} onTab={setTab} onOpenPanel={onOpenPanel} belowPx={belowPx(row)}
     candidateId={candidates[row.offer.id] ?? null} onCandidate={id => { setHandoffProblem(null); setCandidates(current => ({ ...current, [row.offer.id]: id })); }} />;
   return <section className="offers-screen" aria-labelledby="offers-title">
-    <header className="sites-screen-heading offers-heading">
-      <div><h2 id="offers-title">Offers</h2><p>Every product you sell, what limits its growth, and the model it serves. Change an offer’s model from its Model tab.</p></div>
-    </header>
-    <ScreenTabs label="Offers" tabs={OFFERS_TABS} value={screenTab} onChange={setScreenTab} panelId={id => OFFERS_PART_ANCHOR[id]} />
+    <h2 id="offers-title" className="visually-hidden">Offers</h2>
+    <ScreenTabs label="Offers" tabs={OFFERS_TABS} value={screenTab} onChange={setScreenTab} panelId={id => OFFERS_PART_ANCHOR[id]}>
+      <p className="offers-tabs-note">Open an offer to see what limits its growth, change its price or swap its model.</p>
+    </ScreenTabs>
     {unknownLaunchTarget && <p className="workload-warning" role="status">The requested offer is no longer available. Choose an offer below.</p>}
     {handoffProblem && <p className="workload-warning" role="status">{handoffProblem}</p>}
     <section className="sites-section offers-part" {...screenPanel(OFFERS_PART_ANCHOR.offers, screenTab === 'offers')}>
