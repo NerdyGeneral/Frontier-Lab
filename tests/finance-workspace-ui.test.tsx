@@ -126,10 +126,16 @@ test('a dividend shows what it buys on the next financing, with the engine numbe
 test('the ledger filters by week, direction and text over every retained week', () => {
   const game = load('expansion14-world-active-audited.json'), owner = game.playerCompanyId;
   const all = game.slices.company.ledger.filter(entry => entry.companyId === owner);
-  const ui = retainedModule('finance-workspace');
+  // The page of rows is sized to the window; here the window holds 25.
+  const ui = retainedModule('finance-workspace', { './fit-rows': { useFitRows: () => [{ current: null }, 25] } });
   const rows = (body: unknown) => elements(find(body, element => element.type === 'tbody')).filter(element => element.type === 'tr');
   let body = ui.render('FinanceLedger', { game });
   assert.equal(rows(body).length, Math.min(25, all.length));
+  // The totals for each week sit in their own table beside the transactions, newest week first.
+  const weeks = elements(find(body, element => element.props['aria-label'] === 'Totals by week'));
+  const weekRows = weeks.filter(element => element.type === 'tr' && elements(element).some(cell => cell.type === 'td'));
+  assert.equal(weekRows.length, Math.min(24, new Set(all.map(entry => entry.week)).size));
+  assert.match(text(weekRows[0]), new RegExp('^Week ' + Math.max(...all.map(entry => entry.week))));
   invoke(find(body, element => element.type === 'button' && text(element) === 'Money in').props.onClick);
   body = ui.render('FinanceLedger', { game });
   assert.match(text(find(body, element => element.props.role === 'status')), new RegExp('^' + all.filter(entry => entry.kind === 'receipt').length + ' records'));

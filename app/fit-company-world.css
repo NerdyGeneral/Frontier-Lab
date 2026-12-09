@@ -1,1 +1,117 @@
 /* Desktop fit for these screens: use the width, page long lists, keep each tab to one screen. */
+
+/* ---- Company → Finances ---- */
+/* The ledger: one-line rows that page, with each week's totals beside the list. */
+.studio-mode .finance-ledger { display: grid; gap: 14px; min-width: 0; }
+.studio-mode .finance-ledger-list { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.studio-mode .studio-content .finance-ledger .finance-ledger-filters { margin: 0; }
+.studio-mode .studio-content .finance-ledger .finance-ledger-filters > :is(label, p) { margin: 0; }
+.studio-mode .studio-content .finance-ledger .finance-ledger-filters > .line-control { flex-wrap: nowrap; align-items: center; }
+.studio-mode .studio-content .finance-ledger-table :is(th, td) { padding: 6px 0 6px 22px; font-size: 13px; line-height: 18px; vertical-align: baseline; border-bottom: 1px solid var(--fl-line); white-space: nowrap; }
+.studio-mode .studio-content .finance-ledger-table :is(th, td):first-child { padding-left: 0; }
+.studio-mode .studio-content .finance-ledger-table thead th { font-size: 12px; }
+.studio-mode .studio-content .finance-ledger-table tbody th { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.studio-mode .studio-content .finance-ledger-table td:nth-child(2) { color: var(--fl-muted); text-align: left; }
+.studio-mode .studio-content .finance-ledger-table th:nth-child(2) { text-align: left; }
+.studio-mode .studio-content .finance-ledger .focused-view-pager { margin: 8px 0 0; }
+.studio-mode .studio-content .finance-ledger-weeks { padding: 12px 14px; }
+.studio-mode .studio-content .finance-ledger-weeks h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0 0 4px; }
+.studio-mode .studio-content .finance-ledger-weeks h3 span { display: inline; margin: 0; font-size: 13px; }
+.studio-mode .studio-content .finance-ledger-weeks :is(th, td) { padding: 6px 0 6px 16px; font-size: 13px; line-height: 18px; border-bottom: 1px solid var(--fl-line); white-space: nowrap; }
+.studio-mode .studio-content .finance-ledger-weeks :is(th, td):first-child { padding-left: 0; }
+.studio-mode .studio-content .finance-ledger-weeks thead th { font-size: 12px; }
+.studio-mode .studio-content .finance-ledger-weeks tr[data-current] > * { color: var(--fl-accent); }
+/* On a phone a transaction takes two lines: its name, then its direction, with the figures beside both. */
+@media (max-width: 759.98px) {
+  .studio-mode .studio-content .finance-ledger-table, .studio-mode .studio-content .finance-ledger-table :is(thead, tbody) { display: block; }
+  .studio-mode .studio-content .finance-ledger-table tr { display: grid; grid-template-columns: minmax(0, 1fr) 2rem 5.2rem 2.8rem; column-gap: 6px; align-items: center; border-bottom: 1px solid var(--fl-line); }
+  .studio-mode .studio-content .finance-ledger-table :is(th, td) { padding: 5px 0; border-bottom: 0; }
+  .studio-mode .studio-content .finance-ledger-table tbody th { grid-column: 1; grid-row: 1; width: auto; max-width: none; padding-bottom: 0; white-space: normal; }
+  .studio-mode .studio-content .finance-ledger-table td:nth-child(2) { grid-column: 1; grid-row: 2; padding-top: 0; }
+  .studio-mode .studio-content .finance-ledger-table thead th:nth-child(2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .studio-mode .studio-content .finance-ledger-table td:nth-child(n+3) { grid-row: 1 / span 2; text-align: right; }
+  .studio-mode .studio-content .finance-ledger-table thead th:nth-child(n+3) { text-align: right; }
+  .studio-mode .studio-content .finance-ledger-weeks :is(th, td) { padding-left: 10px; }
+}
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .finance-workspace { gap: 0; }
+  .studio-mode .finance-workspace > .cash-recovery { margin-bottom: 10px; }
+  .studio-mode .finance-ledger { grid-template-columns: minmax(0, 1.5fr) minmax(23rem, 1fr); align-items: start; }
+  .studio-mode .studio-content .finance-workspace .finance-ledger :is(input, button, select) { min-height: 34px; font-size: 14px; }
+  .studio-mode .studio-content .finance-workspace .finance-ledger .capital-term-choices button { padding: 4px 12px; }
+  .studio-mode .studio-content .finance-ledger .finance-ledger-filters input[type="search"] { width: 11rem; }
+  .studio-mode .studio-content .finance-ledger .finance-ledger-filters > p { margin-left: auto; }
+
+  /* Position: the six figures in one row, costs and last week side by side, then ownership beside the name. */
+  .studio-mode .finance-part { gap: 10px; }
+  .studio-mode .finance-part[data-finance-part="position"] { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
+  .studio-mode .finance-position { display: contents; }
+  .studio-mode .finance-position > :is(.metrics, .finance-overview-grid) { grid-column: 1 / -1; }
+  .studio-mode .studio-content .finance-workspace .finance-position > .metrics .metric { margin-top: 0; }
+  .studio-mode .finance-overview-grid { margin-top: 0; gap: 12px; }
+  .studio-mode .studio-content .finance-workspace .finance-card { padding: 12px 14px; }
+  .studio-mode .studio-content .finance-workspace h3 { margin-bottom: 6px; }
+  .studio-mode .studio-content .finance-workspace .finance-card h3 span { display: inline; margin: 0 0 0 10px; font-size: 14px; }
+  .studio-mode .studio-content .finance-workspace .finance-card .metric { margin-top: 5px; }
+  .studio-mode .studio-content .finance-workspace .finance-card .small-note { margin-top: 6px; }
+  .studio-mode .studio-content .finance-workspace .capital-terms-list { margin: 6px 0; padding-top: 6px; gap: 4px; }
+  .studio-mode .studio-content .finance-workspace .finance-ownership-sentence { margin: 0; font-size: 14px; line-height: 1.5; }
+  .studio-mode .studio-content .finance-workspace .finance-name-form { display: grid; grid-template-columns: auto minmax(8rem, 1fr) auto; align-items: start; gap: 8px 10px; max-width: none; }
+  .studio-mode .studio-content .finance-workspace .finance-name-form > label { align-self: center; }
+  .studio-mode .studio-content .finance-workspace .finance-name-form .action-control { grid-column: auto; margin: 0; }
+  .studio-mode .studio-content .finance-workspace :is(input, button, select) { min-height: 36px; font-size: 14px; }
+  .studio-mode .studio-content .finance-workspace .action-control > button { padding: 7px 12px; }
+
+  /* Loans, equity and dividends: tighter cards, the form on one line. */
+  .studio-mode .studio-content .capital-workspace, .studio-mode .studio-content .capital-side, .studio-mode .studio-content .capital-columns { gap: 10px; }
+  .studio-mode .studio-content .capital-workspace .finance-card > p { margin: 0 0 6px; font-size: 14px; line-height: 1.45; }
+  .studio-mode .studio-content .capital-workspace .finance-card > .metrics { margin: 6px 0; }
+  .studio-mode .studio-content .capital-workspace .capital-form-row { grid-template-columns: auto auto auto minmax(0, 1fr); gap: 6px 12px; }
+  .studio-mode .studio-content .capital-workspace .capital-slider { margin-top: 4px; }
+  .studio-mode .studio-content .capital-workspace .action-control { margin-top: 8px; }
+  .studio-mode .studio-content .finance-workspace .finance-position > .metrics .metric dd { text-align: left; }
+  .studio-mode .studio-content .capital-workspace .finance-transactions :is(th, td) { padding: 5px 0 5px 16px; font-size: 13px; line-height: 18px; border-bottom: 1px solid var(--fl-line); vertical-align: baseline; }
+  .studio-mode .studio-content .capital-workspace .finance-transactions :is(th, td):first-child { padding-left: 0; }
+  .studio-mode .studio-content .capital-workspace .finance-transactions thead th { font-size: 12px; }
+  /* Equity: ownership in one strip across the top, then the rounds beside the buyback. */
+  .studio-mode .capital-equity { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
+  .studio-mode .capital-equity > .capital-columns { display: contents; }
+  .studio-mode .capital-equity .capital-ownership-card { grid-column: 1 / -1; display: grid; grid-template-columns: auto max-content minmax(0, 1fr); gap: 0 24px; align-items: center; }
+  .studio-mode .studio-content .capital-equity .capital-ownership-card > h3 { margin: 0; }
+  .studio-mode .studio-content .capital-equity .capital-ownership-card > .finance-ownership-sentence { margin: 0; }
+  .studio-mode .studio-content .capital-equity .capital-ownership .metric dt { white-space: nowrap; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail > .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .studio-mode .studio-content .capital-equity .capital-ownership-chart { flex-basis: 4rem; width: 4rem; }
+  .studio-mode .studio-content .capital-equity .capital-ownership > .metrics { display: grid; grid-template-columns: repeat(2, max-content); gap: 2px 22px; }
+  .studio-mode .studio-content .capital-equity .capital-ownership > .metrics .metric { margin-top: 0; }
+  .studio-mode .studio-content .capital-equity .capital-ownership { flex-wrap: nowrap; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail { gap: 6px; margin-top: 8px; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail h4 { margin: 0; }
+  .studio-mode .studio-content .capital-equity .capital-gates > li { padding: 4px 0; }
+}
+@media (min-width: 1600px) and (min-height: 700px) {
+  /* A wide window has room for all three side by side. */
+  .studio-mode .capital-equity { grid-template-columns: minmax(0, 1.25fr) minmax(0, .85fr) minmax(0, 1fr); }
+  .studio-mode .capital-equity .capital-rounds-card { grid-column: 1; grid-row: 1; }
+  .studio-mode .capital-equity .capital-ownership-card { grid-column: 2; grid-row: 1; display: block; }
+  .studio-mode .studio-content .capital-equity .capital-ownership-card > h3 { margin-bottom: 6px; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail > .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studio-mode .capital-equity #finances-buyback { grid-column: 3; grid-row: 1; }
+  .studio-mode .studio-content .capital-equity .capital-ownership > .metrics { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .studio-content .capital-equity .capital-ownership-card > .finance-ownership-sentence { margin-top: 8px; }
+}
+@media (min-width: 1180px) and (max-width: 1599.98px) and (min-height: 700px) {
+  /* Equity: a round with three or more requirements lists them beside its figures and its button. */
+  .studio-mode .studio-content .capital-equity .capital-round-detail:has(> .capital-gates > li:nth-child(3)) { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 20px; align-items: start; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail:has(> .capital-gates > li:nth-child(3)) > h4 { grid-column: 1 / -1; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail:has(> .capital-gates > li:nth-child(3)) > .capital-gates { grid-column: 1; grid-row: 2 / span 5; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail:has(> .capital-gates > li:nth-child(3)) > :not(h4, .capital-gates) { grid-column: 2; margin-top: 0; }
+  .studio-mode .studio-content .capital-equity .capital-round-detail:has(> .capital-gates > li:nth-child(3)) > .metrics { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .studio-mode .studio-content .capital-equity .capital-ownership-card { padding-block: 8px; }
+  .studio-mode .studio-content .capital-equity .capital-rounds-card .compact-table :is(th, td) { padding-block: 4px; }
+}
+
+/* ---- All five screens ---- */
+/* Notes under buttons, costs on buttons and the small capital labels were under 12px on these screens. */
+.studio-mode .studio-content :is(.finance-workspace, .company-goals, .reputation-screen, .jurisdictions, .safety-screen) :is(.action-explanation, .action-label-cost, .studio-eyebrow) { font-size: 12px; }

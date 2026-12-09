@@ -147,8 +147,8 @@ export function CompanyEquity({ game, canAct, onQueue }: CapitalProps) {
   const buyback = founder < 10_000 && rounds.length ? equityBuybackQuote(game, steps) : null;
   const pressureLine = (active: boolean, valuationBps: number, aprBps: number) => active ? `next round −${percent(valuationBps)}, next loan +${pp(aprBps)}` : 'none';
 
-  return <div className="capital-workspace">
-    <section className="finance-card" aria-label="Ownership">
+  return <div className="capital-workspace capital-equity">
+    <section className="finance-card capital-ownership-card" aria-label="Ownership">
       <h3>Ownership</h3>
       <div className="capital-ownership">
         <div className="capital-ownership-chart" style={ownershipStyle} aria-hidden="true" />
@@ -162,7 +162,7 @@ export function CompanyEquity({ game, canAct, onQueue }: CapitalProps) {
       <p className="finance-ownership-sentence">{ownership.sentence}</p>
     </section>
     <div className="capital-columns">
-      <section className="finance-card" aria-label="Equity rounds">
+      <section className="finance-card capital-rounds-card" aria-label="Equity rounds">
         <h3>Equity rounds</h3>
         <div className="table-scroll"><table className="compact-table finance-transactions">
           <thead><tr><th scope="col">Round</th><th scope="col">Investment</th><th scope="col">Stake sold</th><th scope="col">Status</th></tr></thead>
