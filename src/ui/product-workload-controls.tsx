@@ -16,10 +16,15 @@ export function ProductPortfolioPicker({ game, kind, value, onChange }: { game: 
   const live = activePortfolio(game, game.playerCompanyId);
   const full = live.length >= PRODUCT_PORTFOLIO_LIMIT || live.filter(product => product.kind === kind).length >= PRODUCT_KIND_LIMIT;
   return <div className="product-portfolio-picker">
-    <label className="line-control wide-select" htmlFor={kind + '-portfolio'}>Choose an offer<select id={kind + '-portfolio'} value={value} onChange={event => onChange(event.target.value)}>
+    {products.length + 1 < 4
+      ? <div className="line-control product-portfolio-choice" role="group" aria-label="Choose an offer" id={kind + '-portfolio'}><span>Choose an offer</span><div className="business-view-choices">
+        {products.map(product => <button type="button" key={product.id} data-offer-choice={product.id} aria-pressed={value === product.id} onClick={() => onChange(product.id)}>{product.name} · {product.retiredWeek !== undefined ? 'Retired archive' : product.status}</button>)}
+        <button type="button" data-offer-choice="new" aria-pressed={value === 'new'} disabled={full} onClick={() => onChange('new')}>+ Create another offer{full ? ' · portfolio full' : ''}</button>
+      </div></div>
+      : <label className="line-control wide-select" htmlFor={kind + '-portfolio'}>Choose an offer<select id={kind + '-portfolio'} value={value} onChange={event => onChange(event.target.value)}>
       {products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.retiredWeek !== undefined ? 'Retired archive' : product.status}</option>)}
       <option value="new" disabled={full}>+ Create another offer{full ? ' · portfolio full' : ''}</option>
-    </select></label>
+    </select></label>}
     <p className="small-note">{live.length}/{PRODUCT_PORTFOLIO_LIMIT} public offers · at most {PRODUCT_KIND_LIMIT} of each kind. Offers share customers, commercial staff and compute. Overlapping offers divide your company’s existing reach.</p>
   </div>;
 }

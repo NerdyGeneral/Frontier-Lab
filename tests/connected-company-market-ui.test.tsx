@@ -63,7 +63,7 @@ test('developer and business handoffs keep existing offers visible, preselect th
   const business = Object.values(game.slices.products.offers).find(product => product.companyId === game.playerCompanyId && product.kind === 'business-docs')!;
   const render = (reportId: string) => renderToStaticMarkup(<StudioLaunchSelectionProvider value={{ intentId: 71, productKind: 'business-docs', modelId: model.id, reportId }}><BusinessCommitmentsPanel {...props(game)} /></StudioLaunchSelectionProvider>);
   const businessHtml = render(report.id); visible(businessHtml, business.id + '-replacement');
-  assert.ok(businessHtml.includes(`value="${business.id}" selected=""`));
+  assert.ok(businessHtml.includes(`data-offer-choice="${business.id}" aria-pressed="true"`), 'the existing offer stays the chosen button');
   assert.ok(businessHtml.includes(`value="${model.id}" selected=""`));
   assert.match(plain(render(unrelated.id)), /report.*(another model|exact model|this tested model)|report does not prove/i);
 });

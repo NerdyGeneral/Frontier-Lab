@@ -308,3 +308,216 @@
   .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-path { grid-column: 1 / -1; grid-row: 3; }
   .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-use { grid-column: 1 / -1; grid-row: 4; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Products → Customers & contracts */
+
+/* Two or three choices are buttons, not a menu. */
+.agent-order-choice > .focused-view-choices, :is(.product-portfolio-choice, .business-contract-kind) > .business-view-choices { margin: 0; }
+.agent-order-choice > .focused-view-choices { gap: .35rem; }
+.agent-order-choice > .focused-view-choices > button { padding: .5rem .6rem; font-size: .9375rem; }
+/* The chosen button of a group was dark text on a dark fill. */
+.agent-job-selector > button[aria-pressed="true"] { color: var(--fl-text); }
+#business-commitments :is(.business-view-choices, .product-service-choices) > button[aria-pressed="true"] { border-color: var(--fl-accent); color: var(--fl-text); }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* Customer briefs and Agent workflows: desktop text sizes and control heights for these two pages. */
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) :is(p, label, .line-control, button, select, input) { font-size: 14px; line-height: 1.4; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) :is(.small-note, .table-subline, .metric, .action-explanation, legend) { font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) :is(select, input:not([type="checkbox"]), button) { min-height: 34px; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) :is(h3, h4) { margin: 0 0 4px; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) h3 { font-size: 15px; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) h4 { font-size: 14px; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) .focused-view-tabs { margin: 0 0 8px; padding: 0 0 6px; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) .focused-view-tabs > button { min-height: 32px; padding: 3px 12px; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) .line-control { margin: 0; gap: 3px; }
+  .studio-mode .studio-content :is(.customer-briefs-workspace, .agent-services-workspace) select { padding-block: 4px; }
+
+  /* Customer briefs → Available work: the client offer is read on the left and accepted on the right, with campaign commissions beside it. */
+  .studio-mode .studio-content .brief-offers-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 24px; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-briefs { display: grid; gap: 6px; align-content: start; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-section-heading { margin: 0; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-section-heading h3 { margin: 0 0 2px; font-size: 15px; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-section-heading p { max-width: none; font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-window { margin: 0; font-size: 13px; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-briefs > .small-note { margin: 0; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-selected-offer .systems-offer-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: row dense; gap: 6px 22px; align-items: start; padding: 10px 12px; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-selected-offer .systems-offer-card > * { grid-column: 1; margin: 0; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-selected-offer .systems-offer-card > label, .studio-mode .studio-content .customer-briefs-workspace .systems-selected-offer .systems-offer-card > label ~ * { grid-column: 2; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-selected-offer .systems-offer-card > label { grid-row: span 2; font-size: 13px; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-selected-offer .systems-offer-card > p { font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-selected-offer .systems-offer-requirements { grid-row: span 4; padding: 6px 8px 6px 24px; font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-offer-requirements li + li { margin-top: 2px; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-offer-actions { margin-top: 0; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-offer-actions a { min-height: 28px; font-size: 13px; }
+  .studio-mode .studio-content .customer-briefs-workspace .systems-offer-card select { min-height: 34px; padding-block: 4px; }
+  .studio-mode .studio-content .customer-briefs-workspace .campaign-commission-picker { display: grid; gap: 6px; align-content: start; }
+  .studio-mode .studio-content .customer-briefs-workspace .campaign-route { padding: 4px 0; }
+  .studio-mode .studio-content .customer-briefs-workspace .campaign-route > p { margin: 4px 0 0; }
+  .studio-mode .studio-content .customer-briefs-workspace .project-heading { font-size: 14px; }
+  .studio-mode .studio-content .customer-briefs-workspace .project-heading > span { font-size: 13px; }
+  .studio-mode .studio-content .customer-briefs-workspace .brief-active-status { padding: 6px 12px; }
+
+  /* Business customers: one line for the offer picker, one for the heading, compact tabs and cards; a new offer's fields sit in two columns. */
+  .studio-mode .studio-content #business-commitments :is(p, label, .line-control, input, select, button) { font-size: 14px; line-height: 1.4; }
+  .studio-mode .studio-content #business-commitments :is(.small-note, .action-explanation, .quote-remaining, .metric, .compact-table, .business-eyebrow, .business-status, .business-pagination span) { font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content #business-commitments :is(input:not([type="checkbox"]), select, button) { min-height: 34px; }
+  .studio-mode .studio-content #business-commitments select { padding-block: 4px; }
+  .studio-mode .studio-content #business-commitments .product-portfolio-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+  .studio-mode .studio-content #business-commitments .product-portfolio-picker .line-control { display: flex; flex: 0 1 auto; align-items: center; gap: 10px; margin: 0; }
+  .studio-mode .studio-content #business-commitments .product-portfolio-picker select { width: auto; min-width: 18rem; }
+  .studio-mode .studio-content #business-commitments .product-portfolio-picker .small-note { flex: 1 1 28rem; margin: 0; }
+  .studio-mode .studio-content #business-commitments .business-workspace-header { margin: 8px 0 4px; gap: 4px 16px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-header > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-header h3 { margin: 0; font-size: 17px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-header .small-note { margin: 0; }
+  .studio-mode .studio-content #business-commitments .business-management-workspace > .small-note { margin: 0 0 4px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-kpis { margin: 6px 0; padding: 8px 12px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-kpis .metric { gap: 2px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-kpis .metric dd { font-size: 15px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-notice { margin: 6px 0; padding: 6px 12px; font-size: 13px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-tabs { padding: 2px 0 6px; margin-bottom: 8px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-tabs > button { min-height: 32px; padding: 3px 12px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-grid, .studio-mode .studio-content #business-commitments .business-workspace-column { gap: 10px; }
+  .studio-mode .studio-content #business-commitments :is(.business-card, .product-control-section) { padding: 10px 12px; }
+  .studio-mode .studio-content #business-commitments .product-control-section .product-control-section { margin-top: 8px; padding: 8px 0 0; }
+  .studio-mode .studio-content #business-commitments :is(.business-card, .product-control-section) :is(h3, h4) { margin: 0 0 6px; font-size: 15px; }
+  .studio-mode .studio-content #business-commitments :is(.business-card, .product-control-section) > h4:not(:first-child) { margin-top: 10px; }
+  .studio-mode .studio-content #business-commitments .metric { margin-top: 3px; }
+  .studio-mode .studio-content #business-commitments .line-control { margin-top: 6px; gap: 3px 12px; }
+  .studio-mode .studio-content #business-commitments .action-control { margin-top: 8px; }
+  .studio-mode .studio-content #business-commitments .business-status-actions .action-control { margin-top: 0; }
+  .studio-mode .studio-content #business-commitments .business-view-choices { margin: 4px 0 6px; }
+  .studio-mode .studio-content #business-commitments :is(.product-portfolio-choice, .business-contract-kind) > .business-view-choices { margin: 0; }
+  .studio-mode .studio-content #business-commitments .business-contract-workspace > div > h3 { margin: 0 0 6px; font-size: 15px; }
+  .studio-mode .studio-content #business-commitments .business-contract-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  .studio-mode .studio-content #business-commitments .business-contract-form > .business-workspace-grid { display: contents; }
+  .studio-mode .studio-content #business-commitments .business-contract-quote { margin-top: 0; }
+  .studio-mode .studio-content #business-commitments :is(.business-view-choices, .product-service-choices) > button { padding: 3px 12px; }
+  .studio-mode .studio-content #business-commitments .business-text-action { min-height: 28px; padding: 2px 0; margin-top: 4px; }
+  .studio-mode .studio-content #business-commitments .business-pagination { margin: 6px 0; }
+  .studio-mode .studio-content #business-commitments .compact-table { margin-top: 6px; }
+  .studio-mode .studio-content #business-commitments .compact-table :is(th, td) { padding: 4px 6px; }
+  /* An existing offer: status and pause on the heading line, the four totals on one line, settings in three columns. */
+  .studio-mode .studio-content #business-commitments .business-status-actions { flex-wrap: nowrap; align-items: center; max-width: none; }
+  .studio-mode .studio-content #business-commitments .business-status-actions :is(.action-control, .action-control + div, .business-status + div) { display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; }
+  .studio-mode .studio-content #business-commitments .business-status-actions :is(.action-explanation, .small-note) { max-width: 76ch; margin: 0; }
+  .studio-mode .studio-content #business-commitments .business-workspace-kpis > .metrics { display: flex; flex-wrap: wrap; gap: 2px 36px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-kpis .metric { flex-direction: row; align-items: baseline; gap: 8px; }
+  .studio-mode .studio-content #business-commitments .business-workspace-kpis .metric dt { font-size: 13px; }
+  .studio-mode .studio-content #business-commitments :is(.status-inline, .unit-input > span, caption) { font-size: 12px; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-offer"] > .business-workspace-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
+  .studio-mode .studio-content #business-commitments [id$="-panel-offer"] .business-workspace-column { display: contents; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-offer"] .product-strategy-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; align-items: start; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-offer"] :is(.product-strategy-positioning, .product-strategy-operation, .strategy-serving-summary) { display: grid; gap: 6px; align-content: start; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-offer"] :is(.product-strategy-positioning, .product-strategy-operation, .strategy-serving-summary) > * { margin: 0; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-offer"] .business-new-offer .line-control, .studio-mode .studio-content #business-commitments [id$="-panel-offer"] .business-workspace-grid .line-control { margin-top: 4px; }
+  /* Retrieval & evidence: the long evidence card reads in two columns beside the index. */
+  .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid > .product-control-section { column-count: 2; column-gap: 28px; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid > .product-control-section :is(p, .metrics, .action-control, .usage-block) { break-inside: avoid; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid > .product-control-section > .product-control-section { margin-top: 0; padding-top: 0; border-top: 0; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] :is(p, h4) { margin-block: 0 6px; }
+  /* Model: replacing the model sits beside release management. */
+  .studio-mode .studio-content #business-commitments [id$="-model-release"]:not([hidden]) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; align-items: start; }
+  .studio-mode .studio-content #business-commitments [id$="-model-release"] .business-model-choice { display: block; }
+  .studio-mode .studio-content #business-commitments [id$="-model-release"] .business-model-operations { margin-top: 0; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-model"] :is(p, h4) { margin-block: 0 6px; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-model"] .product-service-choices { margin-bottom: 6px; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-model"] > :first-child { margin-block: 0 6px; }
+  .studio-mode .studio-content #business-commitments [id$="-panel-model"] .action-control { margin-top: 6px; }
+  /* Serving efficiency reads as it does on an offer's Efficiency view. */
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .serving-efficiency-workspace { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: center; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .serving-efficiency-workspace > * { grid-column: 1 / -1; margin: 0; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .serving-efficiency-workspace > .efficiency-method-choices { grid-column: 1; grid-row: 1; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .serving-efficiency-workspace > .small-note:first-child { grid-column: 2; grid-row: 1; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .efficiency-method-choices button, .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .routing-mode-choices button { min-height: 36px; padding-block: 4px; font-size: 14px; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .product-routing-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: row dense; gap: 8px 24px; align-items: start; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .product-routing-controls > * { grid-column: 2; margin: 0; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .product-routing-controls > :is(.calibration-status, .workload-warning, .workload-progress, .action-control) { grid-column: 1; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .product-routing-controls > div:last-child { grid-column: 1 / -1; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .routing-preset-editor:not([hidden]) { display: grid; gap: 6px; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .routing-preset-editor > * { margin: 0; }
+  .studio-mode .studio-content #business-commitments [id$="-model-efficiency"] .workload-field select { min-height: 36px; }
+  /* A signed contract: name and kind on one line, tighter summary. */
+  .studio-mode .studio-content #business-commitments .business-contract-header > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+  .studio-mode .studio-content #business-commitments .business-contract-header h3 { margin: 0; font-size: 16px; }
+  .studio-mode .studio-content #business-commitments .business-contract-summary { padding: 4px 0; gap: 8px 16px; }
+  .studio-mode .studio-content #business-commitments .business-contract-workspace p { margin-block: 0 6px; }
+  .studio-mode .studio-content #business-commitments .business-contract-workspace { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; align-items: center; }
+  .studio-mode .studio-content #business-commitments .business-contract-workspace > * { grid-column: 1 / -1; min-width: 0; }
+  .studio-mode .studio-content #business-commitments .business-contract-workspace > .business-view-choices { grid-column: 1; grid-row: 1; }
+  .studio-mode .studio-content #business-commitments .business-contract-workspace > .small-note:first-child { grid-column: 2; grid-row: 1; margin: 0; }
+  .studio-mode .studio-content #business-commitments .business-new-offer .product-terms { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 28px; align-items: start; }
+  .studio-mode .studio-content #business-commitments .business-new-offer .product-terms > * { margin: 0; }
+  .studio-mode .studio-content #business-commitments .business-new-offer .product-terms > :is(.bottleneck, .action-control, .small-note) { grid-column: 1 / -1; }
+  .studio-mode .studio-content #business-commitments .business-new-offer .product-workload-choice { grid-row: span 2; display: grid; gap: 4px; }
+  .studio-mode .studio-content #business-commitments .business-new-offer .product-workload-choice > * { margin: 0; }
+
+  /* Agent workflows: totals on one line; an order is set up in three columns (order and model | permissions and limits | resources and accept). */
+  .studio-mode .studio-content .agent-services-workspace > .metrics { display: flex; flex-wrap: wrap; gap: 2px 28px; margin: 0 0 6px; }
+  .studio-mode .studio-content .agent-services-workspace > .metrics > .metric { margin: 0; gap: 8px; }
+  .studio-mode .studio-content .agent-services-workspace > .metrics dt { color: var(--fl-muted); }
+  .studio-mode .studio-content .agent-services-workspace [role="tabpanel"][id$="-panel-orders"]:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; align-items: center; }
+  .studio-mode .studio-content .agent-services-workspace [role="tabpanel"][id$="-panel-orders"] > * { grid-column: 1 / -1; margin: 0; }
+  .studio-mode .studio-content .agent-services-workspace [role="tabpanel"][id$="-panel-orders"] > .small-note { grid-column: 2; grid-row: 1; }
+  .studio-mode .studio-content .agent-services-workspace [role="tabpanel"][id$="-panel-orders"] > .focused-view-choices { grid-column: 1; grid-row: 1; }
+  .studio-mode .studio-content .agent-services-workspace [role="tabpanel"][id$="-panel-orders"] > div > .small-note { margin: 0 0 6px; }
+  .studio-mode .studio-content .agent-services-workspace .focused-view-choices { margin: 0 0 8px; gap: 6px; }
+  .studio-mode .studio-content .agent-services-workspace .focused-view-choices > button { padding: 3px 12px; }
+  /* A selected job: its three detail views sit side by side, so the row of tabs above them is not needed here. */
+  .studio-mode .studio-content .agent-services-workspace .agent-jobs-workspace > .focused-view-choices { margin: 0 0 6px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job-selector { gap: 6px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job-selector > button { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 5px 10px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job-selector > button > span { font-size: 13px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 4px 28px; margin-top: 8px; padding-top: 8px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > * { grid-column: 1 / -1; margin: 0; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > .project-heading { font-size: 15px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > .project-heading > span, .studio-mode .studio-content .agent-services-workspace .agent-stage { font-size: 13px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 28px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > .metrics > .metric { margin: 0; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > [data-job-view] { padding-top: 6px; border-top: 1px solid var(--fl-line); }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > [data-job-view="summary"] { grid-column: 1; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > [data-job-view="checks"] { grid-column: 2; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > [data-job-view="history"] { grid-column: 3; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > [data-job-view] :is(p, .metric) { margin-block: 0 3px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job > :is(.small-note, .agent-stage) { grid-column: auto; align-self: baseline; }
+  .studio-mode .studio-content .agent-services-workspace .agent-history { margin: 0; }
+  .studio-mode .studio-content .agent-services-workspace .agent-history { padding-left: 0; list-style: none; }
+  .studio-mode .studio-content .agent-services-workspace .agent-history li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; align-items: baseline; padding: 2px 0; }
+  .studio-mode .studio-content .agent-services-workspace .agent-history li > strong { grid-column: 1; grid-row: 1; font-size: 14px; }
+  .studio-mode .studio-content .agent-services-workspace .agent-history li > .table-subline { grid-column: 2; grid-row: 1; }
+  .studio-mode .studio-content .agent-services-workspace .agent-history li > .small-note { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job .focused-view-pager { margin: 4px 0 0; }
+  .studio-mode .studio-content .agent-services-workspace .agent-job-actions { padding-top: 6px; }
+  .studio-mode .studio-content .agent-order-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 8px 14px; }
+  .studio-mode .studio-content .agent-order-form > .agent-order-settings { grid-column: 1; grid-row: 1 / span 3; }
+  .studio-mode .studio-content .agent-order-form > .agent-order-permissions { grid-column: 2; grid-row: 1 / span 3; }
+  .studio-mode .studio-content .agent-order-form > :is(.agent-order-estimate, .action-control, .small-note) { grid-column: 3; }
+  .studio-mode .studio-content :is(.agent-order-permissions, .agent-order-settings, .agent-order-estimate) { display: grid; gap: 6px; align-content: start; padding: 10px 12px; }
+  .studio-mode .studio-content :is(.agent-order-permissions, .agent-order-settings, .agent-order-estimate) > * { margin: 0; }
+  .studio-mode .studio-content .agent-order-settings > .metrics > .metric { margin-top: 2px; }
+  .studio-mode .studio-content .agent-order-permissions .checkbox-control { min-height: 0; margin: 3px 0; }
+  .studio-mode .studio-content .agent-order-permissions fieldset { display: grid; gap: 2px; margin: 0; padding: 0; }
+  .studio-mode .studio-content .agent-order-permissions { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; }
+  .studio-mode .studio-content .agent-order-permissions > :not(.line-control) { grid-column: 1 / -1; }
+  .studio-mode .studio-content .agent-order-permissions > .line-control { align-self: end; }
+  .studio-mode .studio-content .agent-order-permissions .line-control input { min-width: 0; width: 100%; }
+  .studio-mode .studio-content .agent-order-permissions .unit-input > span { font-size: 12px; }
+  .studio-mode .studio-content .agent-order-choice > .focused-view-choices > button { padding: 3px 10px; }
+  .studio-mode .studio-content .agent-order-estimate > .metrics { gap: 4px 20px; }
+  .studio-mode .studio-content .agent-order-estimate > .metrics > .metric { margin: 0; }
+}
+
+@media (min-width: 1180px) and (max-width: 1699px) and (min-height: 700px) {
+  .studio-mode .studio-content .agent-order-estimate > .metrics { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .studio-content .agent-order-permissions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr); }
+  .studio-mode .studio-content .agent-order-permissions > .line-control { white-space: nowrap; }
+  .studio-mode .studio-content .agent-order-choice > .focused-view-choices { gap: 4px; }
+  .studio-mode .studio-content .agent-order-choice > .focused-view-choices > button { padding: 3px 7px; font-size: 13px; }
+}
+
+@media (min-width: 1700px) and (min-height: 700px) {
+  .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); }
+  .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid > .product-control-section { column-count: 3; }
+}

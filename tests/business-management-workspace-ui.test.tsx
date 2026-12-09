@@ -176,7 +176,7 @@ test('public-offer and contract drafts survive all workspace and contract views 
   ui.render(); ui.choose('new');
   ui.edit('BusinessDocumentTerms', 'business-new-offer-name', 'Unsubmitted Business draft');
   ui.edit('BusinessDocumentTerms', 'business-documents-price', '295.25');
-  ui.edit('BusinessContractForm', 'business-contract-kind', 'customer-hosted');
+  invoke(find(ui.form('BusinessContractForm'), element => element.props['data-contract-kind'] === 'customer-hosted').props.onClick);
   const payload = (formName: FormName) => find(ui.form(formName), element => name(element) === 'ActionControl').props.payload;
   const publicDraft = structuredClone(payload('BusinessDocumentTerms')), contractDraft = structuredClone(payload('BusinessContractForm'));
   for (const page of ['overview', 'retrieval', 'model', 'billing', 'contracts', 'offer'] as const) {
