@@ -79,8 +79,8 @@ export function TechnologyTrialBlock({ game, canAct, onQueue, researchId, highli
     {known ? <p className="discovery-ok" role="status">Researched. No more proof is needed.</p>
       : proof ? <p className="discovery-ok" role="status">Proof accepted: {game.slices.models.versions[proof.modelId]?.name ?? 'your model'} · Week {proof.availableWeek}. You can fund the discovery.</p>
         : pendingProof ? <p className="discovery-ok" role="status">Proof accepted. It counts from Week {pendingProof.availableWeek}.</p> : null}
-    {!known && !proof && !pendingProof && <>
-      {choices.length ? <>
+    {!known && !proof && !pendingProof && <div className="discovery-trial-plan">
+      {choices.length ? <div className="discovery-trial-pick">
         <div className="discovery-table-scroll"><table className="discovery-trial-table">
           <caption>Chance each trial is accepted, for models with a paid {skill} test</caption>
           <thead><tr><th scope="col">Model</th><th scope="col">Tested {skill}</th>{TRIAL_METHODS.map(method => <th scope="col" key={method.id}>{method.name}</th>)}</tr></thead>
@@ -98,13 +98,15 @@ export function TechnologyTrialBlock({ game, canAct, onQueue, researchId, highli
           </tr>)}</tbody>
         </table></div>
         {choices.length > TRIAL_MODEL_ROWS && <button type="button" className="discovery-link-button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer models' : `Show all ${choices.length} models`}</button>}
-        <ul className="discovery-trial-methods">{TRIAL_METHODS.map(method => <li key={method.id}><strong>{method.name}</strong> {METHOD_NOTES[method.id]} {researchPercent(method.feeBps)} of the base fee, ±{method.uncertaintyBps / 100} points.</li>)}</ul>
-      </> : <p role="status">No model has a paid held-out test that measures {skill} yet. <a href="#models">Evaluate a model</a> to see its chance here.</p>}
+      </div> : <p role="status">No model has a paid held-out test that measures {skill} yet. <a href="#models">Evaluate a model</a> to see its chance here.</p>}
+      {choices.length > 0 && <ul className="discovery-trial-methods">{TRIAL_METHODS.map(method => <li key={method.id}><strong>{method.name}</strong> {METHOD_NOTES[method.id]} {researchPercent(method.feeBps)} of the base fee, ±{method.uncertaintyBps / 100} points.</li>)}</ul>}
+      <div className="discovery-trial-fund">
       {quote && chosenChoice && <p className="discovery-trial-quote"><strong>{TECHNOLOGY_TRIAL_METHODS[chosenChoice.method].name} on {choices.find(choice => choice.modelId === chosenChoice.modelId)?.name}</strong>: {formatMoney(quote.feeCents)} · {formatWorkPoints(quote.requiredStaff)} {quote.role && WORK_POINT_LABELS[quote.role]} points · {formatUnits(quote.requiredWork)} research CUw{quote.probabilityBps !== null && <> · {researchPercent(quote.probabilityBps)} chance</>}</p>}
       {quote?.reason && <p className="discovery-blocker" role="status">{humanizeDesignRequirement(quote.reason.message)}</p>}
       <ActionControl game={game} payload={payload} label="Fund trial" taskAction="technology-trial" canAct={canAct} onQueue={onQueue}
         emptyReason={choices.length ? 'Every method has been tried on these exact versions. Develop a new version to try again.' : 'A paid test of this skill is required first.'} />
-    </>}
+      </div>
+    </div>}
     <TrialHistory game={game} canAct={canAct} onQueue={onQueue} history={history} highlightTrialId={highlightTrialId} />
   </section>;
 }

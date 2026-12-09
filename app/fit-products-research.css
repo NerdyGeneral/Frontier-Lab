@@ -154,3 +154,157 @@
   .studio-mode .studio-content .offers-table .offers-row .offer-row-button { min-height: 24px; }
   .studio-mode .studio-content .offers-table .offers-row > td:last-child { white-space: normal; line-height: 1.25; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Research → Discoveries */
+
+/* The detail's two halves and the foot of the second; one column unless the desktop rules below place them. */
+.studio-mode :is(.discovery-detail-main, .discovery-detail-side, .discovery-detail-foot) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; min-width: 0; }
+.studio-mode :is(.discovery-detail-main, .discovery-detail-side, .discovery-detail-foot) > section { padding-top: 10px; border-top: 1px solid var(--fl-line); }
+.studio-mode .discovery-toolbar > .discovery-count { flex: 1 1 100%; }
+.studio-mode .discovery-list > .discovery-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 5px 8px; border-top: 1px solid var(--fl-line); font-size: 13px; }
+.studio-mode .discovery-list > .discovery-pager button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-content .discovery-screen { gap: 5px; }
+  /* Eras: one row of seven. */
+  .studio-mode .studio-content .research-era-selector > button { padding: 4px 8px; min-height: 0; gap: 0; }
+  .studio-mode .studio-content .research-era-selector strong { font-size: 13px; }
+  .studio-mode .studio-content .research-era-selector small { font-size: 12px; }
+
+  /* The era's milestone: name, state and links on one line, its evidence on the next. */
+  .studio-mode .studio-content .discovery-screen > .research-era-gate { grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px 14px; align-items: center; padding: 5px 10px; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate > :is(p, .research-era-gate-heading > span) { font-size: 13px; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate .research-era-gate-heading > span { font-size: 13px; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate > .research-era-actions { grid-column: 3; grid-row: 1; margin: 0; gap: 6px; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate > .research-era-actions .studio-link-button { min-height: 28px; padding: 2px 10px; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate > dl { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 24px; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate > dl > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate dt { font-size: 12px; }
+  .studio-mode .studio-content .discovery-screen > .research-era-gate dd { font-size: 13px; }
+
+  /* Search, stages and the count share a line. */
+  .studio-mode .studio-content .discovery-toolbar { flex-wrap: nowrap; }
+  .studio-mode .studio-content .discovery-toolbar > .discovery-count { flex: 0 0 auto; order: -1; font-size: 13px; }
+  .studio-mode .studio-content .discovery-search { flex: 1 1 200px; }
+  .studio-mode .studio-content .discovery-search input { min-height: 30px; }
+  .studio-mode .studio-content .discovery-filters { flex-wrap: nowrap; }
+  .studio-mode .studio-content .discovery-filters button { min-height: 32px; font-size: 13px; white-space: nowrap; }
+
+  /* The list pages to the window; the detail beside it uses the rest of the width. */
+  .studio-mode .studio-content .discovery-body { grid-template-columns: minmax(340px, 21fr) minmax(0, 79fr); gap: 10px; }
+  .studio-mode .studio-content .discovery-list { position: static; max-height: none; overflow: visible; }
+  .studio-mode .studio-content .discovery-group h3 { box-sizing: border-box; height: 24px; padding: 5px 10px 1px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+  .studio-mode .studio-content .discovery-row { box-sizing: border-box; height: 36px; min-height: 0; padding: 2px 10px; align-content: center; }
+  .studio-mode .studio-content .discovery-row-name { line-height: 1.25; }
+  .studio-mode .studio-content .discovery-row-meta { line-height: 1.2; }
+  .studio-mode .studio-content .discovery-row-name { grid-column: 1 / -1; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .studio-mode .studio-content .discovery-row > .discovery-status { grid-row: 2; }
+  .studio-mode .studio-content .discovery-row-name > svg { display: inline-block; margin-right: 5px; vertical-align: -2px; }
+  .studio-mode .studio-content .discovery-row-meta { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .studio-mode .studio-content .discovery-status { font-size: 12px; }
+
+  .studio-mode .studio-content .discovery-detail { grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 0 18px; padding: 8px 14px 10px; align-items: start; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) { grid-template-columns: minmax(0, 4fr) minmax(0, 9fr); }
+  .studio-mode .studio-content .discovery-detail :is(.discovery-detail-main, .discovery-detail-side, .discovery-detail-foot) { gap: 8px; }
+  .studio-mode .studio-content .discovery-detail :is(.discovery-detail-main, .discovery-detail-side, .discovery-detail-foot) > section { padding-top: 8px; }
+  .studio-mode .studio-content .discovery-detail-side > :first-child, .studio-mode .studio-content .discovery-detail-side > .discovery-detail-foot:first-child > section { padding-top: 0; border-top: 0; }
+  .studio-mode .studio-content .discovery-detail-foot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 18px; }
+  .studio-mode .studio-content .discovery-path { display: grid; gap: 6px 18px; align-items: start; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) .discovery-path { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .studio-mode .studio-content .discovery-jumps button > span:first-child { flex: 1 1 150px; }
+  /* A milestone: its evidence on top, then every prerequisite and every discovery it leads to in columns. */
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); }
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-jumps { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 8px; }
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-jumps button { min-height: 0; padding: 2px 8px; gap: 0 8px; line-height: 1.3; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate > .research-era-gate-heading { grid-column: 1 / -1; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate > p { grid-column: 1; grid-row: 2; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate > .research-era-actions { grid-column: 2; grid-row: 2; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate > dl { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 14px; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate { padding: 6px 10px; gap: 4px; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate :is(p, dd, .research-era-gate-heading > span) { font-size: 13px; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate dt { font-size: 12px; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate .research-era-actions { margin-top: 0; }
+  .studio-mode .studio-content .discovery-detail-side > .research-era-gate .research-era-actions .studio-link-button { min-height: 28px; padding: 2px 10px; }
+  .studio-mode .studio-content .discovery-detail-side > .discovery-trial-wrap ~ .discovery-detail-foot > section { padding-top: 8px; border-top: 1px solid var(--fl-line); }
+  /* A discovery with a trial: Prove it takes the wide column, with the path under it; how to use it sits under Fund it. */
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap, .research-era-gate) { grid-template-rows: auto 1fr auto; gap: 8px 18px; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap, .research-era-gate) :is(.discovery-detail-side, .discovery-detail-foot) { display: contents; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) .discovery-detail-main { grid-column: 1; grid-row: 1; }
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-detail-main { grid-column: 1; grid-row: 1 / span 2; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) .discovery-use { grid-column: 1; grid-row: 2 / span 2; }
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-use { grid-column: 1; grid-row: 3; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) .discovery-trial-wrap { grid-column: 2; grid-row: 1 / span 2; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) .discovery-path { grid-column: 2; grid-row: 3; padding-top: 0; border-top: 0; }
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-path { grid-column: 2; grid-row: 2 / span 2; padding-top: 0; border-top: 0; }
+  .studio-mode .studio-content .discovery-detail .discovery-detail-side > .research-era-gate { grid-column: 2; grid-row: 1; }
+  .studio-mode .studio-content .discovery-detail-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; }
+  .studio-mode .studio-content .discovery-detail-header > h2 { grid-column: 1 / -1; grid-row: 2; }
+  .studio-mode .studio-content .discovery-detail .research-era-evidence h4 { float: left; margin: 0 8px 0 0; font-size: 13px; line-height: 1.45; }
+  .studio-mode .studio-content .discovery-detail .research-era-evidence h4::after { content: ":"; }
+  .studio-mode .studio-content .discovery-detail .discovery-trial > h3 { float: left; margin: 0 10px 0 0; line-height: 18px; }
+  .studio-mode .studio-content .discovery-detail h2 { margin: 0 0 2px; font-size: 18px; }
+  .studio-mode .studio-content .discovery-detail h3 { margin: 0 0 4px; }
+  .studio-mode .studio-content .discovery-eyebrow { font-size: 12px !important; }
+  .studio-mode .studio-content .discovery-detail :is(.small-note, .action-explanation, .discovery-blocker) { font-size: 13px !important; line-height: 1.4; }
+  .studio-mode .studio-content .discovery-facts { grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 6px 10px; margin: 0 0 6px; }
+  .studio-mode .studio-content .discovery-facts :is(dt, dd) { white-space: nowrap; }
+  .studio-mode .studio-content .discovery-facts dt { font-size: 12px; }
+  .studio-mode .studio-content .discovery-jumps { margin: 0 0 6px; }
+  .studio-mode .studio-content .discovery-jumps button { min-height: 30px; padding: 3px 8px; }
+  .studio-mode .studio-content .discovery-earlier { margin: 0 0 6px; }
+  .studio-mode .studio-content .discovery-earlier > summary { min-height: 28px; padding: 4px 2px; }
+  .studio-mode .studio-content .discovery-detail details > summary { font-size: 13px; }
+
+  /* Prove it: the models to try on the left, the cost and the button on the right. */
+  .studio-mode .studio-content .discovery-trial-wrap.is-needed { padding: 8px 10px; }
+  .studio-mode .studio-content .discovery-trial-plan { display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 8fr); gap: 6px 18px; align-items: start; margin-top: 4px; }
+  .studio-mode .studio-content .discovery-trial-plan > .discovery-trial-pick { grid-column: 1; grid-row: 1 / span 2; }
+  .studio-mode .studio-content .discovery-trial-plan > .discovery-trial-fund { grid-column: 2; grid-row: 1; }
+  .studio-mode .studio-content .discovery-trial-plan > .discovery-trial-methods { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; padding: 0; list-style: none; }
+  .studio-mode .studio-content .discovery-trial-table tbody :is(th, td) { white-space: nowrap; }
+  .studio-mode .studio-content .discovery-trial-fund { display: grid; gap: 6px; }
+  .studio-mode .studio-content .discovery-trial-table, .studio-mode .studio-content .discovery-focus-table { font-size: 13px; }
+  .studio-mode .studio-content .discovery-trial-table :is(th, td) { padding: 1px 6px; }
+  .studio-mode .studio-content .discovery-trial-table thead th, .studio-mode .studio-content .discovery-trial-table caption, .studio-mode .studio-content .discovery-trial-used { font-size: 12px; }
+  .studio-mode .studio-content .discovery-trial-table button { min-height: 24px; padding: 0 8px; font-size: 13px; }
+  .studio-mode .studio-content .discovery-trial-methods { margin: 4px 0 0; font-size: 12px; line-height: 1.4; }
+  .studio-mode .studio-content .discovery-trial-quote { margin: 0 !important; }
+  .studio-mode .studio-content .discovery-trial-outcome { font-size: 12px; }
+
+  /* The architecture program: the next level on the left, what the program has earned on the right. */
+  .studio-mode .studio-content .discovery-detail[data-research-method="architecture"] { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .studio-content .discovery-architecture { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 22px; align-items: start; align-content: start; }
+  .studio-mode .studio-content .discovery-architecture > * { grid-column: 1; margin: 0; }
+  .studio-mode .studio-content .discovery-architecture > .discovery-architecture-summary { grid-column: 2; grid-row: 1 / span 8; display: grid; gap: 8px; }
+  .studio-mode .studio-content .discovery-architecture > .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .studio-mode .studio-content .discovery-detail > .discovery-architecture { padding-top: 0; border-top: 0; }
+  .studio-mode .studio-content .discovery-focus-choice > .small-note { margin: 4px 0 0; }
+  .studio-mode .studio-content .discovery-focus-choice { padding: 4px 8px 6px; }
+  .studio-mode .studio-content .discovery-focus-table :is(th, td) { padding: 1px 6px; }
+  .studio-mode .studio-content .discovery-focus-table label { min-height: 28px; }
+}
+
+/* A wide desktop window: every era's lines stay whole. */
+@media (min-width: 1700px) and (min-height: 700px) {
+  .studio-mode .studio-content .research-era-selector { grid-template-columns: repeat(7, minmax(max-content, 1fr)); }
+  .studio-mode .studio-content .research-era-selector > button { white-space: nowrap; }
+}
+
+/* A narrower desktop window: a plain discovery keeps two even halves; one with a trial or a milestone stacks
+   its parts across the full width, with the description beside Fund it on top. */
+@media (min-width: 1180px) and (max-width: 1699px) and (min-height: 700px) {
+  .studio-mode .studio-content .discovery-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: stretch; }
+  .studio-mode .studio-content .discovery-facts :is(dt, dd) { white-space: normal; }
+  .studio-mode .studio-content .discovery-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .studio-mode .studio-content .discovery-detail-foot { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap, .research-era-gate) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: none; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap, .research-era-gate) .discovery-detail-main { grid-column: 1 / -1; grid-row: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 6px 18px; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap, .research-era-gate) .discovery-detail-main > .discovery-fund { grid-column: 2; grid-row: 1 / span 3; padding-top: 0; border-top: 0; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap, .research-era-gate) :is(.discovery-trial-wrap, .discovery-detail-side > .research-era-gate) { grid-column: 1 / -1; grid-row: 2; }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) .discovery-path { grid-column: 1; grid-row: 3; grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .studio-content .discovery-detail:has(.discovery-trial-wrap) .discovery-use { grid-column: 2; grid-row: 3; padding-top: 0; border-top: 0; }
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-path { grid-column: 1 / -1; grid-row: 3; }
+  .studio-mode .studio-content .discovery-detail:has(.research-era-gate) .discovery-use { grid-column: 1 / -1; grid-row: 4; }
+}

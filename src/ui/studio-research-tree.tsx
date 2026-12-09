@@ -33,6 +33,7 @@ import { RivalResearchLicenseControl } from './rival-deal-controls';
 import { ResearchEraGate, ResearchEraSelector, ResearchEvidence } from './research-era-selector';
 import { ArchitectureProgramDetail, ARCHITECTURE_ROW_ID, getArchitectureProgramRows } from './architecture-program';
 import { TechnologyTrialBlock } from './technology-trial-block';
+import { useFitRows } from './fit-rows';
 
 /** What a deep link asks the Discoveries list to show. `requestId` changes on
  * every request, also when the same discovery is asked for again. */
@@ -367,6 +368,24 @@ export function getDiscoveryStatusCounts(game: GameState, nodes: readonly TreeNo
   return { all: scope.length, available: count('available'), active: count('active'), complete: count('complete'), locked: count('locked'), trial: count('trial') };
 }
 
+/** Heights of one pathway heading and one discovery row in the desktop list. */
+const GROUP_HEAD_PX = 24, DISCOVERY_ROW_PX = 36;
+
+/** Cut the grouped list into pages no taller than `budgetPx`. A pathway that runs over a page
+ * continues on the next one under the same heading, which keeps its full count. */
+export function pageDiscoveryGroups(groups: readonly DiscoveryGroup[], budgetPx: number): { id: string; name: string; total: number; rows: DiscoveryRow[] }[][] {
+  const pages: { id: string; name: string; total: number; rows: DiscoveryRow[] }[][] = [[]];
+  let used = 0;
+  for (const group of groups) for (const row of group.rows) {
+    let page = pages[pages.length - 1], open = page[page.length - 1]?.id === group.id ? page[page.length - 1] : undefined;
+    if (page.length && used + DISCOVERY_ROW_PX + (open ? 0 : GROUP_HEAD_PX) > budgetPx) { page = []; pages.push(page); used = 0; open = undefined; }
+    if (!open) { open = { id: group.id, name: group.name, total: group.rows.length, rows: [] }; page.push(open); used += GROUP_HEAD_PX; }
+    open.rows.push(row); used += DISCOVERY_ROW_PX;
+  }
+  return pages;
+}
+const discoveryRowId = (row: DiscoveryRow) => row.kind === 'technology' ? row.node.id : row.row.id;
+
 const FILTERS: readonly { id: DiscoveryStatusFilter; label: string }[] = [
   { id: 'all', label: 'All' }, { id: 'available', label: 'Available' }, { id: 'active', label: 'In progress' },
   { id: 'complete', label: 'Researched' }, { id: 'locked', label: 'Locked' }, { id: 'trial', label: 'Needs a trial' },
@@ -458,6 +477,21 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
   const groups = getDiscoveryGroups(game, nodes, { era, query, status: statusFilter, goalIds });
   const counts = getDiscoveryStatusCounts(game, nodes, query.trim() ? 'all' : era);
   const rowCount = groups.reduce((total, group) => total + group.rows.length, 0);
+  // A desktop window shows the part of the list that fits beside the detail, with a pager; elsewhere the whole list.
+  const [listRef, listPx] = useFitRows<HTMLDivElement>({ rowPx: 1, reservePx: 46, fallback: 1_000_000, min: 3 * DISCOVERY_ROW_PX + GROUP_HEAD_PX, max: 1_000_000 });
+  const pages = pageDiscoveryGroups(groups, listPx);
+  const [listPage, setListPage] = useState(0);
+  // The page follows the chosen discovery when it, the era, the filters or the window change; Previous and Next then move freely.
+  const follow = [selectedId, era, query, statusFilter, listPx].join('|');
+  const [followed, setFollowed] = useState('');
+  if (follow !== followed) {
+    setFollowed(follow);
+    const home = Math.max(0, pages.findIndex(page => page.some(group => group.rows.some(row => discoveryRowId(row) === selectedId))));
+    if (home !== listPage) setListPage(home);
+  }
+  const currentPage = Math.min(listPage, pages.length - 1);
+  const rowsBefore = pages.slice(0, currentPage).reduce((total, page) => total + page.reduce((sum, group) => sum + group.rows.length, 0), 0);
+  const rowsOnPage = pages[currentPage].reduce((sum, group) => sum + group.rows.length, 0);
   // The card shows the milestone that opens a locked era, or the one an open era ends in.
   const milestoneId = era >= 2 ? 'frontier' + (era > openEra ? era - 1 : era) : null;
 
@@ -481,9 +515,9 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
     return formatMoney(node.feeCents) + ' · ' + (estimate.weeks === null ? estimate.label : '≈' + estimate.weeks + ' wk');
   };
 
-  const list = <div className="discovery-list" role="region" aria-label="Discoveries list">
-    {rowCount ? groups.map(group => <section key={group.id} className="discovery-group" aria-labelledby={uniqueId + '-' + group.id}>
-      <h3 id={uniqueId + '-' + group.id}>{group.name}<span>{group.rows.length}</span></h3>
+  const list = <div className="discovery-list" role="region" aria-label="Discoveries list" ref={listRef}>
+    {rowCount ? pages[currentPage].map(group => <section key={group.id} className="discovery-group" aria-labelledby={uniqueId + '-' + group.id}>
+      <h3 id={uniqueId + '-' + group.id}>{group.name}<span>{group.total}</span></h3>
       <ul>{group.rows.map(entry => {
         const id = entry.kind === 'technology' ? entry.node.id : entry.row.id;
         const status = entry.kind === 'technology' ? entry.node.status : entry.row.status === 'progress' ? 'running' : entry.row.status === 'done' ? 'complete' : entry.row.status;
@@ -499,6 +533,11 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
       })}</ul>
     </section>) : <div className="discovery-empty"><Search size={20} aria-hidden="true" /><strong>No matching discoveries</strong><p>Try another name or stage.</p>
       {(query || statusFilter !== 'all') && <button type="button" onClick={() => { setQuery(''); setStatusFilter('all'); }}>Clear filters</button>}</div>}
+    {pages.length > 1 && <nav className="focused-view-pager discovery-pager" aria-label="Discoveries pages">
+      <button type="button" disabled={currentPage === 0} onClick={() => setListPage(currentPage - 1)}>Previous</button>
+      <span aria-live="polite">{rowsBefore + 1}–{rowsBefore + rowsOnPage} of {rowCount}</span>
+      <button type="button" disabled={currentPage >= pages.length - 1} onClick={() => setListPage(currentPage + 1)}>Next</button>
+    </nav>}
   </div>;
 
   const detail = architectureSelected
@@ -518,9 +557,9 @@ export function StudioResearchTree({ game, canAct, onQueue, onOpenPanel, catalog
         <input id={uniqueId + '-search'} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search every era…" /></label>
       <div className="discovery-filters" role="group" aria-label="Stage">{FILTERS.map(filter => <button key={filter.id} type="button" aria-pressed={statusFilter === filter.id}
         onClick={() => setStatusFilter(filter.id)}>{filter.label}<span>{counts[filter.id]}</span></button>)}</div>
+      <p className="discovery-count" role="status">{query.trim() ? `${rowCount} matching across every era` : `${rowCount} shown in ${RESEARCH_ERAS[era].name}`}</p>
     </div>
     {notice && <p className="discovery-blocker" role="status">{notice}</p>}
-    <p className="discovery-count" role="status">{query.trim() ? `${rowCount} matching across every era` : `${rowCount} shown in ${RESEARCH_ERAS[era].name}`}</p>
     <div className="discovery-body">{list}{detail}</div>
   </section>;
 }
@@ -546,6 +585,7 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
   const milestoneEra = technology?.track === 'frontier' && technology.evidence?.report ? node.era : undefined;
   const pathway = pathwayOf(node).name;
   return <article className="discovery-detail" id="research-tree-details" tabIndex={-1} ref={detailRef as RefObject<HTMLElement>} aria-labelledby={'discovery-title-' + node.id} data-research-method={node.id}>
+    <div className="discovery-detail-main">
     <header className="discovery-detail-header">
       <p className="discovery-eyebrow">{pathway} · Era {node.era} {RESEARCH_ERAS[node.era].name}</p>
       <h2 id={'discovery-title-' + node.id}>{node.name}</h2>
@@ -575,14 +615,18 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
         : (node.status === 'running' || node.status === 'paused') && node.project ? <ActionControl game={game} payload={{ kind: 'set_research_paused', projectId: node.project.id, paused: node.status !== 'paused' }} label={(node.status === 'paused' ? 'Resume ' : 'Pause ') + node.name} taskAction="research-method" canAct={canAct} onQueue={onQueue} />
           : !['complete', 'pending'].includes(node.status) && <ActionControl game={game} payload={{ kind: 'start_research', researchId: node.id }} label={'Fund ' + node.name} taskAction="research-method" canAct={canAct} onQueue={onQueue} />}
     </section>
+    </div>
 
+    <div className="discovery-detail-side">
     {technology?.trial && <div ref={trialRef} className={trialGate ? 'discovery-trial-wrap is-needed' : 'discovery-trial-wrap'}>
       <TechnologyTrialBlock game={game} canAct={canAct && !catalogLock} onQueue={onQueue} researchId={node.id} highlightTrialId={highlightTrialId} />
     </div>}
 
     {milestoneEra && <ResearchEraGate game={game} era={milestoneEra} openEra={openEra} milestoneEra={milestoneEra} onTechnology={onFocus} />}
 
+    <div className="discovery-detail-foot">
     <section className="discovery-path" aria-label="Prerequisites">
+      <div className="discovery-path-part">
       <h3>{direct.size ? `Prerequisites (${direct.size} direct, ${chain.length} in all)` : 'Prerequisites'}</h3>
       {orderedChain.length ? <>
         {required.length > 0 && <ul className="discovery-jumps">{required.map(chainRow)}</ul>}
@@ -592,10 +636,11 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
           <ul className="discovery-jumps">{earlier.map(chainRow)}</ul>
         </details>}
       </> : <p className="small-note">No earlier discoveries required.</p>}
-      {successors.length > 0 && <>
+      </div>
+      {successors.length > 0 && <div className="discovery-path-part">
         <h3>Leads to</h3>
         <ul className="discovery-jumps">{successors.map(entry => <li key={entry.id}><button type="button" onClick={() => onFocus(entry.id)}><span>{entry.name}</span><span className={'discovery-status status-' + entry.status}><StatusIcon status={entry.status} />{STATUS_LABELS[entry.status]}</span><ArrowRight size={13} aria-hidden="true" /></button></li>)}</ul>
-      </>}
+      </div>}
     </section>
 
     <section className="discovery-use" aria-label="How to use it">
@@ -606,5 +651,7 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
       {link && <button type="button" className="discovery-link-button" data-research-application={node.id} onClick={() => onOpenPanel(link.href.slice(1), node.id)}>{link.label}<ArrowRight size={14} aria-hidden="true" /></button>}
       {node.status === 'complete' && !catalogLock && <RivalResearchLicenseControl key={node.id} game={game} canAct={canAct} onQueue={onQueue} researchId={node.id} />}
     </section>
+    </div>
+    </div>
   </article>;
 }
