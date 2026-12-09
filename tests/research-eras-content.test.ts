@@ -11,7 +11,7 @@ test('the era catalog preserves every Foundations discovery and ports only the a
   assert.equal(foundationIds.filter(id => id !== 'G3' && id !== 'G4').length, 87);
   assert.deepEqual(foundationIds.filter(id => id === 'G3' || id === 'G4'), ['G3', 'G4']);
   assert.deepEqual(Object.values(FOUNDATION_RESEARCH_LANES).flat().sort(), foundationIds);
-  assert.deepEqual([2, 3, 4, 5, 6, 7].map(era => ERA_TECHNOLOGIES.filter(row => row.era === era).length), [34, 35, 34, 34, 36, 35]);
+  assert.deepEqual([2, 3, 4, 5, 6, 7].map(era => ERA_TECHNOLOGIES.filter(row => row.era === era).length), [35, 35, 34, 34, 36, 35]);
   assert.ok(ERA_TECHNOLOGIES.every(row => row.implemented && row.effects.length > 0));
   assert.deepEqual([2, 3, 4, 5, 6, 7].map(era => ERA_TECHNOLOGIES.filter(row => row.era === era && row.trial).length), [17, 17, 20, 20, 22, 21]);
   assert.equal(technologyOf('arch2'), undefined);
