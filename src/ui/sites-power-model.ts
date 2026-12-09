@@ -25,6 +25,22 @@ export const COLOCATION_ROW = 'colocation';
 export const HOME_REGION: WorldRegionId = 'north-america';
 
 export type SitesFocus = 'map' | 'region' | 'energy' | 'build' | 'table' | null;
+
+/** The tabs of the screen, in reading order. `panel` is the id of the part each one opens. */
+export const SITES_TABS = [
+  { id: 'map', label: 'Map & regions', panel: 'sites-map-section' },
+  { id: 'table', label: 'Your sites and racks', panel: 'sites-table-section' },
+  { id: 'electricity', label: 'Electricity', panel: 'sites-electricity' },
+  { id: 'help', label: 'Model help', panel: 'sites-model-help' },
+] as const;
+export type SitesTab = (typeof SITES_TABS)[number]['id'];
+export const sitesTabPanel = (tab: SitesTab) => SITES_TABS.find(item => item.id === tab)!.panel;
+
+/** The tab that holds what a link or task points at. The map, the region's detail, its energy contract and the
+ * build form are all under Map & regions; a site, rack or fab row is under Your sites and racks. */
+export function sitesTabForFocus(focus: SitesFocus): SitesTab {
+  return focus === 'table' ? 'table' : 'map';
+}
 export type SitesSortKey = 'name' | 'region' | 'capacity' | 'power' | 'cooling' | 'energy' | 'reliability';
 
 export interface SitesScreenState {
@@ -94,7 +110,9 @@ export function sitesRequestState(game: GameState, current: SitesScreenState, re
     case 'world-map': return { ...base, overlay: 'law', focus: 'map' };
     case 'energy': return { ...base, overlay: 'energy', focus: 'energy' };
     case 'sites': return { ...base, overlay: 'sites', focus: 'map' };
-    case 'infrastructure': case 'reliability': return { ...base, overlay: 'sites', focus: 'table' };
+    // `infrastructure` is the section's home: the tab row and plain navigation ask for it, so it opens at the top, on the map.
+    case 'infrastructure': return { ...base, overlay: 'sites', focus: null };
+    case 'reliability': return { ...base, overlay: 'sites', focus: 'table' };
     case 'campus': {
       const owner = game.playerCompanyId;
       const site = Object.values(game.slices.compute.facilities).find(row => row.companyId === owner && row.status === 'active');

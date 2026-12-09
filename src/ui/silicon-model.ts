@@ -5,20 +5,32 @@ import type { ChipSuccessorImprovement } from '../contracts/wave4-hardware';
 import type { StudioIntent, StudioPanelId } from '../core/studio-tasks';
 import { chipImprovementText } from '../modules/chips';
 
-/** The three headed parts of the Silicon page, plus licensing inside Chip designs. */
+/** The tabs of the Silicon page, in reading order. Each opens one part; `anchor` is that part's id. */
 export const SILICON_PARTS = [
   { id: 'designs', label: 'Chip designs', anchor: 'silicon-designs' },
+  { id: 'fit', label: 'Model fit & fast fabric', anchor: 'silicon-fit' },
+  { id: 'sales', label: 'Sales & licensing', anchor: 'silicon-sales' },
   { id: 'fabs', label: 'Fabs', anchor: 'silicon-fabs' },
   { id: 'materials', label: 'Materials', anchor: 'silicon-materials' },
+  { id: 'help', label: 'Model help', anchor: 'silicon-help' },
 ] as const;
 export type SiliconPart = (typeof SILICON_PARTS)[number]['id'];
-export type SiliconTarget = SiliconPart | 'licensing';
+/** What a link or task can ask for: a whole part, or licensing inside Sales & licensing. */
+export type SiliconTarget = 'designs' | 'fabs' | 'materials' | 'licensing';
 
 export const SILICON_TARGET_ANCHOR: Record<SiliconTarget, string> = {
   designs: 'silicon-designs', fabs: 'silicon-fabs', materials: 'silicon-materials', licensing: 'silicon-licensing',
 };
+/** The tab that holds each link target. */
+export const SILICON_TARGET_TAB: Record<SiliconTarget, SiliconPart> = { designs: 'designs', fabs: 'fabs', materials: 'materials', licensing: 'sales' };
 
-/** Where an old panel id or deep link lands on the Silicon page. `null` means the top. */
+/** The tab a link opens. A tab that is not open yet (chips not researched) falls back to Chip designs, which says what to research. */
+export function siliconTabFor(target: SiliconTarget | null, open: readonly SiliconPart[]): SiliconPart {
+  const tab = target ? SILICON_TARGET_TAB[target] : 'designs';
+  return open.includes(tab) ? tab : 'designs';
+}
+
+/** Where an old panel id or deep link lands on the Silicon page. `null` means plain navigation: the first tab. */
 export function siliconRequestTarget(requestedPanel: StudioPanelId | null, intent: StudioIntent | null): SiliconTarget | null {
   if (intent?.kind === 'industry-chip-view') return intent.view === 'fabs' ? 'fabs' : 'licensing';
   if (intent?.kind === 'industry-fab') return 'fabs';

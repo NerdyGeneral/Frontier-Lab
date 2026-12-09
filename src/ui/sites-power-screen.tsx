@@ -30,9 +30,11 @@ import { RivalRackSaleControl, RivalRackSaleHistory } from './rival-deal-control
 import { SiteMemory } from './site-memory';
 import { SiteProfileWorkspace } from './site-profile-workspace';
 import { DEFAULT_BUY_DRAFT, MaterialsBuyForm, type MaterialsBuyDraft } from './silicon-materials';
+import { afterNavigation } from './scroll-after-navigation';
+import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 import {
-  COLOCATION_ROW, HOME_REGION, SITES_OVERLAYS, initialSitesScreenState, regionSummaries, siteRows, sitesRequestState, sortSiteRows,
-  withOverlay, withRegion, withSort, type RegionSummary, type SiteRow, type SitesOverlay, type SitesScreenState, type SitesSortKey,
+  COLOCATION_ROW, HOME_REGION, SITES_OVERLAYS, SITES_TABS, initialSitesScreenState, regionSummaries, siteRows, sitesRequestState, sitesTabForFocus, sitesTabPanel, sortSiteRows,
+  withOverlay, withRegion, withSort, type RegionSummary, type SiteRow, type SitesOverlay, type SitesScreenState, type SitesSortKey, type SitesTab,
 } from './sites-power-model';
 import type { StudioPanelId } from '../core/studio-tasks';
 import type { StudioSectionScreenProps } from './studio-section-screens';
@@ -144,7 +146,7 @@ export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, f
       <Metric label="Operations points / week">{formatWorkPoints(forecast.requiredStaff)}</Metric><Metric label="Construction">{formatMoney(forecast.constructionCents)} · {forecast.constructionWeeks} weeks minimum</Metric></Metrics>
     {forecast.materials && <SupplyMaterialReading game={game} region={forecast.materials.region} kind="kits" quantity={forecast.materials.kits} />}
     <IncludeMaterialsChoice checked={draft.includeMaterials} onChange={includeMaterials => set({ includeMaterials })} plan={forecast.materialsPlan} />
-    <p className="small-note">Reserve the land, then fund construction in stages from the site’s row below. Racks are bought separately.</p>
+    <p className="small-note">Reserve the land, then fund construction in stages from the site’s row under Your sites and racks. Racks are bought separately.</p>
     <ActionControl game={game} payload={payload} label={siteClass === 'campus' ? 'Reserve campus' : 'Reserve site'} taskAction="site-decision" canAct={canAct} onQueue={onQueue} />
   </div>;
 }
@@ -194,7 +196,7 @@ function MaterialsPurchase({ game, canAct, onQueue, region }: ActionProps & { re
 }
 
 /* ---------------------------------------------------------------------------
- * The selected region's detail, in place beside or under the map.
+ * The selected region's detail beside the map, and what you can build or buy there under it.
  * ------------------------------------------------------------------------- */
 
 function Block({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
@@ -249,7 +251,7 @@ function RegionDetail(props: ActionProps & {
     </Block>,
   };
   const order: SitesOverlay[] = [overlay, ...(['sites', 'energy', 'law', 'materials'] as const).filter(item => item !== overlay)];
-  return <section className="sites-region-detail" id="sites-region-detail" aria-label={summary.name + ' details'}>
+  return <><section className="sites-region-detail" id="sites-region-detail" aria-label={summary.name + ' details'}>
     <header><span className="studio-eyebrow">{summary.jurisdiction}</span><h3>{summary.name}</h3></header>
     {blocks[order[0]]}
     {order[0] !== 'sites' && blocks.sites}
@@ -262,11 +264,13 @@ function RegionDetail(props: ActionProps & {
       {pools.map(pool => <p key={pool.id} className="bottleneck">{pool.name}: {pool.bottleneck}</p>)}
     </Block>
     {order.slice(1).filter(item => item !== 'sites').map(item => blocks[item])}
-    {locked ? <p className="small-note">Building a site or buying racks here opens after your first sale.</p> : <div className="sites-actions" aria-label={'Actions in ' + summary.name}>
-      <SiteOrderForm {...props} region={summary.id} draft={draft} onDraft={onDraft} firstSite={firstSite} />
-      <RackOrderForm key={summary.id} {...props} destinations={destinations} />
-    </div>}
-  </section>;
+    {locked && <p className="small-note">Building a site or buying racks here opens after your first sale.</p>}
+  </section>
+  {!locked && <section className="sites-region-actions" aria-labelledby="sites-region-actions-heading">
+    <h3 id="sites-region-actions-heading">Build and buy in {summary.name}</h3>
+    <SiteOrderForm {...props} region={summary.id} draft={draft} onDraft={onDraft} firstSite={firstSite} />
+    <RackOrderForm key={summary.id} {...props} destinations={destinations} />
+  </section>}</>;
 }
 
 /* ---------------------------------------------------------------------------
@@ -295,7 +299,7 @@ function SiteRacks(props: PanelProps & { racks: RackView[]; highlight: string | 
   const highlighted = highlight?.startsWith('rack:') ? highlight.slice(5) : null;
   const [open, setOpen] = useState<string | null>(highlighted);
   const [page, setPage] = useState(() => Math.max(0, Math.floor(racks.findIndex(rack => rack.id === highlighted) / RACKS_PER_PAGE)));
-  if (!racks.length) return <p className="small-note">No racks here yet. Buy one from this region’s detail above the table.</p>;
+  if (!racks.length) return <p className="small-note">No racks here yet. Buy one for this region under Map &amp; regions.</p>;
   const current = Math.min(page, Math.ceil(racks.length / RACKS_PER_PAGE) - 1);
   return <>
     <ul className="sites-rack-list" aria-label="Racks">{racks.slice(current * RACKS_PER_PAGE, (current + 1) * RACKS_PER_PAGE).map(rack => <li key={rack.id} data-highlight={rack.id === highlighted || undefined}>
@@ -376,12 +380,12 @@ export function SitesTable({ rows, sort, expanded, onSort, onToggle, renderDetai
   </table></div>;
 }
 
-function ElectricityHistory({ game }: { game: GameState }) {
+function ElectricityHistory({ game, active }: { game: GameState; active: boolean }) {
   const energy = getIndustryEnergyView(game);
   const [page, setPage] = useState(0);
   const current = Math.min(page, Math.max(0, Math.ceil(energy.bills.length / 6) - 1));
-  return <section className="sites-section" aria-labelledby="sites-electricity-heading">
-    <h3 id="sites-electricity-heading">Electricity</h3>
+  return <section className="sites-section" {...screenPanel(sitesTabPanel('electricity'), active)}>
+    <h3 id="sites-electricity-heading" className="visually-hidden">Electricity</h3>
     <figure className="industry-energy-forecast">
       <figcaption>Seasonal forecast · Weeks {energy.forecast[0]?.week}–{energy.forecast.at(-1)?.week}</figcaption>
       <ol>{energy.forecast.map(point => <li key={point.week} title={'Week ' + point.week + ' · ' + percent(point.indexBps)}>
@@ -403,7 +407,8 @@ function ElectricityHistory({ game }: { game: GameState }) {
  * ------------------------------------------------------------------------- */
 
 const ENTRY_FOCUS: Record<string, SitesScreenState['focus']> = { 'site-decision': 'build', 'infrastructure-decision': 'build', 'energy-decision': 'energy', 'campus-decision': 'table', 'reliability-decision': 'table' };
-const FOCUS_TARGET: Record<Exclude<SitesScreenState['focus'], null>, string> = { map: 'sites-power-map', region: 'sites-region-detail', energy: 'sites-energy', build: 'sites-build-form', table: 'sites-table-section' };
+/** What a link scrolls to once its tab is open. The map and the table start their tabs, so opening the tab is enough for them. */
+const FOCUS_TARGET: Partial<Record<Exclude<SitesScreenState['focus'], null>, string>> = { region: 'sites-region-detail', energy: 'sites-energy', build: 'sites-build-form' };
 
 export function SitesPowerScreen(props: StudioSectionScreenProps) {
   const { game, view, canAct, onQueue, requestedPanel, intent, requestId, onOpenPanel } = props;
@@ -412,13 +417,17 @@ export function SitesPowerScreen(props: StudioSectionScreenProps) {
   const [seenRequest, setSeenRequest] = useState(requestId);
   const [seenTask, setSeenTask] = useState(entryTask);
   const [drafts, setDrafts] = useState<Partial<Record<WorldRegionId, SiteDraft>>>({});
-  if (requestId !== seenRequest) { setSeenRequest(requestId); setState(current => sitesRequestState(game, current, requestedPanel, intent)); }
-  if (entryTask !== seenTask) { setSeenTask(entryTask); if (entryTask && ENTRY_FOCUS[entryTask]) setState(current => ({ ...current, focus: ENTRY_FOCUS[entryTask] })); }
+  // Every link, task or "open this site" is a new `jump`: it opens the tab that holds its target, then scrolls to the target.
+  const [jump, setJump] = useState(0);
+  if (requestId !== seenRequest) { setSeenRequest(requestId); setState(current => sitesRequestState(game, current, requestedPanel, intent)); setJump(value => value + 1); }
+  if (entryTask !== seenTask) { setSeenTask(entryTask); if (entryTask && ENTRY_FOCUS[entryTask]) { setState(current => ({ ...current, focus: ENTRY_FOCUS[entryTask] })); setJump(value => value + 1); } }
+  const [chosen, setTab] = useScreenTab<SitesTab>(sitesTabForFocus(state.focus), jump);
   useEffect(() => {
-    if (!state.focus || typeof document === 'undefined') return;
-    const target = state.focus === 'table' && state.expanded ? 'sites-row-' + state.expanded : FOCUS_TARGET[state.focus];
-    document.getElementById(target)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-  }, [state.focus, state.expanded, seenRequest, seenTask]);
+    if (!state.focus) return;
+    const target = state.focus === 'table' ? state.expanded && 'sites-row-' + state.expanded : FOCUS_TARGET[state.focus];
+    if (!target) return;
+    return afterNavigation(() => document.getElementById(target)?.scrollIntoView?.({ block: 'start', behavior: 'auto' }));
+  }, [state.focus, state.expanded, seenRequest, seenTask, jump]);
 
   const infrastructure = useMemo(() => getInfrastructureView(game), [game]);
   const summaries = useMemo(() => regionSummaries(game, infrastructure), [game, infrastructure]);
@@ -430,7 +439,10 @@ export function SitesPowerScreen(props: StudioSectionScreenProps) {
   const lawOpen = game.slices.world?.unlockedWeek != null;
   const supplyOpen = getSupplyView(game, game.playerCompanyId).purchaseReady;
   const toggle = (rowId: string) => setState(current => ({ ...current, expanded: current.expanded === rowId ? null : rowId, highlight: null, focus: null }));
-  const openRow = (rowId: string) => setState(current => ({ ...current, expanded: rowId, highlight: null, focus: 'table' }));
+  const openRow = (rowId: string) => { setState(current => ({ ...current, expanded: rowId, highlight: null, focus: 'table' })); setJump(value => value + 1); };
+  const tabs = SITES_TABS.filter(item => item.id === 'electricity' ? !!sections.industryEnergy : item.id === 'help' ? !locked : true)
+    .map(item => ({ id: item.id, label: item.id === 'table' && rows.length ? item.label + ' · ' + rows.length : item.label }));
+  const tab = tabs.some(item => item.id === chosen) ? chosen : 'map';
 
   return <section className="sites-power-screen" aria-labelledby="sites-power-title">
     <header className="sites-screen-heading">
@@ -442,24 +454,28 @@ export function SitesPowerScreen(props: StudioSectionScreenProps) {
     </header>
     {locked && <StudioLockNote status>{locked}</StudioLockNote>}
     {state.problem && <p className="bottleneck" role="status">{state.problem}</p>}
-    <div className="sites-map-layout">
-      <SitesRegionMap summaries={summaries} overlay={state.overlay} region={state.region} lawOpen={lawOpen}
-        onOverlay={overlay => setState(current => withOverlay(current, overlay))} onRegion={region => setState(current => withRegion(current, region))} />
-      <RegionDetail game={game} canAct={canAct} onQueue={onQueue} summary={summary} infrastructure={infrastructure} overlay={state.overlay} locked={locked}
-        energyUnlocked={!!sections.industryEnergy} firstSite={firstSite} draft={drafts[state.region] ?? DEFAULT_SITE_DRAFT}
-        onDraft={draft => setDrafts(current => ({ ...current, [state.region]: draft }))} onOpenRow={openRow} />
-    </div>
-    {state.overlay === 'law' && !lawOpen && <p className="small-note">The Law overlay fills in when Act IV opens.</p>}
-    {state.overlay === 'materials' && !supplyOpen && <p className="small-note">Material prices appear after Regional supply markets research. Orders never need materials.</p>}
-    <section className="sites-section" id="sites-table-section" aria-labelledby="sites-table-heading">
-      <h3 id="sites-table-heading">Your sites and racks</h3>
+    <ScreenTabs label="Sites & power" tabs={tabs} value={tab} onChange={setTab} panelId={sitesTabPanel} />
+    <section className="sites-section" {...screenPanel(sitesTabPanel('map'), tab === 'map')}>
+      <h3 id="sites-map-heading" className="visually-hidden">Map &amp; regions</h3>
+      <div className="sites-map-layout">
+        <SitesRegionMap summaries={summaries} overlay={state.overlay} region={state.region} lawOpen={lawOpen}
+          onOverlay={overlay => setState(current => withOverlay(current, overlay))} onRegion={region => setState(current => withRegion(current, region))} />
+        <RegionDetail game={game} canAct={canAct} onQueue={onQueue} summary={summary} infrastructure={infrastructure} overlay={state.overlay} locked={locked}
+          energyUnlocked={!!sections.industryEnergy} firstSite={firstSite} draft={drafts[state.region] ?? DEFAULT_SITE_DRAFT}
+          onDraft={draft => setDrafts(current => ({ ...current, [state.region]: draft }))} onOpenRow={openRow} />
+      </div>
+      {state.overlay === 'law' && !lawOpen && <p className="small-note">The Law overlay fills in when Act IV opens.</p>}
+      {state.overlay === 'materials' && !supplyOpen && <p className="small-note">Material prices appear after Regional supply markets research. Orders never need materials.</p>}
+    </section>
+    <section className="sites-section" {...screenPanel(sitesTabPanel('table'), tab === 'table')}>
+      <h3 id="sites-table-heading" className="visually-hidden">Your sites and racks</h3>
       {rows.length ? <SitesTable rows={rows} sort={state.sort} expanded={state.expanded} onSort={key => setState(current => withSort(current, key))} onToggle={toggle}
         renderDetail={rowId => <SiteRowDetail game={game} view={view} canAct={canAct} onQueue={onQueue} rowId={rowId} infrastructure={infrastructure} highlight={state.highlight} onOpenPanel={panel => onOpenPanel(panel as StudioPanelId)} />} />
-        : <p className="small-note">{locked ? 'Nothing here yet. Your compute is rented in the cloud; plan it under Operations → Capacity.' : 'No racks or sites yet. Choose a region on the map to buy a rack or build your first data center.'}</p>}
+        : <p className="small-note">{locked ? 'Nothing here yet. Your compute is rented in the cloud; plan it under Operations → Capacity.' : 'No racks or sites yet. Choose a region under Map & regions to buy a rack or build your first data center.'}</p>}
     </section>
-    {sections.industryEnergy && <ElectricityHistory game={game} />}
-    {!locked && <section className="sites-section" aria-labelledby="sites-slots-heading">
-      <h3 id="sites-slots-heading">Model help</h3>
+    {sections.industryEnergy && <ElectricityHistory game={game} active={tab === 'electricity'} />}
+    {!locked && <section className="sites-section" {...screenPanel(sitesTabPanel('help'), tab === 'help')}>
+      <h3 id="sites-slots-heading" className="visually-hidden">Model help</h3>
       <div className="sites-slots"><ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="sites.capacity-planner" />
         {sections.industryEnergy && <ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="energy.grid-dispatcher" />}</div>
     </section>}
