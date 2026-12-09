@@ -10,11 +10,13 @@ import type { GameState, StaffRole } from '../contracts/types';
 import { formatMoney } from '../core/index';
 import { getStaffingComparison, type StaffingComparisonRow } from '../modules/ai-staff';
 import { formatWorkPoints, WORK_POINT_LABELS } from '../modules/workforce-points';
-import { ActionControl, Section } from './components';
+import { ActionControl } from './components';
 import { ModelSlotCard } from './model-slot-card';
 import { humanizeDesignRequirement } from './model-design-insights';
 import type { PanelProps } from './panels';
 import { RolloutStatus } from './product-efficiency-controls';
+import { screenPanel } from './screen-tabs';
+import { afterNavigation } from './scroll-after-navigation';
 import { useStudioFleetSelection } from './studio-interaction-context';
 
 /** One line of the comparison: a hire or an AI staff option, in the same units. */
@@ -66,25 +68,28 @@ export function getAiStaffLines(rows: readonly StaffingComparisonRow[]): StaffOp
   });
 }
 
-/** AI staff on Team: each role a model can fill, compared with hiring, with
- * its setup and the model assignment in place. */
-export function AiStaffPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>) {
+/** AI staff, a tab of Team: each role a model can fill, compared with hiring, with
+ * its setup and the model assignment in place. `active` is whether its tab is open. */
+export function AiStaffPanel({ game, canAct, onQueue, active = true }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { active?: boolean }) {
   const rows = getStaffingComparison(game);
   const lines = getAiStaffLines(rows);
   const selection = useStudioFleetSelection();
   const sectionRefs = useRef(new Map<string, HTMLElement>());
-  const [consumed, setConsumed] = useState<number | null>(null);
-  const [focusSlot, setFocusSlot] = useState<string | null>(null);
-  if (selection?.kind === 'slot-application' && selection.intentId !== consumed) { setConsumed(selection.intentId); setFocusSlot(selection.slotId); }
+  // A link to one role (Team opens this tab for it) scrolls to that role, also when it is followed again.
+  const [focus, setFocus] = useState<{ slotId: string; request: number } | null>(null);
+  if (selection?.kind === 'slot-application' && selection.intentId !== focus?.request) setFocus({ slotId: selection.slotId, request: selection.intentId });
   useEffect(() => {
-    if (!focusSlot) return;
-    const element = sectionRefs.current.get(focusSlot);
-    element?.scrollIntoView({ block: 'start', behavior: 'auto' });
-    element?.focus({ preventScroll: true });
-  }, [focusSlot]);
+    if (!focus) return;
+    return afterNavigation(() => {
+      const element = sectionRefs.current.get(focus.slotId);
+      element?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      element?.focus({ preventScroll: true });
+    });
+  }, [focus]);
   const supervisor = rolloutOf(game, 'run-supervisor');
   const supervisorResearched = researched(game, SYSTEM_RULES['run-supervisor'].research);
-  return <Section title="AI staff" id="ai-staff" className="ai-staff">
+  return <section className="team-part ai-staff" {...screenPanel('ai-staff', active)} tabIndex={-1}>
+    <h3 className="visually-hidden">AI staff</h3>
     <p className="small-note">A model can do part of some roles. It is paid for in compute and oversight instead of salary, and can only add to the work your people are already doing.</p>
     <div className="ai-staff-table-scroll"><table className="ai-staff-table">
       <caption>Hiring compared with AI staff, per week</caption>
@@ -98,7 +103,7 @@ export function AiStaffPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game' 
         <td>{humanizeDesignRequirement(line.limiter)}</td>
       </tr>)}</tbody>
     </table></div>
-    {rows.filter(row => row.ai).map(row => {
+    <div className="ai-staff-roles">{rows.filter(row => row.ai).map(row => {
       const ai = row.ai!, install = aiStaffInstall(ai.slotId), rollout = install ? rolloutOf(game, install) : undefined;
       return <section key={ai.slotId} className="ai-staff-role" aria-label={ai.name} tabIndex={-1} data-ai-staff={ai.slotId}
         ref={element => { if (element) sectionRefs.current.set(ai.slotId, element); else sectionRefs.current.delete(ai.slotId); }}>
@@ -119,6 +124,6 @@ export function AiStaffPanel({ game, canAct, onQueue }: Pick<PanelProps, 'game' 
         : supervisor ? <RolloutStatus rollout={supervisor} />
           : supervisorResearched ? <ActionControl game={game} payload={{ kind: 'start_system_rollout', method: 'run-supervisor' }} label="Install run supervisor" canAct={canAct} onQueue={onQueue} />
             : <p className="small-note">Research the <a href="#technology/R3B">Run supervisor</a> discovery to install it.</p>}
-    </section>
-  </Section>;
+    </section></div>
+  </section>;
 }

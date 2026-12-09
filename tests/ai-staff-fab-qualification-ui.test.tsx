@@ -8,12 +8,13 @@ import { CONTENT } from '../src/content/catalog';
 import type { CommandPayload, GameState } from '../src/contracts/types';
 import { advanceWeek, canonicalStateHash, createInitialState, getGameView, submitCommand } from '../src/core/index';
 import { deserializeState } from '../src/core/snapshot';
+import { resolveStudioHash } from '../src/core/studio-navigation';
 import { getStaffingComparison } from '../src/modules/ai-staff';
 import { AiStaffPanel, getAiStaffLines } from '../src/ui/ai-staff-panel';
 import { FabQualificationTest, getQualificationCandidates, getQualificationHistory, qualificationOutcome } from '../src/ui/fab-qualification-test';
 import { ModelSlotCard } from '../src/ui/model-slot-card';
-import { PeoplePanel } from '../src/ui/panels';
-import { StudioIndustrySelectionProvider } from '../src/ui/studio-interaction-context';
+import { PeoplePanel, teamTabFor } from '../src/ui/panels';
+import { StudioFleetSelectionProvider, StudioIndustrySelectionProvider, StudioStaffingSelectionProvider } from '../src/ui/studio-interaction-context';
 
 const noAction = () => assert.fail('Rendering must not submit or navigate.');
 const textOnly = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
@@ -43,6 +44,7 @@ test('Team compares each hire with its AI staff in the same weekly units', () =>
   }
   const html = renderToStaticMarkup(<PeoplePanel game={game} view={getGameView(game)} canAct onQueue={noAction} />);
   assert.match(html, /id="ai-staff"/);
+  assert.match(html, /<section class="team-part ai-staff" id="ai-staff" role="tabpanel" aria-labelledby="ai-staff-tab" hidden=""/, 'AI staff stays mounted behind its tab');
   assert.match(html, /Hiring compared with AI staff, per week/);
   assert.match(html, /data-ai-staff="research-assistant"/);
   assert.match(html, /data-ai-staff="data-curator"/);
@@ -52,6 +54,43 @@ test('Team compares each hire with its AI staff in the same weekly units', () =>
   assert.match(text, /Research the Deduplication discovery first/);
   assert.match(text, /Run supervisor/);
   assert.doesNotMatch(text, /maintenance/i);
+  assert.equal(canonicalStateHash(game), before);
+});
+
+test('Team is one row of tabs: People and AI staff keep their anchors, and each link opens the tab that holds its target', () => {
+  const game = createInitialState(), before = canonicalStateHash(game);
+  const props = { game, view: getGameView(game), canAct: true, onQueue: noAction };
+  const tabs = (html: string) => [...html.matchAll(/role="tab" id="([^"]+)" aria-selected="(true|false)" aria-controls="([^"]+)"[^>]*>([^<]+)<\/button>/g)]
+    .map(match => (match[2] === 'true' ? '*' : '') + match[4] + ' ' + match[1] + ' > ' + match[3]);
+  const openParts = (html: string) => [...html.matchAll(/<section class="team-part[^"]*" id="([^"]+)" role="tabpanel" aria-labelledby="[^"]+"( hidden="")?/g)].filter(match => !match[2]).map(match => match[1]);
+  const plain = renderToStaticMarkup(<PeoplePanel {...props} />);
+  assert.equal((plain.match(/role="tablist"/g) ?? []).length, 1, 'one row of tabs, with no tabs inside a tab');
+  assert.deepEqual(tabs(plain), ['*People people-tab > people', 'AI staff ai-staff-tab > ai-staff']);
+  assert.deepEqual(openParts(plain), ['people'], 'Team opens on People');
+  assert.match(plain, /<section class="team-part" id="people" role="tabpanel" aria-labelledby="people-tab" tabindex="-1"><h3 class="visually-hidden">People<\/h3>/);
+  assert.match(plain, /<section class="team-part ai-staff" id="ai-staff" role="tabpanel" aria-labelledby="ai-staff-tab" hidden="" tabindex="-1"><h3 class="visually-hidden">AI staff<\/h3>/);
+  assert.ok(plain.indexOf('role="tablist"') < plain.indexOf('id="people"') && plain.indexOf('id="people"') < plain.indexOf('id="ai-staff"'), 'the tabs come first, then both parts');
+  assert.equal((plain.match(/ id="(?:people|ai-staff)"/g) ?? []).length, 2, 'each anchor exists once');
+  assert.match(plain, /Hiring compared with AI staff, per week/, 'the closed tab keeps its content mounted');
+  assert.match(plain, /Hire employee/);
+
+  // A link to an AI staff role opens AI staff; a hiring or assignment request opens People; the newer request wins.
+  assert.equal(teamTabFor(null, null), 'people');
+  assert.equal(teamTabFor(4, null), 'people');
+  assert.equal(teamTabFor(null, 4), 'ai-staff');
+  assert.equal(teamTabFor(3, 4), 'ai-staff');
+  assert.equal(teamTabFor(5, 4), 'people');
+  const target = resolveStudioHash('#applied-research/research-assistant');
+  assert.equal(target?.panel, 'people'); assert.deepEqual(target?.intent, { kind: 'slot-application', slotId: 'research-assistant' });
+  const role = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ kind: 'slot-application', slotId: 'research-assistant', intentId: 2 }}><PeoplePanel {...props} /></StudioFleetSelectionProvider>);
+  assert.deepEqual(openParts(role), ['ai-staff'], 'the research assistant link opens the tab that holds it');
+  assert.deepEqual(tabs(role), ['People people-tab > people', '*AI staff ai-staff-tab > ai-staff']);
+  assert.match(role, /<section class="ai-staff-role" aria-label="Research assistant" tabindex="-1" data-ai-staff="research-assistant">/);
+  const hire = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ kind: 'slot-application', slotId: 'research-assistant', intentId: 2 }}>
+    <StudioStaffingSelectionProvider value={{ intentId: 3, mode: 'hire', role: 'infrastructure' }}><PeoplePanel {...props} /></StudioStaffingSelectionProvider></StudioFleetSelectionProvider>);
+  assert.deepEqual(openParts(hire), ['people'], 'a later hiring request opens People again');
+  const other = renderToStaticMarkup(<StudioFleetSelectionProvider value={{ kind: 'slot', slotId: 'research-assistant', intentId: 9 }}><PeoplePanel {...props} /></StudioFleetSelectionProvider>);
+  assert.deepEqual(openParts(other), ['people'], 'a link meant for the Models screen does not move Team');
   assert.equal(canonicalStateHash(game), before);
 });
 

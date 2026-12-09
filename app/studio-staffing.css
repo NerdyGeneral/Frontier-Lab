@@ -1,3 +1,13 @@
+/* Operations → Team: one row of tabs (People, AI staff) over the open part. */
+.studio-mode[data-studio-panel="people"] .studio-content #team { display: block; }
+.team-part { min-width: 0; scroll-margin-top: 1rem; }
+.team-part:focus { outline: none; }
+.team-part:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 4px; }
+/* AI staff: on a wide screen the roles sit side by side, so the tab stays short. */
+@media (min-width: 1200px) {
+  .studio-mode .ai-staff-roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 0 1.25rem; }
+  .studio-mode .ai-staff-roles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 /* Wave 30C: focused decisions share the retained People form and planner. */
 .studio-mode .studio-staffing { min-width: 0; }
 .studio-mode .studio-staffing-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 20px; }
