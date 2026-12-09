@@ -380,3 +380,14 @@
   .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > footer > button { grid-column: 3; grid-row: 3; }
   .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .small-note { grid-row: 4; }
 }
+
+/* ---------------------------------------------------------------------------
+ * Operations → Capacity
+ * ------------------------------------------------------------------------- */
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* The section tab already says "Capacity"; the screen uses the whole width. */
+  .studio-mode .capacity-screen { max-width: none; gap: .6rem; }
+  .studio-mode .capacity-screen-heading { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .capacity-screen .screen-tabs.capacity-tabs { margin-bottom: -.1rem; }
+  .studio-mode .capacity-part { padding: .75rem .9rem .8rem; }
+}
