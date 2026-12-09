@@ -11,11 +11,19 @@
   .studio-mode .studio-workspace-location .studio-destination-pin { min-width: 36px; min-height: 36px; padding: 0 9px; }
   .studio-mode .studio-section-tabs > [role="tab"] { min-height: 40px; }
 
-  /* A screen with its own row of tabs needs no "Company finances" line above it. */
-  .studio-mode:not([data-screen="studio"]) .studio-inspector:has(.screen-tabs) > .studio-only > .studio-inspector-title { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .studio-mode:not([data-screen="studio"]) .studio-inspector:has(.screen-tabs) > .studio-only > .studio-inspector-top { top: 6px; right: 10px; z-index: 2; }
-  .studio-mode:not([data-screen="studio"]) .studio-inspector:has(.screen-tabs) > .studio-only > .studio-inspector-subtitle:not(.has-blocker) { display: none; }
+  /* The section tab already names the page, so the "Company finances" line above it goes. A blocker stays. */
+  .studio-mode:not([data-screen="studio"]) .studio-inspector.has-selection > .studio-only > .studio-inspector-title { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode:not([data-screen="studio"]) .studio-inspector.has-selection > .studio-only > .studio-inspector-top { top: 6px; right: 10px; z-index: 2; }
+  .studio-mode:not([data-screen="studio"]) .studio-inspector.has-selection > .studio-only > .studio-inspector-subtitle:not(.has-blocker) { display: none; }
   .studio-mode .studio-inspector.has-selection { padding-top: 8px; }
   :is(.studio-mode, .classic-mode) .screen-tabs { margin-bottom: 10px; }
   :is(.studio-mode, .classic-mode) .screen-tabs .develop-tablist [role="tab"] { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+
+  /* Studio home with the region map: the chapter title and the act line share a row, and the map is a little shorter. */
+  .studio-mode[data-screen="studio"] .studio-world:has(> .world-home-viewport) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; column-gap: 18px; }
+  .studio-mode[data-screen="studio"] .studio-world:has(> .world-home-viewport) > * { grid-column: 1 / -1; }
+  .studio-mode[data-screen="studio"] .studio-world:has(> .world-home-viewport) > .studio-scene-heading { grid-column: 1; }
+  .studio-mode[data-screen="studio"] .studio-world:has(> .world-home-viewport) > .studio-room-progress { grid-column: 2; grid-row: 1; align-self: center; margin: 0; padding: 0; }
+  .studio-mode .world-home-scene .governance-region-map { min-height: 220px; height: min(300px, 26vh); }
+  .studio-mode[data-screen="studio"] .studio-weekly-work { margin-block: 6px; }
 }
