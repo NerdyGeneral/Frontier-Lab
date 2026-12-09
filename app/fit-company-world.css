@@ -181,6 +181,80 @@
   .studio-mode .company-goals .company-goal-criteria:has(> li:nth-child(7)) { column-count: 3; }
 }
 
+/* ---- Company → Reputation ---- */
+.studio-mode .trust-row-deadline { color: var(--fl-warning); }
+:is(.studio-mode, .classic-mode) .trust-history-heading { display: none; }
+.studio-mode .trust-history-list .side-detail-row, .studio-mode .trust-open-list .side-detail-row { flex-wrap: wrap; }
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .reputation-screen { gap: 8px; }
+  .studio-mode .reputation-screen .reputation-part { gap: 8px; }
+  .studio-mode .reputation-screen > .screen-tabs { margin-bottom: 0; }
+  /* Trust in one row: the four figures, then the largest risk beside them. */
+  .studio-mode .reputation-screen .trust-summary { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 24px; }
+  .studio-mode .reputation-screen .trust-summary > .metrics { flex-wrap: nowrap; }
+  .studio-mode .studio-content .reputation-screen .trust-summary .metric { margin: 0; white-space: nowrap; }
+  .studio-mode .reputation-screen .trust-summary > :not(.metrics):not(.trust-risk) { grid-column: 1 / -1; }
+  .studio-mode .reputation-screen .trust-risk { padding: 7px 12px; font-size: 14px; line-height: 1.4; }
+  .studio-mode .reputation-screen .trust-open-list { --side-list-width: 21rem; }
+  .studio-mode .reputation-screen .trust-history-list { --side-list-width: clamp(27rem, 42vw, 36rem); }
+  .studio-mode .reputation-screen .trust-history-list .side-detail-row { flex-wrap: nowrap; min-height: 40px; }
+  .studio-mode .reputation-screen .trust-history-list .side-detail-row > :is(strong, .side-detail-fact) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .studio-mode .reputation-screen .trust-history-list .side-detail-row > strong { flex: 0 0 auto; }
+  /* An open incident's row is two lines: what and how urgent, then where and when. */
+  .studio-mode .reputation-screen .side-detail.trust-open-list > li > .side-detail-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
+  .studio-mode .reputation-screen .trust-open-list .side-detail-row > strong { grid-column: 1; grid-row: 1; }
+  .studio-mode .reputation-screen .trust-open-list .side-detail-row > .system-workspace-badge { grid-column: 2; grid-row: 1; }
+  .studio-mode .reputation-screen .trust-open-list .side-detail-row > .side-detail-fact { grid-column: 1; grid-row: 2; }
+  .studio-mode .reputation-screen .trust-open-list .side-detail-row > .trust-row-deadline { grid-column: 2; grid-row: 2; text-align: right; }
+  .studio-mode .reputation-screen .trust-history-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+  .studio-mode .reputation-screen .trust-history-heading h4 { margin: 0; }
+  .studio-mode .studio-content .reputation-screen .trust-history-heading .small-note { margin: 0; }
+  .studio-mode .studio-content .reputation-screen .trust-history-filters > p { margin: 0; }
+  .studio-mode .studio-content .reputation-screen :is(.trust-history-filters, .journal-filter-row) label { font-size: 13px; }
+  .studio-mode .studio-content .reputation-screen .trust-incident-card > header .small-note { margin: 0; }
+  .studio-mode .studio-content .reputation-screen .trust-response .small-note { margin: 0; }
+  .studio-mode .studio-content .reputation-screen .journal-week-detail > .metrics { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; }
+  .studio-mode .studio-content .reputation-screen .journal-week-detail > .metrics .metric { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .studio-mode .studio-content .reputation-screen .journal-week-detail > .small-note { margin: 4px 0; font-size: 13px; }
+  /* The chosen open incident: a card with its two answers side by side. */
+  .studio-mode .reputation-screen .trust-incident-card { gap: 6px 28px; padding: 12px 14px; border-color: var(--fl-line); }
+  .studio-mode .reputation-screen .trust-response { gap: 6px; }
+  /* The risk factor sits on the same line as the incident's figures. */
+  .studio-mode .reputation-screen :is(.trust-incident-card, .trust-history-body) { grid-template-columns: auto minmax(0, 1fr); }
+  .studio-mode .reputation-screen :is(.trust-incident-card, .trust-history-body) > * { grid-column: 1 / -1; }
+  .studio-mode .reputation-screen :is(.trust-incident-card, .trust-history-body) > .metrics { grid-column: 1; }
+  .studio-mode .studio-content .reputation-screen :is(.trust-incident-card, .trust-history-body) > .metrics + .small-note { grid-column: 2; align-self: end; margin: 0; }
+  .studio-mode .reputation-screen .trust-response-options .finance-card { gap: 6px; padding: 10px 12px; }
+  .studio-mode .studio-content .reputation-screen :is(.trust-incident-card, .trust-history-body) .metric { margin-top: 0; }
+  .studio-mode .studio-content .reputation-screen .trust-response p { font-size: 14px; line-height: 1.45; }
+  .studio-mode .studio-content .reputation-screen .trust-response .action-control { margin-top: auto; }
+  .studio-mode .reputation-screen .trust-history { display: grid; gap: 8px; }
+  .studio-mode .studio-content .reputation-screen :is(.trust-history-filters, .journal-filter-row) :is(button, select, input) { min-height: 34px; }
+
+  /* The journal: one line an event, a screenful at a time; the queue and the settlement report beside it. */
+  .studio-mode .reputation-screen .journal-timeline { grid-template-columns: minmax(0, 1fr) clamp(20rem, 24vw, 26rem); grid-template-rows: auto 1fr; gap: 8px 20px; align-items: start; }
+  .studio-mode .reputation-screen .journal-timeline:not(:has(> details)) { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .reputation-screen .journal-main { grid-column: 1; grid-row: 1 / span 2; display: grid; gap: 6px; min-width: 0; }
+  .studio-mode .studio-content .reputation-screen .journal-timeline > details { grid-column: 2; margin: 0; padding: 10px 14px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+  .studio-mode .studio-content .reputation-screen .journal-filter-row { gap: 6px 14px; }
+  .studio-mode .studio-content .reputation-screen .journal-filter-row > .small-note { margin: 0 0 0 auto; }
+  .studio-mode .studio-content .reputation-screen .journal-filter-row input[type="search"] { width: 11rem; }
+  .studio-mode .studio-content .reputation-screen .journal-page li { grid-template-columns: 11.5rem minmax(0, 1fr); gap: 12px; padding: 6px 0; }
+  .studio-mode .reputation-screen .journal-page .journal-entry-meta { flex-direction: row; align-items: baseline; gap: 10px; }
+  .studio-mode .reputation-screen .journal-page .journal-entry-meta > strong { flex: 0 0 4.6rem; font-weight: 600; }
+  .studio-mode .studio-content .reputation-screen .journal-queue-page li { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 6px 0; }
+  .studio-mode .reputation-screen .journal-queue-page .journal-entry-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .reputation-screen .journal-queue-page .journal-entry-message { flex-wrap: nowrap; }
+  .studio-mode .studio-content .reputation-screen .journal-timeline .focused-view-pager { margin: 6px 0 0; }
+  .studio-mode .studio-content .reputation-screen .journal-phase-table :is(th, td) { padding: 1px 8px; font-size: 13px; line-height: 1.45; }
+  .studio-mode .studio-content .reputation-screen .journal-phase-table :is(th, td):first-child { padding-left: 0; }
+  .studio-mode .studio-content .reputation-screen .journal-week-detail .metric { margin-top: 0; }
+  .studio-mode .studio-content .reputation-screen .journal-week-detail .metric dd { margin: 0; }
+}
+@media (min-width: 1600px) and (min-height: 700px) {
+  .studio-mode .reputation-screen .trust-open-list { --side-list-width: 26rem; }
+}
+
 /* ---- All five screens ---- */
 /* Notes under buttons, costs on buttons and the small capital labels were under 12px on these screens. */
 .studio-mode .studio-content :is(.finance-workspace, .company-goals, .reputation-screen, .jurisdictions, .safety-screen) :is(.action-explanation, .action-label-cost, .studio-eyebrow) { font-size: 12px; }

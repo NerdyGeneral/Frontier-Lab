@@ -43,7 +43,7 @@ export function ReputationScreen({ game, canAct, onQueue, onWithdraw, requestedP
 
   const open = openIncidentCount(game);
   return <div className="reputation-screen" ref={rootRef}>
-    <header className="reputation-heading"><h2>Reputation</h2></header>
+    <header className="reputation-heading visually-hidden"><h2>Reputation</h2></header>
     <TrustAndIncidents game={game} canAct={canAct} onQueue={onQueue} idPrefix="reputation" activePart={tab}>
       <ScreenTabs label="Reputation" value={tab} onChange={setTab} panelId={id => 'reputation-' + id}
         tabs={[{ id: 'incidents', label: open ? `Open incidents · ${open}` : 'Open incidents' }, { id: 'history', label: 'Incident history' }, { id: 'journal', label: 'Company journal' }]} />

@@ -8,8 +8,20 @@ import { getCampaignView } from '../src/modules/campaign';
 import { getCompanyAmbitionView } from '../src/modules/company-progression';
 import { CampaignPanel, GOALS_TABS, goalsPartId, goalsTabFor } from '../src/ui/campaign-panel';
 import { selectAmbitionGoals, selectChapterGoals, selectGoalsNextStep, selectPathGoals } from '../src/ui/goals-model';
+import { FitPager } from '../src/ui/fit-page';
 import { filterJournal, JournalPanel } from '../src/ui/journal-panel';
 import { elements, find, invoke, retainedModule, text } from './helpers/retained-hooks';
+
+/** `useFitPage` for a window that holds `size` rows: the paging without a layout to measure. */
+function fixedPages(size: number) {
+  let starts = [0], key = '';
+  return { FitPager, useFitPage: ({ count, resetKey = '' }: { count: number; resetKey?: string }) => {
+    if (resetKey !== key) { key = resetKey; starts = [0]; }
+    const start = Math.min(starts[starts.length - 1], Math.max(0, count - 1)), end = Math.min(count, start + size);
+    return [{ current: null }, { start, shown: size, label: `${start + 1}–${end} of ${count}`,
+      previous: starts.length > 1 ? () => { starts = starts.slice(0, -1); } : null, next: end < count ? () => { starts = [...starts, end]; } : null }];
+  } };
+}
 
 const noAction = () => assert.fail('Reading goals or the journal must not submit a game action.');
 const props = (game: GameState, canAct = true) => ({ game, view: getGameView(game), canAct, onQueue: noAction });
@@ -103,21 +115,28 @@ test('the journal filters by category, week and text, newest first', () => {
 test('the journal timeline pages older events in place, and category buttons narrow it without a dropdown', () => {
   let game = settledCompany();
   for (let index = 0; index < 6; index++) { const next = advanceWeek(game); assert.ok(next.accepted); game = next.state; }
-  const ui = retainedModule('journal-panel'), before = canonicalStateHash(game);
+  const ui = retainedModule('journal-panel', { './fit-page': fixedPages(10) }), before = canonicalStateHash(game);
   const render = () => ui.render('JournalTimeline', { game });
   let body = render();
-  const shown = () => elements(body).filter(node => Boolean(node.props['data-journal-id'])).length;
-  assert.equal(shown(), Math.min(10, game.journal.length));
+  const ids = () => elements(body).filter(node => Boolean(node.props['data-journal-id'])).map(node => node.props['data-journal-id']);
+  const first = ids();
+  assert.equal(first.length, Math.min(10, game.journal.length));
   if (game.journal.length > 10) {
-    invoke(find(body, node => node.props.className === 'journal-more').props.onClick); body = render();
-    assert.equal(shown(), Math.min(20, game.journal.length));
+    // Next shows the following page in the same place; Previous returns to the page you left.
+    const pager = () => find(body, node => node.type === FitPager).props.page as { next: (() => void) | null; previous: (() => void) | null };
+    assert.equal(pager().previous, null);
+    invoke(pager().next); body = render();
+    assert.equal(ids().length, Math.min(10, game.journal.length - 10));
+    assert.ok(ids().every(id => !first.includes(id)));
+    invoke(pager().previous); body = render();
+    assert.deepEqual(ids(), first);
   }
   const finance = find(body, node => node.type === 'button' && text(node) === 'Money');
   invoke(finance.props.onClick); body = render();
   assert.equal(find(body, node => node.type === 'button' && text(node) === 'Money').props['aria-pressed'], true);
   const rows = elements(body).filter(node => Boolean(node.props['data-journal-id']));
   const finances = game.journal.filter(entry => entry.category === 'finance').length;
-  assert.equal(rows.length, Math.min(20, finances));
+  assert.equal(rows.length, Math.min(10, finances));
   assert.match(text(find(body, node => node.props.role === 'status')), new RegExp(finances + ' of ' + game.journal.length));
   assert.equal(canonicalStateHash(game), before);
 });
@@ -131,7 +150,7 @@ test('queued changes sit above the timeline with a Withdraw button, and the sett
   assert.match(html, /aria-label="Withdraw [^"]+"[^>]*>Withdraw/);
   assert.ok(html.indexOf('Queued for Week') < html.indexOf('data-journal-id'));
   assert.match(html, new RegExp('Week ' + accepted.state.lastTick!.week + ' settlement report'));
-  const ui = retainedModule('journal-panel'), body = ui.render('JournalTimeline', { game: accepted.state, canAct: true, onWithdraw: (id: string) => withdrawn.push(id) });
+  const ui = retainedModule('journal-panel', { './fit-page': fixedPages(10) }), body = ui.render('JournalTimeline', { game: accepted.state, canAct: true, onWithdraw: (id: string) => withdrawn.push(id) });
   invoke(find(body, node => node.type === 'button' && String(node.props['aria-label']).startsWith('Withdraw')).props.onClick);
   assert.deepEqual(withdrawn, [accepted.state.queuedCommands.find(command => command.companyId === game.playerCompanyId)!.id]);
 });

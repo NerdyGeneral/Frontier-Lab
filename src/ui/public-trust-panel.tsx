@@ -15,6 +15,9 @@ import { useStudioIncidentSelection } from './studio-interaction-context';
 import type { SystemWorkspaceBadge } from './system-workspace';
 import { afterNavigation } from './scroll-after-navigation';
 import { screenPanel } from './screen-tabs';
+import { useFitRows } from './fit-rows';
+import { SideDetailList } from './side-detail-list';
+import { WorkspacePager } from './workspace-views';
 
 const INCIDENT_STATUS = {
   open: { label: 'Open', tone: 'warning' },
@@ -112,7 +115,9 @@ export function IncidentResponse({ incident, game, canAct, onQueue }: Pick<Panel
   </div>;
 }
 
+/** Incidents on a history page where the window is not measured (a phone). */
 const HISTORY_PAGE = 10;
+const HISTORY_ROW_PX = 45;
 const HISTORY_STATUSES = ['investigated', 'compensated', 'closed'] as const;
 type HistoryStatus = typeof HISTORY_STATUSES[number];
 const needsAnswer = (incident: IncidentRecord) => incident.status === 'open' || incident.status === 'investigating';
@@ -158,63 +163,80 @@ function IncidentFacts({ game, incident }: { game: GameState; incident: Incident
   </>;
 }
 
-/** Incidents that still need an answer, each with its response window and both options. */
+/** Incidents that still need an answer, each with its response window and both options: the list on the
+ * left and the chosen incident beside it on a desktop, every incident as a card down a phone. */
 export function OpenIncidents({ game, canAct, onQueue, focusId }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { focusId?: string | null }) {
   const open = getPublicTrustOverview(game).incidents.filter(needsAnswer).sort((a, b) => a.respondByWeek - b.respondByWeek);
+  const [chosen, setChosen] = useState<string | null>();
+  const [lastFocus, setLastFocus] = useState<string | null>(null);
+  if (focusId && focusId !== lastFocus) {
+    // A link to one incident shows it.
+    setLastFocus(focusId);
+    if (open.some(incident => incident.id === focusId)) setChosen(focusId);
+  }
   if (!open.length) return <p className="trust-empty">No incidents need a response.</p>;
-  return <ol className="trust-open-list">{open.map(incident => <li key={incident.id}>
-    <article className="trust-incident-card" id={'incident-' + incident.id} tabIndex={-1} data-focused={focusId === incident.id || undefined}
-      aria-labelledby={'incident-' + incident.id + '-title'}>
+  const selectedId = chosen === undefined || (chosen !== null && !open.some(incident => incident.id === chosen)) ? open[0].id : chosen;
+  return <SideDetailList label="Open incidents" className="trust-open-list" everyDetail items={open} idOf={incident => incident.id} selectedId={selectedId} onSelect={setChosen}
+    focusedId={focusId} detailId={incident => 'incident-' + incident.id}
+    row={incident => <><strong>{INCIDENT_TYPES[incident.type].name}</strong><span className="side-detail-fact">{sourceName(game, incident.source)} · Week {incident.week}</span>
+      {incident.status === 'open' && <span className="side-detail-fact trust-row-deadline">Respond by Week {incident.respondByWeek}</span>}<StatusBadge status={incident.status} /></>}
+    detail={incident => <article className="trust-incident-card" aria-labelledby={'incident-' + incident.id + '-title'}>
       <header><h4 id={'incident-' + incident.id + '-title'}>{INCIDENT_TYPES[incident.type].name}</h4><StatusBadge status={incident.status} />
         <span className="small-note">{sourceName(game, incident.source)} · Week {incident.week}</span></header>
       <IncidentFacts game={game} incident={incident} />
       <IncidentResponse incident={incident} game={game} canAct={canAct} onQueue={onQueue} />
-    </article>
-  </li>)}</ol>;
+    </article>} />;
 }
 
-/** Answered and closed incidents, newest first, filterable by outcome and type. */
+/** Answered and closed incidents, newest first, filterable by outcome and type. The list shows a
+ * screenful at a time; the chosen incident's facts sit beside it. */
 export function IncidentHistory({ game, canAct, onQueue, focusId }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { focusId?: string | null }) {
   const all = getPublicTrustOverview(game).incidents.filter(incident => !needsAnswer(incident)).sort((a, b) => b.week - a.week);
   const [status, setStatus] = useState<HistoryStatus | 'all'>('all');
   const [type, setType] = useState<IncidentTypeId | 'all'>('all');
-  const [shown, setShown] = useState(HISTORY_PAGE);
+  const [page, setPage] = useState(0);
+  const [chosen, setChosen] = useState<string | null>();
   const [lastFocus, setLastFocus] = useState<string | null>(null);
+  // Under the rows: the pager.
+  const [listRef, size] = useFitRows<HTMLOListElement>({ rowPx: HISTORY_ROW_PX, reservePx: 46, fallback: HISTORY_PAGE, min: 4 });
   if (focusId && focusId !== lastFocus) {
     // A link to one incident clears the filters and shows it.
     setLastFocus(focusId);
     const index = all.findIndex(incident => incident.id === focusId);
-    if (index >= 0) { setStatus('all'); setType('all'); setShown(Math.max(HISTORY_PAGE, index + 1)); }
+    if (index >= 0) { setStatus('all'); setType('all'); setPage(Math.floor(index / size)); setChosen(focusId); }
   }
   if (!all.length) return <p className="trust-empty">No incidents have been answered or closed yet.</p>;
   const filtered = all.filter(incident => (status === 'all' || incident.status === status) && (type === 'all' || incident.type === type));
-  const visible = filtered.slice(0, shown);
+  const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / size) - 1));
+  const visible = filtered.slice(current * size, (current + 1) * size);
   const types = INCIDENT_TYPE_IDS.filter(id => all.some(incident => incident.type === id));
+  // The page opens on its first incident; choosing the open one again closes it.
+  const selectedId = chosen === null ? null : visible.some(incident => incident.id === chosen) ? chosen! : visible[0]?.id ?? null;
   return <div className="trust-history">
     <div className="trust-history-filters">
       <div className="segmented-control" role="group" aria-label="Outcome">
         {(['all', ...HISTORY_STATUSES] as const).map(id => <button key={id} type="button" aria-pressed={status === id}
-          onClick={() => { setStatus(id); setShown(HISTORY_PAGE); }}>{id === 'all' ? 'All' : INCIDENT_STATUS[id].label}</button>)}
+          onClick={() => { setStatus(id); setPage(0); }}>{id === 'all' ? 'All' : INCIDENT_STATUS[id].label}</button>)}
       </div>
-      {types.length >= 4 ? <label>Type<select value={type} onChange={event => { setType(event.target.value as typeof type); setShown(HISTORY_PAGE); }}>
+      {types.length >= 4 ? <label>Type<select value={type} onChange={event => { setType(event.target.value as typeof type); setPage(0); }}>
         <option value="all">All types</option>{types.map(id => <option key={id} value={id}>{INCIDENT_TYPES[id].name}</option>)}
       </select></label> : types.length > 1 && <div className="segmented-control" role="group" aria-label="Type">
         {(['all', ...types] as const).map(id => <button key={id} type="button" aria-pressed={type === id}
-          onClick={() => { setType(id); setShown(HISTORY_PAGE); }}>{id === 'all' ? 'All types' : INCIDENT_TYPES[id].name}</button>)}
+          onClick={() => { setType(id); setPage(0); }}>{id === 'all' ? 'All types' : INCIDENT_TYPES[id].name}</button>)}
       </div>}
       <p role="status" className="small-note">{filtered.length} of {all.length} incidents</p>
     </div>
-    {visible.length ? <ol className="trust-history-list">{visible.map(incident => <li key={incident.id}>
-      <details id={'incident-' + incident.id} tabIndex={-1} open={focusId === incident.id || undefined} data-focused={focusId === incident.id || undefined}>
-        <summary><strong>{INCIDENT_TYPES[incident.type].name}</strong><span>{sourceName(game, incident.source)} · Week {incident.week}</span><StatusBadge status={incident.status} /></summary>
-        <div className="trust-history-body">
-          <IncidentFacts game={game} incident={incident} />
-          <IncidentResponse incident={incident} game={game} canAct={canAct} onQueue={onQueue} />
-        </div>
-      </details>
-    </li>)}</ol> : <p className="trust-empty">No incidents match these filters.</p>}
-    {filtered.length > shown && <button type="button" className="secondary-button trust-more" onClick={() => setShown(shown + HISTORY_PAGE)}>
-      Show {Math.min(HISTORY_PAGE, filtered.length - shown)} older incidents</button>}
+    {visible.length ? <SideDetailList label="Incident history" className="trust-history-list" listRef={listRef} items={visible} idOf={incident => incident.id} openedByDefault={selectedId !== chosen}
+      selectedId={selectedId} onSelect={setChosen} focusedId={focusId} detailId={incident => 'incident-' + incident.id}
+      foot={filtered.length > size ? <WorkspacePager label="Incident history" page={current} count={filtered.length} size={size} onChange={value => { setPage(value); setChosen(undefined); }} /> : undefined}
+      row={incident => <><strong>{INCIDENT_TYPES[incident.type].name}</strong><span className="side-detail-fact">{sourceName(game, incident.source)} · Week {incident.week}</span><StatusBadge status={incident.status} /></>}
+      detail={incident => <div className="trust-history-body">
+        {/* Beside the list the facts need their incident named; under its own row on a phone they do not. */}
+        <header className="trust-history-heading"><h4>{INCIDENT_TYPES[incident.type].name}</h4><StatusBadge status={incident.status} />
+          <span className="small-note">{sourceName(game, incident.source)} · Week {incident.week}</span></header>
+        <IncidentFacts game={game} incident={incident} />
+        <IncidentResponse incident={incident} game={game} canAct={canAct} onQueue={onQueue} />
+      </div>} /> : <p className="trust-empty">No incidents match these filters.</p>}
   </div>;
 }
 
@@ -250,7 +272,8 @@ export function TrustAndIncidents({ game, canAct, onQueue, idPrefix, activePart,
     ? <section className="reputation-part" {...screenPanel(idPrefix + '-' + key, activePart === key)} tabIndex={-1}>
       <h3 id={idPrefix + '-' + key + '-title'} className="visually-hidden">{title}</h3>{children}</section>
     : <section className="reputation-part" id={idPrefix + '-' + key} tabIndex={-1} aria-labelledby={idPrefix + '-' + key + '-title'}>
-      <h3 id={idPrefix + '-' + key + '-title'}>{title}</h3>{children}</section>;
+      {/* On the Reputation screen the first figure already reads "Public trust". */}
+      <h3 id={idPrefix + '-' + key + '-title'} className={activePart !== undefined ? 'visually-hidden' : undefined}>{title}</h3>{children}</section>;
   return <>
     {part('trust', 'Public trust', <TrustSummary game={game} />)}
     {children}

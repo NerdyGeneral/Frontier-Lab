@@ -95,12 +95,14 @@ test('resolved incident responses show their settlement and an unavailable deep 
     </StudioIncidentSelectionProvider>
   </StudioEntryTaskProvider>);
   const html = render(resolved.id);
-  const row = html.slice(html.indexOf('<details id="incident-' + resolved.id + '"'));
-  assert.match(row, /^<details id="incident-resolved-incident" tabindex="-1" open="" data-focused="true">/, 'the linked history row opens');
+  // History is a list with the chosen incident's facts beside it: the linked one is the chosen row.
+  assert.match(html, /<li data-selected="true" data-record-id="resolved-incident"><button type="button" class="side-detail-row" aria-expanded="true" aria-controls="incident-resolved-incident"/);
+  const row = html.slice(html.indexOf('<div class="side-detail-body" id="incident-' + resolved.id + '"'));
+  assert.match(row, /^<div class="side-detail-body" id="incident-resolved-incident" tabindex="-1" data-focused="true">/, 'the linked history row opens');
   assert.match(row, /Compensated in Week 12/);
   assert.match(row, /Compensation paid<\/dt><dd>\$160/);
   assert.ok(row.replaceAll('&#x27;', "'").includes(`Answered promptly: trust −${points(resolved.trustCharge!.bps)} instead of −${points(resolved.trustLossBps)}, and that week's trust gain was kept.`));
-  assert.doesNotMatch(row.slice(0, row.indexOf('</details>')), /data-studio-review="respond_to_incident"/, 'a settled incident has no response buttons');
+  assert.doesNotMatch(row.slice(0, row.indexOf('</li>')), /data-studio-review="respond_to_incident"/, 'a settled incident has no response buttons');
   const unavailable = render(rival.id);
   assert.match(unavailable, /This incident is unavailable in the current lab/);
   assert.doesNotMatch(unavailable, /data-focused/, 'no other incident is picked in its place');
@@ -130,11 +132,14 @@ test('open incidents lead the page and a link to an old incident shows it beyond
   const plain = render();
   const order = ['id="public-trust-trust"', 'id="incident-' + open.id + '"', 'id="public-trust-history"'].map(marker => plain.indexOf(marker));
   assert.ok(order.every(index => index >= 0)); assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.equal((plain.match(/<details id="incident-/g) ?? []).length, 10);
-  assert.doesNotMatch(plain, /incident-oldest-incident/);
-  assert.match(plain, /Show 4 older incidents/);
+  // One page of history rows (sized to the window on a desktop; ten without a layout), newest first, with a pager.
+  const history = (html: string) => html.slice(html.indexOf('id="public-trust-history"'));
+  assert.equal((history(plain).match(/ data-record-id="/g) ?? []).length, 10);
+  assert.doesNotMatch(plain, /oldest-incident/);
+  assert.match(history(plain), /aria-label="Incident history pages".*1–10 of 14/);
   const linked = render(oldest.id);
-  assert.match(linked, /<details id="incident-oldest-incident" tabindex="-1" open="" data-focused="true">/);
+  assert.match(linked, /<div class="side-detail-body" id="incident-oldest-incident" tabindex="-1" data-focused="true">/);
+  assert.match(history(linked), /11–14 of 14/, 'the link turns to the page that holds the incident');
   assert.match(linked, /14 of 14 incidents/);
   assert.doesNotMatch(plain, /<select/, 'two incident types are filtered with buttons, not a dropdown');
 });
