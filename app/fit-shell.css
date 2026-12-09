@@ -1,0 +1,21 @@
+/* Desktop: give the screen back to the content. The workspace name, its section tabs and the
+ * pin share one row, and a section that opens as one screen shows no second title row. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-play-area { gap: 6px; padding: 6px 0 4px; }
+  .studio-mode .studio-workspace-heading.is-compact { flex-wrap: wrap; align-items: stretch; gap: 0 18px; border-bottom: 1px solid var(--fl-line); }
+  .studio-mode .studio-workspace-heading.is-compact > .studio-workspace-location { flex: 0 1 auto; order: 1; }
+  .studio-mode .studio-workspace-heading.is-compact > .studio-section-tabs { flex: 1 1 0; order: 2; align-self: flex-end; margin: 0; border-bottom: 0; }
+  .studio-mode .studio-workspace-heading.is-compact > .studio-section-subrow { order: 3; flex: 1 1 100%; }
+  .studio-mode .studio-workspace-heading.is-compact > .studio-navigation-lock-note { order: 4; flex: 1 1 100%; }
+  .studio-mode .studio-workspace-heading.is-compact .studio-workspace-location li:not(:first-child) { display: none; }
+  .studio-mode .studio-workspace-location .studio-destination-pin { min-width: 36px; min-height: 36px; padding: 0 9px; }
+  .studio-mode .studio-section-tabs > [role="tab"] { min-height: 40px; }
+
+  /* A screen with its own row of tabs needs no "Company finances" line above it. */
+  .studio-mode:not([data-screen="studio"]) .studio-inspector:has(.screen-tabs) > .studio-only > .studio-inspector-title { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode:not([data-screen="studio"]) .studio-inspector:has(.screen-tabs) > .studio-only > .studio-inspector-top { top: 6px; right: 10px; z-index: 2; }
+  .studio-mode:not([data-screen="studio"]) .studio-inspector:has(.screen-tabs) > .studio-only > .studio-inspector-subtitle:not(.has-blocker) { display: none; }
+  .studio-mode .studio-inspector.has-selection { padding-top: 8px; }
+  :is(.studio-mode, .classic-mode) .screen-tabs { margin-bottom: 10px; }
+  :is(.studio-mode, .classic-mode) .screen-tabs .develop-tablist [role="tab"] { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+}

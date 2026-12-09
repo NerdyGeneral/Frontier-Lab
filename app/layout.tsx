@@ -72,6 +72,12 @@ import "./discoveries.css";
 import "./company-world-pages.css";
 import "./offers-screen.css";
 import "./models-screen.css";
+import "./fit-shell.css";
+import "./fit-silicon.css";
+import "./fit-operations.css";
+import "./fit-projects.css";
+import "./fit-products-research.css";
+import "./fit-company-world.css";
 
 export const metadata: Metadata = {
   title: "Frontier Lab - AI Company Strategy",
