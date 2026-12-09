@@ -18,7 +18,7 @@ export function elements(node: unknown): Element[] {
   // The Develop page passes its form, forecast and standard-recipe rows as element props.
   const recipe = element.props.recipe && typeof element.props.recipe === 'object' && !React.isValidElement(element.props.recipe) ? Object.values(element.props.recipe) : [];
   return [element, ...elements(element.props.children), ...elements(element.props.summary), ...elements(element.props.form), ...elements(element.props.bar),
-    ...elements(element.props.dataChoices), ...elements(element.props.extraTemplates), ...recipe.flatMap(elements), ...items.flatMap(item => elements(item.content))];
+    ...elements(element.props.dataChoices), ...elements(element.props.extraTemplates), ...elements(element.props.planLead), ...elements(element.props.costLead), ...recipe.flatMap(elements), ...items.flatMap(item => elements(item.content))];
 }
 export function componentName(element: Element) { return typeof element.type === 'function' ? element.type.name : element.type; }
 export function find(node: unknown, predicate: (element: Element) => boolean): Element {

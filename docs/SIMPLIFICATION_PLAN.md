@@ -76,20 +76,21 @@ serving cost (`src/ui/synthetic-data-panel.tsx:368`, `src/ui/model-evaluation-re
   the customer brief that needs them. The three title-only tiers (Applied, Frontier, Horizon) gain a
   real reward (`src/content/model-challenges.ts:26`).
 
-## 3. Develop a model: one form, one summary
+## 3. Develop a model: settings beside the forecast, one row of tabs each
 
-Today the designer shows nine navigation controls at once and about 28 distinct views
-(`src/ui/model-designer.tsx:77-86,289-292,568-570,650,677`).
+The original designer showed nine navigation controls at once and about 28 distinct views. The first
+rebuild replaced them with one scrolling form, which the owner rejected: the page became too long to
+find anything in, and the bar graph was missed. The owner's decision: keep the original graph and
+tabs, with fewer of them.
 
-- **Left:** one scrolling form with five headed sections (Learning, Architecture, AI system, Data mix,
-  Budget), templates as a strip at the top, Simple/Advanced as a single toggle that reveals extra rows
-  in place. No view selects.
-- **Right:** one always-visible summary: a skills table (expected value, change against the starting
-  model, what limits it), one line each for cost and time and for behaviour, rival models as markers on
-  the bars. "What each dataset adds", "What each design choice changes" and "Progress by checkpoint"
-  are expandable rows of that table, not separate views.
-- Improve / Build new, Training / Data / Plans and Custom / Guided collapse to: a starting-point picker
-  at the top of the form, and saved plans as a small menu.
+- **Page tabs:** Design, Compare plans, Training runs. Saved plans and Reset choices sit in that row.
+- **Left (Design):** a compact starting-point row, then six tabs: Plan (objective, name, templates),
+  Learning, Architecture, AI system, Data mix, Budget. One "Show advanced settings" switch reveals
+  extra rows in place. Every tab stays mounted, so a draft, an undo step or an open row is never lost.
+- **Right:** Start training, then three tabs: Skills (the bar graph, with a Bars/Table switch for the
+  exact table with limits and rival markers), Cost and time (led by the training memory check),
+  Behaviour. Explanations such as "What each dataset adds" stay as expandable rows inside their tab.
+- **Rule:** one row of tabs per side and no tabs inside a tab. No view selects.
 
 ## 4. Offers: change a model in one flow, and explain growth
 

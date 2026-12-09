@@ -134,11 +134,12 @@ test('a running run shows progress, pace and the finish, and the finished model 
   assert.match(finished, /100% Finished in Week \d+/); assert.match(finished, /Next saved checkpoint None left/);
 });
 
-test('the custom forecast keeps every explanation on one page as expandable rows and leads with the net change', () => {
+test('the custom forecast keeps every explanation as an expandable row inside its three tabs and leads with the net change', () => {
   const game = prepared();
   const html = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={spec} />);
-  assert.doesNotMatch(html, /<select|role="tab/, 'The forecast has no view menus or tabs.');
-  for (const group of ['Skills', 'Cost and time', 'Behaviour']) assert.ok(html.includes('>' + group + '</h4>'), group);
+  assert.doesNotMatch(html, /<select/, 'The forecast has no view menus.');
+  assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ['Skills', 'Cost and time', 'Behaviour'], 'One row of tabs, with no tabs inside a tab.');
+  assert.equal((html.match(/class="develop-summary-panel" role="tabpanel"/g) ?? []).length, 3, 'Every tab stays mounted.');
   for (const label of ['What limits each skill', 'What each dataset adds', 'What each design choice changes', 'Progress by checkpoint', 'Skills after each training stage', 'Against rival models',
     'Resources', 'Value and time', 'Run checks', 'Stages and assumptions', 'Reliability and responses', 'Character forecast']) assert.ok(html.includes('<summary><span>' + label + '</span>'), label);
   assert.match(html, /class="develop-skill-table"/, 'The skills table is always visible.');

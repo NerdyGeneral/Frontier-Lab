@@ -14,7 +14,7 @@ import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
 import { ModelWorkspaceProvider, type ModelWorkspace } from '../src/ui/model-workspace-context';
 import { StudioTaskActionsProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider, type StudioTaskActions, type StudioTrainingSelection } from '../src/ui/studio-interaction-context';
 import { TrainingGoalChoices } from '../src/ui/training-setup';
-import { DevelopJumpList } from '../src/ui/develop-page';
+import { DevelopSectionTabs, DevelopTabs } from '../src/ui/develop-page';
 import { elements, invoke } from './helpers/retained-training-ui';
 import { developRoute, startingPointStates } from './helpers/develop-page';
 import { createPlayerOnlyState } from './fixtures/player-only';
@@ -145,24 +145,32 @@ test('an explicit continue-training intent overrides a saved foundation draft an
   assert.doesNotMatch(html, /Start foundation training/);
 });
 
-test('the Develop page shows one form beside one forecast, with every section mounted and no tabs or view menus', () => {
+test('the Develop page shows settings beside the forecast with one row of tabs each, every section mounted and no view menus', () => {
   const game = ordinaryLab(), manual = savedDraft('foundation'), spec = manual.designDraft!;
   const html = renderLab(game, manual);
-  assert.doesNotMatch(html, /role="tab(?:list|panel)?"/);
+  const tablists = (markup: string) => [...markup.matchAll(/role="tablist" aria-label="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(tablists(html), ['Develop a model', 'Model settings', 'Forecast'], 'One row of tabs for the page, one for the settings and one for the forecast.');
   const sections = [...html.matchAll(/<section class="develop-form-section"[^>]*data-section="([a-z]+)"/g)].map(match => match[1]);
-  assert.deepEqual(sections, ['learning', 'architecture', 'system', 'mix', 'budget']);
-  assert.equal((html.match(/<nav class="develop-jump"/g) ?? []).length, 1);
+  assert.deepEqual(sections, ['plan', 'learning', 'architecture', 'system', 'mix', 'budget']);
+  assert.equal((html.match(/<section class="develop-form-section"[^>]*hidden=""/g) ?? []).length, 5, 'One settings tab shows at a time; the others stay mounted.');
+  assert.doesNotMatch(html, /class="develop-jump"/);
   assert.match(html, /<aside class="develop-summary"/);
+  assert.match(html, /role="tab"[^>]*>Compare plans<\/button>/);
+  assert.match(html, /role="tab"[^>]*>Training runs<\/button>/);
   const designer = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={spec} onChange={noAction} canAct showForecast={false} />);
-  assert.doesNotMatch(designer, /role="tab/);
+  assert.deepEqual(tablists(designer), ['Model settings']);
+  assert.deepEqual([...designer.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ['Plan', 'Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
   assert.doesNotMatch(designer, /-detail-view"|aria-label="(?:Learning|Skill forecast|Designer) view"/);
   const forecast = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={spec} />);
-  assert.doesNotMatch(forecast, /role="tab|<select/);
+  assert.deepEqual(tablists(forecast), ['Forecast']);
+  assert.deepEqual([...forecast.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ['Skills', 'Cost and time', 'Behaviour']);
+  assert.doesNotMatch(forecast, /<select/);
+  assert.match(forecast, /class="mdc-view-switch"[\s\S]*class="mdc-bars"/, 'The skills tab opens on the bar graph.');
   assert.match(forecast, /training memory/);
   assert.match(forecast, /Reliability and responses/);
   const blocked = renderToStaticMarkup(<ModelDesignForecast game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]} value={{ ...spec, sparsityBps: 5000 }} />);
-  assert.match(blocked.split('class="develop-summary-group"')[0], /Before this run can start/,
-    'A blocking research requirement stays above the forecast groups.');
+  assert.match(blocked.split('role="tablist"')[0], /Before this run can start/,
+    'A blocking research requirement stays above the forecast tabs.');
 });
 
 test('guided goals cannot change the selected operation into foundation training implicitly', () => {
@@ -176,7 +184,7 @@ test('guided goals cannot change the selected operation into foundation training
   assert.doesNotMatch(foundations, /Conversation|Learn from a teacher/);
 });
 
-test('read-only model designs keep the jump list and detail switch usable while every editable input remains disabled', () => {
+test('read-only model designs keep the tabs and detail switch usable while every editable input remains disabled', () => {
   const game = ordinaryLab(), spec = savedDraft('foundation').designDraft!;
   const html = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[CONTENT.starterData.id]}
     value={spec} onChange={noAction} canAct={false} showForecast={false} />);
@@ -193,26 +201,29 @@ test('read-only model designs keep the jump list and detail switch usable while 
     }
   }
   assert.equal(switches, 1);
-  assert.equal((html.match(/<a href="#[^"]+-section-(?:learning|architecture|system|mix|budget)"/g) ?? []).length, 5, 'Observers can jump to every section.');
+  const tabs = html.match(/<button[^>]*role="tab"[^>]*>/g) ?? [];
+  assert.equal(tabs.length, 6);
+  assert.ok(tabs.every(tab => !/\sdisabled(?:[=>\s])/.test(tab)) && html.indexOf('role="tablist"') < html.indexOf('<fieldset'), 'Observers can open every tab.');
   assert.ok(inputs >= 10, 'The disabled checks include name, architecture, priorities, and compute budget.');
 });
 
-test('the jump list scrolls to a section and focuses its heading without changing draft values', () => {
-  const manual = savedDraft(), before = JSON.stringify(manual), scrolled: string[] = [], focused: string[] = [];
-  const nav = DevelopJumpList({ formId: 'form' });
-  const links = elements(nav).filter(element => element.type === 'a');
-  assert.deepEqual(links.map(link => link.props.children), ['Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
+test('a settings tab opens its section without changing draft values, by click or arrow key', () => {
+  const manual = savedDraft(), before = JSON.stringify(manual), chosen: string[] = [], focused: string[] = [];
+  const row = DevelopSectionTabs({ formId: 'form', value: 'learning', onChange: section => chosen.push(section) });
+  const tabs = elements(DevelopTabs(row.props)).filter(element => element.props.role === 'tab');
+  assert.deepEqual(tabs.map(tab => tab.props.children), ['Plan', 'Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
+  assert.deepEqual(tabs.map(tab => tab.props['aria-selected']), [false, true, false, false, false, false]);
+  assert.deepEqual(tabs.map(tab => tab.props['aria-controls']), ['form-section-plan', 'form-section-learning', 'form-section-architecture', 'form-section-system', 'form-section-mix', 'form-section-budget']);
+  assert.deepEqual(tabs.map(tab => tab.props.tabIndex), [-1, 0, -1, -1, -1, -1], 'Tab moves past the row; arrow keys move along it.');
   const previous = globalThis.document;
-  Object.assign(globalThis, { document: { getElementById: (id: string) => ({
-    scrollIntoView: () => scrolled.push(id), querySelector: () => ({ focus: () => focused.push(id) }) }) } });
+  Object.assign(globalThis, { document: { getElementById: (id: string) => ({ focus: () => focused.push(id) }) } });
   try {
-    for (const link of links) {
-      let prevented = false;
-      invoke(link.props.onClick, { preventDefault: () => { prevented = true; } });
-      assert.ok(prevented, 'The page route stays on the panel; the link only scrolls.');
-    }
+    for (const tab of tabs) invoke(tab.props.onClick);
+    const key = (index: number, name: string) => { let prevented = false; invoke(tabs[index].props.onKeyDown, { key: name, preventDefault: () => { prevented = true; } }); return prevented; };
+    assert.ok(key(1, 'ArrowRight')); assert.ok(key(0, 'ArrowLeft')); assert.ok(key(3, 'Home')); assert.ok(key(3, 'End'));
+    assert.equal(key(1, 'a'), false, 'Other keys are left alone.');
   } finally { Object.assign(globalThis, { document: previous }); }
-  assert.deepEqual(scrolled, ['form-section-learning', 'form-section-architecture', 'form-section-system', 'form-section-mix', 'form-section-budget']);
-  assert.deepEqual(focused, scrolled);
+  assert.deepEqual(chosen, ['plan', 'learning', 'architecture', 'system', 'mix', 'budget', 'architecture', 'budget', 'plan', 'budget']);
+  assert.deepEqual(focused, ['form-tab-architecture', 'form-tab-budget', 'form-tab-plan', 'form-tab-budget'], 'An arrow key moves focus to the tab it opens.');
   assert.equal(JSON.stringify(manual), before);
 });

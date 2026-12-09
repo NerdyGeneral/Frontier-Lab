@@ -18,7 +18,7 @@ import { LEARNING_SCHEDULES } from '../content/training-studio-schedule';
 import { CHARACTER_STATS } from '../content/training-studio-character';
 import { backboneDefinition } from '../modules/studio-architecture';
 import { charterName } from '../modules/studio-character';
-import { ProgressCurve, ScoreBars, SkillBars, type ScoreBarRow } from './model-development-charts';
+import { ProgressCurve, ScoreBars, SkillBars, SkillViewSwitch, type ScoreBarRow } from './model-development-charts';
 
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
 const signed = (bps: number) => bps === 0 ? '0' : (bps > 0 ? '+' : '−') + score(Math.abs(bps));
@@ -118,6 +118,21 @@ export function ForecastSkillTable({ rows, pending, baselineLabel, limits, rival
     </table>
     <p className="develop-skill-key" aria-hidden="true"><span><i className="develop-key-start" />{baselineLabel}</span><span><i className="develop-key-expected" />Expected</span>
       {rows.some(row => row.minBps !== row.maxBps) && <span><i className="develop-key-range" />Possible range</span>}{anyRival && <span><i className="develop-key-rival" />Best rival model</span>}</p>
+  </div>;
+}
+
+/** The forecast's skills: the bar chart by default, with the exact table (change,
+ * limit and best rival) one press away. Both stay mounted, so the switch is instant. */
+export function ForecastSkills({ rows, pending, baselineLabel, limits, rivals }: {
+  rows: readonly ForecastSkillRow[]; pending: boolean; baselineLabel: string;
+  limits?: readonly SkillLimitRow[] | null; rivals?: RivalBenchmarks | null;
+}) {
+  const [display, setDisplay] = useState<'bars' | 'table'>('bars');
+  return <div className="develop-forecast-skills">
+    <div className="develop-forecast-skills-head"><span>Skills · 0–100</span><SkillViewSwitch value={display} onChange={setDisplay} /></div>
+    <div hidden={display !== 'bars'}><SkillBars rows={rows} pending={pending} baselineLabel={baselineLabel}
+      label={pending ? 'Skills of the starting model, on a 0–100 scale' : 'Expected skills after training, on a 0–100 scale'} /></div>
+    <div hidden={display !== 'table'}><ForecastSkillTable rows={rows} pending={pending} baselineLabel={baselineLabel} limits={limits} rivals={rivals} /></div>
   </div>;
 }
 

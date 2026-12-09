@@ -1,21 +1,23 @@
 'use client';
 
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { MODEL_CUSTOMIZATION_OPTIONS } from '../content/model-customization';
 import { CHARTER_RULES } from '../content/training-studio-character';
 import { TRAINING_WORKSPACES } from '../content/model-designs';
 
-/* The Develop page: one scrolling form with five headed sections beside one
- * always-visible forecast. Nothing here owns a draft or a command; these are
+/* The Develop page: a form in six tabs beside a forecast in three. One tab row on
+ * each side and no views nested inside a tab, so every setting is one click away and
+ * no tab needs a long scroll. Nothing here owns a draft or a command; these are
  * presentation pieces shared by the custom design and the standard recipes. */
 
-export type DevelopSection = 'learning' | 'architecture' | 'system' | 'mix' | 'budget';
+export type DevelopSection = 'plan' | 'learning' | 'architecture' | 'system' | 'mix' | 'budget';
 export const DEVELOP_SECTIONS: readonly { id: DevelopSection; label: string }[] = [
-  { id: 'learning', label: 'Learning' }, { id: 'architecture', label: 'Architecture' },
+  { id: 'plan', label: 'Plan' }, { id: 'learning', label: 'Learning' }, { id: 'architecture', label: 'Architecture' },
   { id: 'system', label: 'AI system' }, { id: 'mix', label: 'Data mix' }, { id: 'budget', label: 'Budget' },
 ];
-/** The id of a section's anchor inside one form (several forms can share a page in tests). */
+/** The id of a section's panel inside one form (several forms can share a page in tests). */
 export const developSectionId = (formId: string, section: DevelopSection) => `${formId}-section-${section}`;
+const developTabId = (formId: string, section: DevelopSection) => `${formId}-tab-${section}`;
 
 /** Which section a research link should land on: the part of the form its unlock changes. */
 export function designResearchSection(researchId: string): DevelopSection {
@@ -29,41 +31,58 @@ export function designResearchSection(researchId: string): DevelopSection {
   return 'learning';
 }
 
-/** A request to bring one section into view; `requestId` changes on every request. */
+/** A request to open one section; `requestId` changes on every request. */
 export interface DevelopFocus { section: DevelopSection; requestId: number }
 
-/** Scroll a section into view and move keyboard focus to its heading when a new request arrives. */
-export function useSectionFocus(formId: string, focus: DevelopFocus | null | undefined) {
-  const handled = useRef<number | null>(null);
+/** The open section of one form. A new focus request opens its section and moves keyboard focus to its tab. */
+export function useDevelopSection(formId: string, focus: DevelopFocus | null | undefined): [DevelopSection, (section: DevelopSection) => void] {
+  const [section, setSection] = useState<DevelopSection>(focus?.section ?? 'plan');
+  const handled = useRef<number | null>(focus?.requestId ?? null);
   useEffect(() => {
     if (!focus || handled.current === focus.requestId) return;
     handled.current = focus.requestId;
-    const element = typeof document === 'undefined' ? null : document.getElementById(developSectionId(formId, focus.section));
-    if (!element) return;
-    element.scrollIntoView?.({ block: 'start', behavior: 'auto' });
-    element.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true });
+    setSection(focus.section);
+    if (typeof document !== 'undefined') document.getElementById(developTabId(formId, focus.section))?.focus({ preventScroll: true });
   }, [formId, focus]);
+  return [section, setSection];
 }
 
-/** Anchors to the five sections. Everything stays on the page; these only scroll. */
-export function DevelopJumpList({ formId, children }: { formId: string; children?: ReactNode }) {
-  return <nav className="develop-jump" aria-label="Jump to a section">
-    <ul>{DEVELOP_SECTIONS.map(section => <li key={section.id}><a href={'#' + developSectionId(formId, section.id)} onClick={event => {
-      const target = document.getElementById(developSectionId(formId, section.id));
-      if (!target) return;
-      // The page hash stays the panel route; the anchor only scrolls.
-      event.preventDefault(); target.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      target.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true });
-    }}>{section.label}</a></li>)}</ul>
+/** A row of tabs with automatic keyboard activation: arrows, Home and End move and select. */
+export function DevelopTabs<T extends string>({ label, tabs, value, onChange, tabId, panelId, className = '', children }: {
+  label: string; tabs: readonly { id: T; label: ReactNode; note?: string }[]; value: T; onChange: (value: T) => void;
+  tabId: (id: T) => string; panelId: (id: T) => string; className?: string; children?: ReactNode;
+}) {
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+      : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null;
+    if (next === null) return;
+    event.preventDefault(); onChange(tabs[next].id);
+    document.getElementById(tabId(tabs[next].id))?.focus();
+  };
+  return <div className={'develop-tabs ' + className}>
+    <div className="develop-tablist" role="tablist" aria-label={label}>
+      {tabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={tabId(tab.id)} aria-selected={tab.id === value} aria-controls={panelId(tab.id)}
+        tabIndex={tab.id === value ? 0 : -1} title={tab.note} onClick={() => onChange(tab.id)} onKeyDown={event => onKeyDown(event, index)}>{tab.label}</button>)}
+    </div>
     {children}
-  </nav>;
+  </div>;
 }
 
-/** One headed section of the form. */
-export function DevelopFormSection({ formId, section, note, children }: { formId: string; section: DevelopSection; note?: ReactNode; children: ReactNode }) {
-  const label = DEVELOP_SECTIONS.find(item => item.id === section)!.label;
-  return <section className="develop-form-section" id={developSectionId(formId, section)} data-section={section} aria-labelledby={developSectionId(formId, section) + '-title'}>
-    <header><h3 id={developSectionId(formId, section) + '-title'} tabIndex={-1}>{label}</h3>{note && <span>{note}</span>}</header>
+/** The six tabs of the form. Every section stays mounted; these choose which one shows. */
+export function DevelopSectionTabs({ formId, value, onChange, notes, children }: {
+  formId: string; value: DevelopSection; onChange: (section: DevelopSection) => void; notes?: Partial<Record<DevelopSection, string>>; children?: ReactNode;
+}) {
+  return <DevelopTabs label="Model settings" className="develop-section-tabs" value={value} onChange={onChange}
+    tabs={DEVELOP_SECTIONS.map(section => ({ ...section, note: notes?.[section.id] }))}
+    tabId={section => developTabId(formId, section)} panelId={section => developSectionId(formId, section)}>{children}</DevelopTabs>;
+}
+
+/** One tab of the form. It stays mounted while another tab shows, so no draft, undo step or open row is lost. */
+export function DevelopFormSection({ formId, section, active, note, children }: { formId: string; section: DevelopSection; active: boolean; note?: ReactNode; children: ReactNode }) {
+  return <section className="develop-form-section" id={developSectionId(formId, section)} data-section={section} role="tabpanel"
+    aria-labelledby={developTabId(formId, section)} hidden={!active}>
+    {note && <p className="develop-form-section-note">{note}</p>}
     {children}
   </section>;
 }
@@ -93,14 +112,30 @@ export function Disclosure({ title, hint, defaultOpen = false, className = '', c
   </details>;
 }
 
-/** One group of the forecast: a heading, a one-line reading, and its expandable detail. */
-export function SummaryGroup({ title, line, children }: { title: string; line?: ReactNode; children?: ReactNode }) {
+interface SummaryGroupProps { title: string; line?: ReactNode; children?: ReactNode; tabbed?: boolean }
+/** One group of the forecast: a one-line reading and its detail. Inside `SummaryTabs` it is one tab. */
+export function SummaryGroup({ title, line, children, tabbed = false }: SummaryGroupProps) {
   const id = useId();
-  return <section className="develop-summary-group" aria-labelledby={id}>
-    <h4 id={id}>{title}</h4>
+  return <section className="develop-summary-group" aria-labelledby={tabbed ? undefined : id}>
+    {!tabbed && <h4 id={id}>{title}</h4>}
     {line && <p className="develop-summary-line">{line}</p>}
     {children}
   </section>;
+}
+
+/** The forecast's groups as one row of tabs. Every group stays mounted, so an open row stays open. */
+export function SummaryTabs({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId(), [active, setActive] = useState(0);
+  const groups = Children.toArray(children).filter((child): child is ReactElement<SummaryGroupProps> => isValidElement<SummaryGroupProps>(child) && typeof child.props.title === 'string');
+  const current = String(Math.min(active, groups.length - 1));
+  const tabId = (index: string) => `${id}-tab-${index}`, panelId = (index: string) => `${id}-panel-${index}`;
+  return <div className="develop-summary-tabs">
+    <DevelopTabs label={label} className="develop-forecast-tabs" tabs={groups.map((group, index) => ({ id: String(index), label: group.props.title }))}
+      value={current} onChange={index => setActive(Number(index))} tabId={tabId} panelId={panelId} />
+    {groups.map((group, index) => <div key={index} className="develop-summary-panel" role="tabpanel" id={panelId(String(index))} aria-labelledby={tabId(String(index))} hidden={String(index) !== current}>
+      <SummaryGroup {...group.props} tabbed />
+    </div>)}
+  </div>;
 }
 
 /** The form beside the forecast. On a wide screen the forecast stays in view; on a

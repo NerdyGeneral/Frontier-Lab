@@ -5,7 +5,7 @@ import type { GameState, ModelVersion } from '../contracts/types';
 import type { TrainingRecipe } from '../contracts/wave2-lab';
 import type { TrainingOptions, TrainingPreview } from '../modules/lab-planner';
 import { getRivalBenchmarks, getSkillLimits, getTrainingCurve, getTrainingRunChecks, getTrainingTime } from '../modules/training-insights';
-import { CheckpointProgressView, ForecastSkillTable, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingValueView } from './training-insight-views';
+import { CheckpointProgressView, ForecastSkills, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingValueView } from './training-insight-views';
 import type { TrainingDevelopment } from '../modules/model-development';
 import { formatMoney, formatUnits } from '../core/math';
 import { getAvailableRoleCapacity } from '../modules/workforce';
@@ -14,7 +14,7 @@ import { Metric, Metrics } from './components';
 import { ReplayReceiptDetails } from './replay-training-controls';
 import { TrainingCurriculumDetails } from './training-curriculum-controls';
 import type { TrainingReadiness } from '../modules/training-readiness';
-import { Disclosure, SummaryGroup } from './develop-page';
+import { Disclosure, SummaryGroup, SummaryTabs } from './develop-page';
 
 const SKILLS = [['conversation', 'Conversation'], ['documents', 'Documents'], ['coding', 'Coding'], ['tools', 'Tool use']] as const;
 const score = (bps: number) => (bps / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -24,13 +24,15 @@ const span = (low: number, high: number) => low === high ? score(low) : `${score
 /** A standard recipe's forecast, laid out like the custom design's: skills with their
  * limits and the rival to beat, then cost and time, then behaviour, each with its
  * explanations as expandable rows. */
-export function GuidedTrainingForecast({ game, base, recipe, forecast, development, retentionPending, baseRights, browseData, onChangeMethod, onEvaluate, options, readiness }: {
+export function GuidedTrainingForecast({ game, base, recipe, forecast, development, retentionPending, baseRights, browseData, onChangeMethod, onEvaluate, options, readiness, costLead }: {
   game: GameState; base?: ModelVersion; recipe: TrainingRecipe; forecast: TrainingPreview | null; development: TrainingDevelopment | null;
   retentionPending: boolean; baseRights: { hosted: boolean; weights: boolean } | null; browseData: ReactNode;
   onChangeMethod: () => void; onEvaluate?: () => void;
   /** The exact plan behind the forecast; enables the progress, limits and rival readings. */
   options?: TrainingOptions | null;
   readiness?: TrainingReadiness | null;
+  /** Shown at the top of the Cost and time tab, for example the training memory check. */
+  costLead?: ReactNode;
 }) {
   const foundation = recipe.kind === 'foundation';
   const usable = !!forecast && !!options && !!base && !!development?.forecastUsable && !retentionPending;
@@ -47,9 +49,10 @@ export function GuidedTrainingForecast({ game, base, recipe, forecast, developme
   const time = forecast ? getTrainingTime(game, game.playerCompanyId, totalWork) : null;
   return <section className="guided-training-forecast develop-forecast" aria-label="Live forecast">
     {retentionPending && <p className="small-note" role="status">Test the base with Expanded capabilities and choose suitable replay data to calculate the full costs and skill estimates.</p>}
+    <SummaryTabs label="Forecast">
     <SummaryGroup title="Skills" line={usable ? <><strong>{gained ? `+${score(gained)} points` : 'No skill gains'}</strong>{lost ? ` · −${score(lost)} on skills that fall` : ' · no skill falls'}</> : development?.explanation ?? (foundation ? 'Choose prepared data to forecast your foundation.' : 'Choose a starting model and prepared data to preview the next version.')}>
       {base && <p className="training-forecast-context">{foundation ? <>Scores compared with <strong>{base.name}</strong></> : base.name}<span aria-hidden="true"> · </span>{recipe.name}</p>}
-      <ForecastSkillTable rows={skillRows} pending={!usable} baselineLabel={foundation ? 'Comparison' : 'Start'} limits={limits} rivals={rivals} />
+      <ForecastSkills rows={skillRows} pending={!usable} baselineLabel={foundation ? 'Comparison' : 'Start'} limits={limits} rivals={rivals} />
       {usable && development?.explanation && <p className="training-outlook">{development.explanation}</p>}
       {development?.nextAction === 'data' && browseData}
       {development?.nextAction === 'recipe' && <button type="button" className="training-text-action" onClick={onChangeMethod}>Change training method</button>}
@@ -69,6 +72,7 @@ export function GuidedTrainingForecast({ game, base, recipe, forecast, developme
 
     <SummaryGroup title="Cost and time" line={forecast ? <><strong>{formatMoney(forecast.feeCents)}</strong> setup · {formatUnits(forecast.workCUw)} CUw{retentionPending ? ' before replay' : ''} · {formatUnits(forecast.memoryMU)} MU memory · {time?.weeksNow === null || !time ? 'assign development compute' : `about ${time.weeksNow} ${time.weeksNow === 1 ? 'week' : 'weeks'}`}</>
       : foundation ? 'Choose training data to calculate the resources.' : 'Choose a starting model and data to calculate the resources.'}>
+      {costLead}
       {forecast && <Disclosure title="Resources" hint="Fees, compute, memory and staff work">{() => <>
         <Metrics><Metric label="Setup fee">{formatMoney(forecast.feeCents)}</Metric><Metric label={retentionPending ? 'Compute before replay' : 'Training compute'}>{formatUnits(forecast.workCUw)} CUw</Metric><Metric label="Memory needed">{formatUnits(forecast.memoryMU)} MU</Metric>{forecast.preparationStaff > 0 && <Metric label="Architecture design">{formatWorkPoints(forecast.preparationStaff)} Research points</Metric>}{forecast.checkpointOverheadWork > 0 && <Metric label="Checkpoint overhead">{formatUnits(forecast.checkpointOverheadWork)} CUw</Metric>}</Metrics>
         {!readiness && <p className="small-note">The full MU must fit in one compatible GPU pool. CUw measures work spread over weeks. Check Hardware groups in Compute for pool sizes.</p>}
@@ -91,5 +95,6 @@ export function GuidedTrainingForecast({ game, base, recipe, forecast, developme
         <p className="small-note">Boundary discrimination takes more work and preserves more helpful answers. Conservative refusal blocks more restricted requests but refuses more allowed ones. Both have fixed targets; repeating or switching cannot stack gains. Capability and policy tests are separate.</p>
       </>}</Disclosure>}
     </SummaryGroup>
+    </SummaryTabs>
   </section>;
 }

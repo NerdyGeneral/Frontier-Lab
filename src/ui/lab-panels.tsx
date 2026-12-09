@@ -45,7 +45,7 @@ import { CUSTOM_MODEL_RECIPES } from '../contracts/model-design';
 import { MODEL_DESIGN_FAMILIES, getModelDesignForBase, getModelDesignForecast } from '../modules/model-design';
 import { withCurrentStudioTrainingDesign } from '../modules/studio-architecture';
 import { ModelDesigner, ModelDesignForecast, type RecipeSections } from './model-designer';
-import { DevelopLayout, Disclosure, designResearchSection, type DevelopFocus } from './develop-page';
+import { DevelopLayout, DevelopTabs, designResearchSection, type DevelopFocus } from './develop-page';
 import { getTrainingTime } from '../modules/training-insights';
 import { applyModelDesignResearch, foundationTrainingReference, inheritModelDesignDraft, newFoundationDraft } from './model-design-draft';
 import { DevelopmentObjectiveChoice } from './development-workspace';
@@ -80,10 +80,13 @@ function DevelopHeadline({ game, forecast, base, weeklyCapCUw, skillsReady }: { 
   </span>;
 }
 
+type DevelopPageTab = 'design' | 'compare' | 'runs';
+
 export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
   const modelWorkspace = useModelWorkspace();
   const workspaceId = useId();
   const [focus, setFocus] = useState<DevelopFocus | null>(null);
+  const [pageTab, setPageTab] = useState<DevelopPageTab>('design');
   const [restoredDraftEpoch, setRestoredDraftEpoch] = useState(-1);
   const draftReady = !modelWorkspace || (modelWorkspace.ready && restoredDraftEpoch === modelWorkspace.epoch);
   const versions = Object.values(game.slices.models.versions).filter(model => model.companyId === game.playerCompanyId && !trainingBaseUnavailableReason(game, model.id));
@@ -530,15 +533,9 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
         : 'Train a separate improved version from examples. Your starting model stays available.'}</p>
     </fieldset>
     {!base && !foundationMode && <p className="small-note" role="status">{archivedBase ? archivedModelReason(game, game.playerCompanyId, archivedBase.id) : 'This model is unavailable for further training. Choose an available starting version.'}</p>}
-    <div className="develop-plan-tools">
-      <DevelopmentObjectiveChoice game={game} canAct={canAct} />
-      <div className="develop-plan-actions">
-        <SavedPlansMenu training={payload?.kind === 'start_training' ? payload : null} suiteId={projectDraft?.suiteId} canAct={canAct} onLoad={blueprint => loadBlueprint(blueprint)} />
-        {taskActions?.resetModelDesign && <button type="button" className="training-reset-choices" onClick={taskActions.resetModelDesign} disabled={!canAct}>Reset choices</button>}
-      </div>
-    </div>
     {designerBase ? <ModelDesigner game={game} baseModelId={designerBase.id} packetIds={packetIds} value={designerValue} onChange={setDesignDraft} canAct={canAct}
-      showForecast={false} showModeChoice={false} dataChoices={dataChoices} recipe={recipeSections} extraTemplates={routeCards} onUseDesign={chooseDesign} focus={focus} />
+      showForecast={false} showModeChoice={false} dataChoices={dataChoices} recipe={recipeSections} extraTemplates={routeCards} onUseDesign={chooseDesign} focus={focus}
+      planLead={<DevelopmentObjectiveChoice game={game} canAct={canAct} />} />
       : <p className="small-note">Choose an available starting model above.</p>}
   </div>;
   // A memory shortfall decides whether the run can start, so it leads; otherwise the forecast leads.
@@ -556,25 +553,36 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
       <ActionControl game={game} payload={payload} label={foundationMode ? 'Start foundation training' : 'Start training'} taskAction="train-model" canAct={canAct} onQueue={onQueue} emptyReason={!base ? foundationMode ? 'This lab is missing its scenario reference.' : 'Choose a starting version.' : 'Choose training data for this run.'} />
       {delegate && <button type="button" className="training-text-action" disabled={!canAct} onClick={delegate}>Delegate this plan to your team</button>}
     </div>
-    {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} showAdmissionReason={false} readiness={readiness} />
+    {customMode ? base ? <ModelDesignForecast game={game} baseModelId={base.id} packetIds={packetIds} value={modelDesign} showAdmissionReason={false} readiness={readiness} costLead={!shortfall && readinessSummary} />
       : <p className="training-outlook">Choose an available starting model to design its next version.</p>
       : <GuidedTrainingForecast game={game} base={base} recipe={recipe} forecast={forecast} development={development}
         retentionPending={retentionPending} baseRights={baseRights} browseData={browseData}
-        readiness={readiness} options={forecastChoices} onChangeMethod={() => setFocus(current => ({ section: 'learning', requestId: (current?.requestId ?? 0) - 1 }))} onEvaluate={base && taskActions ? () => taskActions.evaluateModel(base.id) : undefined} />}
-    {!shortfall && readinessSummary}
-    <details className="develop-disclosure develop-compare-plans">
-      <summary><span>Compare plans</span><small>Keep this plan and set it beside others</small></summary>
-      <div className="develop-disclosure-body studio-training-experiments"><TrainingExperimentsPanel game={game} choices={choices} canAct={canAct} onUse={applyExperiment} /></div>
-    </details>
+        readiness={readiness} costLead={!shortfall && readinessSummary} options={forecastChoices} onChangeMethod={() => setFocus(current => ({ section: 'learning', requestId: (current?.requestId ?? 0) - 1 }))} onEvaluate={base && taskActions ? () => taskActions.evaluateModel(base.id) : undefined} />}
     {!readiness && taskActions && <button type="button" className="training-text-action" onClick={taskActions.reviewResources}>Review staff and compute</button>}
   </>;
+  const activeRuns = Object.values(game.slices.models.trainingRuns).filter(run => run.companyId === game.playerCompanyId && (run.status === 'running' || run.status === 'paused')).length;
+  const pageTabId = (tab: DevelopPageTab) => `${workspaceId}-page-${tab}`, pagePanelId = (tab: DevelopPageTab) => `${workspaceId}-page-panel-${tab}`;
   return <Section title="Develop a model" id="lab-projects" className="training-desktop-workspace develop-page">
-    <DevelopLayout form={form} summary={summary} stale={forecastStale} summaryLabel="Training forecast and requirements"
-      bar={<DevelopHeadline game={game} forecast={forecast} base={foundationMode ? undefined : base} weeklyCapCUw={weeklyCapCUw}
-        skillsReady={customMode || (!!development?.forecastUsable && !retentionPending)} />} />
-    <Disclosure title="Training runs" hint="Runs in progress, finished runs and their results" className="develop-runs">
-      {() => <div className="studio-training-records"><TrainingWorkQueue game={game} view={view} canAct={canAct} onQueue={onQueue} /></div>}
-    </Disclosure>
+    <DevelopTabs label="Develop a model" className="develop-page-tabs" value={pageTab} onChange={setPageTab} tabId={pageTabId} panelId={pagePanelId}
+      tabs={[{ id: 'design', label: 'Design' }, { id: 'compare', label: 'Compare plans' }, { id: 'runs', label: activeRuns ? `Training runs · ${activeRuns} active` : 'Training runs' }]}>
+      <div className="develop-plan-actions">
+        <SavedPlansMenu training={payload?.kind === 'start_training' ? payload : null} suiteId={projectDraft?.suiteId} canAct={canAct} onLoad={blueprint => { loadBlueprint(blueprint); setPageTab('design'); }} />
+        {taskActions?.resetModelDesign && <button type="button" className="training-reset-choices" onClick={taskActions.resetModelDesign} disabled={!canAct}>Reset choices</button>}
+      </div>
+    </DevelopTabs>
+    {/* The design stays mounted behind the other tabs, so the draft and its undo steps survive a look at a run. */}
+    <div className="develop-page-panel" role="tabpanel" id={pagePanelId('design')} aria-labelledby={pageTabId('design')} hidden={pageTab !== 'design'}>
+      <DevelopLayout form={form} summary={summary} stale={forecastStale} summaryLabel="Training forecast and requirements"
+        bar={<DevelopHeadline game={game} forecast={forecast} base={foundationMode ? undefined : base} weeklyCapCUw={weeklyCapCUw}
+          skillsReady={customMode || (!!development?.forecastUsable && !retentionPending)} />} />
+    </div>
+    <div className="develop-page-panel develop-compare-plans" role="tabpanel" id={pagePanelId('compare')} aria-labelledby={pageTabId('compare')} hidden={pageTab !== 'compare'}>
+      <p className="small-note">Keep the plan you are designing, change it, and set the versions side by side. Use one to load it back into the design.</p>
+      <div className="studio-training-experiments"><TrainingExperimentsPanel game={game} choices={choices} canAct={canAct} onUse={experiment => { applyExperiment(experiment); setPageTab('design'); }} /></div>
+    </div>
+    <div className="develop-page-panel develop-runs" role="tabpanel" id={pagePanelId('runs')} aria-labelledby={pageTabId('runs')} hidden={pageTab !== 'runs'}>
+      {pageTab === 'runs' && <div className="studio-training-records"><TrainingWorkQueue game={game} view={view} canAct={canAct} onQueue={onQueue} /></div>}
+    </div>
   </Section>;
 }
 

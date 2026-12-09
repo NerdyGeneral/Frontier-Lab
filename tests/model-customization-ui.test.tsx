@@ -53,10 +53,11 @@ test('compact sections expose selected choices and keep every locked foundation 
       assert.ok(attributes.includes('Requires ' + CONTENT.research.find(item => item.id === option.requiredResearch)!.name));
     }
   }
-  // The designer is one form with headed sections: every choice is in the markup, and nothing opens a dialog or a tab.
-  assert.doesNotMatch(html, /role="dialog"|role="tab/);
-  const headings = [...html.matchAll(/<h3 id="[^"]+-section-[a-z]+-title" tabindex="-1">([^<]+)<\/h3>/g)].map(match => match[1]);
-  assert.deepEqual(headings, ['Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
+  // The designer is one form in six tabs that all stay mounted: every choice is in the markup, and nothing opens a dialog.
+  assert.doesNotMatch(html, /role="dialog"/);
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, 'The settings are one row of tabs, with no tabs inside a tab.');
+  const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]);
+  assert.deepEqual(tabs, ['Plan', 'Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
   for (const purpose of MODEL_DESIGN_PURPOSES) assert.ok(html.includes(purpose.name));
   assert.equal(canonicalStateHash(game), before);
 });

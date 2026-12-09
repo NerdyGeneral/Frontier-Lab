@@ -37,7 +37,7 @@ test('the advanced-settings switch reveals extra rows in place, keeps every sect
   const sections = (body: unknown) => elements(body).filter(element => name(element) === 'DevelopFormSection').map(element => element.props.section);
   const has = (body: unknown, component: string) => elements(body).some(element => name(element) === component);
   let body = render();
-  assert.deepEqual(sections(body), ['learning', 'architecture', 'system', 'mix', 'budget']);
+  assert.deepEqual(sections(body), ['plan', 'learning', 'architecture', 'system', 'mix', 'budget']);
   assert.equal(has(body, 'NetworkShapeChoices'), false, 'The simple view leaves out the network shape.');
   const simpleRows = elements(body).filter(element => String(element.props.className).includes('model-design-mix-row'));
   assert.equal(simpleRows.length, 7, 'Every priority slider is on the page.');
@@ -46,7 +46,7 @@ test('the advanced-settings switch reveals extra rows in place, keeps every sect
   invoke(detail.props.onChange, true); body = render();
   assert.equal(find(body, element => name(element) === 'DetailLevelSwitch').props.advanced, true);
   assert.equal(has(body, 'NetworkShapeChoices'), true, 'Advanced settings add rows inside the same section.');
-  assert.deepEqual(sections(body), ['learning', 'architecture', 'system', 'mix', 'budget'], 'No section is replaced or hidden.');
+  assert.deepEqual(sections(body), ['plan', 'learning', 'architecture', 'system', 'mix', 'budget'], 'No section is replaced or unmounted.');
   assert.equal(find(body, element => name(element) === 'StagePlanEditor').props.advanced, true);
   assert.equal(find(body, element => name(element) === 'BackboneChoices').props.advanced, true);
   invoke(find(body, element => name(element) === 'DetailLevelSwitch').props.onChange, false); body = render();
@@ -93,7 +93,8 @@ test('the custom forecast keeps all seven exact starting values and expected ran
     assert.equal(row.baseline, 'Start');
   }
   assert.match(html, /<section class="model-design-forecast develop-forecast" aria-label="Live forecast">/);
-  assert.doesNotMatch(html, /model-design-forecast-header|role="tab/, 'The labeled forecast has no repeated heading and no view tabs.');
+  assert.doesNotMatch(html, /model-design-forecast-header|<select/, 'The labeled forecast has no repeated heading and no view menu.');
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, 'One row of tabs, with no tabs inside a tab.');
   for (const row of forecastRows(render(value, []))) {
     assert.equal(row.expected, '—');
     assert.equal(row.change, '—', 'Missing prepared data never invents a forecast or improvement.');

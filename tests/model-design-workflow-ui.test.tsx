@@ -62,8 +62,9 @@ test('a fresh lab opens the actual custom form from the custom intent', () => {
     <LabPanel game={game} view={getGameView(game)} canAct onQueue={noAction} />
   </StudioTrainingSelectionProvider>);
   assert.equal(developRoute(html), 'custom');
-  assert.doesNotMatch(html, /role="tabpanel"|hidden=""><section class="develop-form-section"/, 'Opening the designer must reveal its controls.');
-  assert.match(html, /<h3 id="[^"]+-section-learning-title"/);
+  assert.doesNotMatch(html, /class="develop-page-panel"[^>]*hidden=""/, 'Opening the designer must reveal its controls.');
+  assert.match(html, /<section class="develop-form-section"[^>]*data-section="learning" role="tabpanel" aria-labelledby="[^"]+">/, 'The custom designer opens on its Learning tab.');
+  assert.equal((html.match(/<section class="develop-form-section"[^>]*hidden=""/g) ?? []).length, 5);
   assert.doesNotMatch(html, /id="training-recipe"/, 'The standard recipe rows give way to the custom rows.');
   assert.equal((html.match(/aria-label="Training forecast and requirements"/g) ?? []).length, 1,
     'The retained training form has one live forecast and command owner.');

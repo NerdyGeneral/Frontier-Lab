@@ -13,7 +13,7 @@ import type { CommandPayload } from '../src/contracts/types';
 import { canonicalStateHash } from '../src/core/canonical';
 import { ModelWorkspaceController, type ModelWorkspacePersistence } from '../src/persistence/model-workspace';
 import type { TrainingOptions, TrainingPreview } from '../src/modules/lab-planner';
-import { designResearchSection, developSectionId, type DevelopFocus } from '../src/ui/develop-page';
+import { designResearchSection, type DevelopFocus } from '../src/ui/develop-page';
 import type { ModelWorkspace } from '../src/ui/model-workspace-context';
 import { componentName as name, elements, find, invoke, retainedTrainingUi, type Element } from './helpers/retained-training-ui';
 import { createPlayerOnlyState } from './fixtures/player-only';
@@ -24,17 +24,19 @@ const change = (control: Element, value: string) => invoke(control.props.onChang
 const payload = (body: unknown) => child(body, 'ActionControl').props.payload as Extract<CommandPayload, { kind: 'start_training' }>;
 const chooseCustom = (body: unknown) => invoke(find(body, element => element.type === 'button' && element.props['aria-label'] === 'Use your custom design').props.onClick);
 
-/** Runs the section-focus hook with effects that fire at once, against a fake page. */
-function sectionFocusHook() {
+/** Runs the settings-tab hook with state that persists and effects that fire at once, against a fake page. */
+function sectionTabHook() {
   const file = new URL('../src/ui/develop-page.tsx', import.meta.url), require = createRequire(file);
-  const refs: { current: unknown }[] = [];
+  const slots: { current: unknown }[] = [];
   let index = 0;
-  const hooks = { ...React, useRef: (value: unknown) => (refs[index++] ??= { current: value }), useEffect: (effect: () => void) => { effect(); } };
+  const slot = (value: unknown) => (slots[index++] ??= { current: value });
+  const hooks = { ...React, useRef: slot, useEffect: (effect: () => void) => { effect(); },
+    useState: (value: unknown) => { const state = slot(value); return [state.current, (next: unknown) => { state.current = next; }]; } };
   const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   const module = { exports: {} as Record<string, unknown> };
   new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : require(id), module, module.exports);
-  const hook = module.exports.useSectionFocus as (formId: string, focus: DevelopFocus | null) => void;
-  return (formId: string, focus: DevelopFocus | null) => { index = 0; hook(formId, focus); };
+  const hook = module.exports.useDevelopSection as (formId: string, focus: DevelopFocus | null) => [string, (section: string) => void];
+  return (formId: string, focus: DevelopFocus | null) => { index = 0; hook(formId, focus); index = 0; return hook(formId, focus); };
 }
 
 test('a research deep link lands on the section its unlock changes', () => {
@@ -50,18 +52,21 @@ test('a research deep link lands on the section its unlock changes', () => {
   for (const id of ['T5', 'T6', 'T13', 'T16']) assert.equal(designResearchSection(id), 'architecture', id);
 });
 
-test('a deep link scrolls its section into view and focuses the heading once per request', () => {
-  const run = sectionFocusHook(), scrolled: string[] = [], focused: string[] = [], previous = globalThis.document;
-  Object.assign(globalThis, { document: { getElementById: (id: string) => ({
-    scrollIntoView: () => scrolled.push(id), querySelector: (selector: string) => ({ focus: () => focused.push(id + ' ' + selector) }) }) } });
+test('a deep link opens its settings tab and focuses that tab once per request', () => {
+  const run = sectionTabHook(), focused: string[] = [], previous = globalThis.document;
+  Object.assign(globalThis, { document: { getElementById: (id: string) => ({ focus: () => focused.push(id) }) } });
   try {
-    run('form', { section: 'mix', requestId: 4 });
-    run('form', { section: 'mix', requestId: 4 });
-    run('form', { section: 'architecture', requestId: 5 });
-    run('form', null);
+    assert.equal(run('form', null)[0], 'plan', 'The page opens on the Plan tab.');
+    assert.equal(run('form', { section: 'mix', requestId: 4 })[0], 'mix');
+    const [, choose] = run('form', { section: 'mix', requestId: 4 });
+    choose('budget');
+    assert.equal(run('form', { section: 'mix', requestId: 4 })[0], 'budget', 'A repeated request does not pull the player back from the tab they chose.');
+    assert.equal(run('form', { section: 'architecture', requestId: 5 })[0], 'architecture');
+    assert.equal(run('form', null)[0], 'architecture');
   } finally { Object.assign(globalThis, { document: previous }); }
-  assert.deepEqual(scrolled, [developSectionId('form', 'mix'), developSectionId('form', 'architecture')], 'a repeated request does not scroll again');
-  assert.deepEqual(focused, scrolled.map(id => id + ' h3'));
+  assert.deepEqual(focused, ['form-tab-mix', 'form-tab-architecture']);
+  const opened = sectionTabHook();
+  assert.equal(opened('form', { section: 'system', requestId: 9 })[0], 'system', 'A page opened by a deep link starts on its tab.');
 });
 
 test('studio intents ask the form for the section they belong to', () => {

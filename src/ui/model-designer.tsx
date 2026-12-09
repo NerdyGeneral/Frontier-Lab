@@ -43,9 +43,9 @@ import { developmentGoalChecks, developmentGoalName } from './development-goals'
 import { DevelopmentGoalSummary } from './development-workspace';
 import { AISystemDesigner, AISystemMetricsView, aiSystemName } from './ai-system-designer';
 import { getDatasetContributions, getDesignChoiceContributions, getRivalBenchmarks, getSkillLimits, getStageForecast, getTrainingCurve, getTrainingRunChecks, getTrainingTime, getTrainingValue } from '../modules/training-insights';
-import { CheckpointProgressView, DatasetContributionsView, DesignChoicesView, ForecastSkillTable, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingValueView } from './training-insight-views';
+import { CheckpointProgressView, DatasetContributionsView, DesignChoicesView, ForecastSkills, RivalComparisonView, RunChecksView, SkillLimitsView, TrainingValueView } from './training-insight-views';
 import type { TrainingReadiness } from '../modules/training-readiness';
-import { DetailLevelSwitch, DevelopFormSection, DevelopJumpList, DevelopLayout, Disclosure, SummaryGroup, useSectionFocus, type DevelopFocus, type DevelopSection } from './develop-page';
+import { DetailLevelSwitch, DevelopFormSection, DevelopLayout, DevelopSectionTabs, Disclosure, SummaryGroup, SummaryTabs, useDevelopSection, type DevelopFocus, type DevelopSection } from './develop-page';
 
 type DesignDomain = keyof ModelDesignSpec['dataMix'];
 type Family = ModelDesignSpec['family'];
@@ -171,7 +171,7 @@ function CustomizationChoices({ game, field, value, inherited = false, onChange 
 }
 
 /** Rows that replace the custom design's rows when a standard recipe is chosen. */
-export type RecipeSections = Record<DevelopSection, ReactNode>;
+export type RecipeSections = Record<Exclude<DevelopSection, 'plan'>, ReactNode>;
 
 export interface ModelDesignerProps {
   game: GameState;
@@ -194,14 +194,16 @@ export interface ModelDesignerProps {
   extraTemplates?: ReactNode;
   /** Called when a design template is applied, so the page can leave a standard recipe. */
   onUseDesign?: () => void;
-  /** Bring one section into view. */
+  /** Open one section. */
   focus?: DevelopFocus | null;
+  /** Rows at the top of the Plan tab, above the templates. */
+  planLead?: ReactNode;
 }
 
 /** Inputs are a draft owned by the training task. Nothing here changes campaign state. */
-export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, canAct, showForecast = true, showModeChoice = true, dataChoices, recipe = null, extraTemplates, onUseDesign, focus }: ModelDesignerProps) {
+export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, canAct, showForecast = true, showModeChoice = true, dataChoices, recipe = null, extraTemplates, onUseDesign, focus, planLead }: ModelDesignerProps) {
   const id = useId();
-  useSectionFocus(id, focus);
+  const [section, setSection] = useDevelopSection(id, focus);
   const base = game.slices.models.versions[baseModelId];
   const family = MODEL_DESIGN_FAMILIES[value.family];
   const sizeMaximum = familyMaxMillions(game, game.playerCompanyId, value.family);
@@ -419,21 +421,27 @@ export function ModelDesigner({ game, baseModelId, packetIds, value, onChange, c
       <button type="button" aria-pressed={!foundations} disabled={!canAct} onClick={() => setMode('adaptation')}><Brain size={18} aria-hidden="true" /><span>Improve this model<small>Keep its size and architecture</small></span></button>
       <button type="button" aria-pressed={foundations} disabled={!canAct} onClick={() => setMode('foundation')}><Layers size={18} aria-hidden="true" /><span>Start from scratch<small>Choose a new size and architecture</small></span></button>
     </div>}
-    {templates}
-    <DevelopJumpList formId={id}><DetailLevelSwitch advanced={advanced} onChange={setAdvanced} /></DevelopJumpList>
-    {custom && <div className="develop-name-row">
-      <label className="model-design-name" htmlFor={`${id}-name`}>New version name
-        <input id={`${id}-name`} value={value.name} disabled={!canAct} onChange={event => changed({ name: event.target.value }, 'name')} onBlur={endEdit} maxLength={48} autoComplete="off" placeholder="Name your model" />
-      </label>
-      <button type="button" disabled={!canAct || !undo.length} onClick={undoChange}>Undo last change</button>
-    </div>}
+    <DevelopSectionTabs formId={id} value={section} onChange={setSection}
+      notes={{ learning: recipe ? 'Standard recipe' : undefined, architecture: !recipe && !foundations ? 'Inherited from the starting model' : undefined, system: !recipe && !foundations ? 'Inherited from the starting model' : undefined }}>
+      <DetailLevelSwitch advanced={advanced} onChange={setAdvanced} />
+    </DevelopSectionTabs>
     <fieldset className="model-design-fieldset develop-sections" disabled={!canAct} onBlur={endEdit}>
       <legend className="visually-hidden">Model settings</legend>
-      <DevelopFormSection formId={id} section="learning" note={recipe ? 'Standard recipe' : undefined}>{learning}</DevelopFormSection>
-      <DevelopFormSection formId={id} section="architecture" note={!recipe && !foundations ? 'Inherited' : undefined}>{architecture}</DevelopFormSection>
-      <DevelopFormSection formId={id} section="system" note={!recipe && !foundations ? 'Inherited' : undefined}>{system}</DevelopFormSection>
-      <DevelopFormSection formId={id} section="mix">{mix}</DevelopFormSection>
-      <DevelopFormSection formId={id} section="budget">{budget}</DevelopFormSection>
+      <DevelopFormSection formId={id} section="plan" active={section === 'plan'}>
+        {planLead}
+        {custom && <div className="develop-name-row">
+          <label className="model-design-name" htmlFor={`${id}-name`}>New version name
+            <input id={`${id}-name`} value={value.name} disabled={!canAct} onChange={event => changed({ name: event.target.value }, 'name')} onBlur={endEdit} maxLength={48} autoComplete="off" placeholder="Name your model" />
+          </label>
+          <button type="button" disabled={!canAct || !undo.length} onClick={undoChange}>Undo last change</button>
+        </div>}
+        {templates}
+      </DevelopFormSection>
+      <DevelopFormSection formId={id} section="learning" active={section === 'learning'} note={recipe ? 'Standard recipe' : undefined}>{learning}</DevelopFormSection>
+      <DevelopFormSection formId={id} section="architecture" active={section === 'architecture'} note={!recipe && !foundations ? 'Inherited from the starting model' : undefined}>{architecture}</DevelopFormSection>
+      <DevelopFormSection formId={id} section="system" active={section === 'system'} note={!recipe && !foundations ? 'Inherited from the starting model' : undefined}>{system}</DevelopFormSection>
+      <DevelopFormSection formId={id} section="mix" active={section === 'mix'}>{mix}</DevelopFormSection>
+      <DevelopFormSection formId={id} section="budget" active={section === 'budget'}>{budget}</DevelopFormSection>
     </fieldset>
   </section>;
   return showForecast ? <DevelopLayout form={controls} bar={<ModelDesignDecisionSummary game={game} baseModelId={baseModelId} packetIds={packetIds} value={value} />}
@@ -468,7 +476,9 @@ function useDesignEdits(value: ModelDesignSpec): readonly DesignEdit[] {
   return history.edits;
 }
 
-type ForecastProps = Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean; readiness?: TrainingReadiness | null };
+type ForecastProps = Pick<ModelDesignerProps, 'game' | 'baseModelId' | 'packetIds' | 'value'> & { showAdmissionReason?: boolean; readiness?: TrainingReadiness | null;
+  /** Shown at the top of the Cost and time tab, for example the training memory check. */
+  costLead?: ReactNode };
 
 /** The custom design's forecast on one page: skills with what limits them and the
  * rival to beat, one reading each for cost and time and for behaviour, and every
@@ -479,7 +489,7 @@ export function ModelDesignForecast(props: ForecastProps) {
   return <ModelDesignForecastBody {...props} value={value} packetIds={packetIds} />;
 }
 
-function ModelDesignForecastBody({ game, baseModelId, packetIds, value, showAdmissionReason = true, readiness }: ForecastProps) {
+function ModelDesignForecastBody({ game, baseModelId, packetIds, value, showAdmissionReason = true, readiness, costLead }: ForecastProps) {
   const edits = useDesignEdits(value);
   const selection = useStudioTrainingSelection();
   const lawTarget = selection && 'governanceTarget' in selection ? selection.governanceTarget : undefined;
@@ -562,10 +572,11 @@ function ModelDesignForecastBody({ game, baseModelId, packetIds, value, showAdmi
     {prototypes.length > 0 && <p className="model-design-help"><span className="studio-tag">Prototype</span> {behaviorRange ? 'The ranges include uncertainty about the experimental design.' : 'This design still needs an accepted trial.'} Prove it before customers use it.</p>}
     {jumpOdds && <p className="model-design-help"><strong>Over-training gamble.</strong> {jumpOdds}</p>}
 
+    <SummaryTabs label="Forecast">
     <SummaryGroup title="Skills" line={learning ? <><strong>{learning.gainedBps ? `+${score(learning.gainedBps)} points` : 'No skill gains'}</strong> {learning.skillsGained ? `across ${learning.skillsGained} ${learning.skillsGained === 1 ? 'skill' : 'skills'}` : ''}{learning.lostBps ? ` · −${score(learning.lostBps)} across ${learning.skillsLost} that fall` : ' · no skill falls'}</>
       : 'Choose prepared data to calculate expected skills.'}>
       {foundation && value.architecture.transferFromModelId && <p className="model-design-forecast-caption">Transfer source <strong>{game.slices.models.versions[value.architecture.transferFromModelId]?.name ?? 'Unavailable model'}</strong></p>}
-      <ForecastSkillTable rows={skillRows} pending={!visiblePreview} baselineLabel={foundation ? 'Comparison' : 'Start'} limits={limits} rivals={rivals} />
+      <ForecastSkills rows={skillRows} pending={!visiblePreview} baselineLabel={foundation ? 'Comparison' : 'Start'} limits={limits} rivals={rivals} />
       <p className="model-design-comparison-context">{foundation ? <>Scores compared with <strong>{base?.name ?? 'the saved reference'}</strong>. The foundation starts a separate lineage.</> : 'Change is against the saved starting model, not the last edit.'}</p>
       {operatingBenefit && <p className="model-design-operating-payoff"><span>{operatingBenefit.label}</span><strong data-operating-benefit={operatingBenefit.key} title={operatingEvidenceReason?.message}>{operatingRange ?? (visiblePreview ? 'Check Data mix' : 'Needs prepared data')}</strong></p>}
       {goal && <DevelopmentGoalSummary game={game} projected model={projectedModel} compact />}
@@ -581,6 +592,7 @@ function ModelDesignForecastBody({ game, baseModelId, packetIds, value, showAdmi
     </SummaryGroup>
 
     <SummaryGroup title="Cost and time" line={<><strong>{formatMoney(design.feeCents)}</strong> setup · {formatUnits(totalWork)} CUw · {trainingMemoryRange ? forecastSpan(trainingMemoryRange.minimum, trainingMemoryRange.maximum, formatUnits) : formatUnits(design.requiredMemory)} MU training memory · {time.weeksNow === null ? 'assign development compute' : `about ${weeksText(time.weeksNow)}`}</>}>
+      {costLead}
       <p className="model-design-operating-costs" aria-label="Serving costs after training"><span><strong>{operatingWork(operating.servingCUwPer1000)}</strong> CUw / 1,000 <abbr title="Standard request: 500 input tokens and 100 output tokens">standard requests</abbr></span><span><strong>{formatUnits(value.system ? operating.sessionMemoryMU : operating.residentMU)}</strong> MU {value.system ? '/ account' : 'model memory'}</span>
         <span><strong>{billions(activeMillions)}B</strong> active of {billions(value.parameterMillions)}B</span>{(operating.latencyBps !== 10000 || responseTimeRange) && <span><strong>{responseTimeRange ? forecastSpan(responseTimeRange.minimum, responseTimeRange.maximum, workMultiple) : workMultiple(operating.latencyBps)}×</strong> response time</span>}</p>
       <Disclosure title="Resources" hint="Fees, compute, memory and staff work">{() => <>
@@ -641,6 +653,7 @@ function ModelDesignForecastBody({ game, baseModelId, packetIds, value, showAdmi
         prototype={prototypes.length > 0} prototypeRange={preview.prototypeCharacterRange} />
         : <p className="model-design-help">{value.character.version < 2 ? 'Choose a charter or a current build to preview character for this older draft.' : 'Choose prepared data to see the character forecast.'}</p>}</Disclosure>
     </SummaryGroup>
+    </SummaryTabs>
   </section>;
 }
 

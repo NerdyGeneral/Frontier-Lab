@@ -100,7 +100,7 @@ test('W30B-L03: guided training uses the exact dataset and keeps one copy of eve
   assert.match(html, /<optgroup label="Conversation">/);
   assert.match(html, /<optgroup label="Documents">/);
   assert.doesNotMatch(html, /id="training-purpose"/, 'One grouped method selector replaces focus plus a filtered method selector.');
-  assert.match(html, /<summary><span>Compare plans<\/span>/);
+  assert.match(html, /role="tab"[^>]*>Compare plans<\/button>/);
   assert.doesNotMatch(html, /studio-training-experiments" hidden=""/);
   for (const id of ['training-recipe', 'training-base', 'training-data', 'training-profile']) {
     assert.equal(html.split('id="' + id + '"').length - 1, 1, 'Retain one control: ' + id);
@@ -238,10 +238,10 @@ test('training setup separates the starting scores from a usable forecast and id
   const game = createInitialState(), before = canonicalStateHash(game), savedModel = structuredClone(game.slices.models.versions[CONTENT.seedModel.id]);
   const render = () => renderToStaticMarkup(<StudioTaskActionsProvider value={actions}><LabPanel {...props(game)} /></StudioTaskActionsProvider>);
   const fresh = render();
-  // One form with five headed sections, all on the page; the forecast is their one shared reading.
+  // One form in six tabs, all mounted; the forecast beside it is their one shared reading.
   assert.deepEqual([...fresh.matchAll(/<section class="develop-form-section"[^>]*data-section="([a-z]+)"/g)].map(match => match[1]),
-    ['learning', 'architecture', 'system', 'mix', 'budget'], 'Every configuration section stays mounted.');
-  assert.doesNotMatch(fresh, /role="tab/);
+    ['plan', 'learning', 'architecture', 'system', 'mix', 'budget'], 'Every configuration section stays mounted.');
+  assert.deepEqual([...fresh.matchAll(/role="tablist" aria-label="([^"]+)"/g)].map(match => match[1]), ['Develop a model', 'Model settings', 'Forecast']);
   assert.equal((fresh.match(/aria-label="Training forecast and requirements"/g) ?? []).length, 1);
   assert.equal((fresh.match(/data-studio-primary-for="train-model"/g) ?? []).length, 1);
   assert.equal(selectedValue(fresh, 'training-base'), CONTENT.seedModel.id);

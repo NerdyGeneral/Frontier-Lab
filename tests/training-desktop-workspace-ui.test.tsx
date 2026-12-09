@@ -62,8 +62,8 @@ test('Training and delegated planning expose one page each with one start action
     const before = canonicalStateHash(game);
     for (const [Component, props] of [[LabPanel, { view: getGameView(game) }], [DevelopmentPlansPanel, {}]] as const) {
       const html = renderToStaticMarkup(<Component game={game} {...props as { view: ReturnType<typeof getGameView> }} canAct={false} onQueue={noAction} />);
-      // The Develop page keeps its explanations as expandable rows; it has no tabs or view menus at all.
-      if (Component === LabPanel) assert.doesNotMatch(html, /role="tab/);
+      // The Develop page has one row of tabs for the page, one for the settings and one for the forecast.
+      if (Component === LabPanel) assert.equal((html.match(/role="tablist"/g) ?? []).length, 3);
       else assert.doesNotMatch(html, /<(?:details|summary)\b/);
       for (const [button] of html.matchAll(/<button\b[^>]*role="tab"[^>]*>/g)) assert.doesNotMatch(button, /disabled=/);
       const action = [...html.matchAll(/<button\b[^>]*data-studio-primary-for="(?:train-model|development-plan)"[^>]*>/g)];
@@ -88,7 +88,7 @@ test('Guided and Custom put the same readiness forecast beside the start action 
   const startAt = summary.findIndex(element => name(element) === 'ActionControl'), forecastAt = summary.indexOf(guided);
   assert.ok(startAt >= 0 && startAt < forecastAt, 'The start action leads the forecast.');
   if (guidedReadiness.memoryShortfallMU > 0) assert.ok(readinessAt < startAt, 'A memory shortfall leads, because it decides whether the run can start.');
-  else assert.ok(readinessAt > forecastAt, 'Without a shortfall, the forecast leads and the memory reading follows it.');
+  else assert.equal(name(guided.props.costLead as Parameters<typeof name>[0]), 'TrainingReadinessSummary', 'Without a shortfall, the memory reading opens the Cost and time tab.');
   chooseCustom(body); body = render();
   assert.equal(child(body, 'ModelDesignForecast').props.readiness, child(body, 'TrainingReadinessSummary').props.readiness);
   assert.equal(game.queuedCommands.length, 0);
@@ -183,14 +183,18 @@ test('the rack preview shows the selected connected pool and preserves the pre-s
   assert.equal(canonicalStateHash(game), before);
 });
 
-test('training runs sit in an expandable row below the form, and opening them keeps the exact training choices', () => {
+test('training runs sit in their own page tab, and opening them keeps the exact training choices', () => {
   const game = createPlayerOnlyState(), ui = retainedTrainingUi(game), before = canonicalStateHash(game);
   const render = () => ui.render('lab-panels', 'LabPanel', 'lab');
   let body = render(); change(find(body, element => element.props.id === 'training-profile'), 'ambitious'); body = render();
   const initial = child(body, 'TrainingExperimentsPanel').props.choices;
-  const runs = find(body, element => name(element) === 'Disclosure' && element.props.title === 'Training runs');
-  assert.ok(elements(invoke(runs.props.children)).some(element => name(element) === 'TrainingWorkQueue'), 'Run history is one expandable row away.');
-  body = render();
+  const pageTabs = () => find(body, element => name(element) === 'DevelopTabs' && element.props.label === 'Develop a model');
+  assert.deepEqual((pageTabs().props.tabs as { id: string }[]).map(tab => tab.id), ['design', 'compare', 'runs']);
+  assert.equal(elements(body).some(element => name(element) === 'TrainingWorkQueue'), false, 'Run history loads when its tab opens.');
+  invoke(pageTabs().props.onChange, 'runs'); body = render();
+  assert.ok(child(body, 'TrainingWorkQueue'), 'Run history is one tab away.');
+  assert.ok(child(body, 'GuidedTrainingForecast'), 'The design stays mounted behind the runs.');
+  invoke(pageTabs().props.onChange, 'design'); body = render();
   assert.ok(child(body, 'GuidedTrainingForecast')); assert.ok(child(body, 'TrainingExperimentsPanel'));
   assert.equal(find(body, element => element.props.id === 'training-profile').props.value, 'ambitious');
   assert.deepEqual(child(body, 'TrainingExperimentsPanel').props.choices, initial);

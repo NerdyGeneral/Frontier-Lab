@@ -1,29 +1,47 @@
-/* Projects → Develop: one form beside one forecast. On a wide screen the forecast
- * stays in view beside the form; on a narrower one it is a bar pinned to the
- * bottom of the screen that opens in place. Every section of the form stays on
- * the page; the jump list only scrolls. */
+/* Projects → Develop: settings on the left, forecast on the right, one row of
+ * tabs on each side. On a wide screen the forecast stays in view beside the
+ * settings; on a narrower one it is a bar pinned to the bottom of the screen
+ * that opens in place. */
 .studio-mode .develop-page { min-width: 0; }
 .studio-mode .develop-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
 .studio-mode .develop-form, .studio-mode .develop-summary { min-width: 0; }
-.studio-mode .develop-page-form { display: grid; gap: 16px; min-width: 0; }
+.studio-mode .develop-page-form { display: grid; gap: 12px; min-width: 0; }
+.studio-mode .develop-page [hidden] { display: none !important; }
+
+/* Tab rows: page, settings and forecast share one look. */
+.studio-mode .develop-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 14px; min-width: 0; border-bottom: 1px solid var(--fl-line); }
+.studio-mode .develop-tablist { display: flex; gap: 2px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.studio-mode .develop-page .develop-tablist [role="tab"] { flex: 0 0 auto; min-height: 38px; padding: 7px 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: var(--fl-muted); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.studio-mode .develop-page .develop-tablist [role="tab"]:hover { background: var(--fl-control-hover); color: var(--fl-text); }
+.studio-mode .develop-page .develop-tablist [role="tab"][aria-selected="true"] { border-color: var(--fl-line); background: var(--fl-panel); color: var(--fl-text); box-shadow: inset 0 3px 0 var(--fl-accent); }
+.studio-mode .develop-tablist [role="tab"]:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: -2px; }
+.studio-mode .develop-page-tabs { margin-bottom: 14px; }
+.studio-mode .develop-page .develop-page-tabs .develop-tablist [role="tab"] { font-size: 15px; padding: 8px 16px; }
+.studio-mode .develop-page-tabs .develop-plan-actions { padding-bottom: 6px; }
+.studio-mode .develop-section-tabs { flex-wrap: wrap-reverse; justify-content: flex-start; }
+.studio-mode .develop-section-tabs .develop-tablist { flex: 0 1 auto; }
+.studio-mode .develop-page .develop-section-tabs .develop-tablist [role="tab"] { padding: 7px 10px; }
+.studio-mode .develop-page .develop-section-tabs .develop-detail-switch { flex: 0 0 auto; margin-left: auto; min-height: 36px; font-size: 13px; white-space: nowrap; }
+.studio-mode .develop-forecast-tabs .develop-tablist { flex: 1 1 auto; }
+.studio-mode .develop-page .develop-forecast-tabs .develop-tablist [role="tab"] { flex: 1 1 0; padding: 7px 8px; font-size: 13px; }
+.studio-mode .develop-page-panel { min-width: 0; }
+.studio-mode .develop-compare-plans, .studio-mode .develop-runs { display: grid; gap: 10px; }
 
 /* Starting point and plan tools */
-.studio-mode .develop-start { display: grid; gap: 10px; margin: 0; padding: 12px; min-width: 0; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
+.studio-mode .develop-start { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 0; padding: 10px 12px; min-width: 0; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
 .studio-mode .develop-start > legend { padding: 0 4px; color: var(--fl-text); font-weight: 650; }
-.studio-mode .develop-start-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 8px; }
-.studio-mode .develop-start-option { display: flex; gap: 10px; align-items: flex-start; min-width: 0; padding: 10px 12px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-raised); cursor: pointer; }
+.studio-mode .develop-start-options { display: contents; }
+.studio-mode .develop-start-option { flex: 1 1 12.5rem; display: flex; gap: 8px; align-items: flex-start; min-width: 0; padding: 7px 10px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-raised); cursor: pointer; }
 .studio-mode .develop-start-option:has(input:checked) { border-color: var(--fl-accent); background: var(--fl-selected); }
 .studio-mode .develop-start-option:has(input:focus-visible) { outline: 2px solid var(--fl-accent); outline-offset: 2px; }
 .studio-mode .develop-start-option input { margin-top: 3px; accent-color: var(--fl-accent); }
 .studio-mode .develop-start-option span { display: grid; gap: 2px; min-width: 0; }
 .studio-mode .develop-start-option small { color: var(--fl-muted); font-size: 12px; line-height: 1.4; }
-.studio-mode .develop-start .training-context-model { display: grid; gap: 4px; max-width: 32rem; color: var(--fl-muted); font-size: 13px; }
+.studio-mode .develop-start .training-context-model { flex: 1 1 11rem; display: grid; gap: 4px; align-content: end; min-width: 0; color: var(--fl-muted); font-size: 13px; }
 .studio-mode .develop-start .training-context-model select { width: 100%; min-width: 0; }
-.studio-mode .develop-start .model-development-explanation { margin: 0; }
-.studio-mode .develop-plan-tools { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; min-width: 0; }
-.studio-mode .develop-plan-tools .development-objective-choice { flex: 1 1 18rem; min-width: 0; }
-.studio-mode .develop-plan-tools .development-objective-choice select { max-width: 100%; }
-.studio-mode .develop-plan-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.studio-mode .develop-start .model-development-explanation { flex: 1 1 100%; margin: 0; font-size: 12px; }
+.studio-mode .develop-plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.studio-mode .develop-form-section .development-objective-choice select { max-width: 100%; }
 .studio-mode .develop-plan-actions .training-reset-choices { min-height: 36px; }
 
 /* Saved plans menu */
@@ -44,33 +62,25 @@
 .studio-mode .develop-templates { display: grid; gap: 8px; min-width: 0; }
 .studio-mode .develop-templates-title { margin: 0; font-size: 15px; }
 .studio-mode .develop-template-strip { display: grid; gap: 8px; min-width: 0; }
-.studio-mode .develop-template-strip > [role="group"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr)); gap: 8px; min-width: 0; }
-.studio-mode .develop-template-strip button { display: grid; align-content: start; gap: 3px; min-width: 0; min-height: 64px; padding: 9px 10px; text-align: left; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-raised); color: var(--fl-text); }
+.studio-mode .develop-template-strip > [role="group"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: 6px; min-width: 0; }
+.studio-mode .develop-template-strip button { display: grid; align-content: start; gap: 3px; min-width: 0; min-height: 56px; padding: 7px 9px; text-align: left; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-raised); color: var(--fl-text); }
 .studio-mode .develop-template-strip button[aria-pressed="true"] { border-color: var(--fl-accent); background: var(--fl-selected); }
 .studio-mode .develop-template-strip button span, .studio-mode .develop-template-strip button small { color: var(--fl-muted); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
 .studio-mode .develop-template-strip .develop-recipe-card { border-style: dashed; }
 .studio-mode .develop-template-strip .develop-recipe-card[aria-pressed="true"] { border-style: solid; }
 
-/* Jump list and detail switch: one sticky row above the sections. */
-.studio-mode .develop-jump { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 8px 10px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); box-shadow: 0 2px 8px var(--fl-shadow-soft); }
-.studio-mode .develop-jump ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.studio-mode .develop-jump a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 9px; border-radius: 6px; color: var(--fl-accent); font-size: 13px; text-decoration: none; }
-.studio-mode .develop-jump a:hover { background: var(--fl-control-hover); }
-.studio-mode .develop-jump a:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 1px; }
+/* Detail switch and name row */
 .studio-mode .develop-detail-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; color: var(--fl-text); cursor: pointer; }
 .studio-mode .develop-detail-switch input { accent-color: var(--fl-accent); width: 18px; height: 18px; }
 .studio-mode .develop-detail-switch:has(input:focus-visible) { outline: 2px solid var(--fl-accent); outline-offset: 2px; border-radius: 4px; }
 .studio-mode .develop-name-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
 .studio-mode .develop-name-row .model-design-name { flex: 1 1 16rem; min-width: 0; }
 
-/* The five sections */
-.studio-mode .develop-sections { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.studio-mode .develop-form-section { display: grid; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); scroll-margin-top: 64px; }
-.studio-mode .develop-form-section > header { display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--fl-line); }
-.studio-mode .develop-form-section > header h3 { margin: 0; font-size: 16px; }
-.studio-mode .develop-form-section > header h3:focus { outline: none; }
-.studio-mode .develop-form-section > header h3:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 3px; }
-.studio-mode .develop-form-section > header span { color: var(--fl-muted); font-size: 12px; }
+/* One settings panel at a time, joined to its tab row. */
+.studio-mode .develop-sections { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; }
+.studio-mode .develop-design { display: grid; min-width: 0; }
+.studio-mode .develop-form-section { display: grid; gap: 12px; align-content: start; min-width: 0; padding: 14px; border: 1px solid var(--fl-line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--fl-panel); }
+.studio-mode .develop-form-section-note { margin: 0; color: var(--fl-muted); font-size: 12px; }
 .studio-mode .develop-row, .studio-mode .develop-recipe-rows, .studio-mode .develop-data-choices { display: grid; gap: 10px; min-width: 0; }
 .studio-mode .develop-subheading { margin: 6px 0 0; font-size: 14px; }
 .studio-mode .develop-form-section select { max-width: 100%; }
@@ -81,7 +91,6 @@
 .studio-mode .develop-disclosure > summary small { color: var(--fl-muted); font-weight: 400; font-size: 12px; }
 .studio-mode .develop-disclosure > summary:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; border-radius: 4px; }
 .studio-mode .develop-disclosure-body { min-width: 0; padding: 2px 0 12px; overflow-x: auto; }
-.studio-mode .develop-runs { margin-top: 20px; }
 
 /* The forecast */
 .studio-mode .develop-summary { display: grid; min-width: 0; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); }
@@ -90,6 +99,10 @@
 .studio-mode .develop-summary-bar { display: none; }
 .studio-mode .develop-summary-group { display: grid; gap: 8px; min-width: 0; }
 .studio-mode .develop-summary-group > h4 { margin: 0; font-size: 15px; }
+.studio-mode .develop-summary-tabs { display: grid; gap: 12px; min-width: 0; }
+.studio-mode .develop-summary-panel { min-width: 0; }
+.studio-mode .develop-forecast-skills { display: grid; gap: 8px; min-width: 0; }
+.studio-mode .develop-forecast-skills-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; color: var(--fl-muted); font-size: 12px; }
 .studio-mode .develop-summary-line { margin: 0; color: var(--fl-text); font-size: 13px; line-height: 1.5; }
 .studio-mode .develop-start-actions { display: grid; gap: 6px; }
 .studio-mode .develop-behaviour-item { white-space: nowrap; }
@@ -125,15 +138,13 @@
 
 /* Wide screens: two columns, the forecast stays in view with its own scroll. */
 @media (min-width: 1180px) and (min-height: 700px) {
-  .studio-mode .develop-layout { grid-template-columns: minmax(0, 1fr) minmax(24rem, 31rem); }
+  .studio-mode .develop-layout { grid-template-columns: minmax(0, 1fr) clamp(22rem, 40%, 31rem); }
   .studio-mode .develop-summary { position: sticky; top: 8px; max-height: calc(var(--develop-scroll-height, calc(100dvh - var(--studio-measured-header-height, 72px))) - 16px); overflow: auto; overscroll-behavior: contain; }
 }
 
 /* Narrower screens: the forecast is a bar pinned to the bottom that opens upward. */
 @media (max-width: 1179px), (max-height: 699px) {
   .studio-mode .develop-page { padding-bottom: 84px; }
-  .studio-mode .develop-jump { top: calc(var(--studio-measured-header-height, 72px) + var(--studio-visual-viewport-top, 0px)); }
-  .studio-mode .develop-form-section { scroll-margin-top: calc(var(--studio-measured-header-height, 72px) + 64px); }
   .studio-mode .develop-summary { position: fixed; z-index: 20; right: 12px; bottom: calc(12px + var(--studio-visual-viewport-bottom, 0px)); width: min(36rem, calc(100vw - 24px)); max-height: calc(100dvh - var(--studio-measured-header-height, 72px) - 24px); grid-template-rows: auto minmax(0, 1fr); box-shadow: 0 -4px 20px var(--fl-shadow-soft); }
   .studio-mode .develop-summary-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; border: 0; border-radius: 8px; background: var(--fl-panel); color: var(--fl-text); cursor: pointer; text-align: left; }
   .studio-mode .develop-summary-bar:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: -2px; }
@@ -147,8 +158,8 @@
     max-height: calc(100dvh - var(--studio-measured-header-height, 72px) - var(--studio-measured-sidebar-height, 60px) - 12px); }
   .studio-mode .develop-page { padding-bottom: 72px; }
   .studio-mode .develop-form-section { padding: 12px 10px; }
-  .studio-mode .develop-jump { padding: 6px; }
-  .studio-mode .develop-jump a { padding: 4px 7px; }
+  .studio-mode .develop-page .develop-tablist [role="tab"] { padding: 7px 10px; }
+  .studio-mode .develop-page .develop-page-tabs .develop-tablist [role="tab"] { padding: 8px 11px; font-size: 14px; }
   .studio-mode .develop-skill-table th, .studio-mode .develop-skill-table td { padding: 6px 4px; }
   .studio-mode .develop-skill-limit small { display: none; }
 }

@@ -73,11 +73,11 @@ test('the comparison row shows the design on every backbone in one table, and th
   assert.equal(getTrainingTime(game, game.playerCompanyId, 48 * U, U).weeksNow, 48, "the weekly cap limits the weeks when it is below the fleet");
 });
 
-test('the designer shows the backbone inside its Architecture section, and the build templates beside it', () => {
+test('the designer shows the backbone inside its Architecture tab, and the build templates on the Plan tab', () => {
   const game = createInitialState();
   const html = renderToStaticMarkup(<ModelDesigner game={game} baseModelId={CONTENT.seedModel.id} packetIds={[]} value={withBackbone(foundation(), 'hybrid', 2500)} onChange={noAction} canAct showForecast={false} />);
   const architecture = html.match(/<section class="develop-form-section"[^>]*data-section="architecture"[\s\S]*?(?=<section class="develop-form-section")/)?.[0] ?? '';
-  assert.match(architecture, />Architecture<\/h3>/); assert.match(text(architecture), /Hybrid \(25% attention\)/, 'the backbone sits in the Architecture section');
+  assert.match(html, /role="tab"[^>]*aria-controls="[^"]+-section-architecture"[^>]*>Architecture<\/button>/); assert.match(text(architecture), /Hybrid \(25% attention\)/, 'the backbone sits in the Architecture section');
   assert.doesNotMatch(html, /<option value="backbone"/, 'no view menu picks the layer');
   assert.match(text(html), /Hybrid \(25% attention\)/); assert.match(html, /aria-valuetext="25% of layers use attention"/);
   assert.match(html, /aria-label="Apply Support desk build/); assert.match(html, /aria-label="Apply Long-context analyst build/);
