@@ -1,1 +1,143 @@
 /* Desktop fit for these screens: use the width, page long lists, keep each tab to one screen. */
+
+/* ------------------------------------------------------------------ Projects → Models */
+:is(.studio-mode, .classic-mode) .models-table-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+:is(.studio-mode, .classic-mode) .models-table-foot > .small-note { flex: 1 1 24ch; margin: 0; }
+:is(.studio-mode, .classic-mode) .models-table-foot > .focused-view-pager { margin: 0; }
+:is(.studio-mode, .classic-mode) .models-table-fit { min-width: 0; }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* The section tab already says "Models"; the title stays for screen readers. */
+  .studio-mode .models-screen-heading { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .models-screen { gap: 8px; }
+  .studio-mode .models-screen .models-part { gap: 8px; }
+  .studio-mode .models-screen :is(.small-note, .action-explanation) { font-size: 12px; line-height: 1.45; }
+  .studio-mode .models-screen .studio-tag { font-size: 12px; }
+
+  /* Housekeeping: one row. Its settings open over the page instead of pushing the table down. */
+  .studio-mode .models-housekeeping { display: flex; align-items: center; gap: 8px 12px; }
+  .studio-mode .models-housekeeping > :first-child { flex: 1 1 auto; min-width: 0; margin: 0; }
+  .studio-mode .models-housekeeping-offer { flex-wrap: nowrap; padding: 5px 10px; }
+  .studio-mode .models-housekeeping-offer > p { font-size: 13px; line-height: 1.4; }
+  .studio-mode .models-housekeeping-offer > p { flex: 2 1 0; }
+  .studio-mode .models-housekeeping-offer .action-control { display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; flex: 1.2 1 0; min-width: 0; }
+  .studio-mode .models-housekeeping-offer .action-control > button { flex: 0 0 auto; }
+  .studio-mode .models-housekeeping-offer .action-quote { margin: 0; min-width: 0; }
+  .studio-mode .models-housekeeping-offer .action-explanation { margin: 0; text-align: right; }
+  .studio-mode .models-housekeeping > details { position: relative; flex: 0 0 auto; }
+  .studio-mode .models-housekeeping > details > summary { min-height: 34px; padding: 4px 12px; border: 1px solid var(--fl-control-border); border-radius: 6px; background: var(--fl-raised); list-style: none; }
+  .studio-mode .models-housekeeping > details > summary::-webkit-details-marker { display: none; }
+  .studio-mode .models-housekeeping > details[open] > summary { border-color: var(--fl-accent); }
+  .studio-mode .models-housekeeping > details > .models-housekeeping-form { position: absolute; z-index: 6; right: 0; top: calc(100% + 6px); width: min(34rem, 70vw); max-width: none; padding: 12px; border: 1px solid var(--fl-control-border); border-radius: 8px; background: var(--fl-panel); box-shadow: 0 8px 24px var(--fl-shadow-soft); }
+
+  /* The table: every row one height, so a screenful is a whole number of rows. */
+  .studio-mode .models-filter-bar .models-chip, .studio-mode .models-search input { min-height: 30px; }
+  .studio-mode .models-table { min-width: 0; }
+  .studio-mode .models-screen .models-table :is(th, td) { padding: 2px 6px; }
+  .studio-mode .models-screen .models-table thead th { height: 30px; padding-block: 0; font-size: 12px; white-space: normal; }
+  .studio-mode .models-table tbody tr { height: 34px; }
+  .studio-mode .models-table tbody th { line-height: 1.12; }
+  .studio-mode .models-table .models-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .studio-mode .models-table .models-row-button { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: 0 1 auto; min-width: 0; min-height: 0; padding: 0; }
+  .studio-mode .models-table .models-row-tags { flex: 0 0 auto; flex-wrap: nowrap; margin: 0; }
+  .studio-mode .models-table .models-row-tags:empty { display: none; }
+  .studio-mode .models-table .models-text-cell { max-width: none; }
+  .studio-mode .models-table td:not(.models-text-cell) { width: 1%; white-space: nowrap; }
+  .studio-mode .models-table .models-sort { white-space: nowrap; min-height: 0; padding: 0 2px; line-height: 1.1; text-align: inherit; }
+  .studio-mode .models-table .studio-tag { line-height: 1; white-space: nowrap; }
+  .studio-mode .models-table thead th:is(:nth-child(2), :nth-child(8), :nth-child(13), :nth-child(14)) { text-align: left; }
+  .studio-mode .models-table .models-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.2; }
+  .studio-mode .models-table-foot > .focused-view-pager > button { min-height: 30px; padding: 3px 10px; }
+  .studio-mode .models-table-foot > .studio-surface-button { min-height: 30px; padding: 3px 12px; }
+
+  /* Compare: the ticked models on the left, what to do with them on the right. */
+  .studio-mode .models-screen .models-compare { padding-top: 0; }
+  .studio-mode .models-screen .models-compare:has(> .models-compare-body) { grid-template-columns: minmax(0, 1.9fr) minmax(260px, 1fr); gap: 8px 24px; align-items: start; }
+  .studio-mode .models-compare > .models-compare-body { display: contents; }
+  .studio-mode .models-compare .models-compare-scroll { grid-column: 1; grid-row: 1 / span 6; }
+  .studio-mode .models-compare:has(> .models-compare-body) > :not(.models-compare-body), .studio-mode .models-compare-body > :not(.models-compare-scroll) { grid-column: 2; margin: 0; }
+  .studio-mode .models-compare:has(> .models-compare-body) > details[open] { grid-column: 1 / -1; }
+  .studio-mode .models-housekeeping-form .checkbox-control small { font-size: 12px; }
+  .studio-mode .models-screen .models-compare-table :is(th, td) { padding: 3px 8px; line-height: 1.35; }
+  .studio-mode .models-compare-table .models-delta { display: inline; margin-left: 6px; font-size: 12px; }
+  .studio-mode .models-compare-table .models-best { font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .studio-mode .models-compare-actions { display: grid; gap: 6px; }
+  .studio-mode .models-compare-actions .action-control { margin: 0; }
+  .studio-mode .models-compare-actions > .studio-surface-button { justify-self: start; min-height: 32px; padding: 4px 12px; }
+  .studio-mode .models-screen .models-compare-table thead th { font-size: 12px; }
+
+  /* Selected model: name and facts on one line, a tighter scorecard, and the nine rows three to a line. */
+  .studio-mode .models-detail { gap: 6px; padding: 8px 12px; }
+  .studio-mode .models-detail-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+  .studio-mode .models-detail-header h3 { font-size: 17px; }
+  .studio-mode .models-detail-header > p { margin: 0; }
+  .studio-mode .models-detail-header .models-link-button { min-height: 0; padding: 0; }
+  .studio-mode .models-detail-header > .models-row-tags:empty { display: none; }
+  .studio-mode .models-block { gap: 4px; }
+  .studio-mode .models-screen .models-block > h4 { margin: 0; font-size: 13px; }
+  .studio-mode .models-screen .models-scorecard :is(th, td) { padding: 2px 8px; line-height: 1.4; }
+  .studio-mode .models-screen .models-scorecard thead th { font-size: 12px; line-height: 1.25; vertical-align: bottom; }
+  .studio-mode .models-screen .models-scorecard-group th { padding-top: 5px; padding-bottom: 0; border-bottom: 0; font-size: 12px; line-height: 1.2; }
+  /* A group of one measure is named by that measure. */
+  .studio-mode .models-screen .models-scorecard-group.is-solo th { height: 5px; padding: 0; font-size: 0; line-height: 0; }
+  .studio-mode .models-scorecard :is(th, td):nth-child(2) { min-width: 17.5rem; }
+  .studio-mode .models-scorecard-layout { grid-template-columns: minmax(0, 2.4fr) minmax(250px, 1fr); gap: 6px 20px; }
+  /* With no live offer to compare against the table is narrow, so the release gates get the room. */
+  .studio-mode .models-scorecard-layout:not(:has(thead th:nth-child(4))) { grid-template-columns: minmax(0, 1.4fr) minmax(250px, 1fr); }
+  .studio-mode .models-scorecard tbody th { white-space: nowrap; }
+  .studio-mode .models-scorecard .models-source { font-size: 12px; }
+  .studio-mode .models-scorecard-side { gap: 4px; }
+  .studio-mode .models-screen .models-scorecard-side h5 { margin: 2px 0 0; }
+  .studio-mode .models-gates { gap: 4px; }
+  .studio-mode .models-gates li { padding: 2px 10px; gap: 0; }
+  .studio-mode .models-gates li > strong { font-size: 13px; }
+  .studio-mode .models-gates li > span { display: block; line-height: 1.45; }
+  .studio-mode .models-gates li > span > .models-gate { margin-right: 12px; }
+  .studio-mode .models-scorecard-side .model-continue-training { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+  .studio-mode .models-scorecard-side .model-continue-training > p { flex: 1 1 auto; margin: 0; font-size: 12px; line-height: 1.4; }
+  .studio-mode .models-scorecard-side .model-continue-training > button { flex: 0 0 auto; min-height: 32px; padding: 4px 12px; }
+  .studio-mode .models-part-list { column-gap: 20px; }
+  .studio-mode .models-part-list > .models-part-disclosure:not([open]) { flex-basis: calc(33.333% - 14px); }
+  /* A row that opens on a single sentence keeps its place in the line. */
+  .studio-mode .models-part-list > .models-part-disclosure[open]:has(> .models-part-body > p:only-child) { flex-basis: calc(33.333% - 14px); }
+  .studio-mode .models-part-body { padding: 0 0 4px; }
+  .studio-mode .models-part-disclosure { padding: 0; }
+  .studio-mode .models-part-disclosure > summary { min-height: 30px; gap: 0 10px; }
+  .studio-mode .models-part-disclosure > summary small { font-size: 12px; }
+
+  /* Where models work: the four readings in one row, one-line rows, and an opened slot beside the list. */
+  .studio-mode .models-assignments { position: relative; gap: 4px; }
+  .studio-mode .models-assignments > .metrics { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+  .studio-mode .models-assignments > .metrics > .metric { flex: 1 1 12rem; display: grid; gap: 0; margin: 0; padding: 4px 10px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); font-size: 13px; }
+  .studio-mode .models-assignments > .metrics > .metric dt { color: var(--fl-muted); font-size: 12px; }
+  .studio-mode .models-assignments > .metrics > .metric dd { margin: 0; text-align: left; white-space: normal; font-weight: 650; }
+  .studio-mode .models-screen .models-assignments > h4 { margin: 4px 0 0; }
+  .studio-mode .models-assignment-list { gap: 0; }
+  .studio-mode .models-assignment-list > li { min-height: 30px; padding: 1px 0; font-size: 13px; }
+  .studio-mode .models-assignment-list .models-link-button { min-height: 26px; padding: 0; }
+  .studio-mode .models-assignments:has(.models-slot-card) > * { width: calc(34% - 12px); }
+  .studio-mode .models-assignments:has(.models-slot-card) > .metrics { width: auto; }
+  .studio-mode .models-assignments .models-slot-card { position: absolute; top: 58px; right: 0; width: 66%; padding: 0; }
+  /* The opened slot's card flows into columns instead of one tall stack. */
+  .studio-mode .models-slot-card .fleet-slot-card { display: block; columns: 3 300px; column-gap: 24px; padding: 8px 14px 2px; background: var(--fl-raised); }
+  .studio-mode .models-slot-card .fleet-slot-card > * { break-inside: avoid; margin: 0 0 8px; }
+  .studio-mode .models-slot-card .fleet-slot-card > .fleet-slot-title { column-span: all; }
+  .studio-mode .models-slot-card .fleet-slot-card > .fab-qualification { display: block; break-inside: auto; padding: 0; border: 0; background: transparent; }
+  .studio-mode .models-slot-card .fab-qualification > * { break-inside: avoid; margin: 0 0 8px; }
+  .studio-mode .models-slot-card .fleet-slot-choices { gap: 4px; }
+  .studio-mode .models-slot-card .fleet-slot-card :is(select, input[type="text"], input[type="number"]) { min-height: 32px; padding-block: 3px; }
+  .studio-mode .models-slot-card .fleet-slot-requirements .small-heading { margin-bottom: 2px; }
+  .studio-mode .models-slot-card .fleet-slot-requirements ul { gap: 2px; }
+  .studio-mode .models-slot-card .action-control { margin-top: 0; }
+  .studio-mode .models-slot-card .mdc-bars .mdc-bars-list { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+  .studio-mode .models-slot-card .mdc-bar-row { padding: 3px 0 6px; row-gap: 4px; min-height: 0; }
+  .studio-mode .models-slot-card .mdc-bar-name small { display: inline; margin-left: 6px; }
+  .studio-mode .models-slot-card .mdc-bar-values { white-space: normal; }
+}
+
+/* A window narrower than a 1080p monitor: the fixed descriptions of the selected model's rows move
+ * to their tooltips, and long column headings wrap. What a row currently holds stays in view. */
+@media (min-width: 1180px) and (max-width: 1599px) and (min-height: 700px) {
+  .studio-mode .models-part-disclosure:not(#models-evaluation, #models-reports) > summary small { display: none; }
+  .studio-mode .models-table .models-sort { white-space: normal; }
+}

@@ -45,8 +45,8 @@ const owned = (game: GameState) => Object.values(game.slices.models.versions).fi
 test('Projects › Models is one registered screen with one row of tabs, and every old panel address opens its own part', () => {
   assert.equal(STUDIO_SECTION_SCREENS.models, ModelsScreen, 'The models section has its own registered screen');
   const parts = { models: null, fleet: 'work', 'model-challenges': 'exams', 'deployment-variants': 'variants', 'model-corpus-compare': 'training-data' } as const;
-  // The tab that holds each address: variants are a row of the selected model, training data sits under the table.
-  const tabs = { models: 'models-table', fleet: 'models-work', 'model-challenges': 'models-exams', 'deployment-variants': 'models-selected', 'model-corpus-compare': 'models-table' } as const;
+  // The tab that holds each address: variants are a row of the selected model, training data sits in Compare.
+  const tabs = { models: 'models-table', fleet: 'models-work', 'model-challenges': 'models-exams', 'deployment-variants': 'models-selected', 'model-corpus-compare': 'models-compare' } as const;
   for (const [panel, target] of Object.entries(parts)) {
     const route = resolveStudioHash('#' + panel);
     assert.deepEqual(route, { screen: 'projects', panel }, panel);
@@ -63,7 +63,8 @@ test('Projects › Models is one registered screen with one row of tabs, and eve
   assert.equal(modelsRequestTarget(null, null, 'apply-research'), 'variants');
   // Every place a link can open sits in exactly one tab; a plain visit opens All models.
   assert.equal(modelsTabFor(null), 'table');
-  for (const target of ['table', 'housekeeping', 'compare', 'training-data'] as const) assert.equal(modelsTabFor(target), 'table', target);
+  for (const target of ['table', 'housekeeping'] as const) assert.equal(modelsTabFor(target), 'table', target);
+  for (const target of ['compare', 'training-data'] as const) assert.equal(modelsTabFor(target), 'compare', target);
   for (const target of ['model', 'evaluation', 'reports', 'variants', 'model-work', 'keep'] as const) assert.equal(modelsTabFor(target), 'model', target);
   assert.equal(modelsTabFor('work'), 'work'); assert.equal(modelsTabFor('exams'), 'exams');
 
@@ -75,19 +76,19 @@ test('Projects › Models is one registered screen with one row of tabs, and eve
     for (const anchor of ['models-housekeeping', 'models-table', 'models-compare', 'models-training-data', 'models-selected', 'models-evaluation', 'models-reports', 'models-keep', 'models-model-work', 'models-variants', 'models-work', 'models-exams'])
       assert.equal(html.split('id="' + anchor + '"').length, 2, anchor + ' keeps its link target');
     assert.equal((html.match(/class="develop-tabs screen-tabs/g) ?? []).length, 1, 'One row of screen tabs');
-    assert.equal((html.split('role="tablist" aria-label="Models">')[1].split('</div>')[0].match(/role="tab" /g) ?? []).length, 4);
+    assert.equal((html.split('role="tablist" aria-label="Models">')[1].split('</div>')[0].match(/role="tab" /g) ?? []).length, 5);
     assert.doesNotMatch(html, /silicon-jump|aria-label="Models parts"/, 'The tabs replace the jump links');
   }
   const plain = renderModels(game);
   assert.match(plain, /<div class="develop-tablist" role="tablist" aria-label="Models">/);
   const labels = [...plain.split('role="tablist" aria-label="Models">')[1].split('</div>')[0].matchAll(/<button type="button" role="tab"[^>]*>([^<]*)<\/button>/g)].map(match => match[1]);
   const shown = (plain.match(/data-model-row="/g) ?? []).length, selectedName = game.slices.models.versions[selectedModelId(plain)!].name;
-  assert.deepEqual(labels, ['All models · ' + shown, selectedModelTabLabel(selectedName), 'Where models work', 'Certification exams']);
+  assert.deepEqual(labels, ['All models · ' + shown, 'Compare', selectedModelTabLabel(selectedName), 'Where models work', 'Certification exams']);
   assert.equal(selectedModelTabLabel('Seed 0'), 'Seed 0', 'A short model name is the tab label');
   assert.equal(selectedModelTabLabel('x'.repeat(MODEL_TAB_NAME_LENGTH + 1)), 'Selected model');
   assert.equal(selectedModelTabLabel(null), 'Selected model');
   // Headings that only repeat their tab stay for screen readers.
-  for (const heading of ['models-table-heading', 'models-work-heading', 'models-exams-heading']) assert.match(plain, new RegExp('<h3 id="' + heading + '" class="visually-hidden">'));
+  for (const heading of ['models-table-heading', 'models-compare-heading', 'models-work-heading', 'models-exams-heading']) assert.match(plain, new RegExp('<h3 id="' + heading + '" class="visually-hidden">'));
   assert.ok(plain.includes('Exams run on the selected model: <strong>' + selectedName.replaceAll('&', '&amp;') + '</strong>'));
   // Tasks and exact links open the tab that holds their target.
   assert.equal(openModelsTab(renderModels(game, { task: 'evaluate-model' })), 'models-selected');
@@ -116,8 +117,8 @@ test('the screen opens on the newest finished model, with its scorecard against 
   assert.match(scorecard, /<h5>Release gates<\/h5><ul class="models-gates"/);
   assert.match(scorecard, /<h5>Behaviour counts<\/h5>/);
   // Tests and saved reports are rows of the selected model: closed until asked for, each saying what it holds.
-  assert.match(html, /<details id="models-evaluation" class="models-part-disclosure"><summary><span>Tests<\/span><small>[^<]*(ready to run|Standard evaluation)[^<]*<\/small><\/summary><\/details>/);
-  assert.match(html, /<details id="models-reports" class="models-part-disclosure"><summary><span>Test reports<\/span><small>\d+ saved · newest: [^<]+ passed<\/small><\/summary><\/details>/);
+  assert.match(html, /<details id="models-evaluation" class="models-part-disclosure"><summary[^>]*><span>Tests<\/span><small>[^<]*(ready to run|Standard evaluation)[^<]*<\/small><\/summary><\/details>/);
+  assert.match(html, /<details id="models-reports" class="models-part-disclosure"><summary[^>]*><span>Test reports<\/span><small>\d+ saved · newest: [^<]+ passed<\/small><\/summary><\/details>/);
   const linked = renderModels(game, { intent: { kind: 'report', reportId: 'any' } as never });
   assert.equal(selectedModelId(linked), selected);
   assert.equal(openModelsTab(linked), 'models-selected', 'A report link opens the selected model');
@@ -166,7 +167,7 @@ test('the table hides checkpoints and archived versions until their chips are pr
 
 /* ------------------------------------------------------------------ Comparison */
 
-test('ticking two to four models compares them in place, marking differences and the best value', () => {
+test('ticking two to four models compares them side by side in Compare, marking differences and the best value', () => {
   const game = lateLab(), ids = getModelTable(game, CONTENT).map(row => row.modelId);
   assert.ok(ids.length >= 5);
   let ticked: string[] = [];
@@ -205,7 +206,8 @@ test('a slot comparison link ticks the best candidates and opens the comparison'
   assert.ok(slotId, 'Some slot has two candidates');
   const html = renderModels(game, { fleet: { intentId: 1, kind: 'slot-comparison', slotId } });
   assert.equal(modelsTarget(html), 'compare');
-  assert.equal(openModelsTab(html), 'models-table', 'The comparison sits under the table in All models');
+  assert.equal(openModelsTab(html), 'models-compare', 'The comparison has its own tab beside All models');
+  assert.match(html, new RegExp('role="tab"[^>]*>Compare · ' + slotComparisonIds(game, slotId).length + '</button>'), 'The tab says how many models are ticked');
   assert.match(html, new RegExp('Compare · ' + slotComparisonIds(game, slotId).length + ' ticked'));
   assert.ok(html.includes('the best candidates for ' + SLOT_DEFINITIONS[slotId].name.toLowerCase()));
   for (const id of slotComparisonIds(game, slotId)) assert.match(html, new RegExp('data-model-row="' + id + '"[\\s\\S]*?checked=""'));
@@ -277,7 +279,7 @@ test('an old save shows one housekeeping line with what turning it on would do; 
 
 test('the selected model can be pinned, unpinned, archived and restored, with the reason automatic archiving keeps it', () => {
   const game = lateLab(), model = owned(game).find(item => !item.archived)!;
-  assert.match(renderModels(game, { model: { intentId: 1, modelId: model.id } }), /<details id="models-keep" class="models-part-disclosure"><summary><span>Keep or archive<\/span>/, 'Keep or archive is a closed row until asked for');
+  assert.match(renderModels(game, { model: { intentId: 1, modelId: model.id } }), /<details id="models-keep" class="models-part-disclosure"><summary[^>]*><span>Keep or archive<\/span>/, 'Keep or archive is a closed row until asked for');
   const html = renderModels(game, { model: { intentId: 1, modelId: model.id }, task: 'manage-model-library' });
   assert.equal(selectedModelId(html), model.id);
   assert.equal(openModelsTab(html), 'models-selected');

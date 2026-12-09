@@ -21,11 +21,15 @@ import { useStudioEntryTask, useStudioFleetSelection, useStudioModelSelection, u
 import { latestTrainingBase } from './training-setup';
 import { TrainingDataComparison } from './synthetic-data-panel';
 import { afterNavigation } from './scroll-after-navigation';
+import { useFitRows } from './fit-rows';
+import { WorkspacePager } from './workspace-views';
 import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 
+/** One table row and what sits around the rows (the column headings above; the note and pager below), in pixels. */
+const MODEL_ROW_PX = 34, MODEL_TABLE_RESERVE_PX = 82;
 const DEFAULT_FILTERS: ModelTableFilters = { checkpoints: false, archived: false, workingOnly: false, query: '' };
 
-/** Projects → Models: one row of tabs. All models (housekeeping, the table and comparison), the selected
+/** Projects → Models: one row of tabs. All models (housekeeping and the table), the ticked models side by side, the selected
  * model's scorecard and tests, where models work, and certification exams. Every part stays mounted. */
 export function ModelsScreen(props: StudioSectionScreenProps) {
   const { game, canAct, onQueue, requestedPanel, intent, requestId } = props;
@@ -125,6 +129,14 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
   const active = versions.filter(model => !model.archived);
   const fallback = problem ? undefined : latestTrainingBase(game, active);
   const selected = (chosenId ? versions.find(model => model.id === chosenId) : undefined) ?? (chosenId ? undefined : fallback);
+  // The table shows one screenful: as many rows as fit under it, with the rest a page away.
+  const [fitRef, pageSize] = useFitRows<HTMLDivElement>({ rowPx: MODEL_ROW_PX, reservePx: MODEL_TABLE_RESERVE_PX, fallback: 40, min: 4 });
+  const [paging, setPaging] = useState<{ page: number; shownFor: string | null }>({ page: 0, shownFor: null });
+  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+  // A model chosen by a link or in another tab is on the page that opens.
+  const selectedIndex = selected ? rows.findIndex(row => row.modelId === selected.id) : -1;
+  if ((selected?.id ?? null) !== paging.shownFor) setPaging({ page: selectedIndex >= 0 ? Math.floor(selectedIndex / pageSize) : paging.page, shownFor: selected?.id ?? null });
+  const page = Math.min(paging.page, lastPage), pageRows = rows.slice(page * pageSize, (page + 1) * pageSize);
   const onSort = (key: string) => { const column = MODEL_TABLE_COLUMNS.find(item => item.key === key); if (column) setSort(current => nextSort(current, column)); };
   const select = (modelId: string) => { choose(modelId); go('model'); };
   const scorecard = selected ? getModelScorecard(game, selected.id, CONTENT) : null;
@@ -134,8 +146,9 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
       <div><h2 id="models-title">Models</h2><p>Every version you have made in one table. Pick one to see how good it is and what changed against its parent, test it, and put it to work.</p></div>
     </header>
     <ScreenTabs label="Models" value={tab} onChange={setTab} panelId={id => MODELS_TARGET_ANCHOR[id]} tabs={MODELS_TABS.map(item => ({ id: item.id,
-      label: item.id === 'table' ? `${item.label} · ${rows.length}` : item.id === 'model' ? selectedModelTabLabel(selected?.name) : item.label,
-      note: item.id === 'model' && selected ? 'Selected model: ' + selected.name : undefined }))} />
+      label: item.id === 'table' ? `${item.label} · ${rows.length}` : item.id === 'compare' && compared.length ? `${item.label} · ${compared.length}`
+        : item.id === 'model' ? selectedModelTabLabel(selected?.name) : item.label,
+      note: item.id === 'model' && selected ? 'Selected model: ' + selected.name : item.id === 'compare' ? 'Models ticked in the table, side by side' : undefined }))} />
     {problem && <p className="bottleneck" role="status">{problem}</p>}
 
     <section className="sites-section models-part" {...screenPanel(MODELS_TARGET_ANCHOR.table, tab === 'table')}>
@@ -145,17 +158,24 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
         <ModelsHousekeeping game={game} canAct={canAct} onQueue={onQueue} />
       </section>
       <ModelTableFilterBar filters={filters} counts={counts} onChange={setFilters} />
-      {rows.length ? <ModelTable rows={rows} sort={sort} onSort={onSort} selectedId={selected?.id ?? null} onSelect={select}
-        compared={compared} onToggleCompared={id => { setCompared(current => toggleCompared(current, id)); setCompareSlot(null); }} servingLastWeek={serving} />
-        : <p className="small-note">No models match. Show checkpoints or archived versions, or clear the search.</p>}
-      <p className="small-note">Tick two to four models to compare them. Grey numbers are forecasts no test has confirmed yet.</p>
-      <section className="models-compare" id={MODELS_TARGET_ANCHOR.compare} aria-labelledby="models-compare-heading">
-        <h4 id="models-compare-heading">Compare{compared.length ? ` · ${compared.length} ticked` : ''}</h4>
-        {compared.length >= 2 ? <ModelComparisonView game={game} canAct={canAct} onQueue={onQueue} modelIds={compared} slotId={compareSlot}
-          onClear={() => { setCompared([]); setCompareSlot(null); }} onSelect={select} />
-          : <p className="small-note">{compared.length === 1 ? 'Tick at least one more model.' : 'Tick two to four models in the table to see them side by side, with differences highlighted.'}</p>}
-        <details id="models-training-data" key={'training-' + (focus.target === 'training-data' ? focus.request : 0)} className="models-disclosure" open={focus.target === 'training-data' || undefined}><summary>Compare training data</summary><TrainingDataComparison game={game} /></details>
-      </section>
+      <div ref={fitRef} className="models-table-fit">
+        {rows.length ? <ModelTable rows={pageRows} sort={sort} onSort={onSort} selectedId={selected?.id ?? null} onSelect={select}
+          compared={compared} onToggleCompared={id => { setCompared(current => toggleCompared(current, id)); setCompareSlot(null); }} servingLastWeek={serving} />
+          : <p className="small-note">No models match. Show checkpoints or archived versions, or clear the search.</p>}
+      </div>
+      <div className="models-table-foot">
+        <p className="small-note">Tick two to four models, then open Compare to see them side by side. Grey numbers are forecasts no test has confirmed yet.</p>
+        {compared.length >= 2 && <button type="button" className="studio-surface-button" onClick={() => setTab('compare')}>Compare the {compared.length} ticked models</button>}
+        <WorkspacePager label="Models" page={page} count={rows.length} size={pageSize} onChange={next => setPaging(current => ({ ...current, page: next }))} />
+      </div>
+    </section>
+
+    <section className="sites-section models-part models-compare" {...screenPanel(MODELS_TARGET_ANCHOR.compare, tab === 'compare')}>
+      <h3 id="models-compare-heading" className="visually-hidden">Compare{compared.length ? ` · ${compared.length} ticked` : ''}</h3>
+      {compared.length >= 2 ? <ModelComparisonView game={game} canAct={canAct} onQueue={onQueue} modelIds={compared} slotId={compareSlot}
+        onClear={() => { setCompared([]); setCompareSlot(null); }} onSelect={select} />
+        : <p className="small-note">{compared.length === 1 ? 'One model is ticked. Tick at least one more in All models.' : 'Tick two to four models in All models to see them side by side here, with differences highlighted.'}</p>}
+      <details id="models-training-data" key={'training-' + (focus.target === 'training-data' ? focus.request : 0)} className="models-disclosure" open={focus.target === 'training-data' || undefined}><summary>Compare training data</summary><TrainingDataComparison game={game} /></details>
     </section>
 
     <section className="sites-section models-part" {...screenPanel(MODELS_TARGET_ANCHOR.model, tab === 'model')}>

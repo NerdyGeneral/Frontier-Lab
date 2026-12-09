@@ -66,21 +66,21 @@ export function ModelTable({ rows, sort, onSort, selectedId, onSelect, compared,
         const ticked = compared.includes(row.modelId);
         return <tr key={row.modelId} className={selectedId === row.modelId ? 'is-selected' : undefined} data-model-row={row.modelId}>
           <td className="models-tick-cell"><input type="checkbox" checked={ticked} disabled={!ticked && full} aria-label={'Compare ' + row.name} onChange={() => onToggleCompared(row.modelId)} /></td>
-          <th scope="row"><button type="button" className="models-row-button" aria-pressed={selectedId === row.modelId} aria-controls="models-selected" onClick={() => onSelect(row.modelId)}>{row.name}</button>
+          <th scope="row"><span className="models-name-cell"><button type="button" className="models-row-button" aria-pressed={selectedId === row.modelId} aria-controls="models-selected" title={row.name} onClick={() => onSelect(row.modelId)}>{row.name}</button>
             <span className="models-row-tags">{row.checkpoint && <span className="studio-tag">Checkpoint</span>}{row.archived && <span className="studio-tag">Archived</span>}
-              {row.pinned && <span className="studio-tag">Pinned</span>}{!row.evaluated && !row.checkpoint && <span className="studio-tag">Untested</span>}</span></th>
+              {row.pinned && <span className="studio-tag">Pinned</span>}{!row.evaluated && !row.checkpoint && <span className="studio-tag">Untested</span>}</span></span></th>
           <td><Cell row={row} columnKey="skill:conversation" unit="bps" /></td>
           <td><Cell row={row} columnKey="skill:documents" unit="bps" /></td>
           <td><Cell row={row} columnKey="skill:coding" unit="bps" /></td>
           <td><Cell row={row} columnKey="skill:tools" unit="bps" /></td>
           <td><Cell row={row} columnKey="reliability" unit="bps" /></td>
-          <td className="models-text-cell">{behaviourSummary(row)}</td>
+          <td className="models-text-cell"><span className="models-clamp" title={behaviourSummary(row)}>{behaviourSummary(row)}</span></td>
           <td><Cell row={row} columnKey="cost:serving-per-1000" unit="cuw" /></td>
           <td>{(() => { const value = servingLastWeek(row.modelId); return value === null ? '—' : formatScore(value, 'cuw'); })()}</td>
           <td><Cell row={row} columnKey="memory:resident" unit="mu" /></td>
           <td><Cell row={row} columnKey="latency" unit="ratio-bps" /></td>
-          <td className="models-text-cell">{liveLabel(row, slotName) || 'Idle'}</td>
-          <td className="models-text-cell">{row.parent?.name ?? 'Original'}</td>
+          <td className="models-text-cell"><span className="models-clamp" title={liveLabel(row, slotName) || undefined}>{liveLabel(row, slotName) || 'Idle'}</span></td>
+          <td className="models-text-cell"><span className="models-clamp" title={row.parent?.name}>{row.parent?.name ?? 'Original'}</span></td>
         </tr>;
       })}</tbody>
     </table>
@@ -127,7 +127,7 @@ export function ModelComparisonView({ game, canAct, onQueue, modelIds, slotId, o
         </tbody>
       </table>
     </div>
-    <p className="small-note">Grey values are forecasts that a test has not confirmed. Differences against the first model are shown under each value.</p>
+    <p className="small-note">Grey values are forecasts that a test has not confirmed. Each later model shows its difference from the first beside its value.</p>
     <div className="models-compare-actions">
       <ActionControl game={game} payload={evaluations} label="Run the standard evaluation on these models" canAct={canAct} onQueue={onQueue} compact
         emptyReason="Every ticked model already has its standard tests done, running or queued." />

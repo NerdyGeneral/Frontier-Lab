@@ -50,7 +50,7 @@ export function ModelScorecardTable({ scorecard }: { scorecard: ModelScorecard }
         {offers.map(offer => <th key={offer.offerId} scope="col">vs {offer.offerName} ({offer.name})</th>)}</tr></thead>
       <tbody>{scorecard.rows.map((row, index) => {
         const heading = index === 0 || scorecard.rows[index - 1].group !== row.group
-          ? <tr key={'group:' + row.group} className="models-scorecard-group"><th scope="rowgroup" colSpan={3 + offers.length}>{GROUP_LABEL[row.group]}</th></tr> : null;
+          ? <tr key={'group:' + row.group} className={'models-scorecard-group' + (scorecard.rows.filter(item => item.group === row.group).length === 1 ? ' is-solo' : '')}><th scope="rowgroup" colSpan={3 + offers.length}>{GROUP_LABEL[row.group]}</th></tr> : null;
         return [heading, <tr key={row.key} data-score={row.key}>
           <th scope="row">{row.label}</th>
           <td className={row.source === 'measured' ? undefined : 'models-forecast'}>{formatScore(row.value, row.unit)}{row.unit === 'bps' && row.group !== 'skill' && row.group !== 'reliability' && row.value !== null ? '%' : ''}

@@ -9,6 +9,7 @@ import { getSlotCandidates } from './fleet-view';
 /** The tabs of the Models screen, in order. Each opens one part of the screen. */
 export const MODELS_TABS = [
   { id: 'table', label: 'All models', anchor: 'models-table' },
+  { id: 'compare', label: 'Compare', anchor: 'models-compare' },
   { id: 'model', label: 'Selected model', anchor: 'models-selected' },
   { id: 'work', label: 'Where models work', anchor: 'models-work' },
   { id: 'exams', label: 'Certification exams', anchor: 'models-exams' },
@@ -17,7 +18,7 @@ export type ModelsTab = (typeof MODELS_TABS)[number]['id'];
 /** Housekeeping sits above the table in All models instead of taking a tab of its own. */
 export type ModelsPart = ModelsTab | 'housekeeping';
 /** Places inside the parts that a link can open directly. */
-export type ModelsTarget = ModelsPart | 'compare' | 'evaluation' | 'reports' | 'variants' | 'model-work' | 'keep' | 'training-data';
+export type ModelsTarget = ModelsPart | 'evaluation' | 'reports' | 'variants' | 'model-work' | 'keep' | 'training-data';
 
 export const MODELS_TARGET_ANCHOR: Record<ModelsTarget, string> = {
   table: 'models-table', model: 'models-selected', work: 'models-work', exams: 'models-exams', housekeeping: 'models-housekeeping',
@@ -27,7 +28,7 @@ export const MODELS_TARGET_ANCHOR: Record<ModelsTarget, string> = {
 
 /** The tab that holds each place a link can open. */
 const MODELS_TARGET_TAB: Record<ModelsTarget, ModelsTab> = {
-  table: 'table', housekeeping: 'table', compare: 'table', 'training-data': 'table',
+  table: 'table', housekeeping: 'table', compare: 'compare', 'training-data': 'compare',
   model: 'model', evaluation: 'model', reports: 'model', variants: 'model', 'model-work': 'model', keep: 'model',
   work: 'work', exams: 'exams',
 };

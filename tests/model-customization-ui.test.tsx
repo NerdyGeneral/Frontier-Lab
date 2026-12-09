@@ -160,8 +160,8 @@ test('a selected model has its own profile part on the Models screen, with every
   const before = canonicalStateHash(game);
   const html = renderModels(game, { task: 'evaluate-model', model: { intentId: 4, modelId: model.id } });
   assert.equal(selectedModelId(html), model.id);
-  assert.match(html, /<details id="models-profile" class="models-part-disclosure"><summary><span>Profile and design<\/span>/);
-  assert.match(html, /<details id="models-history" class="models-part-disclosure"><summary><span>Version history<\/span>/);
+  assert.match(html, /<details id="models-profile" class="models-part-disclosure"><summary[^>]*><span>Profile and design<\/span>/);
+  assert.match(html, /<details id="models-history" class="models-part-disclosure"><summary[^>]*><span>Version history<\/span>/);
   assert.match(html, /id="models-evaluation"/);
   const profile = renderToStaticMarkup(<ModelProfile model={model} view="design" />);
   assert.ok(profile.includes('aria-label="Model profile for Saved specialized model"'));

@@ -53,7 +53,7 @@ function Part({ id, title, hint, defaultOpen = false, request, children }: { id:
   const [seen, setSeen] = useState(request);
   if (request !== seen) { setSeen(request); if (request !== null) setOpen(true); }
   return <details id={id} className="models-part-disclosure" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><span>{title}</span>{hint && <small>{hint}</small>}</summary>
+    <summary title={hint}><span>{title}</span>{hint && <small>{hint}</small>}</summary>
     {open && <div className="models-part-body">{children()}</div>}
   </details>;
 }

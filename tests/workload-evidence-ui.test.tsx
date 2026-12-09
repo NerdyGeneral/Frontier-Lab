@@ -92,6 +92,8 @@ function retainedUi(lab: NaturalBusinessCampaign) {
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
     const module = { exports: {} as Record<string, unknown> }; modules.set(moduleName, module.exports);
     new Function('require', 'module', 'exports', code)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context' ? context
+      // Without a page to measure, a paged list shows its fallback number of rows.
+      : id === './fit-rows' ? { useFitRows: ({ fallback }: { fallback: number }) => [{ current: null }, fallback] }
       : id.startsWith('./') && adapted.includes(id.slice(2)) ? load(id.slice(2)) : require(id), module, module.exports);
     return module.exports;
   }

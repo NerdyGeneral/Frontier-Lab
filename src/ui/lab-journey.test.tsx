@@ -230,7 +230,7 @@ test('Models opens the latest finished version from a saved company, and exposes
   const html = renderModels(game, { continueTraining: noAction, actions: null });
   const selectedId = selectedModelId(html);
   assert.ok(ownedOutputs.some(model => model.id === selectedId && model.createdWeek === latestWeek));
-  assert.match(html, /<details id="models-history" class="models-part-disclosure"><summary><span>Version history<\/span>/);
+  assert.match(html, /<details id="models-history" class="models-part-disclosure"><summary[^>]*><span>Version history<\/span>/);
   assert.match(html, />Continue training this model</);
 });
 
