@@ -460,3 +460,31 @@
   .studio-mode .develop-page .develop-summary .studio-what-changed > .studio-edit-scale-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
+/* ------------------------------------------------------------------ Projects → Data
+ * The "Data desk" title repeats the section tab; it stays for screen readers. The count of
+ * prepared datasets under it keeps its line, with the close button at its right end. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode[data-studio-panel="data"]:not([data-screen="studio"]) .studio-inspector:has(#data.data-workspace) > .studio-only > .studio-inspector-title { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode[data-studio-panel="data"]:not([data-screen="studio"]) .studio-inspector:has(#data.data-workspace) > .studio-only > .studio-inspector-subtitle { margin-right: 44px; }
+}
+/* The dataset list: each dataset is its name and one line of facts, and the controls above it
+ * are a little shorter, so the page of four or five datasets fits a short window too. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .data-workspace .data-browser-item { padding: 5px 10px; gap: 1px 8px; }
+  .studio-mode .data-workspace .data-browser-item :is(span, small) { font-size: 12.5px; line-height: 1.35; white-space: nowrap; }
+  .studio-mode .data-workspace .data-browser :is(.data-collection-switch button, .data-library-filter select, .data-browser-search input, .data-browser-pager button) { min-height: 36px; padding-block: 4px; }
+  .studio-mode .data-workspace .data-library-filter { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+}
+
+/* Data: the opened dataset. Name and state share one line, the staff line sits
+   beside its button and the action buttons are a little lower, so the cost
+   column ends above the bottom of the window on a 1440x800 screen. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .data-workspace .data-selection-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 8px 14px; }
+  .studio-mode .data-workspace .data-selection-heading > * { margin-top: 0; }
+  .studio-mode .data-workspace .data-action-rail .action-control > button,
+  .studio-mode .data-workspace .data-action-rail .data-text-action { min-height: 38px; padding-block: 6px; }
+  .studio-mode .data-workspace .data-action-rail .action-explanation { font-size: 13px; line-height: 1.4; }
+  .studio-mode .data-workspace .data-staff-readiness { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+  .studio-mode .data-workspace .data-staff-readiness > * { margin-top: 0; }
+}
