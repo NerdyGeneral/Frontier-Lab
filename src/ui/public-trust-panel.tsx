@@ -14,6 +14,7 @@ import type { PanelProps } from './panels';
 import { useStudioIncidentSelection } from './studio-interaction-context';
 import type { SystemWorkspaceBadge } from './system-workspace';
 import { afterNavigation } from './scroll-after-navigation';
+import { screenPanel } from './screen-tabs';
 
 const INCIDENT_STATUS = {
   open: { label: 'Open', tone: 'warning' },
@@ -219,7 +220,18 @@ export function IncidentHistory({ game, canAct, onQueue, focusId }: Pick<PanelPr
 
 /** Trust, open incidents and incident history in one stack. Studio shows it inside the Reputation
  * screen; Classic shows it as the Public trust panel. A deep link to one incident scrolls to it. */
-export function TrustAndIncidents({ game, canAct, onQueue, idPrefix }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { idPrefix: string }) {
+/** Which part of the page holds an incident: open ones wait for an answer, the rest are history. */
+export function incidentPartFor(game: GameState, incidentId: string | null | undefined): 'incidents' | 'history' {
+  const incident = incidentId ? getPublicTrustOverview(game).incidents.find(item => item.id === incidentId) : undefined;
+  return incident && !needsAnswer(incident) ? 'history' : 'incidents';
+}
+export const openIncidentCount = (game: GameState) => getPublicTrustOverview(game).incidents.filter(needsAnswer).length;
+
+/** Public trust, open incidents and incident history. With `activePart` the two incident lists are tabs of the
+ * screen and only that one shows; without it all three parts are stacked. */
+export function TrustAndIncidents({ game, canAct, onQueue, idPrefix, activePart, children }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { idPrefix: string; activePart?: string;
+  /** The row of tabs, placed between the trust summary and the incident lists. */
+  children?: ReactNode }) {
   const selection = useStudioIncidentSelection();
   const incidents = getPublicTrustOverview(game).incidents;
   const requested = selection ? incidents.find(incident => incident.id === selection.incidentId) : undefined;
@@ -234,11 +246,14 @@ export function TrustAndIncidents({ game, canAct, onQueue, idPrefix }: Pick<Pane
     });
   }, [intentId, focusId, idPrefix]);
   const openCount = incidents.filter(needsAnswer).length;
-  const part = (key: string, title: string, children: ReactNode) =>
-    <section className="reputation-part" id={idPrefix + '-' + key} tabIndex={-1} aria-labelledby={idPrefix + '-' + key + '-title'}>
+  const part = (key: string, title: string, children: ReactNode) => activePart !== undefined && key !== 'trust'
+    ? <section className="reputation-part" {...screenPanel(idPrefix + '-' + key, activePart === key)} tabIndex={-1}>
+      <h3 id={idPrefix + '-' + key + '-title'} className="visually-hidden">{title}</h3>{children}</section>
+    : <section className="reputation-part" id={idPrefix + '-' + key} tabIndex={-1} aria-labelledby={idPrefix + '-' + key + '-title'}>
       <h3 id={idPrefix + '-' + key + '-title'}>{title}</h3>{children}</section>;
   return <>
     {part('trust', 'Public trust', <TrustSummary game={game} />)}
+    {children}
     {part('incidents', 'Open incidents' + (openCount ? ' · ' + openCount : ''), <>
       {selection && !requested && <p className="capital-warning">{selection.unavailableReason ?? 'This incident is unavailable in the current lab.'}</p>}
       <OpenIncidents game={game} canAct={canAct} onQueue={onQueue} focusId={focusId} />

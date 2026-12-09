@@ -9,7 +9,7 @@ import { getWeeklyBaseCost } from '../src/core/selectors';
 import { resolveStudioHash } from '../src/core/studio-navigation';
 import { deserializePortableSave } from '../src/persistence/portable-save';
 import { getRecurringCommitments } from '../src/modules/recurring-commitments';
-import { CompanyFinanceWorkspace, FINANCE_PARTS, financePartId } from '../src/ui/finance-workspace';
+import { CompanyFinanceWorkspace, FINANCE_PARTS, FINANCE_TABS, financePartId, financeTabFor } from '../src/ui/finance-workspace';
 import { selectDividendEffect, selectOwnershipSummary, selectWeeklyCostLines } from '../src/ui/finance-position';
 import { elements, find, invoke, retainedModule, text } from './helpers/retained-hooks';
 
@@ -28,13 +28,16 @@ function buybackReady(): GameState {
   return game;
 }
 
-test('Finances is one page: position, ledger, loans, equity, dividends and the name, in that order, with no tabs', () => {
+test('Finances is one row of tabs: position (with the name), ledger, loans, equity and dividends, all mounted', () => {
   const game = load('expansion12-alpha11-loan-queued.json'), before = canonicalStateHash(game);
   const html = renderToStaticMarkup(<CompanyFinanceWorkspace game={game} view={getGameView(game)} canAct onQueue={noAction} />);
+  assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ['Position', 'Ledger', 'Loans', 'Equity', 'Dividends']);
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, 'One row of tabs, with no tabs inside a tab.');
+  for (const tab of FINANCE_TABS) assert.match(html, new RegExp('<section class="finance-part" id="' + financePartId(tab.id) + '" role="tabpanel" aria-labelledby="' + financePartId(tab.id) + '-tab"' + (tab.id === 'position' ? '' : ' hidden=""')), tab.id);
   const order = FINANCE_PARTS.map(part => html.indexOf('id="' + financePartId(part.id) + '"'));
-  assert.ok(order.every(index => index > 0), 'Every part renders');
-  assert.deepEqual([...order].sort((a, b) => a - b), order, 'Parts appear in reading order');
-  assert.doesNotMatch(html, /role="tab"|role="tabpanel"/);
+  assert.ok(order.every(index => index > 0), 'Every part keeps its link target');
+  assert.equal(financeTabFor('company'), 'position', 'The company name sits under Position.');
+  assert.ok(order[5] > order[0] && order[5] < order[1], 'The name field renders inside the Position tab.');
   for (const label of ['Cash', 'Known costs per week', 'Runway', 'Valuation', 'You own', 'Term loan', 'Emergency loan', 'Buy back equity', 'Pay a dividend']) assert.ok(html.includes(label), label);
   assert.equal(canonicalStateHash(game), before);
 });

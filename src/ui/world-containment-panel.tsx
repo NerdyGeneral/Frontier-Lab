@@ -14,6 +14,7 @@ import { ModelSlotCard } from './model-slot-card';
 import type { PanelProps } from './panels';
 import { researchPercent as percent } from './research-era-view';
 import type { StudioWorldSelection } from './studio-interaction-context';
+import { screenPanel } from './screen-tabs';
 import { useStudioWorldSelection } from './studio-interaction-context';
 import { ModelExposureAssignments } from './world-model-exposures';
 import { WorldLockedNote } from './world-unlock';
@@ -63,7 +64,10 @@ export function safetyFocusFor(intent: StudioWorldSelection | null, requestedPan
   return { part: requestedPanel === 'world-crisis' ? 'crisis' : 'threat' };
 }
 
-function Part({ prefix, id, title, children, focused }: { prefix: string; id: SafetyPart; title: string; children: ReactNode; focused?: boolean }) {
+/** One part of the page. With `activePart` it is a tab of the Safety screen and shows only while it is the open one. */
+function Part({ prefix, id, title, children, focused, activePart }: { prefix: string; id: SafetyPart; title: string; children: ReactNode; focused?: boolean; activePart?: SafetyPart }) {
+  if (activePart !== undefined) return <section className="safety-part" {...screenPanel(prefix + '-' + id, activePart === id)} tabIndex={-1} data-requested={focused || undefined}>
+    <h3 id={prefix + '-' + id + '-title'} className="visually-hidden">{title}</h3>{children}</section>;
   return <section className="safety-part" id={prefix + '-' + id} tabIndex={-1} aria-labelledby={prefix + '-' + id + '-title'} data-requested={focused || undefined}>
     <h3 id={prefix + '-' + id + '-title'}>{title}</h3>{children}</section>;
 }
@@ -226,20 +230,22 @@ export function DefencePart({ game, canAct, onQueue, focusId }: Actions & { focu
 }
 
 /** All containment parts in page order. `crisis` is the crisis part, which the Safety screen places itself. */
-export function SafetyParts({ game, canAct, onQueue, prefix, focus, focusKey, crisis, showLockRule = true }: Actions & { prefix: string;
-  focus: ReturnType<typeof safetyFocusFor>; focusKey: number | null; crisis?: ReactNode; showLockRule?: boolean }) {
+export function SafetyParts({ game, canAct, onQueue, prefix, focus, focusKey, crisis, showLockRule = true, activePart }: Actions & { prefix: string;
+  focus: ReturnType<typeof safetyFocusFor>; focusKey: number | null; crisis?: ReactNode; showLockRule?: boolean;
+  /** Set on the Safety screen, where each part is a tab: only this part shows. Unset, the parts are stacked. */
+  activePart?: SafetyPart }) {
   const owner = game.playerCompanyId, unlocked = game.slices.world.unlockedWeek !== null;
   const view = useMemo(() => unlocked ? getContainmentView(game, owner, true) : null, [game, owner, unlocked]);
   if (!view) return <WorldLockedNote game={game} showRule={showLockRule} />;
   return <>
     {crisis}
-    <Part prefix={prefix} id="threat" title="Threat" focused={focus.part === 'threat'}><ThreatPart game={game} view={view} /></Part>
-    <Part prefix={prefix} id="models" title="Exposed models" focused={focus.part === 'models'}>
+    <Part activePart={activePart} prefix={prefix} id="threat" title="Threat" focused={focus.part === 'threat'}><ThreatPart game={game} view={view} /></Part>
+    <Part activePart={activePart} prefix={prefix} id="models" title="Exposed models" focused={focus.part === 'models'}>
       <ModelsPart game={game} canAct={canAct} onQueue={onQueue} view={view} focusId={focus.part === 'models' ? focus.recordId : undefined} focusDetail={focus.detail} focusKey={focus.part === 'models' ? focusKey : null} />
     </Part>
-    <Part prefix={prefix} id="defender" title="Defender" focused={focus.part === 'defender'}><DefenderPart game={game} canAct={canAct} onQueue={onQueue} view={view} /></Part>
-    <Part prefix={prefix} id="factions" title="Factions" focused={focus.part === 'factions'}><FactionsPart game={game} canAct={canAct} onQueue={onQueue} focusId={focus.part === 'factions' ? focus.recordId : undefined} /></Part>
-    <Part prefix={prefix} id="defence" title="Collective defence" focused={focus.part === 'defence'}><DefencePart game={game} canAct={canAct} onQueue={onQueue} focusId={focus.part === 'defence' ? focus.recordId : undefined} /></Part>
+    <Part activePart={activePart} prefix={prefix} id="defender" title="Defender" focused={focus.part === 'defender'}><DefenderPart game={game} canAct={canAct} onQueue={onQueue} view={view} /></Part>
+    <Part activePart={activePart} prefix={prefix} id="factions" title="Factions" focused={focus.part === 'factions'}><FactionsPart game={game} canAct={canAct} onQueue={onQueue} focusId={focus.part === 'factions' ? focus.recordId : undefined} /></Part>
+    <Part activePart={activePart} prefix={prefix} id="defence" title="Collective defence" focused={focus.part === 'defence'}><DefencePart game={game} canAct={canAct} onQueue={onQueue} focusId={focus.part === 'defence' ? focus.recordId : undefined} /></Part>
   </>;
 }
 

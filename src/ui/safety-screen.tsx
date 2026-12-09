@@ -4,11 +4,12 @@ import { useEffect, useRef } from 'react';
 import { afterNavigation } from './scroll-after-navigation';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 import { useStudioWorldSelection } from './studio-interaction-context';
-import { SAFETY_PARTS, SafetyParts, safetyFocusFor } from './world-containment-panel';
+import { SAFETY_PARTS, SafetyParts, safetyFocusFor, type SafetyPart } from './world-containment-panel';
+import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 import { CrisisResponse, crisisActive } from './world-crisis';
 
-/** World → Safety: containment and crisis response as one page. While a crisis is active its controls lead
- * the page; otherwise the page opens on the threat and the crisis part sits at the end. */
+/** World → Safety: containment and crisis response as one row of tabs. While a crisis is active its tab
+ * leads and is the one open; otherwise the page opens on the threat and the crisis tab sits at the end. */
 export function SafetyScreen({ game, canAct, onQueue, requestedPanel, requestId }: StudioSectionScreenProps) {
   const intent = useStudioWorldSelection();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -30,24 +31,19 @@ export function SafetyScreen({ game, canAct, onQueue, requestedPanel, requestId 
     });
   }, [explicit, focus.part, recordId, requestId, intent]);
 
-  const jump = (id: string) => {
-    const target = rootRef.current?.querySelector<HTMLElement>('#safety-' + id);
-    target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    target?.focus({ preventScroll: true });
-  };
-  const crisis = <section className="safety-part safety-crisis world-crisis" id="safety-crisis" tabIndex={-1} aria-labelledby="safety-crisis-title" data-active={active || undefined}>
-    <h3 id="safety-crisis-title">{active ? 'Crisis response' : 'Crisis response · no active crisis'}</h3>
+  const order: SafetyPart[] = active ? ['crisis', ...SAFETY_PARTS.map(([id]) => id)] : [...SAFETY_PARTS.map(([id]) => id), 'crisis'];
+  // Plain navigation opens the first tab (the crisis while one is active); a link opens its part.
+  const [tab, setTab] = useScreenTab<SafetyPart>(explicit ? focus.part : order[0], `${requestId}:${intent?.intentId ?? ''}:${explicit ? focus.part : ''}:${active}`);
+  const crisis = <section className="safety-part safety-crisis world-crisis" {...screenPanel('safety-crisis', tab === 'crisis')} tabIndex={-1} data-active={active || undefined}>
+    <h3 id="safety-crisis-title" className="visually-hidden">{active ? 'Crisis response' : 'Crisis response · no active crisis'}</h3>
     <CrisisResponse game={game} />
   </section>;
-  const parts = active ? [['crisis', 'Crisis'] as const, ...SAFETY_PARTS] : [...SAFETY_PARTS, ['crisis', 'Crisis'] as const];
+  const labels: Record<SafetyPart, string> = { ...Object.fromEntries(SAFETY_PARTS) as Record<Exclude<SafetyPart, 'crisis'>, string>, crisis: active ? 'Crisis response' : 'Crisis' };
 
   return <div className="safety-screen world-workspace" ref={rootRef}>
-    <header className="reputation-heading"><h2>Safety</h2>
-      {unlocked && <nav aria-label="Safety on this page" className="finance-jump">
-        {parts.map(([id, title]) => <button type="button" key={id} onClick={() => jump(id)}>{title}</button>)}
-      </nav>}
-    </header>
-    <SafetyParts game={game} canAct={canAct} onQueue={onQueue} prefix="safety" focus={focus} focusKey={intent?.intentId ?? null} crisis={active ? crisis : null} showLockRule={false} />
+    <header className="reputation-heading"><h2>Safety</h2></header>
+    {unlocked && <ScreenTabs label="Safety" value={tab} onChange={setTab} panelId={id => 'safety-' + id} tabs={order.map(id => ({ id, label: labels[id] }))} />}
+    <SafetyParts game={game} canAct={canAct} onQueue={onQueue} prefix="safety" focus={focus} focusKey={intent?.intentId ?? null} crisis={active ? crisis : null} showLockRule={false} activePart={tab} />
     {unlocked && !active && crisis}
   </div>;
 }

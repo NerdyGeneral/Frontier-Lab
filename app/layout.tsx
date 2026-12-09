@@ -66,6 +66,7 @@ import "./expansion-industry.css";
 import "./expansion-governance.css";
 import "./capacity-screen.css";
 import "./develop-page.css";
+import "./screen-tabs.css";
 import "./operations-sections.css";
 import "./discoveries.css";
 import "./company-world-pages.css";

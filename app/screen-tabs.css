@@ -1,0 +1,13 @@
+/* One row of tabs for a screen whose parts used to be stacked down one long page.
+ * The look matches the Develop page's tabs. */
+.studio-mode [role="tabpanel"][hidden] { display: none !important; }
+.studio-mode .screen-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 14px; min-width: 0; margin: 0 0 14px; border-bottom: 1px solid var(--fl-line); }
+.studio-mode .screen-tabs .develop-tablist { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.studio-mode .screen-tabs .develop-tablist [role="tab"] { flex: 0 0 auto; min-height: 40px; padding: 8px 15px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: var(--fl-muted); font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.studio-mode .screen-tabs .develop-tablist [role="tab"]:hover { background: var(--fl-control-hover); color: var(--fl-text); }
+.studio-mode .screen-tabs .develop-tablist [role="tab"][aria-selected="true"] { border-color: var(--fl-line); background: var(--fl-panel); color: var(--fl-text); box-shadow: inset 0 3px 0 var(--fl-accent); }
+.studio-mode .screen-tabs .develop-tablist [role="tab"]:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: -2px; }
+.studio-mode .screen-tabs .develop-tablist [role="tab"] small { margin-left: 6px; color: var(--fl-muted); font-size: 12px; font-weight: 500; }
+@media (max-width: 759px) {
+  .studio-mode .screen-tabs .develop-tablist [role="tab"] { padding: 8px 11px; font-size: 14px; }
+}

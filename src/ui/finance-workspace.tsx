@@ -10,8 +10,9 @@ import type { PanelProps } from './panels';
 import { CashRecoveryPanel } from './cash-crisis';
 import { useStudioEntryTask } from './studio-interaction-context';
 import { afterNavigation } from './scroll-after-navigation';
+import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 
-/** Company → Finances: one scrolling page. Position first, then the ledger, loans,
+/** Company → Finances: one row of tabs. Position first, then the ledger, loans,
  * equity (with buyback) and dividends. Every action is configured and confirmed in place. */
 export const FINANCE_PARTS = [
   { id: 'position', title: 'Position at a glance' }, { id: 'ledger', title: 'Ledger' }, { id: 'loans', title: 'Loans' },
@@ -19,6 +20,10 @@ export const FINANCE_PARTS = [
 ] as const;
 export type FinancePart = (typeof FINANCE_PARTS)[number]['id'];
 export const financePartId = (part: FinancePart) => 'finances-' + part;
+/** The company name is one field, so it sits under Position instead of taking a tab of its own. */
+export type FinanceTab = Exclude<FinancePart, 'company'>;
+export const FINANCE_TABS = FINANCE_PARTS.filter((part): part is Extract<(typeof FINANCE_PARTS)[number], { id: FinanceTab }> => part.id !== 'company');
+export const financeTabFor = (part: FinancePart): FinanceTab => part === 'company' ? 'position' : part;
 
 const LEDGER_PAGE = 25;
 type LedgerKind = 'all' | 'receipt' | 'expense';
@@ -44,7 +49,7 @@ export function FinanceLedger({ game }: Pick<PanelProps, 'game'>) {
   const total = (items: typeof rows, which: 'receipt' | 'expense') => items.filter(entry => entry.kind === which).reduce((sum, entry) => sum + entry.amountCents, 0);
   const latest = all.filter(entry => entry.week === weeks[0]);
   const reset = () => setShown(LEDGER_PAGE);
-  return <details className="inline-details finance-ledger" data-finance-ledger="">
+  return <details className="inline-details finance-ledger" data-finance-ledger="" open>
     <summary>{weeks.length ? `Week ${weeks[0]}: ${formatMoney(total(latest, 'receipt'))} in, ${formatMoney(total(latest, 'expense'))} out · ${all.length} records over ${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}`
       : 'No transactions yet'}</summary>
     {all.length === 0 ? <p className="small-note">{game.week === 0 ? 'Your first week has not started yet. Purchases and weekly bills appear here when it does.' : 'No company transactions are recorded.'}</p> : <>
@@ -105,9 +110,10 @@ function FinancePosition({ game, view, onJump }: Pick<PanelProps, 'game' | 'view
   </div>;
 }
 
-function Part({ id, title, children }: { id: FinancePart; title: string; children: ReactNode }) {
-  return <section className="finance-part" id={financePartId(id)} aria-labelledby={financePartId(id) + '-title'} tabIndex={-1} data-finance-part={id}>
-    <h3 className="finance-part-title" id={financePartId(id) + '-title'}>{title}</h3>{children}
+/** One tab of the page. Its heading repeats the tab, so only screen readers get it. */
+function Part({ id, title, active, children }: { id: FinanceTab; title: string; active: boolean; children: ReactNode }) {
+  return <section className="finance-part" {...screenPanel(financePartId(id), active)} tabIndex={-1} data-finance-part={id}>
+    <h3 className="finance-part-title visually-hidden" id={financePartId(id) + '-title'}>{title}</h3>{children}
   </section>;
 }
 
@@ -124,24 +130,28 @@ function RenameCompany({ game, canAct, onQueue }: Pick<PanelProps, 'game' | 'can
 export function CompanyFinanceWorkspace({ game, view, canAct, onQueue }: PanelProps) {
   const capitalTask = useStudioEntryTask() === 'raise-capital';
   const rootRef = useRef<HTMLDivElement>(null);
-  const jump = (part: FinancePart) => scrollToPart(rootRef.current, part);
   // `#business/loans`, the cash-crisis banner and "Raise capital" open the page at Loans.
+  const [tab, setTab] = useScreenTab<FinanceTab>(capitalTask ? 'loans' : 'position', capitalTask);
+  const jump = (part: FinancePart) => { setTab(financeTabFor(part)); afterNavigation(() => scrollToPart(rootRef.current, part)); };
   useEffect(() => {
     if (!capitalTask) return;
     return afterNavigation(() => scrollToPart(rootRef.current, 'loans'));
   }, [capitalTask]);
+  const part = (id: FinanceTab, children: ReactNode) => <Part id={id} title={FINANCE_TABS.find(item => item.id === id)!.title} active={tab === id}>{children}</Part>;
   return <Section title="Company finances" id="business" className="finance-page">
     <div className="finance-workspace" ref={rootRef}>
       <CashRecoveryPanel game={game} canAct={canAct} onQueue={onQueue} onOpenLoans={() => jump('loans')} />
-      <nav className="finance-jump" aria-label="Finances on this page">
-        {FINANCE_PARTS.map(part => <button type="button" key={part.id} onClick={() => jump(part.id)}>{part.title}</button>)}
-      </nav>
-      <Part id="position" title="Position at a glance"><FinancePosition game={game} view={view} onJump={jump} /></Part>
-      <Part id="ledger" title="Ledger"><FinanceLedger game={game} /></Part>
-      <Part id="loans" title="Loans"><CompanyLoans game={game} canAct={canAct} onQueue={onQueue} /></Part>
-      <Part id="equity" title="Equity"><CompanyEquity game={game} canAct={canAct} onQueue={onQueue} /></Part>
-      <Part id="dividends" title="Dividends"><CompanyDividends game={game} canAct={canAct} onQueue={onQueue} /></Part>
-      <Part id="company" title="Company name"><RenameCompany game={game} canAct={canAct} onQueue={onQueue} /></Part>
+      <ScreenTabs label="Finances" tabs={FINANCE_TABS.map(item => ({ id: item.id, label: item.id === 'position' ? 'Position' : item.title }))} value={tab} onChange={setTab} panelId={financePartId} />
+      {part('position', <>
+        <FinancePosition game={game} view={view} onJump={jump} />
+        <section className="finance-card finance-name" id={financePartId('company')} aria-labelledby={financePartId('company') + '-title'} tabIndex={-1} data-finance-part="company">
+          <h3 id={financePartId('company') + '-title'}>Company name</h3><RenameCompany game={game} canAct={canAct} onQueue={onQueue} />
+        </section>
+      </>)}
+      {part('ledger', <FinanceLedger game={game} />)}
+      {part('loans', <CompanyLoans game={game} canAct={canAct} onQueue={onQueue} />)}
+      {part('equity', <CompanyEquity game={game} canAct={canAct} onQueue={onQueue} />)}
+      {part('dividends', <CompanyDividends game={game} canAct={canAct} onQueue={onQueue} />)}
     </div>
   </Section>;
 }

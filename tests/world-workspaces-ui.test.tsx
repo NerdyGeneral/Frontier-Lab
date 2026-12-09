@@ -234,17 +234,20 @@ function safety(game: GameState, requestedPanel: 'world-containment' | 'world-cr
 }
 const partOrder = (html: string) => [...html.matchAll(/<section class="safety-part[^"]*" id="safety-([a-z]+)"/g)].map(match => match[1]);
 
-test('Safety is one page and puts crisis controls first while a crisis is active', () => {
+test('Safety is one row of tabs and opens on the crisis controls while a crisis is active', () => {
   const game = earnedWorld(), before = canonicalStateHash(game);
   assert.ok(game.slices.world.containment.threat, 'the fixture has an active threat');
   const active = safety(game);
   assert.deepEqual(partOrder(active), ['crisis', 'threat', 'models', 'defender', 'factions', 'defence']);
-  assert.match(active, /<h3 id="safety-crisis-title">Crisis response<\/h3>/);
+  const tabs = (html: string) => [...html.matchAll(/role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]+)<\/button>/g)].map(match => (match[1] === 'true' ? '*' : '') + match[2]);
+  assert.deepEqual(tabs(active), ['*Crisis response', 'Threat', 'Exposed models', 'Defender', 'Factions', 'Collective defence']);
+  assert.match(active, /<section class="safety-part safety-crisis world-crisis" id="safety-crisis" role="tabpanel" aria-labelledby="safety-crisis-tab" tabindex="-1" data-active="true">/, 'The crisis tab is the open one.');
+  assert.equal((active.match(/<section class="safety-part[^"]*"[^>]*hidden=""/g) ?? []).length, 5, 'The other parts stay mounted behind their tabs.');
   assert.match(active, /What drives it/);
   assert.match(active, /World pressure is/);
   assert.match(active, /Defender limit \(CU\)/);
   assert.match(active, /<h4>Envoy<\/h4>/);
-  assert.doesNotMatch(active, /role="tablist"/);
+  assert.equal((active.match(/role="tablist"/g) ?? []).length, 1, 'One row of tabs, with no tabs inside a tab.');
   assert.match(active, /aria-pressed="true">Exposed</, 'exposure filters are buttons, not a three-item dropdown');
   const calm = structuredClone(game);
   calm.slices.world.containment.threat = null;
@@ -252,6 +255,7 @@ test('Safety is one page and puts crisis controls first while a crisis is active
   const quiet = safety(calm);
   if (!/Cash crisis/.test(quiet)) {
     assert.deepEqual(partOrder(quiet), ['threat', 'models', 'defender', 'factions', 'defence', 'crisis']);
+    assert.deepEqual(tabs(quiet), ['*Threat', 'Exposed models', 'Defender', 'Factions', 'Collective defence', 'Crisis']);
     assert.match(quiet, /Crisis response · no active crisis/);
   }
   assert.equal(canonicalStateHash(game), before);
