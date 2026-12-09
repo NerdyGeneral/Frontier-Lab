@@ -254,7 +254,7 @@ export function buildTrainingPlan(state: Readonly<GameState>, companyId: string,
     behaviorAnchor, behaviorTarget, preparationRequired: recipe.preparationStaff,
     checkpointOverheadRequired: checkpoints.reduce((sum, item) => sum + item.overheadWork, 0), checkpoints,
     ...(options.continueFromParent && base.trainingRunId && recipe.kind === 'adaptation' && !options.asAdapter
-      ? { parentScores: { capabilityBps: { ...base.capabilityBps }, reliabilityBps: base.reliabilityBps } } : {}),
+      ? { parentScores: { capabilityBps: { ...base.capabilityBps }, reliabilityBps: base.reliabilityBps }, learnsFromParent: true as const } : {}),
     ...(workspace ? { workspace: options.workspace } : {}),
     methods: [...(workspace ? [workspace.researchId] : []), ...(efficient ? ['R4'] : []), ...(options.automatedCheckpoints && hasResearch(state, companyId, 'R3') ? ['R3'] : []), ...(recipe.requiredResearch ? [recipe.requiredResearch] : []), ...(recipe.kind === 'policy' ? ['R1A'] : []), ...(architecture === 'sparse' ? ['R14'] : []), ...(deduplication || replay?.deduplication || curriculum?.tracks.some(track => track.deduplication) ? ['R2A'] : []), ...(adapter ? ['R4B'] : []), ...(replay || curriculum ? ['R4C'] : [])],
     ...(deduplication ? { deduplication } : {}),
@@ -318,7 +318,11 @@ export function expectedTrainingOutcome(run: TrainingRun, work: number, content:
   if (plan.kind === 'adaptation' || plan.kind === 'foundation' || plan.kind === 'distillation' || plan.kind === 'synthetic') for (const domain of DOMAINS.filter(domain => (plan.kind !== 'distillation' || domain === plan.teacher?.domain) && (plan.kind !== 'synthetic' || domain === plan.synthetic?.domain))) {
     const jump = studioOverTrainingJump(plan.modelDesign?.studio, domain, work);
     const finalTarget = Math.max(0, Math.min(10000, plan.targets[domain] + plan.savedAdjustments[domain] + jump));
-    capabilityBps[domain] = finiteOutcome({ anchorBps: run.anchorScores[domain], targetBps: stages ? targetAt(finalTarget, stages, domain, work) : finalTarget,
+    // A skill the run raises learns from where its parent left off, as advanced skills do; measured from the
+    // original starting score, a strong parent could gain nothing from a whole paid run.
+    const parent = plan.parentScores?.capabilityBps[domain];
+    const anchorBps = plan.learnsFromParent && parent !== undefined && finalTarget > parent ? Math.max(run.anchorScores[domain], parent) : run.anchorScores[domain];
+    capabilityBps[domain] = finiteOutcome({ anchorBps, targetBps: stages ? targetAt(finalTarget, stages, domain, work) : finalTarget,
       completedWork: learned.work, requiredWork: learned.total, relevantEvidence: plan.corpus.relevantUnits[domain], schedule,
       requiredEvidence: stages ? mulDiv(plan.requiredEvidence, domainEvidenceBps(stages, domain), 10000, 'ceil') : plan.requiredEvidence, qualityBps: plan.corpus.qualityBps[domain], ceilingBps: Math.min(10000, plan.ceilings[domain] + jump) });
   }

@@ -228,6 +228,7 @@ export function assertWave2LabState(state: GameState, content: GameContent): voi
       check(same(plan.parentScores, { capabilityBps: base.capabilityBps, reliabilityBps: base.reliabilityBps }),
         'Continued training must use the exact selected parent scores.');
     }
+    check(plan.learnsFromParent === undefined || (plan.learnsFromParent === true && plan.parentScores !== undefined), 'Only continued training learns from its parent.');
     if (plan.adapter) check(plan.residentMU === plan.adapter.baseResidentMU + plan.adapter.adapterMemoryMU, 'Adapter training erased its base or adapter residency.');
     else if (inheritsDesign) check(plan.residentMU === base.residentMU, 'Training changed the memory of its inherited design.');
     check(plan.workspace === undefined || (Object.hasOwn(TRAINING_WORKSPACES, plan.workspace) && trainsCapabilities), 'Unknown or ineligible training workspace.');

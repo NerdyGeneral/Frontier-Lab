@@ -16,7 +16,7 @@ import type { EraDesignReceipt } from '../contracts/research-eras';
 import { mulDiv } from '../core/math';
 import { customizationHardwareMatches, customizationShapeRejection, customizationUnavailableReason, getCustomizationResearchIds } from './model-customization';
 import { backboneDefinition, getStudioCustomizationEffects, getStudioEffects, isNeutralStudioArchitecture, legacyStudioFields, studioArchitectureProblem, studioArchitectureReceipt, studioArchitectureResearchIds, withBackbone, withCurrentStudioTrainingDesign } from './studio-architecture';
-import { applyStageFinishing, buildStageReceipts, effectiveBudget, parentLossBps, stageKind, stageName, stagedFee, studioCompressionReceipt, studioCurriculumProblem, studioModelResidentMU, studioServingWorkBps, studioStageCeiling } from './studio-curriculum';
+import { applyStageFinishing, buildStageReceipts, distilledCeilingBps, distilledServingBps, effectiveBudget, parentLossBps, stageKind, stageName, stagedFee, studioCompressionReceipt, studioCurriculumProblem, studioModelResidentMU, studioServingWorkBps, studioStageCeiling } from './studio-curriculum';
 import { branchFee, branchReceipt, branchRejection, studioRunMemory, studioRunReceipt, studioRunWork } from './studio-run';
 import { RED_TEAM_RULES, REPLAY_STAGE_RULES } from '../content/training-studio-curriculum';
 import { runProfile, runWorkspace } from '../content/training-studio-run';
@@ -206,6 +206,9 @@ export interface ModelDesignForecast {
   notes: string[]; reason?: Rejection;
 }
 /** Fictional, deterministic design economy. No recipe selects these targets. */
+/** "83% → 68.89%" when a round changes a distilled share, "50%" when it is already at its floor. */
+const distilledChange = (start: number, end: number) => (start < 10000 && start !== end ? `${start / 100}% → ` : '') + `${end / 100}%`;
+
 export function getModelDesignForecast(state: Readonly<GameState>, companyId: string, baseModelId: string, packetIds: readonly string[], input: ModelDesignSpec,
   atWeek = state.week, content = CONTENT, outlook: StudioPrototypeOutlook = 'forecast'): ModelDesignForecast {
   const shape = modelDesignShapeRejection(input);
@@ -266,11 +269,14 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   }
   const sizeFit = Math.min(1, 0.70 + 0.30 * Math.log2(1 + spec.parameterMillions / family.minMillions) / Math.log2(1 + family.maxMillions / family.minMillions));
   const ceiling = Math.round(capacity * sizeFit);
+  const inheritedCompression = spec.mode === 'adaptation' ? base?.modelDesign?.studio.compression : null;
+  // A distilled line keeps lower skill limits for as long as it stays distilled (each round saves again).
+  const distilledCeiling = distilledCeilingBps(distilledServingBps(spec.curriculum.stages, inheritedCompression));
   const learnedCeilings = Object.fromEntries(DESIGN_DOMAINS.map(domain => {
     const customized = effects ? Math.min(9950, mulDiv(ceiling, effects.skillBps[domain], 10000, 'nearest')) : ceiling;
     const withSystem = systemEffects ? Math.min(9950, mulDiv(customized, systemEffects.skillBps[domain], 10000, 'nearest')) : customized;
     const withCharter = charter ? Math.min(9950, mulDiv(withSystem, charterSkillBps[domain] ?? 10000, 10000, 'nearest')) : withSystem;
-    const stageCeiling = studioStageCeiling(spec.curriculum.stages, domain, withCharter);
+    const stageCeiling = studioStageCeiling(spec.curriculum.stages, domain, mulDiv(withCharter, distilledCeiling, 10000, 'nearest'));
     return [domain, domain === 'reasoning' && era?.reasoningCeilingDeltaBps
       ? Math.min(9950, stageCeiling + era.reasoningCeilingDeltaBps) : stageCeiling];
   })) as Record<DesignDomain, number>;
@@ -306,7 +312,6 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   const advancedCeilings: AdvancedScores = { reasoning: Math.max(skillCeilings.reasoning, advancedTargets.reasoning), longContext: Math.max(skillCeilings.longContext, advancedTargets.longContext), multimodal: Math.max(skillCeilings.multimodal, advancedTargets.multimodal) };
   const foundationMemory = Math.ceil(costB / 2 * U * (1 + sparse * 0.25));
   const customizedMemory = effects ? mulDiv(foundationMemory, effects.residentMemoryBps, 10000, 'ceil') : foundationMemory;
-  const inheritedCompression = spec.mode === 'adaptation' ? base?.modelDesign?.studio.compression : null;
   const systemResidentMU = systemEffects ? mulDiv(customizedMemory, systemEffects.residentMemoryBps, 10000, 'ceil') : customizedMemory;
   const foundationResidentMU = era && spec.mode === 'foundation' ? mulDiv(systemResidentMU, era.residentMemoryBps, 10000, 'ceil') : systemResidentMU;
   const startingResidentMU = spec.mode === 'adaptation' && base ? base.residentMU : foundationResidentMU;
@@ -370,7 +375,10 @@ export function getModelDesignForecast(state: Readonly<GameState>, companyId: st
   if (transfer && source) notes.push(`${source.name} supplies part of the starting skills. Conversion takes ${(transfer.workBps - 10000) / 100}% more training work and raises the setup fee by ${(transfer.feeBps - 10000) / 100}%.`);
   if (charter) notes.push(`Charter strength ${(charter.strengthBps / 100).toFixed(1)}%. ${align ? 'Align earns the charter from your reviewed behavior cases.' : 'Continued training carries over part of the starting model’s charter.'}`);
   const compress = studio.stages.find(stage => stage.kind === 'compress');
-  if (compress && compression) notes.push(`Distil and compress ${compress.shareBps / 100}%: serving work ${compression.endServingBps / 100}% and resident memory ${compression.endMemoryBps / 100}% of the uncompressed design. Training needs the starting model's workspace.`);
+  if (compress && compression) notes.push(compression.endServingBps < compression.startServingBps || compression.endMemoryBps < compression.startMemoryBps
+    ? `Distil and compress ${compress.shareBps / 100}%: serving work ${distilledChange(compression.startServingBps, compression.endServingBps)} and resident memory ${distilledChange(compression.startMemoryBps, compression.endMemoryBps)} of the undistilled design; skill limits ${((10000 - distilledCeiling) / 100).toFixed(1)}% lower while the line stays distilled. Training needs the starting model's workspace.`
+    : `Distil and compress ${compress.shareBps / 100}%: this line is already distilled as far as it goes (serving work ${compression.endServingBps / 100}%, memory ${compression.endMemoryBps / 100}% of the undistilled design), so this stage saves nothing more.`);
+  else if (compression && compression.endServingBps < 10000) notes.push(`Distilled line: serving work ${compression.endServingBps / 100}% and memory ${compression.endMemoryBps / 100}% of the undistilled design; skill limits ${((10000 - distilledCeiling) / 100).toFixed(1)}% lower. Another Distil and compress stage saves more.`);
   const reinforce = studio.stages.find(stage => stage.kind === 'reinforce');
   if (reinforce) notes.push(reinforce.behaviorBps.confidentErrorBps === 10000 ? 'Red-team or the independent checker prevents the Reinforce increase in confident errors.'
     : `Reinforce ${reinforce.shareBps / 100}%: confident errors rise by ${(reinforce.behaviorBps.confidentErrorBps - 10000) / 100}% as the stage completes.`);

@@ -58,6 +58,13 @@ test('a paid second generation learns its new skill, keeps most earlier skill, a
   const corrupt = structuredClone(game);
   corrupt.slices.models.trainingRuns['training-second'].plan!.parentScores!.capabilityBps.documents++;
   assert.throws(() => serializeState(corrupt), /exact selected parent scores/);
+  // A new continued run learns its raised skill from the parent's score; a run started before that rule did not.
+  assert.equal(initialRun.plan!.learnsFromParent, true);
+  const full = initialRun.requiredWork;
+  const before = structuredClone(initialRun); delete before.plan!.learnsFromParent;
+  assert.ok(expectedTrainingOutcome(initialRun, full).capabilityBps.documents > expectedTrainingOutcome(before, full).capabilityBps.documents);
+  const stray = structuredClone(game); delete stray.slices.models.trainingRuns['training-second'].plan!.parentScores;
+  assert.throws(() => serializeState(stray), /learns from its parent|parent/);
   const resumed = reload(game);
   const done = (s: GameState) => !!s.slices.models.versions['model-second'];
   game = until(game, done);

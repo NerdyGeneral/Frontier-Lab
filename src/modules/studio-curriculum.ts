@@ -93,8 +93,7 @@ export function scaledStageMultiplier(multiplier: number, strengthBps: number): 
 }
 export function studioStageCeiling(stages: readonly StudioStageSpec[], domain: DesignDomain, ceiling: number): number {
   return stages.reduce((value, stage) => {
-    const fullMultiplier = stage.kind === 'reinforce' ? (REINFORCE_RULES.ceilingBps as Partial<Record<DesignDomain, number>>)[domain]
-      : stage.kind === 'compress' ? COMPRESS_RULES.ceilingBps : undefined;
+    const fullMultiplier = stage.kind === 'reinforce' ? (REINFORCE_RULES.ceilingBps as Partial<Record<DesignDomain, number>>)[domain] : undefined;
     return fullMultiplier ? Math.min(9950, mulDiv(value, scaledStageMultiplier(fullMultiplier, stageStrength(stage)), 10000, 'nearest')) : value;
   }, ceiling);
 }
@@ -242,10 +241,25 @@ export function studioCompressionReceipt(stages: readonly StudioStageSpec[], res
   const stage = stages.find(stage => stage.kind === 'compress');
   if (!stage && !inherited) return null;
   const startMemoryBps = inherited?.endMemoryBps ?? 10000, startServingBps = inherited?.endServingBps ?? 10000;
-  const strength = stage ? stageStrength(stage) : 0;
   return { uncompressedResidentMU: residentMU, uncompressedServingWorkBps: servingWorkBps, startMemoryBps, startServingBps,
-    endMemoryBps: Math.min(startMemoryBps, scaledStageMultiplier(COMPRESS_RULES.residentMemoryBps, strength)),
-    endServingBps: Math.min(startServingBps, scaledStageMultiplier(COMPRESS_RULES.servingWorkBps, strength)) };
+    ...distilledEnd(stage, startMemoryBps, startServingBps) };
+}
+/** Each round of Distil and compress saves again from where the starting model already is, down to the floors. */
+function distilledEnd(stage: Pick<StudioStageSpec, 'kind' | 'shareBps'> | undefined, startMemoryBps: number, startServingBps: number) {
+  if (!stage) return { endMemoryBps: startMemoryBps, endServingBps: startServingBps };
+  const strength = stageStrength(stage), round = (start: number, multiplier: number, floor: number) =>
+    Math.min(start, Math.max(floor, mulDiv(start, scaledStageMultiplier(multiplier, strength), 10000, 'nearest')));
+  return { endMemoryBps: round(startMemoryBps, COMPRESS_RULES.residentMemoryBps, COMPRESS_RULES.minMemoryBps),
+    endServingBps: round(startServingBps, COMPRESS_RULES.servingWorkBps, COMPRESS_RULES.minServingBps) };
+}
+/** The serving work a run ends at, as a share of the undistilled design: the starting model's, less this run's round. */
+export function distilledServingBps(stages: readonly StudioStageSpec[], inherited: StudioCompressionReceipt | null | undefined): number {
+  const start = inherited?.endServingBps ?? 10000, memory = inherited?.endMemoryBps ?? 10000;
+  return distilledEnd(stages.find(stage => stage.kind === 'compress'), memory, start).endServingBps;
+}
+/** Skill limits of a distilled line: lower in proportion to the serving work it saves, for as long as it stays distilled. */
+export function distilledCeilingBps(servingBps: number): number {
+  return 10000 - mulDiv(10000 - servingBps, COMPRESS_RULES.ceilingLossBps, COMPRESS_RULES.ceilingLossPerSavingBps, 'nearest');
 }
 
 function compressionAt(studio: Pick<StudioReceipt, 'compression' | 'stages'>, work: number): StudioCompressionReceipt | null {

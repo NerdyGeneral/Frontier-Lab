@@ -133,7 +133,7 @@ export function buildCustomTrainingPlan(state: Readonly<GameState>, companyId: s
     behaviorTarget: structuredClone(foundation ? foundationBehavior : (base.behavior ?? BASE_BEHAVIOR)),
     preparationRequired: forecast.preparationStaff, checkpointOverheadRequired: checkpoints.reduce((sum, point) => sum + point.overheadWork, 0), checkpoints,
     methods: [...(customization?.researchIds ?? []), ...(forecast.system?.researchIds ?? []), ...studioResearchIds(spec)], foundationAnchor,
-    ...(!foundation ? { parentScores: { capabilityBps: structuredClone(base.capabilityBps), reliabilityBps: base.reliabilityBps } } : {}),
+    ...(!foundation ? { parentScores: { capabilityBps: structuredClone(base.capabilityBps), reliabilityBps: base.reliabilityBps }, learnsFromParent: true as const } : {}),
     ...(!foundation && base.policy ? { inheritedPolicy: structuredClone(base.policy) } : {}),
     ...(!foundation && base.planner ? { planner: structuredClone(base.planner) } : {}),
     nominalFocusWorkCUw: forecast.workCUw, focusWorkCUw: forecast.workCUw, varianceBps, feeCents: forecast.feeCents,

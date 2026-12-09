@@ -62,7 +62,11 @@ export const REINFORCE_RULES = {
   requiredBehaviorUnits: 100,
 } as const;
 
-export const COMPRESS_RULES = { ceilingBps: 9400, servingWorkBps: 8300, residentMemoryBps: 9000 } as const;
+/** Distil and compress: each round multiplies the starting model's serving work and memory again, down to
+ * the floors. Skill limits stay lower for as long as the line is distilled: 3% for a full round's 17%
+ * serving saving, in proportion to the saving (about 9% at the 50% floor). */
+export const COMPRESS_RULES = { servingWorkBps: 8300, residentMemoryBps: 9000, minServingBps: 5000, minMemoryBps: 5000,
+  ceilingLossBps: 300, ceilingLossPerSavingBps: 1700 } as const;
 
 export const STAGE_RULES = {
   maxStages: 4, minShareBps: 1000, shareStepBps: 500, totalShareBps: 10000,

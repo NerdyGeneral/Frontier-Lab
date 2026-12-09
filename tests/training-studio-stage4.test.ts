@@ -11,7 +11,7 @@ import { mulDiv } from '../src/core/math';
 import { DEFAULT_MODEL_DESIGN, getAISystemForecastModel, getModelDesignForBase, getModelDesignForecast, modelDesignShapeRejection, studioResearchIds } from '../src/modules/model-design';
 import { customReinforceEvidenceRejection } from '../src/modules/model-design-training';
 import { buildTrainingPlan } from '../src/modules/lab-planner';
-import { studioBehaviorOutcome, studioModelResidentMU } from '../src/modules/studio-curriculum';
+import { distilledCeilingBps, studioBehaviorOutcome, studioModelResidentMU } from '../src/modules/studio-curriculum';
 
 const state = createInitialState();
 const owner = state.playerCompanyId;
@@ -58,7 +58,8 @@ test('compression is last and saves only the memory and serving reduction earned
   const boundary = compressed.studio.stages[1].startWork;
   assert.equal(compressed.residentMU, mulDiv(uncompressed.residentMU, COMPRESS_RULES.residentMemoryBps, 10000, 'ceil'));
   assert.equal(compressed.servingWorkBps, mulDiv(uncompressed.servingWorkBps, COMPRESS_RULES.servingWorkBps, 10000, 'nearest'));
-  assert.equal(compressed.ceilings.tools, mulDiv(uncompressed.ceilings.tools, COMPRESS_RULES.ceilingBps, 10000, 'nearest'));
+  assert.equal(compressed.ceilings.tools, mulDiv(uncompressed.ceilings.tools, distilledCeilingBps(COMPRESS_RULES.servingWorkBps), 10000, 'nearest'));
+  assert.equal(distilledCeilingBps(COMPRESS_RULES.servingWorkBps), 9700, 'a full round costs 3% of every skill limit');
   assert.equal(compressed.requiredMemory, uncompressed.requiredMemory, 'the workspace must hold the uncompressed model before finishing');
   assert.equal(studioModelResidentMU(compressed.residentMU, compressed.studio, boundary), uncompressed.residentMU);
   const halfway = studioModelResidentMU(compressed.residentMU, compressed.studio, (boundary + compressed.workCUw) / 2);
@@ -66,18 +67,35 @@ test('compression is last and saves only the memory and serving reduction earned
   assert.match(modelDesignShapeRejection(design([stage('broad', 7000), stage('compress', 2000), stage('align', 1000)]))?.message ?? '', /finish the run/);
 });
 
-test('an improvement keeps its starting compression and cannot multiply the same reduction', () => {
+test('an improvement keeps its distilled savings, and each further Distil and compress round saves again down to the floor', () => {
   const spec = design([stage('broad', 8000), stage('compress', 2000)]);
   const original = forecast(spec);
   const saved = getAISystemForecastModel(spec, original);
   const next = structuredClone(state);
   next.slices.models.versions[saved.id] = { ...saved, companyId: owner };
   const baseSpec = getModelDesignForBase(saved);
-  for (const continued of [baseSpec, { ...baseSpec, curriculum: spec.curriculum }]) {
-    const improved = getModelDesignForecast(next, owner, saved.id, [], continued);
-    assert.equal(improved.residentMU, original.residentMU);
-    assert.equal(improved.servingWorkBps, original.servingWorkBps);
+  const plain = getModelDesignForecast(next, owner, saved.id, [], { ...baseSpec, curriculum: { ...baseSpec.curriculum, stages: [stage('broad', 10000)] } });
+  assert.equal(plain.residentMU, original.residentMU, 'training without the stage keeps the saving');
+  assert.equal(plain.servingWorkBps, original.servingWorkBps);
+  assert.equal(plain.studio.compression?.endServingBps, COMPRESS_RULES.servingWorkBps);
+  const again = getModelDesignForecast(next, owner, saved.id, [], { ...baseSpec, curriculum: spec.curriculum });
+  assert.equal(again.studio.compression?.startServingBps, COMPRESS_RULES.servingWorkBps);
+  assert.equal(again.studio.compression?.endServingBps, mulDiv(COMPRESS_RULES.servingWorkBps, COMPRESS_RULES.servingWorkBps, 10000, 'nearest'));
+  assert.ok(again.servingWorkBps < original.servingWorkBps && again.residentMU < original.residentMU, 'a second round saves again');
+  assert.ok(again.ceilings.tools < plain.ceilings.tools, 'and costs a little more skill limit');
+  // Keep distilling: the saving stops at the floor and the stage then says it saves nothing more.
+  let model = { ...saved, companyId: owner };
+  const ends: number[] = [];
+  const chain = structuredClone(state);
+  for (let round = 0; round < 8; round++) {
+    chain.slices.models.versions[model.id] = model;
+    const forecastRound = getModelDesignForecast(chain, owner, model.id, [], { ...getModelDesignForBase(model), curriculum: spec.curriculum });
+    ends.push(forecastRound.studio.compression!.endServingBps);
+    model = { ...getAISystemForecastModel({ ...getModelDesignForBase(model), curriculum: spec.curriculum }, forecastRound), id: 'distil-round-' + round, companyId: owner };
+    if (round === 7) assert.match(forecastRound.notes.join(' '), /already distilled as far as it goes/, JSON.stringify(ends) + forecastRound.notes.filter(note => /istil/.test(note)).join(' '));
   }
+  assert.ok(ends.every((end, index) => index === 0 || end <= ends[index - 1]) && Math.min(...ends) === COMPRESS_RULES.minServingBps, JSON.stringify(ends));
+  assert.equal(distilledCeilingBps(COMPRESS_RULES.minServingBps), 9118, 'the deepest distillation costs about 9% of every skill limit');
 });
 
 test('continued training keeps extra resident memory carried by an adapter after compression', () => {

@@ -68,6 +68,9 @@ export interface TrainingPlan {
   foundationRights?: 'independent';
   /** Frozen parent scores for a continued adaptation. Omitted on historical runs. */
   parentScores?: { capabilityBps: CapabilityScores; reliabilityBps: number };
+  /** A skill this run raises learns from the parent's score rather than the original starting score.
+   * Set on every continued run started since the rule changed; runs already underway finish as paid. */
+  learnsFromParent?: true;
   workspace?: TrainingWorkspace;
   synthetic?: SyntheticTrainingReceipt;
   curriculum?: TrainingCurriculumReceipt;

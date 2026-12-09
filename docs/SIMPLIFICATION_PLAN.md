@@ -254,3 +254,19 @@ Recorded as R2-D10 in `docs/expansion/DECISIONS.md`.
   its own pool runs at the fast-fabric cross-rack rate.
 - Serving still has to fit in one pool. Rented cloud stays a separate pool. Rivals follow the same rule.
 - Nothing new is saved by the player: the link is worked out each week from fabric and research.
+
+## 12. Distillation and continued training
+
+Asked for by the owner after a compact model beat an edge model trained on more data. Recorded as
+R2-D11 in `docs/expansion/DECISIONS.md`.
+
+- Why the edge model lost: the edge family has lower skill limits for conversation and documents, the
+  adaptive AI system lowers them by a further 8% and multiplies serving work by about 4.7, the
+  multimodal objective lowers conversation, and an ambitious draw cost about 5 points. Edge still won
+  coding, tools, reasoning and long context.
+- **Distil and compress** saves every round: serving work −17% and memory −10% from where the model
+  already is, down to half the undistilled design. Each round lowers skill limits a little more (3% per
+  17% of serving work saved), for as long as the line stays distilled. The Develop page says what a
+  round saves, and says plainly when a line is already at the floor.
+- **Continued training**: a skill the run raises starts from the parent's score, so good data always
+  improves it. Runs already paid finish as forecast.
