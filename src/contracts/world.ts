@@ -143,7 +143,8 @@ export interface FactionState {
   computeCU: number;          // ≤ 512
   reserve: number;            // faction credits ≤ 1,000,000
   standing: Record<string, number>;   // companyId → 0..100
-  last: { week: number; defenceCU: number; pressureCU: number; researchCU: number; expansion: number; support: number; pressure: number } | null;
+  /** The faction's last weekly turn; the week is `FactionsState.last.week`. */
+  last: { defenceCU: number; pressureCU: number; researchCU: number; expansion: number; support: number; pressure: number } | null;
 }
 export interface FactionChannel { companyId: string; factionId: FactionId; openedWeek: number; commandId: string }
 export interface Accord { companyId: string; factionId: FactionId; startedWeek: number; untilWeek: number; envoyModelId: string; envoyFitBps: number; commandId: string; lastReviewWeek: number }

@@ -4,7 +4,7 @@ import { CHAPTERS } from '../content/strategic-variety';
 import { isCapabilitySuite } from './evaluation-classification';
 import { hasCompletedModelTraining } from './campaign-progress';
 import { productRoutingPolicy } from './product-strategy';
-import { assessConnectedChapter } from './company-progression';
+import { assessConnectedChapter, connectedChapterDefinition } from './company-progression';
 
 export const CHAPTER_COMMANDS = ['select_chapter'] as const;
 export interface ChapterAssessment {
@@ -76,7 +76,7 @@ export function validateChapterCommand(state: Readonly<GameState>, command: Game
 export function quoteChapterCommand(command: GameCommand, state?: Readonly<GameState>): CommandQuote {
   const p = command.payload;
   if (p.kind !== 'select_chapter') throw new Error('Expected a chapter choice.');
-  const chapter = CHAPTERS[p.chapterId];
+  const chapter = state?.slices.campaign.progression ? connectedChapterDefinition(p.chapterId) : CHAPTERS[p.chapterId];
   return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: state?.slices.campaign.progression
     ? `Pin “${chapter.title}” as your next goal. Every chapter keeps tracking in the background. Changing this focus or improving a qualifying model preserves the company's progress.`
     : `Focus on “${chapter.title}” from next week. Meet its requirements for ${chapter.weeks} ${chapter.weeks === 1 ? 'week' : 'consecutive weeks'}. Completion is recorded automatically and remains earned after changing goals.` };
@@ -87,7 +87,7 @@ export function applyChapterCommand(state: Readonly<GameState>, command: GameCom
   const campaign = structuredClone(state.slices.campaign);
   campaign.chapters = { active: p.chapterId, selectedWeek: state.week, selectionCommandId: command.id, requiredWeeks: CHAPTERS[p.chapterId].weeks,
     streak: 0, progress: [], completed: campaign.chapters?.completed ?? {} };
-  return { updates: { campaign }, messages: [{ companyId: command.companyId, category: 'project', message: `Chapter selected: ${CHAPTERS[p.chapterId].title}. Your settled results now track this goal.` }] };
+  return { updates: { campaign }, messages: [{ companyId: command.companyId, category: 'project', message: `Chapter selected: ${(state.slices.campaign.progression ? connectedChapterDefinition(p.chapterId) : CHAPTERS[p.chapterId]).title}. Your settled results now track this goal.` }] };
 }
 export function advanceChapters(campaign: GameState['slices']['campaign'], state: Readonly<GameState>): Array<{ companyId: string; category: 'project'; message: string }> {
   const chapters = campaign.chapters, id = chapters?.active;

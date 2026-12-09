@@ -228,7 +228,7 @@ export function FactionsPart({ game, canAct, onQueue, focusId }: Actions & { foc
         <p>{AI_FACTIONS[factionId].objective}</p>
         <Metrics><Metric label="Alignment">{faction.alignment} / 100</Metric><Metric label="Standing">{standing} / 100</Metric>
           <Metric label="Capability">{percent(faction.capabilityBps)}</Metric><Metric label="Faction compute">{faction.computeCU} CU</Metric>
-          {faction.last && <Metric label={'Week ' + faction.last.week + ' support · pressure'}>{faction.last.support} · {faction.last.pressure} points</Metric>}</Metrics>
+          {faction.last && <Metric label={(world.factions.last ? 'Week ' + world.factions.last.week : 'Last week') + ' support · pressure'}>{faction.last.support} · {faction.last.pressure} points</Metric>}</Metrics>
         <div className="safety-actions">
           <ActionControl game={game} canAct={canAct} onQueue={onQueue} payload={{ kind: accord ? 'cancel_faction_accord' : channel ? 'propose_faction_accord' : 'open_faction_channel', factionId }}
             label={accord ? 'End accord' : channel ? 'Propose accord' : 'Open channel'} taskAction="world-safety" />
