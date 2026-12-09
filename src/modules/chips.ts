@@ -19,7 +19,7 @@ import { getRegionalSiteTerms } from '../content/facility-regions';
 import { paidPolicyCapabilityBaseline } from './policy-holdouts';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { syncInfrastructureFleets } from './infrastructure';
-import { researchKnownAt } from './era-technology-effects';
+import { poolsLinked, researchKnownAt } from './era-technology-effects';
 import { activeChipLicense, licensedChipProductionTerms } from './industry-licensing';
 import { getIndustrySlot } from './industry-slots';
 
@@ -286,7 +286,7 @@ export function quoteChipCommand(state: Readonly<GameState>, command: GameComman
       summary: `Produce ${p.racks} rack${p.racks === 1 ? '' : 's'} occupying ${formatUnits(terms.attemptedCU)} slots and yielding ${formatUnits(terms.usableCU)} useful CU. ${CHIP_FOUNDRIES[p.foundry ?? 'standard'].name} takes ${terms.leadWeeks} weeks. ${owned ? '' : 'The price includes licensed foundry production. '}After delivery, each rack needs ${formatWorkPoints(content.infrastructure.installationStaffWeeks)} Operations points to install. Running it needs staff and compatible jobs.` };
   }
   if (p.kind === 'install_fast_fabric') return { upfrontCostCents: CHIP_RULES.fabricCostCents, weeklyCostDeltaCents: 0,
-    summary: `Install fast fabric at this location for ${formatMoney(CHIP_RULES.fabricCostCents)}: at least 3 weeks, 40 Operations points, and 4 development CUw. It starts working the week after installation finishes, then needs ${formatMoney(CHIP_RULES.fabricFixedCentsPerWeek)}/week and 1 Operations point per week. Model and hardware memory requirements still apply.` };
+    summary: `Install fast fabric at this location for ${formatMoney(CHIP_RULES.fabricCostCents)}: at least 3 weeks, 40 Operations points, and 4 development CUw. It starts working the week after installation finishes, then needs ${formatMoney(CHIP_RULES.fabricFixedCentsPerWeek)}/week and 1 Operations point per week. Model and hardware memory requirements still apply.${poolsLinked(state, command.companyId, state.week, content) ? ' Its pools will share memory with your other fast-fabric pools for training, evaluation and research.' : ''}` };
   return { upfrontCostCents: 0, weeklyCostDeltaCents: 0, summary: p.kind === 'set_chip_project_paused'
     ? `${p.paused ? 'Pause' : 'Resume'} this design stage next week. Completed work is kept; fees already paid are not refunded.`
     : `${p.kind === 'set_fabric_paused' && p.paused ? 'Pause' : 'Resume'} fabric installation next week. Completed work is kept; fees already paid are not refunded.` };

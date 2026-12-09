@@ -24,6 +24,8 @@ export type TechnologyEffect =
   /** Company operations outside model design. Read through eraOperationsModifiers, once per system. */
   | { kind: 'operations'; energyBps?: number; sitePowerBps?: number; siteCoolingBps?: number; fabYieldDeltaBps?: number;
       fabWorkBps?: number; fabricDeltaBps?: number; incidentBps?: number; freightBps?: number }
+  /** Pools behind fast fabric lend their free memory to each other's training, evaluation and research work. */
+  | { kind: 'pool-link' }
   /** The last technology of the tree. It completes the research campaign. */
   | { kind: 'capstone' };
 

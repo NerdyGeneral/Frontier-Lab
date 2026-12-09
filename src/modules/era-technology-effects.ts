@@ -80,6 +80,11 @@ export function eraOperationsModifiers(state: Readonly<GameState>, companyId: st
   return result;
 }
 
+/** True once the company's fast-fabric pools lend memory to each other. */
+export function poolsLinked(state: Readonly<GameState>, companyId: string, atWeek = state.week, content?: GameContent): boolean {
+  return technologyEffects(state, companyId, atWeek, content).some(row => row.effect.kind === 'pool-link');
+}
+
 /** True once the company has finished the research tree's capstone. */
 export function researchTreeComplete(state: Readonly<GameState>, companyId: string, atWeek = state.week): boolean {
   return technologyEffects(state, companyId, atWeek).some(row => row.effect.kind === 'capstone');

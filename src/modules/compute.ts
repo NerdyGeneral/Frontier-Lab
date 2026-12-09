@@ -28,7 +28,12 @@ import { FACILITY_SPECIALIZATION_COMMANDS, validateFacilitySpecializationCommand
 
 const emptyWork = (): Allocation => ({ serving: 0, development: 0, research: 0 });
 const rejection = (code: Rejection['code'], message: string): Rejection => ({ code, message });
-type PoolBudget = { pool: ComputePool; capacity: number; memory: number; servingCapacity: number; trainingCapacity: number; adapterResidents: Set<string> };
+type PoolBudget = { pool: ComputePool; capacity: number; memory: number; servingCapacity: number; trainingCapacity: number; adapterResidents: Set<string>;
+  /** The other budgets of the company's linked fast-fabric pools, in pool order. */
+  linked: PoolBudget[] };
+/** Free memory the linked pools can lend to this request. Serving stays inside its own pool. */
+const lendableMemory = (budget: PoolBudget, request: WorkRequest) => request.category === 'serving' ? 0
+  : budget.linked.reduce((sum, lender) => checkedAdd(sum, lender.memory), 0);
 type Placement = { budget: PoolBudget; physical: number; effective: number; memory: number; chargedMemory: number };
 const workCapacity = (budget: PoolBudget, request: WorkRequest) => facilityWorkClass(request) === 'serving' ? budget.servingCapacity
   : facilityWorkClass(request) === 'training' ? budget.trainingCapacity : budget.capacity;
@@ -66,7 +71,7 @@ function activeProductMemory(state: Readonly<GameState>, companyId: string, cont
 function placementFor(request: WorkRequest, budget: PoolBudget, categoryCapacity: number, effectiveLimit: number, content: GameContent): Placement | null {
   const pool = budget.pool;
   const chargedMemory = request.memoryMU - sharedAdapterReuse(request, budget.adapterResidents);
-  if (!poolSupportsWorkload(pool, request) || chargedMemory < 0 || chargedMemory > budget.memory) return null;
+  if (!poolSupportsWorkload(pool, request) || chargedMemory < 0 || chargedMemory > checkedAdd(budget.memory, lendableMemory(budget, request))) return null;
   if (!request.normalizedWorkCUw) return request.category === 'serving' && request.memoryMU > 0
     ? { budget, physical: 0, effective: 0, memory: request.memoryMU, chargedMemory } : null;
   const physicalLimit = mulDiv(Math.min(categoryCapacity, budget.capacity, workCapacity(budget, request)), 10_000, 10_000 + (request.headroomBps ?? 0));
@@ -83,7 +88,7 @@ function placementFor(request: WorkRequest, budget: PoolBudget, categoryCapacity
     if (effective > 0) candidates.push({ budget, physical, effective, memory: request.memoryMU, chargedMemory });
   };
   attempt(false);
-  if (pool.ownership === 'owned' && pool.rackCount > 1 && request.category !== 'serving') attempt(true);
+  if (pool.ownership === 'owned' && (pool.rackCount > 1 || (pool.linkedMemoryMU !== undefined && request.memoryMU > pool.memoryMU)) && request.category !== 'serving') attempt(true);
   candidates.sort((a, b) => b.effective - a.effective || a.physical - b.physical);
   return candidates[0] ?? null;
 }
@@ -234,12 +239,15 @@ export function createComputeModule(content: GameContent): DomainModule {
         const available = getComputePools(state, fleet.companyId, content, context.resources.staffGrants);
         grantedPoolsByCompany.set(fleet.companyId, available);
         if (operationsSuspended(state, fleet.companyId)) for (const pool of available) {
-          pool.capacityCU = 0; pool.memoryMU = 0; pool.bottleneck = 'Unpaid bills; operations suspended.';
+          pool.capacityCU = 0; pool.memoryMU = 0; delete pool.linkedMemoryMU; pool.bottleneck = 'Unpaid bills; operations suspended.';
         }
         categories.set(fleet.companyId, { ...fleet.allocation });
-        pools.set(fleet.companyId, available.map(pool => ({ pool, capacity: pool.capacityCU, memory: pool.memoryMU,
+        const budgets: PoolBudget[] = available.map(pool => ({ pool, capacity: pool.capacityCU, memory: pool.memoryMU,
           servingCapacity: getPoolWorkCapacityCU(pool, { category: 'serving', workloadKind: 'inference' }),
-          trainingCapacity: getPoolWorkCapacityCU(pool, { category: 'development', workloadKind: 'training' }), adapterResidents: new Set<string>() })));
+          trainingCapacity: getPoolWorkCapacityCU(pool, { category: 'development', workloadKind: 'training' }), adapterResidents: new Set<string>(), linked: [] }));
+        const group = budgets.filter(budget => budget.pool.linkedMemoryMU !== undefined).sort((a, b) => a.pool.id.localeCompare(b.pool.id));
+        for (const budget of group) budget.linked = group.filter(other => other !== budget);
+        pools.set(fleet.companyId, budgets);
         fleet.memoryMU = available.reduce((sum, pool) => checkedAdd(sum, pool.memoryMU), 0);
       }
       const staffGrants = new Map(context.resources.staffGrants.map(grant => [grant.requestId, grant]));
@@ -274,12 +282,14 @@ export function createComputeModule(content: GameContent): DomainModule {
         else if (!compatible.length && (request.requiresFastFabric || request.modelArchitecture === 'sparse')) reason = 'This sparse workload needs compatible owned hardware with active fast fabric at its location.';
         else if (!compatible.length) reason = 'This workload needs a pool supporting its model architecture and inference or training target.';
         else if (!selected && request.normalizedWorkCUw > 0) {
-          const maxMemory = Math.max(0, ...compatible.map(budget => checkedAdd(budget.memory, sharedAdapterReuse(request, budget.adapterResidents))));
+          const maxMemory = Math.max(0, ...compatible.map(budget => checkedAdd(checkedAdd(budget.memory, lendableMemory(budget, request)), sharedAdapterReuse(request, budget.adapterResidents))));
+          const lending = compatible.some(budget => lendableMemory(budget, request) > 0);
           if (request.supervision && !supervisedLimit) reason = usesPassiveWorkforce(state, request.companyId)
             ? `Waiting for ${WORK_POINT_LABELS[request.supervision.role]} points to supervise this work.` : 'Waiting for assigned ML supervision.';
           else if (!compatible.some(budget => budget.capacity > 0)) reason = compatible.find(budget => budget.pool.ownership === 'owned' && budget.pool.bottleneck)?.pool.bottleneck
             ?? `No ${request.category} capacity is available after existing reservations.`;
-          else if (request.memoryMU > maxMemory) reason = `Memory full: this request needs ${formatUnits(request.memoryMU)} MU in one compatible pool; the largest has ${formatUnits(maxMemory)} MU ${request.sharedAdapterMemory ? 'available including reusable weights' : 'free'}.`;
+          else if (request.memoryMU > maxMemory) reason = lending ? `Memory full: this request needs ${formatUnits(request.memoryMU)} MU; your linked pools have ${formatUnits(maxMemory)} MU free.`
+            : `Memory full: this request needs ${formatUnits(request.memoryMU)} MU in one compatible pool; the largest has ${formatUnits(maxMemory)} MU ${request.sharedAdapterMemory ? 'available including reusable weights' : 'free'}.`;
           else if (compatible.some(budget => budget.pool.specialization && workCapacity(budget, request) < budget.capacity)) reason = 'The active facility profile’s shared workload ceiling is exhausted; other pool capacity does not remove that tradeoff.';
           else reason = `No ${request.category} capacity is available after existing reservations.`;
         } else if (!selected && request.memoryMU > 0) {
@@ -295,7 +305,14 @@ export function createComputeModule(content: GameContent): DomainModule {
         const chargedMemory = selected?.chargedMemory ?? 0;
         const reserved = mulDiv(physicalCUw, checkedAdd(10_000, headroomBps), 10_000, 'ceil');
         if (selected) {
-          selected.budget.capacity -= reserved; selected.budget.memory -= chargedMemory; category[request.category] -= reserved;
+          // The host pool pays first; linked pools lend the rest, in pool order.
+          let borrowed = Math.max(0, chargedMemory - selected.budget.memory);
+          selected.budget.memory -= chargedMemory - borrowed;
+          for (const lender of selected.budget.linked) {
+            const lent = Math.min(lender.memory, borrowed);
+            lender.memory -= lent; borrowed -= lent;
+          }
+          selected.budget.capacity -= reserved; category[request.category] -= reserved;
           if (facilityWorkClass(request) === 'serving') selected.budget.servingCapacity -= reserved;
           else if (facilityWorkClass(request) === 'training') selected.budget.trainingCapacity -= reserved;
           if (request.sharedAdapterMemory) for (const key of sharedAdapterKeys(request.sharedAdapterMemory)) selected.budget.adapterResidents.add(key);

@@ -2,7 +2,7 @@ import { CONTENT } from '../content/catalog';
 import type { GameContent, GameState, WorkRequest } from '../contracts/types';
 import { operationsSuspended } from '../core/cash-crisis';
 import { checkedAdd, mulDiv } from '../core/math';
-import { getComputePools, getPoolWorkCapacityCU, poolSupportsWorkload, poolSupportsWorkloadKind } from './compute-pools';
+import { getComputePools, getPoolWorkCapacityCU, poolSupportsWorkload, poolSupportsWorkloadKind, poolWorkMemoryMU } from './compute-pools';
 import { observeComputeReservation } from './compute-reservation-view';
 import type { modelExecutionHints } from './model-runtime';
 
@@ -26,7 +26,8 @@ export interface TrainingReadiness {
   remainingDevelopmentCU: number | null;
   snapshotWeek: number | null;
   selectedPoolId?: string;
-  pools: { id: string; name: string; capacityMU: number; freeMU: number | null; servingMU: number | null; otherWorkMU: number | null }[];
+  /** capacityMU and freeMU count the memory linked pools lend; `linked` marks the pools that share it. */
+  pools: { id: string; name: string; capacityMU: number; freeMU: number | null; servingMU: number | null; otherWorkMU: number | null; linked?: true }[];
   requiresFastFabric: boolean;
   incompatibility: 'fast-fabric' | 'hardware-fit' | 'no-capacity' | null;
   computeConstraint: 'unassigned' | 'offline' | 'suspended' | 'reserved' | null;
@@ -83,11 +84,18 @@ export function getTrainingReadiness(state: Readonly<GameState>, companyId: stri
   const provisioned = (observation?.pools ?? getComputePools(state, companyId, content)).filter(pool => pool.nominalCU > 0);
   const compatible = provisioned.filter(pool => poolSupportsWorkload(pool, request));
   const usable = suspended ? [] : compatible.filter(pool => pool.capacityCU > 0 && getPoolWorkCapacityCU(pool, request) > 0);
+  // Linked pools share one memory budget for training: what any of them hosts or serves comes out of it.
+  const linkedOccupiedMU = provisioned.filter(pool => pool.linkedMemoryMU !== undefined).reduce((sum, pool) => {
+    const occupied = observation?.occupancy.get(pool.id);
+    return sum + (occupied?.serving ?? 0) + (occupied?.other ?? 0);
+  }, 0);
   const pools = usable.map(pool => {
     const occupied = observation?.occupancy.get(pool.id);
     const servingMU = observation ? occupied?.serving ?? 0 : null, otherWorkMU = observation ? occupied?.other ?? 0 : null;
-    return { id: pool.id, name: pool.name, capacityMU: pool.memoryMU,
-      freeMU: servingMU === null || otherWorkMU === null ? null : pool.memoryMU - servingMU - otherWorkMU, servingMU, otherWorkMU };
+    const linked = pool.linkedMemoryMU !== undefined, capacityMU = poolWorkMemoryMU(pool);
+    return { id: pool.id, name: pool.name, capacityMU,
+      freeMU: servingMU === null || otherWorkMU === null ? null : linked ? capacityMU - linkedOccupiedMU : pool.memoryMU - servingMU - otherWorkMU,
+      servingMU, otherWorkMU, ...(linked ? { linked: true as const } : {}) };
   });
   const largestCompatiblePoolMU = Math.max(0, ...pools.map(pool => pool.capacityMU));
   const largestCompatibleFreeMU = observation && pools.length ? Math.max(...pools.map(pool => pool.freeMU!)) : null;

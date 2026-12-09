@@ -28,7 +28,9 @@ export function getSiteMemory(state: Readonly<GameState>, siteId: string, conten
   const rows = (observation?.pools.filter(pool => pool.location === site.id && pool.ownership === 'owned') ?? installedPools).map(pool => {
     const totalMU = serviceIssue ? 0 : pool.memoryMU;
     const usedMU = totalMU === 0 ? 0 : observation ? (usedMemory.get(pool.id) ?? 0) : null;
-    return { id: pool.id, name: pool.name, totalMU, usedMU, freeMU: usedMU === null ? null : totalMU - usedMU,
+    // A linked pool can host training larger than itself; its own free memory never shows below zero.
+    return { id: pool.id, name: pool.name, totalMU, usedMU, freeMU: usedMU === null ? null : Math.max(0, totalMU - usedMU),
+      linkedMU: serviceIssue ? 0 : pool.linkedMemoryMU ?? 0,
       note: serviceIssue ? null : (pool.bottleneck || null) };
   });
   const usable = rows.filter(row => row.totalMU > 0);

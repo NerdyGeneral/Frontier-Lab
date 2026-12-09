@@ -38,6 +38,8 @@ function assertPool(pool: ComputePool, companyId: string, state: GameState, week
     && pool.variableCentsPerCUw === 0 && pool.capacityCU === pool.nominalCU, 'Historical cloud pool is not the rented general reservation.');
   else check(pool.id === `owned:${pool.location}:${pool.hardwareId}` && (pool.location === 'colocation' || state.slices.compute.facilities[pool.location]?.companyId === companyId), 'Historical owned pool location is missing or foreign.');
   if (pool.fastFabric !== undefined) check(typeof pool.fastFabric === 'boolean', 'Historical fabric availability is invalid.');
+  if (pool.linkedMemoryMU !== undefined) check(pool.ownership === 'owned' && pool.fastFabric === true && Number.isSafeInteger(pool.linkedMemoryMU) && pool.linkedMemoryMU > 0,
+    'Historical linked pool memory is invalid.');
   if (pool.architectures !== undefined) check(Array.isArray(pool.architectures) && pool.architectures.length > 0 && pool.architectures.every(item => ['dense', 'sparse'].includes(item)), 'Historical pool architectures are invalid.');
   if (pool.workloads !== undefined) check(Array.isArray(pool.workloads) && pool.workloads.length > 0 && pool.workloads.every(item => ['inference', 'training', 'general'].includes(item)), 'Historical pool workload support is invalid.');
   if (pool.conditionPerformanceBps !== undefined) check(pool.ownership === 'owned' && Number.isSafeInteger(pool.conditionPerformanceBps)
@@ -239,7 +241,7 @@ function assertAttribution(report: ComputeCostReport, cloudCents: number, fixedC
       usage.attributedCloudRentCents, usage.attributedOwnedVariableCents]) checkedInteger(value, 'Historical pool usage quantity');
     const pool = pools.get(usage.poolId), used = byPool.get(usage.poolId) ?? { physical: 0, reserved: 0, memory: 0, cloud: 0, owned: 0 };
     check(pool && !usageSeen.has(usage.poolId) && usage.physicalWorkCUw === used.physical && usage.reservedCUw === used.reserved
-      && usage.headroomCUw === used.reserved - used.physical && usage.chargedMemoryMU === used.memory && usage.chargedMemoryMU <= pool.memoryMU
+      && usage.headroomCUw === used.reserved - used.physical && usage.chargedMemoryMU === used.memory && usage.chargedMemoryMU <= pool.memoryMU + (pool.linkedMemoryMU ?? 0)
       && usage.unusedCapacityCU === pool.capacityCU - used.reserved && usage.unavailableCapacityCU === pool.nominalCU - pool.capacityCU
       && usage.attributedCloudRentCents === used.cloud && usage.attributedOwnedVariableCents === used.owned, 'Historical workloads overbook their physical pool.');
     usageSeen.add(usage.poolId);

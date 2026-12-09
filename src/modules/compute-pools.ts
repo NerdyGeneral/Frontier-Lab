@@ -15,7 +15,7 @@ import { fabPowerUnitsAtSite } from './industry-fab-capacity';
 import { getRackOnlineCU, isAssetOfflineForOverhaul } from './industry-reliability';
 import { getActiveFacilityRetrofitEffects } from './facility-retrofits';
 import { facilityPoolSpecialization, getFacilitySpecializationAtWeek } from './facility-specialization';
-import { eraOperationsModifiers } from './era-technology-effects';
+import { eraOperationsModifiers, poolsLinked } from './era-technology-effects';
 
 export const GENERAL_CLOUD_POOL = 'general-cloud';
 const installed = (rack: HardwareRack) => rack.status === 'installed' || rack.status === 'parked';
@@ -182,7 +182,8 @@ export function bindingLimitMessage(staffCoverage: number, powerCoverage: number
   return `Paid overhauls limit this pool to ${formatUnits(capacityCU)} CU.`;
 }
 
-/** A job must fit one connected pool; cloud, sites and hardware classes do not lend memory to each other. */
+/** A job must fit one connected pool; cloud, sites and hardware classes do not lend memory to each other,
+ * except owned pools behind fast fabric once the company has researched linked memory pools. */
 export function getComputePools(
   state: Readonly<GameState>, companyId = state.playerCompanyId, content: GameContent = CONTENT,
   staffGrants?: readonly StaffGrant[],
@@ -250,7 +251,18 @@ export function getComputePools(
       ...(specialization ? { specialization: facilityPoolSpecialization(specialization) } : {}),
     });
   }
+  const fabric = pools.filter(pool => pool.ownership === 'owned' && pool.fastFabric && pool.memoryMU > 0);
+  if (fabric.length > 1 && poolsLinked(state, companyId, state.week, content)) {
+    const total = fabric.reduce((sum, pool) => checkedAdd(sum, pool.memoryMU), 0);
+    for (const pool of fabric) pool.linkedMemoryMU = total - pool.memoryMU;
+  }
   return pools;
+}
+
+/** The memory a job hosted in this pool can draw on: the pool's own and, for work other than
+ * serving, what its linked pools hold. */
+export function poolWorkMemoryMU(pool: ComputePool, category: WorkCategory = 'development'): number {
+  return category === 'serving' ? pool.memoryMU : checkedAdd(pool.memoryMU, pool.linkedMemoryMU ?? 0);
 }
 
 function fabricBonus(state: Readonly<GameState>, companyId: string, content: GameContent) {
@@ -259,8 +271,10 @@ function fabricBonus(state: Readonly<GameState>, companyId: string, content: Gam
 }
 
 export function usesCrossRackTraining(pool: ComputePool, category: WorkCategory, physicalCUw: number, memoryMU: number): boolean {
-  return pool.ownership === 'owned' && category !== 'serving' && pool.rackCount > 1
-    && (physicalCUw > pool.singleRackCU || memoryMU > pool.singleRackMemoryMU);
+  // A workspace larger than a linked pool borrows memory from the others, so it always runs across the fabric.
+  return pool.ownership === 'owned' && category !== 'serving'
+    && ((pool.rackCount > 1 && (physicalCUw > pool.singleRackCU || memoryMU > pool.singleRackMemoryMU))
+      || (pool.linkedMemoryMU !== undefined && memoryMU > pool.memoryMU));
 }
 
 export function getPoolMultiplierBps(pool: ComputePool, category: WorkCategory, crossRack: boolean, content: GameContent = CONTENT, workloadKind?: WorkloadCompatibility['workloadKind']): number {

@@ -212,6 +212,13 @@ export const INDUSTRY_ERA_TECHNOLOGIES: readonly TechnologyDefinition[] = [
     effects: [{ kind: 'operations', fabricDeltaBps: 100 }],
   },
   {
+    id: 'pc-link2', standaloneId: 'pc-link2', name: 'Linked memory pools', era: 2, track: 'planet', lane: 'operations',
+    description: 'Every owned pool behind fast fabric lends its free memory to training, evaluation and research work in your other fast-fabric pools, at any site. A job larger than its own pool runs at the cross-rack rate. Serving still has to fit in one pool.',
+    requires: ['pc-network2'], feeCents: 1_100_000, role: 'infrastructure', staffWeeks: 8, workCUw: 21 * U,
+    implemented: true, consortiumEligible: false,
+    effects: [{ kind: 'pool-link' }],
+  },
+  {
     id: 'pc-network3', standaloneId: 'pc-network3', name: 'Congestion-aware routing', era: 3, track: 'planet', lane: 'operations',
     description: 'Training spread across racks behind fast fabric loses 1 point less throughput.',
     requires: ['pc-network2', 'hardware3'], feeCents: 2_190_200, role: 'infrastructure', staffWeeks: 12, workCUw: 32 * U,

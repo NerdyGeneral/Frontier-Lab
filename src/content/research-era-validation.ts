@@ -38,6 +38,7 @@ const EFFECT_KEYS: Readonly<Record<string, readonly string[]>> = {
   'assistant-upgrade': ['maxBonusBps', 'minScienceBps', 'minControlBps'],
   'era-gate': ['opensEra'],
   operations: [...Object.keys(ERA_OPERATIONS_LIMITS.multipliers), ...Object.keys(ERA_OPERATIONS_LIMITS.deltas)],
+  'pool-link': [],
   capstone: [],
 };
 
@@ -54,7 +55,7 @@ function validEffect(effect: Fields): boolean {
   const kind = effect.kind;
   if (typeof kind !== 'string' || !Object.hasOwn(EFFECT_KEYS, kind)) return false;
   const entries = Object.entries(effect).filter(([key]) => key !== 'kind');
-  if ((kind !== 'capstone' && !entries.length) || entries.some(([key, value]) => !EFFECT_KEYS[kind].includes(key)
+  if ((kind !== 'capstone' && kind !== 'pool-link' && !entries.length) || entries.some(([key, value]) => !EFFECT_KEYS[kind].includes(key)
     || (MULTIPLIERS.includes(key) && key !== 'fabricCrossRackBps' && !validMultiplier(key, value))
     || (DELTAS.includes(key) && !bounded(value, 1, 1500)))) return false;
   switch (kind) {

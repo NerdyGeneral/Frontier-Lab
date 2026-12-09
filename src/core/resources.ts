@@ -185,7 +185,8 @@ export function collectResourceResult(
   const computeIds = new Set<string>();
   const usage = new Map<string, { serving: number; development: number; research: number; total: number; memory: number }>();
   const poolsByCompany = new Map<string, ComputePool[]>();
-  const poolUsage = new Map<string, { capacity: number; memory: number; serving: number; training: number; general: number }>();
+  const poolUsage = new Map<string, { capacity: number; memory: number; servingMemory: number; serving: number; training: number; general: number }>();
+  const linkedMemoryUsage = new Map<string, number>();
   const adapterResidents = new Map<string, Set<string>>();
   for (const grant of allComputeGrants) {
     object(grant, 'Compute grant');
@@ -256,10 +257,19 @@ export function collectResourceResult(
     const usableMemory = pools.reduce((sum, item) => checkedAdd(sum, item.memoryMU), 0);
     if (used.memory > usableMemory) fail(`${request.companyId} exceeds its total memory capacity.`);
     if (pool) {
-      const key = `${request.companyId}:${pool.id}`, placed = poolUsage.get(key) ?? { capacity: 0, memory: 0, serving: 0, training: 0, general: 0 };
+      const key = `${request.companyId}:${pool.id}`, placed = poolUsage.get(key) ?? { capacity: 0, memory: 0, servingMemory: 0, serving: 0, training: 0, general: 0 };
       placed.capacity = checkedAdd(placed.capacity, reserved); placed.memory = checkedAdd(placed.memory, chargedMemory);
       if (placed.capacity > pool.capacityCU) fail(`${request.companyId} exceeds its compatible pool physical capacity including headroom.`);
-      if (placed.memory > pool.memoryMU) fail(`${request.companyId} exceeds its compatible pool memory capacity.`);
+      if (request.category === 'serving') placed.servingMemory = checkedAdd(placed.servingMemory, chargedMemory);
+      if (pool.linkedMemoryMU === undefined) {
+        if (placed.memory > pool.memoryMU) fail(`${request.companyId} exceeds its compatible pool memory capacity.`);
+      } else {
+        // Linked pools lend memory to work other than serving; together they hold no more than their own memory.
+        const linkedUsed = checkedAdd(linkedMemoryUsage.get(request.companyId) ?? 0, chargedMemory);
+        linkedMemoryUsage.set(request.companyId, linkedUsed);
+        if (placed.servingMemory > pool.memoryMU) fail(`${request.companyId} exceeds its compatible pool memory capacity.`);
+        if (linkedUsed > checkedAdd(pool.memoryMU, pool.linkedMemoryMU)) fail(`${request.companyId} exceeds the memory of its linked pools.`);
+      }
       const workload = facilityWorkClass(request);
       placed[workload] = checkedAdd(placed[workload], reserved);
       if (placed[workload] > getPoolWorkCapacityCU(pool, request)) fail(`${request.companyId} exceeds its compatible pool ${workload} workload ceiling including headroom.`);

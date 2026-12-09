@@ -19,7 +19,7 @@ import { POLICY_BASELINE_UNSAFE_COMPLIANCE_BPS } from '../content/wave11-policy'
 import type { StudioBackbone, StudioStageSpec } from '../contracts/training-studio';
 import type { ModelBehavior } from '../contracts/wave2-lab';
 import { getAISystemMetrics } from './ai-systems';
-import { getComputePools } from './compute-pools';
+import { getComputePools, poolWorkMemoryMU } from './compute-pools';
 import { teacherWorkPending } from './studio-teacher';
 import type { TrainingReadiness } from './training-readiness';
 
@@ -448,7 +448,7 @@ export function getTrainingRunChecks(state: Readonly<GameState>, companyId: stri
   const company = state.slices.company.companies[companyId];
   const development = fleet?.allocation.development ?? 0;
   const readiness = input.readiness;
-  const largestPool = !readiness || input.teacher ? Math.max(0, ...getComputePools(state, companyId).map(pool => pool.memoryMU)) : 0;
+  const largestPool = !readiness || input.teacher ? Math.max(0, ...getComputePools(state, companyId).map(pool => poolWorkMemoryMU(pool))) : 0;
   const checks: RunCheck[] = [];
   checks.push(input.reason ? { id: 'admission', status: 'blocked', label: input.reason.message } : { id: 'admission', status: 'ok', label: 'The plan meets every requirement to start.' });
   if (readiness) {

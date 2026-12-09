@@ -19,7 +19,7 @@ import { customizationBehaviorOutcome } from './model-customization';
 import { hasResearch } from './research';
 import { DISTILLATION_RULES, SPARSE_DESIGN } from '../content/wave4-research';
 import { hasCapabilityEvaluation, inheritedModelRights, modelExecutionHints } from './model-runtime';
-import { getCompatibleComputePools } from './compute-pools';
+import { getCompatibleComputePools, poolWorkMemoryMU } from './compute-pools';
 import { trainingDeduplicationReceipt } from './data-quality';
 import { eraCheckpointOverheadBps } from './era-design';
 import { getAdapterTrainingReceipt, validateAdapterTrainingOption } from './adapter-bank';
@@ -421,7 +421,7 @@ export function validateTrainingOptions(state: Readonly<GameState>, companyId: s
     const resident = base.modelDesign && !['foundation', 'distillation'].includes(recipe.kind) ? base.residentMU : mulDiv(FAMILY_DESIGNS[recipe.family ?? base.family].residentMU, SPARSE_DESIGN.residentMemoryBps, 10000);
     const workspace = resident * (recipe.kind === 'foundation' ? 3 : 2);
     const requiredWorkspace = mulDiv(workspace, options.workspace ? TRAINING_WORKSPACES[options.workspace].memoryBps : 10000, 10000, 'ceil');
-    if (!getCompatibleComputePools(state, companyId, { modelArchitecture: 'sparse', workloadKind: 'training', requiresFastFabric: true }, content).some(pool => pool.capacityCU >= 16 * U && pool.memoryMU >= requiredWorkspace)) return { code: 'NOT_READY', message: 'A sparse model needs suitable training GPUs with a fast fabric network, at least 16 usable CU, and enough connected memory. Install the network and get the compatible racks running first.' };
+    if (!getCompatibleComputePools(state, companyId, { modelArchitecture: 'sparse', workloadKind: 'training', requiresFastFabric: true }, content).some(pool => pool.capacityCU >= 16 * U && poolWorkMemoryMU(pool) >= requiredWorkspace)) return { code: 'NOT_READY', message: 'A sparse model needs suitable training GPUs with a fast fabric network, at least 16 usable CU, and enough connected memory. Install the network and get the compatible racks running first.' };
   }
   if (recipe.kind === 'distillation') {
     const teacher = options.teacherModelId ? state.slices.models.versions[options.teacherModelId] : undefined, domain = options.teacherDomain;

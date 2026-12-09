@@ -72,7 +72,7 @@ test('every era is a full playable tree with a gate chain to one capstone', () =
   assert.ok(!CONTENT.research.some(row => row.requires.includes(CAPSTONE_TECHNOLOGY_ID)));
   // Each era costs more than the one before, in step with the company's growth.
   const fees = ERAS.map(era => ERA_TECHNOLOGIES.filter(row => row.era === era).reduce((sum, row) => sum + row.feeCents, 0));
-  assert.deepEqual(fees, [25_696_000, 59_071_600, 130_671_200, 294_135_000, 751_614_000, 1_691_387_600]);
+  assert.deepEqual(fees, [26_796_000, 59_071_600, 130_671_200, 294_135_000, 751_614_000, 1_691_387_600]);
   for (let index = 1; index < fees.length; index++) assert.ok(fees[index] > fees[index - 1]);
 });
 

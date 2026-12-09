@@ -133,6 +133,8 @@ export interface ComputePool {
   fastFabric?: boolean;
   /** Cross-rack efficiency added to fast fabric by era research, in bps. */
   fabricBonusBps?: number;
+  /** Memory the company's other linked fast-fabric pools hold, which training, evaluation and research work hosted here may borrow. */
+  linkedMemoryMU?: number;
   architectures?: readonly ('dense' | 'sparse')[];
   workloads?: readonly ('inference' | 'training' | 'general')[];
   chipPrecision?: 'bf16' | 'fp8' | 'int4';

@@ -10,7 +10,7 @@ import { RESOURCE_SCALE as U } from '../contracts/types';
 import type { StudioBoundaryView, StudioPlanCommand, StudioPlanDraft, StudioPlanPreview, StudioRequestView } from '../contracts/wave25-studio';
 import { STUDIO_PLAN_KINDS, STUDIO_PLAN_MAX_COMMANDS, STUDIO_PLAN_MAX_HIRES, STUDIO_PLAN_MAX_HIRES_PER_ROLE } from '../contracts/wave25-studio';
 import { commercialCapacityRequests } from '../modules/business';
-import { getComputePools, poolSupportsWorkload } from '../modules/compute-pools';
+import { getComputePools, poolSupportsWorkload, poolWorkMemoryMU } from '../modules/compute-pools';
 import { emptyRoleAllocation, getPayrollCents, getWorkforce, isQuarterFte, STAFF_ROLES } from '../modules/workforce';
 import { canonicalStateHash, freezeDeep } from './canonical';
 import { advanceWeek, replaceQueuedCommands, submitCommand } from './engine';
@@ -207,7 +207,7 @@ function projectBoundary(source: GameState, content: GameContent, planId?: strin
     return { id: request.id, taskId: request.taskId, label: studioWorkRequestLabel(observation.state, request.taskId, content) + (request.id.startsWith('canary-serve:') ? ' · canary candidate' : ''), category: request.category,
       requestedWork: request.normalizedWorkCUw, grantedWork: grant?.hardwareEffectiveCUw ?? 0, physicalWork: grant?.physicalCUw ?? 0,
       requestedMemory: request.memoryMU, grantedMemory: grant?.memoryMU ?? 0, poolId: actualPool?.id ?? null, poolName: actualPool?.name ?? null,
-      largestCompatibleMemory: Math.max(0, ...compatible.map(pool => pool.memoryMU)), staff: staffing,
+      largestCompatibleMemory: Math.max(0, ...compatible.map(pool => poolWorkMemoryMU(pool, request.category))), staff: staffing,
       reason: [computeReason, ...staffReasons].filter(Boolean).join(' '),
       liveServing: request.id.startsWith('serve:') || request.id.startsWith('canary-serve:') || request.id.startsWith('business-serve:') || request.id.startsWith('assurance-serve:') };
   });

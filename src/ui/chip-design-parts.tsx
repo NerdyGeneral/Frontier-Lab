@@ -10,6 +10,7 @@ import { CHIP_PRECISION_OPTIONS, CHIP_EXPERT_OPTIONS } from '../content/industry
 import { CHIP_RULES, chipNativeExperts, chipNativePrecision, chipPrototypeValues, chipSpecificationValues } from '../content/wave4-hardware';
 import { formatMoney, formatUnits } from '../core/index';
 import { chipPaybackForecast, getChipView } from '../modules/chips';
+import { poolsLinked } from '../modules/era-technology-effects';
 import { ActionControl, Metric, Metrics, parseFixed } from './components';
 import type { PanelProps } from './panels';
 import { WorkspaceTabs } from './workspace-views';
@@ -159,7 +160,9 @@ export function FabricForm({ game, canAct, onQueue, chips }: ChipControlProps & 
   return <div>
     <label className="line-control wide-select" htmlFor="fast-fabric-location">Network location<select id="fast-fabric-location" value={chosen.id} disabled={!canAct} onChange={event => setLocation(event.target.value)}>{chips.locations.map(item => <option key={item.id} value={item.id}>{item.name}{chips.fabricProjects.some(project => project.location === item.id) ? ' · already planned or installed' : ''}</option>)}</select></label>
     <ActionControl game={game} payload={{ kind: 'install_fast_fabric', location: chosen.id }} label="Install fast fabric" canAct={canAct} onQueue={onQueue} />
-    <p className="small-note">Fast fabric connects compatible racks at one location, improving training across racks and enabling sparse models. Separate sites, hardware types, and cloud memory stay separate.</p>
+    <p className="small-note">Fast fabric connects compatible racks at one location, improving training across racks and enabling sparse models. {poolsLinked(game, game.playerCompanyId)
+      ? 'Your pools behind fast fabric share memory for training, evaluation and research, at any site. Cloud memory stays separate.'
+      : 'Separate sites, hardware types, and cloud memory stay separate until you research Linked memory pools.'}</p>
   </div>;
 }
 
