@@ -2,19 +2,6 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { afterNavigation } from './scroll-after-navigation';
-import { screenTabId } from './screen-tabs';
-
-/** On a phone the row of tabs scrolls sideways. This keeps the open tab in view when a link or
- * task opened it, without moving the page. `partId` is the id of the open part. */
-export function useOpenTabInView(partId: string) {
-  useEffect(() => {
-    const tab = document.getElementById(screenTabId(partId)), row = tab?.parentElement;
-    if (!tab || !row || row.scrollWidth <= row.clientWidth) return;
-    const tabBox = tab.getBoundingClientRect(), rowBox = row.getBoundingClientRect();
-    if (tabBox.left < rowBox.left) row.scrollLeft -= rowBox.left - tabBox.left;
-    else if (tabBox.right > rowBox.right) row.scrollLeft += tabBox.right - rowBox.right;
-  }, [partId]);
-}
 
 /** Plain `#id` links into a screen with tabs. A closed tab's part is hidden, so the browser cannot
  * scroll to it: when the address changes to an id inside `root`, this opens the tab whose part holds

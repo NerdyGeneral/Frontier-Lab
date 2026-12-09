@@ -7,7 +7,7 @@ import type { PanelProps } from './panels';
 import { CompanyWorldPanel } from './company-progression-panel';
 import { selectAmbitionGoals, selectChapterGoals, selectGoalsNextStep, selectPathGoals, type GoalsNextStep, type GoalView } from './goals-model';
 import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
-import { useOpenTabInView, useTabForHashLinks } from './screen-tab-links';
+import { useTabForHashLinks } from './screen-tab-links';
 
 /** The tabs of Company → Goals, left to right. */
 export const GOALS_TABS = [
@@ -66,7 +66,6 @@ export function CampaignPanel({ game, canAct, onQueue }: PanelProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useScreenTab<GoalsTab>(goalsTabFor(next), null);
   useTabForHashLinks(rootRef, id => GOALS_TABS.find(item => goalsPartId(item.id) === id)?.id ?? null, setTab);
-  useOpenTabInView(goalsPartId(tab));
   return <Section title="Goals" id="campaign" className="company-goals-page">
     <div className="company-goals" ref={rootRef}>
       {next ? <section className="goals-next-step" aria-labelledby="goals-next-title">

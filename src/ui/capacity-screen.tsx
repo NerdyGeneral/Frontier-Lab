@@ -25,7 +25,7 @@ import { getGameSectionVisibility } from './guide-links';
 import { NextWeekReports, nextWeekWarnings } from './next-week-forecast';
 import type { NextWeekReportTab } from './next-week-forecast';
 import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
-import { useOpenTabInView, useTabForHashLinks } from './screen-tab-links';
+import { useTabForHashLinks } from './screen-tab-links';
 import { useStudioCommandFlow, useStudioEntryTask, useStudioTaskActions } from './studio-interaction-context';
 import { getStudioPanelLock } from './studio-navigation';
 import type { StudioSectionScreenProps } from './studio-section-screens';
@@ -307,9 +307,11 @@ function HardwareDetails({ game }: { game: GameState }) {
       <div className="table-scroll"><table className="compact-table"><caption className="visually-hidden">Connected hardware pools</caption>
         <thead><tr><th scope="col">Pool</th><th scope="col">Usable / installed</th><th scope="col">Memory</th><th scope="col">Limits</th></tr></thead>
         <tbody>{pools.map(pool => <tr key={pool.id}><th scope="row">{pool.name}<small className="table-subline">{pool.ownership === 'cloud' ? 'Rented' : 'Owned'} · training {pool.trainingBps / 10000}× · serving {pool.servingBps / 10000}×</small></th>
-          <td>{formatUnits(pool.capacityCU)} / {formatUnits(pool.nominalCU)} CU</td><td>{formatUnits(pool.memoryMU)} MU</td>
+          <td>{formatUnits(pool.capacityCU)} / {formatUnits(pool.nominalCU)} CU</td><td>{formatUnits(pool.memoryMU)} MU{!!pool.linkedMemoryMU && <small className="table-subline">+{formatUnits(pool.linkedMemoryMU)} MU linked</small>}</td>
           <td>{pool.ownership === 'owned' ? `Staff ${pct(pool.staffCoverageBps)} · power ${pct(pool.powerCoverageBps)} · cooling ${pct(pool.coolingCoverageBps)}` : 'Included in rent'}{pool.bottleneck && <small className="table-subline">{pool.bottleneck}</small>}</td></tr>)}</tbody></table></div>
-      <p className="small-note">A job must fit in one connected pool: memory from different sites, cloud rentals or hardware types cannot be combined.</p>
+      <p className="small-note">{pools.some(pool => pool.linkedMemoryMU)
+        ? 'Your pools behind fast fabric are linked: training, evaluation and research can borrow free memory across them. Serving, and every job in the cloud or in a pool without fast fabric, must fit in one pool.'
+        : 'A job must fit in one connected pool: memory from different sites, cloud rentals or hardware types cannot be combined. For bigger jobs, add racks of the same hardware at the same site, rent more cloud, or research Linked memory pools to join your pools behind fast fabric.'}</p>
     </details>
     <details className="inline-details capacity-detail"><summary>Last week’s work: {fleet.lastGrants.length} request{fleet.lastGrants.length === 1 ? '' : 's'}, {formatUnits(allocationTotal(fleet.lastWork))} CUw done</summary>
       {fleet.lastGrants.length ? <div className="table-scroll"><table className="compact-table"><caption className="visually-hidden">Work requests last week</caption>
@@ -338,7 +340,6 @@ export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedP
   const [chosen, setTab] = useScreenTab<CapacityPart>(part, requestId + ':' + part);
   const tab = tabs.some(item => item.id === chosen) ? chosen : 'now';
   useTabForHashLinks(rootRef, id => tabs.find(item => CAPACITY_PART_IDS[item.id] === id)?.id ?? null, setTab);
-  useOpenTabInView(CAPACITY_PART_IDS[tab]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
