@@ -60,8 +60,17 @@ export function DevelopTabs<T extends string>({ label, tabs, value, onChange, ta
     event.preventDefault(); onChange(tabs[next].id);
     document.getElementById(tabId(tabs[next].id))?.focus();
   };
+  // On a narrow screen the row scrolls sideways: keep the open tab in sight when a link or task opens it.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = listRef.current, tab = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
+    const row = list.getBoundingClientRect(), open = tab.getBoundingClientRect();
+    if (open.left < row.left) list.scrollLeft -= row.left - open.left + 8;
+    else if (open.right > row.right) list.scrollLeft += open.right - row.right + 8;
+  }, [value]);
   return <div className={'develop-tabs ' + className}>
-    <div className="develop-tablist" role="tablist" aria-label={label}>
+    <div className="develop-tablist" role="tablist" aria-label={label} ref={listRef}>
       {tabs.map((tab, index) => <button key={tab.id} type="button" role="tab" id={tabId(tab.id)} aria-selected={tab.id === value} aria-controls={panelId(tab.id)}
         tabIndex={tab.id === value ? 0 : -1} title={tab.note} onClick={() => onChange(tab.id)} onKeyDown={event => onKeyDown(event, index)}>{tab.label}</button>)}
     </div>
