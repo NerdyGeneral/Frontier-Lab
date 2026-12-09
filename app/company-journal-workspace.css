@@ -8,18 +8,16 @@
 /* The row of tabs sits on the open part; the grid's own gap already separates it from the next step. */
 .studio-mode .company-goals .screen-tabs.goals-tabs { margin-bottom: -.5rem; }
 .studio-mode .goals-part > .small-note { margin: 0; }
-.studio-mode .goal-row { border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); min-width: 0; }
-.studio-mode .studio-content .goal-row > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: .7rem .9rem; cursor: pointer; list-style: none; }
-.studio-mode .goal-row > summary::-webkit-details-marker { display: none; }
-.studio-mode .goal-row > summary::before { content: "\25B8"; color: var(--fl-muted); transition: transform .15s; }
-.studio-mode .goal-row[open] > summary::before { transform: rotate(90deg); }
-.studio-mode .goal-row-name strong { font-size: 1rem; }
-.studio-mode .goal-row[data-earned] > summary { color: var(--fl-muted); }
-.studio-mode .goal-row-name { display: flex; flex-direction: column; gap: .1rem; min-width: 0; flex: 1 1 14rem; }
-.studio-mode .goal-row-name small, .studio-mode .goal-row-status { color: var(--fl-muted); font-size: .8125rem; }
-.studio-mode .goal-row > summary progress { flex: 0 1 9rem; width: 9rem; height: 7px; accent-color: var(--fl-accent); }
-.studio-mode .goal-row-body { display: grid; gap: .55rem; padding: 0 .9rem .9rem; border-top: 1px solid var(--fl-line); }
-.studio-mode .goal-row-body > .small-note { margin: .6rem 0 0; }
+.studio-mode .goal-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .1rem .8rem; width: 100%; min-width: 0; }
+.studio-mode .goal-line-name { display: contents; }
+.studio-mode .goal-line-name strong { grid-column: 1; grid-row: 1; min-width: 0; font-size: 1rem; white-space: normal; text-align: left; }
+.studio-mode .goal-line-name small { grid-column: 1; grid-row: 2; }
+.studio-mode .goal-line[data-earned] { color: var(--fl-muted); }
+.studio-mode .goal-line-name small, .studio-mode .goal-line-status { color: var(--fl-muted); font-size: .8125rem; }
+.studio-mode .goal-line-status { grid-column: 2; grid-row: 1; text-align: right; }
+.studio-mode .goal-line progress { grid-column: 2; grid-row: 2; width: 8rem; height: 7px; accent-color: var(--fl-accent); }
+.studio-mode .goal-row-body { display: grid; gap: .55rem; }
+.studio-mode .goal-row-body > .small-note { margin: 0; }
 .studio-mode .company-goal-next { border-left: 3px solid var(--fl-accent); padding-left: 10px; margin: 4px 0; font-size: 14px; line-height: 1.4; }
 .studio-mode .company-goal-next strong, .studio-mode .company-goal-next > span { display: block; }
 .studio-mode .company-goal-next strong { font-size: 12px; color: var(--fl-muted); margin-bottom: 3px; }
@@ -47,7 +45,6 @@
 .studio-mode .journal-timeline .journal li { display: grid; grid-template-columns: 95px minmax(0, 1fr); gap: 18px; padding: 10px 0; border-bottom: 1px solid var(--fl-line); }
 .studio-mode .journal-queued > summary, .studio-mode .journal-week-detail > summary { cursor: pointer; font-weight: 600; }
 .studio-mode .journal-queue-page .journal-entry-message { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
-.studio-mode .journal-more { justify-self: start; }
 .studio-mode .journal-entry-meta { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .studio-mode .journal-entry-meta > span { color: var(--fl-muted); font-size: 12px; }
 .studio-mode .journal-entry-message { min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }

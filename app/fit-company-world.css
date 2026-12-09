@@ -1,5 +1,40 @@
 /* Desktop fit for these screens: use the width, page long lists, keep each tab to one screen. */
 
+/* ---- A list with the chosen record's detail (src/ui/side-detail-list.tsx) ---- */
+/* Phone and Classic: each row with its detail under it. Desktop Studio: rows on the left, the detail beside them. */
+:is(.studio-mode, .classic-mode) .side-detail { display: block; margin: 0; padding: 0; list-style: none; min-width: 0; }
+:is(.studio-mode, .classic-mode) .side-detail > li { margin: 0 0 6px; min-width: 0; }
+:is(.studio-mode, .classic-mode) .studio-content .side-detail .side-detail-row, :is(.studio-mode, .classic-mode) .side-detail .side-detail-row { display: flex; align-items: center; justify-content: flex-start; gap: 4px 12px; width: 100%; min-height: 40px; padding: 7px 12px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); color: var(--fl-text); font-size: 14px; line-height: 1.35; text-align: left; cursor: pointer; }
+:is(.studio-mode, .classic-mode) .side-detail > li[data-selected] > .side-detail-row { border-color: var(--fl-accent); background: color-mix(in srgb, var(--fl-accent) 8%, var(--fl-panel)); }
+:is(.studio-mode, .classic-mode) .side-detail-body { min-width: 0; margin-top: 6px; padding: 12px 14px; border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); scroll-margin-top: 1rem; }
+:is(.studio-mode, .classic-mode) .side-detail-body:focus { outline: none; }
+:is(.studio-mode, .classic-mode) .side-detail-body[data-focused] { border-color: var(--fl-accent); }
+:is(.studio-mode, .classic-mode) .side-detail-none { display: none; }
+:is(.studio-mode, .classic-mode) .side-detail-row > strong { font-weight: 600; }
+:is(.studio-mode, .classic-mode) .side-detail-row > .side-detail-fact { color: var(--fl-muted); font-size: 13px; }
+:is(.studio-mode, .classic-mode) .side-detail-row > .system-workspace-badge { margin-left: auto; white-space: nowrap; }
+:is(.studio-mode, .classic-mode) .side-detail[data-every-detail] > li > .side-detail-body { padding: 0; border: 0; background: none; }
+:is(.studio-mode, .classic-mode) .side-detail .side-detail-foot { margin: 0; }
+:is(.studio-mode, .classic-mode) .side-detail .side-detail-foot .focused-view-pager { margin: 6px 0 0; }
+:is(.studio-mode, .classic-mode) .side-detail[data-every-detail] > li > .side-detail-row { display: none; }
+/* Under its row, a record the list opened by itself stays folded until its row is chosen. */
+.classic-mode .side-detail[data-default-open] > li[data-selected] > .side-detail-body { display: none; }
+.classic-mode .side-detail[data-default-open] > li[data-selected] > .side-detail-row { border-color: var(--fl-line); background: none; }
+@media (max-width: 1179.98px), (max-height: 699.98px) {
+  .studio-mode .side-detail[data-default-open] > li[data-selected] > .side-detail-body { display: none; }
+  .studio-mode .side-detail[data-default-open] > li[data-selected] > .side-detail-row { border-color: var(--fl-line); background: none; }
+}
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .side-detail { display: grid; grid-template-columns: minmax(16rem, var(--side-list-width, 24rem)) minmax(0, 1fr); gap: 5px 14px; align-items: start; }
+  .studio-mode .side-detail > li { display: contents; }
+  .studio-mode .side-detail > li > .side-detail-row, .studio-mode .side-detail[data-every-detail] > li > .side-detail-row { display: flex; grid-column: 1; }
+  .studio-mode .side-detail > li > .side-detail-body { grid-column: 2; grid-row: 1 / -1; margin-top: 0; }
+  .studio-mode .side-detail[data-every-detail] > li:not([data-selected]) > .side-detail-body { display: none; }
+  .studio-mode .side-detail > .side-detail-foot { display: block; grid-column: 1; margin: 0; }
+  .studio-mode .side-detail > .side-detail-none { display: block; grid-column: 2; grid-row: 1 / -1; margin: 0; padding: 12px 14px; border: 1px dashed var(--fl-line); border-radius: 8px; }
+  .studio-mode .studio-content .side-detail > .side-detail-none > p { margin: 0; }
+}
+
 /* ---- Company → Finances ---- */
 /* The ledger: one-line rows that page, with each week's totals beside the list. */
 .studio-mode .finance-ledger { display: grid; gap: 14px; min-width: 0; }
@@ -110,6 +145,40 @@
   .studio-mode .studio-content .capital-equity .capital-round-detail:has(> .capital-gates > li:nth-child(3)) > .metrics { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .studio-mode .studio-content .capital-equity .capital-ownership-card { padding-block: 8px; }
   .studio-mode .studio-content .capital-equity .capital-rounds-card .compact-table :is(th, td) { padding-block: 4px; }
+}
+
+/* ---- Company → Goals ---- */
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* The next step is one line; each tab is a list with the chosen goal beside it. */
+  .studio-mode .company-goals { gap: 8px; }
+  .studio-mode .company-goals .goals-next-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 8px 46px 8px 14px; }
+  .studio-mode .company-goals .goals-next-step h3 { margin: 0; font-size: 16px; }
+  .studio-mode .company-goals .goals-next-step .goals-next-meta { margin: 0 0 0 auto; }
+  .studio-mode .company-goals .screen-tabs.goals-tabs { margin-bottom: 0; }
+  .studio-mode .company-goals .goal-list { --side-list-width: 22rem; }
+  .studio-mode .studio-content .company-goals .goal-list .side-detail-row { padding: 6px 12px; }
+  .studio-mode .company-goals .goal-line-name strong { line-height: 1.25; }
+  .studio-mode .studio-content .company-goals .goal-list-note { margin: 6px 2px 0; font-size: 13px; line-height: 1.5; }
+  .studio-mode .company-goals .company-goal-criteria { display: block; column-count: 2; column-gap: 24px; }
+  .studio-mode .company-goals .company-goal-criteria li { break-inside: avoid; }
+  .studio-mode .company-goals .company-goal-criteria .criterion-heading { flex-wrap: wrap; gap: 0 12px; }
+  .studio-mode .company-goals .company-goal-criteria .criterion-heading > span:first-child { text-align: left; }
+  .studio-mode .company-goals .company-goal-criteria .criterion-heading > span:last-child:not(:first-child) { flex: 0 1 auto; margin-left: auto; text-align: right; }
+  .studio-mode .company-goals .company-goal-criteria li { padding: 6px 0; border-top: 0; border-bottom: 1px solid var(--fl-line); }
+  .studio-mode .company-goals .company-goal-criteria li:first-child { padding-top: 6px; }
+  .studio-mode .studio-content .company-goals .company-goal-criteria .small-note { margin-top: 2px; font-size: 13px; line-height: 1.4; }
+  /* A requirement's links follow its explanation on the same lines. */
+  .studio-mode .studio-content .company-goals .company-goal-criteria li > .small-note { display: inline; margin: 0; }
+  .studio-mode .company-goals .company-goal-criteria .guide-actions { display: inline; margin: 0; }
+  .studio-mode .company-goals .company-goal-criteria .guide-actions > a { margin-left: 8px; white-space: nowrap; }
+  .studio-mode .company-goals .company-goal-criteria .guide-actions:first-of-type > a:first-child, .studio-mode .company-goals .company-goal-criteria .criterion-heading + .guide-actions > a:first-child { margin-left: 0; }
+  .studio-mode .company-goals .company-goal-next { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding-block: 4px; }
+  .studio-mode .company-goals .company-goal-next > * { margin: 0; }
+  .studio-mode .company-goals .goal-row-body { gap: 6px; }
+}
+@media (min-width: 1600px) and (min-height: 700px) {
+  .studio-mode .company-goals .goal-list { --side-list-width: 27rem; }
+  .studio-mode .company-goals .company-goal-criteria:has(> li:nth-child(7)) { column-count: 3; }
 }
 
 /* ---- All five screens ---- */

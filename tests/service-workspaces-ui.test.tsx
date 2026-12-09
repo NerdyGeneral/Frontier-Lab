@@ -104,7 +104,8 @@ test('Company chapters list every chapter as a row with accessible requirement s
   initializeCompanyProgression(game);
   const html = renderToStaticMarkup(<CampaignPanel game={game} view={getGameView(game)} canAct={false} onQueue={noAction} />);
   const chapters = html.slice(html.indexOf('id="goals-chapters"'), html.indexOf('id="goals-paths"'));
-  assert.equal((chapters.match(/<details /g) ?? []).length, 4);
+  assert.equal((chapters.match(/<button type="button" class="side-detail-row"/g) ?? []).length, 4);
+  assert.equal((chapters.match(/<li data-selected="true"/g) ?? []).length, 1, 'one chapter shows its requirements beside the list');
   assert.doesNotMatch(html, /<select/);
   assert.match(chapters, /class="visually-hidden">(?:Met: |Still needed: )/);
 });

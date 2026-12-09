@@ -70,8 +70,10 @@ test('the next step names the open requirement and links to where the player doe
   const top = html.slice(html.indexOf('goals-next-step'), html.indexOf('id="goals-chapters"'));
   assert.ok(top.includes(next.goal.name));
   if (next.link) assert.ok(top.includes('href="' + next.link.href + '"'), 'the next step links to its destination');
-  assert.match(html, new RegExp('<details class="goal-row" open="" data-goal-id="' + next.goal.id + '"'));
-  assert.equal((html.match(/<details class="goal-row" open=""/g) ?? []).length, 1, 'only the next-step row starts open');
+  // Each tab is a list with one goal's requirements beside it; the next step's goal is the one its tab opens on.
+  assert.match(html, new RegExp('<li data-selected="true" data-record-id="' + next.goal.id + '"><button type="button" class="side-detail-row" aria-expanded="true"'));
+  assert.match(html, new RegExp('id="goal-' + next.goal.kind + '-' + next.goal.id + '"'));
+  assert.equal((html.match(/<li data-selected="true"/g) ?? []).length, 3, 'chapters, paths and ambitions each open on one goal');
 });
 
 test('earned goals keep their earned label and an unfinished ambition never reads as earned', () => {
@@ -81,7 +83,7 @@ test('earned goals keep their earned label and an unfinished ambition never read
   assert.ok(frontier); assert.equal(frontier.earnedWeek, null);
   const html = renderToStaticMarkup(<CampaignPanel {...props(game)} />);
   const row = html.slice(html.indexOf('data-goal-id="frontier"'));
-  assert.doesNotMatch(row.slice(0, row.indexOf('</summary>')), /Earned/);
+  assert.doesNotMatch(row.slice(0, row.indexOf('</button>')), /Earned/);
   const earned = ambitions.find(goal => goal.earnedWeek !== null);
   assert.ok(earned); assert.match(html, new RegExp('data-goal-id="' + earned.id + '" data-earned="true"'));
   assert.ok(selectChapterGoals(game).length > 0);
