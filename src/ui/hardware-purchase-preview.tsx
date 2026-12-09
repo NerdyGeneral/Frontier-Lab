@@ -9,6 +9,7 @@ import type { HardwarePurchasePayload, HardwarePurchasePreview as PurchaseFacts 
 import { formatWorkPoints } from '../modules/workforce-points';
 import { chipFitExplanation } from './chip-fit-matrix';
 import { Metric, Metrics } from './components';
+import { useFitRows } from './fit-rows';
 import { researchPercent } from './research-era-view';
 import { WorkspacePager } from './workspace-views';
 
@@ -53,16 +54,26 @@ function workloadGain(row: Workload): string | null {
   return null;
 }
 
-export function HardwarePurchasePreview({ game, payload, active = true, emptyReason = 'Choose a destination to preview installation.' }: {
+export function HardwarePurchasePreview({ game, payload, active = true, emptyReason = 'Choose a destination to preview installation.', fit = false }: {
   game: GameState; payload: HardwarePurchasePayload | null; active?: boolean; emptyReason?: string;
+  /** On a desktop screen, page the workloads to the rows that fit under the table instead of a fixed five. */
+  fit?: boolean;
 }) {
   const [page, setPage] = useState(0);
   if (!active) return null;
   const preview = payload ? getHardwarePurchasePreview(game, payload) : null;
   if (!preview) return <section className="hardware-purchase-preview operations-card" aria-label="Purchase preview"><h3>Purchase preview</h3><p className="small-note">{emptyReason}</p></section>;
+  // Keyed on whether the workload table is there, so its rows are measured from the moment they exist.
+  return <PurchasePreviewBody key={preview.workloads.length && (!preview.reason || preview.reason.code === 'INSUFFICIENT_FUNDS') ? 'workloads' : 'none'} preview={preview} fit={fit} page={page} onPage={setPage} />;
+}
+
+/** The preview once its numbers exist. With `fit`, the workload table holds the rows that fit the screen; a row is two or three lines. */
+function PurchasePreviewBody({ preview, fit, page, onPage: setPage }: { preview: PurchaseFacts; fit: boolean; page: number; onPage: (page: number) => void }) {
+  const [rowsRef, fitted] = useFitRows<HTMLTableSectionElement>({ rowPx: 58, reservePx: 118, fallback: WORKLOADS_PER_PAGE, min: 2, max: WORKLOADS_PER_PAGE });
+  const perPage = fit ? fitted : WORKLOADS_PER_PAGE;
   const { before, after } = preview.pools;
   const hasTerms = !preview.reason || preview.reason.code === 'INSUFFICIENT_FUNDS';
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(preview.workloads.length / WORKLOADS_PER_PAGE) - 1));
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(preview.workloads.length / perPage) - 1));
   const siteReady = preview.siteReadyWeek === null ? 'Finish commissioning' : 'Week ' + preview.siteReadyWeek;
   const arrival = preview.arrivalWeek === null ? 'Awaiting estimate' : (preview.arrivalKind === 'estimated' ? 'Estimated Week ' : 'Week ') + preview.arrivalWeek;
   const poolChanges = after ? [
@@ -94,7 +105,7 @@ export function HardwarePurchasePreview({ game, payload, active = true, emptyRea
       {!!preview.workloads.length && <>
         <div className="table-scroll"><table className="compact-table hardware-purchase-table"><caption>Fit and throughput for current workloads</caption>
           <thead><tr><th scope="col">Workload</th><th scope="col">Now</th><th scope="col">After installation</th><th scope="col">Fit on this order</th></tr></thead>
-          <tbody>{preview.workloads.slice(currentPage * WORKLOADS_PER_PAGE, (currentPage + 1) * WORKLOADS_PER_PAGE).map(row => {
+          <tbody ref={rowsRef}>{preview.workloads.slice(currentPage * perPage, (currentPage + 1) * perPage).map(row => {
             const gain = workloadGain(row);
             return <tr key={row.id}>
               <th scope="row">{row.label}<small>{work(row.requestedCUw)} requested · {mu(row.memoryMU)}</small></th>
@@ -107,7 +118,7 @@ export function HardwarePurchasePreview({ game, payload, active = true, emptyRea
             </tr>;
           })}</tbody>
         </table></div>
-        <WorkspacePager label="Purchase preview workloads" page={currentPage} count={preview.workloads.length} size={WORKLOADS_PER_PAGE} onChange={setPage} />
+        <WorkspacePager label="Purchase preview workloads" page={currentPage} count={preview.workloads.length} size={perPage} onChange={setPage} />
       </>}
       {preview.testedModel && <p className="hardware-purchase-tested-model"><a href={'#fleet/model/' + encodeURIComponent(preview.testedModel.id)}>{preview.testedModel.name}</a> · Paid model fit · {mu(preview.testedModel.memoryMU)} resident <HardwareFit {...preview.testedModel} /></p>}
       <p className="small-note">Totals add separate pools. Each workload uses one compatible pool under current allocations, power, cooling and Operations coverage.</p>

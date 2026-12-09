@@ -11,6 +11,7 @@ import { getWaitingFacilityMaterialClaim } from '../modules/infrastructure';
 import { ActionControl, Metric, Metrics, parseWhole } from './components';
 import type { PanelProps } from './panels';
 import type { MaterialsFocus } from './silicon-model';
+import { useFitRows } from './fit-rows';
 import { WorkspacePager } from './workspace-views';
 
 type ActionProps = Pick<PanelProps, 'game' | 'canAct' | 'onQueue'>;
@@ -104,31 +105,34 @@ function FreightPlanner({ game, canAct, onQueue, from, view }: ActionProps & { f
 }
 
 function Shipments({ view, focusId }: { view: SupplyView; focusId: string | null }) {
-  const [page, setPage] = useState(() => Math.max(0, Math.floor(view.shipments.findIndex(row => row.id === focusId) / PAGE_SIZE)));
-  if (!view.shipments.length) return <p className="small-note">No shipments yet.</p>;
-  const current = Math.min(page, Math.max(0, Math.ceil(view.shipments.length / PAGE_SIZE) - 1));
-  return <>
+  // On a desktop screen the page holds the rows that fit; the shipment a link opens starts on its page at the usual size.
+  const [listRef, size] = useFitRows<HTMLDivElement>({ rowPx: 44, reservePx: 96, fallback: PAGE_SIZE, min: 3, max: 12 });
+  const [page, setPage] = useState<number | null>(null);
+  const focusAt = view.shipments.findIndex(row => row.id === focusId);
+  const current = Math.min(page ?? Math.max(0, Math.floor(focusAt / size)), Math.max(0, Math.ceil(view.shipments.length / size) - 1));
+  return <div className="silicon-shipments-list" ref={listRef}>{!view.shipments.length ? <p className="small-note">No shipments yet.</p> : <>
     <div className="table-scroll silicon-table-wrap"><table className="compact-table silicon-shipments-table"><caption>Shipments</caption>
       <thead><tr><th scope="col">Route</th><th scope="col">Material</th><th scope="col">Units</th><th scope="col">Fee</th><th scope="col">Arrival</th></tr></thead>
-      <tbody>{view.shipments.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map(row =>
+      <tbody>{view.shipments.slice(current * size, (current + 1) * size).map(row =>
         <tr key={row.id} id={'silicon-shipment-' + row.id} className={row.id === focusId ? 'is-selected' : undefined} aria-selected={row.id === focusId}>
           <th scope="row">{regionName(row.from)} → {regionName(row.to)}</th><td data-label="Material">{materialName(row.kind)}</td><td data-label="Units">{number(row.quantity)}</td>
           <td data-label="Fee">{formatMoney(row.feeCents)}</td>
           <td data-label="Arrival">{row.arrivedWeek === null ? 'In transit · ' + week(row.estimatedArrivalWeek) : 'Delivered ' + week(row.arrivedWeek)}</td>
         </tr>)}</tbody></table></div>
-    <WorkspacePager label="Shipments" page={current} count={view.shipments.length} size={PAGE_SIZE} onChange={setPage} />
-  </>;
+    <WorkspacePager label="Shipments" page={current} count={view.shipments.length} size={size} onChange={setPage} />
+  </>}</div>;
 }
 
 function RegionActivity({ view, region }: { view: SupplyView; region: WorldRegionId }) {
   const [page, setPage] = useState(0);
+  const [listRef, size] = useFitRows<HTMLDivElement>({ rowPx: 28, reservePx: 52, fallback: PAGE_SIZE, min: 3, max: 10 });
   const records = view.events.filter(event => event.region === region);
-  if (!records.length) return <p className="small-note">No material activity in {regionName(region)} yet.</p>;
-  const current = Math.min(page, Math.max(0, Math.ceil(records.length / PAGE_SIZE) - 1));
-  return <><ul className="industry-history" aria-label={'Material activity in ' + regionName(region)}>{records.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((event, index) =>
+  const current = Math.min(page, Math.max(0, Math.ceil(records.length / size) - 1));
+  return <div className="silicon-activity-list" ref={listRef}>{!records.length ? <p className="small-note">No material activity in {regionName(region)} yet.</p>
+    : <><ul className="industry-history" aria-label={'Material activity in ' + regionName(region)}>{records.slice(current * size, (current + 1) * size).map((event, index) =>
     <li key={event.week + ':' + event.kind + ':' + (event.ref ?? index)}><strong>Week {event.week}</strong>
       <span>{EVENT_LABELS[event.kind]} {number(event.quantity)} {materialName(event.commodity).toLowerCase()}{event.unitCents > 0 ? ' · ' + formatMoney(event.unitCents) + ' each' : ''}</span>
-    </li>)}</ul><WorkspacePager label="Material activity" page={current} count={records.length} size={PAGE_SIZE} onChange={setPage} /></>;
+    </li>)}</ul><WorkspacePager label="Material activity" page={current} count={records.length} size={size} onChange={setPage} /></>}</div>;
 }
 
 /** Silicon → Materials: prices and stock by region, buy ahead, and freight. */
@@ -139,10 +143,12 @@ export function MaterialsPart({ game, canAct, onQueue, focus, onFocus }: ActionP
   const draft = drafts[region] ?? (focus.commodity ? { ...DEFAULT_BUY_DRAFT, commodity: focus.commodity } : DEFAULT_BUY_DRAFT);
   const live = view.shipments.filter(row => row.arrivedWeek === null).length;
   return <div className="silicon-materials">
-    <p className="silicon-optional-note" role="note">{materialsOptionalNote()}</p>
-    {shortage && <p className="bottleneck">{shortage.siteName} will use {number(shortage.kits)} construction kits next week; {number(shortage.stock)} are held in {regionName(shortage.region)}.</p>}
-    {!view.purchaseReady && <p className="small-note">Prices are shown for planning. Research <a href="#technology/SUP1">Regional supply markets</a> to buy materials ahead.</p>}
-    <MaterialsTable view={view} region={region} highlight={focus.commodity} onSelect={next => onFocus({ ...focus, region: next, commodity: null })} />
+    <div className="silicon-materials-market">
+      <p className="silicon-optional-note" role="note">{materialsOptionalNote()}</p>
+      {shortage && <p className="bottleneck">{shortage.siteName} will use {number(shortage.kits)} construction kits next week; {number(shortage.stock)} are held in {regionName(shortage.region)}.</p>}
+      {!view.purchaseReady && <p className="small-note">Prices are shown for planning. Research <a href="#technology/SUP1">Regional supply markets</a> to buy materials ahead.</p>}
+      <MaterialsTable view={view} region={region} highlight={focus.commodity} onSelect={next => onFocus({ ...focus, region: next, commodity: null })} />
+    </div>
     <div className="silicon-materials-actions">
       <section className="sites-block" aria-labelledby="silicon-buy-heading"><h4 id="silicon-buy-heading">Buy ahead in {regionName(region)}</h4>
         {view.purchaseReady ? <MaterialsBuyForm game={game} canAct={canAct} onQueue={onQueue} region={region} draft={draft} onDraft={next => setDrafts(old => ({ ...old, [region]: next }))} />
@@ -154,9 +160,11 @@ export function MaterialsPart({ game, canAct, onQueue, focus, onFocus }: ActionP
         <p className="small-note">{live} of {FREIGHT_RULES.maxActiveShipmentsPerCompany} shipments in transit.</p>
       </section>
     </div>
-    <h4>Shipments</h4>
-    <Shipments key={focus.shipmentId ?? 'none'} view={view} focusId={focus.shipmentId} />
-    <h4>Activity in {regionName(region)}</h4>
-    <RegionActivity key={region} view={view} region={region} />
+    <div className="silicon-materials-records">
+      <section className="silicon-shipments" aria-labelledby="silicon-shipments-heading"><h4 id="silicon-shipments-heading">Shipments</h4>
+        <Shipments key={focus.shipmentId ?? 'none'} view={view} focusId={focus.shipmentId} /></section>
+      <section className="silicon-activity" aria-labelledby="silicon-activity-heading"><h4 id="silicon-activity-heading">Activity in {regionName(region)}</h4>
+        <RegionActivity key={region} view={view} region={region} /></section>
+    </div>
   </div>;
 }

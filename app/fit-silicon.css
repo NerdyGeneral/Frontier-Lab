@@ -1,1 +1,288 @@
 /* Desktop fit for these screens: use the width, page long lists, keep each tab to one screen. */
+
+/* ---- Silicon → Chip designs: the designs, the chosen design and foundry production. Stacked at every
+ * size; side by side on a desktop screen (below). */
+.studio-mode .silicon-designs-layout, .classic-mode .silicon-designs-layout { display: grid; gap: 12px; min-width: 0; }
+:is(.studio-mode, .classic-mode) .silicon-designs-layout > * { min-width: 0; }
+:is(.studio-mode, .classic-mode) :is(.silicon-designs-list, .silicon-designs-production, .silicon-design-main) { display: grid; gap: 8px; align-content: start; }
+:is(.studio-mode, .classic-mode) .silicon-design-main { scroll-margin-top: 12px; }
+:is(.studio-mode, .classic-mode) .silicon-design-main [hidden] { display: none; }
+:is(.studio-mode, .classic-mode) .silicon-designs-production h4 { margin-top: 0; }
+:is(.studio-mode, .classic-mode) .silicon-new-design { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px dashed var(--fl-control-border); border-radius: 8px; background: transparent; color: var(--fl-accent); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+:is(.studio-mode, .classic-mode) .silicon-new-design[aria-pressed="true"] { border-style: solid; border-color: var(--fl-accent); background: var(--fl-selected); color: var(--fl-text); }
+:is(.studio-mode, .classic-mode) .silicon-new-design:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; }
+:is(.studio-mode, .classic-mode) .silicon-new-design-form { padding: 12px; border: 1px solid var(--fl-line); border-radius: 10px; background: var(--fl-raised); }
+:is(.studio-mode, .classic-mode) .silicon-new-design-form > h4 { margin: 0; font-size: 16px; }
+/* A choice among two or three in the new-design form: its name, then a row of buttons. */
+:is(.studio-mode, .classic-mode) .chip-choice { display: grid; gap: 5px; margin-bottom: 10px; }
+:is(.studio-mode, .classic-mode) .chip-choice .sites-term-switch { justify-self: start; max-width: 100%; }
+:is(.studio-mode, .classic-mode) .chip-choice .sites-term-switch button:disabled { opacity: .55; cursor: not-allowed; }
+
+/* A production order: batch and destination, the foundry table that picks the foundry, then the price
+ * and the button. The purchase preview follows (beside it on a desktop screen). */
+.chip-production-order, .chip-order-form, .chip-payback { display: grid; gap: 10px; min-width: 0; }
+.chip-production-order > *, .chip-order-form > *, .chip-payback > * { min-width: 0; }
+.chip-order-controls { display: grid; gap: 8px 14px; }
+.chip-production-workspace .line-control { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 0; font-size: 14px; }
+.chip-production-workspace .line-control :is(input, select) { width: 100%; max-width: 100%; min-width: 0; }
+.chip-production-workspace .line-control .unit-input input { width: 82px; }
+.chip-order-form > .chip-foundry-comparison { margin-top: 0; padding-top: 0; border-top: 0; }
+.chip-foundry-comparison .small-note { margin-top: 4px; }
+.chip-foundry-comparison tr.is-selected { background: var(--fl-selected); }
+.chip-production-workspace .chip-foundry-choice { min-height: 32px; cursor: pointer; font-weight: 600; }
+.chip-production-workspace .chip-foundry-choice[aria-pressed="true"] { background: transparent; }
+:is(.studio-mode, .classic-mode) .silicon-row-button[aria-pressed="true"] { background: transparent; color: var(--fl-accent); }
+.chip-order-form > .chip-action-rail { padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--fl-line); }
+.chip-production-order > .hardware-purchase-preview { margin-top: 0; }
+.chip-payback h4 { margin: 0 0 6px; }
+
+/* The other tabs: each is a few blocks, stacked at every size and set side by side on a desktop screen. */
+:is(.studio-mode, .classic-mode) :is(.silicon-fit-layout, .silicon-sales-layout, .silicon-materials-market, .silicon-materials-records) { display: grid; gap: 12px; min-width: 0; align-content: start; }
+:is(.studio-mode, .classic-mode) :is(.silicon-fit-layout, .silicon-sales-layout, .silicon-materials-market, .silicon-materials-records) > * { min-width: 0; }
+:is(.studio-mode, .classic-mode) .silicon-fit-layout > .chip-fit-matrix { margin-top: 0; }
+:is(.studio-mode, .classic-mode) :is(.silicon-fabric, .silicon-orders, .silicon-materials-records) > h4:first-child { margin-top: 0; }
+/* A fab order: the line's numbers and the form, the purchase preview, then the buttons. */
+:is(.studio-mode, .classic-mode) .silicon-screen :is(.fab-order, .fab-order-form, .fab-order-action) { display: grid; gap: 10px; min-width: 0; }
+:is(.studio-mode, .classic-mode) .silicon-screen :is(.fab-order, .fab-order-form, .fab-order-action) > * { min-width: 0; margin-top: 0; margin-bottom: 0; }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* The screen's name repeats its section tab; the tab row leads. */
+  .studio-mode .silicon-screen { gap: 8px; }
+  .studio-mode .silicon-screen > .screen-tabs { margin-bottom: 0; }
+  .studio-mode .silicon-part { padding: 10px 12px; gap: 8px; }
+  .studio-mode .silicon-screen .small-note { font-size: 13px; line-height: 1.4; margin-top: 0; }
+  .studio-mode .silicon-screen :is(.compact-table, .metric) { font-size: 13px; }
+  .studio-mode .silicon-screen .compact-table :is(thead th, caption) { font-size: 12px; }
+  .studio-mode .studio-content .silicon-screen .compact-table tbody th { font-size: 13px; color: var(--fl-text); }
+  .studio-mode .studio-content .silicon-screen .compact-table :is(th, td) { padding-top: 4px; padding-bottom: 4px; vertical-align: middle; }
+  .studio-mode .silicon-screen .focused-view-pager { margin: 0; justify-content: flex-start; gap: 8px; font-size: 13px; }
+  .studio-mode .silicon-screen .focused-view-pager > button { min-height: 30px; padding: 3px 10px; }
+
+  /* Chip designs: list on the left, the chosen design on the right. */
+  .studio-mode .silicon-designs-layout { grid-template-columns: clamp(290px, 23%, 390px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "list main" "production main"; gap: 10px 14px; align-items: start; }
+  .studio-mode .silicon-designs-list { grid-area: list; }
+  .studio-mode .silicon-design-main { grid-area: main; }
+  .studio-mode .silicon-designs-production { grid-area: production; padding-top: 8px; border-top: 1px solid var(--fl-line); }
+
+  /* Each design is a compact card in the list: name and status, its numbers, then generation, parent and racks. */
+  .studio-mode .silicon-design-table, .studio-mode .silicon-design-table tbody { display: block; }
+  .studio-mode .silicon-design-table caption { display: block; padding-bottom: 4px; }
+  .studio-mode .silicon-design-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .studio-mode .silicon-design-table tbody { border: 1px solid var(--fl-control-border); border-radius: 8px; overflow: hidden; }
+  .studio-mode .silicon-design-table tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 10px; padding: 5px 10px 7px; border-bottom: 1px solid var(--fl-line); }
+  .studio-mode .silicon-design-table tbody tr:last-child { border-bottom: 0; }
+  .studio-mode .studio-content .silicon-screen .silicon-design-table tbody :is(th, td) { display: block; padding: 0; border: 0; text-align: start; font-size: 13px; line-height: 1.4; }
+  .studio-mode .silicon-design-table tbody th { flex: 1 1 55%; min-width: 0; order: 1; }
+  .studio-mode .silicon-design-table td[data-cell="status"] { order: 2; margin-left: auto; font-weight: 600; }
+  .studio-mode .silicon-design-table td[data-cell="numbers"] { order: 3; flex: 1 1 100%; }
+  .studio-mode .silicon-design-table td:is([data-cell="generation"], [data-cell="parent"], [data-cell="racks"]) { order: 4; color: var(--fl-muted); }
+  .studio-mode .silicon-design-table td:is([data-cell="generation"], [data-cell="parent"], [data-cell="racks"])::before { content: attr(data-label) ": "; }
+  .studio-mode .silicon-design-table .silicon-row-button { min-height: 28px; padding: 0; font-size: 14px; color: var(--fl-text); white-space: normal; text-align: start; }
+  .studio-mode .silicon-design-table tr.is-selected .silicon-row-button { color: var(--fl-accent); }
+  .studio-mode .silicon-new-design { min-height: 36px; }
+
+  /* The chosen design: its name, one row of views, and each view laid out across the width. */
+  .studio-mode .silicon-design-main .chip-design { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding: 10px 12px; }
+  .studio-mode .silicon-design-main .chip-design > * { flex: 1 1 100%; min-width: 0; }
+  .studio-mode .silicon-design-main .chip-design > .project-heading { flex: 0 1 auto; }
+  .studio-mode .silicon-design-main .chip-design > .project-heading + .small-note { flex: 1 1 0; min-width: min(100%, 260px); margin: 0; }
+  .studio-mode .silicon-design-main .chip-design > .project-heading { font-size: 16px; }
+  .studio-mode .silicon-design-main .chip-design > .project-heading > span { font-size: 13px; }
+  .studio-mode .silicon-design-main .chip-design > .small-note { margin-top: 2px; }
+  .studio-mode .silicon-design-main .chip-report-tabs { padding: 8px 0; margin-bottom: 8px; }
+  .studio-mode .silicon-design-main .chip-report-tabs button { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+  .studio-mode .silicon-design-main .chip-design h4 { margin: 0 0 6px; font-size: 14px; }
+
+  /* Production: the order on the left, what it does to your capacity on the right. */
+  .studio-mode .chip-production-order { grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
+  .studio-mode .chip-order-controls { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
+  .studio-mode .chip-production-workspace .chip-order-controls .line-control { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .studio-mode .chip-order-form .sites-term-switch button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+  .studio-mode .chip-order-form .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .studio-mode .chip-order-form .metric { display: grid; gap: 1px; margin: 0; }
+  .studio-mode .chip-order-form .metric dt { color: var(--fl-muted); font-size: 12px; }
+  .studio-mode .chip-order-form .metric dd { margin: 0; text-align: start; font-weight: 650; }
+  .studio-mode .chip-foundry-comparison .table-subline { display: inline; margin-left: 8px; font-size: 12px; }
+  .studio-mode .chip-foundry-comparison tbody th { white-space: nowrap; }
+  .studio-mode .chip-production-workspace .chip-foundry-choice { min-height: 24px; padding: 1px 6px; }
+  .studio-mode .chip-order-form > .chip-action-rail > * + * { margin-top: 6px; }
+
+  /* Payback: the input, the estimate and its assumptions in three columns. */
+  .studio-mode .chip-payback { grid-template-columns: minmax(0, .7fr) minmax(0, 1.1fr) minmax(0, 1.2fr); gap: 20px; align-items: start; }
+
+  /* The purchase preview, tightened: numbers flow in a line, tables use short rows. */
+  .studio-mode .silicon-screen .hardware-purchase-preview { gap: 6px; padding: 10px 12px; }
+  .studio-mode .silicon-screen .hardware-purchase-preview h3 { font-size: 15px; }
+  .studio-mode .silicon-screen .hardware-purchase-preview .metrics { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+  .studio-mode .silicon-screen .hardware-purchase-preview .metric { display: flex; align-items: baseline; gap: 6px; margin: 0; }
+  .studio-mode .silicon-screen .hardware-purchase-preview .metric dt { color: var(--fl-muted); }
+  .studio-mode .studio-content .silicon-screen .hardware-purchase-table :is(th, td) { padding-top: 3px; padding-bottom: 3px; }
+  .studio-mode .silicon-screen .hardware-purchase-table caption { padding-bottom: 0; }
+  .studio-mode .silicon-screen .hardware-purchase-table small, .studio-mode .silicon-screen .hardware-fit small { margin-top: 0; font-size: 12px; }
+  .studio-mode .silicon-screen .hardware-purchase-pool strong { display: inline; }
+
+  /* Upgrade & retire: the five steps in a row, then the name and the three improvements beside the price. */
+  .studio-mode .silicon-design-main .silicon-design-detail { gap: 8px; }
+  .studio-mode .silicon-design-main .silicon-ladder-block { gap: 8px; }
+  .studio-mode .silicon-design-main .silicon-ladder li { padding: 6px 8px; gap: 1px; }
+  .studio-mode .silicon-design-main .silicon-ladder li small { font-size: 12px; line-height: 1.35; }
+  .studio-mode .silicon-design-main .silicon-upgrade-form { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px 20px; }
+  .studio-mode .silicon-design-main .silicon-upgrade-form > .line-control { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; margin: 0; font-size: 14px; }
+  .studio-mode .silicon-design-main .chip-successor-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; }
+  .studio-mode .silicon-design-main .chip-successor-choices legend { grid-column: 1 / -1; margin-bottom: 2px; }
+  .studio-mode .silicon-design-main .chip-successor-choices label { margin-top: 0; padding: 6px 8px; }
+  .studio-mode .silicon-design-main .chip-successor-choices :is(strong, small) { font-size: 13px; }
+  .studio-mode .silicon-design-main .silicon-upgrade-form > .action-control { margin: 0; }
+
+  /* Progress, evidence and specifications: numbers as tiles across the width instead of one long column. */
+  .studio-mode .silicon-design-main .chip-design > section > .metrics,
+  .studio-mode .silicon-design-main .chip-work-evidence > .metrics,
+  .studio-mode .silicon-design-main .chip-payback-estimate > .metrics,
+  .studio-mode .silicon-screen .fab-order > .metrics,
+  .studio-mode .silicon-screen .system-workspace-panel > .metrics,
+  .studio-mode .silicon-screen .order-materials > .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 8px 18px; }
+  .studio-mode .silicon-design-main .chip-design > section > .metrics > .metric,
+  .studio-mode .silicon-design-main .chip-work-evidence > .metrics > .metric,
+  .studio-mode .silicon-design-main .chip-payback-estimate > .metrics > .metric,
+  .studio-mode .silicon-screen .fab-order > .metrics > .metric,
+  .studio-mode .silicon-screen .system-workspace-panel > .metrics > .metric,
+  .studio-mode .silicon-screen .order-materials > .metrics > .metric { display: grid; gap: 1px; margin: 0; align-content: start; }
+  .studio-mode .silicon-design-main .chip-design .metric dt, .studio-mode .silicon-screen .fab-order .metric dt, .studio-mode .silicon-screen .system-workspace-panel .metric dt { color: var(--fl-muted); font-size: 12px; }
+  .studio-mode .silicon-design-main .chip-design > section > .metrics dd,
+  .studio-mode .silicon-design-main .chip-work-evidence > .metrics dd,
+  .studio-mode .silicon-design-main .chip-payback-estimate > .metrics dd,
+  .studio-mode .silicon-screen .fab-order > .metrics dd,
+  .studio-mode .silicon-screen .system-workspace-panel > .metrics dd,
+  .studio-mode .silicon-screen .order-materials > .metrics dd { margin: 0; text-align: start; font-weight: 650; }
+  .studio-mode .silicon-design-main .chip-work-evidence { margin-top: 0; padding-top: 0; border-top: 0; }
+  .studio-mode .silicon-design-main .chip-payback-estimate > .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studio-mode .chip-production-workspace .forecast-assumptions { font-size: 13px; line-height: 1.4; }
+  .studio-mode .chip-production-workspace .forecast-assumptions li + li { margin-top: 5px; }
+
+  /* New design: each choice on one line beside its name; the numbers and the button on the right. */
+  .studio-mode .silicon-new-design-form > .metrics { display: flex; flex-wrap: wrap; gap: 2px 24px; }
+  .studio-mode .silicon-new-design-form > .metrics .metric { margin: 0; gap: 8px; }
+  .studio-mode .silicon-new-design-form > .metrics .metric dt { color: var(--fl-muted); }
+  .studio-mode .silicon-new-design-form .chip-action-layout .line-control { grid-template-columns: minmax(120px, .4fr) minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 8px; }
+  .studio-mode .silicon-new-design-form .chip-choice .sites-term-switch button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+  .studio-mode .silicon-new-design-form .chip-action-rail > .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; margin-bottom: 10px; }
+  .studio-mode .silicon-new-design-form .chip-action-layout .line-control { font-size: 13px; }
+  .studio-mode .silicon-new-design-form .chip-action-rail .metric { display: grid; gap: 1px; margin: 0; }
+  .studio-mode .silicon-new-design-form .chip-action-rail .metric dt { color: var(--fl-muted); font-size: 12px; }
+  .studio-mode .silicon-new-design-form .chip-action-rail .metric dd { margin: 0; text-align: start; font-weight: 650; }
+
+  /* Fabs and licensing: a narrow list, and the chosen record across the rest of the width. */
+  .studio-mode .silicon-screen .system-workspace .system-workspace-body { grid-template-columns: clamp(240px, 21%, 340px) minmax(0, 1fr); gap: 12px; }
+  .studio-mode .silicon-screen .system-workspace-status dl { margin-bottom: 8px; padding: 5px 10px; }
+  .studio-mode .silicon-screen .system-workspace .system-workspace-item-button { min-height: 46px; padding: 5px 0; }
+  .studio-mode .silicon-screen .system-workspace-item-button small { margin-top: 0; }
+  .studio-mode .silicon-screen .system-workspace-group-label { padding: 6px 12px 2px; }
+  .studio-mode .silicon-screen .system-workspace-detail-header { display: flex; align-items: baseline; gap: 12px; padding: 6px 12px; }
+  .studio-mode .silicon-screen .system-workspace-detail-header h3 { order: -1; margin: 0; font-size: 17px; }
+  .studio-mode .silicon-screen .system-workspace-eyebrow { font-size: 12px; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="tabs"] { padding: 5px 8px; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="tabs"] > button { flex: 0 1 auto; min-height: 32px; padding: 4px 16px; font-size: 14px; }
+  .studio-mode .silicon-screen .system-workspace-panel { padding: 10px 12px; }
+  /* The record's name sits on the same line as its row of views; the views drop under it when they do not fit. */
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="detail"]:has(> [data-workspace-part="tabs"]) { display: flex; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="detail"]:has(> [data-workspace-part="tabs"]) > * { flex: 1 1 100%; min-width: 0; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="detail"] > [data-workspace-part="header"]:has(+ [data-workspace-part="tabs"]) { flex: 1 1 auto; border-radius: 0; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="detail"] > [data-workspace-part="tabs"] { position: static; flex: 1000 1 300px; flex-wrap: wrap; align-items: center; background: var(--fl-raised); }
+  .studio-mode .silicon-screen .system-workspace-content { overflow: visible; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="action"] { padding: 8px 12px; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="action"] .action-control { margin: 0; }
+
+  /* A fab: its numbers, the order form and the buttons on the left; the purchase preview on the right. */
+  .studio-mode .silicon-screen .fab-batch-order { grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr); grid-template-rows: auto 1fr; grid-template-areas: "form preview" "action preview"; gap: 10px 16px; align-items: start; }
+  .studio-mode .silicon-screen .fab-batch-order > .fab-order-form { grid-area: form; }
+  .studio-mode .silicon-screen .fab-batch-order > .hardware-purchase-preview { grid-area: preview; margin-top: 0; }
+  .studio-mode .silicon-screen .fab-batch-order > .fab-order-action { grid-area: action; }
+  .studio-mode .silicon-screen .fab-order-form { gap: 6px; }
+  .studio-mode .silicon-screen .fab-order-form > .industry-form-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, 1.1fr); gap: 8px; }
+  .studio-mode .silicon-screen .fab-order-form > .metrics { display: flex; flex-wrap: wrap; gap: 2px 20px; }
+  .studio-mode .silicon-screen .fab-order-form > .metrics .metric { margin: 0; gap: 6px; }
+  .studio-mode .silicon-screen .fab-order-form > .metrics dd { font-weight: 650; }
+  .studio-mode .silicon-screen .fab-order-form > .bottleneck { margin: 0; font-size: 13px; }
+  .studio-mode .silicon-screen .order-materials { display: grid; gap: 4px; }
+  .studio-mode .silicon-screen .order-materials > .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .studio-mode .silicon-screen .fab-order-action .action-control { margin: 0; }
+  /* A model slot of a fab: the card's blocks flow across three columns instead of one long one. */
+  .studio-mode .silicon-screen .fab-slots .fleet-slot-card { display: block; column-count: 3; column-gap: 28px; column-rule: 1px solid var(--fl-line); padding: 10px 12px; }
+  .studio-mode .silicon-screen .fab-slots .fleet-slot-card > * { break-inside: avoid; margin: 0 0 8px; }
+  .studio-mode .silicon-screen .fab-slots .fleet-slot-card > .action-control { margin: 0 0 8px; }
+  /* The qualification test as its own view: what it is, the review level and the button; the model to test; the saved runs. */
+  .studio-mode .silicon-screen .fab-qualification-view > .fab-qualification { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: repeat(7, auto) 1fr; gap: 0 22px; margin-top: 0; }
+  .studio-mode .silicon-screen .fab-qualification-view > .fab-qualification > * { grid-column: 1; margin: 0 0 8px; }
+  .studio-mode .silicon-screen .fab-qualification-view > .fab-qualification > .fab-qualification-models { grid-column: 2; grid-row: 1 / -1; margin: 0; }
+  .studio-mode .silicon-screen .fab-qualification-view > .fab-qualification > .fab-qualification-history { grid-column: 3; grid-row: 1 / -1; margin: 0; }
+  .studio-mode .silicon-screen .fab-qualification table { font-size: 13px; }
+  .studio-mode .silicon-screen .fab-qualification-view .fab-qualification table :is(th, td) { padding: 2px 6px; }
+  .studio-mode .silicon-screen .fab-qualification-view .fab-qualification label { min-height: 26px; white-space: normal; }
+  .studio-mode .silicon-screen .fab-qualification-history li { font-size: 13px; }
+  .studio-mode .silicon-screen .fab-slots .fleet-slot-card .metric { font-size: 13px; }
+  .studio-mode .silicon-screen .fab-slots .fleet-slot-choices { gap: 4px; }
+  .studio-mode .silicon-screen .fab-slots .fleet-slot-card .line-control { margin: 0; }
+  .studio-mode .silicon-screen .fab-qualification-view > .industrial-robot-program { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr); gap: 6px 18px; align-items: start; margin-top: 8px; }
+  .studio-mode .silicon-screen .fab-qualification-view > .industrial-robot-program > h4 { margin: 0; }
+  .studio-mode .silicon-screen .fab-qualification-view > .industrial-robot-program .action-control { margin: 0; }
+
+  /* Model fit beside fast fabric; customer orders beside licensing. */
+  .studio-mode .silicon-fit-layout { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .studio-mode .silicon-fit-layout:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .silicon-sales-layout { grid-template-columns: minmax(0, .75fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
+  .studio-mode .silicon-sales-layout h3 { font-size: 15px; }
+  .studio-mode .silicon-sales-layout > .silicon-subsection > h4 { margin-top: 0; }
+
+  /* Materials: prices and stock with the region's activity under them, buying beside shipping, then the shipments. */
+  .studio-mode .silicon-materials { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.5fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr; grid-template-areas: "market actions shipments" "activity actions shipments"; gap: 12px 14px; align-items: start; }
+  .studio-mode .silicon-materials-market { grid-area: market; gap: 8px; }
+  .studio-mode .silicon-materials-actions { grid-area: actions; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .studio-mode .silicon-materials-records { display: contents; }
+  .studio-mode .silicon-shipments { grid-area: shipments; }
+  .studio-mode .silicon-activity { grid-area: activity; }
+  .studio-mode :is(.silicon-shipments, .silicon-activity) > h4 { margin: 0 0 6px; }
+  .studio-mode .silicon-shipments-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .studio-mode .silicon-materials-actions .sites-block { padding: 10px; }
+  .studio-mode .silicon-materials-actions .sites-term-switch button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  .studio-mode :is(.silicon-shipments-table, .silicon-materials-table) :is(th, td) { overflow-wrap: normal; }
+  .studio-mode .silicon-materials-table td { white-space: nowrap; }
+  .studio-mode .silicon-materials-actions .industry-form-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); }
+  .studio-mode .silicon-materials .industry-history li { flex-wrap: nowrap; }
+  .studio-mode .silicon-materials .industry-history li > strong { white-space: nowrap; }
+  .studio-mode .silicon-shipments-table :is(th, td):is(:nth-child(3), :nth-child(4)) { white-space: nowrap; }
+  .studio-mode .silicon-production-list { display: grid; gap: 6px; }
+  .studio-mode .silicon-optional-note { padding: 7px 10px; font-size: 13px; line-height: 1.4; }
+  .studio-mode .studio-content .silicon-screen :is(.silicon-materials-table, .silicon-shipments-table) :is(th, td) { padding: 3px 8px; }
+  .studio-mode .silicon-materials-table .silicon-row-button { min-height: 28px; }
+  .studio-mode .silicon-materials .industry-history { gap: 0; margin: 0; font-size: 13px; }
+  .studio-mode .silicon-materials :is(.silicon-shipments-list, .silicon-activity-list) { display: grid; gap: 6px; }
+}
+
+/* A narrower desktop window: the same shape with slimmer columns, and numbers in a line instead of tiles. */
+@media (min-width: 1180px) and (max-width: 1599px) and (min-height: 700px) {
+  .studio-mode .silicon-designs-layout { gap: 10px 12px; }
+  /* Foundry production in the slim list: the design and what was paid, then racks and delivery under them. */
+  .studio-mode .silicon-batch-table, .studio-mode .silicon-batch-table tbody { display: block; }
+  .studio-mode .silicon-batch-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .studio-mode .silicon-batch-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 3px 0; border-bottom: 1px solid var(--fl-line); }
+  .studio-mode .studio-content .silicon-screen .silicon-batch-table tbody :is(th, td) { display: block; padding: 0; border: 0; line-height: 1.4; }
+  .studio-mode .silicon-batch-table tbody th { text-align: start; }
+  .studio-mode .silicon-batch-table td[data-label="Paid"] { grid-row: 1; grid-column: 2; }
+  .studio-mode .silicon-batch-table td[data-label="Racks"] { text-align: start; color: var(--fl-muted); }
+  .studio-mode .silicon-batch-table td[data-label="Racks"]::before { content: "Racks: "; }
+  .studio-mode .silicon-batch-table td[data-label="Delivery"] { color: var(--fl-muted); }
+  .studio-mode .chip-production-order, .studio-mode .silicon-screen .fab-batch-order { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 12px; }
+  .studio-mode .chip-order-form .metrics { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+  .studio-mode .chip-order-form .metric { display: flex; align-items: baseline; gap: 6px; }
+  .studio-mode .chip-order-form .metric dt { font-size: 13px; }
+  .studio-mode .chip-foundry-comparison .table-subline { display: block; margin-left: 6px; }
+  .studio-mode .chip-foundry-comparison tbody th { white-space: normal; }
+  .studio-mode .silicon-screen .system-workspace .system-workspace-body { grid-template-columns: 230px minmax(0, 1fr); gap: 10px; }
+  .studio-mode .silicon-materials { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; }
+  .studio-mode .silicon-materials-actions { gap: 10px; }
+  .studio-mode .silicon-screen .system-workspace [data-workspace-part="tabs"] > button { padding: 4px 9px; }
+  .studio-mode .silicon-screen .system-workspace-detail-header { padding-right: 4px; }
+  .studio-mode .silicon-screen .hardware-purchase-table thead th:first-child { width: 40%; }
+  .studio-mode .silicon-screen .fab-qualification-view > .fab-qualification { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.2fr) minmax(0, .9fr); column-gap: 14px; }
+  .studio-mode .studio-content .silicon-screen :is(.silicon-materials-table, .silicon-shipments-table) :is(th, td) { padding: 3px 5px; }
+}

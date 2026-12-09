@@ -1,7 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { CONTENT } from '../content/catalog';
 import { CHIP_GENERATION_RULES, CHIP_SUCCESSOR_IMPROVEMENTS } from '../content/wave28-silicon';
 import type { ChipSuccessorImprovement } from '../contracts/wave4-hardware';
@@ -10,6 +10,7 @@ import { getChipView } from '../modules/chips';
 import { ActionControl, Metric, Metrics } from './components';
 import { ChipDesignWorkspace, DesignForm, FabricForm, FabricRow, UPGRADE_NAMES, type ChipView, type DesignView } from './chip-design-parts';
 import { ChipFitMatrix } from './chip-fit-matrix';
+import { useFitRows } from './fit-rows';
 import { ChipLicensingPanel } from './chip-licensing-panel';
 import { FabsWorkspace } from './fab-workspace';
 import { getGameSectionVisibility } from './guide-links';
@@ -60,25 +61,22 @@ export function chipDesignRows(game: PanelProps['game'], chips: ChipView): ChipD
   }));
 }
 
-/** Every chip design in one table; a row opens its workspace below it. Hook-free. */
-export function ChipDesignTable({ rows, expanded, onToggle, renderDetail }: {
-  rows: readonly ChipDesignRow[]; expanded: string | null; onToggle: (id: string) => void; renderDetail: (id: string) => React.ReactNode;
+/** Every chip design in one table; choosing a row shows that design beside the table. Hook-free. */
+export function ChipDesignTable({ rows, selected, onSelect, detailId }: {
+  rows: readonly ChipDesignRow[]; selected: string | null; onSelect: (id: string) => void; detailId: string;
 }) {
   return <div className="table-scroll silicon-table-wrap"><table className="compact-table silicon-design-table">
     <caption>Your chip designs</caption>
     <thead><tr><th scope="col">Design</th><th scope="col">Gen</th><th scope="col">Built on</th><th scope="col">Key numbers</th><th scope="col">Status</th><th scope="col">Racks installed</th></tr></thead>
-    <tbody>{rows.map(row => <Fragment key={row.id}>
-      <tr id={'silicon-design-' + row.id} className={expanded === row.id ? 'is-selected' : undefined}>
-        <th scope="row"><button type="button" className="silicon-row-button" aria-expanded={expanded === row.id} aria-controls={'silicon-design-detail-' + row.id} onClick={() => onToggle(row.id)}>
-          {expanded === row.id ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}{row.name}</button></th>
-        <td data-label="Generation">{row.generation} of {CHIP_GENERATION_RULES.maximumGeneration}</td>
-        <td data-label="Built on">{row.parentName ?? 'Original'}</td>
-        <td data-label="Key numbers">{row.numbers}</td>
-        <td data-label="Status">{row.status}</td>
-        <td data-label="Racks installed">{row.installed}{row.ordered ? ' · ' + row.ordered + ' more on the way' : ''}</td>
-      </tr>
-      {expanded === row.id && <tr className="silicon-design-detail-row"><td colSpan={6} id={'silicon-design-detail-' + row.id}>{renderDetail(row.id)}</td></tr>}
-    </Fragment>)}</tbody>
+    <tbody>{rows.map(row => <tr key={row.id} id={'silicon-design-' + row.id} className={selected === row.id ? 'is-selected' : undefined}>
+      <th scope="row"><button type="button" className="silicon-row-button" aria-pressed={selected === row.id} aria-controls={detailId} onClick={() => onSelect(row.id)}>
+        <ChevronRight size={15} aria-hidden="true" />{row.name}</button></th>
+      <td data-label="Generation" data-cell="generation">{row.generation} of {CHIP_GENERATION_RULES.maximumGeneration}</td>
+      <td data-label="Built on" data-cell="parent">{row.parentName ?? 'Original'}</td>
+      <td data-label="Key numbers" data-cell="numbers">{row.numbers}</td>
+      <td data-label="Status" data-cell="status">{row.status}</td>
+      <td data-label="Racks installed" data-cell="racks">{row.installed}{row.ordered ? ' · ' + row.ordered + ' more on the way' : ''}</td>
+    </tr>)}</tbody>
   </table></div>;
 }
 
@@ -134,79 +132,104 @@ function defaultDraft(parent: ParentView | undefined): UpgradeDraft {
 function DesignDetail({ game, canAct, onQueue, design, chips, previewActive }: ActionProps & { design: DesignView; chips: ChipView; previewActive: boolean }) {
   const parent = chips.successor.parents.find(row => row.id === design.id);
   const [draft, setDraft] = useState<UpgradeDraft | null>(null);
-  return <div className="silicon-design-detail">
-    <ChipDesignWorkspace game={game} canAct={canAct} onQueue={onQueue} design={design} chips={chips} idPrefix="silicon-" previewActive={previewActive} />
-    <ChipUpgradeLadder game={game} canAct={canAct} onQueue={onQueue} generation={generationOf(design)} unlockedGeneration={chips.successor.unlockedGeneration}
-      parent={parent} draft={draft ?? defaultDraft(parent)} onDraft={setDraft} />
-    <div className="silicon-retire"><RetireDesign game={game} canAct={canAct} onQueue={onQueue} design={design} parent={parent} /></div>
-  </div>;
+  // The ladder and retirement are one more view of the design, beside Production and Payback, not a block under them.
+  return <ChipDesignWorkspace game={game} canAct={canAct} onQueue={onQueue} design={design} chips={chips} idPrefix="silicon-" previewActive={previewActive}
+    extraViews={[{ id: 'upgrade', label: 'Upgrade & retire', content: <div className="silicon-design-detail">
+      <ChipUpgradeLadder game={game} canAct={canAct} onQueue={onQueue} generation={generationOf(design)} unlockedGeneration={chips.successor.unlockedGeneration}
+        parent={parent} draft={draft ?? defaultDraft(parent)} onDraft={setDraft} />
+      {!chips.successor.unlocked && <p className="small-note">Upgrades to generation 2 and beyond: {chips.successor.reason}</p>}
+      <div className="silicon-retire"><RetireDesign game={game} canAct={canAct} onQueue={onQueue} design={design} parent={parent} /></div>
+    </div> }]} />;
 }
 
 const BATCH_PAGE = 4;
 
 function ProductionHistory({ chips }: { chips: ChipView }) {
   const [page, setPage] = useState(0);
+  // On a desktop screen the table holds the rows that fit under the designs.
+  const [listRef, size] = useFitRows<HTMLDivElement>({ rowPx: 29, reservePx: 96, fallback: BATCH_PAGE, min: 3, max: 8 });
   const batches = chips.batches.slice().reverse();
-  if (!batches.length) return <p className="small-note">No production ordered yet. Open a ready design above to order racks from a foundry.</p>;
-  const current = Math.min(page, Math.max(0, Math.ceil(batches.length / BATCH_PAGE) - 1));
-  return <><div className="table-scroll silicon-table-wrap"><table className="compact-table"><caption>Foundry production</caption>
+  const current = Math.min(page, Math.max(0, Math.ceil(batches.length / size) - 1));
+  return <div className="silicon-production-list" ref={listRef}>{!batches.length ? <p className="small-note">No production ordered yet. Choose a ready design to order racks from a foundry.</p>
+    : <><div className="table-scroll silicon-table-wrap"><table className="compact-table silicon-batch-table"><caption>Foundry production</caption>
     <thead><tr><th scope="col">Design</th><th scope="col">Racks</th><th scope="col">Delivery</th><th scope="col">Paid</th></tr></thead>
-    <tbody>{batches.slice(current * BATCH_PAGE, (current + 1) * BATCH_PAGE).map(batch => <tr key={batch.id}>
+    <tbody>{batches.slice(current * size, (current + 1) * size).map(batch => <tr key={batch.id}>
       <th scope="row">{chips.designs.find(design => design.id === batch.designId)?.name ?? 'Retired design'}</th>
       <td data-label="Racks">{batch.racks}</td><td data-label="Delivery">{batch.status === 'delivered' ? 'Delivered Week ' + (batch.deliveredWeek ?? batch.arrivalWeek) : 'Due Week ' + batch.arrivalWeek}</td>
       <td data-label="Paid">{formatMoney(batch.purchaseCents)}</td></tr>)}</tbody></table></div>
-    <WorkspacePager label="Foundry production" page={current} count={batches.length} size={BATCH_PAGE} onChange={setPage} /></>;
+    <WorkspacePager label="Foundry production" page={current} count={batches.length} size={size} onChange={setPage} /></>}</div>;
 }
 
 type ChipTabProps = ActionProps & { chips: ChipView };
+const NEW_DESIGN = 'new', DESIGN_DETAIL_ID = 'silicon-design-detail';
 
-/** Chip designs tab: every design with its workspace, upgrades and retirement, a new design, and foundry production. */
+/** Chip designs tab: the designs on the left with a new design and foundry production under them; the chosen design, or the new-design form, on the right. */
 function ChipDesignsTab({ game, canAct, onQueue, chips, locked, active }: ChipTabProps & { locked: boolean; active: boolean }) {
   const rows = useMemo(() => chipDesignRows(game, chips), [game, chips]);
-  const [expanded, setExpanded] = useState<string | null>(() => chips.designs.length === 1 ? chips.designs[0].id : null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  // The list shows the designs that fit above the new-design button and a short production table;
+  // the production table then takes the rows left under the list, so it measures again when the list changes.
+  const [listRef, perPage] = useFitRows<HTMLDivElement>({ rowPx: 99, reservePx: 330, fallback: 40, min: 2, max: 12 });
   const qualified = chips.designs.filter(design => design.status === 'validated');
   if (locked) return <div className="silicon-locked">
     <p><strong>Not open yet.</strong> Research <a href="#technology/R16">Chip feasibility</a> to design your own chips. Sparse architecture, or Compression with Enterprise operations, also opens this part.</p>
     <p className="small-note">Until then your racks use bought hardware. Every chip starts at generation 1 and can be upgraded step by step to generation {CHIP_GENERATION_RULES.maximumGeneration}.</p>
   </div>;
-  return <>
-    {rows.length ? <ChipDesignTable rows={rows} expanded={expanded} onToggle={id => setExpanded(current => current === id ? null : id)}
-      renderDetail={id => { const design = chips.designs.find(row => row.id === id); return design ? <DesignDetail game={game} canAct={canAct} onQueue={onQueue} design={design} chips={chips} previewActive={active} /> : null; }} />
-      : <p className="small-note">No chip designs yet.</p>}
-    {!chips.successor.unlocked && chips.designs.length > 0 && <p className="small-note">Upgrades to generation 2 and beyond: {chips.successor.reason}</p>}
-    <details className="silicon-subsection" open={!chips.designs.length}>
-      <summary><h4>New design</h4></summary>
-      <Metrics><Metric label="Customer-serving weeks recorded">{chips.servingHistoryWeeks} / {chips.requiredServingWeeks}</Metric><Metric label="Designs ready to produce">{qualified.length}</Metric></Metrics>
-      {chips.canDesign ? <DesignForm game={game} canAct={canAct} onQueue={onQueue} chips={chips} />
-        : <p className="small-note">Needs <a href="#technology/R16">Chip feasibility</a> research. Starting it opens hardware-specialist hiring under People.</p>}
-    </details>
-    <h4>Production</h4>
-    <ProductionHistory chips={chips} />
-  </>;
+  const selected = picked !== null && (picked === NEW_DESIGN || rows.some(row => row.id === picked)) ? picked : rows[0]?.id ?? NEW_DESIGN;
+  const design = chips.designs.find(row => row.id === selected);
+  const current = Math.min(page, Math.max(0, Math.ceil(rows.length / perPage) - 1));
+  const shown = rows.length > perPage ? rows.slice(current * perPage, (current + 1) * perPage) : rows;
+  // On a phone the chosen design sits under the list, so choosing one brings it into view.
+  const choose = (id: string) => { setPicked(id); afterNavigation(() => { const detail = document.getElementById(DESIGN_DETAIL_ID); if (detail && detail.getBoundingClientRect().top > window.innerHeight * .6) detail.scrollIntoView({ block: 'start', behavior: 'auto' }); }); };
+  return <div className="silicon-designs-layout">
+    <div className="silicon-designs-list" ref={listRef}>
+      {rows.length ? <ChipDesignTable rows={shown} selected={selected} onSelect={choose} detailId={DESIGN_DETAIL_ID} /> : <p className="small-note">No chip designs yet.</p>}
+      <WorkspacePager label="Chip designs" page={current} count={rows.length} size={perPage} onChange={setPage} />
+      <button type="button" className="silicon-new-design" aria-pressed={selected === NEW_DESIGN} aria-controls={DESIGN_DETAIL_ID} onClick={() => choose(NEW_DESIGN)}><Plus size={15} aria-hidden="true" />New design</button>
+    </div>
+    <div className="silicon-design-main" id={DESIGN_DETAIL_ID}>
+      {design && <div id={'silicon-design-detail-' + design.id}><DesignDetail key={design.id} game={game} canAct={canAct} onQueue={onQueue} design={design} chips={chips} previewActive={active} /></div>}
+      <section className="silicon-subsection silicon-new-design-form" hidden={selected !== NEW_DESIGN} aria-labelledby="silicon-new-design-heading">
+        <h4 id="silicon-new-design-heading">New design</h4>
+        <Metrics><Metric label="Customer-serving weeks recorded">{chips.servingHistoryWeeks} / {chips.requiredServingWeeks}</Metric><Metric label="Designs ready to produce">{qualified.length}</Metric></Metrics>
+        {chips.canDesign ? <DesignForm game={game} canAct={canAct} onQueue={onQueue} chips={chips} />
+          : <p className="small-note">Needs <a href="#technology/R16">Chip feasibility</a> research. Starting it opens hardware-specialist hiring under People.</p>}
+      </section>
+    </div>
+    <div className="silicon-designs-production">
+      <h4>Production</h4>
+      <ProductionHistory key={shown.length + (rows.length > perPage ? ':paged' : '')} chips={chips} />
+    </div>
+  </div>;
 }
 
 /** Model fit & fast fabric tab: which models suit which design, and the networking that connects racks. */
 function ChipFitTab({ game, canAct, onQueue, chips }: ChipTabProps) {
-  return <>
+  return <div className="silicon-fit-layout">
     {chips.designs.length > 0 && <ChipFitMatrix game={game} designs={chips.designs} />}
-    <h4>Fast fabric</h4>
-    {chips.canInstallFabric ? <FabricForm game={game} canAct={canAct} onQueue={onQueue} chips={chips} /> : <p className="small-note">Sparse architecture research opens fast-fabric networking.</p>}
-    {chips.fabricProjects.map(fabric => <FabricRow key={fabric.id} game={game} canAct={canAct} onQueue={onQueue} fabric={fabric} chips={chips} />)}
-  </>;
+    <div className="silicon-subsection silicon-fabric">
+      <h4>Fast fabric</h4>
+      {chips.canInstallFabric ? <FabricForm game={game} canAct={canAct} onQueue={onQueue} chips={chips} /> : <p className="small-note">Sparse architecture research opens fast-fabric networking.</p>}
+      {chips.fabricProjects.map(fabric => <FabricRow key={fabric.id} game={game} canAct={canAct} onQueue={onQueue} fabric={fabric} chips={chips} />)}
+    </div>
+  </div>;
 }
 
 /** Sales & licensing tab: customer orders for your chips, and licences to rivals. */
 function ChipSalesTab({ game, view, canAct, onQueue, chips }: ChipTabProps & Pick<PanelProps, 'view'>) {
   const qualified = chips.designs.filter(design => design.status === 'validated');
-  return <>
-    <h4>Customer orders</h4>
-    {qualified.length ? <HardwareSalesPanel game={game} view={view} canAct={canAct} onQueue={onQueue} designs={qualified} flat />
-      : <p className="small-note">Finish testing a prototype to sell chips to customers.</p>}
+  return <div className="silicon-sales-layout">
+    <div className="silicon-subsection silicon-orders">
+      <h4>Customer orders</h4>
+      {qualified.length ? <HardwareSalesPanel game={game} view={view} canAct={canAct} onQueue={onQueue} designs={qualified} flat />
+        : <p className="small-note">Finish testing a prototype to sell chips to customers.</p>}
+    </div>
     <section className="silicon-subsection" id={SILICON_TARGET_ANCHOR.licensing} aria-labelledby="silicon-licensing-heading">
       <h4 id="silicon-licensing-heading">Licensing</h4>
       <ChipLicensingPanel game={game} canAct={canAct} onQueue={onQueue} />
     </section>
-  </>;
+  </div>;
 }
 
 const ENTRY_TARGET: Partial<Record<string, SiliconTarget>> = { 'chip-decision': 'designs', 'fab-decision': 'fabs', 'supply-chain': 'materials' };
@@ -252,9 +275,7 @@ export function SiliconScreen(props: StudioSectionScreenProps) {
   }, [target, jump, materials.shipmentId]);
 
   return <section className="silicon-screen" aria-labelledby="silicon-title">
-    <header className="sites-screen-heading silicon-heading">
-      <div><h2 id="silicon-title">Silicon</h2><p>Design chips and upgrade them, make them in your own fabs, and buy the materials ahead if you want a discount.</p></div>
-    </header>
+    <h2 id="silicon-title" className="visually-hidden">Silicon</h2>
     <ScreenTabs label="Silicon" tabs={open} value={tab} onChange={setTab} panelId={id => PART[id].anchor} />
     <Part id="designs" active={tab === 'designs'}>
       <ChipDesignsTab game={game} canAct={canAct} onQueue={onQueue} chips={chips} locked={chipsLocked} active={tab === 'designs'} />

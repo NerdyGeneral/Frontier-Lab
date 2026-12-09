@@ -244,15 +244,19 @@ test('the late lab shows Silicon as one row of tabs with every part mounted, a d
   assert.deepEqual(screenParts(markup), SILICON_PARTS.map(part => (part.id === 'fabs' ? '*' : '') + part.anchor), 'The other parts stay mounted behind their tabs');
   for (const part of SILICON_PARTS) assert.ok(markup.includes('<h3 id="' + part.anchor + '-heading" class="visually-hidden">' + part.label.replace(/&/g, '&amp;') + '</h3>'), part.label + ' repeats its tab, so only screen readers get it');
   const at = (needle: string) => { const index = markup.indexOf(needle); assert.ok(index > 0, needle); return index; };
-  const order = ['id="silicon-designs"', '<caption>Your chip designs</caption>', 'aria-label="Upgrade ladder"', 'New design', '<h4>Production</h4>', 'id="silicon-fit"', 'Chip and model fit', '<h4>Fast fabric</h4>',
+  const order = ['id="silicon-designs"', '<caption>Your chip designs</caption>', 'New design', 'aria-label="Upgrade ladder"', 'id="silicon-new-design-heading"', '<h4>Production</h4>', 'id="silicon-fit"', 'Chip and model fit', '<h4>Fast fabric</h4>',
     'id="silicon-sales"', '<h4>Customer orders</h4>', 'Accelerator sales', 'id="silicon-licensing"', 'id="silicon-fabs"', 'Fabrication lines and orders', 'id="silicon-materials"', 'id="silicon-freight"', 'id="silicon-help"', 'Design co-pilot'].map(at);
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'Every block of the old page sits under the tab that names it');
   const licensing = renderToStaticMarkup(<SiliconScreen {...screenProps(game, 'silicon', 'chips', { kind: 'industry-chip-view', view: 'licensing' })} />);
   assert.equal(screenTabs(licensing).find(tab => tab.startsWith('*')), '*Sales & licensing', 'A licensing link opens the tab that holds licensing');
   assert.equal(screenTabs(renderToStaticMarkup(<SiliconScreen {...screenProps(game, 'silicon', 'supply-chain')} />)).find(tab => tab.startsWith('*')), '*Materials');
   assert.match(markup, /<caption>Your chip designs<\/caption>/);
-  assert.match(markup, /aria-label="Upgrade ladder"/, 'A single design opens with its ladder');
+  assert.match(markup, /aria-label="Upgrade ladder"/, 'The chosen design keeps its ladder mounted among its views');
+  assert.match(markup, /<button[^>]*aria-pressed="true"[^>]*aria-controls="silicon-design-detail"/, 'The first design is chosen, and its row names the detail it controls');
+  assert.doesNotMatch(markup.slice(at('id="silicon-designs"'), at('id="silicon-fit"')), /role="tab(list)?"/, 'No tabs inside the Chip designs tab');
   assert.match(markup, /id="silicon-licensing"/);
+  const fabViews = [...markup.slice(at('id="silicon-fabs"'), at('id="silicon-materials"')).matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(match => text(match[1]));
+  assert.deepEqual(fabViews, ['Overview', 'Yield controller', 'Automation', 'Qualification & robot program', 'Economics', 'History'], 'An opened fab keeps one row of views; each model slot and the qualification test have their own');
   assert.match(text(markup), /Materials are optional\./);
   assert.doesNotMatch(text(markup), /chip-2aa96072|fab-expansion13|facility-expansion13/);
   const observer = renderToStaticMarkup(<SiliconScreen {...screenProps(game, 'silicon')} canAct={false} />);

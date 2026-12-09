@@ -127,7 +127,9 @@ export function SlotRequirementChecklist({ items, slotName }: { items: readonly 
   </div>;
 }
 
-type ModelSlotCardProps = SlotControls & { slotId: SlotId; scopeId?: string; candidateId?: string; primary?: boolean };
+type ModelSlotCardProps = SlotControls & { slotId: SlotId; scopeId?: string; candidateId?: string; primary?: boolean;
+  /** Leave the fab qualification test out of the card, for a screen that shows the test as its own view beside it. */
+  withoutFabTest?: boolean };
 
 /** The same exact-model assignment and quote are used from Fleet and the owner's workspace. */
 export function ModelSlotCard(props: ModelSlotCardProps) {
@@ -147,7 +149,7 @@ export function ModelSlotCard(props: ModelSlotCardProps) {
   </section>;
 }
 
-function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidateId, primary = false }: ModelSlotCardProps) {
+function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidateId, primary = false, withoutFabTest = false }: ModelSlotCardProps) {
   const id = useId(), owner = game.playerCompanyId, slot = SLOT_DEFINITIONS[slotId];
   const scope = scopeId ? { scopeId } : {};
   const assignment = game.slices.fleet.assignments[slotAssignmentId(owner, slotId, scopeId)];
@@ -236,7 +238,7 @@ function ActiveModelSlotCard({ game, canAct, onQueue, slotId, scopeId, candidate
     <ActionControl game={game} payload={payload} label={action} canAct={canAct} onQueue={onQueue} taskAction={primary ? 'fill-slot' : undefined}
       emptyReason={humanizeDesignRequirement(selected?.reason ?? lock ?? 'Choose a model with held-out evidence.')} />
     <div className="fleet-slot-links"><a className="studio-link-button" href={'#model-corpus-compare/slot/' + slotId}>Compare candidates</a><a className="studio-link-button" href={'#lab-projects/slot/' + slotId}>Train a specialist</a></div>
-    {slotId === 'fabs.automation' && <FabQualificationTest game={game} canAct={canAct} onQueue={onQueue} />}
+    {slotId === 'fabs.automation' && !withoutFabTest && <FabQualificationTest game={game} canAct={canAct} onQueue={onQueue} />}
     {assignment && <div className="fleet-slot-secondary"><ActionControl game={game} payload={{ kind: 'set_slot_paused', slotId, ...scope, paused: assignment.status !== 'paused' }}
       label={assignment.status === 'paused' ? 'Resume slot' : 'Pause slot'} canAct={canAct} onQueue={onQueue} compact />
       {assignment.previous && assignment.previous.untilWeek >= game.week && <ActionControl game={game} payload={{ kind: 'assign_model_slot', slotId, ...scope, modelId: assignment.previous.modelId,

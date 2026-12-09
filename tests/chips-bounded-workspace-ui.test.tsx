@@ -26,10 +26,12 @@ function name(element: Element) { return typeof element.type === 'function' ? el
 function find(node: unknown, predicate: (element: Element) => boolean) { const found = elements(node).find(predicate); assert.ok(found, 'Expected a production chip control'); return found; }
 function invoke(callback: unknown, ...args: unknown[]) { assert.equal(typeof callback, 'function'); return Reflect.apply(callback as (...args: unknown[]) => unknown, undefined, args); }
 function change(node: unknown, id: string, value: string) { invoke(find(node, item => item.props.id === id).props.onChange, { target: { value } }); }
-function tab(node: unknown, label: string, value: string) { invoke(find(node, item => name(item) === 'WorkspaceTabs' && item.props.label === label).props.onChange, value); }
+const labelOf = (item: Element) => elements(item.props.children).length ? '' : [item.props.children].flat().join('');
+/** Press one button of a row of choices (a batch size, a foundry), found by its visible name. */
+function choose(node: unknown, label: string) { invoke(find(node, item => item.type === 'button' && labelOf(item) === label).props.onClick); }
+const chosen = (node: unknown, label: string) => find(node, item => item.type === 'button' && labelOf(item) === label).props['aria-pressed'];
 function action(node: unknown, kind: string) { return find(node, item => name(item) === 'ActionControl' && (item.props.payload as CommandPayload | null)?.kind === kind); }
 const html = (node: unknown) => renderToStaticMarkup(node as React.ReactNode);
-function verifyTargets(markup: string) { for (const [, id] of markup.matchAll(/role="tab"[^>]*aria-controls="([^"]+)"/g)) assert.ok(markup.includes('id="' + id + '" role="tabpanel"'), id); }
 
 // Keep one frame per real chip/workbench owner. Only hook persistence is
 // adapted; production handlers, resource calculations and quotes are unchanged.
@@ -42,21 +44,21 @@ function retainedChips() {
   return { render: (component: string, key: string, game: GameState, extra: Record<string, unknown> = {}) => { slots = frames.get(key) ?? []; frames.set(key, slots); index = 0; return module.exports[component]({ game, canAct: true, onQueue: noAction, ...extra }); } };
 }
 
-test('foundry comparison changes the same exact order and keeps one authoritative action beside both views', () => {
+test('batch size and foundry change the same exact order, with one action and no views inside the production view', () => {
   const game = fixture(), before = canonicalStateHash(game), chips = getChipView(game), design = chips.designs[0], ui = retainedChips();
   const render = () => ui.render('ProductionPlan', design.id, game, { chips, design });
-  let body = render(); change(body, design.id + '-batch-size', '2'); body = render(); tab(body, 'Production planning view', 'compare'); body = render();
-  assert.equal(find(body, item => item.props.id === design.id + '-order-panel-order').props.hidden, true);
-  assert.equal(find(body, item => item.props.id === design.id + '-order-panel-compare').props.hidden, false);
+  let body = render(); choose(body, '2 racks'); body = render();
   const choices = elements(body).filter(item => item.props.className === 'chip-foundry-choice'); assert.equal(choices.length, Object.keys(CHIP_FOUNDRIES).length);
-  invoke(choices[1].props.onClick); body = render();
+  choose(body, CHIP_FOUNDRIES.express.name); body = render();
   const payload = action(body, 'order_chip_batch').props.payload as CommandPayload;
   assert.deepEqual(payload, { kind: 'order_chip_batch', designId: design.id, racks: 2, location: 'colocation', foundry: 'express' });
   assert.equal(find(body, item => name(item) === 'HardwarePurchasePreview').props.payload, payload);
   assert.equal(elements(body).filter(item => name(item) === 'ActionControl').length, 1);
   const quote = getUiCommandPreview(game, payload, CONTENT); assert.ok(html(body).includes(quote.reason?.message ?? quote.summary));
-  tab(body, 'Production planning view', 'order'); body = render(); assert.equal(find(body, item => item.props.id === design.id + '-foundry').props.value, 'express');
-  assert.doesNotMatch(html(body), /<details\b|<summary\b/); verifyTargets(html(body)); assert.equal(canonicalStateHash(game), before);
+  assert.equal(chosen(body, CHIP_FOUNDRIES.express.name), true); assert.equal(chosen(body, CHIP_FOUNDRIES.standard.name), false); assert.equal(chosen(body, '2 racks'), true);
+  // The order form and the foundry prices are on screen together: nothing to switch between.
+  const markup = html(body); assert.match(markup, /Foundry for 2 racks/); assert.match(markup, /Order production/);
+  assert.doesNotMatch(markup, /role="tab(list)?"|<details\b|<summary\b|<select[^>]*-(batch-size|foundry)"/); assert.equal(canonicalStateHash(game), before);
 });
 
 test('production and payback drafts stay keyed to each chip and never substitute a missing destination', () => {
@@ -64,13 +66,15 @@ test('production and payback drafts stay keyed to each chip and never substitute
   const stepped = advanceWeek(command.state); assert.ok(stepped.accepted); game = stepped.state;
   const chips = getChipView(game), [first, second] = chips.designs, before = canonicalStateHash(game), ui = retainedChips();
   const render = (design: typeof first, view: 'production' | 'payback' = 'production', current = chips) => ui.render('ProductionPlan', design.id, game, { chips: current, design, view });
-  let body = render(first); change(body, first.id + '-batch-size', '2'); body = render(first); change(body, first.id + '-foundry', 'express');
-  body = render(first, 'payback'); change(body, first.id + '-utilization', '42.50'); body = render(first, 'payback'); tab(body, 'Payback estimate view', 'assumptions');
-  body = render(second); change(body, second.id + '-batch-size', '4'); body = render(second); change(body, second.id + '-foundry', 'high-yield');
-  body = render(first); assert.equal(find(body, item => item.props.id === first.id + '-batch-size').props.value, 2); assert.equal(find(body, item => item.props.id === first.id + '-foundry').props.value, 'express');
-  body = render(first, 'payback'); assert.equal(find(body, item => item.props.id === first.id + '-utilization').props.value, '42.50'); assert.equal(find(body, item => name(item) === 'WorkspaceTabs' && item.props.label === 'Payback estimate view').props.value, 'assumptions');
-  assert.doesNotMatch(html(body), /aria-label="Purchase preview"/);
-  body = render(second); assert.equal(find(body, item => item.props.id === second.id + '-batch-size').props.value, 4);
+  let body = render(first); choose(body, '2 racks'); body = render(first); choose(body, CHIP_FOUNDRIES.express.name);
+  body = render(first, 'payback'); change(body, first.id + '-utilization', '42.50');
+  body = render(second); choose(body, '4 racks'); body = render(second); choose(body, CHIP_FOUNDRIES['high-yield'].name);
+  body = render(first); assert.equal(chosen(body, '2 racks'), true); assert.equal(chosen(body, CHIP_FOUNDRIES.express.name), true);
+  body = render(first, 'payback'); assert.equal(find(body, item => item.props.id === first.id + '-utilization').props.value, '42.50');
+  // The estimate and its assumptions are shown together, for the batch and foundry chosen in Production.
+  assert.match(html(body), /<h4>Estimate<\/h4>[\s\S]*<h4>Assumptions<\/h4>/); assert.match(html(body), /Uses the 2-rack batch/);
+  assert.equal(find(body, item => item.props['aria-label'] === 'Production order').props.hidden, true); assert.doesNotMatch(html(body), /aria-label="Purchase preview"/);
+  body = render(second); assert.equal(chosen(body, '4 racks'), true); assert.equal(chosen(body, CHIP_FOUNDRIES['high-yield'].name), true);
   body = render(first, 'production', { ...chips, locations: chips.locations.filter(item => item.id !== 'colocation') });
   assert.equal(find(body, item => item.props.id === first.id + '-batch-location').props.value, 'colocation');
   assert.equal(find(body, item => name(item) === 'ActionControl').props.payload, null); assert.match(html(body), /saved location has not been replaced/);
