@@ -1,13 +1,12 @@
-/* Company → Goals and the company journal: one scrolling page each, rows open in place. */
+/* Company → Goals: the next step, then one row of tabs; rows open in place. The company journal is one list. */
 .studio-mode .company-goals { display: grid; gap: 1.4rem; min-width: 0; }
 .studio-mode .goals-next-step { padding: 1rem 1.1rem; border: 1px solid var(--fl-line); border-left: 4px solid var(--fl-accent); border-radius: 8px; background: var(--fl-panel); }
 .studio-mode .goals-next-step h3 { margin: .25rem 0 .35rem; font-size: 1.2rem; line-height: 1.3; }
 .studio-mode .goals-next-step p { margin: 0; line-height: 1.5; }
 .studio-mode .goals-next-step .goals-next-meta { margin-top: .45rem; color: var(--fl-muted); font-size: .875rem; }
 .studio-mode .goals-part { display: grid; gap: .55rem; min-width: 0; scroll-margin-top: 1rem; }
-.studio-mode .goals-part > header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; padding-bottom: .4rem; border-bottom: 1px solid var(--fl-line); }
-.studio-mode .goals-part > header h3 { margin: 0; font-size: 1.1rem; }
-.studio-mode .goals-part > header span { color: var(--fl-muted); font-size: .875rem; }
+/* The row of tabs sits on the open part; the grid's own gap already separates it from the next step. */
+.studio-mode .company-goals .screen-tabs.goals-tabs { margin-bottom: -.5rem; }
 .studio-mode .goals-part > .small-note { margin: 0; }
 .studio-mode .goal-row { border: 1px solid var(--fl-line); border-radius: 8px; background: var(--fl-panel); min-width: 0; }
 .studio-mode .studio-content .goal-row > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: .7rem .9rem; cursor: pointer; list-style: none; }

@@ -6,8 +6,8 @@ import type { GameState, JournalEntry } from '../src/contracts/types';
 import { advanceWeek, canonicalStateHash, createInitialState, deserializeState, getGameView, submitCommand } from '../src/core/index';
 import { getCampaignView } from '../src/modules/campaign';
 import { getCompanyAmbitionView } from '../src/modules/company-progression';
-import { CampaignPanel } from '../src/ui/campaign-panel';
-import { selectAmbitionGoals, selectChapterGoals, selectGoalsNextStep } from '../src/ui/goals-model';
+import { CampaignPanel, GOALS_TABS, goalsPartId, goalsTabFor } from '../src/ui/campaign-panel';
+import { selectAmbitionGoals, selectChapterGoals, selectGoalsNextStep, selectPathGoals } from '../src/ui/goals-model';
 import { filterJournal, JournalPanel } from '../src/ui/journal-panel';
 import { elements, find, invoke, retainedModule, text } from './helpers/retained-hooks';
 
@@ -19,18 +19,48 @@ function settledCompany() {
   return game;
 }
 
-test('Goals is one page: the next step first, then every chapter, path and ambition as a row, with one title', () => {
+test('Goals is one page: the next step first, then one row of tabs with every chapter, path and ambition as a row, with one title', () => {
   const game = createInitialState(), before = canonicalStateHash(game);
   const html = renderToStaticMarkup(<CampaignPanel {...props(game, false)} />);
   assert.equal((html.match(/<h2/g) ?? []).length, 1, 'one page title');
-  assert.doesNotMatch(html, /role="tablist"|<select/);
-  const order = ['YOUR NEXT STEP', 'id="goals-chapters"', 'id="goals-paths"', 'id="goals-ambitions"', 'id="goals-conditions"'].map(marker => html.indexOf(marker));
+  assert.doesNotMatch(html, /<select/);
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, 'one row of tabs, with no tabs inside a tab');
+  const order = ['YOUR NEXT STEP', 'role="tablist"', 'id="goals-chapters"', 'id="goals-paths"', 'id="goals-ambitions"', 'id="goals-conditions"'].map(marker => html.indexOf(marker));
   assert.ok(order.every(index => index >= 0)); assert.deepEqual([...order].sort((a, b) => a - b), order);
+  // Each tab carries the count its part's heading had; the first one is open and the rest stay mounted behind theirs.
+  const tabs = [...html.matchAll(/role="tab" id="([^"]+)" aria-selected="(true|false)" aria-controls="([^"]+)"[^>]*>(.*?)<\/button>/g)]
+    .map(match => ({ id: match[1], open: match[2] === 'true', part: match[3], label: match[4].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() }));
+  const chapters = selectChapterGoals(game), ambitions = selectAmbitionGoals(game), paths = selectPathGoals(game);
+  assert.deepEqual(tabs.map(tab => tab.label), ['Chapters 0 of ' + chapters.length + ' earned', 'Specialist paths ' + (paths.length ? '0 of ' + paths.length + ' earned' : 'Not started'),
+    'Long-term ambitions 0 of ' + ambitions.length + ' earned', 'Campaign conditions']);
+  assert.deepEqual(tabs.map(tab => tab.part), GOALS_TABS.map(tab => goalsPartId(tab.id)));
+  assert.deepEqual(tabs.map(tab => tab.id), GOALS_TABS.map(tab => goalsPartId(tab.id) + '-tab'));
+  assert.deepEqual(tabs.map(tab => tab.open), [true, false, false, false]);
+  const parts = [...html.matchAll(/<section class="goals-part" id="([^"]+)" role="tabpanel" aria-labelledby="([^"]+)"( hidden="")?>/g)];
+  assert.deepEqual(parts.map(match => match[1]), ['goals-chapters', 'goals-paths', 'goals-ambitions', 'goals-conditions'], 'every part keeps its anchor id');
+  assert.deepEqual(parts.map(match => match[2]), tabs.map(tab => tab.id));
+  assert.deepEqual(parts.map(match => !match[3]), [true, false, false, false], 'only the open tab shows its part');
+  for (const tab of GOALS_TABS) assert.ok(html.includes('<h3 id="' + goalsPartId(tab.id) + '-title">' + tab.title + '</h3>'), tab.title + ' keeps its heading for screen readers');
+  assert.match(html, /<header class="visually-hidden"><h3 id="goals-ambitions-title">Long-term ambitions<\/h3><span>0 of \d+ endings earned<\/span><\/header>/);
   for (const ambition of getCompanyAmbitionView(game)) assert.ok(html.includes(ambition.name), ambition.name);
   for (const route of getCampaignView(game).routes) assert.ok(html.includes(route.name), route.name);
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]); assert.equal(ids.length, new Set(ids).size);
   assert.match(html, /disabled=""[^>]*>Pin this goal/);
   assert.equal(canonicalStateHash(game), before);
+});
+
+test('Goals opens on the tab that holds the next step: ambitions once every chapter is earned', () => {
+  const game = createInitialState(), progression = game.slices.campaign.progression;
+  assert.ok(progression, 'a new lab tracks every chapter');
+  assert.equal(goalsTabFor(selectGoalsNextStep(game)), 'chapters');
+  for (const chapter of selectChapterGoals(game)) progression.chapters[chapter.id as keyof typeof progression.chapters] = { requiredWeeks: chapter.weeks, progress: [], achievement: { earnedWeek: 1, proof: [] } };
+  const next = selectGoalsNextStep(game);
+  assert.equal(next?.goal.kind, 'ambition'); assert.equal(goalsTabFor(next), 'ambitions'); assert.equal(goalsTabFor(null), 'chapters');
+  const html = renderToStaticMarkup(<CampaignPanel {...props(game)} />);
+  assert.match(html, /role="tab" id="goals-ambitions-tab" aria-selected="true"/);
+  assert.match(html, /<section class="goals-part" id="goals-ambitions" role="tabpanel" aria-labelledby="goals-ambitions-tab">/);
+  assert.equal((html.match(/<section class="goals-part"[^>]*hidden=""/g) ?? []).length, 3, 'chapters, paths and conditions stay mounted behind their tabs');
+  assert.match(html, new RegExp('role="tab" id="goals-chapters-tab" aria-selected="false"[^>]*>Chapters<small>' + selectChapterGoals(game).length + ' of ' + selectChapterGoals(game).length + ' earned</small>'));
 });
 
 test('the next step names the open requirement and links to where the player does it, and its row starts open', () => {
