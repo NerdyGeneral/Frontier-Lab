@@ -57,5 +57,15 @@ export const visibleText = (html: string) => html.replace(/<[^>]+>/g, ' ').repla
 
 /** The model the screen shows in detail. */
 export const selectedModelId = (html: string) => html.match(/data-selected-model="([^"]+)"/)?.[1] ?? null;
+/** The tab the screen has open: every part stays mounted, and only the open tab's part is shown. */
+export function openModelsTab(html: string) {
+  const parts = [...html.matchAll(/<section class="sites-section models-part" id="([^"]+)" role="tabpanel" aria-labelledby="([^"]+)"( hidden="")?>/g)];
+  assert.deepEqual(parts.map(part => part[1]), ['models-table', 'models-selected', 'models-work', 'models-exams'], 'Every part of the screen stays mounted');
+  for (const [, id, tab] of parts) assert.equal(tab, id + '-tab', 'Each part is labelled by its tab');
+  const open = parts.filter(part => !part[3]).map(part => part[1]);
+  assert.equal(open.length, 1, 'Exactly one tab is open');
+  assert.match(html, new RegExp('<button type="button" role="tab" id="' + open[0] + '-tab" aria-selected="true" aria-controls="' + open[0] + '"'));
+  return open[0];
+}
 /** The place a link asked the screen to open. */
 export const modelsTarget = (html: string) => html.match(/class="models-screen"[^>]*data-models-target="([^"]+)"/)?.[1] ?? null;

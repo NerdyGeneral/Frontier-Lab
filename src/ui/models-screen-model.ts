@@ -6,15 +6,16 @@ import type { ModelTableRow, ScorecardUnit } from '../modules/model-scorecard';
 import type { SlotId } from '../contracts/fleet';
 import { getSlotCandidates } from './fleet-view';
 
-/** The headed parts of the Models page, in page order. */
-export const MODELS_PARTS = [
-  { id: 'housekeeping', label: 'Housekeeping', anchor: 'models-housekeeping' },
+/** The tabs of the Models screen, in order. Each opens one part of the screen. */
+export const MODELS_TABS = [
   { id: 'table', label: 'All models', anchor: 'models-table' },
   { id: 'model', label: 'Selected model', anchor: 'models-selected' },
   { id: 'work', label: 'Where models work', anchor: 'models-work' },
   { id: 'exams', label: 'Certification exams', anchor: 'models-exams' },
 ] as const;
-export type ModelsPart = (typeof MODELS_PARTS)[number]['id'];
+export type ModelsTab = (typeof MODELS_TABS)[number]['id'];
+/** Housekeeping sits above the table in All models instead of taking a tab of its own. */
+export type ModelsPart = ModelsTab | 'housekeeping';
 /** Places inside the parts that a link can open directly. */
 export type ModelsTarget = ModelsPart | 'compare' | 'evaluation' | 'reports' | 'variants' | 'model-work' | 'keep' | 'training-data';
 
@@ -24,7 +25,20 @@ export const MODELS_TARGET_ANCHOR: Record<ModelsTarget, string> = {
   'training-data': 'models-training-data',
 };
 
-/** Where an old panel id, deep link or entry task lands on the Models page. `null` means the top. */
+/** The tab that holds each place a link can open. */
+const MODELS_TARGET_TAB: Record<ModelsTarget, ModelsTab> = {
+  table: 'table', housekeeping: 'table', compare: 'table', 'training-data': 'table',
+  model: 'model', evaluation: 'model', reports: 'model', variants: 'model', 'model-work': 'model', keep: 'model',
+  work: 'work', exams: 'exams',
+};
+/** The tab to open for a link's target. A plain visit (`null`) opens All models. */
+export const modelsTabFor = (target: ModelsTarget | null): ModelsTab => target ? MODELS_TARGET_TAB[target] : 'table';
+
+/** A model's own name when it fits on a tab, otherwise "Selected model". */
+export const MODEL_TAB_NAME_LENGTH = 24;
+export const selectedModelTabLabel = (name: string | null | undefined) => name && name.length <= MODEL_TAB_NAME_LENGTH ? name : 'Selected model';
+
+/** Where an old panel id, deep link or entry task lands on the Models page. `null` means a plain visit. */
 export function modelsRequestTarget(requestedPanel: StudioPanelId | null, intent: StudioIntent | null, entryTask?: string | null): ModelsTarget | null {
   if (intent?.kind === 'report') return 'reports';
   if (intent?.kind === 'world-audit' || intent?.kind === 'frontier-evaluation') return 'evaluation';

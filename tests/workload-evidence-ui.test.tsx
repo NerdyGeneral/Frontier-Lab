@@ -85,7 +85,7 @@ function retainedUi(lab: NaturalBusinessCampaign) {
     useStudioCommandFlow: () => queueingCommandFlow(() => lab.state, queue),
   };
   const modules = new Map<string, Record<string, unknown>>();
-  const adapted = ['models-screen', 'model-detail', 'offers-screen', 'offer-change-model', 'offer-forms', 'business-panels', 'workload-evaluation-panel', 'calibrated-routing-controls', 'product-strategy-controls', 'components'];
+  const adapted = ['models-screen', 'model-detail', 'offers-screen', 'offer-change-model', 'offer-forms', 'business-panels', 'screen-tabs', 'workload-evaluation-panel', 'calibrated-routing-controls', 'product-strategy-controls', 'components'];
   function load(moduleName: string): Record<string, unknown> {
     const cached = modules.get(moduleName); if (cached) return cached;
     const file = new URL('../src/ui/' + moduleName + '.tsx', import.meta.url), require = createRequire(file);
@@ -126,7 +126,7 @@ test('paid slice reports render eight readable rows and an honest flat scope; ob
   const html = renderModels(game, { application: { intentId: 2, researchId: 'R1B' }, model: { intentId: 1, modelId: f.primaryModelId }, canAct: false });
   assert.equal(selectedModelId(html), f.primaryModelId);
   assert.match(html, /<details id="models-workload"[^>]*open=""/, 'The research handoff opens the workload slices');
-  const workload = html.split('id="models-workload"')[1].split('<h5 id="models-reports"')[0];
+  const workload = html.split('id="models-workload"')[1].split('id="models-reports"')[0];
   const results = workload.split('40 fixed cases per slice')[1].split('</table>')[0];
   assert.equal([...results.matchAll(/<th scope="row">/g)].length, 8);
   assert.equal([...results.matchAll(/scope="colgroup" colSpan="3"|scope="colgroup" colSpan="3"/g)].length, 2);
@@ -141,7 +141,12 @@ test('exact research and report handoffs open the workload slices once on the ri
   const screen = { section: null, requestedPanel: null, intent: null, requestId: 1, paused: true, onOpenPanel: noAction };
   const render = () => ui.render('models-screen', 'ModelsScreen', 'models', screen);
   const detail = (body: unknown) => find(body, element => name(element) === 'ModelDetail');
-  const workload = (body: unknown) => find(ui.renderElement('detail', detail(body)), element => name(element) === 'Part' && element.props.id === 'models-workload');
+  // Workload slices are a row inside Tests, which the handoff opens too.
+  const workload = (body: unknown) => {
+    const tests = find(ui.renderElement('detail', detail(body)), element => name(element) === 'Part' && element.props.id === 'models-evaluation');
+    assert.notEqual(tests.props.request, null, 'The handoff opens Tests');
+    return find(invoke(tests.props.children), element => name(element) === 'Part' && element.props.id === 'models-workload');
+  };
   ui.application({ intentId: 1, researchId: 'R1B', modelId: f.primaryModelId });
   let body = render();
   assert.equal((detail(body).props.model as { id: string }).id, f.primaryModelId);

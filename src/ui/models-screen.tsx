@@ -12,8 +12,8 @@ import { AllAssignments } from './model-assignments';
 import { ModelDetail, type ModelDetailFocus } from './model-detail';
 import { ModelsHousekeeping } from './models-housekeeping';
 import {
-  DEFAULT_MODEL_SORT, MODELS_PARTS, MODELS_TARGET_ANCHOR, MODEL_TABLE_COLUMNS, modelsRequestTarget, nextSort, slotComparisonIds, sortModelRows, toggleCompared,
-  type ModelTableSort, type ModelsTarget,
+  DEFAULT_MODEL_SORT, MODELS_TABS, MODELS_TARGET_ANCHOR, MODEL_TABLE_COLUMNS, modelsRequestTarget, modelsTabFor, nextSort, selectedModelTabLabel, slotComparisonIds, sortModelRows, toggleCompared,
+  type ModelTableSort, type ModelsTab, type ModelsTarget,
 } from './models-screen-model';
 import { ModelComparisonView, ModelTable, ModelTableFilterBar, type ModelTableFilters } from './models-table';
 import type { StudioSectionScreenProps } from './studio-section-screens';
@@ -21,11 +21,12 @@ import { useStudioEntryTask, useStudioFleetSelection, useStudioModelSelection, u
 import { latestTrainingBase } from './training-setup';
 import { TrainingDataComparison } from './synthetic-data-panel';
 import { afterNavigation } from './scroll-after-navigation';
+import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 
 const DEFAULT_FILTERS: ModelTableFilters = { checkpoints: false, archived: false, workingOnly: false, query: '' };
 
-/** Projects → Models: every model in one table, the selected model's scorecard and tests in place,
- * where models work, certification exams and automatic housekeeping, on one scrolling page. */
+/** Projects → Models: one row of tabs. All models (housekeeping, the table and comparison), the selected
+ * model's scorecard and tests, where models work, and certification exams. Every part stays mounted. */
 export function ModelsScreen(props: StudioSectionScreenProps) {
   const { game, canAct, onQueue, requestedPanel, intent, requestId } = props;
   const owner = game.playerCompanyId;
@@ -46,7 +47,7 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
   const [focus, setFocus] = useState<ModelDetailFocus>(() => ({ target: modelsRequestTarget(requestedPanel, intent, entryTask), request: 0, reportId: null, suiteId: null }));
   const [seen, setSeen] = useState({ requestId, model: null as number | null, fleet: null as number | null, application: null as number | null, task: entryTask });
 
-  // One-shot navigation: each request, selection or entry task moves the page once.
+  // One-shot navigation: each request, selection or entry task opens its tab and moves the page once.
   const go = (target: ModelsTarget | null, extra: Partial<Pick<ModelDetailFocus, 'reportId' | 'suiteId'>> = {}) =>
     setFocus(current => ({ target, request: current.request + 1, reportId: extra.reportId ?? null, suiteId: extra.suiteId ?? null }));
   const reveal = (modelId: string) => {
@@ -95,6 +96,9 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
     go('evaluation', { suiteId: WORKLOAD_EVALUATION_SUITE.id as EvaluationSuiteId });
   }
 
+  // A link, task or chosen row opens the tab that holds its target; after that the tab is the player's to change.
+  const [tab, setTab] = useScreenTab<ModelsTab>(modelsTabFor(focus.target), focus.request);
+
   useEffect(() => {
     if (!focus.target || typeof document === 'undefined') return;
     const target = focus.target;
@@ -128,18 +132,18 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
   return <section className="models-screen" aria-labelledby="models-title" data-models-target={focus.target ?? undefined}>
     <header className="sites-screen-heading models-screen-heading">
       <div><h2 id="models-title">Models</h2><p>Every version you have made in one table. Pick one to see how good it is and what changed against its parent, test it, and put it to work.</p></div>
-      <nav className="silicon-jump" aria-label="Models parts">{MODELS_PARTS.map(part =>
-        <a key={part.id} href={'#' + part.anchor} aria-current={focus.target === part.id ? 'location' : undefined}
-          onClick={event => { event.preventDefault(); go(part.id); }}>{part.label}</a>)}</nav>
     </header>
+    <ScreenTabs label="Models" value={tab} onChange={setTab} panelId={id => MODELS_TARGET_ANCHOR[id]} tabs={MODELS_TABS.map(item => ({ id: item.id,
+      label: item.id === 'table' ? `${item.label} · ${rows.length}` : item.id === 'model' ? selectedModelTabLabel(selected?.name) : item.label,
+      note: item.id === 'model' && selected ? 'Selected model: ' + selected.name : undefined }))} />
+    {problem && <p className="bottleneck" role="status">{problem}</p>}
 
-    <section className="sites-section models-part" id={MODELS_TARGET_ANCHOR.housekeeping} aria-labelledby="models-housekeeping-heading">
-      <h3 id="models-housekeeping-heading" className="visually-hidden">Housekeeping</h3>
-      <ModelsHousekeeping game={game} canAct={canAct} onQueue={onQueue} />
-    </section>
-
-    <section className="sites-section models-part" id={MODELS_TARGET_ANCHOR.table} aria-labelledby="models-table-heading">
-      <h3 id="models-table-heading">All models <small>{rows.length} shown</small></h3>
+    <section className="sites-section models-part" {...screenPanel(MODELS_TARGET_ANCHOR.table, tab === 'table')}>
+      <h3 id="models-table-heading" className="visually-hidden">All models <small>{rows.length} shown</small></h3>
+      <section className="sites-section" id={MODELS_TARGET_ANCHOR.housekeeping} aria-labelledby="models-housekeeping-heading">
+        <h4 id="models-housekeeping-heading" className="visually-hidden">Housekeeping</h4>
+        <ModelsHousekeeping game={game} canAct={canAct} onQueue={onQueue} />
+      </section>
       <ModelTableFilterBar filters={filters} counts={counts} onChange={setFilters} />
       {rows.length ? <ModelTable rows={rows} sort={sort} onSort={onSort} selectedId={selected?.id ?? null} onSelect={select}
         compared={compared} onToggleCompared={id => { setCompared(current => toggleCompared(current, id)); setCompareSlot(null); }} servingLastWeek={serving} />
@@ -154,21 +158,21 @@ export function ModelsScreen(props: StudioSectionScreenProps) {
       </section>
     </section>
 
-    <section className="sites-section models-part" id={MODELS_TARGET_ANCHOR.model} aria-label="Selected model">
-      {problem && <p className="bottleneck" role="status">{problem}</p>}
+    <section className="sites-section models-part" {...screenPanel(MODELS_TARGET_ANCHOR.model, tab === 'model')}>
       {selected && scorecard ? <ModelDetail {...props} model={selected} models={versions} focus={focus} onSelect={select}
         onOpenSlot={slotId => { setOpenSlot(slotId); go('work'); }} />
         : <p className="small-note">{versions.length ? 'Choose a model in the table to see its scorecard.' : 'Your lab has no models yet.'}</p>}
     </section>
 
-    <section className="sites-section models-part" id={MODELS_TARGET_ANCHOR.work} aria-labelledby="models-work-heading">
-      <h3 id="models-work-heading">Where models work</h3>
+    <section className="sites-section models-part" {...screenPanel(MODELS_TARGET_ANCHOR.work, tab === 'work')}>
+      <h3 id="models-work-heading" className="visually-hidden">Where models work</h3>
       <AllAssignments game={game} canAct={canAct} onQueue={onQueue} openSlot={openSlot} onOpenSlot={setOpenSlot} selectedModelId={selected?.id ?? null}
         onSelectModel={select} primarySlot={entryTask === 'fill-slot' || entryTask === 'sandbox-run'} />
     </section>
 
-    <section className="sites-section models-part" id={MODELS_TARGET_ANCHOR.exams} aria-labelledby="models-exams-heading">
-      <h3 id="models-exams-heading">Certification exams{selected ? <small> for {selected.name}</small> : null}</h3>
+    <section className="sites-section models-part" {...screenPanel(MODELS_TARGET_ANCHOR.exams, tab === 'exams')}>
+      <h3 id="models-exams-heading" className="visually-hidden">Certification exams{selected ? <small> for {selected.name}</small> : null}</h3>
+      {selected && <p className="small-note">Exams run on the selected model: <strong>{selected.name}</strong></p>}
       <CertificationExams game={game} canAct={canAct} onQueue={onQueue} model={selected ?? null} />
     </section>
   </section>;

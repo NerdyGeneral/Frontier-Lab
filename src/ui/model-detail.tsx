@@ -11,6 +11,7 @@ import type { SlotId } from '../contracts/fleet';
 import type { CommandPayload, EvaluationSuiteId, GameState, ModelVersion } from '../contracts/types';
 import { SCORE_SCALE } from '../contracts/types';
 import { formatUnits } from '../core/math';
+import { getStandardEvaluation } from '../core/standard-evaluation';
 import { trainingBaseUnavailableReason } from '../core/studio-tasks';
 import { modelAdapterReceipt } from '../modules/adapter-bank';
 import { unprovenModelExperiments } from '../modules/experimental-models';
@@ -29,7 +30,7 @@ import { ModelWorkDetail } from './model-assignments';
 import { DESIGN_SKILL_NAMES } from './model-design-insights';
 import { ModelVersionHistoryChart } from './model-development-charts';
 import { ModelProfile } from './model-profile';
-import { BehaviourCounts, ModelReports, ModelScorecardTable, MoreTests, ReleaseGates, StandardEvaluationBlock } from './model-scorecard-view';
+import { BehaviourCounts, ModelReports, ModelScorecardTable, MoreTests, ReleaseGates, StandardEvaluationBlock, moreTestsFor, suiteName } from './model-scorecard-view';
 import { ModelIntegrityControl, ModelPowerControl, ModelServingCostDetails } from './model-serving-controls';
 import { MODELS_TARGET_ANCHOR, type ModelsTarget } from './models-screen-model';
 import type { PanelProps } from './panels';
@@ -38,7 +39,7 @@ import { ReplayReceiptDetails } from './replay-training-controls';
 import { ModelTechnologyEvidence } from './research-era-view';
 import { CharacterScores } from './studio-character-views';
 import { StudioExperimentsPanel } from './studio-experiments-panel';
-import { useContinueTraining } from './studio-interaction-context';
+import { useContinueTraining, useStudioEntryTask } from './studio-interaction-context';
 import { StudioModelOperations } from './studio-model-operations';
 import { TrainingCurriculumDetails } from './training-curriculum-controls';
 import { TrainingRecordSummary } from './training-insight-views';
@@ -46,7 +47,7 @@ import { WorkloadEvaluationWorkspace } from './workload-evaluation-panel';
 
 const score = (value: number) => String(value / SCORE_SCALE);
 
-/** One expandable part of the selected model. It opens when a link asks for it (`request` changes). */
+/** One expandable row of the selected model. It opens when a link asks for it (`request` changes). */
 function Part({ id, title, hint, defaultOpen = false, request, children }: { id: string; title: string; hint?: string; defaultOpen?: boolean; request: number | null; children: () => ReactNode }) {
   const [open, setOpen] = useState(defaultOpen || request !== null);
   const [seen, setSeen] = useState(request);
@@ -173,18 +174,41 @@ export interface ModelDetailFocus {
   reportId: string | null; suiteId: EvaluationSuiteId | null;
 }
 
-/** Everything about one model on one scrolling part: how good it is and what changed, its tests,
- * where it works, its variants, profile and history. */
+/** What the closed Tests row says: how far the standard evaluation is, and how many other tests are open. */
+function testsHint(game: GameState, model: ModelVersion): string {
+  const suites = getStandardEvaluation(game, model.id)?.suites ?? [], more = moreTestsFor(game, model.id).length;
+  const ready = suites.filter(suite => suite.status === 'ready').length, done = suites.filter(suite => suite.status === 'done').length;
+  const standard = !suites.length ? 'No tests are open to this lab yet' : ready ? `${ready} standard ${ready === 1 ? 'test' : 'tests'} ready to run`
+    : done === suites.length ? 'Standard evaluation done' : `Standard evaluation: ${done} of ${suites.length} done`;
+  return standard + (more ? ` · ${more} more ${more === 1 ? 'test' : 'tests'}` : '');
+}
+
+/** What the closed Test reports row says: how many are saved, and the newest one's result. */
+function reportsHint(game: GameState, model: ModelVersion): string | undefined {
+  const reports = Object.values(game.slices.models.reports).filter(report => report.companyId === model.companyId && report.modelId === model.id)
+    .sort((a, b) => b.week - a.week || b.id.localeCompare(a.id));
+  if (!reports.length) return undefined;
+  const newest = reports[0];
+  return `${reports.length} saved · newest: ${suiteName(newest.suiteId)}, Week ${newest.week}, ${newest.passedCases} of ${newest.cases.length} passed`;
+}
+
+/** Everything about one model in one tab: how good it is and what changed stays open; its tests, reports,
+ * where it works, its variants, profile and history are rows that open in place or when a link asks. */
 export function ModelDetail(props: PanelProps & { model: ModelVersion; models: ModelVersion[]; focus: ModelDetailFocus; onSelect: (modelId: string) => void; onOpenSlot: (slotId: SlotId) => void }) {
   const { game, canAct, onQueue, model, models, focus, onSelect, onOpenSlot } = props;
   const scorecard = getModelScorecard(game, model.id, CONTENT);
   const [workloadReports, setWorkloadReports] = useState<Record<string, string>>({});
   const requested = (target: ModelsTarget) => focus.target === target ? focus.request : null;
+  // A link to a test, or the "test a model" task, opens Tests so its action is there to press.
+  const testing = useStudioEntryTask() === 'evaluate-model';
+  const testsRequested = testing || focus.target === 'evaluation' || focus.suiteId !== null ? focus.request : null;
   const workloadOpen = hasResearch(game, game.playerCompanyId, WORKLOAD_EVALUATION_SUITE.requiredResearch ?? 'R1B') || Object.values(game.slices.models.reports).some(report => report.modelId === model.id && report.suiteId === WORKLOAD_EVALUATION_SUITE.id);
   const prototype = unprovenModelExperiments(game, model.id).length > 0;
   const operation = studioModelExperimentForOutput(game, model.id);
   const offline = manualModelOffline(game, model.id);
   if (!scorecard) return null;
+  // With no report saved the row holds one line (what to do next), so it starts open.
+  const savedReports = reportsHint(game, model);
   return <article className="models-detail" data-selected-model={model.id} aria-labelledby="models-detail-title">
     <header className="models-detail-header">
       <h3 id="models-detail-title">{model.name}</h3>
@@ -197,29 +221,34 @@ export function ModelDetail(props: PanelProps & { model: ModelVersion; models: M
     </header>
     <section className="models-block" aria-labelledby="models-scorecard-heading">
       <h4 id="models-scorecard-heading">How good it is, and what changed</h4>
-      <ModelScorecardTable scorecard={scorecard} />
-      <h5>Behaviour counts</h5><BehaviourCounts scorecard={scorecard} />
-      <h5>Release gates</h5><ReleaseGates scorecard={scorecard} />
+      <div className="models-scorecard-layout">
+        <ModelScorecardTable scorecard={scorecard} />
+        <div className="models-scorecard-side">
+          <h5>Behaviour counts</h5><BehaviourCounts scorecard={scorecard} />
+          <h5>Release gates</h5><ReleaseGates scorecard={scorecard} />
+          <ContinueTraining game={game} model={model} />
+        </div>
+      </div>
     </section>
-    <section className="models-block" id={MODELS_TARGET_ANCHOR.evaluation} aria-labelledby="models-evaluation-heading">
-      <h4 id="models-evaluation-heading">Tests</h4>
-      <StandardEvaluationBlock game={game} canAct={canAct} onQueue={onQueue} model={model} />
-      <MoreTests key={model.id + ':' + focus.request} game={game} canAct={canAct} onQueue={onQueue} model={model} focusSuite={focus.suiteId} />
-      {workloadOpen && <Part id="models-workload" title="Workload slices" hint="Measure the model on your own offer's workload" request={focus.suiteId === WORKLOAD_EVALUATION_SUITE.id ? focus.request : null}>
-        {() => <WorkloadEvaluationWorkspace {...props} model={model} models={models} reportId={workloadReports[model.id] ?? (focus.suiteId === WORKLOAD_EVALUATION_SUITE.id && focus.reportId ? focus.reportId : undefined)} onChooseReport={id => setWorkloadReports(previous => ({ ...previous, [model.id]: id }))} />}</Part>}
-      <h5 id={MODELS_TARGET_ANCHOR.reports}>Test reports</h5>
-      <ModelReports key={model.id + ':' + (focus.reportId ?? '')} game={game} canAct={canAct} model={model} focusReportId={focus.reportId} />
-    </section>
-    <Part id={MODELS_TARGET_ANCHOR.keep} title="Keep or archive" hint="Pin, archive, restore, rename" request={requested('keep')} defaultOpen>{() => <KeepOrArchive game={game} canAct={canAct} onQueue={onQueue} model={model} />}</Part>
-    <Part id={MODELS_TARGET_ANCHOR['model-work']} title="Where it works" hint="Offers, slots, earnings and history" request={requested('model-work')}>{() => <ModelWorkDetail game={game} canAct={canAct} onQueue={onQueue} model={model} onOpenSlot={onOpenSlot} />}</Part>
-    <Part id={MODELS_TARGET_ANCHOR.variants} title="Deployment variants" hint="Compression, memory format, adapter bank" request={requested('variants')}>{() => <DeploymentVariantsPart game={game} canAct={canAct} onQueue={onQueue} model={model} onSelect={onSelect} />}</Part>
-    <Part id="models-profile" title="Profile and design" hint="Advanced skills, saved design, behaviour, policy, character" request={null}>{() => <ModelProfilePart game={game} model={model} />}</Part>
-    <Part id="models-serving" title="Serving controls" hint="Cost, power and integrity" request={null}>{() => <ModelServingPart game={game} canAct={canAct} onQueue={onQueue} model={model} />}</Part>
-    <Part id="models-history" title="Version history" hint="Skills across the version branch and the training record" request={null}>{() => <History game={game} model={model} />}</Part>
-    <Part id="models-experimental" title="Experimental work" hint="Studio experiments, merges and edits" request={null}>{() => <>
-      {!model.archived && <StudioExperimentsPanel {...props} selectedModelId={model.id} />}
-      <StudioModelOperations key={model.id} {...props} model={model} onInspect={onSelect} />
-    </>}</Part>
-    <ContinueTraining game={game} model={model} />
+    <div className="models-part-list">
+      <Part id={MODELS_TARGET_ANCHOR.evaluation} title="Tests" hint={testsHint(game, model)} request={testsRequested}>{() => <>
+        <StandardEvaluationBlock game={game} canAct={canAct} onQueue={onQueue} model={model} />
+        <MoreTests key={model.id + ':' + focus.request} game={game} canAct={canAct} onQueue={onQueue} model={model} focusSuite={focus.suiteId} />
+        {workloadOpen && <Part id="models-workload" title="Workload slices" hint="Measure the model on your own offer's workload" request={focus.suiteId === WORKLOAD_EVALUATION_SUITE.id ? focus.request : null}>
+          {() => <WorkloadEvaluationWorkspace {...props} model={model} models={models} reportId={workloadReports[model.id] ?? (focus.suiteId === WORKLOAD_EVALUATION_SUITE.id && focus.reportId ? focus.reportId : undefined)} onChooseReport={id => setWorkloadReports(previous => ({ ...previous, [model.id]: id }))} />}</Part>}
+      </>}</Part>
+      <Part key={'reports:' + model.id} id={MODELS_TARGET_ANCHOR.reports} title="Test reports" hint={savedReports} defaultOpen={!savedReports} request={requested('reports')}>{() =>
+        <ModelReports key={model.id + ':' + (focus.reportId ?? '')} game={game} canAct={canAct} model={model} focusReportId={focus.reportId} />}</Part>
+      <Part id={MODELS_TARGET_ANCHOR.keep} title="Keep or archive" hint="Pin, archive, restore, rename" request={requested('keep')}>{() => <KeepOrArchive game={game} canAct={canAct} onQueue={onQueue} model={model} />}</Part>
+      <Part id={MODELS_TARGET_ANCHOR['model-work']} title="Where it works" hint="Offers, slots, earnings and history" request={requested('model-work')}>{() => <ModelWorkDetail game={game} canAct={canAct} onQueue={onQueue} model={model} onOpenSlot={onOpenSlot} />}</Part>
+      <Part id={MODELS_TARGET_ANCHOR.variants} title="Deployment variants" hint="Compression, memory format, adapter bank" request={requested('variants')}>{() => <DeploymentVariantsPart game={game} canAct={canAct} onQueue={onQueue} model={model} onSelect={onSelect} />}</Part>
+      <Part id="models-profile" title="Profile and design" hint="Advanced skills, saved design, behaviour, policy, character" request={null}>{() => <ModelProfilePart game={game} model={model} />}</Part>
+      <Part id="models-serving" title="Serving controls" hint="Cost, power and integrity" request={null}>{() => <ModelServingPart game={game} canAct={canAct} onQueue={onQueue} model={model} />}</Part>
+      <Part id="models-history" title="Version history" hint="Skills across the version branch and the training record" request={null}>{() => <History game={game} model={model} />}</Part>
+      <Part id="models-experimental" title="Experimental work" hint="Studio experiments, merges and edits" request={null}>{() => <>
+        {!model.archived && <StudioExperimentsPanel {...props} selectedModelId={model.id} />}
+        <StudioModelOperations key={model.id} {...props} model={model} onInspect={onSelect} />
+      </>}</Part>
+    </div>
   </article>;
 }
