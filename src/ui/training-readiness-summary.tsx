@@ -64,7 +64,7 @@ export function TrainingReadinessSummary({ readiness, draftOptions, customFounda
     <header><h3>Training memory</h3>{snapshotWeek !== null && <p className="small-note">Current setup · Week {snapshotWeek}</p>}</header>
     <p className="small-note" role="status">{readinessAdvice(readiness, linked)}</p>
     <Metrics>
-      <Metric label={linked ? 'Needed across linked pools' : 'Needed in one pool'}>{requirement}</Metric>
+      <Metric label={linked ? 'Needed' : 'Needed in one pool'}>{requirement}</Metric>
       <Metric label={linked ? 'Free across linked pools' : selectedPool ? 'Free on selected pool' : 'Most free in one pool'}>{pools.length === 0 ? 'No compatible pool' : freeUnknown ? 'Unavailable'
         : trainingMemory(selectedPool?.freeMU ?? largestCompatibleFreeMU)}</Metric>
       {!selectedPool && <Metric label={shortfallLabel}>{trainingMemory(shortfall)}{hasRange && <small> at {trainingMemory(requiredMemoryMU)} forecast</small>}</Metric>}
