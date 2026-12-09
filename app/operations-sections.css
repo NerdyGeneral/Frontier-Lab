@@ -65,13 +65,19 @@
 :is(.studio-mode, .classic-mode) .sites-region-detail > header h3 { font-size: 19px; }
 :is(.studio-mode, .classic-mode) .sites-block { display: grid; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--fl-line); }
 :is(.studio-mode, .classic-mode) .sites-region-detail .sites-block:first-of-type { border-top: 0; padding-top: 0; }
+/* The block that matches the map overlay comes first, straight under the region's name. */
+:is(.studio-mode, .classic-mode) .sites-region-detail > header { order: -2; }
+:is(.studio-mode, .classic-mode) .sites-region-detail > .sites-block[data-lead] { order: -1; border-top: 0; padding-top: 0; }
+:is(.studio-mode, .classic-mode) .sites-region-detail > .sites-block:first-of-type:not([data-lead]) { padding-top: 10px; border-top: 1px solid var(--fl-line); }
 :is(.studio-mode, .classic-mode) .sites-block h4 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--fl-muted); }
 :is(.studio-mode, .classic-mode) :is(.sites-region-detail, .sites-row-detail, .silicon-screen) .metric dd { white-space: normal; overflow-wrap: anywhere; }
 :is(.studio-mode, .classic-mode) .sites-owned-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 :is(.studio-mode, .classic-mode) .sites-owned-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 :is(.studio-mode, .classic-mode) :is(.sites-link-button, .silicon-row-button, .sites-row-toggle) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 4px; border: 0; background: transparent; color: var(--fl-accent); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 :is(.studio-mode, .classic-mode) :is(.sites-link-button, .silicon-row-button, .sites-row-toggle):focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 1px; border-radius: 4px; }
-:is(.studio-mode, .classic-mode) .sites-order { display: grid; gap: 10px; min-width: 0; }
+:is(.studio-mode, .classic-mode) :is(.sites-order, .sites-order-choices, .sites-order-commit) { display: grid; gap: 10px; min-width: 0; }
+:is(.studio-mode, .classic-mode) :is(.sites-order-choices, .sites-order-commit) { align-content: start; }
+:is(.studio-mode, .classic-mode) :is(.sites-order-choices, .sites-order-commit) > * { min-width: 0; }
 :is(.studio-mode, .classic-mode) :is(.sites-order, .silicon-screen) .industry-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px 12px; }
 :is(.studio-mode, .classic-mode) :is(.sites-order, .silicon-screen) .industry-form-row label { display: grid; gap: 4px; min-width: 0; }
 :is(.studio-mode, .classic-mode) :is(.sites-order, .silicon-screen) .industry-form-row :is(select, input) { width: 100%; min-height: 36px; }

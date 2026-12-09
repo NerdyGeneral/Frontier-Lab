@@ -96,11 +96,11 @@ test('older paid profile selection persists and missing evidence or hardware nev
 
 test('retrofit receipt views retain the exact pause command and visible pending status', () => {
   const { building: game, servingId } = getFacilityFixture(), ui = retainedFacilities(), project = game.slices.compute.facilitySpecializations![servingId];
-  let body = ui.render('site-profile-workspace', 'ProfileProject', { ...props(game), project });
-  invoke(find(body, node => name(node) === 'WorkspaceTabs').props.onChange, 'resources');
-  body = ui.render('site-profile-workspace', 'ProfileProject', { ...props(game), project });
+  const body = ui.render('site-profile-workspace', 'ProfileProject', { ...props(game), project });
   assert.deepEqual(find(body, node => name(node) === 'ActionControl').props.payload, { kind: 'set_facility_specialization_paused', specializationId: servingId, paused: true });
-  assert.equal(elements(body).filter(node => node.props.role === 'tabpanel' && !node.props.hidden).length, 1);
+  // Progress and the latest resources sit side by side: a site's detail has one row of tabs, and this card is already under it.
+  assert.equal(elements(body).filter(node => name(node) === 'WorkspaceTabs' || node.props.role === 'tabpanel').length, 0);
+  assert.deepEqual(elements(body).filter(node => node.type === 'section' && node.props['aria-label']).map(node => node.props['aria-label']), ['Progress', 'Latest resources used']);
   const site = ui.render('site-profile-workspace', 'SiteProfileWorkspace', { ...props(game), siteId: getFacilityFixture().facilityId });
   const status = find(site, node => node.props.className === 'campus-persistent-status');
   assert.match(text(status), /in progress/); assert.ok(text(status).includes(project.lastBottleneck));

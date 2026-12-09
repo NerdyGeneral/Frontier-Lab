@@ -1,1 +1,253 @@
 /* Desktop fit for these screens: use the width, page long lists, keep each tab to one screen. */
+
+/* ---------------------------------------------------------------------------
+ * Operations → Sites & power
+ * ------------------------------------------------------------------------- */
+
+/* The four summary numbers sit at the right end of the row of tabs. */
+:is(.studio-mode, .classic-mode) .sites-power-screen > .sites-screen-heading { display: block; }
+:is(.studio-mode, .classic-mode) .sites-summary { min-width: 0; margin-left: auto; padding-bottom: 5px; }
+:is(.studio-mode, .classic-mode) .sites-summary .metrics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; width: auto; margin: 0; }
+:is(.studio-mode, .classic-mode) .sites-summary .metric { display: flex; align-items: baseline; gap: 6px; margin: 0; padding: 3px 10px; border: 1px solid var(--fl-line); border-radius: 999px; background: var(--fl-panel); font-size: 13px; line-height: 1.4; }
+:is(.studio-mode, .classic-mode) .sites-summary .metric dt { color: var(--fl-muted); }
+:is(.studio-mode, .classic-mode) .sites-summary .metric dd { margin: 0; font-weight: 650; white-space: nowrap; }
+@media (max-width: 760px) {
+  :is(.studio-mode, .classic-mode) .sites-summary { flex: 1 1 100%; margin-left: 0; }
+  :is(.studio-mode, .classic-mode) .sites-summary .metrics { justify-content: flex-start; }
+}
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .sites-power-screen { gap: 8px; }
+  /* The section tab already says "Sites & power". */
+  .studio-mode .sites-power-screen > .sites-screen-heading { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .sites-power-screen > .screen-tabs { align-items: center; flex-wrap: nowrap; }
+  .studio-mode .sites-power-screen > .screen-tabs > .develop-tablist { align-self: flex-end; }
+  /* Narrower desktop windows: the four numbers stack two by two inside the height of the tab row. */
+  .studio-mode .sites-summary { padding-bottom: 2px; }
+  .studio-mode .sites-summary .metrics { display: grid; grid-template-columns: repeat(2, auto); gap: 0 14px; }
+  .studio-mode .sites-summary .metric { padding: 0; border: 0; background: none; font-size: 12px; line-height: 1.35; justify-content: flex-end; }
+  .studio-mode .sites-power-screen .sites-section { gap: 6px; }
+
+  /* Map & regions: the map and the region's facts side by side, the two order forms in a strip under them. */
+  .studio-mode .sites-map-layout { grid-template-columns: minmax(392px, 1fr) minmax(0, 2.2fr); grid-template-rows: auto auto; grid-template-areas: "map detail" "actions actions"; gap: 10px 12px; align-items: stretch; }
+  .studio-mode .sites-map-card { grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 8px; }
+  .studio-mode .sites-map { aspect-ratio: auto; height: 100%; min-height: 270px; }
+  .studio-mode :is(.sites-overlay-switch, .sites-term-switch) button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+  .studio-mode .sites-map-card .sites-overlay-switch { display: grid; grid-template-columns: repeat(4, auto); width: 100%; }
+  .studio-mode .sites-map-card .sites-overlay-switch button { padding-inline: 4px; }
+  /* Beside the facts the map is narrow, so its eight markers stand in three columns (west, middle, east) that cannot
+     overlap, and a marker's second line may wrap instead of being cut short. */
+  .studio-mode .sites-map { background:
+    radial-gradient(ellipse 17% 15% at 18% 21%, var(--fl-raised) 60%, transparent 62%),
+    radial-gradient(ellipse 12% 17% at 20% 68%, var(--fl-raised) 60%, transparent 62%),
+    radial-gradient(ellipse 13% 10% at 50% 13%, var(--fl-raised) 60%, transparent 62%),
+    radial-gradient(ellipse 13% 21% at 50% 62%, var(--fl-raised) 60%, transparent 62%),
+    radial-gradient(ellipse 17% 22% at 82% 38%, var(--fl-raised) 60%, transparent 62%),
+    radial-gradient(ellipse 12% 9% at 82% 86%, var(--fl-raised) 60%, transparent 62%),
+    radial-gradient(circle, var(--fl-line) 1px, transparent 1.5px) 0 0 / 18px 18px,
+    var(--fl-canvas); }
+  .studio-mode .sites-map-region,
+  .studio-mode .sites-map-region[data-region] { width: max-content; max-width: 32.4%; min-height: 40px; padding: 4px 8px 4px 6px; gap: 5px; border-radius: 14px; transform: translateY(-50%); }
+  .studio-mode .sites-map-region small { font-size: 12px; white-space: normal; overflow: visible; }
+  .studio-mode .sites-map-region svg { width: 14px; height: 14px; }
+  .studio-mode .sites-map-region:is([data-region="north-america"], [data-region="south-america"]) { left: 1%; }
+  .studio-mode .sites-map-region:is([data-region="europe"], [data-region="middle-east"], [data-region="africa"]) { left: 50%; transform: translate(-50%, -50%); }
+  .studio-mode .sites-map-region:is([data-region="east-asia"], [data-region="south-asia"], [data-region="oceania"]) { left: auto; right: 1%; }
+  .studio-mode .sites-map-region[data-region="north-america"] { top: 21%; }
+  .studio-mode .sites-map-region[data-region="south-america"] { top: 68%; }
+  .studio-mode .sites-map-region[data-region="europe"] { top: 13%; }
+  .studio-mode .sites-map-region[data-region="middle-east"] { top: 44%; }
+  .studio-mode .sites-map-region[data-region="africa"] { top: 75%; }
+  .studio-mode .sites-map-region[data-region="east-asia"] { top: 27%; }
+  .studio-mode .sites-map-region[data-region="south-asia"] { top: 56%; }
+  .studio-mode .sites-map-region[data-region="oceania"] { top: 86%; }
+  /* The region's facts flow into as many columns as fit, so nothing runs down past the screen. */
+  .studio-mode .sites-region-detail { display: block; columns: 3; column-gap: 22px; padding: 10px 14px 4px; }
+  .studio-mode .sites-region-detail > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 8px; break-after: avoid; }
+  .studio-mode .sites-region-detail > header h3 { order: -1; font-size: 17px; }
+  .studio-mode .sites-region-detail > .sites-block[data-lead] > h4 { color: var(--fl-accent); }
+  .studio-mode .sites-region-detail > .sites-block,
+  .studio-mode .sites-region-detail > .sites-block:first-of-type:not([data-lead]) { display: block; margin: 0 0 12px; padding-top: 0; border-top: 0; }
+  .studio-mode .sites-region-detail > .sites-block > * { break-inside: avoid; }
+  .studio-mode .sites-region-detail > .sites-block > * + * { margin-top: 6px; }
+  .studio-mode .sites-region-detail > .sites-block > h4 { break-after: avoid; }
+  .studio-mode .sites-region-detail > .small-note { break-inside: avoid; margin-bottom: 8px; }
+  .studio-mode .sites-power-screen .sites-block h4 { font-size: 12px; }
+  .studio-mode .sites-power-screen :is(.sites-region-detail, .sites-region-actions) .metric { margin-top: 2px; font-size: 13px; line-height: 1.4; }
+  .studio-mode .sites-power-screen :is(.sites-region-detail, .sites-region-actions) .metric:first-child { margin-top: 0; }
+  .studio-mode .sites-power-screen :is(.sites-region-detail, .sites-region-actions) :is(.small-note, .action-explanation, .quote-remaining, .quote-costs, a, .bottleneck) { font-size: 13px; line-height: 1.4; }
+  .studio-mode .sites-power-screen :is(.sites-region-detail, .sites-region-actions) .action-control { margin-top: 0; }
+  .studio-mode .sites-power-screen :is(.sites-region-detail, .sites-region-actions) .action-control > button { min-height: 34px; padding: 6px 12px; font-size: 13px; }
+  .studio-mode .sites-owned-list { gap: 1px; font-size: 13px; }
+  .studio-mode .sites-owned-list li { gap: 0 10px; }
+  .studio-mode .sites-owned-list .sites-link-button { min-height: 26px; padding: 0 2px; }
+  .studio-mode .sites-power-screen .sites-order { gap: 6px; }
+  .studio-mode .sites-power-screen .sites-term-switch button { padding-inline: 7px; }
+
+  /* Build and buy: two forms side by side, each with its choices on the left and its price and button on the right. */
+  .studio-mode .sites-region-actions { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 6px 22px; padding: 8px 14px 10px; }
+  .studio-mode .sites-region-actions > h3 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .sites-region-actions > .sites-order { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 6px 18px; align-content: start; }
+  .studio-mode .sites-region-actions > .sites-order > h4 { grid-column: 1 / -1; }
+  .studio-mode .sites-power-screen :is(.sites-order-choices, .sites-order-commit) { gap: 6px; }
+  .studio-mode .sites-power-screen .sites-order h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--fl-muted); }
+  .studio-mode .sites-power-screen .sites-order .industry-form-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 4px 8px; align-items: end; font-size: 13px; }
+  .studio-mode .sites-power-screen .sites-order .industry-form-row label { gap: 2px; }
+  .studio-mode .sites-power-screen .sites-order .industry-form-row :is(select, input) { min-height: 32px; padding-inline: 6px; }
+  /* Site class, hardware and a short one for the number of racks share one row. */
+  .studio-mode #sites-build-form .industry-form-row { grid-template-columns: minmax(0, 1.08fr) minmax(0, .82fr); }
+  .studio-mode #sites-build-form .industry-form-row:has(> label:nth-child(3)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, .82fr); }
+  .studio-mode .sites-region-actions .metric dt { flex: 0 0 auto; }
+  .studio-mode .sites-region-actions .metric dd { white-space: normal; }
+  .studio-mode .sites-power-screen .sites-preview > summary { min-height: 26px; font-size: 13px; }
+
+  /* The purchase preview, once opened: the forms drop under the map as a strip, the rack form takes most of it and the preview reads across. */
+  .studio-mode .sites-region-actions:has(.sites-preview[open]) { grid-template-columns: minmax(0, 1fr) minmax(0, 2.9fr); }
+  .studio-mode .sites-region-actions:has(.sites-preview[open]) > .sites-order { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .sites-region-actions:has(.sites-preview[open]) > .sites-order:has(.sites-preview) > .sites-order-choices { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 6px 22px; align-items: start; }
+  .studio-mode .sites-region-actions:has(.sites-preview[open]) #sites-build-form .industry-form-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studio-mode .sites-region-actions .hardware-purchase-preview { display: block; columns: 2; column-gap: 22px; margin: 2px 0 0; padding: 8px 12px 2px; font-size: 13px; line-height: 1.4; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview > * { break-inside: avoid; margin: 0 0 8px; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview > :is(header, .metrics) { column-span: all; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview h3 { font-size: 14px; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview .metrics { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 4px 12px; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview .metric { gap: 0; padding: 0; border: 0; font-size: 13px; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview :is(.small-note, table, p) { font-size: 13px; line-height: 1.4; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview :is(caption, small, thead th, tbody th) { font-size: 12px; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview :is(th, td) { padding: 3px 6px; }
+  /* With workloads to compare: the order's own numbers on the left, the workload table down the right. */
+  .studio-mode .sites-region-actions .hardware-purchase-preview:has(> .table-scroll ~ .table-scroll) { display: grid; columns: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: repeat(9, auto) 1fr; gap: 0 22px; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview:has(> .table-scroll ~ .table-scroll) > * { grid-column: 1; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview:has(> .table-scroll ~ .table-scroll) > header { grid-column: 1 / -1; grid-row: 1; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview:has(> .table-scroll ~ .table-scroll) > .metrics { grid-column: 1 / -1; grid-row: 2; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview > .table-scroll ~ .table-scroll { grid-column: 2; grid-row: 3 / -1; }
+  .studio-mode .sites-region-actions .hardware-purchase-preview > .table-scroll ~ .table-scroll thead th:first-child { width: 30%; }
+}
+
+/* A wide window: map, facts and the two order forms all side by side. */
+@media (min-width: 1600px) and (min-height: 700px) {
+  .studio-mode .sites-map-layout:has(.sites-region-actions):not(:has(.sites-preview[open])) { grid-template-columns: minmax(400px, 1.6fr) minmax(0, 2.1fr) minmax(0, 2.1fr); grid-template-rows: auto; grid-template-areas: "map detail actions"; }
+  .studio-mode .sites-map-layout:has(.sites-region-actions):not(:has(.sites-preview[open])) .sites-region-detail { columns: 2; }
+  .studio-mode .sites-map-layout:has(.sites-region-actions):not(:has(.sites-preview[open])) .sites-region-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; padding-top: 10px; }
+  .studio-mode .sites-map-layout:has(.sites-region-actions):not(:has(.sites-preview[open])) .sites-region-actions > h3 { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; font-size: 15px; }
+  .studio-mode .sites-map-layout:has(.sites-region-actions):not(:has(.sites-preview[open])) .sites-region-actions > .sites-order { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .sites-map-layout:has(.sites-region-actions):not(:has(.sites-preview[open])) #sites-build-form .industry-form-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* The purchase preview opened on a wide window: a slim build form, the rack's choices, then the preview across the rest. */
+  .studio-mode .sites-region-actions:has(.sites-preview[open]) { grid-template-columns: minmax(0, 1fr) minmax(0, 4.6fr); }
+  .studio-mode .sites-region-actions:has(.sites-preview[open]) > .sites-order:has(.sites-preview) { grid-template-columns: minmax(0, 1fr) minmax(0, 4.2fr); }
+  .studio-mode .sites-region-actions:has(.sites-preview[open]) > .sites-order:has(.sites-preview) > .sites-order-choices { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .sites-region-actions .hardware-purchase-preview .metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .studio-mode .sites-summary { padding-bottom: 5px; }
+  .studio-mode .sites-summary .metrics { display: flex; gap: 4px 6px; }
+  .studio-mode .sites-summary .metric { padding: 3px 10px; border: 1px solid var(--fl-line); background: var(--fl-panel); font-size: 13px; line-height: 1.4; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Sites & power: an opened site. Power, hardware and the profile views share
+ * the site's one row of tabs; each view is laid out across the width.
+ * ------------------------------------------------------------------------- */
+:is(.studio-mode, .classic-mode) .sites-row-detail.campus-desktop-workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 0; height: auto; }
+:is(.studio-mode, .classic-mode) .sites-row-detail .campus-facility-workspace { display: block; height: auto; }
+:is(.studio-mode, .classic-mode) .sites-row-detail [role="tabpanel"] > .sites-site-power > h4 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:is(.studio-mode, .classic-mode) .sites-row-detail [role="tabpanel"] > .sites-block { border-top: 0; padding-top: 0; }
+:is(.studio-mode, .classic-mode) .sites-site-hardware { display: grid; gap: 14px; min-width: 0; }
+:is(.studio-mode, .classic-mode) .sites-site-hardware > * { min-width: 0; }
+:is(.studio-mode, .classic-mode) .sites-row-detail .campus-table tbody th > span { font-size: 12px; }
+.campus-retrofit-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px 24px; }
+.campus-retrofit-views > section { min-width: 0; }
+.campus-retrofit-views > section > h4 { margin: 0 0 8px; color: var(--fl-muted); font-size: 13px; font-weight: 650; }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* The tab already carries the table's name and its count. */
+  .studio-mode .sites-power-screen .sites-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Fixed columns: the table does not shift when the open site's view changes. */
+  .studio-mode .sites-power-screen .sites-table { font-size: 13px; table-layout: fixed; }
+  .studio-mode .sites-power-screen .sites-table th[data-column="name"] { width: 30%; }
+  .studio-mode .sites-power-screen .sites-table :is(th, td) { padding: 4px 8px; vertical-align: middle; }
+  .studio-mode .sites-power-screen .sites-table thead button { min-height: 28px; font-size: 12px; }
+  .studio-mode .sites-power-screen .sites-row-toggle { min-height: 30px; font-size: 13px; }
+  .studio-mode .sites-power-screen .sites-row-toggle > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .studio-mode .sites-power-screen .sites-row-toggle small { font-size: 12px; }
+  .studio-mode .sites-power-screen .sites-row-expansion > td { padding: 8px 12px 10px; }
+
+  /* Tabs on the left, the profile's standing on the same line at the right. */
+  .studio-mode .sites-row-detail .campus-facility-workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; }
+  .studio-mode .sites-row-detail .campus-facility-workspace > * { grid-column: 1 / -1; margin: 0; }
+  .studio-mode .sites-row-detail .campus-facility-workspace > .focused-view-tabs { grid-column: 1; grid-row: 1; margin: 0; }
+  .studio-mode .sites-row-detail .campus-facility-workspace > .campus-toolbar { grid-column: 2; grid-row: 1; margin: 0; gap: 6px 14px; }
+  .studio-mode .sites-row-detail .focused-view-tabs button { min-height: 32px; padding: 5px 10px; }
+
+  /* Power and cooling: the site's three readings in a line, the two upgrades side by side. */
+  .studio-mode .sites-site-power { display: grid; gap: 8px; margin: 0; }
+  .studio-mode .sites-site-power > .metrics { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 0; }
+  .studio-mode .sites-site-power > .metrics .metric { display: flex; gap: 8px; padding: 0; border: 0; font-size: 13px; }
+  .studio-mode .sites-retrofits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 28px; align-items: start; }
+  .studio-mode .sites-retrofits .facility-retrofit-comparison { gap: 4px 18px; }
+  .studio-mode .sites-retrofits .facility-retrofit-comparison h4 { margin: 0 0 4px; font-size: 12px; }
+  .studio-mode .sites-retrofits .project-heading { margin-bottom: 4px; }
+  .studio-mode .sites-retrofits .metric { padding-block: 3px; font-size: 13px; }
+  .studio-mode .sites-retrofits .small-note { margin: 4px 0; font-size: 12px; line-height: 1.4; }
+  .studio-mode .sites-retrofits .project-heading > span { font-size: 12px; }
+  /* The quote runs the full width of its upgrade, the button under it. */
+  .studio-mode .sites-retrofits .campus-decision { padding-top: 6px; }
+  .studio-mode .sites-retrofits .campus-decision .action-control { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .studio-mode .sites-retrofits .campus-decision .action-control > * { grid-column: 1; grid-row: auto; }
+  .studio-mode .sites-retrofits .campus-decision .action-control > button { justify-self: start; }
+  .studio-mode .sites-power-screen :is(.action-label-cost, .studio-eyebrow) { font-size: 12px; }
+
+  /* Site profile: the choice, what it costs and the order in three columns. */
+  .studio-mode .sites-row-detail .campus-profile-decision { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .9fr); gap: 8px 22px; align-items: start; }
+  .studio-mode .sites-row-detail .campus-profile-decision h3 { margin: 0 0 6px; font-size: 14px; }
+  .studio-mode .sites-row-detail .campus-profile-decision > .campus-decision { grid-column: 3; grid-row: 1; margin: 0; padding: 0; border-top: 0; }
+  .studio-mode .sites-row-detail .campus-profile-decision > .campus-decision .action-control { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .studio-mode .sites-row-detail .campus-profile-decision > .campus-decision .action-control > * { grid-column: 1; grid-row: auto; }
+  .studio-mode .sites-row-detail .campus-profile-decision > .campus-decision .action-control > button { width: 100%; }
+  .studio-mode .sites-row-detail .campus-choices { gap: 6px; }
+  .studio-mode .sites-row-detail .campus-choice { padding: 7px 10px; }
+  .studio-mode .sites-row-detail .campus-investment { padding: 8px 10px; margin: 0 0 6px; }
+  .studio-mode .sites-row-detail .campus-facts { gap: 8px 14px; }
+  .studio-mode .sites-row-detail .campus-copy { margin-top: 6px; }
+
+  /* Hardware: racks in columns, then fabs, materials and memory beside them. */
+  .studio-mode .sites-site-hardware { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 8px 28px; align-items: start; }
+  .studio-mode .sites-row-detail .sites-rack-list { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 18px; align-items: start; }
+  .studio-mode .sites-site-hardware > .sites-block:first-child:has(.sites-rack-list) { grid-column: 1 / -1; }
+  .studio-mode .sites-site-hardware .sites-block { border-top: 0; padding-top: 0; }
+}
+
+/* Electricity: the forecast's week labels and the bills at reading size. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .sites-power-screen .industry-energy-forecast :is(.energy-forecast-value, .energy-forecast-value small) { font-size: 12px; }
+  .studio-mode .sites-power-screen .sites-section > .table-scroll > .compact-table { font-size: 13px; }
+  .studio-mode .sites-power-screen .sites-section > .table-scroll > .compact-table :is(caption, thead th) { font-size: 12px; }
+  .studio-mode .sites-power-screen .sites-section > .table-scroll > .compact-table tbody th { font-size: 13px; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Model job cards (AI staff under Team, Model help under Sites & power): denser on a desktop window.
+ * ------------------------------------------------------------------------- */
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* A card reads in two columns: what the job is and which model does it, then what that model would deliver and the button. */
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card { display: block; columns: 2; column-gap: 20px; padding: 10px 12px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card > * { break-inside: avoid; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card > * + * { margin-top: 6px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card > .fleet-slot-title { column-span: all; margin-bottom: 6px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card > .fleet-slot-title + * { margin-top: 0; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card :is(.small-note, .action-explanation, .quote-remaining, .quote-costs, .metric, .line-control, .fleet-slot-requirements li, .fleet-slot-links a, .fleet-governance-summary, .fleet-governance-summary p) { font-size: 13px; line-height: 1.4; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-requirements .small-heading { margin-bottom: 2px; font-size: 13px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-requirements ul { gap: 1px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-choices { gap: 4px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card .line-control { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; margin: 0; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card .line-control select { min-height: 30px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card .action-control { margin-top: 6px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card .action-control > button { min-height: 34px; padding: 6px 12px; font-size: 13px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-card .metric { margin-top: 2px; }
+  .studio-mode :is(.ai-staff, .sites-slots) .fleet-slot-links { gap: 4px 16px; }
+  /* A long "unproven" note wraps beside its skill instead of pushing the bars out of the card. */
+  .studio-mode :is(.ai-staff, .sites-slots) .mdc-bar-values { white-space: normal; }
+  @container mdc-bars (max-width: 480px) {
+    .studio-mode :is(.ai-staff, .sites-slots) .mdc-bars .mdc-bars-list { grid-template-columns: minmax(0, 1fr) fit-content(55%) max-content; }
+    .studio-mode :is(.ai-staff, .sites-slots) .mdc-bar-name small { display: inline; margin-left: 6px; }
+    .studio-mode :is(.ai-staff, .sites-slots) .mdc-bar-row { padding: 3px 0 7px; row-gap: 3px; min-height: 0; }
+  }
+}

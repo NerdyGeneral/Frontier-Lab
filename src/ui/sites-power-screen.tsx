@@ -134,7 +134,8 @@ export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, f
   const set = (patch: Partial<SiteDraft>) => onDraft({ ...draft, ...patch });
   return <div className="sites-order" id="sites-build-form">
     <h4>{firstSite ? 'Build your first data center' : 'Build a site here'}</h4>
-    <div className="industry-form-row">
+    {/* The choices and what they give, then the price and the button: side by side where the form is wide. */}
+    <div className="sites-order-choices"><div className="industry-form-row">
       {!firstSite && <label>Site class<select value={siteClass} disabled={!canAct} onChange={event => set({ siteClass: event.target.value as SiteClassId })}>
         {SITE_CLASSES.map(item => <option key={item.id} value={item.id} disabled={item.id === 'campus' && !campusReady}>{item.name}{item.id === 'campus' && !campusReady ? ' · needs Campus engineering' : ''}</option>)}
       </select></label>}
@@ -143,11 +144,11 @@ export function SiteOrderForm({ game, canAct, onQueue, region, draft, onDraft, f
     </div>
     <Metrics><Metric label="Space for racks">{units(CONTENT.infrastructure.siteSlotsCU * terms.slotsMultiplier)} CU</Metric><Metric label="Usable compute with this plan">{units(forecast.usableCU)} CU</Metric>
       <Metric label="Power / cooling limit">{units(forecast.powerUnits)} / {units(forecast.coolingUnits)}</Metric><Metric label="Site upkeep">{formatMoney(forecast.fixedCentsPerWeek)} / week</Metric>
-      <Metric label="Operations points / week">{formatWorkPoints(forecast.requiredStaff)}</Metric><Metric label="Construction">{formatMoney(forecast.constructionCents)} · {forecast.constructionWeeks} weeks minimum</Metric></Metrics>
-    {forecast.materials && <SupplyMaterialReading game={game} region={forecast.materials.region} kind="kits" quantity={forecast.materials.kits} />}
-    <IncludeMaterialsChoice checked={draft.includeMaterials} onChange={includeMaterials => set({ includeMaterials })} plan={forecast.materialsPlan} />
-    <p className="small-note">Reserve the land, then fund construction in stages from the site’s row under Your sites and racks. Racks are bought separately.</p>
-    <ActionControl game={game} payload={payload} label={siteClass === 'campus' ? 'Reserve campus' : 'Reserve site'} taskAction="site-decision" canAct={canAct} onQueue={onQueue} />
+      <Metric label="Operations points / week">{formatWorkPoints(forecast.requiredStaff)}</Metric><Metric label="Construction">{formatMoney(forecast.constructionCents)} · {forecast.constructionWeeks} weeks minimum</Metric></Metrics></div>
+    <div className="sites-order-commit">{forecast.materials && <SupplyMaterialReading game={game} region={forecast.materials.region} kind="kits" quantity={forecast.materials.kits} />}
+      <IncludeMaterialsChoice checked={draft.includeMaterials} onChange={includeMaterials => set({ includeMaterials })} plan={forecast.materialsPlan} />
+      <p className="small-note">Reserve the land, then fund construction in stages from the site’s row under Your sites and racks. Racks are bought separately.</p>
+      <ActionControl game={game} payload={payload} label={siteClass === 'campus' ? 'Reserve campus' : 'Reserve site'} taskAction="site-decision" canAct={canAct} onQueue={onQueue} /></div>
   </div>;
 }
 
@@ -161,17 +162,17 @@ function RackOrderForm({ game, canAct, onQueue, destinations }: ActionProps & { 
   const payload = destination ? { kind: 'order_rack' as const, hardwareId: hardware.id, location: destination.id } : null;
   return <div className="sites-order">
     <h4>Buy a GPU rack</h4>
-    <div className="industry-form-row">
+    <div className="sites-order-choices"><div className="industry-form-row">
       <label>Hardware<select value={hardware.id} disabled={!canAct} onChange={event => setHardwareId(event.target.value)}>{CONTENT.hardware.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label>Destination<select value={destination?.id ?? ''} disabled={!canAct} onChange={event => setLocation(event.target.value)}>{destinations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     </div>
     <Metrics><Metric label="Rack capacity">{units(CONTENT.infrastructure.rackCU)} CU · {units(hardware.memoryMUPerCU)} MU per CU</Metric><Metric label="Training / serving speed">{hardware.trainingMultiplier}× / {hardware.servingMultiplier}×</Metric>
-      <Metric label="GPU use cost">{formatMoney(hardware.variableCentsPerCUw)} / CUw</Metric><Metric label="Delivery and install">{CONTENT.infrastructure.deliveryWeeks} weeks · {formatWorkPoints(CONTENT.infrastructure.installationStaffWeeks)} Operations points</Metric></Metrics>
-    <details className="sites-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
+      <Metric label="GPU use cost">{formatMoney(hardware.variableCentsPerCUw)} / CUw</Metric><Metric label="Delivery and install">{CONTENT.infrastructure.deliveryWeeks} weeks · {formatWorkPoints(CONTENT.infrastructure.installationStaffWeeks)} Operations points</Metric></Metrics></div>
+    <div className="sites-order-commit"><details className="sites-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
       <summary>What this rack changes for your workloads</summary>
       <HardwarePurchasePreview game={game} payload={payload} active={previewOpen} />
     </details>
-    <ActionControl game={game} payload={payload} label="Order GPU rack" canAct={canAct} onQueue={onQueue} emptyReason="Choose where the rack goes." />
+      <ActionControl game={game} payload={payload} label="Order GPU rack" canAct={canAct} onQueue={onQueue} emptyReason="Choose where the rack goes." /></div>
   </div>;
 }
 
@@ -199,8 +200,9 @@ function MaterialsPurchase({ game, canAct, onQueue, region }: ActionProps & { re
  * The selected region's detail beside the map, and what you can build or buy there under it.
  * ------------------------------------------------------------------------- */
 
-function Block({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
-  return <section className="sites-block" id={id} aria-label={title}><h4>{title}</h4>{children}</section>;
+/** `lead` marks the block that matches the map overlay: a stacked layout shows it first, a wide one highlights it. */
+function Block({ id, title, lead, children }: { id?: string; title: string; lead?: boolean; children: ReactNode }) {
+  return <section className="sites-block" id={id} aria-label={title} data-lead={lead || undefined}><h4>{title}</h4>{children}</section>;
 }
 
 function RegionDetail(props: ActionProps & {
@@ -217,19 +219,19 @@ function RegionDetail(props: ActionProps & {
   const jurisdiction = WORLD_REGION_JURISDICTIONS[summary.id];
   const destinations = [...active.map(site => ({ id: site.id, name: site.name })), { id: COLOCATION_ROW, name: 'Rented colocation space' }];
   const blocks: Record<SitesOverlay, ReactNode> = {
-    sites: <Block key="sites" title="What you own here">
+    sites: <Block key="sites" title="What you own here" lead={overlay === 'sites'}>
       {sites.length || fabs.length ? <ul className="sites-owned-list">{sites.map(site => <li key={site.id}>
         <button type="button" className="sites-link-button" onClick={() => onOpenRow(site.id)}>{site.name}</button>
         <span>{site.paused ? 'Construction paused' : site.status === 'active' ? units(site.activeCU) + ' / ' + units(site.installedCU) + ' CU usable' : site.stageName}</span>
       </li>)}{fabs.map(fab => <li key={fab.id}><a href={'#fabs/' + encodeURIComponent(fab.id)}>{fab.name}</a><span>Fab · {fab.paused ? 'Paused' : fab.status === 'active' ? 'Operating' : 'Under construction'}</span></li>)}</ul>
         : <p className="small-note">Nothing yet. A new standard site here gets {units(newSite.powerUnits)} power and {units(newSite.coolingUnits)} cooling units and costs {formatMoney(newSite.fixedCentsPerWeek)} a week to run.</p>}
     </Block>,
-    energy: <Block key="energy" id="sites-energy" title="Energy">
+    energy: <Block key="energy" id="sites-energy" title="Energy" lead={overlay === 'energy'}>
       <Metrics><Metric label="Regional price">{percent(summary.energyBasisBps)} of the index</Metric><Metric label="Next spot index">{percent(energy.nextSpotBps)}</Metric>
         <Metric label="Charged here last week">{summary.lastChargeCents !== null ? formatMoney(summary.lastChargeCents) : 'Nothing'}</Metric></Metrics>
       {!locked && <EnergyContractControl {...props} unlocked={energyUnlocked} />}
     </Block>,
-    law: <Block key="law" title="Law">
+    law: <Block key="law" title="Law" lead={overlay === 'law'}>
       {summary.law ? <>
         <Metrics><Metric label="Jurisdiction">{summary.jurisdiction}</Metric><Metric label="Law">Tier {summary.law.tier} · {summary.law.name}</Metric>
           <Metric label="Certification asked">Tier {summary.law.requestedTier}</Metric><Metric label="Your models’ access">{summary.law.accessBps !== null ? percent(summary.law.accessBps) : 'No live product'}</Metric>
@@ -239,7 +241,7 @@ function RegionDetail(props: ActionProps & {
         <a href={'#world-governments/' + jurisdiction}>Laws, certification and grants in World → Jurisdictions</a>
       </> : <p className="small-note">Jurisdictions set their AI laws from Act IV, once Act III is complete. Until then you may build and serve anywhere.</p>}
     </Block>,
-    materials: <Block key="materials" title="Materials">
+    materials: <Block key="materials" title="Materials" lead={overlay === 'materials'}>
       {summary.materials ? <>
         <Metrics><Metric label="Construction kits">{formatMoney(summary.materials.kitsCents)} each · {summary.materials.kitsStock.toLocaleString('en-US')} held</Metric>
           <Metric label="Fabrication substrate">{formatMoney(summary.materials.substrateCents)} each · {summary.materials.substrateStock.toLocaleString('en-US')} held</Metric>
@@ -250,11 +252,10 @@ function RegionDetail(props: ActionProps & {
       </> : <p className="small-note">Materials are never required. Research <a href="#technology/SUP1">Regional supply markets</a> to see prices and buy kits or substrate for a discount.</p>}
     </Block>,
   };
-  const order: SitesOverlay[] = [overlay, ...(['sites', 'energy', 'law', 'materials'] as const).filter(item => item !== overlay)];
+  // The blocks keep one order in the page; the style sheet lifts the overlay's block to the top where they are stacked.
   return <><section className="sites-region-detail" id="sites-region-detail" aria-label={summary.name + ' details'}>
     <header><span className="studio-eyebrow">{summary.jurisdiction}</span><h3>{summary.name}</h3></header>
-    {blocks[order[0]]}
-    {order[0] !== 'sites' && blocks.sites}
+    {blocks.sites}
     <Block title="Power and cooling">
       {active.length ? <ul className="sites-owned-list">{active.map(site => {
         const limit = site.powerDemand > site.powerLimit ? 'Power limits this site' : site.coolingDemand > site.coolingLimit ? 'Cooling limits this site' : 'Within its limits';
@@ -263,7 +264,7 @@ function RegionDetail(props: ActionProps & {
       <p className="small-note">Reliability: {summary.installedCU ? units(summary.usableCU) + ' of ' + units(summary.installedCU) + ' installed CU usable next week.' : 'no installed racks here.'}</p>
       {pools.map(pool => <p key={pool.id} className="bottleneck">{pool.name}: {pool.bottleneck}</p>)}
     </Block>
-    {order.slice(1).filter(item => item !== 'sites').map(item => blocks[item])}
+    {blocks.energy}{blocks.law}{blocks.materials}
     {locked && <p className="small-note">Building a site or buying racks here opens after your first sale.</p>}
   </section>
   {!locked && <section className="sites-region-actions" aria-labelledby="sites-region-actions-heading">
@@ -320,8 +321,22 @@ function SiteRowDetail(props: PanelProps & { rowId: string; infrastructure: Infr
   if (!site) return <p className="small-note" role="status">This site is no longer yours.</p>;
   const fabs = Object.values(game.slices.industry.fabs).filter(fab => fab.companyId === game.playerCompanyId && fab.siteId === site.id);
   const highlightedFab = highlight?.startsWith('fab:') ? highlight.slice(4) : null;
-  return <div className="sites-row-detail">
-    {site.status !== 'active' ? <section className="sites-block" aria-label="Construction">
+  const power = <section className="sites-block sites-site-power" aria-label="Power and cooling upgrades">
+    <h4>Power and cooling</h4>
+    <Metrics><Metric label="Power demand / limit">{units(site.powerDemand)} / {units(site.powerLimit)}</Metric><Metric label="Cooling demand / limit">{units(site.coolingDemand)} / {units(site.coolingLimit)}</Metric><Metric label="Site and rack upkeep">{formatMoney(site.fixedCostCents)} / week</Metric></Metrics>
+    <FacilityRetrofitsStatus game={game} facilityId={site.id} />
+    <div className="sites-retrofits">{(['power-feed', 'cooling-loop'] as const).map(kind => <FacilityRetrofitsPanel key={kind} {...props} facilityId={site.id} retrofitKind={kind} showStatus={false} idSuffix={'-' + kind} />)}</div>
+  </section>;
+  const hardware = <div className="sites-site-hardware">
+    <section className="sites-block" aria-label="Racks at this site"><h4>Racks</h4><SiteRacks {...props} racks={racks} /></section>
+    {!!fabs.length && <section className="sites-block" aria-label="Fabs at this site"><h4>Fabs</h4><ul className="sites-owned-list">{fabs.map(fab => <li key={fab.id} data-highlight={fab.id === highlightedFab || undefined}>
+      <a href={'#fabs/' + encodeURIComponent(fab.id)}>{fab.name}</a><span>{fab.paused ? 'Paused' : fab.status === 'active' ? 'Operating' : 'Under construction'}</span></li>)}</ul></section>}
+    {site.materials && <SupplyMaterialReading game={game} region={site.materials.region} kind="kits" quantity={site.materials.kits} consumedWeek={site.materials.grantedWeek} />}
+    <SiteMemory game={game} siteId={site.id} />
+  </div>;
+  const hardwareLabel = 'Racks · ' + racks.length + (fabs.length ? ' · Fabs · ' + fabs.length : '');
+  return <div className={'sites-row-detail' + (site.status === 'active' ? ' campus-desktop-workspace' : '')}>
+    {site.status !== 'active' ? <><section className="sites-block" aria-label="Construction">
       <h4>Construction</h4>
       <Metrics><Metric label="Stage">{site.stageName}</Metric><Metric label="Time">{site.elapsedWeeks} / {site.requiredWeeks} weeks</Metric><Metric label="Work">{formatWorkPoints(site.completedStaff)} / {formatWorkPoints(site.requiredStaff)} Operations points</Metric>
         <Metric label="Paid / remaining">{formatMoney(site.paidCents)} / {formatMoney(site.remainingCostCents)}</Metric>{site.readyWeek !== null && <Metric label="Operational from">Week {site.readyWeek}</Metric>}</Metrics>
@@ -330,20 +345,11 @@ function SiteRowDetail(props: PanelProps & { rowId: string; infrastructure: Infr
         {site.canFund && <ActionControl game={game} payload={{ kind: 'fund_facility_stage', facilityId: site.id }} label={'Fund ' + site.stageName.toLowerCase()} canAct={canAct} onQueue={onQueue} />}
         {site.status === 'building' && <ActionControl game={game} payload={{ kind: 'set_facility_paused', facilityId: site.id, paused: !site.paused }} label={site.paused ? 'Resume construction' : 'Pause construction'} canAct={canAct} onQueue={onQueue} compact />}
       </div>
-    </section> : <>
-      <section className="sites-block" aria-label="Power and cooling upgrades">
-        <h4>Power and cooling</h4>
-        <Metrics><Metric label="Power demand / limit">{units(site.powerDemand)} / {units(site.powerLimit)}</Metric><Metric label="Cooling demand / limit">{units(site.coolingDemand)} / {units(site.coolingLimit)}</Metric><Metric label="Site and rack upkeep">{formatMoney(site.fixedCostCents)} / week</Metric></Metrics>
-        <FacilityRetrofitsStatus game={game} facilityId={site.id} />
-        <div className="sites-retrofits">{(['power-feed', 'cooling-loop'] as const).map(kind => <FacilityRetrofitsPanel key={kind} {...props} facilityId={site.id} retrofitKind={kind} showStatus={false} idSuffix={'-' + kind} />)}</div>
-      </section>
-      <section className="sites-block" aria-label="Site profile"><h4>Site profile</h4><SiteProfileWorkspace game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={onOpenPanel} siteId={site.id} /></section>
-    </>}
-    <section className="sites-block" aria-label="Racks at this site"><h4>Racks</h4><SiteRacks {...props} racks={racks} /></section>
-    {!!fabs.length && <section className="sites-block" aria-label="Fabs at this site"><h4>Fabs</h4><ul className="sites-owned-list">{fabs.map(fab => <li key={fab.id} data-highlight={fab.id === highlightedFab || undefined}>
-      <a href={'#fabs/' + encodeURIComponent(fab.id)}>{fab.name}</a><span>{fab.paused ? 'Paused' : fab.status === 'active' ? 'Operating' : 'Under construction'}</span></li>)}</ul></section>}
-    {site.materials && <SupplyMaterialReading game={game} region={site.materials.region} kind="kits" quantity={site.materials.kits} consumedWeek={site.materials.grantedWeek} />}
-    <SiteMemory game={game} siteId={site.id} />
+    </section>{hardware}</>
+      /* An open site: power, hardware and the four profile views share one row of tabs. A link to a rack or fab opens on the hardware. */
+      : <SiteProfileWorkspace key={highlight ?? 'site'} game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={onOpenPanel} siteId={site.id} label="Site views"
+        initialView={highlight?.startsWith('rack:') || highlightedFab ? 'hardware' : undefined}
+        before={[{ id: 'power', label: 'Power and cooling', content: power }, { id: 'hardware', label: hardwareLabel, content: hardware }]} />}
   </div>;
 }
 
@@ -445,16 +451,16 @@ export function SitesPowerScreen(props: StudioSectionScreenProps) {
   const tab = tabs.some(item => item.id === chosen) ? chosen : 'map';
 
   return <section className="sites-power-screen" aria-labelledby="sites-power-title">
-    <header className="sites-screen-heading">
-      <div><h2 id="sites-power-title">Sites &amp; power</h2><p>Where your hardware runs: every region on one map, with power, energy, law and materials.</p></div>
-      <Metrics><Metric label="Owned compute usable">{units(infrastructure.usableOwnedCU)} / {units(infrastructure.nominalOwnedCU)} CU</Metric>
-        <Metric label="Operations staff">{formatWorkPoints(infrastructure.operatingStaffAvailable)} / {formatWorkPoints(infrastructure.operatingStaffRequired)} points</Metric>
-        <Metric label="Owned fixed costs">{formatMoney(infrastructure.weeklyFixedCents)} / week</Metric>
-        <Metric label="Sites">{infrastructure.facilities.filter(site => site.status === 'active').length} open · {infrastructure.facilities.filter(site => site.status !== 'active').length} building</Metric></Metrics>
-    </header>
+    {/* On a desktop window the section tab already names the screen, so the title shows only where there is no such row. */}
+    <header className="sites-screen-heading"><h2 id="sites-power-title">Sites &amp; power</h2><p>Where your hardware runs: every region on one map, with power, energy, law and materials.</p></header>
     {locked && <StudioLockNote status>{locked}</StudioLockNote>}
     {state.problem && <p className="bottleneck" role="status">{state.problem}</p>}
-    <ScreenTabs label="Sites & power" tabs={tabs} value={tab} onChange={setTab} panelId={sitesTabPanel} />
+    <ScreenTabs label="Sites & power" tabs={tabs} value={tab} onChange={setTab} panelId={sitesTabPanel}>
+      <div className="sites-summary"><Metrics><Metric label="Owned compute usable">{units(infrastructure.usableOwnedCU)} / {units(infrastructure.nominalOwnedCU)} CU</Metric>
+        <Metric label="Operations staff">{formatWorkPoints(infrastructure.operatingStaffAvailable)} / {formatWorkPoints(infrastructure.operatingStaffRequired)} points</Metric>
+        <Metric label="Owned fixed costs">{formatMoney(infrastructure.weeklyFixedCents)} / week</Metric>
+        <Metric label="Sites">{infrastructure.facilities.filter(site => site.status === 'active').length} open · {infrastructure.facilities.filter(site => site.status !== 'active').length} building</Metric></Metrics></div>
+    </ScreenTabs>
     <section className="sites-section" {...screenPanel(sitesTabPanel('map'), tab === 'map')}>
       <h3 id="sites-map-heading" className="visually-hidden">Map &amp; regions</h3>
       <div className="sites-map-layout">
