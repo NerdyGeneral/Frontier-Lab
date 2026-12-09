@@ -353,3 +353,34 @@ test('W8-C12: bounded settlement proofs survive ledger pruning and retained invo
     'A periodic proof expires after its accounting receipt and the one settlement-boundary grace week retire.');
   assertWave8ComputeCosts(JSON.parse(JSON.stringify(state)) as GameState, CONTENT);
 });
+
+test('W8-C09: a job that borrows linked memory is charged to its host pool, within that pool and its linked memory', () => {
+  const state = fixture(0); rack(state); rack(state, 'general', 'cost-rack-site');
+  const companyId = state.playerCompanyId, siteId = 'cost-link-site';
+  state.slices.compute.facilities[siteId] = { id: siteId, companyId, name: 'Linked test site', status: 'active', paused: false,
+    stageIndex: CONTENT.infrastructure.stages.length - 1, startedWeek: 0, readyWeek: 9, lastBottleneck: '', stages: [], slotsCU: CONTENT.infrastructure.siteSlotsCU };
+  state.slices.compute.racks['cost-rack-site'].location = siteId;
+  for (const location of ['colocation', siteId]) state.slices.compute.fabricProjects['cost-fabric-' + location] = { id: 'cost-fabric-' + location, companyId, location,
+    status: 'active', paused: false, startedWeek: 1, requiredWeeks: 1, elapsedWeeks: 1, requiredStaff: U, completedStaff: U, requiredWorkCUw: U, completedWorkCUw: U,
+    completedWeek: 2, readyWeek: 3, purchaseCents: 1, paymentId: 'cost-fabric-payment-' + location, lastBottleneck: '' };
+  const link = CONTENT.research.find(row => 'effects' in row && (row.effects as { kind: string }[]).some(effect => effect.kind === 'pool-link'))!;
+  const known = new Set(state.slices.research.completedByCompany[companyId]);
+  const learn = (id: string) => { if (!known.has(id)) { known.add(id); CONTENT.research.find(row => row.id === id)?.requires.forEach(learn); } };
+  learn(link.id); state.slices.research.completedByCompany[companyId] = [...known];
+  state.slices.compute.fleets[companyId].allocation = { serving: 0, development: 8 * U, research: 0 };
+  const hostId = 'owned:colocation:general';
+  const pools = settle(state, []).report!.pools, host = pools.find(pool => pool.id === hostId)!, lender = pools.find(pool => pool.id === `owned:${siteId}:general`)!;
+  assert.ok(host.memoryMU > 0 && host.linkedMemoryMU === lender.memoryMU && lender.linkedMemoryMU === host.memoryMU);
+  const borrowed = Math.floor(lender.memoryMU / 2);
+  const job: WorkRequest = { id: 'linked-training', companyId, taskId: 'linked-training', category: 'development', workloadKind: 'training',
+    normalizedWorkCUw: U / 4, memoryMU: host.memoryMU + borrowed, priority: 5, poolId: hostId };
+  const outcome = settle(state, [job]), report = outcome.report!;
+  const row = report.workloads.find(item => item.requestId === job.id)!, usage = report.poolUsage.find(item => item.poolId === hostId)!;
+  assert.ok(row.physicalWorkCUw > 0 && row.poolId === hostId);
+  assert.equal(usage.chargedMemoryMU, host.memoryMU + borrowed);
+  assert.equal(report.poolUsage.find(item => item.poolId === lender.id)!.chargedMemoryMU, 0);
+  // Without the saved link the same history would overbook its host pool.
+  const forged = structuredClone(outcome.state);
+  delete forged.slices.compute.costReports![companyId].at(-1)!.pools.find(pool => pool.id === hostId)!.linkedMemoryMU;
+  assert.throws(() => assertWave8ComputeCosts(forged, CONTENT), /overbook/);
+});
