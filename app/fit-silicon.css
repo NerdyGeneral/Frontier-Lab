@@ -286,3 +286,7 @@
   .studio-mode .silicon-screen .fab-qualification-view > .fab-qualification { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.2fr) minmax(0, .9fr); column-gap: 14px; }
   .studio-mode .studio-content .silicon-screen :is(.silicon-materials-table, .silicon-shipments-table) :is(th, td) { padding: 3px 5px; }
 }
+
+/* Pausing a fab sits under the order button now: keep it quieter than the order so it is not pressed by mistake. */
+.studio-mode .fab-order-action > .action-control + .action-control > button[data-studio-review="set_fab_paused"]:not(:disabled) { width: auto; background: transparent; color: var(--fl-text); border: 1px solid var(--fl-control-border); }
+.studio-mode .fab-order-action > .action-control + .action-control > button[data-studio-review="set_fab_paused"]:not(:disabled):hover { background: var(--fl-control-hover); }
