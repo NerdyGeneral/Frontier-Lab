@@ -270,3 +270,23 @@ R2-D11 in `docs/expansion/DECISIONS.md`.
   round saves, and says plainly when a line is already at the floor.
 - **Continued training**: a skill the run raises starts from the parent's score, so good data always
   improves it. Runs already paid finish as forecast.
+
+## 13. One desktop screen per tab
+
+Asked for by the owner: "remove scrolling where-ever possible by fitting the information on one
+screen, optimized for computer use".
+
+- Target: every tab reads 1.00 screens tall at 1920x940; 1.3 or less at 1440x800. Phone layouts are
+  unchanged or shorter; desktop rules sit inside `(min-width: 1180px) and (min-height: 700px)`.
+- Status at the end of the pass: every tab of every workspace is 1.00 at 1920x940, on a late save and
+  on a fresh lab. At 1440x800 the worst is Silicon · Chip designs at 1.38; Fabs is 1.29, Studio home
+  1.29, Sites · Map 1.28; everything else is 1.25 or less.
+- How: the repeated screen title is kept for screen readers only; a list on the left with the chosen
+  record on the right (`side-detail-list.tsx`); long lists page to the window (`useFitRows`,
+  `useFitPage`) instead of scrolling; forms in two or three columns; short selects became buttons.
+- Still taller than one screen at 1920x940: a few opened states (an opened Profile and design row on
+  a selected model, the "Evidence calibrated" serving-efficiency view, a new foundation's
+  Architecture tab with advanced settings on, at 1.12), and any tab right after a week ends while the
+  "View results" banner is showing.
+- Still one level of tabs inside a tab in two places, left for the owner to decide: Business customers
+  (model and release views, contract views) and Agent workflows (support or coding orders).
