@@ -29,6 +29,7 @@ import { getProductGrowthInsights } from './product-growth-insights';
 import { ProductStrategyControls } from './product-strategy-controls';
 import { ProductWorkloadControls, RetireProductControl } from './product-workload-controls';
 import { RuntimeGuardrailsPanel } from './runtime-guardrails-panel';
+import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
 import { StudioPrivateAppliance } from './studio-appliance-desk';
 import { useStudioLaunchSelection, useStudioResearchApplicationSelection, useStudioTaskActions } from './studio-interaction-context';
 import type { StudioSectionScreenProps } from './studio-section-screens';
@@ -36,6 +37,10 @@ import type { StudioSectionScreenProps } from './studio-section-screens';
 export type OfferTab = 'overview' | 'settings' | 'model' | 'feedback';
 export type OffersPart = 'offers' | 'selected' | 'new' | 'appliances';
 export const OFFERS_PART_ANCHOR: Record<OffersPart, string> = { offers: 'offers-all', selected: 'offers-selected', new: 'offers-new', appliances: 'offers-appliances' };
+/** The tabs of the Offers screen. The selected offer opens inside the table, so it has no tab of its own. */
+export type OffersTab = Exclude<OffersPart, 'selected'>;
+export const OFFERS_TABS: readonly { id: OffersTab; label: string }[] = [{ id: 'offers', label: 'All offers' }, { id: 'new', label: 'New offer' }, { id: 'appliances', label: 'Private appliances' }];
+export const offersTabFor = (part: OffersPart): OffersTab => part === 'selected' ? 'offers' : part;
 const OFFER_TABS: { id: OfferTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Settings' }, { id: 'model', label: 'Model' }, { id: 'feedback', label: 'Feedback' }];
 const PLAYER_KINDS: PlayerProductKind[] = ['basic-chat', 'developer-api'];
 
@@ -340,7 +345,8 @@ function NewOffer(props: PanelProps & { kind: PlayerProductKind; onKind: (kind: 
 
 const FOLLOWED_HANDOFFS = new WeakSet<object>();
 
-/** Products → Offers: every offer in one table, the chosen offer in place, a new-offer form and private appliances. */
+/** Products → Offers: one row of tabs. Every offer in one table with the chosen offer in place,
+ * the new-offer form, and private appliances. Every part stays mounted. */
 export function OffersScreen(props: StudioSectionScreenProps) {
   const { game, canAct, onQueue, requestedPanel, intent, requestId, onOpenPanel } = props;
   const launch = useStudioLaunchSelection();
@@ -361,19 +367,25 @@ export function OffersScreen(props: StudioSectionScreenProps) {
     if (application && seenApplication === application.intentId) FOLLOWED_HANDOFFS.add(application);
   }, [launch, seenLaunch, application, seenApplication]);
   const [handoffProblem, setHandoffProblem] = useState<string | null>(null);
-  const [appliancesOpen, setAppliancesOpen] = useState(initial?.part === 'appliances');
+  // With nothing to list yet, a plain visit opens the new-offer form instead of an empty table.
+  const home: OffersPart = playerOffers(game).length ? 'offers' : 'new';
+  // A link, task or handoff opens the tab that holds its part; after that the tab is the player's to change.
+  const [screenTab, setScreenTab] = useScreenTab<OffersTab>(offersTabFor(target?.part ?? home), jump);
+  // The appliance desk is built the first time its tab opens, then stays mounted like the other parts.
+  const [appliancesOpened, setAppliancesOpened] = useState(screenTab === 'appliances');
+  if (screenTab === 'appliances' && !appliancesOpened) setAppliancesOpened(true);
 
   const apply = (request: OffersRequest) => {
     if (request.offerId) { setSelectedId(request.offerId); setTab(request.tab); }
     if (request.part === 'new') setNewKind(request.newKind);
-    if (request.part === 'appliances') setAppliancesOpen(true);
     if (request.offerId && request.candidateId) setCandidates(current => ({ ...current, [request.offerId!]: request.candidateId }));
     setTarget({ part: request.part }); setJump(value => value + 1);
   };
   if (requestId !== seenRequest) {
     setSeenRequest(requestId);
     const request = offersRequestFor(game, requestedPanel, intent);
-    if (request) apply(request); else { setTarget({ part: 'offers' }); setJump(value => value + 1); }
+    // A plain visit opens the first tab and leaves the page at the top.
+    if (request) apply(request); else { setTarget(null); setJump(value => value + 1); }
   }
   // A launch or replacement handoff: open the named offer's Model tab with the model chosen,
   // or the new-offer form when no offer of that kind exists yet.
@@ -414,37 +426,36 @@ export function OffersScreen(props: StudioSectionScreenProps) {
   if (liveIds !== knownIds) {
     const known = new Set(knownIds.split(' ')), created = live.find(row => !known.has(row.offer.id));
     setKnownIds(liveIds);
-    if (created) { setSelectedId(created.offer.id); setTab('overview'); }
+    if (created) { setSelectedId(created.offer.id); setTab('overview'); setScreenTab('offers'); }
   }
   const unknownLaunchTarget = launch?.productId && launch.intentId === seenLaunch && !rows.some(row => row.offer.id === launch.productId && row.offer.retiredWeek === undefined)
     && (launch.productKind === 'basic-chat' || launch.productKind === 'developer-api');
   const select = (id: string) => { setSelectedId(current => current === id ? null : id); setTab('overview'); };
   const detail = (row: OfferRow) => <SelectedOffer {...props} row={row} tab={tab} onTab={setTab} onOpenPanel={onOpenPanel}
     candidateId={candidates[row.offer.id] ?? null} onCandidate={id => { setHandoffProblem(null); setCandidates(current => ({ ...current, [row.offer.id]: id })); }} />;
-  const jumpTo = (part: OffersPart) => { if (part === 'appliances') setAppliancesOpen(true); setTarget({ part }); setJump(value => value + 1); };
   return <section className="offers-screen" aria-labelledby="offers-title">
     <header className="sites-screen-heading offers-heading">
       <div><h2 id="offers-title">Offers</h2><p>Every product you sell, what limits its growth, and the model it serves. Change an offer’s model from its Model tab.</p></div>
-      <nav className="offers-jump" aria-label="Offers parts">{([['offers', 'All offers'], ['new', 'New offer'], ['appliances', 'Private appliances']] as const).map(([part, label]) =>
-        <a key={part} href={'#' + OFFERS_PART_ANCHOR[part]} aria-current={target?.part === part ? 'location' : undefined} onClick={event => { event.preventDefault(); jumpTo(part); }}>{label}</a>)}</nav>
     </header>
+    <ScreenTabs label="Offers" tabs={OFFERS_TABS} value={screenTab} onChange={setScreenTab} panelId={id => OFFERS_PART_ANCHOR[id]} />
     {unknownLaunchTarget && <p className="workload-warning" role="status">The requested offer is no longer available. Choose an offer below.</p>}
     {handoffProblem && <p className="workload-warning" role="status">{handoffProblem}</p>}
-    <section className="sites-section offers-part" id={OFFERS_PART_ANCHOR.offers} aria-labelledby="offers-all-heading">
-      <h3 id="offers-all-heading">All offers</h3>
+    <section className="sites-section offers-part" {...screenPanel(OFFERS_PART_ANCHOR.offers, screenTab === 'offers')}>
+      <h3 id="offers-all-heading" className="visually-hidden">All offers</h3>
       {live.length ? <OffersTable rows={live} selectedId={selectedId} onSelect={select} renderDetail={detail} />
-        : <p className="small-note">No offers yet. Create your first offer below.</p>}
+        : <p className="small-note">No offers yet. <button type="button" className="offer-link-button" onClick={() => setScreenTab('new')}>Create your first offer</button></p>}
       {retired.length > 0 && <details className="offer-more offers-retired"><summary>Retired offers ({retired.length})</summary>
         <OffersTable rows={retired} selectedId={selectedId} onSelect={select} renderDetail={detail} /></details>}
     </section>
-    <section className="sites-section offers-part" id={OFFERS_PART_ANCHOR.new} aria-labelledby="offers-new-heading">
-      <h3 id="offers-new-heading">New offer</h3>
+    <section className="sites-section offers-part" {...screenPanel(OFFERS_PART_ANCHOR.new, screenTab === 'new')}>
+      <h3 id="offers-new-heading" className="visually-hidden">New offer</h3>
       <NewOffer {...props} kind={newKind} onKind={setNewKind} firstOffer={!rows.length} />
     </section>
-    <details className="sites-section offers-part offers-appliances" id={OFFERS_PART_ANCHOR.appliances} open={appliancesOpen} onToggle={event => setAppliancesOpen(event.currentTarget.open)}>
-      <summary><h3>Private appliances</h3><span className="small-note">Sell a model with its own hardware to one buyer.</span></summary>
-      {appliancesOpen && <StudioPrivateAppliance game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={panel => onOpenPanel(panel as StudioPanelId)} />}
-    </details>
+    <section className="sites-section offers-part offers-appliances" {...screenPanel(OFFERS_PART_ANCHOR.appliances, screenTab === 'appliances')}>
+      <h3 id="offers-appliances-heading" className="visually-hidden">Private appliances</h3>
+      <p className="small-note">Sell a model with its own hardware to one buyer.</p>
+      {appliancesOpened && <StudioPrivateAppliance game={game} canAct={canAct} onQueue={onQueue} onOpenPanel={panel => onOpenPanel(panel as StudioPanelId)} />}
+    </section>
   </section>;
 }
 

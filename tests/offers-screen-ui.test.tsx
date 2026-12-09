@@ -48,7 +48,20 @@ function load(name: string): Record<string, unknown> {
 const screen = load('./offers-screen') as {
   OffersScreen: ComponentType<StudioSectionScreenProps>;
   offersRequestFor: (game: GameState, panel: StudioPanelId | null, intent: StudioIntent | null) => { part: string; offerId: string | null; tab: string; newKind: string; candidateId: string | null } | null;
+  offersTabFor: (part: string) => string;
 };
+/** The tab the screen has open: every part stays mounted, and only the open tab's part is shown. */
+function openOffersTab(html: string) {
+  const parts = [...html.matchAll(/<section class="sites-section offers-part[^"]*" id="([^"]+)" role="tabpanel" aria-labelledby="([^"]+)"( hidden="")?>/g)];
+  assert.deepEqual(parts.map(part => part[1]), ['offers-all', 'offers-new', 'offers-appliances'], 'Every part of the screen stays mounted');
+  for (const [, id, tab] of parts) assert.equal(tab, id + '-tab', 'Each part is labelled by its tab');
+  const open = parts.filter(part => !part[3]).map(part => part[1]);
+  assert.equal(open.length, 1, 'Exactly one tab is open');
+  assert.match(html, new RegExp('<button type="button" role="tab" id="' + open[0] + '-tab" aria-selected="true" aria-controls="' + open[0] + '"'));
+  return open[0];
+}
+/** The labels of the screen's own row of tabs. */
+const screenTabLabels = (html: string) => [...html.split('role="tablist" aria-label="Offers">')[1].split('</div>')[0].matchAll(/<button type="button" role="tab"[^>]*>([^<]*)<\/button>/g)].map(match => match[1]);
 
 const noAction = () => assert.fail('Rendering must not queue a command');
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;|’/g, '\'').replace(/\s+/g, ' ').trim();
@@ -133,11 +146,32 @@ test('Offers is the registered screen for every old Offers panel and its deep li
   assert.equal(screen.offersRequestFor(fresh, 'product', { kind: 'first-launch', candidateId: 'x' })?.part, 'new');
   assert.equal(screen.offersRequestFor(fresh, 'release-desk', null)?.part, 'appliances');
 
-  // Each request opens its part in the rendered screen.
-  assert.match(render(game, { panel: 'developer-api' }), new RegExp('data-selected-offer="' + api.id + '"'));
+  // Each request opens its part in the rendered screen: one row of tabs, and the tab that holds the part is open.
+  assert.equal(screen.offersTabFor('offers'), 'offers'); assert.equal(screen.offersTabFor('selected'), 'offers', 'The chosen offer opens inside the table');
+  assert.equal(screen.offersTabFor('new'), 'new'); assert.equal(screen.offersTabFor('appliances'), 'appliances');
+  const developerApi = render(game, { panel: 'developer-api' });
+  assert.match(developerApi, new RegExp('data-selected-offer="' + api.id + '"'));
+  assert.equal(openOffersTab(developerApi), 'offers-all');
+  assert.deepEqual(screenTabLabels(developerApi), ['All offers', 'New offer', 'Private appliances']);
+  assert.equal((developerApi.match(/class="develop-tabs screen-tabs/g) ?? []).length, 1, 'One row of screen tabs');
+  assert.doesNotMatch(developerApi, /offers-jump|aria-label="Offers parts"/, 'The tabs replace the jump links');
+  for (const heading of ['offers-all-heading', 'offers-new-heading', 'offers-appliances-heading']) assert.match(developerApi, new RegExp('<h3 id="' + heading + '" class="visually-hidden">'));
+  assert.equal(developerApi.split('id="offers-selected"').length, 2, 'The chosen offer keeps its link target');
   const releaseDesk = render(game, { panel: 'release-desk' });
   assert.match(releaseDesk, /data-offer-part="model"/); assert.match(releaseDesk, /aria-selected="true"[^>]*>Model</);
-  assert.match(render(fresh, { panel: 'release-desk' }), /<details[^>]*id="offers-appliances"[^>]*open=""/);
+  assert.equal(openOffersTab(releaseDesk), 'offers-all');
+  assert.equal(openOffersTab(render(game)), 'offers-all', 'A plain visit opens All offers');
+  // With no offer to release, the release desk opens Private appliances, whose content shows without a second click.
+  const appliances = render(fresh, { panel: 'release-desk' });
+  assert.equal(openOffersTab(appliances), 'offers-appliances');
+  const appliancePart = appliances.split('id="offers-appliances"')[1];
+  assert.doesNotMatch(appliancePart, /<summary>/, 'Private appliances is a tab, not a folded row');
+  assert.match(text(appliancePart), /Sell a model with its own hardware to one buyer\./);
+  assert.match(text(appliancePart), /Build a private appliance/);
+  assert.doesNotMatch(render(game), /Build a private appliance/, 'The appliance desk is built when its tab first opens');
+  // A new lab has nothing to list, so a plain visit opens the new-offer form.
+  assert.equal(openOffersTab(render(fresh)), 'offers-new');
+  assert.equal(openOffersTab(render(fresh, { panel: 'product' })), 'offers-new');
 });
 
 test('the all-offers table lists every Chat and API offer with model, price, accounts, revenue and growth limit', () => {
@@ -150,7 +184,10 @@ test('the all-offers table lists every Chat and API offer with model, price, acc
     const growth = getOfferGrowthLimit(game, offer.id, CONTENT)!, id = growth.nextWeek.binding ?? growth.lastWeek.binding, limit = growth.limits.find(item => item.id === id)!;
     assert.match(text(row.slice(0, row.indexOf('</tr>'))), new RegExp(limit.label + ': ' + limit.trialsPerWeek + ' trials a week next week \\(' + growth.lastWeek.trials + ' last week\\)'));
   }
-  assert.equal((html.match(/role="tab"/g) ?? []).length, 4, 'one row of four tabs and no nested tab sets');
+  assert.equal(openOffersTab(html), 'offers-all');
+  assert.equal(screenTabLabels(html).length, 3);
+  assert.equal((html.split('id="offers-selected"')[1].match(/role="tab"/g) ?? []).length, 4, 'the open offer has one row of four views');
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 7, 'the screen tabs and the open offer’s four views, and no other tab sets');
   assert.doesNotMatch(html, /Model slot|Release desk/);
   assertNoShortSelects(ownParts(html));
   assert.equal(canonicalStateHash(game), before);
@@ -231,7 +268,8 @@ test('Settings is one page: price and terms, pause and retire, and billing', () 
   const chat = ownOffer(game, 'basic-chat'), terms = getProductView(game, chat.id, CONTENT).contract;
   let html = render(game, { intent: { kind: 'task', task: 'manage-basic-chat' } }), body = text(html);
   for (const heading of ['Price and terms', 'Pause or retire', 'Billing', 'Invoice history', 'Offer and customer needs', 'Audience', 'Runtime guardrails']) assert.match(body, new RegExp(heading));
-  assert.equal((ownParts(html).match(/role="tablist"/g) ?? []).length, 1, 'Settings has no second row of tabs');
+  assert.equal((ownParts(html).split('id="offers-selected"')[1].match(/role="tablist"/g) ?? []).length, 1, 'Settings has no second row of tabs');
+  assert.equal((ownParts(html).match(/role="tablist"/g) ?? []).length, 2, 'Only the screen tabs and the offer’s own views');
   const update = action('Update price and allowance');
   assert.deepEqual(update.payload, { kind: 'set_product_terms', productId: chat.id, priceCents: terms.weeklyPriceCents, allowance: terms.allowance });
   assert.equal(update.extraDisabled, true, 'unchanged terms cannot be resubmitted');
@@ -253,7 +291,8 @@ test('Settings is one page: price and terms, pause and retire, and billing', () 
 
 test('a new lab starts its first offer from the screen without a dropdown for a short choice', () => {
   const fresh = createInitialState(), html = render(fresh, { panel: 'product' }), body = text(html);
-  assert.match(body, /No offers yet\. Create your first offer below\./);
+  assert.equal(openOffersTab(html), 'offers-new', 'The first offer starts on the New offer tab');
+  assert.match(html, /No offers yet\. <button type="button" class="offer-link-button">Create your first offer<\/button>/, 'The empty table points at the New offer tab');
   assert.match(html, /aria-pressed="true"[^>]*>Basic Chat</);
   assert.match(body, /Test your first model, then launch it\./);
   assertNoShortSelects(html);
@@ -280,7 +319,11 @@ function retainedScreen(getGame: () => GameState) {
   const studio = { ...context, useStudioLaunchSelection: () => null, useStudioResearchApplicationSelection: () => null, useStudioTaskActions: () => null };
   const source = ts.transpileModule(readFileSync(screenFile, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
   const module = { exports: {} as { OffersScreen: (props: StudioSectionScreenProps) => unknown } };
-  new Function('require', 'module', 'exports', source)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context' ? studio : requireUi(id), module, module.exports);
+  // The screen's tab state lives in screen-tabs, so it runs on the same retained hook frame.
+  const tabsSource = ts.transpileModule(readFileSync(new URL('../src/ui/screen-tabs.tsx', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+  const tabsModule = { exports: {} as Record<string, unknown> };
+  new Function('require', 'module', 'exports', tabsSource)((id: string) => id === 'react' ? hooks : requireUi(id), tabsModule, tabsModule.exports);
+  new Function('require', 'module', 'exports', source)((id: string) => id === 'react' ? hooks : id === './studio-interaction-context' ? studio : id === './screen-tabs' ? tabsModule.exports : requireUi(id), module, module.exports);
   return () => {
     for (let pass = 0; pass < 15; pass++) {
       frame.index = 0; frame.effects = []; frame.changed = false;
@@ -304,6 +347,12 @@ function opened(output: unknown) {
   const offerId = table.props.selectedId as string | null;
   return { offerId, tab: offerId ? ((table.props.renderDetail as (row: unknown) => Node)({ offer: { id: offerId } })).props.tab : null, select: table.props.onSelect as (id: string) => void };
 }
+/** The screen's own row of tabs: which is open, and the handler a click on a tab calls. */
+function screenTabs(output: unknown) {
+  const tabs = tree(output).find(element => typeof element.type === 'function' && element.type.name === 'ScreenTabs');
+  assert.ok(tabs, 'Expected the screen tabs');
+  return { open: tabs.props.value as string, choose: tabs.props.onChange as (tab: string) => void };
+}
 
 test('a newly created offer opens in place, and a later explicit choice is kept', () => {
   let game = late();
@@ -315,7 +364,11 @@ test('a newly created offer opens in place, and a later explicit choice is kept'
   const created = 'product:' + id;
   assert.ok(game.slices.products.offers[created], 'the launch created its offer');
   assert.deepEqual({ offerId: opened(render()).offerId, tab: opened(render()).tab }, { offerId: created, tab: 'overview' });
+  assert.equal(screenTabs(render()).open, 'offers', 'the launch lands on the offer it made, in All offers');
   opened(render()).select(original.id);
   game = step(game);
   assert.equal(opened(render()).offerId, original.id, 'a choice made after the launch stays put');
+  screenTabs(render()).choose('new');
+  game = step(game);
+  assert.equal(screenTabs(render()).open, 'new', 'a tab chosen after the launch stays open');
 });
