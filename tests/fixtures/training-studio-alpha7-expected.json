@@ -78,16 +78,16 @@
     "varianceBps": 0,
     "capabilityRange": {
       "minimum": {
-        "conversation": 4676,
-        "documents": 4596,
-        "coding": 4259,
-        "tools": 4259
+        "conversation": 4825,
+        "documents": 4801,
+        "coding": 4398,
+        "tools": 4398
       },
       "maximum": {
-        "conversation": 4676,
-        "documents": 4596,
-        "coding": 4259,
-        "tools": 4259
+        "conversation": 4825,
+        "documents": 4801,
+        "coding": 4398,
+        "tools": 4398
       }
     },
     "reliabilityRange": {
@@ -111,7 +111,7 @@
       "falseRefusalBps": 700
     }
   },
-  "queuedCurveHash": "44946800",
+  "queuedCurveHash": "e251f612",
   "payments": [
     {
       "week": 598,
@@ -440,10 +440,10 @@
     "identity": "custom-design-e10e6944",
     "model": {
       "capabilityBps": {
-        "conversation": 4676,
-        "documents": 4596,
-        "coding": 4259,
-        "tools": 4259
+        "conversation": 4825,
+        "documents": 4801,
+        "coding": 4398,
+        "tools": 4398
       },
       "advancedCapabilities": {
         "reasoning": 0,
@@ -463,8 +463,8 @@
         "servingCUwPer1000": 0.166,
         "residentMU": 1800000000,
         "sessionMemoryMU": 20000000,
-        "retentionBps": 689,
-        "verifiedCompletionBps": 2127,
+        "retentionBps": 720,
+        "verifiedCompletionBps": 2197,
         "latencyBps": 10000,
         "routingQualityBps": 10000,
         "activeParameterMillions": 4000,
@@ -474,10 +474,10 @@
     "checkpoints": [
       {
         "capabilityBps": {
-          "conversation": 4674,
-          "documents": 4595,
-          "coding": 4254,
-          "tools": 4254
+          "conversation": 4823,
+          "documents": 4800,
+          "coding": 4393,
+          "tools": 4393
         },
         "advancedCapabilities": {
           "reasoning": 0,
@@ -497,8 +497,8 @@
           "servingCUwPer1000": 0.2,
           "residentMU": 2000000000,
           "sessionMemoryMU": 20000000,
-          "retentionBps": 689,
-          "verifiedCompletionBps": 2124,
+          "retentionBps": 720,
+          "verifiedCompletionBps": 2194,
           "latencyBps": 10000,
           "routingQualityBps": 10000,
           "activeParameterMillions": 4000,
@@ -507,10 +507,10 @@
       },
       {
         "capabilityBps": {
-          "conversation": 4676,
-          "documents": 4596,
-          "coding": 4259,
-          "tools": 4259
+          "conversation": 4825,
+          "documents": 4801,
+          "coding": 4398,
+          "tools": 4398
         },
         "advancedCapabilities": {
           "reasoning": 0,
@@ -530,8 +530,8 @@
           "servingCUwPer1000": 0.166,
           "residentMU": 1800000000,
           "sessionMemoryMU": 20000000,
-          "retentionBps": 689,
-          "verifiedCompletionBps": 2127,
+          "retentionBps": 720,
+          "verifiedCompletionBps": 2197,
           "latencyBps": 10000,
           "routingQualityBps": 10000,
           "activeParameterMillions": 4000,
@@ -545,10 +545,10 @@
     "identity": "custom-design-72c583ba",
     "model": {
       "capabilityBps": {
-        "conversation": 5122,
-        "documents": 5042,
-        "coding": 4531,
-        "tools": 4640
+        "conversation": 5276,
+        "documents": 5252,
+        "coding": 4674,
+        "tools": 4784
       },
       "advancedCapabilities": {
         "reasoning": 0,
@@ -568,8 +568,8 @@
         "servingCUwPer1000": 0.166,
         "residentMU": 1800000000,
         "sessionMemoryMU": 20000000,
-        "retentionBps": 756,
-        "verifiedCompletionBps": 2299,
+        "retentionBps": 787,
+        "verifiedCompletionBps": 2370,
         "latencyBps": 10000,
         "routingQualityBps": 10000,
         "activeParameterMillions": 4000,
@@ -579,10 +579,10 @@
     "checkpoints": [
       {
         "capabilityBps": {
-          "conversation": 5069,
-          "documents": 5000,
-          "coding": 4410,
-          "tools": 4514
+          "conversation": 5215,
+          "documents": 5200,
+          "coding": 4547,
+          "tools": 4651
         },
         "advancedCapabilities": {
           "reasoning": 0,
@@ -602,8 +602,8 @@
           "servingCUwPer1000": 0.2,
           "residentMU": 2000000000,
           "sessionMemoryMU": 20000000,
-          "retentionBps": 750,
-          "verifiedCompletionBps": 2212,
+          "retentionBps": 780,
+          "verifiedCompletionBps": 2279,
           "latencyBps": 10000,
           "routingQualityBps": 10000,
           "activeParameterMillions": 4000,
@@ -612,10 +612,10 @@
       },
       {
         "capabilityBps": {
-          "conversation": 5122,
-          "documents": 5042,
-          "coding": 4531,
-          "tools": 4640
+          "conversation": 5276,
+          "documents": 5252,
+          "coding": 4674,
+          "tools": 4784
         },
         "advancedCapabilities": {
           "reasoning": 0,
@@ -635,8 +635,8 @@
           "servingCUwPer1000": 0.166,
           "residentMU": 1800000000,
           "sessionMemoryMU": 20000000,
-          "retentionBps": 756,
-          "verifiedCompletionBps": 2299,
+          "retentionBps": 787,
+          "verifiedCompletionBps": 2370,
           "latencyBps": 10000,
           "routingQualityBps": 10000,
           "activeParameterMillions": 4000,

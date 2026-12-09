@@ -46,7 +46,10 @@ test('absent choices rebuild authentic historical plans exactly; neutral choices
   for (const run of historicalRuns) {
     const rebuilt = buildCustomTrainingPlan(decoded.state, run.companyId, { baseModelId: run.baseModelId, packetId: run.packetId,
       packetIds: run.plan!.corpus.packetIds, recipeId: run.recipeId, modelDesign: run.plan!.modelDesign!.spec }, CONTENT, run.startedWeek, run.plan!.foundationRights ?? null);
-    assert.deepEqual(rebuilt.plan, run.plan);
+    // Plans built today mark a continued run as learning from its parent; runs paid before that rule carry no mark.
+    const { learnsFromParent, ...withoutMark } = rebuilt.plan;
+    assert.equal(learnsFromParent, run.plan!.parentScores ? true : undefined);
+    assert.deepEqual(run.plan!.learnsFromParent ? rebuilt.plan : withoutMark, run.plan);
     assert.equal(rebuilt.requiredWork, run.requiredWork); assert.equal(rebuilt.requiredMemory, run.requiredMemory);
   }
   const fixture = getCustomizationReadyFixture(), game = fixture.state, owner = game.playerCompanyId;

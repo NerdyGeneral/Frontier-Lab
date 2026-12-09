@@ -174,16 +174,16 @@
     "varianceBps": 0,
     "capabilityRange": {
       "minimum": {
-        "conversation": 6064,
-        "documents": 6380,
+        "conversation": 6177,
+        "documents": 6586,
         "coding": 6402,
-        "tools": 5979
+        "tools": 6137
       },
       "maximum": {
-        "conversation": 6064,
-        "documents": 6380,
+        "conversation": 6177,
+        "documents": 6586,
         "coding": 6402,
-        "tools": 5979
+        "tools": 6137
       }
     },
     "reliabilityRange": {
@@ -207,7 +207,7 @@
       "falseRefusalBps": 949
     }
   },
-  "queuedCurveHash": "97b05072",
+  "queuedCurveHash": "ba7697a4",
   "payments": [
     {"week":497,"cash":444829207,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":190800},"assurance":{"status":"active","termWeeksServed":6,"billed":1320000,"credits":0}},
     {"week":498,"cash":444186282,"arrears":0,"business":{"termIndex":1,"status":"active","gross":63600,"credits":0,"billed":254400},"assurance":{"status":"active","termWeeksServed":7,"billed":1540000,"credits":0}},
@@ -260,21 +260,21 @@
   "queuedResult": {
     "completedWeek": 531,
     "identity": "custom-design-5b77146a",
-    "model": "5028b797",
+    "model": "22eec3c5",
     "checkpoints": [
-      "048dabfc",
-      "8eead96f",
-      "5028b797"
+      "992e9e2d",
+      "2a83c751",
+      "22eec3c5"
     ]
   },
   "delegatedResult": {
     "completedWeek": 506,
     "identity": "custom-design-4c86ad35",
-    "model": "564fa937",
+    "model": "88fbb345",
     "checkpoints": [
-      "4818c56d",
-      "8ee0dc88",
-      "564fa937"
+      "8ed6f540",
+      "e1160eee",
+      "88fbb345"
     ]
   }
 }
