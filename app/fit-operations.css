@@ -251,3 +251,132 @@
     .studio-mode :is(.ai-staff, .sites-slots) .mdc-bar-row { padding: 3px 0 7px; row-gap: 3px; min-height: 0; }
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Operations → Team
+ * ------------------------------------------------------------------------- */
+@media (min-width: 1180px) and (min-height: 700px) {
+  /* AI staff: the comparison with hiring on the left, the run supervisor beside it, then one card per job across the width. */
+  .studio-mode[data-studio-panel="people"] .studio-content #ai-staff:not([hidden]),
+  .studio-mode .ai-staff:not([hidden]) { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 12px; align-items: start; }
+  .studio-mode .ai-staff > .small-note { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+  .studio-mode .ai-staff-table-scroll { grid-column: 1 / span 9; margin: 0; }
+  .studio-mode .ai-staff-roles { display: contents; }
+  .studio-mode .ai-staff-table { font-size: 13px; }
+  .studio-mode .ai-staff-table caption { font-size: 12px; }
+  .studio-mode .ai-staff .ai-staff-roles > .ai-staff-role { grid-column: span 6; gap: 6px; margin: 0; padding: 0; border-top: 0; }
+  .studio-mode .ai-staff .ai-staff-roles > .ai-staff-role:not(:has(> .fleet-slot-card)) { grid-column: 10 / -1; grid-row: 2; align-content: start; padding: 10px 12px; border: 1px solid var(--fl-line); border-radius: .65rem; }
+  .studio-mode .ai-staff-role:not(:has(> .fleet-slot-card)) > p { margin: 0; font-size: 13px; line-height: 1.45; }
+  /* Each job's card already carries its name. */
+  .studio-mode .ai-staff-role:has(> .fleet-slot-card) > h3 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+@media (min-width: 1600px) and (min-height: 700px) {
+  /* A wide window: more room for the run supervisor's note. */
+  .studio-mode .ai-staff-table-scroll { grid-column: 1 / span 8; }
+  .studio-mode .ai-staff .ai-staff-roles > .ai-staff-role:not(:has(> .fleet-slot-card)) { grid-column: 9 / -1; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Team → People. The three head counts sit beside the Hire staff / Team output
+ * switch. Team output puts the chosen person, the team's totals, the team
+ * specialization and the roster side by side instead of one under another.
+ * ------------------------------------------------------------------------- */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .team-screen .studio-staffing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 8px 22px; align-items: start; }
+  .studio-mode .team-screen .studio-staffing > * { grid-column: 1 / -1; min-width: 0; margin: 0; }
+  .studio-mode .team-screen .studio-staffing > .studio-staffing-heading { grid-column: 1; grid-row: 1; margin: 0; }
+  .studio-mode .team-screen .studio-staffing > .metrics { grid-column: 3 / -1; grid-row: 1; align-self: center; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 28px; }
+  .studio-mode .team-screen .studio-staffing > .metrics .metric { display: flex; gap: 8px; padding: 0; border: 0; font-size: 13px; }
+  .studio-mode .team-screen .studio-staffing .studio-training-view button { min-height: 34px; padding: 5px 12px; }
+  .studio-mode .team-screen .studio-staffing :is(.small-note, .line-control, .action-explanation, .quote-remaining, .quote-costs, .action-label-cost) { font-size: 12px; line-height: 1.4; }
+  .studio-mode .team-screen .studio-staffing .small-note { margin-block: 4px; }
+  .studio-mode .team-screen .studio-staffing .staff-point-values dt > span { font-size: 12px; }
+  .studio-mode .team-screen .studio-staffing .studio-staffing-table :is(th, td) { font-size: 13px; padding: 3px 6px; }
+  .studio-mode .team-screen .studio-staffing .studio-staffing-table thead th { font-size: 12px; }
+  .studio-mode .team-screen .studio-staffing h3 { margin: 0 0 4px; font-size: 14px; }
+  .studio-mode .team-screen .studio-staffing .studio-decision-layout { gap: 8px 22px; }
+  .studio-mode .team-screen .studio-staffing .studio-decision-fields > * + * { margin-top: 6px; }
+  .studio-mode .team-screen .studio-staffing .staff-point-card { padding: 10px 12px; }
+  .studio-mode .team-screen .studio-staffing .staff-point-card > header > strong { font-size: 15px; }
+  .studio-mode .team-screen .studio-staffing .staff-point-values > div { padding: 6px 10px; }
+  /* The chosen person: the point types stay on one line, and the card's parts sit closer. */
+  .studio-mode .team-screen .studio-decision-fields .staff-point-card .staff-point-values { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
+  .studio-mode .team-screen .studio-decision-fields .staff-point-card .staff-point-values > div { padding: 5px 8px; }
+  .studio-mode .team-screen .studio-decision-fields .staff-point-card :is(.staff-point-status, .staff-career-progress, .staff-point-caption) { margin: 4px 0 0; font-size: 13px; }
+  .studio-mode .team-screen .studio-decision-fields .staff-point-card > footer { margin-top: 6px; font-size: 13px; }
+  .studio-mode .team-screen .studio-decision-fields .staff-career-paths h4 { font-size: 14px; }
+  .studio-mode .team-screen .studio-decision-fields .staff-career-paths { padding-block: 2px; }
+  .studio-mode .team-screen .studio-staffing .staff-point-values dd { margin-top: 2px; font-size: 20px; }
+  /* The link to people and compute rides in the top row, beside the switch. */
+  .studio-mode .team-screen .studio-staffing > .studio-staffing-footer { grid-column: 2; grid-row: 1; align-self: center; margin: 0; padding: 0; border-top: 0; }
+  .studio-mode .team-screen .studio-staffing .studio-staffing-footer button { min-height: 32px; font-size: 13px; }
+
+  /* Team output: the decision's two halves join the outer columns, so four parts share one row. */
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] > .studio-staffing-decision,
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] > .studio-staffing-decision > .studio-decision-layout { display: contents; }
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] .studio-decision-fields { grid-column: 1; grid-row: span 2; }
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] .studio-decision-summary { grid-column: 2; margin: 0; }
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] > .staff-team-specialization { grid-column: 2; padding: 8px 0 0; border-top: 1px solid var(--fl-line); gap: 6px; }
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] > .staff-point-roster { grid-column: 3; grid-row: span 2; margin: 0; padding: 0; border-top: 0; }
+  .studio-mode .team-screen .staff-capacity-summary { margin-top: 6px; padding-top: 6px; }
+  .studio-mode .team-screen .staff-capacity-summary > h4 { margin: 0 0 2px; font-size: 13px; }
+  /* A specialty on offer: its name and effect on one line, then the button with its cost beside it. */
+  .studio-mode .team-screen .staff-career-paths { gap: 6px; padding-block: 6px; }
+  .studio-mode .team-screen .staff-career-paths > div { padding: 6px 8px; gap: 2px 10px; }
+  .studio-mode .team-screen .staff-career-paths > div > .action-control { flex: 1 1 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 10px; margin: 0; }
+  .studio-mode .team-screen .staff-career-paths > div > .action-control > button { width: auto; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  .studio-mode .team-screen .staff-career-paths > div > .action-control > :not(button) { grid-column: 2; margin: 0; }
+  .studio-mode .team-screen .staff-career-paths .action-quote p { margin: 0; }
+  /* A team specialization explains more: its cost and effect run under the button. */
+  .studio-mode .team-screen .staff-team-specialization > div > .action-control { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .team-screen .staff-team-specialization > div > .action-control > button { justify-self: start; }
+  .studio-mode .team-screen .staff-team-specialization > div > .action-control > :not(button) { grid-column: 1; }
+  .studio-mode .team-screen .studio-staffing .inline-details > summary { font-size: 12px; }
+  .studio-mode .team-screen .studio-decision-fields .inline-details > .action-control > button { min-height: 32px; }
+  .studio-mode .team-screen .studio-decision-fields .inline-details .action-quote p { margin: 0; }
+
+  /* The roster: one compact card per person, six to a page, in one column. */
+  .studio-mode .team-screen .staff-point-roster .operations-list-heading { margin-bottom: 6px; }
+  .studio-mode .team-screen .staff-point-roster-grid { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  /* One compact card a person: name and pay, standing and specialty, experience, then weekly points and the button. */
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; align-items: center; padding: 5px 10px; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > :is(header, footer) { display: contents; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card :is(header > *, footer > *, .staff-point-status, .staff-career-progress, .staff-point-breakdown, .small-note) { margin: 0; min-width: 0; font-size: 12px; line-height: 1.35; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > header > strong { grid-column: 1; grid-row: 1; font-size: 13px; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > header > .staff-point-specialty { grid-column: 2; grid-row: 2; justify-self: end; text-align: end; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > footer > span { grid-column: 2; grid-row: 1; justify-self: end; color: var(--fl-muted); }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .staff-point-status { grid-column: 1; grid-row: 2; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .staff-career-progress { grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; gap: 0 8px; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-career-progress progress { flex: 1 1 100%; height: 3px; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .staff-point-breakdown { grid-column: 1; grid-row: 4; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > footer > button { grid-column: 2; grid-row: 4; min-height: 28px; padding: 3px 9px; font-size: 12px; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .small-note { grid-column: 1 / -1; grid-row: 5; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-values { display: flex; flex-wrap: wrap; gap: 0 10px; }
+  .studio-mode .team-screen .staff-point-roster .operations-list-heading { flex-wrap: nowrap; }
+  .studio-mode .team-screen .staff-point-roster .operations-list-heading > span { white-space: nowrap; font-size: 12px; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-values > div { display: flex; align-items: baseline; gap: 5px; padding: 0; border: 0; background: none; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-values > div[data-specialty="true"] { border-top: 0; padding-top: 0; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-values :is(dt, dd) { margin: 0; font-size: 12px; line-height: 1.35; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-values dd { font-size: 13px; }
+  .studio-mode .team-screen .staff-point-roster .operations-pagination { margin-top: 6px; padding-top: 6px; }
+  .studio-mode .team-screen .staff-point-roster .operations-pagination button { min-height: 30px; }
+}
+
+/* A wide window: the team specialization gets its own column. */
+@media (min-width: 1600px) and (min-height: 700px) {
+  .studio-mode .team-screen .studio-staffing { grid-template-columns: minmax(0, 1fr) minmax(0, .95fr) minmax(0, .95fr) minmax(0, 1.5fr); }
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] .studio-decision-fields,
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] > .staff-point-roster { grid-row: span 1; }
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] > .staff-team-specialization { grid-column: 3; padding-top: 0; border-top: 0; }
+  .studio-mode .team-screen .studio-staffing[data-staffing-mode="assign"] > .staff-point-roster { grid-column: 4; }
+  /* Room for three lines a person: name, specialty and pay; standing and experience; weekly points and the button. */
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > header > .staff-point-specialty { grid-column: 2; grid-row: 1; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > footer > span { grid-column: 3; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .staff-career-progress { grid-column: 2 / -1; grid-row: 2; justify-content: flex-end; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .staff-point-breakdown { grid-column: 1 / span 2; grid-row: 3; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > footer > button { grid-column: 3; grid-row: 3; }
+  .studio-mode .team-screen .staff-point-roster-grid .staff-point-card > .small-note { grid-row: 4; }
+}
