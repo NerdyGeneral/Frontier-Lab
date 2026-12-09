@@ -53,7 +53,9 @@
 .studio-mode .jurisdictions-list button span, .studio-mode .jurisdictions-list button small { color: var(--fl-muted); font-size: .8125rem; }
 .studio-mode .jurisdiction-detail { display: grid; gap: 1.1rem; min-width: 0; scroll-margin-top: 1rem; }
 .studio-mode .jurisdiction-detail:focus { outline: none; }
-.studio-mode .jurisdiction-detail > section { display: grid; gap: .55rem; }
+.studio-mode .jurisdiction-detail > section, .studio-mode .jurisdiction-tab > section { display: grid; gap: .55rem; }
+.studio-mode .jurisdiction-tab { display: grid; gap: 1.1rem; min-width: 0; }
+.studio-mode .jurisdiction-detail .screen-tabs { margin-bottom: 0; }
 .studio-mode .jurisdiction-detail h3 { margin: 0; font-size: 1.25rem; }
 .studio-mode .jurisdiction-detail h4 { margin: 0; padding-bottom: .35rem; border-bottom: 1px solid var(--fl-line); font-size: 1rem; }
 .studio-mode .jurisdiction-detail p { margin: 0; line-height: 1.5; }

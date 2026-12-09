@@ -16,6 +16,7 @@ import { researchPercent as percent } from './research-era-view';
 import { useStudioWorldSelection } from './studio-interaction-context';
 import { WorldLockedNote } from './world-unlock';
 import { afterNavigation } from './scroll-after-navigation';
+import { ScreenTabs, screenPanel } from './screen-tabs';
 
 type GovernmentView = ReturnType<typeof getGovernmentView>;
 const ACCESS_ROWS = 5;
@@ -55,9 +56,13 @@ function ModelChoice({ exact, value, onChange }: { exact: GovernmentView; value:
     <span>{model.name}</span><small>{note(model)}</small></label>)}</fieldset>;
 }
 
+type JurisdictionTab = 'law' | 'access' | 'analyst';
+const jurisdictionTabId = (tab: JurisdictionTab) => 'jurisdiction-' + tab;
+
 function JurisdictionDetail({ game, canAct, onQueue, exact }: Pick<PanelProps, 'game' | 'canAct' | 'onQueue'> & { exact: GovernmentView }) {
   const [draftModel, setDraftModel] = useState<string>();
   const [allAccess, setAllAccess] = useState(false);
+  const [tab, setTab] = useState<JurisdictionTab>('law');
   const validCertificates = new Set(exact.certificates.filter(item => item.status === 'valid' && item.level >= exact.requestedLevel).map(item => item.modelId));
   const preferred = exact.models.find(item => validCertificates.has(item.modelId)) ?? exact.models.find(item => !item.certificationReason) ?? exact.models[0];
   const model = exact.models.find(item => item.modelId === draftModel) ?? preferred;
@@ -72,6 +77,9 @@ function JurisdictionDetail({ game, canAct, onQueue, exact }: Pick<PanelProps, '
       <span className={'system-workspace-badge tone-' + (exact.jurisdiction.proposal ? 'warning' : 'neutral')}>Tier {exact.jurisdiction.level} · {AI_LAWS[exact.jurisdiction.level].name}</span>
       <p className="world-record-links" aria-label="Regions under this law">{regions.map(region => <a key={region.id} href={'#world-map/' + region.id}>{region.name}</a>)}</p>
     </header>
+    <ScreenTabs label={exact.definition.name} value={tab} onChange={setTab} panelId={jurisdictionTabId}
+      tabs={[{ id: 'law', label: 'Law & certification' }, { id: 'access', label: 'Market access' }, { id: 'analyst', label: 'Policy analyst' }]} />
+    <div className="jurisdiction-tab" {...screenPanel(jurisdictionTabId('law'), tab === 'law')}>
     <section aria-labelledby={id + '-law'}>
       <h4 id={id + '-law'}>Law</h4>
       <Metrics><Metric label="Market population share">{exact.definition.marketWeight}%</Metric>
@@ -106,8 +114,16 @@ function JurisdictionDetail({ game, canAct, onQueue, exact }: Pick<PanelProps, '
       <h4 id={id + '-tenders'}>Tenders</h4>
       <p>Government tenders are bid for with your other contracts. <a href="#contracts-tenders">Open contracts and tenders</a></p>
     </section>
+    <details className="inline-details"><summary>Certificate history · {exact.certificates.length}</summary>
+      {exact.certificates.length ? <ul className="world-record-list" aria-label="Certificate history">{exact.certificates.map(item => <li key={item.id}>
+        <a href={'#models/report/' + encodeURIComponent(item.auditReportId)}>{game.slices.models.versions[item.modelId]?.name ?? 'Saved model'} · Tier {item.level}</a>
+        <span>Week {item.issuedWeek} · {item.status}{item.reason && ' · ' + item.reason}</span>
+      </li>)}</ul> : <p>Certificates appear after a model qualifies and the certification is paid.</p>}
+    </details>
+    </div>
+    <div className="jurisdiction-tab" {...screenPanel(jurisdictionTabId('access'), tab === 'access')}>
     <section aria-labelledby={id + '-access'}>
-      <h4 id={id + '-access'}>Market access</h4>
+      <h4 id={id + '-access'} className="visually-hidden">Market access</h4>
       <p className="small-note">The share of each product&apos;s traffic its models qualify to serve. <a href="#world-containment/exposed-models">Serving controls are under Safety</a>.</p>
       {exact.productAccess.length ? <><div className="table-scroll"><table className="compact-table world-rates-table"><caption>Market access by product</caption>
         <thead><tr><th scope="col">Product</th><th scope="col">Here</th><th scope="col">All jurisdictions</th></tr></thead>
@@ -117,22 +133,19 @@ function JurisdictionDetail({ game, canAct, onQueue, exact }: Pick<PanelProps, '
         {!allAccess && exact.productAccess.length > ACCESS_ROWS && <button type="button" className="secondary-button" onClick={() => setAllAccess(true)}>Show all {exact.productAccess.length} products</button>}</>
         : <p>No active products.</p>}
     </section>
+    <details className="inline-details"><summary>Sites and electricity rates</summary><JurisdictionSiteRates game={game} jurisdictionId={id} /></details>
+    </div>
+    <div className="jurisdiction-tab" {...screenPanel(jurisdictionTabId('analyst'), tab === 'analyst')}>
     <section aria-labelledby={id + '-analyst'}>
-      <h4 id={id + '-analyst'}>Policy analyst</h4>
+      <h4 id={id + '-analyst'} className="visually-hidden">Policy analyst</h4>
       <ModelSlotCard game={game} canAct={canAct} onQueue={onQueue} slotId="world.policy-analyst" />
     </section>
-    <details className="inline-details"><summary>Sites and electricity rates</summary><JurisdictionSiteRates game={game} jurisdictionId={id} /></details>
-    <details className="inline-details"><summary>Certificate history · {exact.certificates.length}</summary>
-      {exact.certificates.length ? <ul className="world-record-list" aria-label="Certificate history">{exact.certificates.map(item => <li key={item.id}>
-        <a href={'#models/report/' + encodeURIComponent(item.auditReportId)}>{game.slices.models.versions[item.modelId]?.name ?? 'Saved model'} · Tier {item.level}</a>
-        <span>Week {item.issuedWeek} · {item.status}{item.reason && ' · ' + item.reason}</span>
-      </li>)}</ul> : <p>Certificates appear after a model qualifies and the certification is paid.</p>}
-    </details>
+    </div>
   </>;
 }
 
 /** World → Jurisdictions: every jurisdiction's law, certification, grant and market access as one list and
- * one detail. Regions link to the map; tenders link to Contracts. */
+ * one detail with three tabs. Regions link to the map; tenders link to Contracts. */
 export function GovernmentsPanel({ game, canAct, onQueue }: PanelProps) {
   const intent = useStudioWorldSelection();
   const [selectedId, setSelectedId] = useState<string>(JURISDICTION_IDS[0]);

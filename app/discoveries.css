@@ -55,6 +55,10 @@
 .studio-mode .discovery-jumps { display: grid; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; }
 .studio-mode .discovery-jumps button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; text-align: left; font-size: 13px; white-space: normal; flex-wrap: wrap; }
 .studio-mode .discovery-jumps button > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.studio-mode .discovery-earlier { margin: 0 0 8px; }
+.studio-mode .discovery-earlier > summary { min-height: 34px; padding: 6px 2px; color: var(--fl-muted); font-size: 13px; cursor: pointer; }
+.studio-mode .discovery-earlier > summary:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; border-radius: 4px; }
+.studio-mode .discovery-earlier[open] > summary { margin-bottom: 4px; }
 .studio-mode .discovery-link-button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; margin-top: 6px; padding: 5px 10px; font-size: 13px; }
 
 /* AI staff is part of the Team screen, under the people form. */

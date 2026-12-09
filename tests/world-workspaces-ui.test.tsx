@@ -105,8 +105,11 @@ test('Act IV shows eight regions and keeps law, audit and containment routes exa
   </StudioWorldSelectionProvider>);
   assert.match(gov, /href="#world-governments\/pacific\/design"/);
   assert.match(gov, /70% effective alignment and 55% effective robustness/);
-  // One detail page: law, certification and grant, tenders (a link to Contracts), access, analyst, rates, history.
-  assert.doesNotMatch(gov, /role="tablist"|data-world-region/);
+  // One detail in three tabs: law, certification, grant, tenders (a link to Contracts) and history; access and rates; the analyst.
+  assert.doesNotMatch(gov, /data-world-region/);
+  assert.deepEqual([...gov.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ['Law &amp; certification', 'Market access', 'Policy analyst']);
+  assert.equal((gov.match(/role="tablist"/g) ?? []).length, 1, 'One row of tabs, with no tabs inside a tab.');
+  assert.equal((gov.match(/class="jurisdiction-tab"[^>]*hidden=""/g) ?? []).length, 2, 'The other two tabs stay mounted.');
   for (const heading of ['Law', 'Certification and grant', 'Tenders', 'Market access', 'Policy analyst']) assert.ok(gov.includes('>' + heading + '</h4>'), heading);
   assert.match(gov, /<summary>Sites and electricity rates<\/summary>/);
   assert.match(gov, /href="#contracts-tenders">Open contracts and tenders/);

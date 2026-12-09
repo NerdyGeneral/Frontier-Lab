@@ -75,10 +75,10 @@ test('the journal timeline pages older events in place, and category buttons nar
   const render = () => ui.render('JournalTimeline', { game });
   let body = render();
   const shown = () => elements(body).filter(node => Boolean(node.props['data-journal-id'])).length;
-  assert.equal(shown(), Math.min(20, game.journal.length));
-  if (game.journal.length > 20) {
+  assert.equal(shown(), Math.min(10, game.journal.length));
+  if (game.journal.length > 10) {
     invoke(find(body, node => node.props.className === 'journal-more').props.onClick); body = render();
-    assert.equal(shown(), Math.min(40, game.journal.length));
+    assert.equal(shown(), Math.min(20, game.journal.length));
   }
   const finance = find(body, node => node.type === 'button' && text(node) === 'Money');
   invoke(finance.props.onClick); body = render();

@@ -6,7 +6,7 @@ import { formatMoney } from '../core/math';
 import { developmentPlanForCommand } from '../modules/development-plans';
 import { commandLabel, Metric, Metrics, Section } from './components';
 
-const JOURNAL_PAGE_SIZE = 20;
+const JOURNAL_PAGE_SIZE = 10;
 export const JOURNAL_CATEGORIES: readonly { id: JournalEntry['category']; label: string }[] = [
   { id: 'command', label: 'Your decisions' }, { id: 'project', label: 'Work' }, { id: 'delivery', label: 'Customers' },
   { id: 'finance', label: 'Money' }, { id: 'market', label: 'Market' }, { id: 'system', label: 'Lab' },

@@ -536,6 +536,10 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
   const direct = new Set(node.definition.requires);
   const orderedChain = [...chain].sort((a, b) => Number(direct.has(b.id)) - Number(direct.has(a.id)));
   const successors = nodes.filter(entry => entry.definition.requires.includes(node.id));
+  const required = orderedChain.filter(entry => direct.has(entry.id)), earlier = orderedChain.filter(entry => !direct.has(entry.id));
+  const earlierOpen = earlier.filter(entry => entry.status !== 'complete').length;
+  const chainRow = (entry: TreeNode) => <li key={entry.id}><button type="button" onClick={() => onFocus(entry.id)} data-research-target={entry.id}>
+    <span>{entry.name}</span><span className={'discovery-status status-' + entry.status}><StatusIcon status={entry.status} />{direct.has(entry.id) ? 'Required · ' : 'Earlier · '}{STATUS_LABELS[entry.status]}{entry.era !== node.era && ' · Era ' + entry.era}</span><ArrowRight size={13} aria-hidden="true" /></button></li>;
   const application = getStudioResearchApplication(game, node.id);
   const link = researchApplicationLink(node.id);
   const trialGate = needsTrial(game, node);
@@ -580,9 +584,14 @@ function DiscoveryDetail({ game, canAct, onQueue, onOpenPanel, catalogLock, node
 
     <section className="discovery-path" aria-label="Prerequisites">
       <h3>{direct.size ? `Prerequisites (${direct.size} direct, ${chain.length} in all)` : 'Prerequisites'}</h3>
-      {orderedChain.length ? <ul className="discovery-jumps">{orderedChain.map(entry => <li key={entry.id}><button type="button" onClick={() => onFocus(entry.id)} data-research-target={entry.id}>
-        <span>{entry.name}</span><span className={'discovery-status status-' + entry.status}><StatusIcon status={entry.status} />{direct.has(entry.id) ? 'Required · ' : 'Earlier · '}{STATUS_LABELS[entry.status]}{entry.era !== node.era && ' · Era ' + entry.era}</span><ArrowRight size={13} aria-hidden="true" /></button></li>)}</ul>
-        : <p className="small-note">No earlier discoveries required.</p>}
+      {orderedChain.length ? <>
+        {required.length > 0 && <ul className="discovery-jumps">{required.map(chainRow)}</ul>}
+        {/* The full path can run to dozens of steps, so only what this discovery asks for directly is listed up front. */}
+        {earlier.length > 0 && <details className="discovery-earlier">
+          <summary>Earlier steps on the path · {earlier.length}{earlierOpen ? ` · ${earlierOpen} still to research` : ' · all researched'}</summary>
+          <ul className="discovery-jumps">{earlier.map(chainRow)}</ul>
+        </details>}
+      </> : <p className="small-note">No earlier discoveries required.</p>}
       {successors.length > 0 && <>
         <h3>Leads to</h3>
         <ul className="discovery-jumps">{successors.map(entry => <li key={entry.id}><button type="button" onClick={() => onFocus(entry.id)}><span>{entry.name}</span><span className={'discovery-status status-' + entry.status}><StatusIcon status={entry.status} />{STATUS_LABELS[entry.status]}</span><ArrowRight size={13} aria-hidden="true" /></button></li>)}</ul>
