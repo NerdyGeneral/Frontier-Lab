@@ -10,8 +10,12 @@ Standing owner decisions that shape everything here:
   without a decision in it should be automatic.
 - **One screen per job.** No second page that repeats the screen you were on (the "draft" task page
   was removed in alpha.16). If two screens can do the same thing, one of them goes.
-- **Information stays, clicks go.** Merge views into one scrolling page with headed sections and
-  expandable rows; do not hide views behind `<select>` controls or dropdowns with fewer than four items.
+- **Information stays, clicks go.** Do not hide views behind `<select>` controls or dropdowns with
+  fewer than four items.
+- **No long scrolling pages.** The first pass merged views into one scrolling page per screen; the
+  owner found those pages far too long ("infinite scroll"). A screen with more than about two
+  screens of content is split into **one row of tabs** (§10): never tabs inside a tab, and every
+  part stays mounted so nothing typed or opened is lost.
 
 File references below are to the alpha.15.6 tree and are starting points, not guarantees.
 
@@ -175,7 +179,8 @@ Every step keeps saves from alpha.15.6 and earlier loading, follows the save rul
 ## 9. Status at alpha.16
 
 All four steps are built. The interface has seven workspaces and nineteen section tabs; every
-section except two opens as one screen.
+section except two opens as one screen. "One screen" below means one screen with one row of tabs
+where §10 lists them.
 
 | Section | State |
 |---|---|
@@ -201,3 +206,51 @@ Decisions taken while building, for whoever continues:
 Not done, and worth doing next: make Customers & contracts and Partnerships one screen each; play
 eras 5 to 7 end to end for balance; connect era research to cloud rental cost, material prices and
 AI staff output.
+
+## 10. One row of tabs per long screen
+
+Added after the owner played alpha.16: the merged screens scrolled for three to seven screens each.
+Each long screen now has one row of tabs, built from `src/ui/screen-tabs.tsx` (the same row the
+Develop page uses). Heights are from a late campaign at 1440 x 1000.
+
+| Screen | Tabs | Before | Longest tab now |
+|---|---|---|---|
+| Models | All models, the selected model, Where models work, Certification exams | 5.8 screens | 1.9 |
+| Offers | All offers, New offer, Private appliances | 2.0 | 1.5 |
+| Team | People, AI staff | 2.1 | 1.5 |
+| Capacity | Now and next week, Change capacity, Forecast, Costs, Sell spare capacity, Operations staff | 1.9 | 1.1 |
+| Sites & power | Map & regions, Your sites and racks, Electricity, Model help | 3.5 | 1.9 |
+| Silicon | Chip designs, Model fit & fast fabric, Sales & licensing, Fabs, Materials, Model help | 6.7 | 3.1 with a design open |
+| Finances | Position, Ledger, Loans, Equity, Dividends | 2.9 | 2.2 (Ledger) |
+| Goals | Chapters, Specialist paths, Long-term ambitions, Campaign conditions; the next step stays above the row | 2.1 | 1.5 |
+| Reputation | Open incidents, Incident history, Company journal (ten entries a page) | 4.0 | 1.9 |
+| Jurisdictions | Law & certification, Market access, Policy analyst | 1.6 | 1.2 |
+| Safety | Threat, Exposed models, Defender, Factions, Collective defence, Crisis | 3.2 | 1.6 |
+
+Discoveries keeps its list and detail and folds earlier prerequisites (2.3 screens to 1.7).
+
+Rules for a screen with tabs:
+
+- Every part stays mounted and keeps its id. A link, task or old route to a part opens its tab and
+  then scrolls to it (`useTabForHashLinks` in `src/ui/screen-tab-links.ts`).
+- The screen opens on the tab that needs attention (an active crisis, an open incident), otherwise
+  on the first tab.
+- A count in a tab label ("Open incidents · 2") replaces a status line that only said the count.
+- On a phone the row scrolls sideways and keeps the open tab in view.
+
+Not done: Chip designs and Fabs are still long when a design or fab is open; phone pages on the
+heaviest tabs are still three to six phone screens; Customers & contracts and Partnerships keep
+their member pages.
+
+## 11. Linked memory pools
+
+Asked for by the owner with the scrolling feedback: a way to hold a model larger than one pool.
+Recorded as R2-D10 in `docs/expansion/DECISIONS.md`.
+
+- Era-2 discovery **Linked memory pools** (`pc-link2`), after Cross-rack link tuning.
+- Once known, every owned pool behind active fast fabric lends its free memory to training,
+  evaluation and research work in the other fast-fabric pools, at any site. Nothing to switch on.
+- Compute is not pooled: the job runs on one pool's compute and borrows memory. A job larger than
+  its own pool runs at the fast-fabric cross-rack rate.
+- Serving still has to fit in one pool. Rented cloud stays a separate pool. Rivals follow the same rule.
+- Nothing new is saved by the player: the link is worked out each week from fabric and research.

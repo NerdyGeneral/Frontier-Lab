@@ -14,8 +14,9 @@ import { ModelDesigner, ModelDesignForecast } from '../src/ui/model-designer';
 import { ModelWorkspaceProvider, type ModelWorkspace } from '../src/ui/model-workspace-context';
 import { StudioTaskActionsProvider, StudioEntryTaskProvider, StudioTrainingSelectionProvider, type StudioTaskActions, type StudioTrainingSelection } from '../src/ui/studio-interaction-context';
 import { TrainingGoalChoices } from '../src/ui/training-setup';
-import { DevelopSectionTabs, DevelopTabs } from '../src/ui/develop-page';
+import { DevelopSectionTabs } from '../src/ui/develop-page';
 import { elements, invoke } from './helpers/retained-training-ui';
+import { retainedModule } from './helpers/retained-hooks';
 import { developRoute, startingPointStates } from './helpers/develop-page';
 import { createPlayerOnlyState } from './fixtures/player-only';
 
@@ -210,7 +211,8 @@ test('read-only model designs keep the tabs and detail switch usable while every
 test('a settings tab opens its section without changing draft values, by click or arrow key', () => {
   const manual = savedDraft(), before = JSON.stringify(manual), chosen: string[] = [], focused: string[] = [];
   const row = DevelopSectionTabs({ formId: 'form', value: 'learning', onChange: section => chosen.push(section) });
-  const tabs = elements(DevelopTabs(row.props)).filter(element => element.props.role === 'tab');
+  // The row keeps its open tab in view with a ref and an effect, so it renders with retained hook slots.
+  const tabs = elements(retainedModule('develop-page').render('DevelopTabs', row.props)).filter(element => element.props.role === 'tab');
   assert.deepEqual(tabs.map(tab => tab.props.children), ['Plan', 'Learning', 'Architecture', 'AI system', 'Data mix', 'Budget']);
   assert.deepEqual(tabs.map(tab => tab.props['aria-selected']), [false, true, false, false, false, false]);
   assert.deepEqual(tabs.map(tab => tab.props['aria-controls']), ['form-section-plan', 'form-section-learning', 'form-section-architecture', 'form-section-system', 'form-section-mix', 'form-section-budget']);
