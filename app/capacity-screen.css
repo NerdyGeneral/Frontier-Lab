@@ -1,5 +1,5 @@
-/* Operations → Capacity: one scrolling page. Status at the top, then the one control group
-   that rents and allocates, then forecast, costs and cloud sales. */
+/* Operations → Capacity: one row of tabs. Status first, then the one control group
+   that rents and allocates, then forecast, costs, cloud sales and operations staff. */
 .capacity-screen { --capacity-serving: var(--fl-accent); --capacity-development: var(--fl-research); --capacity-research: var(--fl-success); --capacity-idle: var(--fl-line);
   display: grid; gap: 1.25rem; min-width: 0; max-width: 1180px; margin-inline: auto; color: var(--fl-text); font-size: .9375rem; line-height: 1.5; }
 .lab-shell .capacity-screen :is(.small-note, .planned-note, .bottleneck, .inline-details, .metric, .compact-table, .compact-table :is(th, td), summary, .action-explanation, .quote-remaining) { font-size: .875rem; line-height: 1.5; }
@@ -9,8 +9,8 @@
 .capacity-part { min-width: 0; padding: 1rem 1.1rem 1.1rem; border: 1px solid var(--fl-line); border-radius: .75rem; background: var(--fl-panel); scroll-margin-top: 1rem; outline: none; }
 .capacity-part:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 3px; }
 .capacity-part[data-requested] { border-color: var(--fl-control-border); }
-.capacity-part-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0 0 .8rem; }
-.capacity-part-heading h3 { margin: 0; font-size: 1.15rem; line-height: 1.3; }
+/* The row of tabs sits on the open part; the grid's own gap already separates it from the heading. */
+.capacity-screen .screen-tabs.capacity-tabs { margin-bottom: -.5rem; }
 
 /* Status strip */
 .capacity-tiles { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }

@@ -16,7 +16,7 @@ import { submitStudioPlan } from '../src/core/studio-planning';
 import type { StudioPanelId, StudioTaskId } from '../src/core/studio-tasks';
 import { allocationTotal } from '../src/modules/compute-allocation-fit';
 import { BatchPlanningPanel } from '../src/ui/batch-planning-panel';
-import { CAPACITY_PART_IDS, CapacityScreen, capacityPartFor } from '../src/ui/capacity-screen';
+import { CAPACITY_PART_IDS, CAPACITY_TABS, CapacityScreen, capacityPartFor } from '../src/ui/capacity-screen';
 import { CapacityScreen as LazyCapacityScreen } from '../src/ui/lazy-panels';
 import { ProductControlSectionsProvider } from '../src/ui/product-control-section';
 import { getStudioSection } from '../src/core/studio-navigation';
@@ -54,6 +54,11 @@ function fullyAllocatedLab(): GameState {
   assert.equal(allocationTotal(fleetOf(state).allocation), fleetOf(state).cloudCU + fleetOf(state).ownedCU, 'everything is allocated');
   return state;
 }
+
+/** The row of tabs as text, the open one starred. */
+const tabRow = (html: string) => [...html.matchAll(/role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]+)<\/button>/g)].map(match => (match[1] === 'true' ? '*' : '') + match[2]);
+/** The parts that are open (not hidden behind another tab). */
+const openParts = (html: string) => [...html.matchAll(/<section class="capacity-part"([^>]*)>/g)].filter(match => !/ hidden=""/.test(match[1])).map(match => /data-capacity-part="([a-z]+)"/.exec(match[1])![1]);
 
 function renderScreen(game: GameState, extra: { requestedPanel?: StudioPanelId | null; canAct?: boolean } = {}) {
   return renderToStaticMarkup(<CapacityScreen game={game} view={getGameView(game)} canAct={extra.canAct ?? true} onQueue={noAction} paused
@@ -188,12 +193,23 @@ test('queued changes are shown, the edit starts from them, and confirming replac
   assert.equal(fleetOf(step(replaced as GameState)).cloudCU, 5 * U);
 });
 
-test('Capacity is one screen with its parts in order, and each old panel id, task and deep link lands on its part', () => {
+test('Capacity is one row of tabs with every part mounted, and each old panel id, task and deep link opens its tab', () => {
   const game = createInitialState(), before = canonicalStateHash(game);
   const html = renderScreen(game);
   assert.match(html, /<h2>Capacity<\/h2>/);
   const order = [...html.matchAll(/data-capacity-part="([a-z]+)"/g)].map(match => match[1]);
   assert.deepEqual(order, ['now', 'change', 'forecast', 'costs', 'sell'], 'a new lab owns no hardware, so the operations part is absent');
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, 'one row of tabs, with no tabs inside a tab');
+  assert.ok(html.indexOf('<h2>Capacity</h2>') < html.indexOf('role="tablist"') && html.indexOf('role="tablist"') < html.indexOf('data-capacity-part="now"'), 'the tabs sit under the heading, above the parts');
+  assert.deepEqual(tabRow(html), ['*Now and next week', 'Change capacity', 'Forecast', 'Costs', 'Sell spare capacity'], 'plain navigation opens the first tab');
+  assert.deepEqual(openParts(html), ['now'], 'the other parts stay mounted behind their tabs');
+  assert.deepEqual(CAPACITY_TABS.map(tab => tab.id), ['now', 'change', 'forecast', 'costs', 'sell', 'staff']);
+  for (const tab of CAPACITY_TABS.filter(item => item.id !== 'staff')) {
+    const id = CAPACITY_PART_IDS[tab.id];
+    assert.match(html, new RegExp('role="tab" id="' + id + '-tab"[^>]*aria-controls="' + id + '"'), tab.id + ' tab opens its part');
+    assert.match(html, new RegExp('<section class="capacity-part" id="' + id + '" role="tabpanel" aria-labelledby="' + id + '-tab"'), tab.id + ' part keeps its anchor id');
+    assert.ok(html.includes('<h3 class="visually-hidden" id="' + id + '-title">' + tab.title + '</h3>'), tab.id + ' keeps its heading for screen readers');
+  }
   const visible = text(html);
   assert.match(visible, /Compute you have [\d.,]+ CU usable this week Rented cloud/);
   assert.match(visible, /Where it goes .*Serving customers .*Training & evaluation .*Research .*Not allocated/);
@@ -218,6 +234,15 @@ test('Capacity is one screen with its parts in order, and each old panel id, tas
     assert.equal(capacityPartFor(target.panel), part, hash);
     const requested = renderScreen(game, { requestedPanel: target.panel });
     assert.match(requested, new RegExp('id="' + CAPACITY_PART_IDS[part] + '"[^>]*data-capacity-part="' + part + '" data-requested="true"'), hash);
+    assert.deepEqual(openParts(requested), [part], hash + ' opens only its own part');
+    assert.deepEqual(tabRow(requested).filter(label => label.startsWith('*')), ['*' + CAPACITY_TABS.find(tab => tab.id === part)!.label], hash + ' selects its tab');
+    assert.equal([...requested.matchAll(/data-capacity-part="/g)].length, 5, hash + ' keeps every part mounted');
+  }
+  // A task opens its tab the same way.
+  for (const [task, part] of [['rent-compute', 'change'], ['cloud-sale', 'sell'], ['compute-cost-decision', 'costs'], ['forecast-decision', 'forecast']] as const) {
+    const opened = renderToStaticMarkup(<CapacityScreen game={game} view={getGameView(game)} canAct onQueue={noAction} paused
+      section={getStudioSection('capacity')} requestedPanel={null} intent={{ kind: 'task', task }} requestId={1} onOpenPanel={noAction} />);
+    assert.deepEqual(openParts(opened), [part], task);
   }
   assert.equal(canonicalStateHash(game), before);
 });
@@ -235,6 +260,8 @@ test('when operations staff bind, the screen says how much they cover and what o
   assert.match(visible, /What limits you now: Operations staff cover [\d.,]+ of [\d.,]+ owned CU: one more operations hire covers [\d.,]+ CU more/);
   assert.match(visible, /Hire operations staff in Team/);
   assert.match(html, /data-capacity-part="staff"/);
+  assert.deepEqual(tabRow(html), ['*Now and next week', 'Change capacity', 'Forecast', 'Costs', 'Sell spare capacity', 'Operations staff'], 'owned hardware adds the Operations staff tab');
+  assert.match(html, /<section class="capacity-part" id="capacity-staff" role="tabpanel" aria-labelledby="capacity-staff-tab" hidden=""/);
   assert.match(visible, /Owned racks need [\d.,]+ Operations points a week to run/);
   assert.match(visible, /Hardware groups: \d+ connected pools?/);
   assert.match(visible, /Last week’s work: \d+ requests?/);

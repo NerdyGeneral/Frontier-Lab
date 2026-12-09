@@ -24,23 +24,34 @@ import { parseFixed, parseWhole } from './components';
 import { getGameSectionVisibility } from './guide-links';
 import { NextWeekReports, nextWeekWarnings } from './next-week-forecast';
 import type { NextWeekReportTab } from './next-week-forecast';
+import { ScreenTabs, screenPanel, useScreenTab } from './screen-tabs';
+import { useOpenTabInView, useTabForHashLinks } from './screen-tab-links';
 import { useStudioCommandFlow, useStudioEntryTask, useStudioTaskActions } from './studio-interaction-context';
 import { getStudioPanelLock } from './studio-navigation';
 import type { StudioSectionScreenProps } from './studio-section-screens';
 
-/** The parts of the Capacity screen, top to bottom. Each has its own anchor id; the old
- * panel ids that this screen replaced land on the matching part. */
+/** The parts of the Capacity screen. Each is one tab and keeps its own anchor id; the old
+ * panel ids that this screen replaced open the matching tab. */
 export type CapacityPart = 'now' | 'change' | 'staff' | 'forecast' | 'costs' | 'sell';
 export const CAPACITY_PART_IDS: Readonly<Record<CapacityPart, string>> = {
   now: 'compute', change: 'capacity-change', staff: 'capacity-staff', forecast: 'capacity-forecast', costs: 'compute-costs', sell: 'cloud-sales',
 };
+/** The row of tabs, left to right. `title` is the part's full heading, read out by screen readers. */
+export const CAPACITY_TABS: readonly { id: CapacityPart; label: string; title: string }[] = [
+  { id: 'now', label: 'Now and next week', title: 'Now and next week' },
+  { id: 'change', label: 'Change capacity', title: 'Change capacity and allocation' },
+  { id: 'forecast', label: 'Forecast', title: 'Forecast' },
+  { id: 'costs', label: 'Costs', title: 'Costs' },
+  { id: 'sell', label: 'Sell spare capacity', title: 'Sell spare capacity' },
+  { id: 'staff', label: 'Operations staff', title: 'Operations staff' },
+];
 
 const TASK_PARTS: Partial<Record<StudioTaskId, CapacityPart>> = {
   'allocate-compute': 'change', 'rent-compute': 'change', 'compute-decision': 'change', 'plan-week': 'change',
   'cloud-sale': 'sell', 'compute-cost-decision': 'costs', 'forecast-decision': 'forecast',
 };
 
-/** Which part an old panel id, deep link or entry task opens. Plain navigation opens the top. */
+/** Which tab an old panel id, deep link or entry task opens. Plain navigation opens the first. */
 export function capacityPartFor(requestedPanel: StudioPanelId | null, task: StudioTaskId | null = null): CapacityPart {
   const fromTask = task ? TASK_PARTS[task] : undefined;
   if (fromTask) return fromTask;
@@ -75,10 +86,6 @@ function AllocationLegend({ allocation, idleCU, soldAsCloudCU = 0 }: { allocatio
       {category === 'serving' && soldAsCloudCU > 0 && <small>{formatUnits(soldAsCloudCU)} CU of it sold to cloud customers</small>}</li>)}
     <li><span className="capacity-swatch capacity-bar-idle" aria-hidden="true" />Not allocated<strong>{formatUnits(idleCU)} CU</strong></li>
   </ul>;
-}
-
-function PartHeading({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
-  return <div className="capacity-part-heading"><h3 id={id + '-title'}>{title}</h3>{children}</div>;
 }
 
 /** Status strip: what there is, where it goes, what it costs, what changes next week and
@@ -314,8 +321,8 @@ function HardwareDetails({ game }: { game: GameState }) {
   </>;
 }
 
-/** Operations → Capacity: the one screen that rents and allocates compute, with the
- * forecast, costs and cloud sales below. */
+/** Operations → Capacity: one row of tabs. Status now and next week, the one form that rents and
+ * allocates compute, then the forecast, costs, cloud sales and the operations staff who run owned hardware. */
 export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedPanel, intent, requestId, onOpenPanel, onApplyPlan, onWithdraw }: StudioSectionScreenProps) {
   const entryTask = useStudioEntryTask() as StudioTaskId | null;
   const actions = useStudioTaskActions();
@@ -326,29 +333,36 @@ export function CapacityScreen({ game, view, canAct, onQueue, paused, requestedP
   const intentTask = intent?.kind === 'task' ? intent.task : null;
   const part = capacityPartFor(requestedPanel, intentTask ?? entryTask);
   const hireOperations = () => actions?.hireStaff ? actions.hireStaff('infrastructure', status.limit.kind === 'operations' ? status.limit.sentence : undefined) : onOpenPanel('people');
+  // A panel id, deep link or task opens its tab, also when the same one is asked for again.
+  const tabs = CAPACITY_TABS.filter(item => item.id !== 'staff' || status.operations);
+  const [chosen, setTab] = useScreenTab<CapacityPart>(part, requestId + ':' + part);
+  const tab = tabs.some(item => item.id === chosen) ? chosen : 'now';
+  useTabForHashLinks(rootRef, id => tabs.find(item => CAPACITY_PART_IDS[item.id] === id)?.id ?? null, setTab);
+  useOpenTabInView(CAPACITY_PART_IDS[tab]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const frame = window.requestAnimationFrame(() => {
-      const target = rootRef.current?.querySelector<HTMLElement>('#' + CAPACITY_PART_IDS[part]);
-      // Plain navigation opens the screen at its heading; a deep link opens its own part.
-      (part === 'now' ? rootRef.current : target)?.scrollIntoView({ block: 'start', behavior: 'auto' });
-      target?.focus({ preventScroll: true });
+      // The screen opens at its heading, with the row of tabs and the requested part under it.
+      rootRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      rootRef.current?.querySelector<HTMLElement>('#' + CAPACITY_PART_IDS[part])?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [part, requestId]);
 
-  const part_ = (key: CapacityPart, title: string, children: ReactNode, aside?: ReactNode) =>
-    <section className="capacity-part" id={CAPACITY_PART_IDS[key]} aria-labelledby={CAPACITY_PART_IDS[key] + '-title'} tabIndex={-1} data-capacity-part={key} data-requested={part === key || undefined}>
-      <PartHeading id={CAPACITY_PART_IDS[key]} title={title}>{aside}</PartHeading>{children}</section>;
+  /** One tab of the screen. Its heading repeats the tab, so only screen readers get it. */
+  const part_ = (key: CapacityPart, children: ReactNode) =>
+    <section className="capacity-part" {...screenPanel(CAPACITY_PART_IDS[key], tab === key)} tabIndex={-1} data-capacity-part={key} data-requested={part === key || undefined}>
+      <h3 className="visually-hidden" id={CAPACITY_PART_IDS[key] + '-title'}>{CAPACITY_TABS.find(item => item.id === key)!.title}</h3>{children}</section>;
 
   return <div className="capacity-screen" ref={rootRef}>
     <header className="capacity-screen-heading"><h2>Capacity</h2><p>How much compute you have, where it goes, and what changes next week. Rent and allocate here; everything else that uses compute links back to this page.</p></header>
-    {part_('now', 'Now and next week', <><CapacityNow status={status} week={game.week} onHireOperations={hireOperations} onOpenPanel={onOpenPanel} /><HardwareDetails game={game} /></>)}
-    {part_('change', 'Change capacity and allocation', <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />)}
-    {part_('forecast', 'Forecast', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityForecastSection game={game} canAct={canAct} onQueue={onQueue} />)}
-    {part_('costs', 'Costs', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityCostsSection game={game} canAct={canAct} onQueue={onQueue} />)}
-    {part_('sell', 'Sell spare capacity', salesLock ? <p className="planned-note">{salesLock}</p> : <CloudSalesSection game={game} canAct={canAct} onQueue={onQueue} />)}
-    {status.operations && part_('staff', 'Operations staff', <OperationsStaff status={status} onHire={hireOperations} />)}
+    <ScreenTabs label="Capacity" className="capacity-tabs" tabs={tabs} value={tab} onChange={setTab} panelId={id => CAPACITY_PART_IDS[id]} />
+    {part_('now', <><CapacityNow status={status} week={game.week} onHireOperations={hireOperations} onOpenPanel={onOpenPanel} /><HardwareDetails game={game} /></>)}
+    {part_('change', <CapacityChange game={game} canAct={canAct} paused={paused} onApplyPlan={onApplyPlan} onWithdraw={onWithdraw} />)}
+    {part_('forecast', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityForecastSection game={game} canAct={canAct} onQueue={onQueue} />)}
+    {part_('costs', reportsLock ? <p className="planned-note">{reportsLock}</p> : <CapacityCostsSection game={game} canAct={canAct} onQueue={onQueue} />)}
+    {part_('sell', salesLock ? <p className="planned-note">{salesLock}</p> : <CloudSalesSection game={game} canAct={canAct} onQueue={onQueue} />)}
+    {status.operations && part_('staff', <OperationsStaff status={status} onHire={hireOperations} />)}
   </div>;
 }
