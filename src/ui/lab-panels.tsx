@@ -458,7 +458,7 @@ export function LabPanel({ game, view, canAct, onQueue }: PanelProps) {
     </section>}
     {packet && missingParentPackets.length > 0 && <button type="button" className="training-text-action" disabled={!canAct} onClick={() => { pinDraftInputs(); setExtraPackets(current => [...new Set([...current, ...missingParentPackets])]); }}>Include data from the parent run ({missingParentPackets.length})</button>}
     {development?.nextAction !== 'data' && browseData}
-    {customMode && <p className="small-note">Skill retention (replay and curricula) applies to standard recipes. A custom design sets its own training priorities below.</p>}
+    {customMode && <p className="small-note">Skill retention (replay and curricula) applies to standard recipes. A custom design sets its own shares under Training priorities.</p>}
   </div>;
   const recipeSections: RecipeSections | null = customMode ? null : {
     learning: <div className="develop-recipe-rows">

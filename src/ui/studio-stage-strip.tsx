@@ -97,14 +97,21 @@ export function WhatChanged({ game, baseModelId, packetIds, edits, domains }: { 
   const id = useId();
   const recent = useMemo(() => edits.slice(-5).reverse().map(edit => ({ labels: describeDesignEdit(edit.before, edit.after, modelId => game.slices.models.versions[modelId]?.name),
     effect: getDesignEditEffect(game, game.playerCompanyId, baseModelId, packetIds, edit.before, edit.after) })), [game, baseModelId, packetIds, edits]);
+  const scaleNote = 'Skill and reliability changes are points on the 0–100 scale; confident errors and refusals are percentage points.';
+  // The newest edit is in view; the four before it fold into one row.
+  const row = (edit: typeof recent[number], index: number) => {
+    const items = edit.effect ? effectText(edit.effect, domains) : [];
+    return <li key={index}><strong>{edit.labels.join('; ')}</strong>
+      {edit.effect ? items.length ? <span>{items.map((item, position) => <span key={position} data-change={item.tone}>{item.text}</span>)}</span>
+        : <span><span data-change="flat">No change to the forecast</span></span> : <span><span data-change="flat">Complete the design to see its effect</span></span>}</li>;
+  };
   return <section className="studio-what-changed" aria-labelledby={`${id}-title`}>
-    <h4 id={`${id}-title`}>What changed</h4>
-    {recent.length ? <ol className="studio-edit-list">{recent.map((edit, index) => {
-      const items = edit.effect ? effectText(edit.effect, domains) : [];
-      return <li key={index}><strong>{edit.labels.join('; ')}</strong>
-        {edit.effect ? items.length ? <span>{items.map((item, position) => <span key={position} data-change={item.tone}>{item.text}</span>)}</span>
-          : <span><span data-change="flat">No change to the forecast</span></span> : <span><span data-change="flat">Complete the design to see its effect</span></span>}</li>;
-    })}</ol> : <p className="model-design-help">Your next five edits will appear here, each with what it changed in the finished model and its costs.</p>}
-    <p className="model-design-help">Skill and reliability changes are points on the 0–100 scale; confident errors and refusals are percentage points.</p>
+    <h4 id={`${id}-title`} title={scaleNote}>What changed</h4>
+    {recent.length ? <>
+      <ol className="studio-edit-list" title={scaleNote}>{row(recent[0], 0)}</ol>
+      {recent.length > 1 && <details className="studio-edit-earlier"><summary>{recent.length - 1} earlier {recent.length === 2 ? 'change' : 'changes'}</summary>
+        <ol className="studio-edit-list">{recent.slice(1).map((edit, index) => row(edit, index + 1))}</ol></details>}
+    </> : <p className="model-design-help">Your next five edits will appear here, each with what it changed in the finished model and its costs.</p>}
+    <p className="model-design-help studio-edit-scale-note">{scaleNote}</p>
   </section>;
 }

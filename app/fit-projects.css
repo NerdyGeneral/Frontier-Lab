@@ -141,3 +141,322 @@
   .studio-mode .models-part-disclosure:not(#models-evaluation, #models-reports) > summary small { display: none; }
   .studio-mode .models-table .models-sort { white-space: normal; }
 }
+
+/* ------------------------------------------------------------------ Projects → Develop
+ * The shape stays: settings under six tabs on the left; Start training and three tabs on the right.
+ * These rules make each pair of tabs fit the window: tighter rows, settings side by side, and the
+ * starting point in one line. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-page-tabs { margin-bottom: 8px; }
+  .studio-mode .develop-page-tabs .develop-plan-actions { padding-bottom: 3px; }
+  .studio-mode .develop-plans-menu > summary, .studio-mode .develop-plan-actions .training-reset-choices { min-height: 32px; padding-block: 3px; }
+  .studio-mode .develop-layout { grid-template-columns: minmax(0, 1fr) clamp(21rem, 38%, 33rem); gap: 14px; }
+  .studio-mode .develop-page-form { gap: 8px; }
+
+  /* Starting point: one line. */
+  .studio-mode .develop-start { align-items: center; gap: 6px 10px; padding: 5px 10px; }
+  .studio-mode .develop-start > legend { float: left; flex: 0 0 auto; padding: 0; font-size: 13px; }
+  .studio-mode .develop-start-option { flex: 0 1 auto; align-items: center; padding: 3px 10px; }
+  .studio-mode .develop-start-option input { margin-top: 0; }
+  .studio-mode .develop-start-option span { gap: 0; }
+  .studio-mode .develop-start-option strong { font-size: 13px; }
+  .studio-mode .develop-start-option small { line-height: 1.3; }
+  .studio-mode .develop-start .training-context-model { flex: 1 1 15rem; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+  .studio-mode .develop-start .training-context-model select { min-height: 34px; padding-block: 3px; }
+  .studio-mode .develop-start .model-development-explanation { flex: 1 1 13rem; font-size: 12px; line-height: 1.3; }
+
+  /* The six settings tabs and their panel. */
+  .studio-mode .develop-page .develop-section-tabs .develop-tablist [role="tab"], .studio-mode .develop-page .develop-forecast-tabs .develop-tablist [role="tab"] { min-height: 34px; padding-block: 5px; }
+  .studio-mode .develop-page .develop-section-tabs .develop-detail-switch { min-height: 32px; }
+  .studio-mode .develop-form-section { gap: 6px; padding: 8px 12px; }
+  .studio-mode .develop-page :is(.model-design-help, .small-note, .develop-form-section-note) { font-size: 12px; line-height: 1.4; }
+
+  /* The right side. */
+  .studio-mode .develop-summary-body { gap: 8px; padding: 10px 12px; }
+  .studio-mode .develop-summary-tabs { gap: 8px; }
+}
+/* Develop's title repeated its section tab and its close button sat on a row of its own above
+ * the page tabs. The title stays for screen readers and the button sits at the right end of the
+ * tab row, as on the other screens. Scoped to the Develop panel itself, because this section
+ * stays mounted (hidden) while Data, Work queue or Models show. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode[data-studio-panel="lab-projects"]:not([data-screen="studio"]) .studio-inspector:has(.develop-page-tabs) > .studio-only:not([hidden]) { display: block; margin: 0; }
+  .studio-mode[data-studio-panel="lab-projects"]:not([data-screen="studio"]) .studio-inspector:has(.develop-page-tabs) > .studio-only > .studio-inspector-title { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode[data-studio-panel="lab-projects"]:not([data-screen="studio"]) .studio-inspector:has(.develop-page-tabs) > .studio-only > .studio-inspector-subtitle:not(.has-blocker) { display: none; }
+  .studio-mode[data-studio-panel="lab-projects"]:not([data-screen="studio"]) .studio-inspector:has(.develop-page-tabs) > .studio-only > .studio-inspector-top { position: absolute; top: 2px; right: 6px; z-index: 2; }
+  .studio-mode[data-studio-panel="lab-projects"]:not([data-screen="studio"]) .studio-inspector:has(.develop-page-tabs) > .studio-only > .studio-inspector-top > .studio-close { width: 36px; height: 36px; min-height: 36px; }
+  .studio-mode[data-studio-panel="lab-projects"]:not([data-screen="studio"]) .develop-page-tabs { padding-right: 44px; }
+  .studio-mode .develop-page .develop-page-tabs .develop-tablist [role="tab"] { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+}
+
+/* Develop, right side: Start training and Delegate share a row, the forecast
+ * loses its box inside a box, skill bars are one line each and the six
+ * explanations sit two to a row. Nothing scrolls inside the column: when a
+ * long explanation is opened, the page grows instead. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-summary { max-height: none; overflow: visible; }
+  .studio-mode .develop-page .develop-summary:has(.develop-disclosure[open]) { position: static; }
+  .studio-mode .develop-page .develop-start-actions { grid-template-columns: minmax(0, 1fr) fit-content(58%); gap: 4px 8px; align-items: stretch; }
+  .studio-mode .develop-page .develop-start-actions > * { grid-column: 1 / -1; }
+  .studio-mode .develop-page .develop-start-actions > .action-control:not(:only-child) { display: contents; }
+  .studio-mode .develop-page .develop-start-actions > .action-control:not(:only-child) > * { grid-column: 1 / -1; }
+  .studio-mode .develop-page .develop-start-actions > .action-control:not(:only-child) > button { grid-column: 1; grid-row: 1; }
+  .studio-mode .develop-page .develop-start-actions > .action-control:not(:only-child) ~ .training-text-action { grid-column: 2; grid-row: 1; }
+  .studio-mode .develop-page .develop-start-actions :is(.action-control > button, .training-text-action) { min-width: 0; min-height: 36px; padding-block: 4px; font-size: 14px; line-height: 1.25; white-space: normal; }
+  .studio-mode .develop-page .develop-start-actions .action-quote { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; }
+  .studio-mode .develop-page .develop-start-actions :is(.quote-costs, .quote-remaining, .action-explanation) { margin: 0; font-size: 12px; line-height: 1.35; }
+  .studio-mode .develop-page .develop-start-actions .action-quote > .action-explanation { flex: 1 1 100%; }
+  .studio-mode .develop-page .develop-summary :is(.model-design-forecast, .guided-training-forecast) { padding: 0; border: 0; background: transparent; }
+  .studio-mode .develop-page .develop-summary-group { gap: 6px; }
+  .studio-mode .develop-page .develop-summary-line { line-height: 1.4; }
+  .studio-mode .develop-page .develop-forecast-skills { gap: 4px; }
+  .studio-mode .develop-page .develop-summary .mdc-bars-key { margin-bottom: 2px; font-size: 12px; }
+  .studio-mode .develop-page .develop-summary .mdc-bar-row { min-height: 26px; }
+  .studio-mode .develop-page .develop-summary :is(.model-design-comparison-context, .model-design-forecast-caption, .model-design-forecast-profile) { margin: 0; font-size: 12px; line-height: 1.4; }
+  .studio-mode .develop-page .develop-summary .studio-what-changed { margin-top: 0; padding-top: 6px; }
+  .studio-mode .develop-page .develop-summary .studio-what-changed .model-design-help { margin: 2px 0 0; }
+  .studio-mode .develop-page .develop-summary :is(.model-design-warning, .model-design-research-needed) { margin: 0 0 6px; padding: 6px 8px; font-size: 12px; line-height: 1.4; }
+  /* Explanations: two to a row, the hint is the row's tooltip. An open one takes the full width. */
+  .studio-mode .develop-page .develop-summary-group { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+  .studio-mode .develop-page .develop-summary-group > * { grid-column: 1 / -1; }
+  .studio-mode .develop-page .develop-summary-group > .develop-disclosure:not([open]) { grid-column: auto; }
+  .studio-mode .develop-page .develop-summary-group > .develop-disclosure:not([open]):nth-last-child(1 of .develop-disclosure):nth-child(odd of .develop-disclosure) { grid-column: 1 / -1; }
+  .studio-mode .develop-page .develop-summary-group > .develop-disclosure > summary { min-height: 30px; padding: 5px 2px; font-size: 13px; line-height: 1.3; }
+  .studio-mode .develop-page .develop-summary-group > .develop-disclosure:not([open]) > summary small { display: none; }
+  /* Cost and time */
+  .studio-mode .develop-page .develop-summary .training-readiness { margin: 0; padding: 6px 10px; }
+  .studio-mode .develop-page .develop-summary .training-readiness > header { margin-bottom: 2px; }
+  .studio-mode .develop-page .develop-summary .training-readiness > header h3 { font-size: 14px; }
+  .studio-mode .develop-page .develop-summary .training-readiness .small-note { margin-top: 2px; }
+  .studio-mode .develop-page .develop-summary .training-readiness .training-text-action { min-height: 30px; padding-block: 2px; }
+  .studio-mode .develop-page .develop-summary .model-design-operating-costs { margin: 0; font-size: 13px; line-height: 1.4; }
+}
+/* Narrower than that, each bar keeps a line of its own under its name, closer together. */
+@media (min-width: 1180px) and (max-width: 1399px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-summary .mdc-bar-row { padding: 2px 0 5px; row-gap: 2px; }
+}
+/* On a wide window the key to the bars sits in the heading row beside the Bars | Table switch. */
+@media (min-width: 1400px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-summary .develop-forecast-skills { position: relative; }
+  .studio-mode .develop-page .develop-summary .develop-forecast-skills .mdc-bars-key { position: absolute; top: 5px; left: 7.5rem; margin: 0; }
+}
+/* From 1400px the column is wide enough for name, bar and numbers on one line. */
+@media (min-width: 1400px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-summary .mdc-bars .mdc-bars-list { grid-template-columns: minmax(84px, max-content) minmax(48px, 1fr) max-content max-content; }
+  .studio-mode .develop-page .develop-summary .mdc-bars[data-pending] .mdc-bars-list { grid-template-columns: minmax(84px, max-content) minmax(48px, 1fr) max-content; }
+  .studio-mode .develop-page .develop-summary .mdc-bar-row { padding: 0; row-gap: 0; }
+  .studio-mode .develop-page .develop-summary .mdc-bar-track { grid-column: auto; grid-row: auto; }
+}
+
+/* Develop, left side: denser controls on every settings tab. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .develop-page .model-designer .develop-row { gap: 6px; }
+  .studio-mode .develop-page .model-designer .model-design-help { margin: 0; font-size: 12px; line-height: 1.3; }
+  .studio-mode .develop-page .model-designer .model-customization-unlock { margin: 0; font-size: 12px; line-height: 1.4; }
+  .studio-mode .develop-page .model-designer .develop-subheading { margin: 0; }
+  /* A choice group: its name and the sentence about the current choice share a line, the choices sit under it. */
+  .studio-mode .develop-page .model-designer .model-customization-group { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; align-items: baseline; margin-top: 0; padding-top: 6px; }
+  .studio-mode .develop-page .model-designer .model-customization-group > * { grid-column: 1 / -1; min-width: 0; }
+  .studio-mode .develop-page .model-designer .model-customization-group > .model-customization-label { grid-column: 1; grid-row: 1; margin: 0; flex-wrap: nowrap; }
+  .studio-mode .develop-page .model-designer .model-customization-group > .model-customization-label ~ .model-design-help { grid-column: 2; grid-row: 1; }
+  .studio-mode .develop-page .model-designer .model-customization-group { container: develop-choice / inline-size; }
+  .studio-mode .develop-page .model-designer .model-customization-options { gap: 4px; }
+  .studio-mode .develop-page .model-designer .model-customization-options button { gap: 0; min-height: 34px; padding: 3px 8px; line-height: 1.25; }
+  .studio-mode .develop-page .model-designer .model-customization-options button small { line-height: 1.25; }
+  .studio-mode .develop-page .model-designer .model-customization-options button small { font-size: 12px; }
+  .studio-mode .develop-page .model-designer .model-design-detail-choice { margin: 0; gap: 8px; }
+  .studio-mode .develop-page .model-designer :is(.model-design-detail-choice, .development-goal-selector, .line-control) select,
+  .studio-mode .develop-page .model-designer :is(.model-design-name, .model-design-budget, .model-design-control-heading) input { min-height: 34px; padding-block: 3px; font-size: 14px; }
+  .studio-mode .develop-page .model-designer .studio-dial { margin: 0; }
+  .studio-mode .develop-page .model-designer .develop-disclosure > summary { min-height: 30px; padding: 5px 2px; }
+
+  /* Plan: objective and name share a row; ten builds in five columns; presets in one row. */
+  .studio-mode .develop-page .develop-form-section[data-section="plan"] { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+  .studio-mode .develop-page .develop-form-section[data-section="plan"] > * { grid-column: 1 / -1; }
+  .studio-mode .develop-page .develop-form-section[data-section="plan"]:has(> .develop-name-row) > .development-objective-choice { grid-column: 1; }
+  .studio-mode .develop-page .develop-form-section[data-section="plan"] > .develop-name-row { grid-column: 2; align-items: flex-start; flex-wrap: nowrap; }
+  .studio-mode .develop-page .develop-form-section .development-goal-selector { margin: 0; gap: 8px; grid-template-columns: auto minmax(0, 1fr); }
+  .studio-mode .develop-page .develop-form-section .development-objective-help { margin: 2px 0 0; }
+  .studio-mode .develop-page .model-designer .develop-name-row .model-design-name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; font-size: 14px; }
+  .studio-mode .develop-page .model-designer .develop-name-row > button { min-height: 34px; padding-block: 3px; white-space: nowrap; }
+  .studio-mode .develop-page .develop-templates { grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; align-items: baseline; }
+  .studio-mode .develop-page .develop-templates > * { grid-column: 1 / -1; }
+  .studio-mode .develop-page .develop-templates > .develop-templates-title { grid-column: 1; font-size: 14px; }
+  .studio-mode .develop-page .develop-templates > .develop-templates-title + .model-design-help { grid-column: 2; }
+  .studio-mode .develop-page .develop-template-strip { gap: 6px; }
+  .studio-mode .develop-page .model-designer .develop-template-strip > [role="group"] { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin: 0; }
+  .studio-mode .develop-page .model-designer .develop-template-strip > .develop-quick-presets { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
+  .studio-mode .develop-page .model-designer .develop-template-strip button { min-height: 0; padding: 5px 8px; gap: 1px 8px; }
+  .studio-mode .develop-page .model-designer .develop-template-strip button strong { font-size: 13px; line-height: 1.3; }
+  .studio-mode .develop-page .model-designer .develop-template-strip button :is(span, small) { font-size: 12px; line-height: 1.3; margin: 0; }
+}
+
+/* On a wide screen Develop → Architecture shows the backbones as one short row and opens the
+ * description of the one being pointed at under it. Everywhere else each card carries its own. */
+.studio-backbone-detail, .studio-backbone-hint { display: none; }
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .develop-page .model-designer .develop-template-strip button { justify-content: start; justify-items: start; align-items: flex-start; text-align: left; }
+
+  /* Learning: stages on the left, focus, response style and charter on the right. */
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="learning"] { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="learning"] > :not(.develop-row) { grid-column: 1 / -1; }
+  .studio-mode .develop-page .model-designer .studio-stage-editor { gap: 6px; }
+  .studio-mode .develop-page .model-designer .studio-recipes button { flex: 1 1 7.5rem; }
+  .studio-mode .develop-page .model-designer .studio-stage-rows { gap: 4px; margin: 0; }
+  .studio-mode .develop-page .model-designer .studio-stage-rows > li { gap: 4px; padding: 4px 8px; }
+  .studio-mode .develop-page .model-designer .model-design-learning-choices > .model-customization-group { margin-top: 0; }
+  .studio-mode .develop-page .model-designer .model-design-learning-choices > .model-customization-group:first-child { padding-top: 0; border-top: 0; }
+
+  /* Architecture of a new foundation: family beside size and sparsity; backbones as one row
+   * with a read-out of one of them; shape, attention and precision in pairs. */
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="architecture"]:has(.model-design-families) { grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 20px; }
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="architecture"]:has(.model-design-families) > * { grid-column: 1 / -1; }
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="architecture"]:has(.model-design-families) > :is(.develop-row:has(+ .develop-row .studio-context-steps), .develop-row:has(.studio-context-steps) + .develop-row) { grid-column: span 3; }
+  /* Four or three choices share half the width: narrow side padding keeps a two-word
+     name with a padlock on two lines. */
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="architecture"]:has(.model-design-families) > :is(.develop-row:has(+ .develop-row .studio-context-steps), .develop-row:has(.studio-context-steps) + .develop-row) .model-customization-options button { padding-inline: 4px; column-gap: 3px; }
+  .studio-mode .develop-page .model-designer .develop-row:has(> .model-design-families) { grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); align-items: center; gap: 6px 16px; }
+  .studio-mode .develop-page .develop-form-section[data-section="architecture"] > .develop-row:has(.studio-context-steps) { order: 1; }
+  .studio-mode .develop-page .develop-form-section[data-section="architecture"] > .develop-row:has(.studio-context-steps) ~ p { order: 2; }
+  .studio-mode .develop-page .model-designer .model-design-families { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0; }
+  .studio-mode .develop-page .model-designer .model-design-families button { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 6px; min-height: 34px; padding: 3px 8px; text-align: left; line-height: 1.25; }
+  .studio-mode .develop-page .model-designer .model-design-families strong { margin: 0; font-size: 13px; }
+  .studio-mode .develop-page .model-designer .model-design-families :is(span, small) { display: inline; margin: 0; font-size: 12px; }
+  .studio-mode .develop-page .model-designer .model-design-knobs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; margin: 0; align-content: start; }
+  .studio-mode .develop-page .model-designer .model-design-control { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 0 10px; }
+  .studio-mode .develop-page .model-designer .model-design-control-heading { display: contents; }
+  .studio-mode .develop-page .model-designer .model-design-control-heading > label { grid-column: 1; grid-row: 1; font-size: 14px; }
+  .studio-mode .develop-page .model-designer .model-design-control > input[type="range"] { grid-column: 2; grid-row: 1; }
+  .studio-mode .develop-page .model-designer .model-design-control-heading > :is(span, output) { grid-column: 3; grid-row: 1; font-size: 13px; }
+  .studio-mode .develop-page .model-designer .model-design-control > p { grid-column: 1 / -1; }
+  .studio-mode .develop-page .model-designer .studio-backbones { grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 4px 12px; align-items: baseline; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .develop-disclosure:not([open]) { grid-column: 3; grid-row: 1; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .develop-disclosure:not([open]) > summary { min-height: 0; padding: 0 2px; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .develop-disclosure:not([open]) > summary small { display: none; }
+  .studio-mode .develop-page .model-designer .studio-backbones > * { grid-column: 1 / -1; min-width: 0; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .model-customization-label { grid-column: 1; margin: 0; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .model-customization-label + .model-design-help { grid-column: 2; }
+  .studio-mode .develop-page .model-designer .studio-backbone-hint { display: inline; }
+  .studio-mode .develop-page .model-designer .studio-backbone-cards { display: flex; flex-wrap: wrap; gap: 4px; }
+  .studio-mode .develop-page .model-designer .studio-backbone-card { flex: 1 1 auto; gap: 0; min-height: 34px; padding: 3px 10px; align-content: center; line-height: 1.3; }
+  .studio-mode .develop-page .model-designer .studio-backbone-name { gap: 2px 6px; flex-wrap: nowrap; }
+  .studio-mode .develop-page .model-designer .studio-backbone-lock { font-size: 12px; line-height: 1.3; }
+  .studio-mode .develop-page .model-designer .studio-backbone-card strong { font-size: 14px; }
+  /* A locked backbone keeps its dashed edge and padlock; the research and evidence it
+     needs is a full sentence, read out with the rest of its description when the card
+     is pointed at. */
+  .studio-mode .develop-page .model-designer .studio-backbone-card > .studio-backbone-lock { display: none; }
+  .studio-mode .develop-page .model-designer .studio-backbone-card > :is(.studio-backbone-summary, .studio-backbone-facts) { display: none; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .studio-backbone-detail { display: block; position: relative; height: 0; margin-top: -4px; z-index: 6; pointer-events: none; }
+  .studio-mode .develop-page .model-designer .studio-backbone-detail-card { position: absolute; left: 0; right: 0; top: 2px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 2px 18px; align-items: start; padding: 7px 10px; border: 1px solid var(--fl-accent); border-radius: 6px; background: var(--fl-raised); box-shadow: 0 8px 24px var(--fl-shadow-soft); font-size: 13px; line-height: 1.4; }
+  .studio-mode .develop-page .model-designer .studio-backbone-detail-lead > strong { font-size: 14px; }
+  .studio-mode .develop-page .model-designer .studio-backbone-detail-lead > small { color: var(--fl-muted); font-size: 12px; }
+  .studio-mode .develop-page .model-designer .studio-backbone-detail .studio-backbone-summary { display: block; font-size: 13px; }
+  .studio-mode .develop-page .model-designer .studio-backbone-detail .studio-backbone-facts { display: block; columns: 2; column-gap: 18px; font-size: 13px; }
+  .studio-mode .develop-page .model-designer .studio-backbone-detail .studio-backbone-facts > span { display: block; break-inside: avoid; }
+  .studio-mode .develop-page .model-designer .studio-experimental-design { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; gap: 2px 20px; align-items: start; margin: 0; }
+  .studio-mode .develop-page .model-designer .studio-experimental-design .checkbox-control { min-height: 34px; align-items: center; }
+  .studio-mode .develop-page .model-designer .studio-network-shape { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+  .studio-mode .develop-page .model-designer .studio-network-shape .model-customization-group:first-child { margin-top: 0; padding-top: 6px; border-top: 1px solid var(--fl-line); }
+  .studio-mode .develop-page .model-designer :is(.studio-shape-steps, .studio-context-steps) button { flex: 1 1 2.6rem; padding-inline: 4px; white-space: nowrap; }
+  /* A locked choice shows its padlock; the research it needs is its tooltip and its spoken name. */
+  .studio-mode .develop-page .model-designer .model-customization-lock-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .develop-page .model-designer .studio-context-steps button { flex-direction: row; align-items: baseline; gap: 5px; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .develop-disclosure { border-top: 0; }
+  .studio-mode .develop-page .model-designer .model-customization-group > .model-design-help { line-height: 1.3; }
+
+  /* Data mix: datasets on the left, priorities on the right. */
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="mix"]:has(> .develop-data-choices) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(8, auto) 1fr; gap: 4px 20px; }
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="mix"]:has(> .develop-data-choices) > * { grid-column: 2; }
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="mix"] .model-design-warning { margin: 0; padding: 5px 10px; font-size: 13px; line-height: 1.35; }
+  .studio-mode .develop-page [data-develop-route="custom"] .develop-form-section[data-section="mix"] > .develop-data-choices { grid-column: 1; grid-row: 1 / -1; align-content: start; gap: 6px; }
+  .studio-mode .develop-page .model-designer .model-design-mix-bar { margin: 2px 0; }
+  .studio-mode .develop-page .model-designer .model-design-mix-controls { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .studio-mode .develop-page .model-designer .model-design-mix-row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 5.5rem; align-items: center; gap: 0 10px; padding: 2px 0; }
+  .studio-mode .develop-page .model-designer .model-design-mix-label { display: contents; }
+  .studio-mode .develop-page .model-designer .model-design-mix-label > label { grid-column: 1; grid-row: 1; }
+  .studio-mode .develop-page .model-designer .model-design-mix-row > input { grid-column: 2; grid-row: 1; }
+  .studio-mode .develop-page .model-designer .model-design-mix-label > output { grid-column: 3; grid-row: 1; text-align: right; }
+  .studio-mode .develop-page .model-designer .model-design-data-status { grid-column: 2 / -1; grid-row: 2; min-height: 0; margin: 0; font-size: 12px; line-height: 1.3; }
+
+  /* Budget: the amount, its three starting points and the note on one row; run choices two by two. */
+  .studio-mode .develop-page .model-designer .training-budget-controls { grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 4px 14px; }
+  .studio-mode .develop-page .model-designer .training-budget-controls > p { grid-column: 1 / -1; }
+  /* "Run choices" and the one-line reading of the four choices share a line. */
+  .studio-mode .develop-page .model-designer .develop-row:has(> .studio-run-choices) { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .develop-page .model-designer .develop-row:has(> .studio-run-choices) > :is(.develop-subheading, .studio-run-choices) { grid-column: 1; grid-row: 1; }
+  .studio-mode .develop-page .model-designer .develop-row:has(> .studio-run-choices) > .develop-subheading { justify-self: start; line-height: 20px; }
+  .studio-mode .develop-page .model-designer .develop-row:has(> .develop-subheading) > .studio-run-choices > .studio-run-summary { margin: 0; padding-left: 7rem; line-height: 20px; }
+  .studio-mode .develop-page .model-designer :is(.model-design-budget, .model-design-presets) { margin: 0; }
+  .studio-mode .develop-page .model-designer .model-design-presets button { min-height: 34px; padding-block: 3px; }
+  .studio-mode .develop-page .model-designer .studio-run-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; }
+  .studio-mode .develop-page .model-designer .studio-run-choices > * { grid-column: 1 / -1; margin-top: 0; }
+  .studio-mode .develop-page .model-designer .studio-run-choices > .model-customization-group { grid-column: auto; }
+}
+
+/* Develop → Data mix, the dataset side: one line per fact and per dataset. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-data-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+  .studio-mode .develop-page .develop-data-choices > * { grid-column: 1 / -1; margin: 0; }
+  .studio-mode .develop-page .develop-data-choices > .training-text-action { grid-column: auto; min-height: 34px; padding-block: 3px; }
+  .studio-mode .develop-page .develop-data-choices > .training-text-action:nth-last-child(1 of .training-text-action):nth-child(1 of .training-text-action) { grid-column: 1 / -1; }
+  .studio-mode .develop-page .develop-data-choices > .line-control { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; font-size: 14px; }
+  .studio-mode .develop-page .develop-data-choices > .line-control > select { width: 100%; min-height: 34px; padding-block: 3px; font-size: 14px; }
+  .studio-mode #lab-projects.develop-page .develop-data-choices .training-packet { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0; padding: 4px 10px; }
+  .studio-mode #lab-projects.develop-page .develop-data-choices .training-packet > * { margin: 0; }
+  .studio-mode #lab-projects.develop-page .develop-data-choices .training-packet > .training-source-note { font-size: 13px; }
+  .studio-mode #lab-projects.develop-page .develop-data-choices .training-mix { margin: 0; padding: 4px 0 0; }
+  .studio-mode #lab-projects.develop-page .develop-data-choices .training-mix > h4 { margin: 0 0 4px; font-size: 14px; }
+  .studio-mode .develop-page .training-dataset-toolbar { align-items: center; margin-bottom: 4px; }
+  .studio-mode .develop-page .training-dataset-toolbar > label { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+  .studio-mode .develop-page .training-dataset-toolbar :is(input, button) { min-height: 34px; padding-block: 3px; font-size: 14px; }
+  .studio-mode .develop-page .training-dataset-choices legend { margin-bottom: 0; font-size: 13px; color: var(--fl-muted); }
+  .studio-mode .develop-page .training-dataset-row { padding: 2px 0; }
+  .studio-mode .develop-page .training-dataset-row .checkbox-control { align-items: center; min-height: 28px; font-size: 13px; }
+  .studio-mode .develop-page :is(.training-dataset-row, .studio-experimental-design) .checkbox-control input { min-height: 0; height: 16px; width: 16px; margin: 0; }
+  .studio-mode .develop-page .training-dataset-row .checkbox-control > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .studio-mode .develop-page .training-dataset-row small { display: inline; margin: 0; font-size: 12px; }
+  .studio-mode .develop-page .training-dataset-choices .focused-view-pager { margin: 4px 0 0; }
+  .studio-mode .develop-page .training-dataset-choices .focused-view-pager button { min-height: 30px; padding-block: 2px; font-size: 13px; }
+  .studio-mode .develop-page .model-designer .model-design-mix-row > :is(p, input) { margin-block: 0; }
+}
+
+/* What changed: the newest edit in view, the earlier ones folded into one row. */
+.studio-edit-earlier > summary { min-height: 30px; padding: 4px 0; color: var(--fl-muted); font-size: .8125rem; cursor: pointer; }
+.studio-edit-earlier > summary:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; border-radius: 4px; }
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-summary .studio-edit-list { gap: 4px; margin: 2px 0 0; }
+  .studio-mode .develop-page .develop-summary .studio-edit-list > li { gap: 0; font-size: 12.5px; line-height: 1.35; }
+  .studio-mode .develop-page .develop-summary .studio-edit-list > li > span { gap: 0 10px; font-size: 12px; }
+  .studio-mode .develop-page .develop-summary .studio-edit-earlier > summary { min-height: 24px; padding: 2px 0; font-size: 12px; }
+  /* With edits listed, the note about units is the list's tooltip. */
+  .studio-mode .develop-page .develop-summary .studio-what-changed:has(.studio-edit-list) > .studio-edit-scale-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .studio-mode .develop-page .develop-summary .mdc-bar-row { min-height: 25px; }
+}
+
+/* In a narrow column the sentence about the current choice goes back under the choices. */
+@container develop-choice (max-width: 520px) {
+  .studio-mode .develop-page .model-designer .model-customization-group > .model-customization-label { grid-column: 1 / -1; grid-row: auto; }
+  .studio-mode .develop-page .model-designer .model-customization-group > .model-customization-label ~ .model-design-help { grid-column: 1 / -1; grid-row: auto; }
+}
+
+/* Develop on a narrower desktop window (1180 to 1599px wide): the settings side is about
+ * 700px, so rows that pair up on a wide window stack here and short choices sit closer. */
+@media (min-width: 1180px) and (max-width: 1599px) and (min-height: 700px) {
+  .studio-mode .develop-page .develop-form-section[data-section="plan"]:has(> .develop-name-row) > :is(.development-objective-choice, .develop-name-row) { grid-column: 1 / -1; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .develop-disclosure:not([open]) { grid-column: 1 / -1; grid-row: auto; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .develop-disclosure:not([open]) > summary { min-height: 26px; }
+  .studio-mode .develop-page .model-designer .studio-backbones > .develop-disclosure:not([open]) > summary small { display: inline; }
+  .studio-mode .develop-page .model-designer :is(.studio-shape-steps, .studio-context-steps) { gap: 3px; }
+  .studio-mode .develop-page .model-designer :is(.studio-shape-steps, .studio-context-steps) button { flex: 1 1 auto; padding-inline: 3px; }
+  .studio-mode .develop-page .model-designer .studio-experimental-design { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; grid-template-rows: none; }
+  .studio-mode .develop-page .model-designer .develop-template-strip > .develop-quick-presets { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .studio-mode .develop-page .model-designer .studio-recipes button { flex: 1 1 5.5rem; }
+  .studio-mode .develop-page .model-designer .develop-row:has(> .model-design-families) { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .develop-page .model-designer .training-budget-controls { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .develop-page .model-designer .model-design-budget { justify-content: flex-start; }
+  .studio-mode .develop-page .model-designer .studio-run-choices { grid-template-columns: minmax(0, 1fr); }
+  .studio-mode .develop-page .develop-summary .studio-what-changed > .studio-edit-scale-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+

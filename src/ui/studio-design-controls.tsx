@@ -42,9 +42,9 @@ export function ContextWindowChoices({ game, value, inherited = false, onChange 
         // The million-token steps need their own research on top of the ultra tier's.
         const tier = research(step.tier), required = known(game, tier) && step.researchId ? step.researchId : tier, locked = !known(game, required), legacy = legacyName(step.tokensK);
         return <button key={step.tokensK} type="button" disabled={inherited} aria-pressed={value.architecture.contextK === step.tokensK} data-locked={locked}
-          aria-label={(legacy ? legacy + ', ' : '') + step.name + ' tokens' + (locked ? ' · Requires ' + researchName(required!) : '')} onClick={() => onChange(withContextK(value, step.tokensK))}>
+          aria-label={(legacy ? legacy + ', ' : '') + step.name + ' tokens' + (locked ? ' · Requires ' + researchName(required!) : '')} title={locked ? 'Research needed: ' + researchName(required!) : undefined} onClick={() => onChange(withContextK(value, step.tokensK))}>
           <span>{step.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span>
-          {locked ? <small>Research needed</small> : legacy && <small>{legacy.replace(' context', '')}</small>}
+          {locked ? <small className="model-customization-lock-note">Research needed</small> : legacy && <small>{legacy.replace(' context', '')}</small>}
         </button>;
       })}
     </div>
@@ -67,9 +67,9 @@ export function CautionDial({ game, value, onChange }: { game: GameState; value:
       {presets.map(([option, bps]) => {
         const locked = !known(game, option.requiredResearch);
         return <button key={option.value} type="button" aria-pressed={caution === bps} data-locked={locked}
-          aria-label={option.name + (locked ? ' · Requires ' + researchName(option.requiredResearch!) : '')} onClick={() => onChange(withCaution(value, bps))}>
+          aria-label={option.name + (locked ? ' · Requires ' + researchName(option.requiredResearch!) : '')} title={locked ? 'Research needed: ' + researchName(option.requiredResearch!) : undefined} onClick={() => onChange(withCaution(value, bps))}>
           <span>{option.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span>
-          {locked ? <small>Research needed</small> : <small>{bps === 0 ? 'Caution 0%' : (bps > 0 ? '+' : '−') + '100%'}</small>}
+          {locked ? <small className="model-customization-lock-note">Research needed</small> : <small>{bps === 0 ? 'Caution 0%' : (bps > 0 ? '+' : '−') + '100%'}</small>}
         </button>;
       })}
     </div>
@@ -89,8 +89,8 @@ export function NetworkShapeChoices({ game, value, inherited = false, onChange }
     <div className="model-customization-options studio-shape-steps">{steps.map(step => {
       const locked = !known(game, step.researchId);
       return <button key={step.value} type="button" disabled={inherited} aria-pressed={current === step.value} data-locked={locked}
-        aria-label={step.value + ' ' + key + (locked ? ' · Requires ' + researchName(step.researchId!) : '')} onClick={() => onChange({ ...value, architecture: { ...value.architecture, [key]: step.value } })}>
-        <span>{step.value}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span>{locked && <small>Research needed</small>}
+        aria-label={step.value + ' ' + key + (locked ? ' · Requires ' + researchName(step.researchId!) : '')} title={locked ? 'Research needed: ' + researchName(step.researchId!) : undefined} onClick={() => onChange({ ...value, architecture: { ...value.architecture, [key]: step.value } })}>
+        <span>{step.value}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span>{locked && <small className="model-customization-lock-note">Research needed</small>}
       </button>;
     })}</div>
     <p className="model-design-help">{help}</p>

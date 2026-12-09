@@ -159,9 +159,9 @@ function CustomizationChoices({ game, field, value, inherited = false, onChange 
         const locked = !!option.requiredResearch && !hasResearch(game, game.playerCompanyId, option.requiredResearch);
         return <button key={option.value} type="button" disabled={inherited} aria-pressed={value[field] === option.value}
           data-locked={locked} onClick={() => onChange(field, option.value)}
-          aria-label={option.name + (locked ? ' · Requires ' + researchName(option.requiredResearch!) : '')}>
+          aria-label={option.name + (locked ? ' · Requires ' + researchName(option.requiredResearch!) : '')} title={locked ? 'Research needed: ' + researchName(option.requiredResearch!) : undefined}>
           <span>{option.name}{locked && <LockKeyhole size={12} aria-hidden="true" />}</span>
-          {locked && <small>Research needed</small>}
+          {locked && <small className="model-customization-lock-note">Research needed</small>}
         </button>;
       })}
     </div>

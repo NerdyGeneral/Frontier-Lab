@@ -116,7 +116,7 @@ export function Disclosure({ title, hint, defaultOpen = false, className = '', c
   const [toggled, setOpen] = useState(defaultOpen);
   const open = toggled || openAll;
   return <details className={'develop-disclosure ' + className} open={defaultOpen || openAll || undefined} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><span>{title}</span>{hint && <small>{hint}</small>}</summary>
+    <summary title={typeof hint === 'string' ? hint : undefined}><span>{title}</span>{hint && <small>{hint}</small>}</summary>
     {open && <div className="develop-disclosure-body">{children()}</div>}
   </details>;
 }

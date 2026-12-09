@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import type { GameState } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
@@ -33,9 +33,23 @@ export function BackboneChoices({ game, value, inherited = false, advanced, comp
 }) {
   const id = useId(), current = value.architecture.backbone, owner = game.playerCompanyId;
   const known = (researchId: string | null) => !researchId || hasResearch(game, owner, researchId);
+  // On a wide screen the cards are one short row, and pointing at one (or reaching it with
+  // the keyboard) opens its description under the row.
+  const [peek, setPeek] = useState<string | null>(null);
+  const shown = BACKBONES.find(item => item.id === peek);
+  const shownLocked = !!shown && !known(shown.researchId);
+  const shownGate = shownLocked && shown.researchId ? researchEvidenceGate(game, owner, shown.researchId) : null;
+  const shownTrial = shown?.id === 'neuro-symbolic' ? studioExperimentStatus(game, owner, 'T5') : null;
+  const facts = (item: typeof BACKBONES[number]) => <span className="studio-backbone-facts">
+    <span><b>Good for</b> {item.identity.goodFor}</span>
+    <span><b>Costs</b> {item.identity.costs}</span>
+    <span><b>Cannot</b> {item.identity.cannot}</span>
+    {advanced && <span><b>Only it</b> {item.identity.onlyIt}</span>}
+    {advanced && <span><b>Suits</b> {item.identity.suits}</span>}
+  </span>;
   return <div className="studio-backbones" role="group" aria-labelledby={`${id}-label`}>
     <div className="model-customization-label"><h5 id={`${id}-label`}>Backbone</h5><span>{inherited ? 'Inherited from starting model' : backboneName(value.architecture)}</span></div>
-    <p className="model-design-help">What the network is built from. Each backbone is cheap at something, weak at something, and has one thing only it can do. It is fixed for every later version of the model.</p>
+    <p className="model-design-help">What the network is built from. Each backbone is cheap at something, weak at something, and has one thing only it can do. It is fixed for every later version of the model.<span className="studio-backbone-hint"> Point at one to read what it is good for, what it costs and what it cannot do.</span></p>
     <div className="studio-backbone-cards">
       {BACKBONES.map(item => {
         const locked = !known(item.researchId), selected = current === item.id;
@@ -43,21 +57,21 @@ export function BackboneChoices({ game, value, inherited = false, advanced, comp
         const experiment = item.id === 'neuro-symbolic' ? studioExperimentStatus(game, owner, 'T5') : null;
         const prototype = experiment === 'prototype' || experiment === 'failed';
         return <button key={item.id} type="button" className="studio-backbone-card" aria-pressed={selected} data-locked={locked} disabled={inherited && !selected}
-          aria-label={item.name + (prototype ? ', prototype' : '') + (locked ? ' · Requires ' + researchName(item.researchId!) : '')} onClick={() => !inherited && onChange(withBackbone(value, item.id))}>
+          aria-label={item.name + (prototype ? ', prototype' : '') + (locked ? ' · Requires ' + researchName(item.researchId!) : '')} onClick={() => !inherited && onChange(withBackbone(value, item.id))}
+          onMouseEnter={() => setPeek(item.id)} onMouseLeave={() => setPeek(null)} onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setPeek(item.id); }} onBlur={() => setPeek(null)}>
           <span className="studio-backbone-name"><strong>{item.name}</strong>{experiment && <span className="studio-tag">{prototype ? 'Prototype' : experiment === 'proven' ? 'Proven' : 'Experimental'}</span>}{locked && <LockKeyhole size={13} aria-hidden="true" />}</span>
           <span className="studio-backbone-summary">{item.summary}</span>
-          <span className="studio-backbone-facts">
-            <span><b>Good for</b> {item.identity.goodFor}</span>
-            <span><b>Costs</b> {item.identity.costs}</span>
-            <span><b>Cannot</b> {item.identity.cannot}</span>
-            {advanced && <span><b>Only it</b> {item.identity.onlyIt}</span>}
-            {advanced && <span><b>Suits</b> {item.identity.suits}</span>}
-          </span>
+          {facts(item)}
           {locked && <small className="studio-backbone-lock">Research needed: {researchName(item.researchId!)}{gate ? '. ' + gate : ''}</small>}
           {prototype && <small className="studio-backbone-lock">Prove this design in a trial before customers use it.</small>}
         </button>;
       })}
     </div>
+    <div className="studio-backbone-detail" aria-live="polite">{shown && <div className="studio-backbone-detail-card">
+      <span className="studio-backbone-detail-lead"><strong>{shown.name}</strong> <small>{shownLocked ? `Research needed: ${researchName(shown.researchId!)}${shownGate ? '. ' + shownGate : ''}` : shown.id === current ? 'Chosen' : 'Not chosen. Select it to use it.'}{(shownTrial === 'prototype' || shownTrial === 'failed') && ' Prove this design in a trial before customers use it.'}</small>
+        <span className="studio-backbone-summary">{shown.summary}</span></span>
+      {facts(shown)}
+    </div>}</div>
     {current === 'hybrid' && <HybridDial value={value} inherited={inherited} onChange={onChange} />}
     {advanced && compare && !inherited && value.mode === 'foundation' && <Disclosure title="Compare this design on each backbone" hint="Skills, serving cost, memory and fees">{() => <BackboneComparison game={game} value={value} baseModelId={baseModelId} packetIds={packetIds} />}</Disclosure>}
   </div>;

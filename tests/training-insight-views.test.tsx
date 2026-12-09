@@ -141,7 +141,7 @@ test('the custom forecast keeps every explanation as an expandable row inside it
   assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ['Skills', 'Cost and time', 'Behaviour'], 'One row of tabs, with no tabs inside a tab.');
   assert.equal((html.match(/class="develop-summary-panel" role="tabpanel"/g) ?? []).length, 3, 'Every tab stays mounted.');
   for (const label of ['What limits each skill', 'What each dataset adds', 'What each design choice changes', 'Progress by checkpoint', 'Skills after each training stage', 'Against rival models',
-    'Resources', 'Value and time', 'Run checks', 'Stages and assumptions', 'Reliability and responses', 'Character forecast']) assert.ok(html.includes('<summary><span>' + label + '</span>'), label);
+    'Resources', 'Value and time', 'Run checks', 'Stages and assumptions', 'Reliability and responses', 'Character forecast']) assert.ok(new RegExp('<summary[^>]*><span>' + label + '</span>').test(html), label);
   assert.match(html, /class="develop-skill-table"/, 'The skills table is always visible.');
   assert.match(html, /<th scope="col">Limited by<\/th>/);
   assert.match(text(html), /\+\d+(\.\d+)? points across \d skills?/);
