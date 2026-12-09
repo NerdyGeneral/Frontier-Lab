@@ -521,3 +521,58 @@
   .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); }
   .studio-mode .studio-content #business-commitments [id$="-panel-retrieval"] > .business-workspace-grid > .product-control-section { column-count: 3; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Products → Market */
+
+@media (min-width: 1180px) and (min-height: 700px) {
+  .studio-mode .studio-content #market .market-workspace { font-size: 14px; line-height: 1.45; }
+  .studio-mode .studio-content #market .market-workspace .market-status-strip { padding: 6px 12px; }
+  .studio-mode .studio-content #market .market-workspace .market-status-strip > span { font-size: 13px; }
+  .studio-mode .studio-content #market .market-workspace > .focused-view-tabs { margin: 8px 0; padding-bottom: 6px; }
+  .studio-mode .studio-content #market .market-workspace > .focused-view-tabs > button { min-height: 32px; padding: 3px 12px; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .small-note { margin: 4px 0; font-size: 13px; line-height: 1.45; }
+  .studio-mode .studio-content #market .market-workspace .small-heading { font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-workspace-card { padding: 10px 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-workspace-card h3 { margin: 0 0 6px; font-size: 16px; }
+  .studio-mode .studio-content #market .market-workspace .market-workspace-card h4 { margin: 6px 0 4px; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-workspace-columns { gap: 10px; }
+  .studio-mode .studio-content #market .market-workspace .metrics { gap: 2px; margin: 6px 0; }
+  .studio-mode .studio-content #market .market-workspace .metric { font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .compact-table { margin-top: 4px; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .compact-table :is(th, td) { padding-block: 4px; }
+  .studio-mode .studio-content #market .market-workspace .compact-table thead th { font-size: 12px; }
+  .studio-mode .studio-content #market .market-workspace .compact-table caption { font-size: 13px; }
+  .studio-mode .studio-content #market .market-workspace .market-segment-link { padding: 0; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-record-picker { margin: 0 0 8px; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-record-picker select { min-height: 34px; padding-block: 4px; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-record-title { margin: 4px 0; }
+  .studio-mode .studio-content #market .market-workspace .market-qualification { margin: 2px 0 6px; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-qualification > span { margin-top: 0; font-size: 13px; }
+  .studio-mode .studio-content #market .market-workspace .market-latest-note { padding-top: 6px; margin: 2px 0 0; font-size: 13px; }
+  .studio-mode .studio-content #market .market-workspace .market-dynamics-actions { margin-top: 6px; }
+  .studio-mode .studio-content #market .market-workspace .market-dynamics-actions :is(a, button) { min-height: 32px; padding: 3px 12px; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-rival-contracts { margin-top: 10px; }
+  /* Overview: the buying window is read beside the customer markets. */
+  .studio-mode .studio-content #market .market-workspace .market-overview-layout:has(> .market-overview-opportunity) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; align-items: start; }
+  .studio-mode .studio-content #market .market-workspace .market-opportunity-card { margin-top: 6px; padding: 8px 12px; }
+  .studio-mode .studio-content #market .market-workspace .market-opportunity-card > p { margin: 4px 0; font-size: 14px; }
+  .studio-mode .studio-content #market .market-workspace .market-overview-customers .market-population-table { min-width: 0; }
+  /* Intelligence: a short report list leaves the width to the report. */
+  .studio-mode .studio-content #market .world-workspace .system-workspace-body { grid-template-columns: minmax(260px, 3fr) minmax(0, 8fr); }
+  .studio-mode .studio-content #market .world-workspace .system-workspace-detail-header { padding: 6px 12px; }
+  .studio-mode .studio-content #market .world-workspace .system-workspace-detail-header h3 { margin: 0; font-size: 17px; }
+  .studio-mode .studio-content #market .world-workspace [data-workspace-part="tabs"] { padding: 5px 8px; }
+  .studio-mode .studio-content #market .world-workspace [data-workspace-part="tabs"] > button { flex: 0 1 auto; min-height: 30px; padding: 3px 14px; }
+  .studio-mode .studio-content #market .world-workspace .system-workspace-panel { padding: 8px 12px; }
+  .studio-mode .studio-content #market .world-workspace [data-workspace-part="action"] { padding: 8px 12px; }
+  /* Intelligence → Model slot: what the job is and what it needs on the left, the model choice and its action on the right. */
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: row dense; gap: 6px 28px; padding: 10px 14px; }
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card > * { grid-column: 1; }
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card > .fleet-slot-title { grid-column: 1 / -1; }
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card > .fleet-slot-choices, .studio-mode .studio-content #market .world-workspace .fleet-slot-card > .fleet-slot-choices ~ * { grid-column: 2; }
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card > .fleet-slot-choices { grid-row: 2 / span 3; gap: 6px; }
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card .line-control { font-size: 13px; }
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card :is(select, input) { min-height: 32px; padding-block: 3px; font-size: 14px; }
+  .studio-mode .studio-content #market .world-workspace .fleet-slot-card :is(.small-note, .action-explanation) { font-size: 13px; line-height: 1.4; }
+}
