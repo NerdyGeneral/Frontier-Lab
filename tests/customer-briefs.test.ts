@@ -6,7 +6,7 @@ import { CONTENT } from '../src/content/catalog';
 import { CUSTOMER_BRIEFS } from '../src/content/customer-briefs';
 import type { BriefId, OptionalBriefId } from '../src/contracts/customer-briefs';
 import { RESOURCE_SCALE as U, type CommandPayload, type GameState } from '../src/contracts/types';
-import { advanceWeek, createInitialState, previewCommand, submitCommand, validateState } from '../src/core/engine';
+import { advanceWeek, createInitialState, previewCommand, submitCommand, validateState, withdrawQueuedCommand } from '../src/core/engine';
 import { selectStudioResults } from '../src/core/studio-results';
 import { deserializeState, serializeState } from '../src/core/snapshot';
 import { briefPaymentId, getCustomerBriefSpotlight } from '../src/modules/customer-briefs';
@@ -130,17 +130,20 @@ test('a private hosting client pays for a smaller compute bill only while its co
   checkFee(s, 'lean-service'); assert.deepEqual(reload(s), s);
 });
 
-test('the consultancy receives its signed fee on live handover by Week 8, and an undelivered pilot expires without a charge', () => {
+test('the consultancy is paid for delivered pilot work and an undelivered pilot expires without a charge', () => {
   const opening = createInitialState(CONTENT, 'consultancy');
-  assert.equal(getCustomerBriefSpotlight(opening)?.deadlineWeek, 8);
-  const missed = until(opening, g => g.week === 8, 8);
+  assert.equal(getCustomerBriefSpotlight(opening)?.deadlineWeek, 12);
+  const missed = until(opening, g => g.week === 12, 12);
   assert.equal(get(missed, 'consultancy-pilot')!.status, 'expired');
   const expiry = selectStudioResults(missed).find(result => result.kind === 'brief');
-  assert.equal(expiry?.week, 8);
+  assert.equal(expiry?.week, 12);
   assert.equal(expiry?.title, 'Deliver the chat pilot');
-  assert.equal(expiry?.summary, 'Missed the week 8 deadline for Alder & Finch.');
+  assert.equal(expiry?.summary, 'Missed the week 12 deadline for Alder & Finch.');
   assert.equal(missed.slices.company.companies[missed.playerCompanyId].earnedRevenueCents, 0);
   assert.equal(previewCommand(missed, {kind: 'accept_customer_brief', briefId: 'consultancy-pilot'} as unknown as CommandPayload).accepted, false);
+  const earlierSave = structuredClone(opening);
+  get(earlierSave, 'consultancy-pilot')!.deadlineWeek = 8;
+  assert.equal(getCustomerBriefSpotlight(reload(earlierSave))?.deadlineWeek, 8);
 
   let s = queue(opening, {kind: 'prepare_data', packetId: 'starter-public'});
   s = until(s, g => g.slices.data.packets['starter-public'].prepared, 2);
@@ -149,11 +152,26 @@ test('the consultancy receives its signed fee on live handover by Week 8, and an
   const modelId = s.slices.models.trainingRuns['training-pilot-train'].outputModelId;
   s = step(queue(s, {kind: 'evaluate_model', modelId}));
   assert.equal(get(s, 'consultancy-pilot')!.status, 'active');
-  s = step(queue(s, {kind: 'deploy_product', modelId, priceCents: 1200, allowance: 100}));
+  const serving = { kind: 'allocate_compute', serving: 2 * U, development: 2 * U, research: 0 } as const;
+  s = queue(s, serving, 'pilot-serving');
+  s = queue(s, {kind: 'deploy_product', modelId, priceCents: 1200, allowance: 100}, 'pilot-launch');
+  const withdrawn = withdrawQueuedCommand(s, 'pilot-serving');
+  assert.ok(withdrawn.accepted, withdrawn.reason?.message);
+  s = step(withdrawn.state);
   assert.equal(get(s, 'consultancy-pilot')!.status, 'active');
   s = step(reload(s));
+  assert.equal(s.week, 8);
+  assert.equal(s.slices.products.offers['product:pilot-launch'].status, 'deploying');
+  assert.equal(s.slices.models.versions[modelId].status, 'evaluated');
+  assert.match(s.slices.products.deployments['deployment:pilot-launch'].lastBottleneck, /serving compute/);
+  assert.equal(s.slices.company.companies[s.playerCompanyId].earnedRevenueCents, 0);
+  assert.equal(get(s, 'consultancy-pilot')!.status, 'active');
+  s = step(queue(reload(s), serving));
+  assert.equal(s.slices.products.offers['product:pilot-launch'].status, 'active');
   assert.equal(get(s, 'consultancy-pilot')!.status, 'completed');
-  assert.ok(s.week <= 8); checkFee(s, 'consultancy-pilot');
+  assert.equal(s.week, 9);
+  assert.equal(s.slices.products.lastUsage['product:pilot-launch'].billedCents, 0);
+  checkFee(s, 'consultancy-pilot');
   const delivery = selectStudioResults(s).find(result => result.kind === 'brief');
   assert.equal(delivery?.summary, 'Alder & Finch paid $8,000.');
   assert.deepEqual(delivery?.action?.target, { kind: 'intent', intent: { kind: 'panel', panel: 'customer-briefs' } });

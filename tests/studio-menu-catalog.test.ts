@@ -133,6 +133,7 @@ test('search ranks the exact utility, feature or shortcut and retains old hardwa
     ['capacity', 'panel:capacity'], ['basic chat', 'panel:product'], ['license a patent', 'task:license-patent'],
     ['rival intelligence', 'panel:rival-intelligence'],
     ['buy data', 'data-catalog'], ['Data catalog', 'data-catalog'],
+    ['automatic evaluation', 'panel:models'], ['Operational logs', 'operational-logs'],
   ];
   for (const [query, id] of phrases) {
     const results = rankStudioMenuResults({ query });

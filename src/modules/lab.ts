@@ -1,4 +1,5 @@
 import { servingModelBinding } from './serving-model-binding';
+import { basicChatOpeningBlocker, scheduledBasicChatOpening } from './basic-chat-opening';
 import { ordinaryCharterDesignAt, studioTrainedDesignAt } from './studio-charter-training';
 import { characterForecast, characterRangeBps } from './studio-character';
 import { isModelChallengeSuite, validateModelChallengeAdmission, createModelChallengeAdmission } from './model-challenges';
@@ -440,7 +441,7 @@ export function createLabModule(content: GameContent): DomainModule {
     },
     handlers: {
       commit(state, ctx) {
-        const due = state.scheduled.filter(item => item.kind === 'model_release' && item.dueWeek === ctx.week);
+        const due = state.scheduled.filter(item => item.kind === 'model_release' && item.dueWeek === ctx.week && !scheduledBasicChatOpening(state, item));
         const feedbackDue = Object.values(state.slices.data.feedbackReviews ?? {}).some(review => review.status === 'ready' && review.availableWeek !== null && review.availableWeek <= ctx.week);
         const syntheticDue = Object.values(state.slices.data.syntheticJobs ?? {}).some(job => job.phase === 'ready' && job.availableWeek !== null && job.availableWeek <= ctx.week);
         const experimentsDue = experimentLogsPending(state, ctx.week);
@@ -460,7 +461,16 @@ export function createLabModule(content: GameContent): DomainModule {
         }
         return { updates: { ...(models ? { models } : {}), ...(data ? { data } : {}) }, fulfilledScheduleIds: due.map(item => item.id), messages: [...messages, ...releasing.map(item => ({ companyId: item.companyId, category: 'delivery' as const, message: `${models!.versions[item.targetId].name} is released at this weekly boundary.` }))] };
       },
-      reserve: state => ({ workRequests: labRequests(state, content) }), execute: advanceLab,
+      reserve(state, ctx) {
+        const workRequests = labRequests(state, content);
+        const due = state.scheduled.filter(item => item.dueWeek === ctx.week && scheduledBasicChatOpening(state, item));
+        if (!due.length) return { workRequests };
+        const models = structuredClone(state.slices.models);
+        for (const item of due) {
+          if (!basicChatOpeningBlocker(state, scheduledBasicChatOpening(state, item)!, content)) models.versions[item.targetId].status = 'released';
+        }
+        return { workRequests, updates: { models }, fulfilledScheduleIds: due.map(item => item.id) };
+      }, execute: advanceLab,
       resolve: (state, ctx) => resolveLab(state, ctx, content),
       settle: resolveStudioCustomerReveals,
     },

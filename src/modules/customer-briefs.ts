@@ -1,7 +1,8 @@
 import { servingModelBinding } from './serving-model-binding';
 import { OPTIONAL_BRIEF_IDS, type BriefBinding, type BriefId, type CustomerBrief, type OptionalBriefId } from '../contracts/customer-briefs';
-import { RESOURCE_SCALE as U, type DomainResult, type GameCommand, type GameContent, type GameState, type LedgerFact, type ModuleContext, type Rejection } from '../contracts/types';
+import { RESOURCE_SCALE as U, type DomainResult, type GameCommand, type GameContent, type GameState, type LedgerFact, type ModuleContext, type Rejection, type WorkRequest } from '../contracts/types';
 import { CUSTOMER_BRIEFS } from '../content/customer-briefs';
+import { DEFAULT_FEATURES } from '../content/wave2-market';
 import { BUSINESS_BY_ID } from '../content/wave3-commerce';
 import { checkedAdd, formatMoney, formatUnits, mulDiv } from '../core/math';
 import { isCapabilitySuite } from './evaluation-classification';
@@ -9,12 +10,15 @@ import { modelExecutionHints } from './model-runtime';
 import { getResearchView } from './research';
 import { manualModelOfflineReason } from './world-model-availability';
 import { productRuntimeActive } from './product-runtime-availability';
+import { requestMeter } from './product-models';
+import { nativeStoreMemory } from './studio-native-serving';
 import { isSpecialistBrief, specialistBriefBinding, specialistBriefMeter, specialistBriefProofId, specialistBriefRequestId, specialistBriefWorkRequest } from './specialist-briefs';
 import { activeSystemsBrief, getSystemsBriefOrders } from './systems-briefs';
 import { systemsBriefDefinition } from '../content/systems-briefs';
 
 const emptyBinding: BriefBinding = { targetId: null, contractGeneration: 0, baselineCostCents: 0 };
 const BURST_REQUEST = 'brief:launch-window:burst';
+const PILOT_REQUEST = 'brief:consultancy-pilot:delivery';
 export const briefPaymentId = (owner: string, id: BriefId) => 'brief-payment:' + owner + ':' + id;
 const activeBrief = (game: Readonly<GameState>) => Object.values(game.slices.campaign.customerBriefs ?? {}).find(brief => brief.status === 'active');
 const getModelId = (game: Readonly<GameState>, productId: string) => {
@@ -30,6 +34,19 @@ export function getBriefModelProgress(game: Readonly<GameState>, brief: Customer
   const tested = new Set(Object.values(game.slices.models.reports).filter(r => r.companyId === owner && trained.has(r.modelId) && r.heldOut
     && r.week >= brief.startedWeek && !r.scenarioStart && isCapabilitySuite(r.suiteId) && r.basicChatEligible).map(r => r.modelId));
   return { runs, trained, tested };
+}
+
+function consultancyPilotRequest(game: Readonly<GameState>, brief: CustomerBrief): WorkRequest | undefined {
+  const { tested } = getBriefModelProgress(game, brief);
+  const offer = Object.values(game.slices.products.offers).find(p => p.companyId === game.playerCompanyId
+    && p.kind === 'basic-chat' && productRuntimeActive(game, p) && tested.has(getModelId(game, p.id)));
+  if (!offer) return;
+  const model = game.slices.models.versions[getModelId(game, offer.id)];
+  const meter = requestMeter(model, offer.features ?? DEFAULT_FEATURES);
+  return { id: PILOT_REQUEST, taskId: 'brief:consultancy-pilot', companyId: game.playerCompanyId,
+    category: 'serving', priority: 90, normalizedWorkCUw: 25 * meter.work,
+    servingModels: servingModelBinding('brief', 'brief:consultancy-pilot', 'Alder & Finch pilot', model.id),
+    memoryMU: checkedAdd(model.residentMU, nativeStoreMemory(model) + meter.sessionMemory), poolId: 'auto', ...modelExecutionHints(model) };
 }
 
 function computeBill(facts: readonly LedgerFact[], owner: string, week: number) {
@@ -149,6 +166,10 @@ export function applyBriefCommand(game: Readonly<GameState>, command: GameComman
 
 export function reserveBrief(game: Readonly<GameState>): DomainResult {
   const specialist = activeBrief(game);
+  if (specialist?.id === 'consultancy-pilot') {
+    const request = consultancyPilotRequest(game, specialist);
+    return request ? { workRequests: [request] } : {};
+  }
   if (specialist && isSpecialistBrief(specialist.id)) {
     if (specialist.targetId && manualModelOfflineReason(game, specialist.targetId)) return {};
     const request = specialistBriefWorkRequest(game, specialist);
@@ -200,9 +221,15 @@ function measureDelivery(game: Readonly<GameState>, ctx: ModuleContext, brief: C
   const { runs, trained, tested } = getBriefModelProgress(game, brief);
   if (brief.id === 'model-acceptance') return { qualifies: tested.size > 0, feedback: tested.size ? 'New model passed the held-out Basic Chat gate.'
     : trained.size ? 'Training complete. Run a capability evaluation on the new model.' : runs.length ? 'New training run in progress.' : 'Waiting for a newly started training run.' };
-  const live = Object.values(game.slices.products.offers).some(p => p.companyId === owner && p.kind === 'basic-chat' && productRuntimeActive(game, p) && tested.has(getModelId(game, p.id)));
-  return { qualifies: live, feedback: live ? 'The tested Basic Chat pilot is live.' : tested.size ? 'Model passed. Launch Basic Chat and allow deployment to go live.'
-    : trained.size ? 'Model trained. Run its Basic Chat evaluation.' : runs.length ? 'Pilot training in progress.' : 'Prepare the training data and start pilot training.' };
+  const request = ctx.resources.requests.find(item => item.id === PILOT_REQUEST);
+  if (request) {
+    const work = ctx.resources.computeGrants.find(item => item.requestId === PILOT_REQUEST)?.hardwareEffectiveCUw ?? 0;
+    const delivered = Math.min(25, mulDiv(work, 25, request.normalizedWorkCUw));
+    return { qualifies: delivered === 25, feedback: delivered === 25 ? 'Alder & Finch received all 25 pilot requests.'
+      : `${delivered}/25 pilot requests served. Leave serving compute and memory for the pilot in Capacity.` };
+  }
+  return { qualifies: false, feedback: tested.size ? 'Model passed. Open Basic Chat with serving compute so Alder & Finch can run its pilot.'
+    : trained.size ? 'Model trained. Run the Basic conversation test or wait for automatic evaluation.' : runs.length ? 'Pilot training in progress.' : 'Prepare the training data and start pilot training.' };
 }
 
 export function settleBrief(game: Readonly<GameState>, ctx: ModuleContext): DomainResult {

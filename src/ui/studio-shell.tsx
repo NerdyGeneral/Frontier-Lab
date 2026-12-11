@@ -676,6 +676,8 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       else viewQueuedDecision();
     } else if (target.kind === 'screen') selectScreen(target.screen);
     else if (target.kind === 'data-catalog') openTrainingDataLibrary();
+    else if (target.kind === 'operational-logs') openTrainingDataLibrary('slot');
+    else if (target.kind === 'panel' && target.panel === 'compute') openPlanner();
     else if (target.kind === 'panel' && target.panel === 'rival-intelligence') openNavigationIntent({ kind: 'world-intelligence' });
     else if (target.kind === 'panel') openPanel(target.panel);
     else openNamedTask(target.task);
@@ -932,9 +934,9 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
     openResultTask('train-model', { kind: 'training-base', baseModelId });
   }
 
-  function openTrainingDataLibrary() {
+  function openTrainingDataLibrary(view: 'catalog' | 'slot' = 'catalog') {
     if (forceSaveOpen || busy || inFlight.current) return;
-    setDataSelection({ intentId: nextIntentId.current++, view: 'catalog' });
+    setDataSelection({ intentId: nextIntentId.current++, view });
     onPause(); openPanel('data'); revealClassicPanel('data');
   }
 
@@ -1132,6 +1134,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
   const scrollScope = menusOpen ? 'menus' : resultsOpen ? 'results' : `${screen}:${panel ?? projectTab}`;
   const expandedStudio = studio.roomTier !== 'garage';
   const campusStudio = studio.roomTier === 'campus';
+  const consultancyPaid = game.slices.campaign.customerBriefs?.['consultancy-pilot']?.status === 'completed';
   const regionStudio = studio.roomTier === 'region-map';
   const pendingCommands = game.queuedCommands.filter(command => command.companyId === game.playerCompanyId);
   const queuedChanges = pendingCommands;
@@ -1230,7 +1233,7 @@ export function StudioShell({ game, paused, speed, canAct, isController, notice,
       <div className="studio-world studio-only" data-studio-scroll-region={screen === 'studio' ? 'studio-home' : undefined}>
         {screen === 'studio' && <>
           <div className="studio-scene-heading"><div><span className="studio-eyebrow">{regionStudio ? 'CHAPTER 04 / GOVERNANCE' : campusStudio ? 'CHAPTER 03 / THE CAMPUS' : expandedStudio ? 'CHAPTER 02 / THE STUDIO' : 'CHAPTER 01 / THE GARAGE'}</span><h1>{regionStudio ? 'Your regions' : campusStudio ? 'Your campus' : expandedStudio ? 'Your studio' : 'Your garage'}</h1></div><div className="studio-room-controls"><span className="studio-room-label"><span />{studio.companyName}</span><div className="studio-room-view" role="group" aria-label="Workstation view"><button type="button" aria-pressed={sceneVisible} onClick={() => setSceneVisible(true)}><LayoutGrid size={15} />{regionStudio ? 'Map' : 'Room'}</button><button type="button" aria-pressed={!sceneVisible} onClick={() => setSceneVisible(false)}><ListTodo size={15} />List</button></div></div></div>
-          <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? 'Your first sale unlocked the Studio' : 'Make your first sale to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Review capacity<ArrowUpRight size={13} /></button></div>
+          <div className="studio-room-progress"><span><Sparkles size={13} />{regionStudio ? 'Act IV · Govern regional access and safety' : campusStudio ? isActComplete(game, 'II') ? 'Act III · Build and operate your campus' : 'Your own data center unlocked the Campus' : expandedStudio ? consultancyPaid ? 'The paid client pilot unlocked the Studio' : 'Your first sale unlocked the Studio' : 'Earn your first customer payment to unlock the larger Studio'}</span><button type="button" onClick={openPlanner}>Review capacity<ArrowUpRight size={13} /></button></div>
           {regionStudio && <div className="world-home-viewport" id="studio-workstations" tabIndex={-1} aria-label="Workstations">
             <StudioWorldHomeScene game={game} showMap={sceneVisible} onOpenRegion={regionId => openNavigationIntent({ kind: 'world-region', regionId })} />
           </div>}

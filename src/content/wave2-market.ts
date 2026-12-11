@@ -10,4 +10,11 @@ export const MARKET_SEGMENTS: readonly SegmentDefinition[] = [
   { id: 'business', name: 'Business organizations', market: 'business', population: 80, exchanges: 3000, referencePriceCents: 30000, minConversationBps: 0, minDocumentsBps: 5500, minCodingBps: 0, minReliabilityBps: 9000, errorToleranceBps: 800, difficultyBps: 600, shoppingBps: 100, churnBps: 0, trialExchanges: 750 },
 ];
 export const SEGMENT_BY_ID = Object.fromEntries(MARKET_SEGMENTS.map(s => [s.id, s])) as Record<SegmentDefinition['id'], SegmentDefinition>;
+export const REGULAR_CONVERSATION_FLOOR_BPS = 4500;
+export const REGULAR_STARTER_CONVERSION_BPS = 4000;
+
+export function conversationAdmissionBps(segment: SegmentDefinition): number {
+  return segment.id === 'regular' ? REGULAR_CONVERSATION_FLOOR_BPS : segment.minConversationBps;
+}
+
 export const DEFAULT_FEATURES = { memory: false, extendedContext: false, deepReasoning: false } as const;

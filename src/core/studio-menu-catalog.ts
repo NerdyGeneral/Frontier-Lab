@@ -10,6 +10,7 @@ export type StudioMenuTarget =
   | { kind: 'panel'; panel: StudioPanelId }
   | { kind: 'task'; task: StudioTaskId }
   | { kind: 'data-catalog' }
+  | { kind: 'operational-logs' }
   | { kind: 'utility'; utility: 'results' | 'queued-changes' };
 
 export interface StudioMenuAction {
@@ -190,6 +191,7 @@ const ACTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'task:architecture-research': ['research programs', 'architecture research'],
   'task:hire-staff': ['ai staff', 'run supervisor', 'research assistant', 'data curator'],
   'panel:reliability': ['maintain your hardware', 'hardware maintenance'],
+  'panel:models': ['automatic evaluation', 'automatic housekeeping', 'automatic archiving'],
   'data-catalog': ['buy data', 'browse data catalog', 'buy datasets', 'purchase data'],
 };
 
@@ -212,6 +214,7 @@ const FEATURE_ACTIONS: Readonly<Record<string, readonly StudioMenuAction[]>> = {
   'panel:lab-projects': [taskAction('train-model', 'Manual development'), taskAction('development-plan', 'Delegated development')],
   'panel:data': [
     { id: 'data-catalog', label: 'Data catalog', description: 'Browse and buy new training datasets.', target: { kind: 'data-catalog' }, panel: 'data' },
+    { id: 'operational-logs', label: 'Operational logs', description: 'Review operational logs and package them as training data.', target: { kind: 'operational-logs' }, panel: 'data' },
     taskAction('prepare-data'),
   ],
   'panel:models': [taskAction('evaluate-model'), taskAction('manage-model-library')],

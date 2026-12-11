@@ -15,6 +15,7 @@ import { evaluationSuite } from '../modules/lab-evaluation';
 import { isCapabilitySuite } from '../modules/evaluation-classification';
 import { eligibleModel } from '../modules/product-models';
 import { commercialReleaseRejection } from '../modules/commercial-models';
+import { projectQueuedCompute } from '../modules/compute-allocation-fit';
 import type { StudioProject } from './studio';
 import { modelScoreHighlights } from './model-score-highlights';
 import { getModelDevelopmentRows } from '../modules/model-development';
@@ -213,18 +214,12 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
 
   function firstTrialCapacity() {
     const current = game.slices.compute.fleets[owner].allocation.serving;
-    let queued: { serving: number; week: number } | undefined;
-    for (const command of ownedCommands) {
-      const changes = command.payload.kind === 'apply_studio_plan' ? command.payload.commands : [command.payload];
-      for (const change of changes) {
-        if (change.kind === 'allocate_compute') queued = { serving: change.serving, week: command.issuedForWeek };
-      }
-    }
-    if (queued && queued.serving === 0) return { needsPlan: false,
-      detail: `Your queued plan sets Serving to 0 CU in Week ${queued.week}. Once it takes effect, set Serving above 0 CU on the Capacity screen so customers can try Basic Chat.` };
+    const next = projectQueuedCompute(game, owner).allocation.serving;
+    if (current > 0 && next === 0) return { needsPlan: true,
+      detail: `Your queued plan leaves 0 serving CU in Week ${game.week + 1}. Change the plan in Capacity so customers can try Basic Chat.` };
     if (current > 0) return null;
-    if (queued) return { needsPlan: false,
-      detail: `Serving is currently 0 CU. Your plan for ${formatUnits(queued.serving)} serving CU is queued for Week ${queued.week}. Advance the week to apply it.` };
+    if (next > 0) return { needsPlan: false,
+      detail: `Serving is currently 0 CU. Your plan for ${formatUnits(next)} serving CU is queued for Week ${game.week + 1}. Advance the week to apply it.` };
     return { needsPlan: true, detail: 'Serving is set to 0 CU, so customers cannot try Basic Chat. Set Serving above 0 CU on the Capacity screen. If your GPUs are fully allocated, move some capacity from Development or Research.' };
   }
 
@@ -241,10 +236,19 @@ export function getStudioJourney(game: GameState, focus: StudioJourneyFocus, pro
     const planServing: StudioJourney['primary'] = { label: 'Set serving compute', action: { kind: 'resources' } };
     if (deployment.status === 'ready') {
       const capacity = firstTrialCapacity();
+      if (capacity?.needsPlan || deployment.lastBottleneck && !capacity) return {
+        stage: 'launch', status: 'blocked', title: 'Basic Chat is waiting for serving capacity', detail: capacity?.detail ?? deployment.lastBottleneck,
+        ...target, progressBps: 10000, primary: planServing, secondary: viewProduct,
+      };
       const opening = deployment.readyWeek === null ? 'Launch work is finished. An opening week has not been set yet.' : `Basic Chat opens in Week ${deployment.readyWeek}.`;
       return { stage: 'launch', status: 'waiting', title: 'Basic Chat is ready to open',
         detail: `${opening} ${capacity?.detail ?? 'Your first sale comes when a customer pays to use it.'}`,
         ...target, progressBps: 10000, primary: capacity?.needsPlan ? planServing : viewProduct, secondary: capacity?.needsPlan ? viewProduct : resources };
+    }
+    if (game.slices.campaign.customerBriefs?.['consultancy-pilot']?.status === 'completed' && !game.slices.products.lastUsage[product.id]?.billedCents) {
+      return { stage: 'sale', status: 'complete', title: 'Alder & Finch paid for the pilot',
+        detail: 'The completed client pilot unlocked the Studio. Keep serving compute available for public trials and subscriptions.',
+        ...target, progressBps: 10000, primary: viewProduct };
     }
     if (game.slices.company.companies[owner].earnedRevenueCents > 0) return { stage: 'sale', status: 'complete',
       title: 'Your first sale!', detail: 'A customer has paid to use your product. Keep an eye on demand, compute and service quality as your lab grows.',

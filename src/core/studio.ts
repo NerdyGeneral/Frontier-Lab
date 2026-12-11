@@ -214,10 +214,10 @@ export function getStudioView(state: GameState, content: GameContent = CONTENT):
   for (const deployment of mine(state.slices.products.deployments)) {
     const product = state.slices.products.offers[deployment.productId];
     projects.push({ id: deployment.id, title: `Release ${product?.name ?? 'model'}`, kind: 'deployment',
-      status: deployment.status === 'active' ? 'complete' : deployment.status === 'ready' ? 'waiting'
+      status: deployment.status === 'active' ? 'complete' : deployment.status === 'ready' ? deployment.lastBottleneck ? 'blocked' : 'waiting'
         : jobStatus('running', deployment.completedStaff, deployment.lastBottleneck),
       progressBps: percent(deployment.completedStaff, deployment.requiredStaff),
-      detail: deployment.status === 'ready' ? `Activates in Week ${deployment.readyWeek}`
+      detail: deployment.status === 'ready' ? deployment.lastBottleneck ? 'Deployment work complete' : `Activates in Week ${deployment.readyWeek}`
         : deployment.status === 'active' ? 'Deployed and available for service'
           : `${formatWorkPoints(deployment.completedStaff)} / ${formatWorkPoints(deployment.requiredStaff)} Design points`,
       bottleneck: deployment.lastBottleneck, targetPanel: product?.kind === 'developer-api' ? 'developer-api' : 'product',

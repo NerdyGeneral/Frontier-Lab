@@ -1,7 +1,7 @@
 import { sessionChurnRelief, settledSessionHistory } from './consumer-sessions';
 import type { CustomerCohort, DomainModule, GameContent, GameState, MarketSegmentId, MarketsSlice, ModuleContext, ProductOffer, SegmentDefinition, TrialBatch, WorkRequest } from '../contracts/types';
 import { RESOURCE_SCALE } from '../contracts/types';
-import { MARKET_SEGMENTS, SEGMENT_BY_ID } from '../content/wave2-market';
+import { conversationAdmissionBps, MARKET_SEGMENTS, REGULAR_CONVERSATION_FLOOR_BPS, REGULAR_STARTER_CONVERSION_BPS, SEGMENT_BY_ID } from '../content/wave2-market';
 import { checkedAdd, mulDiv } from '../core/math';
 import { getAvailableRoleCapacity, getWorkforce } from './workforce';
 import { executionErrorBps, productBehaviorMeter, productDemand, requestMeter, segmentForProduct, standardServingRequests, taskScore } from './products';
@@ -40,11 +40,18 @@ export function expectedProductBill(product: ProductOffer, price: number, meter:
 function billFit(product: ProductOffer, price: number, segment: SegmentDefinition, meter: ReturnType<typeof requestMeter>): number {
   return Math.min(15000, mulDiv(segment.referencePriceCents, 10000, Math.max(1, expectedProductBill(product, price, meter))));
 }
+
+function customerFeatureBonus(demand: ReturnType<typeof productDemand>, segment: SegmentDefinition) {
+  return (demand.features.deepReasoning ? 1000 : 0)
+    + (demand.features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? 500 : 0)
+    + (segment.market === 'business' ? demand.documentBonusBps : 0);
+}
+
 export function offerEligible(state: Readonly<GameState>, product: ProductOffer, segment: SegmentDefinition, content: GameContent): boolean {
   if (product.retiredWeek !== undefined || !productRuntimeActive(state, product) || operationsSuspended(state, product.companyId) || !segmentForProduct(product.kind).some(s => s.id === segment.id)) return false;
   const d = productDemand(state, product, content, state.week);
-  const bonus = (d.features.deepReasoning ? 1000 : 0) + (d.features.extendedContext && (segment.market !== 'consumer' || segment.id === 'professional') ? 500 : 0) + (segment.market === 'business' ? d.documentBonusBps : 0);
-  if (effectiveStudioSkill(d.model, 'conversation') + bonus < segment.minConversationBps
+  const bonus = customerFeatureBonus(d, segment);
+  if (effectiveStudioSkill(d.model, 'conversation') + bonus < conversationAdmissionBps(segment)
     || effectiveStudioSkill(d.model, 'documents') + bonus < segment.minDocumentsBps
     || effectiveStudioSkill(d.model, 'coding') + bonus < segment.minCodingBps
     || d.model.reliabilityBps < segment.minReliabilityBps) return false;
@@ -71,6 +78,12 @@ export function conversionFactors(state: Readonly<GameState>, market: MarketsSli
   const push = (id: string, label: string, bps: number) => { factors.push({ id, label, bps }); };
   push('base', 'Base conversion', 4500);
   push('fit', 'Model fit', Math.min(15000, mulDiv(taskScore(d.model, segment, d.features, d.documentBonusBps), 10000, requirement)));
+  if (segment.id === 'regular') {
+    const score = effectiveStudioSkill(d.model, 'conversation') + customerFeatureBonus(d, segment);
+    if (score < segment.minConversationBps) push('starter-conversation', 'Regular customer fit',
+      REGULAR_STARTER_CONVERSION_BPS + mulDiv(Math.max(0, score - REGULAR_CONVERSATION_FLOOR_BPS),
+        10000 - REGULAR_STARTER_CONVERSION_BPS, segment.minConversationBps - REGULAR_CONVERSATION_FLOOR_BPS));
+  }
   push('price', 'Price', billFit(p, d.contract.weeklyPriceCents, segment, d.meter));
   push('trust', 'Trust', Math.min(15000, 5000 + (market.companyTrustBps[p.companyId] ?? 5000)));
   push('allowance', 'Allowance', Math.min(10000, mulDiv(d.contract.allowance, 10000, segment.exchanges)));

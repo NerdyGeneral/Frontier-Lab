@@ -59,7 +59,7 @@ export function useStudioModelSelection() { return useContext(ModelSelectionCont
 export interface StudioDataSelection {
   intentId: number;
   packetId?: string | null;
-  view?: 'catalog';
+  view?: 'catalog' | 'slot';
   unavailableReason?: string;
 }
 const DataSelectionContext = createContext<StudioDataSelection | null>(null);

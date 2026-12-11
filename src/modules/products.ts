@@ -1,4 +1,5 @@
 import { servingModelBinding } from './serving-model-binding';
+import { basicChatOpeningBlocker, newBasicChatOpening } from './basic-chat-opening';
 import { emptySessionHistory, SESSION_MEMORY_PER_TOKEN, SESSION_PROFILES, sessionExchanges, sessionInputTokens, sessionQuality } from './consumer-sessions';
 import { BATCH_COMMANDS, validateBatchCommand, quoteBatchCommand, applyBatchCommand, commitBatch, batchRequests, advanceBatch, resolveBatch, settleBatch } from './batch-inference';
 import { ASSURANCE_COMMANDS, validateAssuranceCommand, quoteAssuranceCommand, applyAssuranceCommand, assuranceCommit, assuranceTermBoundary, assuranceRequests, advanceAssurance, resolveAssurance, settleAssurance } from './assured-api';
@@ -309,7 +310,7 @@ export function createProductsModule(content: GameContent): DomainModule {
         messages.push(...commitReleaseRehearsals(state, ctx, products));
         messages.push(...commitPreparedReleases(state, products, ctx));
         messages.push(...commitCanaries(state, products, ctx));
-        for (const d of Object.values(products.deployments)) if (d.status === 'ready' && d.readyWeek !== null && d.readyWeek <= ctx.week) {
+        for (const d of Object.values(products.deployments)) if (d.status === 'ready' && d.readyWeek !== null && d.readyWeek <= ctx.week && !newBasicChatOpening(state, d)) {
           d.status = 'active'; products.offers[d.productId].status = 'active'; products.offers[d.productId].publicModelId = d.modelId;
           messages.push({ category: 'delivery', companyId: d.companyId, message: `${products.offers[d.productId].name} is live. Allocate serving capacity for trials and paid usage.` });
         }
@@ -321,13 +322,28 @@ export function createProductsModule(content: GameContent): DomainModule {
       },
       reserve(state, ctx) {
         const commercial = businessTermBoundary(state, ctx), reservingProducts = commercial.updates!.products!;
+        const schedule: NonNullable<DomainResult['schedule']> = [];
+        for (const d of Object.values(reservingProducts.deployments)) {
+          if (!newBasicChatOpening(state, d) || d.readyWeek === null || d.readyWeek > ctx.week) continue;
+          const offer = reservingProducts.offers[d.productId], blocker = basicChatOpeningBlocker(state, d, content);
+          if (blocker) {
+            if (d.lastBottleneck !== blocker) (commercial.messages ??= []).push({ category: 'project', companyId: d.companyId, message: `${offer.name} is ready to open. ${blocker}` });
+            d.lastBottleneck = blocker;
+            d.readyWeek = ctx.week + 1;
+            schedule.push({ id: 'release:' + d.id, companyId: d.companyId, dueWeek: d.readyWeek, kind: 'model_release', targetId: d.modelId });
+          } else {
+            d.status = 'active'; d.lastBottleneck = ''; offer.status = 'active'; offer.publicModelId = d.modelId;
+            reservingProducts.activeIds.push(offer.id);
+            (commercial.messages ??= []).push({ category: 'delivery', companyId: d.companyId, message: `${offer.name} is live and can serve customers.` });
+          }
+        }
         const assuranceMessages = assuranceTermBoundary({ ...state, slices: { ...state.slices, products: reservingProducts } }, reservingProducts, ctx);
         commercial.messages = [...(commercial.messages ?? []), ...assuranceMessages];
         const reservingState = { ...state, slices: { ...state.slices, products: reservingProducts } };
         const workRequests: WorkRequest[] = [...businessRequests(reservingState, ctx.week), ...productEfficiencyRequests(reservingState), ...releaseRehearsalRequests(reservingState, content), ...preparedReleaseRequests(reservingState, content), ...runtimeGuardrailRequests(reservingState), ...assuranceRequests(reservingState, ctx.week), ...batchRequests(reservingState, ctx.week)];
         for (const d of Object.values(state.slices.products.deployments)) if (d.status === 'building' && !manualModelOfflineReason(state, d.modelId)) workRequests.push({ id: 'deploy-work:' + d.id, companyId: d.companyId, taskId: d.id, category: 'development', normalizedWorkCUw: 0, memoryMU: 0, priority: 10, poolId: 'auto', staffDemand: [{ role: 'ml', staffWeeks: Math.min(RESOURCE_SCALE, d.requiredStaff - d.completedStaff) }] });
         workRequests.push(...nativeProductStoreRequests(reservingState, ctx.week), ...standardServingRequests(reservingState, content, ctx.week));
-        return { ...commercial, workRequests };
+        return { ...commercial, workRequests, schedule };
       },
       execute(state, ctx) {
         const products = businessExecute(state, ctx).updates!.products!;

@@ -1,5 +1,5 @@
 import { CONTENT } from '../content/catalog';
-import { SEGMENT_BY_ID } from '../content/wave2-market';
+import { conversationAdmissionBps, SEGMENT_BY_ID } from '../content/wave2-market';
 import type { CommandPayload, GameCommand, GameContent, GameState, MarketsSlice, ModuleContext, ProductKind, ProductOffer, Rejection, SegmentDefinition } from '../contracts/types';
 import { RESOURCE_SCALE as U } from '../contracts/types';
 import { mulDiv } from '../core/math';
@@ -25,7 +25,7 @@ const liveOffers = (state: Readonly<GameState>) => Object.values(state.slices.pr
 
 function segmentRequirementGaps(state: Readonly<GameState>, offer: ProductOffer, segment: SegmentDefinition, content: GameContent): string[] {
   const model = productDemand(state, offer, content, state.week).model, gaps: string[] = [];
-  if (effectiveStudioSkill(model, 'conversation') < segment.minConversationBps) gaps.push(`conversation ${segment.minConversationBps / 100}`);
+  if (effectiveStudioSkill(model, 'conversation') < conversationAdmissionBps(segment)) gaps.push(`conversation ${conversationAdmissionBps(segment) / 100}`);
   if (effectiveStudioSkill(model, 'documents') < segment.minDocumentsBps) gaps.push(`documents ${segment.minDocumentsBps / 100}`);
   if (effectiveStudioSkill(model, 'coding') < segment.minCodingBps) gaps.push(`coding ${segment.minCodingBps / 100}`);
   if (model.reliabilityBps < segment.minReliabilityBps) gaps.push(`reliability ${segment.minReliabilityBps / 100}`);

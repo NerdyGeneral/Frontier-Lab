@@ -9,7 +9,7 @@ import { getGameView } from '../src/core/selectors';
 import { MARKET_HARD_LIMITS, assertWave2MarketState } from '../src/core/wave2-market-validation';
 import { createPlayerOnlyState } from './fixtures/player-only';
 import { behaviorMeter, createProductsModule, meteredBill, productDemand, requestMeter, taskScore } from '../src/modules/products';
-import { createMarketsModule, getMarketView } from '../src/modules/markets';
+import { conversionFactors, createMarketsModule, getMarketView, offerEligible } from '../src/modules/markets';
 
 const products = createProductsModule(CONTENT), markets = createMarketsModule(CONTENT);
 const emptyResources = (): ResourceFrame => ({ requests: [], staffGrants: [], computeGrants: [] });
@@ -46,6 +46,22 @@ function assertPopulation(state: GameState): void {
     assert.ok(used <= segment.population, segment.name + ' must remain finite.');
   }
 }
+
+test('regular consumers consider starter chats below 48 with a gradual conversion penalty', () => {
+  const state = reference('basic-chat', 0), segment = SEGMENT_BY_ID.regular;
+  const model = state.slices.models.versions[CONTENT.seedModel.id], offer = state.slices.products.offers.service;
+  const checkScore = (score: number) => {
+    model.capabilityBps.conversation = score;
+    const conversion = conversionFactors(state, state.slices.markets, offer, segment, CONTENT);
+    return [offerEligible(state, offer, segment, CONTENT), conversion.factors.find(factor => factor.id === 'starter-conversation')?.bps ?? 10000];
+  };
+  assert.equal(checkScore(4499)[0], false);
+  assert.deepEqual(checkScore(4500), [true, 4000]);
+  assert.deepEqual(checkScore(4650), [true, 7000]);
+  assert.deepEqual(checkScore(4799), [true, 9980]);
+  assert.deepEqual(checkScore(4800), [true, 10000]);
+  assert.equal(offerEligible(state, offer, SEGMENT_BY_ID.heavy, CONTENT), false);
+});
 
 test('W2-M01: input, output, internal tokens and model family scale work once', () => {
   const state = reference(), model = state.slices.models.versions[CONTENT.seedModel.id];

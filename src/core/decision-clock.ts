@@ -9,6 +9,8 @@ import { EXPANSION_DECISION_RULES } from './expansion-decision-rules';
 import { RESEARCH_ERA_DECISION_RULES } from './research-era-decision-rules';
 import { INDUSTRY_DECISION_RULES } from './industry-decision-rules';
 import { WORLD_DECISION_RULES, worldLawStartGuard } from './world-decision-rules';
+import { getStudioView } from './studio';
+import { getStudioJourney } from './studio-journey';
 
 export interface DecisionClockPolicy {
   cashReserveCents: number;
@@ -57,7 +59,22 @@ export function decisionStartGuard(state: GameState, policy: DecisionClockPolicy
   if (blocked) return { reason: `${blocked.name}: ${blocked.message}`, target: '#development-plans' };
   const due = policy.deadlines && deadlineEntries(state).find(p => p.week <= state.week + 1);
   if (due) return { reason: `${due.label} is due in Week ${due.week}. Review delivery, then use Next week when ready.`, target: due.target };
-  return policy.world ? worldLawStartGuard(state) : null;
+  return (policy.world ? worldLawStartGuard(state) : null) ?? (policy.projects ? idleOpeningDecision(state, content) : null);
+}
+
+function idleOpeningDecision(state: GameState, content: GameContent): DecisionStop | null {
+  const owner = state.playerCompanyId;
+  if (state.slices.company.companies[owner].earnedRevenueCents > 0
+    || state.queuedCommands.some(command => command.companyId === owner)
+    || Object.values(state.slices.company.staff).some(staff => staff.companyId === owner && staff.readyWeek > state.week)) return null;
+  const studio = getStudioView(state, content);
+  if (studio.projects.some(project => project.status === 'working' || project.queuePhase === 'ready')) return null;
+  const journey = getStudioJourney(state, {}, studio.projects);
+  const autoEvaluation = journey.candidateId ? state.slices.models.autoEvaluations?.[journey.candidateId] : undefined;
+  if (journey.stage === 'evaluate' && autoEvaluation?.status === 'active' && !autoEvaluation.lastSkipReason
+    && state.slices.compute.fleets[owner].allocation.development > 0) return null;
+  if (!['ready', 'blocked', 'choose'].includes(journey.status)) return null;
+  return { reason: `${journey.title}. Choose your next action before running ahead.`, target: journey.primary.action.kind === 'resources' ? '#capacity' : '#' + studio.nextAction.targetPanel };
 }
 function deadlineEntries(state: GameState): Array<{ id: string; week: number; label: string; target: string; incident?: true }> {
   const plans = Object.values(state.slices.models.developmentPlans ?? {}).filter(p => p.companyId === state.playerCompanyId && !['review', 'cancelled'].includes(p.status));

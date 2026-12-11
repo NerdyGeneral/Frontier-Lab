@@ -290,12 +290,15 @@ export default function FrontierLab() {
       }
       const settled = result.state.slices.company.companies[result.state.playerCompanyId], previously = current.slices.company.companies[current.playerCompanyId];
       const firstSale = previously.earnedRevenueCents === 0 && settled.earnedRevenueCents > 0;
+      const consultancy = result.state.slices.campaign.customerBriefs?.['consultancy-pilot'];
+      const pilotDelivered = consultancy?.status === 'completed' && consultancy.finishedWeek === result.state.week;
       const newEndings = ENDING_IDS.filter(id => result.state.slices.campaign.endings[id] && !current.slices.campaign.endings[id]);
       commit(result.state);
       setError('');
       const cancelled = result.recovered?.cancelledCommandIds.filter(id => current.queuedCommands.some(command => command.id === id && command.companyId === current.playerCompanyId)).length ?? 0;
       if (result.recovered) setNotice('Week ' + result.state.week + ' finished, but ' + (cancelled === 1 ? 'one queued change' : cancelled + ' queued changes') + ' had to be cancelled for it to finish. Nothing was charged for ' + (cancelled === 1 ? 'it' : 'them') + '; the company log lists what was cancelled.');
       else if (newEndings.length) setNotice(newEndings.map(id => ENDING_RULES[id].name).join(' and ') + ' achieved in Week ' + result.state.week + '. Your company keeps running; the ending is saved with this run.');
+      else if (pilotDelivered) setNotice('Alder & Finch paid ' + formatMoney(consultancy.feeCents) + ' for the delivered pilot.');
       else if (firstSale) setNotice('Your first sale! A customer has paid to use your product.');
       else if (manual) setNotice('Week ' + result.state.week + ' finished. The game is paused.');
       const planDecision = Object.values(result.state.slices.models.developmentPlans ?? {}).find(plan => ['review', 'blocked'].includes(plan.status) && current.slices.models.developmentPlans?.[plan.id]?.status !== plan.status);

@@ -115,6 +115,10 @@ export function collectResourceResult(
   if ([allRequests, allComputeGrants, allStaffGrants].some(items => items.length > 10_000)) fail('The weekly resource frame is full.');
   const byRequest = new Map<string, WorkRequest>();
   const demands = new Map<string, Map<StaffRole, number>>();
+  // A product can open in reserve, after this week's allocation commands. Verify
+  // its adapter against the product state that emitted the serving request.
+  const products = mode === 'request' && module.owns.includes('products') ? result.updates?.products : undefined;
+  const adapterState = products ? { ...state, slices: { ...state.slices, products } } : state;
   for (const request of allRequests) {
     object(request, 'Work request');
     identifier(request.id, 'Request ID'); identifier(request.companyId, 'Request company');
@@ -139,7 +143,7 @@ export function collectResourceResult(
       if (Object.keys(fit).sort().join() !== 'context,experts,precision' || !['full', 'int8', 'int4'].includes(precision)
         || !['standard', 'extended', 'ultra'].includes(context) || ![0, 4, 8, 16].includes(experts)) fail(`Request ${request.id} model fit is invalid.`);
     }
-    assertAdapterSharingRequest(state, request, content);
+    assertAdapterSharingRequest(adapterState, request, content);
     const requestDemand = staffByRole(request.staffDemand, `Request ${request.id} demand`);
     if (request.headroomBps !== undefined) {
       checkedInteger(request.headroomBps, 'Requested headroom');
